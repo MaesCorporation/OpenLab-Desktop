@@ -1,0 +1,764 @@
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import crypto from 'node:crypto';
+
+const DEFAULT_DATA_DIR = process.env.CLAUDE_DATA_DIR || path.join(os.homedir(), '.claude-desktop-local');
+
+export function ensureDataDir(dir = DEFAULT_DATA_DIR) {
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  return dir;
+}
+
+export class LocalDB {
+  constructor(dataDir = DEFAULT_DATA_DIR) {
+    this.dataDir = ensureDataDir(dataDir);
+    this.dbPath = path.join(this.dataDir, 'claude_local.sqlite');
+    this.db = new DatabaseSync(this.dbPath);
+    this.db.exec('PRAGMA journal_mode = WAL;');
+    this.db.exec('PRAGMA foreign_keys = ON;');
+    this.initSchema();
+    this.seedDefaults();
+  }
+
+  initSchema() {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS providers (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        type TEXT NOT NULL,
+        base_url TEXT NOT NULL,
+        api_key TEXT DEFAULT '',
+        enabled INTEGER DEFAULT 1,
+        config_json TEXT DEFAULT '{}'
+      );
+
+      CREATE TABLE IF NOT EXISTS projects (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT DEFAULT '',
+        system_prompt TEXT DEFAULT '',
+        default_model TEXT DEFAULT '',
+        folder_path TEXT DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS project_documents (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        filename TEXT NOT NULL,
+        file_path TEXT DEFAULT '',
+        mime_type TEXT DEFAULT 'text/plain',
+        content TEXT NOT NULL,
+        chunks_count INTEGER DEFAULT 0,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS project_chunks (
+        id TEXT PRIMARY KEY,
+        document_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        chunk_index INTEGER NOT NULL,
+        content TEXT NOT NULL,
+        vector_json TEXT NOT NULL,
+        FOREIGN KEY (document_id) REFERENCES project_documents(id) ON DELETE CASCADE,
+        FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS conversations (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        project_id TEXT DEFAULT NULL,
+        mode TEXT DEFAULT 'chat',
+        model TEXT DEFAULT '',
+        provider TEXT DEFAULT '',
+        reasoning_effort TEXT DEFAULT 'Moyen',
+        execution_mode TEXT DEFAULT 'Auto',
+        icon_type TEXT DEFAULT 'chat',
+        pinned INTEGER DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS messages (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        content TEXT NOT NULL,
+        model TEXT DEFAULT '',
+        provider TEXT DEFAULT '',
+        tokens_in INTEGER DEFAULT 0,
+        tokens_out INTEGER DEFAULT 0,
+        cost_usd REAL DEFAULT 0,
+        tool_calls_json TEXT DEFAULT '[]',
+        attachments_json TEXT DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+      );
+
+      CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
+        message_id UNINDEXED,
+        conversation_id UNINDEXED,
+        content
+      );
+
+      CREATE TABLE IF NOT EXISTS artifacts (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL,
+        message_id TEXT DEFAULT '',
+        title TEXT NOT NULL,
+        type TEXT NOT NULL,
+        language TEXT DEFAULT 'html',
+        current_version INTEGER DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS artifact_versions (
+        id TEXT PRIMARY KEY,
+        artifact_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        content TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (artifact_id) REFERENCES artifacts(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS mcp_servers (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        transport TEXT NOT NULL DEFAULT 'stdio',
+        command TEXT DEFAULT '',
+        args_json TEXT DEFAULT '[]',
+        env_json TEXT DEFAULT '{}',
+        url TEXT DEFAULT '',
+        headers_json TEXT DEFAULT '{}',
+        enabled INTEGER DEFAULT 1,
+        auto_start INTEGER DEFAULT 1,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS connectors (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        category TEXT NOT NULL,
+        description TEXT DEFAULT '',
+        config_json TEXT DEFAULT '{}',
+        permissions_json TEXT DEFAULT '{}',
+        enabled INTEGER DEFAULT 0,
+        status TEXT DEFAULT 'disconnected',
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS skills (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT DEFAULT '',
+        instructions TEXT NOT NULL,
+        triggers_json TEXT DEFAULT '[]',
+        scripts_json TEXT DEFAULT '[]',
+        connectors_json TEXT DEFAULT '[]',
+        enabled INTEGER DEFAULT 1,
+        is_builtin INTEGER DEFAULT 0,
+        folder_path TEXT DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS scheduled_tasks (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        prompt TEXT NOT NULL,
+        cron_expr TEXT NOT NULL,
+        project_id TEXT DEFAULT NULL,
+        model TEXT DEFAULT '',
+        enabled INTEGER DEFAULT 1,
+        last_run_at TEXT DEFAULT NULL,
+        next_run_at TEXT DEFAULT NULL,
+        last_status TEXT DEFAULT 'idle',
+        last_output TEXT DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS usage_logs (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT DEFAULT '',
+        model TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        is_local INTEGER DEFAULT 0,
+        tokens_in INTEGER DEFAULT 0,
+        tokens_out INTEGER DEFAULT 0,
+        cost_usd REAL DEFAULT 0,
+        latency_ms INTEGER DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS sessions (
+        id TEXT PRIMARY KEY,
+        device_name TEXT NOT NULL,
+        device_type TEXT DEFAULT 'browser',
+        ip_address TEXT DEFAULT '',
+        user_agent TEXT DEFAULT '',
+        token TEXT NOT NULL,
+        active INTEGER DEFAULT 1,
+        last_seen_at TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+    `);
+  }
+
+  seedDefaults() {
+    const now = new Date().toISOString();
+
+    const defaultSettings = {
+      profile: {
+        fullName: '',
+        nickname: '',
+        role: 'Architecte IA & Développeur Full-Stack',
+        email: '',
+        avatarInitials: 'NM',
+        avatarColor: '#D97757',
+      },
+      appearance: {
+        theme: 'dark',
+        accentColor: '#D97757',
+        fontFamily: 'Inter',
+        editorialFont: 'Newsreader',
+        fontSize: 'medium',
+        compactMode: false,
+      },
+      assistant: {
+        globalInstructions:
+          "Tu es un assistant IA précis, structuré et efficace. Réponds en français par défaut sauf demande contraire. Lorsque tu génères du code complet, des applications React, du HTML, du SVG ou des diagrammes Mermaid, encapsule-les proprement pour qu'ils s'affichent dans le panneau d'Artéfacts.",
+        temperature: 0.7,
+        maxTokens: 4096,
+        reasoningEffort: 'Moyen',
+        defaultModel: 'ollama:llama3.2',
+        executionMode: 'Auto',
+      },
+      capabilities: {
+        artifactsEnabled: true,
+        codeExecutionEnabled: true,
+        mcpEnabled: true,
+        ragEnabled: true,
+        voiceEnabled: true,
+        webSearchEnabled: true,
+      },
+      notifications: {
+        taskCompletion: true,
+        soundEnabled: false,
+        desktopAlerts: true,
+      },
+      privacy: {
+        localOnlyMode: false,
+        storeHistoryLocally: true,
+        anonymizeLogs: false,
+      },
+      wellness: {
+        lateNightReminder: true,
+        breakIntervalMinutes: 90,
+      },
+      remote: {
+        enabled: true,
+        port: Number(process.env.CLAUDE_PORT || 3847),
+        token: crypto.randomBytes(16).toString('hex'),
+        tunnelProvider: 'none', // 'none' | 'cloudflare' | 'tailscale'
+        tunnelUrl: '',
+      },
+      codeWorkspace: {
+        activeFolder: '',
+        autoApproveReads: true,
+        requireDiffApproval: true,
+      },
+    };
+
+    const insertSetting = this.db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
+    for (const [key, val] of Object.entries(defaultSettings)) {
+      insertSetting.run(key, JSON.stringify(val));
+    }
+
+    const defaultProviders = [
+      { id: 'ollama', name: 'Ollama (Local)', type: 'ollama', base_url: 'http://127.0.0.1:11434', api_key: '', enabled: 1 },
+      { id: 'lmstudio', name: 'LM Studio (Local)', type: 'openai-compat', base_url: 'http://127.0.0.1:1234/v1', api_key: 'lm-studio', enabled: 1 },
+      { id: 'llamacpp', name: 'llama.cpp Server (Local)', type: 'openai-compat', base_url: 'http://127.0.0.1:8080/v1', api_key: '', enabled: 0 },
+      { id: 'openrouter', name: 'OpenRouter', type: 'openrouter', base_url: 'https://openrouter.ai/api/v1', api_key: '', enabled: 1 },
+      { id: 'anthropic', name: 'Anthropic', type: 'anthropic', base_url: 'https://api.anthropic.com/v1', api_key: '', enabled: 1 },
+      { id: 'openai', name: 'OpenAI', type: 'openai', base_url: 'https://api.openai.com/v1', api_key: '', enabled: 1 },
+      { id: 'gemini', name: 'Google Gemini', type: 'gemini', base_url: 'https://generativelanguage.googleapis.com/v1beta', api_key: '', enabled: 1 },
+      { id: 'groq', name: 'Groq', type: 'openai-compat', base_url: 'https://api.groq.com/openai/v1', api_key: '', enabled: 1 },
+      { id: 'mistral', name: 'Mistral AI', type: 'openai-compat', base_url: 'https://api.mistral.ai/v1', api_key: '', enabled: 1 },
+      { id: 'deepseek', name: 'DeepSeek', type: 'openai-compat', base_url: 'https://api.deepseek.com/v1', api_key: '', enabled: 1 },
+      { id: 'custom', name: 'Endpoint Personnalisé (OpenAI)', type: 'openai-compat', base_url: 'http://127.0.0.1:8000/v1', api_key: '', enabled: 0 },
+    ];
+
+    const insertProvider = this.db.prepare(
+      'INSERT OR IGNORE INTO providers (id, name, type, base_url, api_key, enabled) VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    for (const p of defaultProviders) {
+      insertProvider.run(p.id, p.name, p.type, p.base_url, p.api_key, p.enabled);
+    }
+
+    // Seed built-in Connectors
+    const defaultConnectors = [
+      {
+        id: 'filesystem',
+        name: 'Système de fichiers local',
+        category: 'Système',
+        description: 'Lecture, écriture, recherche et listing sécurisé dans les dossiers autorisés.',
+        enabled: 1,
+        status: 'connected',
+        config_json: JSON.stringify({ allowedPaths: [os.homedir()] }),
+      },
+      {
+        id: 'shell',
+        name: 'Terminal & Commandes Locales',
+        category: 'Système',
+        description: 'Exécution contrôlée de commandes PowerShell / Bash / Python / Node.js.',
+        enabled: 1,
+        status: 'connected',
+        config_json: JSON.stringify({ requireConfirmation: true }),
+      },
+      {
+        id: 'web_search',
+        name: 'Recherche Web (DuckDuckGo / API)',
+        category: 'Web & Données',
+        description: 'Recherche web instantanée et récupération de contenu de pages sans clé API obligatoire.',
+        enabled: 1,
+        status: 'connected',
+        config_json: JSON.stringify({ engine: 'duckduckgo' }),
+      },
+      {
+        id: 'http_rest',
+        name: 'Client API REST & Webhooks',
+        category: 'Intégrations',
+        description: 'Appels HTTP/REST avec authentification Bearer/API Key et déclenchement de webhooks.',
+        enabled: 1,
+        status: 'connected',
+        config_json: JSON.stringify({ timeoutMs: 15000 }),
+      },
+      {
+        id: 'clipboard',
+        name: 'Presse-papiers & Notifications OS',
+        category: 'Productivité',
+        description: 'Lire/écrire le presse-papiers et envoyer des notifications système natives.',
+        enabled: 1,
+        status: 'connected',
+        config_json: JSON.stringify({}),
+      },
+      {
+        id: 'sqlite_inspector',
+        name: 'Inspecteur SQLite Local',
+        category: 'Bases de données',
+        description: 'Exécuter des requêtes SQL en lecture seule ou écriture sur des bases SQLite locales.',
+        enabled: 0,
+        status: 'disconnected',
+        config_json: JSON.stringify({ dbPath: '' }),
+      },
+    ];
+
+    const insertConnector = this.db.prepare(
+      'INSERT OR IGNORE INTO connectors (id, name, category, description, config_json, permissions_json, enabled, status, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    for (const c of defaultConnectors) {
+      insertConnector.run(c.id, c.name, c.category, c.description, c.config_json, '{"read":true,"write":false}', c.enabled, c.status, now);
+    }
+
+    // Seed built-in Skills
+    const defaultSkills = [
+      {
+        id: 'skill-architect',
+        name: 'Architecte Full-Stack',
+        description: 'Conçoit des architectures logicielles modulaires, schémas SQLite et APIs robustes.',
+        instructions:
+          'Analyse les besoins système, propose une architecture en couches claire (Frontend, API, Données), vérifie les contraintes de sécurité et génère des diagrammes Mermaid + code complet.',
+        triggers: ['/architect', 'architecture', 'conception système'],
+        connectors: ['filesystem'],
+        enabled: 1,
+        is_builtin: 1,
+      },
+      {
+        id: 'skill-react-artifact',
+        name: 'Studio Artéfact React & Tailwind',
+        description: 'Crée des interfaces interactives React + Tailwind + Lucide compilées en direct.',
+        instructions:
+          'Génère un composant React complet et autonome dans un bloc ```tsx (ou ```jsx) utilisant Tailwind CSS et lucide-react, avec des données réalistes, des animations fluides et un design soigné.',
+        triggers: ['/ui', '/artifact', 'interface react', 'dashboard'],
+        connectors: [],
+        enabled: 1,
+        is_builtin: 1,
+      },
+      {
+        id: 'skill-code-reviewer',
+        name: 'Auditeur & Refactoring Code',
+        description: 'Inspecte un dépôt local, détecte les failles de sécurité et propose des diffs propres.',
+        instructions:
+          'Lis les fichiers du workspace actif via les outils de fichiers, identifie les bugs, goulots d’étranglement et problèmes de sécurité, puis propose des corrections précises.',
+        triggers: ['/review', 'audit code', 'refactor'],
+        connectors: ['filesystem', 'shell'],
+        enabled: 1,
+        is_builtin: 1,
+      },
+    ];
+
+    const insertSkill = this.db.prepare(
+      'INSERT OR IGNORE INTO skills (id, name, description, instructions, triggers_json, scripts_json, connectors_json, enabled, is_builtin, folder_path, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    for (const s of defaultSkills) {
+      insertSkill.run(
+        s.id,
+        s.name,
+        s.description,
+        s.instructions,
+        JSON.stringify(s.triggers),
+        '[]',
+        JSON.stringify(s.connectors),
+        s.enabled,
+        s.is_builtin,
+        '',
+        now,
+        now
+      );
+    }
+  }
+
+  // --- Settings ---
+  getSetting(key, fallback = null) {
+    const row = this.db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
+    if (!row) return fallback;
+    try {
+      return JSON.parse(row.value);
+    } catch {
+      return fallback;
+    }
+  }
+
+  getAllSettings() {
+    const rows = this.db.prepare('SELECT key, value FROM settings').all();
+    const result = {};
+    for (const r of rows) {
+      try {
+        result[r.key] = JSON.parse(r.value);
+      } catch {
+        result[r.key] = r.value;
+      }
+    }
+    return result;
+  }
+
+  setSetting(key, value) {
+    this.db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(key, JSON.stringify(value));
+  }
+
+  // --- Providers ---
+  listProviders() {
+    return this.db.prepare('SELECT * FROM providers').all().map((p) => ({
+      ...p,
+      enabled: Boolean(p.enabled),
+      config: JSON.parse(p.config_json || '{}'),
+    }));
+  }
+
+  upsertProvider(p) {
+    this.db
+      .prepare(
+        'INSERT OR REPLACE INTO providers (id, name, type, base_url, api_key, enabled, config_json) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      )
+      .run(p.id, p.name, p.type, p.base_url, p.api_key || '', p.enabled ? 1 : 0, JSON.stringify(p.config || {}));
+  }
+
+  // --- Conversations & Messages ---
+  listConversations(limit = 50) {
+    return this.db
+      .prepare('SELECT * FROM conversations ORDER BY pinned DESC, updated_at DESC LIMIT ?')
+      .all(limit)
+      .map((c) => ({ ...c, pinned: Boolean(c.pinned) }));
+  }
+
+  getConversation(id) {
+    const conv = this.db.prepare('SELECT * FROM conversations WHERE id = ?').get(id);
+    if (!conv) return null;
+    const messages = this.db
+      .prepare('SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at ASC')
+      .all(id)
+      .map((m) => ({
+        ...m,
+        tool_calls: JSON.parse(m.tool_calls_json || '[]'),
+        attachments: JSON.parse(m.attachments_json || '[]'),
+      }));
+    return { ...conv, pinned: Boolean(conv.pinned), messages };
+  }
+
+  createConversation(data) {
+    const now = new Date().toISOString();
+    const id = data.id || crypto.randomUUID();
+    this.db
+      .prepare(
+        `INSERT INTO conversations (id, title, project_id, mode, model, provider, reasoning_effort, execution_mode, icon_type, pinned, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        data.title || 'Nouvelle discussion',
+        data.project_id || null,
+        data.mode || 'chat',
+        data.model || '',
+        data.provider || '',
+        data.reasoning_effort || 'Moyen',
+        data.execution_mode || 'Auto',
+        data.icon_type || 'chat',
+        data.pinned ? 1 : 0,
+        now,
+        now
+      );
+    return this.getConversation(id);
+  }
+
+  updateConversation(id, patch) {
+    const existing = this.db.prepare('SELECT * FROM conversations WHERE id = ?').get(id);
+    if (!existing) return null;
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `UPDATE conversations SET title = ?, project_id = ?, mode = ?, model = ?, provider = ?, reasoning_effort = ?, execution_mode = ?, icon_type = ?, pinned = ?, updated_at = ? WHERE id = ?`
+      )
+      .run(
+        patch.title ?? existing.title,
+        patch.project_id !== undefined ? patch.project_id : existing.project_id,
+        patch.mode ?? existing.mode,
+        patch.model ?? existing.model,
+        patch.provider ?? existing.provider,
+        patch.reasoning_effort ?? existing.reasoning_effort,
+        patch.execution_mode ?? existing.execution_mode,
+        patch.icon_type ?? existing.icon_type,
+        patch.pinned !== undefined ? (patch.pinned ? 1 : 0) : existing.pinned,
+        now,
+        id
+      );
+    return this.getConversation(id);
+  }
+
+  deleteConversation(id) {
+    this.db.prepare('DELETE FROM messages_fts WHERE conversation_id = ?').run(id);
+    this.db.prepare('DELETE FROM conversations WHERE id = ?').run(id);
+  }
+
+  addMessage(msg) {
+    const now = new Date().toISOString();
+    const id = msg.id || crypto.randomUUID();
+    this.db
+      .prepare(
+        `INSERT INTO messages (id, conversation_id, role, content, model, provider, tokens_in, tokens_out, cost_usd, tool_calls_json, attachments_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        msg.conversation_id,
+        msg.role,
+        msg.content,
+        msg.model || '',
+        msg.provider || '',
+        msg.tokens_in || 0,
+        msg.tokens_out || 0,
+        msg.cost_usd || 0,
+        JSON.stringify(msg.tool_calls || []),
+        JSON.stringify(msg.attachments || []),
+        now
+      );
+    this.db
+      .prepare('INSERT INTO messages_fts (message_id, conversation_id, content) VALUES (?, ?, ?)')
+      .run(id, msg.conversation_id, msg.content);
+    this.db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(now, msg.conversation_id);
+    return { ...msg, id, created_at: now };
+  }
+
+  searchMessages(query) {
+    if (!query || !query.trim()) return [];
+    const safeQuery = query.trim().replace(/['"]/g, ' ');
+    try {
+      return this.db
+        .prepare(
+          `SELECT m.id as message_id, m.conversation_id, c.title as conversation_title, m.role, m.content, m.created_at
+           FROM messages_fts f
+           JOIN messages m ON m.id = f.message_id
+           JOIN conversations c ON c.id = m.conversation_id
+           WHERE messages_fts MATCH ?
+           ORDER BY m.created_at DESC LIMIT 30`
+        )
+        .all(`${safeQuery}*`);
+    } catch {
+      return this.db
+        .prepare(
+          `SELECT m.id as message_id, m.conversation_id, c.title as conversation_title, m.role, m.content, m.created_at
+           FROM messages m
+           JOIN conversations c ON c.id = m.conversation_id
+           WHERE m.content LIKE ? OR c.title LIKE ?
+           ORDER BY m.created_at DESC LIMIT 30`
+        )
+        .all(`%${query}%`, `%${query}%`);
+    }
+  }
+
+  // --- Artifacts ---
+  listArtifacts() {
+    const rows = this.db.prepare('SELECT * FROM artifacts ORDER BY updated_at DESC').all();
+    return rows.map((a) => ({
+      ...a,
+      versions: this.db
+        .prepare('SELECT * FROM artifact_versions WHERE artifact_id = ? ORDER BY version ASC')
+        .all(a.id),
+    }));
+  }
+
+  upsertArtifact(art) {
+    const now = new Date().toISOString();
+    const existing = art.id ? this.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(art.id) : null;
+    if (existing) {
+      const nextVersion = existing.current_version + 1;
+      this.db
+        .prepare('UPDATE artifacts SET title = ?, type = ?, language = ?, current_version = ?, updated_at = ? WHERE id = ?')
+        .run(art.title || existing.title, art.type || existing.type, art.language || existing.language, nextVersion, now, existing.id);
+      this.db
+        .prepare('INSERT INTO artifact_versions (id, artifact_id, version, content, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(crypto.randomUUID(), existing.id, nextVersion, art.content, now);
+      return this.getArtifact(existing.id);
+    } else {
+      const id = art.id || crypto.randomUUID();
+      this.db
+        .prepare(
+          'INSERT INTO artifacts (id, conversation_id, message_id, title, type, language, current_version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)'
+        )
+        .run(id, art.conversation_id, art.message_id || '', art.title, art.type, art.language || 'html', now, now);
+      this.db
+        .prepare('INSERT INTO artifact_versions (id, artifact_id, version, content, created_at) VALUES (?, ?, 1, ?, ?)')
+        .run(crypto.randomUUID(), id, art.content, now);
+      return this.getArtifact(id);
+    }
+  }
+
+  getArtifact(id) {
+    const a = this.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(id);
+    if (!a) return null;
+    a.versions = this.db.prepare('SELECT * FROM artifact_versions WHERE artifact_id = ? ORDER BY version ASC').all(id);
+    return a;
+  }
+
+  // --- Projects ---
+  listProjects() {
+    const projects = this.db.prepare('SELECT * FROM projects ORDER BY updated_at DESC').all();
+    return projects.map((p) => ({
+      ...p,
+      documents: this.db
+        .prepare('SELECT id, project_id, filename, file_path, mime_type, chunks_count, created_at FROM project_documents WHERE project_id = ?')
+        .all(p.id),
+    }));
+  }
+
+  saveProject(p) {
+    const now = new Date().toISOString();
+    const id = p.id || crypto.randomUUID();
+    const existing = this.db.prepare('SELECT id FROM projects WHERE id = ?').get(id);
+    if (existing) {
+      this.db
+        .prepare('UPDATE projects SET name = ?, description = ?, system_prompt = ?, default_model = ?, folder_path = ?, updated_at = ? WHERE id = ?')
+        .run(p.name, p.description || '', p.system_prompt || '', p.default_model || '', p.folder_path || '', now, id);
+    } else {
+      this.db
+        .prepare('INSERT INTO projects (id, name, description, system_prompt, default_model, folder_path, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(id, p.name, p.description || '', p.system_prompt || '', p.default_model || '', p.folder_path || '', now, now);
+    }
+    return this.listProjects().find((x) => x.id === id);
+  }
+
+  deleteProject(id) {
+    this.db.prepare('DELETE FROM projects WHERE id = ?').run(id);
+  }
+
+  // --- Usage ---
+  logUsage(entry) {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        'INSERT INTO usage_logs (id, conversation_id, model, provider, is_local, tokens_in, tokens_out, cost_usd, latency_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      )
+      .run(
+        crypto.randomUUID(),
+        entry.conversation_id || '',
+        entry.model,
+        entry.provider,
+        entry.is_local ? 1 : 0,
+        entry.tokens_in || 0,
+        entry.tokens_out || 0,
+        entry.cost_usd || 0,
+        entry.latency_ms || 0,
+        now
+      );
+  }
+
+  getUsageStats() {
+    const summary = this.db
+      .prepare(
+        `SELECT
+           COUNT(*) as total_requests,
+           COALESCE(SUM(tokens_in), 0) as total_tokens_in,
+           COALESCE(SUM(tokens_out), 0) as total_tokens_out,
+           COALESCE(SUM(cost_usd), 0) as total_cost_usd,
+           COALESCE(SUM(CASE WHEN is_local = 1 THEN tokens_in + tokens_out ELSE 0 END), 0) as local_tokens,
+           COALESCE(SUM(CASE WHEN is_local = 0 THEN tokens_in + tokens_out ELSE 0 END), 0) as api_tokens
+         FROM usage_logs`
+      )
+      .get();
+
+    const byDay = this.db
+      .prepare(
+        `SELECT substr(created_at, 1, 10) as day,
+                SUM(CASE WHEN is_local = 1 THEN tokens_in + tokens_out ELSE 0 END) as local_tokens,
+                SUM(CASE WHEN is_local = 0 THEN tokens_in + tokens_out ELSE 0 END) as api_tokens,
+                SUM(cost_usd) as cost_usd
+         FROM usage_logs
+         GROUP BY day
+         ORDER BY day DESC LIMIT 14`
+      )
+      .all();
+
+    const byProvider = this.db
+      .prepare(
+        `SELECT provider, model, COUNT(*) as requests, SUM(tokens_in + tokens_out) as tokens, SUM(cost_usd) as cost_usd
+         FROM usage_logs
+         GROUP BY provider, model
+         ORDER BY tokens DESC LIMIT 20`
+      )
+      .all();
+
+    return { summary, byDay: byDay.reverse(), byProvider };
+  }
+
+  // --- Sessions (Remote Control) ---
+  registerSession(sess) {
+    const now = new Date().toISOString();
+    const id = sess.id || crypto.randomUUID();
+    this.db
+      .prepare(
+        'INSERT OR REPLACE INTO sessions (id, device_name, device_type, ip_address, user_agent, token, active, last_seen_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)'
+      )
+      .run(id, sess.device_name, sess.device_type || 'browser', sess.ip_address || '', sess.user_agent || '', sess.token, now, now);
+    return id;
+  }
+
+  listSessions() {
+    return this.db.prepare('SELECT * FROM sessions WHERE active = 1 ORDER BY last_seen_at DESC').all();
+  }
+
+  revokeSession(id) {
+    this.db.prepare('UPDATE sessions SET active = 0 WHERE id = ?').run(id);
+  }
+}
