@@ -1,0 +1,53 @@
+{
+  "name": "openlab-desktop",
+  "version": "1.0.0",
+  "description": "OpenLab - Local Multi-AI Studio (Ollama, LM Studio, OpenRouter, MCP & Remote Control)",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "concurrently -k \"node server/index.mjs\" \"vite\" \"wait-on http://localhost:5173 && electron .\"",
+    "server": "node server/index.mjs",
+    "web": "vite build && node server/index.mjs",
+    "build": "tsc --noEmit && vite build",
+    "start": "vite build && electron .",
+    "dist": "vite build && electron-builder --win"
+  },
+  "build": {
+    "appId": "com.local.openlab",
+    "productName": "OpenLab",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*"
+    ],
+    "win": {
+      "target": "nsis"
+    }
+  },
+  "keywords": [],
+  "author": "OpenLab contributors",
+  "license": "MIT",
+  "dependencies": {
+    "highlight.js": "^11.12.0",
+    "lucide-react": "^1.84.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "concurrently": "^10.0.7",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "wait-on": "^9.5.1"
+  }
+}

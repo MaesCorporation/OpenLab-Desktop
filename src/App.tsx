@@ -1,0 +1,475 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { api } from './services/api';
+import type {
+  AIModel,
+  AppMode,
+  AppSettings,
+  Artifact,
+  Attachment,
+  CodeDiffProposal,
+  Connector,
+  Conversation,
+  MCPServer,
+  Message,
+  NavView,
+  Project,
+  ProviderConfig,
+  ScheduledTask,
+  SessionInfo,
+  Skill,
+  ToolCallRecord,
+} from './types';
+import { Sidebar } from './components/Sidebar';
+import { TopBar } from './components/TopBar';
+import { WelcomeView } from './components/WelcomeView';
+import { ChatView } from './components/ChatView';
+import { ArtifactPanel } from './components/ArtifactPanel';
+import { CodeModeView } from './components/CodeModeView';
+import { ProjectsView } from './components/ProjectsView';
+import { ArtifactsView } from './components/ArtifactsView';
+import { TasksView } from './components/TasksView';
+import { DesignView } from './components/DesignView';
+import { PluginsView } from './components/PluginsView';
+import { SearchModal } from './components/SearchModal';
+import { SettingsModal } from './components/SettingsModal';
+
+export function App() {
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [activeView, setActiveView] = useState<NavView>('chat');
+  const [mode, setMode] = useState<AppMode>('chat');
+
+  const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [providers, setProviders] = useState<ProviderConfig[]>([]);
+  const [models, setModels] = useState<AIModel[]>([]);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  const [activeArtifact, setActiveArtifact] = useState<Artifact | null>(null);
+  const [mcpServers, setMcpServers] = useState<MCPServer[]>([]);
+  const [connectors, setConnectors] = useState<Connector[]>([]);
+  const [skills, setSkills] = useState<Skill[]>([]);
+  const [tasks, setTasks] = useState<ScheduledTask[]>([]);
+  const [sessions, setSessions] = useState<SessionInfo[]>([]);
+  const [usage, setUsage] = useState<any>(null);
+  const [remoteInfo, setRemoteInfo] = useState({ ips: ['127.0.0.1'], port: 3847, token: '', tunnelUrl: '' });
+  const [pendingDiffs, setPendingDiffs] = useState<CodeDiffProposal[]>([]);
+
+  const [selectedModel, setSelectedModel] = useState('ollama:llama3.2');
+  const [reasoningEffort, setReasoningEffort] = useState<'Faible' | 'Moyen' | 'Élevé'>('Moyen');
+  const [executionMode, setExecutionMode] = useState<'Auto' | 'Demander' | 'Plan'>('Auto');
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [streamingText, setStreamingText] = useState('');
+  const [streamingTools, setStreamingTools] = useState<ToolCallRecord[]>([]);
+  const [matchedSkills, setMatchedSkills] = useState<string[]>([]);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [settingsModal, setSettingsModal] = useState<{ open: boolean; tab: string }>({ open: false, tab: 'account' });
+  const [wsConnected, setWsConnected] = useState(false);
+
+  // Simple navigation history
+  const [history, setHistory] = useState<Array<string | null>>([null]);
+  const [historyIdx, setHistoryIdx] = useState(0);
+
+  const loadBootstrap = useCallback(async () => {
+    try {
+      const data = await api.bootstrap();
+      setSettings(data.settings);
+      setProviders(data.providers || []);
+      setConversations(data.conversations || []);
+      setProjects(data.projects || []);
+      setArtifacts(data.artifacts || []);
+      setMcpServers(data.mcpServers || []);
+      setConnectors(data.connectors || []);
+      setSkills(data.skills || []);
+      setTasks(data.tasks || []);
+      setSessions(data.sessions || []);
+      setUsage(data.usage);
+      setRemoteInfo(data.remoteInfo || { ips: ['127.0.0.1'], port: 3847, token: '', tunnelUrl: '' });
+      if (data.settings?.assistant?.defaultModel) {
+        setSelectedModel(data.settings.assistant.defaultModel);
+      }
+      if (data.settings?.assistant?.reasoningEffort) {
+        setReasoningEffort(data.settings.assistant.reasoningEffort);
+      }
+    } catch (e) {
+      console.error('Bootstrap failed:', e);
+    }
+  }, []);
+
+  const loadModels = useCallback(async () => {
+    try {
+      const res = await api.getModels();
+      setModels(res.models || []);
+      if (res.models?.length > 0) {
+        setSelectedModel((prev) =>
+          res.models.some((m: AIModel) => m.fullId === prev) ? prev : res.models[0].fullId
+        );
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    loadBootstrap();
+    loadModels();
+  }, [loadBootstrap, loadModels]);
+
+  // WebSocket Real-time Sync
+  useEffect(() => {
+    const ws = api.connectWebSocket((msg) => {
+      if (msg.type === 'conversations_updated') {
+        api.listConversations().then((r) => setConversations(r.conversations));
+      } else if (msg.type === 'mcp_updated') {
+        setMcpServers(msg.servers);
+      } else if (msg.type === 'sessions_updated') {
+        setSessions(msg.sessions);
+      } else if (msg.type === 'code_diff_proposed') {
+        setPendingDiffs((prev) => [...prev, msg.proposal]);
+      } else if (msg.type === 'code_diff_resolved') {
+        setPendingDiffs((prev) => prev.map((d) => (d.id === msg.id ? { ...d, status: msg.status } : d)));
+      }
+    });
+    ws.onopen = () => setWsConnected(true);
+    ws.onclose = () => setWsConnected(false);
+    return () => ws.close();
+  }, []);
+
+  // Ctrl+K shortcut for search
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const openConversation = async (id: string | null, pushHistory = true) => {
+    setActiveView('chat');
+    setActiveConvId(id);
+    if (!id) {
+      setMessages([]);
+    } else {
+      const res = await api.getConversation(id);
+      setMessages(res.conversation.messages || []);
+      if (res.conversation.mode) setMode(res.conversation.mode);
+      if (res.conversation.project_id !== undefined) setSelectedProjectId(res.conversation.project_id);
+    }
+    if (pushHistory) {
+      const nextHist = history.slice(0, historyIdx + 1);
+      nextHist.push(id);
+      setHistory(nextHist);
+      setHistoryIdx(nextHist.length - 1);
+    }
+  };
+
+  const handleSend = async (text: string, attachments: Attachment[], explicitSkillIds: string[]) => {
+    setActiveView('chat');
+    setIsStreaming(true);
+    setStreamingText('');
+    setStreamingTools([]);
+    setMatchedSkills([]);
+
+    const optimisticUser: Message = {
+      id: `temp_${Date.now()}`,
+      conversation_id: activeConvId || '',
+      role: 'user',
+      content: text,
+      attachments,
+      created_at: new Date().toISOString(),
+    };
+    setMessages((prev) => [...prev, optimisticUser]);
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    let createdConvId = activeConvId;
+
+    try {
+      await api.streamChat(
+        {
+          conversationId: activeConvId,
+          content: text,
+          model: selectedModel,
+          reasoningEffort,
+          executionMode,
+          projectId: selectedProjectId,
+          mode,
+          explicitSkillIds,
+          attachments,
+        },
+        (ev) => {
+          if (ev.type === 'init') {
+            createdConvId = ev.conversationId;
+            if (!activeConvId) setActiveConvId(ev.conversationId);
+            if (ev.matchedSkills) setMatchedSkills(ev.matchedSkills);
+          } else if (ev.type === 'delta') {
+            setStreamingText((prev) => prev + ev.content);
+          } else if (ev.type === 'tool_start') {
+            setStreamingTools((prev) => [...prev, { id: ev.id, name: ev.name, args: ev.args, output: '' }]);
+          } else if (ev.type === 'tool_result') {
+            setStreamingTools((prev) =>
+              prev.map((t) => (t.id === ev.id ? { ...t, output: ev.output, isError: ev.isError } : t))
+            );
+          } else if (ev.type === 'done') {
+            setMessages((prev) => [...prev, ev.message]);
+            if (ev.artifacts?.length > 0) {
+              setArtifacts((prev) => [...ev.artifacts, ...prev]);
+              setActiveArtifact(ev.artifacts[0]);
+            }
+            api.listConversations().then((r) => setConversations(r.conversations));
+            api.getUsage().then(setUsage);
+          } else if (ev.type === 'error') {
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: `err_${Date.now()}`,
+                conversation_id: createdConvId || '',
+                role: 'assistant',
+                content: `⚠️ **Erreur :** ${ev.error}`,
+                created_at: new Date().toISOString(),
+              },
+            ]);
+          }
+        },
+        controller.signal
+      );
+    } catch (err: any) {
+      if (err.name !== 'AbortError') {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `err_${Date.now()}`,
+            conversation_id: createdConvId || '',
+            role: 'assistant',
+            content: `⚠️ **Erreur de connexion :** ${err.message}`,
+            created_at: new Date().toISOString(),
+          },
+        ]);
+      }
+    } finally {
+      setIsStreaming(false);
+      setStreamingText('');
+      setStreamingTools([]);
+    }
+  };
+
+  const handleUpdateSetting = async <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
+    if (!settings) return;
+    setSettings({ ...settings, [key]: value });
+    await api.saveSetting(key, value);
+  };
+
+  const activeConv = conversations.find((c) => c.id === activeConvId);
+
+  return (
+    <div className="h-screen w-screen flex bg-[#191919] text-[#ececec] overflow-hidden">
+      {/* Left Collapsible Sidebar */}
+      <Sidebar
+        open={sidebarOpen}
+        activeView={activeView}
+        onSelectView={(v) => setActiveView(v)}
+        conversations={conversations}
+        activeConversationId={activeConvId}
+        onSelectConversation={(id) => openConversation(id)}
+        onNewChat={() => openConversation(null)}
+        onDeleteConversation={async (id) => {
+          await api.deleteConversation(id);
+          setConversations((prev) => prev.filter((c) => c.id !== id));
+          if (activeConvId === id) openConversation(null, false);
+        }}
+        onOpenSearch={() => setSearchOpen(true)}
+        onOpenSettings={(tab = 'account') => setSettingsModal({ open: true, tab })}
+        profile={
+          settings?.profile || {
+            fullName: '',
+            nickname: '',
+            role: 'Architecte IA',
+            email: '',
+            avatarInitials: 'NM',
+            avatarColor: '#D97757',
+          }
+        }
+      />
+
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col min-w-0 h-full">
+        <TopBar
+          sidebarOpen={sidebarOpen}
+          onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
+          canGoBack={historyIdx > 0}
+          canGoForward={historyIdx < history.length - 1}
+          onBack={() => {
+            if (historyIdx > 0) {
+              const idx = historyIdx - 1;
+              setHistoryIdx(idx);
+              openConversation(history[idx], false);
+            }
+          }}
+          onForward={() => {
+            if (historyIdx < history.length - 1) {
+              const idx = historyIdx + 1;
+              setHistoryIdx(idx);
+              openConversation(history[idx], false);
+            }
+          }}
+          mode={mode}
+          onChangeMode={setMode}
+          activeTitle={activeView === 'chat' ? activeConv?.title : undefined}
+          isConnected={wsConnected}
+          onOpenSettings={(tab = 'account') => setSettingsModal({ open: true, tab })}
+        />
+
+        <div className="flex-1 flex min-h-0 overflow-hidden">
+          {/* Code Mode Explorer Sidebar */}
+          {activeView === 'chat' && mode === 'code' && (
+            <CodeModeView
+              activeFolder={settings?.codeWorkspace?.activeFolder || ''}
+              onChangeFolder={(folder) =>
+                settings && handleUpdateSetting('codeWorkspace', { ...settings.codeWorkspace, activeFolder: folder })
+              }
+              pendingDiffs={pendingDiffs}
+              onResolveDiff={async (id, approved) => {
+                if (approved) await api.approveDiff(id);
+                else await api.rejectDiff(id);
+              }}
+            />
+          )}
+
+          {/* Active View */}
+          {activeView === 'chat' && (
+            messages.length === 0 && !isStreaming ? (
+              <WelcomeView
+                nickname={settings?.profile?.nickname || ''}
+                onSend={handleSend}
+                isStreaming={isStreaming}
+                models={models}
+                selectedModel={selectedModel}
+                onSelectModel={setSelectedModel}
+                reasoningEffort={reasoningEffort}
+                onChangeEffort={setReasoningEffort}
+                executionMode={executionMode}
+                onChangeExecutionMode={setExecutionMode}
+                projects={projects}
+                selectedProjectId={selectedProjectId}
+                onSelectProject={setSelectedProjectId}
+                skills={skills}
+              />
+            ) : (
+              <ChatView
+                messages={messages}
+                streamingText={streamingText}
+                streamingTools={streamingTools}
+                matchedSkills={matchedSkills}
+                isStreaming={isStreaming}
+                onStop={() => abortRef.current?.abort()}
+                onSend={handleSend}
+                artifacts={artifacts}
+                onOpenArtifact={(art) => setActiveArtifact(art)}
+                models={models}
+                selectedModel={selectedModel}
+                onSelectModel={setSelectedModel}
+                reasoningEffort={reasoningEffort}
+                onChangeEffort={setReasoningEffort}
+                executionMode={executionMode}
+                onChangeExecutionMode={setExecutionMode}
+                projects={projects}
+                selectedProjectId={selectedProjectId}
+                onSelectProject={setSelectedProjectId}
+                skills={skills}
+              />
+            )
+          )}
+
+          {activeView === 'projects' && (
+            <ProjectsView
+              projects={projects}
+              models={models}
+              onRefresh={setProjects}
+              onStartProjectChat={(pid) => {
+                setSelectedProjectId(pid);
+                openConversation(null);
+              }}
+            />
+          )}
+
+          {activeView === 'artifacts' && (
+            <ArtifactsView
+              artifacts={artifacts}
+              onOpenArtifact={(art) => {
+                setActiveArtifact(art);
+              }}
+            />
+          )}
+
+          {activeView === 'tasks' && (
+            <TasksView tasks={tasks} projects={projects} models={models} onRefresh={setTasks} />
+          )}
+
+          {activeView === 'design' && (
+            <DesignView
+              onUsePrompt={(prompt) => {
+                openConversation(null);
+                setTimeout(() => handleSend(prompt, [], []), 50);
+              }}
+            />
+          )}
+
+          {activeView === 'plugins' && (
+            <PluginsView
+              mcpServers={mcpServers}
+              connectors={connectors}
+              skills={skills}
+              onUpdateMCP={setMcpServers}
+              onUpdateConnectors={setConnectors}
+              onUpdateSkills={setSkills}
+            />
+          )}
+
+          {/* Right Artifact Panel */}
+          {activeArtifact && (
+            <ArtifactPanel artifact={activeArtifact} onClose={() => setActiveArtifact(null)} />
+          )}
+        </div>
+      </div>
+
+      {/* Instant Search Modal */}
+      <SearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onSelectConversation={(id) => openConversation(id)}
+      />
+
+      {/* 2-Column Settings Modal */}
+      {settings && (
+        <SettingsModal
+          open={settingsModal.open}
+          initialTab={settingsModal.tab}
+          onClose={() => setSettingsModal({ ...settingsModal, open: false })}
+          settings={settings}
+          onUpdateSetting={handleUpdateSetting}
+          providers={providers}
+          onUpdateProviders={(p) => {
+            setProviders(p);
+            loadModels();
+          }}
+          sessions={sessions}
+          onUpdateSessions={setSessions}
+          usage={usage}
+          remoteInfo={remoteInfo}
+          onOpenPluginsView={() => setActiveView('plugins')}
+        />
+      )}
+    </div>
+  );
+}
+
+export default App;
