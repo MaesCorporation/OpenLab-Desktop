@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Eye, Code2, Copy, Check, Download, Layers, AlertTriangle, GitCompare, Wand2 } from 'lucide-react';
+import { X, Eye, Code2, Copy, Check, Download, Layers, AlertTriangle, GitCompare, Wand2, ExternalLink } from 'lucide-react';
 import type { Artifact } from '../types';
 
 interface ArtifactPanelProps {
@@ -153,6 +153,16 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({ artifact, onClose,
           <button onClick={handleCopy} aria-label="Copier le code" title="Copier le code" className={iconBtn}>
             {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
           </button>
+          {(window as any).electronAPI?.openArtifactWindow && (
+            <button
+              onClick={() => (window as any).electronAPI.openArtifactWindow(artifact.type, code, artifact.title)}
+              aria-label="Ouvrir dans une fenêtre séparée"
+              title="Ouvrir dans une fenêtre séparée"
+              className={iconBtn}
+            >
+              <ExternalLink className="w-4 h-4" />
+            </button>
+          )}
           <button onClick={handleDownload} aria-label="Télécharger" title="Télécharger" className={iconBtn}>
             <Download className="w-4 h-4" />
           </button>

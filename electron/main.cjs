@@ -11,6 +11,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { resolveDataDir } = require('./data-dir.cjs');
+const desktop = require('./desktop.cjs');
 
 /** Product identity: openlab.config.json is the single source of truth. */
 const APP = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'openlab.config.json'), 'utf-8'));
@@ -212,7 +213,19 @@ function createWindow() {
     },
   });
 
-  mainWindow.once('ready-to-show', () => mainWindow?.show());
+  // Launched at login with "start hidden": stay in the tray.
+  const startHidden = process.argv.includes('--hidden');
+  mainWindow.once('ready-to-show', () => {
+    if (!startHidden) mainWindow?.show();
+  });
+
+  // Closing the window keeps OpenLab in the tray (scheduled tasks keep running).
+  mainWindow.on('close', (event) => {
+    if (!quitting && desktop.readDesktopSettings().minimizeToTray) {
+      event.preventDefault();
+      mainWindow.hide();
+    }
+  });
 
   // Never navigate away from the app; external https links open in the system browser.
   mainWindow.webContents.on('will-navigate', (event, url) => {
@@ -262,6 +275,29 @@ if (!gotLock) {
       return;
     }
     createWindow();
+    const showWindow = () => {
+      if (!mainWindow) createWindow();
+      mainWindow.show();
+      mainWindow.focus();
+    };
+    try {
+      desktop.createTray({
+        appName: APP.name,
+        showWindow,
+        getSettings: desktop.readDesktopSettings,
+        onToggleLaunch: async (enabled) => {
+          const s = { ...desktop.readDesktopSettings(), launchAtLogin: enabled };
+          desktop.writeDesktopSettings(s);
+          desktop.applyLaunchAtLogin(enabled, { appName: APP.name, startHidden: s.startHidden });
+        },
+      });
+    } catch (err) {
+      console.error('[OpenLab] Zone de notification indisponible :', err.message);
+    }
+    desktop.setupAutoUpdates({
+      enabled: desktop.readDesktopSettings().autoUpdate,
+      notify: (state) => mainWindow?.webContents.send('desktop:update-status', state),
+    });
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0 && backendPort) createWindow();
     });
@@ -282,6 +318,8 @@ app.on('before-quit', () => {
 });
 
 app.on('window-all-closed', () => {
+  // With "minimize to tray" the window is only hidden, so this fires on real closes.
+  if (desktop.readDesktopSettings().minimizeToTray && !quitting) return;
   if (process.platform !== 'darwin') app.quit();
 });
 
@@ -301,6 +339,34 @@ ipcMain.on('window:close', (event) => {
   if (isTrustedSender(event)) mainWindow?.close();
 });
 ipcMain.handle('window:isMaximized', (event) => (isTrustedSender(event) ? mainWindow?.isMaximized() ?? false : false));
+// Desktop settings (tray, launch at login, updates): stored by the main process.
+ipcMain.handle('desktop:get-settings', (event) => (isTrustedSender(event) ? desktop.readDesktopSettings() : null));
+ipcMain.handle('desktop:set-settings', (event, patch) => {
+  if (!isTrustedSender(event)) return null;
+  const prev = desktop.readDesktopSettings();
+  const next = { ...prev, ...desktop.sanitizeDesktopPatch(patch) };
+  desktop.writeDesktopSettings(next);
+  if (next.launchAtLogin !== prev.launchAtLogin || next.startHidden !== prev.startHidden) {
+    desktop.applyLaunchAtLogin(next.launchAtLogin, { appName: APP.name, startHidden: next.startHidden });
+  }
+  if (next.autoUpdate && !prev.autoUpdate) {
+    desktop.setupAutoUpdates({ enabled: true, notify: (state) => mainWindow?.webContents.send('desktop:update-status', state) });
+  }
+  return next;
+});
+ipcMain.handle('desktop:update-status', (event) => (isTrustedSender(event) ? desktop.getUpdaterState() : null));
+ipcMain.handle('desktop:install-update', (event) => (isTrustedSender(event) ? desktop.installUpdateNow() : false));
+ipcMain.handle('desktop:app-version', (event) => (isTrustedSender(event) ? app.getVersion() : ''));
+ipcMain.handle('artifact:open-window', (event, payload) => {
+  if (!isTrustedSender(event) || !payload || typeof payload !== 'object') return false;
+  return desktop.openArtifactWindow({ origin: appOriginForArtifacts(), kind: payload.kind, code: payload.code, title: payload.title });
+});
+
+/** Artifact windows load /artifact-frame from the backend (also in dev, where the UI is on Vite). */
+function appOriginForArtifacts() {
+  return `http://127.0.0.1:${backendPort}`;
+}
+
 ipcMain.on('app:relaunch', (event) => {
   if (!isTrustedSender(event)) return;
   app.relaunch();

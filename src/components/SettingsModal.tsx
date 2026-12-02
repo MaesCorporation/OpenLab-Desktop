@@ -27,6 +27,7 @@ import { BackupsPanel } from './BackupsPanel';
 import { AccountSecurityPanel } from './AccountSecurityPanel';
 import { UsageSettingsPanel } from './UsageSettingsPanel';
 import { RagSettings } from './RagSettings';
+import { DesktopSettingsPanel } from './DesktopSettingsPanel';
 
 interface SettingsModalProps {
   open: boolean;
@@ -464,11 +465,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             {activeTab === 'desktop' && (
               <div className="space-y-4">
-                <div className="p-5 rounded-2xl bg-[#262626] border border-[#333333] space-y-2 text-xs text-[#a1a1aa]">
-                  <div className="text-sm font-medium text-[#ececec]">OpenLab Desktop</div>
-                  <p>Base de données : SQLite embarquée (node:sqlite), sur cet ordinateur uniquement.</p>
-                  <p>Serveur local : 127.0.0.1:{remoteInfo.port}</p>
-                </div>
+                <DesktopSettingsPanel />
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Données : SQLite sur cet ordinateur uniquement · serveur local 127.0.0.1:{remoteInfo.port}
+                </p>
                 <BackupsPanel />
               </div>
             )}
