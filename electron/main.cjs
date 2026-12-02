@@ -10,15 +10,23 @@ const {
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const { resolveDataDir } = require('./data-dir.cjs');
+
+/** Product identity: openlab.config.json is the single source of truth. */
+const APP = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'openlab.config.json'), 'utf-8'));
 
 const isDev = !app.isPackaged;
 
+// Same userData folder name in dev and packaged builds (appData/OpenLab).
+app.setName(APP.name);
+
 // Isolated profile for tests and development (never touches the user's real data).
-if (process.env.OPENLAB_USER_DATA_DIR) {
-  app.setPath('userData', path.resolve(process.env.OPENLAB_USER_DATA_DIR));
+const isolatedProfile = Boolean(process.env[`${APP.envPrefix}USER_DATA_DIR`]);
+if (isolatedProfile) {
+  app.setPath('userData', path.resolve(process.env[`${APP.envPrefix}USER_DATA_DIR`]));
 }
 const DEV_URL = 'http://localhost:5173';
-const PREFERRED_PORT = 3847;
+const PREFERRED_PORT = APP.defaultPort;
 
 /** Random secret shared only with our own window (via IPC) and the backend (via its message port). */
 const appSecret = crypto.randomBytes(32).toString('base64url');
@@ -28,9 +36,30 @@ let backend = null;
 let backendPort = null;
 let quitting = false;
 
+/** Notices shown once in the UI (data import…). */
+const startupNotices = [];
+
 function getDataDir() {
-  // Renamed to `openlab` (with migration of older folders) in the packaging phase.
-  return path.join(app.getPath('userData'), 'claude-local-data');
+  const res = resolveDataDir(APP, {
+    userData: app.getPath('userData'),
+    appData: app.getPath('appData'),
+    allowImport: !isolatedProfile,
+  });
+  if (res.importedFrom) {
+    startupNotices.push({
+      id: 'data-imported',
+      level: 'info',
+      message: `Vos données ont été importées depuis ${res.importedFrom}. Le dossier d'origine n'a pas été modifié.`,
+    });
+    if (res.otherLegacyDirs.length) {
+      startupNotices.push({
+        id: 'data-other-legacy',
+        level: 'info',
+        message: `D'autres dossiers d'anciennes versions existent et n'ont pas été importés : ${res.otherLegacyDirs.join(', ')}.`,
+      });
+    }
+  }
+  return res.dataDir;
 }
 
 /**
@@ -91,7 +120,7 @@ async function startBackend() {
   return new Promise((resolve, reject) => {
 
     backend = utilityProcess.fork(path.join(__dirname, '../server/main.mjs'), [], {
-      serviceName: 'OpenLab Backend',
+      serviceName: `${APP.name} Backend`,
       stdio: 'inherit',
     });
 
@@ -130,6 +159,7 @@ async function startBackend() {
         appSecret,
         dataKeyHex: hex,
         keyProtection: protection,
+        startupNotices,
         allowedDevOrigins: isDev ? [DEV_URL] : [],
       },
     });
@@ -169,7 +199,7 @@ function createWindow() {
     frame: isMac,
     titleBarStyle: isMac ? 'hiddenInset' : undefined,
     backgroundColor: '#171717',
-    title: 'OpenLab',
+    title: APP.name,
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -271,6 +301,11 @@ ipcMain.on('window:close', (event) => {
   if (isTrustedSender(event)) mainWindow?.close();
 });
 ipcMain.handle('window:isMaximized', (event) => (isTrustedSender(event) ? mainWindow?.isMaximized() ?? false : false));
+ipcMain.on('app:relaunch', (event) => {
+  if (!isTrustedSender(event)) return;
+  app.relaunch();
+  app.quit();
+});
 ipcMain.handle('dialog:selectFolder', async (event) => {
   if (!isTrustedSender(event)) return null;
   const res = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] });

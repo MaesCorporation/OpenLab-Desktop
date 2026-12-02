@@ -171,6 +171,12 @@ export const api = {
       body: JSON.stringify({ action, provider }),
     }),
 
+  // Backups (desktop only)
+  listBackups: () => request<{ backups: any[] }>('/api/backups'),
+  createBackup: () => request<{ backups: any[] }>('/api/backups', { method: 'POST' }),
+  restoreBackup: (name: string) =>
+    request<{ scheduled: string; restartRequired: boolean }>('/api/backups/restore', { method: 'POST', body: JSON.stringify({ name }) }),
+
   // Tool approvals
   listApprovals: () => request<{ approvals: any[] }>('/api/tools/approvals'),
   resolveApproval: (id: string, decision: 'allow' | 'always' | 'deny') =>

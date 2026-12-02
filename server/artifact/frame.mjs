@@ -1,0 +1,118 @@
+// Artifact rendering frame, served at /artifact-frame.
+//
+// The app embeds it as <iframe src="/artifact-frame" sandbox="allow-scripts">
+// (no allow-same-origin → opaque origin: no cookies, no storage, no access to
+// the parent or the preload). The artifact code arrives by postMessage and is
+// written into this document, which keeps this response's CSP:
+//   - scripts only from /vendor (+ inline/eval, needed by Babel and Tailwind),
+//   - connect-src 'none': no fetch/XHR/WebSocket at all (API, Internet),
+//   - no forms, no plugins, no nested frames.
+// Libraries are the pinned, hash-checked files of vendor.lock.json.
+
+/** CSP for the frame. `origin` is this server's origin as seen by the client. */
+export function artifactFrameCsp(origin) {
+  const vendor = `${origin}/vendor/`;
+  return [
+    "default-src 'none'",
+    `script-src ${vendor} 'unsafe-inline' 'unsafe-eval'`,
+    `style-src ${vendor} 'unsafe-inline'`,
+    `img-src ${vendor} data: blob:`,
+    'font-src data:',
+    'media-src data: blob:',
+    "connect-src 'none'",
+    "frame-src 'none'",
+    "worker-src 'none'",
+    "form-action 'none'",
+    "base-uri 'none'",
+    "frame-ancestors 'self'",
+  ].join('; ');
+}
+
+/** Bootstrap page: waits for the parent's code, then renders it. */
+export function artifactFrameHtml(origin) {
+  const v = (f) => `${origin}/vendor/${f}`;
+  // The runtime below is serialized into the page; keep it self-contained.
+  return `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Artifact</title></head>
+<body><script>
+(function () {
+  var V = ${JSON.stringify({
+    react: v('react.production.min.js'),
+    reactDom: v('react-dom.production.min.js'),
+    babel: v('babel.min.js'),
+    tailwind: v('tailwindcss-browser.js'),
+    lucide: v('lucide.min.js'),
+    mermaid: v('mermaid.min.js'),
+  })};
+  function report(type, payload) {
+    try { parent.postMessage(Object.assign({ source: 'openlab-artifact', type: type }, payload || {}), '*'); } catch (e) {}
+  }
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  var errorHook = '<script>window.addEventListener("error",function(e){parent.postMessage({source:"openlab-artifact",type:"error",message:String(e.message||e.error||"Erreur"),line:e.lineno||0},"*")});' +
+    'window.addEventListener("unhandledrejection",function(e){parent.postMessage({source:"openlab-artifact",type:"error",message:String(e.reason&&e.reason.message||e.reason)},"*")});<\\/script>';
+  var base = '<style>html,body{margin:0;min-height:100%;background:#fff;color:#111;font-family:system-ui,sans-serif}</style>';
+
+  // lucide-react compatible components built from the vanilla Lucide icon data.
+  var lucideShim = '<script>(function(){var R=window.React,L=window.lucide||{},I=L.icons||{};var M={};' +
+    'function mk(name,node){var C=function(p){p=p||{};var size=p.size||24;var a={xmlns:"http://www.w3.org/2000/svg",width:size,height:size,viewBox:"0 0 24 24",fill:"none",stroke:p.color||"currentColor",strokeWidth:p.strokeWidth||2,strokeLinecap:"round",strokeLinejoin:"round",className:p.className,style:p.style,onClick:p.onClick};' +
+    'return R.createElement.apply(null,["svg",a].concat((node||[]).map(function(c,i){var at=Object.assign({key:i},c[1]);return R.createElement(c[0],at)})))};C.displayName=name;return C}' +
+    'Object.keys(I).forEach(function(k){M[k]=mk(k,I[k]);M[k+"Icon"]=M[k]});window.LucideReact=new Proxy(M,{get:function(t,k){return t[k]||mk(String(k),[])}})})();<\\/script>';
+
+  function scriptTag(src) { return '<script src="' + src + '"><\\/script>'; }
+
+  function build(kind, code) {
+    if (kind === 'svg') return '<!DOCTYPE html><html><head><meta charset="utf-8">' + base + errorHook + '</head><body style="display:flex;align-items:center;justify-content:center;min-height:100vh">' + code + '</body></html>';
+    if (kind === 'mermaid') {
+      return '<!DOCTYPE html><html><head><meta charset="utf-8">' + base + errorHook + scriptTag(V.mermaid) + '</head><body style="padding:16px"><pre class="mermaid">' + esc(code) +
+        '</pre><script>mermaid.initialize({startOnLoad:false,securityLevel:"strict"});mermaid.run().catch(function(e){parent.postMessage({source:"openlab-artifact",type:"error",message:String(e&&e.message||e)},"*")});<\\/script></body></html>';
+    }
+    if (kind === 'react') {
+      var cleaned = String(code)
+        .replace(/^\\s*import\\s+[^;]*?from\\s+['"]lucide-react['"];?/gm, function (m) {
+          var names = (m.match(/\\{([^}]*)\\}/) || [, ''])[1];
+          return names ? 'const {' + names.replace(/\\bas\\b/g, ':') + '} = window.LucideReact;' : '';
+        })
+        .replace(/^\\s*import\\s+.*?from\\s+['"][^'"]+['"];?\\s*$/gm, '')
+        .replace(/^\\s*import\\s+['"][^'"]+['"];?\\s*$/gm, '')
+        .replace(/export\\s+default\\s+function\\s+([A-Za-z0-9_]+)/, 'function $1')
+        .replace(/export\\s+default\\s+/g, 'const __DefaultExport__ = ')
+        .replace(/^export\\s+/gm, '');
+      var nameMatch = String(code).match(/export\\s+default\\s+function\\s+([A-Za-z0-9_]+)/);
+      var target = nameMatch ? nameMatch[1] : '(typeof __DefaultExport__ !== "undefined" ? __DefaultExport__ : (typeof App !== "undefined" ? App : null))';
+      var full = 'const { useState, useEffect, useMemo, useRef, useCallback, useReducer, useContext, createContext, Fragment } = React;\\n' +
+        cleaned +
+        '\\nconst __Target = ' + target + ';\\nif (!__Target) throw new Error("Aucun composant exporté (export default) trouvé.");\\n' +
+        'ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(__Target));';
+      // Source travels as JSON (never parsed as HTML), compiled explicitly with Babel.
+      return '<!DOCTYPE html><html><head><meta charset="utf-8">' + base + errorHook +
+        scriptTag(V.react) + scriptTag(V.reactDom) + scriptTag(V.lucide) + lucideShim + scriptTag(V.tailwind) + scriptTag(V.babel) +
+        '</head><body><div id="root"></div>' +
+        '<script type="application/json" id="ol-src">' + JSON.stringify(full).replace(/</g, '\\\\u003c') + '<\\/script>' +
+        '<script>try{var s=JSON.parse(document.getElementById("ol-src").textContent);' +
+        'var out=Babel.transform(s,{filename:"artifact.tsx",presets:[["typescript",{isTSX:true,allExtensions:true}],"react"]}).code;(0,eval)(out);}' +
+        'catch(e){parent.postMessage({source:"openlab-artifact",type:"error",message:String(e&&e.message||e)},"*")}<\\/script>' +
+        '</body></html>';
+    }
+    // html
+    var doc = String(code);
+    if (/<html[\\s>]/i.test(doc)) {
+      return doc.replace(/<head([^>]*)>/i, '<head$1>' + errorHook + scriptTag(V.tailwind));
+    }
+    return '<!DOCTYPE html><html><head><meta charset="utf-8">' + base + errorHook + scriptTag(V.tailwind) + '</head><body>' + doc + '</body></html>';
+  }
+
+  var rendered = false;
+  window.addEventListener('message', function (e) {
+    if (e.source !== parent || rendered) return;
+    var d = e.data || {};
+    if (d.type !== 'openlab:render' || typeof d.code !== 'string') return;
+    rendered = true;
+    var html = build(d.kind, d.code);
+    document.open();
+    document.write(html);
+    document.close();
+  });
+  report('ready');
+})();
+</script></body></html>`;
+}

@@ -1,0 +1,218 @@
+// End-to-end checks against the PACKAGED binary (not the dev mode).
+// Drives the real window through the Chrome DevTools Protocol.
+//
+//   npm run dist:dir && npm run test:e2e
+//   OPENLAB_E2E_BINARY=/path/to/OpenLab npm run test:e2e
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import net from 'node:net';
+import path from 'node:path';
+import { spawn, execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import WebSocket from 'ws';
+import { startMock } from './mock-openai.mjs';
+
+const require = createRequire(import.meta.url);
+const root = path.resolve(__dirname, '..', '..');
+const APP = require('../../openlab.config.json');
+
+function findBinary() {
+  if (process.env.OPENLAB_E2E_BINARY) return process.env.OPENLAB_E2E_BINARY;
+  const candidates = {
+    win32: [path.join(root, 'release', 'win-unpacked', `${APP.name}.exe`)],
+    darwin: [
+      path.join(root, 'release', 'mac-arm64', `${APP.name}.app`, 'Contents', 'MacOS', APP.name),
+      path.join(root, 'release', 'mac', `${APP.name}.app`, 'Contents', 'MacOS', APP.name),
+    ],
+    linux: [path.join(root, 'release', 'linux-unpacked', APP.id)],
+  }[process.platform] || [];
+  return candidates.find((c) => fs.existsSync(c)) || null;
+}
+
+const binary = findBinary();
+const freePort = () =>
+  new Promise((resolve) => {
+    const s = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port } = s.address();
+      s.close(() => resolve(port));
+    });
+  });
+
+let proc;
+let cdp;
+let mock;
+let profile;
+let msgId = 0;
+const pending = new Map();
+
+async function evaluate(expression) {
+  const id = ++msgId;
+  cdp.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }));
+  const msg = await new Promise((resolve) => pending.set(id, resolve));
+  if (msg.result?.exceptionDetails) throw new Error(msg.result.exceptionDetails.exception?.description || msg.result.exceptionDetails.text);
+  return msg.result?.result?.value;
+}
+
+async function waitFor(fn, { timeout = 30_000, interval = 250 } = {}) {
+  const end = Date.now() + timeout;
+  for (;;) {
+    const v = await fn().catch(() => null);
+    if (v) return v;
+    if (Date.now() > end) throw new Error('timeout');
+    await new Promise((r) => setTimeout(r, interval));
+  }
+}
+
+const suite = binary ? describe : describe.skip;
+
+suite(`packaged binary (${binary || 'not built'})`, () => {
+  beforeAll(async () => {
+    mock = await startMock(0);
+    profile = fs.mkdtempSync(path.join(os.tmpdir(), 'openlab-e2e-'));
+    const debugPort = await freePort();
+    proc = spawn(binary, [`--remote-debugging-port=${debugPort}`], {
+      env: { ...process.env, [`${APP.envPrefix}USER_DATA_DIR`]: profile, ELECTRON_ENABLE_LOGGING: '0' },
+      stdio: 'ignore',
+    });
+    const target = await waitFor(async () => {
+      const list = await (await fetch(`http://127.0.0.1:${debugPort}/json`)).json();
+      return list.find((t) => t.type === 'page' && t.url.startsWith('http://127.0.0.1:'));
+    });
+    cdp = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((r) => cdp.on('open', r));
+    cdp.on('message', (raw) => {
+      const m = JSON.parse(raw);
+      if (pending.has(m.id)) {
+        pending.get(m.id)(m);
+        pending.delete(m.id);
+      }
+    });
+    await waitFor(() => evaluate("document.readyState === 'complete' && !!document.querySelector('textarea')"));
+  });
+
+  afterAll(async () => {
+    try {
+      cdp?.close();
+    } catch {
+      // ignore
+    }
+    if (proc?.pid) {
+      if (process.platform === 'win32') {
+        try {
+          execFileSync('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { stdio: 'ignore' });
+        } catch {
+          // already gone
+        }
+      } else {
+        proc.kill('SIGKILL');
+      }
+    }
+    await mock?.close();
+    await new Promise((r) => setTimeout(r, 1000));
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+  });
+
+  it('E1 — the renderer has no Node.js and only the minimal bridge', async () => {
+    const r = await evaluate(`({
+      require: typeof require, process: typeof process, module: typeof module, buffer: typeof Buffer,
+      bridge: Object.keys(window.electronAPI || {}).sort(),
+      origin: location.origin,
+    })`);
+    expect(r.require).toBe('undefined');
+    expect(r.process).toBe('undefined');
+    expect(r.module).toBe('undefined');
+    expect(r.buffer).toBe('undefined');
+    expect(r.bridge).toEqual(['close', 'getAppSecret', 'isMaximized', 'maximize', 'minimize', 'platform', 'relaunch', 'selectFolder']);
+    expect(r.origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+  });
+
+  it('E4 — the UI is served with its CSP and inline scripts do not run', async () => {
+    const r = await evaluate(`(async () => {
+      const csp = (await fetch('/')).headers.get('content-security-policy');
+      const s = document.createElement('script');
+      s.textContent = 'window.__inlineRan = true';
+      document.body.appendChild(s);
+      await new Promise((r) => setTimeout(r, 100));
+      return { csp, inlineRan: window.__inlineRan === true };
+    })()`);
+    expect(r.csp).toContain("script-src 'self'");
+    expect(r.inlineRan).toBe(false);
+  });
+
+  it('N1 — the API needs the window secret', async () => {
+    const r = await evaluate(`(async () => ({
+      withSecret: (await fetch('/api/bootstrap', { headers: { 'X-OpenLab-App': window.electronAPI.getAppSecret() } })).status,
+      without: (await fetch('/api/bootstrap')).status,
+    }))()`);
+    expect(r).toEqual({ withSecret: 200, without: 401 });
+  });
+
+  it('E3 — popups are refused and the window cannot leave the app', async () => {
+    const r = await evaluate(`(() => { const w = window.open('https://example.com/'); return { popup: w === null }; })()`);
+    expect(r.popup).toBe(true);
+    await evaluate(`(() => { location.href = 'https://example.com/'; return true; })()`);
+    await new Promise((res) => setTimeout(res, 1000));
+    const origin = await waitFor(() => evaluate('location.origin'));
+    expect(origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+  });
+
+  it('stores data in userData/openlab with an OS-protected key', async () => {
+    const dir = path.join(profile, APP.dataDirName);
+    expect(fs.existsSync(path.join(dir, APP.databaseFile))).toBe(true);
+    expect(fs.existsSync(path.join(dir, 'keystore.bin')) || fs.existsSync(path.join(dir, 'keystore.plain'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, 'backups'))).toBe(true);
+    const backups = await evaluate(`(async () => (await fetch('/api/backups', { headers: { 'X-OpenLab-App': window.electronAPI.getAppSecret() } }).then((r) => r.json())).backups)()`);
+    expect(backups.some((b) => b.reason === 'daily')).toBe(true);
+    expect(JSON.stringify(backups)).not.toContain(profile); // no local paths in the API
+  });
+
+  it('first run → local provider → chat → artifact rendered offline and isolated (C4/C5)', async () => {
+    await evaluate(`(async () => {
+      const h = { 'X-OpenLab-App': window.electronAPI.getAppSecret(), 'Content-Type': 'application/json' };
+      const b = await fetch('/api/bootstrap', { headers: h }).then((r) => r.json());
+      const p = b.providers.find((x) => x.id === 'custom');
+      await fetch('/api/providers', { method: 'POST', headers: h, body: JSON.stringify({ id: p.id, name: p.name, type: p.type, base_url: 'http://127.0.0.1:${mock.port}/v1', enabled: true }) });
+      await fetch('/api/settings/assistant', { method: 'POST', headers: h, body: JSON.stringify({ value: { ...b.settings.assistant, defaultModel: 'custom:mock-model' } }) });
+      location.reload();
+      return true;
+    })()`).catch(() => true);
+    await waitFor(() => evaluate("document.readyState === 'complete' && !!document.querySelector('textarea')"));
+    await evaluate(`(async () => {
+      window.__probe = null;
+      window.addEventListener('message', (e) => { if (e.data && e.data.type === 'probe') window.__probe = e.data.results; });
+      const ta = document.querySelector('textarea');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, 'Fais un artéfact');
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 200));
+      ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+      return true;
+    })()`);
+    const probe = await waitFor(() => evaluate('window.__probe'), { timeout: 45_000 });
+    expect(probe.fetchApi).toBe('blocked');
+    expect(probe.fetchNet).toBe('blocked');
+    expect(probe.parentDom).toBe('blocked');
+    expect(probe.storage).toBe('blocked');
+    expect(probe.popup).toBe('blocked');
+    expect(probe.preload).toBe('blocked');
+    // Tailwind (vendored, offline) applied `font-bold`.
+    expect(probe.tailwind).toBe('700');
+    const state = await evaluate(`({ origin: location.origin, text: document.body.innerText, frames: [...document.querySelectorAll('iframe')].map((f) => f.getAttribute('sandbox')) })`);
+    expect(state.origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(state.text).toContain('Bonjour depuis le modèle de test');
+    expect(state.frames).toEqual(['allow-scripts']);
+  });
+
+  it('E5 — Electron fuses are set in the binary', async () => {
+    const { getCurrentFuseWire, FuseV1Options } = require('@electron/fuses');
+    const exe = process.platform === 'darwin' ? binary.replace(/\/Contents\/MacOS\/.*$/, '') : binary;
+    const wire = await getCurrentFuseWire(exe);
+    const DISABLE = '0'.charCodeAt(0);
+    const ENABLE = '1'.charCodeAt(0);
+    expect(wire[FuseV1Options.RunAsNode]).toBe(DISABLE);
+    expect(wire[FuseV1Options.EnableNodeCliInspectArguments]).toBe(DISABLE);
+    expect(wire[FuseV1Options.EnableNodeOptionsEnvironmentVariable]).toBe(DISABLE);
+    expect(wire[FuseV1Options.EnableEmbeddedAsarIntegrityValidation]).toBe(ENABLE);
+    expect(wire[FuseV1Options.OnlyLoadAppFromAsar]).toBe(ENABLE);
+  });
+});

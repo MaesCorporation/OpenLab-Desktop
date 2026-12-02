@@ -41,7 +41,7 @@ describe('device token lifetime', () => {
     const dev = { authorization: `Bearer ${token}` };
     expect((await rawRequest(srv.base, { path: '/api/bootstrap', headers: dev })).status).toBe(200);
 
-    const raw = new DatabaseSync(path.join(srv.dataDir, 'claude_local.sqlite'));
+    const raw = new DatabaseSync(path.join(srv.dataDir, 'openlab.sqlite'));
     raw.prepare('UPDATE devices SET last_seen_at = ? WHERE id = ?').run(new Date(Date.now() - 31 * 86400_000).toISOString(), deviceId);
     raw.close();
 

@@ -1,0 +1,17 @@
+{
+  "$comment": "Single source of truth for the product name and identifiers. Renaming the app only requires editing this file (README excepted).",
+  "name": "OpenLab",
+  "id": "openlab",
+  "appId": "io.github.openlab.desktop",
+  "dataDirName": "openlab",
+  "databaseFile": "openlab.sqlite",
+  "envPrefix": "OPENLAB_",
+  "defaultPort": 3847,
+  "legacy": {
+    "$comment": "Folders and files written by earlier builds, migrated (copied, never deleted) on first launch.",
+    "dataDirNames": ["claude-local-data"],
+    "appDataFolders": ["openlab-desktop", "claude-desktop-local", "OpenLab"],
+    "homeFolders": [".claude-desktop-local"],
+    "databaseFiles": ["claude_local.sqlite"]
+  }
+}

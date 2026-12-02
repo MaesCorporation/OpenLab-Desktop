@@ -73,6 +73,10 @@ export class LocalRAGStore {
     const now = new Date().toISOString();
     const docId = crypto.randomUUID();
     const chunks = chunkText(content);
+    return this.db.tx(() => this._ingest({ docId, projectId, filename, filePath, mimeType, content, chunks, now }));
+  }
+
+  _ingest({ docId, projectId, filename, filePath, mimeType, content, chunks, now }) {
 
     this.db.db
       .prepare(

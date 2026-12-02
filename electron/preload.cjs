@@ -11,4 +11,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   close: () => ipcRenderer.send('window:close'),
   isMaximized: () => ipcRenderer.invoke('window:isMaximized'),
   selectFolder: () => ipcRenderer.invoke('dialog:selectFolder'),
+  /** Restart OpenLab (used after scheduling a backup restore). */
+  relaunch: () => ipcRenderer.send('app:relaunch'),
 });

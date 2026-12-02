@@ -4,8 +4,29 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { SecretBox, maskSecret } from './security/secretbox.mjs';
+import { APP, env } from './config.mjs';
+import { createBackup, dailyBackupDue, prepareDatabaseFile, rotateBackups } from './storage/backups.mjs';
 
-const DEFAULT_DATA_DIR = process.env.CLAUDE_DATA_DIR || path.join(os.homedir(), '.claude-desktop-local');
+/** Standalone/dev default. The desktop app always passes its own folder (userData/openlab). */
+const DEFAULT_DATA_DIR = env('DATA_DIR') || path.join(os.homedir(), `.${APP.id}-dev`);
+
+/**
+ * Databases created by older builds used another file name in the same folder:
+ * rename them (with their -wal/-shm companions, which SQLite ties to the name).
+ */
+function adoptLegacyDatabaseFile(dataDir) {
+  const target = path.join(dataDir, APP.databaseFile);
+  if (fs.existsSync(target)) return null;
+  for (const legacyName of APP.legacy.databaseFiles) {
+    const legacy = path.join(dataDir, legacyName);
+    if (!fs.existsSync(legacy)) continue;
+    for (const suffix of ['', '-wal', '-shm']) {
+      if (fs.existsSync(legacy + suffix)) fs.renameSync(legacy + suffix, target + suffix);
+    }
+    return legacyName;
+  }
+  return null;
+}
 
 export function ensureDataDir(dir = DEFAULT_DATA_DIR) {
   if (!fs.existsSync(dir)) {
@@ -70,15 +91,25 @@ export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
 export class LocalDB {
   /**
    * @param {string} dataDir
-   * @param {{ secretBox?: SecretBox }} [opts]
+   * @param {{ secretBox?: SecretBox, migrations?: typeof MIGRATIONS }} [opts]
    */
   constructor(dataDir = DEFAULT_DATA_DIR, opts = {}) {
     this.dataDir = ensureDataDir(dataDir);
-    this.dbPath = path.join(this.dataDir, 'claude_local.sqlite');
+    this.adoptedLegacyFile = adoptLegacyDatabaseFile(this.dataDir);
+    this.dbPath = path.join(this.dataDir, APP.databaseFile);
     this.secretBox = opts.secretBox || SecretBox.fromKeyFile(this.dataDir);
+    this.migrations = opts.migrations || MIGRATIONS;
+    this.txDepth = 0;
+    /** Messages for the UI produced while opening (restore, recovery, backup). */
+    this.notices = prepareDatabaseFile(this.dataDir, this.dbPath);
     this.db = new DatabaseSync(this.dbPath);
     this.db.exec('PRAGMA journal_mode = WAL;');
+    // NORMAL + WAL: committed transactions survive an application crash; at worst the
+    // last ones are lost on an OS crash / power cut, never corrupted.
+    this.db.exec('PRAGMA synchronous = NORMAL;');
+    this.db.exec('PRAGMA busy_timeout = 5000;');
     this.db.exec('PRAGMA foreign_keys = ON;');
+    this.backupBeforeMigrations();
     this.initSchema();
     this.seedDefaults();
     this.runMigrations();
@@ -89,19 +120,78 @@ export class LocalDB {
     return this.db.prepare('PRAGMA user_version').get().user_version;
   }
 
+  /** Snapshot an existing database before it is upgraded. */
+  backupBeforeMigrations() {
+    const target = this.migrations[this.migrations.length - 1].version;
+    const current = this.getSchemaVersion();
+    const hasTables = this.db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table'").get().n > 0;
+    if (!hasTables || current >= target) return;
+    const file = createBackup(this.db, this.dataDir, `pre-v${target}`);
+    rotateBackups(this.dataDir);
+    this.notices.push({ id: 'pre-migration-backup', level: 'info', message: `Sauvegarde créée avant la mise à jour de la base : ${path.basename(file)}.` });
+  }
+
   runMigrations() {
     const current = this.getSchemaVersion();
-    for (const m of MIGRATIONS) {
+    for (const m of this.migrations) {
       if (m.version <= current) continue;
-      this.db.exec('BEGIN');
+      this.db.exec('BEGIN IMMEDIATE');
       try {
         m.up(this.db);
         this.db.exec(`PRAGMA user_version = ${m.version}`);
         this.db.exec('COMMIT');
       } catch (err) {
-        this.db.exec('ROLLBACK');
+        try {
+          if (this.db.isTransaction !== false) this.db.exec('ROLLBACK');
+        } catch {
+          // already rolled back by SQLite
+        }
         throw new Error(`Migration ${m.version} (${m.name}) échouée : ${err.message}`);
       }
+    }
+  }
+
+  /** Run `fn` atomically. Re-entrant (nested calls use savepoints). */
+  tx(fn) {
+    const depth = this.txDepth++;
+    const sp = `sp_${depth}`;
+    this.db.exec(depth === 0 ? 'BEGIN IMMEDIATE' : `SAVEPOINT ${sp}`);
+    try {
+      const out = fn();
+      this.db.exec(depth === 0 ? 'COMMIT' : `RELEASE ${sp}`);
+      return out;
+    } catch (err) {
+      // SQLite may already have rolled back by itself (SQLITE_FULL, SQLITE_IOERR…):
+      // never let a failing ROLLBACK hide the original error.
+      try {
+        if (this.db.isTransaction !== false) {
+          this.db.exec(depth === 0 ? 'ROLLBACK' : `ROLLBACK TO ${sp}`);
+          if (depth > 0) this.db.exec(`RELEASE ${sp}`);
+        }
+      } catch {
+        // transaction already gone
+      }
+      throw err;
+    } finally {
+      this.txDepth--;
+    }
+  }
+
+  /** Daily snapshot with rotation; called at startup and periodically. */
+  maybeDailyBackup() {
+    const cfg = this.getSetting('backups', {}) || {};
+    if (cfg.enabled === false) return null;
+    if (!dailyBackupDue(this.dataDir)) return null;
+    const file = createBackup(this.db, this.dataDir, 'daily');
+    rotateBackups(this.dataDir, { keepDaily: Number(cfg.keepDaily) || 7 });
+    return file;
+  }
+
+  close() {
+    try {
+      this.db.close();
+    } catch {
+      // already closed
     }
   }
 
@@ -314,10 +404,10 @@ export class LocalDB {
       profile: {
         fullName: '',
         nickname: '',
-        role: 'Architecte IA & Développeur Full-Stack',
+        role: '',
         email: '',
-        avatarInitials: 'NM',
-        avatarColor: '#D97757',
+        avatarInitials: '',
+        avatarColor: '#4B5563',
       },
       appearance: {
         theme: 'dark',
@@ -361,6 +451,10 @@ export class LocalDB {
       remote: {
         enabled: false,
         tunnelProvider: 'none', // 'none' | 'cloudflare'
+      },
+      backups: {
+        enabled: true,
+        keepDaily: 7,
       },
       toolPermissions: {},
       codeWorkspace: {
@@ -654,13 +748,20 @@ export class LocalDB {
   }
 
   deleteConversation(id) {
-    this.db.prepare('DELETE FROM messages_fts WHERE conversation_id = ?').run(id);
-    this.db.prepare('DELETE FROM conversations WHERE id = ?').run(id);
+    this.tx(() => {
+      this.db.prepare('DELETE FROM messages_fts WHERE conversation_id = ?').run(id);
+      this.db.prepare('DELETE FROM conversations WHERE id = ?').run(id);
+    });
   }
 
   addMessage(msg) {
     const now = new Date().toISOString();
     const id = msg.id || crypto.randomUUID();
+    this.tx(() => this._insertMessage(id, msg, now));
+    return { ...msg, id, created_at: now };
+  }
+
+  _insertMessage(id, msg, now) {
     this.db
       .prepare(
         `INSERT INTO messages (id, conversation_id, role, content, model, provider, tokens_in, tokens_out, cost_usd, tool_calls_json, attachments_json, created_at)
@@ -684,7 +785,6 @@ export class LocalDB {
       .prepare('INSERT INTO messages_fts (message_id, conversation_id, content) VALUES (?, ?, ?)')
       .run(id, msg.conversation_id, msg.content);
     this.db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(now, msg.conversation_id);
-    return { ...msg, id, created_at: now };
   }
 
   searchMessages(query) {
@@ -726,6 +826,10 @@ export class LocalDB {
   }
 
   upsertArtifact(art) {
+    return this.tx(() => this._upsertArtifact(art));
+  }
+
+  _upsertArtifact(art) {
     const now = new Date().toISOString();
     const existing = art.id ? this.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(art.id) : null;
     if (existing) {

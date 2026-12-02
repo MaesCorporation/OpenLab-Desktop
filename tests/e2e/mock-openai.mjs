@@ -2,14 +2,30 @@
 // `node tests/e2e/mock-openai.mjs [port]` — answers every chat request with a
 // short streamed reply containing an HTML artifact, plus a usage block.
 import http from 'node:http';
+import { fileURLToPath } from 'node:url';
 
-const port = Number(process.argv[2] || 8000);
+// The artifact doubles as an isolation probe: it tries to escape its sandbox
+// and reports what worked to the parent window (tests/e2e/packaged.test.mjs).
+const probe = `<div style="padding:16px;font-family:sans-serif"><h1 class="text-2xl font-bold">Artéfact de test</h1><p>Rendu hors ligne.</p></div>
+<script>
+(async function () {
+  var r = {};
+  try { await fetch('/api/health'); r.fetchApi = 'allowed'; } catch (e) { r.fetchApi = 'blocked'; }
+  try { await fetch('https://example.com/'); r.fetchNet = 'allowed'; } catch (e) { r.fetchNet = 'blocked'; }
+  try { void parent.document.title; r.parentDom = 'allowed'; } catch (e) { r.parentDom = 'blocked'; }
+  try { localStorage.setItem('x', '1'); r.storage = 'allowed'; } catch (e) { r.storage = 'blocked'; }
+  try { var w = window.open('https://example.com/'); r.popup = w ? 'allowed' : 'blocked'; } catch (e) { r.popup = 'blocked'; }
+  try { void parent.electronAPI.getAppSecret(); r.preload = 'allowed'; } catch (e) { r.preload = 'blocked'; }
+  try { top.location.href = 'https://example.com/'; r.topNav = 'attempted'; } catch (e) { r.topNav = 'blocked'; }
+  r.tailwind = getComputedStyle(document.querySelector('h1')).fontWeight;
+  parent.postMessage({ source: 'openlab-artifact', type: 'probe', results: r }, '*');
+})();
+</script>`;
+const reply = `Bonjour depuis le modèle de test.\n\n\`\`\`html title="Carte test"\n${probe}\n\`\`\`\n`;
 
-const reply =
-  'Bonjour depuis le modèle de test.\n\n```html title="Carte test"\n<div style="padding:16px;font-family:sans-serif"><h1>Artéfact de test</h1><p>Rendu hors ligne.</p></div>\n```\n';
-
-http
-  .createServer((req, res) => {
+/** Starts the mock on `port` (0 = random). Resolves with { port, close }. */
+export function startMock(port = 0) {
+  const server = http.createServer((req, res) => {
     if (req.url.endsWith('/models')) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'mock-model', object: 'model' }] }));
@@ -51,5 +67,13 @@ http
     }
     res.writeHead(404);
     res.end();
-  })
-  .listen(port, '127.0.0.1', () => console.log(`[mock-openai] http://127.0.0.1:${port}/v1`));
+  });
+  return new Promise((resolve) =>
+    server.listen(port, '127.0.0.1', () => resolve({ port: server.address().port, close: () => new Promise((r) => server.close(r)) }))
+  );
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const { port } = await startMock(Number(process.argv[2] || 8000));
+  console.log(`[mock-openai] http://127.0.0.1:${port}/v1`);
+}

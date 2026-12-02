@@ -23,6 +23,7 @@ import {
 import type { AppSettings, DeviceInfo, ProviderConfig, RemoteInfo } from '../types';
 import { api } from '../services/api';
 import { RemoteControlPanel } from './RemoteControlPanel';
+import { BackupsPanel } from './BackupsPanel';
 
 interface SettingsModalProps {
   open: boolean;
@@ -512,10 +513,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
 
             {activeTab === 'desktop' && (
-              <div className="p-5 rounded-2xl bg-[#262626] border border-[#333333] space-y-2 text-xs text-[#a1a1aa]">
-                <div className="text-sm font-medium text-[#ececec]">OpenLab Desktop v1.0.0</div>
-                <p>Base de données : SQLite embarquée (node:sqlite) · Zéro Docker</p>
-                <p>Serveur Web & WebSocket : Port {remoteInfo.port}</p>
+              <div className="space-y-4">
+                <div className="p-5 rounded-2xl bg-[#262626] border border-[#333333] space-y-2 text-xs text-[#a1a1aa]">
+                  <div className="text-sm font-medium text-[#ececec]">OpenLab Desktop</div>
+                  <p>Base de données : SQLite embarquée (node:sqlite), sur cet ordinateur uniquement.</p>
+                  <p>Serveur local : 127.0.0.1:{remoteInfo.port}</p>
+                </div>
+                <BackupsPanel />
               </div>
             )}
           </div>

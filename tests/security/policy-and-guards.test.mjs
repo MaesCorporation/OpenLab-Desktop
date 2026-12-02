@@ -191,7 +191,7 @@ describe('S6/S8/S5 — safe defaults and migration of older databases', () => {
     const first = new LocalDB(dataDir);
     first.db.close();
     // Recreate the state of a database written by the original version.
-    const raw = new DatabaseSync(path.join(dataDir, 'claude_local.sqlite'));
+    const raw = new DatabaseSync(path.join(dataDir, 'openlab.sqlite'));
     raw.exec('DROP TABLE IF EXISTS devices; PRAGMA user_version = 0;');
     raw.prepare("UPDATE connectors SET enabled = 1 WHERE id = 'shell'").run();
     raw.prepare("UPDATE connectors SET config_json = ? WHERE id = 'filesystem'").run(JSON.stringify({ allowedPaths: [os.homedir()] }));
