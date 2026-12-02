@@ -143,7 +143,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         </div>
                       )}
 
-                      <div className="prose-claude">
+                      <div className="prose-chat">
                         <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
                       </div>
 
@@ -215,7 +215,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 ))}
 
                 {streamingText ? (
-                  <div className="prose-claude">
+                  <div className="prose-chat">
                     <ReactMarkdown remarkPlugins={[remarkGfm]}>{streamingText}</ReactMarkdown>
                   </div>
                 ) : (

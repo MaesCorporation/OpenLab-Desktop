@@ -21,6 +21,7 @@ export default defineConfig({
     proxy: {
       '/api': { target: BACKEND, changeOrigin: true },
       '/vendor': { target: BACKEND, changeOrigin: true },
+      '/artifact-frame': { target: BACKEND, changeOrigin: true },
       '/ws': { target: BACKEND.replace('http', 'ws'), ws: true, changeOrigin: true },
     },
   },

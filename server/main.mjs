@@ -10,6 +10,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { startServer } from './index.mjs';
+import { APP, env } from './config.mjs';
 
 const parentPort = process.parentPort;
 
@@ -33,8 +34,8 @@ if (parentPort) {
     }
   });
 } else {
-  const dataDir = process.env.OPENLAB_DATA_DIR || path.join(os.homedir(), '.openlab-dev');
-  const port = Number(process.env.OPENLAB_PORT || 3847);
+  const dataDir = env('DATA_DIR') || path.join(os.homedir(), `.${APP.id}-dev`);
+  const port = Number(env('PORT') || APP.defaultPort);
   const instance = await startServer({ port, dataDir });
   console.log(`[OpenLab Backend] Données : ${dataDir}`);
   console.log(`[OpenLab Backend] Interface (dev, sans Electron) : http://127.0.0.1:${instance.port}/#app=${instance.appSecret}`);

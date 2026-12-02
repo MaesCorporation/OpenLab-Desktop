@@ -31,6 +31,16 @@ interface SidebarProps {
   profile: AppSettings['profile'];
 }
 
+/** Up to two initials from a display name ("Ada Lovelace" → "AL"); empty → "?". */
+function initialsOf(name: string): string {
+  const parts = name.trim().split(/s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  return parts
+    .slice(0, 2)
+    .map((p) => p[0]!.toUpperCase())
+    .join('');
+}
+
 export const Sidebar: React.FC<SidebarProps> = ({
   open,
   activeView,
@@ -189,11 +199,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
             className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold text-white shrink-0"
             style={{ backgroundColor: profile?.avatarColor || '#D97757' }}
           >
-            {profile?.avatarInitials || 'NM'}
+            {profile?.avatarInitials || initialsOf(profile?.fullName || profile?.nickname || '')}
           </div>
           <div className="min-w-0 flex-1">
             <div className="text-[13px] font-medium text-[#ececec] truncate">
-              {profile?.fullName || ''}
+              {profile?.fullName || profile?.nickname || 'Vous'}
             </div>
             <div className="text-[11px] text-[#71717a] truncate">Local & Multi-IA</div>
           </div>

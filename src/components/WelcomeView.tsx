@@ -22,10 +22,11 @@ interface WelcomeViewProps {
 
 function getDynamicGreeting(nickname: string): string {
   const hour = new Date().getHours();
-  if (hour >= 22 || hour < 5) return `Encore debout, ${nickname} ?`;
-  if (hour >= 5 && hour < 12) return `Bonjour, ${nickname}`;
-  if (hour >= 12 && hour < 18) return `Bon après-midi, ${nickname}`;
-  return `Bonsoir, ${nickname}`;
+  const who = nickname.trim();
+  if (hour >= 22 || hour < 5) return who ? `Encore debout, ${who} ?` : 'Encore debout ?';
+  if (hour >= 5 && hour < 12) return who ? `Bonjour, ${who}` : 'Bonjour';
+  if (hour >= 12 && hour < 18) return who ? `Bon après-midi, ${who}` : 'Bon après-midi';
+  return who ? `Bonsoir, ${who}` : 'Bonsoir';
 }
 
 export const WelcomeView: React.FC<WelcomeViewProps> = (props) => {

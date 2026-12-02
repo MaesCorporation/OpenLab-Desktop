@@ -2,8 +2,8 @@
 
 > Document vivant. Chaque menace a une protection, un test automatisé qui échoue si la protection régresse, et un statut. Une menace sans test, ou dont le test est en échec, est un **risque ouvert** : elle figure comme tel ici et dans le rapport final. Ce document ne prétend pas qu'OpenLab est « sûr » ; il montre ce qui est prouvé et ce qui ne l'est pas encore.
 
-Dernière mise à jour : 2026-12-02 (fin de l'étape 2 : modèle de menaces et socle de tests).
-Tests : `npm run test:security` (Vitest, `tests/security/`). Exécutés en CI sur Windows, macOS et Linux (`.github/workflows/ci.yml`).
+Dernière mise à jour : 2026-12-02 (fin de l'étape 3 : packaging, intégrité des données, durcissement Electron).
+Tests : `npm test` (Vitest : `tests/security/`, `tests/integrity/`) et `npm run test:e2e` (sur le **binaire packagé**, `tests/e2e/`). Exécutés en CI sur Windows, macOS et Linux (`.github/workflows/ci.yml`) — la CI n'a pas encore tourné faute de dépôt distant.
 
 ---
 
@@ -105,11 +105,11 @@ Légende : ✅ protégé et testé · 🟡 partiel (protection présente, test o
 
 | ID | Menace | Protection | Test | Statut |
 |---|---|---|---|---|
-| E1 | Renderer avec accès Node | `contextIsolation`, `nodeIntegration: false`, `sandbox: true`, `webSecurity: true` | vérification manuelle (étape 2) | 🟡 test automatisé (Playwright Electron) ⏳ étape 3 |
-| E2 | Preload trop large, IPC abusé par un cadre tiers | Preload minimal (6 fonctions) ; chaque handler vérifie `event.senderFrame` = cadre principal de notre origine | — | 🟡 test ⏳ étape 3 |
-| E3 | Navigation ou popup vers une origine inattendue | `will-navigate` bloqué hors origine de l'app ; `setWindowOpenHandler` : `https:` seulement, ouvert dans le navigateur système ; `<webview>` interdit | — | 🟡 test ⏳ étape 3 |
-| E4 | Absence de CSP sur le renderer | — | — | ⏳ étape 3, avec l'iframe d'artéfacts servie par sa propre route et sa propre CSP |
-| E5 | `RunAsNode`, `--inspect`, asar modifié | — | — | ⏳ étape 3 (fuses : `RunAsNode` off, `EnableNodeCliInspectArguments` off, validation d'intégrité de l'asar) |
+| E1 | Renderer avec accès Node | `contextIsolation`, `nodeIntegration: false`, `sandbox: true`, `webSecurity: true` | `e2e/packaged › E1 — the renderer has no Node.js and only the minimal bridge` (binaire packagé) | ✅ |
+| E2 | Preload trop large, IPC abusé par un cadre tiers | Preload minimal (8 fonctions, liste vérifiée) ; chaque handler vérifie `event.senderFrame` = cadre principal de notre origine | `E1` (liste exacte du pont) ; `C4` (un artéfact n'atteint pas le preload) | 🟡 la vérification de l'expéditeur IPC n'a pas de test dédié (il faudrait un cadre tiers chargé dans la fenêtre) |
+| E3 | Navigation ou popup vers une origine inattendue | `will-navigate` bloqué hors origine de l'app ; `setWindowOpenHandler` : `https:` seulement, ouvert dans le navigateur système ; `<webview>` interdit | `e2e/packaged › E3 — popups are refused and the window cannot leave the app` | ✅ |
+| E4 | Absence de CSP sur le renderer | CSP servie avec l'UI : `script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`, aucun script inline dans le build | `vendor-and-frame › E4`, `e2e/packaged › E4 — … inline scripts do not run` | ✅ |
+| E5 | `RunAsNode`, `--inspect`, `NODE_OPTIONS`, asar modifié | Fuses : `RunAsNode` off, `EnableNodeCliInspectArguments` off, `EnableNodeOptionsEnvironmentVariable` off, `EnableEmbeddedAsarIntegrityValidation` on, `OnlyLoadAppFromAsar` on | `e2e/packaged › E5 — Electron fuses are set in the binary` | ✅ (la validation d'intégrité de l'asar est effective sur Windows et macOS, pas sous Linux : limite d'Electron) |
 | E6 | Audit de configuration Electron | — | — | ⏳ étape 8 (Electronegativity ou équivalent maintenu, en CI) |
 | E7 | Secret ou clé de données hérités par les processus enfants (MCP, shell) via l'environnement | Transmis par le port de messages du `utilityProcess`, jamais par une variable d'environnement | revue de code ; test d'environnement d'un enfant ⏳ étape 3 | 🟡 |
 
@@ -120,8 +120,8 @@ Légende : ✅ protégé et testé · 🟡 partiel (protection présente, test o
 | C1 | Injection de prompt (document ou page piégé) qui fait exécuter une commande | La décision d'exécuter dépend uniquement de la politique (mode + permissions), jamais du contenu ; outils à effet de bord soumis à approbation | `S7 — execution policy` (6 tests, dont `router: a write tool never runs without approval`) | 🟡 test de bout en bout avec un document piégé et un modèle factice ⏳ étape 8 ; marquage explicite des sorties d'outils comme données ⏳ étape 8 |
 | C2 | Mode Plan contourné | Outils à effet de bord ni proposés au modèle, ni exécutables | `Plan: no side effects at all…` | ✅ |
 | C3 | Tâche planifiée (sans utilisateur) qui exécute un outil à risque | Refus de tout ce qui demande une approbation, sauf « toujours autoriser » explicite | `…headless runs refuse it` | ✅ |
-| C4 | Artéfact qui appelle l'API locale | Iframe `sandbox="allow-scripts"` sans `allow-same-origin` ; origine `null` refusée (403) ; aucun CORS | `S12 — a sandboxed artifact (opaque origin "null") cannot call the API` | ✅ côté API ; tests navigateur (`parent`, `top.location`, `localStorage`, popup) ⏳ étape 3 |
-| C5 | Artéfact qui exfiltre via le réseau | — (CDN encore utilisés) | — | ⏳ étape 3 : `vendor/` local + CSP `connect-src 'none'` |
+| C4 | Artéfact qui appelle l'API locale, lit l'app ou s'échappe | Iframe `/artifact-frame` `sandbox="allow-scripts"` sans `allow-same-origin` ; CSP propre (`default-src 'none'`, `connect-src 'none'`) ; origine `null` refusée par l'API | `S12 — a sandboxed artifact…`, `vendor-and-frame › C4/C5`, **sonde dans le binaire packagé** : `fetch` API/Internet, `parent.document`, `localStorage`, `window.open`, preload — tous bloqués | ✅ |
+| C5 | Artéfact qui exfiltre via le réseau, ou dépend d'Internet | Bibliothèques locales `/vendor` (versions exactes + SHA-256) ; `connect-src 'none'` ; `img-src` sans `https:` | `vendor-and-frame`, sonde e2e (`fetchNet: blocked`, Tailwind appliqué hors ligne) | ✅ — limite : un artéfact peut encore naviguer **sa propre** iframe vers une URL (exfiltration par navigation). La sandbox ne l'empêche pas ; ⏳ étape 8 (`navigate-to` n'existe pas, il faudra un contrôle côté `will-frame-navigate`) |
 | C6 | XSS par le Markdown du modèle | `react-markdown` n'interprète pas le HTML brut | — | ⏳ étape 8 : collection de charges XSS, liens `javascript:` |
 | C7 | Lecture de fichiers hors des dossiers autorisés (`..`, liens symboliques, jonctions, préfixe voisin, `\0`) | Aucun dossier par défaut ; résolution du chemin réel ; `path.relative` | `S8/S15 — path confinement` (5 tests, dont jonction Windows) | ✅ Windows ; UNC et Unicode trompeur ⏳ étape 8 ; macOS et Linux via la CI |
 | C8 | Shell : exécution sans consentement, commande affichée différente de l'exécutée | Désactivé par défaut ; approbation obligatoire en Auto ; la carte affiche `args.command` exactement tel que transmis à `exec` | `fresh database…`, `migrates…`, `classifies tools…` | 🟡 l'exécution passe par un shell (`exec`) : la commande affichée est exactement celle exécutée, mais elle est interprétée par le shell. Choix explicite (l'utilisateur approuve une ligne de commande) |
@@ -142,9 +142,9 @@ Légende : ✅ protégé et testé · 🟡 partiel (protection présente, test o
 
 | ID | Menace | Protection | Test | Statut |
 |---|---|---|---|---|
-| D1 | Migration interrompue qui laisse une base à moitié migrée | Chaque migration dans une transaction ; `user_version` mis à jour dans la même transaction | `migrates a pre-migration database…` | 🟡 sauvegarde avant migration et test d'interruption ⏳ étape 3 |
+| D1 | Migration interrompue qui laisse une base à moitié migrée | Sauvegarde `VACUUM INTO` avant toute migration ; chaque migration dans une transaction ; `user_version` dans la même transaction ; un `ROLLBACK` qui échoue ne masque plus l'erreur d'origine | `integrity › backs up before migrating and rolls back an interrupted migration`, `migrates a pre-migration database…` | ✅ |
 | D2 | Clés API perdues ou en clair | AES-256-GCM, clé protégée par `safeStorage` ; clé illisible mise de côté, jamais écrasée | `Crypto helpers` | ✅ |
-| D3 | Kill brutal, disque plein, base verrouillée, config tronquée | WAL | — | ⏳ étape 3 (`synchronous=NORMAL`, `integrity_check`, sauvegardes avec rotation, écritures atomiques, tests de kill en boucle) |
+| D3 | Kill brutal, disque plein, base verrouillée, base corrompue | WAL + `synchronous=NORMAL` ; `busy_timeout` ; écritures multi-tables en transaction ; `quick_check` au démarrage ; base corrompue mise de côté (jamais supprimée) et dernière sauvegarde valide restaurée ; sauvegardes quotidiennes avec rotation ; restauration depuis Paramètres ; écritures de fichiers atomiques | `integrity › crash safety` (8 SIGKILL pendant l'écriture), `full disk` (simulé par `max_page_count`), `locked database`, `corruption recovery` (×2), `restore from a backup` (×2), `atomic file writes`, `daily backups` | ✅ — les fichiers de configuration d'interface (`theme.json`, `layout.json`) et leur validation par schéma arriveront à l'étape 5 |
 | D4 | Mise à jour ratée ou compromise | — | — | ⏳ étape 9 |
 
 ### 5.6 Chaîne d'approvisionnement
@@ -152,7 +152,7 @@ Légende : ✅ protégé et testé · 🟡 partiel (protection présente, test o
 | ID | Menace | Protection | Test | Statut |
 |---|---|---|---|---|
 | S1 | Dépendance vulnérable | lockfile commité, `npm ci` en CI | `npm audit` en CI (seuil `high`) | 🟡 6 vulnérabilités « moderate » dans l'outillage de build (non embarqué) — analyse ⏳ étape 8 |
-| S2 | Ressource embarquée modifiée (`vendor/`) | — | — | ⏳ étape 3 (versions épinglées + SHA-256 vérifiés en test) |
+| S2 | Ressource embarquée modifiée (`vendor/`) | `vendor.lock.json` : versions exactes + SHA-256 ; `scripts/vendor.mjs` refuse tout fichier dont le hash diffère ; tarballs via `npm pack` (intégrité du registre) | `vendor-and-frame › vendor/<fichier> matches its SHA-256` (6 fichiers) | ✅ |
 | S3 | Secret commité | `.gitignore` | — | ⏳ étape 8 (gitleaks sur tout l'historique, CodeQL ou Semgrep, Dependabot) |
 
 ---
@@ -161,10 +161,12 @@ Légende : ✅ protégé et testé · 🟡 partiel (protection présente, test o
 
 1. **C9** : fenêtre TOCTOU de DNS rebinding dans la garde SSRF.
 2. **X1** : un import `mcpServers` démarre des commandes sans confirmation explicite.
-3. **E4/E5/C5** : pas encore de CSP ni de fuses ; artéfacts encore dépendants de CDN (donc d'Internet).
-4. **D3/D4** : pas encore de sauvegardes automatiques, d'écritures atomiques ni de tests de panne.
+3. **C5** : un artéfact peut naviguer sa propre iframe vers une URL externe (fuite possible de ce que l'artéfact contient).
+4. **D4** : mises à jour automatiques pas encore en place (étape 9).
 5. **N13** : des chemins locaux peuvent apparaître dans des messages d'erreur visibles par un appareil appairé.
 6. **C1/C6** : pas encore de test de bout en bout d'injection de prompt ni de charges XSS.
+7. **E2** : vérification de l'expéditeur IPC sans test dédié.
+8. **CI** : jamais exécutée (pas de dépôt distant) — macOS et Linux non vérifiés en pratique.
 
 ## 7. Comment ce document est tenu à jour
 

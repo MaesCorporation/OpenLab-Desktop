@@ -20,11 +20,13 @@ import { authenticate, AuthFailureLimiter, PairingCodes, randomToken, sha256, WS
 import { ApprovalBroker } from './security/policy.mjs';
 import { isPathInside } from './security/paths.mjs';
 import { SecretBox } from './security/secretbox.mjs';
+import { APP, env } from './config.mjs';
+import { artifactFrameCsp, artifactFrameHtml } from './artifact/frame.mjs';
+import { listBackups, scheduleRestore, createBackup, rotateBackups } from './storage/backups.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.resolve(__dirname, '../dist');
 const VENDOR_DIR = path.resolve(__dirname, '../vendor');
-const DEFAULT_PORT = 3847;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -51,7 +53,8 @@ const APP_ONLY_ROUTES = [
   /^\/api\/connectors\//,
   /^\/api\/skills/,
   /^\/api\/code\/(tree|file)$/,
-  /^\/api\/settings\/(remote|toolPermissions|codeWorkspace)$/,
+  /^\/api\/settings\/(remote|toolPermissions|codeWorkspace|backups)$/,
+  /^\/api\/backups/,
 ];
 
 function getLocalIPs() {
@@ -85,6 +88,7 @@ const SETTINGS_KEYS = new Set([
   'remote',
   'codeWorkspace',
   'toolPermissions',
+  'backups',
 ]);
 
 /**
@@ -163,6 +167,26 @@ function sendJson(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
+/**
+ * CSP of the app UI (production build served by this server). No inline or
+ * remote scripts; inline styles are needed by React `style` props. Artifacts
+ * run in /artifact-frame, which has its own, stricter policy.
+ */
+export const RENDERER_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "frame-src 'self'",
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join('; ');
+
 /** Settings sent to clients never include secrets. */
 function publicSettings(all) {
   const copy = { ...all };
@@ -228,13 +252,14 @@ function extractArtifactsFromMarkdown(text) {
  * @returns {Promise<{port:number, appSecret:string, close:()=>Promise<void>, db:LocalDB}>}
  */
 export async function startServer({
-  port = Number(process.env.CLAUDE_PORT || DEFAULT_PORT),
+  port = Number(env('PORT') || APP.defaultPort),
   allowPortFallback = false,
   dataDir,
   appSecret = '',
   dataKeyHex = '',
   keyProtection = 'file',
   allowedDevOrigins = [],
+  startupNotices = [],
 } = {}) {
   const secretBox = dataKeyHex ? SecretBox.fromHex(dataKeyHex, keyProtection) : null;
   const db = new LocalDB(dataDir, secretBox ? { secretBox } : {});
@@ -258,6 +283,22 @@ export async function startServer({
 
   const approvals = new ApprovalBroker({ broadcast });
   const remoteEnabled = () => Boolean(db.getSetting('remote', {})?.enabled);
+  /** One-off messages for the desktop UI (data import, recovery…). */
+  const notices = [...startupNotices, ...db.notices];
+  try {
+    db.maybeDailyBackup();
+  } catch (err) {
+    notices.push({ id: 'backup-failed', level: 'warning', message: `Sauvegarde quotidienne impossible : ${err.message}` });
+  }
+  const backupTimer = setInterval(() => {
+    try {
+      db.maybeDailyBackup();
+    } catch (err) {
+      console.warn('[OpenLab Backend] Sauvegarde quotidienne impossible :', err.message);
+    }
+  }, 6 * 3600_000);
+  backupTimer.unref?.();
+  if (db.adoptedLegacyFile) notices.push({ id: 'db-renamed', level: 'info', message: `Base renommée : ${db.adoptedLegacyFile} → ${APP.databaseFile}.` });
 
   // DNS-rebinding / cross-site guard: the Host header must name one of our own
   // listeners, and a browser Origin (when sent) must be that same origin, or the
@@ -450,8 +491,25 @@ export async function startServer({
             devices: caller.kind === 'app' ? db.listDevices() : [],
             usage: db.getUsageStats(),
             pendingApprovals: approvals.list(),
+            notices: caller.kind === 'app' ? notices : [],
             remoteInfo: remoteInfo(),
           });
+        }
+
+        // --- Backups (desktop only) ---
+        if (pathname === '/api/backups' && req.method === 'GET') {
+          return sendJson(res, 200, { backups: listBackups(db.dataDir).map(({ file, ...b }) => b) });
+        }
+        if (pathname === '/api/backups' && req.method === 'POST') {
+          createBackup(db.db, db.dataDir, 'manual');
+          rotateBackups(db.dataDir, { keepDaily: Number(db.getSetting('backups', {})?.keepDaily) || 7 });
+          return sendJson(res, 200, { backups: listBackups(db.dataDir).map(({ file, ...b }) => b) });
+        }
+        if (pathname === '/api/backups/restore' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          requireFields(body, { name: 'string' });
+          const b = scheduleRestore(db.dataDir, body.name);
+          return sendJson(res, 200, { scheduled: b.name, restartRequired: true });
         }
 
         // --- Tool approvals (Demander / Auto with side effects) ---
@@ -914,6 +972,30 @@ export async function startServer({
         return sendJson(res, 404, { error: 'Route API introuvable' });
       }
 
+      // Artifact rendering frame (sandboxed iframe, own CSP, no network).
+      if (pathname === '/artifact-frame') {
+        const host = String(req.headers.host || '').toLowerCase();
+        if (!allowedHosts().has(host)) {
+          res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+          return res.end('Hôte non autorisé.');
+        }
+        let proto = 'http';
+        try {
+          if (activeTunnelUrl && new URL(activeTunnelUrl).host === host) proto = 'https';
+        } catch {
+          // ignore
+        }
+        const origin = `${proto}://${host}`;
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Security-Policy': artifactFrameCsp(origin),
+          'X-Content-Type-Options': 'nosniff',
+          'Referrer-Policy': 'no-referrer',
+          'Cache-Control': 'no-store',
+        });
+        return res.end(artifactFrameHtml(origin));
+      }
+
       // Vendored libraries for artifacts (public, read-only). Sandboxed artifact
       // iframes have an opaque origin, hence the permissive CORS on this path only.
       if (pathname.startsWith('/vendor/')) {
@@ -943,6 +1025,7 @@ export async function startServer({
           'X-Content-Type-Options': 'nosniff',
           'X-Frame-Options': 'DENY',
           'Referrer-Policy': 'no-referrer',
+          ...(ext === '.html' ? { 'Content-Security-Policy': RENDERER_CSP, 'Cache-Control': 'no-store' } : {}),
         });
         fs.createReadStream(filePath).pipe(res);
       } else {
@@ -1053,6 +1136,7 @@ export async function startServer({
   await applyRemoteListeners();
 
   const close = async () => {
+    clearInterval(backupTimer);
     stopTunnel();
     cronScheduler.stop();
     for (const id of Array.from(mcpManager.processes.keys())) mcpManager.stopServer(id);

@@ -36,6 +36,7 @@ import { SearchModal } from './components/SearchModal';
 import { SettingsModal } from './components/SettingsModal';
 import { PairingScreen } from './components/PairingScreen';
 import { ToolApprovals } from './components/ToolApprovals';
+import { Notices, type Notice } from './components/Notices';
 
 const EMPTY_REMOTE: RemoteInfo = { enabled: false, ips: [], port: 0, listening: [], tunnelUrl: '', keyStorage: 'os' };
 
@@ -61,6 +62,7 @@ export function App() {
   const [usage, setUsage] = useState<any>(null);
   const [remoteInfo, setRemoteInfo] = useState<RemoteInfo>(EMPTY_REMOTE);
   const [approvals, setApprovals] = useState<ToolApproval[]>([]);
+  const [notices, setNotices] = useState<Notice[]>([]);
   // Browsers/phones without a device token must pair first. The desktop window always has its secret.
   const [needsPairing, setNeedsPairing] = useState(() => !hasCredentials());
   const [pairingNotice, setPairingNotice] = useState('');
@@ -102,6 +104,7 @@ export function App() {
       setUsage(data.usage);
       setRemoteInfo(data.remoteInfo || EMPTY_REMOTE);
       setApprovals(data.pendingApprovals || []);
+      setNotices(data.notices || []);
       if (data.settings?.assistant?.defaultModel) {
         setSelectedModel(data.settings.assistant.defaultModel);
       }
@@ -358,7 +361,7 @@ export function App() {
             nickname: '',
             role: 'Architecte IA',
             email: '',
-            avatarInitials: 'NM',
+            avatarInitials: '',
             avatarColor: '#D97757',
           }
         }
@@ -392,6 +395,8 @@ export function App() {
           remoteActive={remoteInfo.enabled}
           onOpenSettings={(tab = 'account') => setSettingsModal({ open: true, tab })}
         />
+
+        <Notices notices={notices} />
 
         <div className="flex-1 flex min-h-0 overflow-hidden">
           {/* Code Mode Explorer Sidebar */}

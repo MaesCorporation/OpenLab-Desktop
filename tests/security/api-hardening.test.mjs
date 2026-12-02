@@ -160,7 +160,7 @@ describe('S4/S10 — secrets never leave the backend in clear', () => {
     expect(p.api_key).toBe('');
     expect(boot.json.settings.remote.token).toBeUndefined();
 
-    const raw = new DatabaseSync(path.join(srv.dataDir, 'claude_local.sqlite'), { readOnly: true });
+    const raw = new DatabaseSync(path.join(srv.dataDir, 'openlab.sqlite'), { readOnly: true });
     const stored = raw.prepare("SELECT api_key FROM providers WHERE id = 'openrouter'").get().api_key;
     raw.close();
     expect(stored.startsWith('enc:v1:')).toBe(true);
@@ -208,7 +208,7 @@ describe('S5 — per-device tokens, pairing and revocation', () => {
     expect(reuse.status).toBe(401);
 
     // Stored hashed only
-    const raw = new DatabaseSync(path.join(srv.dataDir, 'claude_local.sqlite'), { readOnly: true });
+    const raw = new DatabaseSync(path.join(srv.dataDir, 'openlab.sqlite'), { readOnly: true });
     const rows = raw.prepare('SELECT token_hash FROM devices').all();
     raw.close();
     expect(rows.some((r) => r.token_hash === token)).toBe(false);

@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { writeFileAtomic } from '../storage/backups.mjs';
 
 export class MCPManager {
   constructor(db, onUpdate = () => {}) {
@@ -89,7 +90,7 @@ export class MCPManager {
       }
     }
     const json = { mcpServers };
-    fs.writeFileSync(this.configPath, JSON.stringify(json, null, 2), 'utf-8');
+    writeFileAtomic(this.configPath, JSON.stringify(json, null, 2));
     return json;
   }
 

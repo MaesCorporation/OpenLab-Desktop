@@ -21,7 +21,7 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
     env:
-      # Tests run on plain Node; the Electron binary is only needed for packaging.
+      # Unit/security/integrity tests run on plain Node; no Electron binary needed.
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
       - uses: actions/checkout@v4
@@ -31,8 +31,39 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Fetch pinned artifact libraries (hash-checked)
+        run: npm run vendor
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
+
+  package-e2e:
+    name: Package and test the binary (${{ matrix.os }})
+    needs: test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Allow Chromium's sandbox on Ubuntu runners
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Build unpacked app (unsigned)
+        run: npm run dist:dir
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: End-to-end tests on the packaged binary
+        if: runner.os != 'Linux'
+        run: npm run test:e2e
+      - name: End-to-end tests on the packaged binary (virtual display)
+        if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum npm run test:e2e

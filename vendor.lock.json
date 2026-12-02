@@ -1,0 +1,47 @@
+{
+  "$comment": "Libraries embedded for offline artifact rendering, served from /vendor. Exact versions; every file is checked against its SHA-256 (scripts/vendor.mjs, tests/security/vendor.test.mjs). Update with `npm run vendor -- --update` and review the diff.",
+  "files": [
+    {
+      "out": "react.production.min.js",
+      "spec": "react@18.3.1",
+      "path": "umd/react.production.min.js",
+      "license": "MIT",
+      "sha256": "d949f1c3687aedadcedac85261865f29b17cd273997e7f6b2bfc53b2f9d4c4dd"
+    },
+    {
+      "out": "react-dom.production.min.js",
+      "spec": "react-dom@18.3.1",
+      "path": "umd/react-dom.production.min.js",
+      "license": "MIT",
+      "sha256": "35f4f974f4b2bcd44da73963347f8952e341f83909e4498227d4e26b98f66f0d"
+    },
+    {
+      "out": "babel.min.js",
+      "spec": "@babel/standalone@7.29.16",
+      "path": "babel.min.js",
+      "license": "MIT",
+      "sha256": "e326f8e677fb2f905e85d30dff71ff121e10c78d7ec23575f7c8d1f87d6666df"
+    },
+    {
+      "out": "tailwindcss-browser.js",
+      "spec": "@tailwindcss/browser@4.3.5",
+      "path": "dist/index.global.js",
+      "license": "MIT",
+      "sha256": "2d0753619d37bb4452761b874ffc6ae6429e9e051eb26f44c5ac83c7362fc7b1"
+    },
+    {
+      "out": "lucide.min.js",
+      "spec": "lucide@1.86.0",
+      "path": "dist/umd/lucide.min.js",
+      "license": "ISC",
+      "sha256": "e000a08d668dadd5a8db835055fea319af46fb112ed376d50da6c2fed9f5d9df"
+    },
+    {
+      "out": "mermaid.min.js",
+      "spec": "mermaid@11.17.2",
+      "path": "dist/mermaid.min.js",
+      "license": "MIT",
+      "sha256": "581ed7d74bd9048d0e3a91363927d72ef22942d7722546b27f7cc29e35390eb8"
+    }
+  ]
+}

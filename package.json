@@ -1,47 +1,37 @@
 {
-  "name": "openlab-desktop",
+  "name": "openlab",
   "version": "1.0.0",
-  "description": "OpenLab - Local Multi-AI Studio (Ollama, LM Studio, OpenRouter, MCP & Remote Control)",
+  "description": "OpenLab - local-first desktop studio for any AI model (Ollama, LM Studio, vLLM, llama.cpp, OpenRouter and OpenAI-compatible APIs)",
   "main": "electron/main.cjs",
   "scripts": {
-    "dev": "concurrently -k \"vite\" \"wait-on http://localhost:5173 && electron .\"",
-    "server": "node server/main.mjs",
-    "web": "vite build && node server/main.mjs",
-    "build": "tsc --noEmit && vite build",
-    "start": "vite build && electron .",
-    "dist": "vite build && electron-builder --win",
+    "dev": "npm run vendor && concurrently -k \"vite\" \"wait-on http://localhost:5173 && electron .\"",
+    "vendor": "node scripts/vendor.mjs",
+    "icons": "electron scripts/render-icon.cjs",
+    "build": "npm run vendor && tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:security": "vitest run tests/security",
-    "typecheck": "tsc --noEmit"
-  },
-  "build": {
-    "appId": "com.local.openlab",
-    "productName": "OpenLab",
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "dist/**/*",
-      "electron/**/*"
-    ],
-    "win": {
-      "target": "nsis"
-    }
+    "test:e2e": "vitest run --config vitest.e2e.config.mjs",
+    "server": "node server/main.mjs",
+    "start": "npm run build && electron .",
+    "dist": "npm run build && electron-builder --config electron-builder.config.cjs",
+    "dist:win": "npm run build && electron-builder --config electron-builder.config.cjs --win",
+    "dist:mac": "npm run build && electron-builder --config electron-builder.config.cjs --mac",
+    "dist:linux": "npm run build && electron-builder --config electron-builder.config.cjs --linux",
+    "dist:dir": "npm run build && electron-builder --config electron-builder.config.cjs --dir"
   },
   "keywords": [],
-  "author": "OpenLab contributors",
+  "author": {
+    "name": "OpenLab contributors"
+  },
   "license": "MIT",
   "dependencies": {
-    "highlight.js": "^11.12.0",
-    "lucide-react": "^1.84.0",
-    "qrcode": "^1.5.4",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1",
     "ws": "^8.23.1"
   },
   "devDependencies": {
+    "@fontsource/inter": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "@fontsource/newsreader": "^5.3.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.3",
@@ -50,10 +40,18 @@
     "concurrently": "^10.0.7",
     "electron": "^45.5.0",
     "electron-builder": "^26.18.0",
+    "highlight.js": "^11.12.0",
+    "lucide-react": "^1.84.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2",
     "wait-on": "^9.5.1"
-  }
+  },
+  "productName": "OpenLab"
 }

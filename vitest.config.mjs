@@ -1,0 +1,10 @@
+import { defineConfig } from 'vitest/config';
+
+// Unit, security and integrity tests (plain Node). End-to-end tests against the
+// packaged binary live in tests/e2e and run with `npm run test:e2e`.
+export default defineConfig({
+  test: {
+    include: ['tests/security/**/*.test.mjs', 'tests/integrity/**/*.test.mjs'],
+    testTimeout: 30_000,
+  },
+});
