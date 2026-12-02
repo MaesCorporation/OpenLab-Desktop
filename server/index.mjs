@@ -16,7 +16,8 @@ import { MCPManager } from './mcp/manager.mjs';
 import { ConnectorRegistry } from './connectors/registry.mjs';
 import { SkillsManager } from './skills/manager.mjs';
 import { LocalRAGStore } from './rag/vectorStore.mjs';
-import { CronScheduler } from './scheduler/cron.mjs';
+import { CronScheduler, parseNaturalSchedule, previewSchedule, systemTimezone } from './scheduler/cron.mjs';
+import { extractDocumentText } from './rag/extract.mjs';
 import { buildFileTree, getCodeModeTools, executeCodeModeTool } from './code/workspace.mjs';
 import { authenticate, AuthFailureLimiter, PairingCodes, randomToken, readSessionToken, sha256, WS_PROTOCOL } from './security/auth.mjs';
 import { ApprovalBroker } from './security/policy.mjs';
@@ -98,6 +99,7 @@ const SETTINGS_KEYS = new Set([
   'pricing',
   'budget',
   'usageDisplay',
+  'rag',
 ]);
 
 /** Per-message usage record (stored in messages.usage_json, shown under the reply). */
@@ -427,8 +429,12 @@ export async function startServer({
     });
     db.attachUsageToMessage(res.usageLogId, taskMsg.id);
     afterUsage();
-    broadcast({ type: 'task_executed', taskId: task.id, conversationId: conv.id });
-    return res.text;
+    return { text: res.text, conversationId: conv.id, costUsd: res.cost.costUsd };
+  }, {
+    onRunFinished: (task, run) => {
+      broadcast({ type: 'task_executed', taskId: task.id, taskName: task.name, ok: run.ok, trigger: run.trigger, error: run.error || '' });
+      broadcast({ type: 'tasks_updated', tasks: cronScheduler.listTasks() });
+    },
   });
 
   mcpManager.init();
@@ -779,7 +785,7 @@ export async function startServer({
             const proj = db.listProjects().find((p) => p.id === conv.project_id);
             if (proj) {
               if (proj.system_prompt) parts.push(`\n[Projet "${proj.name}" - Instructions]\n${proj.system_prompt}`);
-              const ragHits = rag.queryProject(proj.id, content, 4);
+              const ragHits = await rag.queryProject(proj.id, content, 4);
               if (ragHits.length > 0) {
                 parts.push(
                   `\n[Base de connaissances locale du projet - Extraits pertinents]\n` +
@@ -933,11 +939,20 @@ export async function startServer({
         }
         if (pathname.match(/^\/api\/projects\/[^/]+\/documents$/) && req.method === 'POST') {
           const projectId = pathname.split('/')[3];
-          const body = await readJsonBody(req);
-          requireFields(body, { filename: 'string', content: 'string', mimeType: 'string?', filePath: 'string?' });
+          // Binary documents (PDF, DOCX) arrive base64-encoded: allow a larger body here.
+          const body = await readJsonBody(req, 30 * 1024 * 1024);
+          requireFields(body, { filename: 'string', content: 'string?', dataBase64: 'string?', mimeType: 'string?', filePath: 'string?' });
           if (!db.listProjects().some((pr) => pr.id === projectId)) throw httpError(404, 'Projet introuvable.');
-          const doc = rag.ingestDocument({ projectId, ...body });
-          return sendJson(res, 200, { document: doc, projects: db.listProjects() });
+          const { text, kind, pages } = await extractDocumentText(body);
+          if (!text.trim()) throw httpError(422, 'Aucun texte à indexer dans ce document.');
+          const doc = await rag.ingestDocument({ projectId, filename: body.filename, filePath: body.filePath || '', mimeType: body.mimeType || kind, content: text });
+          return sendJson(res, 200, { document: { ...doc, kind, pages: pages || null, chars: text.length }, projects: db.listProjects() });
+        }
+        if (pathname.match(/^\/api\/projects\/[^/]+\/search$/) && req.method === 'GET') {
+          const projectId = pathname.split('/')[3];
+          const q = String(urlObj.searchParams.get('q') || '').slice(0, 500);
+          const hits = await rag.queryProject(projectId, q, 8);
+          return sendJson(res, 200, { results: hits.map((h) => ({ filename: h.filename, score: h.score, content: h.content })) });
         }
         if (pathname.match(/^\/api\/documents\/[^/]+$/) && req.method === 'DELETE') {
           rag.deleteDocument(pathname.split('/')[3]);
@@ -1012,13 +1027,25 @@ export async function startServer({
         // Scheduled Tasks
         if (pathname === '/api/tasks' && req.method === 'POST') {
           const body = await readJsonBody(req);
-          requireFields(body, { name: 'string', prompt: 'string', cron_expr: 'string?', model: 'string?', project_id: 'string?' });
+          requireFields(body, { name: 'string', prompt: 'string', cron_expr: 'string?', model: 'string?', project_id: 'string?', timezone: 'string?', catch_up: 'boolean?' });
           cronScheduler.saveTask(body);
           return sendJson(res, 200, { tasks: cronScheduler.listTasks() });
         }
         if (pathname.match(/^\/api\/tasks\/[^/]+$/) && req.method === 'DELETE') {
           cronScheduler.deleteTask(pathname.split('/')[3]);
           return sendJson(res, 200, { tasks: cronScheduler.listTasks() });
+        }
+        if (pathname === '/api/tasks/preview' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          requireFields(body, { schedule: 'string', timezone: 'string?' });
+          const natural = parseNaturalSchedule(body.schedule);
+          const cron = natural ? natural.cron : body.schedule.trim();
+          const tz = body.timezone || systemTimezone();
+          const preview = previewSchedule(cron, tz, 5);
+          return sendJson(res, 200, { cron, label: natural?.label || '', timezone: tz, ...preview });
+        }
+        if (pathname.match(/^\/api\/tasks\/[^/]+\/runs$/) && req.method === 'GET') {
+          return sendJson(res, 200, { runs: cronScheduler.listRuns(pathname.split('/')[3]) });
         }
         if (pathname.match(/^\/api\/tasks\/[^/]+\/run$/) && req.method === 'POST') {
           const result = await cronScheduler.runTaskNow(pathname.split('/')[3]);

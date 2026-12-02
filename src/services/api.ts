@@ -224,6 +224,8 @@ export const api = {
   uploadProjectDoc: (projectId: string, doc: any) =>
     request<{ projects: any[] }>(`/api/projects/${projectId}/documents`, { method: 'POST', body: JSON.stringify(doc) }),
   deleteProjectDoc: (docId: string) => request<{ projects: any[] }>(`/api/documents/${docId}`, { method: 'DELETE' }),
+  searchProjectKnowledge: (projectId: string, q: string) =>
+    request<{ results: Array<{ filename: string; score: number; content: string }> }>(`/api/projects/${projectId}/search?q=${encodeURIComponent(q)}`),
 
   saveMCP: (srv: any) => request<{ servers: any[] }>('/api/mcp', { method: 'POST', body: JSON.stringify(srv) }),
   deleteMCP: (id: string) => request<{ servers: any[] }>(`/api/mcp/${id}`, { method: 'DELETE' }),
@@ -244,6 +246,12 @@ export const api = {
   saveTask: (task: any) => request<{ tasks: any[] }>('/api/tasks', { method: 'POST', body: JSON.stringify(task) }),
   deleteTask: (id: string) => request<{ tasks: any[] }>(`/api/tasks/${id}`, { method: 'DELETE' }),
   runTaskNow: (id: string) => request<{ ok: boolean; tasks: any[] }>(`/api/tasks/${id}/run`, { method: 'POST' }),
+  previewSchedule: (schedule: string, timezone?: string) =>
+    request<{ ok: boolean; cron: string; label: string; timezone: string; nextRuns?: string[]; error?: string }>('/api/tasks/preview', {
+      method: 'POST',
+      body: JSON.stringify({ schedule, timezone }),
+    }),
+  listTaskRuns: (id: string) => request<{ runs: any[] }>(`/api/tasks/${id}/runs`),
 
   getUsage: (period: 'day' | '7d' | '30d' | 'month' | 'all' = '30d') => request<any>(`/api/usage?period=${period}`),
 

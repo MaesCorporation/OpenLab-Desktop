@@ -152,6 +152,40 @@ MIGRATIONS.push({
   },
 });
 
+MIGRATIONS.push({
+  version: 5,
+  name: 'rag-scheduler-search',
+  up(db) {
+    const addColumn = (table, col, def) => {
+      const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+      if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+    };
+    addColumn('project_chunks', 'embed_kind', "TEXT DEFAULT 'hash'");
+    addColumn('scheduled_tasks', 'timezone', "TEXT DEFAULT ''");
+    addColumn('scheduled_tasks', 'catch_up', 'INTEGER DEFAULT 0');
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS task_runs (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        trigger TEXT DEFAULT 'manual',
+        status TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        finished_at TEXT DEFAULT NULL,
+        output TEXT DEFAULT '',
+        conversation_id TEXT DEFAULT '',
+        cost_usd REAL DEFAULT NULL,
+        FOREIGN KEY (task_id) REFERENCES scheduled_tasks(id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_task_runs_task ON task_runs(task_id, started_at);
+    `);
+    // The old "@daily at 9h" custom syntax is plain cron for croner; nothing to convert.
+    // Web search: say honestly what DuckDuckGo instant answers are.
+    db.prepare(
+      "UPDATE connectors SET name = 'Recherche web', description = 'Recherche web via SearXNG (votre instance), Brave Search ou Tavily. Par défaut : réponses instantanées DuckDuckGo, encyclopédiques seulement (ce n’est pas un moteur de recherche complet).' WHERE id = 'web_search'"
+    ).run();
+  },
+});
+
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
 
 export class LocalDB {

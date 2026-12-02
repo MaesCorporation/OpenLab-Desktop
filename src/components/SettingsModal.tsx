@@ -26,6 +26,7 @@ import { RemoteControlPanel } from './RemoteControlPanel';
 import { BackupsPanel } from './BackupsPanel';
 import { AccountSecurityPanel } from './AccountSecurityPanel';
 import { UsageSettingsPanel } from './UsageSettingsPanel';
+import { RagSettings } from './RagSettings';
 
 interface SettingsModalProps {
   open: boolean;
@@ -336,6 +337,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {/* CAPABILITIES / PRIVACY / NOTIFICATIONS / WELLNESS / APPEARANCE */}
             {activeTab === 'capabilities' && (
               <div className="space-y-3">
+                <RagSettings settings={settings} onUpdateSetting={onUpdateSetting} />
                 {[
                   ['artifactsEnabled', 'Panneau d’Artéfacts interactifs (React, HTML, SVG, Mermaid)'],
                   ['codeExecutionEnabled', 'Mode Code & édition locale avec validation diff'],
