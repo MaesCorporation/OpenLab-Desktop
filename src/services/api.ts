@@ -129,6 +129,33 @@ function wsProtocols(): string[] {
   return protocols;
 }
 
+export type TokenMap = Record<string, string>;
+export interface CustomTheme {
+  dark: TokenMap;
+  light: TokenMap;
+  all: TokenMap;
+}
+export interface ExtensionInfo {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  enabled: boolean;
+  tokens: CustomTheme;
+  css: string;
+  prompts: { id: string; title: string; text: string }[];
+}
+export interface Customization {
+  safeMode: boolean;
+  apiVersion: number;
+  slots: string[];
+  theme: CustomTheme;
+  layout: { hidden: string[]; disabledExtensions: string[] };
+  userCss: string;
+  extensions: ExtensionInfo[];
+  errors: { source: string; message: string }[];
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -197,6 +224,18 @@ export const api = {
   disableAccount: (password: string) => request('/api/auth/disable', { method: 'POST', body: JSON.stringify({ password }) }),
 
   bootstrap: () => request<any>('/api/bootstrap'),
+  getCustomization: () => request<Customization>('/api/customization'),
+  saveCustomization: (patch: { theme?: CustomTheme | null; layout?: Customization['layout'] | null; userCss?: string | null; reason?: string }) =>
+    request<Customization & { restorePoint: string }>('/api/customization', { method: 'POST', body: JSON.stringify(patch) }),
+  listRestorePoints: () => request<{ restorePoints: { name: string; files: string[] }[] }>('/api/customization/restore-points'),
+  restoreCustomization: (name: string) => request<Customization>('/api/customization/restore', { method: 'POST', body: JSON.stringify({ name }) }),
+  exportProfile: () => request<any>('/api/customization/profile'),
+  importProfile: (profile: unknown) => request<Customization>('/api/customization/profile', { method: 'POST', body: JSON.stringify(profile) }),
+  aiCustomize: (prompt: string, model?: string) =>
+    request<{ proposal: { theme: CustomTheme; userCss?: string; rejected: string[]; summary: string }; current: CustomTheme; model: string }>('/api/customization/ai', {
+      method: 'POST',
+      body: JSON.stringify({ prompt, model }),
+    }),
   getModels: () => request<{ models: any[]; providers: any[] }>('/api/models'),
   saveSetting: (key: string, value: unknown) =>
     request<{ ok: boolean; remoteInfo?: any }>('/api/settings/' + key, { method: 'POST', body: JSON.stringify({ value }) }),

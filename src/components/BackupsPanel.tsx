@@ -63,12 +63,12 @@ export const BackupsPanel: React.FC = () => {
         </button>
       </div>
       {message && (
-        <p role="status" className="text-xs text-emerald-400">
+        <p role="status" className="text-xs text-[var(--success)]">
           {message}
         </p>
       )}
       {error && (
-        <p role="alert" className="text-xs text-red-400">
+        <p role="alert" className="text-xs text-[var(--danger)]">
           {error}
         </p>
       )}

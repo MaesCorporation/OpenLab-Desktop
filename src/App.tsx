@@ -1,4 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { applyAppearance } from './theme/theme';
+import { setLang } from './i18n';
+import { CustomizationStyles, registerContribution, reloadCustomization, useCustomization } from './extensions/registry';
 import { api, AuthError, clearDeviceToken, getCredentials, hasCredentials, onLocked, type AccountStatus } from './services/api';
 import type {
   AIModel,
@@ -49,6 +52,12 @@ export function App() {
   const [mode, setMode] = useState<AppMode>('chat');
 
   const [settings, setSettings] = useState<AppSettings | null>(null);
+  useEffect(() => {
+    if (settings?.appearance) {
+      applyAppearance(settings.appearance);
+      setLang(settings.appearance.language);
+    }
+  }, [settings?.appearance]);
   const [providers, setProviders] = useState<ProviderConfig[]>([]);
   const [models, setModels] = useState<AIModel[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -184,7 +193,9 @@ export function App() {
     let stopped = false;
     let retry: ReturnType<typeof setTimeout> | null = null;
     const onMessage = (msg: any) => {
-      if (msg.type === 'conversations_updated') {
+      if (msg.type === 'customization_updated') {
+        reloadCustomization();
+      } else if (msg.type === 'conversations_updated') {
         api.listConversations().then((r) => setConversations(r.conversations)).catch(() => {});
       } else if (msg.type === 'mcp_updated') {
         setMcpServers(msg.servers);
@@ -269,15 +280,27 @@ export function App() {
   // Ctrl+K shortcut for search
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      const k = e.key.toLowerCase();
+      if (k === 'k') {
         e.preventDefault();
         setSearchOpen((v) => !v);
+      } else if (k === 'n') {
+        e.preventDefault();
+        openConversationRef.current?.(null);
+      } else if (k === 'b') {
+        e.preventDefault();
+        setSidebarOpen((v) => !v);
+      } else if (k === ',') {
+        e.preventDefault();
+        setSettingsModal({ open: true, tab: 'account' });
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const openConversationRef = useRef<(id: string | null) => void>(null as any);
   const openConversation = async (id: string | null, pushHistory = true) => {
     setActiveView('chat');
     setActiveConvId(id);
@@ -297,7 +320,8 @@ export function App() {
     }
   };
 
-  const handleSend = async (text: string, attachments: Attachment[], explicitSkillIds: string[]) => {
+  const handleSend = async (text: string, attachments: Attachment[], explicitSkillIds: string[], convIdOverride?: string | null) => {
+    const targetConvId = convIdOverride !== undefined ? convIdOverride : activeConvId;
     setActiveView('chat');
     setIsStreaming(true);
     setStreamingText('');
@@ -306,7 +330,7 @@ export function App() {
 
     const optimisticUser: Message = {
       id: `temp_${Date.now()}`,
-      conversation_id: activeConvId || '',
+      conversation_id: targetConvId || '',
       role: 'user',
       content: text,
       attachments,
@@ -317,7 +341,7 @@ export function App() {
     const controller = new AbortController();
     abortRef.current = controller;
 
-    let createdConvId = activeConvId;
+    let createdConvId = targetConvId;
 
     try {
       await api.streamChat(
@@ -392,6 +416,27 @@ export function App() {
     }
   };
 
+  // Built-in contribution of the `sidebar.footer` slot (hideable through layout.json).
+  const updateSettingRef = useRef<typeof handleUpdateSetting>(null as any);
+  useEffect(
+    () =>
+      registerContribution('sidebar.footer', {
+        id: 'usage',
+        render: () => (
+          <UsageWidget
+            onOpenSettings={() => setSettingsModal({ open: true, tab: 'usage' })}
+            onUpdateDisplay={(patch) => {
+              const next = { ...appStore.get().usageDisplay, ...patch };
+              appStore.set({ usageDisplay: next });
+              updateSettingRef.current?.('usageDisplay', next);
+            }}
+          />
+        ),
+      }),
+    []
+  );
+  const { customization } = useCustomization();
+
   const handleUpdateSetting = async <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
     if (!settings) return;
     setSettings({ ...settings, [key]: value });
@@ -399,6 +444,9 @@ export function App() {
     await api.saveSetting(key, value);
     if (key === 'modelPrices' || key === 'pricing') loadModels();
   };
+
+  updateSettingRef.current = handleUpdateSetting;
+  openConversationRef.current = (id) => openConversation(id);
 
   const activeConv = conversations.find((c) => c.id === activeConvId);
 
@@ -437,7 +485,8 @@ export function App() {
   }
 
   return (
-    <div className="h-screen w-screen flex bg-[#191919] text-[#ececec] overflow-hidden">
+    <div className="h-screen w-screen flex bg-[var(--bg-main)] text-[var(--text-primary)] overflow-hidden">
+      <CustomizationStyles />
       {/* Left Collapsible Sidebar */}
       <Sidebar
         open={sidebarOpen}
@@ -454,16 +503,12 @@ export function App() {
         }}
         onOpenSearch={() => setSearchOpen(true)}
         onOpenSettings={(tab = 'account') => setSettingsModal({ open: true, tab })}
-        footerSlot={
-          <UsageWidget
-            onOpenSettings={() => setSettingsModal({ open: true, tab: 'usage' })}
-            onUpdateDisplay={(patch) => {
-              const next = { ...appStore.get().usageDisplay, ...patch };
-              appStore.set({ usageDisplay: next });
-              if (settings) handleUpdateSetting('usageDisplay', next);
-            }}
-          />
-        }
+        onToggleSidebar={() => setSidebarOpen(false)}
+        onChangeLanguage={(language) => {
+          setLang(language);
+          if (settings) handleUpdateSetting('appearance', { ...settings.appearance, language });
+        }}
+        onLock={accountStatus?.enabled ? () => api.lockNow().then(() => setGate('locked')) : undefined}
         profile={
           settings?.profile || {
             fullName: '',
@@ -471,7 +516,7 @@ export function App() {
             role: 'Architecte IA',
             email: '',
             avatarInitials: '',
-            avatarColor: '#D97757',
+            avatarColor: '',
           }
         }
       />
@@ -505,6 +550,11 @@ export function App() {
           onOpenSettings={(tab = 'account') => setSettingsModal({ open: true, tab })}
         />
 
+        {customization.safeMode && (
+          <div role="status" className="mx-4 mt-2 px-3 py-2 rounded-xl text-xs border border-amber-500/40 bg-amber-500/10 text-[var(--warning)]">
+            Mode sans échec : thème personnalisé, user.css et extensions sont ignorés. Relancez OpenLab normalement pour les retrouver.
+          </div>
+        )}
         <Notices notices={notices} />
 
         <div className="flex-1 flex min-h-0 overflow-hidden">
@@ -598,9 +648,14 @@ export function App() {
 
           {activeView === 'design' && (
             <DesignView
+              artifacts={artifacts}
               onUsePrompt={(prompt) => {
                 openConversation(null);
-                setTimeout(() => handleSend(prompt, [], []), 50);
+                setTimeout(() => handleSend(prompt, [], [], null), 50);
+              }}
+              onSendToModel={async (conversationId, prompt) => {
+                await openConversation(conversationId);
+                handleSend(prompt, [], [], conversationId);
               }}
             />
           )}

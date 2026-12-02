@@ -513,7 +513,7 @@ export class LocalDB {
       },
       appearance: {
         theme: 'dark',
-        accentColor: '#D97757',
+        accentColor: 'neutral',
         fontFamily: 'Inter',
         editorialFont: 'Newsreader',
         fontSize: 'medium',

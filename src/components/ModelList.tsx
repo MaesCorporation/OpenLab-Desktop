@@ -49,7 +49,7 @@ export const ModelList: React.FC<ModelListProps> = ({ models, selectedModel, fil
         <div key={pid} className="mb-1">
           <div className="sticky top-0 z-10 px-2 py-1 text-[10px] uppercase tracking-wider text-[var(--text-muted)] bg-[var(--bg-sidebar)] flex items-center gap-1.5">
             {g.name}
-            <span className={`px-1 rounded text-[9px] normal-case ${g.isLocal ? 'bg-emerald-500/15 text-emerald-400' : 'bg-sky-500/15 text-sky-300'}`}>
+            <span className={`px-1 rounded text-[9px] normal-case ${g.isLocal ? 'bg-emerald-500/15 text-[var(--success)]' : 'bg-sky-500/15 text-[var(--info)]'}`}>
               {g.isLocal ? 'Local' : 'API'}
             </span>
             <span className="ml-auto normal-case">{g.items.length}</span>
@@ -80,9 +80,9 @@ export const ModelList: React.FC<ModelListProps> = ({ models, selectedModel, fil
                   title={`${PRICE_SOURCE_LABEL[m.priceSource] || m.priceSource} — prix par million de tokens (entrée / sortie)`}
                 >
                   {m.isLocal ? (
-                    <span className="text-emerald-400">Gratuit</span>
+                    <span className="text-[var(--success)]">Gratuit</span>
                   ) : m.priceIn === null ? (
-                    <span className="text-amber-300">prix inconnu</span>
+                    <span className="text-[var(--warning)]">prix inconnu</span>
                   ) : (
                     <>
                       {m.priceSource === 'openrouter-reference' && '≈ '}
@@ -100,7 +100,7 @@ export const ModelList: React.FC<ModelListProps> = ({ models, selectedModel, fil
         <div className="mt-1 pt-1 border-t border-[var(--border-subtle)] space-y-0.5">
           {problems.map((p) => (
             <div key={p.id} className="flex items-center gap-1.5 px-2 py-1 text-[10px] text-[var(--text-muted)]">
-              {p.status === 'offline' ? <WifiOff className="w-3 h-3" /> : <KeyRound className="w-3 h-3 text-amber-300" />}
+              {p.status === 'offline' ? <WifiOff className="w-3 h-3" /> : <KeyRound className="w-3 h-3 text-[var(--warning)]" />}
               <span className="truncate">
                 {p.name} : {STATUS_LABEL[p.status] || p.status}
                 {p.error && p.status !== 'offline' ? ` (${p.error})` : ''}

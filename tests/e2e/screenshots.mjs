@@ -141,13 +141,68 @@ try {
   await clickText('nav button', 'Artéfacts');
   await sleep(800);
   await shot('08-galerie-artefacts.png');
+
+  // Design workspace: tablet frame with a pinned comment.
+  await clickText('nav button', 'Design');
+  await until("document.querySelectorAll('[data-testid=design-card]').length > 0");
+  await evaluate("(() => { document.querySelector('[data-testid=design-card]').click(); return true; })()");
+  await until("!!document.querySelector('[data-ol-slot=\"views.design\"] iframe')");
+  await clickText('[role=radio]', 'Tablette');
+  await sleep(2500);
+  await clickText('button', 'Commenter');
+  await evaluate(`(() => {
+    const o = document.querySelector('[aria-label="Cliquez pour placer un commentaire"]');
+    const r = o.getBoundingClientRect();
+    o.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: r.left + r.width * 0.3, clientY: r.top + r.height * 0.07 }));
+    return true;
+  })()`);
+  await sleep(600);
+  await evaluate(`(async () => {
+    const ta = document.querySelector('textarea[aria-label="Texte du commentaire"]');
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, 'Titre plus grand, et ajouter la période sélectionnée');
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 100));
+    [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Ajouter').click();
+    return true;
+  })()`);
+  await shot('12-design-tablette.png');
+
+  // Profile menu (Claude-Desktop-like) and the customization tab.
+  await clickText('nav button', 'Projets');
+  await evaluate("(() => { document.querySelector('[data-testid=profile-menu]').click(); return true; })()");
+  await sleep(400);
+  await shot('09-menu-profil.png');
+  await clickText('[role=menuitem]', 'Personnalisation');
+  await sleep(800);
+  await shot('10-personnalisation.png');
+  await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); true");
+  await clickAria('Fermer');
+
+  // Light theme, blue accent, through the real setting.
+  await evaluate(`(async () => {
+    const h = { 'X-OpenLab-App': window.electronAPI.getAppSecret(), 'Content-Type': 'application/json' };
+    const b = await fetch('/api/bootstrap', { headers: h }).then((r) => r.json());
+    await fetch('/api/settings/appearance', { method: 'POST', headers: h, body: JSON.stringify({ value: { ...b.settings.appearance, theme: 'light', accentColor: 'blue' } }) });
+    location.reload();
+    return true;
+  })()`).catch(() => {});
+  await sleep(1500);
+  await until("document.documentElement.dataset.theme === 'light' && !!document.querySelector('textarea')");
+  await clickText('nav button', 'Artéfacts');
+  await sleep(1500);
+  await shot('11-theme-clair.png');
 } finally {
   try {
     ws?.close();
   } catch {
     // ignore
   }
-  if (process.platform === 'win32') {
+  // Demo mode (--keep-open): leave the app running with its demo data; the mock
+  // model keeps serving until the window is quit, then everything is cleaned up.
+  if (process.argv.includes('--keep-open')) {
+    console.log('[demo] OpenLab reste ouvert. Quittez-le (icône de la zone de notification) pour terminer.');
+    await new Promise((r) => proc.on('exit', r));
+  } else if (process.platform === 'win32') {
     try {
       execFileSync('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { stdio: 'ignore' });
     } catch {

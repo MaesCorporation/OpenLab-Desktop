@@ -192,7 +192,7 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({ artifact, onClose,
           </div>
           <div className="flex items-center gap-0.5 shrink-0">
             <button onClick={handleCopy} aria-label="Copier le code" title="Copier le code" className={iconBtn}>
-              {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+              {copied ? <Check className="w-4 h-4 text-[var(--success)]" /> : <Copy className="w-4 h-4" />}
             </button>
             {(window as any).electronAPI?.openArtifactWindow && (
               <button
@@ -212,7 +212,7 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({ artifact, onClose,
       </div>
 
       {renderError && view !== 'code' && (
-        <div role="alert" className="flex gap-2 px-4 py-2 text-xs text-amber-300 bg-amber-500/10 border-b border-amber-500/30">
+        <div role="alert" className="flex gap-2 px-4 py-2 text-xs text-[var(--warning)] bg-amber-500/10 border-b border-amber-500/30">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
           <span className="break-words flex-1">Erreur de rendu : {renderError}</span>
           {onFix && (
@@ -235,7 +235,7 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({ artifact, onClose,
         {view === 'diff' && (
           <pre className="flex-1 overflow-auto p-4 text-xs font-mono-code leading-relaxed m-0" aria-label="Différences avec la version précédente">
             {lineDiff(artifact.versions?.[versionIdx - 1]?.content ?? '', code).map((l, k) => (
-              <div key={k} className={l.t === '+' ? 'bg-emerald-500/10 text-emerald-300' : l.t === '-' ? 'bg-red-500/10 text-red-300' : 'text-[var(--text-secondary)]'}>
+              <div key={k} className={l.t === '+' ? 'bg-emerald-500/10 text-[var(--success)]' : l.t === '-' ? 'bg-red-500/10 text-[var(--danger)]' : 'text-[var(--text-secondary)]'}>
                 {l.t} {l.s}
               </div>
             ))}

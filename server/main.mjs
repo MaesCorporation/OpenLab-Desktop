@@ -36,7 +36,7 @@ if (parentPort) {
 } else {
   const dataDir = env('DATA_DIR') || path.join(os.homedir(), `.${APP.id}-dev`);
   const port = Number(env('PORT') || APP.defaultPort);
-  const instance = await startServer({ port, dataDir });
+  const instance = await startServer({ port, dataDir, safeMode: process.argv.includes('--safe-mode') || env('SAFE_MODE') === '1' });
   console.log(`[OpenLab Backend] Données : ${dataDir}`);
   console.log(`[OpenLab Backend] Interface (dev, sans Electron) : http://127.0.0.1:${instance.port}/#app=${instance.appSecret}`);
   const stop = async () => {

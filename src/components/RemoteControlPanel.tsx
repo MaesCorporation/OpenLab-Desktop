@@ -65,7 +65,7 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
   return (
     <div className="space-y-4">
       {remoteInfo.keyStorage !== 'os' && (
-        <div role="note" className="flex gap-2 p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-amber-300">
+        <div role="note" className="flex gap-2 p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-[var(--warning)]">
           <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>
             {remoteInfo.keyStorage === 'weak'
@@ -98,7 +98,7 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
 
         {remoteInfo.enabled && (
           <>
-            <div role="status" className="flex gap-2 p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-amber-300">
+            <div role="status" className="flex gap-2 p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-[var(--warning)]">
               <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>
                 Accès distant actif. Seuls les appareils appairés peuvent se connecter, et chacun peut lire vos conversations
@@ -110,7 +110,7 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
               <button
                 onClick={() => run(async () => setPairing(await api.createPairingCode()))}
                 disabled={busy}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-xs text-white font-medium"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-xs text-[var(--accent-fg)] font-medium"
               >
                 <QrCode className="w-3.5 h-3.5" aria-hidden="true" /> Appairer un appareil
               </button>
@@ -160,7 +160,7 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
           </>
         )}
         {error && (
-          <p role="alert" className="text-xs text-red-400">
+          <p role="alert" className="text-xs text-[var(--danger)]">
             {error}
           </p>
         )}
@@ -172,7 +172,7 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
           {devices.length > 0 && (
             <button
               onClick={() => run(async () => onDevices((await api.revokeAllDevices()).devices))}
-              className="flex items-center gap-1 text-xs text-red-400 hover:text-red-300"
+              className="flex items-center gap-1 text-xs text-[var(--danger)] hover:text-[var(--danger)]"
             >
               <LogOut className="w-3.5 h-3.5" aria-hidden="true" /> Se déconnecter de tous les appareils
             </button>
@@ -191,7 +191,7 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
                   {d.device_type === 'mobile' ? (
                     <Smartphone className="w-4 h-4 text-[var(--accent)] shrink-0" aria-hidden="true" />
                   ) : (
-                    <Globe className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
+                    <Globe className="w-4 h-4 text-[var(--info)] shrink-0" aria-hidden="true" />
                   )}
                   <div className="min-w-0">
                     <div className="text-xs font-medium text-[var(--text-primary)] truncate">{d.name}</div>
@@ -202,7 +202,7 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
                 </div>
                 <button
                   onClick={() => run(async () => onDevices((await api.revokeDevice(d.id)).devices))}
-                  className="flex items-center gap-1 text-xs text-red-400 hover:text-red-300 shrink-0"
+                  className="flex items-center gap-1 text-xs text-[var(--danger)] hover:text-[var(--danger)] shrink-0"
                   aria-label={`Révoquer ${d.name}`}
                 >
                   <Trash2 className="w-3.5 h-3.5" aria-hidden="true" /> Révoquer

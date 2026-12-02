@@ -72,7 +72,7 @@ const WebSearchConfig: React.FC<{ connector: Connector; save: (c: Record<string,
           </button>
         </div>
       )}
-      {error && <p className="text-red-400">{error}</p>}
+      {error && <p className="text-[var(--danger)]">{error}</p>}
     </div>
   );
 };
@@ -113,7 +113,7 @@ export const ConnectorConfig: React.FC<ConnectorConfigProps> = ({ connector, onU
             <button
               onClick={() => save({ ...connector.config, allowedPaths: roots.filter((x) => x !== r) })}
               aria-label={`Retirer ${r}`}
-              className="p-0.5 rounded text-[var(--text-muted)] hover:text-red-400"
+              className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--danger)]"
             >
               <X className="w-3 h-3" />
             </button>
@@ -149,7 +149,7 @@ export const ConnectorConfig: React.FC<ConnectorConfigProps> = ({ connector, onU
             </button>
           </div>
         )}
-        {error && <p className="text-[11px] text-red-400">{error}</p>}
+        {error && <p className="text-[11px] text-[var(--danger)]">{error}</p>}
       </div>
     );
   }
@@ -170,7 +170,7 @@ export const ConnectorConfig: React.FC<ConnectorConfigProps> = ({ connector, onU
             internes).
           </span>
         </label>
-        {error && <p className="text-[11px] text-red-400">{error}</p>}
+        {error && <p className="text-[11px] text-[var(--danger)]">{error}</p>}
       </div>
     );
   }

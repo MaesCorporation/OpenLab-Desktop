@@ -133,7 +133,7 @@ export const UsageWidget: React.FC<{ onOpenSettings: () => void; onUpdateDisplay
                 role="tab"
                 aria-selected={period === p.id}
                 onClick={() => setPeriod(p.id)}
-                className={`px-2 py-0.5 rounded text-[11px] ${period === p.id ? 'bg-[var(--accent)] text-white' : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'}`}
+                className={`px-2 py-0.5 rounded text-[11px] ${period === p.id ? 'bg-[var(--accent)] text-[var(--accent-fg)]' : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'}`}
               >
                 {p.label}
               </button>
@@ -145,7 +145,7 @@ export const UsageWidget: React.FC<{ onOpenSettings: () => void; onUpdateDisplay
                 <div className="p-2 rounded-lg bg-[var(--bg-surface)]">
                   <div className="text-[var(--text-muted)]">Coût</div>
                   <div className="text-sm text-[var(--text-primary)]">{formatMoney(detail.summary.cost_usd, display, { estimated: detail.summary.estimated > 0 })}</div>
-                  {detail.summary.unknown_cost > 0 && <div className="text-amber-300">+ {detail.summary.unknown_cost} sans prix connu</div>}
+                  {detail.summary.unknown_cost > 0 && <div className="text-[var(--warning)]">+ {detail.summary.unknown_cost} sans prix connu</div>}
                 </div>
                 <div className="p-2 rounded-lg bg-[var(--bg-surface)]">
                   <div className="text-[var(--text-muted)]">Tokens</div>

@@ -38,7 +38,7 @@ const CopyButton: React.FC<{ text: string }> = ({ text }) => {
       }}
       aria-label="Copier le code"
     >
-      {ok ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+      {ok ? <Check className="w-3.5 h-3.5 text-[var(--success)]" /> : <Copy className="w-3.5 h-3.5" />}
       {ok ? 'Copié' : 'Copier'}
     </button>
   );
@@ -134,7 +134,7 @@ const ArtifactBlock: React.FC<ArtifactBlockProps> = ({ type, title, code, artifa
           <ArtifactFrame kind={type} code={code} title={title} autoHeight maxHeight={480} minHeight={80} onError={setError} />
         </div>
       )}
-      {error && <div className="px-3 py-1.5 text-[11px] text-amber-300 border-t border-[var(--border-subtle)]">Erreur de rendu : {error}</div>}
+      {error && <div className="px-3 py-1.5 text-[11px] text-[var(--warning)] border-t border-[var(--border-subtle)]">Erreur de rendu : {error}</div>}
       {(showCode || streaming) && (
         <pre className={`m-0 p-3 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)] overflow-auto text-xs font-mono-code text-[var(--text-primary)] ${streaming ? 'max-h-40' : 'max-h-96'}`}>
           <code>{streaming ? code.split('\n').slice(-12).join('\n') : code}</code>

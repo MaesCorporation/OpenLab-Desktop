@@ -64,13 +64,13 @@ export const PluginsView: React.FC<PluginsViewProps> = ({
       <div className="max-w-5xl mx-auto space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="font-editorial text-3xl text-[#ececec]">Plug-ins, MCP, Connecteurs & Skills</h1>
-            <p className="text-sm text-[#a1a1aa] mt-1">
+            <h1 className="font-editorial text-3xl text-[var(--text-primary)]">Plug-ins, MCP, Connecteurs & Skills</h1>
+            <p className="text-sm text-[var(--text-secondary)] mt-1">
               Orchestration unifiée d’outils compatible avec tous vos modèles locaux (Ollama) et Cloud.
             </p>
           </div>
 
-          <div className="flex bg-[#141414] border border-[#2d2d2d] rounded-xl p-1">
+          <div className="flex bg-[var(--bg-sidebar)] border border-[var(--bg-surface-hover)] rounded-xl p-1">
             {[
               { id: 'mcp', label: 'Serveurs MCP', icon: <Server className="w-3.5 h-3.5" /> },
               { id: 'connectors', label: 'Connecteurs', icon: <Plug className="w-3.5 h-3.5" /> },
@@ -80,7 +80,7 @@ export const PluginsView: React.FC<PluginsViewProps> = ({
                 key={t.id}
                 onClick={() => setSubTab(t.id as any)}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                  subTab === t.id ? 'bg-[#262626] text-white' : 'text-[#a1a1aa] hover:text-white'
+                  subTab === t.id ? 'bg-[var(--bg-surface)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {t.icon}
@@ -98,29 +98,29 @@ export const PluginsView: React.FC<PluginsViewProps> = ({
                 onClick={() =>
                   setNewMCP({ name: '', transport: 'stdio', command: 'npx', args: [], enabled: true, auto_start: true })
                 }
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#D97757] hover:bg-[#c56647] text-white text-xs font-medium"
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium"
               >
                 <Plus className="w-3.5 h-3.5" /> Ajouter serveur MCP
               </button>
               <button
                 onClick={() => setShowImportJson(!showImportJson)}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#262626] hover:bg-[#303030] border border-[#333333] text-xs text-[#ececec]"
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
               >
                 <Upload className="w-3.5 h-3.5" /> Importer mcp_config.json
               </button>
             </div>
 
             {showImportJson && (
-              <div className="p-4 rounded-2xl bg-[#262626] border border-[#333333] space-y-3">
+              <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
                 <textarea
                   rows={5}
                   value={importJsonText}
                   onChange={(e) => setImportJsonText(e.target.value)}
                   placeholder='{"mcpServers": {"filesystem": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "."]}}}'
-                  className="w-full p-3 rounded-xl bg-[#141414] border border-[#333333] text-xs font-mono-code text-[#ececec]"
+                  className="w-full p-3 rounded-xl bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] text-xs font-mono-code text-[var(--text-primary)]"
                 />
                 <div className="flex justify-end gap-2">
-                  <button onClick={() => setShowImportJson(false)} className="px-3 py-1.5 text-xs text-[#a1a1aa]">
+                  <button onClick={() => setShowImportJson(false)} className="px-3 py-1.5 text-xs text-[var(--text-secondary)]">
                     Fermer
                   </button>
                   <button
@@ -131,7 +131,7 @@ export const PluginsView: React.FC<PluginsViewProps> = ({
                       setShowImportJson(false);
                       setImportJsonText('');
                     }}
-                    className="px-3.5 py-1.5 rounded-lg bg-[#D97757] text-xs text-white font-medium"
+                    className="px-3.5 py-1.5 rounded-lg bg-[var(--accent)] text-xs text-[var(--accent-fg)] font-medium"
                   >
                     Importer
                   </button>
@@ -140,18 +140,18 @@ export const PluginsView: React.FC<PluginsViewProps> = ({
             )}
 
             {newMCP && (
-              <div className="p-5 rounded-2xl bg-[#262626] border border-[#333333] space-y-3">
+              <div className="p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <input
                     value={newMCP.name || ''}
                     onChange={(e) => setNewMCP({ ...newMCP, name: e.target.value })}
                     placeholder="Nom (ex: filesystem)"
-                    className="px-3 py-2 rounded-xl bg-[#191919] border border-[#333333] text-xs text-[#ececec]"
+                    className="px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
                   />
                   <select
                     value={newMCP.transport || 'stdio'}
                     onChange={(e) => setNewMCP({ ...newMCP, transport: e.target.value as any })}
-                    className="px-3 py-2 rounded-xl bg-[#191919] border border-[#333333] text-xs text-[#ececec]"
+                    className="px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
                   >
                     <option value="stdio">stdio (npx / uvx / python / node)</option>
                     <option value="sse">SSE (HTTP)</option>
@@ -162,14 +162,14 @@ export const PluginsView: React.FC<PluginsViewProps> = ({
                       value={newMCP.command || ''}
                       onChange={(e) => setNewMCP({ ...newMCP, command: e.target.value })}
                       placeholder="Commande (npx, uvx, python...)"
-                      className="px-3 py-2 rounded-xl bg-[#191919] border border-[#333333] text-xs text-[#ececec]"
+                      className="px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
                     />
                   ) : (
                     <input
                       value={newMCP.url || ''}
                       onChange={(e) => setNewMCP({ ...newMCP, url: e.target.value })}
                       placeholder="URL du serveur MCP"
-                      className="px-3 py-2 rounded-xl bg-[#191919] border border-[#333333] text-xs text-[#ececec]"
+                      className="px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
                     />
                   )}
                 </div>
@@ -178,14 +178,14 @@ export const PluginsView: React.FC<PluginsViewProps> = ({
                     value={(newMCP as any).argsText ?? (newMCP.args || []).join(' ')}
                     onChange={(e) => setNewMCP({ ...newMCP, argsText: e.target.value } as any)}
                     placeholder="Arguments séparés par espace (ex: -y @modelcontextprotocol/server-memory)"
-                    className="w-full px-3 py-2 rounded-xl bg-[#191919] border border-[#333333] text-xs font-mono-code text-[#ececec]"
+                    className="w-full px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs font-mono-code text-[var(--text-primary)]"
                   />
                 )}
                 <div className="flex justify-end gap-2">
-                  <button onClick={() => setNewMCP(null)} className="px-3 py-1.5 text-xs text-[#a1a1aa]">
+                  <button onClick={() => setNewMCP(null)} className="px-3 py-1.5 text-xs text-[var(--text-secondary)]">
                     Annuler
                   </button>
-                  <button onClick={handleSaveMCP} className="px-4 py-1.5 rounded-lg bg-[#D97757] text-xs text-white font-medium">
+                  <button onClick={handleSaveMCP} className="px-4 py-1.5 rounded-lg bg-[var(--accent)] text-xs text-[var(--accent-fg)] font-medium">
                     Enregistrer
                   </button>
                 </div>
@@ -194,12 +194,12 @@ export const PluginsView: React.FC<PluginsViewProps> = ({
 
             <div className="space-y-3">
               {mcpServers.length === 0 ? (
-                <div className="p-8 rounded-2xl bg-[#262626] border border-[#333333] text-center text-xs text-[#71717a]">
+                <div className="p-8 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-center text-xs text-[var(--text-muted)]">
                   Aucun serveur MCP configuré. Ajoutez un serveur stdio/SSE/HTTP ou importez votre <code>mcp_config.json</code>.
                 </div>
               ) : (
                 mcpServers.map((s) => (
-                  <div key={s.id} className="p-4 rounded-2xl bg-[#262626] border border-[#333333] space-y-2">
+                  <div key={s.id} className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5">
                         <span
@@ -208,42 +208,42 @@ export const PluginsView: React.FC<PluginsViewProps> = ({
                               ? 'bg-emerald-400'
                               : s.status === 'error'
                               ? 'bg-red-400'
-                              : 'bg-[#71717a]'
+                              : 'bg-[var(--text-muted)]'
                           }`}
                         />
-                        <span className="text-sm font-medium text-[#ececec]">{s.name}</span>
-                        <span className="text-[11px] px-2 py-0.5 rounded bg-[#191919] text-[#a1a1aa]">
+                        <span className="text-sm font-medium text-[var(--text-primary)]">{s.name}</span>
+                        <span className="text-[11px] px-2 py-0.5 rounded bg-[var(--bg-main)] text-[var(--text-secondary)]">
                           {s.transport}
                         </span>
-                        <span className="text-[11px] text-[#71717a]">{s.tools.length} outils</span>
+                        <span className="text-[11px] text-[var(--text-muted)]">{s.tools.length} outils</span>
                       </div>
 
                       <div className="flex items-center gap-1.5">
                         {s.status === 'running' ? (
                           <button
                             onClick={async () => onUpdateMCP((await api.stopMCP(s.id)).servers)}
-                            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#191919] text-xs text-[#ececec] hover:bg-[#333333]"
+                            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-main)] text-xs text-[var(--text-primary)] hover:bg-[var(--border-subtle)]"
                           >
-                            <Square className="w-3 h-3 text-red-400" /> Arrêter
+                            <Square className="w-3 h-3 text-[var(--danger)]" /> Arrêter
                           </button>
                         ) : (
                           <button
                             onClick={async () => onUpdateMCP((await api.startMCP(s.id)).servers)}
-                            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#191919] text-xs text-[#ececec] hover:bg-[#333333]"
+                            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-main)] text-xs text-[var(--text-primary)] hover:bg-[var(--border-subtle)]"
                           >
-                            <Play className="w-3 h-3 text-emerald-400" /> Démarrer
+                            <Play className="w-3 h-3 text-[var(--success)]" /> Démarrer
                           </button>
                         )}
                         <button
                           onClick={() => setLogsServerId(logsServerId === s.id ? null : s.id)}
-                          className="p-1.5 rounded-lg bg-[#191919] text-[#a1a1aa] hover:text-white"
+                          className="p-1.5 rounded-lg bg-[var(--bg-main)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                           title="Logs"
                         >
                           <Terminal className="w-3.5 h-3.5" />
                         </button>
                         <button
                           onClick={async () => onUpdateMCP((await api.deleteMCP(s.id)).servers)}
-                          className="p-1.5 rounded-lg hover:bg-[#333333] text-[#71717a] hover:text-red-400"
+                          className="p-1.5 rounded-lg hover:bg-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--danger)]"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -253,7 +253,7 @@ export const PluginsView: React.FC<PluginsViewProps> = ({
                     {s.tools.length > 0 && (
                       <div className="flex flex-wrap gap-1 pt-1">
                         {s.tools.map((t) => (
-                          <span key={t.name} className="text-[11px] font-mono-code px-2 py-0.5 rounded bg-[#191919] text-[#d4d4d8]">
+                          <span key={t.name} className="text-[11px] font-mono-code px-2 py-0.5 rounded bg-[var(--bg-main)] text-[var(--text-secondary)]">
                             {t.name}
                           </span>
                         ))}
@@ -261,7 +261,7 @@ export const PluginsView: React.FC<PluginsViewProps> = ({
                     )}
 
                     {logsServerId === s.id && (
-                      <pre className="mt-2 p-2.5 rounded-xl bg-[#141414] border border-[#2d2d2d] text-[11px] font-mono-code text-[#a1a1aa] max-h-40 overflow-y-auto">
+                      <pre className="mt-2 p-2.5 rounded-xl bg-[var(--bg-sidebar)] border border-[var(--bg-surface-hover)] text-[11px] font-mono-code text-[var(--text-secondary)] max-h-40 overflow-y-auto">
                         {s.logs.length ? s.logs.map((l) => `[${l.level}] ${l.msg}`).join('\n') : 'Aucun log.'}
                       </pre>
                     )}
@@ -276,33 +276,33 @@ export const PluginsView: React.FC<PluginsViewProps> = ({
         {subTab === 'connectors' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {connectors.map((c) => (
-              <div key={c.id} className="p-4 rounded-2xl bg-[#262626] border border-[#333333] flex flex-col justify-between gap-3">
+              <div key={c.id} className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex flex-col justify-between gap-3">
                 <div>
                   <div className="flex items-center justify-between">
-                    <span className="text-sm font-medium text-[#ececec]">{c.name}</span>
+                    <span className="text-sm font-medium text-[var(--text-primary)]">{c.name}</span>
                     <span
                       className={`text-[10px] px-2 py-0.5 rounded-full ${
-                        c.enabled ? 'bg-emerald-500/15 text-emerald-400' : 'bg-[#191919] text-[#71717a]'
+                        c.enabled ? 'bg-emerald-500/15 text-[var(--success)]' : 'bg-[var(--bg-main)] text-[var(--text-muted)]'
                       }`}
                     >
                       {c.enabled ? 'Actif' : 'Désactivé'}
                     </span>
                   </div>
-                  <div className="text-[11px] text-[#D97757] mt-0.5">{c.category}</div>
-                  <p className="text-xs text-[#a1a1aa] mt-2">{c.description}</p>
+                  <div className="text-[11px] text-[var(--accent)] mt-0.5">{c.category}</div>
+                  <p className="text-xs text-[var(--text-secondary)] mt-2">{c.description}</p>
                 </div>
 
                 <ConnectorConfig connector={c} onUpdate={onUpdateConnectors} />
 
-                <div className="flex items-center justify-between pt-2 border-t border-[#303030]">
+                <div className="flex items-center justify-between pt-2 border-t border-[var(--bg-surface-hover)]">
                   <button
                     onClick={async () => {
                       const res = await api.testConnector(c.id);
                       onUpdateConnectors(res.connectors);
                     }}
-                    className="flex items-center gap-1 text-xs text-[#a1a1aa] hover:text-white"
+                    className="flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   >
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Tester
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[var(--success)]" /> Tester
                   </button>
                   <button
                     onClick={async () => {
@@ -310,7 +310,7 @@ export const PluginsView: React.FC<PluginsViewProps> = ({
                       onUpdateConnectors(res.connectors);
                     }}
                     className={`px-3 py-1 rounded-lg text-xs font-medium ${
-                      c.enabled ? 'bg-[#191919] text-[#ececec]' : 'bg-[#D97757] text-white'
+                      c.enabled ? 'bg-[var(--bg-main)] text-[var(--text-primary)]' : 'bg-[var(--accent)] text-[var(--accent-fg)]'
                     }`}
                   >
                     {c.enabled ? 'Désactiver' : 'Activer'}
@@ -329,46 +329,46 @@ export const PluginsView: React.FC<PluginsViewProps> = ({
                 onClick={() =>
                   setNewSkill({ name: '', description: '', instructions: '', triggers: [], enabled: true })
                 }
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#D97757] hover:bg-[#c56647] text-white text-xs font-medium"
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium"
               >
                 <Plus className="w-3.5 h-3.5" /> Créer un Skill
               </button>
             </div>
 
             {newSkill && (
-              <div className="p-5 rounded-2xl bg-[#262626] border border-[#333333] space-y-3">
+              <div className="p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <input
                     value={newSkill.name || ''}
                     onChange={(e) => setNewSkill({ ...newSkill, name: e.target.value })}
                     placeholder="Nom du Skill"
-                    className="px-3 py-2 rounded-xl bg-[#191919] border border-[#333333] text-xs text-[#ececec]"
+                    className="px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
                   />
                   <input
                     value={(newSkill as any).triggersText ?? (newSkill.triggers || []).join(', ')}
                     onChange={(e) => setNewSkill({ ...newSkill, triggersText: e.target.value } as any)}
                     placeholder="Déclencheurs (ex: /audit, sécurité)"
-                    className="px-3 py-2 rounded-xl bg-[#191919] border border-[#333333] text-xs text-[#ececec]"
+                    className="px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
                   />
                 </div>
                 <input
                   value={newSkill.description || ''}
                   onChange={(e) => setNewSkill({ ...newSkill, description: e.target.value })}
                   placeholder="Description courte"
-                  className="w-full px-3 py-2 rounded-xl bg-[#191919] border border-[#333333] text-xs text-[#ececec]"
+                  className="w-full px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
                 />
                 <textarea
                   rows={4}
                   value={newSkill.instructions || ''}
                   onChange={(e) => setNewSkill({ ...newSkill, instructions: e.target.value })}
                   placeholder="Instructions spécialisées (SKILL.md)..."
-                  className="w-full px-3 py-2 rounded-xl bg-[#191919] border border-[#333333] text-xs text-[#ececec]"
+                  className="w-full px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
                 />
                 <div className="flex justify-end gap-2">
-                  <button onClick={() => setNewSkill(null)} className="px-3 py-1.5 text-xs text-[#a1a1aa]">
+                  <button onClick={() => setNewSkill(null)} className="px-3 py-1.5 text-xs text-[var(--text-secondary)]">
                     Annuler
                   </button>
-                  <button onClick={handleSaveSkill} className="px-4 py-1.5 rounded-lg bg-[#D97757] text-xs text-white font-medium">
+                  <button onClick={handleSaveSkill} className="px-4 py-1.5 rounded-lg bg-[var(--accent)] text-xs text-[var(--accent-fg)] font-medium">
                     Enregistrer
                   </button>
                 </div>
@@ -377,11 +377,11 @@ export const PluginsView: React.FC<PluginsViewProps> = ({
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {skills.map((s) => (
-                <div key={s.id} className="p-4 rounded-2xl bg-[#262626] border border-[#333333] flex flex-col justify-between gap-3">
+                <div key={s.id} className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex flex-col justify-between gap-3">
                   <div>
                     <div className="flex items-center justify-between">
-                      <span className="flex items-center gap-1.5 text-sm font-medium text-[#ececec]">
-                        <Sparkles className="w-4 h-4 text-[#D97757]" />
+                      <span className="flex items-center gap-1.5 text-sm font-medium text-[var(--text-primary)]">
+                        <Sparkles className="w-4 h-4 text-[var(--accent)]" />
                         {s.name}
                       </span>
                       <button
@@ -390,16 +390,16 @@ export const PluginsView: React.FC<PluginsViewProps> = ({
                           onUpdateSkills(res.skills);
                         }}
                         className={`px-2.5 py-0.5 rounded-full text-[11px] ${
-                          s.enabled ? 'bg-emerald-500/15 text-emerald-400' : 'bg-[#191919] text-[#71717a]'
+                          s.enabled ? 'bg-emerald-500/15 text-[var(--success)]' : 'bg-[var(--bg-main)] text-[var(--text-muted)]'
                         }`}
                       >
                         {s.enabled ? 'Activé' : 'Désactivé'}
                       </button>
                     </div>
-                    <p className="text-xs text-[#a1a1aa] mt-1.5">{s.description}</p>
+                    <p className="text-xs text-[var(--text-secondary)] mt-1.5">{s.description}</p>
                     <div className="flex flex-wrap gap-1 mt-2">
                       {s.triggers.map((tr) => (
-                        <span key={tr} className="text-[10px] font-mono-code px-1.5 py-0.5 rounded bg-[#191919] text-[#D97757]">
+                        <span key={tr} className="text-[10px] font-mono-code px-1.5 py-0.5 rounded bg-[var(--bg-main)] text-[var(--accent)]">
                           {tr}
                         </span>
                       ))}
@@ -409,7 +409,7 @@ export const PluginsView: React.FC<PluginsViewProps> = ({
                     <div className="flex justify-end">
                       <button
                         onClick={async () => onUpdateSkills((await api.deleteSkill(s.id)).skills)}
-                        className="text-xs text-[#71717a] hover:text-red-400 flex items-center gap-1"
+                        className="text-xs text-[var(--text-muted)] hover:text-[var(--danger)] flex items-center gap-1"
                       >
                         <Trash2 className="w-3 h-3" /> Supprimer
                       </button>

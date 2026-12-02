@@ -1,0 +1,14 @@
+{
+  "id": "writing-prompts",
+  "name": "Modèles d’écriture",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "description": "Ajoute un menu de modèles de messages dans la barre du compositeur.",
+  "contributes": {
+    "prompts": [
+      { "title": "Résumer en 5 points", "text": "Résume le texte suivant en 5 points clés, en français simple :\n\n" },
+      { "title": "Relire et corriger", "text": "Corrige l’orthographe et la grammaire du texte suivant sans changer le sens. Montre ensuite les changements :\n\n" },
+      { "title": "Expliquer à un débutant", "text": "Explique le concept suivant à quelqu’un qui débute, avec un exemple concret :\n\n" }
+    ]
+  }
+}

@@ -54,6 +54,8 @@ export function artifactFrameHtml(origin) {
     'window.addEventListener("unhandledrejection",function(e){parent.postMessage({source:"openlab-artifact",type:"error",message:String(e.reason&&e.reason.message||e.reason)},"*")});' +
     // Content height, so the app can size inline previews without an inner scrollbar.
     'window.addEventListener("load",function(){var last=0;function s(){var b=document.body;var h=Math.ceil(Math.max(b?b.scrollHeight:0,b?b.getBoundingClientRect().height:0));if(Math.abs(h-last)>2){last=h;parent.postMessage({source:"openlab-artifact",type:"size",height:h},"*")}}s();if(document.body)new ResizeObserver(s).observe(document.body);setTimeout(s,500);setTimeout(s,1500)});<\\/script>';
+  // Design comments: the app asks which element is at (x, y); answers with a short description only.
+  var pickHook = '<script>window.addEventListener("message",function(e){if(e.source!==parent)return;var d=e.data||{};if(d.type!=="openlab:pick")return;var el=document.elementFromPoint(Number(d.x)||0,Number(d.y)||0);var desc="";if(el){desc=el.tagName.toLowerCase();if(el.id)desc+="#"+el.id;var c=(typeof el.className==="string"?el.className:"").trim().split(/\\\\s+/).filter(Boolean).slice(0,3);if(c.length)desc+="."+c.join(".");var t=(el.innerText||el.textContent||"").trim().replace(/\\\\s+/g," ").slice(0,80);if(t)desc+=" « "+t+" »"}parent.postMessage({source:"openlab-artifact",type:"picked",id:d.id,element:desc},"*")});<\\/script>';
   var base = '<style>html,body{margin:0;min-height:100%;background:#fff;color:#111;font-family:system-ui,sans-serif}</style>';
   // Posted once the content is actually on screen (React root filled, Mermaid SVG drawn…).
   function renderedProbe(kind, check) {
@@ -116,6 +118,7 @@ export function artifactFrameHtml(origin) {
     if (d.type !== 'openlab:render' || typeof d.code !== 'string') return;
     rendered = true;
     var html = build(d.kind, d.code);
+    html = /<\\/head>/i.test(html) ? html.replace(/<\\/head>/i, pickHook + '</head>') : pickHook + html;
     // Inline previews and thumbnails: no inner scrollbar, height follows the content.
     if (d.bare) {
       var bare = '<style>html,body{overflow:hidden!important;min-height:0!important}</style>';

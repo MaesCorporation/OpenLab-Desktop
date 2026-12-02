@@ -1,3 +1,5 @@
+import { useT } from '../i18n';
+import { Slot } from '../extensions/registry';
 import React, { useRef, useState } from 'react';
 import {
   Plus,
@@ -52,6 +54,7 @@ export const Composer: React.FC<ComposerProps> = ({
   skills,
   compact = false,
 }) => {
+  const t = useT();
   const [text, setText] = useState('');
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
@@ -158,11 +161,11 @@ export const Composer: React.FC<ComposerProps> = ({
   return (
     <div className="w-full max-w-3xl mx-auto">
       {/* Main Rounded Input Box */}
-      <div className="relative bg-[#262626] border border-[#333333] focus-within:border-[#4a4a4a] rounded-2xl shadow-lg transition-colors">
+      <div className="relative bg-[var(--bg-surface)] border border-[var(--border-subtle)] focus-within:border-[var(--border-strong)] rounded-2xl shadow-lg transition-colors">
         {/* Slash Command Skills Popover */}
         {showSlashMenu && matchingSkills.length > 0 && (
-          <div className="absolute bottom-full left-0 mb-2 w-80 bg-[#1f1f1f] border border-[#333333] rounded-xl shadow-2xl p-1.5 z-40">
-            <div className="px-2.5 py-1 text-[11px] font-medium text-[#71717a] uppercase">
+          <div className="absolute bottom-full left-0 mb-2 w-80 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl shadow-2xl p-1.5 z-40">
+            <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--text-muted)] uppercase">
               Skills disponibles
             </div>
             {matchingSkills.map((s) => (
@@ -172,12 +175,12 @@ export const Composer: React.FC<ComposerProps> = ({
                   setSelectedSkillIds((prev) => (prev.includes(s.id) ? prev : [...prev, s.id]));
                   setText('');
                 }}
-                className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-[#2a2a2a] flex items-start gap-2"
+                className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-[var(--bg-surface-hover)] flex items-start gap-2"
               >
-                <Sparkles className="w-4 h-4 text-[#D97757] shrink-0 mt-0.5" />
+                <Sparkles className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" />
                 <div className="min-w-0">
-                  <div className="text-xs font-medium text-[#ececec]">{s.name}</div>
-                  <div className="text-[11px] text-[#a1a1aa] truncate">{s.description}</div>
+                  <div className="text-xs font-medium text-[var(--text-primary)]">{s.name}</div>
+                  <div className="text-[11px] text-[var(--text-secondary)] truncate">{s.description}</div>
                 </div>
               </button>
             ))}
@@ -193,7 +196,7 @@ export const Composer: React.FC<ComposerProps> = ({
               return (
                 <span
                   key={sid}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-[#D97757]/15 text-[#D97757] border border-[#D97757]/30"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-[var(--accent)]/15 text-[var(--accent)] border border-[var(--accent)]/30"
                 >
                   <Sparkles className="w-3 h-3" />
                   {sk.name}
@@ -206,12 +209,12 @@ export const Composer: React.FC<ComposerProps> = ({
             {attachments.map((att) => (
               <span
                 key={att.id}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs bg-[#1e1e1e] text-[#ececec] border border-[#383838]"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)]"
               >
-                <Paperclip className="w-3 h-3 text-[#a1a1aa]" />
+                <Paperclip className="w-3 h-3 text-[var(--text-secondary)]" />
                 <span className="max-w-[140px] truncate">{att.name}</span>
                 <button onClick={() => setAttachments((p) => p.filter((x) => x.id !== att.id))}>
-                  <X className="w-3 h-3 text-[#71717a] hover:text-white" />
+                  <X className="w-3 h-3 text-[var(--text-muted)] hover:text-[var(--text-primary)]" />
                 </button>
               </span>
             ))}
@@ -224,8 +227,8 @@ export const Composer: React.FC<ComposerProps> = ({
           onChange={(e) => setText(e.target.value)}
           onKeyDown={handleKeyDown}
           rows={compact ? 2 : 3}
-          placeholder="Comment puis-je vous aider aujourd'hui ?"
-          className="w-full bg-transparent text-[#ececec] placeholder-[#71717a] text-[15px] px-4 pt-3.5 pb-2 resize-none focus:outline-none max-h-52"
+          placeholder={t('composer.placeholder')}
+          className="w-full bg-transparent text-[var(--text-primary)] placeholder-[var(--text-muted)] text-[15px] px-4 pt-3.5 pb-2 resize-none focus:outline-none max-h-52"
         />
 
         {/* Bottom Action Row inside Box */}
@@ -240,21 +243,25 @@ export const Composer: React.FC<ComposerProps> = ({
             />
             <button
               onClick={() => fileInputRef.current?.click()}
-              title="Joindre des fichiers locaux"
-              className="p-2 rounded-lg text-[#a1a1aa] hover:text-[#ececec] hover:bg-[#323232] transition-colors"
+              title={t('composer.attach')}
+              aria-label={t('composer.attach')}
+              className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] transition-colors"
             >
               <Plus className="w-4 h-4" />
             </button>
+            <Slot id="chat.composer.toolbar" as="span" className="flex items-center gap-1" ctx={{ insertText: (t) => setText((prev) => (prev ? `${prev}
+${t}` : t)) }} />
           </div>
 
           <div className="flex items-center gap-1.5">
             <button
               onClick={toggleVoice}
-              title="Dictée vocale"
+              title={t('composer.dictate')}
+              aria-label={t('composer.dictate')}
               className={`p-2 rounded-lg transition-colors ${
                 isListening
-                  ? 'bg-red-500/20 text-red-400 animate-pulse'
-                  : 'text-[#a1a1aa] hover:text-[#ececec] hover:bg-[#323232]'
+                  ? 'bg-red-500/20 text-[var(--danger)] animate-pulse'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]'
               }`}
             >
               {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
@@ -262,11 +269,12 @@ export const Composer: React.FC<ComposerProps> = ({
 
             <button
               onClick={() => setVoiceMode(!voiceMode)}
-              title="Mode vocal interactif"
+              title={t('composer.voice')}
+              aria-label={t('composer.voice')}
               className={`p-2 rounded-lg transition-colors ${
                 voiceMode
-                  ? 'bg-[#D97757]/20 text-[#D97757]'
-                  : 'text-[#a1a1aa] hover:text-[#ececec] hover:bg-[#323232]'
+                  ? 'bg-[var(--accent)]/20 text-[var(--accent)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]'
               }`}
             >
               <AudioLines className="w-4 h-4" />
@@ -275,8 +283,9 @@ export const Composer: React.FC<ComposerProps> = ({
             {isStreaming ? (
               <button
                 onClick={onStop}
-                title="Arrêter la génération"
-                className="p-2 rounded-xl bg-[#D97757] hover:bg-[#c56647] text-white transition-colors"
+                title={t('composer.stop')}
+                aria-label={t('composer.stop')}
+                className="p-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] transition-colors"
               >
                 <Square className="w-4 h-4 fill-current" />
               </button>
@@ -284,8 +293,9 @@ export const Composer: React.FC<ComposerProps> = ({
               <button
                 onClick={handleSubmit}
                 disabled={!text.trim() && attachments.length === 0}
-                title="Envoyer"
-                className="p-2 rounded-xl bg-[#D97757] hover:bg-[#c56647] disabled:bg-[#333333] disabled:text-[#666666] text-white transition-colors"
+                title={t('composer.send')}
+                aria-label={t('composer.send')}
+                className="p-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:bg-[var(--border-subtle)] disabled:text-[var(--text-muted)] text-[var(--accent-fg)] transition-colors"
               >
                 <ArrowUp className="w-4 h-4" />
               </button>
@@ -295,7 +305,7 @@ export const Composer: React.FC<ComposerProps> = ({
       </div>
 
       {/* Bottom Controls Bar (Project/Folder, Model/Effort, Auto) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 mt-2.5 px-1 text-xs text-[#a1a1aa]">
+      <div className="flex flex-wrap items-center justify-between gap-2 mt-2.5 px-1 text-xs text-[var(--text-secondary)]">
         <div className="flex items-center gap-2 relative">
           {/* Project Selector */}
           <div className="relative">
@@ -305,23 +315,23 @@ export const Composer: React.FC<ComposerProps> = ({
                 setShowModelMenu(false);
                 setShowExecMenu(false);
               }}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-[#262626] border border-transparent hover:border-[#333333] transition-colors"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-surface)] border border-transparent hover:border-[var(--border-subtle)] transition-colors"
             >
-              <Folder className="w-3.5 h-3.5 text-[#a1a1aa]" />
-              <span className="text-[#d4d4d8]">
-                {activeProject ? activeProject.name : 'Projet ou dossier'}
+              <Folder className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+              <span className="text-[var(--text-secondary)]">
+                {activeProject ? activeProject.name : t('composer.project')}
               </span>
               <ChevronDown className="w-3 h-3" />
             </button>
 
             {showProjectMenu && (
-              <div className="absolute bottom-full left-0 mb-1.5 w-60 bg-[#1f1f1f] border border-[#333333] rounded-xl shadow-2xl p-1 z-50">
+              <div className="absolute bottom-full left-0 mb-1.5 w-60 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl shadow-2xl p-1 z-50">
                 <button
                   onClick={() => {
                     onSelectProject(null);
                     setShowProjectMenu(false);
                   }}
-                  className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#2a2a2a] text-xs text-[#a1a1aa]"
+                  className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-surface-hover)] text-xs text-[var(--text-secondary)]"
                 >
                   Aucun projet (Global)
                 </button>
@@ -332,12 +342,12 @@ export const Composer: React.FC<ComposerProps> = ({
                       onSelectProject(p.id);
                       setShowProjectMenu(false);
                     }}
-                    className={`w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#2a2a2a] text-xs flex items-center justify-between ${
-                      selectedProjectId === p.id ? 'text-[#D97757] font-medium' : 'text-[#ececec]'
+                    className={`w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-surface-hover)] text-xs flex items-center justify-between ${
+                      selectedProjectId === p.id ? 'text-[var(--accent)] font-medium' : 'text-[var(--text-primary)]'
                     }`}
                   >
                     <span className="truncate">{p.name}</span>
-                    <span className="text-[10px] text-[#71717a]">{p.documents.length} docs</span>
+                    <span className="text-[10px] text-[var(--text-muted)]">{p.documents.length} docs</span>
                   </button>
                 ))}
               </div>
@@ -354,27 +364,27 @@ export const Composer: React.FC<ComposerProps> = ({
                 setShowProjectMenu(false);
                 setShowExecMenu(false);
               }}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-[#262626] border border-transparent hover:border-[#333333] transition-colors"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-surface)] border border-transparent hover:border-[var(--border-subtle)] transition-colors"
             >
-              <Cpu className="w-3.5 h-3.5 text-[#D97757]" />
-              <span className="text-[#ececec] font-medium max-w-[160px] truncate">
+              <Cpu className="w-3.5 h-3.5 text-[var(--accent)]" />
+              <span className="text-[var(--text-primary)] font-medium max-w-[160px] truncate">
                 {activeModelObj.name}
               </span>
-              <span className="text-[#71717a]">/ {reasoningEffort}</span>
+              <span className="text-[var(--text-muted)]">/ {reasoningEffort}</span>
               <ChevronDown className="w-3 h-3" />
             </button>
 
             {showModelMenu && (
-              <div className="absolute bottom-full right-0 mb-1.5 w-80 bg-[#1f1f1f] border border-[#333333] rounded-xl shadow-2xl p-2 z-50">
+              <div className="absolute bottom-full right-0 mb-1.5 w-80 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl shadow-2xl p-2 z-50">
                 <input
                   type="text"
                   value={modelFilter}
                   onChange={(e) => setModelFilter(e.target.value)}
                   placeholder="Filtrer modèles (Ollama, OpenRouter...)"
-                  className="w-full px-2.5 py-1.5 mb-2 text-xs bg-[#141414] border border-[#333333] rounded-lg text-[#ececec] focus:outline-none focus:border-[#D97757]"
+                  className="w-full px-2.5 py-1.5 mb-2 text-xs bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
                 />
-                <div className="flex items-center justify-between px-1 pb-2 mb-1.5 border-b border-[#2d2d2d]">
-                  <span className="text-[11px] text-[#71717a]">Effort de réflexion :</span>
+                <div className="flex items-center justify-between px-1 pb-2 mb-1.5 border-b border-[var(--bg-surface-hover)]">
+                  <span className="text-[11px] text-[var(--text-muted)]">Effort de réflexion :</span>
                   <div className="flex gap-1">
                     {(['Faible', 'Moyen', 'Élevé'] as const).map((eff) => (
                       <button
@@ -382,8 +392,8 @@ export const Composer: React.FC<ComposerProps> = ({
                         onClick={() => onChangeEffort(eff)}
                         className={`px-2 py-0.5 rounded text-[11px] ${
                           reasoningEffort === eff
-                            ? 'bg-[#D97757] text-white'
-                            : 'bg-[#262626] text-[#a1a1aa] hover:text-white'
+                            ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                            : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                         }`}
                       >
                         {eff}
@@ -412,14 +422,14 @@ export const Composer: React.FC<ComposerProps> = ({
                 setShowModelMenu(false);
                 setShowProjectMenu(false);
               }}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-[#262626] border border-transparent hover:border-[#333333] transition-colors text-[#d4d4d8]"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-surface)] border border-transparent hover:border-[var(--border-subtle)] transition-colors text-[var(--text-secondary)]"
             >
-              <Zap className="w-3.5 h-3.5 text-[#a1a1aa]" />
+              <Zap className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
               <span>{executionMode}</span>
               <ChevronDown className="w-3 h-3" />
             </button>
             {showExecMenu && (
-              <div className="absolute bottom-full right-0 mb-1.5 w-40 bg-[#1f1f1f] border border-[#333333] rounded-xl shadow-2xl p-1 z-50">
+              <div className="absolute bottom-full right-0 mb-1.5 w-40 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl shadow-2xl p-1 z-50">
                 {(['Auto', 'Demander', 'Plan'] as const).map((em) => (
                   <button
                     key={em}
@@ -427,8 +437,8 @@ export const Composer: React.FC<ComposerProps> = ({
                       onChangeExecutionMode(em);
                       setShowExecMenu(false);
                     }}
-                    className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs hover:bg-[#2a2a2a] ${
-                      executionMode === em ? 'text-[#D97757] font-medium' : 'text-[#ececec]'
+                    className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs hover:bg-[var(--bg-surface-hover)] ${
+                      executionMode === em ? 'text-[var(--accent)] font-medium' : 'text-[var(--text-primary)]'
                     }`}
                   >
                     {em}

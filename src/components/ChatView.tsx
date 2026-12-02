@@ -1,3 +1,4 @@
+import { Slot } from '../extensions/registry';
 import React, { useEffect, useRef, useState } from 'react';
 import { MessageMarkdown } from './MessageMarkdown';
 import {
@@ -43,30 +44,30 @@ interface ChatViewProps {
 const ToolCallCard: React.FC<{ tc: ToolCallRecord }> = ({ tc }) => {
   const [open, setOpen] = useState(false);
   return (
-    <div className="my-2 rounded-xl border border-[#333333] bg-[#1e1e1e] overflow-hidden text-xs">
+    <div className="my-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] overflow-hidden text-xs">
       <button
         onClick={() => setOpen(!open)}
-        className="w-full flex items-center justify-between px-3 py-2 hover:bg-[#262626] transition-colors"
+        className="w-full flex items-center justify-between px-3 py-2 hover:bg-[var(--bg-surface)] transition-colors"
       >
-        <span className="flex items-center gap-2 text-[#d4d4d8]">
-          <Wrench className="w-3.5 h-3.5 text-[#D97757]" />
+        <span className="flex items-center gap-2 text-[var(--text-secondary)]">
+          <Wrench className="w-3.5 h-3.5 text-[var(--accent)]" />
           <span className="font-mono-code font-medium">{tc.name}</span>
-          {tc.isError && <AlertCircle className="w-3.5 h-3.5 text-red-400" />}
+          {tc.isError && <AlertCircle className="w-3.5 h-3.5 text-[var(--danger)]" />}
         </span>
-        {open ? <ChevronDown className="w-3.5 h-3.5 text-[#71717a]" /> : <ChevronRight className="w-3.5 h-3.5 text-[#71717a]" />}
+        {open ? <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)]" /> : <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)]" />}
       </button>
       {open && (
-        <div className="px-3 pb-2.5 pt-1 border-t border-[#2a2a2a] space-y-2 font-mono-code text-[11px]">
+        <div className="px-3 pb-2.5 pt-1 border-t border-[var(--bg-surface-hover)] space-y-2 font-mono-code text-[11px]">
           <div>
-            <div className="text-[#71717a] mb-0.5">Arguments :</div>
-            <pre className="bg-[#141414] p-2 rounded-lg overflow-x-auto text-[#a1a1aa]">
+            <div className="text-[var(--text-muted)] mb-0.5">Arguments :</div>
+            <pre className="bg-[var(--bg-sidebar)] p-2 rounded-lg overflow-x-auto text-[var(--text-secondary)]">
               {JSON.stringify(tc.args, null, 2)}
             </pre>
           </div>
           {tc.output && (
             <div>
-              <div className="text-[#71717a] mb-0.5">Résultat :</div>
-              <pre className="bg-[#141414] p-2 rounded-lg overflow-x-auto text-[#ececec] max-h-48">
+              <div className="text-[var(--text-muted)] mb-0.5">Résultat :</div>
+              <pre className="bg-[var(--bg-sidebar)] p-2 rounded-lg overflow-x-auto text-[var(--text-primary)] max-h-48">
                 {tc.output}
               </pre>
             </div>
@@ -132,7 +133,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
                 <div className={`min-w-0 ${isUser ? 'max-w-[82%]' : 'flex-1'}`}>
                   {isUser ? (
-                    <div className="bg-[#262626] border border-[#333333] text-[#ececec] px-4 py-2.5 rounded-2xl text-[15px] whitespace-pre-wrap">
+                    <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] px-4 py-2.5 rounded-2xl text-[15px] whitespace-pre-wrap">
                       {m.content}
                     </div>
                   ) : (
@@ -150,17 +151,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       </div>
 
                       {/* Footer metadata */}
-                      <div className="mt-2 flex items-center gap-3 text-[11px] text-[#71717a] opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div className="mt-2 flex items-center gap-3 text-[11px] text-[var(--text-muted)] opacity-0 group-hover:opacity-100 transition-opacity">
                         <button
                           onClick={() => copyMessage(m.id, m.content)}
-                          className="flex items-center gap-1 hover:text-[#ececec]"
+                          className="flex items-center gap-1 hover:text-[var(--text-primary)]"
                         >
-                          {copiedId === m.id ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                          {copiedId === m.id ? <Check className="w-3 h-3 text-[var(--success)]" /> : <Copy className="w-3 h-3" />}
                           <span>{copiedId === m.id ? 'Copié' : 'Copier'}</span>
                         </button>
                       </div>
                       <div className="mt-1 text-[11px] text-[var(--text-muted)]">
                         <MessageUsageLine message={m} />
+                        <Slot id="chat.message.footer" as="span" ctx={{ message: m }} />
                       </div>
                     </div>
                   )}
@@ -181,7 +183,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     {matchedSkills.map((sk) => (
                       <span
                         key={sk}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-[#D97757]/15 text-[#D97757] border border-[#D97757]/30"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-[var(--accent)]/15 text-[var(--accent)] border border-[var(--accent)]/30"
                       >
                         <Sparkles className="w-3 h-3" />
                         Skill : {sk}
@@ -199,8 +201,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     <MessageMarkdown content={streamingText} streaming />
                   </div>
                 ) : (
-                  <div className="flex items-center gap-2 text-xs text-[#a1a1aa] py-2">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D97757]" />
+                  <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] py-2">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />
                     <span>Réflexion en cours...</span>
                   </div>
                 )}
@@ -213,7 +215,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       </div>
 
       {/* Bottom Sticky Composer */}
-      <div className="shrink-0 px-4 sm:px-8 pb-4 pt-2 bg-gradient-to-t from-[#191919] via-[#191919] to-transparent">
+      <div className="shrink-0 px-4 sm:px-8 pb-4 pt-2 bg-gradient-to-t from-[var(--bg-main)] via-[var(--bg-main)] to-transparent">
         <Composer
           compact
           onSend={onSend}

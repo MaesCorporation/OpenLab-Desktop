@@ -1,3 +1,5 @@
+import { useT } from '../i18n';
+import { Slot } from '../extensions/registry';
 import React from 'react';
 import {
   PanelLeft,
@@ -45,36 +47,38 @@ export const TopBar: React.FC<TopBarProps> = ({
   // macOS uses the native traffic lights (titleBarStyle: hiddenInset).
   const isElectron = Boolean(bridge) && bridge.platform !== 'darwin';
 
+  const t = useT();
   return (
-    <header className="h-11 shrink-0 flex items-center justify-between px-3 border-b border-[#252525] bg-[#191919] select-none drag-region">
+    <header data-ol-slot="chat.header" className="h-11 shrink-0 flex items-center justify-between px-3 border-b border-[var(--bg-surface)] bg-[var(--bg-main)] select-none drag-region">
       {/* Left navigation */}
       <div className="flex items-center gap-1 no-drag">
+        <Slot id="chat.header" as="span" className="flex items-center gap-1" />
         <button
           onClick={onToggleSidebar}
-          title={sidebarOpen ? 'Masquer la barre latérale' : 'Afficher la barre latérale'}
-          className="p-1.5 rounded-lg text-[#a1a1aa] hover:text-[#ececec] hover:bg-[#262626] transition-colors"
+          title={sidebarOpen ? t('top.hideSidebar') : t('top.showSidebar')}
+          className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] transition-colors"
         >
           <PanelLeft className="w-4 h-4" />
         </button>
         <button
           onClick={onBack}
           disabled={!canGoBack}
-          title="Précédent"
-          className="p-1.5 rounded-lg text-[#a1a1aa] hover:text-[#ececec] hover:bg-[#262626] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+          title={t('top.back')}
+          className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] disabled:opacity-30 disabled:pointer-events-none transition-colors"
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
         <button
           onClick={onForward}
           disabled={!canGoForward}
-          title="Suivant"
-          className="p-1.5 rounded-lg text-[#a1a1aa] hover:text-[#ececec] hover:bg-[#262626] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+          title={t('top.forward')}
+          className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] disabled:opacity-30 disabled:pointer-events-none transition-colors"
         >
           <ChevronRight className="w-4 h-4" />
         </button>
 
         {activeTitle && (
-          <span className="ml-2 text-xs font-medium text-[#a1a1aa] truncate max-w-[260px]">
+          <span className="ml-2 text-xs font-medium text-[var(--text-secondary)] truncate max-w-[260px]">
             {activeTitle}
           </span>
         )}
@@ -85,27 +89,27 @@ export const TopBar: React.FC<TopBarProps> = ({
         {remoteActive && (
           <button
             onClick={() => onOpenSettings('remote')}
-            className="flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium text-amber-300 border border-amber-500/40 bg-amber-500/10"
+            className="flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium text-[var(--warning)] border border-amber-500/40 bg-amber-500/10"
             title="Le contrôle à distance est actif : des appareils appairés peuvent accéder à OpenLab"
           >
             Accès distant actif
           </button>
         )}
         <div
-          className="flex items-center gap-1 text-[11px] text-[#71717a] mr-1"
-          title={isConnected ? 'Serveur local & WebSocket synchronisés' : 'Hors ligne'}
+          className="flex items-center gap-1 text-[11px] text-[var(--text-muted)] mr-1"
+          title={isConnected ? t('top.online') : t('top.offline')}
         >
-          <Wifi className={`w-3.5 h-3.5 ${isConnected ? 'text-emerald-400' : 'text-red-400'}`} />
+          <Wifi className={`w-3.5 h-3.5 ${isConnected ? 'text-[var(--success)]' : 'text-[var(--danger)]'}`} />
         </div>
 
         {/* Chat / Code Mode Switcher */}
-        <div className="flex items-center bg-[#141414] border border-[#2d2d2d] rounded-lg p-0.5">
+        <div className="flex items-center bg-[var(--bg-sidebar)] border border-[var(--bg-surface-hover)] rounded-lg p-0.5">
           <button
             onClick={() => onChangeMode('chat')}
             className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
               mode === 'chat'
-                ? 'bg-[#262626] text-[#ececec] shadow-sm'
-                : 'text-[#888888] hover:text-[#cccccc]'
+                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
             <MessageSquare className="w-3.5 h-3.5" />
@@ -115,8 +119,8 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={() => onChangeMode('code')}
             className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
               mode === 'code'
-                ? 'bg-[#262626] text-[#D97757] shadow-sm'
-                : 'text-[#888888] hover:text-[#cccccc]'
+                ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-sm'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
             <Code2 className="w-3.5 h-3.5" />
@@ -125,25 +129,25 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
 
         {isElectron && (
-          <div className="flex items-center ml-2 border-l border-[#2a2a2a] pl-2 gap-0.5">
+          <div className="flex items-center ml-2 border-l border-[var(--bg-surface-hover)] pl-2 gap-0.5">
             <button
               onClick={() => (window as any).electronAPI.minimize()}
-              className="p-1.5 rounded hover:bg-[#262626] text-[#a1a1aa]"
-              title="Réduire"
+              className="p-1.5 rounded hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]"
+              title={t('top.minimize')}
             >
               <Minus className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={() => (window as any).electronAPI.maximize()}
-              className="p-1.5 rounded hover:bg-[#262626] text-[#a1a1aa]"
-              title="Agrandir"
+              className="p-1.5 rounded hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]"
+              title={t('top.maximize')}
             >
               <Square className="w-3 h-3" />
             </button>
             <button
               onClick={() => (window as any).electronAPI.close()}
-              className="p-1.5 rounded hover:bg-red-500/20 hover:text-red-400 text-[#a1a1aa]"
-              title="Fermer"
+              className="p-1.5 rounded hover:bg-red-500/20 hover:text-[var(--danger)] text-[var(--text-secondary)]"
+              title={t('top.close')}
             >
               <X className="w-3.5 h-3.5" />
             </button>

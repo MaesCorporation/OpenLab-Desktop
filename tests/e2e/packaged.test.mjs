@@ -132,6 +132,7 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     expect(r.module).toBe('undefined');
     expect(r.buffer).toBe('undefined');
     expect(r.bridge).toEqual([
+      'capturePreview',
       'close',
       'getAppSecret',
       'getAppVersion',
@@ -269,6 +270,89 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
       expect(r, kind).toEqual({ kind, ok: true });
     }
     expect(await evaluate('window.__renderErrors')).toEqual([]);
+  });
+
+  it('themes, customization layers, extension hot reload and language switch', async () => {
+    const H = "{ 'X-OpenLab-App': window.electronAPI.getAppSecret(), 'Content-Type': 'application/json' }";
+    const bg = () => evaluate("getComputedStyle(document.body).backgroundColor");
+    // Light theme through the real setting.
+    await evaluate(`(async () => {
+      const h = ${H};
+      const b = await fetch('/api/bootstrap', { headers: h }).then((r) => r.json());
+      await fetch('/api/settings/appearance', { method: 'POST', headers: h, body: JSON.stringify({ value: { ...b.settings.appearance, theme: 'light', accentColor: 'blue', language: 'en' } }) });
+      location.reload();
+      return true;
+    })()`).catch(() => true);
+    await waitFor(() => evaluate("document.readyState === 'complete' && !!document.querySelector('textarea') && document.documentElement.dataset.theme === 'light'"));
+    expect(await evaluate('document.documentElement.dataset.accent')).toBe('blue');
+    expect(await bg()).toMatch(/oklch\(1 0 0\)|rgb\(255, 255, 255\)/);
+    // Interface language: English strings in the chrome.
+    expect(await evaluate("document.querySelector('textarea').placeholder")).toBe('How can I help you today?');
+    expect(await evaluate('document.documentElement.lang')).toBe('en');
+
+    // theme.json layer applied live (no reload) through the API + WS event.
+    const saved = await evaluate(`(async () => {
+      const r = await fetch('/api/customization', { method: 'POST', headers: ${H}, body: JSON.stringify({ theme: { light: { '--bg-main': 'rgb(1, 2, 3)', '--evil': 'url(http://x.invalid)' } } }) });
+      return r.json();
+    })()`);
+    expect(saved.theme.light).toEqual({ '--bg-main': 'rgb(1, 2, 3)' });
+    await waitFor(async () => (await bg()) === 'rgb(1, 2, 3)');
+
+    // An extension dropped in the data folder is picked up by the file watcher.
+    const ext = path.join(profile, 'openlab', 'extensions', 'e2e-prompts');
+    fs.mkdirSync(ext, { recursive: true });
+    fs.writeFileSync(
+      path.join(ext, 'manifest.json'),
+      JSON.stringify({ id: 'e2e-prompts', name: 'E2E', version: '1.0.0', apiVersion: 1, contributes: { prompts: [{ title: 'Hello', text: 'Bonjour E2E' }] } })
+    );
+    await waitFor(() => evaluate("!!document.querySelector('[data-ol-slot=\"chat.composer.toolbar\"] button')"), { timeout: 15_000 });
+
+    // Back to defaults (restore point kept), French, dark.
+    await evaluate(`(async () => {
+      const h = ${H};
+      await fetch('/api/customization', { method: 'POST', headers: h, body: JSON.stringify({ theme: null }) });
+      const b = await fetch('/api/bootstrap', { headers: h }).then((r) => r.json());
+      await fetch('/api/settings/appearance', { method: 'POST', headers: h, body: JSON.stringify({ value: { ...b.settings.appearance, theme: 'dark', accentColor: 'neutral', language: 'fr' } }) });
+      location.reload();
+      return true;
+    })()`).catch(() => true);
+    fs.rmSync(ext, { recursive: true, force: true });
+    await waitFor(() => evaluate("document.readyState === 'complete' && !!document.querySelector('textarea') && document.documentElement.dataset.theme === 'dark'"));
+    const points = await evaluate(`fetch('/api/customization/restore-points', { headers: ${H} }).then((r) => r.json())`);
+    expect(points.restorePoints.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('design workspace: device frames, pinned comment with picked element, revision sent to the model', async () => {
+    await evaluate(`(() => { [...document.querySelectorAll('nav button')].find((b) => b.innerText.includes('Design')).click(); return true; })()`);
+    await waitFor(() => evaluate("document.querySelectorAll('[data-testid=design-card]').length > 0"));
+    await evaluate("(() => { document.querySelector('[data-testid=design-card]').click(); return true; })()");
+    await waitFor(() => evaluate("!!document.querySelector('[data-ol-slot=\"views.design\"] iframe')"));
+    // Mobile frame → iframe is 390 px wide (scaled to fit).
+    await evaluate(`(() => { [...document.querySelectorAll('[role=radio]')].find((b) => b.innerText.includes('Mobile')).click(); return true; })()`);
+    await waitFor(() => evaluate("document.querySelector('[data-ol-slot=\"views.design\"] iframe').style.width === '390px'"));
+    await new Promise((r) => setTimeout(r, 2500)); // let the artifact render
+    await evaluate(`(() => { [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Commenter').click(); return true; })()`);
+    await evaluate(`(() => {
+      const o = document.querySelector('[aria-label="Cliquez pour placer un commentaire"]');
+      const r = o.getBoundingClientRect();
+      o.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + 40 }));
+      return true;
+    })()`);
+    // The sandboxed frame answers with a description of the element under the pin.
+    const picked = await waitFor(() => evaluate("(() => { const d = document.querySelector('aside[aria-label=Commentaires] .break-words'); return d && d.innerText !== 'Élément…' ? d.innerText : ''; })()"));
+    expect(picked).toMatch(/^[a-z]/);
+    await evaluate(`(async () => {
+      const ta = document.querySelector('textarea[aria-label="Texte du commentaire"]');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, 'Agrandir ce titre');
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 100));
+      [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Ajouter').click();
+      await new Promise((r) => setTimeout(r, 100));
+      [...document.querySelectorAll('button')].find((b) => b.innerText.includes('au modèle')).click();
+      return true;
+    })()`);
+    const sent = await waitFor(() => evaluate("(() => { const t = document.body.innerText; return t.includes('Révise l’artéfact') && t.includes('Agrandir ce titre') ? t : ''; })()"), { timeout: 20_000 });
+    expect(sent).toMatch(/Mobile 390×844/);
   });
 
   it('desktop settings: defaults, unknown keys ignored, persisted in userData; updates honestly unavailable', async () => {
