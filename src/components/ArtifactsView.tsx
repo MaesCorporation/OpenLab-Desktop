@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Layers, Code2, Eye, Search } from 'lucide-react';
 import type { Artifact } from '../types';
+import { ArtifactFrame } from './ArtifactFrame';
 
 interface ArtifactsViewProps {
   artifacts: Artifact[];
@@ -77,6 +78,12 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, onOpenA
                 onClick={() => onOpenArtifact(art)}
                 className="p-4 rounded-2xl bg-[#262626] hover:bg-[#2d2d2d] border border-[#333333] cursor-pointer transition-all flex flex-col justify-between gap-3"
               >
+                {/* Live, sandboxed thumbnail (rendered at 2x then scaled down). */}
+                <div className="relative -mx-4 -mt-4 mb-1 h-40 overflow-hidden rounded-t-2xl bg-white border-b border-[var(--border-subtle)]" aria-hidden="true">
+                  <div className="absolute top-0 left-0 origin-top-left" style={{ width: '200%', height: '200%', transform: 'scale(0.5)' }}>
+                    <ArtifactFrame kind={art.type} code={art.versions?.[art.versions.length - 1]?.content || ''} title={art.title} inert className="w-full h-full" />
+                  </div>
+                </div>
                 <div className="flex items-start justify-between gap-2">
                   <div className="w-9 h-9 rounded-xl bg-[#D97757]/15 text-[#D97757] flex items-center justify-center shrink-0">
                     <Code2 className="w-4 h-4" />
