@@ -1,0 +1,64 @@
+// Artifact extraction from model replies, and how replies map to artifacts.
+//
+// A fenced block becomes an artifact:  ```html title="Ma page" id="<artifact id>"
+// - `id` (optional) targets an existing artifact of the SAME conversation and
+//   adds a new version. Ids chosen by the model are never used to create rows.
+// - Without id, a block whose title and type match an artifact of the same
+//   conversation also becomes a new version (models often regenerate it).
+
+const LANGS = { html: 'html', svg: 'svg', mermaid: 'mermaid', tsx: 'react', jsx: 'react', react: 'react' };
+
+/** @returns {{title:string, type:'html'|'react'|'svg'|'mermaid', language:string, content:string, ref:string|null}[]} */
+export function extractArtifactsFromMarkdown(text) {
+  const out = [];
+  const regex = /```(html|tsx|jsx|svg|mermaid|react)\b([^\n]*)\n([\s\S]*?)```/gi;
+  let match;
+  while ((match = regex.exec(String(text || ''))) !== null) {
+    const lang = match[1].toLowerCase();
+    const meta = (match[2] || '').trim();
+    const code = match[3].trim();
+    const type = LANGS[lang];
+    // Short HTML/React snippets are examples, not artifacts.
+    if (code.length < 40 && type !== 'mermaid' && type !== 'svg') continue;
+    if (type === 'svg' && !/<svg[\s>]/i.test(code)) continue;
+    const title = meta.match(/title=["']([^"']{1,120})["']/)?.[1]?.trim();
+    const ref = meta.match(/\bid=["']([A-Za-z0-9-]{8,64})["']/)?.[1] || null;
+    out.push({
+      title: title || `Artéfact ${type.toUpperCase()}`,
+      type,
+      language: lang === 'react' ? 'tsx' : lang,
+      content: code,
+      ref,
+    });
+  }
+  return out;
+}
+
+/**
+ * Decide, for each extracted block, whether it updates an existing artifact.
+ * @param {ReturnType<typeof extractArtifactsFromMarkdown>} extracted
+ * @param {{id:string,title:string,type:string,conversation_id:string}[]} existing  artifacts of THIS conversation
+ * @returns {{target:string|null, art:object}[]}
+ */
+export function planArtifactWrites(extracted, existing) {
+  return extracted.map((art) => {
+    const byId = art.ref ? existing.find((a) => a.id === art.ref) : null;
+    if (byId) return { target: byId.id, art };
+    const byTitle = existing.find((a) => a.title === art.title && a.type === art.type && !art.title.startsWith('Artéfact '));
+    return { target: byTitle ? byTitle.id : null, art };
+  });
+}
+
+/** System-prompt section telling the model how to create and update artifacts. */
+export function artifactInstructions(existing) {
+  const lines = [
+    "[Artéfacts] Pour une page, un composant ou un visuel autonome, réponds avec UN bloc de code complet : ```html, ```tsx (React avec export default, Tailwind et lucide-react disponibles), ```svg ou ```mermaid, suivi de title=\"Titre court\". Exemple : ```tsx title=\"Tableau de bord\". Les artéfacts s'exécutent hors ligne : aucune requête réseau, aucune bibliothèque externe.",
+  ];
+  if (existing.length) {
+    lines.push(
+      "Pour MODIFIER un artéfact existant, renvoie le bloc complet avec le même titre et son id, par exemple ```html title=\"Titre\" id=\"<id>\". Artéfacts de cette conversation :"
+    );
+    for (const a of existing.slice(0, 20)) lines.push(`- id="${a.id}" · ${a.type} · « ${a.title} » · v${a.current_version}`);
+  }
+  return lines.join('\n');
+}

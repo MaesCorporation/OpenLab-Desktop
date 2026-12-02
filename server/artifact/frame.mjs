@@ -51,6 +51,10 @@ export function artifactFrameHtml(origin) {
   var errorHook = '<script>window.addEventListener("error",function(e){parent.postMessage({source:"openlab-artifact",type:"error",message:String(e.message||e.error||"Erreur"),line:e.lineno||0},"*")});' +
     'window.addEventListener("unhandledrejection",function(e){parent.postMessage({source:"openlab-artifact",type:"error",message:String(e.reason&&e.reason.message||e.reason)},"*")});<\\/script>';
   var base = '<style>html,body{margin:0;min-height:100%;background:#fff;color:#111;font-family:system-ui,sans-serif}</style>';
+  // Posted once the content is actually on screen (React root filled, Mermaid SVG drawn…).
+  function renderedProbe(kind, check) {
+    return '<script>window.addEventListener("load",function(){var n=0;(function t(){var ok=' + check + ';if(ok||n++>40){parent.postMessage({source:"openlab-artifact",type:"rendered",kind:"' + kind + '",ok:!!ok},"*")}else setTimeout(t,100)})()});<\\/script>';
+  }
 
   // lucide-react compatible components built from the vanilla Lucide icon data.
   var lucideShim = '<script>(function(){var R=window.React,L=window.lucide||{},I=L.icons||{};var M={};' +
@@ -61,9 +65,9 @@ export function artifactFrameHtml(origin) {
   function scriptTag(src) { return '<script src="' + src + '"><\\/script>'; }
 
   function build(kind, code) {
-    if (kind === 'svg') return '<!DOCTYPE html><html><head><meta charset="utf-8">' + base + errorHook + '</head><body style="display:flex;align-items:center;justify-content:center;min-height:100vh">' + code + '</body></html>';
+    if (kind === 'svg') return '<!DOCTYPE html><html><head><meta charset="utf-8">' + base + errorHook + renderedProbe('svg', '!!document.querySelector("svg")') + '</head><body style="display:flex;align-items:center;justify-content:center;min-height:100vh">' + code + '</body></html>';
     if (kind === 'mermaid') {
-      return '<!DOCTYPE html><html><head><meta charset="utf-8">' + base + errorHook + scriptTag(V.mermaid) + '</head><body style="padding:16px"><pre class="mermaid">' + esc(code) +
+      return '<!DOCTYPE html><html><head><meta charset="utf-8">' + base + errorHook + renderedProbe('mermaid', '!!document.querySelector(".mermaid svg")') + scriptTag(V.mermaid) + '</head><body style="padding:16px"><pre class="mermaid">' + esc(code) +
         '</pre><script>mermaid.initialize({startOnLoad:false,securityLevel:"strict"});mermaid.run().catch(function(e){parent.postMessage({source:"openlab-artifact",type:"error",message:String(e&&e.message||e)},"*")});<\\/script></body></html>';
     }
     if (kind === 'react') {
@@ -84,7 +88,7 @@ export function artifactFrameHtml(origin) {
         '\\nconst __Target = ' + target + ';\\nif (!__Target) throw new Error("Aucun composant exporté (export default) trouvé.");\\n' +
         'ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(__Target));';
       // Source travels as JSON (never parsed as HTML), compiled explicitly with Babel.
-      return '<!DOCTYPE html><html><head><meta charset="utf-8">' + base + errorHook +
+      return '<!DOCTYPE html><html><head><meta charset="utf-8">' + base + errorHook + renderedProbe('react', 'document.getElementById("root").children.length>0') +
         scriptTag(V.react) + scriptTag(V.reactDom) + scriptTag(V.lucide) + lucideShim + scriptTag(V.tailwind) + scriptTag(V.babel) +
         '</head><body><div id="root"></div>' +
         '<script type="application/json" id="ol-src">' + JSON.stringify(full).replace(/</g, '\\\\u003c') + '<\\/script>' +
@@ -96,9 +100,9 @@ export function artifactFrameHtml(origin) {
     // html
     var doc = String(code);
     if (/<html[\\s>]/i.test(doc)) {
-      return doc.replace(/<head([^>]*)>/i, '<head$1>' + errorHook + scriptTag(V.tailwind));
+      return doc.replace(/<head([^>]*)>/i, '<head$1>' + errorHook + renderedProbe('html', 'true') + scriptTag(V.tailwind));
     }
-    return '<!DOCTYPE html><html><head><meta charset="utf-8">' + base + errorHook + scriptTag(V.tailwind) + '</head><body>' + doc + '</body></html>';
+    return '<!DOCTYPE html><html><head><meta charset="utf-8">' + base + errorHook + renderedProbe('html', 'true') + scriptTag(V.tailwind) + '</head><body>' + doc + '</body></html>';
   }
 
   var rendered = false;

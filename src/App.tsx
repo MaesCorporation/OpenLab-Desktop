@@ -336,7 +336,8 @@ export function App() {
           } else if (ev.type === 'done') {
             setMessages((prev) => [...prev, ev.message]);
             if (ev.artifacts?.length > 0) {
-              setArtifacts((prev) => [...ev.artifacts, ...prev]);
+              // A new version of an existing artifact replaces it in the list.
+              setArtifacts((prev) => [...ev.artifacts, ...prev.filter((a) => !ev.artifacts.some((n: Artifact) => n.id === a.id))]);
               setActiveArtifact(ev.artifacts[0]);
             }
             api.listConversations().then((r) => setConversations(r.conversations));
@@ -602,7 +603,18 @@ export function App() {
 
           {/* Right Artifact Panel */}
           {activeArtifact && (
-            <ArtifactPanel artifact={activeArtifact} onClose={() => setActiveArtifact(null)} />
+            <ArtifactPanel
+              artifact={activeArtifact}
+              onClose={() => setActiveArtifact(null)}
+              onFix={(art, error) => {
+                if (activeConvId !== art.conversation_id) openConversation(art.conversation_id);
+                handleSend(
+                  `L'artéfact « ${art.title} » (id="${art.id}") affiche cette erreur au rendu :\n\n${error}\n\nCorrige-le et renvoie le bloc complet avec le même titre et id="${art.id}".`,
+                  [],
+                  []
+                );
+              }}
+            />
           )}
         </div>
       </div>

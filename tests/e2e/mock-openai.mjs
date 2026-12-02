@@ -23,6 +23,27 @@ const probe = `<div style="padding:16px;font-family:sans-serif"><h1 class="text-
 </script>`;
 const reply = `Bonjour depuis le modèle de test.\n\n\`\`\`html title="Carte test"\n${probe}\n\`\`\`\n`;
 
+// Artifacts of each type, selected by a keyword in the prompt (e2e rendering tests).
+const REACT = `import { useState } from 'react';
+import { Sparkles } from 'lucide-react';
+
+export default function Compteur() {
+  const [n, setN] = useState(41);
+  return (
+    <div className="p-4 font-bold">
+      <Sparkles size={18} />
+      <button id="b" onClick={() => setN(n + 1)}>Compteur : {n + 1}</button>
+    </div>
+  );
+}`;
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80"><rect x="10" y="10" width="100" height="60" rx="12" fill="#3b82f6"/></svg>';
+const MERMAID = 'graph TD\n  A[Début] --> B{Choix}\n  B -->|oui| C[Fin]';
+const KEYWORD_REPLIES = [
+  [/react/i, 'Voici le composant.\n\n```tsx title="Compteur"\n' + REACT + '\n```\n'],
+  [/svg/i, 'Voici le visuel.\n\n```svg title="Rectangle"\n' + SVG + '\n```\n'],
+  [/mermaid/i, 'Voici le diagramme.\n\n```mermaid title="Flux"\n' + MERMAID + '\n```\n'],
+];
+
 /** Starts the mock on `port` (0 = random). Resolves with { port, close }. */
 export function startMock(port = 0) {
   const server = http.createServer((req, res) => {
@@ -56,7 +77,8 @@ export function startMock(port = 0) {
           res.write(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 50, completion_tokens: 12 } })}\n\n`);
           return res.end('data: [DONE]\n\n');
         }
-        const parts = reply.match(/[\s\S]{1,20}/g);
+        const keyed = KEYWORD_REPLIES.find(([re]) => re.test(String(last.content || '')));
+        const parts = (keyed ? keyed[1] : reply).match(/[\s\S]{1,20}/g);
         for (const p of parts) {
           res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: p } }] })}\n\n`);
         }

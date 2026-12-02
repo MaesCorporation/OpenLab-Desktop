@@ -222,6 +222,37 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     expect(widget).toMatch(/59 tokens aujourd’hui/);
   });
 
+  it('renders React (TSX + lucide + Tailwind), SVG and Mermaid artifacts offline', async () => {
+    await evaluate(`(() => {
+      window.__renders = [];
+      window.__renderErrors = [];
+      window.addEventListener('message', (e) => {
+        const d = e.data || {};
+        if (d.source !== 'openlab-artifact') return;
+        if (d.type === 'rendered') window.__renders.push({ kind: d.kind, ok: d.ok });
+        if (d.type === 'error') window.__renderErrors.push(d.message);
+      });
+      return true;
+    })()`);
+    for (const [prompt, kind] of [
+      ['Fais un composant react', 'react'],
+      ['Fais un visuel svg', 'svg'],
+      ['Fais un diagramme mermaid', 'mermaid'],
+    ]) {
+      await evaluate(`(async () => {
+        const ta = document.querySelector('textarea');
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, ${JSON.stringify(prompt)});
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 150));
+        ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+        return true;
+      })()`);
+      const r = await waitFor(() => evaluate(`window.__renders.find((x) => x.kind === ${JSON.stringify(kind)}) || null`), { timeout: 45_000 });
+      expect(r, kind).toEqual({ kind, ok: true });
+    }
+    expect(await evaluate('window.__renderErrors')).toEqual([]);
+  });
+
   it('first launch offers to protect OpenLab with a local account', () => {
     expect(firstRunScreen).toContain('Protéger OpenLab');
   });
