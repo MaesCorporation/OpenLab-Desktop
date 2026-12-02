@@ -57,6 +57,7 @@ export function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [activeArtifact, setActiveArtifact] = useState<Artifact | null>(null);
+  const [artifactFullscreen, setArtifactFullscreen] = useState(false);
   const [mcpServers, setMcpServers] = useState<MCPServer[]>([]);
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [skills, setSkills] = useState<Skill[]>([]);
@@ -551,7 +552,10 @@ export function App() {
                 onStop={() => abortRef.current?.abort()}
                 onSend={handleSend}
                 artifacts={artifacts}
-                onOpenArtifact={(art) => setActiveArtifact(art)}
+                onOpenArtifact={(art, opts) => {
+                  setActiveArtifact(art);
+                  setArtifactFullscreen(Boolean(opts?.fullscreen));
+                }}
                 models={models}
                 selectedModel={selectedModel}
                 onSelectModel={setSelectedModel}
@@ -616,7 +620,12 @@ export function App() {
           {activeArtifact && (
             <ArtifactPanel
               artifact={activeArtifact}
-              onClose={() => setActiveArtifact(null)}
+              onClose={() => {
+                setActiveArtifact(null);
+                setArtifactFullscreen(false);
+              }}
+              fullscreen={artifactFullscreen}
+              onToggleFullscreen={() => setArtifactFullscreen((f) => !f)}
               onFix={(art, error) => {
                 if (activeConvId !== art.conversation_id) openConversation(art.conversation_id);
                 handleSend(

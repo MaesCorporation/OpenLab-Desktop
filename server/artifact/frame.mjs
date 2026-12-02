@@ -51,7 +51,9 @@ export function artifactFrameHtml(origin) {
   }
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
   var errorHook = '<script>window.addEventListener("error",function(e){parent.postMessage({source:"openlab-artifact",type:"error",message:String(e.message||e.error||"Erreur"),line:e.lineno||0},"*")});' +
-    'window.addEventListener("unhandledrejection",function(e){parent.postMessage({source:"openlab-artifact",type:"error",message:String(e.reason&&e.reason.message||e.reason)},"*")});<\\/script>';
+    'window.addEventListener("unhandledrejection",function(e){parent.postMessage({source:"openlab-artifact",type:"error",message:String(e.reason&&e.reason.message||e.reason)},"*")});' +
+    // Content height, so the app can size inline previews without an inner scrollbar.
+    'window.addEventListener("load",function(){var last=0;function s(){var b=document.body;var h=Math.ceil(Math.max(b?b.scrollHeight:0,b?b.getBoundingClientRect().height:0));if(Math.abs(h-last)>2){last=h;parent.postMessage({source:"openlab-artifact",type:"size",height:h},"*")}}s();if(document.body)new ResizeObserver(s).observe(document.body);setTimeout(s,500);setTimeout(s,1500)});<\\/script>';
   var base = '<style>html,body{margin:0;min-height:100%;background:#fff;color:#111;font-family:system-ui,sans-serif}</style>';
   // Posted once the content is actually on screen (React root filled, Mermaid SVG drawn…).
   function renderedProbe(kind, check) {
@@ -70,7 +72,7 @@ export function artifactFrameHtml(origin) {
     if (kind === 'svg') return '<!DOCTYPE html><html><head><meta charset="utf-8">' + base + errorHook + renderedProbe('svg', '!!document.querySelector("svg")') + '</head><body style="display:flex;align-items:center;justify-content:center;min-height:100vh">' + code + '</body></html>';
     if (kind === 'mermaid') {
       return '<!DOCTYPE html><html><head><meta charset="utf-8">' + base + errorHook + renderedProbe('mermaid', '!!document.querySelector(".mermaid svg")') + scriptTag(V.mermaid) + '</head><body style="padding:16px"><pre class="mermaid">' + esc(code) +
-        '</pre><script>mermaid.initialize({startOnLoad:false,securityLevel:"strict"});mermaid.run().catch(function(e){parent.postMessage({source:"openlab-artifact",type:"error",message:String(e&&e.message||e)},"*")});<\\/script></body></html>';
+        '</pre><style>.mermaid svg{width:100%!important;max-width:100%!important;height:auto}</style><script>mermaid.initialize({startOnLoad:false,securityLevel:"strict",flowchart:{useMaxWidth:true}});mermaid.run().catch(function(e){parent.postMessage({source:"openlab-artifact",type:"error",message:String(e&&e.message||e)},"*")});<\\/script></body></html>';
     }
     if (kind === 'react') {
       var cleaned = String(code)
@@ -114,6 +116,11 @@ export function artifactFrameHtml(origin) {
     if (d.type !== 'openlab:render' || typeof d.code !== 'string') return;
     rendered = true;
     var html = build(d.kind, d.code);
+    // Inline previews and thumbnails: no inner scrollbar, height follows the content.
+    if (d.bare) {
+      var bare = '<style>html,body{overflow:hidden!important;min-height:0!important}</style>';
+      html = /<\\/head>/i.test(html) ? html.replace(/<\\/head>/i, bare + '</head>') : bare + html;
+    }
     document.open();
     document.write(html);
     document.close();

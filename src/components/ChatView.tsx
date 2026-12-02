@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { MessageMarkdown } from './MessageMarkdown';
 import {
   Wrench,
   ChevronDown,
@@ -27,7 +26,7 @@ interface ChatViewProps {
   onStop: () => void;
   onSend: (text: string, attachments: Attachment[], explicitSkillIds: string[]) => void;
   artifacts: Artifact[];
-  onOpenArtifact: (artifact: Artifact) => void;
+  onOpenArtifact: (artifact: Artifact, opts?: { fullscreen?: boolean }) => void;
   models: AIModel[];
   selectedModel: string;
   onSelectModel: (id: string) => void;
@@ -147,31 +146,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       )}
 
                       <div className="prose-chat">
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
+                        <MessageMarkdown content={m.content} artifacts={msgArtifacts} onOpenArtifact={onOpenArtifact} />
                       </div>
-
-                      {/* Linked Artifacts */}
-                      {msgArtifacts.length > 0 && (
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          {msgArtifacts.map((art) => (
-                            <button
-                              key={art.id}
-                              onClick={() => onOpenArtifact(art)}
-                              className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-[#262626] hover:bg-[#2f2f2f] border border-[#383838] transition-colors text-left"
-                            >
-                              <span className="w-8 h-8 rounded-lg bg-[#D97757]/15 text-[#D97757] flex items-center justify-center">
-                                <Layers className="w-4 h-4" />
-                              </span>
-                              <div>
-                                <div className="text-xs font-medium text-[#ececec]">{art.title}</div>
-                                <div className="text-[11px] text-[#71717a]">
-                                  {art.type.toUpperCase()} · v{art.current_version} · Cliquer pour ouvrir
-                                </div>
-                              </div>
-                            </button>
-                          ))}
-                        </div>
-                      )}
 
                       {/* Footer metadata */}
                       <div className="mt-2 flex items-center gap-3 text-[11px] text-[#71717a] opacity-0 group-hover:opacity-100 transition-opacity">
@@ -220,7 +196,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
                 {streamingText ? (
                   <div className="prose-chat">
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{streamingText}</ReactMarkdown>
+                    <MessageMarkdown content={streamingText} streaming />
                   </div>
                 ) : (
                   <div className="flex items-center gap-2 text-xs text-[#a1a1aa] py-2">

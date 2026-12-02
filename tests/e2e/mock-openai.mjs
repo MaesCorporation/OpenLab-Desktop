@@ -3,6 +3,7 @@
 // short streamed reply containing an HTML artifact, plus a usage block.
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
+import { DASHBOARD, FLOW, LOGO_SVG } from './showcase-artifacts.mjs';
 
 // The artifact doubles as an isolation probe: it tries to escape its sandbox
 // and reports what worked to the parent window (tests/e2e/packaged.test.mjs).
@@ -39,6 +40,9 @@ export default function Compteur() {
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80"><rect x="10" y="10" width="100" height="60" rx="12" fill="#3b82f6"/></svg>';
 const MERMAID = 'graph TD\n  A[Début] --> B{Choix}\n  B -->|oui| C[Fin]';
 const KEYWORD_REPLIES = [
+  [/tableau de bord/i, 'Voici un tableau de bord interactif des ventes, avec indicateurs clés et graphique mensuel. Cliquez sur les périodes pour changer la vue.\n\n```tsx title="Tableau de bord des ventes"\n' + DASHBOARD + '\n```\n'],
+  [/architecture/i, "Voici l'architecture d'OpenLab sous forme de diagramme.\n\n```mermaid title=\"Architecture OpenLab\"\n" + FLOW + '\n```\n'],
+  [/carte de visite/i, 'Voici une carte graphique en SVG.\n\n```svg title="Carte graphique"\n' + LOGO_SVG + '\n```\n'],
   [/react/i, 'Voici le composant.\n\n```tsx title="Compteur"\n' + REACT + '\n```\n'],
   [/svg/i, 'Voici le visuel.\n\n```svg title="Rectangle"\n' + SVG + '\n```\n'],
   [/mermaid/i, 'Voici le diagramme.\n\n```mermaid title="Flux"\n' + MERMAID + '\n```\n'],
