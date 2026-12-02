@@ -1,156 +1,148 @@
-// Dynamic Model Discovery & Pricing Catalog (Ollama, LM Studio, llama.cpp, OpenRouter, Cloud Providers)
+// Model discovery for every configured provider, with prices, context size,
+// capabilities and provider status. No hardcoded model list or price: models
+// come from each provider's own listing endpoint; prices from pricing.mjs.
+import { isLocalProvider } from './router.mjs';
+import { fromOpenRouterModel } from './pricing.mjs';
 
-let openRouterCache = { ts: 0, models: [] };
-
-const STATIC_CATALOG = {
-  anthropic: [
-    { id: 'claude-opus-4-5-20251101', name: 'Opus 4.5', context: 200000, priceIn: 15, priceOut: 75, supportsReasoning: true },
-    { id: 'claude-sonnet-4-5-20250929', name: 'Sonnet 4.5', context: 200000, priceIn: 3, priceOut: 15, supportsReasoning: true },
-    { id: 'claude-3-7-sonnet-20250219', name: 'Claude 3.7 Sonnet', context: 200000, priceIn: 3, priceOut: 15, supportsReasoning: true },
-    { id: 'claude-3-5-haiku-20241022', name: 'Claude 3.5 Haiku', context: 200000, priceIn: 0.8, priceOut: 4, supportsReasoning: false },
-  ],
-  openai: [
-    { id: 'gpt-4.1', name: 'GPT-4.1', context: 1000000, priceIn: 2, priceOut: 8, supportsReasoning: false },
-    { id: 'gpt-4o', name: 'GPT-4o', context: 128000, priceIn: 2.5, priceOut: 10, supportsReasoning: false },
-    { id: 'o3-mini', name: 'o3-mini', context: 200000, priceIn: 1.1, priceOut: 4.4, supportsReasoning: true },
-  ],
-  gemini: [
-    { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', context: 1000000, priceIn: 1.25, priceOut: 10, supportsReasoning: true },
-    { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', context: 1000000, priceIn: 0.15, priceOut: 0.6, supportsReasoning: true },
-  ],
-  groq: [
-    { id: 'llama-3.3-70b-versatile', name: 'Llama 3.3 70B (Groq)', context: 128000, priceIn: 0.59, priceOut: 0.79, supportsReasoning: false },
-    { id: 'deepseek-r1-distill-llama-70b', name: 'DeepSeek R1 70B (Groq)', context: 128000, priceIn: 0.75, priceOut: 0.99, supportsReasoning: true },
-  ],
-  mistral: [
-    { id: 'mistral-large-latest', name: 'Mistral Large', context: 128000, priceIn: 2, priceOut: 6, supportsReasoning: false },
-    { id: 'codestral-latest', name: 'Codestral', context: 256000, priceIn: 0.3, priceOut: 0.9, supportsReasoning: false },
-  ],
-  deepseek: [
-    { id: 'deepseek-chat', name: 'DeepSeek V3', context: 64000, priceIn: 0.27, priceOut: 1.1, supportsReasoning: false },
-    { id: 'deepseek-reasoner', name: 'DeepSeek R1', context: 64000, priceIn: 0.55, priceOut: 2.19, supportsReasoning: true },
-  ],
-};
-
-async function fetchWithTimeout(url, options = {}, timeoutMs = 2000) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, { ...options, signal: controller.signal });
-    return res;
-  } finally {
-    clearTimeout(timer);
+async function fetchJson(url, options = {}, timeoutMs = 2500) {
+  const res = await fetch(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
+  if (!res.ok) {
+    const err = new Error(`HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
   }
+  return res.json();
 }
 
-export async function discoverModels(providers) {
-  const catalog = [];
+const base = (p) => p.base_url.replace(/\/$/, '');
 
-  for (const provider of providers) {
-    if (!provider.enabled) continue;
-
-    if (provider.type === 'ollama') {
-      try {
-        const res = await fetchWithTimeout(`${provider.base_url.replace(/\/$/, '')}/api/tags`, {}, 1500);
-        if (res.ok) {
-          const data = await res.json();
-          for (const m of data.models || []) {
-            catalog.push({
-              fullId: `ollama:${m.name}`,
-              id: m.name,
-              name: m.name,
-              providerId: 'ollama',
-              providerName: 'Ollama (Local)',
-              isLocal: true,
-              context: 32768,
-              priceIn: 0,
-              priceOut: 0,
-              sizeBytes: m.size || 0,
-              supportsReasoning: m.name.includes('r1') || m.name.includes('qwq') || m.name.includes('thinking'),
-            });
-          }
-        }
-      } catch {
-        // Ollama offline; ignore silently
-      }
-      continue;
-    }
-
-    if (provider.id === 'lmstudio' || provider.id === 'llamacpp' || provider.id === 'custom') {
-      try {
-        const headers = provider.api_key ? { Authorization: `Bearer ${provider.api_key}` } : {};
-        const res = await fetchWithTimeout(`${provider.base_url.replace(/\/$/, '')}/models`, { headers }, 1500);
-        if (res.ok) {
-          const data = await res.json();
-          for (const m of data.data || []) {
-            catalog.push({
-              fullId: `${provider.id}:${m.id}`,
-              id: m.id,
-              name: m.id,
-              providerId: provider.id,
-              providerName: provider.name,
-              isLocal: provider.id !== 'custom',
-              context: 32768,
-              priceIn: 0,
-              priceOut: 0,
-              supportsReasoning: false,
-            });
-          }
-        }
-      } catch {
-        // Offline
-      }
-      continue;
-    }
-
-    if (provider.type === 'openrouter') {
-      const now = Date.now();
-      if (now - openRouterCache.ts > 10 * 60 * 1000 || openRouterCache.models.length === 0) {
-        try {
-          const res = await fetchWithTimeout('https://openrouter.ai/api/v1/models', {}, 4000);
-          if (res.ok) {
-            const json = await res.json();
-            openRouterCache = {
-              ts: now,
-              models: (json.data || []).slice(0, 120).map((m) => ({
-                fullId: `openrouter:${m.id}`,
-                id: m.id,
-                name: m.name || m.id,
-                providerId: 'openrouter',
-                providerName: 'OpenRouter',
-                isLocal: false,
-                context: m.context_length || 32768,
-                priceIn: Number(m.pricing?.prompt || 0) * 1_000_000,
-                priceOut: Number(m.pricing?.completion || 0) * 1_000_000,
-                supportsReasoning: m.id.includes('r1') || m.id.includes('opus') || m.id.includes('o3') || m.id.includes('thinking'),
-              })),
-            };
-          }
-        } catch {
-          // Network offline
-        }
-      }
-      catalog.push(...openRouterCache.models);
-      continue;
-    }
-
-    const staticList = STATIC_CATALOG[provider.id] || [];
-    for (const m of staticList) {
-      catalog.push({
-        fullId: `${provider.id}:${m.id}`,
-        id: m.id,
-        name: m.name,
-        providerId: provider.id,
-        providerName: provider.name,
-        isLocal: false,
-        context: m.context,
-        priceIn: m.priceIn,
-        priceOut: m.priceOut,
-        supportsReasoning: m.supportsReasoning,
-        hasKey: Boolean(provider.api_key),
-      });
-    }
-  }
-
-  return catalog;
+/** Ollama: context length lives in model_info["<arch>.context_length"]. */
+export function ollamaContextFromShow(show) {
+  const info = show?.model_info || {};
+  const key = Object.keys(info).find((k) => k.endsWith('.context_length'));
+  return key ? Number(info[key]) || null : null;
 }
+
+async function listOllama(p) {
+  const tags = await fetchJson(`${base(p)}/api/tags`, {}, 1500);
+  const models = tags.models || [];
+  const details = await Promise.all(
+    models.map((m) =>
+      fetchJson(`${base(p)}/api/show`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: m.name }) }, 2500).catch(() => null)
+    )
+  );
+  return models.map((m, i) => {
+    const caps = details[i]?.capabilities || [];
+    return {
+      id: m.name,
+      name: m.name,
+      context: ollamaContextFromShow(details[i]),
+      sizeBytes: m.size || 0,
+      supportsTools: caps.includes('tools'),
+      supportsVision: caps.includes('vision'),
+      supportsReasoning: caps.includes('thinking'),
+    };
+  });
+}
+
+async function listOpenAICompat(p) {
+  const headers = p.api_key ? { Authorization: `Bearer ${p.api_key}` } : {};
+  const json = await fetchJson(`${base(p)}/models`, { headers }, isLocalProvider(p) ? 1500 : 5000);
+  return (json.data || json.models || []).map((m) => ({
+    id: m.id,
+    name: m.name || m.id,
+    // vLLM: max_model_len; LM Studio/llama.cpp sometimes expose context in meta.
+    context: m.max_model_len || m.context_length || m.context_window || m.meta?.n_ctx_train || null,
+    supportsTools: null,
+    supportsVision: null,
+    supportsReasoning: null,
+  }));
+}
+
+async function listAnthropic(p) {
+  const json = await fetchJson(`${base(p)}/models?limit=100`, { headers: { 'x-api-key': p.api_key, 'anthropic-version': '2023-06-01' } }, 5000);
+  return (json.data || []).map((m) => ({
+    id: m.id,
+    name: m.display_name || m.id,
+    context: m.max_input_tokens || null,
+    supportsTools: true,
+    supportsVision: true,
+    supportsReasoning: null,
+  }));
+}
+
+async function listGemini(p) {
+  const json = await fetchJson(`${base(p)}/models?pageSize=200`, { headers: { 'x-goog-api-key': p.api_key } }, 5000);
+  return (json.models || [])
+    .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+    .map((m) => ({
+      id: m.name.replace(/^models\//, ''),
+      name: m.displayName || m.name,
+      context: m.inputTokenLimit || null,
+      supportsTools: true,
+      supportsVision: null,
+      supportsReasoning: m.thinking === true ? true : null,
+    }));
+}
+
+/**
+ * @param {object[]} providers  decrypted providers (db.listProviders())
+ * @param {import('./pricing.mjs').PricingService} pricing
+ * @returns {Promise<{models:object[], providers:object[]}>}
+ */
+export async function discoverModels(providers, pricing) {
+  const enabled = providers.filter((p) => p.enabled);
+  const needsOpenRouter = enabled.some((p) => !isLocalProvider(p));
+  if (needsOpenRouter && pricing) await pricing.openRouterCatalog();
+
+  const statuses = [];
+  const lists = await Promise.all(
+    enabled.map(async (p) => {
+      const local = isLocalProvider(p);
+      const status = { id: p.id, name: p.name, kind: local ? 'local' : 'cloud', status: 'online', error: '', count: 0, hasKey: Boolean(p.api_key) };
+      statuses.push(status);
+      if (!local && !p.api_key && p.type !== 'openrouter') {
+        status.status = p.key_locked ? 'locked' : 'no-key';
+        return [];
+      }
+      try {
+        let raw;
+        if (p.type === 'ollama') raw = await listOllama(p);
+        else if (p.type === 'anthropic') raw = await listAnthropic(p);
+        else if (p.type === 'gemini') raw = await listGemini(p);
+        else if (p.type === 'openrouter') raw = (await pricing.openRouterCatalog()).list;
+        else raw = await listOpenAICompat(p);
+        status.count = raw.length;
+        return raw.map((m) => {
+          const priced = local ? { price: { in: 0, out: 0 }, source: 'local' } : pricing ? pricing.peek(p, m.id) : { price: null, source: 'unknown' };
+          const ref = priced.meta;
+          return {
+            fullId: `${p.id}:${m.id}`,
+            id: m.id,
+            name: m.name,
+            providerId: p.id,
+            providerName: p.name,
+            isLocal: local,
+            context: m.context || ref?.context || null,
+            priceIn: priced.price ? priced.price.in : null,
+            priceOut: priced.price ? priced.price.out : null,
+            priceCacheRead: priced.price?.cacheRead ?? null,
+            priceSource: priced.source,
+            supportsTools: m.supportsTools ?? ref?.supportsTools ?? null,
+            supportsVision: m.supportsVision ?? ref?.supportsVision ?? null,
+            supportsReasoning: m.supportsReasoning ?? ref?.supportsReasoning ?? null,
+            sizeBytes: m.sizeBytes || 0,
+            hasKey: local || Boolean(p.api_key),
+          };
+        });
+      } catch (err) {
+        status.status = local ? 'offline' : err.status === 401 || err.status === 403 ? 'bad-key' : 'error';
+        status.error = err.status ? `HTTP ${err.status}` : local ? 'Hors ligne' : String(err.message || err).slice(0, 120);
+        return [];
+      }
+    })
+  );
+  return { models: lists.flat(), providers: statuses };
+}
+
+export { fromOpenRouterModel };

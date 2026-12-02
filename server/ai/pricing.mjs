@@ -1,0 +1,130 @@
+// Model prices (USD per million tokens). Never invented:
+//   1. 'override'              — entered by the user (Settings › Fournisseurs)
+//   2. 'openrouter'            — live OpenRouter catalog, for OpenRouter models
+//   3. 'openrouter-reference'  — public OpenRouter list price of the same model, used as a
+//                                labelled reference for direct providers (OpenAI, Anthropic…)
+//   4. 'unknown'               — shown as "prix inconnu"; costs are not computed
+// Local providers are free ('local').
+
+const OPENROUTER_MODELS = 'https://openrouter.ai/api/v1/models';
+const TTL_MS = 6 * 3600_000;
+
+/** Provider type → OpenRouter vendor prefix, for reference prices. */
+const VENDOR = { openai: 'openai', anthropic: 'anthropic', gemini: 'google', mistral: 'mistralai', deepseek: 'deepseek' };
+
+const perMillion = (v) => {
+  const x = Number(v);
+  return Number.isFinite(x) && x >= 0 ? Math.round(x * 1e6 * 1e6) / 1e6 : null;
+};
+
+/** OpenRouter model entry → normalized metadata. */
+export function fromOpenRouterModel(m) {
+  const pr = m.pricing || {};
+  const pin = perMillion(pr.prompt);
+  const pout = perMillion(pr.completion);
+  const params = m.supported_parameters || [];
+  return {
+    id: m.id,
+    name: m.name || m.id,
+    context: m.context_length || m.top_provider?.context_length || null,
+    // A negative price means "variable" (routers): treat as unknown.
+    price: pin !== null && pout !== null ? { in: pin, out: pout, cacheRead: perMillion(pr.input_cache_read), cacheWrite: perMillion(pr.input_cache_write) } : null,
+    supportsTools: params.includes('tools'),
+    supportsReasoning: params.includes('reasoning') || params.includes('include_reasoning'),
+    supportsVision: (m.architecture?.input_modalities || []).includes('image'),
+  };
+}
+
+/** Candidate OpenRouter ids for a direct-provider model id (e.g. claude-sonnet-4-5-20250929 → anthropic/claude-sonnet-4.5). */
+export function referenceIds(providerType, modelId) {
+  const vendor = VENDOR[providerType];
+  if (!vendor) return [];
+  const base = modelId.replace(/^models\//, '');
+  const noDate = base.replace(/-\d{8}$/, '').replace(/-\d{4}-\d{2}-\d{2}$/, '');
+  const dotted = noDate.replace(/(\d)-(\d)(?=$|-)/g, '$1.$2');
+  return [...new Set([base, noDate, dotted].map((x) => `${vendor}/${x}`))];
+}
+
+export class PricingService {
+  constructor(db, { fetchImpl = fetch } = {}) {
+    this.db = db;
+    this.fetch = fetchImpl;
+    this.cache = { ts: 0, byId: new Map(), list: [] };
+    this.loading = null;
+  }
+
+  async openRouterCatalog({ force = false } = {}) {
+    if (!force && this.cache.list.length && Date.now() - this.cache.ts < TTL_MS) return this.cache;
+    if (this.loading) return this.loading;
+    this.loading = (async () => {
+      try {
+        const res = await this.fetch(OPENROUTER_MODELS, { signal: AbortSignal.timeout(6000) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        const list = (json.data || []).map(fromOpenRouterModel);
+        this.cache = { ts: Date.now(), byId: new Map(list.map((m) => [m.id, m])), list };
+      } catch {
+        // offline: keep the previous cache (possibly empty)
+      } finally {
+        this.loading = null;
+      }
+      return this.cache;
+    })();
+    return this.loading;
+  }
+
+  overrides() {
+    return this.db.getSetting('modelPrices', {}) || {};
+  }
+
+  useReference() {
+    return (this.db.getSetting('pricing', {}) || {}).useOpenRouterReference !== false;
+  }
+
+  /**
+   * @returns {Promise<{price:{in:number,out:number,cacheRead?:number|null,cacheWrite?:number|null}|null, source:string}>}
+   */
+  async resolve(provider, modelId) {
+    const ov = this.overrides()[`${provider.id}:${modelId}`];
+    if (ov && Number.isFinite(Number(ov.in)) && Number.isFinite(Number(ov.out))) {
+      return {
+        price: {
+          in: Number(ov.in),
+          out: Number(ov.out),
+          cacheRead: ov.cacheRead === '' || ov.cacheRead === undefined ? null : Number(ov.cacheRead),
+          cacheWrite: ov.cacheWrite === '' || ov.cacheWrite === undefined ? null : Number(ov.cacheWrite),
+        },
+        source: 'override',
+      };
+    }
+    if (provider.type === 'openrouter') {
+      const m = (await this.openRouterCatalog()).byId.get(modelId);
+      return m?.price ? { price: m.price, source: 'openrouter' } : { price: null, source: 'unknown' };
+    }
+    if (this.useReference()) {
+      const { byId } = await this.openRouterCatalog();
+      for (const id of referenceIds(provider.type, modelId)) {
+        const m = byId.get(id);
+        if (m?.price) return { price: m.price, source: 'openrouter-reference' };
+      }
+    }
+    return { price: null, source: 'unknown' };
+  }
+
+  /** Synchronous lookup used while listing models (catalog already loaded). */
+  peek(provider, modelId) {
+    const ov = this.overrides()[`${provider.id}:${modelId}`];
+    if (ov && Number.isFinite(Number(ov.in)) && Number.isFinite(Number(ov.out))) return { price: { in: Number(ov.in), out: Number(ov.out) }, source: 'override' };
+    if (provider.type === 'openrouter') {
+      const m = this.cache.byId.get(modelId);
+      return m?.price ? { price: m.price, source: 'openrouter' } : { price: null, source: 'unknown' };
+    }
+    if (this.useReference()) {
+      for (const id of referenceIds(provider.type, modelId)) {
+        const m = this.cache.byId.get(id);
+        if (m?.price) return { price: m.price, source: 'openrouter-reference', meta: m };
+      }
+    }
+    return { price: null, source: 'unknown' };
+  }
+}

@@ -38,6 +38,8 @@ import { PairingScreen } from './components/PairingScreen';
 import { ToolApprovals } from './components/ToolApprovals';
 import { Notices, type Notice } from './components/Notices';
 import { AccountSetupScreen, LockScreen } from './components/AccountGate';
+import { UsageWidget } from './components/UsageWidget';
+import { appStore, DEFAULT_USAGE_DISPLAY } from './store/appStore';
 
 const EMPTY_REMOTE: RemoteInfo = { enabled: false, ips: [], port: 0, listening: [], tunnelUrl: '', keyStorage: 'os' };
 
@@ -130,6 +132,7 @@ export function App() {
       setTasks(data.tasks || []);
       setDevices(data.devices || []);
       setUsage(data.usage);
+      appStore.set({ usage: data.usage, usageDisplay: { ...DEFAULT_USAGE_DISPLAY, ...(data.settings?.usageDisplay || {}) } });
       setRemoteInfo(data.remoteInfo || EMPTY_REMOTE);
       setApprovals(data.pendingApprovals || []);
       setNotices(data.notices || []);
@@ -156,6 +159,7 @@ export function App() {
     try {
       const res = await api.getModels();
       setModels(res.models || []);
+      appStore.set({ models: res.models || [], providerStatus: res.providers || [] });
       if (res.models?.length > 0) {
         setSelectedModel((prev) =>
           res.models.some((m: AIModel) => m.fullId === prev) ? prev : res.models[0].fullId
@@ -191,6 +195,20 @@ export function App() {
         setApprovals((prev) => (prev.some((a) => a.id === msg.approval.id) ? prev : [...prev, msg.approval]));
       } else if (msg.type === 'tool_approval_resolved') {
         setApprovals((prev) => prev.filter((a) => a.id !== msg.id));
+      } else if (msg.type === 'usage_updated') {
+        setUsage(msg.usage);
+        appStore.set({ usage: msg.usage });
+      } else if (msg.type === 'budget_alert') {
+        const text =
+          msg.level >= 100
+            ? `Budget mensuel atteint : ${msg.spentUsd.toFixed(2)} $ sur ${msg.capUsd.toFixed(2)} $.`
+            : `80 % du budget mensuel consommé : ${msg.spentUsd.toFixed(2)} $ sur ${msg.capUsd.toFixed(2)} $.`;
+        setNotices((n) => [...n, { id: `budget-${msg.level}-${Date.now()}`, level: msg.level >= 100 ? 'error' : 'warning', message: text }]);
+        try {
+          if ('Notification' in window && Notification.permission !== 'denied') new Notification('OpenLab', { body: text });
+        } catch {
+          // notifications unavailable
+        }
       } else if (msg.type === 'locked') {
         setGate('locked');
       } else if (msg.type === 'session_revoked') {
@@ -322,7 +340,10 @@ export function App() {
               setActiveArtifact(ev.artifacts[0]);
             }
             api.listConversations().then((r) => setConversations(r.conversations));
-            api.getUsage().then(setUsage);
+            api.getUsage().then((u) => {
+              setUsage(u);
+              appStore.set({ usage: u });
+            });
           } else if (ev.type === 'error') {
             setMessages((prev) => [
               ...prev,
@@ -361,7 +382,9 @@ export function App() {
   const handleUpdateSetting = async <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
     if (!settings) return;
     setSettings({ ...settings, [key]: value });
+    if (key === 'usageDisplay') appStore.set({ usageDisplay: { ...DEFAULT_USAGE_DISPLAY, ...(value as object) } });
     await api.saveSetting(key, value);
+    if (key === 'modelPrices' || key === 'pricing') loadModels();
   };
 
   const activeConv = conversations.find((c) => c.id === activeConvId);
@@ -418,6 +441,16 @@ export function App() {
         }}
         onOpenSearch={() => setSearchOpen(true)}
         onOpenSettings={(tab = 'account') => setSettingsModal({ open: true, tab })}
+        footerSlot={
+          <UsageWidget
+            onOpenSettings={() => setSettingsModal({ open: true, tab: 'usage' })}
+            onUpdateDisplay={(patch) => {
+              const next = { ...appStore.get().usageDisplay, ...patch };
+              appStore.set({ usageDisplay: next });
+              if (settings) handleUpdateSetting('usageDisplay', next);
+            }}
+          />
+        }
         profile={
           settings?.profile || {
             fullName: '',

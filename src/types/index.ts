@@ -20,11 +20,92 @@ export interface AIModel {
   providerId: string;
   providerName: string;
   isLocal: boolean;
-  context: number;
-  priceIn: number;
-  priceOut: number;
-  supportsReasoning?: boolean;
+  /** Context window in tokens, null when the provider does not say. */
+  context: number | null;
+  /** USD per million tokens; null = price unknown (never invented). */
+  priceIn: number | null;
+  priceOut: number | null;
+  priceCacheRead?: number | null;
+  priceSource: 'local' | 'override' | 'openrouter' | 'openrouter-reference' | 'unknown';
+  supportsReasoning?: boolean | null;
+  supportsTools?: boolean | null;
+  supportsVision?: boolean | null;
   hasKey?: boolean;
+}
+
+export interface ProviderStatus {
+  id: string;
+  name: string;
+  kind: 'local' | 'cloud';
+  status: 'online' | 'offline' | 'no-key' | 'bad-key' | 'locked' | 'error';
+  error: string;
+  count: number;
+  hasKey: boolean;
+}
+
+/** Usage of one assistant message (server: messageUsage()). */
+export interface MessageUsage {
+  input: number;
+  cacheRead: number;
+  cacheWrite: number;
+  output: number;
+  reasoning: number;
+  estimated: boolean;
+  costUsd: number | null;
+  costKnown: boolean;
+  costSource: 'local' | 'reported' | 'price' | 'unknown';
+  priceSource: string;
+  price: { in: number; out: number; cacheRead?: number | null; cacheWrite?: number | null } | null;
+  latencyMs: number;
+  firstTokenMs: number | null;
+  tokensPerSec: number | null;
+  rounds: number;
+  toolsDisabled?: boolean;
+}
+
+export interface UsageAggregate {
+  requests: number;
+  tokens_in: number;
+  tokens_out: number;
+  tokens_cache_read: number;
+  tokens_cache_write: number;
+  cost_usd: number;
+  local_tokens: number;
+  api_tokens: number;
+  estimated: number;
+  unknown_cost: number;
+}
+
+export interface UsageGroupRow {
+  provider: string;
+  model?: string;
+  is_local: number;
+  requests: number;
+  tokens_in: number;
+  tokens_out: number;
+  tokens_cache_read: number;
+  tokens_cache_write: number;
+  cost_usd: number;
+  estimated: number;
+  unknown_cost: number;
+}
+
+export interface UsageStats {
+  period: 'day' | '7d' | '30d' | 'month' | 'all';
+  summary: UsageAggregate;
+  today: UsageAggregate;
+  month: UsageAggregate;
+  byDay: Array<{ day: string; local_tokens: number; api_tokens: number; cost_usd: number }>;
+  byModel: UsageGroupRow[];
+  byProvider: UsageGroupRow[];
+}
+
+export interface UsageDisplay {
+  currency: 'USD' | 'EUR';
+  /** User-entered rate (no network call). */
+  eurPerUsd: number;
+  showWidget: boolean;
+  widgetCollapsed: boolean;
 }
 
 export interface ToolCallRecord {
@@ -55,6 +136,7 @@ export interface Message {
   tokens_out?: number;
   cost_usd?: number;
   tool_calls?: ToolCallRecord[];
+  usage?: MessageUsage | null;
   attachments?: Attachment[];
   created_at: string;
 }
@@ -269,6 +351,10 @@ export interface AppSettings {
     tunnelProvider?: 'none' | 'cloudflare';
   };
   toolPermissions?: Record<string, 'always' | 'ask' | 'deny'>;
+  budget?: { monthlyCapUsd: number; blockPaidOverCap: boolean; alerted?: { month: string; level: number } };
+  modelPrices?: Record<string, { in: number; out: number; cacheRead?: number; cacheWrite?: number }>;
+  pricing?: { useOpenRouterReference?: boolean };
+  usageDisplay?: UsageDisplay;
   codeWorkspace: {
     activeFolder: string;
     autoApproveReads: boolean;

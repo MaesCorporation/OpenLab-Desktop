@@ -9,6 +9,8 @@ import { WebSocketServer } from 'ws';
 
 import { LocalDB } from './db.mjs';
 import { discoverModels } from './ai/catalog.mjs';
+import { PricingService } from './ai/pricing.mjs';
+import { totalInput } from './ai/usage.mjs';
 import { AIRouter } from './ai/router.mjs';
 import { MCPManager } from './mcp/manager.mjs';
 import { ConnectorRegistry } from './connectors/registry.mjs';
@@ -54,7 +56,7 @@ const APP_ONLY_ROUTES = [
   /^\/api\/connectors\//,
   /^\/api\/skills/,
   /^\/api\/code\/(tree|file)$/,
-  /^\/api\/settings\/(remote|toolPermissions|codeWorkspace|backups)$/,
+  /^\/api\/settings\/(remote|toolPermissions|codeWorkspace|backups|modelPrices|pricing|budget)$/,
   /^\/api\/backups/,
   /^\/api\/auth\/(setup|skip-setup|disable|reset-forgotten|change-password|recovery-code|settings)$/,
 ];
@@ -91,7 +93,33 @@ const SETTINGS_KEYS = new Set([
   'codeWorkspace',
   'toolPermissions',
   'backups',
+  'modelPrices',
+  'pricing',
+  'budget',
+  'usageDisplay',
 ]);
+
+/** Per-message usage record (stored in messages.usage_json, shown under the reply). */
+function messageUsage(result) {
+  return {
+    input: result.usage.input,
+    cacheRead: result.usage.cacheRead,
+    cacheWrite: result.usage.cacheWrite,
+    output: result.usage.output,
+    reasoning: result.usage.reasoning,
+    estimated: result.usage.estimated,
+    costUsd: result.cost.costUsd,
+    costKnown: result.cost.known,
+    costSource: result.cost.source,
+    priceSource: result.priceSource,
+    price: result.price,
+    latencyMs: result.latencyMs,
+    firstTokenMs: result.firstTokenMs,
+    tokensPerSec: result.tokensPerSec,
+    rounds: result.rounds,
+    toolsDisabled: result.toolsDisabled || false,
+  };
+}
 
 /**
  * Minimal schema check for request bodies: `spec` maps field → 'string' |
@@ -366,7 +394,25 @@ export async function startServer({
     throw new Error(`Outil inconnu: ${name}`);
   };
 
-  const aiRouter = new AIRouter(db, executeUnifiedTool, approvals);
+  const pricing = new PricingService(db);
+  const aiRouter = new AIRouter(db, executeUnifiedTool, approvals, { resolvePrice: (p, m) => pricing.resolve(p, m) });
+
+  /** After each response: push fresh totals to every client and raise budget alerts (80 % / 100 %). */
+  const afterUsage = () => {
+    const stats = db.getUsageStats({ period: '30d' });
+    broadcast({ type: 'usage_updated', usage: stats });
+    const budget = db.getSetting('budget', {}) || {};
+    const cap = Number(budget.monthlyCapUsd);
+    if (!(cap > 0)) return;
+    const spent = stats.month.cost_usd;
+    const monthKey = new Date().toISOString().slice(0, 7);
+    const level = spent >= cap ? 100 : spent >= cap * 0.8 ? 80 : 0;
+    const alerted = budget.alerted?.month === monthKey ? budget.alerted.level : 0;
+    if (level > alerted) {
+      db.setSetting('budget', { ...budget, alerted: { month: monthKey, level } });
+      broadcast({ type: 'budget_alert', level, spentUsd: spent, capUsd: cap });
+    }
+  };
 
   const cronScheduler = new CronScheduler(db, async (task) => {
     const conv = db.createConversation({
@@ -385,18 +431,22 @@ export async function startServer({
       // Nobody is there to approve: tools needing approval are refused unless "always allowed".
       interactive: false,
       tools: [...mcpManager.getAllActiveTools(), ...connectors.getActiveTools(), ...skills.getActiveTools()],
+      source: 'task',
       onEvent: () => {},
     });
-    db.addMessage({
+    const taskMsg = db.addMessage({
       conversation_id: conv.id,
       role: 'assistant',
       content: res.text,
       model: res.model,
       provider: res.provider,
-      tokens_in: res.tokensIn,
-      tokens_out: res.tokensOut,
-      cost_usd: res.costUsd,
+      tokens_in: totalInput(res.usage),
+      tokens_out: res.usage.output,
+      cost_usd: res.cost.costUsd ?? 0,
+      usage: messageUsage(res),
     });
+    db.attachUsageToMessage(res.usageLogId, taskMsg.id);
+    afterUsage();
     broadcast({ type: 'task_executed', taskId: task.id, conversationId: conv.id });
     return res.text;
   });
@@ -646,8 +696,8 @@ export async function startServer({
         }
 
         if (pathname === '/api/models' && req.method === 'GET') {
-          const models = await discoverModels(db.listProviders());
-          return sendJson(res, 200, { models });
+          const { models, providers: providerStatus } = await discoverModels(db.listProviders(), pricing);
+          return sendJson(res, 200, { models, providers: providerStatus });
         }
 
         if (pathname.startsWith('/api/settings/') && req.method === 'POST') {
@@ -820,6 +870,7 @@ export async function startServer({
               tools,
               executionMode: effectiveMode,
               interactive: true,
+              source: mode === 'code' ? 'code' : 'chat',
               onEvent: sendSSE,
               abortSignal: controller.signal,
             });
@@ -830,11 +881,13 @@ export async function startServer({
               content: result.text,
               model: result.model,
               provider: result.provider,
-              tokens_in: result.tokensIn,
-              tokens_out: result.tokensOut,
-              cost_usd: result.costUsd,
+              tokens_in: totalInput(result.usage),
+              tokens_out: result.usage.output,
+              cost_usd: result.cost.costUsd ?? 0,
               tool_calls: result.toolCalls,
+              usage: messageUsage(result),
             });
+            db.attachUsageToMessage(result.usageLogId, assistantMsg.id);
 
             // Auto-extract & index Artifacts
             const extracted = extractArtifactsFromMarkdown(result.text);
@@ -850,6 +903,7 @@ export async function startServer({
 
             sendSSE({ type: 'done', message: assistantMsg, artifacts: savedArtifacts });
             broadcast({ type: 'conversations_updated' });
+            afterUsage();
           } catch (err) {
             sendSSE({ type: 'error', error: err.message || String(err) });
           }
@@ -986,7 +1040,9 @@ export async function startServer({
 
         // Usage
         if (pathname === '/api/usage' && req.method === 'GET') {
-          return sendJson(res, 200, db.getUsageStats());
+          const period = urlObj.searchParams.get('period') || '30d';
+          if (!['day', '7d', '30d', 'month', 'all'].includes(period)) throw httpError(400, 'Période invalide.');
+          return sendJson(res, 200, db.getUsageStats({ period }));
         }
 
         // Tunnel (cloudflared): traffic arrives on 127.0.0.1 but still needs a device token.

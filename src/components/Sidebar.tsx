@@ -29,6 +29,8 @@ interface SidebarProps {
   onOpenSearch: () => void;
   onOpenSettings: (tab?: string) => void;
   profile: AppSettings['profile'];
+  /** Slot `sidebar.footer`: rendered just above the profile block (usage widget). */
+  footerSlot?: React.ReactNode;
 }
 
 /** Up to two initials from a display name ("Ada Lovelace" → "AL"); empty → "?". */
@@ -53,6 +55,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenSearch,
   onOpenSettings,
   profile,
+  footerSlot,
 }) => {
   const [showAll, setShowAll] = useState(false);
 
@@ -188,6 +191,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         )}
       </div>
+
+      {footerSlot}
 
       {/* User Profile & Settings Footer */}
       <div className="p-2.5 border-t border-[#242424] flex items-center gap-2">
