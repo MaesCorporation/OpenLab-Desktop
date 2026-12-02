@@ -155,9 +155,11 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
   });
 
   it('E3 — popups are refused and the window cannot leave the app', async () => {
-    const r = await evaluate(`(() => { const w = window.open('https://example.com/'); return { popup: w === null }; })()`);
+    // Never use a real https URL here: the app hands https links to the system browser
+    // (that is how example.com ended up opened in the user's browser). .invalid never resolves.
+    const r = await evaluate(`(() => { const w = window.open('http://openlab-test.invalid/'); return { popup: w === null }; })()`);
     expect(r.popup).toBe(true);
-    await evaluate(`(() => { location.href = 'https://example.com/'; return true; })()`);
+    await evaluate(`(() => { location.href = 'http://openlab-test.invalid/'; return true; })()`);
     await new Promise((res) => setTimeout(res, 1000));
     const origin = await waitFor(() => evaluate('location.origin'));
     expect(origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
