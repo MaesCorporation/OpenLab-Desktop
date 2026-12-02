@@ -15,6 +15,8 @@ import {
 import type { AIModel, Artifact, Attachment, Message, Project, Skill, ToolCallRecord } from '../types';
 import { OpenLabLogo } from './OpenLabLogo';
 import { Composer } from './Composer';
+import { MessageUsageLine } from './MessageUsageLine';
+import { ConversationUsageBar } from './ConversationUsageBar';
 
 interface ChatViewProps {
   messages: Message[];
@@ -116,6 +118,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       {/* Messages Scroll Area */}
       <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
         <div className="max-w-3xl mx-auto space-y-6">
+          <ConversationUsageBar messages={messages} />
           {messages.map((m) => {
             const isUser = m.role === 'user';
             const msgArtifacts = artifacts.filter((a) => a.message_id === m.id);
@@ -179,8 +182,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           {copiedId === m.id ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                           <span>{copiedId === m.id ? 'Copié' : 'Copier'}</span>
                         </button>
-                        {m.model && <span>{m.model}</span>}
-                        {(m.tokens_out ?? 0) > 0 && <span>{m.tokens_out} tokens</span>}
+                      </div>
+                      <div className="mt-1 text-[11px] text-[var(--text-muted)]">
+                        <MessageUsageLine message={m} />
                       </div>
                     </div>
                   )}

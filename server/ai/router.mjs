@@ -1,34 +1,186 @@
-// Unified Multi-Provider AI Router with Streaming & Tool Calling
+// Unified multi-provider router: streaming, tool loop, real token usage and cost.
+//
+// Internal message format (provider-neutral):
+//   { role: 'system'|'user'|'assistant', content: string }
+//   { role: 'assistant', content, tool_calls: [{ id, function: { name, arguments: string } }], gemini_parts? }
+//   { role: 'tool', tool_call_id, name, content: string }
+// Each provider adapter converts to and from its own wire format.
 import { classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS } from '../security/policy.mjs';
+import { isPrivateAddress } from '../security/netguard.mjs';
+import {
+  addUsage,
+  computeCost,
+  emptyUsage,
+  estimateUsage,
+  fromAnthropicUsage,
+  fromGeminiUsage,
+  fromOllamaChunk,
+  fromOpenAIUsage,
+} from './usage.mjs';
 
-function parseModelId(fullModelId) {
+export function parseModelId(fullModelId) {
   if (!fullModelId || !fullModelId.includes(':')) {
-    return { providerId: 'ollama', modelId: fullModelId || 'llama3.2' };
+    return { providerId: 'ollama', modelId: fullModelId || '' };
   }
   const idx = fullModelId.indexOf(':');
-  return {
-    providerId: fullModelId.slice(0, idx),
-    modelId: fullModelId.slice(idx + 1),
+  return { providerId: fullModelId.slice(0, idx), modelId: fullModelId.slice(idx + 1) };
+}
+
+/** Local = runs on this machine or the LAN (no per-token billing). */
+export function isLocalProvider(provider) {
+  const kind = provider?.config?.kind;
+  if (kind === 'local' || kind === 'cloud') return kind === 'local';
+  if (provider?.type === 'ollama') return true;
+  try {
+    const host = new URL(provider.base_url).hostname.replace(/^\[|\]$/g, '');
+    return host === 'localhost' || host.endsWith('.local') || (/^[\d.:a-f]+$/i.test(host) && isPrivateAddress(host));
+  } catch {
+    return false;
+  }
+}
+
+const safeJson = (s, fallback = {}) => {
+  if (s && typeof s === 'object') return s;
+  try {
+    return JSON.parse(s || '{}');
+  } catch {
+    return fallback;
+  }
+};
+
+const schemaOf = (t) => t.inputSchema || { type: 'object', properties: {} };
+
+// ---------------------------------------------------------------------------
+// Message converters (exported for tests)
+// ---------------------------------------------------------------------------
+
+export function toOpenAIMessages(messages, systemPrompt) {
+  const out = [];
+  if (systemPrompt) out.push({ role: 'system', content: systemPrompt });
+  for (const m of messages) {
+    if (m.role === 'tool') out.push({ role: 'tool', tool_call_id: m.tool_call_id, content: m.content });
+    else if (m.tool_calls?.length) {
+      out.push({
+        role: 'assistant',
+        content: m.content || null,
+        tool_calls: m.tool_calls.map((tc) => ({
+          id: tc.id,
+          type: 'function',
+          function: { name: tc.function.name, arguments: typeof tc.function.arguments === 'string' ? tc.function.arguments : JSON.stringify(tc.function.arguments || {}) },
+        })),
+      });
+    } else out.push({ role: m.role, content: m.content ?? '' });
+  }
+  return out;
+}
+
+/** Anthropic: tool_use blocks in the assistant turn, tool_result blocks in the next user turn, strict alternation. */
+export function toAnthropicMessages(messages) {
+  const out = [];
+  const push = (role, blocks) => {
+    const last = out[out.length - 1];
+    if (last && last.role === role) last.content.push(...blocks);
+    else out.push({ role, content: [...blocks] });
   };
+  for (const m of messages) {
+    if (m.role === 'system') continue;
+    if (m.role === 'tool') {
+      push('user', [{ type: 'tool_result', tool_use_id: m.tool_call_id, content: String(m.content ?? '') }]);
+    } else if (m.role === 'assistant') {
+      const blocks = [];
+      if (m.content) blocks.push({ type: 'text', text: m.content });
+      for (const tc of m.tool_calls || []) {
+        blocks.push({ type: 'tool_use', id: tc.id, name: tc.function.name, input: safeJson(tc.function.arguments) });
+      }
+      if (blocks.length) push('assistant', blocks);
+    } else {
+      push('user', [{ type: 'text', text: String(m.content ?? '') }]);
+    }
+  }
+  if (out[0]?.role === 'assistant') out.unshift({ role: 'user', content: [{ type: 'text', text: '(suite)' }] });
+  return out;
 }
 
-function toOpenAITools(tools) {
-  return tools.map((t) => ({
-    type: 'function',
-    function: {
-      name: t.name,
-      description: t.description || '',
-      parameters: t.inputSchema || { type: 'object', properties: {} },
-    },
-  }));
+/** Gemini: model turns keep their raw parts (thought signatures must be sent back verbatim). */
+export function toGeminiContents(messages) {
+  const out = [];
+  const push = (role, parts) => {
+    const last = out[out.length - 1];
+    if (last && last.role === role) last.parts.push(...parts);
+    else out.push({ role, parts: [...parts] });
+  };
+  for (const m of messages) {
+    if (m.role === 'system') continue;
+    if (m.role === 'tool') {
+      push('user', [{ functionResponse: { name: m.name, ...(m.tool_call_id && !String(m.tool_call_id).startsWith('gem_') ? { id: m.tool_call_id } : {}), response: { result: safeJson(m.content, m.content) } } }]);
+    } else if (m.role === 'assistant') {
+      if (m.gemini_parts?.length) push('model', m.gemini_parts);
+      else {
+        const parts = [];
+        if (m.content) parts.push({ text: m.content });
+        for (const tc of m.tool_calls || []) parts.push({ functionCall: { name: tc.function.name, args: safeJson(tc.function.arguments) } });
+        if (parts.length) push('model', parts);
+      }
+    } else {
+      push('user', [{ text: String(m.content ?? '') }]);
+    }
+  }
+  return out;
 }
 
-function toAnthropicTools(tools) {
-  return tools.map((t) => ({
-    name: t.name,
-    description: t.description || '',
-    input_schema: t.inputSchema || { type: 'object', properties: {} },
-  }));
+export function toOllamaMessages(messages, systemPrompt) {
+  const out = [];
+  if (systemPrompt) out.push({ role: 'system', content: systemPrompt });
+  for (const m of messages) {
+    if (m.role === 'tool') out.push({ role: 'tool', content: m.content, tool_name: m.name });
+    else if (m.tool_calls?.length) {
+      out.push({
+        role: 'assistant',
+        content: m.content || '',
+        tool_calls: m.tool_calls.map((tc) => ({ function: { name: tc.function.name, arguments: safeJson(tc.function.arguments) } })),
+      });
+    } else out.push({ role: m.role, content: m.content ?? '' });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Streaming helpers
+// ---------------------------------------------------------------------------
+
+async function* sseLines(res) {
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop() || '';
+    for (const line of lines) yield line;
+  }
+  if (buffer) yield buffer;
+}
+
+async function httpFail(res, label) {
+  let body = '';
+  try {
+    body = (await res.text()).slice(0, 600);
+  } catch {
+    // ignore
+  }
+  const hints = {
+    401: 'clé API invalide ou expirée',
+    403: 'accès refusé par le fournisseur',
+    404: 'modèle ou point d’accès introuvable',
+    429: 'quota ou limite de débit atteint',
+  };
+  const err = new Error(`${label} : erreur ${res.status}${hints[res.status] ? ` (${hints[res.status]})` : ''}. ${body}`);
+  err.status = res.status >= 500 ? 502 : res.status === 429 ? 429 : 400;
+  err.providerStatus = res.status;
+  err.providerBody = body;
+  return err;
 }
 
 export class AIRouter {
@@ -36,11 +188,13 @@ export class AIRouter {
    * @param {object} db
    * @param {(name:string, args:object)=>Promise<any>} toolExecutor
    * @param {import('../security/policy.mjs').ApprovalBroker} [approvals]
+   * @param {{ resolvePrice?: (provider:object, modelId:string) => Promise<{price:object|null, source:string}> }} [opts]
    */
-  constructor(db, toolExecutor, approvals = null) {
+  constructor(db, toolExecutor, approvals = null, opts = {}) {
     this.db = db;
     this.toolExecutor = toolExecutor;
     this.approvals = approvals;
+    this.resolvePrice = opts.resolvePrice || (async () => ({ price: null, source: 'unknown' }));
   }
 
   /**
@@ -60,10 +214,7 @@ export class AIRouter {
             "Cet outil demande une approbation, impossible dans une exécution sans utilisateur (tâche planifiée). Autorisez-le en permanence dans Plug-ins pour l'utiliser ici.",
         };
       }
-      const answer = await this.approvals.request(
-        { conversationId, tool: name, args, toolClass, executionMode },
-        abortSignal
-      );
+      const answer = await this.approvals.request({ conversationId, tool: name, args, toolClass, executionMode }, abortSignal);
       if (answer === 'always') {
         const next = { ...(this.db.getSetting('toolPermissions', {}) || {}), [name]: 'always' };
         this.db.setSetting('toolPermissions', next);
@@ -86,6 +237,11 @@ export class AIRouter {
     return { allowed: true };
   }
 
+  /**
+   * @returns {Promise<{text:string, toolCalls:object[], usage:object, cost:{costUsd:number|null,known:boolean,source:string},
+   *   price:object|null, priceSource:string, latencyMs:number, firstTokenMs:number|null, tokensPerSec:number|null,
+   *   rounds:number, provider:string, model:string, isLocal:boolean, toolsDisabled?:boolean}>}
+   */
   async streamChat({
     conversationId,
     messages,
@@ -97,7 +253,8 @@ export class AIRouter {
     tools = [],
     executionMode = 'Auto',
     interactive = true,
-    onEvent,
+    source = 'chat',
+    onEvent = () => {},
     abortSignal,
   }) {
     const startMs = Date.now();
@@ -105,69 +262,85 @@ export class AIRouter {
     tools = filterToolsForMode(tools, mode);
     if (mode === 'Plan') systemPrompt = [systemPrompt, PLAN_MODE_INSTRUCTIONS].filter(Boolean).join('\n\n');
     const { providerId, modelId } = parseModelId(fullModelId);
-    const providers = this.db.listProviders();
-    const provider = providers.find((p) => p.id === providerId);
+    const provider = this.db.listProviders().find((p) => p.id === providerId);
+    if (!provider) throw Object.assign(new Error(`Fournisseur introuvable : ${providerId}`), { status: 400 });
+    if (!provider.enabled) throw Object.assign(new Error(`Le fournisseur ${provider.name} est désactivé.`), { status: 400 });
 
-    if (!provider) {
-      throw new Error(`Fournisseur introuvable: ${providerId}`);
+    const isLocal = isLocalProvider(provider);
+    if (!isLocal && !provider.api_key) {
+      if (provider.key_locked) throw Object.assign(new Error('OpenLab est verrouillé : clé API indisponible.'), { status: 423 });
+      throw Object.assign(new Error(`Clé API manquante pour ${provider.name}. Ajoutez-la dans Paramètres › Fournisseurs.`), { status: 400 });
     }
 
-    const isLocal = ['ollama', 'lmstudio', 'llamacpp'].includes(provider.id);
-    if (!isLocal && !provider.api_key && provider.id !== 'custom') {
-      throw new Error(`Clé API manquante pour ${provider.name}. Configurez-la dans Paramètres > Fournisseurs IA / Facturation.`);
+    const { price, source: priceSource } = isLocal ? { price: { in: 0, out: 0 }, source: 'local' } : await this.resolvePrice(provider, modelId);
+
+    // Optional monthly budget: block paid models once the cap is reached.
+    if (!isLocal) {
+      const budget = this.db.getSetting('budget', {}) || {};
+      if (budget.blockPaidOverCap && Number(budget.monthlyCapUsd) > 0) {
+        const spent = this.db.getMonthCostUsd();
+        if (spent >= Number(budget.monthlyCapUsd)) {
+          throw Object.assign(
+            new Error(`Budget mensuel atteint (${spent.toFixed(2)} $ / ${Number(budget.monthlyCapUsd).toFixed(2)} $). Les modèles payants sont bloqués jusqu’au mois prochain (modifiable dans Paramètres › Utilisation).`),
+            { status: 402 }
+          );
+        }
+      }
     }
 
-    let workingMessages = [...messages];
-    let totalIn = 0;
-    let totalOut = 0;
-    let finalAssistantText = '';
-    const executedToolCalls = [];
+    const working = [...messages];
+    let usage = emptyUsage();
+    let finalText = '';
+    let firstTokenMs = null;
+    let evalMs = 0;
+    let toolsDisabled = false;
+    const executed = [];
+    const wrappedEvent = (ev) => {
+      if (firstTokenMs === null && (ev.type === 'delta' || ev.type === 'thinking')) firstTokenMs = Date.now() - startMs;
+      onEvent(ev);
+    };
 
-    for (let round = 0; round < 8; round++) {
+    let rounds = 0;
+    for (; rounds < 8; rounds++) {
       if (abortSignal?.aborted) break;
-
-      const result = await this._runSingleTurn({
-        provider,
-        modelId,
-        systemPrompt,
-        messages: workingMessages,
-        temperature,
-        maxTokens,
-        reasoningEffort,
-        tools,
-        onEvent,
-        abortSignal,
-      });
-
-      totalIn += result.tokensIn || Math.ceil(JSON.stringify(workingMessages).length / 4);
-      totalOut += result.tokensOut || Math.ceil((result.text || '').length / 4);
-      finalAssistantText += result.text || '';
-
-      if (!result.toolCalls || result.toolCalls.length === 0) {
-        break;
+      let result;
+      try {
+        result = await this._runSingleTurn({
+          provider,
+          modelId,
+          systemPrompt,
+          messages: working,
+          temperature,
+          maxTokens,
+          reasoningEffort,
+          tools: toolsDisabled ? [] : tools,
+          onEvent: wrappedEvent,
+          abortSignal,
+        });
+      } catch (err) {
+        // Model without tool support: retry once without tools instead of failing.
+        if (!toolsDisabled && tools.length && err.providerStatus === 400 && /tool|function/i.test(err.providerBody || '')) {
+          toolsDisabled = true;
+          onEvent({ type: 'notice', message: 'Ce modèle ne prend pas en charge les outils : ils ont été désactivés pour cette réponse.' });
+          rounds--;
+          continue;
+        }
+        throw err;
       }
 
-      // Append assistant tool-call message
-      workingMessages.push({
-        role: 'assistant',
-        content: result.text || '',
-        tool_calls: result.toolCalls,
-      });
+      const roundUsage = result.usage || estimateUsage(JSON.stringify(working) + (systemPrompt || ''), result.text);
+      if (result.usage?.evalDurationMs) evalMs += result.usage.evalDurationMs;
+      usage = addUsage(usage, roundUsage);
+      finalText += result.text || '';
 
-      // Execute each tool call via unified orchestrator
+      if (!result.toolCalls?.length) break;
+
+      working.push({ role: 'assistant', content: result.text || '', tool_calls: result.toolCalls, gemini_parts: result.geminiParts });
+
       for (const tc of result.toolCalls) {
-        const callId = tc.id || `call_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        const fnName = tc.function?.name || tc.name;
-        let parsedArgs = {};
-        try {
-          parsedArgs = typeof tc.function?.arguments === 'string'
-            ? JSON.parse(tc.function.arguments || '{}')
-            : (tc.function?.arguments || tc.input || {});
-        } catch {
-          parsedArgs = {};
-        }
-
-        onEvent({ type: 'tool_start', id: callId, name: fnName, args: parsedArgs });
+        const fnName = tc.function.name;
+        const parsedArgs = safeJson(tc.function.arguments);
+        onEvent({ type: 'tool_start', id: tc.id, name: fnName, args: parsedArgs });
         let output;
         let isError = false;
         const auth = await this._authorizeToolCall({
@@ -191,382 +364,286 @@ export class AIRouter {
           }
         }
         const outputStr = typeof output === 'string' ? output : JSON.stringify(output, null, 2);
-        onEvent({ type: 'tool_result', id: callId, name: fnName, output: outputStr, isError });
-
-        executedToolCalls.push({ id: callId, name: fnName, args: parsedArgs, output: outputStr, isError });
-        workingMessages.push({
-          role: 'tool',
-          tool_call_id: callId,
-          name: fnName,
-          content: outputStr,
-        });
+        onEvent({ type: 'tool_result', id: tc.id, name: fnName, output: outputStr, isError });
+        executed.push({ id: tc.id, name: fnName, args: parsedArgs, output: outputStr, isError });
+        working.push({ role: 'tool', tool_call_id: tc.id, name: fnName, content: outputStr });
       }
     }
 
     const latencyMs = Date.now() - startMs;
-    const costUsd = isLocal ? 0 : ((totalIn * 1.5 + totalOut * 5.0) / 1_000_000);
+    const genMs = evalMs || (firstTokenMs !== null ? latencyMs - firstTokenMs : 0);
+    const tokensPerSec = usage.output > 0 && genMs > 0 ? Math.round((usage.output / genMs) * 1000 * 10) / 10 : null;
+    const cost = computeCost(usage, price, { isLocal });
 
-    this.db.logUsage({
+    const usageLogId = this.db.logUsage({
       conversation_id: conversationId,
       model: modelId,
       provider: provider.id,
       is_local: isLocal,
-      tokens_in: totalIn,
-      tokens_out: totalOut,
-      cost_usd: costUsd,
+      usage,
+      price,
+      price_source: priceSource,
+      cost,
       latency_ms: latencyMs,
+      source,
     });
 
     return {
-      text: finalAssistantText,
-      toolCalls: executedToolCalls,
-      tokensIn: totalIn,
-      tokensOut: totalOut,
-      costUsd,
+      text: finalText,
+      toolCalls: executed,
+      usage,
+      cost,
+      price,
+      priceSource,
       latencyMs,
+      firstTokenMs,
+      tokensPerSec,
+      rounds: rounds + 1,
       provider: provider.id,
       model: modelId,
+      isLocal,
+      toolsDisabled,
+      usageLogId,
+      // legacy fields
+      tokensIn: usage.input + usage.cacheRead + usage.cacheWrite,
+      tokensOut: usage.output,
+      costUsd: cost.costUsd ?? 0,
     };
   }
 
-  async _runSingleTurn({
-    provider,
-    modelId,
-    systemPrompt,
-    messages,
-    temperature,
-    maxTokens,
-    reasoningEffort,
-    tools,
-    onEvent,
-    abortSignal,
-  }) {
-    if (provider.type === 'ollama') {
-      return this._streamOllama({ provider, modelId, systemPrompt, messages, temperature, maxTokens, tools, onEvent, abortSignal });
-    }
-    if (provider.type === 'anthropic') {
-      return this._streamAnthropic({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoningEffort, tools, onEvent, abortSignal });
-    }
-    if (provider.type === 'gemini') {
-      return this._streamGemini({ provider, modelId, systemPrompt, messages, temperature, maxTokens, tools, onEvent, abortSignal });
-    }
-    return this._streamOpenAICompat({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoningEffort, tools, onEvent, abortSignal });
+  _runSingleTurn(args) {
+    const t = args.provider.type;
+    if (t === 'ollama') return this._streamOllama(args);
+    if (t === 'anthropic') return this._streamAnthropic(args);
+    if (t === 'gemini') return this._streamGemini(args);
+    return this._streamOpenAICompat(args);
   }
 
   async _streamOllama({ provider, modelId, systemPrompt, messages, temperature, maxTokens, tools, onEvent, abortSignal }) {
-    const baseUrl = provider.base_url.replace(/\/$/, '');
-    const formatted = [];
-    if (systemPrompt) formatted.push({ role: 'system', content: systemPrompt });
-    for (const m of messages) {
-      if (m.role === 'tool') {
-        formatted.push({ role: 'tool', content: m.content });
-      } else {
-        formatted.push({ role: m.role, content: m.content || '' });
-      }
-    }
-
     const body = {
       model: modelId,
-      messages: formatted,
+      messages: toOllamaMessages(messages, systemPrompt),
       stream: true,
       options: { temperature, num_predict: maxTokens },
     };
-    if (tools.length > 0) body.tools = toOpenAITools(tools);
-
-    const res = await fetch(`${baseUrl}/api/chat`, {
+    if (tools.length) body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description || '', parameters: schemaOf(t) } }));
+    const res = await fetch(`${provider.base_url.replace(/\/$/, '')}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal: abortSignal,
     });
+    if (!res.ok) throw await httpFail(res, provider.name);
 
-    if (!res.ok) {
-      throw new Error(`Ollama erreur ${res.status}: ${await res.text()}`);
-    }
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
     let text = '';
-    let toolCalls = [];
-    let tokensIn = 0;
-    let tokensOut = 0;
-
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        try {
-          const chunk = JSON.parse(line);
-          if (chunk.message?.content) {
-            text += chunk.message.content;
-            onEvent({ type: 'delta', content: chunk.message.content });
-          }
-          if (chunk.message?.tool_calls?.length) {
-            toolCalls.push(...chunk.message.tool_calls);
-          }
-          if (chunk.done) {
-            tokensIn = chunk.prompt_eval_count || 0;
-            tokensOut = chunk.eval_count || 0;
-          }
-        } catch {
-          // ignore partial json
-        }
+    const toolCalls = [];
+    let usage = null;
+    for await (const line of sseLines(res)) {
+      if (!line.trim()) continue;
+      let chunk;
+      try {
+        chunk = JSON.parse(line);
+      } catch {
+        continue;
       }
+      if (chunk.error) throw Object.assign(new Error(`${provider.name} : ${chunk.error}`), { status: 400 });
+      if (chunk.message?.thinking) onEvent({ type: 'thinking', content: chunk.message.thinking });
+      if (chunk.message?.content) {
+        text += chunk.message.content;
+        onEvent({ type: 'delta', content: chunk.message.content });
+      }
+      for (const tc of chunk.message?.tool_calls || []) {
+        toolCalls.push({
+          id: `call_${toolCalls.length}_${Date.now().toString(36)}`,
+          function: { name: tc.function?.name, arguments: JSON.stringify(tc.function?.arguments || {}) },
+        });
+      }
+      if (chunk.done) usage = fromOllamaChunk(chunk);
     }
-    return { text, toolCalls, tokensIn, tokensOut };
+    return { text, toolCalls, usage };
   }
 
   async _streamOpenAICompat({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoningEffort, tools, onEvent, abortSignal }) {
-    const baseUrl = provider.base_url.replace(/\/$/, '');
-    const formatted = [];
-    if (systemPrompt) formatted.push({ role: 'system', content: systemPrompt });
-    for (const m of messages) {
-      if (m.role === 'tool') {
-        formatted.push({ role: 'tool', tool_call_id: m.tool_call_id, content: m.content });
-      } else if (m.tool_calls) {
-        formatted.push({ role: 'assistant', content: m.content || null, tool_calls: m.tool_calls });
-      } else {
-        formatted.push({ role: m.role, content: m.content });
-      }
-    }
-
     const body = {
       model: modelId,
-      messages: formatted,
+      messages: toOpenAIMessages(messages, systemPrompt),
       stream: true,
+      // Final chunk with token usage (OpenAI and most compatible servers; ignored by OpenRouter, which always sends it).
+      stream_options: { include_usage: true },
       temperature,
       max_tokens: maxTokens,
     };
-    if (tools.length > 0) {
-      body.tools = toOpenAITools(tools);
+    if (tools.length) {
+      body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description || '', parameters: schemaOf(t) } }));
       body.tool_choice = 'auto';
     }
-    if (provider.id === 'openrouter' || modelId.startsWith('o3') || modelId.startsWith('o1')) {
-      const effortMap = { Faible: 'low', Moyen: 'medium', Élevé: 'high' };
-      if (effortMap[reasoningEffort]) body.reasoning_effort = effortMap[reasoningEffort];
-    }
+    const effort = { Faible: 'low', Moyen: 'medium', Élevé: 'high' }[reasoningEffort];
+    if (effort && provider.type === 'openrouter') body.reasoning = { effort };
+    else if (effort && provider.type === 'openai' && /^(o\d|gpt-5)/.test(modelId)) body.reasoning_effort = effort;
 
     const headers = { 'Content-Type': 'application/json' };
     if (provider.api_key) headers.Authorization = `Bearer ${provider.api_key}`;
-    if (provider.id === 'openrouter') {
-      headers['HTTP-Referer'] = 'http://localhost:3847';
-      headers['X-Title'] = 'OpenLab Desktop';
-    }
+    if (provider.type === 'openrouter') headers['X-Title'] = 'OpenLab';
 
-    const res = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-      signal: abortSignal,
-    });
-
-    if (!res.ok) {
-      throw new Error(`${provider.name} erreur ${res.status}: ${await res.text()}`);
-    }
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    let text = '';
-    const tcMap = new Map();
-    let tokensIn = 0;
-    let tokensOut = 0;
-
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith('data:')) continue;
-        const payload = trimmed.slice(5).trim();
-        if (payload === '[DONE]') continue;
-        try {
-          const json = JSON.parse(payload);
-          const delta = json.choices?.[0]?.delta;
-          if (delta?.content) {
-            text += delta.content;
-            onEvent({ type: 'delta', content: delta.content });
-          }
-          if (delta?.reasoning_content) {
-            onEvent({ type: 'thinking', content: delta.reasoning_content });
-          }
-          if (delta?.tool_calls) {
-            for (const tc of delta.tool_calls) {
-              const idx = tc.index ?? 0;
-              if (!tcMap.has(idx)) {
-                tcMap.set(idx, { id: tc.id || `call_${idx}`, type: 'function', function: { name: '', arguments: '' } });
-              }
-              const entry = tcMap.get(idx);
-              if (tc.id) entry.id = tc.id;
-              if (tc.function?.name) entry.function.name += tc.function.name;
-              if (tc.function?.arguments) entry.function.arguments += tc.function.arguments;
-            }
-          }
-          if (json.usage) {
-            tokensIn = json.usage.prompt_tokens || tokensIn;
-            tokensOut = json.usage.completion_tokens || tokensOut;
-          }
-        } catch {
-          // ignore
-        }
+    const url = `${provider.base_url.replace(/\/$/, '')}/chat/completions`;
+    let res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: abortSignal });
+    if (res.status === 400) {
+      // Some local servers reject unknown parameters: retry without stream_options.
+      const errText = await res.clone().text().catch(() => '');
+      if (/stream_options/i.test(errText)) {
+        delete body.stream_options;
+        res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: abortSignal });
       }
     }
+    if (!res.ok) throw await httpFail(res, provider.name);
 
-    return { text, toolCalls: Array.from(tcMap.values()), tokensIn, tokensOut };
+    let text = '';
+    const tcMap = new Map();
+    let usage = null;
+    for await (const raw of sseLines(res)) {
+      const line = raw.trim();
+      if (!line.startsWith('data:')) continue;
+      const payload = line.slice(5).trim();
+      if (payload === '[DONE]') continue;
+      let json;
+      try {
+        json = JSON.parse(payload);
+      } catch {
+        continue;
+      }
+      if (json.error) throw Object.assign(new Error(`${provider.name} : ${json.error.message || JSON.stringify(json.error)}`), { status: 400 });
+      const delta = json.choices?.[0]?.delta;
+      if (delta?.content) {
+        text += delta.content;
+        onEvent({ type: 'delta', content: delta.content });
+      }
+      const thinking = delta?.reasoning_content || delta?.reasoning;
+      if (typeof thinking === 'string' && thinking) onEvent({ type: 'thinking', content: thinking });
+      for (const tc of delta?.tool_calls || []) {
+        const idx = tc.index ?? 0;
+        if (!tcMap.has(idx)) tcMap.set(idx, { id: tc.id || `call_${idx}_${Date.now().toString(36)}`, function: { name: '', arguments: '' } });
+        const entry = tcMap.get(idx);
+        if (tc.id) entry.id = tc.id;
+        if (tc.function?.name) entry.function.name += tc.function.name;
+        if (tc.function?.arguments) entry.function.arguments += tc.function.arguments;
+      }
+      const u = json.usage || json.x_groq?.usage;
+      if (u) usage = fromOpenAIUsage(u);
+    }
+    return { text, toolCalls: [...tcMap.values()], usage };
   }
 
   async _streamAnthropic({ provider, modelId, systemPrompt, messages, temperature, maxTokens, tools, onEvent, abortSignal }) {
-    const formatted = messages.map((m) => {
-      if (m.role === 'tool') {
-        return { role: 'user', content: [{ type: 'tool_result', tool_use_id: m.tool_call_id, content: m.content }] };
-      }
-      return { role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content };
-    });
-
     const body = {
       model: modelId,
       max_tokens: maxTokens,
       temperature,
       stream: true,
-      messages: formatted,
+      messages: toAnthropicMessages(messages),
     };
     if (systemPrompt) body.system = systemPrompt;
-    if (tools.length > 0) body.tools = toAnthropicTools(tools);
+    if (tools.length) body.tools = tools.map((t) => ({ name: t.name, description: t.description || '', input_schema: schemaOf(t) }));
 
     const res = await fetch(`${provider.base_url.replace(/\/$/, '')}/messages`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': provider.api_key,
-        'anthropic-version': '2023-06-01',
-      },
+      headers: { 'Content-Type': 'application/json', 'x-api-key': provider.api_key, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify(body),
       signal: abortSignal,
     });
+    if (!res.ok) throw await httpFail(res, provider.name);
 
-    if (!res.ok) {
-      throw new Error(`Anthropic erreur ${res.status}: ${await res.text()}`);
-    }
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
     let text = '';
     const toolCalls = [];
-    let currentTool = null;
-    let tokensIn = 0;
-    let tokensOut = 0;
-
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
-      for (const line of lines) {
-        if (!line.startsWith('data:')) continue;
-        try {
-          const ev = JSON.parse(line.slice(5).trim());
-          if (ev.type === 'message_start') {
-            tokensIn = ev.message?.usage?.input_tokens || 0;
-          } else if (ev.type === 'content_block_start' && ev.content_block?.type === 'tool_use') {
-            currentTool = { id: ev.content_block.id, name: ev.content_block.name, arguments: '' };
-          } else if (ev.type === 'content_block_delta') {
-            if (ev.delta?.type === 'text_delta') {
-              text += ev.delta.text;
-              onEvent({ type: 'delta', content: ev.delta.text });
-            } else if (ev.delta?.type === 'input_json_delta' && currentTool) {
-              currentTool.arguments += ev.delta.partial_json;
-            }
-          } else if (ev.type === 'content_block_stop' && currentTool) {
-            toolCalls.push({ id: currentTool.id, function: { name: currentTool.name, arguments: currentTool.arguments } });
-            currentTool = null;
-          } else if (ev.type === 'message_delta') {
-            tokensOut = ev.usage?.output_tokens || tokensOut;
-          }
-        } catch {
-          // ignore
+    const blocks = new Map(); // index -> tool block being built
+    let startUsage = null;
+    let deltaUsage = null;
+    for await (const raw of sseLines(res)) {
+      if (!raw.startsWith('data:')) continue;
+      let ev;
+      try {
+        ev = JSON.parse(raw.slice(5).trim());
+      } catch {
+        continue;
+      }
+      if (ev.type === 'error') throw Object.assign(new Error(`${provider.name} : ${ev.error?.message || 'erreur'}`), { status: 502 });
+      if (ev.type === 'message_start') startUsage = ev.message?.usage || null;
+      else if (ev.type === 'content_block_start' && ev.content_block?.type === 'tool_use') {
+        blocks.set(ev.index, { id: ev.content_block.id, name: ev.content_block.name, json: '' });
+      } else if (ev.type === 'content_block_delta') {
+        if (ev.delta?.type === 'text_delta') {
+          text += ev.delta.text;
+          onEvent({ type: 'delta', content: ev.delta.text });
+        } else if (ev.delta?.type === 'thinking_delta') {
+          onEvent({ type: 'thinking', content: ev.delta.thinking });
+        } else if (ev.delta?.type === 'input_json_delta' && blocks.has(ev.index)) {
+          blocks.get(ev.index).json += ev.delta.partial_json;
         }
+      } else if (ev.type === 'content_block_stop' && blocks.has(ev.index)) {
+        const b = blocks.get(ev.index);
+        toolCalls.push({ id: b.id, function: { name: b.name, arguments: b.json || '{}' } });
+        blocks.delete(ev.index);
+      } else if (ev.type === 'message_delta' && ev.usage) {
+        deltaUsage = { ...(deltaUsage || {}), ...ev.usage };
       }
     }
-    return { text, toolCalls, tokensIn, tokensOut };
+    return { text, toolCalls, usage: fromAnthropicUsage(startUsage, deltaUsage) };
   }
 
   async _streamGemini({ provider, modelId, systemPrompt, messages, temperature, maxTokens, tools, onEvent, abortSignal }) {
-    const contents = messages.map((m) => ({
-      role: m.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: m.content || '' }],
-    }));
-
     const body = {
-      contents,
+      contents: toGeminiContents(messages),
       generationConfig: { temperature, maxOutputTokens: maxTokens },
     };
     if (systemPrompt) body.systemInstruction = { parts: [{ text: systemPrompt }] };
-    if (tools.length > 0) {
-      body.tools = [{
-        functionDeclarations: tools.map((t) => ({
-          name: t.name,
-          description: t.description || '',
-          parameters: t.inputSchema || { type: 'object', properties: {} },
-        })),
-      }];
+    if (tools.length) {
+      body.tools = [{ functionDeclarations: tools.map((t) => ({ name: t.name, description: t.description || '', parametersJsonSchema: schemaOf(t) })) }];
     }
-
-    const url = `${provider.base_url.replace(/\/$/, '')}/models/${modelId}:streamGenerateContent?alt=sse&key=${encodeURIComponent(provider.api_key)}`;
-    const res = await fetch(url, {
+    const model = modelId.startsWith('models/') ? modelId.slice(7) : modelId;
+    const res = await fetch(`${provider.base_url.replace(/\/$/, '')}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      // Key in a header (never in the URL, which may end up in logs).
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': provider.api_key },
       body: JSON.stringify(body),
       signal: abortSignal,
     });
+    if (!res.ok) throw await httpFail(res, provider.name);
 
-    if (!res.ok) {
-      throw new Error(`Gemini erreur ${res.status}: ${await res.text()}`);
-    }
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
     let text = '';
     const toolCalls = [];
-
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
-      for (const line of lines) {
-        if (!line.startsWith('data:')) continue;
-        try {
-          const json = JSON.parse(line.slice(5).trim());
-          const parts = json.candidates?.[0]?.content?.parts || [];
-          for (const p of parts) {
-            if (p.text) {
-              text += p.text;
-              onEvent({ type: 'delta', content: p.text });
-            }
-            if (p.functionCall) {
-              toolCalls.push({
-                id: `gemini_${Date.now()}`,
-                function: { name: p.functionCall.name, arguments: JSON.stringify(p.functionCall.args || {}) },
-              });
-            }
-          }
-        } catch {
-          // ignore
+    const parts = [];
+    let usage = null;
+    for await (const raw of sseLines(res)) {
+      if (!raw.startsWith('data:')) continue;
+      let json;
+      try {
+        json = JSON.parse(raw.slice(5).trim());
+      } catch {
+        continue;
+      }
+      if (json.error) throw Object.assign(new Error(`${provider.name} : ${json.error.message}`), { status: 400 });
+      for (const p of json.candidates?.[0]?.content?.parts || []) {
+        if (p.text && !p.thought) {
+          text += p.text;
+          onEvent({ type: 'delta', content: p.text });
+        } else if (p.text && p.thought) {
+          onEvent({ type: 'thinking', content: p.text });
+        }
+        if (p.functionCall) {
+          toolCalls.push({
+            id: p.functionCall.id || `gem_${toolCalls.length}_${Date.now().toString(36)}`,
+            function: { name: p.functionCall.name, arguments: JSON.stringify(p.functionCall.args || {}) },
+          });
+        }
+        // Keep raw parts (incl. thoughtSignature) to replay the model turn exactly.
+        const last = parts[parts.length - 1];
+        if (p.text !== undefined && !p.thought && !p.thoughtSignature && last && last.text !== undefined && !last.thought && !last.thoughtSignature && !last.functionCall) {
+          last.text += p.text;
+        } else {
+          parts.push({ ...p });
         }
       }
+      if (json.usageMetadata) usage = fromGeminiUsage(json.usageMetadata);
     }
-    return { text, toolCalls, tokensIn: 0, tokensOut: 0 };
+    return { text, toolCalls, usage, geminiParts: parts };
   }
 }

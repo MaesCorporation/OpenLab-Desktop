@@ -25,6 +25,7 @@ import { api } from '../services/api';
 import { RemoteControlPanel } from './RemoteControlPanel';
 import { BackupsPanel } from './BackupsPanel';
 import { AccountSecurityPanel } from './AccountSecurityPanel';
+import { UsageSettingsPanel } from './UsageSettingsPanel';
 
 interface SettingsModalProps {
   open: boolean;
@@ -278,65 +279,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
 
             {/* USAGE TAB */}
-            {activeTab === 'usage' && (
-              <div className="space-y-6">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <div className="p-4 rounded-2xl bg-[#262626] border border-[#333333]">
-                    <div className="text-[11px] text-[#71717a]">Requêtes totales</div>
-                    <div className="text-2xl font-semibold text-[#ececec] mt-1">
-                      {usage?.summary?.total_requests || 0}
-                    </div>
-                  </div>
-                  <div className="p-4 rounded-2xl bg-[#262626] border border-[#333333]">
-                    <div className="text-[11px] text-[#71717a]">Tokens Locaux</div>
-                    <div className="text-2xl font-semibold text-emerald-400 mt-1">
-                      {(usage?.summary?.local_tokens || 0).toLocaleString()}
-                    </div>
-                  </div>
-                  <div className="p-4 rounded-2xl bg-[#262626] border border-[#333333]">
-                    <div className="text-[11px] text-[#71717a]">Tokens API Cloud</div>
-                    <div className="text-2xl font-semibold text-[#D97757] mt-1">
-                      {(usage?.summary?.api_tokens || 0).toLocaleString()}
-                    </div>
-                  </div>
-                  <div className="p-4 rounded-2xl bg-[#262626] border border-[#333333]">
-                    <div className="text-[11px] text-[#71717a]">Coût API estimé</div>
-                    <div className="text-2xl font-semibold text-[#ececec] mt-1">
-                      ${(usage?.summary?.total_cost_usd || 0).toFixed(4)}
-                    </div>
-                  </div>
-                </div>
+            {activeTab === 'usage' && <UsageSettingsPanel settings={settings} onUpdateSetting={onUpdateSetting} />}
 
-                {/* Bar Chart */}
-                <div className="p-4 rounded-2xl bg-[#262626] border border-[#333333] space-y-3">
-                  <div className="text-xs font-medium text-[#ececec]">Consommation par jour (Local vs API)</div>
-                  <div className="h-36 flex items-end gap-2 pt-4">
-                    {(usage?.byDay || []).length === 0 ? (
-                      <div className="w-full text-center text-xs text-[#71717a] self-center">
-                        Aucune donnée d’utilisation enregistrée.
-                      </div>
-                    ) : (
-                      usage.byDay.map((d: any) => {
-                        const max = Math.max(...usage.byDay.map((x: any) => x.local_tokens + x.api_tokens), 1);
-                        const hLocal = Math.round((d.local_tokens / max) * 100);
-                        const hApi = Math.round((d.api_tokens / max) * 100);
-                        return (
-                          <div key={d.day} className="flex-1 flex flex-col items-center gap-1">
-                            <div className="w-full flex flex-col justify-end h-24 gap-0.5">
-                              <div style={{ height: `${hApi}%` }} className="w-full bg-[#D97757] rounded-t" />
-                              <div style={{ height: `${hLocal}%` }} className="w-full bg-emerald-500 rounded-b" />
-                            </div>
-                            <span className="text-[9px] text-[#71717a]">{d.day.slice(5)}</span>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* ASSISTANT TAB */}
             {activeTab === 'assistant' && (
               <div className="space-y-4">
                 <div>

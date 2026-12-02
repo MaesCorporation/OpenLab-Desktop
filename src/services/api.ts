@@ -197,7 +197,7 @@ export const api = {
   disableAccount: (password: string) => request('/api/auth/disable', { method: 'POST', body: JSON.stringify({ password }) }),
 
   bootstrap: () => request<any>('/api/bootstrap'),
-  getModels: () => request<{ models: any[] }>('/api/models'),
+  getModels: () => request<{ models: any[]; providers: any[] }>('/api/models'),
   saveSetting: (key: string, value: unknown) =>
     request<{ ok: boolean; remoteInfo?: any }>('/api/settings/' + key, { method: 'POST', body: JSON.stringify({ value }) }),
   /** `api_key` is only sent when the user typed a new one ('' removes it). */
@@ -245,7 +245,7 @@ export const api = {
   deleteTask: (id: string) => request<{ tasks: any[] }>(`/api/tasks/${id}`, { method: 'DELETE' }),
   runTaskNow: (id: string) => request<{ ok: boolean; tasks: any[] }>(`/api/tasks/${id}/run`, { method: 'POST' }),
 
-  getUsage: () => request<any>('/api/usage'),
+  getUsage: (period: 'day' | '7d' | '30d' | 'month' | 'all' = '30d') => request<any>(`/api/usage?period=${period}`),
 
   // Remote control
   createPairingCode: () => request<{ code: string; expiresAt: string; urls: string[] }>('/api/remote/pairing', { method: 'POST' }),

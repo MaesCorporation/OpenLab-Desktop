@@ -110,6 +110,48 @@ MIGRATIONS.push({
   },
 });
 
+MIGRATIONS.push({
+  version: 4,
+  name: 'usage-accounting',
+  up(db) {
+    const addColumn = (table, col, def) => {
+      const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+      if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+    };
+    // Prices are frozen at request time so history stays right when prices change.
+    addColumn('usage_logs', 'tokens_cache_read', 'INTEGER DEFAULT 0');
+    addColumn('usage_logs', 'tokens_cache_write', 'INTEGER DEFAULT 0');
+    addColumn('usage_logs', 'tokens_reasoning', 'INTEGER DEFAULT 0');
+    addColumn('usage_logs', 'price_in', 'REAL DEFAULT NULL');
+    addColumn('usage_logs', 'price_out', 'REAL DEFAULT NULL');
+    addColumn('usage_logs', 'price_cache_read', 'REAL DEFAULT NULL');
+    addColumn('usage_logs', 'price_cache_write', 'REAL DEFAULT NULL');
+    addColumn('usage_logs', 'price_source', "TEXT DEFAULT 'unknown'");
+    addColumn('usage_logs', 'cost_known', 'INTEGER DEFAULT 1');
+    addColumn('usage_logs', 'is_estimated', 'INTEGER DEFAULT 0');
+    addColumn('usage_logs', 'source', "TEXT DEFAULT 'chat'");
+    addColumn('usage_logs', 'message_id', "TEXT DEFAULT ''");
+    // Rows written by the old fixed-tariff code have wrong costs: mark them estimated.
+    db.exec("UPDATE usage_logs SET is_estimated = 1, price_source = 'legacy' WHERE price_in IS NULL AND is_local = 0");
+    db.exec('CREATE INDEX IF NOT EXISTS idx_usage_created ON usage_logs(created_at)');
+    addColumn('messages', 'usage_json', "TEXT DEFAULT ''");
+
+    // vLLM as a first-class local provider; local/cloud kind on every provider.
+    db.prepare(
+      "INSERT OR IGNORE INTO providers (id, name, type, base_url, api_key, enabled, config_json) VALUES ('vllm', 'vLLM (Local)', 'openai-compat', 'http://127.0.0.1:8000/v1', '', 1, '{\"kind\":\"local\"}')"
+    ).run();
+    const kinds = { ollama: 'local', lmstudio: 'local', llamacpp: 'local', vllm: 'local', custom: 'local' };
+    for (const row of db.prepare('SELECT id, config_json FROM providers').all()) {
+      const cfg = JSON.parse(row.config_json || '{}');
+      if (!cfg.kind) {
+        cfg.kind = kinds[row.id] || 'cloud';
+        db.prepare('UPDATE providers SET config_json = ? WHERE id = ?').run(JSON.stringify(cfg), row.id);
+      }
+    }
+    db.prepare("UPDATE providers SET name = 'Endpoint compatible OpenAI' WHERE id = 'custom' AND name LIKE 'Endpoint Personnalis%'").run();
+  },
+});
+
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
 
 export class LocalDB {
@@ -774,6 +816,7 @@ export class LocalDB {
       .map((m) => ({
         ...m,
         tool_calls: JSON.parse(m.tool_calls_json || '[]'),
+        usage: m.usage_json ? JSON.parse(m.usage_json) : null,
         attachments: JSON.parse(m.attachments_json || '[]'),
       }));
     return { ...conv, pinned: Boolean(conv.pinned), messages };
@@ -845,8 +888,8 @@ export class LocalDB {
   _insertMessage(id, msg, now) {
     this.db
       .prepare(
-        `INSERT INTO messages (id, conversation_id, role, content, model, provider, tokens_in, tokens_out, cost_usd, tool_calls_json, attachments_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO messages (id, conversation_id, role, content, model, provider, tokens_in, tokens_out, cost_usd, tool_calls_json, attachments_json, usage_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
@@ -860,6 +903,7 @@ export class LocalDB {
         msg.cost_usd || 0,
         JSON.stringify(msg.tool_calls || []),
         JSON.stringify(msg.attachments || []),
+        msg.usage ? JSON.stringify(msg.usage) : '',
         now
       );
     this.db
@@ -975,62 +1019,149 @@ export class LocalDB {
   }
 
   // --- Usage ---
-  logUsage(entry) {
-    const now = new Date().toISOString();
+  /**
+   * @param {object} e
+   * @param {object} e.usage   normalized usage (server/ai/usage.mjs)
+   * @param {object|null} e.price  USD per million tokens, frozen in the row
+   * @param {{costUsd:number|null, known:boolean}} e.cost
+   * @returns {string} row id
+   */
+  logUsage(e) {
+    const id = crypto.randomUUID();
+    const u = e.usage || {};
+    const p = e.price || null;
     this.db
       .prepare(
-        'INSERT INTO usage_logs (id, conversation_id, model, provider, is_local, tokens_in, tokens_out, cost_usd, latency_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        `INSERT INTO usage_logs (id, conversation_id, message_id, model, provider, is_local, tokens_in, tokens_out, tokens_cache_read, tokens_cache_write,
+           tokens_reasoning, cost_usd, cost_known, price_in, price_out, price_cache_read, price_cache_write, price_source, is_estimated, source, latency_ms, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
-        crypto.randomUUID(),
-        entry.conversation_id || '',
-        entry.model,
-        entry.provider,
-        entry.is_local ? 1 : 0,
-        entry.tokens_in || 0,
-        entry.tokens_out || 0,
-        entry.cost_usd || 0,
-        entry.latency_ms || 0,
-        now
+        id,
+        e.conversation_id || '',
+        e.message_id || '',
+        e.model,
+        e.provider,
+        e.is_local ? 1 : 0,
+        u.input || 0,
+        u.output || 0,
+        u.cacheRead || 0,
+        u.cacheWrite || 0,
+        u.reasoning || 0,
+        e.cost?.costUsd ?? 0,
+        e.cost?.known === false ? 0 : 1,
+        p && Number.isFinite(p.in) ? p.in : null,
+        p && Number.isFinite(p.out) ? p.out : null,
+        p && Number.isFinite(p.cacheRead) ? p.cacheRead : null,
+        p && Number.isFinite(p.cacheWrite) ? p.cacheWrite : null,
+        e.price_source || 'unknown',
+        u.estimated ? 1 : 0,
+        e.source || 'chat',
+        e.latency_ms || 0,
+        new Date().toISOString()
       );
+    return id;
   }
 
-  getUsageStats() {
-    const summary = this.db
-      .prepare(
-        `SELECT
-           COUNT(*) as total_requests,
-           COALESCE(SUM(tokens_in), 0) as total_tokens_in,
-           COALESCE(SUM(tokens_out), 0) as total_tokens_out,
-           COALESCE(SUM(cost_usd), 0) as total_cost_usd,
-           COALESCE(SUM(CASE WHEN is_local = 1 THEN tokens_in + tokens_out ELSE 0 END), 0) as local_tokens,
-           COALESCE(SUM(CASE WHEN is_local = 0 THEN tokens_in + tokens_out ELSE 0 END), 0) as api_tokens
-         FROM usage_logs`
-      )
-      .get();
+  attachUsageToMessage(usageLogId, messageId) {
+    if (usageLogId) this.db.prepare('UPDATE usage_logs SET message_id = ? WHERE id = ?').run(messageId, usageLogId);
+  }
 
-    const byDay = this.db
-      .prepare(
-        `SELECT substr(created_at, 1, 10) as day,
-                SUM(CASE WHEN is_local = 1 THEN tokens_in + tokens_out ELSE 0 END) as local_tokens,
-                SUM(CASE WHEN is_local = 0 THEN tokens_in + tokens_out ELSE 0 END) as api_tokens,
-                SUM(cost_usd) as cost_usd
-         FROM usage_logs
-         GROUP BY day
-         ORDER BY day DESC LIMIT 14`
-      )
-      .all();
+  /** Start of the current local day / month as ISO strings. */
+  static periodStart(period, now = new Date()) {
+    const d = new Date(now);
+    if (period === 'day') {
+      d.setHours(0, 0, 0, 0);
+      return d.toISOString();
+    }
+    if (period === 'month') {
+      d.setHours(0, 0, 0, 0);
+      d.setDate(1);
+      return d.toISOString();
+    }
+    if (period === '7d' || period === '30d') {
+      d.setHours(0, 0, 0, 0);
+      d.setDate(d.getDate() - (period === '7d' ? 6 : 29));
+      return d.toISOString();
+    }
+    return '1970-01-01T00:00:00.000Z';
+  }
 
-    const byProvider = this.db
-      .prepare(
-        `SELECT provider, model, COUNT(*) as requests, SUM(tokens_in + tokens_out) as tokens, SUM(cost_usd) as cost_usd
-         FROM usage_logs
-         GROUP BY provider, model
-         ORDER BY tokens DESC LIMIT 20`
-      )
-      .all();
+  getMonthCostUsd() {
+    return this.db.prepare('SELECT COALESCE(SUM(cost_usd), 0) AS c FROM usage_logs WHERE created_at >= ?').get(LocalDB.periodStart('month')).c;
+  }
 
-    return { summary, byDay: byDay.reverse(), byProvider };
+  /**
+   * @param {{period?:'day'|'7d'|'30d'|'month'|'all'}} [opts]
+   */
+  getUsageStats({ period = '30d' } = {}) {
+    const since = LocalDB.periodStart(period);
+    const agg = (where, ...params) =>
+      this.db
+        .prepare(
+          `SELECT COUNT(*) AS requests,
+             COALESCE(SUM(tokens_in), 0) AS tokens_in,
+             COALESCE(SUM(tokens_out), 0) AS tokens_out,
+             COALESCE(SUM(tokens_cache_read), 0) AS tokens_cache_read,
+             COALESCE(SUM(tokens_cache_write), 0) AS tokens_cache_write,
+             COALESCE(SUM(cost_usd), 0) AS cost_usd,
+             COALESCE(SUM(CASE WHEN is_local = 1 THEN tokens_in + tokens_out + tokens_cache_read + tokens_cache_write ELSE 0 END), 0) AS local_tokens,
+             COALESCE(SUM(CASE WHEN is_local = 0 THEN tokens_in + tokens_out + tokens_cache_read + tokens_cache_write ELSE 0 END), 0) AS api_tokens,
+             COALESCE(SUM(is_estimated), 0) AS estimated,
+             COALESCE(SUM(CASE WHEN cost_known = 0 THEN 1 ELSE 0 END), 0) AS unknown_cost
+           FROM usage_logs ${where}`
+        )
+        .get(...params);
+
+    const summary = agg('WHERE created_at >= ?', since);
+    const today = agg('WHERE created_at >= ?', LocalDB.periodStart('day'));
+    const month = agg('WHERE created_at >= ?', LocalDB.periodStart('month'));
+
+    const group = (cols) =>
+      this.db
+        .prepare(
+          `SELECT ${cols}, MAX(is_local) AS is_local, COUNT(*) AS requests,
+             SUM(tokens_in) AS tokens_in, SUM(tokens_out) AS tokens_out,
+             SUM(tokens_cache_read) AS tokens_cache_read, SUM(tokens_cache_write) AS tokens_cache_write,
+             SUM(cost_usd) AS cost_usd, SUM(is_estimated) AS estimated,
+             SUM(CASE WHEN cost_known = 0 THEN 1 ELSE 0 END) AS unknown_cost
+           FROM usage_logs WHERE created_at >= ? GROUP BY ${cols} ORDER BY cost_usd DESC, tokens_in + tokens_out DESC LIMIT 50`
+        )
+        .all(since);
+
+    // 14 local days, oldest first (bucketed in JS to follow the machine's time zone).
+    const days = [];
+    const base = new Date();
+    base.setHours(0, 0, 0, 0);
+    for (let i = 13; i >= 0; i--) {
+      const d = new Date(base);
+      d.setDate(d.getDate() - i);
+      days.push({ day: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, start: d.getTime(), local_tokens: 0, api_tokens: 0, cost_usd: 0 });
+    }
+    const rows = this.db
+      .prepare('SELECT created_at, is_local, tokens_in + tokens_out + tokens_cache_read + tokens_cache_write AS t, cost_usd FROM usage_logs WHERE created_at >= ?')
+      .all(new Date(days[0].start).toISOString());
+    for (const r of rows) {
+      const ts = Date.parse(r.created_at);
+      for (let i = days.length - 1; i >= 0; i--) {
+        if (ts >= days[i].start) {
+          if (r.is_local) days[i].local_tokens += r.t;
+          else days[i].api_tokens += r.t;
+          days[i].cost_usd += r.cost_usd;
+          break;
+        }
+      }
+    }
+
+    return {
+      period,
+      summary,
+      today,
+      month,
+      byDay: days.map(({ start, ...d }) => d),
+      byModel: group('provider, model'),
+      byProvider: group('provider'),
+    };
   }
 
   // --- Paired devices (Remote Control) ---

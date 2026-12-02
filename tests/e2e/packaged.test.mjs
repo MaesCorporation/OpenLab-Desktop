@@ -209,6 +209,17 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     expect(state.origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
     expect(state.text).toContain('Bonjour depuis le modèle de test');
     expect(state.frames).toEqual(['allow-scripts']);
+
+    // Real usage from the server's final usage chunk (42 in / 17 out), local → free.
+    const usageLine = await waitFor(() => evaluate("(document.querySelector('[data-testid=message-usage]') || {}).innerText || ''"));
+    expect(usageLine).toContain('mock-model');
+    expect(usageLine).toMatch(/42\s*→\s*17 tokens/);
+    expect(usageLine).toContain('gratuit');
+    expect(usageLine).not.toContain('≈');
+    // Sidebar widget updated live (WebSocket usage_updated).
+    const widget = await waitFor(() => evaluate("(document.querySelector('[data-testid=usage-widget]') || {}).innerText || ''"));
+    expect(widget).toContain('Aujourd’hui');
+    expect(widget).toMatch(/59 tokens aujourd’hui/);
   });
 
   it('first launch offers to protect OpenLab with a local account', () => {

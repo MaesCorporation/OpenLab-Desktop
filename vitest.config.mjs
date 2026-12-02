@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config';
 // packaged binary live in tests/e2e and run with `npm run test:e2e`.
 export default defineConfig({
   test: {
-    include: ['tests/security/**/*.test.mjs', 'tests/integrity/**/*.test.mjs'],
+    include: ['tests/security/**/*.test.mjs', 'tests/integrity/**/*.test.mjs', 'tests/providers/**/*.test.mjs'],
     testTimeout: 30_000,
   },
 });

@@ -14,6 +14,7 @@ import {
   Cpu,
   Zap,
 } from 'lucide-react';
+import { ModelList } from './ModelList';
 import type { AIModel, Attachment, Project, Skill } from '../types';
 
 interface ComposerProps {
@@ -65,7 +66,7 @@ export const Composer: React.FC<ComposerProps> = ({
 
   const activeModelObj = models.find((m) => m.fullId === selectedModel) || {
     fullId: selectedModel,
-    name: selectedModel.split(':')[1] || selectedModel || 'Opus 4.5',
+    name: selectedModel.split(':').slice(1).join(':') || selectedModel || 'Aucun modèle',
     providerName: selectedModel.split(':')[0] || 'Local',
     isLocal: selectedModel.startsWith('ollama:') || selectedModel.startsWith('lmstudio:'),
   };
@@ -390,40 +391,15 @@ export const Composer: React.FC<ComposerProps> = ({
                     ))}
                   </div>
                 </div>
-                <div className="max-h-60 overflow-y-auto space-y-0.5">
-                  {filteredModels.length === 0 ? (
-                    <div className="px-2 py-3 text-xs text-[#71717a] text-center">
-                      Aucun modèle détecté. Configurez Ollama ou une clé API dans Paramètres.
-                    </div>
-                  ) : (
-                    filteredModels.map((m) => (
-                      <button
-                        key={m.fullId}
-                        onClick={() => {
-                          onSelectModel(m.fullId);
-                          setShowModelMenu(false);
-                        }}
-                        className={`w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#2a2a2a] flex items-center justify-between gap-2 ${
-                          selectedModel === m.fullId ? 'bg-[#262626] text-[#D97757]' : 'text-[#ececec]'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="text-xs font-medium truncate">{m.name}</div>
-                          <div className="text-[10px] text-[#71717a]">{m.providerName}</div>
-                        </div>
-                        <span
-                          className={`text-[10px] px-1.5 py-0.5 rounded shrink-0 ${
-                            m.isLocal
-                              ? 'bg-emerald-500/15 text-emerald-400'
-                              : 'bg-[#2a2a2a] text-[#a1a1aa]'
-                          }`}
-                        >
-                          {m.isLocal ? 'Local' : `$${m.priceIn.toFixed(2)}/M`}
-                        </span>
-                      </button>
-                    ))
-                  )}
-                </div>
+                <ModelList
+                  models={models}
+                  selectedModel={selectedModel}
+                  filter={modelFilter}
+                  onSelect={(id) => {
+                    onSelectModel(id);
+                    setShowModelMenu(false);
+                  }}
+                />
               </div>
             )}
           </div>
