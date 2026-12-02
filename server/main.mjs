@@ -1,0 +1,47 @@
+// Backend entry point.
+//
+// - Inside the desktop app it runs as an Electron utility process
+//   (`utilityProcess.fork`), so no system Node.js is needed. Secrets (window
+//   secret, data-encryption key) arrive through the parent port, never through
+//   environment variables that MCP servers or shell commands would inherit.
+// - `node server/main.mjs` starts it standalone for development; it then
+//   prints a local URL carrying a one-time app secret in the URL fragment.
+
+import os from 'node:os';
+import path from 'node:path';
+import { startServer } from './index.mjs';
+
+const parentPort = process.parentPort;
+
+if (parentPort) {
+  let instance = null;
+  parentPort.on('message', async (e) => {
+    const msg = e.data || {};
+    if (msg.type === 'init') {
+      try {
+        instance = await startServer(msg.options || {});
+        parentPort.postMessage({ type: 'ready', port: instance.port });
+      } catch (err) {
+        parentPort.postMessage({ type: 'error', error: err?.message || String(err), code: err?.code });
+      }
+    } else if (msg.type === 'shutdown') {
+      try {
+        await instance?.close();
+      } finally {
+        process.exit(0);
+      }
+    }
+  });
+} else {
+  const dataDir = process.env.OPENLAB_DATA_DIR || path.join(os.homedir(), '.openlab-dev');
+  const port = Number(process.env.OPENLAB_PORT || 3847);
+  const instance = await startServer({ port, dataDir });
+  console.log(`[OpenLab Backend] Données : ${dataDir}`);
+  console.log(`[OpenLab Backend] Interface (dev, sans Electron) : http://127.0.0.1:${instance.port}/#app=${instance.appSecret}`);
+  const stop = async () => {
+    await instance.close();
+    process.exit(0);
+  };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+}

@@ -1,0 +1,119 @@
+// Tool execution policy: decides, for every tool call, whether it runs, needs
+// the user's approval, or is refused. Applies the conversation's execution
+// mode (Auto / Demander / Plan) and the per-tool permissions saved in the
+// `toolPermissions` setting ('always' | 'ask' | 'deny').
+
+import crypto from 'node:crypto';
+
+/** Tools that only read data and never change anything outside OpenLab. */
+const READ_ONLY_TOOLS = new Set([
+  'connector_fs_read',
+  'connector_fs_list',
+  'connector_web_search',
+  'connector_sqlite_query', // opened with readOnly: true
+  'code_read_file',
+  'code_list_files',
+]);
+
+/**
+ * Tools whose effect already goes through a dedicated approval step (diff
+ * review in Code mode). Requiring a second approval would ask twice.
+ */
+const SELF_GATED_TOOLS = new Set(['code_propose_edit']);
+
+/**
+ * @param {string} name
+ * @param {object} args
+ * @param {object} [meta]  tool definition (MCP tools carry `annotations`)
+ * @returns {'read'|'write'|'gated'}
+ */
+export function classifyTool(name, args = {}, meta = {}) {
+  if (READ_ONLY_TOOLS.has(name)) return 'read';
+  if (SELF_GATED_TOOLS.has(name)) return 'gated';
+  if (name === 'connector_http_fetch') {
+    return String(args?.method || 'GET').toUpperCase() === 'GET' ? 'read' : 'write';
+  }
+  if (name.startsWith('mcp__')) {
+    return meta?.annotations?.readOnlyHint === true ? 'read' : 'write';
+  }
+  // shell, skill scripts, unknown tools: assume side effects.
+  return 'write';
+}
+
+/** Tools offered to the model. In Plan mode, nothing that changes state is offered. */
+export function filterToolsForMode(tools, mode) {
+  if (mode !== 'Plan') return tools;
+  return tools.filter((t) => classifyTool(t.name, {}, t) === 'read' || t.name === 'connector_http_fetch');
+}
+
+/**
+ * @param {object} p
+ * @param {'Auto'|'Demander'|'Plan'} p.mode
+ * @param {'read'|'write'|'gated'} p.toolClass
+ * @param {'always'|'ask'|'deny'|undefined} p.permission
+ * @returns {'allow'|'ask'|'deny'}
+ */
+export function decide({ mode, toolClass, permission }) {
+  if (permission === 'deny') return 'deny';
+  if (mode === 'Plan') {
+    if (toolClass !== 'read') return 'deny';
+    return permission === 'ask' ? 'ask' : 'allow';
+  }
+  if (mode === 'Demander') {
+    // Every call is confirmed; the diff review already is the confirmation for gated tools.
+    return toolClass === 'gated' ? 'allow' : 'ask';
+  }
+  // Auto
+  if (toolClass === 'read' || toolClass === 'gated') return permission === 'ask' ? 'ask' : 'allow';
+  return permission === 'always' ? 'allow' : 'ask';
+}
+
+export const PLAN_MODE_INSTRUCTIONS =
+  '[Mode Plan] Tu ne peux exécuter aucune action ayant un effet (écriture de fichier, commande, requête modifiante). ' +
+  'Tu peux lire et rechercher. Rédige un plan numéroté, précis et vérifiable des actions à mener ; ' +
+  "l'utilisateur pourra ensuite le lancer.";
+
+/**
+ * Pending approvals shared by the HTTP route, the WebSocket broadcast and the router.
+ */
+export class ApprovalBroker {
+  constructor({ broadcast, timeoutMs = 10 * 60_000 } = {}) {
+    this.broadcast = broadcast || (() => {});
+    this.timeoutMs = timeoutMs;
+    this.pending = new Map(); // id -> { resolve, timer, info }
+  }
+
+  list() {
+    return Array.from(this.pending.values()).map((p) => p.info);
+  }
+
+  /** @returns {Promise<'allow'|'always'|'deny'>} */
+  request(info, abortSignal) {
+    const id = `appr_${crypto.randomUUID()}`;
+    const fullInfo = { id, createdAt: new Date().toISOString(), ...info };
+    return new Promise((resolve) => {
+      const finish = (decision) => {
+        const entry = this.pending.get(id);
+        if (!entry) return;
+        clearTimeout(entry.timer);
+        this.pending.delete(id);
+        this.broadcast({ type: 'tool_approval_resolved', id, decision });
+        resolve(decision);
+      };
+      const timer = setTimeout(() => finish('deny'), this.timeoutMs);
+      this.pending.set(id, { resolve: finish, timer, info: fullInfo });
+      if (abortSignal) {
+        if (abortSignal.aborted) return finish('deny');
+        abortSignal.addEventListener('abort', () => finish('deny'), { once: true });
+      }
+      this.broadcast({ type: 'tool_approval_required', approval: fullInfo });
+    });
+  }
+
+  resolve(id, decision) {
+    const entry = this.pending.get(id);
+    if (!entry) return false;
+    entry.resolve(decision === 'always' ? 'always' : decision === 'allow' ? 'allow' : 'deny');
+    return true;
+  }
+}

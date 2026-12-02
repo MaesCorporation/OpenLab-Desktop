@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { resolveInside } from '../security/paths.mjs';
 
 const IGNORED = new Set(['node_modules', '.git', 'dist', 'build', '.next', '__pycache__', 'release']);
 
@@ -77,10 +78,7 @@ export function getCodeModeTools(getWorkspaceDir, pendingDiffs) {
 
 export function executeCodeModeTool(name, args, workspaceDir, pendingDiffs, broadcast) {
   if (!workspaceDir) throw new Error('Aucun dossier Code sélectionné.');
-  const target = path.resolve(workspaceDir, args.relativePath);
-  if (!target.startsWith(path.resolve(workspaceDir))) {
-    throw new Error('Accès refusé hors du workspace.');
-  }
+  const target = resolveInside(workspaceDir, args.relativePath);
 
   if (name === 'code_read_file') {
     if (!fs.existsSync(target)) throw new Error(`Fichier introuvable: ${args.relativePath}`);

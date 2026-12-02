@@ -1,4 +1,5 @@
 // Unified Multi-Provider AI Router with Streaming & Tool Calling
+import { classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS } from '../security/policy.mjs';
 
 function parseModelId(fullModelId) {
   if (!fullModelId || !fullModelId.includes(':')) {
@@ -31,9 +32,58 @@ function toAnthropicTools(tools) {
 }
 
 export class AIRouter {
-  constructor(db, toolExecutor) {
+  /**
+   * @param {object} db
+   * @param {(name:string, args:object)=>Promise<any>} toolExecutor
+   * @param {import('../security/policy.mjs').ApprovalBroker} [approvals]
+   */
+  constructor(db, toolExecutor, approvals = null) {
     this.db = db;
     this.toolExecutor = toolExecutor;
+    this.approvals = approvals;
+  }
+
+  /**
+   * Applies the execution policy to one tool call.
+   * @returns {Promise<{allowed:boolean, reason?:string}>}
+   */
+  async _authorizeToolCall({ name, args, toolDef, executionMode, interactive, conversationId, abortSignal }) {
+    const toolClass = classifyTool(name, args, toolDef);
+    const permissions = this.db.getSetting('toolPermissions', {}) || {};
+    let decision = decide({ mode: executionMode, toolClass, permission: permissions[name] });
+
+    if (decision === 'ask') {
+      if (!interactive || !this.approvals) {
+        return {
+          allowed: false,
+          reason:
+            "Cet outil demande une approbation, impossible dans une exécution sans utilisateur (tâche planifiée). Autorisez-le en permanence dans Plug-ins pour l'utiliser ici.",
+        };
+      }
+      const answer = await this.approvals.request(
+        { conversationId, tool: name, args, toolClass, executionMode },
+        abortSignal
+      );
+      if (answer === 'always') {
+        const next = { ...(this.db.getSetting('toolPermissions', {}) || {}), [name]: 'always' };
+        this.db.setSetting('toolPermissions', next);
+        decision = 'allow';
+      } else {
+        decision = answer === 'allow' ? 'allow' : 'deny';
+      }
+      if (decision === 'deny') return { allowed: false, reason: "L'utilisateur a refusé cet appel d'outil." };
+    }
+
+    if (decision === 'deny') {
+      return {
+        allowed: false,
+        reason:
+          executionMode === 'Plan'
+            ? "Mode Plan : les outils à effet de bord sont désactivés. Décris l'action dans le plan."
+            : "Outil interdit par les permissions de l'utilisateur.",
+      };
+    }
+    return { allowed: true };
   }
 
   async streamChat({
@@ -45,10 +95,15 @@ export class AIRouter {
     maxTokens = 4096,
     reasoningEffort = 'Moyen',
     tools = [],
+    executionMode = 'Auto',
+    interactive = true,
     onEvent,
     abortSignal,
   }) {
     const startMs = Date.now();
+    const mode = ['Auto', 'Demander', 'Plan'].includes(executionMode) ? executionMode : 'Auto';
+    tools = filterToolsForMode(tools, mode);
+    if (mode === 'Plan') systemPrompt = [systemPrompt, PLAN_MODE_INSTRUCTIONS].filter(Boolean).join('\n\n');
     const { providerId, modelId } = parseModelId(fullModelId);
     const providers = this.db.listProviders();
     const provider = providers.find((p) => p.id === providerId);
@@ -115,11 +170,25 @@ export class AIRouter {
         onEvent({ type: 'tool_start', id: callId, name: fnName, args: parsedArgs });
         let output;
         let isError = false;
-        try {
-          output = await this.toolExecutor(fnName, parsedArgs);
-        } catch (err) {
+        const auth = await this._authorizeToolCall({
+          name: fnName,
+          args: parsedArgs,
+          toolDef: tools.find((t) => t.name === fnName),
+          executionMode: mode,
+          interactive,
+          conversationId,
+          abortSignal,
+        });
+        if (!auth.allowed) {
           isError = true;
-          output = { error: err.message || String(err) };
+          output = { error: auth.reason, denied: true };
+        } else {
+          try {
+            output = await this.toolExecutor(fnName, parsedArgs);
+          } catch (err) {
+            isError = true;
+            output = { error: err.message || String(err) };
+          }
         }
         const outputStr = typeof output === 'string' ? output : JSON.stringify(output, null, 2);
         onEvent({ type: 'tool_result', id: callId, name: fnName, output: outputStr, isError });

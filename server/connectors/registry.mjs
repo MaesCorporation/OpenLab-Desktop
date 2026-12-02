@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { exec } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
+import { isAllowedByRoots } from '../security/paths.mjs';
+import { assertPublicUrl } from '../security/netguard.mjs';
 
 export class ConnectorRegistry {
   constructor(db) {
@@ -145,18 +147,38 @@ export class ConnectorRegistry {
     return tools;
   }
 
+  _getConfig(id) {
+    return this.listConnectors().find((c) => c.id === id) || null;
+  }
+
+  _assertFsAllowed(target) {
+    const conn = this._getConfig('filesystem');
+    if (!conn?.enabled) throw new Error('Connecteur Système de fichiers désactivé.');
+    const roots = conn.config?.allowedPaths || [];
+    if (roots.length === 0) {
+      throw new Error("Aucun dossier autorisé. Ajoutez un dossier dans Plug-ins > Connecteurs > Système de fichiers.");
+    }
+    if (typeof target !== 'string' || !path.isAbsolute(target) || !isAllowedByRoots(roots, target)) {
+      throw new Error(`Accès refusé : ${target} n'est dans aucun dossier autorisé.`);
+    }
+  }
+
   async executeTool(name, args) {
     if (name === 'connector_fs_read') {
+      this._assertFsAllowed(args.filePath);
       const content = fs.readFileSync(args.filePath, 'utf-8');
       return content.slice(0, 30000);
     }
     if (name === 'connector_fs_list') {
+      this._assertFsAllowed(args.dirPath);
       const entries = fs.readdirSync(args.dirPath, { withFileTypes: true });
       return entries.slice(0, 100).map((e) => ({ name: e.name, isDir: e.isDirectory() }));
     }
     if (name === 'connector_shell_exec') {
+      if (!this._getConfig('shell')?.enabled) throw new Error('Connecteur Terminal désactivé.');
+      // Approval is enforced upstream by the execution policy (security/policy.mjs).
       return new Promise((resolve) => {
-        exec(args.command, { cwd: args.cwd || process.cwd(), timeout: 15000 }, (err, stdout, stderr) => {
+        exec(args.command, { cwd: args.cwd || process.cwd(), timeout: 15000, windowsHide: true }, (err, stdout, stderr) => {
           resolve({ exitCode: err ? err.code || 1 : 0, stdout: stdout.slice(0, 15000), stderr: stderr.slice(0, 5000) });
         });
       });
@@ -172,13 +194,19 @@ export class ConnectorRegistry {
       };
     }
     if (name === 'connector_http_fetch') {
+      const cfg = this._getConfig('http_rest')?.config || {};
+      await assertPublicUrl(args.url, { allowPrivate: cfg.allowPrivateNetwork === true });
       const res = await fetch(args.url, {
         method: args.method || 'GET',
         headers: args.body ? { 'Content-Type': 'application/json' } : {},
         body: args.body || undefined,
+        // Redirects are not followed: a public URL could redirect to a private one.
+        redirect: 'manual',
+        signal: AbortSignal.timeout(Number(cfg.timeoutMs) || 15000),
       });
       const text = await res.text();
-      return { status: res.status, body: text.slice(0, 15000) };
+      const location = res.headers.get('location');
+      return { status: res.status, ...(location ? { redirectTo: location } : {}), body: text.slice(0, 15000) };
     }
     if (name === 'connector_sqlite_query') {
       const conn = this.listConnectors().find((c) => c.id === 'sqlite_inspector');

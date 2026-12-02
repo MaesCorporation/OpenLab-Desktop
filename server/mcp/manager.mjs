@@ -315,6 +315,7 @@ export class MCPManager {
           serverId: rt.id,
           description: `[MCP:${rt.server.name}] ${t.description || t.name}`,
           inputSchema: t.inputSchema || { type: 'object', properties: {} },
+          annotations: t.annotations || {},
           source: 'mcp',
         });
       }

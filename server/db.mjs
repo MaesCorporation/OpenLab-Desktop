@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
+import { SecretBox, maskSecret } from './security/secretbox.mjs';
 
 const DEFAULT_DATA_DIR = process.env.CLAUDE_DATA_DIR || path.join(os.homedir(), '.claude-desktop-local');
 
@@ -13,15 +14,104 @@ export function ensureDataDir(dir = DEFAULT_DATA_DIR) {
   return dir;
 }
 
+/**
+ * Versioned migrations, tracked with `PRAGMA user_version`.
+ * Version 1 is the baseline schema created by `initSchema()` (idempotent, so
+ * databases created before migrations existed are upgraded in place).
+ * Never edit a released migration: append a new one.
+ */
+export const MIGRATIONS = [
+  { version: 1, name: 'baseline', up() {} },
+  {
+    version: 2,
+    name: 'security-defaults',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS devices (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          device_type TEXT DEFAULT 'browser',
+          token_hash TEXT NOT NULL UNIQUE,
+          ip_address TEXT DEFAULT '',
+          user_agent TEXT DEFAULT '',
+          revoked INTEGER DEFAULT 0,
+          created_at TEXT NOT NULL,
+          last_seen_at TEXT NOT NULL
+        );
+      `);
+      // The shell connector used to be enabled without the user's consent: turn it off.
+      db.prepare("UPDATE connectors SET enabled = 0, status = 'disconnected' WHERE id = 'shell'").run();
+      // The filesystem connector used to grant the whole home directory by default.
+      const fsRow = db.prepare("SELECT config_json FROM connectors WHERE id = 'filesystem'").get();
+      if (fsRow) {
+        const cfg = JSON.parse(fsRow.config_json || '{}');
+        const paths = Array.isArray(cfg.allowedPaths) ? cfg.allowedPaths : [];
+        if (paths.length === 1 && path.resolve(paths[0]) === path.resolve(os.homedir())) {
+          cfg.allowedPaths = [];
+          db.prepare("UPDATE connectors SET config_json = ? WHERE id = 'filesystem'").run(JSON.stringify(cfg));
+        }
+      }
+      // Remote control is now opt-in and uses per-device tokens: drop the shared token.
+      const remoteRow = db.prepare("SELECT value FROM settings WHERE key = 'remote'").get();
+      if (remoteRow) {
+        const remote = JSON.parse(remoteRow.value || '{}');
+        delete remote.token;
+        delete remote.port;
+        delete remote.tunnelUrl;
+        remote.enabled = false;
+        db.prepare("UPDATE settings SET value = ? WHERE key = 'remote'").run(JSON.stringify(remote));
+      }
+    },
+  },
+];
+
+export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
+
 export class LocalDB {
-  constructor(dataDir = DEFAULT_DATA_DIR) {
+  /**
+   * @param {string} dataDir
+   * @param {{ secretBox?: SecretBox }} [opts]
+   */
+  constructor(dataDir = DEFAULT_DATA_DIR, opts = {}) {
     this.dataDir = ensureDataDir(dataDir);
     this.dbPath = path.join(this.dataDir, 'claude_local.sqlite');
+    this.secretBox = opts.secretBox || SecretBox.fromKeyFile(this.dataDir);
     this.db = new DatabaseSync(this.dbPath);
     this.db.exec('PRAGMA journal_mode = WAL;');
     this.db.exec('PRAGMA foreign_keys = ON;');
     this.initSchema();
     this.seedDefaults();
+    this.runMigrations();
+    this.encryptStoredKeys();
+  }
+
+  getSchemaVersion() {
+    return this.db.prepare('PRAGMA user_version').get().user_version;
+  }
+
+  runMigrations() {
+    const current = this.getSchemaVersion();
+    for (const m of MIGRATIONS) {
+      if (m.version <= current) continue;
+      this.db.exec('BEGIN');
+      try {
+        m.up(this.db);
+        this.db.exec(`PRAGMA user_version = ${m.version}`);
+        this.db.exec('COMMIT');
+      } catch (err) {
+        this.db.exec('ROLLBACK');
+        throw new Error(`Migration ${m.version} (${m.name}) échouée : ${err.message}`);
+      }
+    }
+  }
+
+  /** Encrypt any API key still stored in clear text (older databases). Idempotent. */
+  encryptStoredKeys() {
+    const rows = this.db.prepare("SELECT id, api_key FROM providers WHERE api_key IS NOT NULL AND api_key != ''").all();
+    const upd = this.db.prepare('UPDATE providers SET api_key = ? WHERE id = ?');
+    for (const r of rows) {
+      if (!this.secretBox.isEncrypted(r.api_key)) upd.run(this.secretBox.encrypt(r.api_key), r.id);
+    }
   }
 
   initSchema() {
@@ -269,12 +359,10 @@ export class LocalDB {
         breakIntervalMinutes: 90,
       },
       remote: {
-        enabled: true,
-        port: Number(process.env.CLAUDE_PORT || 3847),
-        token: crypto.randomBytes(16).toString('hex'),
-        tunnelProvider: 'none', // 'none' | 'cloudflare' | 'tailscale'
-        tunnelUrl: '',
+        enabled: false,
+        tunnelProvider: 'none', // 'none' | 'cloudflare'
       },
+      toolPermissions: {},
       codeWorkspace: {
         activeFolder: '',
         autoApproveReads: true,
@@ -317,16 +405,16 @@ export class LocalDB {
         description: 'Lecture, écriture, recherche et listing sécurisé dans les dossiers autorisés.',
         enabled: 1,
         status: 'connected',
-        config_json: JSON.stringify({ allowedPaths: [os.homedir()] }),
+        config_json: JSON.stringify({ allowedPaths: [] }),
       },
       {
         id: 'shell',
         name: 'Terminal & Commandes Locales',
         category: 'Système',
-        description: 'Exécution contrôlée de commandes PowerShell / Bash / Python / Node.js.',
-        enabled: 1,
-        status: 'connected',
-        config_json: JSON.stringify({ requireConfirmation: true }),
+        description: 'Exécution de commandes PowerShell / Bash, chacune soumise à votre approbation.',
+        enabled: 0,
+        status: 'disconnected',
+        config_json: JSON.stringify({}),
       },
       {
         id: 'web_search',
@@ -460,20 +548,38 @@ export class LocalDB {
   }
 
   // --- Providers ---
+  /** Internal use only (router, catalog): API keys are decrypted. Never send this to a client. */
   listProviders() {
     return this.db.prepare('SELECT * FROM providers').all().map((p) => ({
       ...p,
+      api_key: this.secretBox.decrypt(p.api_key),
       enabled: Boolean(p.enabled),
       config: JSON.parse(p.config_json || '{}'),
     }));
   }
 
+  /** Safe for clients: keys replaced by a mask and a `has_key` flag. */
+  listProvidersPublic() {
+    return this.listProviders().map(({ api_key, config_json, ...p }) => ({
+      ...p,
+      api_key: '',
+      api_key_masked: maskSecret(api_key),
+      has_key: Boolean(api_key),
+    }));
+  }
+
+  /**
+   * `api_key` semantics: undefined → keep the stored key; '' → remove it; anything else → replace it.
+   */
   upsertProvider(p) {
+    const existing = this.db.prepare('SELECT api_key FROM providers WHERE id = ?').get(p.id);
+    let storedKey = existing?.api_key || '';
+    if (typeof p.api_key === 'string') storedKey = p.api_key.trim() ? this.secretBox.encrypt(p.api_key.trim()) : '';
     this.db
       .prepare(
         'INSERT OR REPLACE INTO providers (id, name, type, base_url, api_key, enabled, config_json) VALUES (?, ?, ?, ?, ?, ?, ?)'
       )
-      .run(p.id, p.name, p.type, p.base_url, p.api_key || '', p.enabled ? 1 : 0, JSON.stringify(p.config || {}));
+      .run(p.id, p.name, p.type, p.base_url, storedKey, p.enabled ? 1 : 0, JSON.stringify(p.config || {}));
   }
 
   // --- Conversations & Messages ---
@@ -742,7 +848,44 @@ export class LocalDB {
     return { summary, byDay: byDay.reverse(), byProvider };
   }
 
-  // --- Sessions (Remote Control) ---
+  // --- Paired devices (Remote Control) ---
+  createDevice({ name, device_type = 'browser', token_hash, ip_address = '', user_agent = '' }) {
+    const now = new Date().toISOString();
+    const id = crypto.randomUUID();
+    this.db
+      .prepare(
+        'INSERT INTO devices (id, name, device_type, token_hash, ip_address, user_agent, revoked, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)'
+      )
+      .run(id, String(name || 'Appareil').slice(0, 80), device_type, token_hash, ip_address, String(user_agent).slice(0, 200), now, now);
+    return this.db.prepare('SELECT * FROM devices WHERE id = ?').get(id);
+  }
+
+  findDeviceByTokenHash(hash) {
+    return this.db.prepare('SELECT * FROM devices WHERE token_hash = ? AND revoked = 0').get(hash) || null;
+  }
+
+  touchDevice(id, ip = '') {
+    this.db.prepare('UPDATE devices SET last_seen_at = ?, ip_address = ? WHERE id = ?').run(new Date().toISOString(), ip, id);
+  }
+
+  /** Never exposes token hashes. */
+  listDevices() {
+    return this.db
+      .prepare(
+        'SELECT id, name, device_type, ip_address, user_agent, created_at, last_seen_at FROM devices WHERE revoked = 0 ORDER BY last_seen_at DESC'
+      )
+      .all();
+  }
+
+  revokeDevice(id) {
+    this.db.prepare('UPDATE devices SET revoked = 1 WHERE id = ?').run(id);
+  }
+
+  revokeAllDevices() {
+    this.db.prepare('UPDATE devices SET revoked = 1').run();
+  }
+
+  // --- Legacy sessions table (kept for old databases, no longer used for auth) ---
   registerSession(sess) {
     const now = new Date().toISOString();
     const id = sess.id || crypto.randomUUID();

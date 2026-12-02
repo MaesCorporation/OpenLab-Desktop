@@ -16,9 +16,15 @@ import { SkillsManager } from './skills/manager.mjs';
 import { LocalRAGStore } from './rag/vectorStore.mjs';
 import { CronScheduler } from './scheduler/cron.mjs';
 import { buildFileTree, getCodeModeTools, executeCodeModeTool } from './code/workspace.mjs';
+import { authenticate, PairingCodes, randomToken, sha256 } from './security/auth.mjs';
+import { ApprovalBroker } from './security/policy.mjs';
+import { isPathInside } from './security/paths.mjs';
+import { SecretBox } from './security/secretbox.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.resolve(__dirname, '../dist');
+const VENDOR_DIR = path.resolve(__dirname, '../vendor');
+const DEFAULT_PORT = 3847;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -29,7 +35,24 @@ const MIME_TYPES = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json',
+  '.map': 'application/json; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
 };
+
+/** Routes a paired device (phone, other browser) may not call: only the desktop app can. */
+const APP_ONLY_ROUTES = [
+  /^\/api\/remote\//,
+  /^\/api\/devices/,
+  /^\/api\/providers$/,
+  /^\/api\/mcp/,
+  /^\/api\/connectors\//,
+  /^\/api\/skills/,
+  /^\/api\/code\/(tree|file)$/,
+  /^\/api\/settings\/(remote|toolPermissions)$/,
+];
 
 function getLocalIPs() {
   const ifaces = os.networkInterfaces();
@@ -60,14 +83,50 @@ function readJsonBody(req) {
   });
 }
 
+// No CORS headers on purpose: the UI is always served from this same origin
+// (packaged app, remote web UI) or through the Vite dev proxy. Without
+// `Access-Control-Allow-Origin`, other web pages can neither read responses
+// nor pass the preflight needed for JSON requests.
 function sendJson(res, status, data) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Remote-Token',
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
   });
   res.end(JSON.stringify(data));
+}
+
+/** Settings sent to clients never include secrets. */
+function publicSettings(all) {
+  const copy = { ...all };
+  if (copy.remote) {
+    const { token, ...rest } = copy.remote;
+    copy.remote = rest;
+  }
+  return copy;
+}
+
+function deviceTypeFromUA(ua = '') {
+  if (/mobile|android|iphone|ipad/i.test(ua)) return 'mobile';
+  return 'browser';
+}
+
+/**
+ * Resolve a URL path to a file inside `root`, or null. Decodes once, rejects
+ * NUL bytes and anything that escapes `root` after resolution.
+ */
+export function resolveStaticPath(root, pathname) {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    return null;
+  }
+  if (decoded.includes('\0')) return null;
+  const target = path.resolve(root, '.' + path.posix.normalize('/' + decoded.replace(/\\/g, '/')));
+  const rel = path.relative(root, target);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) return null;
+  return target;
 }
 
 function extractArtifactsFromMarkdown(text) {
@@ -91,12 +150,35 @@ function extractArtifactsFromMarkdown(text) {
   return artifacts;
 }
 
-export function startServer({ port = Number(process.env.CLAUDE_PORT || 3847), dataDir } = {}) {
-  const db = new LocalDB(dataDir);
-  const wsClients = new Map(); // ws -> { sessionId, deviceName, ip }
+/**
+ * @param {object} opts
+ * @param {number} [opts.port]            preferred port (default 3847)
+ * @param {boolean} [opts.allowPortFallback] use a random free port if the preferred one is busy
+ * @param {string} [opts.dataDir]
+ * @param {string} [opts.appSecret]       secret shared with the desktop window (generated if absent)
+ * @param {string} [opts.dataKeyHex]      AES key protected by Electron safeStorage
+ * @param {'os'|'weak'} [opts.keyProtection]
+ * @returns {Promise<{port:number, appSecret:string, close:()=>Promise<void>, db:LocalDB}>}
+ */
+export async function startServer({
+  port = Number(process.env.CLAUDE_PORT || DEFAULT_PORT),
+  allowPortFallback = false,
+  dataDir,
+  appSecret = '',
+  dataKeyHex = '',
+  keyProtection = 'file',
+} = {}) {
+  const secretBox = dataKeyHex ? SecretBox.fromHex(dataKeyHex, keyProtection) : null;
+  const db = new LocalDB(dataDir, secretBox ? { secretBox } : {});
+  const keyStorage = db.secretBox.protection; // 'os' | 'weak' | 'file'
+  if (!appSecret) appSecret = randomToken(32);
+  const pairing = new PairingCodes();
+  const wsClients = new Map(); // ws -> { kind: 'app'|'device', deviceId?, ip }
   const pendingDiffs = new Map();
   let tunnelProc = null;
   let activeTunnelUrl = '';
+  let boundPort = port;
+  const remoteServers = []; // extra listeners on LAN addresses while remote control is on
 
   const broadcast = (payload) => {
     const msg = JSON.stringify(payload);
@@ -104,6 +186,9 @@ export function startServer({ port = Number(process.env.CLAUDE_PORT || 3847), da
       if (ws.readyState === 1) ws.send(msg);
     }
   };
+
+  const approvals = new ApprovalBroker({ broadcast });
+  const remoteEnabled = () => Boolean(db.getSetting('remote', {})?.enabled);
 
   const mcpManager = new MCPManager(db, () => broadcast({ type: 'mcp_updated', servers: mcpManager.listServers() }));
   const connectors = new ConnectorRegistry(db);
@@ -122,7 +207,7 @@ export function startServer({ port = Number(process.env.CLAUDE_PORT || 3847), da
     throw new Error(`Outil inconnu: ${name}`);
   };
 
-  const aiRouter = new AIRouter(db, executeUnifiedTool);
+  const aiRouter = new AIRouter(db, executeUnifiedTool, approvals);
 
   const cronScheduler = new CronScheduler(db, async (task) => {
     const conv = db.createConversation({
@@ -137,6 +222,10 @@ export function startServer({ port = Number(process.env.CLAUDE_PORT || 3847), da
       messages: [{ role: 'user', content: task.prompt }],
       systemPrompt: db.getSetting('assistant', {}).globalInstructions || '',
       fullModelId: conv.model,
+      executionMode: 'Auto',
+      // Nobody is there to approve: tools needing approval are refused unless "always allowed".
+      interactive: false,
+      tools: [...mcpManager.getAllActiveTools(), ...connectors.getActiveTools(), ...skills.getActiveTools()],
       onEvent: () => {},
     });
     db.addMessage({
@@ -156,36 +245,103 @@ export function startServer({ port = Number(process.env.CLAUDE_PORT || 3847), da
   mcpManager.init();
   cronScheduler.start();
 
-  const isAuthorized = (req, urlObj) => {
-    const remote = db.getSetting('remote', {});
-    const ip = req.socket.remoteAddress || '';
-    const isLocal = ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
-    if (isLocal) return true;
-    if (!remote.enabled) return false;
-    const token = req.headers['x-remote-token'] || urlObj.searchParams.get('token');
-    return token && token === remote.token;
+  const remoteInfo = () => ({
+    enabled: remoteEnabled(),
+    ips: getLocalIPs(),
+    port: boundPort,
+    listening: remoteEnabled() ? remoteServers.map((r) => r.address) : [],
+    tunnelUrl: activeTunnelUrl,
+    keyStorage,
+  });
+
+  const closeDeviceSockets = (deviceId = null) => {
+    for (const [ws, info] of wsClients) {
+      if (info.kind === 'device' && (!deviceId || info.deviceId === deviceId)) {
+        try {
+          ws.send(JSON.stringify({ type: 'session_revoked' }));
+          ws.close();
+        } catch {
+          // ignore
+        }
+      }
+    }
   };
 
-  const server = http.createServer(async (req, res) => {
+  const stopTunnel = () => {
+    if (tunnelProc) {
+      try {
+        tunnelProc.kill();
+      } catch {
+        // ignore
+      }
+    }
+    tunnelProc = null;
+    activeTunnelUrl = '';
+  };
+
+  const handler = async (req, res) => {
     if (req.method === 'OPTIONS') {
-      return sendJson(res, 200, { ok: true });
+      res.writeHead(204);
+      return res.end();
     }
 
-    const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    const urlObj = new URL(req.url, 'http://openlab.local');
     const pathname = urlObj.pathname;
+    const ip = req.socket.remoteAddress || '';
 
     try {
       // API Routes
       if (pathname.startsWith('/api/')) {
-        if (!isAuthorized(req, urlObj)) {
-          return sendJson(res, 401, { error: 'Accès distant non autorisé. Vérifiez votre jeton Remote Control.' });
+        // --- Public endpoints (no credentials) ---
+        if (pathname === '/api/health' && req.method === 'GET') {
+          return sendJson(res, 200, { ok: true, app: 'openlab' });
+        }
+
+        if (pathname === '/api/pair' && req.method === 'POST') {
+          if (!remoteEnabled()) return sendJson(res, 403, { error: 'Le contrôle à distance est désactivé sur cet ordinateur.' });
+          const body = await readJsonBody(req);
+          const outcome = pairing.consume(body.code, ip);
+          if (outcome !== 'ok') {
+            const messages = {
+              invalid: 'Code invalide.',
+              expired: 'Code expiré. Générez-en un nouveau sur l’ordinateur.',
+              rate_limited: 'Trop de tentatives. Réessayez dans quelques minutes.',
+            };
+            return sendJson(res, outcome === 'rate_limited' ? 429 : 401, { error: messages[outcome] });
+          }
+          const token = randomToken(32);
+          const ua = String(req.headers['user-agent'] || '');
+          const device = db.createDevice({
+            name: String(body.deviceName || '').trim() || (deviceTypeFromUA(ua) === 'mobile' ? 'Téléphone' : 'Navigateur'),
+            device_type: deviceTypeFromUA(ua),
+            token_hash: sha256(token),
+            ip_address: ip,
+            user_agent: ua,
+          });
+          broadcast({ type: 'devices_updated', devices: db.listDevices() });
+          return sendJson(res, 200, { token, deviceId: device.id });
+        }
+
+        // --- Everything else requires the app secret or a paired device token ---
+        const caller = authenticate(req, urlObj, { appSecret, db, remoteEnabled: remoteEnabled() });
+        if (!caller) {
+          return sendJson(res, 401, { error: 'Non autorisé. Appairez cet appareil depuis OpenLab (Paramètres > Contrôle à distance).' });
+        }
+        if (caller.kind === 'device') {
+          db.touchDevice(caller.device.id, ip);
+          if (APP_ONLY_ROUTES.some((r) => r.test(pathname)) && req.method !== 'GET') {
+            return sendJson(res, 403, { error: "Action réservée à l'application de bureau." });
+          }
+          if (/^\/api\/(remote|devices|code\/(tree|file))/.test(pathname)) {
+            return sendJson(res, 403, { error: "Action réservée à l'application de bureau." });
+          }
         }
 
         if (pathname === '/api/bootstrap' && req.method === 'GET') {
-          const remoteCfg = db.getSetting('remote', {});
           return sendJson(res, 200, {
-            settings: db.getAllSettings(),
-            providers: db.listProviders(),
+            caller: caller.kind,
+            settings: publicSettings(db.getAllSettings()),
+            providers: db.listProvidersPublic(),
             conversations: db.listConversations(100),
             projects: db.listProjects(),
             artifacts: db.listArtifacts(),
@@ -193,15 +349,49 @@ export function startServer({ port = Number(process.env.CLAUDE_PORT || 3847), da
             connectors: connectors.listConnectors(),
             skills: skills.listSkills(),
             tasks: cronScheduler.listTasks(),
-            sessions: db.listSessions(),
+            devices: caller.kind === 'app' ? db.listDevices() : [],
             usage: db.getUsageStats(),
-            remoteInfo: {
-              ips: getLocalIPs(),
-              port,
-              token: remoteCfg.token,
-              tunnelUrl: activeTunnelUrl,
-            },
+            pendingApprovals: approvals.list(),
+            remoteInfo: remoteInfo(),
           });
+        }
+
+        // --- Tool approvals (Demander / Auto with side effects) ---
+        if (pathname === '/api/tools/approvals' && req.method === 'GET') {
+          return sendJson(res, 200, { approvals: approvals.list() });
+        }
+        if (pathname.match(/^\/api\/tools\/approvals\/[^/]+$/) && req.method === 'POST') {
+          const id = pathname.split('/')[4];
+          const body = await readJsonBody(req);
+          const ok = approvals.resolve(id, body.decision);
+          return sendJson(res, ok ? 200 : 404, ok ? { ok: true } : { error: 'Demande introuvable ou expirée.' });
+        }
+
+        // --- Remote control: pairing, devices, listeners ---
+        if (pathname === '/api/remote/pairing' && req.method === 'POST') {
+          if (!remoteEnabled()) return sendJson(res, 400, { error: 'Activez d’abord le contrôle à distance.' });
+          const { code, expiresAt } = pairing.create();
+          const urls = getLocalIPs()
+            .filter((addr) => addr !== '127.0.0.1')
+            .map((addr) => `http://${addr}:${boundPort}/?pair=${code}`);
+          if (activeTunnelUrl) urls.push(`${activeTunnelUrl}/?pair=${code}`);
+          return sendJson(res, 200, { code, expiresAt, urls });
+        }
+        if (pathname === '/api/devices' && req.method === 'GET') {
+          return sendJson(res, 200, { devices: db.listDevices() });
+        }
+        if (pathname.match(/^\/api\/devices\/[^/]+\/revoke$/) && req.method === 'POST') {
+          const id = pathname.split('/')[3];
+          db.revokeDevice(id);
+          closeDeviceSockets(id);
+          broadcast({ type: 'devices_updated', devices: db.listDevices() });
+          return sendJson(res, 200, { devices: db.listDevices() });
+        }
+        if (pathname === '/api/devices/revoke-all' && req.method === 'POST') {
+          db.revokeAllDevices();
+          closeDeviceSockets();
+          broadcast({ type: 'devices_updated', devices: [] });
+          return sendJson(res, 200, { devices: [] });
         }
 
         if (pathname === '/api/models' && req.method === 'GET') {
@@ -212,15 +402,24 @@ export function startServer({ port = Number(process.env.CLAUDE_PORT || 3847), da
         if (pathname.startsWith('/api/settings/') && req.method === 'POST') {
           const key = pathname.replace('/api/settings/', '');
           const body = await readJsonBody(req);
-          db.setSetting(key, body.value);
-          broadcast({ type: 'settings_updated', key, value: body.value });
-          return sendJson(res, 200, { ok: true });
+          let value = body.value;
+          if (key === 'remote') {
+            const { token, ...clean } = value || {};
+            value = { ...clean, enabled: Boolean(clean.enabled) };
+          }
+          db.setSetting(key, value);
+          if (key === 'remote') {
+            await applyRemoteListeners();
+            broadcast({ type: 'remote_updated', remoteInfo: remoteInfo() });
+          }
+          broadcast({ type: 'settings_updated', key, value });
+          return sendJson(res, 200, { ok: true, remoteInfo: remoteInfo() });
         }
 
         if (pathname === '/api/providers' && req.method === 'POST') {
           const body = await readJsonBody(req);
           db.upsertProvider(body);
-          return sendJson(res, 200, { providers: db.listProviders() });
+          return sendJson(res, 200, { providers: db.listProvidersPublic() });
         }
 
         if (pathname === '/api/conversations' && req.method === 'GET') {
@@ -333,12 +532,16 @@ export function startServer({ port = Number(process.env.CLAUDE_PORT || 3847), da
 
           const history = [...conv.messages.map((m) => ({ role: m.role, content: m.content })), { role: 'user', content: userPromptWithAttachments }];
 
+          const effectiveMode = ['Auto', 'Demander', 'Plan'].includes(executionMode)
+            ? executionMode
+            : conv.execution_mode || assistantCfg.executionMode || 'Auto';
+          if (conv.execution_mode !== effectiveMode) db.updateConversation(conv.id, { execution_mode: effectiveMode });
+
           // Stream via SSE
           res.writeHead(200, {
             'Content-Type': 'text/event-stream; charset=utf-8',
             'Cache-Control': 'no-cache',
             Connection: 'keep-alive',
-            'Access-Control-Allow-Origin': '*',
           });
 
           const sendSSE = (ev) => {
@@ -361,6 +564,8 @@ export function startServer({ port = Number(process.env.CLAUDE_PORT || 3847), da
               maxTokens: assistantCfg.maxTokens ?? 4096,
               reasoningEffort: reasoningEffort || conv.reasoning_effort || 'Moyen',
               tools,
+              executionMode: effectiveMode,
+              interactive: true,
               onEvent: sendSSE,
               abortSignal: controller.signal,
             });
@@ -502,31 +707,21 @@ export function startServer({ port = Number(process.env.CLAUDE_PORT || 3847), da
           return sendJson(res, 200, db.getUsageStats());
         }
 
-        // Sessions & Tunnel
-        if (pathname.match(/^\/api\/sessions\/[^/]+\/revoke$/) && req.method === 'POST') {
-          const sid = pathname.split('/')[3];
-          db.revokeSession(sid);
-          for (const [ws, info] of wsClients) {
-            if (info.sessionId === sid) {
-              ws.send(JSON.stringify({ type: 'session_revoked' }));
-              ws.close();
-            }
-          }
-          broadcast({ type: 'sessions_updated', sessions: db.listSessions() });
-          return sendJson(res, 200, { sessions: db.listSessions() });
-        }
-
+        // Tunnel (cloudflared): traffic arrives on 127.0.0.1 but still needs a device token.
         if (pathname === '/api/remote/tunnel' && req.method === 'POST') {
           const body = await readJsonBody(req);
           if (body.action === 'stop') {
-            if (tunnelProc) tunnelProc.kill();
-            tunnelProc = null;
-            activeTunnelUrl = '';
+            stopTunnel();
+            broadcast({ type: 'remote_updated', remoteInfo: remoteInfo() });
             return sendJson(res, 200, { tunnelUrl: '' });
           }
+          if (!remoteEnabled()) return sendJson(res, 400, { error: 'Activez d’abord le contrôle à distance.' });
           if (body.provider === 'cloudflare') {
-            if (tunnelProc) tunnelProc.kill();
-            tunnelProc = spawn('cloudflared', ['tunnel', '--url', `http://localhost:${port}`], { shell: process.platform === 'win32' });
+            stopTunnel();
+            tunnelProc = spawn('cloudflared', ['tunnel', '--url', `http://127.0.0.1:${boundPort}`], { windowsHide: true });
+            tunnelProc.on('error', () => {
+              tunnelProc = null;
+            });
             const urlPromise = new Promise((resolve) => {
               const timer = setTimeout(() => resolve(''), 6000);
               tunnelProc.stderr.on('data', (d) => {
@@ -539,19 +734,34 @@ export function startServer({ port = Number(process.env.CLAUDE_PORT || 3847), da
               });
             });
             const url = await urlPromise;
-            return sendJson(res, 200, { tunnelUrl: url, note: url ? 'Tunnel actif' : 'Installez cloudflared pour activer le tunnel Cloudflare.' });
+            if (!url) stopTunnel();
+            broadcast({ type: 'remote_updated', remoteInfo: remoteInfo() });
+            return sendJson(res, 200, {
+              tunnelUrl: url,
+              note: url
+                ? 'Tunnel actif : toute personne disposant d’un appareil appairé peut accéder à OpenLab via cette URL.'
+                : 'cloudflared est introuvable ou n’a pas répondu. Installez-le (https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) puis réessayez.',
+            });
           }
           return sendJson(res, 200, { tunnelUrl: activeTunnelUrl });
         }
 
         // Code Mode Workspace
+        // Code mode: only the workspace folder the user picked can be listed or read.
         if (pathname === '/api/code/tree' && req.method === 'GET') {
-          const folder = urlObj.searchParams.get('folder') || db.getSetting('codeWorkspace', {}).activeFolder;
-          return sendJson(res, 200, { folder, tree: buildFileTree(folder) });
+          const workspace = db.getSetting('codeWorkspace', {}).activeFolder;
+          if (!workspace) return sendJson(res, 200, { folder: '', tree: [] });
+          const requested = urlObj.searchParams.get('folder') || workspace;
+          if (!isPathInside(workspace, requested)) return sendJson(res, 403, { error: 'Dossier hors de l’espace de travail.' });
+          return sendJson(res, 200, { folder: requested, tree: buildFileTree(requested) });
         }
         if (pathname === '/api/code/file' && req.method === 'GET') {
+          const workspace = db.getSetting('codeWorkspace', {}).activeFolder;
           const filePath = urlObj.searchParams.get('path');
-          if (!filePath || !fs.existsSync(filePath)) return sendJson(res, 404, { error: 'Fichier introuvable' });
+          if (!workspace || !filePath || !isPathInside(workspace, filePath)) {
+            return sendJson(res, 403, { error: 'Fichier hors de l’espace de travail.' });
+          }
+          if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) return sendJson(res, 404, { error: 'Fichier introuvable' });
           return sendJson(res, 200, { path: filePath, content: fs.readFileSync(filePath, 'utf-8').slice(0, 100000) });
         }
         if (pathname.match(/^\/api\/code\/diff\/[^/]+\/approve$/) && req.method === 'POST') {
@@ -575,14 +785,36 @@ export function startServer({ port = Number(process.env.CLAUDE_PORT || 3847), da
         return sendJson(res, 404, { error: 'Route API introuvable' });
       }
 
-      // Static Frontend Serving (for Web & Mobile Remote Control)
-      let filePath = path.join(DIST_DIR, pathname === '/' ? 'index.html' : pathname);
-      if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+      // Vendored libraries for artifacts (public, read-only). Sandboxed artifact
+      // iframes have an opaque origin, hence the permissive CORS on this path only.
+      if (pathname.startsWith('/vendor/')) {
+        const vendorPath = resolveStaticPath(VENDOR_DIR, pathname.slice('/vendor'.length));
+        if (!vendorPath || !fs.existsSync(vendorPath) || !fs.statSync(vendorPath).isFile()) {
+          res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+          return res.end('Not found');
+        }
+        res.writeHead(200, {
+          'Content-Type': MIME_TYPES[path.extname(vendorPath)] || 'application/octet-stream',
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'public, max-age=86400',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        return fs.createReadStream(vendorPath).pipe(res);
+      }
+
+      // Static frontend (desktop window in production, remote web UI)
+      let filePath = pathname === '/' ? path.join(DIST_DIR, 'index.html') : resolveStaticPath(DIST_DIR, pathname);
+      if (!filePath || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
         filePath = path.join(DIST_DIR, 'index.html');
       }
       if (fs.existsSync(filePath)) {
         const ext = path.extname(filePath);
-        res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+        res.writeHead(200, {
+          'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+          'X-Content-Type-Options': 'nosniff',
+          'X-Frame-Options': 'DENY',
+          'Referrer-Policy': 'no-referrer',
+        });
         fs.createReadStream(filePath).pipe(res);
       } else {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -590,44 +822,101 @@ export function startServer({ port = Number(process.env.CLAUDE_PORT || 3847), da
       }
     } catch (err) {
       console.error('[Server Error]', err);
-      sendJson(res, 500, { error: err.message || 'Erreur interne serveur' });
+      if (!res.headersSent) sendJson(res, 500, { error: err.message || 'Erreur interne serveur' });
+      else res.end();
     }
-  });
+  };
 
-  // WebSocket Server for Real-time Sync & Remote Sessions
-  const wss = new WebSocketServer({ server, path: '/ws' });
-  wss.on('connection', (ws, req) => {
-    const ip = req.socket.remoteAddress || '127.0.0.1';
-    const ua = req.headers['user-agent'] || 'Unknown';
-    const isMobile = /mobile|android|iphone|ipad/i.test(ua);
-    const isElectron = /electron/i.test(ua);
-    const deviceType = isElectron ? 'desktop' : isMobile ? 'mobile' : 'browser';
-    const deviceName = isElectron ? `Desktop (${os.hostname()})` : isMobile ? 'Smartphone (Mobile)' : 'Navigateur Web';
+  // WebSocket: same credentials as the HTTP API (`?auth=` because browsers cannot set headers on WS).
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 1_000_000 });
+  const onUpgrade = (req, socket, head) => {
+    const urlObj = new URL(req.url, 'http://openlab.local');
+    if (urlObj.pathname !== '/ws') return socket.destroy();
+    const caller = authenticate(req, urlObj, { appSecret, db, remoteEnabled: remoteEnabled() });
+    if (!caller) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+      return socket.destroy();
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      const ip = req.socket.remoteAddress || '';
+      wsClients.set(ws, { kind: caller.kind, deviceId: caller.device?.id, ip });
+      if (caller.kind === 'device') db.touchDevice(caller.device.id, ip);
+      ws.on('close', () => wsClients.delete(ws));
+      ws.on('error', () => wsClients.delete(ws));
+    });
+  };
 
-    const sessionId = db.registerSession({
-      device_name: deviceName,
-      device_type: deviceType,
-      ip_address: ip,
-      user_agent: ua.slice(0, 120),
-      token: crypto.randomBytes(8).toString('hex'),
+  const makeServer = () => {
+    const srv = http.createServer(handler);
+    srv.on('upgrade', onUpgrade);
+    return srv;
+  };
+
+  const listen = (srv, p, host) =>
+    new Promise((resolve, reject) => {
+      const onError = (err) => {
+        srv.off('listening', onListening);
+        reject(err);
+      };
+      const onListening = () => {
+        srv.off('error', onError);
+        resolve(srv.address().port);
+      };
+      srv.once('error', onError);
+      srv.once('listening', onListening);
+      srv.listen(p, host);
     });
 
-    wsClients.set(ws, { sessionId, deviceName, ip });
-    broadcast({ type: 'sessions_updated', sessions: db.listSessions() });
-
-    ws.on('close', () => {
-      wsClients.delete(ws);
+  const closeServer = (srv) =>
+    new Promise((resolve) => {
+      srv.close(() => resolve());
+      srv.closeAllConnections?.();
     });
-  });
 
-  server.listen(port, '0.0.0.0', () => {
-    console.log(`[OpenLab Backend] Listening on http://0.0.0.0:${port}`);
-  });
+  // Remote control off → only 127.0.0.1. On → also each LAN IPv4 address, same port.
+  async function applyRemoteListeners() {
+    while (remoteServers.length) {
+      const r = remoteServers.pop();
+      await closeServer(r.server);
+    }
+    if (!remoteEnabled()) {
+      closeDeviceSockets();
+      stopTunnel();
+      return;
+    }
+    for (const addr of getLocalIPs()) {
+      if (addr === '127.0.0.1') continue;
+      const srv = makeServer();
+      try {
+        await listen(srv, boundPort, addr);
+        remoteServers.push({ server: srv, address: `${addr}:${boundPort}` });
+      } catch (err) {
+        console.warn(`[OpenLab Backend] Impossible d'écouter sur ${addr}:${boundPort} : ${err.message}`);
+      }
+    }
+  }
 
-  return { server, db, mcpManager, cronScheduler };
+  const server = makeServer();
+  try {
+    boundPort = await listen(server, port, '127.0.0.1');
+  } catch (err) {
+    if (err.code === 'EADDRINUSE' && allowPortFallback) {
+      boundPort = await listen(server, 0, '127.0.0.1');
+    } else {
+      throw err;
+    }
+  }
+  console.log(`[OpenLab Backend] Listening on http://127.0.0.1:${boundPort}`);
+  await applyRemoteListeners();
+
+  const close = async () => {
+    stopTunnel();
+    cronScheduler.stop();
+    for (const id of Array.from(mcpManager.processes.keys())) mcpManager.stopServer(id);
+    for (const r of remoteServers) await closeServer(r.server);
+    await closeServer(server);
+  };
+
+  return { server, db, mcpManager, cronScheduler, port: boundPort, appSecret, close };
 }
 
-// Allow standalone execution: `node server/index.mjs`
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  startServer();
-}
