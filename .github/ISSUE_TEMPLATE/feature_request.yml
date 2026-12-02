@@ -1,0 +1,14 @@
+name: Feature request / Suggestion
+description: An idea to improve OpenLab.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would it solve? / Quel problème cela résoudrait-il ?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Proposed solution / Solution proposée

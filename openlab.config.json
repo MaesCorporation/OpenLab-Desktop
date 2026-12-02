@@ -9,9 +9,23 @@
   "defaultPort": 3847,
   "legacy": {
     "$comment": "Folders and files written by earlier builds, migrated (copied, never deleted) on first launch.",
-    "dataDirNames": ["claude-local-data"],
-    "appDataFolders": ["openlab-desktop", "claude-desktop-local", "OpenLab"],
-    "homeFolders": [".claude-desktop-local"],
-    "databaseFiles": ["claude_local.sqlite"]
+    "dataDirNames": [
+      "claude-local-data"
+    ],
+    "appDataFolders": [
+      "openlab-desktop",
+      "claude-desktop-local",
+      "OpenLab"
+    ],
+    "homeFolders": [
+      ".claude-desktop-local"
+    ],
+    "databaseFiles": [
+      "claude_local.sqlite"
+    ]
+  },
+  "repository": {
+    "owner": "MaesCorporation",
+    "repo": "OpenLab-Desktop"
   }
 }

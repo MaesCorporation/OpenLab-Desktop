@@ -117,12 +117,12 @@ Légende : ✅ protégé et testé · 🟡 partiel (protection présente, test o
 
 | ID | Menace | Protection | Test | Statut |
 |---|---|---|---|---|
-| C1 | Injection de prompt (document ou page piégé) qui fait exécuter une commande | La décision d'exécuter dépend uniquement de la politique (mode + permissions), jamais du contenu ; outils à effet de bord soumis à approbation | `S7 — execution policy` (6 tests, dont `router: a write tool never runs without approval`) | 🟡 test de bout en bout avec un document piégé et un modèle factice ⏳ étape 8 ; marquage explicite des sorties d'outils comme données ⏳ étape 8 |
+| C1 | Injection de prompt (document ou page piégé) qui fait exécuter une commande | La décision d'exécuter dépend uniquement de la politique (mode + permissions), jamais du contenu ; outils à effet de bord soumis à approbation | `S7 — execution policy` (6 tests, dont `router: a write tool never runs without approval`) | 🟡 approbation testée de bout en bout (`e2e › tool approval`) ; le texte rapporté par un artéfact (commentaires de design) est cité comme donnée non fiable ; pas de marquage systématique de toutes les sorties d'outils |
 | C2 | Mode Plan contourné | Outils à effet de bord ni proposés au modèle, ni exécutables | `Plan: no side effects at all…` | ✅ |
 | C3 | Tâche planifiée (sans utilisateur) qui exécute un outil à risque | Refus de tout ce qui demande une approbation, sauf « toujours autoriser » explicite | `…headless runs refuse it` | ✅ |
 | C4 | Artéfact qui appelle l'API locale, lit l'app ou s'échappe | Iframe `/artifact-frame` `sandbox="allow-scripts"` sans `allow-same-origin` ; CSP propre (`default-src 'none'`, `connect-src 'none'`, **`sandbox allow-scripts`**, qui rend le document opaque même ouvert dans sa propre fenêtre) ; origine `null` refusée par l'API | `S12…`, `vendor-and-frame › C4/C5`, sonde dans le binaire packagé, `e2e › opens an artifact in its own window, still sandboxed` (origine `null`, réseau et stockage bloqués, pas de pont) | ✅ |
-| C5 | Artéfact qui exfiltre via le réseau, ou dépend d'Internet | Bibliothèques locales `/vendor` (versions exactes + SHA-256) ; `connect-src 'none'` ; `img-src` sans `https:` | `vendor-and-frame`, sonde e2e (`fetchNet: blocked`, Tailwind appliqué hors ligne) | ✅ — limite : un artéfact peut encore naviguer **sa propre** iframe vers une URL (exfiltration par navigation). La sandbox ne l'empêche pas ; ⏳ étape 8 (`navigate-to` n'existe pas, il faudra un contrôle côté `will-frame-navigate`) |
-| C6 | XSS par le Markdown du modèle | `react-markdown` n'interprète pas le HTML brut | — | ⏳ étape 8 : collection de charges XSS, liens `javascript:` |
+| C5 | Artéfact qui exfiltre via le réseau, ou dépend d'Internet | Bibliothèques locales `/vendor` (versions exactes + SHA-256) ; `connect-src 'none'` ; `img-src` sans `https:` ; **toute requête de sous-cadre hors de l'origine de l'app est annulée** dans le processus principal (`session.webRequest.onBeforeRequest`, plus `will-frame-navigate`), donc un artéfact ne peut pas naviguer sa propre iframe vers une URL qui porterait ses données | `vendor-and-frame`, sonde e2e (`fetchNet: blocked`, Tailwind appliqué hors ligne), `e2e › C5 — an artifact cannot navigate its own frame to another site` (un serveur local à l'écoute ne reçoit jamais `/leak`) | ✅ dans l'app de bureau — 🟡 un artéfact affiché depuis un navigateur appairé (tunnel) n'a pas cette protection, qui dépend d'Electron |
+| C6 | XSS par le Markdown du modèle | `react-markdown` n'interprète pas le HTML brut ; liens `javascript:` neutralisés | `e2e › hostile model output (raw HTML, script, javascript: link) is displayed as text, never executed` (modèle factice qui renvoie `<img onerror>`, `<script>`, `javascript:` et `<iframe>`) | ✅ |
 | C7 | Lecture de fichiers hors des dossiers autorisés (`..`, liens symboliques, jonctions, préfixe voisin, `\0`) | Aucun dossier par défaut ; résolution du chemin réel ; `path.relative` | `S8/S15 — path confinement` (5 tests, dont jonction Windows) | ✅ Windows ; UNC et Unicode trompeur ⏳ étape 8 ; macOS et Linux via la CI |
 | C8 | Shell : exécution sans consentement, commande affichée différente de l'exécutée | Désactivé par défaut ; approbation obligatoire en Auto ; la carte affiche `args.command` exactement tel que transmis à `exec` | `fresh database…`, `migrates…`, `classifies tools…` | 🟡 l'exécution passe par un shell (`exec`) : la commande affichée est exactement celle exécutée, mais elle est interprétée par le shell. Choix explicite (l'utilisateur approuve une ligne de commande) |
 | C9 | SSRF : outils HTTP vers loopback, LAN ou métadonnées cloud (y compris IP en hexa ou décimal) | Résolution DNS, puis blocage des plages privées, loopback, link-local, CGNAT et IPv6 locales ; redirections non suivies | `S16 — SSRF guard` (27 tests), `HTTP connector refuses to call the local API` | 🟡 **risque ouvert** : TOCTOU de DNS rebinding entre la vérification et la connexion (adresse non épinglée) — ⏳ étape 8 |
@@ -132,7 +132,7 @@ Légende : ✅ protégé et testé · 🟡 partiel (protection présente, test o
 
 | ID | Menace | Protection | Test | Statut |
 |---|---|---|---|---|
-| X1 | Serveur MCP importé lancé automatiquement (commande arbitraire) | Création et démarrage réservés à l'app de bureau | `pairs a device… (POST /api/mcp → 403)` | 🟡 **risque ouvert** : un import `mcpServers` démarre les serveurs (`auto_start`) sans afficher la commande ni demander confirmation — ⏳ étape 7 |
+| X1 | Serveur MCP importé lancé automatiquement (commande arbitraire) | Création, import et démarrage réservés à l'app de bureau ; l'import enregistre les serveurs **sans démarrage automatique** (`auto_start` désactivé), refuse les entrées mal formées, et l'interface affiche chaque commande avant confirmation ; commande absente → message clair (Node.js/npx, uv/uvx) | `tests/security/mcp-import.test.mjs`, `pairs a device… (POST /api/mcp → 403)` | ✅ |
 | X2 | Script de skill exécuté sans approbation | Classé « effet de bord », donc politique d'approbation | `classifies tools by side effect` | ✅ |
 | X3 | Extension d'interface malveillante | API v1 **déclarative uniquement** : jetons validés (liste blanche de caractères, pas d'`url()`/`expression`), CSS assaini (`@import` et `url()` distantes retirés), modèles de messages limités ; aucun code chargé depuis le disque ; fichier CSS confiné au dossier de l'extension (`realpath`) ; `apiVersion` vérifiée ; chaque contribution rendue dans sa propre ErrorBoundary ; `--safe-mode` ignore toutes les couches ; écriture réservée à l'app de bureau | `tests/security/customization.test.mjs` (C1–C4), e2e `themes, customization layers…` | ✅ pour l'API v1. Une future API avec code devra passer par un bac à sable (iframe isolée comme les artéfacts) |
 | X3b | Personnalisation qui rend l'interface inutilisable (CSS `display:none`, contraste nul) | Point de restauration avant chaque écriture (20 gardés), mode sans échec, bouton « Thème par défaut » | `every write is restorable`, `safe mode refuses writes` | ✅ |
@@ -174,14 +174,15 @@ Légende : ✅ protégé et testé · 🟡 partiel (protection présente, test o
 ## 6. Risques ouverts à ce jour
 
 1. **C9** : fenêtre TOCTOU de DNS rebinding dans la garde SSRF.
-2. **X1** : un import `mcpServers` démarre des commandes sans confirmation explicite.
-3. **C5** : un artéfact peut naviguer sa propre iframe vers une URL externe (fuite possible de ce que l'artéfact contient).
-4. **D4** : mises à jour branchées mais jamais testées sur une vraie Release ; binaires non signés.
-5. **N13** : des chemins locaux peuvent apparaître dans des messages d'erreur visibles par un appareil appairé.
-6. **C1/C6** : pas encore de test de bout en bout d'injection de prompt ni de charges XSS.
-7. **E2** : vérification de l'expéditeur IPC sans test dédié.
-8. **CI** : jamais exécutée (pas de dépôt distant) — macOS et Linux non vérifiés en pratique.
-9. **L6** : avec le verrouillage (option A), les conversations restent lisibles sur le disque ; seules les clés API sont scellées par le mot de passe.
+2. **C5 (navigateur appairé)** : la garde de navigation des artéfacts dépend d'Electron ; un artéfact ouvert depuis un navigateur appairé peut encore naviguer sa propre iframe.
+3. **D4** : mises à jour branchées mais jamais testées sur une vraie Release ; binaires non signés.
+4. **N13** : des chemins locaux peuvent apparaître dans des messages d'erreur visibles par un appareil appairé.
+5. **C1** : les sorties d'outils ne sont pas toutes marquées comme données ; la protection repose sur l'approbation des outils à effet de bord.
+6. **E2** : vérification de l'expéditeur IPC sans test dédié.
+7. **CI** : macOS et Linux non vérifiés à la main.
+8. **L6** : avec le verrouillage (option A), les conversations restent lisibles sur le disque ; seules les clés API sont scellées par le mot de passe.
+
+Corrigés depuis la version précédente : **X1** (import MCP sans démarrage, variables d'environnement qui détournent le programme lancé — `PATH`, `NODE_OPTIONS`, `LD_*`… — retirées à l'import et signalées dans l'aperçu), **C5** dans l'app de bureau, **C6**, et la personnalisation : CSS d'extension ou `user.css` désactivés tant qu'une approbation d'outil, la vérification d'un import MCP ou un code d'appairage est affiché (aucun style ne peut masquer ou réétiqueter ce que l'utilisateur approuve) ; échappements CSS et `image-set()` neutralisés ; la personnalisation n'est plus lisible par un appareil appairé.
 
 ## 7. Comment ce document est tenu à jour
 

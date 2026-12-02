@@ -4,6 +4,42 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { writeFileAtomic } from '../storage/backups.mjs';
 
+/** True if `cmd` is an existing path or is found in PATH (with PATHEXT on Windows). */
+export function commandExists(cmd, env = process.env) {
+  if (!cmd) return false;
+  if (cmd.includes('/') || cmd.includes('\\')) return fs.existsSync(cmd);
+  const exts = process.platform === 'win32' ? ['', ...(env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';')] : [''];
+  for (const dir of (env.PATH || env.Path || '').split(path.delimiter)) {
+    if (!dir) continue;
+    for (const ext of exts) {
+      try {
+        if (fs.statSync(path.join(dir, cmd + ext)).isFile()) return true;
+      } catch {
+        // not here
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Environment variables that change which program runs or what it loads. An imported
+ * config could otherwise show a harmless command while running something else.
+ */
+const DANGEROUS_ENV = /^(PATH|PATHEXT|COMSPEC|NODE_OPTIONS|NODE_PATH|PYTHONPATH|PYTHONSTARTUP|PYTHONHOME|PERL5OPT|PERL5LIB|RUBYOPT|BASH_ENV|ENV|LD_.*|DYLD_.*)$/i;
+
+/** Keeps only string env values whose names do not hijack the launched program. */
+export function sanitizeImportedEnv(env) {
+  const kept = {};
+  const dropped = [];
+  if (!env || typeof env !== 'object' || Array.isArray(env)) return { env: kept, dropped };
+  for (const [k, v] of Object.entries(env)) {
+    if (typeof v !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(k) || DANGEROUS_ENV.test(k)) dropped.push(k);
+    else kept[k] = v;
+  }
+  return { env: kept, dropped };
+}
+
 export class MCPManager {
   constructor(db, onUpdate = () => {}) {
     this.db = db;
@@ -94,23 +130,33 @@ export class MCPManager {
     return json;
   }
 
+  /**
+   * Imports an mcp_config.json. Imported servers are saved but NEVER started
+   * automatically (auto_start off): the user sees each command in the list and
+   * starts it explicitly (risk X1 of SECURITY_MODEL.md).
+   */
   importConfigJson(jsonObj) {
     const map = jsonObj?.mcpServers || jsonObj || {};
+    if (!map || typeof map !== 'object' || Array.isArray(map)) throw Object.assign(new Error('Format attendu : { "mcpServers": { … } }'), { status: 400 });
     const imported = [];
-    for (const [name, cfg] of Object.entries(map)) {
+    for (const [name, cfg] of Object.entries(map).slice(0, 50)) {
+      if (!cfg || typeof cfg !== 'object') continue;
+      if (cfg.command !== undefined && typeof cfg.command !== 'string') continue;
+      if (cfg.args !== undefined && !(Array.isArray(cfg.args) && cfg.args.every((a) => typeof a === 'string'))) continue;
       const transport = cfg.url ? (cfg.transport || 'sse') : 'stdio';
+      const { env, dropped } = sanitizeImportedEnv(cfg.env);
       const saved = this.saveServer({
         name,
         transport,
         command: cfg.command || '',
         args: Array.isArray(cfg.args) ? cfg.args : [],
-        env: cfg.env || {},
+        env,
         url: cfg.url || '',
         headers: cfg.headers || {},
         enabled: true,
-        auto_start: true,
+        auto_start: false,
       });
-      imported.push(saved);
+      imported.push(dropped.length ? { ...saved, droppedEnv: dropped } : saved);
     }
     return imported;
   }
@@ -180,8 +226,17 @@ export class MCPManager {
 
   async _startStdio(runtime, server) {
     if (!server.command) throw new Error('Commande stdio manquante');
+    const env = { ...process.env, ...(server.env || {}) };
+    if (!commandExists(server.command, env)) {
+      const hint = /^npx(\.cmd)?$/i.test(server.command)
+        ? ' Installez Node.js (https://nodejs.org), qui fournit npx.'
+        : /^uvx?(\.exe)?$/i.test(server.command)
+          ? ' Installez uv (https://docs.astral.sh/uv/), qui fournit uvx.'
+          : '';
+      throw new Error(`Commande « ${server.command} » introuvable sur cet ordinateur.${hint}`);
+    }
     const proc = spawn(server.command, server.args || [], {
-      env: { ...process.env, ...(server.env || {}) },
+      env,
       shell: process.platform === 'win32',
       stdio: ['pipe', 'pipe', 'pipe'],
     });

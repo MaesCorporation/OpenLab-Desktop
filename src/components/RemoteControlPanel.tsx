@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useSecureSurface } from '../extensions/registry';
 import QRCode from 'qrcode';
 import { AlertTriangle, Globe, Smartphone, Trash2, QrCode, Loader2, LogOut } from 'lucide-react';
 import type { DeviceInfo, RemoteInfo } from '../types';
@@ -25,6 +26,7 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [tunnelNote, setTunnelNote] = useState('');
+  useSecureSurface(pairing !== null);
 
   useEffect(() => {
     if (!pairing?.urls[0]) {

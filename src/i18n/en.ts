@@ -63,7 +63,7 @@ export const en: Partial<Record<keyof typeof fr, string>> = {
   'settings.title': 'Settings',
   'settings.search': 'Search settings',
   'settings.tab.account': 'Account',
-  'settings.tab.billing': 'Billing / API costs',
+  'settings.tab.billing': 'Providers and models',
   'settings.tab.usage': 'Usage',
   'settings.tab.appearance': 'Appearance',
   'settings.tab.customize': 'Customization',

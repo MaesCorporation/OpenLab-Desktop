@@ -544,7 +544,7 @@ export async function startServer({
           if (APP_ONLY_ROUTES.some((r) => r.test(pathname)) && req.method !== 'GET') {
             return sendJson(res, 403, { error: "Action réservée à l'application de bureau." });
           }
-          if (/^\/api\/(remote|devices|code\/(tree|file))/.test(pathname)) {
+          if (/^\/api\/(remote|devices|customization|code\/(tree|file))/.test(pathname)) {
             return sendJson(res, 403, { error: "Action réservée à l'application de bureau." });
           }
         }

@@ -109,8 +109,8 @@ export const AppearancePanel: React.FC<Props> = ({ settings, onUpdateSetting }) 
       </section>
 
       <p className="text-xs text-[var(--text-muted)]">
-        Pour aller plus loin : un fichier <code className="font-mono-code">theme.json</code> ou <code className="font-mono-code">user.css</code> dans le dossier de
-        données d’OpenLab remplace n’importe quel jeton de couleur (voir docs/extensions.md).
+        Pour aller plus loin : un fichier <code className="font-mono-code">theme.json</code> ou <code className="font-mono-code">user.css</code> dans le dossier
+        de données d’OpenLab remplace n’importe quel jeton de couleur (voir docs/extensions.md).
       </p>
     </div>
   );

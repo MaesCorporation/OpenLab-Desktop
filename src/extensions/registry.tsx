@@ -53,7 +53,7 @@ const EMPTY: Customization = {
   errors: [],
 };
 
-let state = { customization: EMPTY, preview: null as CustomTheme | null, version: 0 };
+let state = { customization: EMPTY, preview: null as CustomTheme | null, secure: 0, version: 0 };
 const core = new Map<SlotId, Contribution[]>();
 const listeners = new Set<() => void>();
 const emit = () => {
@@ -81,6 +81,23 @@ export function setCustomization(c: Customization) {
   emit();
 }
 
+/**
+ * Security-critical UI (tool approvals, MCP import check, device pairing) calls this
+ * while visible: every customization layer (themes, extensions, user.css) is
+ * switched off so no CSS can hide, reorder or relabel what the user is approving.
+ */
+export function useSecureSurface(active = true) {
+  useEffect(() => {
+    if (!active) return;
+    state = { ...state, secure: state.secure + 1 };
+    emit();
+    return () => {
+      state = { ...state, secure: Math.max(0, state.secure - 1) };
+      emit();
+    };
+  }, [active]);
+}
+
 /** Temporary tokens shown while previewing an AI proposal (null = stop previewing). */
 export function setThemePreview(theme: CustomTheme | null) {
   state = { ...state, preview: theme };
@@ -94,7 +111,10 @@ export function registerContribution(slot: SlotId, c: Omit<Contribution, 'source
   core.set(slot, list);
   emit();
   return () => {
-    core.set(slot, (core.get(slot) || []).filter((x) => x.id !== c.id));
+    core.set(
+      slot,
+      (core.get(slot) || []).filter((x) => x.id !== c.id)
+    );
     emit();
   };
 }
@@ -126,7 +146,11 @@ class ContributionBoundary extends React.Component<{ label: string; children: Re
   render() {
     if (!this.state.error) return this.props.children;
     return (
-      <span role="status" title={this.state.error} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-[var(--warning)] bg-[var(--bg-surface)]">
+      <span
+        role="status"
+        title={this.state.error}
+        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-[var(--warning)] bg-[var(--bg-surface)]"
+      >
         <AlertTriangle className="w-3 h-3" aria-hidden="true" /> {this.props.label} indisponible
       </span>
     );
@@ -166,7 +190,10 @@ const PromptMenu: React.FC<{ prompts: { id: string; title: string; text: string;
         <span className="sr-only">Modèles de messages</span>
       </button>
       {open && (
-        <div role="menu" className="absolute bottom-full left-0 mb-2 w-64 max-h-72 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-xl z-30">
+        <div
+          role="menu"
+          className="absolute bottom-full left-0 mb-2 w-64 max-h-72 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-xl z-30"
+        >
           {prompts.map((p) => (
             <button
               key={p.id}
@@ -207,11 +234,11 @@ export function themeCss(theme: CustomTheme) {
 
 /** Mounted once at the root: injects the layers and reloads them on change. */
 export const CustomizationStyles: React.FC = () => {
-  const { customization: c, preview } = useCustomization();
+  const { customization: c, preview, secure } = useCustomization();
   useEffect(() => {
     reloadCustomization();
   }, []);
-  if (c.safeMode) return null;
+  if (c.safeMode || secure > 0) return null;
   const ext = c.extensions.filter((e) => e.enabled);
   return (
     <>

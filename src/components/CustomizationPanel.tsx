@@ -23,7 +23,9 @@ function diffRows(before: CustomTheme, after: CustomTheme) {
 }
 
 const Swatch: React.FC<{ value: string }> = ({ value }) =>
-  value === '—' ? null : <span className="inline-block w-3 h-3 rounded-sm border border-[var(--border-subtle)] align-middle mr-1" style={{ background: value }} aria-hidden="true" />;
+  value === '—' ? null : (
+    <span className="inline-block w-3 h-3 rounded-sm border border-[var(--border-subtle)] align-middle mr-1" style={{ background: value }} aria-hidden="true" />
+  );
 
 export const CustomizationPanel: React.FC = () => {
   const { customization: c, preview } = useCustomization();
@@ -34,7 +36,11 @@ export const CustomizationPanel: React.FC = () => {
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [points, setPoints] = useState<{ name: string }[]>([]);
 
-  const loadPoints = () => api.listRestorePoints().then((r) => setPoints(r.restorePoints)).catch(() => {});
+  const loadPoints = () =>
+    api
+      .listRestorePoints()
+      .then((r) => setPoints(r.restorePoints))
+      .catch(() => {});
   useEffect(() => {
     loadPoints();
     return () => setThemePreview(null);
@@ -69,7 +75,11 @@ export const CustomizationPanel: React.FC = () => {
   const apply = () =>
     run(async () => {
       if (!proposal) return;
-      const next = await api.saveCustomization({ theme: merged(proposal), ...(proposal.userCss !== undefined ? { userCss: proposal.userCss } : {}), reason: 'ai' });
+      const next = await api.saveCustomization({
+        theme: merged(proposal),
+        ...(proposal.userCss !== undefined ? { userCss: proposal.userCss } : {}),
+        reason: 'ai',
+      });
       setCustomization(next);
       setThemePreview(null);
       setProposal(null);
@@ -141,8 +151,16 @@ export const CustomizationPanel: React.FC = () => {
           ))}
         </div>
       )}
-      {error && <div role="alert" className="text-xs text-[var(--danger)]">{error}</div>}
-      {info && <div role="status" className="text-xs text-[var(--success)]">{info}</div>}
+      {error && (
+        <div role="alert" className="text-xs text-[var(--danger)]">
+          {error}
+        </div>
+      )}
+      {info && (
+        <div role="status" className="text-xs text-[var(--success)]">
+          {info}
+        </div>
+      )}
 
       <section className={card}>
         <h3 className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
@@ -203,7 +221,11 @@ export const CustomizationPanel: React.FC = () => {
                 </tbody>
               </table>
             </div>
-            {proposal.userCss && <pre className="max-h-32 overflow-auto rounded-xl bg-[var(--bg-main)] p-2 text-[11px] font-mono-code text-[var(--text-secondary)]">{proposal.userCss}</pre>}
+            {proposal.userCss && (
+              <pre className="max-h-32 overflow-auto rounded-xl bg-[var(--bg-main)] p-2 text-[11px] font-mono-code text-[var(--text-secondary)]">
+                {proposal.userCss}
+              </pre>
+            )}
             <div className="flex flex-wrap gap-2">
               <button className={btn} onClick={() => setThemePreview(preview ? null : merged(proposal))} aria-pressed={!!preview}>
                 {preview ? <EyeOff className="w-3.5 h-3.5" aria-hidden="true" /> : <Eye className="w-3.5 h-3.5" aria-hidden="true" />}
@@ -233,8 +255,8 @@ export const CustomizationPanel: React.FC = () => {
         {c.extensions.length === 0 ? (
           <p className="text-xs text-[var(--text-secondary)]">
             Aucune extension. Déposez un dossier contenant un <code className="font-mono-code">manifest.json</code> dans{' '}
-            <code className="font-mono-code">extensions/</code> du dossier de données (exemples dans <code className="font-mono-code">examples/extensions/</code>) : il
-            est chargé à chaud.
+            <code className="font-mono-code">extensions/</code> du dossier de données (exemples dans{' '}
+            <code className="font-mono-code">examples/extensions/</code>) : il est chargé à chaud.
           </p>
         ) : (
           c.extensions.map((e) => (
@@ -245,11 +267,17 @@ export const CustomizationPanel: React.FC = () => {
                 </span>
                 <span className="block text-xs text-[var(--text-secondary)]">{e.description}</span>
                 <span className="block text-[11px] text-[var(--text-muted)]">
-                  {Object.keys({ ...e.tokens.all, ...e.tokens.dark, ...e.tokens.light }).length} jetons · {e.css ? 'CSS' : 'sans CSS'} · {e.prompts.length} modèles de
-                  messages
+                  {Object.keys({ ...e.tokens.all, ...e.tokens.dark, ...e.tokens.light }).length} jetons · {e.css ? 'CSS' : 'sans CSS'} · {e.prompts.length}{' '}
+                  modèles de messages
                 </span>
               </span>
-              <input type="checkbox" className="accent-[var(--accent)] w-4 h-4 mt-1" checked={e.enabled} disabled={busy || c.safeMode} onChange={(ev) => toggleExtension(e.id, ev.target.checked)} />
+              <input
+                type="checkbox"
+                className="accent-[var(--accent)] w-4 h-4 mt-1"
+                checked={e.enabled}
+                disabled={busy || c.safeMode}
+                onChange={(ev) => toggleExtension(e.id, ev.target.checked)}
+              />
             </label>
           ))
         )}
@@ -263,7 +291,13 @@ export const CustomizationPanel: React.FC = () => {
           </button>
           <label className={`${btn} cursor-pointer`}>
             <Upload className="w-3.5 h-3.5" aria-hidden="true" /> Importer…
-            <input type="file" accept=".olprofile,application/json" className="sr-only" disabled={busy || c.safeMode} onChange={(e) => e.target.files?.[0] && importProfile(e.target.files[0])} />
+            <input
+              type="file"
+              accept=".olprofile,application/json"
+              className="sr-only"
+              disabled={busy || c.safeMode}
+              onChange={(e) => e.target.files?.[0] && importProfile(e.target.files[0])}
+            />
           </label>
           <button className={btn} onClick={reset} disabled={busy || c.safeMode}>
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" /> Thème par défaut

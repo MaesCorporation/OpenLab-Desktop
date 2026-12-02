@@ -9,6 +9,9 @@
     "icons": "electron scripts/render-icon.cjs",
     "build": "npm run vendor && tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
+    "lint": "oxlint src server electron scripts tests && node scripts/check-tokens.mjs",
+    "format": "prettier --write src/extensions src/theme src/i18n src/components/AppearancePanel.tsx src/components/CustomizationPanel.tsx src/components/ProfileMenu.tsx src/components/DesignWorkspace.tsx server/customization",
+    "format:check": "prettier --check src/extensions src/theme src/i18n server/customization",
     "test": "vitest run",
     "test:security": "vitest run tests/security",
     "test:e2e": "vitest run --config vitest.e2e.config.mjs",
@@ -25,6 +28,11 @@
     "name": "OpenLab contributors"
   },
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MaesCorporation/OpenLab-Desktop.git"
+  },
+  "homepage": "https://github.com/MaesCorporation/OpenLab-Desktop#readme",
   "dependencies": {
     "croner": "^11.0.1",
     "electron-updater": "^6.8.11",
@@ -46,6 +54,8 @@
     "electron-builder": "^26.18.0",
     "highlight.js": "^11.12.0",
     "lucide-react": "^1.84.0",
+    "oxlint": "^1.96.0",
+    "prettier": "^3.10.1",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

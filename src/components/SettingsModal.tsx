@@ -231,7 +231,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {activeTab === 'billing' && (
               <div className="space-y-3">
                 <p className="text-xs text-[var(--text-secondary)]">
-                  Branchez simultanément vos moteurs locaux (Ollama, LM Studio, llama.cpp) et vos fournisseurs Cloud (OpenRouter, Anthropic, OpenAI, Gemini, Groq, Mistral, DeepSeek).
+                  Branchez simultanément vos moteurs locaux (Ollama, LM Studio, llama.cpp) et vos fournisseurs cloud (OpenRouter, OpenAI, Gemini, Groq, Mistral, DeepSeek…).
                 </p>
                 {providers.map((p) => (
                   <div key={p.id} className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2.5">

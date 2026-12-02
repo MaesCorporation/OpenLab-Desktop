@@ -62,7 +62,7 @@ export const fr = {
   'settings.title': 'Paramètres',
   'settings.search': 'Rechercher un réglage',
   'settings.tab.account': 'Compte',
-  'settings.tab.billing': 'Facturation / Coûts API',
+  'settings.tab.billing': 'Fournisseurs et modèles',
   'settings.tab.usage': 'Utilisation',
   'settings.tab.appearance': 'Apparence',
   'settings.tab.customize': 'Personnalisation',

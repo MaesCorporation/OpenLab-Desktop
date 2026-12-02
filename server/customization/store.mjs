@@ -49,7 +49,8 @@ export function sanitizeTokens(obj) {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return [clean, rejected];
   for (const [k, v] of Object.entries(obj).slice(0, 200)) {
     const value = typeof v === 'number' ? String(v) : v;
-    if (TOKEN_NAME.test(k) && typeof value === 'string' && TOKEN_VALUE.test(value) && !/url\s*\(|expression|javascript:/i.test(value)) clean[k] = value.trim();
+    if (TOKEN_NAME.test(k) && typeof value === 'string' && TOKEN_VALUE.test(value) && !/url\s*\(|image-set|\bsrc\s*\(|expression|javascript:/i.test(value))
+      clean[k] = value.trim();
     else rejected.push(k);
   }
   return [clean, rejected];
@@ -71,11 +72,33 @@ export function sanitizeTheme(raw) {
 
 /** user.css and extension CSS: text only; network loads and imports are removed. */
 export function sanitizeCss(css) {
-  return String(css || '')
+  const cleaned = String(css || '')
     .slice(0, MAX_CSS)
+    // CSS escapes (\75rl, @\69mport…) would hide the keywords below: drop every backslash first.
+    .replace(/\\/g, '')
     .replace(/@import[^;]*;?/gi, '/* import retiré */')
-    .replace(/url\s*\(\s*(?!['"]?data:image\/)[^)]*\)/gi, 'none /* url() retiré */')
+    .replace(/url\s*\(\s*(?!['"]?data:image\/)[^)]*\)/gi, 'none /* url retiré */')
     .replace(/expression\s*\(/gi, '/* expression retiré */(');
+  return removeCalls(cleaned, /(?:-webkit-)?image-set\s*\(|\bsrc\s*\(/gi);
+}
+
+/** Replaces each call matched by `re` (up to its balanced closing parenthesis) with `none`. */
+function removeCalls(css, re) {
+  let out = '';
+  let last = 0;
+  for (const m of css.matchAll(re)) {
+    if (m.index < last) continue;
+    let depth = 1;
+    let i = m.index + m[0].length;
+    while (i < css.length && depth > 0) {
+      if (css[i] === '(') depth++;
+      else if (css[i] === ')') depth--;
+      i++;
+    }
+    out += css.slice(last, m.index) + 'none /* chargement retiré */';
+    last = i;
+  }
+  return out + css.slice(last);
 }
 
 /** layout.json: { hidden: ["slot:contribution-id"], disabledExtensions: ["id"] } */
@@ -96,7 +119,8 @@ function loadExtension(dir, id, errors) {
     const manifest = readJsonFile(path.join(real, 'manifest.json'));
     if (!manifest) throw new Error('manifest.json manquant');
     if (manifest.id !== id) throw new Error('le champ "id" doit être le nom du dossier');
-    if (manifest.apiVersion !== EXTENSION_API_VERSION) throw new Error(`apiVersion ${manifest.apiVersion} non prise en charge (attendu ${EXTENSION_API_VERSION})`);
+    if (manifest.apiVersion !== EXTENSION_API_VERSION)
+      throw new Error(`apiVersion ${manifest.apiVersion} non prise en charge (attendu ${EXTENSION_API_VERSION})`);
     const c = manifest.contributes || {};
     const { theme } = sanitizeTheme(c.tokens || {});
     let css = '';
@@ -128,7 +152,16 @@ function loadExtension(dir, id, errors) {
 
 /** Everything the UI needs. In safe mode: nothing but the flag. */
 export function loadCustomization(dataDir, { safeMode = false } = {}) {
-  const base = { safeMode, apiVersion: EXTENSION_API_VERSION, slots: SLOT_IDS, theme: { dark: {}, light: {}, all: {} }, layout: sanitizeLayout(null), userCss: '', extensions: [], errors: [] };
+  const base = {
+    safeMode,
+    apiVersion: EXTENSION_API_VERSION,
+    slots: SLOT_IDS,
+    theme: { dark: {}, light: {}, all: {} },
+    layout: sanitizeLayout(null),
+    userCss: '',
+    extensions: [],
+    errors: [],
+  };
   if (safeMode) return base;
   const errors = base.errors;
   try {
@@ -166,7 +199,11 @@ const restoreRoot = (dataDir) => path.join(dataDir, 'restore-points');
 
 /** Snapshot of theme.json / layout.json / user.css before a change. */
 export function createRestorePoint(dataDir, reason = 'manual') {
-  const name = `${new Date().toISOString().replace(/[:.]/g, '-')}_${String(reason).replace(/[^a-z0-9-]/gi, '').slice(0, 24) || 'change'}`;
+  const name = `${new Date().toISOString().replace(/[:.]/g, '-')}_${
+    String(reason)
+      .replace(/[^a-z0-9-]/gi, '')
+      .slice(0, 24) || 'change'
+  }`;
   const dir = path.join(restoreRoot(dataDir), name);
   fs.mkdirSync(dir, { recursive: true });
   for (const f of Object.values(FILES)) {
@@ -234,8 +271,13 @@ export function exportProfile(dataDir, appVersion = '') {
 }
 
 export function importProfile(dataDir, profile) {
-  if (!profile || profile.format !== 'olprofile' || profile.version !== 1) throw Object.assign(new Error('Fichier de profil non reconnu (.olprofile v1 attendu).'), { status: 400 });
-  return writeCustomization(dataDir, { theme: profile.theme || null, layout: profile.layout || null, userCss: typeof profile.userCss === 'string' ? profile.userCss : null }, 'import');
+  if (!profile || profile.format !== 'olprofile' || profile.version !== 1)
+    throw Object.assign(new Error('Fichier de profil non reconnu (.olprofile v1 attendu).'), { status: 400 });
+  return writeCustomization(
+    dataDir,
+    { theme: profile.theme || null, layout: profile.layout || null, userCss: typeof profile.userCss === 'string' ? profile.userCss : null },
+    'import'
+  );
 }
 
 /** Hot reload: calls onChange (debounced) when a layer or an extension changes. */
