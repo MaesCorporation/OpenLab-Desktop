@@ -195,6 +195,17 @@ export function App() {
         setApprovals((prev) => (prev.some((a) => a.id === msg.approval.id) ? prev : [...prev, msg.approval]));
       } else if (msg.type === 'tool_approval_resolved') {
         setApprovals((prev) => prev.filter((a) => a.id !== msg.id));
+      } else if (msg.type === 'tasks_updated') {
+        setTasks(msg.tasks || []);
+      } else if (msg.type === 'task_executed') {
+        const text = msg.ok ? `Tâche « ${msg.taskName} » terminée.` : `Tâche « ${msg.taskName} » en erreur : ${msg.error}`;
+        try {
+          if (settings?.notifications?.taskCompletion !== false && 'Notification' in window && Notification.permission !== 'denied') {
+            new Notification('OpenLab', { body: text });
+          }
+        } catch {
+          // notifications unavailable
+        }
       } else if (msg.type === 'usage_updated') {
         setUsage(msg.usage);
         appStore.set({ usage: msg.usage });
@@ -578,7 +589,7 @@ export function App() {
           )}
 
           {activeView === 'tasks' && (
-            <TasksView tasks={tasks} projects={projects} models={models} onRefresh={setTasks} />
+            <TasksView tasks={tasks} projects={projects} models={models} onRefresh={setTasks} onOpenConversation={(id) => openConversation(id)} />
           )}
 
           {activeView === 'design' && (

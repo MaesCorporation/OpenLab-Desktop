@@ -64,66 +64,139 @@ export function chunkText(text, chunkSize = 900, overlap = 150) {
   return chunks;
 }
 
+/** Normalize a dense vector (Ollama embeddings) for cosine similarity by dot product. */
+function normalize(vec) {
+  let n = 0;
+  for (const v of vec) n += v * v;
+  n = Math.sqrt(n) || 1;
+  return vec.map((v) => v / n);
+}
+
+/**
+ * Local RAG store. Embeddings:
+ *  - 'hash'   : built-in, offline, deterministic (default, always available)
+ *  - 'ollama' : semantic embeddings from a local Ollama model (setting `rag.embeddings`),
+ *               with automatic fallback to 'hash' when Ollama is unavailable.
+ * Each chunk records the kind of vector it holds; queries use the same kind.
+ */
 export class LocalRAGStore {
-  constructor(db) {
+  constructor(db, { fetchImpl = fetch } = {}) {
     this.db = db;
+    this.fetch = fetchImpl;
   }
 
-  ingestDocument({ projectId, filename, filePath = '', mimeType = 'text/plain', content }) {
+  settings() {
+    return { embeddings: 'hash', ollamaModel: 'nomic-embed-text', ...(this.db.getSetting('rag', {}) || {}) };
+  }
+
+  _ollamaUrl() {
+    const p = this.db.listProviders().find((x) => x.type === 'ollama' && x.enabled);
+    return p ? p.base_url.replace(/\/$/, '') : null;
+  }
+
+  /** @returns {Promise<number[][]|null>} null when Ollama embeddings are unavailable */
+  async _ollamaEmbed(texts) {
+    const cfg = this.settings();
+    const url = this._ollamaUrl();
+    if (cfg.embeddings !== 'ollama' || !url) return null;
+    try {
+      const out = [];
+      for (let i = 0; i < texts.length; i += 32) {
+        const res = await this.fetch(`${url}/api/embed`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: cfg.ollamaModel, input: texts.slice(i, i + 32) }),
+          signal: AbortSignal.timeout(60_000),
+        });
+        if (!res.ok) return null;
+        const json = await res.json();
+        if (!Array.isArray(json.embeddings) || json.embeddings.length !== Math.min(32, texts.length - i)) return null;
+        out.push(...json.embeddings.map(normalize));
+      }
+      return out;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * @returns {Promise<{id:string, filename:string, chunksCount:number, embeddings:'hash'|'ollama', fallback:boolean}>}
+   */
+  async ingestDocument({ projectId, filename, filePath = '', mimeType = 'text/plain', content }) {
     const now = new Date().toISOString();
     const docId = crypto.randomUUID();
     const chunks = chunkText(content);
-    return this.db.tx(() => this._ingest({ docId, projectId, filename, filePath, mimeType, content, chunks, now }));
-  }
+    const wanted = this.settings().embeddings;
+    const dense = chunks.length ? await this._ollamaEmbed(chunks) : null;
+    const kind = dense ? `ollama:${this.settings().ollamaModel}` : 'hash';
+    const vectors = dense || chunks.map(embedText);
 
-  _ingest({ docId, projectId, filename, filePath, mimeType, content, chunks, now }) {
-
-    this.db.db
-      .prepare(
-        'INSERT INTO project_documents (id, project_id, filename, file_path, mime_type, content, chunks_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-      )
-      .run(docId, projectId, filename, filePath, mimeType, content, chunks.length, now);
-
-    const insertChunk = this.db.db.prepare(
-      'INSERT INTO project_chunks (id, document_id, project_id, chunk_index, content, vector_json) VALUES (?, ?, ?, ?, ?, ?)'
-    );
-
-    chunks.forEach((chunk, idx) => {
-      const vec = embedText(chunk);
-      insertChunk.run(crypto.randomUUID(), docId, projectId, idx, chunk, JSON.stringify(vec));
+    this.db.tx(() => {
+      this.db.db
+        .prepare(
+          'INSERT INTO project_documents (id, project_id, filename, file_path, mime_type, content, chunks_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        )
+        .run(docId, projectId, filename, filePath, mimeType, content, chunks.length, now);
+      const insertChunk = this.db.db.prepare(
+        'INSERT INTO project_chunks (id, document_id, project_id, chunk_index, content, vector_json, embed_kind) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      );
+      chunks.forEach((chunk, idx) => insertChunk.run(crypto.randomUUID(), docId, projectId, idx, chunk, JSON.stringify(vectors[idx]), kind));
     });
-
-    return { id: docId, filename, chunksCount: chunks.length };
+    return { id: docId, filename, chunksCount: chunks.length, embeddings: dense ? 'ollama' : 'hash', fallback: wanted === 'ollama' && !dense };
   }
 
   deleteDocument(docId) {
     this.db.db.prepare('DELETE FROM project_documents WHERE id = ?').run(docId);
   }
 
-  queryProject(projectId, query, topK = 4) {
+  /** Top-k chunks of a project for `query`, scored with the vector kind each chunk was stored with. */
+  async queryProject(projectId, query, topK = 4) {
     if (!projectId || !query) return [];
-    const qVec = embedText(query);
     const rows = this.db.db
       .prepare(
-        `SELECT c.id, c.content, c.vector_json, d.filename
+        `SELECT c.id, c.content, c.vector_json, c.embed_kind, d.filename
          FROM project_chunks c
          JOIN project_documents d ON d.id = c.document_id
          WHERE c.project_id = ?`
       )
       .all(projectId);
+    if (!rows.length) return [];
 
-    const scored = rows.map((r) => {
-      const vec = JSON.parse(r.vector_json);
-      return {
-        id: r.id,
-        filename: r.filename,
-        content: r.content,
-        score: cosineSimilarity(qVec, vec),
-      };
-    });
+    const kinds = new Set(rows.map((r) => r.embed_kind || 'hash'));
+    const qVecs = { hash: embedText(query) };
+    for (const k of kinds) {
+      if (!k.startsWith('ollama:')) continue;
+      const model = k.slice('ollama:'.length);
+      const saved = this.settings();
+      const prev = saved.ollamaModel;
+      saved.ollamaModel = model;
+      const url = this._ollamaUrl();
+      try {
+        const res = url
+          ? await this.fetch(`${url}/api/embed`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ model, input: [query] }),
+              signal: AbortSignal.timeout(15_000),
+            })
+          : null;
+        if (res?.ok) {
+          const json = await res.json();
+          if (json.embeddings?.[0]) qVecs[k] = normalize(json.embeddings[0]);
+        }
+      } catch {
+        // Ollama offline: chunks of that kind are skipped for this query
+      }
+      saved.ollamaModel = prev;
+    }
 
-    return scored
-      .filter((s) => s.score > 0.05)
+    return rows
+      .map((r) => {
+        const kind = r.embed_kind || 'hash';
+        const q = qVecs[kind];
+        return q ? { id: r.id, filename: r.filename, content: r.content, score: cosineSimilarity(q, JSON.parse(r.vector_json)) } : null;
+      })
+      .filter((s) => s && s.score > 0.05)
       .sort((a, b) => b.score - a.score)
       .slice(0, topK);
   }

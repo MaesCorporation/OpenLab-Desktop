@@ -252,9 +252,12 @@ export interface ScheduledTask {
   model: string;
   enabled: boolean;
   last_run_at?: string | null;
+  next_run_at?: string | null;
   last_status: string;
   last_output: string;
   created_at: string;
+  timezone?: string;
+  catch_up?: boolean;
 }
 
 /** A paired remote-control device (phone, other browser). */
@@ -355,6 +358,7 @@ export interface AppSettings {
   modelPrices?: Record<string, { in: number; out: number; cacheRead?: number; cacheWrite?: number }>;
   pricing?: { useOpenRouterReference?: boolean };
   usageDisplay?: UsageDisplay;
+  rag?: { embeddings: 'hash' | 'ollama'; ollamaModel: string };
   codeWorkspace: {
     activeFolder: string;
     autoApproveReads: boolean;

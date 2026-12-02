@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { ProjectKnowledgeSearch } from './ProjectKnowledgeSearch';
 import { FolderKanban, Plus, Trash2, Upload, FileText, MessageSquare } from 'lucide-react';
 import type { AIModel, Project } from '../types';
 import { api } from '../services/api';
@@ -32,16 +33,37 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     onRefresh(res.projects);
   };
 
+  const [uploadState, setUploadState] = useState<{ busy: boolean; message: string; error: boolean }>({ busy: false, message: '', error: false });
+
+  /** PDF/DOCX travel as base64 (text extracted by the backend); text files as text. */
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !uploadTargetId) return;
-    const text = await file.text();
-    const res = await api.uploadProjectDoc(uploadTargetId, {
-      filename: file.name,
-      mimeType: file.type || 'text/plain',
-      content: text,
-    });
-    onRefresh(res.projects);
+    const files = Array.from(e.target.files || []);
+    if (!files.length || !uploadTargetId) return;
+    setUploadState({ busy: true, message: '', error: false });
+    const notes: string[] = [];
+    let error = false;
+    for (const file of files) {
+      try {
+        const binary = /\.(pdf|docx)$/i.test(file.name);
+        let payload: Record<string, string>;
+        if (binary) {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          let bin = '';
+          for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+          payload = { filename: file.name, mimeType: file.type, dataBase64: btoa(bin) };
+        } else {
+          payload = { filename: file.name, mimeType: file.type || 'text/plain', content: await file.text() };
+        }
+        const res: any = await api.uploadProjectDoc(uploadTargetId, payload);
+        onRefresh(res.projects);
+        const d = res.document;
+        notes.push(`${file.name} : ${d.chunksCount} passages indexés${d.pages ? `, ${d.pages} page(s)` : ''}${d.fallback ? ' (Ollama indisponible : embeddings locaux utilisés)' : ''}`);
+      } catch (err: any) {
+        error = true;
+        notes.push(`${file.name} : ${err.message || err}`);
+      }
+    }
+    setUploadState({ busy: false, message: notes.join('\n'), error });
     e.target.value = '';
   };
 
@@ -63,7 +85,19 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           </button>
         </div>
 
-        <input ref={fileRef} type="file" className="hidden" onChange={handleFileUpload} />
+        <input
+          ref={fileRef}
+          type="file"
+          multiple
+          accept=".pdf,.docx,.txt,.md,.markdown,.csv,.tsv,.json,.yaml,.yml,.xml,.html,.htm,.js,.ts,.tsx,.jsx,.py,.java,.go,.rs,.c,.cpp,.cs,.php,.rb,.sh,.sql,.log"
+          className="hidden"
+          onChange={handleFileUpload}
+        />
+        {(uploadState.busy || uploadState.message) && (
+          <div role="status" className={`p-3 rounded-xl text-xs whitespace-pre-line border ${uploadState.error ? 'border-amber-500/40 text-amber-300' : 'border-[var(--border-subtle)] text-[var(--text-secondary)]'}`}>
+            {uploadState.busy ? 'Extraction et indexation en cours…' : uploadState.message}
+          </div>
+        )}
 
         {editing && (
           <div className="p-5 rounded-2xl bg-[#262626] border border-[#333333] space-y-4">
@@ -168,7 +202,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                       }}
                       className="flex items-center gap-1 text-[#D97757] hover:underline"
                     >
-                      <Upload className="w-3 h-3" /> Ajouter fichier
+                      <Upload className="w-3 h-3" /> Ajouter (PDF, DOCX, TXT, MD, CSV…)
                     </button>
                   </div>
                   {p.documents.map((d) => (
@@ -192,6 +226,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                       </button>
                     </div>
                   ))}
+                  {p.documents.length > 0 && <ProjectKnowledgeSearch projectId={p.id} />}
                 </div>
               </div>
 

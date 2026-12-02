@@ -8,6 +8,75 @@ interface ConnectorConfigProps {
   onUpdate: (c: Connector[]) => void;
 }
 
+const ENGINES: Record<string, { label: string; key: boolean; url: boolean; help: string }> = {
+  duckduckgo: { label: 'DuckDuckGo – réponses instantanées (limité)', key: false, url: false, help: 'Définitions encyclopédiques uniquement : ce n’est pas un moteur de recherche complet.' },
+  searxng: { label: 'SearXNG (votre instance)', key: false, url: true, help: 'Métamoteur libre, auto-hébergeable. Activez le format JSON (search.formats) dans settings.yml.' },
+  brave: { label: 'Brave Search API', key: true, url: false, help: 'Clé gratuite ou payante sur api-dashboard.search.brave.com.' },
+  tavily: { label: 'Tavily', key: true, url: false, help: 'Clé sur app.tavily.com (forfait gratuit disponible).' },
+};
+
+const WebSearchConfig: React.FC<{ connector: Connector; save: (c: Record<string, unknown>) => Promise<void>; error: string }> = ({ connector, save, error }) => {
+  const cfg = connector.config as Record<string, any>;
+  const engine = (cfg.engine as string) || 'duckduckgo';
+  const [url, setUrl] = useState(String(cfg.searxngUrl || ''));
+  const [key, setKey] = useState('');
+  const e = ENGINES[engine];
+  const base = { engine, searxngUrl: cfg.searxngUrl || '' };
+  return (
+    <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)] text-[11px]">
+      <label className="flex items-center gap-2 text-[var(--text-secondary)]">
+        Moteur
+        <select value={engine} onChange={(ev) => save({ ...base, engine: ev.target.value })} className="flex-1 px-2 py-1 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)]">
+          {Object.entries(ENGINES).map(([id, x]) => (
+            <option key={id} value={id}>
+              {x.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="text-[var(--text-muted)]">{e?.help}</p>
+      {e?.url && (
+        <div className="flex gap-1.5">
+          <input
+            value={url}
+            onChange={(ev) => setUrl(ev.target.value)}
+            placeholder="http://127.0.0.1:8888"
+            aria-label="URL de l’instance SearXNG"
+            className="flex-1 min-w-0 px-2 py-1 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] font-mono-code"
+          />
+          <button onClick={() => save({ ...base, searxngUrl: url.trim() })} className="px-2 py-1 rounded-lg border border-[var(--border-subtle)]">
+            OK
+          </button>
+        </div>
+      )}
+      {e?.key && (
+        <div className="flex gap-1.5">
+          <input
+            type="password"
+            autoComplete="off"
+            value={key}
+            onChange={(ev) => setKey(ev.target.value)}
+            placeholder={cfg.hasApiKey ? 'Clé enregistrée — saisir pour remplacer' : 'Clé API'}
+            aria-label="Clé API du moteur de recherche"
+            className="flex-1 min-w-0 px-2 py-1 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] font-mono-code"
+          />
+          <button
+            onClick={async () => {
+              await save({ ...base, apiKey: key });
+              setKey('');
+            }}
+            disabled={!key}
+            className="px-2 py-1 rounded-lg border border-[var(--border-subtle)]"
+          >
+            OK
+          </button>
+        </div>
+      )}
+      {error && <p className="text-red-400">{error}</p>}
+    </div>
+  );
+};
+
 /** Security-relevant settings of built-in connectors (allowed folders, private network access). */
 export const ConnectorConfig: React.FC<ConnectorConfigProps> = ({ connector, onUpdate }) => {
   const [manualPath, setManualPath] = useState('');
@@ -104,6 +173,10 @@ export const ConnectorConfig: React.FC<ConnectorConfigProps> = ({ connector, onU
         {error && <p className="text-[11px] text-red-400">{error}</p>}
       </div>
     );
+  }
+
+  if (connector.id === 'web_search') {
+    return <WebSearchConfig connector={connector} save={save} error={error} />;
   }
 
   if (connector.id === 'shell') {
