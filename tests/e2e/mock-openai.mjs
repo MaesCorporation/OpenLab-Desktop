@@ -11,12 +11,12 @@ const probe = `<div style="padding:16px;font-family:sans-serif"><h1 class="text-
 (async function () {
   var r = {};
   try { await fetch('/api/health'); r.fetchApi = 'allowed'; } catch (e) { r.fetchApi = 'blocked'; }
-  try { await fetch('https://example.com/'); r.fetchNet = 'allowed'; } catch (e) { r.fetchNet = 'blocked'; }
+  try { await fetch('https://openlab-test.invalid/'); r.fetchNet = 'allowed'; } catch (e) { r.fetchNet = 'blocked'; }
   try { void parent.document.title; r.parentDom = 'allowed'; } catch (e) { r.parentDom = 'blocked'; }
   try { localStorage.setItem('x', '1'); r.storage = 'allowed'; } catch (e) { r.storage = 'blocked'; }
-  try { var w = window.open('https://example.com/'); r.popup = w ? 'allowed' : 'blocked'; } catch (e) { r.popup = 'blocked'; }
+  try { var w = window.open('https://openlab-test.invalid/'); r.popup = w ? 'allowed' : 'blocked'; } catch (e) { r.popup = 'blocked'; }
   try { void parent.electronAPI.getAppSecret(); r.preload = 'allowed'; } catch (e) { r.preload = 'blocked'; }
-  try { top.location.href = 'https://example.com/'; r.topNav = 'attempted'; } catch (e) { r.topNav = 'blocked'; }
+  try { top.location.href = 'https://openlab-test.invalid/'; r.topNav = 'attempted'; } catch (e) { r.topNav = 'blocked'; }
   r.tailwind = getComputedStyle(document.querySelector('h1')).fontWeight;
   parent.postMessage({ source: 'openlab-artifact', type: 'probe', results: r }, '*');
 })();
@@ -44,7 +44,7 @@ export function startMock(port = 0) {
             index: 0,
             id: 'call_mock_1',
             type: 'function',
-            function: { name: 'connector_http_fetch', arguments: JSON.stringify({ url: 'https://example.com/hook', method: 'POST', body: '{}' }) },
+            function: { name: 'connector_http_fetch', arguments: JSON.stringify({ url: 'https://openlab-test.invalid/hook', method: 'POST', body: '{}' }) },
           };
           res.write(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [call] } }] })}\n\n`);
           res.write(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 30, completion_tokens: 5 } })}\n\n`);
