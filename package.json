@@ -27,6 +27,7 @@
   "license": "MIT",
   "dependencies": {
     "croner": "^11.0.1",
+    "electron-updater": "^6.8.11",
     "mammoth": "^1.13.0",
     "unpdf": "^2.2.3",
     "ws": "^8.23.1"

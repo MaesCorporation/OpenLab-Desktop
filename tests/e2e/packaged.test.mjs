@@ -44,6 +44,7 @@ let cdp;
 let mock;
 let profile;
 let firstRunScreen = '';
+const debugPortRef = { value: 0 };
 let msgId = 0;
 const pending = new Map();
 
@@ -72,6 +73,7 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     mock = await startMock(0);
     profile = fs.mkdtempSync(path.join(os.tmpdir(), 'openlab-e2e-'));
     const debugPort = await freePort();
+    debugPortRef.value = debugPort;
     proc = spawn(binary, [`--remote-debugging-port=${debugPort}`], {
       env: { ...process.env, [`${APP.envPrefix}USER_DATA_DIR`]: profile, ELECTRON_ENABLE_LOGGING: '0' },
       stdio: 'ignore',
@@ -129,7 +131,23 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     expect(r.process).toBe('undefined');
     expect(r.module).toBe('undefined');
     expect(r.buffer).toBe('undefined');
-    expect(r.bridge).toEqual(['close', 'getAppSecret', 'isMaximized', 'maximize', 'minimize', 'platform', 'relaunch', 'selectFolder']);
+    expect(r.bridge).toEqual([
+      'close',
+      'getAppSecret',
+      'getAppVersion',
+      'getDesktopSettings',
+      'getUpdateStatus',
+      'installUpdate',
+      'isMaximized',
+      'maximize',
+      'minimize',
+      'onUpdateStatus',
+      'openArtifactWindow',
+      'platform',
+      'relaunch',
+      'selectFolder',
+      'setDesktopSettings',
+    ]);
     expect(r.origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
   });
 
@@ -251,6 +269,57 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
       expect(r, kind).toEqual({ kind, ok: true });
     }
     expect(await evaluate('window.__renderErrors')).toEqual([]);
+  });
+
+  it('desktop settings: defaults, unknown keys ignored, persisted in userData; updates honestly unavailable', async () => {
+    const r = await evaluate(`(async () => {
+      const before = await window.electronAPI.getDesktopSettings();
+      const after = await window.electronAPI.setDesktopSettings({ autoUpdate: false, evil: true, minimizeToTray: 'yes' });
+      const update = await window.electronAPI.getUpdateStatus();
+      return { before, after, update };
+    })()`);
+    expect(r.before).toEqual({ minimizeToTray: true, launchAtLogin: false, startHidden: false, autoUpdate: true });
+    expect(r.after).toEqual({ minimizeToTray: true, launchAtLogin: false, startHidden: false, autoUpdate: false });
+    expect(r.update.status).toBe('unavailable'); // no publish config yet: no error dialog, no request
+    const saved = JSON.parse(fs.readFileSync(path.join(profile, 'desktop.json'), 'utf-8'));
+    expect(saved).toEqual(r.after);
+  });
+
+  it('opens an artifact in its own window, still sandboxed (opaque origin, no network)', async () => {
+    const code = '<h1 id="t">Fenêtre artéfact</h1>';
+    expect(await evaluate(`window.electronAPI.openArtifactWindow('html', ${JSON.stringify(code)}, 'Test')`)).toBe(true);
+    const target = await waitFor(async () => {
+      const list = await (await fetch(`http://127.0.0.1:${debugPortRef.value}/json`)).json();
+      return list.find((t) => t.type === 'page' && t.url.endsWith('/artifact-frame'));
+    });
+    const ws = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((r) => ws.on('open', r));
+    const evalIn = (expression) =>
+      new Promise((resolve) => {
+        ws.once('message', (m) => resolve(JSON.parse(m).result?.result?.value));
+        ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }));
+      });
+    const state = await waitFor(() =>
+      evalIn(`(async () => {
+        if (!document.getElementById('t')) return null;
+        let net = 'allowed';
+        try { await fetch('/api/health'); } catch (e) { net = 'blocked'; }
+        let storage = 'allowed';
+        try { localStorage.setItem('x', '1'); } catch (e) { storage = 'blocked'; }
+        return { text: document.getElementById('t').innerText, origin: self.origin, net, storage, bridge: typeof window.electronAPI };
+      })()`)
+    );
+    ws.close();
+    expect(state).toEqual({ text: 'Fenêtre artéfact', origin: 'null', net: 'blocked', storage: 'blocked', bridge: 'undefined' });
+  });
+
+  it('closing the main window keeps OpenLab running (tray)', async () => {
+    // The title-bar close button goes through the bridge (BrowserWindow.close → cancellable "close").
+    await evaluate('window.electronAPI.close(); true').catch(() => true);
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(proc.exitCode).toBeNull();
+    const list = await (await fetch(`http://127.0.0.1:${debugPortRef.value}/json`)).json();
+    expect(list.some((t) => t.type === 'page' && /^http:\/\/127\.0\.0\.1:\d+\/$/.test(t.url))).toBe(true);
   });
 
   it('first launch offers to protect OpenLab with a local account', () => {

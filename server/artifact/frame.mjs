@@ -25,6 +25,8 @@ export function artifactFrameCsp(origin) {
     "form-action 'none'",
     "base-uri 'none'",
     "frame-ancestors 'self'",
+    // Sandboxed even when opened as its own window (opaque origin, scripts only).
+    'sandbox allow-scripts',
   ].join('; ');
 }
 

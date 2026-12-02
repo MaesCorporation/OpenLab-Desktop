@@ -13,4 +13,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   selectFolder: () => ipcRenderer.invoke('dialog:selectFolder'),
   /** Restart OpenLab (used after scheduling a backup restore). */
   relaunch: () => ipcRenderer.send('app:relaunch'),
+  getDesktopSettings: () => ipcRenderer.invoke('desktop:get-settings'),
+  setDesktopSettings: (patch) => ipcRenderer.invoke('desktop:set-settings', patch),
+  getUpdateStatus: () => ipcRenderer.invoke('desktop:update-status'),
+  installUpdate: () => ipcRenderer.invoke('desktop:install-update'),
+  getAppVersion: () => ipcRenderer.invoke('desktop:app-version'),
+  onUpdateStatus: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, state) => callback(state);
+    ipcRenderer.on('desktop:update-status', listener);
+    return () => ipcRenderer.removeListener('desktop:update-status', listener);
+  },
+  openArtifactWindow: (kind, code, title) => ipcRenderer.invoke('artifact:open-window', { kind, code, title }),
 });
