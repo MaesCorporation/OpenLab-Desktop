@@ -59,6 +59,15 @@ describe('C4/C5 — artifact frame', () => {
     expect(r.body.replace(/http:\/\/www\.w3\.org\/[^"']*/g, '')).not.toMatch(/https?:\/\/(?!127\.0\.0\.1)/);
   });
 
+  it('the bootstrap page contains exactly one script element (no premature </script> in the runtime)', async () => {
+    // Regression: an unescaped "</script>" inside the runtime string closed the outer tag
+    // early, so the frame never answered and no artifact rendered.
+    const r = await rawRequest(srv.base, { path: '/artifact-frame' });
+    expect(r.body.match(/<\/script>/gi)).toHaveLength(1);
+    const js = r.body.split('<body><script>')[1].split('</script></body>')[0];
+    expect(() => new Function(js)).not.toThrow();
+  });
+
   it('refuses an unknown Host (no attacker-controlled origin in the CSP)', async () => {
     const r = await rawRequest(srv.base, { path: '/artifact-frame', headers: { host: 'evil.example' } });
     expect(r.status).toBe(403);

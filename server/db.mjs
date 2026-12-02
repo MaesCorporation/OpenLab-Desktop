@@ -958,10 +958,22 @@ export class LocalDB {
     const now = new Date().toISOString();
     const existing = art.id ? this.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(art.id) : null;
     if (existing) {
+      const current = this.db
+        .prepare('SELECT content FROM artifact_versions WHERE artifact_id = ? ORDER BY version DESC LIMIT 1')
+        .get(existing.id);
+      if (current && current.content === art.content) return this.getArtifact(existing.id); // unchanged
       const nextVersion = existing.current_version + 1;
       this.db
-        .prepare('UPDATE artifacts SET title = ?, type = ?, language = ?, current_version = ?, updated_at = ? WHERE id = ?')
-        .run(art.title || existing.title, art.type || existing.type, art.language || existing.language, nextVersion, now, existing.id);
+        .prepare('UPDATE artifacts SET title = ?, type = ?, language = ?, current_version = ?, message_id = ?, updated_at = ? WHERE id = ?')
+        .run(
+          art.title || existing.title,
+          art.type || existing.type,
+          art.language || existing.language,
+          nextVersion,
+          art.message_id || existing.message_id,
+          now,
+          existing.id
+        );
       this.db
         .prepare('INSERT INTO artifact_versions (id, artifact_id, version, content, created_at) VALUES (?, ?, ?, ?, ?)')
         .run(crypto.randomUUID(), existing.id, nextVersion, art.content, now);

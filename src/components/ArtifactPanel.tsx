@@ -1,10 +1,34 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Eye, Code2, Copy, Check, Download, Layers, AlertTriangle } from 'lucide-react';
+import { X, Eye, Code2, Copy, Check, Download, Layers, AlertTriangle, GitCompare, Wand2 } from 'lucide-react';
 import type { Artifact } from '../types';
 
 interface ArtifactPanelProps {
   artifact: Artifact;
   onClose: () => void;
+  /** Ask the model to fix a render error (new version of the same artifact). */
+  onFix?: (artifact: Artifact, error: string) => void;
+}
+
+/** Line diff (LCS) between two versions, for the "Comparer" tab. */
+function lineDiff(a: string, b: string): Array<{ t: ' ' | '+' | '-'; s: string }> {
+  const x = a.split('\n');
+  const y = b.split('\n');
+  if (x.length * y.length > 4_000_000) return [{ t: ' ', s: '(versions trop longues pour être comparées ici)' }];
+  const dp: number[][] = Array.from({ length: x.length + 1 }, () => new Array(y.length + 1).fill(0));
+  for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) dp[i][j] = x[i] === y[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const out: Array<{ t: ' ' | '+' | '-'; s: string }> = [];
+  let i = 0;
+  let j = 0;
+  while (i < x.length && j < y.length) {
+    if (x[i] === y[j]) {
+      out.push({ t: ' ', s: x[i++] });
+      j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) out.push({ t: '-', s: x[i++] });
+    else out.push({ t: '+', s: y[j++] });
+  }
+  while (i < x.length) out.push({ t: '-', s: x[i++] });
+  while (j < y.length) out.push({ t: '+', s: y[j++] });
+  return out;
 }
 
 /**
@@ -12,8 +36,8 @@ interface ArtifactPanelProps {
  * no access to the app, its storage or the preload) whose CSP forbids any
  * network request. Libraries come from the local, hash-checked /vendor.
  */
-export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({ artifact, onClose }) => {
-  const [tab, setTab] = useState<'preview' | 'code'>('preview');
+export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({ artifact, onClose, onFix }) => {
+  const [tab, setTab] = useState<'preview' | 'code' | 'diff'>('preview');
   const [versionIdx, setVersionIdx] = useState(Math.max(0, (artifact.versions?.length || 1) - 1));
   const [copied, setCopied] = useState(false);
   const [renderError, setRenderError] = useState('');
@@ -115,6 +139,17 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({ artifact, onClose 
             </button>
           </div>
 
+          {(artifact.versions?.length || 0) > 1 && (
+            <button
+              onClick={() => setTab(tab === 'diff' ? 'preview' : 'diff')}
+              aria-pressed={tab === 'diff'}
+              aria-label="Comparer avec la version précédente"
+              title="Comparer avec la version précédente"
+              className={iconBtn}
+            >
+              <GitCompare className="w-4 h-4" />
+            </button>
+          )}
           <button onClick={handleCopy} aria-label="Copier le code" title="Copier le code" className={iconBtn}>
             {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
           </button>
@@ -130,7 +165,15 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({ artifact, onClose 
       {renderError && tab === 'preview' && (
         <div role="alert" className="flex gap-2 px-4 py-2 text-xs text-amber-300 bg-amber-500/10 border-b border-amber-500/30">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
-          <span className="break-words">Erreur de rendu : {renderError}</span>
+          <span className="break-words flex-1">Erreur de rendu : {renderError}</span>
+          {onFix && (
+            <button
+              onClick={() => onFix(artifact, renderError)}
+              className="flex items-center gap-1 shrink-0 px-2 py-0.5 rounded-md border border-amber-500/40 hover:bg-amber-500/10"
+            >
+              <Wand2 className="w-3.5 h-3.5" aria-hidden="true" /> Demander une correction
+            </button>
+          )}
         </div>
       )}
 
@@ -145,6 +188,17 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({ artifact, onClose 
             referrerPolicy="no-referrer"
             className="w-full h-full border-0 bg-white"
           />
+        ) : tab === 'diff' ? (
+          <pre className="w-full h-full overflow-auto p-4 text-xs font-mono-code leading-relaxed m-0" aria-label="Différences avec la version précédente">
+            {lineDiff(artifact.versions?.[versionIdx - 1]?.content ?? '', code).map((l, k) => (
+              <div
+                key={k}
+                className={l.t === '+' ? 'bg-emerald-500/10 text-emerald-300' : l.t === '-' ? 'bg-red-500/10 text-red-300' : 'text-[var(--text-secondary)]'}
+              >
+                {l.t} {l.s}
+              </div>
+            ))}
+          </pre>
         ) : (
           <pre className="w-full h-full overflow-auto p-4 text-xs font-mono-code text-[var(--text-primary)] leading-relaxed m-0">
             <code>{code}</code>

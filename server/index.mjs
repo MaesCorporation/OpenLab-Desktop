@@ -25,6 +25,7 @@ import { isPathInside } from './security/paths.mjs';
 import { SecretBox } from './security/secretbox.mjs';
 import { APP, env } from './config.mjs';
 import { artifactFrameCsp, artifactFrameHtml } from './artifact/frame.mjs';
+import { artifactInstructions, extractArtifactsFromMarkdown, planArtifactWrites } from './artifact/extract.mjs';
 import { listBackups, scheduleRestore, createBackup, rotateBackups } from './storage/backups.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -248,27 +249,6 @@ export function resolveStaticPath(root, pathname) {
   const rel = path.relative(root, target);
   if (rel.startsWith('..') || path.isAbsolute(rel)) return null;
   return target;
-}
-
-function extractArtifactsFromMarkdown(text) {
-  const artifacts = [];
-  const regex = /```(html|tsx|jsx|svg|mermaid|react)\b([^\n]*)\n([\s\S]*?)```/gi;
-  let match;
-  while ((match = regex.exec(text)) !== null) {
-    const lang = match[1].toLowerCase();
-    const meta = (match[2] || '').trim();
-    const code = match[3].trim();
-    if (code.length < 40 && lang !== 'mermaid' && lang !== 'svg') continue;
-    const type = lang === 'mermaid' ? 'mermaid' : lang === 'svg' ? 'svg' : lang === 'tsx' || lang === 'jsx' || lang === 'react' ? 'react' : 'html';
-    const titleMatch = meta.match(/title=["']([^"']+)["']/);
-    artifacts.push({
-      title: titleMatch ? titleMatch[1] : `Artéfact ${type.toUpperCase()}`,
-      type,
-      language: lang === 'react' ? 'tsx' : lang,
-      content: code,
-    });
-  }
-  return artifacts;
 }
 
 /**
@@ -814,6 +794,10 @@ export async function startServer({
             parts.push(`\n[Skill Activé: ${sk.name}]\n${sk.instructions}`);
           }
 
+          if (db.getSetting('capabilities', {})?.artifactsEnabled !== false) {
+            parts.push(`\n${artifactInstructions(db.listArtifacts().filter((a) => a.conversation_id === conv.id))}`);
+          }
+
           if (mode === 'code') {
             const codeCfg = db.getSetting('codeWorkspace', {});
             parts.push(`\n[Mode Code Actif] Dossier de travail: ${codeCfg.activeFolder || 'Non défini'}. Utilise code_read_file et code_propose_edit pour inspecter et modifier les fichiers.`);
@@ -890,13 +874,16 @@ export async function startServer({
             db.attachUsageToMessage(result.usageLogId, assistantMsg.id);
 
             // Auto-extract & index Artifacts
-            const extracted = extractArtifactsFromMarkdown(result.text);
+            // Artifacts: new ones are created, known ones (same id or title in this conversation) get a new version.
+            const convArtifacts = db.listArtifacts().filter((a) => a.conversation_id === conv.id);
             const savedArtifacts = [];
-            for (const art of extracted) {
+            for (const { target, art } of planArtifactWrites(extractArtifactsFromMarkdown(result.text), convArtifacts)) {
+              const { ref, ...data } = art;
               const saved = db.upsertArtifact({
+                ...data,
+                ...(target ? { id: target } : {}),
                 conversation_id: conv.id,
                 message_id: assistantMsg.id,
-                ...art,
               });
               savedArtifacts.push(saved);
             }
