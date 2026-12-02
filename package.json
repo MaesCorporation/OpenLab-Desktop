@@ -11,7 +11,8 @@
     "start": "vite build && electron .",
     "dist": "vite build && electron-builder --win",
     "test": "vitest run",
-    "test:security": "vitest run tests/security"
+    "test:security": "vitest run tests/security",
+    "typecheck": "tsc --noEmit"
   },
   "build": {
     "appId": "com.local.openlab",

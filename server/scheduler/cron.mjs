@@ -90,7 +90,7 @@ export class CronScheduler {
 
   async runTaskNow(id) {
     const task = this.listTasks().find((t) => t.id === id);
-    if (!task) throw new Error('Tâche introuvable');
+    if (!task) throw Object.assign(new Error('Tâche introuvable'), { status: 404 });
     const now = new Date().toISOString();
     this.db.db.prepare("UPDATE scheduled_tasks SET last_status = 'running', last_run_at = ? WHERE id = ?").run(now, id);
     try {

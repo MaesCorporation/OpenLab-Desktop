@@ -73,11 +73,12 @@ function authHeaders(): Record<string, string> {
   return {};
 }
 
-function authQuery(): string {
+/** WebSocket credentials travel as a subprotocol (browsers cannot set WS headers; URLs must not carry secrets). */
+function wsProtocols(): string[] {
   const c = getCredentials();
-  if (c.kind === 'app') return `?auth=${encodeURIComponent(c.secret)}`;
-  if (c.kind === 'device') return `?auth=${encodeURIComponent(c.token)}`;
-  return '';
+  if (c.kind === 'app') return ['openlab.v1', `openlab.auth.${c.secret}`];
+  if (c.kind === 'device') return ['openlab.v1', `openlab.auth.${c.token}`];
+  return ['openlab.v1'];
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -213,7 +214,7 @@ export const api = {
 
   connectWebSocket(onMessage: (data: any) => void): WebSocket {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${proto}//${window.location.host}/ws${authQuery()}`);
+    const ws = new WebSocket(`${proto}//${window.location.host}/ws`, wsProtocols());
     ws.onmessage = (e) => {
       try {
         onMessage(JSON.parse(e.data));

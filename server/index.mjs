@@ -16,7 +16,7 @@ import { SkillsManager } from './skills/manager.mjs';
 import { LocalRAGStore } from './rag/vectorStore.mjs';
 import { CronScheduler } from './scheduler/cron.mjs';
 import { buildFileTree, getCodeModeTools, executeCodeModeTool } from './code/workspace.mjs';
-import { authenticate, PairingCodes, randomToken, sha256 } from './security/auth.mjs';
+import { authenticate, AuthFailureLimiter, PairingCodes, randomToken, sha256, WS_PROTOCOL } from './security/auth.mjs';
 import { ApprovalBroker } from './security/policy.mjs';
 import { isPathInside } from './security/paths.mjs';
 import { SecretBox } from './security/secretbox.mjs';
@@ -51,7 +51,7 @@ const APP_ONLY_ROUTES = [
   /^\/api\/connectors\//,
   /^\/api\/skills/,
   /^\/api\/code\/(tree|file)$/,
-  /^\/api\/settings\/(remote|toolPermissions)$/,
+  /^\/api\/settings\/(remote|toolPermissions|codeWorkspace)$/,
 ];
 
 function getLocalIPs() {
@@ -65,21 +65,88 @@ function getLocalIPs() {
   return ips.length ? ips : ['127.0.0.1'];
 }
 
-function readJsonBody(req) {
+export const MAX_BODY_BYTES = 25 * 1024 * 1024;
+
+function httpError(status, message) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+}
+
+/** Settings keys a client may write; anything else is refused. */
+const SETTINGS_KEYS = new Set([
+  'profile',
+  'appearance',
+  'assistant',
+  'capabilities',
+  'notifications',
+  'privacy',
+  'wellness',
+  'remote',
+  'codeWorkspace',
+  'toolPermissions',
+]);
+
+/**
+ * Minimal schema check for request bodies: `spec` maps field → 'string' |
+ * 'string?' | 'object' | 'object?' | 'array?' | 'boolean?'. Required strings
+ * must be non-empty. Throws a 400 instead of letting bad input reach SQLite.
+ */
+function requireFields(body, spec) {
+  for (const [key, rule] of Object.entries(spec)) {
+    const optional = rule.endsWith('?');
+    const type = optional ? rule.slice(0, -1) : rule;
+    const v = body[key];
+    if (v === undefined || v === null) {
+      if (optional) continue;
+      throw httpError(400, `Champ « ${key} » manquant.`);
+    }
+    const ok =
+      type === 'array' ? Array.isArray(v) : type === 'object' ? typeof v === 'object' && !Array.isArray(v) : typeof v === type;
+    if (!ok) throw httpError(400, `Champ « ${key} » invalide.`);
+    if (type === 'string' && !optional && !v.trim()) throw httpError(400, `Champ « ${key} » vide.`);
+  }
+}
+
+/**
+ * Reads a JSON object body. Stops buffering as soon as the size limit is hit
+ * (the old version kept accumulating after rejecting: memory DoS), and only
+ * accepts a JSON object so handlers can destructure safely.
+ */
+function readJsonBody(req, limit = MAX_BODY_BYTES) {
   return new Promise((resolve, reject) => {
-    let body = '';
+    const chunks = [];
+    let size = 0;
+    let failed = false;
     req.on('data', (chunk) => {
-      body += chunk;
-      if (body.length > 25_000_000) reject(new Error('Payload too large'));
+      if (failed) return;
+      size += chunk.length;
+      if (size > limit) {
+        failed = true;
+        chunks.length = 0;
+        reject(httpError(413, 'Requête trop volumineuse.'));
+        return;
+      }
+      chunks.push(chunk);
     });
     req.on('end', () => {
+      if (failed) return;
+      const text = Buffer.concat(chunks).toString('utf-8');
+      if (!text) return resolve({});
+      let parsed;
       try {
-        resolve(body ? JSON.parse(body) : {});
-      } catch (e) {
-        reject(e);
+        parsed = JSON.parse(text);
+      } catch {
+        return reject(httpError(400, 'Corps JSON invalide.'));
       }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return reject(httpError(400, 'Le corps doit être un objet JSON.'));
+      }
+      resolve(parsed);
     });
-    req.on('error', reject);
+    req.on('error', (e) => {
+      if (!failed) reject(e);
+    });
   });
 }
 
@@ -174,6 +241,7 @@ export async function startServer({
   const keyStorage = db.secretBox.protection; // 'os' | 'weak' | 'file'
   if (!appSecret) appSecret = randomToken(32);
   const pairing = new PairingCodes();
+  const authFailures = new AuthFailureLimiter();
   const wsClients = new Map(); // ws -> { kind: 'app'|'device', deviceId?, ip }
   const pendingDiffs = new Map();
   let tunnelProc = null;
@@ -354,6 +422,7 @@ export async function startServer({
         // --- Everything else requires the app secret or a paired device token ---
         const caller = authenticate(req, urlObj, { appSecret, db, remoteEnabled: remoteEnabled() });
         if (!caller) {
+          if (authFailures.fail(ip)) return sendJson(res, 429, { error: 'Trop de tentatives non autorisées. Réessayez plus tard.' });
           return sendJson(res, 401, { error: 'Non autorisé. Appairez cet appareil depuis OpenLab (Paramètres > Contrôle à distance).' });
         }
         if (caller.kind === 'device') {
@@ -430,7 +499,9 @@ export async function startServer({
 
         if (pathname.startsWith('/api/settings/') && req.method === 'POST') {
           const key = pathname.replace('/api/settings/', '');
+          if (!SETTINGS_KEYS.has(key)) throw httpError(400, 'Paramètre inconnu.');
           const body = await readJsonBody(req);
+          requireFields(body, { value: 'object' });
           let value = body.value;
           if (key === 'remote') {
             const { token, ...clean } = value || {};
@@ -447,6 +518,7 @@ export async function startServer({
 
         if (pathname === '/api/providers' && req.method === 'POST') {
           const body = await readJsonBody(req);
+          requireFields(body, { id: 'string', name: 'string', type: 'string', base_url: 'string', api_key: 'string?', config: 'object?' });
           db.upsertProvider(body);
           return sendJson(res, 200, { providers: db.listProvidersPublic() });
         }
@@ -638,6 +710,12 @@ export async function startServer({
         }
         if (pathname === '/api/artifacts' && req.method === 'POST') {
           const body = await readJsonBody(req);
+          requireFields(body, { content: 'string', id: 'string?', title: 'string?' });
+          if (!body.id || !db.getArtifact(body.id)) {
+            requireFields(body, { conversation_id: 'string', title: 'string', type: 'string' });
+            if (!['html', 'react', 'svg', 'mermaid'].includes(body.type)) throw httpError(400, 'Type d’artéfact invalide.');
+            if (!db.getConversation(body.conversation_id)) throw httpError(404, 'Conversation introuvable.');
+          }
           const art = db.upsertArtifact(body);
           return sendJson(res, 200, { artifact: art });
         }
@@ -645,6 +723,14 @@ export async function startServer({
         // Projects & Local RAG
         if (pathname === '/api/projects' && req.method === 'POST') {
           const body = await readJsonBody(req);
+          requireFields(body, {
+            name: 'string',
+            id: 'string?',
+            description: 'string?',
+            system_prompt: 'string?',
+            default_model: 'string?',
+            folder_path: 'string?',
+          });
           return sendJson(res, 200, { project: db.saveProject(body), projects: db.listProjects() });
         }
         if (pathname.match(/^\/api\/projects\/[^/]+$/) && req.method === 'DELETE') {
@@ -654,6 +740,8 @@ export async function startServer({
         if (pathname.match(/^\/api\/projects\/[^/]+\/documents$/) && req.method === 'POST') {
           const projectId = pathname.split('/')[3];
           const body = await readJsonBody(req);
+          requireFields(body, { filename: 'string', content: 'string', mimeType: 'string?', filePath: 'string?' });
+          if (!db.listProjects().some((pr) => pr.id === projectId)) throw httpError(404, 'Projet introuvable.');
           const doc = rag.ingestDocument({ projectId, ...body });
           return sendJson(res, 200, { document: doc, projects: db.listProjects() });
         }
@@ -665,6 +753,15 @@ export async function startServer({
         // MCP
         if (pathname === '/api/mcp' && req.method === 'POST') {
           const body = await readJsonBody(req);
+          requireFields(body, {
+            name: 'string',
+            transport: 'string?',
+            command: 'string?',
+            args: 'array?',
+            env: 'object?',
+            url: 'string?',
+            headers: 'object?',
+          });
           const serverCfg = mcpManager.saveServer(body);
           return sendJson(res, 200, { server: serverCfg, servers: mcpManager.listServers() });
         }
@@ -673,6 +770,7 @@ export async function startServer({
           return sendJson(res, 200, { servers: mcpManager.listServers() });
         }
         if (pathname.match(/^\/api\/mcp\/[^/]+\/start$/) && req.method === 'POST') {
+          if (!mcpManager.listServers().some((m) => m.id === pathname.split('/')[3])) throw httpError(404, 'Serveur MCP introuvable.');
           await mcpManager.startServer(pathname.split('/')[3]);
           return sendJson(res, 200, { servers: mcpManager.listServers() });
         }
@@ -703,6 +801,7 @@ export async function startServer({
         // Skills
         if (pathname === '/api/skills' && req.method === 'POST') {
           const body = await readJsonBody(req);
+          requireFields(body, { name: 'string', instructions: 'string?', description: 'string?', triggers: 'array?', scripts: 'array?' });
           skills.saveSkill(body);
           return sendJson(res, 200, { skills: skills.listSkills() });
         }
@@ -719,6 +818,7 @@ export async function startServer({
         // Scheduled Tasks
         if (pathname === '/api/tasks' && req.method === 'POST') {
           const body = await readJsonBody(req);
+          requireFields(body, { name: 'string', prompt: 'string', cron_expr: 'string?', model: 'string?', project_id: 'string?' });
           cronScheduler.saveTask(body);
           return sendJson(res, 200, { tasks: cronScheduler.listTasks() });
         }
@@ -850,14 +950,23 @@ export async function startServer({
         res.end('<h3>Build frontend manquant. Exécutez <code>npm run build</code> ou utilisez Vite sur :5173.</h3>');
       }
     } catch (err) {
-      console.error('[Server Error]', err);
-      if (!res.headersSent) sendJson(res, 500, { error: err.message || 'Erreur interne serveur' });
-      else res.end();
+      const status = Number.isInteger(err.status) ? err.status : 500;
+      if (status >= 500) console.error('[Server Error]', err);
+      if (!res.headersSent) {
+        if (status === 413) res.setHeader('Connection', 'close');
+        sendJson(res, status, { error: err.message || 'Erreur interne serveur' });
+      } else {
+        res.end();
+      }
     }
   };
 
-  // WebSocket: same credentials as the HTTP API (`?auth=` because browsers cannot set headers on WS).
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 1_000_000 });
+  // WebSocket: same credentials as the HTTP API, carried in a subprotocol (never in the URL).
+  const wss = new WebSocketServer({
+    noServer: true,
+    maxPayload: 1_000_000,
+    handleProtocols: (protocols) => (protocols.has(WS_PROTOCOL) ? WS_PROTOCOL : false),
+  });
   const onUpgrade = (req, socket, head) => {
     const urlObj = new URL(req.url, 'http://openlab.local');
     if (urlObj.pathname !== '/ws') return socket.destroy();
@@ -865,13 +974,14 @@ export async function startServer({
       socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       return socket.destroy();
     }
+    const ip = req.socket.remoteAddress || '';
     const caller = authenticate(req, urlObj, { appSecret, db, remoteEnabled: remoteEnabled() });
     if (!caller) {
-      socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+      const limited = authFailures.fail(ip);
+      socket.write(`HTTP/1.1 ${limited ? '429 Too Many Requests' : '401 Unauthorized'}\r\nConnection: close\r\n\r\n`);
       return socket.destroy();
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
-      const ip = req.socket.remoteAddress || '';
       wsClients.set(ws, { kind: caller.kind, deviceId: caller.device?.id, ip });
       if (caller.kind === 'device') db.touchDevice(caller.device.id, ip);
       ws.on('close', () => wsClients.delete(ws));

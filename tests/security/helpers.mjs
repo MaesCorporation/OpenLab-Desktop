@@ -39,7 +39,8 @@ export function rawRequest(base, { method = 'GET', path: p = '/', headers = {}, 
   const u = new URL(base);
   return new Promise((resolve, reject) => {
     const req = http.request(
-      { host: u.hostname, port: u.port, method, path: p, headers: { host: u.host, ...headers } },
+      // agent:false → one fresh connection per request (no keep-alive reuse across tests).
+      { host: u.hostname, port: u.port, method, path: p, headers: { host: u.host, ...headers }, agent: false },
       (res) => {
         let data = '';
         res.setEncoding('utf-8');
