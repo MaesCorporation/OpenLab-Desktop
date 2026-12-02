@@ -41,6 +41,17 @@ describe('C1 — token and CSS sanitizing', () => {
     expect(css).not.toMatch(/expression\s*\(/);
   });
 
+  it('CSS escapes and image-set() cannot sneak a load past the filter', () => {
+    const css = sanitizeCss('.a{background:\\75rl(//attacker.invalid/a)} @\\69mport "//attacker.invalid/b"; .c{background:image-set("//attacker.invalid/c" 1x)} .d{background:-webkit-image-set(url(//attacker.invalid/d) 1x)}');
+    // Without the backslash, "75rl(" and "@69mport" are inert text, not url()/@import.
+    expect(css).not.toMatch(/\\/);
+    expect(css).not.toMatch(/(url|image-set|src)\s*\(/i);
+    expect(css).not.toMatch(/@import/i);
+    const [clean, rejected] = sanitizeTokens({ '--bg': 'image-set("//attacker.invalid/x" 1x)', '--ok': 'red' });
+    expect(clean).toEqual({ '--ok': 'red' });
+    expect(rejected).toEqual(['--bg']);
+  });
+
   it('layout keeps only short strings and valid extension ids', () => {
     expect(sanitizeLayout({ hidden: ['sidebar.footer:usage', 3, 'x'.repeat(200)], disabledExtensions: ['ok-ext', '../evil'] })).toEqual({
       hidden: ['sidebar.footer:usage'],
@@ -161,12 +172,14 @@ describe('C4 — HTTP routes', () => {
     expect(bad.status).toBe(400);
   });
 
-  it('paired devices can read but not change the customization', async () => {
+  it('paired devices can neither read nor change the customization', async () => {
     await rawRequest(srv.base, { method: 'POST', path: '/api/settings/remote', headers: appHeaders, body: { value: { enabled: true } } });
     const code = (await rawRequest(srv.base, { method: 'POST', path: '/api/remote/pairing', headers: appHeaders })).json.code;
     const token = (await rawRequest(srv.base, { method: 'POST', path: '/api/pair', headers: { 'content-type': 'application/json' }, body: { code, deviceName: 't' } })).json.token;
     const dev = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
-    expect((await rawRequest(srv.base, { path: '/api/customization', headers: dev })).status).toBe(200);
+    for (const p of ['/api/customization', '/api/customization/profile', '/api/customization/restore-points']) {
+      expect((await rawRequest(srv.base, { path: p, headers: dev })).status, p).toBe(403);
+    }
     for (const p of ['/api/customization', '/api/customization/profile', '/api/customization/restore', '/api/customization/ai']) {
       const r = await rawRequest(srv.base, { method: 'POST', path: p, headers: dev, body: { userCss: 'body{}', prompt: 'x', name: 'x' } });
       expect(r.status, p).toBe(403);

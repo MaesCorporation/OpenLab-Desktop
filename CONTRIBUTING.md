@@ -1,0 +1,49 @@
+# Contributing to OpenLab
+
+Thanks for helping! Issues and pull requests are welcome in English or French.
+
+## Getting started
+
+```bash
+npm ci
+npm run dev        # Vite + Electron with hot reload
+```
+
+Node.js 24 is required (Electron 45 embeds Node 24; the backend uses `node:sqlite`).
+
+## Before opening a pull request
+
+```bash
+npm run typecheck
+npm run lint
+npm test                 # unit, security, integrity
+npm run dist:dir && npm run test:e2e   # end-to-end on the packaged app (UI or Electron changes)
+```
+
+- Keep changes focused; explain the *why* in the description.
+- UI: use the CSS tokens (`var(--bg-surface)`, `var(--text-primary)`, `var(--accent)`…). No hard-coded colours in
+  `src/components` — CI checks it.
+- Text: French is the source language. Add strings to `src/i18n/fr.ts` and `src/i18n/en.ts` for the main chrome.
+- Accessibility: buttons with only an icon need an `aria-label`; keep WCAG AA contrast in both themes.
+- Security-sensitive areas (local API, IPC, artifact frame, tools, extensions, storage) need a test in
+  `tests/security` and an update of [SECURITY_MODEL.md](SECURITY_MODEL.md) when a threat or protection changes.
+- Never commit API keys, tokens or personal data. Test data uses `.invalid` domains and the mock model in
+  `tests/e2e/mock-openai.mjs`.
+- Don't use third-party brand names, logos or visuals in the app or docs beyond plain, factual references to
+  supported providers.
+
+## Project layout
+
+| Path | What |
+|---|---|
+| `electron/` | Main process, preload bridge, tray, updates |
+| `server/` | Local backend (HTTP + WebSocket), AI router, storage, security, scheduler, RAG, customization |
+| `src/` | React renderer (`components/`, `extensions/` slots, `theme/`, `i18n/`) |
+| `tests/` | `security/`, `integrity/`, `providers/`, `features/`, `e2e/` |
+| `docs/` | Customization guide, screenshots |
+| `examples/extensions/` | Sample declarative extensions |
+
+## Releases
+
+Maintainers bump `package.json` `version`, update [CHANGELOG.md](CHANGELOG.md), then push a `vX.Y.Z` tag. See
+[.github/workflows/release.yml](.github/workflows/release.yml).

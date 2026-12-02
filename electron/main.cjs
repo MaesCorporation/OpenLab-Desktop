@@ -6,6 +6,7 @@ const {
   utilityProcess,
   safeStorage,
   shell,
+  session,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -255,6 +256,13 @@ app.on('web-contents-created', (_event, contents) => {
     if (!isAppUrl(url)) event.preventDefault();
   });
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // Sub-frames (artifacts) may not navigate themselves to another site: that would
+  // let an artifact exfiltrate its content through the URL (risk C5).
+  contents.on('will-frame-navigate', (details) => {
+    if (details.isMainFrame) return;
+    if (isAppUrl(details.url) || details.url === 'about:blank' || details.url === 'about:srcdoc') return;
+    details.preventDefault();
+  });
 });
 
 const gotLock = app.requestSingleInstanceLock();
@@ -276,6 +284,14 @@ if (!gotLock) {
       app.quit();
       return;
     }
+    // will-frame-navigate is not emitted for every script navigation of a sandboxed
+    // sub-frame (e.g. location.href set while the artifact document is still loading).
+    // Cancelling the request itself closes risk C5 for all cases: no sub-frame of the
+    // app may load anything outside the app origin (the URL would carry the data out).
+    session.defaultSession.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
+      const blocked = details.resourceType === 'subFrame' && !isAppUrl(details.url) && /^(https?|wss?|ftp):/i.test(details.url);
+      callback({ cancel: blocked });
+    });
     createWindow();
     const showWindow = () => {
       if (!mainWindow) createWindow();

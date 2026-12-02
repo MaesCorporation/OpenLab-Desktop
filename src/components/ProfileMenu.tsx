@@ -35,7 +35,11 @@ const Dialog: React.FC<{ title: string; onClose: () => void; children: React.Rea
       >
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-sm font-semibold text-[var(--text-primary)]">{title}</h2>
-          <button onClick={onClose} aria-label={t('common.close')} className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]">
+          <button
+            onClick={onClose}
+            aria-label={t('common.close')}
+            className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -91,7 +95,11 @@ export const ProfileMenu: React.FC<Props> = ({ name, initials, avatarColor, onOp
   return (
     <div ref={ref} className="relative">
       {open && (
-        <div role="menu" aria-label={t('menu.open')} className="absolute bottom-full left-0 right-0 mb-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-2xl z-40">
+        <div
+          role="menu"
+          aria-label={t('menu.open')}
+          className="absolute bottom-full left-0 right-0 mb-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-2xl z-40"
+        >
           <button role="menuitem" className={item} onClick={go(() => onOpenSettings('account'))}>
             <Settings className="w-4 h-4" aria-hidden="true" /> {t('menu.settings')}
           </button>
@@ -113,7 +121,10 @@ export const ProfileMenu: React.FC<Props> = ({ name, initials, avatarColor, onOp
               <ChevronRight className="w-3.5 h-3.5 ml-auto" aria-hidden="true" />
             </button>
             {langOpen && (
-              <div role="menu" className="absolute left-full bottom-0 ml-1 w-40 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-2xl">
+              <div
+                role="menu"
+                className="absolute left-full bottom-0 ml-1 w-40 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-2xl"
+              >
                 {LANGS.map((l) => (
                   <button key={l.id} role="menuitemradio" aria-checked={getLang() === l.id} className={item} onClick={go(() => onChangeLanguage?.(l.id))}>
                     {l.label}
@@ -170,7 +181,9 @@ export const ProfileMenu: React.FC<Props> = ({ name, initials, avatarColor, onOp
                 <tr key={k} className="border-t border-[var(--border-subtle)] first:border-0">
                   <td className="py-1.5 text-[var(--text-secondary)]">{label}</td>
                   <td className="py-1.5 text-right">
-                    <kbd className="text-[11px] px-1.5 py-0.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-mono-code">{k}</kbd>
+                    <kbd className="text-[11px] px-1.5 py-0.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-mono-code">
+                      {k}
+                    </kbd>
                   </td>
                 </tr>
               ))}

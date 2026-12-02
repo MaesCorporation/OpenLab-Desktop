@@ -1,4 +1,8 @@
 import React, { useState } from 'react';
+import { useSecureSurface } from '../extensions/registry';
+
+// Same list as server/mcp/manager.mjs: these are dropped at import.
+const DANGEROUS_ENV = /^(PATH|PATHEXT|COMSPEC|NODE_OPTIONS|NODE_PATH|PYTHONPATH|PYTHONSTARTUP|PYTHONHOME|PERL5OPT|PERL5LIB|RUBYOPT|BASH_ENV|ENV|LD_.*|DYLD_.*)$/i;
 import {
   Plug,
   Server,
@@ -37,7 +41,10 @@ export const PluginsView: React.FC<PluginsViewProps> = ({
   const [newSkill, setNewSkill] = useState<Partial<Skill> | null>(null);
   const [importJsonText, setImportJsonText] = useState('');
   const [showImportJson, setShowImportJson] = useState(false);
+  const [importPreview, setImportPreview] = useState<{ name: string; line: string; env: [string, string][] }[] | null>(null);
+  const [importError, setImportError] = useState('');
   const [logsServerId, setLogsServerId] = useState<string | null>(null);
+  useSecureSurface(importPreview !== null);
 
   const handleSaveMCP = async () => {
     if (!newMCP?.name) return;
@@ -115,26 +122,79 @@ export const PluginsView: React.FC<PluginsViewProps> = ({
                 <textarea
                   rows={5}
                   value={importJsonText}
-                  onChange={(e) => setImportJsonText(e.target.value)}
+                  onChange={(e) => {
+                    setImportJsonText(e.target.value);
+                    setImportPreview(null);
+                  }}
                   placeholder='{"mcpServers": {"filesystem": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "."]}}}'
                   className="w-full p-3 rounded-xl bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] text-xs font-mono-code text-[var(--text-primary)]"
                 />
+                {importError && <div role="alert" className="text-xs text-[var(--danger)]">{importError}</div>}
+                {importPreview && (
+                  <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 space-y-2">
+                    <p className="text-xs text-[var(--warning)]">
+                      Ces commandes s’exécuteront sur votre ordinateur quand vous démarrerez chaque serveur. Rien ne démarre à l’import : vérifiez-les,
+                      puis démarrez seulement ceux que vous connaissez.
+                    </p>
+                    <ul className="space-y-1">
+                      {importPreview.map((x) => (
+                        <li key={x.name} className="text-xs">
+                          <span className="font-medium text-[var(--text-primary)]">{x.name}</span>
+                          <code className="block font-mono-code text-[11px] text-[var(--text-secondary)] break-all">{x.line || '(vide)'}</code>
+                          {x.env.map(([k, v]) => (
+                            <code key={k} className="block font-mono-code text-[11px] break-all text-[var(--text-secondary)]">
+                              {DANGEROUS_ENV.test(k) ? <span className="text-[var(--danger)]">{k} (ignorée : change le programme lancé)</span> : `${k}=${v}`}
+                            </code>
+                          ))}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 <div className="flex justify-end gap-2">
                   <button onClick={() => setShowImportJson(false)} className="px-3 py-1.5 text-xs text-[var(--text-secondary)]">
                     Fermer
                   </button>
-                  <button
-                    onClick={async () => {
-                      const json = JSON.parse(importJsonText);
-                      const res = await api.importMCP(json);
-                      onUpdateMCP(res.servers);
-                      setShowImportJson(false);
-                      setImportJsonText('');
-                    }}
-                    className="px-3.5 py-1.5 rounded-lg bg-[var(--accent)] text-xs text-[var(--accent-fg)] font-medium"
-                  >
-                    Importer
-                  </button>
+                  {!importPreview ? (
+                    <button
+                      onClick={() => {
+                        setImportError('');
+                        try {
+                          const json = JSON.parse(importJsonText);
+                          const map = json?.mcpServers || json || {};
+                          setImportPreview(
+                            Object.entries(map as Record<string, any>).map(([name, cfg]) => ({
+                              name,
+                              line: cfg?.url ? `${cfg.transport || 'sse'} ${cfg.url}` : [cfg?.command, ...(Array.isArray(cfg?.args) ? cfg.args : [])].filter(Boolean).join(' '),
+                              env: cfg?.env && typeof cfg.env === 'object' ? Object.entries(cfg.env).map(([k, v]) => [k, String(v)] as [string, string]) : [],
+                            }))
+                          );
+                        } catch {
+                          setImportError('JSON invalide.');
+                        }
+                      }}
+                      className="px-3.5 py-1.5 rounded-lg bg-[var(--accent)] text-xs text-[var(--accent-fg)] font-medium"
+                    >
+                      Vérifier
+                    </button>
+                  ) : (
+                    <button
+                      onClick={async () => {
+                        try {
+                          const res = await api.importMCP(JSON.parse(importJsonText));
+                          onUpdateMCP(res.servers);
+                          setShowImportJson(false);
+                          setImportJsonText('');
+                          setImportPreview(null);
+                        } catch (e: any) {
+                          setImportError(e?.message || String(e));
+                        }
+                      }}
+                      className="px-3.5 py-1.5 rounded-lg bg-[var(--accent)] text-xs text-[var(--accent-fg)] font-medium"
+                    >
+                      Importer {importPreview.length} serveur{importPreview.length > 1 ? 's' : ''}
+                    </button>
+                  )}
                 </div>
               </div>
             )}

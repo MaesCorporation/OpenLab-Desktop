@@ -1,0 +1,97 @@
+name: Release
+
+# Push a tag such as v1.0.0 → installers for Windows, macOS and Linux are built,
+# tested and uploaded to a DRAFT GitHub release. Review it, then click "Publish":
+# published releases are what OpenLab's auto-updater sees.
+#
+# Code signing is optional. Without the secrets below the builds are unsigned
+# (Windows SmartScreen and macOS Gatekeeper will warn users).
+#   Windows : WIN_CSC_LINK (base64 .pfx or https URL), WIN_CSC_KEY_PASSWORD
+#   macOS   : MAC_CSC_LINK, MAC_CSC_KEY_PASSWORD (Developer ID Application .p12)
+#             APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID (notarization)
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and upload (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: --win
+          - os: macos-latest
+            target: --mac
+          - os: ubuntu-latest
+            target: --linux
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+
+      - name: Tag matches package.json version
+        shell: bash
+        run: |
+          v="$(node -p "require('./package.json').version")"
+          if [ "v$v" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match package.json version $v" >&2
+            exit 1
+          fi
+
+      - name: Tests (unit, security, integrity)
+        run: |
+          npm run vendor
+          npm run typecheck
+          npm test
+
+      - name: Optional signing secrets
+        shell: bash
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          # Only export what exists: empty variables would make electron-builder fail.
+          if [ "$RUNNER_OS" = "Windows" ] && [ -n "$WIN_CSC_LINK" ]; then
+            { echo "CSC_LINK=$WIN_CSC_LINK"; echo "CSC_KEY_PASSWORD=$WIN_CSC_KEY_PASSWORD"; } >> "$GITHUB_ENV"
+          elif [ "$RUNNER_OS" = "macOS" ] && [ -n "$MAC_CSC_LINK" ]; then
+            { echo "CSC_LINK=$MAC_CSC_LINK"; echo "CSC_KEY_PASSWORD=$MAC_CSC_KEY_PASSWORD"; } >> "$GITHUB_ENV"
+            if [ -n "$APPLE_ID" ]; then
+              { echo "APPLE_ID=$APPLE_ID"; echo "APPLE_APP_SPECIFIC_PASSWORD=$APPLE_APP_SPECIFIC_PASSWORD"; echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"; } >> "$GITHUB_ENV"
+            fi
+          else
+            echo "CSC_IDENTITY_AUTO_DISCOVERY=false" >> "$GITHUB_ENV"
+            echo "No signing certificate for $RUNNER_OS: building unsigned."
+          fi
+
+      - name: Build installers and upload them to the draft release
+        run: npm run build && npx electron-builder --config electron-builder.config.cjs ${{ matrix.target }} --publish always
+        env:
+          OPENLAB_PUBLISH: '1'
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Checksums
+        shell: bash
+        run: |
+          cd release
+          for f in *.exe *.dmg *.AppImage *.deb; do
+            [ -f "$f" ] && (sha256sum "$f" 2>/dev/null || shasum -a 256 "$f")
+          done | tee SHA256SUMS-${{ runner.os }}.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: release/SHA256SUMS-${{ runner.os }}.txt

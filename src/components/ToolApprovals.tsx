@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ShieldAlert, Check, X, CheckCheck } from 'lucide-react';
 import type { ToolApproval } from '../types';
 import { api } from '../services/api';
+import { useSecureSurface } from '../extensions/registry';
 
 const TOOL_LABELS: Record<string, string> = {
   connector_shell_exec: 'Exécuter une commande',
@@ -32,6 +33,7 @@ interface ToolApprovalsProps {
  */
 export const ToolApprovals: React.FC<ToolApprovalsProps> = ({ approvals, onResolved }) => {
   const [busyId, setBusyId] = useState<string | null>(null);
+  useSecureSurface(approvals.length > 0);
   if (approvals.length === 0) return null;
 
   const answer = async (id: string, decision: 'allow' | 'always' | 'deny') => {

@@ -1,0 +1,7 @@
+dist
+release
+vendor
+node_modules
+package-lock.json
+docs/screenshots
+*.png
