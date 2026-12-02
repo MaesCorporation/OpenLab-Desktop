@@ -20,8 +20,9 @@ import {
   Copy,
   Check,
 } from 'lucide-react';
-import type { AppSettings, ProviderConfig, SessionInfo } from '../types';
+import type { AppSettings, DeviceInfo, ProviderConfig, RemoteInfo } from '../types';
 import { api } from '../services/api';
+import { RemoteControlPanel } from './RemoteControlPanel';
 
 interface SettingsModalProps {
   open: boolean;
@@ -31,10 +32,11 @@ interface SettingsModalProps {
   onUpdateSetting: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => Promise<void>;
   providers: ProviderConfig[];
   onUpdateProviders: (p: ProviderConfig[]) => void;
-  sessions: SessionInfo[];
-  onUpdateSessions: (s: SessionInfo[]) => void;
+  devices: DeviceInfo[];
+  onUpdateDevices: (d: DeviceInfo[]) => void;
   usage: any;
-  remoteInfo: { ips: string[]; port: number; token: string; tunnelUrl: string };
+  remoteInfo: RemoteInfo;
+  onUpdateRemoteInfo: (r: RemoteInfo) => void;
   onOpenPluginsView: () => void;
 }
 
@@ -50,6 +52,7 @@ const TABS = [
   { id: 'wellness', label: 'Bien-être', icon: <Heart className="w-4 h-4" />, section: 'main' },
   { id: 'plugins', label: 'Plug-ins (MCP)', icon: <Plug className="w-4 h-4" />, section: 'bottom' },
   { id: 'code', label: 'Environnement Code', icon: <Code2 className="w-4 h-4" />, section: 'bottom' },
+  { id: 'remote', label: 'Contrôle à distance', icon: <Smartphone className="w-4 h-4" />, section: 'bottom' },
   { id: 'desktop', label: 'Application de bureau', icon: <Monitor className="w-4 h-4" />, section: 'bottom' },
 ];
 
@@ -61,16 +64,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdateSetting,
   providers,
   onUpdateProviders,
-  sessions,
-  onUpdateSessions,
+  devices,
+  onUpdateDevices,
   usage,
   remoteInfo,
+  onUpdateRemoteInfo,
   onOpenPluginsView,
 }) => {
   const [activeTab, setActiveTab] = useState(initialTab);
   const [search, setSearch] = useState('');
-  const [copiedUrl, setCopiedUrl] = useState(false);
-  const [tunnelUrl, setTunnelUrl] = useState(remoteInfo.tunnelUrl || '');
+  const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({});
 
   if (!open) return null;
 
@@ -78,13 +81,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const mainTabs = filteredTabs.filter((t) => t.section === 'main');
   const bottomTabs = filteredTabs.filter((t) => t.section === 'bottom');
 
-  const lanUrl = `http://${remoteInfo.ips[0] || '127.0.0.1'}:${remoteInfo.port}/?token=${remoteInfo.token}`;
-
-  const copyLanUrl = () => {
-    navigator.clipboard.writeText(lanUrl);
-    setCopiedUrl(true);
-    setTimeout(() => setCopiedUrl(false), 1500);
-  };
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
@@ -192,81 +188,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
 
-                {/* Remote Control & Active Sessions */}
-                <div className="p-4 rounded-2xl bg-[#262626] border border-[#333333] space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="text-sm font-medium text-[#ececec]">Contrôle à distance (Remote Control)</h3>
-                      <p className="text-xs text-[#a1a1aa]">
-                        Accédez à cette exacte interface depuis votre smartphone ou un autre navigateur sur le réseau local.
-                      </p>
-                    </div>
-                    <button
-                      onClick={copyLanUrl}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#191919] border border-[#333333] text-xs text-[#ececec]"
-                    >
-                      {copiedUrl ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-[#D97757]" />}
-                      <span>Copier URL Mobile</span>
-                    </button>
-                  </div>
-
-                  <div className="p-2.5 rounded-xl bg-[#141414] border border-[#2d2d2d] font-mono-code text-[11px] text-[#a1a1aa] break-all">
-                    {lanUrl}
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={async () => {
-                        const res = await api.toggleTunnel(tunnelUrl ? 'stop' : 'start', 'cloudflare');
-                        setTunnelUrl(res.tunnelUrl || '');
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-[#D97757] hover:bg-[#c56647] text-xs text-white font-medium"
-                    >
-                      {tunnelUrl ? 'Arrêter Tunnel Cloudflare' : 'Activer Tunnel Cloudflare (1 clic)'}
-                    </button>
-                    {tunnelUrl && (
-                      <span className="text-xs font-mono-code text-emerald-400">{tunnelUrl}</span>
-                    )}
-                  </div>
-
-                  <div className="pt-2 border-t border-[#303030]">
-                    <div className="text-xs font-medium text-[#ececec] mb-2">
-                      Connexions et sessions actives ({sessions.length})
-                    </div>
-                    <div className="space-y-2">
-                      {sessions.map((s) => (
-                        <div
-                          key={s.id}
-                          className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#191919] border border-[#2d2d2d]"
-                        >
-                          <div className="flex items-center gap-2.5">
-                            {s.device_type === 'mobile' ? (
-                              <Smartphone className="w-4 h-4 text-[#D97757]" />
-                            ) : s.device_type === 'desktop' ? (
-                              <Monitor className="w-4 h-4 text-emerald-400" />
-                            ) : (
-                              <Globe className="w-4 h-4 text-sky-400" />
-                            )}
-                            <div>
-                              <div className="text-xs font-medium text-[#ececec]">{s.device_name}</div>
-                              <div className="text-[10px] text-[#71717a]">{s.ip_address}</div>
-                            </div>
-                          </div>
-                          <button
-                            onClick={async () => {
-                              const res = await api.revokeSession(s.id);
-                              onUpdateSessions(res.sessions);
-                            }}
-                            className="flex items-center gap-1 text-xs text-red-400 hover:text-red-300"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" /> Révoquer
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Appareils connectés et contrôle à distance : onglet « Contrôle à distance ».
+                </p>
               </div>
+            )}
+
+            {activeTab === 'remote' && (
+              <RemoteControlPanel
+                remoteInfo={remoteInfo}
+                onRemoteInfo={onUpdateRemoteInfo}
+                devices={devices}
+                onDevices={onUpdateDevices}
+              />
             )}
 
             {/* BILLING / API PROVIDERS TAB */}
@@ -284,7 +218,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           type="checkbox"
                           checked={p.enabled}
                           onChange={async (e) => {
-                            const res = await api.saveProvider({ ...p, enabled: e.target.checked });
+                            const res = await api.saveProvider({ ...p, api_key: undefined, enabled: e.target.checked });
                             onUpdateProviders(res.providers);
                           }}
                           className="accent-[#D97757]"
@@ -296,22 +230,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <input
                         defaultValue={p.base_url}
                         onBlur={async (e) => {
-                          const res = await api.saveProvider({ ...p, base_url: e.target.value });
+                          const res = await api.saveProvider({ ...p, api_key: undefined, base_url: e.target.value });
                           onUpdateProviders(res.providers);
                         }}
                         placeholder="Base URL"
                         className="px-3 py-1.5 rounded-lg bg-[#191919] border border-[#333333] text-xs font-mono-code text-[#ececec]"
                       />
-                      <input
-                        type="password"
-                        defaultValue={p.api_key}
-                        onBlur={async (e) => {
-                          const res = await api.saveProvider({ ...p, api_key: e.target.value });
-                          onUpdateProviders(res.providers);
-                        }}
-                        placeholder="Clé API (laisser vide pour local)"
-                        className="px-3 py-1.5 rounded-lg bg-[#191919] border border-[#333333] text-xs font-mono-code text-[#ececec]"
-                      />
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="password"
+                          autoComplete="off"
+                          aria-label={`Clé API ${p.name}`}
+                          value={keyDrafts[p.id] ?? ''}
+                          onChange={(e) => setKeyDrafts({ ...keyDrafts, [p.id]: e.target.value })}
+                          onBlur={async () => {
+                            const draft = keyDrafts[p.id];
+                            if (!draft) return;
+                            const res = await api.saveProvider({ ...p, api_key: draft });
+                            setKeyDrafts({ ...keyDrafts, [p.id]: '' });
+                            onUpdateProviders(res.providers);
+                          }}
+                          placeholder={p.has_key ? `Clé enregistrée (${p.api_key_masked}) — saisir pour remplacer` : 'Clé API (vide pour un modèle local)'}
+                          className="flex-1 min-w-0 px-3 py-1.5 rounded-lg bg-[#191919] border border-[#333333] text-xs font-mono-code text-[#ececec]"
+                        />
+                        {p.has_key && (
+                          <button
+                            onClick={async () => {
+                              const res = await api.saveProvider({ ...p, api_key: '' });
+                              onUpdateProviders(res.providers);
+                            }}
+                            className="text-[11px] text-red-400 hover:text-red-300 shrink-0"
+                            aria-label={`Supprimer la clé API ${p.name}`}
+                          >
+                            Supprimer
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 ))}

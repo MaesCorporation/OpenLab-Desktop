@@ -1,73 +1,278 @@
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  dialog,
+  utilityProcess,
+  safeStorage,
+  shell,
+} = require('electron');
 const path = require('path');
-const { spawn } = require('child_process');
+const fs = require('fs');
+const crypto = require('crypto');
+
+const isDev = !app.isPackaged;
+
+// Isolated profile for tests and development (never touches the user's real data).
+if (process.env.OPENLAB_USER_DATA_DIR) {
+  app.setPath('userData', path.resolve(process.env.OPENLAB_USER_DATA_DIR));
+}
+const DEV_URL = 'http://localhost:5173';
+const PREFERRED_PORT = 3847;
+
+/** Random secret shared only with our own window (via IPC) and the backend (via its message port). */
+const appSecret = crypto.randomBytes(32).toString('base64url');
 
 let mainWindow = null;
-let backendProc = null;
+let backend = null;
+let backendPort = null;
+let quitting = false;
 
-function startBackend() {
-  if (backendProc) return;
-  const serverEntry = path.join(__dirname, '../server/index.mjs');
-  const dataDir = path.join(app.getPath('userData'), 'claude-local-data');
-  backendProc = spawn(process.execPath.includes('electron') ? 'node' : process.execPath, [serverEntry], {
-    env: { ...process.env, CLAUDE_DATA_DIR: dataDir, CLAUDE_PORT: '3847' },
-    stdio: 'inherit',
-  });
-  backendProc.on('error', (err) => {
-    console.error('[Electron] Failed to start backend server:', err);
+function getDataDir() {
+  // Renamed to `openlab` (with migration of older folders) in the packaging phase.
+  return path.join(app.getPath('userData'), 'claude-local-data');
+}
+
+/**
+ * Returns the 32-byte key that encrypts provider API keys in SQLite.
+ * The key itself is protected by the OS through safeStorage (DPAPI, Keychain,
+ * libsecret/kwallet). Without OS encryption it is stored in clear next to the
+ * database and the UI warns the user (`keyStorage: 'weak'`).
+ */
+async function loadDataKey(dataDir) {
+  fs.mkdirSync(dataDir, { recursive: true });
+  const sealed = path.join(dataDir, 'keystore.bin');
+  const plain = path.join(dataDir, 'keystore.plain');
+
+  if (await safeStorage.isAsyncEncryptionAvailable()) {
+    let protection = 'os';
+    if (process.platform === 'linux') {
+      const backendName = safeStorage.getSelectedStorageBackend();
+      if (backendName === 'basic_text' || backendName === 'unknown') protection = 'weak';
+    }
+    if (fs.existsSync(sealed)) {
+      try {
+        const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(fs.readFileSync(sealed));
+        if (shouldReEncrypt) fs.writeFileSync(sealed, await safeStorage.encryptStringAsync(result), { mode: 0o600 });
+        return { hex: result, protection };
+      } catch (err) {
+        // The OS keychain changed (new user profile, reinstall). Keep the unreadable file
+        // for diagnosis; stored API keys will have to be entered again.
+        console.error('[OpenLab] Clé de chiffrement illisible, une nouvelle clé est créée :', err.message);
+        fs.renameSync(sealed, `${sealed}.unreadable-${Date.now()}`);
+      }
+    }
+    if (fs.existsSync(plain)) {
+      // Upgrade a key created while OS encryption was unavailable.
+      const hex = fs.readFileSync(plain, 'utf-8').trim();
+      fs.writeFileSync(sealed, await safeStorage.encryptStringAsync(hex), { mode: 0o600 });
+      fs.rmSync(plain, { force: true });
+      return { hex, protection };
+    }
+    const hex = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(sealed, await safeStorage.encryptStringAsync(hex), { mode: 0o600 });
+    return { hex, protection };
+  }
+
+  let hex;
+  if (fs.existsSync(plain)) {
+    hex = fs.readFileSync(plain, 'utf-8').trim();
+  } else {
+    hex = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(plain, hex, { mode: 0o600 });
+  }
+  return { hex, protection: 'weak' };
+}
+
+/** Starts the backend inside Electron's own runtime: no system Node.js required. */
+async function startBackend() {
+  const dataDir = getDataDir();
+  const { hex, protection } = await loadDataKey(dataDir);
+  return new Promise((resolve, reject) => {
+
+    backend = utilityProcess.fork(path.join(__dirname, '../server/main.mjs'), [], {
+      serviceName: 'OpenLab Backend',
+      stdio: 'inherit',
+    });
+
+    let settled = false;
+    backend.on('message', (msg) => {
+      if (!msg || settled) return;
+      if (msg.type === 'ready') {
+        settled = true;
+        resolve(msg.port);
+      } else if (msg.type === 'error') {
+        settled = true;
+        reject(new Error(msg.error));
+      }
+    });
+
+    backend.on('exit', (code) => {
+      backend = null;
+      if (!settled) {
+        settled = true;
+        reject(new Error(`Le backend s'est arrêté au démarrage (code ${code}).`));
+        return;
+      }
+      if (!quitting) {
+        dialog.showErrorBox('OpenLab', `Le moteur local s'est arrêté de façon inattendue (code ${code}). OpenLab va se fermer.`);
+        app.quit();
+      }
+    });
+
+    backend.postMessage({
+      type: 'init',
+      options: {
+        port: PREFERRED_PORT,
+        // In dev the Vite proxy targets a fixed port; packaged builds fall back to any free port.
+        allowPortFallback: !isDev,
+        dataDir,
+        appSecret,
+        dataKeyHex: hex,
+        keyProtection: protection,
+        allowedDevOrigins: isDev ? [DEV_URL] : [],
+      },
+    });
   });
 }
 
+function appOrigin() {
+  return isDev ? DEV_URL : `http://127.0.0.1:${backendPort}`;
+}
+
+function isAppUrl(rawUrl) {
+  try {
+    return new URL(rawUrl).origin === new URL(appOrigin()).origin;
+  } catch {
+    return false;
+  }
+}
+
+/** Only accept IPC from our main window's top frame, loaded from our own origin. */
+function isTrustedSender(event) {
+  return Boolean(
+    mainWindow &&
+      event.sender === mainWindow.webContents &&
+      event.senderFrame &&
+      event.senderFrame === mainWindow.webContents.mainFrame &&
+      isAppUrl(event.senderFrame.url)
+  );
+}
+
 function createWindow() {
+  const isMac = process.platform === 'darwin';
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 900,
     minWidth: 960,
     minHeight: 640,
-    frame: false,
-    backgroundColor: '#191919',
+    frame: isMac,
+    titleBarStyle: isMac ? 'hiddenInset' : undefined,
+    backgroundColor: '#171717',
     title: 'OpenLab',
+    show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      webSecurity: false,
+      sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      spellcheck: false,
     },
   });
 
-  const isDev = !app.isPackaged;
-  if (isDev) {
-    mainWindow.loadURL('http://localhost:5173');
-  } else {
-    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
-  }
+  mainWindow.once('ready-to-show', () => mainWindow?.show());
+
+  // Never navigate away from the app; external https links open in the system browser.
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (!isAppUrl(url)) event.preventDefault();
+  });
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    try {
+      if (new URL(url).protocol === 'https:') shell.openExternal(url);
+    } catch {
+      // ignore malformed URLs
+    }
+    return { action: 'deny' };
+  });
+  mainWindow.webContents.on('will-attach-webview', (event) => event.preventDefault());
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+
+  mainWindow.loadURL(isDev ? DEV_URL : `http://127.0.0.1:${backendPort}/`);
 }
 
-app.whenReady().then(() => {
-  startBackend();
-  createWindow();
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+app.on('web-contents-created', (_event, contents) => {
+  contents.on('will-navigate', (event, url) => {
+    if (!isAppUrl(url)) event.preventDefault();
   });
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+});
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+
+  app.whenReady().then(async () => {
+    try {
+      backendPort = await startBackend();
+    } catch (err) {
+      dialog.showErrorBox('OpenLab', `Impossible de démarrer le moteur local : ${err.message}`);
+      app.quit();
+      return;
+    }
+    createWindow();
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0 && backendPort) createWindow();
+    });
+  });
+}
+
+app.on('before-quit', () => {
+  quitting = true;
+  if (backend) {
+    try {
+      backend.postMessage({ type: 'shutdown' });
+    } catch {
+      // ignore
+    }
+    const proc = backend;
+    setTimeout(() => proc?.kill(), 1500);
+  }
 });
 
 app.on('window-all-closed', () => {
-  if (backendProc) backendProc.kill();
   if (process.platform !== 'darwin') app.quit();
 });
 
-ipcMain.on('window:minimize', () => mainWindow?.minimize());
-ipcMain.on('window:maximize', () => {
-  if (!mainWindow) return;
+// --- IPC (every handler checks its sender) ---
+ipcMain.on('openlab:get-app-secret', (event) => {
+  event.returnValue = isTrustedSender(event) ? appSecret : '';
+});
+ipcMain.on('window:minimize', (event) => {
+  if (isTrustedSender(event)) mainWindow?.minimize();
+});
+ipcMain.on('window:maximize', (event) => {
+  if (!isTrustedSender(event) || !mainWindow) return;
   if (mainWindow.isMaximized()) mainWindow.unmaximize();
   else mainWindow.maximize();
 });
-ipcMain.on('window:close', () => mainWindow?.close());
-ipcMain.handle('window:isMaximized', () => mainWindow?.isMaximized() ?? false);
-
-ipcMain.handle('dialog:selectFolder', async () => {
-  const res = await dialog.showOpenDialog(mainWindow, {
-    properties: ['openDirectory'],
-  });
+ipcMain.on('window:close', (event) => {
+  if (isTrustedSender(event)) mainWindow?.close();
+});
+ipcMain.handle('window:isMaximized', (event) => (isTrustedSender(event) ? mainWindow?.isMaximized() ?? false : false));
+ipcMain.handle('dialog:selectFolder', async (event) => {
+  if (!isTrustedSender(event)) return null;
+  const res = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] });
   return res.canceled ? null : res.filePaths[0];
 });

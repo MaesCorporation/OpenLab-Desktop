@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from './services/api';
+import { api, AuthError, clearDeviceToken, getCredentials, hasCredentials } from './services/api';
 import type {
   AIModel,
   AppMode,
@@ -14,9 +14,11 @@ import type {
   NavView,
   Project,
   ProviderConfig,
+  RemoteInfo,
   ScheduledTask,
-  SessionInfo,
+  DeviceInfo,
   Skill,
+  ToolApproval,
   ToolCallRecord,
 } from './types';
 import { Sidebar } from './components/Sidebar';
@@ -32,6 +34,10 @@ import { DesignView } from './components/DesignView';
 import { PluginsView } from './components/PluginsView';
 import { SearchModal } from './components/SearchModal';
 import { SettingsModal } from './components/SettingsModal';
+import { PairingScreen } from './components/PairingScreen';
+import { ToolApprovals } from './components/ToolApprovals';
+
+const EMPTY_REMOTE: RemoteInfo = { enabled: false, ips: [], port: 0, listening: [], tunnelUrl: '', keyStorage: 'os' };
 
 export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -51,9 +57,14 @@ export function App() {
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [skills, setSkills] = useState<Skill[]>([]);
   const [tasks, setTasks] = useState<ScheduledTask[]>([]);
-  const [sessions, setSessions] = useState<SessionInfo[]>([]);
+  const [devices, setDevices] = useState<DeviceInfo[]>([]);
   const [usage, setUsage] = useState<any>(null);
-  const [remoteInfo, setRemoteInfo] = useState({ ips: ['127.0.0.1'], port: 3847, token: '', tunnelUrl: '' });
+  const [remoteInfo, setRemoteInfo] = useState<RemoteInfo>(EMPTY_REMOTE);
+  const [approvals, setApprovals] = useState<ToolApproval[]>([]);
+  // Browsers/phones without a device token must pair first. The desktop window always has its secret.
+  const [needsPairing, setNeedsPairing] = useState(() => !hasCredentials());
+  const [pairingNotice, setPairingNotice] = useState('');
+  const [authVersion, setAuthVersion] = useState(0);
   const [pendingDiffs, setPendingDiffs] = useState<CodeDiffProposal[]>([]);
 
   const [selectedModel, setSelectedModel] = useState('ollama:llama3.2');
@@ -87,9 +98,10 @@ export function App() {
       setConnectors(data.connectors || []);
       setSkills(data.skills || []);
       setTasks(data.tasks || []);
-      setSessions(data.sessions || []);
+      setDevices(data.devices || []);
       setUsage(data.usage);
-      setRemoteInfo(data.remoteInfo || { ips: ['127.0.0.1'], port: 3847, token: '', tunnelUrl: '' });
+      setRemoteInfo(data.remoteInfo || EMPTY_REMOTE);
+      setApprovals(data.pendingApprovals || []);
       if (data.settings?.assistant?.defaultModel) {
         setSelectedModel(data.settings.assistant.defaultModel);
       }
@@ -97,6 +109,14 @@ export function App() {
         setReasoningEffort(data.settings.assistant.reasoningEffort);
       }
     } catch (e) {
+      if (e instanceof AuthError) {
+        if (getCredentials().kind === 'device') {
+          clearDeviceToken();
+          setPairingNotice('Cet appareil n’est plus autorisé (révoqué, ou contrôle à distance désactivé). Appairez-le à nouveau.');
+        }
+        setNeedsPairing(true);
+        return;
+      }
       console.error('Bootstrap failed:', e);
     }
   }, []);
@@ -116,29 +136,60 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (needsPairing) return;
     loadBootstrap();
     loadModels();
-  }, [loadBootstrap, loadModels]);
+  }, [loadBootstrap, loadModels, needsPairing, authVersion]);
 
-  // WebSocket Real-time Sync
+  // WebSocket Real-time Sync (authenticated like the REST API), with reconnection.
   useEffect(() => {
-    const ws = api.connectWebSocket((msg) => {
+    if (needsPairing) return;
+    let ws: WebSocket | null = null;
+    let stopped = false;
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    const onMessage = (msg: any) => {
       if (msg.type === 'conversations_updated') {
-        api.listConversations().then((r) => setConversations(r.conversations));
+        api.listConversations().then((r) => setConversations(r.conversations)).catch(() => {});
       } else if (msg.type === 'mcp_updated') {
         setMcpServers(msg.servers);
-      } else if (msg.type === 'sessions_updated') {
-        setSessions(msg.sessions);
+      } else if (msg.type === 'devices_updated') {
+        setDevices(msg.devices || []);
+      } else if (msg.type === 'remote_updated') {
+        if (msg.remoteInfo) setRemoteInfo(msg.remoteInfo);
+      } else if (msg.type === 'tool_approval_required') {
+        setApprovals((prev) => (prev.some((a) => a.id === msg.approval.id) ? prev : [...prev, msg.approval]));
+      } else if (msg.type === 'tool_approval_resolved') {
+        setApprovals((prev) => prev.filter((a) => a.id !== msg.id));
+      } else if (msg.type === 'session_revoked') {
+        if (getCredentials().kind === 'device') {
+          clearDeviceToken();
+          setPairingNotice('Cet appareil a été déconnecté depuis l’ordinateur.');
+          setNeedsPairing(true);
+        }
       } else if (msg.type === 'code_diff_proposed') {
         setPendingDiffs((prev) => [...prev, msg.proposal]);
       } else if (msg.type === 'code_diff_resolved') {
         setPendingDiffs((prev) => prev.map((d) => (d.id === msg.id ? { ...d, status: msg.status } : d)));
       }
-    });
-    ws.onopen = () => setWsConnected(true);
-    ws.onclose = () => setWsConnected(false);
-    return () => ws.close();
-  }, []);
+    };
+    const connect = () => {
+      ws = api.connectWebSocket(onMessage);
+      ws.onopen = () => {
+        setWsConnected(true);
+        api.listApprovals().then((r) => setApprovals(r.approvals || [])).catch(() => {});
+      };
+      ws.onclose = () => {
+        setWsConnected(false);
+        if (!stopped) retry = setTimeout(connect, 3000);
+      };
+    };
+    connect();
+    return () => {
+      stopped = true;
+      if (retry) clearTimeout(retry);
+      ws?.close();
+    };
+  }, [needsPairing, authVersion]);
 
   // Ctrl+K shortcut for search
   useEffect(() => {
@@ -270,6 +321,19 @@ export function App() {
 
   const activeConv = conversations.find((c) => c.id === activeConvId);
 
+  if (needsPairing) {
+    return (
+      <PairingScreen
+        notice={pairingNotice}
+        onPaired={() => {
+          setPairingNotice('');
+          setNeedsPairing(false);
+          setAuthVersion((v) => v + 1);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="h-screen w-screen flex bg-[#191919] text-[#ececec] overflow-hidden">
       {/* Left Collapsible Sidebar */}
@@ -325,6 +389,7 @@ export function App() {
           onChangeMode={setMode}
           activeTitle={activeView === 'chat' ? activeConv?.title : undefined}
           isConnected={wsConnected}
+          remoteActive={remoteInfo.enabled}
           onOpenSettings={(tab = 'account') => setSettingsModal({ open: true, tab })}
         />
 
@@ -441,6 +506,8 @@ export function App() {
         </div>
       </div>
 
+      <ToolApprovals approvals={approvals} onResolved={(id) => setApprovals((prev) => prev.filter((a) => a.id !== id))} />
+
       {/* Instant Search Modal */}
       <SearchModal
         open={searchOpen}
@@ -461,10 +528,11 @@ export function App() {
             setProviders(p);
             loadModels();
           }}
-          sessions={sessions}
-          onUpdateSessions={setSessions}
+          devices={devices}
+          onUpdateDevices={setDevices}
           usage={usage}
           remoteInfo={remoteInfo}
+          onUpdateRemoteInfo={setRemoteInfo}
           onOpenPluginsView={() => setActiveView('plugins')}
         />
       )}

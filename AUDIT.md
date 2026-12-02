@@ -99,3 +99,49 @@ Aucun n'impose de changer l'ordre des phases, mais trois ajustements comptent :
 
 - Aucune clé ni aucun jeton dans le dépôt (recherche `sk-…`, `AKIA…`, `ghp_…`, `AIza…`). Pas d'historique Git à purger.
 - Une base de l'ancienne version existe dans `~/.claude-desktop-local/` sur cette machine. Elle sera migrée, jamais supprimée.
+
+---
+
+## Vérification — phase 2 (sécurité)
+
+Date : 2026-12-02. Chaque ligne est couverte par un test automatisé de `tests/security/` (`npm run test:security`, 71 tests) qui échoue si la protection régresse. Contrôle de mutation : en désactivant volontairement la vérification d'`Origin` et le confinement du connecteur fichiers, 3 tests échouent, puis 71/71 passent une fois le code restauré.
+
+| # | Attaque rejouée | Avant (audit) | Après | Test |
+|---|---|---|---|---|
+| S0 | `POST /api/mcp` puis `/start` depuis `Origin: https://evil.example`, sans identifiant | 200 + `ACAO: *`, **commande exécutée** | 401, aucun en-tête CORS, aucun serveur créé, aucun fichier PoC | `api-hardening › blocks the drive-by MCP spawn` |
+| S0 | Preflight `OPTIONS` cross-origin | 200 + `ACAO: *` | 204 sans aucun `Access-Control-*` | `answers preflights without any Access-Control-Allow-*` |
+| S0 | Requête avec le bon secret mais `Origin` étrangère (CSRF) | — | 403 | `rejects a foreign Origin even with a valid secret` |
+| S0 | DNS rebinding (`Host: evil.example`) | accepté | 403 | `rejects an unknown Host header` |
+| S1 | `GET /api/bootstrap` depuis 127.0.0.1 sans jeton (cas du tunnel) | 200 | 401 | `rejects an API call from 127.0.0.1 without credentials` |
+| S2 | Adresse d'écoute avec le remote désactivé | `0.0.0.0` | `127.0.0.1` seulement ; écoute LAN ajoutée/retirée à l'activation | `listens on loopback only…`, `turning remote control off…` |
+| S3 | WebSocket sans jeton | ouverte | 401 ; cross-site avec secret : 403 | `refuses a WebSocket without credentials`, `refuses a cross-site WebSocket` |
+| S4 | Clés et jeton dans `/api/bootstrap` | en clair | `api_key: ''`, masque `sk-o…abcd`, `has_key` ; plus de jeton remote | `masks provider keys…` |
+| S5 | Révocation | factice (jeton partagé) | jeton par appareil (haché, usage unique du code, 5 essais max, limite par IP) ; révocation immédiate en HTTP **et** sur un WebSocket déjà ouvert ; désactiver le remote invalide tous les appareils | `pairs a device, restricts it, and revokes it immediately`, `invalidates a pairing code after 5 wrong attempts`, `pairing endpoint is rate-limited per IP` |
+| S6 | Shell actif par défaut | actif | désactivé (base neuve **et** migration des bases existantes) | `fresh database…`, `migrates a pre-migration database…` |
+| S7 | Mode d'exécution ignoré | jamais appliqué | Auto / Demander / Plan appliqués dans le routeur ; tâches planifiées : refus des outils qui demandent une approbation | `S7 — execution policy` (6 tests) |
+| S8 | Lecture hors des dossiers autorisés | tout `~`, `allowedPaths` jamais vérifié | aucun dossier par défaut ; chemin réel vérifié (jonctions/symlinks, `..`, préfixe voisin) | `filesystem connector reads nothing until…`, `follows symlinks/junctions…` |
+| S9 | `webSecurity: false` | oui | `webSecurity: true`, `sandbox: true`, navigation et popups bloquées, IPC vérifiant l'expéditeur | vérifié manuellement (Electron dev) — test e2e prévu en phase 3 |
+| S10 | Clés en clair dans SQLite | oui | `enc:v1:` (AES-256-GCM) ; clé protégée par `safeStorage` (API asynchrone, `keyStorage: os` vérifié sous Windows) | `masks provider keys… and encrypts them at rest`, `Crypto helpers` |
+| S11 | Traversée de répertoire (8 variantes encodées, `dist/` et `vendor/`) | non exploitable | non exploitable + décodage/normalisation explicites | `S11 — static file serving` (8 tests) |
+| S12 | Artéfact (origine opaque `null`) qui appelle l'API | possible (CORS `*` + exemption localhost) | 403 | `S12 — a sandboxed artifact…` |
+| S13 | `/api/code/file?path=C:\Windows\win.ini` | contenu renvoyé | 403 | `refuses to read a file outside the workspace` |
+| S14 | `/api/code/tree?folder=~` | listé | 403 | `refuses to list a folder outside the workspace` |
+| S15 | Préfixe voisin `C:\proj-evil` | accepté | refusé | `does not confuse a sibling prefix…` |
+| S16 | Connecteur HTTP vers `127.0.0.1:3847`, métadonnées cloud, `0x7f000001`, `file://` | possible | refusé (DNS résolu, IP privées/loopback/link-local bloquées, redirections non suivies) | `S16 — SSRF guard` (23 tests), `HTTP connector refuses to call the local API` |
+| S17 | Script de skill sans approbation | exécuté | classé « effet de bord », donc soumis à la politique | `classifies tools by side effect` |
+| S18 | Diffs de code diffusés à tout le LAN | oui | WebSocket authentifié | voir S3 |
+
+### Parcours normal vérifié dans la vraie app (Electron dev, profil isolé `OPENLAB_USER_DATA_DIR`)
+
+- Le backend tourne dans le `utilityProcess` d'Electron (aucun Node système nécessaire) et écoute sur `127.0.0.1:3847`.
+- La fenêtre obtient son secret par le preload : `GET /api/bootstrap` renvoie 200. Le même `fetch` sans secret depuis la page renvoie 401.
+- Message envoyé depuis l'interface vers un modèle compatible OpenAI (serveur de test `tests/e2e/mock-openai.mjs`) : réponse en streaming, artéfact HTML créé et affiché dans une iframe `sandbox="allow-scripts"`.
+- Appel d'outil à effet de bord (HTTP POST) : la carte d'approbation affiche la requête exacte. Après « Refuser », rien n'est exécuté et le modèle reçoit le refus.
+- Au redémarrage, les données sont relues et la clé est déchiffrée via `safeStorage` (`keyStorage: os`). Aucun avertissement de dépréciation.
+
+### Ce qui n'est pas encore vérifié
+
+- **Binaire packagé** : pas encore testé (phase 3 : `server/` absent du build, D1).
+- Pas encore de test e2e automatisé sur Electron (Playwright), ni de CSP sur le renderer : prévu avec le durcissement Electron de la phase 3 (fuses, CSP, iframe d'artéfacts servie avec sa propre CSP).
+- DNS rebinding contre le connecteur HTTP : la résolution est contrôlée avant la requête, mais l'adresse n'est pas épinglée pendant la connexion (fenêtre TOCTOU). À traiter dans la campagne offensive.
+- Les jetons d'appareil n'expirent pas encore (ils sont seulement révocables). Expiration prévue dans `SECURITY_MODEL.md`.

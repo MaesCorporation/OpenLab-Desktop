@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { Connector, MCPServer, Skill } from '../types';
 import { api } from '../services/api';
+import { ConnectorConfig } from './ConnectorConfig';
 
 interface PluginsViewProps {
   mcpServers: MCPServer[];
@@ -290,6 +291,8 @@ export const PluginsView: React.FC<PluginsViewProps> = ({
                   <div className="text-[11px] text-[#D97757] mt-0.5">{c.category}</div>
                   <p className="text-xs text-[#a1a1aa] mt-2">{c.description}</p>
                 </div>
+
+                <ConnectorConfig connector={c} onUpdate={onUpdateConnectors} />
 
                 <div className="flex items-center justify-between pt-2 border-t border-[#303030]">
                   <button

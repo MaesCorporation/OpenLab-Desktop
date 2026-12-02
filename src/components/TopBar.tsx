@@ -23,6 +23,7 @@ interface TopBarProps {
   onChangeMode: (m: AppMode) => void;
   activeTitle?: string;
   isConnected?: boolean;
+  remoteActive?: boolean;
   onOpenSettings: (tab?: string) => void;
 }
 
@@ -37,8 +38,12 @@ export const TopBar: React.FC<TopBarProps> = ({
   onChangeMode,
   activeTitle,
   isConnected = true,
+  remoteActive = false,
+  onOpenSettings,
 }) => {
-  const isElectron = typeof window !== 'undefined' && Boolean((window as any).electronAPI);
+  const bridge = typeof window !== 'undefined' ? (window as any).electronAPI : null;
+  // macOS uses the native traffic lights (titleBarStyle: hiddenInset).
+  const isElectron = Boolean(bridge) && bridge.platform !== 'darwin';
 
   return (
     <header className="h-11 shrink-0 flex items-center justify-between px-3 border-b border-[#252525] bg-[#191919] select-none drag-region">
@@ -77,6 +82,15 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       {/* Right Mode Switcher + Window Controls */}
       <div className="flex items-center gap-2 no-drag">
+        {remoteActive && (
+          <button
+            onClick={() => onOpenSettings('remote')}
+            className="flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium text-amber-300 border border-amber-500/40 bg-amber-500/10"
+            title="Le contrôle à distance est actif : des appareils appairés peuvent accéder à OpenLab"
+          >
+            Accès distant actif
+          </button>
+        )}
         <div
           className="flex items-center gap-1 text-[11px] text-[#71717a] mr-1"
           title={isConnected ? 'Serveur local & WebSocket synchronisés' : 'Hors ligne'}
