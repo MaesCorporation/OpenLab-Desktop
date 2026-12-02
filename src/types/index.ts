@@ -6,7 +6,10 @@ export interface ProviderConfig {
   name: string;
   type: string;
   base_url: string;
-  api_key: string;
+  /** Always empty when read from the backend; set only to send a new key. */
+  api_key?: string;
+  api_key_masked?: string;
+  has_key?: boolean;
   enabled: boolean;
 }
 
@@ -172,14 +175,35 @@ export interface ScheduledTask {
   created_at: string;
 }
 
-export interface SessionInfo {
+/** A paired remote-control device (phone, other browser). */
+export interface DeviceInfo {
   id: string;
-  device_name: string;
-  device_type: 'desktop' | 'mobile' | 'browser';
+  name: string;
+  device_type: 'mobile' | 'browser';
   ip_address: string;
   user_agent: string;
-  active: number;
+  created_at: string;
   last_seen_at: string;
+}
+
+export interface RemoteInfo {
+  enabled: boolean;
+  ips: string[];
+  port: number;
+  listening: string[];
+  tunnelUrl: string;
+  /** How provider API keys are protected at rest. */
+  keyStorage: 'os' | 'weak' | 'file';
+}
+
+export interface ToolApproval {
+  id: string;
+  conversationId?: string;
+  tool: string;
+  args: Record<string, unknown>;
+  toolClass: 'read' | 'write' | 'gated';
+  executionMode: 'Auto' | 'Demander' | 'Plan';
+  createdAt: string;
 }
 
 export interface CodeDiffProposal {
@@ -242,11 +266,9 @@ export interface AppSettings {
   };
   remote: {
     enabled: boolean;
-    port: number;
-    token: string;
-    tunnelProvider: 'none' | 'cloudflare' | 'tailscale';
-    tunnelUrl: string;
+    tunnelProvider?: 'none' | 'cloudflare';
   };
+  toolPermissions?: Record<string, 'always' | 'ask' | 'deny'>;
   codeWorkspace: {
     activeFolder: string;
     autoApproveReads: boolean;

@@ -1,49 +1,122 @@
-// Unified REST + WebSocket Client (works seamlessly in Electron, Local Web, Mobile LAN & Tunnel)
+// REST + WebSocket client. The UI is always served from the backend's own origin
+// (packaged app, remote web UI) or through the Vite dev proxy, so every call is
+// same-origin and relative.
+//
+// Credentials, in order of preference:
+//   1. Desktop window: per-launch secret obtained from the preload bridge.
+//   2. Standalone dev server: secret passed once in the URL fragment (#app=…).
+//   3. Paired device (phone, other browser): personal token from pairing.
 
-function getBaseUrl(): string {
-  if (typeof window === 'undefined') return 'http://127.0.0.1:3847';
-  const { protocol, hostname, port } = window.location;
-  // In Vite dev mode (5173), point to local backend 3847
-  if (port === '5173') {
-    return `${protocol}//${hostname}:3847`;
+const DEVICE_TOKEN_KEY = 'openlab_device_token';
+const DEV_SECRET_KEY = 'openlab_dev_app_secret';
+
+export class AuthError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AuthError';
   }
+}
+
+type Credentials = { kind: 'app'; secret: string } | { kind: 'device'; token: string } | { kind: 'none' };
+
+let cachedAppSecret: string | null = null;
+
+function safeStorageGet(store: Storage | undefined, key: string): string {
+  try {
+    return store?.getItem(key) || '';
+  } catch {
+    return '';
+  }
+}
+
+function safeStorageSet(store: Storage | undefined, key: string, value: string | null) {
+  try {
+    if (value === null) store?.removeItem(key);
+    else store?.setItem(key, value);
+  } catch {
+    // storage unavailable (private mode): credentials only live in memory
+  }
+}
+
+export function getCredentials(): Credentials {
+  if (typeof window === 'undefined') return { kind: 'none' };
+  const bridge = (window as any).electronAPI;
+  if (bridge?.getAppSecret) {
+    if (cachedAppSecret === null) cachedAppSecret = bridge.getAppSecret() || '';
+    if (cachedAppSecret) return { kind: 'app', secret: cachedAppSecret };
+  }
+  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  const fromHash = hash.get('app');
+  if (fromHash) {
+    safeStorageSet(window.sessionStorage, DEV_SECRET_KEY, fromHash);
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+  }
+  const devSecret = safeStorageGet(window.sessionStorage, DEV_SECRET_KEY);
+  if (devSecret) return { kind: 'app', secret: devSecret };
+  const token = safeStorageGet(window.localStorage, DEVICE_TOKEN_KEY);
+  if (token) return { kind: 'device', token };
+  return { kind: 'none' };
+}
+
+export function hasCredentials(): boolean {
+  return getCredentials().kind !== 'none';
+}
+
+export function clearDeviceToken() {
+  safeStorageSet(window.localStorage, DEVICE_TOKEN_KEY, null);
+}
+
+function authHeaders(): Record<string, string> {
+  const c = getCredentials();
+  if (c.kind === 'app') return { 'X-OpenLab-App': c.secret };
+  if (c.kind === 'device') return { Authorization: `Bearer ${c.token}` };
+  return {};
+}
+
+function authQuery(): string {
+  const c = getCredentials();
+  if (c.kind === 'app') return `?auth=${encodeURIComponent(c.secret)}`;
+  if (c.kind === 'device') return `?auth=${encodeURIComponent(c.token)}`;
   return '';
 }
 
-function getRemoteToken(): string {
-  if (typeof window === 'undefined') return '';
-  const urlToken = new URLSearchParams(window.location.search).get('token');
-  if (urlToken) {
-    localStorage.setItem('claude_remote_token', urlToken);
-    return urlToken;
-  }
-  return localStorage.getItem('claude_remote_token') || '';
-}
-
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = getRemoteToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    ...authHeaders(),
     ...(options.headers as Record<string, string> | undefined),
   };
-  if (token) headers['X-Remote-Token'] = token;
-
-  const res = await fetch(`${getBaseUrl()}${path}`, { ...options, headers });
+  const res = await fetch(path, { ...options, headers });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+    if (res.status === 401) throw new AuthError(err.error || 'Non autorisé');
     throw new Error(err.error || `HTTP ${res.status}`);
   }
   return res.json();
 }
 
 export const api = {
-  getBaseUrl,
+  /** Exchange a 6-digit pairing code for a personal device token (remote devices only). */
+  async pair(code: string, deviceName: string): Promise<void> {
+    const res = await fetch('/api/pair', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, deviceName }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.token) throw new Error(data.error || `HTTP ${res.status}`);
+    safeStorageSet(window.localStorage, DEVICE_TOKEN_KEY, data.token);
+  },
+
   bootstrap: () => request<any>('/api/bootstrap'),
   getModels: () => request<{ models: any[] }>('/api/models'),
   saveSetting: (key: string, value: unknown) =>
-    request('/api/settings/' + key, { method: 'POST', body: JSON.stringify({ value }) }),
-  saveProvider: (provider: any) =>
-    request<{ providers: any[] }>('/api/providers', { method: 'POST', body: JSON.stringify(provider) }),
+    request<{ ok: boolean; remoteInfo?: any }>('/api/settings/' + key, { method: 'POST', body: JSON.stringify({ value }) }),
+  /** `api_key` is only sent when the user typed a new one ('' removes it). */
+  saveProvider: (provider: any) => {
+    const { api_key_masked, has_key, ...rest } = provider;
+    return request<{ providers: any[] }>('/api/providers', { method: 'POST', body: JSON.stringify(rest) });
+  },
 
   listConversations: () => request<{ conversations: any[] }>('/api/conversations'),
   getConversation: (id: string) => request<{ conversation: any }>(`/api/conversations/${id}`),
@@ -51,22 +124,18 @@ export const api = {
     request<{ conversation: any }>('/api/conversations', { method: 'POST', body: JSON.stringify(data) }),
   updateConversation: (id: string, patch: any) =>
     request<{ conversation: any }>(`/api/conversations/${id}`, { method: 'POST', body: JSON.stringify(patch) }),
-  deleteConversation: (id: string) =>
-    request(`/api/conversations/${id}`, { method: 'DELETE' }),
+  deleteConversation: (id: string) => request(`/api/conversations/${id}`, { method: 'DELETE' }),
   searchMessages: (q: string) => request<{ results: any[] }>(`/api/search?q=${encodeURIComponent(q)}`),
 
   listArtifacts: () => request<{ artifacts: any[] }>('/api/artifacts'),
-  saveArtifact: (art: any) =>
-    request<{ artifact: any }>('/api/artifacts', { method: 'POST', body: JSON.stringify(art) }),
+  saveArtifact: (art: any) => request<{ artifact: any }>('/api/artifacts', { method: 'POST', body: JSON.stringify(art) }),
 
   saveProject: (proj: any) =>
     request<{ project: any; projects: any[] }>('/api/projects', { method: 'POST', body: JSON.stringify(proj) }),
-  deleteProject: (id: string) =>
-    request<{ projects: any[] }>(`/api/projects/${id}`, { method: 'DELETE' }),
+  deleteProject: (id: string) => request<{ projects: any[] }>(`/api/projects/${id}`, { method: 'DELETE' }),
   uploadProjectDoc: (projectId: string, doc: any) =>
     request<{ projects: any[] }>(`/api/projects/${projectId}/documents`, { method: 'POST', body: JSON.stringify(doc) }),
-  deleteProjectDoc: (docId: string) =>
-    request<{ projects: any[] }>(`/api/documents/${docId}`, { method: 'DELETE' }),
+  deleteProjectDoc: (docId: string) => request<{ projects: any[] }>(`/api/documents/${docId}`, { method: 'DELETE' }),
 
   saveMCP: (srv: any) => request<{ servers: any[] }>('/api/mcp', { method: 'POST', body: JSON.stringify(srv) }),
   deleteMCP: (id: string) => request<{ servers: any[] }>(`/api/mcp/${id}`, { method: 'DELETE' }),
@@ -89,38 +158,38 @@ export const api = {
   runTaskNow: (id: string) => request<{ ok: boolean; tasks: any[] }>(`/api/tasks/${id}/run`, { method: 'POST' }),
 
   getUsage: () => request<any>('/api/usage'),
-  revokeSession: (id: string) => request<{ sessions: any[] }>(`/api/sessions/${id}/revoke`, { method: 'POST' }),
+
+  // Remote control
+  createPairingCode: () => request<{ code: string; expiresAt: string; urls: string[] }>('/api/remote/pairing', { method: 'POST' }),
+  listDevices: () => request<{ devices: any[] }>('/api/devices'),
+  revokeDevice: (id: string) => request<{ devices: any[] }>(`/api/devices/${id}/revoke`, { method: 'POST' }),
+  revokeAllDevices: () => request<{ devices: any[] }>('/api/devices/revoke-all', { method: 'POST' }),
   toggleTunnel: (action: 'start' | 'stop', provider = 'cloudflare') =>
     request<{ tunnelUrl: string; note?: string }>('/api/remote/tunnel', {
       method: 'POST',
       body: JSON.stringify({ action, provider }),
     }),
 
+  // Tool approvals
+  listApprovals: () => request<{ approvals: any[] }>('/api/tools/approvals'),
+  resolveApproval: (id: string, decision: 'allow' | 'always' | 'deny') =>
+    request<{ ok: boolean }>(`/api/tools/approvals/${id}`, { method: 'POST', body: JSON.stringify({ decision }) }),
+
   getCodeTree: (folder?: string) =>
     request<{ folder: string; tree: any[] }>(`/api/code/tree${folder ? `?folder=${encodeURIComponent(folder)}` : ''}`),
-  readCodeFile: (path: string) =>
-    request<{ path: string; content: string }>(`/api/code/file?path=${encodeURIComponent(path)}`),
+  readCodeFile: (path: string) => request<{ path: string; content: string }>(`/api/code/file?path=${encodeURIComponent(path)}`),
   approveDiff: (id: string) => request(`/api/code/diff/${id}/approve`, { method: 'POST' }),
   rejectDiff: (id: string) => request(`/api/code/diff/${id}/reject`, { method: 'POST' }),
 
-  async streamChat(
-    payload: any,
-    onEvent: (ev: any) => void,
-    signal?: AbortSignal
-  ): Promise<void> {
-    const token = getRemoteToken();
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (token) headers['X-Remote-Token'] = token;
-
-    const res = await fetch(`${getBaseUrl()}/api/chat/send`, {
+  async streamChat(payload: any, onEvent: (ev: any) => void, signal?: AbortSignal): Promise<void> {
+    const res = await fetch('/api/chat/send', {
       method: 'POST',
-      headers,
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(payload),
       signal,
     });
-    if (!res.ok || !res.body) {
-      throw new Error(`Erreur streaming HTTP ${res.status}`);
-    }
+    if (res.status === 401) throw new AuthError('Non autorisé');
+    if (!res.ok || !res.body) throw new Error(`Erreur streaming HTTP ${res.status}`);
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
@@ -136,16 +205,15 @@ export const api = {
         try {
           onEvent(JSON.parse(line.slice(5).trim()));
         } catch {
-          // ignore
+          // ignore malformed event
         }
       }
     }
   },
 
   connectWebSocket(onMessage: (data: any) => void): WebSocket {
-    const base = getBaseUrl() || window.location.origin;
-    const wsUrl = base.replace(/^http/, 'ws') + '/ws';
-    const ws = new WebSocket(wsUrl);
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${proto}//${window.location.host}/ws${authQuery()}`);
     ws.onmessage = (e) => {
       try {
         onMessage(JSON.parse(e.data));

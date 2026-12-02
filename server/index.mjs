@@ -167,6 +167,7 @@ export async function startServer({
   appSecret = '',
   dataKeyHex = '',
   keyProtection = 'file',
+  allowedDevOrigins = [],
 } = {}) {
   const secretBox = dataKeyHex ? SecretBox.fromHex(dataKeyHex, keyProtection) : null;
   const db = new LocalDB(dataDir, secretBox ? { secretBox } : {});
@@ -189,6 +190,31 @@ export async function startServer({
 
   const approvals = new ApprovalBroker({ broadcast });
   const remoteEnabled = () => Boolean(db.getSetting('remote', {})?.enabled);
+
+  // DNS-rebinding / cross-site guard: the Host header must name one of our own
+  // listeners, and a browser Origin (when sent) must be that same origin, or the
+  // Vite dev server in development.
+  const allowedHosts = () => {
+    const hosts = new Set([`127.0.0.1:${boundPort}`, `localhost:${boundPort}`]);
+    if (remoteEnabled()) for (const ipAddr of getLocalIPs()) hosts.add(`${ipAddr}:${boundPort}`);
+    if (activeTunnelUrl) {
+      try {
+        hosts.add(new URL(activeTunnelUrl).host);
+      } catch {
+        // ignore
+      }
+    }
+    return hosts;
+  };
+  const checkOrigin = (req) => {
+    const host = String(req.headers.host || '').toLowerCase();
+    if (!allowedHosts().has(host)) return 'Hôte non autorisé.';
+    const origin = req.headers.origin;
+    if (origin === undefined) return null; // non-browser client or same-origin GET
+    if (origin === `http://${host}` || origin === `https://${host}`) return null;
+    if (allowedDevOrigins.includes(origin)) return null;
+    return 'Origine non autorisée.';
+  };
 
   const mcpManager = new MCPManager(db, () => broadcast({ type: 'mcp_updated', servers: mcpManager.listServers() }));
   const connectors = new ConnectorRegistry(db);
@@ -292,6 +318,9 @@ export async function startServer({
     try {
       // API Routes
       if (pathname.startsWith('/api/')) {
+        const originError = checkOrigin(req);
+        if (originError) return sendJson(res, 403, { error: originError });
+
         // --- Public endpoints (no credentials) ---
         if (pathname === '/api/health' && req.method === 'GET') {
           return sendJson(res, 200, { ok: true, app: 'openlab' });
@@ -832,6 +861,10 @@ export async function startServer({
   const onUpgrade = (req, socket, head) => {
     const urlObj = new URL(req.url, 'http://openlab.local');
     if (urlObj.pathname !== '/ws') return socket.destroy();
+    if (checkOrigin(req)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      return socket.destroy();
+    }
     const caller = authenticate(req, urlObj, { appSecret, db, remoteEnabled: remoteEnabled() });
     if (!caller) {
       socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
