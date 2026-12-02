@@ -16,8 +16,9 @@ import { SkillsManager } from './skills/manager.mjs';
 import { LocalRAGStore } from './rag/vectorStore.mjs';
 import { CronScheduler } from './scheduler/cron.mjs';
 import { buildFileTree, getCodeModeTools, executeCodeModeTool } from './code/workspace.mjs';
-import { authenticate, AuthFailureLimiter, PairingCodes, randomToken, sha256, WS_PROTOCOL } from './security/auth.mjs';
+import { authenticate, AuthFailureLimiter, PairingCodes, randomToken, readSessionToken, sha256, WS_PROTOCOL } from './security/auth.mjs';
 import { ApprovalBroker } from './security/policy.mjs';
+import { AccountManager } from './security/account.mjs';
 import { isPathInside } from './security/paths.mjs';
 import { SecretBox } from './security/secretbox.mjs';
 import { APP, env } from './config.mjs';
@@ -55,6 +56,7 @@ const APP_ONLY_ROUTES = [
   /^\/api\/code\/(tree|file)$/,
   /^\/api\/settings\/(remote|toolPermissions|codeWorkspace|backups)$/,
   /^\/api\/backups/,
+  /^\/api\/auth\/(setup|skip-setup|disable|reset-forgotten|change-password|recovery-code|settings)$/,
 ];
 
 function getLocalIPs() {
@@ -282,6 +284,28 @@ export async function startServer({
   };
 
   const approvals = new ApprovalBroker({ broadcast });
+  const account = new AccountManager(db);
+
+  /** Close the sockets of sessions that were locked or expired. */
+  const closeSessionSockets = (tokens) => {
+    if (!tokens.length) return;
+    const set = new Set(tokens);
+    for (const [ws, info] of wsClients) {
+      if (info.session && set.has(info.session)) {
+        try {
+          ws.send(JSON.stringify({ type: 'locked' }));
+          ws.close();
+        } catch {
+          // ignore
+        }
+      }
+    }
+  };
+  const sessionSweep = setInterval(() => closeSessionSockets(account.sweep()), 30_000);
+  sessionSweep.unref?.();
+
+  /** Routes reachable while OpenLab is locked (still need the app secret or a device token). */
+  const UNLOCKED_ROUTES = new Set(['/api/auth/status', '/api/auth/login', '/api/auth/recover', '/api/auth/setup', '/api/auth/skip-setup', '/api/auth/reset-forgotten']);
   const remoteEnabled = () => Boolean(db.getSetting('remote', {})?.enabled);
   /** One-off messages for the desktop UI (data import, recovery…). */
   const notices = [...startupNotices, ...db.notices];
@@ -476,6 +500,76 @@ export async function startServer({
           }
         }
 
+        // --- Local account (app lock) ---
+        const sessionToken = readSessionToken(req);
+        if (account.isEnabled() && !UNLOCKED_ROUTES.has(pathname) && !account.isSessionValid(sessionToken)) {
+          return sendJson(res, 423, { error: 'OpenLab est verrouillé.', locked: true });
+        }
+
+        if (pathname === '/api/auth/status' && req.method === 'GET') {
+          return sendJson(res, 200, account.status(sessionToken));
+        }
+        if (pathname === '/api/auth/setup' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          requireFields(body, { username: 'string', password: 'string', email: 'string?' });
+          const out = await account.setup(body);
+          broadcast({ type: 'account_updated' });
+          return sendJson(res, 200, out);
+        }
+        if (pathname === '/api/auth/skip-setup' && req.method === 'POST') {
+          if (account.isEnabled()) return sendJson(res, 409, { error: 'Un compte existe déjà.' });
+          account.markSetupDecided();
+          return sendJson(res, 200, account.status(sessionToken));
+        }
+        if (pathname === '/api/auth/login' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          requireFields(body, { identifier: 'string', password: 'string' });
+          const out = await account.login(body, { kind: caller.kind, deviceId: caller.device?.id || null });
+          return sendJson(res, 200, out);
+        }
+        if (pathname === '/api/auth/recover' && req.method === 'POST') {
+          if (caller.kind !== 'app') return sendJson(res, 403, { error: "Action réservée à l'application de bureau." });
+          const body = await readJsonBody(req);
+          requireFields(body, { identifier: 'string', recoveryCode: 'string', newPassword: 'string' });
+          const out = await account.recover(body);
+          closeSessionSockets([...wsClients.values()].map((i) => i.session).filter(Boolean));
+          return sendJson(res, 200, out);
+        }
+        if (pathname === '/api/auth/reset-forgotten' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          requireFields(body, { confirm: 'string' });
+          if (body.confirm !== 'RÉINITIALISER') throw httpError(400, 'Confirmation manquante.');
+          account.resetForgotten();
+          broadcast({ type: 'account_updated' });
+          return sendJson(res, 200, account.status(''));
+        }
+        if (pathname === '/api/auth/lock' && req.method === 'POST') {
+          closeSessionSockets(account.lockAll());
+          return sendJson(res, 200, { locked: true });
+        }
+        if (pathname === '/api/auth/change-password' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          requireFields(body, { currentPassword: 'string', newPassword: 'string' });
+          return sendJson(res, 200, await account.changePassword(body));
+        }
+        if (pathname === '/api/auth/recovery-code' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          requireFields(body, { password: 'string' });
+          return sendJson(res, 200, await account.regenerateRecoveryCode(body));
+        }
+        if (pathname === '/api/auth/settings' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          requireFields(body, { autoLockMinutes: 'number' });
+          return sendJson(res, 200, { autoLockMinutes: account.setAutoLock(body.autoLockMinutes) });
+        }
+        if (pathname === '/api/auth/disable' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          requireFields(body, { password: 'string' });
+          const out = await account.disable(body);
+          broadcast({ type: 'account_updated' });
+          return sendJson(res, 200, out);
+        }
+
         if (pathname === '/api/bootstrap' && req.method === 'GET') {
           return sendJson(res, 200, {
             caller: caller.kind,
@@ -493,6 +587,7 @@ export async function startServer({
             pendingApprovals: approvals.list(),
             notices: caller.kind === 'app' ? notices : [],
             remoteInfo: remoteInfo(),
+            account: account.status(sessionToken),
           });
         }
 
@@ -1064,8 +1159,13 @@ export async function startServer({
       socket.write(`HTTP/1.1 ${limited ? '429 Too Many Requests' : '401 Unauthorized'}\r\nConnection: close\r\n\r\n`);
       return socket.destroy();
     }
+    const session = readSessionToken(req);
+    if (account.isEnabled() && !account.isSessionValid(session)) {
+      socket.write('HTTP/1.1 423 Locked\r\nConnection: close\r\n\r\n');
+      return socket.destroy();
+    }
     wss.handleUpgrade(req, socket, head, (ws) => {
-      wsClients.set(ws, { kind: caller.kind, deviceId: caller.device?.id, ip });
+      wsClients.set(ws, { kind: caller.kind, deviceId: caller.device?.id, ip, session: account.isEnabled() ? session : null });
       if (caller.kind === 'device') db.touchDevice(caller.device.id, ip);
       ws.on('close', () => wsClients.delete(ws));
       ws.on('error', () => wsClients.delete(ws));
@@ -1137,6 +1237,7 @@ export async function startServer({
 
   const close = async () => {
     clearInterval(backupTimer);
+    clearInterval(sessionSweep);
     stopTunnel();
     cronScheduler.stop();
     for (const id of Array.from(mcpManager.processes.keys())) mcpManager.stopServer(id);

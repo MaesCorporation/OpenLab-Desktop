@@ -157,6 +157,18 @@ Légende : ✅ protégé et testé · 🟡 partiel (protection présente, test o
 
 ---
 
+### 5.7 Verrouillage par compte local (option A)
+
+| ID | Menace | Protection | Test | Statut |
+|---|---|---|---|---|
+| L1 | Quelqu'un utilise OpenLab sur la session ouverte de l'utilisateur | Compte local facultatif (proposé au premier lancement) ; sans session, **toute** l'API répond 423, fenêtre et WebSocket compris ; verrouillage manuel (Ctrl+L) et automatique après inactivité | `account-lock › locks the whole API…`, `"lock now" invalidates every session…`, `auto-lock › expires idle sessions`, `e2e/packaged › app lock…` | ✅ |
+| L2 | Lecture des clés API depuis une copie du disque | Clés chiffrées (enc:v2) par une clé de coffre aléatoire, enveloppée par scrypt(mot de passe) et scrypt(code de secours), elles-mêmes chiffrées par la clé du système. Aucun mot de passe stocké | `API keys sealed by the password` (redémarrage : clés illisibles avant connexion) | ✅ |
+| L3 | Mot de passe deviné par force brute | scrypt N=2^16 (environ 64 Mio par essai) ; après 5 échecs, délai exponentiel (30 s doublé à chaque échec, plafond 15 min), même pour le bon mot de passe | `throttling` | ✅ (un attaquant qui a copié le disque peut tenter hors ligne, mais doit aussi obtenir la clé du trousseau système) |
+| L4 | Téléphone appairé volé | Le téléphone doit aussi se connecter ; il ne peut ni désactiver le compte, ni le réinitialiser, ni utiliser le code de secours | `paired devices` | ✅ |
+| L5 | Mot de passe oublié | Code de secours (environ 117 bits, à usage unique, régénéré à chaque usage) ; en dernier recours, réinitialisation explicite qui supprime **uniquement** les clés scellées | `recovery…`, `reset after losing everything…` | ✅ |
+| L6 | Conversations lues depuis le disque | — | — | ❌ **limite assumée de l'option A** : seules les clés API sont chiffrées. Chiffrement complet de la base = option B (SQLCipher), non retenue |
+| L7 | Clé du coffre en mémoire pendant que l'app tourne (après la première connexion) | Choix délibéré, pour que les tâches planifiées continuent quand l'interface est verrouillée | — | 🟡 un logiciel malveillant qui lit la mémoire du processus pourrait l'extraire (hors périmètre) |
+
 ## 6. Risques ouverts à ce jour
 
 1. **C9** : fenêtre TOCTOU de DNS rebinding dans la garde SSRF.
@@ -167,6 +179,7 @@ Légende : ✅ protégé et testé · 🟡 partiel (protection présente, test o
 6. **C1/C6** : pas encore de test de bout en bout d'injection de prompt ni de charges XSS.
 7. **E2** : vérification de l'expéditeur IPC sans test dédié.
 8. **CI** : jamais exécutée (pas de dépôt distant) — macOS et Linux non vérifiés en pratique.
+9. **L6** : avec le verrouillage (option A), les conversations restent lisibles sur le disque ; seules les clés API sont scellées par le mot de passe.
 
 ## 7. Comment ce document est tenu à jour
 

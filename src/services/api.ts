@@ -7,6 +7,16 @@
 //   2. Standalone dev server: secret passed once in the URL fragment (#app=…).
 //   3. Paired device (phone, other browser): personal token from pairing.
 
+export interface AccountStatus {
+  enabled: boolean;
+  setupDecided: boolean;
+  username: string;
+  email: string;
+  autoLockMinutes: number;
+  unlocked: boolean;
+  vaultOpen: boolean;
+}
+
 const DEVICE_TOKEN_KEY = 'openlab_device_token';
 const DEV_SECRET_KEY = 'openlab_dev_app_secret';
 
@@ -14,6 +24,39 @@ export class AuthError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'AuthError';
+  }
+}
+
+/** Thrown when a local account exists and no session is open (HTTP 423). */
+export class LockedError extends Error {
+  constructor(message = 'OpenLab est verrouillé.') {
+    super(message);
+    this.name = 'LockedError';
+  }
+}
+
+const SESSION_KEY = 'openlab_session';
+let lockListener: (() => void) | null = null;
+
+/** Called whenever the backend answers 423 (session expired or locked elsewhere). */
+export function onLocked(fn: () => void) {
+  lockListener = fn;
+}
+
+export function getSessionToken(): string {
+  try {
+    return window.sessionStorage.getItem(SESSION_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setSessionToken(token: string | null) {
+  try {
+    if (token) window.sessionStorage.setItem(SESSION_KEY, token);
+    else window.sessionStorage.removeItem(SESSION_KEY);
+  } catch {
+    // storage unavailable: session lives until reload
   }
 }
 
@@ -68,17 +111,22 @@ export function clearDeviceToken() {
 
 function authHeaders(): Record<string, string> {
   const c = getCredentials();
-  if (c.kind === 'app') return { 'X-OpenLab-App': c.secret };
-  if (c.kind === 'device') return { Authorization: `Bearer ${c.token}` };
-  return {};
+  const session = getSessionToken();
+  const h: Record<string, string> = session ? { 'X-OpenLab-Session': session } : {};
+  if (c.kind === 'app') h['X-OpenLab-App'] = c.secret;
+  if (c.kind === 'device') h.Authorization = `Bearer ${c.token}`;
+  return h;
 }
 
 /** WebSocket credentials travel as a subprotocol (browsers cannot set WS headers; URLs must not carry secrets). */
 function wsProtocols(): string[] {
   const c = getCredentials();
-  if (c.kind === 'app') return ['openlab.v1', `openlab.auth.${c.secret}`];
-  if (c.kind === 'device') return ['openlab.v1', `openlab.auth.${c.token}`];
-  return ['openlab.v1'];
+  const protocols = ['openlab.v1'];
+  if (c.kind === 'app') protocols.push(`openlab.auth.${c.secret}`);
+  if (c.kind === 'device') protocols.push(`openlab.auth.${c.token}`);
+  const session = getSessionToken();
+  if (session) protocols.push(`openlab.session.${session}`);
+  return protocols;
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -90,7 +138,12 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(path, { ...options, headers });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-    if (res.status === 401) throw new AuthError(err.error || 'Non autorisé');
+    if (res.status === 401 && !path.startsWith('/api/auth/')) throw new AuthError(err.error || 'Non autorisé');
+    if (res.status === 423) {
+      setSessionToken(null);
+      lockListener?.();
+      throw new LockedError(err.error);
+    }
     throw new Error(err.error || `HTTP ${res.status}`);
   }
   return res.json();
@@ -108,6 +161,40 @@ export const api = {
     if (!res.ok || !data.token) throw new Error(data.error || `HTTP ${res.status}`);
     safeStorageSet(window.localStorage, DEVICE_TOKEN_KEY, data.token);
   },
+
+  // Local account (app lock)
+  authStatus: () => request<AccountStatus>('/api/auth/status'),
+  async setupAccount(data: { username: string; email?: string; password: string }) {
+    const r = await request<{ recoveryCode: string; sessionToken: string }>('/api/auth/setup', { method: 'POST', body: JSON.stringify(data) });
+    setSessionToken(r.sessionToken);
+    return r;
+  },
+  skipAccountSetup: () => request<AccountStatus>('/api/auth/skip-setup', { method: 'POST' }),
+  async login(identifier: string, password: string) {
+    const r = await request<{ sessionToken: string }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ identifier, password }) });
+    setSessionToken(r.sessionToken);
+  },
+  async recoverAccount(identifier: string, recoveryCode: string, newPassword: string) {
+    const r = await request<{ sessionToken: string; recoveryCode: string }>('/api/auth/recover', {
+      method: 'POST',
+      body: JSON.stringify({ identifier, recoveryCode, newPassword }),
+    });
+    setSessionToken(r.sessionToken);
+    return r.recoveryCode;
+  },
+  resetForgottenAccount: () =>
+    request<AccountStatus>('/api/auth/reset-forgotten', { method: 'POST', body: JSON.stringify({ confirm: 'RÉINITIALISER' }) }),
+  async lockNow() {
+    await request('/api/auth/lock', { method: 'POST' }).catch(() => {});
+    setSessionToken(null);
+  },
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request('/api/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }),
+  newRecoveryCode: (password: string) =>
+    request<{ recoveryCode: string }>('/api/auth/recovery-code', { method: 'POST', body: JSON.stringify({ password }) }),
+  setAutoLock: (autoLockMinutes: number) =>
+    request<{ autoLockMinutes: number }>('/api/auth/settings', { method: 'POST', body: JSON.stringify({ autoLockMinutes }) }),
+  disableAccount: (password: string) => request('/api/auth/disable', { method: 'POST', body: JSON.stringify({ password }) }),
 
   bootstrap: () => request<any>('/api/bootstrap'),
   getModels: () => request<{ models: any[] }>('/api/models'),
@@ -196,6 +283,11 @@ export const api = {
       signal,
     });
     if (res.status === 401) throw new AuthError('Non autorisé');
+    if (res.status === 423) {
+      setSessionToken(null);
+      lockListener?.();
+      throw new LockedError();
+    }
     if (!res.ok || !res.body) throw new Error(`Erreur streaming HTTP ${res.status}`);
     const reader = res.body.getReader();
     const decoder = new TextDecoder();

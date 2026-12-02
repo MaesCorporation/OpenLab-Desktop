@@ -43,6 +43,7 @@ let proc;
 let cdp;
 let mock;
 let profile;
+let firstRunScreen = '';
 let msgId = 0;
 const pending = new Map();
 
@@ -88,7 +89,12 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
         pending.delete(m.id);
       }
     });
-    await waitFor(() => evaluate("document.readyState === 'complete' && !!document.querySelector('textarea')"));
+    // First launch: the local-account choice is shown before anything else.
+    firstRunScreen = await waitFor(() =>
+      evaluate("document.readyState === 'complete' && (document.querySelector('h1') || {}).innerText || ''")
+    );
+    await evaluate(`(() => { [...document.querySelectorAll('button')].find((b) => b.innerText.includes('Continuer sans mot de passe')).click(); return true; })()`);
+    await waitFor(() => evaluate("!!document.querySelector('textarea')"));
   });
 
   afterAll(async () => {
@@ -201,6 +207,33 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     expect(state.origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
     expect(state.text).toContain('Bonjour depuis le modèle de test');
     expect(state.frames).toEqual(['allow-scripts']);
+  });
+
+  it('first launch offers to protect OpenLab with a local account', () => {
+    expect(firstRunScreen).toContain('Protéger OpenLab');
+  });
+
+  it('app lock: account created → reload shows the lock screen → login through the UI', async () => {
+    await evaluate(`(async () => {
+      const h = { 'X-OpenLab-App': window.electronAPI.getAppSecret(), 'Content-Type': 'application/json' };
+      const r = await fetch('/api/auth/setup', { method: 'POST', headers: h, body: JSON.stringify({ username: 'e2e-user', password: 'E2e-Passw0rd!' }) });
+      if (!r.ok) throw new Error('setup ' + r.status);
+      sessionStorage.removeItem('openlab_session');
+      location.reload();
+      return true;
+    })()`).catch(() => true);
+    const title = await waitFor(() => evaluate("(document.querySelector('h1') || {}).innerText || ''"));
+    expect(title).toContain('verrouillé');
+    expect(await evaluate("(async () => (await fetch('/api/bootstrap', { headers: { 'X-OpenLab-App': window.electronAPI.getAppSecret() } })).status)()")).toBe(423);
+
+    await evaluate(`(async () => {
+      const set = (el, v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); };
+      set(document.getElementById('lk-id'), 'e2e-user');
+      set(document.getElementById('lk-pw'), 'E2e-Passw0rd!');
+      document.querySelector('form').requestSubmit();
+      return true;
+    })()`);
+    await waitFor(() => evaluate("!!document.querySelector('textarea')"), { timeout: 20_000 });
   });
 
   it('E5 — Electron fuses are set in the binary', async () => {

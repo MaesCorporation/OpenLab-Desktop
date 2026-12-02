@@ -57,6 +57,21 @@ function readWsCredential(req) {
   return entry ? entry.slice(WS_AUTH_PREFIX.length) : '';
 }
 
+export const SESSION_HEADER = 'x-openlab-session';
+export const WS_SESSION_PREFIX = 'openlab.session.';
+
+/** Local-account session token (header, or `openlab.session.<token>` WS subprotocol). */
+export function readSessionToken(req) {
+  const h = req.headers[SESSION_HEADER];
+  if (typeof h === 'string' && h) return h;
+  const raw = String(req.headers['sec-websocket-protocol'] || '');
+  const entry = raw
+    .split(',')
+    .map((x) => x.trim())
+    .find((x) => x.startsWith(WS_SESSION_PREFIX));
+  return entry ? entry.slice(WS_SESSION_PREFIX.length) : '';
+}
+
 /** A paired device that has not been seen for this long must pair again. */
 export const DEVICE_IDLE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 

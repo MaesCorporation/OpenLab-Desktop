@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { api, AuthError, clearDeviceToken, getCredentials, hasCredentials } from './services/api';
+import { api, AuthError, clearDeviceToken, getCredentials, hasCredentials, onLocked, type AccountStatus } from './services/api';
 import type {
   AIModel,
   AppMode,
@@ -37,6 +37,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { PairingScreen } from './components/PairingScreen';
 import { ToolApprovals } from './components/ToolApprovals';
 import { Notices, type Notice } from './components/Notices';
+import { AccountSetupScreen, LockScreen } from './components/AccountGate';
 
 const EMPTY_REMOTE: RemoteInfo = { enabled: false, ips: [], port: 0, listening: [], tunnelUrl: '', keyStorage: 'os' };
 
@@ -67,6 +68,33 @@ export function App() {
   const [needsPairing, setNeedsPairing] = useState(() => !hasCredentials());
   const [pairingNotice, setPairingNotice] = useState('');
   const [authVersion, setAuthVersion] = useState(0);
+  // Local account gate: 'checking' → 'setup' (first launch) | 'locked' | 'open'.
+  const [gate, setGate] = useState<'checking' | 'setup' | 'locked' | 'open'>('checking');
+  const [accountStatus, setAccountStatus] = useState<AccountStatus | null>(null);
+
+  useEffect(() => onLocked(() => setGate('locked')), []);
+
+  useEffect(() => {
+    if (needsPairing) return;
+    let cancelled = false;
+    api
+      .authStatus()
+      .then((s) => {
+        if (cancelled) return;
+        setAccountStatus(s);
+        if (!s.setupDecided && getCredentials().kind === 'app') setGate('setup');
+        else if (s.enabled && !s.unlocked) setGate('locked');
+        else setGate('open');
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        if (e instanceof AuthError) setNeedsPairing(true);
+        else setGate('open');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsPairing, authVersion]);
   const [pendingDiffs, setPendingDiffs] = useState<CodeDiffProposal[]>([]);
 
   const [selectedModel, setSelectedModel] = useState('ollama:llama3.2');
@@ -139,14 +167,14 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (needsPairing) return;
+    if (needsPairing || gate !== 'open') return;
     loadBootstrap();
     loadModels();
-  }, [loadBootstrap, loadModels, needsPairing, authVersion]);
+  }, [loadBootstrap, loadModels, needsPairing, authVersion, gate]);
 
   // WebSocket Real-time Sync (authenticated like the REST API), with reconnection.
   useEffect(() => {
-    if (needsPairing) return;
+    if (needsPairing || gate !== 'open') return;
     let ws: WebSocket | null = null;
     let stopped = false;
     let retry: ReturnType<typeof setTimeout> | null = null;
@@ -163,6 +191,8 @@ export function App() {
         setApprovals((prev) => (prev.some((a) => a.id === msg.approval.id) ? prev : [...prev, msg.approval]));
       } else if (msg.type === 'tool_approval_resolved') {
         setApprovals((prev) => prev.filter((a) => a.id !== msg.id));
+      } else if (msg.type === 'locked') {
+        setGate('locked');
       } else if (msg.type === 'session_revoked') {
         if (getCredentials().kind === 'device') {
           clearDeviceToken();
@@ -192,7 +222,19 @@ export function App() {
       if (retry) clearTimeout(retry);
       ws?.close();
     };
-  }, [needsPairing, authVersion]);
+  }, [needsPairing, authVersion, gate]);
+
+  // Ctrl+L: lock now (when a local account exists)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l' && accountStatus?.enabled) {
+        e.preventDefault();
+        api.lockNow().then(() => setGate('locked'));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [accountStatus?.enabled]);
 
   // Ctrl+K shortcut for search
   useEffect(() => {
@@ -323,6 +365,27 @@ export function App() {
   };
 
   const activeConv = conversations.find((c) => c.id === activeConvId);
+
+  const recheckGate = () => {
+    setGate('checking');
+    setAuthVersion((v) => v + 1);
+  };
+
+  if (!needsPairing && gate === 'setup') {
+    return <AccountSetupScreen onDone={recheckGate} />;
+  }
+  if (!needsPairing && gate === 'locked') {
+    return (
+      <LockScreen
+        onUnlocked={recheckGate}
+        canRecover={getCredentials().kind === 'app'}
+        username={accountStatus?.username || ''}
+      />
+    );
+  }
+  if (!needsPairing && gate === 'checking') {
+    return <div className="h-screen w-screen bg-[var(--bg-main)]" aria-busy="true" />;
+  }
 
   if (needsPairing) {
     return (
@@ -538,6 +601,10 @@ export function App() {
           usage={usage}
           remoteInfo={remoteInfo}
           onUpdateRemoteInfo={setRemoteInfo}
+          onLocked={() => {
+            setSettingsModal((m) => ({ ...m, open: false }));
+            setGate('locked');
+          }}
           onOpenPluginsView={() => setActiveView('plugins')}
         />
       )}
