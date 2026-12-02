@@ -24,6 +24,7 @@ import type { AppSettings, DeviceInfo, ProviderConfig, RemoteInfo } from '../typ
 import { api } from '../services/api';
 import { RemoteControlPanel } from './RemoteControlPanel';
 import { BackupsPanel } from './BackupsPanel';
+import { AccountSecurityPanel } from './AccountSecurityPanel';
 
 interface SettingsModalProps {
   open: boolean;
@@ -38,6 +39,7 @@ interface SettingsModalProps {
   usage: any;
   remoteInfo: RemoteInfo;
   onUpdateRemoteInfo: (r: RemoteInfo) => void;
+  onLocked: () => void;
   onOpenPluginsView: () => void;
 }
 
@@ -70,6 +72,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   usage,
   remoteInfo,
   onUpdateRemoteInfo,
+  onLocked,
   onOpenPluginsView,
 }) => {
   const [activeTab, setActiveTab] = useState(initialTab);
@@ -189,6 +192,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
 
+                <AccountSecurityPanel onLocked={onLocked} />
                 <p className="text-xs text-[var(--text-secondary)]">
                   Appareils connectés et contrôle à distance : onglet « Contrôle à distance ».
                 </p>

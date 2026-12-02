@@ -10,13 +10,16 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const PREFIX = 'enc:v1:';
+/** enc:v1 = OS-protected key; enc:v2 = password vault (local account). */
+export const OS_PREFIX = 'enc:v1:';
+export const VAULT_PREFIX = 'enc:v2:';
 
 export class SecretBox {
-  /** @param {Buffer|null} key  @param {'os'|'weak'|'file'} protection */
-  constructor(key, protection) {
+  /** @param {Buffer|null} key  @param {'os'|'weak'|'file'|'vault'} protection  @param {string} [prefix] */
+  constructor(key, protection, prefix = OS_PREFIX) {
     this.key = key;
     this.protection = protection;
+    this.prefix = prefix;
   }
 
   static fromHex(hex, protection) {
@@ -39,7 +42,7 @@ export class SecretBox {
   }
 
   isEncrypted(value) {
-    return typeof value === 'string' && value.startsWith(PREFIX);
+    return typeof value === 'string' && value.startsWith(this.prefix);
   }
 
   encrypt(plain) {
@@ -49,7 +52,7 @@ export class SecretBox {
     const cipher = crypto.createCipheriv('aes-256-gcm', this.key, iv);
     const enc = Buffer.concat([cipher.update(String(plain), 'utf-8'), cipher.final()]);
     const tag = cipher.getAuthTag();
-    return PREFIX + Buffer.concat([iv, tag, enc]).toString('base64');
+    return this.prefix + Buffer.concat([iv, tag, enc]).toString('base64');
   }
 
   /** Returns '' when the value cannot be decrypted (key changed) instead of throwing. */
@@ -57,7 +60,7 @@ export class SecretBox {
     if (!value) return '';
     if (!this.isEncrypted(value)) return value;
     try {
-      const raw = Buffer.from(value.slice(PREFIX.length), 'base64');
+      const raw = Buffer.from(value.slice(this.prefix.length), 'base64');
       const iv = raw.subarray(0, 12);
       const tag = raw.subarray(12, 28);
       const data = raw.subarray(28);

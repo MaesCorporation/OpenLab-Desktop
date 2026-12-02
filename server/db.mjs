@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { SecretBox, maskSecret } from './security/secretbox.mjs';
+import { SecretBox, maskSecret, OS_PREFIX, VAULT_PREFIX } from './security/secretbox.mjs';
 import { APP, env } from './config.mjs';
 import { createBackup, dailyBackupDue, prepareDatabaseFile, rotateBackups } from './storage/backups.mjs';
 
@@ -86,6 +86,30 @@ export const MIGRATIONS = [
   },
 ];
 
+MIGRATIONS.push({
+  version: 3,
+  name: 'local-account',
+  up(db) {
+    // Optional local account (app lock). Holds no password: only the vault key
+    // wrapped under scrypt(password) and scrypt(recovery code), both OS-encrypted.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS local_account (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        username TEXT NOT NULL,
+        email TEXT DEFAULT '',
+        kdf_json TEXT NOT NULL,
+        password_salt TEXT NOT NULL,
+        recovery_salt TEXT NOT NULL,
+        vault_by_password TEXT NOT NULL,
+        vault_by_recovery TEXT NOT NULL,
+        auto_lock_minutes INTEGER DEFAULT 15,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `);
+  },
+});
+
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
 
 export class LocalDB {
@@ -100,6 +124,8 @@ export class LocalDB {
     this.secretBox = opts.secretBox || SecretBox.fromKeyFile(this.dataDir);
     this.migrations = opts.migrations || MIGRATIONS;
     this.txDepth = 0;
+    /** Password vault (local account), open only after a successful login. */
+    this.vaultBox = null;
     /** Messages for the UI produced while opening (restore, recovery, backup). */
     this.notices = prepareDatabaseFile(this.dataDir, this.dbPath);
     this.db = new DatabaseSync(this.dbPath);
@@ -200,7 +226,7 @@ export class LocalDB {
     const rows = this.db.prepare("SELECT id, api_key FROM providers WHERE api_key IS NOT NULL AND api_key != ''").all();
     const upd = this.db.prepare('UPDATE providers SET api_key = ? WHERE id = ?');
     for (const r of rows) {
-      if (!this.secretBox.isEncrypted(r.api_key)) upd.run(this.secretBox.encrypt(r.api_key), r.id);
+      if (!r.api_key.startsWith(OS_PREFIX) && !r.api_key.startsWith(VAULT_PREFIX)) upd.run(this.secretBox.encrypt(r.api_key), r.id);
     }
   }
 
@@ -642,11 +668,66 @@ export class LocalDB {
   }
 
   // --- Providers ---
+  setVaultBox(box) {
+    this.vaultBox = box;
+  }
+
+  hasLocalAccount() {
+    try {
+      return Boolean(this.db.prepare('SELECT 1 FROM local_account WHERE id = 1').get());
+    } catch {
+      return false;
+    }
+  }
+
+  /** Decrypts a stored key whatever its layer; '' when it cannot be read (vault closed). */
+  _readKey(stored) {
+    if (!stored) return '';
+    if (stored.startsWith(VAULT_PREFIX)) return this.vaultBox ? this.vaultBox.decrypt(stored) : '';
+    if (stored.startsWith(OS_PREFIX)) return this.secretBox.decrypt(stored);
+    return stored; // legacy plaintext (encrypted at startup)
+  }
+
+  /** Encrypts with the vault when a local account exists, otherwise with the OS key. */
+  _writeKey(plain) {
+    if (!plain) return '';
+    if (this.hasLocalAccount()) {
+      if (!this.vaultBox) throw Object.assign(new Error('OpenLab est verrouillé.'), { status: 423 });
+      return this.vaultBox.encrypt(plain);
+    }
+    return this.secretBox.encrypt(plain);
+  }
+
+  /** Re-encrypt every readable provider key under the vault (account created or unlocked). */
+  migrateProviderKeysToVault() {
+    if (!this.vaultBox) return;
+    const rows = this.db.prepare("SELECT id, api_key FROM providers WHERE api_key IS NOT NULL AND api_key != ''").all();
+    const upd = this.db.prepare('UPDATE providers SET api_key = ? WHERE id = ?');
+    for (const r of rows) {
+      if (r.api_key.startsWith(VAULT_PREFIX)) continue;
+      const plain = this._readKey(r.api_key);
+      if (plain) upd.run(this.vaultBox.encrypt(plain), r.id);
+    }
+  }
+
+  /** Back to the OS-protected key (account removed). */
+  migrateProviderKeysToOs() {
+    const rows = this.db.prepare("SELECT id, api_key FROM providers WHERE api_key LIKE 'enc:v2:%'").all();
+    const upd = this.db.prepare('UPDATE providers SET api_key = ? WHERE id = ?');
+    for (const r of rows) upd.run(this.secretBox.encrypt(this._readKey(r.api_key)), r.id);
+  }
+
+  /** Forgotten password and recovery code: these keys are unrecoverable, drop them. */
+  deleteVaultProviderKeys() {
+    this.db.prepare("UPDATE providers SET api_key = '' WHERE api_key LIKE 'enc:v2:%'").run();
+  }
+
   /** Internal use only (router, catalog): API keys are decrypted. Never send this to a client. */
   listProviders() {
     return this.db.prepare('SELECT * FROM providers').all().map((p) => ({
       ...p,
-      api_key: this.secretBox.decrypt(p.api_key),
+      api_key: this._readKey(p.api_key),
+      key_locked: Boolean(p.api_key) && p.api_key.startsWith(VAULT_PREFIX) && !this.vaultBox,
       enabled: Boolean(p.enabled),
       config: JSON.parse(p.config_json || '{}'),
     }));
@@ -654,11 +735,11 @@ export class LocalDB {
 
   /** Safe for clients: keys replaced by a mask and a `has_key` flag. */
   listProvidersPublic() {
-    return this.listProviders().map(({ api_key, config_json, ...p }) => ({
+    return this.listProviders().map(({ api_key, config_json, key_locked, ...p }) => ({
       ...p,
       api_key: '',
-      api_key_masked: maskSecret(api_key),
-      has_key: Boolean(api_key),
+      api_key_masked: key_locked ? '🔒' : maskSecret(api_key),
+      has_key: Boolean(api_key) || key_locked,
     }));
   }
 
@@ -668,7 +749,7 @@ export class LocalDB {
   upsertProvider(p) {
     const existing = this.db.prepare('SELECT api_key FROM providers WHERE id = ?').get(p.id);
     let storedKey = existing?.api_key || '';
-    if (typeof p.api_key === 'string') storedKey = p.api_key.trim() ? this.secretBox.encrypt(p.api_key.trim()) : '';
+    if (typeof p.api_key === 'string') storedKey = p.api_key.trim() ? this._writeKey(p.api_key.trim()) : '';
     this.db
       .prepare(
         'INSERT OR REPLACE INTO providers (id, name, type, base_url, api_key, enabled, config_json) VALUES (?, ?, ?, ?, ?, ?, ?)'

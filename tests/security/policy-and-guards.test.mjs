@@ -8,7 +8,7 @@ import { isPrivateAddress, assertPublicUrl } from '../../server/security/netguar
 import { isPathInside, resolveInside } from '../../server/security/paths.mjs';
 import { SecretBox, maskSecret } from '../../server/security/secretbox.mjs';
 import { PairingCodes } from '../../server/security/auth.mjs';
-import { LocalDB } from '../../server/db.mjs';
+import { LocalDB, SCHEMA_VERSION } from '../../server/db.mjs';
 import { ConnectorRegistry } from '../../server/connectors/registry.mjs';
 import { AIRouter } from '../../server/ai/router.mjs';
 import { tempDir } from './helpers.mjs';
@@ -182,7 +182,7 @@ describe('S6/S8/S5 — safe defaults and migration of older databases', () => {
     expect(conns.filesystem.config.allowedPaths).toEqual([]);
     expect(db.getSetting('remote').enabled).toBe(false);
     expect(db.getSetting('remote').token).toBeUndefined();
-    expect(db.getSchemaVersion()).toBe(2);
+    expect(db.getSchemaVersion()).toBe(SCHEMA_VERSION);
     db.db.close();
   });
 
@@ -204,7 +204,7 @@ describe('S6/S8/S5 — safe defaults and migration of older databases', () => {
     expect(conns.shell.enabled).toBe(false);
     expect(conns.filesystem.config.allowedPaths).toEqual([]);
     expect(db.getSetting('remote')).toEqual({ enabled: false });
-    expect(db.getSchemaVersion()).toBe(2);
+    expect(db.getSchemaVersion()).toBe(SCHEMA_VERSION);
     const stored = db.db.prepare("SELECT api_key FROM providers WHERE id = 'openai'").get().api_key;
     expect(stored.startsWith('enc:v1:')).toBe(true);
     expect(db.listProviders().find((p) => p.id === 'openai').api_key).toBe('sk-plaintext-legacy-key');
