@@ -1,0 +1,173 @@
+# Modèle de menaces d'OpenLab
+
+> Document vivant. Chaque menace a une protection, un test automatisé qui échoue si la protection régresse, et un statut. Une menace sans test, ou dont le test est en échec, est un **risque ouvert** : elle figure comme tel ici et dans le rapport final. Ce document ne prétend pas qu'OpenLab est « sûr » ; il montre ce qui est prouvé et ce qui ne l'est pas encore.
+
+Dernière mise à jour : 2026-12-02 (fin de l'étape 2 : modèle de menaces et socle de tests).
+Tests : `npm run test:security` (Vitest, `tests/security/`). Exécutés en CI sur Windows, macOS et Linux (`.github/workflows/ci.yml`).
+
+---
+
+## 1. Ce qu'on protège (actifs)
+
+| Actif | Où | Pourquoi c'est sensible |
+|---|---|---|
+| **A1** Machine de l'utilisateur | OS, fichiers, processus | OpenLab peut exécuter des commandes, lancer des serveurs MCP, écrire des fichiers |
+| **A2** Clés API des fournisseurs | SQLite (`providers.api_key`) | Facturation à l'utilisateur, accès à ses comptes |
+| **A3** Conversations, projets, documents RAG | SQLite, dossier de données | Données personnelles et professionnelles |
+| **A4** Fichiers des dossiers autorisés et du dossier Code | Disque | Code source, documents |
+| **A5** Secret de la fenêtre, jetons d'appareil | Mémoire (secret), SQLite (hash des jetons), stockage local des appareils | Donnent accès à toute l'API |
+| **A6** Intégrité de la base et de la configuration | SQLite, fichiers de config utilisateur | Une corruption fait perdre l'historique |
+| **A7** Intégrité de l'application elle-même | Binaire, asar, mises à jour | Un binaire modifié contrôle tout |
+
+## 2. Qui attaque (acteurs)
+
+| Acteur | Capacité supposée |
+|---|---|
+| **T1** Site web visité dans un navigateur de la machine | Exécute du JS, envoie des requêtes vers `127.0.0.1`, peut faire du DNS rebinding, ouvrir des WebSockets |
+| **T2** Appareil du réseau local (Wi-Fi public, colocataire) | Atteint les ports ouverts sur le LAN |
+| **T3** Internet via le tunnel cloudflared | Atteint l'API par une URL publique, le trafic arrive depuis `127.0.0.1` |
+| **T4** Contenu non fiable lu par le modèle (page web, fichier, réponse MCP, document RAG) | Injection de prompt : pousse le modèle à appeler des outils |
+| **T5** Modèle lui-même (réponse malveillante ou hallucinée) | Produit des appels d'outils, du Markdown, des artéfacts arbitraires |
+| **T6** Artéfact généré | Code HTML/JS exécuté dans l'app |
+| **T7** Extension, skill, serveur MCP ou profil tiers | Code ou configuration installés par l'utilisateur |
+| **T8** Appareil appairé volé ou compromis | Possède un jeton d'appareil valide |
+| **T9** Panne : coupure, disque plein, kill pendant une écriture, mise à jour ratée | Corruption ou perte de données |
+| **T10** Chaîne d'approvisionnement | Dépendance npm compromise, ressource embarquée modifiée |
+
+Hors périmètre : un logiciel malveillant qui s'exécute déjà avec les droits de l'utilisateur (il peut lire la base comme OpenLab). On réduit néanmoins ce qu'il obtient (clés chiffrées par le trousseau de l'OS).
+
+## 3. Frontières de confiance
+
+```
+ ┌───────────────────────── machine de l'utilisateur ──────────────────────────┐
+ │  Fenêtre Electron (renderer, sandbox)  ──IPC vérifié──►  Process principal │
+ │        │  secret par lancement (X-OpenLab-App)                │ port de    │
+ │        ▼                                                      ▼ messages   │
+ │  ┌──────────── Backend (utilityProcess, 127.0.0.1) ─────────────────────┐   │
+ │  │ API HTTP/WS ── politique d'outils ── connecteurs / MCP / skills ────┼──► OS, fichiers
+ │  │      ▲                                   │                           │   │
+ │  └──────┼───────────────────────────────────┼───────────────────────────┘   │
+ │         │ iframe artéfact (origine opaque)  └──► fournisseurs IA (HTTPS)    │
+ │  Navigateur de l'utilisateur (sites web T1) ──✗ (pas de CORS, Host/Origin)  │
+ └─────────┼───────────────────────────────────────────────────────────────────┘
+           │ LAN (si remote activé) / tunnel (T2, T3) : jeton d'appareil exigé
+```
+
+1. **Renderer → backend** : seul le secret par lancement (transmis via IPC dont l'expéditeur est vérifié) authentifie la fenêtre. L'adresse IP ne donne jamais aucun droit.
+2. **Réseau → backend** : jeton d'appareil, seulement si le contrôle à distance est activé. Routes d'administration réservées à l'app de bureau.
+3. **Modèle → outils** : toute sortie du modèle, et tout contenu qu'il a lu, est non fiable. Les effets de bord passent par la politique d'exécution, quel que soit le texte.
+4. **Artéfact → app** : iframe sandboxée sans `allow-same-origin`. L'origine `null` est refusée par l'API.
+5. **Extension → app** (étape 5 et suivantes) : uniquement via l'API d'extension, avec des permissions déclarées.
+
+## 4. Surfaces d'attaque
+
+| Surface | Entrée | Contrôles |
+|---|---|---|
+| API HTTP `/api/*` | En-têtes, chemins, requêtes, corps JSON | Host/Origin, authentification, liste blanche des paramètres, schémas minimaux, limite de taille |
+| WebSocket `/ws` | Upgrade, sous-protocoles, trames | Host/Origin, authentification par sous-protocole, `maxPayload`, trames entrantes ignorées |
+| Fichiers statiques `/`, `/vendor/*` | Chemins encodés | Décodage unique, normalisation, confinement au dossier |
+| Appairage `/api/pair` | Code à 6 chiffres | Usage unique, 5 min, 5 échecs max, limite par IP |
+| IPC Electron | Canaux `openlab:*`, `window:*`, `dialog:*` | Expéditeur = cadre principal de notre fenêtre, chargé depuis notre origine |
+| Outils (connecteurs, MCP, skills, mode Code) | Arguments générés par le modèle | Politique Auto/Demander/Plan, confinement des chemins, garde SSRF |
+| Rendu Markdown et artéfacts | Sortie du modèle | `react-markdown` sans HTML brut ; iframe sandboxée |
+| Import (MCP JSON, SKILL.md, futurs `.olprofile`/extensions) | Fichiers de l'utilisateur | Étape 7 |
+| Mise à jour | Releases GitHub | Étape 9 |
+
+---
+
+## 5. Menaces, protections, tests, statut
+
+Légende : ✅ protégé et testé · 🟡 partiel (protection présente, test ou couverture incomplets) · ⏳ prévu (étape indiquée) · ❌ risque ouvert sans plan immédiat.
+
+### 5.1 API locale et réseau
+
+| ID | Menace | Protection | Test | Statut |
+|---|---|---|---|---|
+| N1 | Un site web visité appelle l'API (CSRF, `fetch` no-cors, formulaire) et fait exécuter une commande (constat S0 de l'audit) | Aucune exemption par IP ; secret ou jeton obligatoire ; aucun en-tête CORS ; `Origin` étrangère refusée | `api-hardening › blocks the drive-by MCP spawn`, `rejects a foreign Origin even with a valid secret`, `answers preflights without any Access-Control-Allow-*`, `S12 — a sandboxed artifact…` (requête `text/plain`) | ✅ |
+| N2 | DNS rebinding : `evil.example` résolu vers 127.0.0.1 | `Host` vérifié contre la liste des écoutes réelles | `rejects an unknown Host header` | ✅ |
+| N3 | WebSocket cross-site ou sans jeton | Mêmes contrôles à l'upgrade | `refuses a WebSocket without credentials`, `refuses a cross-site WebSocket` | ✅ |
+| N4 | Accès depuis le LAN sans jeton | Écoute sur 127.0.0.1 seulement par défaut ; LAN uniquement si remote activé ; jeton exigé | `listens on loopback only…`, `turning remote control off…` | ✅ |
+| N5 | Trafic du tunnel traité comme local | Le tunnel exige le remote activé, et les requêtes arrivent sans secret, donc jeton d'appareil exigé | `rejects an API call from 127.0.0.1 without credentials` | ✅ (test d'un vrai tunnel : ⏳ étape 8) |
+| N6 | Vol ou rejeu de jeton : comparaison non constante, stockage en clair | `timingSafeEqual` ; SHA-256 en base ; jeton jamais renvoyé | `rejects a wrong secret of the same length`, `pairs a device… (stored hashed only)` | ✅ |
+| N7 | Jeton révoqué encore utilisable (HTTP ou WS déjà ouvert) | Révocation en base + fermeture des sockets de l'appareil | `pairs a device, restricts it, and revokes it immediately` | ✅ |
+| N8 | Jeton d'appareil valable indéfiniment | Expiration après 30 jours sans activité (révocation automatique) | `robustness › expires a token unused for more than 30 days` | ✅ (durée absolue max : ⏳ étape 8) |
+| N9 | Force brute de l'appairage ou de l'authentification | Code : 5 échecs puis invalidation, 10 essais par IP toutes les 10 min ; authentification : 429 après 50 échecs par IP en 5 min, sans jamais bloquer un identifiant valide | `invalidates a pairing code after 5 wrong attempts`, `pairing endpoint is rate-limited per IP`, `robustness › answers 429 after repeated failures, while valid credentials keep working` | ✅ |
+| N10 | Secret dans les URL (journaux, historique, Referer) | Aucun identifiant accepté depuis l'URL ; WS : sous-protocole `openlab.auth.*`, jamais renvoyé par le serveur | `ignores credentials placed in the URL`, `accepts the app secret and never echoes it back` | ✅ — exception assumée : `?pair=` porte un code à usage unique de 5 min |
+| N11 | Données sensibles dans les réponses (clés, jeton remote) | Clés masquées (`sk-o…abcd`, `has_key`) ; paramètres filtrés | `masks provider keys…`, fuzz `no secret` | ✅ |
+| N12 | Données sensibles dans les journaux | Aucune journalisation des en-têtes ni des corps | `robustness › no app secret or provider key in anything the server printed` | ✅ |
+| N13 | Chemins internes dans les messages d'erreur | Erreurs de validation en 4xx sans chemin ; les erreurs 5xx gardent le message pour l'utilisateur local | fuzz : aucune trace de pile | 🟡 les messages d'erreur d'outils et de fichiers peuvent contenir un chemin (visible par un appareil appairé) — ⏳ étape 8 |
+| N14 | Appareil appairé (T8) qui élève ses droits : config MCP, connecteurs, shell, dossier Code, permissions d'outils | Routes d'administration réservées à l'app : MCP, connecteurs, skills, fournisseurs, remote, appareils, code, `settings/{remote,toolPermissions,codeWorkspace}` | `pairs a device, restricts it…` (8 routes) | ✅ — l'escalade via `codeWorkspace` a été **trouvée par le fuzzing de cette étape** et corrigée |
+| N15 | Entrées malformées qui font planter le serveur ou atteignent SQLite | Liste blanche des clés de paramètres ; schémas minimaux ; corps limité à 25 Mo (lecture arrêtée au dépassement) ; JSON objet uniquement | `robustness › input limits` (6 tests), fuzz déterministe de 300 requêtes avec **zéro réponse 5xx exigée**, trames WS aléatoires | ✅ — 13 réponses 500 trouvées puis corrigées pendant cette étape |
+| N16 | Pollution de prototype par JSON | `JSON.parse` ne pollue pas ; aucune fusion profonde d'objets non fiables | fuzz `__proto__` / `constructor.prototype` | ✅ |
+| N17 | Traversée de répertoire (statique et `/vendor`) | Décodage, normalisation, `path.relative`, refus de `\0` | `S11 — static file serving` (8 variantes) | ✅ |
+
+### 5.2 Electron
+
+| ID | Menace | Protection | Test | Statut |
+|---|---|---|---|---|
+| E1 | Renderer avec accès Node | `contextIsolation`, `nodeIntegration: false`, `sandbox: true`, `webSecurity: true` | vérification manuelle (étape 2) | 🟡 test automatisé (Playwright Electron) ⏳ étape 3 |
+| E2 | Preload trop large, IPC abusé par un cadre tiers | Preload minimal (6 fonctions) ; chaque handler vérifie `event.senderFrame` = cadre principal de notre origine | — | 🟡 test ⏳ étape 3 |
+| E3 | Navigation ou popup vers une origine inattendue | `will-navigate` bloqué hors origine de l'app ; `setWindowOpenHandler` : `https:` seulement, ouvert dans le navigateur système ; `<webview>` interdit | — | 🟡 test ⏳ étape 3 |
+| E4 | Absence de CSP sur le renderer | — | — | ⏳ étape 3, avec l'iframe d'artéfacts servie par sa propre route et sa propre CSP |
+| E5 | `RunAsNode`, `--inspect`, asar modifié | — | — | ⏳ étape 3 (fuses : `RunAsNode` off, `EnableNodeCliInspectArguments` off, validation d'intégrité de l'asar) |
+| E6 | Audit de configuration Electron | — | — | ⏳ étape 8 (Electronegativity ou équivalent maintenu, en CI) |
+| E7 | Secret ou clé de données hérités par les processus enfants (MCP, shell) via l'environnement | Transmis par le port de messages du `utilityProcess`, jamais par une variable d'environnement | revue de code ; test d'environnement d'un enfant ⏳ étape 3 | 🟡 |
+
+### 5.3 Contenu non fiable : modèles, outils, artéfacts
+
+| ID | Menace | Protection | Test | Statut |
+|---|---|---|---|---|
+| C1 | Injection de prompt (document ou page piégé) qui fait exécuter une commande | La décision d'exécuter dépend uniquement de la politique (mode + permissions), jamais du contenu ; outils à effet de bord soumis à approbation | `S7 — execution policy` (6 tests, dont `router: a write tool never runs without approval`) | 🟡 test de bout en bout avec un document piégé et un modèle factice ⏳ étape 8 ; marquage explicite des sorties d'outils comme données ⏳ étape 8 |
+| C2 | Mode Plan contourné | Outils à effet de bord ni proposés au modèle, ni exécutables | `Plan: no side effects at all…` | ✅ |
+| C3 | Tâche planifiée (sans utilisateur) qui exécute un outil à risque | Refus de tout ce qui demande une approbation, sauf « toujours autoriser » explicite | `…headless runs refuse it` | ✅ |
+| C4 | Artéfact qui appelle l'API locale | Iframe `sandbox="allow-scripts"` sans `allow-same-origin` ; origine `null` refusée (403) ; aucun CORS | `S12 — a sandboxed artifact (opaque origin "null") cannot call the API` | ✅ côté API ; tests navigateur (`parent`, `top.location`, `localStorage`, popup) ⏳ étape 3 |
+| C5 | Artéfact qui exfiltre via le réseau | — (CDN encore utilisés) | — | ⏳ étape 3 : `vendor/` local + CSP `connect-src 'none'` |
+| C6 | XSS par le Markdown du modèle | `react-markdown` n'interprète pas le HTML brut | — | ⏳ étape 8 : collection de charges XSS, liens `javascript:` |
+| C7 | Lecture de fichiers hors des dossiers autorisés (`..`, liens symboliques, jonctions, préfixe voisin, `\0`) | Aucun dossier par défaut ; résolution du chemin réel ; `path.relative` | `S8/S15 — path confinement` (5 tests, dont jonction Windows) | ✅ Windows ; UNC et Unicode trompeur ⏳ étape 8 ; macOS et Linux via la CI |
+| C8 | Shell : exécution sans consentement, commande affichée différente de l'exécutée | Désactivé par défaut ; approbation obligatoire en Auto ; la carte affiche `args.command` exactement tel que transmis à `exec` | `fresh database…`, `migrates…`, `classifies tools…` | 🟡 l'exécution passe par un shell (`exec`) : la commande affichée est exactement celle exécutée, mais elle est interprétée par le shell. Choix explicite (l'utilisateur approuve une ligne de commande) |
+| C9 | SSRF : outils HTTP vers loopback, LAN ou métadonnées cloud (y compris IP en hexa ou décimal) | Résolution DNS, puis blocage des plages privées, loopback, link-local, CGNAT et IPv6 locales ; redirections non suivies | `S16 — SSRF guard` (27 tests), `HTTP connector refuses to call the local API` | 🟡 **risque ouvert** : TOCTOU de DNS rebinding entre la vérification et la connexion (adresse non épinglée) — ⏳ étape 8 |
+| C10 | Mode Code : écriture hors du dossier de travail | `resolveInside` + diff à approuver | `does not confuse a sibling prefix`, `refuses .. and absolute escapes` | ✅ |
+
+### 5.4 Extensions, skills, serveurs MCP
+
+| ID | Menace | Protection | Test | Statut |
+|---|---|---|---|---|
+| X1 | Serveur MCP importé lancé automatiquement (commande arbitraire) | Création et démarrage réservés à l'app de bureau | `pairs a device… (POST /api/mcp → 403)` | 🟡 **risque ouvert** : un import `mcpServers` démarre les serveurs (`auto_start`) sans afficher la commande ni demander confirmation — ⏳ étape 7 |
+| X2 | Script de skill exécuté sans approbation | Classé « effet de bord », donc politique d'approbation | `classifies tools by side effect` | ✅ |
+| X3 | Extension d'interface malveillante | — | — | ⏳ étapes 5 et 7 (manifeste, permissions, consentement, isolation) |
+| X4 | Archive importée (`.olprofile`, extension) avec zip slip ou hash invalide | — | — | ⏳ étape 7 |
+| X5 | Outil MCP qui se déclare en lecture seule à tort | `readOnlyHint` respecté (c'est une indication du serveur) ; permissions par outil modifiables | `classifies tools…` | 🟡 un serveur MCP malveillant peut mentir sur `readOnlyHint` : c'est la confiance accordée au serveur installé. Permissions par outil dans l'UI ⏳ étape 7 |
+
+### 5.5 Intégrité des données
+
+| ID | Menace | Protection | Test | Statut |
+|---|---|---|---|---|
+| D1 | Migration interrompue qui laisse une base à moitié migrée | Chaque migration dans une transaction ; `user_version` mis à jour dans la même transaction | `migrates a pre-migration database…` | 🟡 sauvegarde avant migration et test d'interruption ⏳ étape 3 |
+| D2 | Clés API perdues ou en clair | AES-256-GCM, clé protégée par `safeStorage` ; clé illisible mise de côté, jamais écrasée | `Crypto helpers` | ✅ |
+| D3 | Kill brutal, disque plein, base verrouillée, config tronquée | WAL | — | ⏳ étape 3 (`synchronous=NORMAL`, `integrity_check`, sauvegardes avec rotation, écritures atomiques, tests de kill en boucle) |
+| D4 | Mise à jour ratée ou compromise | — | — | ⏳ étape 9 |
+
+### 5.6 Chaîne d'approvisionnement
+
+| ID | Menace | Protection | Test | Statut |
+|---|---|---|---|---|
+| S1 | Dépendance vulnérable | lockfile commité, `npm ci` en CI | `npm audit` en CI (seuil `high`) | 🟡 6 vulnérabilités « moderate » dans l'outillage de build (non embarqué) — analyse ⏳ étape 8 |
+| S2 | Ressource embarquée modifiée (`vendor/`) | — | — | ⏳ étape 3 (versions épinglées + SHA-256 vérifiés en test) |
+| S3 | Secret commité | `.gitignore` | — | ⏳ étape 8 (gitleaks sur tout l'historique, CodeQL ou Semgrep, Dependabot) |
+
+---
+
+## 6. Risques ouverts à ce jour
+
+1. **C9** : fenêtre TOCTOU de DNS rebinding dans la garde SSRF.
+2. **X1** : un import `mcpServers` démarre des commandes sans confirmation explicite.
+3. **E4/E5/C5** : pas encore de CSP ni de fuses ; artéfacts encore dépendants de CDN (donc d'Internet).
+4. **D3/D4** : pas encore de sauvegardes automatiques, d'écritures atomiques ni de tests de panne.
+5. **N13** : des chemins locaux peuvent apparaître dans des messages d'erreur visibles par un appareil appairé.
+6. **C1/C6** : pas encore de test de bout en bout d'injection de prompt ni de charges XSS.
+
+## 7. Comment ce document est tenu à jour
+
+- Toute nouvelle surface (route, outil, IPC, format importé) ajoute une ligne ici **et** un test dans `tests/security/`.
+- Une protection ne passe en ✅ que si son test échoue quand on la retire. Contrôle de mutation fait à l'étape 2 : la vérification d'`Origin` et le confinement de fichiers retirés font échouer 3 tests.
+- Le rapport final reprend la section 6 telle quelle.

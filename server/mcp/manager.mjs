@@ -123,7 +123,7 @@ export class MCPManager {
 
   async startServer(id) {
     const server = this.listServers().find((s) => s.id === id);
-    if (!server) throw new Error('Serveur MCP introuvable');
+    if (!server) throw Object.assign(new Error('Serveur MCP introuvable'), { status: 404 });
     this.stopServer(id);
 
     const runtime = {

@@ -5,7 +5,8 @@
 //      secret at every launch, hands it to the backend through the utility
 //      process message port (never through env vars, which child processes
 //      inherit) and to the renderer through the preload script. The renderer
-//      sends it in the `X-OpenLab-App` header (or `?auth=` for WebSockets).
+//      sends it in the `X-OpenLab-App` header (WebSockets: `openlab.auth.<secret>`
+//      subprotocol). Credentials are never accepted from the URL.
 //   2. Paired devices (remote control). Each device receives its own random
 //      token during pairing; only its SHA-256 hash is stored, so it can be
 //      revoked individually. Device tokens are only honoured while remote
@@ -40,25 +41,75 @@ function readBearer(req) {
   return m ? m[1].trim() : '';
 }
 
+/** WebSocket subprotocols. Browsers cannot set headers on a WebSocket, and
+ * credentials must never travel in URLs (logs, history), so the credential is
+ * carried as a second subprotocol `openlab.auth.<credential>`. The server only
+ * ever answers with `openlab.v1`, so the credential is never echoed. */
+export const WS_PROTOCOL = 'openlab.v1';
+export const WS_AUTH_PREFIX = 'openlab.auth.';
+
+function readWsCredential(req) {
+  const raw = String(req.headers['sec-websocket-protocol'] || '');
+  const entry = raw
+    .split(',')
+    .map((s) => s.trim())
+    .find((s) => s.startsWith(WS_AUTH_PREFIX));
+  return entry ? entry.slice(WS_AUTH_PREFIX.length) : '';
+}
+
+/** A paired device that has not been seen for this long must pair again. */
+export const DEVICE_IDLE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
 /**
- * Resolves who is calling.
+ * Resolves who is calling. Credentials are read from headers only (never the URL).
  * @returns {{kind:'app'} | {kind:'device', device:object} | null}
  */
-export function authenticate(req, urlObj, { appSecret, db, remoteEnabled }) {
+export function authenticate(req, _urlObj, { appSecret, db, remoteEnabled, now = Date.now() }) {
   const appHeader = req.headers[APP_HEADER];
-  const queryAuth = urlObj?.searchParams.get('auth') || '';
-  const candidateApp = typeof appHeader === 'string' ? appHeader : '';
+  const candidate = (typeof appHeader === 'string' ? appHeader : '') || readWsCredential(req);
 
-  if (appSecret && (safeEqual(candidateApp, appSecret) || safeEqual(queryAuth, appSecret))) {
+  if (appSecret && safeEqual(candidate, appSecret)) {
     return { kind: 'app' };
   }
 
   if (!remoteEnabled) return null;
-  const token = readBearer(req) || queryAuth;
+  const token = readBearer(req) || readWsCredential(req);
   if (!token) return null;
   const device = db.findDeviceByTokenHash(sha256(token));
   if (!device || device.revoked) return null;
+  if (now - Date.parse(device.last_seen_at) > DEVICE_IDLE_TTL_MS) {
+    db.revokeDevice(device.id);
+    return null;
+  }
   return { kind: 'device', device };
+}
+
+/**
+ * Throttles failed authentications per IP. Valid credentials are always
+ * accepted (checked before this limiter), so a hostile web page hammering the
+ * API from the user's own browser cannot lock the desktop app out.
+ */
+export class AuthFailureLimiter {
+  constructor({ windowMs = 5 * 60_000, maxFailures = 50 } = {}) {
+    this.windowMs = windowMs;
+    this.maxFailures = maxFailures;
+    this.failures = new Map(); // ip -> { count, resetAt }
+  }
+
+  /** Records a failure; returns true when the IP is over the limit. */
+  fail(ip) {
+    const now = Date.now();
+    let slot = this.failures.get(ip);
+    if (!slot || slot.resetAt <= now) {
+      slot = { count: 0, resetAt: now + this.windowMs };
+      this.failures.set(ip, slot);
+    }
+    slot.count++;
+    if (this.failures.size > 10_000) {
+      for (const [k, v] of this.failures) if (v.resetAt <= now) this.failures.delete(k);
+    }
+    return slot.count > this.maxFailures;
+  }
 }
 
 /** Pairing codes: 6 digits, single use, short-lived, limited attempts. */

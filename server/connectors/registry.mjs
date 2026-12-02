@@ -24,7 +24,7 @@ export class ConnectorRegistry {
 
   updateConnector(id, patch) {
     const existing = this.db.db.prepare('SELECT * FROM connectors WHERE id = ?').get(id);
-    if (!existing) throw new Error('Connecteur introuvable');
+    if (!existing) throw Object.assign(new Error('Connecteur introuvable'), { status: 404 });
     const now = new Date().toISOString();
     this.db.db
       .prepare(
@@ -43,7 +43,7 @@ export class ConnectorRegistry {
 
   async testConnector(id) {
     const conn = this.listConnectors().find((c) => c.id === id);
-    if (!conn) throw new Error('Connecteur introuvable');
+    if (!conn) throw Object.assign(new Error('Connecteur introuvable'), { status: 404 });
     try {
       if (id === 'web_search') {
         const res = await fetch('https://api.duckduckgo.com/?q=test&format=json', { signal: AbortSignal.timeout(3000) });

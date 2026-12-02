@@ -16,10 +16,12 @@ afterAll(async () => {
   await srv?.stop();
 });
 
-function wsConnect(url, headers = {}) {
+/** Connects like the real client: credential in the `openlab.auth.*` subprotocol. */
+function wsConnect(url, headers = {}, credential = '') {
   return new Promise((resolve) => {
-    const ws = new WebSocket(url, { headers });
-    ws.on('open', () => resolve({ ok: true, ws }));
+    const protocols = credential ? ['openlab.v1', `openlab.auth.${credential}`] : ['openlab.v1'];
+    const ws = new WebSocket(url, protocols, { headers });
+    ws.on('open', () => resolve({ ok: true, ws, protocol: ws.protocol }));
     ws.on('unexpected-response', (_req, res) => resolve({ ok: false, status: res.statusCode }));
     ws.on('error', (err) => resolve({ ok: false, error: err.message }));
   });
@@ -118,15 +120,23 @@ describe('S3 — WebSocket authentication', () => {
   });
 
   it('refuses a cross-site WebSocket even with the secret', async () => {
-    const r = await wsConnect(`ws://127.0.0.1:${srv.port}/ws?auth=${APP_SECRET}`, { origin: 'https://evil.example' });
+    const r = await wsConnect(`ws://127.0.0.1:${srv.port}/ws`, { origin: 'https://evil.example' }, APP_SECRET);
     expect(r.ok).toBe(false);
     expect(r.status).toBe(403);
   });
 
-  it('accepts the app secret', async () => {
-    const r = await wsConnect(`ws://127.0.0.1:${srv.port}/ws?auth=${APP_SECRET}`);
+  it('accepts the app secret and never echoes it back', async () => {
+    const r = await wsConnect(`ws://127.0.0.1:${srv.port}/ws`, {}, APP_SECRET);
     expect(r.ok).toBe(true);
+    expect(r.protocol).toBe('openlab.v1');
     r.ws.close();
+  });
+
+  it('ignores credentials placed in the URL (they would end up in logs/history)', async () => {
+    const r = await wsConnect(`ws://127.0.0.1:${srv.port}/ws?auth=${APP_SECRET}`);
+    expect(r.ok).toBe(false);
+    const http = await rawRequest(srv.base, { path: `/api/bootstrap?auth=${APP_SECRET}` });
+    expect(http.status).toBe(401);
   });
 });
 
@@ -211,6 +221,9 @@ describe('S5 — per-device tokens, pairing and revocation', () => {
     // Desktop-only actions are refused to devices
     for (const [method, p, body] of [
       ['POST', '/api/mcp', { name: 'x', command: 'x' }],
+      // Escalation found by the fuzz pass: pointing Code mode at C:\ then asking the model to read files.
+      ['POST', '/api/settings/codeWorkspace', { value: { activeFolder: os.homedir() } }],
+      ['POST', '/api/settings/toolPermissions', { value: { connector_shell_exec: 'always' } }],
       ['POST', '/api/connectors/shell', { enabled: true }],
       ['POST', '/api/settings/remote', { value: { enabled: true } }],
       ['POST', '/api/remote/pairing', {}],
@@ -221,7 +234,7 @@ describe('S5 — per-device tokens, pairing and revocation', () => {
       expect(r.status, `${method} ${p}`).toBe(403);
     }
 
-    const sock = await wsConnect(`ws://127.0.0.1:${srv.port}/ws?auth=${token}`);
+    const sock = await wsConnect(`ws://127.0.0.1:${srv.port}/ws`, {}, token);
     expect(sock.ok).toBe(true);
     const closed = new Promise((resolve) => sock.ws.on('close', resolve));
 
