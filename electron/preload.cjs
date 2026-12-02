@@ -25,4 +25,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('desktop:update-status', listener);
   },
   openArtifactWindow: (kind, code, title) => ipcRenderer.invoke('artifact:open-window', { kind, code, title }),
+  /** PNG (data URL) of a rectangle of this window — used to export a design preview. */
+  capturePreview: (rect) => ipcRenderer.invoke('artifact:capture', rect),
 });

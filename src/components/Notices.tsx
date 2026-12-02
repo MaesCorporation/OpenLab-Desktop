@@ -13,9 +13,9 @@ export const Notices: React.FC<{ notices: Notice[] }> = ({ notices }) => {
   const visible = notices.filter((n) => !dismissed.includes(n.id));
   if (visible.length === 0) return null;
   const styles = {
-    info: 'border-sky-500/40 bg-sky-500/10 text-sky-200',
-    warning: 'border-amber-500/40 bg-amber-500/10 text-amber-200',
-    error: 'border-red-500/40 bg-red-500/10 text-red-200',
+    info: 'border-sky-500/40 bg-sky-500/10 text-[var(--info)]',
+    warning: 'border-amber-500/40 bg-amber-500/10 text-[var(--warning)]',
+    error: 'border-red-500/40 bg-red-500/10 text-[var(--danger)]',
   };
   const icons = { info: Info, warning: AlertTriangle, error: XCircle };
   return (
@@ -26,7 +26,7 @@ export const Notices: React.FC<{ notices: Notice[] }> = ({ notices }) => {
           <div key={n.id} role={n.level === 'info' ? 'status' : 'alert'} className={`flex items-start gap-2 p-3 rounded-xl border text-xs ${styles[n.level] || styles.info}`}>
             <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span className="flex-1 break-words">{n.message}</span>
-            <button onClick={() => setDismissed((d) => [...d, n.id])} aria-label="Masquer ce message" className="p-0.5 rounded hover:bg-white/10">
+            <button onClick={() => setDismissed((d) => [...d, n.id])} aria-label="Masquer ce message" className="p-0.5 rounded hover:bg-[var(--bg-surface-hover)]">
               <X className="w-3.5 h-3.5" />
             </button>
           </div>

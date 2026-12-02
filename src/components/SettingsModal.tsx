@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import { useT, type MessageKey } from '../i18n';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   Search,
@@ -19,6 +20,7 @@ import {
   Trash2,
   Copy,
   Check,
+  Wand2,
 } from 'lucide-react';
 import type { AppSettings, DeviceInfo, ProviderConfig, RemoteInfo } from '../types';
 import { api } from '../services/api';
@@ -28,6 +30,8 @@ import { AccountSecurityPanel } from './AccountSecurityPanel';
 import { UsageSettingsPanel } from './UsageSettingsPanel';
 import { RagSettings } from './RagSettings';
 import { DesktopSettingsPanel } from './DesktopSettingsPanel';
+import { AppearancePanel } from './AppearancePanel';
+import { CustomizationPanel } from './CustomizationPanel';
 
 interface SettingsModalProps {
   open: boolean;
@@ -47,17 +51,18 @@ interface SettingsModalProps {
 }
 
 const TABS = [
-  { id: 'account', label: 'Compte', icon: <User className="w-4 h-4" />, section: 'main' },
-  { id: 'billing', label: 'Facturation / Coûts API', icon: <CreditCard className="w-4 h-4" />, section: 'main' },
-  { id: 'usage', label: 'Utilisation', icon: <BarChart3 className="w-4 h-4" />, section: 'main' },
-  { id: 'appearance', label: 'Apparence', icon: <Palette className="w-4 h-4" />, section: 'main' },
-  { id: 'assistant', label: 'Votre Assistant', icon: <Bot className="w-4 h-4" />, section: 'main' },
-  { id: 'capabilities', label: 'Capacités', icon: <Cpu className="w-4 h-4" />, section: 'main' },
-  { id: 'notifications', label: 'Notifications', icon: <Bell className="w-4 h-4" />, section: 'main' },
-  { id: 'privacy', label: 'Confidentialité', icon: <Shield className="w-4 h-4" />, section: 'main' },
-  { id: 'wellness', label: 'Bien-être', icon: <Heart className="w-4 h-4" />, section: 'main' },
-  { id: 'plugins', label: 'Plug-ins (MCP)', icon: <Plug className="w-4 h-4" />, section: 'bottom' },
-  { id: 'code', label: 'Environnement Code', icon: <Code2 className="w-4 h-4" />, section: 'bottom' },
+  { id: 'account', label: 'settings.tab.account', icon: <User className="w-4 h-4" />, section: 'main' },
+  { id: 'billing', label: 'settings.tab.billing', icon: <CreditCard className="w-4 h-4" />, section: 'main' },
+  { id: 'usage', label: 'settings.tab.usage', icon: <BarChart3 className="w-4 h-4" />, section: 'main' },
+  { id: 'appearance', label: 'settings.tab.appearance', icon: <Palette className="w-4 h-4" />, section: 'main' },
+  { id: 'customize', label: 'settings.tab.customize', icon: <Wand2 className="w-4 h-4" />, section: 'main' },
+  { id: 'assistant', label: 'settings.tab.assistant', icon: <Bot className="w-4 h-4" />, section: 'main' },
+  { id: 'capabilities', label: 'settings.tab.capabilities', icon: <Cpu className="w-4 h-4" />, section: 'main' },
+  { id: 'notifications', label: 'settings.tab.notifications', icon: <Bell className="w-4 h-4" />, section: 'main' },
+  { id: 'privacy', label: 'settings.tab.privacy', icon: <Shield className="w-4 h-4" />, section: 'main' },
+  { id: 'wellness', label: 'settings.tab.wellness', icon: <Heart className="w-4 h-4" />, section: 'main' },
+  { id: 'plugins', label: 'settings.tab.plugins', icon: <Plug className="w-4 h-4" />, section: 'bottom' },
+  { id: 'code', label: 'settings.tab.code', icon: <Code2 className="w-4 h-4" />, section: 'bottom' },
   { id: 'remote', label: 'Contrôle à distance', icon: <Smartphone className="w-4 h-4" />, section: 'bottom' },
   { id: 'desktop', label: 'Application de bureau', icon: <Monitor className="w-4 h-4" />, section: 'bottom' },
 ];
@@ -79,28 +84,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenPluginsView,
 }) => {
   const [activeTab, setActiveTab] = useState(initialTab);
+  useEffect(() => {
+    if (open) setActiveTab(initialTab);
+  }, [open, initialTab]);
   const [search, setSearch] = useState('');
+  const tr = useT();
   const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({});
 
   if (!open) return null;
 
-  const filteredTabs = TABS.filter((t) => t.label.toLowerCase().includes(search.toLowerCase()));
+  const label = (l: string) => (l.startsWith('settings.tab.') ? tr(l as MessageKey) : l);
+  const filteredTabs = TABS.filter((t) => label(t.label).toLowerCase().includes(search.toLowerCase()));
   const mainTabs = filteredTabs.filter((t) => t.section === 'main');
   const bottomTabs = filteredTabs.filter((t) => t.section === 'bottom');
 
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="w-full max-w-5xl h-[84vh] bg-[#191919] border border-[#333333] rounded-2xl shadow-2xl flex overflow-hidden">
+      <div className="w-full max-w-5xl h-[84vh] bg-[var(--bg-main)] border border-[var(--border-subtle)] rounded-2xl shadow-2xl flex overflow-hidden">
         {/* Left Navigation Column */}
-        <aside className="w-64 shrink-0 bg-[#141414] border-r border-[#262626] flex flex-col p-3">
+        <aside className="w-64 shrink-0 bg-[var(--bg-sidebar)] border-r border-[var(--bg-surface)] flex flex-col p-3">
           <div className="relative mb-3">
-            <Search className="w-3.5 h-3.5 text-[#71717a] absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Rechercher..."
-              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#1f1f1f] border border-[#2d2d2d] text-xs text-[#ececec] placeholder-[#71717a] focus:outline-none focus:border-[#D97757]"
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--bg-surface-hover)] text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--accent)]"
             />
           </div>
 
@@ -111,29 +121,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onClick={() => setActiveTab(t.id)}
                 className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] transition-colors ${
                   activeTab === t.id
-                    ? 'bg-[#262626] text-[#ececec] font-medium'
-                    : 'text-[#a1a1aa] hover:text-[#ececec] hover:bg-[#1e1e1e]'
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
                 }`}
               >
-                <span className={activeTab === t.id ? 'text-[#D97757]' : ''}>{t.icon}</span>
-                <span>{t.label}</span>
+                <span className={activeTab === t.id ? 'text-[var(--accent)]' : ''}>{t.icon}</span>
+                <span>{label(t.label)}</span>
               </button>
             ))}
           </div>
 
-          <div className="pt-2 mt-2 border-t border-[#262626] space-y-0.5">
+          <div className="pt-2 mt-2 border-t border-[var(--bg-surface)] space-y-0.5">
             {bottomTabs.map((t) => (
               <button
                 key={t.id}
                 onClick={() => setActiveTab(t.id)}
                 className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] transition-colors ${
                   activeTab === t.id
-                    ? 'bg-[#262626] text-[#ececec] font-medium'
-                    : 'text-[#a1a1aa] hover:text-[#ececec] hover:bg-[#1e1e1e]'
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
                 }`}
               >
-                <span className={activeTab === t.id ? 'text-[#D97757]' : ''}>{t.icon}</span>
-                <span>{t.label}</span>
+                <span className={activeTab === t.id ? 'text-[var(--accent)]' : ''}>{t.icon}</span>
+                <span>{label(t.label)}</span>
               </button>
             ))}
           </div>
@@ -141,11 +151,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         {/* Right Content Column */}
         <div className="flex-1 flex flex-col min-w-0">
-          <div className="h-14 px-6 border-b border-[#262626] flex items-center justify-between">
-            <h2 className="text-base font-semibold text-[#ececec]">
-              {TABS.find((t) => t.id === activeTab)?.label}
+          <div className="h-14 px-6 border-b border-[var(--bg-surface)] flex items-center justify-between">
+            <h2 className="text-base font-semibold text-[var(--text-primary)]">
+              {label(TABS.find((t) => t.id === activeTab)?.label || '')}
             </h2>
-            <button onClick={onClose} className="p-1.5 rounded-lg text-[#a1a1aa] hover:text-white hover:bg-[#262626]">
+            <button onClick={onClose} className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)]">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -154,42 +164,48 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {/* ACCOUNT TAB */}
             {activeTab === 'account' && (
               <div className="space-y-6">
-                <div className="flex items-center gap-4 p-4 rounded-2xl bg-[#262626] border border-[#333333]">
+                <div className="flex items-center gap-4 p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
                   <div
                     className="w-14 h-14 rounded-full flex items-center justify-center text-lg font-bold text-white"
-                    style={{ backgroundColor: settings.profile.avatarColor || '#D97757' }}
+                    style={{ backgroundColor: settings.profile.avatarColor || 'oklch(0.45 0 0)' }}
                   >
-                    {settings.profile.avatarInitials}
+                    {settings.profile.avatarInitials ||
+                      (settings.profile.fullName || settings.profile.nickname || '?')
+                        .trim()
+                        .split(/\s+/)
+                        .slice(0, 2)
+                        .map((p) => p[0]?.toUpperCase() || '')
+                        .join('')}
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
                     <div>
-                      <label className="block text-[11px] text-[#71717a] mb-1">Nom complet</label>
+                      <label className="block text-[11px] text-[var(--text-muted)] mb-1">Nom complet</label>
                       <input
                         value={settings.profile.fullName}
                         onChange={(e) =>
                           onUpdateSetting('profile', { ...settings.profile, fullName: e.target.value })
                         }
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-[#191919] border border-[#333333] text-xs text-[#ececec]"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] text-[#71717a] mb-1">Surnom (salutations)</label>
+                      <label className="block text-[11px] text-[var(--text-muted)] mb-1">Surnom (salutations)</label>
                       <input
                         value={settings.profile.nickname}
                         onChange={(e) =>
                           onUpdateSetting('profile', { ...settings.profile, nickname: e.target.value })
                         }
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-[#191919] border border-[#333333] text-xs text-[#ececec]"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] text-[#71717a] mb-1">Catégorie professionnelle</label>
+                      <label className="block text-[11px] text-[var(--text-muted)] mb-1">Catégorie professionnelle</label>
                       <input
                         value={settings.profile.role}
                         onChange={(e) =>
                           onUpdateSetting('profile', { ...settings.profile, role: e.target.value })
                         }
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-[#191919] border border-[#333333] text-xs text-[#ececec]"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
                       />
                     </div>
                   </div>
@@ -214,14 +230,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {/* BILLING / API PROVIDERS TAB */}
             {activeTab === 'billing' && (
               <div className="space-y-3">
-                <p className="text-xs text-[#a1a1aa]">
+                <p className="text-xs text-[var(--text-secondary)]">
                   Branchez simultanément vos moteurs locaux (Ollama, LM Studio, llama.cpp) et vos fournisseurs Cloud (OpenRouter, Anthropic, OpenAI, Gemini, Groq, Mistral, DeepSeek).
                 </p>
                 {providers.map((p) => (
-                  <div key={p.id} className="p-4 rounded-2xl bg-[#262626] border border-[#333333] space-y-2.5">
+                  <div key={p.id} className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium text-[#ececec]">{p.name}</span>
-                      <label className="flex items-center gap-2 text-xs text-[#a1a1aa] cursor-pointer">
+                      <span className="text-sm font-medium text-[var(--text-primary)]">{p.name}</span>
+                      <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
                         <input
                           type="checkbox"
                           checked={p.enabled}
@@ -229,7 +245,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             const res = await api.saveProvider({ ...p, api_key: undefined, enabled: e.target.checked });
                             onUpdateProviders(res.providers);
                           }}
-                          className="accent-[#D97757]"
+                          className="accent-[var(--accent)]"
                         />
                         Activé
                       </label>
@@ -242,7 +258,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           onUpdateProviders(res.providers);
                         }}
                         placeholder="Base URL"
-                        className="px-3 py-1.5 rounded-lg bg-[#191919] border border-[#333333] text-xs font-mono-code text-[#ececec]"
+                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs font-mono-code text-[var(--text-primary)]"
                       />
                       <div className="flex items-center gap-2">
                         <input
@@ -259,7 +275,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             onUpdateProviders(res.providers);
                           }}
                           placeholder={p.has_key ? `Clé enregistrée (${p.api_key_masked}) — saisir pour remplacer` : 'Clé API (vide pour un modèle local)'}
-                          className="flex-1 min-w-0 px-3 py-1.5 rounded-lg bg-[#191919] border border-[#333333] text-xs font-mono-code text-[#ececec]"
+                          className="flex-1 min-w-0 px-3 py-1.5 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs font-mono-code text-[var(--text-primary)]"
                         />
                         {p.has_key && (
                           <button
@@ -267,7 +283,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               const res = await api.saveProvider({ ...p, api_key: '' });
                               onUpdateProviders(res.providers);
                             }}
-                            className="text-[11px] text-red-400 hover:text-red-300 shrink-0"
+                            className="text-[11px] text-[var(--danger)] hover:text-[var(--danger)] shrink-0"
                             aria-label={`Supprimer la clé API ${p.name}`}
                           >
                             Supprimer
@@ -286,21 +302,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {activeTab === 'assistant' && (
               <div className="space-y-4">
                 <div>
-                  <label className="block text-xs text-[#a1a1aa] mb-1.5">Instructions personnalisées globales</label>
+                  <label className="block text-xs text-[var(--text-secondary)] mb-1.5">Instructions personnalisées globales</label>
                   <textarea
                     rows={5}
                     value={settings.assistant.globalInstructions}
                     onChange={(e) =>
                       onUpdateSetting('assistant', { ...settings.assistant, globalInstructions: e.target.value })
                     }
-                    className="w-full p-3 rounded-xl bg-[#262626] border border-[#333333] text-sm text-[#ececec]"
+                    className="w-full p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)]"
                   />
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="p-4 rounded-2xl bg-[#262626] border border-[#333333]">
+                  <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
                     <div className="flex justify-between text-xs mb-2">
-                      <span className="text-[#a1a1aa]">Température</span>
-                      <span className="text-[#D97757] font-mono-code">{settings.assistant.temperature}</span>
+                      <span className="text-[var(--text-secondary)]">Température</span>
+                      <span className="text-[var(--accent)] font-mono-code">{settings.assistant.temperature}</span>
                     </div>
                     <input
                       type="range"
@@ -311,13 +327,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       onChange={(e) =>
                         onUpdateSetting('assistant', { ...settings.assistant, temperature: Number(e.target.value) })
                       }
-                      className="w-full accent-[#D97757]"
+                      className="w-full accent-[var(--accent)]"
                     />
                   </div>
-                  <div className="p-4 rounded-2xl bg-[#262626] border border-[#333333]">
+                  <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
                     <div className="flex justify-between text-xs mb-2">
-                      <span className="text-[#a1a1aa]">Max Tokens</span>
-                      <span className="text-[#D97757] font-mono-code">{settings.assistant.maxTokens}</span>
+                      <span className="text-[var(--text-secondary)]">Max Tokens</span>
+                      <span className="text-[var(--accent)] font-mono-code">{settings.assistant.maxTokens}</span>
                     </div>
                     <input
                       type="range"
@@ -328,7 +344,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       onChange={(e) =>
                         onUpdateSetting('assistant', { ...settings.assistant, maxTokens: Number(e.target.value) })
                       }
-                      className="w-full accent-[#D97757]"
+                      className="w-full accent-[var(--accent)]"
                     />
                   </div>
                 </div>
@@ -347,29 +363,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   ['voiceEnabled', 'Contrôles vocaux & dictée'],
                   ['webSearchEnabled', 'Connecteur de recherche Web'],
                 ].map(([k, label]) => (
-                  <label key={k} className="flex items-center justify-between p-3.5 rounded-xl bg-[#262626] border border-[#333333] cursor-pointer">
-                    <span className="text-sm text-[#ececec]">{label}</span>
+                  <label key={k} className="flex items-center justify-between p-3.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] cursor-pointer">
+                    <span className="text-sm text-[var(--text-primary)]">{label}</span>
                     <input
                       type="checkbox"
                       checked={(settings.capabilities as any)[k]}
                       onChange={(e) =>
                         onUpdateSetting('capabilities', { ...settings.capabilities, [k]: e.target.checked })
                       }
-                      className="accent-[#D97757] w-4 h-4"
+                      className="accent-[var(--accent)] w-4 h-4"
                     />
                   </label>
                 ))}
               </div>
             )}
 
-            {activeTab === 'appearance' && (
-              <div className="p-4 rounded-2xl bg-[#262626] border border-[#333333] space-y-3">
-                <div className="text-sm font-medium text-[#ececec]">Design System OpenLab</div>
-                <p className="text-xs text-[#a1a1aa]">
-                  Fond anthracite profond (#191919), barre latérale (#141414), typographie éditoriale Newsreader + Inter et accent terracotta (#D97757).
-                </p>
-              </div>
-            )}
+            {activeTab === 'appearance' && <AppearancePanel settings={settings} onUpdateSetting={onUpdateSetting} />}
+            {activeTab === 'customize' && <CustomizationPanel />}
 
             {activeTab === 'notifications' && (
               <div className="space-y-3">
@@ -378,15 +388,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   ['desktopAlerts', 'Alertes système natives'],
                   ['soundEnabled', 'Effets sonores discrets'],
                 ].map(([k, label]) => (
-                  <label key={k} className="flex items-center justify-between p-3.5 rounded-xl bg-[#262626] border border-[#333333] cursor-pointer">
-                    <span className="text-sm text-[#ececec]">{label}</span>
+                  <label key={k} className="flex items-center justify-between p-3.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] cursor-pointer">
+                    <span className="text-sm text-[var(--text-primary)]">{label}</span>
                     <input
                       type="checkbox"
                       checked={(settings.notifications as any)[k]}
                       onChange={(e) =>
                         onUpdateSetting('notifications', { ...settings.notifications, [k]: e.target.checked })
                       }
-                      className="accent-[#D97757] w-4 h-4"
+                      className="accent-[var(--accent)] w-4 h-4"
                     />
                   </label>
                 ))}
@@ -400,15 +410,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   ['storeHistoryLocally', 'Conserver l’historique dans SQLite local'],
                   ['anonymizeLogs', 'Anonymiser les journaux de télémétrie locale'],
                 ].map(([k, label]) => (
-                  <label key={k} className="flex items-center justify-between p-3.5 rounded-xl bg-[#262626] border border-[#333333] cursor-pointer">
-                    <span className="text-sm text-[#ececec]">{label}</span>
+                  <label key={k} className="flex items-center justify-between p-3.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] cursor-pointer">
+                    <span className="text-sm text-[var(--text-primary)]">{label}</span>
                     <input
                       type="checkbox"
                       checked={(settings.privacy as any)[k]}
                       onChange={(e) =>
                         onUpdateSetting('privacy', { ...settings.privacy, [k]: e.target.checked })
                       }
-                      className="accent-[#D97757] w-4 h-4"
+                      className="accent-[var(--accent)] w-4 h-4"
                     />
                   </label>
                 ))}
@@ -416,25 +426,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
 
             {activeTab === 'wellness' && (
-              <div className="p-4 rounded-2xl bg-[#262626] border border-[#333333] space-y-3">
+              <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
                 <label className="flex items-center justify-between cursor-pointer">
-                  <span className="text-sm text-[#ececec]">Rappel bienveillant tard le soir</span>
+                  <span className="text-sm text-[var(--text-primary)]">Rappel bienveillant tard le soir</span>
                   <input
                     type="checkbox"
                     checked={settings.wellness.lateNightReminder}
                     onChange={(e) =>
                       onUpdateSetting('wellness', { ...settings.wellness, lateNightReminder: e.target.checked })
                     }
-                    className="accent-[#D97757] w-4 h-4"
+                    className="accent-[var(--accent)] w-4 h-4"
                   />
                 </label>
               </div>
             )}
 
             {activeTab === 'plugins' && (
-              <div className="p-5 rounded-2xl bg-[#262626] border border-[#333333] space-y-3">
-                <h3 className="text-sm font-medium text-[#ececec]">Gestionnaire MCP, Connecteurs & Skills</h3>
-                <p className="text-xs text-[#a1a1aa]">
+              <div className="p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
+                <h3 className="text-sm font-medium text-[var(--text-primary)]">Gestionnaire MCP, Connecteurs & Skills</h3>
+                <p className="text-xs text-[var(--text-secondary)]">
                   Configurez vos serveurs MCP (stdio/SSE/HTTP), connecteurs natifs et Skills modulaires depuis le hub dédié.
                 </p>
                 <button
@@ -442,7 +452,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onClose();
                     onOpenPluginsView();
                   }}
-                  className="px-4 py-2 rounded-xl bg-[#D97757] text-xs text-white font-medium"
+                  className="px-4 py-2 rounded-xl bg-[var(--accent)] text-xs text-[var(--accent-fg)] font-medium"
                 >
                   Ouvrir le hub Plug-ins
                 </button>
@@ -450,15 +460,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
 
             {activeTab === 'code' && (
-              <div className="p-5 rounded-2xl bg-[#262626] border border-[#333333] space-y-3">
-                <label className="block text-xs text-[#a1a1aa]">Dossier de travail Code par défaut</label>
+              <div className="p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
+                <label className="block text-xs text-[var(--text-secondary)]">Dossier de travail Code par défaut</label>
                 <input
                   value={settings.codeWorkspace.activeFolder}
                   onChange={(e) =>
                     onUpdateSetting('codeWorkspace', { ...settings.codeWorkspace, activeFolder: e.target.value })
                   }
                   placeholder="C:\Users\...\mon-projet"
-                  className="w-full px-3 py-2 rounded-xl bg-[#191919] border border-[#333333] text-xs font-mono-code text-[#ececec]"
+                  className="w-full px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs font-mono-code text-[var(--text-primary)]"
                 />
               </div>
             )}

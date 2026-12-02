@@ -14,6 +14,10 @@ interface ArtifactFrameProps {
   className?: string;
   onError?: (message: string) => void;
   onRendered?: () => void;
+  /** Design comments: answer to a postMessage({ type: 'openlab:pick', id, x, y }). */
+  onPicked?: (id: string, element: string) => void;
+  frameRef?: React.MutableRefObject<HTMLIFrameElement | null>;
+  style?: React.CSSProperties;
 }
 
 /**
@@ -31,11 +35,14 @@ export const ArtifactFrame: React.FC<ArtifactFrameProps> = ({
   className = '',
   onError,
   onRendered,
+  onPicked,
+  frameRef,
+  style,
 }) => {
-  const ref = useRef<HTMLIFrameElement>(null);
+  const ref = useRef<HTMLIFrameElement | null>(null);
   const [height, setHeight] = useState<number | null>(null);
-  const cb = useRef({ onError, onRendered });
-  cb.current = { onError, onRendered };
+  const cb = useRef({ onError, onRendered, onPicked });
+  cb.current = { onError, onRendered, onPicked };
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
@@ -47,6 +54,7 @@ export const ArtifactFrame: React.FC<ArtifactFrameProps> = ({
       else if (d.type === 'size' && autoHeight) setHeight(Math.max(minHeight, Math.min(maxHeight, Number(d.height) || 0)));
       else if (d.type === 'error') cb.current.onError?.(String(d.message || 'Erreur de rendu').slice(0, 500));
       else if (d.type === 'rendered') cb.current.onRendered?.();
+      else if (d.type === 'picked') cb.current.onPicked?.(String(d.id || ''), String(d.element || '').slice(0, 200));
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
@@ -54,7 +62,10 @@ export const ArtifactFrame: React.FC<ArtifactFrameProps> = ({
 
   return (
     <iframe
-      ref={ref}
+      ref={(el) => {
+        ref.current = el;
+        if (frameRef) frameRef.current = el;
+      }}
       title={title}
       src="./artifact-frame"
       sandbox="allow-scripts"
@@ -62,7 +73,7 @@ export const ArtifactFrame: React.FC<ArtifactFrameProps> = ({
       tabIndex={inert ? -1 : undefined}
       aria-hidden={inert || undefined}
       className={`border-0 bg-white ${inert ? 'pointer-events-none' : ''} ${className}`}
-      style={autoHeight ? { height: height ?? minHeight, width: '100%' } : undefined}
+      style={autoHeight ? { height: height ?? minHeight, width: '100%' } : style}
     />
   );
 };

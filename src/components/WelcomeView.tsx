@@ -1,3 +1,4 @@
+import { getLang, useT } from '../i18n';
 import React from 'react';
 import { OpenLabLogo } from './OpenLabLogo';
 import { Composer } from './Composer';
@@ -20,17 +21,17 @@ interface WelcomeViewProps {
   skills: Skill[];
 }
 
-function getDynamicGreeting(nickname: string): string {
+function getDynamicGreeting(nickname: string, t: ReturnType<typeof useT>): string {
   const hour = new Date().getHours();
   const who = nickname.trim();
-  if (hour >= 22 || hour < 5) return who ? `Encore debout, ${who} ?` : 'Encore debout ?';
-  if (hour >= 5 && hour < 12) return who ? `Bonjour, ${who}` : 'Bonjour';
-  if (hour >= 12 && hour < 18) return who ? `Bon après-midi, ${who}` : 'Bon après-midi';
-  return who ? `Bonsoir, ${who}` : 'Bonsoir';
+  if (hour >= 22 || hour < 5) return who ? `${t('welcome.night').replace(/\s*\?$/, '')}, ${who}${getLang() === 'fr' ? ' ?' : '?'}` : t('welcome.night');
+  const word = hour >= 5 && hour < 12 ? t('welcome.morning') : hour >= 12 && hour < 18 ? t('welcome.afternoon') : t('welcome.evening');
+  return who ? `${word}, ${who}` : word;
 }
 
 export const WelcomeView: React.FC<WelcomeViewProps> = (props) => {
-  const greeting = getDynamicGreeting(props.nickname || '');
+  const t = useT();
+  const greeting = getDynamicGreeting(props.nickname || '', t);
 
   return (
     <div className="flex-1 flex flex-col items-center justify-center px-6 pb-16 overflow-y-auto">
@@ -38,7 +39,7 @@ export const WelcomeView: React.FC<WelcomeViewProps> = (props) => {
         {/* OpenLab Logo + Editorial Greeting */}
         <div className="flex items-center gap-3.5 mb-8">
           <OpenLabLogo size={36} />
-          <h1 className="font-editorial text-[34px] sm:text-[38px] font-normal tracking-tight text-[#ececec]">
+          <h1 className="font-editorial text-[34px] sm:text-[38px] font-normal tracking-tight text-[var(--text-primary)]">
             {greeting}
           </h1>
         </div>

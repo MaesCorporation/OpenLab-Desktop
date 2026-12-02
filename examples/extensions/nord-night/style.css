@@ -1,0 +1,4 @@
+/* Stable selectors: [data-ol-slot="…"] (see docs/extensions.md). */
+[data-ol-slot="sidebar.header"] {
+  letter-spacing: 0.01em;
+}

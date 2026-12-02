@@ -94,7 +94,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, o
           </div>
           <button
             onClick={() => setEditing({ name: '', prompt: '', schedule: 'tous les jours à 9h', enabled: true, timezone: systemTz })}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-sm font-medium shrink-0"
+            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-sm font-medium shrink-0"
           >
             <Plus className="w-4 h-4" aria-hidden="true" /> Nouvelle tâche
           </button>
@@ -166,7 +166,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, o
                   <div className="text-[var(--text-muted)] mt-1">Prochaines exécutions : {preview.nextRuns?.map((r) => fmtDate(r)).join(' · ')}</div>
                 </div>
               ) : preview ? (
-                <span className="text-amber-300">{preview.error || 'Planification non comprise.'}</span>
+                <span className="text-[var(--warning)]">{preview.error || 'Planification non comprise.'}</span>
               ) : null}
             </div>
             <label className="space-y-1 text-xs text-[var(--text-muted)] block">
@@ -177,7 +177,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, o
               Sans vous pour approuver, les outils à effet de bord sont refusés, sauf ceux que vous avez « toujours autorisés ».
             </p>
             {error && (
-              <p role="alert" className="text-xs text-red-400">
+              <p role="alert" className="text-xs text-[var(--danger)]">
                 {error}
               </p>
             )}
@@ -185,7 +185,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, o
               <button onClick={() => setEditing(null)} className="px-4 py-2 rounded-xl text-sm text-[var(--text-secondary)]">
                 Annuler
               </button>
-              <button onClick={save} className="px-4 py-2 rounded-xl bg-[var(--accent)] text-white text-sm font-medium">
+              <button onClick={save} className="px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] text-sm font-medium">
                 Enregistrer
               </button>
             </div>
@@ -206,8 +206,8 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, o
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-medium text-[var(--text-primary)] truncate">{t.name}</span>
                       {!t.enabled && <span className="text-[10px] px-1.5 rounded bg-[var(--bg-main)] text-[var(--text-muted)]">désactivée</span>}
-                      {t.last_status === 'success' && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" aria-label="Dernière exécution réussie" />}
-                      {t.last_status === 'error' && <XCircle className="w-3.5 h-3.5 text-red-400" aria-label="Dernière exécution en erreur" />}
+                      {t.last_status === 'success' && <CheckCircle2 className="w-3.5 h-3.5 text-[var(--success)]" aria-label="Dernière exécution réussie" />}
+                      {t.last_status === 'error' && <XCircle className="w-3.5 h-3.5 text-[var(--danger)]" aria-label="Dernière exécution en erreur" />}
                     </div>
                     <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
                       <span className="font-mono-code">{t.cron_expr}</span> · {t.timezone || systemTz}
@@ -252,7 +252,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, o
                         onRefresh((await api.deleteTask(t.id)).tasks);
                       }}
                       aria-label={`Supprimer ${t.name}`}
-                      className="p-2 rounded-lg hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)] hover:text-red-400"
+                      className="p-2 rounded-lg hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)] hover:text-[var(--danger)]"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -265,7 +265,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, o
                     {runs.map((r) => (
                       <li key={r.id} className="p-2 rounded-lg bg-[var(--bg-main)] text-[11px]">
                         <div className="flex flex-wrap items-center gap-2 text-[var(--text-muted)]">
-                          <span className={r.status === 'success' ? 'text-emerald-400' : r.status === 'error' ? 'text-red-400' : ''}>{r.status}</span>
+                          <span className={r.status === 'success' ? 'text-[var(--success)]' : r.status === 'error' ? 'text-[var(--danger)]' : ''}>{r.status}</span>
                           <span>{fmtDate(r.started_at)}</span>
                           <span>{{ manual: 'manuel', schedule: 'planifié', 'catch-up': 'rattrapage' }[r.trigger as string] || r.trigger}</span>
                           {r.cost_usd !== null && <span>{formatMoney(r.cost_usd, display)}</span>}

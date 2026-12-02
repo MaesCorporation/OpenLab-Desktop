@@ -1,3 +1,14 @@
+import {
+  loadCustomization,
+  writeCustomization,
+  listRestorePoints,
+  restoreRestorePoint,
+  exportProfile,
+  importProfile,
+  watchCustomization,
+  parseAiProposal,
+  AI_CUSTOMIZE_SYSTEM,
+} from './customization/store.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -51,6 +62,7 @@ const MIME_TYPES = {
 
 /** Routes a paired device (phone, other browser) may not call: only the desktop app can. */
 const APP_ONLY_ROUTES = [
+  /^\/api\/customization/,
   /^\/api\/remote\//,
   /^\/api\/devices/,
   /^\/api\/providers$/,
@@ -272,6 +284,7 @@ export async function startServer({
   keyProtection = 'file',
   allowedDevOrigins = [],
   startupNotices = [],
+  safeMode = false,
 } = {}) {
   const secretBox = dataKeyHex ? SecretBox.fromHex(dataKeyHex, keyProtection) : null;
   const db = new LocalDB(dataDir, secretBox ? { secretBox } : {});
@@ -625,6 +638,65 @@ export async function startServer({
             remoteInfo: remoteInfo(),
             account: account.status(sessionToken),
           });
+        }
+
+        // --- Customization layers (theme.json, layout.json, user.css, extensions) ---
+        if (pathname === '/api/customization' && req.method === 'GET') {
+          return sendJson(res, 200, loadCustomization(db.dataDir, { safeMode }));
+        }
+        if (pathname === '/api/customization' && req.method === 'POST') {
+          if (safeMode) return sendJson(res, 409, { error: 'Mode sans échec : la personnalisation est désactivée.' });
+          const body = await readJsonBody(req, 512 * 1024);
+          const patch = {};
+          for (const k of ['theme', 'layout', 'userCss']) if (k in body) patch[k] = body[k];
+          const point = writeCustomization(db.dataDir, patch, typeof body.reason === 'string' ? body.reason : 'change');
+          const c = loadCustomization(db.dataDir);
+          broadcast({ type: 'customization_updated' });
+          return sendJson(res, 200, { ...c, restorePoint: point });
+        }
+        if (pathname === '/api/customization/restore-points' && req.method === 'GET') {
+          return sendJson(res, 200, { restorePoints: listRestorePoints(db.dataDir) });
+        }
+        if (pathname === '/api/customization/restore' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          requireFields(body, { name: 'string' });
+          restoreRestorePoint(db.dataDir, body.name);
+          broadcast({ type: 'customization_updated' });
+          return sendJson(res, 200, loadCustomization(db.dataDir, { safeMode }));
+        }
+        if (pathname === '/api/customization/profile' && req.method === 'GET') {
+          return sendJson(res, 200, exportProfile(db.dataDir));
+        }
+        if (pathname === '/api/customization/profile' && req.method === 'POST') {
+          if (safeMode) return sendJson(res, 409, { error: 'Mode sans échec : la personnalisation est désactivée.' });
+          const body = await readJsonBody(req, 512 * 1024);
+          const point = importProfile(db.dataDir, body);
+          broadcast({ type: 'customization_updated' });
+          return sendJson(res, 200, { ...loadCustomization(db.dataDir), restorePoint: point });
+        }
+        if (pathname === '/api/customization/ai' && req.method === 'POST') {
+          // Returns a PROPOSAL only; the user previews it and applies it explicitly.
+          const body = await readJsonBody(req);
+          requireFields(body, { prompt: 'string' });
+          const model = typeof body.model === 'string' && body.model ? body.model : db.getSetting('assistant', {}).defaultModel;
+          const current = loadCustomization(db.dataDir);
+          const result = await aiRouter.streamChat({
+            conversationId: '',
+            messages: [{ role: 'user', content: `Thème actuel (surcharges) : ${JSON.stringify(current.theme)}
+
+Demande : ${body.prompt.slice(0, 2000)}` }],
+            systemPrompt: AI_CUSTOMIZE_SYSTEM,
+            fullModelId: model,
+            temperature: 0.4,
+            maxTokens: 2048,
+            executionMode: 'Plan',
+            tools: [],
+            interactive: false,
+            source: 'customize',
+            onEvent: () => {},
+          });
+          afterUsage();
+          return sendJson(res, 200, { proposal: parseAiProposal(result.text), current: current.theme, model });
         }
 
         // --- Backups (desktop only) ---
@@ -1305,7 +1377,10 @@ export async function startServer({
   console.log(`[OpenLab Backend] Listening on http://127.0.0.1:${boundPort}`);
   await applyRemoteListeners();
 
+  const stopWatch = safeMode ? () => {} : watchCustomization(db.dataDir, () => broadcast({ type: 'customization_updated' }));
+
   const close = async () => {
+    stopWatch();
     clearInterval(backupTimer);
     clearInterval(sessionSweep);
     stopTunnel();

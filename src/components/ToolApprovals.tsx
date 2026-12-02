@@ -56,7 +56,7 @@ export const ToolApprovals: React.FC<ToolApprovalsProps> = ({ approvals, onResol
           className="p-4 rounded-2xl bg-[var(--bg-sidebar)] border border-amber-500/40 shadow-2xl space-y-3"
         >
           <div className="flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+            <ShieldAlert className="w-4 h-4 text-[var(--warning)] shrink-0" aria-hidden="true" />
             <span id={`${a.id}-title`} className="text-sm font-medium text-[var(--text-primary)]">
               Autoriser : {describe(a)} ?
             </span>
@@ -89,7 +89,7 @@ export const ToolApprovals: React.FC<ToolApprovalsProps> = ({ approvals, onResol
             <button
               onClick={() => answer(a.id, 'allow')}
               disabled={busyId === a.id}
-              className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)]"
+              className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--accent-fg)] bg-[var(--accent)] hover:bg-[var(--accent-hover)]"
             >
               <Check className="w-3.5 h-3.5" aria-hidden="true" /> Autoriser une fois
             </button>

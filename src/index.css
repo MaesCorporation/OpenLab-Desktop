@@ -1,20 +1,81 @@
 @import "tailwindcss";
 @import "highlight.js/styles/github-dark.css";
 
+/*
+ * OpenLab design tokens. Components never use raw colours: only these variables
+ * (see docs/extensions.md, "Thèmes"). A theme.json in the user's data folder can
+ * override any of them; user.css can target the stable [data-ol-slot] selectors.
+ *
+ * Neutral greys, soft radii, one accent. Dark accents are light with dark text on
+ * them, light accents are dark with white text: both keep WCAG AA contrast.
+ */
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg-main: oklch(0.18 0 0);
+  --bg-sidebar: oklch(0.155 0 0);
+  --bg-elevated: oklch(0.205 0 0);
+  --bg-surface: oklch(0.23 0 0);
+  --bg-surface-hover: oklch(0.275 0 0);
+  --border-subtle: oklch(0.29 0 0);
+  --border-strong: oklch(0.4 0 0);
+  --text-primary: oklch(0.95 0 0);
+  --text-secondary: oklch(0.8 0 0);
+  --text-muted: oklch(0.66 0 0);
+  --danger: oklch(0.74 0.16 25);
+  --success: oklch(0.8 0.15 160);
+  --warning: oklch(0.85 0.14 85);
+  --info: oklch(0.8 0.11 230);
+  --code-inline: oklch(0.86 0.06 60);
+  --scrollbar: oklch(0.32 0 0);
+  --scrollbar-hover: oklch(0.42 0 0);
+  --accent: oklch(0.93 0 0);
+  --accent-hover: oklch(0.86 0 0);
+  --accent-fg: oklch(0.18 0 0);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg-main: oklch(1 0 0);
+  --bg-sidebar: oklch(0.975 0 0);
+  --bg-elevated: oklch(0.985 0 0);
+  --bg-surface: oklch(0.965 0 0);
+  --bg-surface-hover: oklch(0.925 0 0);
+  --border-subtle: oklch(0.9 0 0);
+  --border-strong: oklch(0.78 0 0);
+  --text-primary: oklch(0.2 0 0);
+  --text-secondary: oklch(0.38 0 0);
+  --text-muted: oklch(0.49 0 0);
+  --danger: oklch(0.52 0.2 27);
+  --success: oklch(0.48 0.12 160);
+  --warning: oklch(0.52 0.13 70);
+  --info: oklch(0.48 0.13 240);
+  --code-inline: oklch(0.45 0.12 40);
+  --scrollbar: oklch(0.85 0 0);
+  --scrollbar-hover: oklch(0.75 0 0);
+  --accent: oklch(0.22 0 0);
+  --accent-hover: oklch(0.32 0 0);
+  --accent-fg: oklch(0.99 0 0);
+}
+
+/* Accent presets (Paramètres › Apparence). */
+:root[data-theme='dark'][data-accent='blue'] { --accent: oklch(0.74 0.13 255); --accent-hover: oklch(0.8 0.11 255); --accent-fg: oklch(0.18 0.03 255); }
+:root[data-theme='dark'][data-accent='violet'] { --accent: oklch(0.75 0.13 295); --accent-hover: oklch(0.81 0.11 295); --accent-fg: oklch(0.18 0.03 295); }
+:root[data-theme='dark'][data-accent='emerald'] { --accent: oklch(0.78 0.14 165); --accent-hover: oklch(0.84 0.12 165); --accent-fg: oklch(0.18 0.03 165); }
+:root[data-theme='dark'][data-accent='amber'] { --accent: oklch(0.82 0.14 75); --accent-hover: oklch(0.87 0.12 75); --accent-fg: oklch(0.2 0.03 75); }
+:root[data-theme='dark'][data-accent='rose'] { --accent: oklch(0.76 0.14 10); --accent-hover: oklch(0.82 0.12 10); --accent-fg: oklch(0.18 0.03 10); }
+:root[data-theme='light'][data-accent='blue'] { --accent: oklch(0.5 0.18 260); --accent-hover: oklch(0.44 0.18 260); --accent-fg: oklch(0.99 0 0); }
+:root[data-theme='light'][data-accent='violet'] { --accent: oklch(0.5 0.2 295); --accent-hover: oklch(0.44 0.2 295); --accent-fg: oklch(0.99 0 0); }
+:root[data-theme='light'][data-accent='emerald'] { --accent: oklch(0.5 0.12 165); --accent-hover: oklch(0.44 0.12 165); --accent-fg: oklch(0.99 0 0); }
+:root[data-theme='light'][data-accent='amber'] { --accent: oklch(0.52 0.13 60); --accent-hover: oklch(0.46 0.13 60); --accent-fg: oklch(0.99 0 0); }
+:root[data-theme='light'][data-accent='rose'] { --accent: oklch(0.52 0.19 15); --accent-hover: oklch(0.46 0.19 15); --accent-fg: oklch(0.99 0 0); }
+
 :root {
-  --bg-main: #191919;
-  --bg-sidebar: #141414;
-  --bg-surface: #262626;
-  --bg-surface-hover: #2f2f2f;
-  --border-subtle: #333333;
-  --text-primary: #ececec;
-  --text-secondary: #a1a1aa;
-  --text-muted: #71717a;
-  --accent: #d97757;
-  --accent-hover: #c56647;
+  --ui-scale: 1;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-serif: 'Newsreader', 'Georgia', serif;
   --font-mono: 'JetBrains Mono', monospace;
+  font-size: calc(16px * var(--ui-scale));
 }
 
 * {
@@ -34,6 +95,10 @@ body,
   overflow: hidden;
 }
 
+:root[data-density='compact'] .prose-chat {
+  line-height: 1.5;
+}
+
 .font-editorial {
   font-family: var(--font-serif);
 }
@@ -42,7 +107,7 @@ body,
   font-family: var(--font-mono);
 }
 
-/* Custom subtle scrollbars */
+/* Subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -51,11 +116,11 @@ body,
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #333333;
+  background: var(--scrollbar);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #444444;
+  background: var(--scrollbar-hover);
 }
 
 /* Electron window drag region */
@@ -66,9 +131,9 @@ body,
   -webkit-app-region: no-drag;
 }
 
-/* Markdown styling inside chat */
+/* Markdown inside chat */
 .prose-chat {
-  color: #ececec;
+  color: var(--text-primary);
   font-size: 0.9375rem;
   line-height: 1.65;
 }
@@ -81,7 +146,7 @@ body,
   font-weight: 600;
   margin-top: 1.1em;
   margin-bottom: 0.45em;
-  color: #ffffff;
+  color: var(--text-primary);
 }
 .prose-chat ul,
 .prose-chat ol {
@@ -91,19 +156,24 @@ body,
 .prose-chat li {
   margin: 0.25em 0;
 }
+.prose-chat a {
+  color: var(--info);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .prose-chat code:not(pre code) {
-  background: #2a2a2a;
-  border: 1px solid #383838;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
   padding: 0.12em 0.38em;
-  border-radius: 5px;
+  border-radius: 6px;
   font-family: var(--font-mono);
   font-size: 0.85em;
-  color: #f3b39b;
+  color: var(--code-inline);
 }
 .prose-chat pre {
-  background: #141414;
-  border: 1px solid #333333;
-  border-radius: 10px;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
   padding: 0.85rem 1rem;
   overflow-x: auto;
   margin: 0.75em 0;
@@ -115,10 +185,10 @@ body,
 }
 .prose-chat th,
 .prose-chat td {
-  border: 1px solid #333333;
+  border: 1px solid var(--border-subtle);
   padding: 0.45rem 0.7rem;
   text-align: left;
 }
 .prose-chat th {
-  background: #222222;
+  background: var(--bg-elevated);
 }

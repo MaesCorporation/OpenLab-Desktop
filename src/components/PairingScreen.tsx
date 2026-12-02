@@ -61,7 +61,7 @@ export const PairingScreen: React.FC<PairingScreenProps> = ({ onPaired, notice }
           <OpenLabLogo size={26} />
           <h1 className="text-lg font-semibold">Appairer cet appareil</h1>
         </div>
-        {notice && <p className="text-xs text-amber-400">{notice}</p>}
+        {notice && <p className="text-xs text-[var(--warning)]">{notice}</p>}
         <p className="text-sm text-[var(--text-secondary)]">
           Sur l’ordinateur, ouvrez OpenLab › Paramètres › Contrôle à distance › « Appairer un appareil », puis
           scannez le QR code ou saisissez le code à 6 chiffres.
@@ -90,14 +90,14 @@ export const PairingScreen: React.FC<PairingScreenProps> = ({ onPaired, notice }
           className="w-full px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         />
         {error && (
-          <p id="pair-error" role="alert" className="text-xs text-red-400">
+          <p id="pair-error" role="alert" className="text-xs text-[var(--danger)]">
             {error}
           </p>
         )}
         <button
           type="submit"
           disabled={busy}
-          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-sm font-medium disabled:opacity-60"
+          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-sm font-medium disabled:opacity-60"
         >
           {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Smartphone className="w-4 h-4" />}
           Appairer

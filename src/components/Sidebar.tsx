@@ -1,3 +1,4 @@
+import { Slot } from '../extensions/registry';
 import React, { useState } from 'react';
 import {
   Plus,
@@ -10,10 +11,12 @@ import {
   MessageSquare,
   FileText,
   Code2,
-  Settings,
   Trash2,
   ChevronDown,
+  PanelLeftClose,
 } from 'lucide-react';
+import { useT } from '../i18n';
+import { ProfileMenu } from './ProfileMenu';
 import type { Conversation, NavView, AppSettings } from '../types';
 import { OpenLabLogo } from './OpenLabLogo';
 
@@ -31,11 +34,14 @@ interface SidebarProps {
   profile: AppSettings['profile'];
   /** Slot `sidebar.footer`: rendered just above the profile block (usage widget). */
   footerSlot?: React.ReactNode;
+  onToggleSidebar?: () => void;
+  onChangeLanguage?: (lang: 'fr' | 'en') => void;
+  onLock?: () => void;
 }
 
 /** Up to two initials from a display name ("Ada Lovelace" → "AL"); empty → "?". */
 function initialsOf(name: string): string {
-  const parts = name.trim().split(/s+/).filter(Boolean);
+  const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '?';
   return parts
     .slice(0, 2)
@@ -56,69 +62,83 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenSettings,
   profile,
   footerSlot,
+  onToggleSidebar,
+  onChangeLanguage,
+  onLock,
 }) => {
   const [showAll, setShowAll] = useState(false);
+  const t = useT();
 
   if (!open) return null;
 
   const navItems: Array<{ id: NavView; label: string; icon: React.ReactNode }> = [
-    { id: 'projects', label: 'Projets', icon: <FolderKanban className="w-4 h-4" /> },
-    { id: 'artifacts', label: 'Artéfacts', icon: <Layers className="w-4 h-4" /> },
-    { id: 'tasks', label: 'Tâches planifiées', icon: <Clock className="w-4 h-4" /> },
-    { id: 'design', label: 'Design', icon: <Palette className="w-4 h-4" /> },
-    { id: 'plugins', label: 'Plug-ins', icon: <Plug className="w-4 h-4" /> },
+    { id: 'projects', label: t('sidebar.projects'), icon: <FolderKanban className="w-4 h-4" /> },
+    { id: 'artifacts', label: t('sidebar.artifacts'), icon: <Layers className="w-4 h-4" /> },
+    { id: 'tasks', label: t('sidebar.tasks'), icon: <Clock className="w-4 h-4" /> },
+    { id: 'design', label: t('sidebar.design'), icon: <Palette className="w-4 h-4" /> },
+    { id: 'plugins', label: t('sidebar.plugins'), icon: <Plug className="w-4 h-4" /> },
   ];
 
   const displayedConvs = showAll ? conversations : conversations.slice(0, 14);
 
   const getConvIcon = (c: Conversation) => {
-    if (c.icon_type === 'task') return <Clock className="w-3.5 h-3.5 text-[#a1a1aa] shrink-0" />;
-    if (c.icon_type === 'project' || c.project_id) return <FileText className="w-3.5 h-3.5 text-[#a1a1aa] shrink-0" />;
-    if (c.mode === 'code') return <Code2 className="w-3.5 h-3.5 text-[#D97757] shrink-0" />;
-    return <MessageSquare className="w-3.5 h-3.5 text-[#a1a1aa] shrink-0" />;
+    if (c.icon_type === 'task') return <Clock className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />;
+    if (c.icon_type === 'project' || c.project_id) return <FileText className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />;
+    if (c.mode === 'code') return <Code2 className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />;
+    return <MessageSquare className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />;
   };
 
   return (
-    <aside className="w-[260px] shrink-0 h-full bg-[#141414] border-r border-[#242424] flex flex-col select-none">
+    <aside data-ol-slot="sidebar" className="w-[260px] shrink-0 h-full bg-[var(--bg-sidebar)] border-r border-[var(--bg-surface)] flex flex-col select-none">
       {/* Brand header */}
-      <div className="h-11 px-3.5 flex items-center gap-2.5">
+      <div data-ol-slot="sidebar.header" className="h-11 px-3.5 flex items-center gap-2.5">
         <OpenLabLogo size={22} />
-        <span className="font-editorial text-[17px] font-medium tracking-tight text-[#ececec]">
+        <span className="font-editorial text-[17px] font-medium tracking-tight text-[var(--text-primary)]">
           OpenLab
         </span>
-        <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded bg-[#222222] text-[#a1a1aa] border border-[#303030]">
-          Local
+        <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded-md bg-[var(--bg-elevated)] text-[var(--text-secondary)] border border-[var(--border-subtle)]">
+          {t('sidebar.local')}
         </span>
+        {onToggleSidebar && (
+          <button
+            onClick={onToggleSidebar}
+            title={t('sidebar.collapse')}
+            aria-label={t('sidebar.collapse')}
+            className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+          >
+            <PanelLeftClose className="w-4 h-4" aria-hidden="true" />
+          </button>
+        )}
       </div>
 
       {/* Quick Actions */}
       <div className="px-2.5 space-y-0.5 mt-1">
         <button
           onClick={onNewChat}
-          className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-[#ececec] bg-[#222222] hover:bg-[#2a2a2a] border border-[#303030] transition-colors"
+          className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-[var(--text-primary)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-surface-hover)] border border-[var(--bg-surface-hover)] transition-colors"
         >
-          <span className="w-5 h-5 rounded-md bg-[#D97757]/15 text-[#D97757] flex items-center justify-center">
+          <span className="w-5 h-5 rounded-md bg-[var(--accent)]/15 text-[var(--accent)] flex items-center justify-center">
             <Plus className="w-3.5 h-3.5" />
           </span>
-          <span>Créer</span>
+          <span>{t('sidebar.new')}</span>
         </button>
 
         <button
           onClick={onOpenSearch}
-          className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[13px] text-[#a1a1aa] hover:text-[#ececec] hover:bg-[#1e1e1e] transition-colors"
+          className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[13px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors"
         >
           <span className="flex items-center gap-2.5">
             <Search className="w-4 h-4" />
-            <span>Rechercher</span>
+            <span>{t('sidebar.search')}</span>
           </span>
-          <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-[#1f1f1f] border border-[#2d2d2d] text-[#71717a]">
+          <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--bg-surface-hover)] text-[var(--text-muted)]">
             Ctrl+K
           </kbd>
         </button>
       </div>
 
       {/* Navigation Sections */}
-      <nav className="px-2.5 mt-2 space-y-0.5">
+      <nav data-ol-slot="sidebar.nav" className="px-2.5 mt-2 space-y-0.5">
         {navItems.map((item) => {
           const isActive = activeView === item.id;
           return (
@@ -127,11 +147,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onClick={() => onSelectView(item.id)}
               className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] transition-colors ${
                 isActive
-                  ? 'bg-[#262626] text-[#ececec] font-medium'
-                  : 'text-[#a1a1aa] hover:text-[#ececec] hover:bg-[#1e1e1e]'
+                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
               }`}
             >
-              <span className={isActive ? 'text-[#D97757]' : ''}>{item.icon}</span>
+              <span className={isActive ? 'text-[var(--accent)]' : ''}>{item.icon}</span>
               <span>{item.label}</span>
             </button>
           );
@@ -139,17 +159,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </nav>
 
       {/* Recents */}
-      <div className="mt-4 px-3.5 flex items-center justify-between">
-        <span className="text-[11px] font-medium uppercase tracking-wider text-[#71717a]">
-          Récents
+      <Slot id="sidebar.sections" className="mt-3 px-2.5" />
+      <div data-ol-slot="sidebar.recents" className="mt-4 px-3.5 flex items-center justify-between">
+        <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+          {t('sidebar.recents')}
         </span>
-        <span className="text-[11px] text-[#52525b]">{conversations.length}</span>
+        <span className="text-[11px] text-[var(--text-muted)]">{conversations.length}</span>
       </div>
 
       <div className="flex-1 overflow-y-auto px-2.5 mt-1.5 space-y-0.5">
         {displayedConvs.length === 0 ? (
-          <div className="px-2.5 py-4 text-xs text-[#52525b] italic">
-            Aucune discussion récente
+          <div className="px-2.5 py-4 text-xs text-[var(--text-muted)] italic">
+            {t('sidebar.noRecents')}
           </div>
         ) : (
           displayedConvs.map((c) => {
@@ -160,8 +181,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onClick={() => onSelectConversation(c.id)}
                 className={`group flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[13px] cursor-pointer transition-colors ${
                   isSelected
-                    ? 'bg-[#262626] text-[#ececec]'
-                    : 'text-[#a1a1aa] hover:text-[#ececec] hover:bg-[#1e1e1e]'
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
                 }`}
               >
                 {getConvIcon(c)}
@@ -171,8 +192,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     e.stopPropagation();
                     onDeleteConversation(c.id);
                   }}
-                  title="Supprimer"
-                  className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-[#333333] text-[#71717a] hover:text-red-400 transition-opacity"
+                  title={t('sidebar.delete')}
+                  aria-label={t('sidebar.delete')}
+                  className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--danger)] transition-opacity"
                 >
                   <Trash2 className="w-3 h-3" />
                 </button>
@@ -184,43 +206,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {conversations.length > 14 && (
           <button
             onClick={() => setShowAll(!showAll)}
-            className="w-full flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-[#71717a] hover:text-[#ececec] transition-colors"
+            className="w-full flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
           >
             <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showAll ? 'rotate-180' : ''}`} />
-            <span>{showAll ? 'Réduire' : 'Tout afficher'}</span>
+            <span>{showAll ? t('sidebar.showLess') : t('sidebar.showAll')}</span>
           </button>
         )}
       </div>
 
       {footerSlot}
+      <Slot id="sidebar.footer" />
 
-      {/* User Profile & Settings Footer */}
-      <div className="p-2.5 border-t border-[#242424] flex items-center gap-2">
-        <button
-          onClick={() => onOpenSettings('account')}
-          className="flex-1 flex items-center gap-2.5 px-2 py-1.5 rounded-lg hover:bg-[#1e1e1e] transition-colors text-left min-w-0"
-        >
-          <div
-            className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold text-white shrink-0"
-            style={{ backgroundColor: profile?.avatarColor || '#D97757' }}
-          >
-            {profile?.avatarInitials || initialsOf(profile?.fullName || profile?.nickname || '')}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-[13px] font-medium text-[#ececec] truncate">
-              {profile?.fullName || profile?.nickname || 'Vous'}
-            </div>
-            <div className="text-[11px] text-[#71717a] truncate">Local & Multi-IA</div>
-          </div>
-        </button>
-
-        <button
-          onClick={() => onOpenSettings('account')}
-          title="Paramètres"
-          className="p-2 rounded-lg text-[#a1a1aa] hover:text-[#ececec] hover:bg-[#1e1e1e] transition-colors"
-        >
-          <Settings className="w-4 h-4" />
-        </button>
+      {/* Profile: opens the menu (settings, usage, shortcuts, language, help, about) */}
+      <div className="p-2.5 border-t border-[var(--border-subtle)]">
+        <ProfileMenu
+          name={profile?.fullName || profile?.nickname || t('sidebar.you')}
+          initials={profile?.avatarInitials || initialsOf(profile?.fullName || profile?.nickname || '')}
+          avatarColor={profile?.avatarColor || ''}
+          onOpenSettings={onOpenSettings}
+          onChangeLanguage={onChangeLanguage}
+          onLock={onLock}
+        />
       </div>
     </aside>
   );

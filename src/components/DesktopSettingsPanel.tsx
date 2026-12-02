@@ -72,7 +72,7 @@ export const DesktopSettingsPanel: React.FC = () => {
             </span>
             {update.error && <span className="text-[var(--text-muted)]">— {update.error}</span>}
             {update.status === 'ready' && (
-              <button onClick={() => bridge.installUpdate()} className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white">
+              <button onClick={() => bridge.installUpdate()} className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)]">
                 <Download className="w-3.5 h-3.5" aria-hidden="true" /> Redémarrer et installer
               </button>
             )}

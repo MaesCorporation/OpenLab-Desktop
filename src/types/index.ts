@@ -312,12 +312,13 @@ export interface AppSettings {
     avatarColor: string;
   };
   appearance: {
-    theme: 'dark' | 'darker';
+    theme: 'dark' | 'light' | 'system' | 'darker';
     accentColor: string;
     fontFamily: string;
     editorialFont: string;
     fontSize: 'small' | 'medium' | 'large';
     compactMode: boolean;
+    language?: 'fr' | 'en';
   };
   assistant: {
     globalInstructions: string;

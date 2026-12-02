@@ -6,7 +6,7 @@ import { OpenLabLogo } from './OpenLabLogo';
 const input =
   'w-full px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]';
 const primary =
-  'w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-sm font-medium disabled:opacity-60';
+  'w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-sm font-medium disabled:opacity-60';
 const link = 'text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-2';
 
 const Shell: React.FC<{ title: string; icon: React.ReactNode; children: React.ReactNode }> = ({ title, icon, children }) => (
@@ -55,7 +55,7 @@ export const RecoveryCodeNotice: React.FC<{ code: string; onDone: () => void }> 
           aria-label="Copier le code de secours"
           className="p-1.5 rounded-lg hover:bg-[var(--bg-surface)]"
         >
-          {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+          {copied ? <Check className="w-4 h-4 text-[var(--success)]" /> : <Copy className="w-4 h-4" />}
         </button>
       </div>
       <label className="flex items-start gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
@@ -108,7 +108,7 @@ export const AccountSetupForm: React.FC<{ onCreated: (recoveryCode: string) => v
         <input id="acc-pw2" type="password" className={input} value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" required />
       </Field>
       {error && (
-        <p role="alert" className="text-xs text-red-400">
+        <p role="alert" className="text-xs text-[var(--danger)]">
           {error}
         </p>
       )}
@@ -125,7 +125,7 @@ export const AccountSetupScreen: React.FC<{ onDone: () => void }> = ({ onDone })
   const [error, setError] = useState('');
   if (recoveryCode) {
     return (
-      <Shell title="Compte créé" icon={<ShieldCheck className="w-4 h-4 text-emerald-400" />}>
+      <Shell title="Compte créé" icon={<ShieldCheck className="w-4 h-4 text-[var(--success)]" />}>
         <RecoveryCodeNotice code={recoveryCode} onDone={onDone} />
       </Shell>
     );
@@ -137,7 +137,7 @@ export const AccountSetupScreen: React.FC<{ onDone: () => void }> = ({ onDone })
         passe. Rien n’est envoyé sur Internet. Vous pourrez l’activer ou le désactiver plus tard dans Paramètres › Compte.
       </p>
       <AccountSetupForm onCreated={setRecoveryCode} />
-      {error && <p className="text-xs text-red-400">{error}</p>}
+      {error && <p className="text-xs text-[var(--danger)]">{error}</p>}
       <button
         className={`${link} block mx-auto`}
         onClick={async () => {
@@ -209,7 +209,7 @@ export const LockScreen: React.FC<{ onUnlocked: () => void; canRecover: boolean;
           <Field id="rc-pw" label="Nouveau mot de passe">
             <input id="rc-pw" type="password" className={input} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" required />
           </Field>
-          {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
+          {error && <p role="alert" className="text-xs text-[var(--danger)]">{error}</p>}
           <button type="submit" className={primary} disabled={busy}>
             {busy && <Loader2 className="w-4 h-4 animate-spin" />} Changer le mot de passe
           </button>
@@ -228,7 +228,7 @@ export const LockScreen: React.FC<{ onUnlocked: () => void; canRecover: boolean;
 
   if (mode === 'reset') {
     return (
-      <Shell title="Réinitialiser le compte" icon={<Lock className="w-4 h-4 text-red-400" />}>
+      <Shell title="Réinitialiser le compte" icon={<Lock className="w-4 h-4 text-[var(--danger)]" />}>
         <p className="text-sm text-[var(--text-secondary)]">
           Sans mot de passe ni code de secours, les <strong>clés API enregistrées sont perdues</strong> : personne ne peut les
           déchiffrer. Le compte local sera supprimé ; vos conversations, projets et artéfacts sont conservés. Vous
@@ -237,7 +237,7 @@ export const LockScreen: React.FC<{ onUnlocked: () => void; canRecover: boolean;
         <Field id="reset-confirm" label="Tapez RÉINITIALISER pour confirmer">
           <input id="reset-confirm" className={input} value={confirmText} onChange={(e) => setConfirmText(e.target.value)} />
         </Field>
-        {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
+        {error && <p role="alert" className="text-xs text-[var(--danger)]">{error}</p>}
         <button
           className="w-full px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-sm font-medium disabled:opacity-50"
           disabled={confirmText !== 'RÉINITIALISER' || busy}
@@ -285,7 +285,7 @@ export const LockScreen: React.FC<{ onUnlocked: () => void; canRecover: boolean;
             required
           />
         </Field>
-        {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
+        {error && <p role="alert" className="text-xs text-[var(--danger)]">{error}</p>}
         <button type="submit" className={primary} disabled={busy}>
           {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />} Déverrouiller
         </button>

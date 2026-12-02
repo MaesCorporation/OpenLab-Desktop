@@ -59,7 +59,7 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
               key={p}
               onClick={() => setPeriod(p)}
               aria-pressed={period === p}
-              className={`px-2.5 py-1 rounded-lg text-xs ${period === p ? 'bg-[var(--accent)] text-white' : 'bg-[var(--bg-main)] text-[var(--text-secondary)]'}`}
+              className={`px-2.5 py-1 rounded-lg text-xs ${period === p ? 'bg-[var(--accent)] text-[var(--accent-fg)]' : 'bg-[var(--bg-main)] text-[var(--text-secondary)]'}`}
             >
               {{ day: 'Aujourd’hui', '7d': '7 jours', '30d': '30 jours', month: 'Ce mois', all: 'Tout' }[p]}
             </button>
@@ -81,7 +81,7 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
               ))}
             </div>
             {(stats.summary.estimated > 0 || stats.summary.unknown_cost > 0) && (
-              <p className="text-[11px] text-amber-300">
+              <p className="text-[11px] text-[var(--warning)]">
                 {stats.summary.estimated > 0 && `${stats.summary.estimated} requête(s) au comptage estimé (≈). `}
                 {stats.summary.unknown_cost > 0 && `${stats.summary.unknown_cost} requête(s) sans prix connu, exclues du coût.`}
               </p>
@@ -211,7 +211,7 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
                 <span className="flex-1 min-w-[160px] truncate text-[var(--text-primary)]" title={m.fullId}>
                   {m.name} <span className="text-[var(--text-muted)]">· {m.providerName}</span>
                 </span>
-                <span className={m.priceIn === null ? 'text-amber-300' : 'text-[var(--text-muted)]'} title={PRICE_SOURCE_LABEL[m.priceSource]}>
+                <span className={m.priceIn === null ? 'text-[var(--warning)]' : 'text-[var(--text-muted)]'} title={PRICE_SOURCE_LABEL[m.priceSource]}>
                   {m.priceIn === null ? 'prix inconnu' : `${formatPerM(m.priceIn, display)} / ${formatPerM(m.priceOut, display)}`}
                 </span>
                 {(['in', 'out', 'cacheRead'] as const).map((k) => (
@@ -233,7 +233,7 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
                   />
                 ))}
                 {d && (
-                  <button onClick={() => savePrice(m.fullId)} className="px-2 py-1 rounded-lg bg-[var(--accent)] text-white">
+                  <button onClick={() => savePrice(m.fullId)} className="px-2 py-1 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)]">
                     Enregistrer
                   </button>
                 )}

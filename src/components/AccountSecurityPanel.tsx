@@ -55,7 +55,7 @@ export const AccountSecurityPanel: React.FC<{ onLocked: () => void }> = ({ onLoc
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="text-sm font-medium text-[var(--text-primary)] flex items-center gap-2">
-            {status.enabled ? <ShieldCheck className="w-4 h-4 text-emerald-400" /> : <ShieldOff className="w-4 h-4 text-[var(--text-muted)]" />}
+            {status.enabled ? <ShieldCheck className="w-4 h-4 text-[var(--success)]" /> : <ShieldOff className="w-4 h-4 text-[var(--text-muted)]" />}
             Verrouillage par mot de passe
           </h3>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
@@ -117,7 +117,7 @@ export const AccountSecurityPanel: React.FC<{ onLocked: () => void }> = ({ onLoc
             <button className={`${btn} flex items-center gap-1`} onClick={() => setForm(form === 'code' ? 'none' : 'code')}>
               <KeyRound className="w-3.5 h-3.5" /> Nouveau code de secours
             </button>
-            <button className={`${btn} text-red-400`} onClick={() => setForm(form === 'disable' ? 'none' : 'disable')}>
+            <button className={`${btn} text-[var(--danger)]`} onClick={() => setForm(form === 'disable' ? 'none' : 'disable')}>
               Désactiver le verrouillage
             </button>
           </div>
@@ -173,8 +173,8 @@ export const AccountSecurityPanel: React.FC<{ onLocked: () => void }> = ({ onLoc
           )}
         </>
       )}
-      {message && <p role="status" className="text-xs text-emerald-400">{message}</p>}
-      {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
+      {message && <p role="status" className="text-xs text-[var(--success)]">{message}</p>}
+      {error && <p role="alert" className="text-xs text-[var(--danger)]">{error}</p>}
     </div>
   );
 };

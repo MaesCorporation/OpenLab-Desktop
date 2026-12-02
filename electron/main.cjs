@@ -162,6 +162,8 @@ async function startBackend() {
         keyProtection: protection,
         startupNotices,
         allowedDevOrigins: isDev ? [DEV_URL] : [],
+        // `--safe-mode`: theme.json, layout.json, user.css and extensions are ignored.
+        safeMode: process.argv.includes('--safe-mode'),
       },
     });
   });
@@ -357,6 +359,14 @@ ipcMain.handle('desktop:set-settings', (event, patch) => {
 ipcMain.handle('desktop:update-status', (event) => (isTrustedSender(event) ? desktop.getUpdaterState() : null));
 ipcMain.handle('desktop:install-update', (event) => (isTrustedSender(event) ? desktop.installUpdateNow() : false));
 ipcMain.handle('desktop:app-version', (event) => (isTrustedSender(event) ? app.getVersion() : ''));
+ipcMain.handle('artifact:capture', async (event, rect) => {
+  if (!isTrustedSender(event) || !mainWindow || !rect || typeof rect !== 'object') return null;
+  const n = (v, max) => Math.max(0, Math.min(max, Math.round(Number(v) || 0)));
+  const r = { x: n(rect.x, 10000), y: n(rect.y, 10000), width: n(rect.width, 8000), height: n(rect.height, 8000) };
+  if (r.width < 1 || r.height < 1) return null;
+  const image = await mainWindow.webContents.capturePage(r);
+  return image.isEmpty() ? null : image.toDataURL();
+});
 ipcMain.handle('artifact:open-window', (event, payload) => {
   if (!isTrustedSender(event) || !payload || typeof payload !== 'object') return false;
   return desktop.openArtifactWindow({ origin: appOriginForArtifacts(), kind: payload.kind, code: payload.code, title: payload.title });
