@@ -1058,14 +1058,18 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           });
 
           const sendSSE = (ev) => {
-            res.write(`data: ${JSON.stringify(ev)}\n\n`);
+            if (!res.destroyed && !res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`);
             broadcast({ type: 'chat_stream', conversationId: conv.id, event: ev });
           };
 
           sendSSE({ type: 'init', conversationId: conv.id, matchedSkills: matchedSkills.map((s) => s.name) });
 
+          // Stop generating when the client goes away (Stop button, window closed). The
+          // request's own 'close' has already fired once its body was read: watch the response.
           const controller = new AbortController();
-          req.on('close', () => controller.abort());
+          res.on('close', () => {
+            if (!res.writableFinished) controller.abort();
+          });
 
           try {
             const result = await aiRouter.streamChat({

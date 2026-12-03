@@ -104,6 +104,17 @@ export function startMock(port = 0) {
           res.write(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 30, completion_tokens: 5 } })}\n\n`);
           return res.end('data: [DONE]\n\n');
         }
+        // "réponse lente" → a slow model: one word, then the rest 6 s later (unless stopped).
+        if (last.role === 'user' && /réponse lente/i.test(String(last.content))) {
+          res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Je réfléchis longuement' } }] })}\n\n`);
+          const t = setTimeout(() => {
+            res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: ' : fin de la réponse lente.' } }] })}\n\n`);
+            res.write(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 8 } })}\n\n`);
+            res.end('data: [DONE]\n\n');
+          }, 6000);
+          res.on('close', () => clearTimeout(t));
+          return;
+        }
         if (last.role === 'tool') {
           const text = `Résultat de l'outil reçu : ${String(last.content).slice(0, 120)}`;
           res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`);

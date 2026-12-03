@@ -136,11 +136,29 @@ export function App() {
   const [executionMode, setExecutionMode] = useState<'Auto' | 'Demander' | 'Plan'>('Auto');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
 
-  const [isStreaming, setIsStreaming] = useState(false);
-  const [streamingText, setStreamingText] = useState('');
-  const [streamingTools, setStreamingTools] = useState<ToolCallRecord[]>([]);
-  const [matchedSkills, setMatchedSkills] = useState<string[]>([]);
-  const abortRef = useRef<AbortController | null>(null);
+  // One live answer per conversation: a slow model in one conversation never blocks
+  // another. `view` identifies the chat screen a stream was started from, so a stream
+  // started from "new chat" stays attached to it until the server names the conversation.
+  type LiveStream = {
+    view: number;
+    convId: string | null;
+    text: string;
+    tools: ToolCallRecord[];
+    skills: string[];
+    controller: AbortController;
+  };
+  const [streams, setStreams] = useState<Record<string, LiveStream>>({});
+  const viewRef = useRef(0);
+  const [view, setView] = useState(0);
+  const activeConvIdRef = useRef<string | null>(null);
+  activeConvIdRef.current = activeConvId;
+  const isViewing = (s: { view: number; convId: string | null }) =>
+    s.view === viewRef.current || (s.convId !== null && s.convId === activeConvIdRef.current);
+  const activeStream = Object.values(streams).find((s) => s.view === view || (s.convId !== null && s.convId === activeConvId));
+  const isStreaming = Boolean(activeStream);
+  const streamingText = activeStream?.text || '';
+  const streamingTools = activeStream?.tools || [];
+  const matchedSkills = activeStream?.skills || [];
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsModal, setSettingsModal] = useState<{ open: boolean; tab: string }>({ open: false, tab: 'account' });
@@ -312,10 +330,15 @@ export function App() {
   const openConversation = async (id: string | null, pushHistory = true) => {
     setActiveView('chat');
     setActiveConvId(id);
+    activeConvIdRef.current = id;
+    const thisView = ++viewRef.current;
+    setView(thisView);
     if (!id) {
       setMessages([]);
     } else {
       const res = await api.getConversation(id);
+      // The user may have opened something else while this was loading.
+      if (viewRef.current !== thisView) return;
       setMessages(res.conversation.messages || []);
       if (res.conversation.mode) setMode(res.conversation.mode);
       if (res.conversation.project_id !== undefined) setSelectedProjectId(res.conversation.project_id);
@@ -329,12 +352,22 @@ export function App() {
   };
 
   const handleSend = async (text: string, attachments: Attachment[], explicitSkillIds: string[], convIdOverride?: string | null) => {
-    const targetConvId = convIdOverride !== undefined ? convIdOverride : activeConvId;
+    const targetConvId = convIdOverride !== undefined ? convIdOverride : activeConvIdRef.current;
+    // Already answering in this conversation: the composer is in "stop" mode, ignore.
+    if (Object.values(streams).some((s) => (targetConvId ? s.convId === targetConvId : s.view === viewRef.current))) return;
     setActiveView('chat');
-    setIsStreaming(true);
-    setStreamingText('');
-    setStreamingTools([]);
-    setMatchedSkills([]);
+
+    const key = `s_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const controller = new AbortController();
+    const live: LiveStream = { view: viewRef.current, convId: targetConvId, text: '', tools: [], skills: [], controller };
+    const patch = (f: (s: LiveStream) => Partial<LiveStream>) =>
+      setStreams((prev) => {
+        if (!prev[key]) return prev;
+        const next = { ...prev[key], ...f(prev[key]) };
+        live.convId = next.convId;
+        return { ...prev, [key]: next };
+      });
+    setStreams((prev) => ({ ...prev, [key]: live }));
 
     const optimisticUser: Message = {
       id: `temp_${Date.now()}`,
@@ -346,15 +379,22 @@ export function App() {
     };
     setMessages((prev) => [...prev, optimisticUser]);
 
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    let createdConvId = targetConvId;
+    // Results of this stream only touch the screen if the user is still looking at it.
+    const addIfViewing = (m: Message) => {
+      if (isViewing(live)) setMessages((prev) => [...prev, m]);
+    };
+    const errorMessage = (content: string): Message => ({
+      id: `err_${Date.now()}`,
+      conversation_id: live.convId || '',
+      role: 'assistant',
+      content,
+      created_at: new Date().toISOString(),
+    });
 
     try {
       await api.streamChat(
         {
-          conversationId: activeConvId,
+          conversationId: targetConvId,
           content: text,
           model: selectedModel,
           reasoningEffort,
@@ -366,22 +406,30 @@ export function App() {
         },
         (ev) => {
           if (ev.type === 'init') {
-            createdConvId = ev.conversationId;
-            if (!activeConvId) setActiveConvId(ev.conversationId);
-            if (ev.matchedSkills) setMatchedSkills(ev.matchedSkills);
+            const stillHere = isViewing(live);
+            live.convId = ev.conversationId;
+            patch(() => ({ convId: ev.conversationId, skills: ev.matchedSkills || [] }));
+            if (stillHere && !activeConvIdRef.current) {
+              activeConvIdRef.current = ev.conversationId;
+              setActiveConvId(ev.conversationId);
+            }
+            api
+              .listConversations()
+              .then((r) => setConversations(r.conversations))
+              .catch(() => {});
           } else if (ev.type === 'delta') {
-            setStreamingText((prev) => prev + ev.content);
+            patch((s) => ({ text: s.text + ev.content }));
           } else if (ev.type === 'tool_start') {
-            setStreamingTools((prev) => [...prev, { id: ev.id, name: ev.name, args: ev.args, output: '' }]);
+            patch((s) => ({ tools: [...s.tools, { id: ev.id, name: ev.name, args: ev.args, output: '' }] }));
           } else if (ev.type === 'tool_result') {
-            setStreamingTools((prev) => prev.map((t) => (t.id === ev.id ? { ...t, output: ev.output, isError: ev.isError } : t)));
+            patch((s) => ({ tools: s.tools.map((t) => (t.id === ev.id ? { ...t, output: ev.output, isError: ev.isError } : t)) }));
           } else if (ev.type === 'done') {
-            setMessages((prev) => [...prev, ev.message]);
+            addIfViewing(ev.message);
             notify('Réponse prête.', 'done', true);
             if (ev.artifacts?.length > 0) {
               // A new version of an existing artifact replaces it in the list.
               setArtifacts((prev) => [...ev.artifacts, ...prev.filter((a) => !ev.artifacts.some((n: Artifact) => n.id === a.id))]);
-              setActiveArtifact(ev.artifacts[0]);
+              if (isViewing(live)) setActiveArtifact(ev.artifacts[0]);
             }
             api.listConversations().then((r) => setConversations(r.conversations));
             api.getUsage().then((u) => {
@@ -389,37 +437,19 @@ export function App() {
               appStore.set({ usage: u });
             });
           } else if (ev.type === 'error') {
-            setMessages((prev) => [
-              ...prev,
-              {
-                id: `err_${Date.now()}`,
-                conversation_id: createdConvId || '',
-                role: 'assistant',
-                content: `⚠️ **Erreur :** ${ev.error}`,
-                created_at: new Date().toISOString(),
-              },
-            ]);
+            if (isViewing(live)) addIfViewing(errorMessage(`⚠️ **Erreur :** ${ev.error}`));
+            else notify(`Erreur dans une autre discussion : ${ev.error}`, 'error');
           }
         },
         controller.signal
       );
     } catch (err: any) {
-      if (err.name !== 'AbortError') {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `err_${Date.now()}`,
-            conversation_id: createdConvId || '',
-            role: 'assistant',
-            content: `⚠️ **Erreur de connexion :** ${err.message}`,
-            created_at: new Date().toISOString(),
-          },
-        ]);
-      }
+      if (err.name !== 'AbortError') addIfViewing(errorMessage(`⚠️ **Erreur de connexion :** ${err.message}`));
     } finally {
-      setIsStreaming(false);
-      setStreamingText('');
-      setStreamingTools([]);
+      setStreams((prev) => {
+        const { [key]: _done, ...rest } = prev;
+        return rest;
+      });
     }
   };
 
@@ -601,7 +631,7 @@ export function App() {
                     streamingTools={streamingTools}
                     matchedSkills={matchedSkills}
                     isStreaming={isStreaming}
-                    onStop={() => abortRef.current?.abort()}
+                    onStop={() => activeStream?.controller.abort()}
                     onSend={handleSend}
                     artifacts={artifacts}
                     onOpenArtifact={(art, opts) => {
@@ -691,7 +721,8 @@ export function App() {
                 handleSend(
                   `L'artéfact « ${art.title} » (id="${art.id}") affiche cette erreur au rendu :\n\n${error}\n\nCorrige-le et renvoie le bloc complet avec le même titre et id="${art.id}".`,
                   [],
-                  []
+                  [],
+                  art.conversation_id
                 );
               }}
             />

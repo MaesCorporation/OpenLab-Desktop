@@ -646,6 +646,42 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     fs.rmSync(evil, { recursive: true, force: true });
   });
 
+  it('a slow answer in one conversation does not block a new conversation; each keeps its own answer', async () => {
+    const send = (text) =>
+      evaluate(`(async () => {
+        const ta = document.querySelector('textarea');
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, ${JSON.stringify(text)});
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 150));
+        ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+        return true;
+      })()`);
+    const newChat = () =>
+      evaluate("(() => { [...document.querySelectorAll('button')].find((b) => b.innerText.includes('Nouvelle conversation')).click(); return true; })()");
+    const stopShown = "!!document.querySelector('button[aria-label=\"Arrêter la génération\"], button[aria-label=\"Stop generating\"]')";
+
+    await newChat();
+    await waitFor(() => evaluate("!!document.querySelector('textarea')"));
+    await send('réponse lente stp');
+    await waitFor(() => evaluate("document.body.innerText.includes('Je réfléchis longuement')"));
+
+    // New conversation while the first is still answering: not stuck on "Stop".
+    await newChat();
+    await waitFor(() => evaluate("!document.body.innerText.includes('Je réfléchis longuement')"));
+    expect(await evaluate(stopShown)).toBe(false);
+    await send('Bonjour rapide');
+    await waitFor(() => evaluate("document.body.innerText.includes('Bonjour depuis le modèle de test')"), { timeout: 15_000 });
+    // The slow answer finishes in its own conversation, never in this one.
+    await new Promise((r) => setTimeout(r, 6500));
+    expect(await evaluate("document.body.innerText.includes('fin de la réponse lente')")).toBe(false);
+
+    // Back to the first conversation: its complete answer is there.
+    await evaluate(
+      "(() => { [...document.querySelectorAll('span.truncate')].find((b) => b.innerText.trim() === 'réponse lente stp').click(); return true; })()"
+    );
+    await waitFor(() => evaluate("document.body.innerText.includes('Je réfléchis longuement : fin de la réponse lente.')"), { timeout: 10_000 });
+  });
+
   it('remote control: off by default, Tailscale explained, unencrypted local network only after a warning', async () => {
     const r = await evaluate(`(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
