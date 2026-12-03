@@ -36,10 +36,16 @@ export const SLOT_IDS = [
 const FILES = { theme: 'theme.json', layout: 'layout.json', userCss: 'user.css' };
 
 function readCapped(file, max) {
-  const st = fs.statSync(file);
-  if (!st.isFile()) throw new Error('pas un fichier');
-  if (st.size > max) throw new Error(`fichier trop gros (${st.size} octets, max ${max})`);
-  return fs.readFileSync(file, 'utf-8');
+  // Check and read the same open file, so it cannot be swapped in between.
+  const fd = fs.openSync(file, 'r');
+  try {
+    const st = fs.fstatSync(fd);
+    if (!st.isFile()) throw new Error('pas un fichier');
+    if (st.size > max) throw new Error(`fichier trop gros (${st.size} octets, max ${max})`);
+    return fs.readFileSync(fd, 'utf-8');
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 /** Keeps only valid `--token: value` pairs. Returns [clean, rejectedNames]. */

@@ -71,6 +71,16 @@ function getDataDir() {
  * libsecret/kwallet). Without OS encryption it is stored in clear next to the
  * database and the UI warns the user (`keyStorage: 'weak'`).
  */
+/** Reads a file, or null if it does not exist (no exists-then-read race). */
+function readIfExists(file, encoding) {
+  try {
+    return fs.readFileSync(file, encoding);
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
 async function loadDataKey(dataDir) {
   fs.mkdirSync(dataDir, { recursive: true });
   const sealed = path.join(dataDir, 'keystore.bin');
@@ -82,9 +92,10 @@ async function loadDataKey(dataDir) {
       const backendName = safeStorage.getSelectedStorageBackend();
       if (backendName === 'basic_text' || backendName === 'unknown') protection = 'weak';
     }
-    if (fs.existsSync(sealed)) {
+    const sealedBuf = readIfExists(sealed);
+    if (sealedBuf) {
       try {
-        const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(fs.readFileSync(sealed));
+        const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(sealedBuf);
         if (shouldReEncrypt) fs.writeFileSync(sealed, await safeStorage.encryptStringAsync(result), { mode: 0o600 });
         return { hex: result, protection };
       } catch (err) {
@@ -94,25 +105,24 @@ async function loadDataKey(dataDir) {
         fs.renameSync(sealed, `${sealed}.unreadable-${Date.now()}`);
       }
     }
-    if (fs.existsSync(plain)) {
+    const plainHex = readIfExists(plain, 'utf-8');
+    if (plainHex !== null) {
       // Upgrade a key created while OS encryption was unavailable.
-      const hex = fs.readFileSync(plain, 'utf-8').trim();
+      const hex = plainHex.trim();
       fs.writeFileSync(sealed, await safeStorage.encryptStringAsync(hex), { mode: 0o600 });
       fs.rmSync(plain, { force: true });
       return { hex, protection };
     }
     const hex = crypto.randomBytes(32).toString('hex');
-    fs.writeFileSync(sealed, await safeStorage.encryptStringAsync(hex), { mode: 0o600 });
+    // 'wx': fails rather than overwrite a key that appeared meanwhile (data would be lost).
+    fs.writeFileSync(sealed, await safeStorage.encryptStringAsync(hex), { mode: 0o600, flag: 'wx' });
     return { hex, protection };
   }
 
-  let hex;
-  if (fs.existsSync(plain)) {
-    hex = fs.readFileSync(plain, 'utf-8').trim();
-  } else {
-    hex = crypto.randomBytes(32).toString('hex');
-    fs.writeFileSync(plain, hex, { mode: 0o600 });
-  }
+  const existing = readIfExists(plain, 'utf-8');
+  if (existing !== null) return { hex: existing.trim(), protection: 'weak' };
+  const hex = crypto.randomBytes(32).toString('hex');
+  fs.writeFileSync(plain, hex, { mode: 0o600, flag: 'wx' });
   return { hex, protection: 'weak' };
 }
 

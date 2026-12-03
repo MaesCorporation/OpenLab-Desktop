@@ -60,10 +60,9 @@ function unwrap(kek, wrappedB64) {
 /** 5 groups of 5 chars from an unambiguous alphabet (~117 bits). */
 export function generateRecoveryCode() {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const bytes = crypto.randomBytes(25);
   let out = '';
   for (let i = 0; i < 25; i++) {
-    out += alphabet[bytes[i] % alphabet.length];
+    out += alphabet[crypto.randomInt(alphabet.length)];
     if (i % 5 === 4 && i < 24) out += '-';
   }
   return out;
