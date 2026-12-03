@@ -1,0 +1,21 @@
+{
+  "id": "word-tools",
+  "name": "Outils de texte",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "Exemple de plugin : un outil qui compte les mots, un bouton qui insère la date et un bloc-notes.",
+  "author": "OpenLab",
+  "main": "plugin.js",
+  "files": ["plugin.js"],
+  "permissions": { "network": [], "storage": true, "ui": ["composer", "panel"] },
+  "tools": [
+    {
+      "name": "count_words",
+      "description": "Compte les mots, les caractères et les lignes d'un texte.",
+      "readOnly": true,
+      "inputSchema": { "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] }
+    }
+  ],
+  "commands": [{ "id": "insert_date", "title": "Date du jour" }],
+  "panel": { "title": "Bloc-notes" }
+}

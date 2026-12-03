@@ -16,7 +16,14 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Code mode terminal: run your own commands in the workspace folder, streamed output, stop button, history. The model
   has no access to it and paired devices are refused.
 
+- Plugins (API v2): JavaScript plugins that add tools for the model, composer buttons and a side panel, installed from
+  GitHub (pinned to a commit, every file hashed) or a local folder after a review of their permissions. They run in a
+  sandboxed frame that can only reach the hosts they declare. Example in `examples/plugins/word-tools`, guide in
+  `docs/plugins.md`.
+
 ### Security
+- P1–P6: plugin isolation, declared network hosts enforced by CSP, approval for plugin tools, integrity checks,
+  disabled-on-install and on permission growth, refused to paired devices.
 - C9: the HTTP connector checks the address again when connecting (DNS rebinding).
 - N13: local paths and the user name are removed from error messages sent to paired devices.
 - E2: IPC sender check moved to `electron/ipc-guard.cjs` and unit-tested.

@@ -1,21 +1,7 @@
 import { useT } from '../i18n';
 import { Slot } from '../extensions/registry';
-import React, { useRef, useState } from 'react';
-import {
-  Plus,
-  Mic,
-  MicOff,
-  AudioLines,
-  ArrowUp,
-  Square,
-  Folder,
-  Sparkles,
-  ChevronDown,
-  X,
-  Paperclip,
-  Cpu,
-  Zap,
-} from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Plus, Mic, MicOff, AudioLines, ArrowUp, Square, Folder, Sparkles, ChevronDown, X, Paperclip, Cpu, Zap } from 'lucide-react';
 import { ModelList } from './ModelList';
 import type { AIModel, Attachment, Project, Skill } from '../types';
 
@@ -56,6 +42,15 @@ export const Composer: React.FC<ComposerProps> = ({
 }) => {
   const t = useT();
   const [text, setText] = useState('');
+  // A plugin panel that declared the "composer" permission can insert text here.
+  useEffect(() => {
+    const onInsert = (e: Event) => {
+      const t = String((e as CustomEvent).detail || '').slice(0, 20000);
+      if (t) setText((prev) => (prev ? `${prev}\n${t}` : t));
+    };
+    window.addEventListener('openlab:insert-text', onInsert);
+    return () => window.removeEventListener('openlab:insert-text', onInsert);
+  }, []);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
   const [showModelMenu, setShowModelMenu] = useState(false);
@@ -79,10 +74,7 @@ export const Composer: React.FC<ComposerProps> = ({
   const showSlashMenu = text.startsWith('/') && !text.includes(' ');
   const matchingSkills = showSlashMenu
     ? skills.filter(
-        (s) =>
-          s.enabled &&
-          (s.name.toLowerCase().includes(text.slice(1).toLowerCase()) ||
-            s.triggers.some((t) => t.toLowerCase().includes(text.toLowerCase())))
+        (s) => s.enabled && (s.name.toLowerCase().includes(text.slice(1).toLowerCase()) || s.triggers.some((t) => t.toLowerCase().includes(text.toLowerCase())))
       )
     : [];
 
@@ -153,9 +145,7 @@ export const Composer: React.FC<ComposerProps> = ({
   };
 
   const filteredModels = models.filter(
-    (m) =>
-      m.name.toLowerCase().includes(modelFilter.toLowerCase()) ||
-      m.providerName.toLowerCase().includes(modelFilter.toLowerCase())
+    (m) => m.name.toLowerCase().includes(modelFilter.toLowerCase()) || m.providerName.toLowerCase().includes(modelFilter.toLowerCase())
   );
 
   return (
@@ -165,9 +155,7 @@ export const Composer: React.FC<ComposerProps> = ({
         {/* Slash Command Skills Popover */}
         {showSlashMenu && matchingSkills.length > 0 && (
           <div className="absolute bottom-full left-0 mb-2 w-80 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl shadow-2xl p-1.5 z-40">
-            <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--text-muted)] uppercase">
-              Skills disponibles
-            </div>
+            <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--text-muted)] uppercase">Skills disponibles</div>
             {matchingSkills.map((s) => (
               <button
                 key={s.id}
@@ -234,13 +222,7 @@ export const Composer: React.FC<ComposerProps> = ({
         {/* Bottom Action Row inside Box */}
         <div className="flex items-center justify-between px-3 pb-2.5 pt-1">
           <div className="flex items-center gap-1">
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={handleFileChange}
-            />
+            <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleFileChange} />
             <button
               onClick={() => fileInputRef.current?.click()}
               title={t('composer.attach')}
@@ -249,8 +231,20 @@ export const Composer: React.FC<ComposerProps> = ({
             >
               <Plus className="w-4 h-4" />
             </button>
-            <Slot id="chat.composer.toolbar" as="span" className="flex items-center gap-1" ctx={{ insertText: (t) => setText((prev) => (prev ? `${prev}
-${t}` : t)) }} />
+            <Slot
+              id="chat.composer.toolbar"
+              as="span"
+              className="flex items-center gap-1"
+              ctx={{
+                insertText: (t) =>
+                  setText((prev) =>
+                    prev
+                      ? `${prev}
+${t}`
+                      : t
+                  ),
+              }}
+            />
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -318,9 +312,7 @@ ${t}` : t)) }} />
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-surface)] border border-transparent hover:border-[var(--border-subtle)] transition-colors"
             >
               <Folder className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-              <span className="text-[var(--text-secondary)]">
-                {activeProject ? activeProject.name : t('composer.project')}
-              </span>
+              <span className="text-[var(--text-secondary)]">{activeProject ? activeProject.name : t('composer.project')}</span>
               <ChevronDown className="w-3 h-3" />
             </button>
 
@@ -367,9 +359,7 @@ ${t}` : t)) }} />
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-surface)] border border-transparent hover:border-[var(--border-subtle)] transition-colors"
             >
               <Cpu className="w-3.5 h-3.5 text-[var(--accent)]" />
-              <span className="text-[var(--text-primary)] font-medium max-w-[160px] truncate">
-                {activeModelObj.name}
-              </span>
+              <span className="text-[var(--text-primary)] font-medium max-w-[160px] truncate">{activeModelObj.name}</span>
               <span className="text-[var(--text-muted)]">/ {reasoningEffort}</span>
               <ChevronDown className="w-3 h-3" />
             </button>
