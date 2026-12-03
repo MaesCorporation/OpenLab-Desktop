@@ -1,0 +1,8 @@
+# Secret scanning: gitleaks' default rules, plus an allowlist for the fake keys the
+# test suite uses on purpose (sk-test-…, test-key-…). Real secrets never belong in tests/.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake credentials used by the test suite"
+paths = ['''^tests/''']
