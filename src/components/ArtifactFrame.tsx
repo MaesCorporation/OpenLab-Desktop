@@ -20,6 +20,12 @@ interface ArtifactFrameProps {
   style?: React.CSSProperties;
 }
 
+// In the desktop app, Electron cancels any request of an artifact frame outside the app
+// (risk C5). A paired browser has no such guard: an artifact could navigate its own
+// frame to a site and carry its content in the URL. There, artifacts run on request.
+const isDesktop = () => typeof window !== 'undefined' && !!(window as any).electronAPI;
+let remoteRunAll = false;
+
 /**
  * Sandboxed render of an artifact: <iframe src="/artifact-frame" sandbox="allow-scripts">.
  * Opaque origin, CSP without network access; code sent by postMessage.
@@ -41,6 +47,7 @@ export const ArtifactFrame: React.FC<ArtifactFrameProps> = ({
 }) => {
   const ref = useRef<HTMLIFrameElement | null>(null);
   const [height, setHeight] = useState<number | null>(null);
+  const [allowed, setAllowed] = useState(() => isDesktop() || remoteRunAll);
   const cb = useRef({ onError, onRendered, onPicked });
   cb.current = { onError, onRendered, onPicked };
 
@@ -59,6 +66,40 @@ export const ArtifactFrame: React.FC<ArtifactFrameProps> = ({
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, [kind, code, autoHeight, inert, maxHeight, minHeight]);
+
+  if (!allowed) {
+    return (
+      <div
+        className={`flex flex-col items-center justify-center gap-2 p-4 text-center bg-[var(--bg-surface)] text-[var(--text-secondary)] text-xs ${className}`}
+        style={autoHeight ? { minHeight, width: '100%' } : style}
+        data-testid="artifact-run-gate"
+      >
+        <p className="max-w-sm">
+          Sur un appareil appairé, un artéfact n’est exécuté qu’à votre demande : son code pourrait envoyer son contenu vers un site en changeant
+          d’adresse.
+        </p>
+        {!inert && (
+          <div className="flex gap-2">
+            <button
+              onClick={() => setAllowed(true)}
+              className="px-3 py-1.5 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] font-medium"
+            >
+              Exécuter l’aperçu
+            </button>
+            <button
+              onClick={() => {
+                remoteRunAll = true;
+                setAllowed(true);
+              }}
+              className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-[var(--text-primary)]"
+            >
+              Toujours pendant cette session
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <iframe

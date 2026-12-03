@@ -66,6 +66,7 @@ async function waitFor(fn, { timeout = 30_000, interval = 250 } = {}) {
   }
 }
 
+let onboardingShown = false;
 const suite = binary ? describe : describe.skip;
 
 suite(`packaged binary (${binary || 'not built'})`, () => {
@@ -97,6 +98,19 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     );
     await evaluate(`(() => { [...document.querySelectorAll('button')].find((b) => b.innerText.includes('Continuer sans mot de passe')).click(); return true; })()`);
     await waitFor(() => evaluate("!!document.querySelector('textarea')"));
+    // First launch: the model wizard probes local servers; "Plus tard" closes it for good.
+    onboardingShown = await waitFor(() => evaluate("!!document.querySelector('[data-testid=onboarding]')"), { timeout: 10_000 }).catch(() => false);
+    await evaluate("(() => { const b = document.querySelector('[data-testid=onboarding-skip]'); if (b) b.click(); return true; })()");
+    await waitFor(() => evaluate("!document.querySelector('[data-testid=onboarding]')"));
+  });
+
+  it('first launch shows the model wizard once', async () => {
+    expect(onboardingShown).toBe(true);
+    const s = await evaluate(`(async () => {
+      const h = { 'X-OpenLab-App': window.electronAPI.getAppSecret() };
+      return (await fetch('/api/bootstrap', { headers: h }).then((r) => r.json())).settings.onboarding;
+    })()`);
+    expect(s.done).toBe(true);
   });
 
   afterAll(async () => {
@@ -402,6 +416,118 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     expect(r.scripts).toBe(0);
     expect(r.frames).toBe(0);
     expect(r.href).not.toMatch(/^javascript:/i);
+  });
+
+  it('1.0.1: highlighted search, editable shortcut, tool permissions, Code terminal', async () => {
+    // Search (Ctrl+K): the match is highlighted as text.
+    const marks = await evaluate(`(async () => {
+      let input = null;
+      for (let i = 0; i < 6 && !input; i++) {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+        await new Promise((r) => setTimeout(r, 300));
+        input = document.querySelector('[aria-controls=search-results]');
+      }
+      if (!input) return ['NO-INPUT', location.href, document.body.innerText.slice(0, 300)];
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Bonjour');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      for (let i = 0; i < 40; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        const m = [...document.querySelectorAll('[data-testid=search-results] mark')].map((x) => x.textContent);
+        if (m.length) {
+          input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          return m;
+        }
+      }
+      return [];
+    })()`);
+    expect(marks.some((m) => /bonjour/i.test(m))).toBe(true);
+
+    // Shortcut editor: record Alt+J for "Rechercher", then Alt+J opens the search.
+    const shortcut = await evaluate(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      document.querySelector('[data-testid=profile-menu]').click();
+      await sleep(150);
+      [...document.querySelectorAll('[role=menuitem]')].find((b) => b.innerText.includes('Raccourcis')).click();
+      await sleep(200);
+      const editor = document.querySelector('[data-testid=shortcuts-editor]');
+      editor.querySelector('button[aria-label^="Modifier"]').click();
+      await sleep(100);
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', altKey: true, bubbles: true }));
+      await sleep(400);
+      const shown = editor.innerText;
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      [...document.querySelectorAll('button[aria-label]')].filter((b) => /Fermer|Close/.test(b.getAttribute('aria-label'))).forEach((b) => b.click());
+      await sleep(200);
+      const h = { 'X-OpenLab-App': window.electronAPI.getAppSecret() };
+      const saved = (await fetch('/api/bootstrap', { headers: h }).then((r) => r.json())).settings.shortcuts;
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', altKey: true, bubbles: true }));
+      await sleep(250);
+      const opened = !!document.querySelector('[aria-controls=search-results]');
+      const input = document.querySelector('[aria-controls=search-results]');
+      if (input) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      return { shown, saved, opened };
+    })()`);
+    expect(shortcut.shown).toContain('Alt+J');
+    expect(shortcut.saved).toEqual({ search: 'Alt+J' });
+    expect(shortcut.opened).toBe(true);
+
+    // Tool permissions tab lists the tools and saves a choice.
+    const perms = await evaluate(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true, bubbles: true }));
+      await sleep(300);
+      [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Permissions des outils').click();
+      let panel;
+      for (let i = 0; i < 30 && !(panel && panel.querySelector('select')); i++) {
+        await sleep(100);
+        panel = document.querySelector('[data-testid=tool-permissions]');
+      }
+      const select = panel.querySelector('select[aria-label="Permission pour code_read_file"]');
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, 'deny');
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(400);
+      const h = { 'X-OpenLab-App': window.electronAPI.getAppSecret() };
+      const saved = (await fetch('/api/bootstrap', { headers: h }).then((r) => r.json())).settings.toolPermissions;
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      [...document.querySelectorAll('button[aria-label]')].filter((b) => /Fermer|Close/.test(b.getAttribute('aria-label'))).forEach((b) => b.click());
+      return { names: [...panel.querySelectorAll('code')].map((c) => c.textContent), saved };
+    })()`);
+    expect(perms.names).toContain('code_read_file');
+    expect(perms.saved.code_read_file).toBe('deny');
+
+    // Code terminal: runs in the workspace folder, in the packaged backend.
+    const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'openlab-term-'));
+    fs.writeFileSync(path.join(ws, 'marker.txt'), 'x');
+    const term = await evaluate(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const h = { 'X-OpenLab-App': window.electronAPI.getAppSecret(), 'Content-Type': 'application/json' };
+      await fetch('/api/settings/codeWorkspace', { method: 'POST', headers: h, body: JSON.stringify({ value: { activeFolder: ${JSON.stringify(ws)}, autoApproveReads: true, requireDiffApproval: true } }) });
+      location.reload();
+      return true;
+    })()`).catch(() => true);
+    void term;
+    await waitFor(() => evaluate("document.readyState === 'complete' && !!document.querySelector('textarea')"));
+    const out = await evaluate(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Code').click();
+      await sleep(300);
+      const panel = document.querySelector('[data-testid=terminal-panel]');
+      panel.querySelector('button[aria-expanded]').click();
+      await sleep(300);
+      const input = panel.querySelector('input[aria-label="Commande du terminal"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(process.platform === 'win32' ? 'dir /b' : 'ls')});
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      for (let i = 0; i < 50; i++) {
+        await sleep(100);
+        const text = panel.querySelector('[role=log]').innerText;
+        if (text.includes('marker.txt')) return text;
+      }
+      return panel.querySelector('[role=log]').innerText;
+    })()`);
+    expect(out).toContain('marker.txt');
+    await evaluate("(() => { [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Chat').click(); return true; })()");
   });
 
   it('desktop settings: defaults, unknown keys ignored, persisted in userData; updates honestly unavailable', async () => {

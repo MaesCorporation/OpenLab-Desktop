@@ -3,7 +3,7 @@ import path from 'node:path';
 import { exec } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { isAllowedByRoots } from '../security/paths.mjs';
-import { assertPublicUrl } from '../security/netguard.mjs';
+import { guardedRequest } from '../security/netguard.mjs';
 import { webSearch, ENGINES } from './websearch.mjs';
 
 export class ConnectorRegistry {
@@ -218,14 +218,14 @@ export class ConnectorRegistry {
     }
     if (name === 'connector_http_fetch') {
       const cfg = this._getConfig('http_rest')?.config || {};
-      await assertPublicUrl(args.url, { allowPrivate: cfg.allowPrivateNetwork === true });
-      const res = await fetch(args.url, {
+      // The address is checked again when connecting (DNS rebinding) and redirects are
+      // never followed: a public URL could redirect to a private one.
+      const res = await guardedRequest(args.url, {
         method: args.method || 'GET',
         headers: args.body ? { 'Content-Type': 'application/json' } : {},
         body: args.body || undefined,
-        // Redirects are not followed: a public URL could redirect to a private one.
-        redirect: 'manual',
-        signal: AbortSignal.timeout(Number(cfg.timeoutMs) || 15000),
+        allowPrivate: cfg.allowPrivateNetwork === true,
+        timeoutMs: Number(cfg.timeoutMs) || 15000,
       });
       const text = await res.text();
       const location = res.headers.get('location');

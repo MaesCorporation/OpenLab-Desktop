@@ -19,7 +19,7 @@ import { spawn } from 'node:child_process';
 import { WebSocketServer } from 'ws';
 
 import { LocalDB } from './db.mjs';
-import { discoverModels } from './ai/catalog.mjs';
+import { discoverModels, detectLocalProviders } from './ai/catalog.mjs';
 import { PricingService } from './ai/pricing.mjs';
 import { totalInput } from './ai/usage.mjs';
 import { AIRouter } from './ai/router.mjs';
@@ -30,10 +30,12 @@ import { LocalRAGStore } from './rag/vectorStore.mjs';
 import { CronScheduler, parseNaturalSchedule, previewSchedule, systemTimezone } from './scheduler/cron.mjs';
 import { extractDocumentText } from './rag/extract.mjs';
 import { buildFileTree, getCodeModeTools, executeCodeModeTool } from './code/workspace.mjs';
+import { TerminalSessions } from './code/terminal.mjs';
 import { authenticate, AuthFailureLimiter, PairingCodes, randomToken, readSessionToken, sha256, WS_PROTOCOL } from './security/auth.mjs';
-import { ApprovalBroker } from './security/policy.mjs';
+import { ApprovalBroker, classifyTool } from './security/policy.mjs';
 import { AccountManager } from './security/account.mjs';
 import { isPathInside } from './security/paths.mjs';
+import { scrubPaths } from './security/scrub.mjs';
 import { SecretBox } from './security/secretbox.mjs';
 import { APP, env } from './config.mjs';
 import { artifactFrameCsp, artifactFrameHtml } from './artifact/frame.mjs';
@@ -69,7 +71,7 @@ const APP_ONLY_ROUTES = [
   /^\/api\/mcp/,
   /^\/api\/connectors\//,
   /^\/api\/skills/,
-  /^\/api\/code\/(tree|file)$/,
+  /^\/api\/code\/(tree|file|terminal)/,
   /^\/api\/settings\/(remote|toolPermissions|codeWorkspace|backups|modelPrices|pricing|budget)$/,
   /^\/api\/backups/,
   /^\/api\/auth\/(setup|skip-setup|disable|reset-forgotten|change-password|recovery-code|settings)$/,
@@ -112,6 +114,8 @@ const SETTINGS_KEYS = new Set([
   'budget',
   'usageDisplay',
   'rag',
+  'onboarding',
+  'shortcuts',
 ]);
 
 /** Per-message usage record (stored in messages.usage_json, shown under the reply). */
@@ -294,6 +298,7 @@ export async function startServer({
   const authFailures = new AuthFailureLimiter();
   const wsClients = new Map(); // ws -> { kind: 'app'|'device', deviceId?, ip }
   const pendingDiffs = new Map();
+  const terminal = new TerminalSessions();
   let tunnelProc = null;
   let activeTunnelUrl = '';
   let boundPort = port;
@@ -535,6 +540,7 @@ export async function startServer({
 
         // --- Everything else requires the app secret or a paired device token ---
         const caller = authenticate(req, urlObj, { appSecret, db, remoteEnabled: remoteEnabled() });
+        req.olCaller = caller;
         if (!caller) {
           if (authFailures.fail(ip)) return sendJson(res, 429, { error: 'Trop de tentatives non autorisées. Réessayez plus tard.' });
           return sendJson(res, 401, { error: 'Non autorisé. Appairez cet appareil depuis OpenLab (Paramètres > Contrôle à distance).' });
@@ -544,7 +550,7 @@ export async function startServer({
           if (APP_ONLY_ROUTES.some((r) => r.test(pathname)) && req.method !== 'GET') {
             return sendJson(res, 403, { error: "Action réservée à l'application de bureau." });
           }
-          if (/^\/api\/(remote|devices|customization|code\/(tree|file))/.test(pathname)) {
+          if (/^\/api\/(remote|devices|customization|code\/(tree|file|terminal))/.test(pathname)) {
             return sendJson(res, 403, { error: "Action réservée à l'application de bureau." });
           }
         }
@@ -715,6 +721,30 @@ Demande : ${body.prompt.slice(0, 2000)}` }],
           return sendJson(res, 200, { scheduled: b.name, restartRequired: true });
         }
 
+        // --- Every tool the model can be offered, with its class and saved permission ---
+        if (pathname === '/api/tools' && req.method === 'GET') {
+          const perms = db.getSetting('toolPermissions', {}) || {};
+          const seen = new Map();
+          const add = (t, source, active) => {
+            if (!t?.name || seen.has(t.name)) return;
+            seen.set(t.name, {
+              name: t.name,
+              description: String(t.description || '').slice(0, 300),
+              source,
+              active,
+              kind: classifyTool(t.name, {}, t),
+              permission: ['always', 'ask', 'deny'].includes(perms[t.name]) ? perms[t.name] : 'default',
+            });
+          };
+          mcpManager.getAllActiveTools().forEach((t) => add(t, 'mcp', true));
+          connectors.getActiveTools().forEach((t) => add(t, 'connector', true));
+          skills.getActiveTools().forEach((t) => add(t, 'skill', true));
+          getCodeModeTools().forEach((t) => add(t, 'code', true));
+          // Permissions saved for tools that are not available right now (server stopped…).
+          Object.keys(perms).forEach((name) => add({ name }, name.startsWith('mcp__') ? 'mcp' : 'other', false));
+          return sendJson(res, 200, { tools: [...seen.values()] });
+        }
+
         // --- Tool approvals (Demander / Auto with side effects) ---
         if (pathname === '/api/tools/approvals' && req.method === 'GET') {
           return sendJson(res, 200, { approvals: approvals.list() });
@@ -751,6 +781,10 @@ Demande : ${body.prompt.slice(0, 2000)}` }],
           closeDeviceSockets();
           broadcast({ type: 'devices_updated', devices: [] });
           return sendJson(res, 200, { devices: [] });
+        }
+
+        if (pathname === '/api/providers/detect' && req.method === 'GET') {
+          return sendJson(res, 200, { local: await detectLocalProviders(db.listProviders()) });
         }
 
         if (pathname === '/api/models' && req.method === 'GET') {
@@ -970,7 +1004,8 @@ Demande : ${body.prompt.slice(0, 2000)}` }],
             broadcast({ type: 'conversations_updated' });
             afterUsage();
           } catch (err) {
-            sendSSE({ type: 'error', error: err.message || String(err) });
+            const message = err.message || String(err);
+            sendSSE({ type: 'error', error: req.olCaller?.kind === 'app' ? message : scrubPaths(message, [dataDir]) });
           }
           res.end();
           return;
@@ -1170,6 +1205,36 @@ Demande : ${body.prompt.slice(0, 2000)}` }],
           return sendJson(res, 200, { tunnelUrl: activeTunnelUrl });
         }
 
+        // Code mode terminal (user commands only; app-only route).
+        if (pathname === '/api/code/terminal/run' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const workspace = db.getSetting('codeWorkspace', {}).activeFolder;
+          res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+          const emit = (ev) => {
+            if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`);
+          };
+          try {
+            const run = terminal.run(workspace, body.command, emit);
+            req.on('close', () => {
+              if (run.id && !res.writableEnded) terminal.kill(run.id);
+            });
+            await run.done;
+          } catch (err) {
+            emit({ type: 'err', data: `${err.message}\n` });
+            emit({ type: 'exit', code: 1 });
+          }
+          res.end();
+          return;
+        }
+        if (pathname === '/api/code/terminal/kill' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          return sendJson(res, 200, { ok: terminal.kill(String(body.id || '')) });
+        }
+        if (pathname === '/api/code/terminal' && req.method === 'GET') {
+          const workspace = db.getSetting('codeWorkspace', {}).activeFolder;
+          return sendJson(res, 200, { cwd: workspace ? terminal.folder(workspace) : '' });
+        }
+
         // Code Mode Workspace
         // Code mode: only the workspace folder the user picked can be listed or read.
         if (pathname === '/api/code/tree' && req.method === 'GET') {
@@ -1274,7 +1339,8 @@ Demande : ${body.prompt.slice(0, 2000)}` }],
       if (status >= 500) console.error('[Server Error]', err);
       if (!res.headersSent) {
         if (status === 413) res.setHeader('Connection', 'close');
-        sendJson(res, status, { error: err.message || 'Erreur interne serveur' });
+        const message = err.message || 'Erreur interne serveur';
+        sendJson(res, status, { error: req.olCaller?.kind === 'app' ? message : scrubPaths(message, [dataDir]) });
       } else {
         res.end();
       }
@@ -1381,6 +1447,7 @@ Demande : ${body.prompt.slice(0, 2000)}` }],
 
   const close = async () => {
     stopWatch();
+    terminal.killAll();
     clearInterval(backupTimer);
     clearInterval(sessionSweep);
     stopTunnel();

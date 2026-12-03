@@ -58,3 +58,62 @@ export async function assertPublicUrl(rawUrl, { allowPrivate = false } = {}) {
   }
   return u;
 }
+
+/**
+ * DNS lookup used for the actual connection: every resolved address is checked
+ * at connect time, so a host cannot answer "public" to the check and "private"
+ * to the connection (DNS rebinding, risk C9).
+ */
+export function guardedLookup(hostname, options, callback) {
+  const cb = typeof options === 'function' ? options : callback;
+  const opts = typeof options === 'object' && options ? options : {};
+  dns
+    .lookup(hostname, { all: true, family: opts.family || 0 })
+    .then((addrs) => {
+      if (addrs.length === 0 || addrs.some((a) => isPrivateAddress(a.address))) {
+        const err = new Error(`Accès refusé : ${hostname} pointe vers la machine locale ou le réseau privé.`);
+        err.code = 'EPRIVATE';
+        return cb(err);
+      }
+      if (opts.all) return cb(null, addrs);
+      cb(null, addrs[0].address, addrs[0].family);
+    })
+    .catch((err) => cb(err));
+}
+
+/**
+ * fetch-like request for tool calls (HTTP connector). The URL is checked first,
+ * then the connection itself goes through guardedLookup. Redirects are never
+ * followed. Resolves with { status, headers: Map-like get(), text() }.
+ */
+export async function guardedRequest(rawUrl, { method = 'GET', headers = {}, body, timeoutMs = 15000, allowPrivate = false, maxBytes = 2_000_000 } = {}) {
+  const u = await assertPublicUrl(rawUrl, { allowPrivate });
+  const mod = u.protocol === 'https:' ? await import('node:https') : await import('node:http');
+  return new Promise((resolve, reject) => {
+    const req = mod.request(
+      u,
+      { method, headers, timeout: timeoutMs, ...(allowPrivate ? {} : { lookup: guardedLookup }) },
+      (res) => {
+        const chunks = [];
+        let size = 0;
+        res.on('data', (c) => {
+          size += c.length;
+          if (size <= maxBytes) chunks.push(c);
+        });
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf-8');
+          resolve({
+            status: res.statusCode,
+            headers: { get: (k) => res.headers[String(k).toLowerCase()] ?? null },
+            text: async () => text,
+          });
+        });
+        res.on('error', reject);
+      }
+    );
+    req.on('timeout', () => req.destroy(new Error('Délai dépassé.')));
+    req.on('error', reject);
+    if (body) req.write(body);
+    req.end();
+  });
+}

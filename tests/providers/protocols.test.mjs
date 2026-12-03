@@ -213,7 +213,9 @@ describe('Anthropic protocol', () => {
     const first = mock.requests[0];
     expect(first.headers['x-api-key']).toBe('test-key-123456');
     expect(first.headers['anthropic-version']).toBe('2023-06-01');
-    expect(first.body.system).toBe('sys');
+    // The app's own instruction is kept first; the C1 notice about tool data follows.
+    expect(first.body.system.startsWith('sys')).toBe(true);
+    expect(first.body.system).toContain('donnees_outil');
     expect(first.body.tools[0]).toMatchObject({ name: 'connector_fs_read', input_schema: { type: 'object' } });
 
     const msgs = mock.requests[1].body.messages;
@@ -255,7 +257,11 @@ describe('Gemini protocol', () => {
     const contents = mock.requests[1].body.contents;
     expect(contents.map((c) => c.role)).toEqual(['user', 'model', 'user']);
     expect(contents[1].parts[0]).toEqual({ functionCall: { id: 'fc_1', name: 'connector_fs_read', args: { filePath: '/x' } }, thoughtSignature: 'SIG123' });
-    expect(contents[2].parts[0].functionResponse).toMatchObject({ id: 'fc_1', name: 'connector_fs_read', response: { result: { ok: true } } });
+    // Tool results reach the model wrapped as untrusted data (risk C1).
+    const fr = contents[2].parts[0].functionResponse;
+    expect(fr).toMatchObject({ id: 'fc_1', name: 'connector_fs_read' });
+    expect(fr.response.result).toContain('<donnees_outil nom="connector_fs_read" fiable="non">');
+    expect(fr.response.result).toContain('"ok": true');
     expect(r.text).toBe('Voici le contenu.');
     expect(r.usage).toMatchObject({ input: 50 + 50, cacheRead: 40, output: 15 + 8, reasoning: 10 });
   });

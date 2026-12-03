@@ -21,6 +21,7 @@ import {
   Copy,
   Check,
   Wand2,
+  ShieldCheck,
 } from 'lucide-react';
 import type { AppSettings, DeviceInfo, ProviderConfig, RemoteInfo } from '../types';
 import { api } from '../services/api';
@@ -30,6 +31,7 @@ import { AccountSecurityPanel } from './AccountSecurityPanel';
 import { UsageSettingsPanel } from './UsageSettingsPanel';
 import { RagSettings } from './RagSettings';
 import { DesktopSettingsPanel } from './DesktopSettingsPanel';
+import { ToolPermissionsPanel } from './ToolPermissionsPanel';
 import { AppearancePanel } from './AppearancePanel';
 import { CustomizationPanel } from './CustomizationPanel';
 
@@ -59,6 +61,7 @@ const TABS = [
   { id: 'assistant', label: 'settings.tab.assistant', icon: <Bot className="w-4 h-4" />, section: 'main' },
   { id: 'capabilities', label: 'settings.tab.capabilities', icon: <Cpu className="w-4 h-4" />, section: 'main' },
   { id: 'notifications', label: 'settings.tab.notifications', icon: <Bell className="w-4 h-4" />, section: 'main' },
+  { id: 'permissions', label: 'settings.tab.permissions', icon: <ShieldCheck className="w-4 h-4" />, section: 'main' },
   { id: 'privacy', label: 'settings.tab.privacy', icon: <Shield className="w-4 h-4" />, section: 'main' },
   { id: 'wellness', label: 'settings.tab.wellness', icon: <Heart className="w-4 h-4" />, section: 'main' },
   { id: 'plugins', label: 'settings.tab.plugins', icon: <Plug className="w-4 h-4" />, section: 'bottom' },
@@ -401,6 +404,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </label>
                 ))}
               </div>
+            )}
+
+            {activeTab === 'permissions' && (
+              <ToolPermissionsPanel permissions={settings.toolPermissions} onChange={(next) => onUpdateSetting('toolPermissions', next)} />
             )}
 
             {activeTab === 'privacy' && (

@@ -41,6 +41,10 @@ import { PairingScreen } from './components/PairingScreen';
 import { ToolApprovals } from './components/ToolApprovals';
 import { Notices, type Notice } from './components/Notices';
 import { AccountSetupScreen, LockScreen } from './components/AccountGate';
+import { OnboardingWizard } from './components/OnboardingWizard';
+import { TerminalPanel } from './components/TerminalPanel';
+import { playSound } from './sounds';
+import { comboFromEvent, getShortcuts, setShortcutOverrides, setShortcutSaver } from './shortcuts';
 import { UsageWidget } from './components/UsageWidget';
 import { appStore, DEFAULT_USAGE_DISPLAY } from './store/appStore';
 
@@ -58,6 +62,23 @@ export function App() {
       setLang(settings.appearance.language);
     }
   }, [settings?.appearance]);
+  useEffect(() => {
+    setShortcutOverrides(settings?.shortcuts);
+  }, [settings?.shortcuts]);
+  // Read from event handlers that outlive a render (WebSocket, streams).
+  const settingsRef = useRef<AppSettings | null>(null);
+  settingsRef.current = settings;
+  const notify = (text: string, sound?: 'done' | 'attention' | 'error', onlyInBackground = false) => {
+    const n = settingsRef.current?.notifications;
+    const background = document.hidden || !document.hasFocus();
+    if (sound && n?.soundEnabled && (!onlyInBackground || background)) playSound(sound);
+    if (!text || n?.desktopAlerts === false || (onlyInBackground && !background)) return;
+    try {
+      if ('Notification' in window && Notification.permission !== 'denied') new Notification('OpenLab', { body: text });
+    } catch {
+      // notifications unavailable
+    }
+  };
   const [providers, setProviders] = useState<ProviderConfig[]>([]);
   const [models, setModels] = useState<AIModel[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -205,19 +226,14 @@ export function App() {
         if (msg.remoteInfo) setRemoteInfo(msg.remoteInfo);
       } else if (msg.type === 'tool_approval_required') {
         setApprovals((prev) => (prev.some((a) => a.id === msg.approval.id) ? prev : [...prev, msg.approval]));
+        notify('Une action attend votre approbation.', 'attention', true);
       } else if (msg.type === 'tool_approval_resolved') {
         setApprovals((prev) => prev.filter((a) => a.id !== msg.id));
       } else if (msg.type === 'tasks_updated') {
         setTasks(msg.tasks || []);
       } else if (msg.type === 'task_executed') {
         const text = msg.ok ? `Tâche « ${msg.taskName} » terminée.` : `Tâche « ${msg.taskName} » en erreur : ${msg.error}`;
-        try {
-          if (settings?.notifications?.taskCompletion !== false && 'Notification' in window && Notification.permission !== 'denied') {
-            new Notification('OpenLab', { body: text });
-          }
-        } catch {
-          // notifications unavailable
-        }
+        if (settingsRef.current?.notifications?.taskCompletion !== false) notify(text, msg.ok ? 'done' : 'error');
       } else if (msg.type === 'usage_updated') {
         setUsage(msg.usage);
         appStore.set({ usage: msg.usage });
@@ -227,11 +243,7 @@ export function App() {
             ? `Budget mensuel atteint : ${msg.spentUsd.toFixed(2)} $ sur ${msg.capUsd.toFixed(2)} $.`
             : `80 % du budget mensuel consommé : ${msg.spentUsd.toFixed(2)} $ sur ${msg.capUsd.toFixed(2)} $.`;
         setNotices((n) => [...n, { id: `budget-${msg.level}-${Date.now()}`, level: msg.level >= 100 ? 'error' : 'warning', message: text }]);
-        try {
-          if ('Notification' in window && Notification.permission !== 'denied') new Notification('OpenLab', { body: text });
-        } catch {
-          // notifications unavailable
-        }
+        notify(text, 'attention');
       } else if (msg.type === 'locked') {
         setGate('locked');
       } else if (msg.type === 'session_revoked') {
@@ -265,36 +277,23 @@ export function App() {
     };
   }, [needsPairing, authVersion, gate]);
 
-  // Ctrl+L: lock now (when a local account exists)
+  // Global shortcuts (editable: Profile menu → Shortcuts). Read at key time so edits apply at once.
+  const lockEnabledRef = useRef(false);
+  lockEnabledRef.current = Boolean(accountStatus?.enabled);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l' && accountStatus?.enabled) {
-        e.preventDefault();
-        api.lockNow().then(() => setGate('locked'));
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [accountStatus?.enabled]);
-
-  // Ctrl+K shortcut for search
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
-      const k = e.key.toLowerCase();
-      if (k === 'k') {
-        e.preventDefault();
-        setSearchOpen((v) => !v);
-      } else if (k === 'n') {
-        e.preventDefault();
-        openConversationRef.current?.(null);
-      } else if (k === 'b') {
-        e.preventDefault();
-        setSidebarOpen((v) => !v);
-      } else if (k === ',') {
-        e.preventDefault();
-        setSettingsModal({ open: true, tab: 'account' });
-      }
+      const combo = comboFromEvent(e);
+      if (!combo) return;
+      const map = getShortcuts();
+      const action = (Object.keys(map) as (keyof typeof map)[]).find((k) => map[k] === combo);
+      if (!action) return;
+      if (action === 'lock' && !lockEnabledRef.current) return;
+      e.preventDefault();
+      if (action === 'search') setSearchOpen((v) => !v);
+      else if (action === 'newChat') openConversationRef.current?.(null);
+      else if (action === 'sidebar') setSidebarOpen((v) => !v);
+      else if (action === 'settings') setSettingsModal({ open: true, tab: 'account' });
+      else if (action === 'lock') api.lockNow().then(() => setGate('locked'));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -371,6 +370,7 @@ export function App() {
             );
           } else if (ev.type === 'done') {
             setMessages((prev) => [...prev, ev.message]);
+            notify('Réponse prête.', 'done', true);
             if (ev.artifacts?.length > 0) {
               // A new version of an existing artifact replaces it in the list.
               setArtifacts((prev) => [...ev.artifacts, ...prev.filter((a) => !ev.artifacts.some((n: Artifact) => n.id === a.id))]);
@@ -446,6 +446,7 @@ export function App() {
   };
 
   updateSettingRef.current = handleUpdateSetting;
+  setShortcutSaver((o) => updateSettingRef.current?.('shortcuts', o));
   openConversationRef.current = (id) => openConversation(id);
 
   const activeConv = conversations.find((c) => c.id === activeConvId);
@@ -575,7 +576,9 @@ export function App() {
 
           {/* Active View */}
           {activeView === 'chat' && (
-            messages.length === 0 && !isStreaming ? (
+            <div className="flex-1 flex flex-col min-w-0 min-h-0">
+            <div className="flex-1 flex min-h-0 min-w-0">
+            {messages.length === 0 && !isStreaming ? (
               <WelcomeView
                 nickname={settings?.profile?.nickname || ''}
                 onSend={handleSend}
@@ -618,7 +621,10 @@ export function App() {
                 onSelectProject={setSelectedProjectId}
                 skills={skills}
               />
-            )
+            )}
+            </div>
+            {mode === 'code' && <TerminalPanel folder={settings?.codeWorkspace?.activeFolder || ''} />}
+            </div>
           )}
 
           {activeView === 'projects' && (
@@ -702,6 +708,23 @@ export function App() {
         onClose={() => setSearchOpen(false)}
         onSelectConversation={(id) => openConversation(id)}
       />
+
+      {/* First launch: pick a local model or add a cloud key (skipped for existing users). */}
+      {settings && !settings.onboarding?.done && conversations.length === 0 && getCredentials().kind === 'app' && (
+        <OnboardingWizard
+          providers={providers}
+          onDone={async (model, list) => {
+            if (list) setProviders(list);
+            const onboarding = { done: true, at: new Date().toISOString() };
+            const assistant = model ? { ...settings.assistant, defaultModel: model } : settings.assistant;
+            if (model) setSelectedModel(model);
+            setSettings({ ...settings, assistant, onboarding });
+            if (model) await api.saveSetting('assistant', assistant);
+            await api.saveSetting('onboarding', onboarding);
+            loadModels();
+          }}
+        />
+      )}
 
       {/* 2-Column Settings Modal */}
       {settings && (
