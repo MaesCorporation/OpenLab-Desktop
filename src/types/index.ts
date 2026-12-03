@@ -276,6 +276,10 @@ export interface RemoteInfo {
   ips: string[];
   port: number;
   listening: string[];
+  /** Local network without Tailscale (plain HTTP, not encrypted). */
+  lan?: boolean;
+  /** Encrypted access through the user's Tailscale network. */
+  tailscale?: { wanted: boolean; url: string; error: string; enableUrl: string };
   tunnelUrl: string;
   /** How provider API keys are protected at rest. */
   keyStorage: 'os' | 'weak' | 'file';
@@ -352,6 +356,8 @@ export interface AppSettings {
   };
   remote: {
     enabled: boolean;
+    lan?: boolean;
+    tailscale?: boolean;
     tunnelProvider?: 'none' | 'cloudflare';
   };
   toolPermissions?: Record<string, 'always' | 'ask' | 'deny'>;

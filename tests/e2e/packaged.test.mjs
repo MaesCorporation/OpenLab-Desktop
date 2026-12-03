@@ -646,6 +646,53 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     fs.rmSync(evil, { recursive: true, force: true });
   });
 
+  it('remote control: off by default, Tailscale explained, unencrypted local network only after a warning', async () => {
+    const r = await evaluate(`(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const h = { 'X-OpenLab-App': window.electronAPI.getAppSecret() };
+      const before = (await fetch('/api/bootstrap', { headers: h }).then((r) => r.json())).remoteInfo;
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true, bubbles: true }));
+      await sleep(300);
+      [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Contrôle à distance').click();
+      await sleep(300);
+      const intro = (document.querySelector('[data-testid=remote-tailscale-intro]') || {}).innerText || '';
+      // Turn remote control on with the main switch.
+      const main = [...document.querySelectorAll('label')].find((l) => /^(Activé|Désactivé)$/.test(l.innerText.trim())).querySelector('input');
+      main.click();
+      let ts;
+      for (let i = 0; i < 50 && !(ts && ts.innerText && !ts.innerText.includes('Recherche')); i++) {
+        await sleep(100);
+        ts = document.querySelector('[data-testid=remote-tailscale-status]');
+      }
+      const after = (await fetch('/api/bootstrap', { headers: h }).then((r) => r.json())).remoteInfo;
+      const tsChecked = document.querySelector('[data-testid=remote-tailscale-toggle]').checked;
+      const lanChecked = document.querySelector('[data-testid=remote-lan-toggle]').checked;
+      // Asking for the local network first shows the warning and needs a confirmation.
+      document.querySelector('[data-testid=remote-lan-toggle]').click();
+      await sleep(200);
+      const warning = (document.querySelector('[data-testid=remote-lan] [role=alert]') || {}).innerText || '';
+      const lanBeforeConfirm = (await fetch('/api/bootstrap', { headers: h }).then((r) => r.json())).remoteInfo.lan;
+      document.querySelector('[data-testid=remote-lan-confirm]').click();
+      await sleep(500);
+      const lanAfterConfirm = (await fetch('/api/bootstrap', { headers: h }).then((r) => r.json())).remoteInfo.lan;
+      // Back to the default.
+      await fetch('/api/settings/remote', { method: 'POST', headers: { ...h, 'Content-Type': 'application/json' }, body: JSON.stringify({ value: { enabled: false, lan: false, tailscale: false } }) });
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      [...document.querySelectorAll('button[aria-label]')].filter((b) => /Fermer|Close/.test(b.getAttribute('aria-label'))).forEach((b) => b.click());
+      return { before: before.enabled, intro, after: { enabled: after.enabled, lan: after.lan, listening: after.listening }, tsChecked, lanChecked, tsStatus: ts ? ts.innerText : '', warning, lanBeforeConfirm, lanAfterConfirm };
+    })()`);
+    expect(r.before).toBe(false);
+    expect(r.intro).toMatch(/Tailscale/);
+    expect(r.intro).toMatch(/sans Tailscale la connexion n’est pas chiffrée/);
+    expect(r.after).toEqual({ enabled: true, lan: false, listening: [] });
+    expect(r.tsChecked).toBe(true);
+    expect(r.lanChecked).toBe(false);
+    expect(r.tsStatus).toMatch(/Tailscale/);
+    expect(r.warning).toMatch(/Sans Tailscale, la connexion n’est pas chiffrée/);
+    expect(r.lanBeforeConfirm).toBe(false);
+    expect(r.lanAfterConfirm).toBe(true);
+  });
+
   it('desktop settings: defaults, unknown keys ignored, persisted in userData; updates honestly unavailable', async () => {
     const r = await evaluate(`(async () => {
       const before = await window.electronAPI.getDesktopSettings();

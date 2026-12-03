@@ -36,7 +36,8 @@
 - **Tools, under your control.** MCP servers, skills, file and web connectors with an approval policy
   (Auto / Ask / Plan), SSRF protection and folder confinement.
 - **Lock and remote.** Optional local account (password + recovery code) that also seals your API keys; optional
-  pairing of a phone on your network.
+  pairing of a phone, encrypted through [Tailscale](https://tailscale.com) (recommended; without it the local
+  network connection is not encrypted).
 - **Make it yours.** Dark, light or system theme, six accents, text size, French or English. Colour tokens,
   `user.css`, layout and declarative extensions in your data folder, hot-reloaded, with restore points and a safe
   mode — or describe the look you want and let the model propose a theme you preview before applying.
