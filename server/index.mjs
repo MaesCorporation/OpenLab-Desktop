@@ -434,7 +434,7 @@ export async function startServer({
   };
 
   const pricing = new PricingService(db);
-  const aiRouter = new AIRouter(db, executeUnifiedTool, approvals, { resolvePrice: (p, m) => pricing.resolve(p, m) });
+  const aiRouter = new AIRouter(db, executeUnifiedTool, approvals, { resolvePrice: (p, m) => pricing.resolve(p, m), resolveMaxOutput: (p, m) => pricing.maxOutput(p, m) });
 
   /** After each response: push fresh totals to every client and raise budget alerts (80 % / 100 %). */
   const afterUsage = () => {
@@ -1078,7 +1078,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               systemPrompt: parts.filter(Boolean).join('\n'),
               fullModelId: model || conv.model || assistantCfg.defaultModel,
               temperature: assistantCfg.temperature ?? 0.7,
-              maxTokens: assistantCfg.maxTokens ?? 16384,
+              maxTokens: assistantCfg.maxTokens ?? 0,
               reasoningEffort: reasoningEffort || conv.reasoning_effort || 'Moyen',
               tools,
               executionMode: effectiveMode,
@@ -1092,8 +1092,13 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             let content = result.text;
             if (result.truncated) {
               const why = (result.usage?.reasoning || 0) > 0 ? ` dont ${result.usage.reasoning} pour sa réflexion` : '';
-              const note = `Le modèle a atteint la limite de ${result.maxTokens} tokens de réponse${why}.`;
-              const fix = 'Augmentez « Max Tokens » dans Paramètres › Assistant, ou choisissez un effort de raisonnement plus faible.';
+              const userLimit = Number(assistantCfg.maxTokens) > 0;
+              const note = userLimit
+                ? `Le modèle a atteint votre limite de ${result.maxTokens} tokens de réponse${why}.`
+                : `Le modèle a atteint sa limite maximale de réponse (${result.usage?.output || result.maxTokens} tokens${why}).`;
+              const fix = userLimit
+                ? 'Augmentez ou retirez la limite dans Paramètres › Assistant (« Longueur max. des réponses »), ou choisissez un effort de raisonnement plus faible.'
+                : 'Demandez une réponse plus courte, choisissez un effort de raisonnement plus faible, ou un modèle à la limite plus haute.';
               content = content.trim()
                 ? `${content}\n\n> ⚠️ **Réponse coupée.** ${note} ${fix}`
                 : `⚠️ **Aucune réponse.** ${note} ${fix}`;

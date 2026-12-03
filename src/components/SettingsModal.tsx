@@ -333,22 +333,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       className="w-full accent-[var(--accent)]"
                     />
                   </div>
-                  <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
-                    <div className="flex justify-between text-xs mb-2">
-                      <span className="text-[var(--text-secondary)]">Max Tokens</span>
-                      <span className="text-[var(--accent)] font-mono-code">{settings.assistant.maxTokens}</span>
+                  <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]" data-testid="max-tokens">
+                    <div className="flex justify-between items-center text-xs mb-2 gap-2">
+                      <span className="text-[var(--text-secondary)]">Longueur max. des réponses</span>
+                      <span className="text-[var(--accent)] font-mono-code">
+                        {settings.assistant.maxTokens > 0 ? `${settings.assistant.maxTokens.toLocaleString('fr-FR')} tokens` : 'Auto'}
+                      </span>
                     </div>
-                    <input
-                      type="range"
-                      min="512"
-                      max="32768"
-                      step="512"
-                      value={settings.assistant.maxTokens}
-                      onChange={(e) =>
-                        onUpdateSetting('assistant', { ...settings.assistant, maxTokens: Number(e.target.value) })
-                      }
-                      className="w-full accent-[var(--accent)]"
-                    />
+                    <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer mb-2">
+                      <input
+                        type="checkbox"
+                        checked={!(settings.assistant.maxTokens > 0)}
+                        onChange={(e) =>
+                          onUpdateSetting('assistant', { ...settings.assistant, maxTokens: e.target.checked ? 0 : 16384 })
+                        }
+                        className="accent-[var(--accent)] w-4 h-4"
+                        data-testid="max-tokens-auto"
+                      />
+                      Auto : maximum du modèle (recommandé)
+                    </label>
+                    {settings.assistant.maxTokens > 0 ? (
+                      <input
+                        type="range"
+                        min="1024"
+                        max="131072"
+                        step="1024"
+                        value={settings.assistant.maxTokens}
+                        aria-label="Limite de longueur des réponses, en tokens"
+                        onChange={(e) =>
+                          onUpdateSetting('assistant', { ...settings.assistant, maxTokens: Number(e.target.value) })
+                        }
+                        className="w-full accent-[var(--accent)]"
+                      />
+                    ) : null}
+                    <p className="text-[11px] text-[var(--text-muted)] mt-1">
+                      La réflexion des modèles qui raisonnent compte dans cette limite. Une limite sert surtout à contenir le
+                      coût des modèles payants ; sans limite, chaque modèle s’arrête à son propre maximum.
+                    </p>
                   </div>
                 </div>
               </div>

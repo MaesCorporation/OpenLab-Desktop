@@ -1,6 +1,6 @@
 // A reasoning model can spend the whole output budget thinking (OpenRouter documents
 // finish_reason "length" with empty content). OpenLab must say so, never save a silent
-// empty answer; the old 4096 default is raised for users who never changed it.
+// empty answer. Default is Auto (no limit sent); former defaults (4096, 16384) become Auto.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -59,9 +59,20 @@ describe('output limit reached', () => {
     expect(ev.find((e) => e.type === 'thinking').content).toBe('Je planifie le site…');
     const msg = ev.find((e) => e.type === 'done').message;
     expect(msg.content).toMatch(/Aucune réponse/);
-    expect(msg.content).toMatch(/limite de 16384 tokens/);
-    expect(msg.content).toMatch(/Max Tokens/);
-    expect(lastBody.max_tokens).toBe(16384);
+    expect(msg.content).toMatch(/sa limite maximale de réponse \(100 tokens dont 90 pour sa réflexion\)/);
+    expect(msg.content).toMatch(/effort de raisonnement plus faible/);
+    // Auto: no limit sent to an OpenAI-compatible server.
+    expect('max_tokens' in lastBody).toBe(false);
+  });
+
+  it('a limit chosen by the user is sent and named in the message', async () => {
+    const cur = (await rawRequest(srv.base, { path: '/api/bootstrap', headers: appHeaders })).json.settings.assistant;
+    await rawRequest(srv.base, { method: 'POST', path: '/api/settings/assistant', headers: appHeaders, body: { value: { ...cur, maxTokens: 8192 } } });
+    script.push({ reasoning: 'x', content: '' });
+    const msg = (await send('fais un site limité')).find((e) => e.type === 'done').message;
+    expect(lastBody.max_tokens).toBe(8192);
+    expect(msg.content).toMatch(/votre limite de 8192 tokens/);
+    await rawRequest(srv.base, { method: 'POST', path: '/api/settings/assistant', headers: appHeaders, body: { value: { ...cur, maxTokens: 0 } } });
   });
 
   it('a cut answer keeps its text and is marked as cut', async () => {
@@ -84,8 +95,9 @@ describe('migration of the old output default', () => {
     raw.close();
     return new LocalDB(dir).getSetting('assistant', {}).maxTokens;
   };
-  it('raises the untouched 4096 default, keeps a value the user chose', () => {
-    expect(make(4096)).toBe(16384);
+  it('turns the former defaults into Auto, keeps a value the user chose', () => {
+    expect(make(4096)).toBe(0);
+    expect(make(16384)).toBe(0);
     expect(make(2048)).toBe(2048);
   });
 });

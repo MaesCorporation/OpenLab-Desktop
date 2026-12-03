@@ -203,6 +203,22 @@ MIGRATIONS.push({
   },
 });
 
+MIGRATIONS.push({
+  version: 7,
+  name: 'output-budget-auto',
+  up(db) {
+    // No response limit by default (0 = Auto: the model's own maximum), like Open WebUI and
+    // LibreChat. Only the former defaults are changed; a limit the user chose is kept.
+    const row = db.prepare("SELECT value FROM settings WHERE key = 'assistant'").get();
+    if (!row) return;
+    const a = JSON.parse(row.value || '{}');
+    if (a.maxTokens === 4096 || a.maxTokens === 16384) {
+      a.maxTokens = 0;
+      db.prepare("UPDATE settings SET value = ? WHERE key = 'assistant'").run(JSON.stringify(a));
+    }
+  },
+});
+
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
 
 export class LocalDB {
@@ -540,7 +556,7 @@ export class LocalDB {
         globalInstructions:
           "Tu es un assistant IA précis, structuré et efficace. Réponds en français par défaut sauf demande contraire. Lorsque tu génères du code complet, des applications React, du HTML, du SVG ou des diagrammes Mermaid, encapsule-les proprement pour qu'ils s'affichent dans le panneau d'Artéfacts.",
         temperature: 0.7,
-        maxTokens: 16384,
+        maxTokens: 0,
         reasoningEffort: 'Moyen',
         defaultModel: 'ollama:llama3.2',
         executionMode: 'Auto',

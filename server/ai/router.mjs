@@ -188,13 +188,32 @@ export class AIRouter {
    * @param {object} db
    * @param {(name:string, args:object)=>Promise<any>} toolExecutor
    * @param {import('../security/policy.mjs').ApprovalBroker} [approvals]
-   * @param {{ resolvePrice?: (provider:object, modelId:string) => Promise<{price:object|null, source:string}> }} [opts]
+   * @param {{ resolvePrice?: (provider:object, modelId:string) => Promise<{price:object|null, source:string}>, resolveMaxOutput?: (provider:object, modelId:string) => Promise<number|null> }} [opts]
    */
   constructor(db, toolExecutor, approvals = null, opts = {}) {
     this.db = db;
     this.toolExecutor = toolExecutor;
     this.approvals = approvals;
     this.resolvePrice = opts.resolvePrice || (async () => ({ price: null, source: 'unknown' }));
+    // Model's own output maximum (OpenRouter top_provider.max_completion_tokens, Anthropic models API max_tokens).
+    this.resolveMaxOutput = opts.resolveMaxOutput || (async () => null);
+  }
+
+  /**
+   * Output budget actually sent. `requested` 0/null = Auto: no limit where the API allows it
+   * (Ollama: num_predict defaults to -1, unlimited; Gemini and OpenAI-compatible servers apply
+   * the model's own default), the model's maximum where it is known or required (OpenRouter,
+   * Anthropic, whose API requires max_tokens). A user limit never exceeds the model's maximum.
+   * @returns {Promise<number>} 0 = send no limit
+   */
+  async _outputBudget(provider, modelId, requested) {
+    const limit = Number(requested) > 0 ? Math.floor(Number(requested)) : 0;
+    const wantsMax = provider.type === 'openrouter' || provider.type === 'anthropic';
+    const modelMax = limit || wantsMax ? await this.resolveMaxOutput(provider, modelId).catch(() => null) : null;
+    if (limit) return modelMax ? Math.min(limit, modelMax) : limit;
+    if (modelMax) return modelMax;
+    // Anthropic requires a value: 32000 is accepted by every current Claude model (64K–128K).
+    return provider.type === 'anthropic' ? 32000 : 0;
   }
 
   /**
@@ -248,7 +267,7 @@ export class AIRouter {
     systemPrompt,
     fullModelId,
     temperature = 0.7,
-    maxTokens = 16384,
+    maxTokens = 0,
     reasoningEffort = 'Moyen',
     tools = [],
     executionMode = 'Auto',
@@ -273,6 +292,7 @@ export class AIRouter {
       throw Object.assign(new Error(`Clé API manquante pour ${provider.name}. Ajoutez-la dans Paramètres › Fournisseurs.`), { status: 400 });
     }
 
+    maxTokens = await this._outputBudget(provider, modelId, maxTokens);
     const { price, source: priceSource } = isLocal ? { price: { in: 0, out: 0 }, source: 'local' } : await this.resolvePrice(provider, modelId);
 
     // Optional monthly budget: block paid models once the cap is reached.
@@ -429,7 +449,7 @@ export class AIRouter {
       model: modelId,
       messages: toOllamaMessages(messages, systemPrompt),
       stream: true,
-      options: { temperature, num_predict: maxTokens },
+      options: { temperature, ...(maxTokens > 0 ? { num_predict: maxTokens } : {}) },
     };
     if (tools.length) body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description || '', parameters: schemaOf(t) } }));
     const res = await fetch(`${provider.base_url.replace(/\/$/, '')}/api/chat`, {
@@ -466,7 +486,7 @@ export class AIRouter {
       }
       if (chunk.done) usage = fromOllamaChunk(chunk);
       // Ollama documents no stop reason for num_predict: compare the generated count to the limit.
-      if (chunk.done && Number(chunk.eval_count) >= maxTokens) truncated = true;
+      if (chunk.done && maxTokens > 0 && Number(chunk.eval_count) >= maxTokens) truncated = true;
     }
     return { text, toolCalls, usage, truncated };
   }
@@ -479,7 +499,7 @@ export class AIRouter {
       // Final chunk with token usage (OpenAI and most compatible servers; ignored by OpenRouter, which always sends it).
       stream_options: { include_usage: true },
       temperature,
-      max_tokens: maxTokens,
+      ...(maxTokens > 0 ? { max_tokens: maxTokens } : {}),
     };
     if (tools.length) {
       body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description || '', parameters: schemaOf(t) } }));
@@ -609,7 +629,7 @@ export class AIRouter {
   async _streamGemini({ provider, modelId, systemPrompt, messages, temperature, maxTokens, tools, onEvent, abortSignal }) {
     const body = {
       contents: toGeminiContents(messages),
-      generationConfig: { temperature, maxOutputTokens: maxTokens },
+      generationConfig: { temperature, ...(maxTokens > 0 ? { maxOutputTokens: maxTokens } : {}) },
     };
     if (systemPrompt) body.systemInstruction = { parts: [{ text: systemPrompt }] };
     if (tools.length) {

@@ -27,6 +27,7 @@ export function fromOpenRouterModel(m) {
     id: m.id,
     name: m.name || m.id,
     context: m.context_length || m.top_provider?.context_length || null,
+    maxOutput: Number(m.top_provider?.max_completion_tokens) > 0 ? Number(m.top_provider.max_completion_tokens) : null,
     // A negative price means "variable" (routers): treat as unknown.
     price: pin !== null && pout !== null ? { in: pin, out: pout, cacheRead: perMillion(pr.input_cache_read), cacheWrite: perMillion(pr.input_cache_write) } : null,
     supportsTools: params.includes('tools'),
@@ -109,6 +110,31 @@ export class PricingService {
       }
     }
     return { price: null, source: 'unknown' };
+  }
+
+  /**
+   * Model's maximum output tokens, when its provider publishes it: OpenRouter catalog
+   * (top_provider.max_completion_tokens) or Anthropic's models API (max_tokens). Cached.
+   * @returns {Promise<number|null>}
+   */
+  async maxOutput(provider, modelId) {
+    if (provider.type === 'openrouter') return (await this.openRouterCatalog()).byId.get(modelId)?.maxOutput || null;
+    if (provider.type !== 'anthropic' || !provider.api_key) return null;
+    this.anthropicMax ||= new Map();
+    const key = `${provider.base_url}|${modelId}`;
+    if (this.anthropicMax.has(key)) return this.anthropicMax.get(key);
+    try {
+      const res = await this.fetch(`${provider.base_url.replace(/\/$/, '')}/models/${encodeURIComponent(modelId)}`, {
+        headers: { 'x-api-key': provider.api_key, 'anthropic-version': '2023-06-01' },
+        signal: AbortSignal.timeout(4000),
+      });
+      const v = res.ok ? Number((await res.json()).max_tokens) : NaN;
+      const max = v > 0 ? v : null;
+      if (res.ok) this.anthropicMax.set(key, max);
+      return max;
+    } catch {
+      return null;
+    }
   }
 
   /** Synchronous lookup used while listing models (catalog already loaded). */
