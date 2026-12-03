@@ -92,7 +92,7 @@ jobs:
             # `if`, not `&&`: a missing pattern (no .AppImage on macOS) must not fail the step.
             if [ -f "$f" ]; then sha256sum "$f" 2>/dev/null || shasum -a 256 "$f"; fi
           done | tee SHA256SUMS-${{ runner.os }}.txt
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           draft: true
           files: release/SHA256SUMS-${{ runner.os }}.txt
