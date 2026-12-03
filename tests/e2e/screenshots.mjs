@@ -192,7 +192,7 @@ try {
   })()`);
   await shot('12-design-tablet.png');
 
-  // Profile menu (Claude-Desktop-like) and the customization tab.
+  // Profile menu and the customization tab.
   await clickText('nav button', 'Projects');
   await evaluate("(() => { document.querySelector('[data-testid=profile-menu]').click(); return true; })()");
   await sleep(400);
