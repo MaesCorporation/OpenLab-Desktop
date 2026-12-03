@@ -1,6 +1,6 @@
 {
   "name": "openlab",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "OpenLab - local-first desktop studio for any AI model (Ollama, LM Studio, vLLM, llama.cpp, OpenRouter and OpenAI-compatible APIs)",
   "main": "electron/main.cjs",
   "scripts": {

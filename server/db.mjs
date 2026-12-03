@@ -946,31 +946,41 @@ export class LocalDB {
     this.db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(now, msg.conversation_id);
   }
 
+  /**
+   * Full-text search. Each result carries `snippet`: an excerpt where matches are
+   * wrapped in \u0001 … \u0002 (control characters never typed by users), so the UI
+   * can highlight them as text without ever interpreting HTML.
+   */
   searchMessages(query) {
     if (!query || !query.trim()) return [];
-    const safeQuery = query.trim().replace(/['"]/g, ' ');
-    try {
-      return this.db
-        .prepare(
-          `SELECT m.id as message_id, m.conversation_id, c.title as conversation_title, m.role, m.content, m.created_at
-           FROM messages_fts f
-           JOIN messages m ON m.id = f.message_id
-           JOIN conversations c ON c.id = m.conversation_id
-           WHERE messages_fts MATCH ?
-           ORDER BY m.created_at DESC LIMIT 30`
-        )
-        .all(`${safeQuery}*`);
-    } catch {
-      return this.db
-        .prepare(
-          `SELECT m.id as message_id, m.conversation_id, c.title as conversation_title, m.role, m.content, m.created_at
-           FROM messages m
-           JOIN conversations c ON c.id = m.conversation_id
-           WHERE m.content LIKE ? OR c.title LIKE ?
-           ORDER BY m.created_at DESC LIMIT 30`
-        )
-        .all(`%${query}%`, `%${query}%`);
+    const words = query.match(/[\p{L}\p{N}_]+/gu) || [];
+    if (words.length) {
+      try {
+        return this.db
+          .prepare(
+            `SELECT m.id as message_id, m.conversation_id, c.title as conversation_title, m.role, m.content, m.created_at,
+                    snippet(messages_fts, 2, char(1), char(2), '…', 18) as snippet
+             FROM messages_fts f
+             JOIN messages m ON m.id = f.message_id
+             JOIN conversations c ON c.id = m.conversation_id
+             WHERE messages_fts MATCH ?
+             ORDER BY bm25(messages_fts), m.created_at DESC LIMIT 30`
+          )
+          .all(words.slice(0, 12).map((w) => `"${w}"*`).join(' '));
+      } catch {
+        // fall through to LIKE
+      }
     }
+    const rows = this.db
+      .prepare(
+        `SELECT m.id as message_id, m.conversation_id, c.title as conversation_title, m.role, m.content, m.created_at
+         FROM messages m
+         JOIN conversations c ON c.id = m.conversation_id
+         WHERE m.content LIKE ? OR c.title LIKE ?
+         ORDER BY m.created_at DESC LIMIT 30`
+      )
+      .all(`%${query}%`, `%${query}%`);
+    return rows.map((r) => ({ ...r, snippet: likeSnippet(r.content, query) }));
   }
 
   // --- Artifacts ---
@@ -1266,4 +1276,15 @@ export class LocalDB {
   revokeSession(id) {
     this.db.prepare('UPDATE sessions SET active = 0 WHERE id = ?').run(id);
   }
+}
+
+/** Excerpt around the first case-insensitive occurrence, with \u0001/\u0002 markers. */
+export function likeSnippet(content, query) {
+  const text = String(content || '');
+  const q = String(query || '').trim();
+  const i = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1;
+  if (i < 0) return text.slice(0, 160);
+  const from = Math.max(0, i - 60);
+  const to = Math.min(text.length, i + q.length + 80);
+  return (from > 0 ? '…' : '') + text.slice(from, i) + '\u0001' + text.slice(i, i + q.length) + '\u0002' + text.slice(i + q.length, to) + (to < text.length ? '…' : '');
 }

@@ -1,0 +1,189 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { SquareTerminal, ChevronDown, ChevronUp, Square, Trash2 } from 'lucide-react';
+import { api } from '../services/api';
+
+interface Line {
+  kind: 'cmd' | 'out' | 'err' | 'info';
+  text: string;
+}
+
+const MAX_LINES = 4000;
+
+/**
+ * Code mode terminal. Commands typed here are run by you, in the workspace folder,
+ * never by the model. Each command is its own process; `cd` changes the folder.
+ */
+export const TerminalPanel: React.FC<{ folder: string }> = ({ folder }) => {
+  const [open, setOpen] = useState(false);
+  const [lines, setLines] = useState<Line[]>([]);
+  const [input, setInput] = useState('');
+  const [cwd, setCwd] = useState('');
+  const [runningId, setRunningId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [history, setHistory] = useState<string[]>([]);
+  const [hIdx, setHIdx] = useState(-1);
+  const outRef = useRef<HTMLDivElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!open || !folder) return;
+    api
+      .getTerminal()
+      .then((r) => setCwd(r.cwd))
+      .catch(() => {});
+  }, [open, folder]);
+
+  useEffect(() => {
+    outRef.current?.scrollTo({ top: outRef.current.scrollHeight });
+  }, [lines]);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  const push = (kind: Line['kind'], text: string) =>
+    setLines((prev) => {
+      const next = [...prev];
+      // Append to the previous block of the same kind so output reads naturally.
+      const last = next[next.length - 1];
+      if (last && last.kind === kind && kind !== 'cmd') next[next.length - 1] = { kind, text: last.text + text };
+      else next.push({ kind, text });
+      return next.length > MAX_LINES ? next.slice(-MAX_LINES) : next;
+    });
+
+  const run = async () => {
+    const command = input.trim();
+    if (!command || busy) return;
+    if (command === 'clear' || command === 'cls') {
+      setLines([]);
+      setInput('');
+      return;
+    }
+    setHistory((h) => [...h.filter((x) => x !== command), command].slice(-100));
+    setHIdx(-1);
+    setInput('');
+    push('cmd', `${cwd || folder}> ${command}`);
+    setBusy(true);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    try {
+      await api.streamTerminal(
+        command,
+        (ev) => {
+          if (ev.type === 'start') setRunningId(ev.id);
+          else if (ev.type === 'out') push('out', ev.data);
+          else if (ev.type === 'err') push('err', ev.data);
+          else if (ev.type === 'cwd') setCwd(ev.cwd);
+          else if (ev.type === 'exit' && ev.code !== 0) push('info', `[code de sortie ${ev.code}]\n`);
+        },
+        ctrl.signal
+      );
+    } catch (e: any) {
+      if (e?.name !== 'AbortError') push('err', `${e?.message || e}\n`);
+    } finally {
+      setBusy(false);
+      setRunningId(null);
+    }
+  };
+
+  const stop = async () => {
+    if (runningId) await api.killTerminal(runningId).catch(() => {});
+  };
+
+  return (
+    <section className="border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex flex-col" aria-label="Terminal" data-testid="terminal-panel">
+      <div className="flex items-center gap-2 px-3 py-1.5 text-xs text-[var(--text-secondary)]">
+        <button onClick={() => setOpen((v) => !v)} className="flex items-center gap-1.5 hover:text-[var(--text-primary)]" aria-expanded={open}>
+          <SquareTerminal size={14} /> Terminal
+          {open ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
+        </button>
+        {open && (
+          <>
+            <span className="truncate font-mono-code text-[11px] text-[var(--text-muted)]" title={cwd}>
+              {cwd}
+            </span>
+            <span className="flex-1" />
+            {busy && (
+              <button onClick={stop} className="flex items-center gap-1 text-[var(--danger)] hover:underline" aria-label="Arrêter la commande">
+                <Square size={11} /> Arrêter
+              </button>
+            )}
+            <button onClick={() => setLines([])} aria-label="Effacer le terminal" className="p-1 hover:text-[var(--text-primary)]">
+              <Trash2 size={12} />
+            </button>
+          </>
+        )}
+      </div>
+      {open && (
+        <div className="h-64 flex flex-col">
+          {!folder ? (
+            <p className="px-3 py-4 text-xs text-[var(--text-muted)]">Choisissez d’abord un dossier de travail dans le panneau Code.</p>
+          ) : (
+            <>
+              <div
+                ref={outRef}
+                className="flex-1 overflow-auto px-3 py-2 font-mono-code text-[11px] leading-relaxed whitespace-pre-wrap break-all"
+                role="log"
+                aria-live="polite"
+              >
+                {lines.length === 0 && (
+                  <p className="text-[var(--text-muted)]">
+                    Les commandes s’exécutent dans le dossier de travail, sur votre ordinateur. Le modèle n’a pas accès à ce terminal.
+                  </p>
+                )}
+                {lines.map((l, i) => (
+                  <div
+                    key={i}
+                    className={
+                      l.kind === 'cmd'
+                        ? 'text-[var(--accent)] mt-1'
+                        : l.kind === 'err'
+                          ? 'text-[var(--danger)]'
+                          : l.kind === 'info'
+                            ? 'text-[var(--text-muted)]'
+                            : 'text-[var(--text-primary)]'
+                    }
+                  >
+                    {l.text}
+                  </div>
+                ))}
+              </div>
+              <div className="flex items-center gap-2 px-3 py-1.5 border-t border-[var(--border-subtle)]">
+                <span className="font-mono-code text-[11px] text-[var(--accent)]">&gt;</span>
+                <input
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') run();
+                    else if (e.key === 'ArrowUp' && history.length) {
+                      e.preventDefault();
+                      const i = hIdx < 0 ? history.length - 1 : Math.max(0, hIdx - 1);
+                      setHIdx(i);
+                      setInput(history[i]);
+                    } else if (e.key === 'ArrowDown' && hIdx >= 0) {
+                      e.preventDefault();
+                      const i = hIdx + 1;
+                      if (i >= history.length) {
+                        setHIdx(-1);
+                        setInput('');
+                      } else {
+                        setHIdx(i);
+                        setInput(history[i]);
+                      }
+                    } else if (e.key === 'c' && e.ctrlKey && busy) {
+                      e.preventDefault();
+                      stop();
+                    }
+                  }}
+                  readOnly={busy}
+                  placeholder={busy ? 'Commande en cours… (Ctrl+C pour arrêter)' : 'Tapez une commande puis Entrée'}
+                  aria-label="Commande du terminal"
+                  spellCheck={false}
+                  className="flex-1 bg-transparent font-mono-code text-[11px] text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none"
+                />
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  );
+};

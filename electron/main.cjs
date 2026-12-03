@@ -9,6 +9,7 @@ const {
   session,
 } = require('electron');
 const path = require('path');
+const ipcGuard = require('./ipc-guard.cjs');
 const fs = require('fs');
 const crypto = require('crypto');
 const { resolveDataDir } = require('./data-dir.cjs');
@@ -184,13 +185,7 @@ function isAppUrl(rawUrl) {
 
 /** Only accept IPC from our main window's top frame, loaded from our own origin. */
 function isTrustedSender(event) {
-  return Boolean(
-    mainWindow &&
-      event.sender === mainWindow.webContents &&
-      event.senderFrame &&
-      event.senderFrame === mainWindow.webContents.mainFrame &&
-      isAppUrl(event.senderFrame.url)
-  );
+  return ipcGuard.isTrustedSender(event, mainWindow, appOrigin());
 }
 
 function createWindow() {

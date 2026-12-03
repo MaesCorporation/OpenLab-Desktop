@@ -360,6 +360,9 @@ export interface AppSettings {
   pricing?: { useOpenRouterReference?: boolean };
   usageDisplay?: UsageDisplay;
   rag?: { embeddings: 'hash' | 'ollama'; ollamaModel: string };
+  onboarding?: { done: boolean; at?: string };
+  /** Action id → key combination ("Ctrl+N"). Missing = default. */
+  shortcuts?: Record<string, string>;
   codeWorkspace: {
     activeFolder: string;
     autoApproveReads: boolean;

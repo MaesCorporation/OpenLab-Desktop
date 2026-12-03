@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Settings, BarChart3, Keyboard, Languages, HelpCircle, Info, Palette, Wand2, Lock, ChevronRight, Check, X } from 'lucide-react';
 import { LANGS, getLang, useT } from '../i18n';
 import { OpenLabLogo } from './OpenLabLogo';
+import { ShortcutsEditor } from './ShortcutsEditor';
 
 const HELP_URL = 'https://github.com/MaesCorporation/OpenLab-Desktop#readme';
 
@@ -79,19 +80,6 @@ export const ProfileMenu: React.FC<Props> = ({ name, initials, avatarColor, onOp
     setLangOpen(false);
     fn();
   };
-  const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
-  const mod = isMac ? '⌘' : 'Ctrl';
-  const shortcuts: [string, string][] = [
-    [`${mod}+K`, t('shortcuts.search')],
-    [`${mod}+N`, t('shortcuts.new')],
-    [`${mod}+B`, t('shortcuts.sidebar')],
-    [`${mod}+,`, t('shortcuts.settings')],
-    [`${mod}+L`, t('shortcuts.lock')],
-    ['Entrée / Enter', t('shortcuts.send')],
-    ['Maj+Entrée / Shift+Enter', t('shortcuts.newline')],
-    ['Échap / Esc', t('shortcuts.close')],
-  ];
-
   return (
     <div ref={ref} className="relative">
       {open && (
@@ -175,20 +163,7 @@ export const ProfileMenu: React.FC<Props> = ({ name, initials, avatarColor, onOp
 
       {dialog === 'shortcuts' && (
         <Dialog title={t('shortcuts.title')} onClose={() => setDialog(null)}>
-          <table className="w-full text-sm">
-            <tbody>
-              {shortcuts.map(([k, label]) => (
-                <tr key={k} className="border-t border-[var(--border-subtle)] first:border-0">
-                  <td className="py-1.5 text-[var(--text-secondary)]">{label}</td>
-                  <td className="py-1.5 text-right">
-                    <kbd className="text-[11px] px-1.5 py-0.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-mono-code">
-                      {k}
-                    </kbd>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <ShortcutsEditor />
         </Dialog>
       )}
       {dialog === 'about' && (

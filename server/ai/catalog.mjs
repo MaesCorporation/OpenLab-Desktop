@@ -146,3 +146,22 @@ export async function discoverModels(providers, pricing) {
 }
 
 export { fromOpenRouterModel };
+
+/**
+ * First-launch wizard: probes every local provider (enabled or not) with a short
+ * timeout and reports which ones answer and which models they serve. Nothing is
+ * changed; the user picks what to enable.
+ */
+export async function detectLocalProviders(providers) {
+  const local = providers.filter((p) => isLocalProvider(p));
+  return Promise.all(
+    local.map(async (p) => {
+      try {
+        const raw = p.type === 'ollama' ? await listOllama(p) : await listOpenAICompat(p);
+        return { id: p.id, name: p.name, type: p.type, base_url: p.base_url, enabled: Boolean(p.enabled), online: true, models: raw.map((m) => m.id).slice(0, 50) };
+      } catch {
+        return { id: p.id, name: p.name, type: p.type, base_url: p.base_url, enabled: Boolean(p.enabled), online: false, models: [] };
+      }
+    })
+  );
+}

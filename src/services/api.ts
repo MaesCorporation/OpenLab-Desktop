@@ -109,6 +109,28 @@ export function clearDeviceToken() {
   safeStorageSet(window.localStorage, DEVICE_TOKEN_KEY, null);
 }
 
+/** Reads a text/event-stream body and calls onEvent for each `data:` JSON line. */
+async function readSSE(body: ReadableStream<Uint8Array>, onEvent: (ev: any) => void) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop() || '';
+    for (const line of lines) {
+      if (!line.startsWith('data:')) continue;
+      try {
+        onEvent(JSON.parse(line.slice(5).trim()));
+      } catch {
+        // ignore malformed event
+      }
+    }
+  }
+}
+
 function authHeaders(): Record<string, string> {
   const c = getCredentials();
   const session = getSessionToken();
@@ -237,6 +259,11 @@ export const api = {
       body: JSON.stringify({ prompt, model }),
     }),
   getModels: () => request<{ models: any[]; providers: any[] }>('/api/models'),
+  listTools: () => request<{ tools: any[] }>('/api/tools'),
+  detectLocalProviders: () =>
+    request<{ local: { id: string; name: string; type: string; base_url: string; enabled: boolean; online: boolean; models: string[] }[] }>(
+      '/api/providers/detect'
+    ),
   saveSetting: (key: string, value: unknown) =>
     request<{ ok: boolean; remoteInfo?: any }>('/api/settings/' + key, { method: 'POST', body: JSON.stringify({ value }) }),
   /** `api_key` is only sent when the user typed a new one ('' removes it). */
@@ -321,6 +348,20 @@ export const api = {
   readCodeFile: (path: string) => request<{ path: string; content: string }>(`/api/code/file?path=${encodeURIComponent(path)}`),
   approveDiff: (id: string) => request(`/api/code/diff/${id}/approve`, { method: 'POST' }),
   rejectDiff: (id: string) => request(`/api/code/diff/${id}/reject`, { method: 'POST' }),
+
+  getTerminal: () => request<{ cwd: string }>('/api/code/terminal'),
+  killTerminal: (id: string) => request<{ ok: boolean }>('/api/code/terminal/kill', { method: 'POST', body: JSON.stringify({ id }) }),
+  /** Runs a user command in the Code workspace; output arrives as events. */
+  async streamTerminal(command: string, onEvent: (ev: any) => void, signal?: AbortSignal): Promise<void> {
+    const res = await fetch('/api/code/terminal/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({ command }),
+      signal,
+    });
+    if (!res.ok || !res.body) throw new Error(`Terminal : HTTP ${res.status}`);
+    await readSSE(res.body, onEvent);
+  },
 
   async streamChat(payload: any, onEvent: (ev: any) => void, signal?: AbortSignal): Promise<void> {
     const res = await fetch('/api/chat/send', {

@@ -3,6 +3,26 @@
 All notable changes are listed here. Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.1] — 2026-12-02
+
+### Added
+- First-launch wizard: finds the local AI servers that answer on this computer (Ollama, LM Studio, llama.cpp, custom
+  endpoint) and lets you pick a model, or add a cloud key. Nothing is enabled without a click.
+- Search highlights the matching words, ranks results by relevance and works with the keyboard (↑ ↓ Enter Esc).
+- Editable keyboard shortcuts (Profile menu → Keyboard shortcuts), with conflict detection.
+- Notification sounds (the existing "Sound effects" setting now works) and the "Native alerts" setting is honoured.
+- Settings → Tool permissions: every tool with its kind (read-only, side effect, diff-reviewed) and a per-tool choice
+  (default, always allow, always ask, deny).
+- Code mode terminal: run your own commands in the workspace folder, streamed output, stop button, history. The model
+  has no access to it and paired devices are refused.
+
+### Security
+- C9: the HTTP connector checks the address again when connecting (DNS rebinding).
+- N13: local paths and the user name are removed from error messages sent to paired devices.
+- E2: IPC sender check moved to `electron/ipc-guard.cjs` and unit-tested.
+- C1: tool results reach the model wrapped as untrusted data.
+- C5: on a paired browser, artifacts run only after a click.
+
 ## [1.0.0] — 2026-12-02
 
 First public version.

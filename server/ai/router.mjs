@@ -5,7 +5,7 @@
 //   { role: 'assistant', content, tool_calls: [{ id, function: { name, arguments: string } }], gemini_parts? }
 //   { role: 'tool', tool_call_id, name, content: string }
 // Each provider adapter converts to and from its own wire format.
-import { classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS } from '../security/policy.mjs';
+import { classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, wrapToolOutput } from '../security/policy.mjs';
 import { isPrivateAddress } from '../security/netguard.mjs';
 import {
   addUsage,
@@ -261,6 +261,7 @@ export class AIRouter {
     const mode = ['Auto', 'Demander', 'Plan'].includes(executionMode) ? executionMode : 'Auto';
     tools = filterToolsForMode(tools, mode);
     if (mode === 'Plan') systemPrompt = [systemPrompt, PLAN_MODE_INSTRUCTIONS].filter(Boolean).join('\n\n');
+    if (tools?.length) systemPrompt = [systemPrompt, TOOL_DATA_INSTRUCTIONS].filter(Boolean).join('\n\n');
     const { providerId, modelId } = parseModelId(fullModelId);
     const provider = this.db.listProviders().find((p) => p.id === providerId);
     if (!provider) throw Object.assign(new Error(`Fournisseur introuvable : ${providerId}`), { status: 400 });
@@ -366,7 +367,7 @@ export class AIRouter {
         const outputStr = typeof output === 'string' ? output : JSON.stringify(output, null, 2);
         onEvent({ type: 'tool_result', id: tc.id, name: fnName, output: outputStr, isError });
         executed.push({ id: tc.id, name: fnName, args: parsedArgs, output: outputStr, isError });
-        working.push({ role: 'tool', tool_call_id: tc.id, name: fnName, content: outputStr });
+        working.push({ role: 'tool', tool_call_id: tc.id, name: fnName, content: wrapToolOutput(fnName, outputStr) });
       }
     }
 
