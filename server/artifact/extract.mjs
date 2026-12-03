@@ -21,7 +21,9 @@ export function extractArtifactsFromMarkdown(text) {
     // Short HTML/React snippets are examples, not artifacts.
     if (code.length < 40 && type !== 'mermaid' && type !== 'svg') continue;
     if (type === 'svg' && !/<svg[\s>]/i.test(code)) continue;
-    const title = meta.match(/title=["']([^"']{1,120})["']/)?.[1]?.trim();
+    // title="…" may contain an apostrophe (« Le Fournil d'Azur »), and title='…' double quotes.
+    const tm = meta.match(/title="([^"]{1,120})"|title='([^']{1,120})'/);
+    const title = (tm?.[1] ?? tm?.[2])?.trim();
     const ref = meta.match(/\bid=["']([A-Za-z0-9-]{8,64})["']/)?.[1] || null;
     out.push({
       title: title || `Artéfact ${type.toUpperCase()}`,

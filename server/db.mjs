@@ -186,6 +186,23 @@ MIGRATIONS.push({
   },
 });
 
+MIGRATIONS.push({
+  version: 6,
+  name: 'reasoning-output-budget',
+  up(db) {
+    // Reasoning models spend their thinking out of the same output budget (OpenRouter docs:
+    // reasoning tokens count against max_tokens). The old default of 4096 left no room for
+    // a full page after the thinking: raise it, but only where it was never changed.
+    const row = db.prepare("SELECT value FROM settings WHERE key = 'assistant'").get();
+    if (!row) return;
+    const a = JSON.parse(row.value || '{}');
+    if (a.maxTokens === 4096) {
+      a.maxTokens = 16384;
+      db.prepare("UPDATE settings SET value = ? WHERE key = 'assistant'").run(JSON.stringify(a));
+    }
+  },
+});
+
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
 
 export class LocalDB {
@@ -523,7 +540,7 @@ export class LocalDB {
         globalInstructions:
           "Tu es un assistant IA précis, structuré et efficace. Réponds en français par défaut sauf demande contraire. Lorsque tu génères du code complet, des applications React, du HTML, du SVG ou des diagrammes Mermaid, encapsule-les proprement pour qu'ils s'affichent dans le panneau d'Artéfacts.",
         temperature: 0.7,
-        maxTokens: 4096,
+        maxTokens: 16384,
         reasoningEffort: 'Moyen',
         defaultModel: 'ollama:llama3.2',
         executionMode: 'Auto',

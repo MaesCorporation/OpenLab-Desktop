@@ -77,6 +77,34 @@ export const TopBar: React.FC<TopBarProps> = ({
           <ChevronRight className="w-4 h-4" />
         </button>
 
+        {/* Chat / Code lives in the sidebar; shown here only while the sidebar is hidden. */}
+        {!sidebarOpen && (
+        <div role="group" aria-label={t('top.mode')} className="flex items-center gap-0.5 ml-2" data-testid="mode-switcher-top">
+          {(
+            [
+              ['chat', <MessageSquare key="i" className="w-4 h-4" aria-hidden="true" />, t('top.modeChat')],
+              ['code', <Code2 key="i" className="w-4 h-4" aria-hidden="true" />, t('top.modeCode')],
+            ] as const
+          ).map(([m, icon, label]) => (
+            <button
+              key={m}
+              onClick={() => onChangeMode(m)}
+              title={label}
+              aria-label={label}
+              aria-pressed={mode === m}
+              data-testid={`mode-top-${m}`}
+              className={`p-1.5 rounded-lg transition-colors ${
+                mode === m
+                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)]'
+              }`}
+            >
+              {icon}
+            </button>
+          ))}
+        </div>
+        )}
+
         {activeTitle && (
           <span className="ml-2 text-xs font-medium text-[var(--text-secondary)] truncate max-w-[260px]">
             {activeTitle}
@@ -84,7 +112,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         )}
       </div>
 
-      {/* Right Mode Switcher + Window Controls */}
+      {/* Right: status + window controls */}
       <div className="flex items-center gap-2 no-drag">
         {remoteActive && (
           <button
@@ -100,32 +128,6 @@ export const TopBar: React.FC<TopBarProps> = ({
           title={isConnected ? t('top.online') : t('top.offline')}
         >
           <Wifi className={`w-3.5 h-3.5 ${isConnected ? 'text-[var(--success)]' : 'text-[var(--danger)]'}`} />
-        </div>
-
-        {/* Chat / Code Mode Switcher */}
-        <div className="flex items-center bg-[var(--bg-sidebar)] border border-[var(--bg-surface-hover)] rounded-lg p-0.5">
-          <button
-            onClick={() => onChangeMode('chat')}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
-              mode === 'chat'
-                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <MessageSquare className="w-3.5 h-3.5" />
-            <span>Chat</span>
-          </button>
-          <button
-            onClick={() => onChangeMode('code')}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
-              mode === 'code'
-                ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-sm'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <Code2 className="w-3.5 h-3.5" />
-            <span>Code</span>
-          </button>
         </div>
 
         {isElectron && (

@@ -749,7 +749,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             systemPrompt: AI_CUSTOMIZE_SYSTEM,
             fullModelId: model,
             temperature: 0.4,
-            maxTokens: 2048,
+            maxTokens: 8192,
             executionMode: 'Plan',
             tools: [],
             interactive: false,
@@ -1078,7 +1078,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               systemPrompt: parts.filter(Boolean).join('\n'),
               fullModelId: model || conv.model || assistantCfg.defaultModel,
               temperature: assistantCfg.temperature ?? 0.7,
-              maxTokens: assistantCfg.maxTokens ?? 4096,
+              maxTokens: assistantCfg.maxTokens ?? 16384,
               reasoningEffort: reasoningEffort || conv.reasoning_effort || 'Moyen',
               tools,
               executionMode: effectiveMode,
@@ -1088,10 +1088,21 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               abortSignal: controller.signal,
             });
 
+            // Cut by the output limit: say so instead of saving a silent (or empty) answer.
+            let content = result.text;
+            if (result.truncated) {
+              const why = (result.usage?.reasoning || 0) > 0 ? ` dont ${result.usage.reasoning} pour sa réflexion` : '';
+              const note = `Le modèle a atteint la limite de ${result.maxTokens} tokens de réponse${why}.`;
+              const fix = 'Augmentez « Max Tokens » dans Paramètres › Assistant, ou choisissez un effort de raisonnement plus faible.';
+              content = content.trim()
+                ? `${content}\n\n> ⚠️ **Réponse coupée.** ${note} ${fix}`
+                : `⚠️ **Aucune réponse.** ${note} ${fix}`;
+              sendSSE({ type: 'delta', content: content.slice(result.text.length) });
+            }
             const assistantMsg = db.addMessage({
               conversation_id: conv.id,
               role: 'assistant',
-              content: result.text,
+              content,
               model: result.model,
               provider: result.provider,
               tokens_in: totalInput(result.usage),

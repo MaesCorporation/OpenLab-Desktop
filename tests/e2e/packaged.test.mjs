@@ -288,7 +288,8 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
       const r = await waitFor(() => evaluate(`window.__renders.find((x) => x.kind === ${JSON.stringify(kind)}) || null`), { timeout: 45_000 });
       expect(r, kind).toEqual({ kind, ok: true });
     }
-    expect(await evaluate('window.__renderErrors')).toEqual([]);
+    const renderErrors = await evaluate('window.__renderErrors');
+    expect(renderErrors, JSON.stringify(renderErrors)).toEqual([]);
   });
 
   it('themes, customization layers, extension hot reload and language switch', async () => {
@@ -527,7 +528,7 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     await waitFor(() => evaluate("document.readyState === 'complete' && !!document.querySelector('textarea')"));
     const out = await evaluate(`(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-      [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Code').click();
+      document.querySelector('[data-testid=mode-code]').click();
       await sleep(300);
       const panel = document.querySelector('[data-testid=terminal-panel]');
       panel.querySelector('button[aria-expanded]').click();
@@ -544,7 +545,7 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
       return panel.querySelector('[role=log]').innerText;
     })()`);
     expect(out).toContain('marker.txt');
-    await evaluate("(() => { [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Chat').click(); return true; })()");
+    await evaluate("(() => { document.querySelector('[data-testid=mode-chat]').click(); return true; })()");
   });
 
   it('plugins: install reviewed, tool called by the model, composer button, sandbox blocks the network and the parent', async () => {
@@ -664,6 +665,10 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     await waitFor(() => evaluate("!!document.querySelector('textarea')"));
     await send('réponse lente stp');
     await waitFor(() => evaluate("document.body.innerText.includes('Je réfléchis longuement')"));
+    // The model's reasoning is shown (here already finished, collapsed) instead of a bare spinner.
+    expect(await evaluate("(document.querySelector('[data-testid=thinking-block]') || {}).innerText || ''")).toContain('Réflexion terminée');
+    await evaluate("(() => { document.querySelector('[data-testid=thinking-block] button').click(); return true; })()");
+    expect(await evaluate("document.querySelector('[data-testid=thinking-block]').innerText")).toContain('Analysons la demande pas à pas.');
 
     // New conversation while the first is still answering: not stuck on "Stop".
     await newChat();

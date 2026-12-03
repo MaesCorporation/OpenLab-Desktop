@@ -248,7 +248,7 @@ export class AIRouter {
     systemPrompt,
     fullModelId,
     temperature = 0.7,
-    maxTokens = 4096,
+    maxTokens = 16384,
     reasoningEffort = 'Moyen',
     tools = [],
     executionMode = 'Auto',
@@ -295,6 +295,7 @@ export class AIRouter {
     let firstTokenMs = null;
     let evalMs = 0;
     let toolsDisabled = false;
+    let truncated = false;
     const executed = [];
     const wrappedEvent = (ev) => {
       if (firstTokenMs === null && (ev.type === 'delta' || ev.type === 'thinking')) firstTokenMs = Date.now() - startMs;
@@ -333,6 +334,7 @@ export class AIRouter {
       if (result.usage?.evalDurationMs) evalMs += result.usage.evalDurationMs;
       usage = addUsage(usage, roundUsage);
       finalText += result.text || '';
+      truncated = Boolean(result.truncated);
 
       if (!result.toolCalls?.length) break;
 
@@ -404,6 +406,8 @@ export class AIRouter {
       model: modelId,
       isLocal,
       toolsDisabled,
+      truncated,
+      maxTokens,
       usageLogId,
       // legacy fields
       tokensIn: usage.input + usage.cacheRead + usage.cacheWrite,
@@ -439,6 +443,7 @@ export class AIRouter {
     let text = '';
     const toolCalls = [];
     let usage = null;
+    let truncated = false;
     for await (const line of sseLines(res)) {
       if (!line.trim()) continue;
       let chunk;
@@ -460,8 +465,10 @@ export class AIRouter {
         });
       }
       if (chunk.done) usage = fromOllamaChunk(chunk);
+      // Ollama documents no stop reason for num_predict: compare the generated count to the limit.
+      if (chunk.done && Number(chunk.eval_count) >= maxTokens) truncated = true;
     }
-    return { text, toolCalls, usage };
+    return { text, toolCalls, usage, truncated };
   }
 
   async _streamOpenAICompat({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoningEffort, tools, onEvent, abortSignal }) {
@@ -501,6 +508,7 @@ export class AIRouter {
     let text = '';
     const tcMap = new Map();
     let usage = null;
+    let truncated = false;
     for await (const raw of sseLines(res)) {
       const line = raw.trim();
       if (!line.startsWith('data:')) continue;
@@ -513,12 +521,18 @@ export class AIRouter {
         continue;
       }
       if (json.error) throw Object.assign(new Error(`${provider.name} : ${json.error.message || JSON.stringify(json.error)}`), { status: 400 });
+      // Output limit reached (reasoning tokens count against it on OpenRouter).
+      if (json.choices?.[0]?.finish_reason === 'length') truncated = true;
       const delta = json.choices?.[0]?.delta;
       if (delta?.content) {
         text += delta.content;
         onEvent({ type: 'delta', content: delta.content });
       }
-      const thinking = delta?.reasoning_content || delta?.reasoning;
+      // OpenRouter documents `reasoning_details` (structured) for streamed reasoning.
+      const details = Array.isArray(delta?.reasoning_details)
+        ? delta.reasoning_details.map((d) => (typeof d?.text === 'string' ? d.text : typeof d?.summary === 'string' ? d.summary : '')).join('')
+        : '';
+      const thinking = delta?.reasoning_content || delta?.reasoning || details;
       if (typeof thinking === 'string' && thinking) onEvent({ type: 'thinking', content: thinking });
       for (const tc of delta?.tool_calls || []) {
         const idx = tc.index ?? 0;
@@ -531,7 +545,7 @@ export class AIRouter {
       const u = json.usage || json.x_groq?.usage;
       if (u) usage = fromOpenAIUsage(u);
     }
-    return { text, toolCalls: [...tcMap.values()], usage };
+    return { text, toolCalls: [...tcMap.values()], usage, truncated };
   }
 
   async _streamAnthropic({ provider, modelId, systemPrompt, messages, temperature, maxTokens, tools, onEvent, abortSignal }) {
@@ -558,6 +572,7 @@ export class AIRouter {
     const blocks = new Map(); // index -> tool block being built
     let startUsage = null;
     let deltaUsage = null;
+    let truncated = false;
     for await (const raw of sseLines(res)) {
       if (!raw.startsWith('data:')) continue;
       let ev;
@@ -583,11 +598,12 @@ export class AIRouter {
         const b = blocks.get(ev.index);
         toolCalls.push({ id: b.id, function: { name: b.name, arguments: b.json || '{}' } });
         blocks.delete(ev.index);
-      } else if (ev.type === 'message_delta' && ev.usage) {
-        deltaUsage = { ...(deltaUsage || {}), ...ev.usage };
+      } else if (ev.type === 'message_delta') {
+        if (ev.usage) deltaUsage = { ...(deltaUsage || {}), ...ev.usage };
+        if (ev.delta?.stop_reason === 'max_tokens') truncated = true;
       }
     }
-    return { text, toolCalls, usage: fromAnthropicUsage(startUsage, deltaUsage) };
+    return { text, toolCalls, usage: fromAnthropicUsage(startUsage, deltaUsage), truncated };
   }
 
   async _streamGemini({ provider, modelId, systemPrompt, messages, temperature, maxTokens, tools, onEvent, abortSignal }) {
@@ -613,6 +629,7 @@ export class AIRouter {
     const toolCalls = [];
     const parts = [];
     let usage = null;
+    let truncated = false;
     for await (const raw of sseLines(res)) {
       if (!raw.startsWith('data:')) continue;
       let json;
@@ -644,7 +661,8 @@ export class AIRouter {
         }
       }
       if (json.usageMetadata) usage = fromGeminiUsage(json.usageMetadata);
+      if (json.candidates?.[0]?.finishReason === 'MAX_TOKENS') truncated = true;
     }
-    return { text, toolCalls, usage, geminiParts: parts };
+    return { text, toolCalls, usage, geminiParts: parts, truncated };
   }
 }

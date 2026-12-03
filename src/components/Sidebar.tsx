@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { useT } from '../i18n';
 import { ProfileMenu } from './ProfileMenu';
-import type { Conversation, NavView, AppSettings } from '../types';
+import type { Conversation, NavView, AppSettings, AppMode } from '../types';
 import { OpenLabLogo } from './OpenLabLogo';
 
 interface SidebarProps {
@@ -37,6 +37,8 @@ interface SidebarProps {
   onToggleSidebar?: () => void;
   onChangeLanguage?: (lang: 'fr' | 'en') => void;
   onLock?: () => void;
+  mode: AppMode;
+  onChangeMode: (m: AppMode) => void;
 }
 
 /** Up to two initials from a display name ("Ada Lovelace" → "AL"); empty → "?". */
@@ -65,6 +67,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleSidebar,
   onChangeLanguage,
   onLock,
+  mode,
+  onChangeMode,
 }) => {
   const [showAll, setShowAll] = useState(false);
   const t = useT();
@@ -111,8 +115,36 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
 
+      {/* Chat / Code, at the top of the sidebar */}
+      <div className="px-2.5 mt-1">
+        <div role="group" aria-label={t('top.mode')} className="flex p-0.5 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)]" data-testid="mode-switcher">
+          {(
+            [
+              ['chat', <MessageSquare key="i" className="w-3.5 h-3.5" aria-hidden="true" />, t('top.modeChat'), 'Chat'],
+              ['code', <Code2 key="i" className="w-3.5 h-3.5" aria-hidden="true" />, t('top.modeCode'), 'Code'],
+            ] as const
+          ).map(([m, icon, label, short]) => (
+            <button
+              key={m}
+              onClick={() => onChangeMode(m)}
+              title={label}
+              aria-pressed={mode === m}
+              data-testid={`mode-${m}`}
+              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-[13px] font-medium transition-colors ${
+                mode === m
+                  ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {icon}
+              <span>{short}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* Quick Actions */}
-      <div className="px-2.5 space-y-0.5 mt-1">
+      <div className="px-2.5 space-y-0.5 mt-2">
         <button
           onClick={onNewChat}
           className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-[var(--text-primary)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-surface-hover)] border border-[var(--bg-surface-hover)] transition-colors"

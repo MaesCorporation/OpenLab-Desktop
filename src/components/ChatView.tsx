@@ -21,6 +21,7 @@ import { ConversationUsageBar } from './ConversationUsageBar';
 interface ChatViewProps {
   messages: Message[];
   streamingText: string;
+  streamingThinking?: string;
   streamingTools: ToolCallRecord[];
   matchedSkills: string[];
   isStreaming: boolean;
@@ -78,9 +79,37 @@ const ToolCallCard: React.FC<{ tc: ToolCallRecord }> = ({ tc }) => {
   );
 };
 
+/** The model's reasoning while it streams: the latest lines live, the whole text on demand. */
+const ThinkingBlock: React.FC<{ text: string; answering: boolean }> = ({ text, answering }) => {
+  const [open, setOpen] = useState(false);
+  const words = text.trim().split(/\s+/).length;
+  return (
+    <div className="mb-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-xs" data-testid="thinking-block">
+      <button
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="w-full flex items-center gap-2 px-3 py-2 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+      >
+        {!answering && <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" aria-hidden="true" />}
+        <span className="font-medium">{answering ? 'Réflexion terminée' : 'Le modèle réfléchit…'}</span>
+        <span className="text-[var(--text-muted)]">({words} mots)</span>
+        {open ? <ChevronDown className="w-3.5 h-3.5 ml-auto" aria-hidden="true" /> : <ChevronRight className="w-3.5 h-3.5 ml-auto" aria-hidden="true" />}
+      </button>
+      {(open || !answering) && (
+        <div
+          className={`px-3 pb-2.5 whitespace-pre-wrap text-[var(--text-muted)] leading-relaxed ${open ? 'max-h-80 overflow-y-auto' : 'max-h-24 overflow-hidden flex flex-col justify-end'}`}
+        >
+          {open ? text : text.slice(-600)}
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const ChatView: React.FC<ChatViewProps> = ({
   messages,
   streamingText,
+  streamingThinking = '',
   streamingTools,
   matchedSkills,
   isStreaming,
@@ -105,7 +134,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length, streamingText, streamingTools.length]);
+  }, [messages.length, streamingText, streamingTools.length, streamingThinking.length > 0]);
 
   const copyMessage = (id: string, text: string) => {
     navigator.clipboard.writeText(text);
@@ -192,6 +221,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   </div>
                 )}
 
+                {streamingThinking && <ThinkingBlock text={streamingThinking} answering={Boolean(streamingText)} />}
+
                 {streamingTools.map((tc) => (
                   <ToolCallCard key={tc.id} tc={tc} />
                 ))}
@@ -200,7 +231,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <div className="prose-chat">
                     <MessageMarkdown content={streamingText} streaming />
                   </div>
-                ) : (
+                ) : streamingThinking ? null : (
                   <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] py-2">
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />
                     <span>Réflexion en cours...</span>

@@ -143,6 +143,7 @@ export function App() {
     view: number;
     convId: string | null;
     text: string;
+    thinking: string;
     tools: ToolCallRecord[];
     skills: string[];
     controller: AbortController;
@@ -157,6 +158,7 @@ export function App() {
   const activeStream = Object.values(streams).find((s) => s.view === view || (s.convId !== null && s.convId === activeConvId));
   const isStreaming = Boolean(activeStream);
   const streamingText = activeStream?.text || '';
+  const streamingThinking = activeStream?.thinking || '';
   const streamingTools = activeStream?.tools || [];
   const matchedSkills = activeStream?.skills || [];
 
@@ -238,6 +240,19 @@ export function App() {
           .listConversations()
           .then((r) => setConversations(r.conversations))
           .catch(() => {});
+        // An answer finished elsewhere (other window, paired phone, scheduled task) may carry artifacts.
+        api
+          .listArtifacts()
+          .then((r) =>
+            // Keep unchanged artifacts as the same objects: no re-render of a preview being shown.
+            setArtifacts((prev) => {
+              const next: Artifact[] = r.artifacts || [];
+              const same = (a: Artifact, b: Artifact) => a.current_version === b.current_version && a.updated_at === b.updated_at;
+              const merged = next.map((n) => prev.find((p) => p.id === n.id && same(p, n)) || n);
+              return merged.length === prev.length && merged.every((a, i) => a === prev[i]) ? prev : merged;
+            })
+          )
+          .catch(() => {});
       } else if (msg.type === 'mcp_updated') {
         setMcpServers(msg.servers);
       } else if (msg.type === 'devices_updated') {
@@ -305,6 +320,7 @@ export function App() {
   }, [needsPairing, authVersion, gate]);
 
   // Global shortcuts (editable: Profile menu → Shortcuts). Read at key time so edits apply at once.
+  const openConversationRef = useRef<(id: string | null) => void>(null as any);
   const lockEnabledRef = useRef(false);
   lockEnabledRef.current = Boolean(accountStatus?.enabled);
   useEffect(() => {
@@ -326,7 +342,6 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const openConversationRef = useRef<(id: string | null) => void>(null as any);
   const openConversation = async (id: string | null, pushHistory = true) => {
     setActiveView('chat');
     setActiveConvId(id);
@@ -359,7 +374,7 @@ export function App() {
 
     const key = `s_${Date.now()}_${Math.random().toString(36).slice(2)}`;
     const controller = new AbortController();
-    const live: LiveStream = { view: viewRef.current, convId: targetConvId, text: '', tools: [], skills: [], controller };
+    const live: LiveStream = { view: viewRef.current, convId: targetConvId, text: '', thinking: '', tools: [], skills: [], controller };
     const patch = (f: (s: LiveStream) => Partial<LiveStream>) =>
       setStreams((prev) => {
         if (!prev[key]) return prev;
@@ -419,6 +434,10 @@ export function App() {
               .catch(() => {});
           } else if (ev.type === 'delta') {
             patch((s) => ({ text: s.text + ev.content }));
+          } else if (ev.type === 'thinking') {
+            // Reasoning models (Qwen, DeepSeek…) think before answering: show it live,
+            // otherwise the answer looks stuck. Only the last 20 000 characters are kept.
+            patch((s) => ({ thinking: (s.thinking + ev.content).slice(-20000) }));
           } else if (ev.type === 'tool_start') {
             patch((s) => ({ tools: [...s.tools, { id: ev.id, name: ev.name, args: ev.args, output: '' }] }));
           } else if (ev.type === 'tool_result') {
@@ -484,7 +503,10 @@ export function App() {
 
   updateSettingRef.current = handleUpdateSetting;
   setShortcutSaver((o) => updateSettingRef.current?.('shortcuts', o));
-  openConversationRef.current = (id) => openConversation(id);
+  // Read by the global shortcut handler at key time; kept current after each render.
+  useEffect(() => {
+    openConversationRef.current = (id) => openConversation(id);
+  });
 
   const activeConv = conversations.find((c) => c.id === activeConvId);
 
@@ -541,6 +563,8 @@ export function App() {
           if (settings) handleUpdateSetting('appearance', { ...settings.appearance, language });
         }}
         onLock={accountStatus?.enabled ? () => api.lockNow().then(() => setGate('locked')) : undefined}
+        mode={mode}
+        onChangeMode={setMode}
         profile={
           settings?.profile || {
             fullName: '',
@@ -628,6 +652,7 @@ export function App() {
                   <ChatView
                     messages={messages}
                     streamingText={streamingText}
+                    streamingThinking={streamingThinking}
                     streamingTools={streamingTools}
                     matchedSkills={matchedSkills}
                     isStreaming={isStreaming}

@@ -11,6 +11,10 @@ describe('extraction', () => {
       { title: 'Ma page', type: 'html', language: 'html', content: '<div>' + 'x'.repeat(50) + '</div>', ref: 'abcd1234-ef' },
     ]);
   });
+  it('keeps an apostrophe inside a double-quoted title', () => {
+    const md = '```html title="Le Fournil d\'Azur"\n<div>' + 'x'.repeat(50) + '</div>\n```';
+    expect(extractArtifactsFromMarkdown(md)[0].title).toBe("Le Fournil d'Azur");
+  });
   it('maps tsx/jsx/react to React, keeps short mermaid and svg, ignores short snippets', () => {
     const md = [
       '```tsx title="A"\n' + 'export default function A(){return <div/>}'.padEnd(60, ' ') + '\n```',

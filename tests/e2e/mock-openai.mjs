@@ -106,6 +106,7 @@ export function startMock(port = 0) {
         }
         // "réponse lente" → a slow model: one word, then the rest 6 s later (unless stopped).
         if (last.role === 'user' && /réponse lente/i.test(String(last.content))) {
+          res.write(`data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: 'Analysons la demande pas à pas.' } }] })}\n\n`);
           res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Je réfléchis longuement' } }] })}\n\n`);
           const t = setTimeout(() => {
             res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: ' : fin de la réponse lente.' } }] })}\n\n`);
