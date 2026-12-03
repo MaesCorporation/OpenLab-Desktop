@@ -468,7 +468,8 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
       if (input) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       return { shown, saved, opened };
     })()`);
-    expect(shortcut.shown).toContain('Alt+J');
+    // Shown the platform way: Alt+J on Windows/Linux, ⌥J on macOS.
+    expect(shortcut.shown).toMatch(process.platform === 'darwin' ? /⌥J/ : /Alt\+J/);
     expect(shortcut.saved).toEqual({ search: 'Alt+J' });
     expect(shortcut.opened).toBe(true);
 
