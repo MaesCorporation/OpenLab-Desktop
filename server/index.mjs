@@ -31,6 +31,7 @@ import { CronScheduler, parseNaturalSchedule, previewSchedule, systemTimezone } 
 import { extractDocumentText } from './rag/extract.mjs';
 import { buildFileTree, getCodeModeTools, executeCodeModeTool } from './code/workspace.mjs';
 import { TerminalSessions } from './code/terminal.mjs';
+import { Tailscale } from './remote/tailscale.mjs';
 import { PluginStore, PluginBridge, pluginFrameCsp, pluginFrameHtml } from './plugins/store.mjs';
 import { authenticate, AuthFailureLimiter, PairingCodes, randomToken, readSessionToken, sha256, WS_PROTOCOL } from './security/auth.mjs';
 import { ApprovalBroker, classifyTool } from './security/policy.mjs';
@@ -292,6 +293,8 @@ export async function startServer({
   safeMode = false,
   /** Tests only: replaces fetch for plugin downloads from GitHub. */
   pluginFetch = null,
+  tailscaleRunner = null,
+  tailscaleExists = null,
 } = {}) {
   const secretBox = dataKeyHex ? SecretBox.fromHex(dataKeyHex, keyProtection) : null;
   const db = new LocalDB(dataDir, secretBox ? { secretBox } : {});
@@ -303,6 +306,9 @@ export async function startServer({
   const pendingDiffs = new Map();
   const terminal = new TerminalSessions();
   let tunnelProc = null;
+  // Tailscale: encrypted access from the user's own devices (see server/remote/tailscale.mjs).
+  const tailscale = new Tailscale({ ...(tailscaleRunner ? { run: tailscaleRunner } : {}), ...(tailscaleExists ? { exists: tailscaleExists } : {}) });
+  let tailscaleServe = { url: '', host: '', target: '', error: '', enableUrl: '' };
   let activeTunnelUrl = '';
   let boundPort = port;
   const remoteServers = []; // extra listeners on LAN addresses while remote control is on
@@ -345,6 +351,9 @@ export async function startServer({
     '/api/auth/reset-forgotten',
   ]);
   const remoteEnabled = () => Boolean(db.getSetting('remote', {})?.enabled);
+  // Local network without Tailscale (plain HTTP, not encrypted). Settings saved before
+  // this option existed have no `lan` key: they keep the local network as before.
+  const lanEnabled = () => remoteEnabled() && db.getSetting('remote', {})?.lan !== false;
   /** One-off messages for the desktop UI (data import, recovery…). */
   const notices = [...startupNotices, ...db.notices];
   try {
@@ -367,7 +376,8 @@ export async function startServer({
   // Vite dev server in development.
   const allowedHosts = () => {
     const hosts = new Set([`127.0.0.1:${boundPort}`, `localhost:${boundPort}`]);
-    if (remoteEnabled()) for (const ipAddr of getLocalIPs()) hosts.add(`${ipAddr}:${boundPort}`);
+    if (lanEnabled()) for (const ipAddr of getLocalIPs()) hosts.add(`${ipAddr}:${boundPort}`);
+    if (remoteEnabled() && tailscaleServe.host) hosts.add(tailscaleServe.host);
     if (activeTunnelUrl) {
       try {
         hosts.add(new URL(activeTunnelUrl).host);
@@ -496,6 +506,13 @@ export async function startServer({
     ips: getLocalIPs(),
     port: boundPort,
     listening: remoteEnabled() ? remoteServers.map((r) => r.address) : [],
+    lan: lanEnabled(),
+    tailscale: {
+      wanted: remoteEnabled() && Boolean(db.getSetting('remote', {})?.tailscale),
+      url: remoteEnabled() ? tailscaleServe.url : '',
+      error: tailscaleServe.error,
+      enableUrl: tailscaleServe.enableUrl,
+    },
     tunnelUrl: activeTunnelUrl,
     keyStorage,
   });
@@ -844,9 +861,11 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         if (pathname === '/api/remote/pairing' && req.method === 'POST') {
           if (!remoteEnabled()) return sendJson(res, 400, { error: 'Activez d’abord le contrôle à distance.' });
           const { code, expiresAt } = pairing.create();
-          const urls = getLocalIPs()
-            .filter((addr) => addr !== '127.0.0.1')
-            .map((addr) => `http://${addr}:${boundPort}/?pair=${code}`);
+          const urls = [];
+          if (tailscaleServe.url) urls.push(`${tailscaleServe.url}/?pair=${code}`);
+          if (lanEnabled()) {
+            for (const addr of getLocalIPs()) if (addr !== '127.0.0.1') urls.push(`http://${addr}:${boundPort}/?pair=${code}`);
+          }
           if (activeTunnelUrl) urls.push(`${activeTunnelUrl}/?pair=${code}`);
           return sendJson(res, 200, { code, expiresAt, urls });
         }
@@ -883,12 +902,19 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           requireFields(body, { value: 'object' });
           let value = body.value;
           if (key === 'remote') {
-            const { token, ...clean } = value || {};
-            value = { ...clean, enabled: Boolean(clean.enabled) };
+            const clean = value || {};
+            const prev = db.getSetting('remote', {}) || {};
+            value = {
+              enabled: Boolean(clean.enabled),
+              lan: clean.lan !== false,
+              tailscale: Boolean(clean.tailscale),
+              ...(prev.tailscaleTarget ? { tailscaleTarget: prev.tailscaleTarget } : {}),
+            };
           }
           db.setSetting(key, value);
           if (key === 'remote') {
             await applyRemoteListeners();
+            await applyTailscale();
             broadcast({ type: 'remote_updated', remoteInfo: remoteInfo() });
           }
           broadcast({ type: 'settings_updated', key, value });
@@ -1267,6 +1293,11 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, db.getUsageStats({ period }));
         }
 
+        // Tailscale status, for the remote control panel (app-only route).
+        if (pathname === '/api/remote/tailscale' && req.method === 'GET') {
+          return sendJson(res, 200, { ...(await tailscale.status()), serving: tailscaleServe.url });
+        }
+
         // Tunnel (cloudflared): traffic arrives on 127.0.0.1 but still needs a device token.
         if (pathname === '/api/remote/tunnel' && req.method === 'POST') {
           const body = await readJsonBody(req);
@@ -1439,6 +1470,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         let proto = 'http';
         try {
           if (activeTunnelUrl && new URL(activeTunnelUrl).host === host) proto = 'https';
+          if (tailscaleServe.host && host === tailscaleServe.host) proto = 'https';
         } catch {
           // ignore
         }
@@ -1574,6 +1606,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
       stopTunnel();
       return;
     }
+    if (!lanEnabled()) return;
     for (const addr of getLocalIPs()) {
       if (addr === '127.0.0.1') continue;
       const srv = makeServer();
@@ -1583,6 +1616,30 @@ Demande : ${body.prompt.slice(0, 2000)}`,
       } catch (err) {
         console.warn(`[OpenLab Backend] Impossible d'écouter sur ${addr}:${boundPort} : ${err.message}`);
       }
+    }
+  }
+
+  // Serves this backend on the user's tailnet (HTTPS) when asked, stops it otherwise.
+  // Only ever touches what OpenLab itself set up (see Tailscale.serve/stop).
+  async function applyTailscale() {
+    const r = db.getSetting('remote', {}) || {};
+    const want = Boolean(r.enabled && r.tailscale);
+    if (!want) {
+      const target = tailscaleServe.target || r.tailscaleTarget;
+      tailscaleServe = { url: '', host: '', target: '', error: '', enableUrl: '' };
+      if (target) {
+        await tailscale.stop(target).catch(() => {});
+        const { tailscaleTarget, ...rest } = db.getSetting('remote', {}) || {};
+        if (tailscaleTarget) db.setSetting('remote', rest);
+      }
+      return;
+    }
+    const res = await tailscale.serve(boundPort, [r.tailscaleTarget].filter(Boolean)).catch((err) => ({ ok: false, error: err.message }));
+    if (res.ok) {
+      tailscaleServe = { url: res.url, host: res.host, target: res.target, error: '', enableUrl: '' };
+      db.setSetting('remote', { ...(db.getSetting('remote', {}) || {}), tailscaleTarget: res.target });
+    } else {
+      tailscaleServe = { url: '', host: '', target: '', error: res.error || 'Erreur Tailscale', enableUrl: res.enableUrl || '' };
     }
   }
 
@@ -1598,6 +1655,10 @@ Demande : ${body.prompt.slice(0, 2000)}`,
   }
   console.log(`[OpenLab Backend] Listening on http://127.0.0.1:${boundPort}`);
   await applyRemoteListeners();
+  // Not awaited: a slow Tailscale CLI must not delay the window.
+  applyTailscale()
+    .then(() => broadcast({ type: 'remote_updated', remoteInfo: remoteInfo() }))
+    .catch(() => {});
 
   const stopWatch = safeMode ? () => {} : watchCustomization(db.dataDir, () => broadcast({ type: 'customization_updated' }));
 
@@ -1607,6 +1668,8 @@ Demande : ${body.prompt.slice(0, 2000)}`,
     clearInterval(backupTimer);
     clearInterval(sessionSweep);
     stopTunnel();
+    // Leave no Tailscale address pointing at a closed port.
+    if (tailscaleServe.target) await tailscale.stop(tailscaleServe.target).catch(() => {});
     cronScheduler.stop();
     for (const id of Array.from(mcpManager.processes.keys())) mcpManager.stopServer(id);
     for (const r of remoteServers) await closeServer(r.server);

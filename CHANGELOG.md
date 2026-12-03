@@ -21,7 +21,12 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
   sandboxed frame that can only reach the hosts they declare. Example in `examples/plugins/word-tools`, guide in
   `docs/plugins.md`.
 
+- Remote control secured with Tailscale: when Tailscale is installed, OpenLab serves itself at an HTTPS address on
+  your private Tailscale network (encrypted, reachable only by your devices). Tailscale is optional; the local network
+  without Tailscale (plain HTTP, not encrypted) is now a separate option, off by default, enabled only after a warning.
+
 ### Security
+- N4/N4b: remote control no longer opens the unencrypted local network by itself; Tailscale recommended and explained.
 - P1–P6: plugin isolation, declared network hosts enforced by CSP, approval for plugin tools, integrity checks,
   disabled-on-install and on permission growth, refused to paired devices.
 - C9: the HTTP connector checks the address again when connecting (DNS rebinding).

@@ -318,6 +318,7 @@ export const api = {
 
   // Remote control
   createPairingCode: () => request<{ code: string; expiresAt: string; urls: string[] }>('/api/remote/pairing', { method: 'POST' }),
+  tailscaleStatus: () => request<{ installed: boolean; running: boolean; host: string; error: string; serving: string }>('/api/remote/tailscale'),
   listDevices: () => request<{ devices: any[] }>('/api/devices'),
   revokeDevice: (id: string) => request<{ devices: any[] }>(`/api/devices/${id}/revoke`, { method: 'POST' }),
   revokeAllDevices: () => request<{ devices: any[] }>('/api/devices/revoke-all', { method: 'POST' }),
