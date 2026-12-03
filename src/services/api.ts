@@ -231,16 +231,14 @@ export const api = {
     setSessionToken(r.sessionToken);
     return r.recoveryCode;
   },
-  resetForgottenAccount: () =>
-    request<AccountStatus>('/api/auth/reset-forgotten', { method: 'POST', body: JSON.stringify({ confirm: 'RÉINITIALISER' }) }),
+  resetForgottenAccount: () => request<AccountStatus>('/api/auth/reset-forgotten', { method: 'POST', body: JSON.stringify({ confirm: 'RÉINITIALISER' }) }),
   async lockNow() {
     await request('/api/auth/lock', { method: 'POST' }).catch(() => {});
     setSessionToken(null);
   },
   changePassword: (currentPassword: string, newPassword: string) =>
     request('/api/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }),
-  newRecoveryCode: (password: string) =>
-    request<{ recoveryCode: string }>('/api/auth/recovery-code', { method: 'POST', body: JSON.stringify({ password }) }),
+  newRecoveryCode: (password: string) => request<{ recoveryCode: string }>('/api/auth/recovery-code', { method: 'POST', body: JSON.stringify({ password }) }),
   setAutoLock: (autoLockMinutes: number) =>
     request<{ autoLockMinutes: number }>('/api/auth/settings', { method: 'POST', body: JSON.stringify({ autoLockMinutes }) }),
   disableAccount: (password: string) => request('/api/auth/disable', { method: 'POST', body: JSON.stringify({ password }) }),
@@ -254,10 +252,13 @@ export const api = {
   exportProfile: () => request<any>('/api/customization/profile'),
   importProfile: (profile: unknown) => request<Customization>('/api/customization/profile', { method: 'POST', body: JSON.stringify(profile) }),
   aiCustomize: (prompt: string, model?: string) =>
-    request<{ proposal: { theme: CustomTheme; userCss?: string; rejected: string[]; summary: string }; current: CustomTheme; model: string }>('/api/customization/ai', {
-      method: 'POST',
-      body: JSON.stringify({ prompt, model }),
-    }),
+    request<{ proposal: { theme: CustomTheme; userCss?: string; rejected: string[]; summary: string }; current: CustomTheme; model: string }>(
+      '/api/customization/ai',
+      {
+        method: 'POST',
+        body: JSON.stringify({ prompt, model }),
+      }
+    ),
   getModels: () => request<{ models: any[]; providers: any[] }>('/api/models'),
   listTools: () => request<{ tools: any[] }>('/api/tools'),
   detectLocalProviders: () =>
@@ -274,18 +275,15 @@ export const api = {
 
   listConversations: () => request<{ conversations: any[] }>('/api/conversations'),
   getConversation: (id: string) => request<{ conversation: any }>(`/api/conversations/${id}`),
-  createConversation: (data: any) =>
-    request<{ conversation: any }>('/api/conversations', { method: 'POST', body: JSON.stringify(data) }),
-  updateConversation: (id: string, patch: any) =>
-    request<{ conversation: any }>(`/api/conversations/${id}`, { method: 'POST', body: JSON.stringify(patch) }),
+  createConversation: (data: any) => request<{ conversation: any }>('/api/conversations', { method: 'POST', body: JSON.stringify(data) }),
+  updateConversation: (id: string, patch: any) => request<{ conversation: any }>(`/api/conversations/${id}`, { method: 'POST', body: JSON.stringify(patch) }),
   deleteConversation: (id: string) => request(`/api/conversations/${id}`, { method: 'DELETE' }),
   searchMessages: (q: string) => request<{ results: any[] }>(`/api/search?q=${encodeURIComponent(q)}`),
 
   listArtifacts: () => request<{ artifacts: any[] }>('/api/artifacts'),
   saveArtifact: (art: any) => request<{ artifact: any }>('/api/artifacts', { method: 'POST', body: JSON.stringify(art) }),
 
-  saveProject: (proj: any) =>
-    request<{ project: any; projects: any[] }>('/api/projects', { method: 'POST', body: JSON.stringify(proj) }),
+  saveProject: (proj: any) => request<{ project: any; projects: any[] }>('/api/projects', { method: 'POST', body: JSON.stringify(proj) }),
   deleteProject: (id: string) => request<{ projects: any[] }>(`/api/projects/${id}`, { method: 'DELETE' }),
   uploadProjectDoc: (projectId: string, doc: any) =>
     request<{ projects: any[] }>(`/api/projects/${projectId}/documents`, { method: 'POST', body: JSON.stringify(doc) }),
@@ -299,14 +297,11 @@ export const api = {
   stopMCP: (id: string) => request<{ servers: any[] }>(`/api/mcp/${id}/stop`, { method: 'POST' }),
   importMCP: (json: any) => request<{ servers: any[] }>('/api/mcp/import', { method: 'POST', body: JSON.stringify(json) }),
 
-  updateConnector: (id: string, patch: any) =>
-    request<{ connectors: any[] }>(`/api/connectors/${id}`, { method: 'POST', body: JSON.stringify(patch) }),
-  testConnector: (id: string) =>
-    request<{ ok: boolean; message: string; connectors: any[] }>(`/api/connectors/${id}/test`, { method: 'POST' }),
+  updateConnector: (id: string, patch: any) => request<{ connectors: any[] }>(`/api/connectors/${id}`, { method: 'POST', body: JSON.stringify(patch) }),
+  testConnector: (id: string) => request<{ ok: boolean; message: string; connectors: any[] }>(`/api/connectors/${id}/test`, { method: 'POST' }),
 
   saveSkill: (skill: any) => request<{ skills: any[] }>('/api/skills', { method: 'POST', body: JSON.stringify(skill) }),
-  importSkillMd: (markdown: string) =>
-    request<{ skills: any[] }>('/api/skills/import', { method: 'POST', body: JSON.stringify({ markdown }) }),
+  importSkillMd: (markdown: string) => request<{ skills: any[] }>('/api/skills/import', { method: 'POST', body: JSON.stringify({ markdown }) }),
   deleteSkill: (id: string) => request<{ skills: any[] }>(`/api/skills/${id}`, { method: 'DELETE' }),
 
   saveTask: (task: any) => request<{ tasks: any[] }>('/api/tasks', { method: 'POST', body: JSON.stringify(task) }),
@@ -343,11 +338,24 @@ export const api = {
   resolveApproval: (id: string, decision: 'allow' | 'always' | 'deny') =>
     request<{ ok: boolean }>(`/api/tools/approvals/${id}`, { method: 'POST', body: JSON.stringify({ decision }) }),
 
-  getCodeTree: (folder?: string) =>
-    request<{ folder: string; tree: any[] }>(`/api/code/tree${folder ? `?folder=${encodeURIComponent(folder)}` : ''}`),
+  getCodeTree: (folder?: string) => request<{ folder: string; tree: any[] }>(`/api/code/tree${folder ? `?folder=${encodeURIComponent(folder)}` : ''}`),
   readCodeFile: (path: string) => request<{ path: string; content: string }>(`/api/code/file?path=${encodeURIComponent(path)}`),
   approveDiff: (id: string) => request(`/api/code/diff/${id}/approve`, { method: 'POST' }),
   rejectDiff: (id: string) => request(`/api/code/diff/${id}/reject`, { method: 'POST' }),
+
+  // Plugins (API v2)
+  listPlugins: () => request<{ plugins: any[]; safeMode: boolean }>('/api/plugins'),
+  previewPlugin: (source: { type: 'github'; repo: string } | { type: 'folder'; path: string }) =>
+    request<any>('/api/plugins/preview', { method: 'POST', body: JSON.stringify({ source }) }),
+  installPlugin: (token: string) => request<{ plugin: any; plugins: any[] }>('/api/plugins/install', { method: 'POST', body: JSON.stringify({ token }) }),
+  setPluginEnabled: (id: string, enabled: boolean) =>
+    request<{ plugins: any[] }>(`/api/plugins/${encodeURIComponent(id)}/${enabled ? 'enable' : 'disable'}`, { method: 'POST' }),
+  removePlugin: (id: string) => request<{ plugins: any[] }>(`/api/plugins/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  pluginCallResult: (callId: string, body: { ok: boolean; result?: unknown; error?: string }) =>
+    request<{ ok: boolean }>(`/api/plugins/calls/${encodeURIComponent(callId)}`, { method: 'POST', body: JSON.stringify(body) }),
+  pluginStorage: (id: string) => request<{ data: unknown }>(`/api/plugins/${encodeURIComponent(id)}/storage`),
+  setPluginStorage: (id: string, data: unknown) =>
+    request<{ ok: boolean }>(`/api/plugins/${encodeURIComponent(id)}/storage`, { method: 'POST', body: JSON.stringify({ data }) }),
 
   getTerminal: () => request<{ cwd: string }>('/api/code/terminal'),
   killTerminal: (id: string) => request<{ ok: boolean }>('/api/code/terminal/kill', { method: 'POST', body: JSON.stringify({ id }) }),

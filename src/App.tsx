@@ -43,6 +43,7 @@ import { Notices, type Notice } from './components/Notices';
 import { AccountSetupScreen, LockScreen } from './components/AccountGate';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { TerminalPanel } from './components/TerminalPanel';
+import { PluginHost, handlePluginCall, reloadPlugins } from './plugins/host';
 import { playSound } from './sounds';
 import { comboFromEvent, getShortcuts, setShortcutOverrides, setShortcutSaver } from './shortcuts';
 import { UsageWidget } from './components/UsageWidget';
@@ -192,9 +193,7 @@ export function App() {
       setModels(res.models || []);
       appStore.set({ models: res.models || [], providerStatus: res.providers || [] });
       if (res.models?.length > 0) {
-        setSelectedModel((prev) =>
-          res.models.some((m: AIModel) => m.fullId === prev) ? prev : res.models[0].fullId
-        );
+        setSelectedModel((prev) => (res.models.some((m: AIModel) => m.fullId === prev) ? prev : res.models[0].fullId));
       }
     } catch {
       // ignore
@@ -217,7 +216,10 @@ export function App() {
       if (msg.type === 'customization_updated') {
         reloadCustomization();
       } else if (msg.type === 'conversations_updated') {
-        api.listConversations().then((r) => setConversations(r.conversations)).catch(() => {});
+        api
+          .listConversations()
+          .then((r) => setConversations(r.conversations))
+          .catch(() => {});
       } else if (msg.type === 'mcp_updated') {
         setMcpServers(msg.servers);
       } else if (msg.type === 'devices_updated') {
@@ -256,13 +258,20 @@ export function App() {
         setPendingDiffs((prev) => [...prev, msg.proposal]);
       } else if (msg.type === 'code_diff_resolved') {
         setPendingDiffs((prev) => prev.map((d) => (d.id === msg.id ? { ...d, status: msg.status } : d)));
+      } else if (msg.type === 'plugin_call') {
+        handlePluginCall(msg);
+      } else if (msg.type === 'plugins_updated') {
+        reloadPlugins();
       }
     };
     const connect = () => {
       ws = api.connectWebSocket(onMessage);
       ws.onopen = () => {
         setWsConnected(true);
-        api.listApprovals().then((r) => setApprovals(r.approvals || [])).catch(() => {});
+        api
+          .listApprovals()
+          .then((r) => setApprovals(r.approvals || []))
+          .catch(() => {});
       };
       ws.onclose = () => {
         setWsConnected(false);
@@ -365,9 +374,7 @@ export function App() {
           } else if (ev.type === 'tool_start') {
             setStreamingTools((prev) => [...prev, { id: ev.id, name: ev.name, args: ev.args, output: '' }]);
           } else if (ev.type === 'tool_result') {
-            setStreamingTools((prev) =>
-              prev.map((t) => (t.id === ev.id ? { ...t, output: ev.output, isError: ev.isError } : t))
-            );
+            setStreamingTools((prev) => prev.map((t) => (t.id === ev.id ? { ...t, output: ev.output, isError: ev.isError } : t)));
           } else if (ev.type === 'done') {
             setMessages((prev) => [...prev, ev.message]);
             notify('Réponse prête.', 'done', true);
@@ -460,13 +467,7 @@ export function App() {
     return <AccountSetupScreen onDone={recheckGate} />;
   }
   if (!needsPairing && gate === 'locked') {
-    return (
-      <LockScreen
-        onUnlocked={recheckGate}
-        canRecover={getCredentials().kind === 'app'}
-        username={accountStatus?.username || ''}
-      />
-    );
+    return <LockScreen onUnlocked={recheckGate} canRecover={getCredentials().kind === 'app'} username={accountStatus?.username || ''} />;
   }
   if (!needsPairing && gate === 'checking') {
     return <div className="h-screen w-screen bg-[var(--bg-main)]" aria-busy="true" />;
@@ -563,9 +564,7 @@ export function App() {
           {activeView === 'chat' && mode === 'code' && (
             <CodeModeView
               activeFolder={settings?.codeWorkspace?.activeFolder || ''}
-              onChangeFolder={(folder) =>
-                settings && handleUpdateSetting('codeWorkspace', { ...settings.codeWorkspace, activeFolder: folder })
-              }
+              onChangeFolder={(folder) => settings && handleUpdateSetting('codeWorkspace', { ...settings.codeWorkspace, activeFolder: folder })}
               pendingDiffs={pendingDiffs}
               onResolveDiff={async (id, approved) => {
                 if (approved) await api.approveDiff(id);
@@ -577,53 +576,53 @@ export function App() {
           {/* Active View */}
           {activeView === 'chat' && (
             <div className="flex-1 flex flex-col min-w-0 min-h-0">
-            <div className="flex-1 flex min-h-0 min-w-0">
-            {messages.length === 0 && !isStreaming ? (
-              <WelcomeView
-                nickname={settings?.profile?.nickname || ''}
-                onSend={handleSend}
-                isStreaming={isStreaming}
-                models={models}
-                selectedModel={selectedModel}
-                onSelectModel={setSelectedModel}
-                reasoningEffort={reasoningEffort}
-                onChangeEffort={setReasoningEffort}
-                executionMode={executionMode}
-                onChangeExecutionMode={setExecutionMode}
-                projects={projects}
-                selectedProjectId={selectedProjectId}
-                onSelectProject={setSelectedProjectId}
-                skills={skills}
-              />
-            ) : (
-              <ChatView
-                messages={messages}
-                streamingText={streamingText}
-                streamingTools={streamingTools}
-                matchedSkills={matchedSkills}
-                isStreaming={isStreaming}
-                onStop={() => abortRef.current?.abort()}
-                onSend={handleSend}
-                artifacts={artifacts}
-                onOpenArtifact={(art, opts) => {
-                  setActiveArtifact(art);
-                  setArtifactFullscreen(Boolean(opts?.fullscreen));
-                }}
-                models={models}
-                selectedModel={selectedModel}
-                onSelectModel={setSelectedModel}
-                reasoningEffort={reasoningEffort}
-                onChangeEffort={setReasoningEffort}
-                executionMode={executionMode}
-                onChangeExecutionMode={setExecutionMode}
-                projects={projects}
-                selectedProjectId={selectedProjectId}
-                onSelectProject={setSelectedProjectId}
-                skills={skills}
-              />
-            )}
-            </div>
-            {mode === 'code' && <TerminalPanel folder={settings?.codeWorkspace?.activeFolder || ''} />}
+              <div className="flex-1 flex min-h-0 min-w-0">
+                {messages.length === 0 && !isStreaming ? (
+                  <WelcomeView
+                    nickname={settings?.profile?.nickname || ''}
+                    onSend={handleSend}
+                    isStreaming={isStreaming}
+                    models={models}
+                    selectedModel={selectedModel}
+                    onSelectModel={setSelectedModel}
+                    reasoningEffort={reasoningEffort}
+                    onChangeEffort={setReasoningEffort}
+                    executionMode={executionMode}
+                    onChangeExecutionMode={setExecutionMode}
+                    projects={projects}
+                    selectedProjectId={selectedProjectId}
+                    onSelectProject={setSelectedProjectId}
+                    skills={skills}
+                  />
+                ) : (
+                  <ChatView
+                    messages={messages}
+                    streamingText={streamingText}
+                    streamingTools={streamingTools}
+                    matchedSkills={matchedSkills}
+                    isStreaming={isStreaming}
+                    onStop={() => abortRef.current?.abort()}
+                    onSend={handleSend}
+                    artifacts={artifacts}
+                    onOpenArtifact={(art, opts) => {
+                      setActiveArtifact(art);
+                      setArtifactFullscreen(Boolean(opts?.fullscreen));
+                    }}
+                    models={models}
+                    selectedModel={selectedModel}
+                    onSelectModel={setSelectedModel}
+                    reasoningEffort={reasoningEffort}
+                    onChangeEffort={setReasoningEffort}
+                    executionMode={executionMode}
+                    onChangeExecutionMode={setExecutionMode}
+                    projects={projects}
+                    selectedProjectId={selectedProjectId}
+                    onSelectProject={setSelectedProjectId}
+                    skills={skills}
+                  />
+                )}
+              </div>
+              {mode === 'code' && <TerminalPanel folder={settings?.codeWorkspace?.activeFolder || ''} />}
             </div>
           )}
 
@@ -702,12 +701,11 @@ export function App() {
 
       <ToolApprovals approvals={approvals} onResolved={(id) => setApprovals((prev) => prev.filter((a) => a.id !== id))} />
 
+      {/* Plugins run only in the desktop window, never on a paired device. */}
+      {typeof window !== 'undefined' && (window as any).electronAPI && <PluginHost />}
+
       {/* Instant Search Modal */}
-      <SearchModal
-        open={searchOpen}
-        onClose={() => setSearchOpen(false)}
-        onSelectConversation={(id) => openConversation(id)}
-      />
+      <SearchModal open={searchOpen} onClose={() => setSearchOpen(false)} onSelectConversation={(id) => openConversation(id)} />
 
       {/* First launch: pick a local model or add a cloud key (skipped for existing users). */}
       {settings && !settings.onboarding?.done && conversations.length === 0 && getCredentials().kind === 'app' && (

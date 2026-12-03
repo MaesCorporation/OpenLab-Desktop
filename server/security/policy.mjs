@@ -33,7 +33,7 @@ export function classifyTool(name, args = {}, meta = {}) {
   if (name === 'connector_http_fetch') {
     return String(args?.method || 'GET').toUpperCase() === 'GET' ? 'read' : 'write';
   }
-  if (name.startsWith('mcp__')) {
+  if (name.startsWith('mcp__') || name.startsWith('plugin__')) {
     return meta?.annotations?.readOnlyHint === true ? 'read' : 'write';
   }
   // shell, skill scripts, unknown tools: assume side effects.

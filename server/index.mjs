@@ -31,6 +31,7 @@ import { CronScheduler, parseNaturalSchedule, previewSchedule, systemTimezone } 
 import { extractDocumentText } from './rag/extract.mjs';
 import { buildFileTree, getCodeModeTools, executeCodeModeTool } from './code/workspace.mjs';
 import { TerminalSessions } from './code/terminal.mjs';
+import { PluginStore, PluginBridge, pluginFrameCsp, pluginFrameHtml } from './plugins/store.mjs';
 import { authenticate, AuthFailureLimiter, PairingCodes, randomToken, readSessionToken, sha256, WS_PROTOCOL } from './security/auth.mjs';
 import { ApprovalBroker, classifyTool } from './security/policy.mjs';
 import { AccountManager } from './security/account.mjs';
@@ -72,6 +73,7 @@ const APP_ONLY_ROUTES = [
   /^\/api\/connectors\//,
   /^\/api\/skills/,
   /^\/api\/code\/(tree|file|terminal)/,
+  /^\/api\/plugins/,
   /^\/api\/settings\/(remote|toolPermissions|codeWorkspace|backups|modelPrices|pricing|budget)$/,
   /^\/api\/backups/,
   /^\/api\/auth\/(setup|skip-setup|disable|reset-forgotten|change-password|recovery-code|settings)$/,
@@ -154,8 +156,7 @@ function requireFields(body, spec) {
       if (optional) continue;
       throw httpError(400, `Champ « ${key} » manquant.`);
     }
-    const ok =
-      type === 'array' ? Array.isArray(v) : type === 'object' ? typeof v === 'object' && !Array.isArray(v) : typeof v === type;
+    const ok = type === 'array' ? Array.isArray(v) : type === 'object' ? typeof v === 'object' && !Array.isArray(v) : typeof v === type;
     if (!ok) throw httpError(400, `Champ « ${key} » invalide.`);
     if (type === 'string' && !optional && !v.trim()) throw httpError(400, `Champ « ${key} » vide.`);
   }
@@ -289,6 +290,8 @@ export async function startServer({
   allowedDevOrigins = [],
   startupNotices = [],
   safeMode = false,
+  /** Tests only: replaces fetch for plugin downloads from GitHub. */
+  pluginFetch = null,
 } = {}) {
   const secretBox = dataKeyHex ? SecretBox.fromHex(dataKeyHex, keyProtection) : null;
   const db = new LocalDB(dataDir, secretBox ? { secretBox } : {});
@@ -333,7 +336,14 @@ export async function startServer({
   sessionSweep.unref?.();
 
   /** Routes reachable while OpenLab is locked (still need the app secret or a device token). */
-  const UNLOCKED_ROUTES = new Set(['/api/auth/status', '/api/auth/login', '/api/auth/recover', '/api/auth/setup', '/api/auth/skip-setup', '/api/auth/reset-forgotten']);
+  const UNLOCKED_ROUTES = new Set([
+    '/api/auth/status',
+    '/api/auth/login',
+    '/api/auth/recover',
+    '/api/auth/setup',
+    '/api/auth/skip-setup',
+    '/api/auth/reset-forgotten',
+  ]);
   const remoteEnabled = () => Boolean(db.getSetting('remote', {})?.enabled);
   /** One-off messages for the desktop UI (data import, recovery…). */
   const notices = [...startupNotices, ...db.notices];
@@ -381,10 +391,29 @@ export async function startServer({
   const connectors = new ConnectorRegistry(db);
   const skills = new SkillsManager(db);
   const rag = new LocalRAGStore(db);
+  // Plugins (API v2): code runs in sandboxed frames of the desktop window, never here.
+  const plugins = new PluginStore(db.dataDir, { safeMode, ...(pluginFetch ? { fetchImpl: pluginFetch } : {}) });
+  const pluginBridge = new PluginBridge((payload) => {
+    const msg = JSON.stringify(payload);
+    let reached = 0;
+    for (const [ws, info] of wsClients) {
+      if (info.kind === 'app' && ws.readyState === 1) {
+        ws.send(msg);
+        reached++;
+      }
+    }
+    return reached;
+  });
 
   // Unified Tool Orchestrator (MCP + Connectors + Skills + Code Mode)
   const executeUnifiedTool = async (name, args) => {
     if (name.startsWith('mcp__')) return mcpManager.callTool(name, args);
+    if (name.startsWith('plugin__')) {
+      const [, pluginId, tool] = name.split('__');
+      if (!plugins.enabled().some((x) => x.id === pluginId && x.manifest.tools.some((t) => t.name === tool)))
+        throw new Error(`Outil de plugin indisponible : ${name}`);
+      return pluginBridge.call(pluginId, tool, args);
+    }
     if (name.startsWith('connector_')) return connectors.executeTool(name, args);
     if (name.startsWith('skill_exec_')) return skills.executeSkillTool(name, args);
     if (name.startsWith('code_')) {
@@ -414,46 +443,50 @@ export async function startServer({
     }
   };
 
-  const cronScheduler = new CronScheduler(db, async (task) => {
-    const conv = db.createConversation({
-      title: `[Tâche] ${task.name}`,
-      project_id: task.project_id,
-      model: task.model || db.getSetting('assistant', {}).defaultModel,
-      icon_type: 'task',
-    });
-    db.addMessage({ conversation_id: conv.id, role: 'user', content: task.prompt });
-    const res = await aiRouter.streamChat({
-      conversationId: conv.id,
-      messages: [{ role: 'user', content: task.prompt }],
-      systemPrompt: db.getSetting('assistant', {}).globalInstructions || '',
-      fullModelId: conv.model,
-      executionMode: 'Auto',
-      // Nobody is there to approve: tools needing approval are refused unless "always allowed".
-      interactive: false,
-      tools: [...mcpManager.getAllActiveTools(), ...connectors.getActiveTools(), ...skills.getActiveTools()],
-      source: 'task',
-      onEvent: () => {},
-    });
-    const taskMsg = db.addMessage({
-      conversation_id: conv.id,
-      role: 'assistant',
-      content: res.text,
-      model: res.model,
-      provider: res.provider,
-      tokens_in: totalInput(res.usage),
-      tokens_out: res.usage.output,
-      cost_usd: res.cost.costUsd ?? 0,
-      usage: messageUsage(res),
-    });
-    db.attachUsageToMessage(res.usageLogId, taskMsg.id);
-    afterUsage();
-    return { text: res.text, conversationId: conv.id, costUsd: res.cost.costUsd };
-  }, {
-    onRunFinished: (task, run) => {
-      broadcast({ type: 'task_executed', taskId: task.id, taskName: task.name, ok: run.ok, trigger: run.trigger, error: run.error || '' });
-      broadcast({ type: 'tasks_updated', tasks: cronScheduler.listTasks() });
+  const cronScheduler = new CronScheduler(
+    db,
+    async (task) => {
+      const conv = db.createConversation({
+        title: `[Tâche] ${task.name}`,
+        project_id: task.project_id,
+        model: task.model || db.getSetting('assistant', {}).defaultModel,
+        icon_type: 'task',
+      });
+      db.addMessage({ conversation_id: conv.id, role: 'user', content: task.prompt });
+      const res = await aiRouter.streamChat({
+        conversationId: conv.id,
+        messages: [{ role: 'user', content: task.prompt }],
+        systemPrompt: db.getSetting('assistant', {}).globalInstructions || '',
+        fullModelId: conv.model,
+        executionMode: 'Auto',
+        // Nobody is there to approve: tools needing approval are refused unless "always allowed".
+        interactive: false,
+        tools: [...mcpManager.getAllActiveTools(), ...connectors.getActiveTools(), ...skills.getActiveTools()],
+        source: 'task',
+        onEvent: () => {},
+      });
+      const taskMsg = db.addMessage({
+        conversation_id: conv.id,
+        role: 'assistant',
+        content: res.text,
+        model: res.model,
+        provider: res.provider,
+        tokens_in: totalInput(res.usage),
+        tokens_out: res.usage.output,
+        cost_usd: res.cost.costUsd ?? 0,
+        usage: messageUsage(res),
+      });
+      db.attachUsageToMessage(res.usageLogId, taskMsg.id);
+      afterUsage();
+      return { text: res.text, conversationId: conv.id, costUsd: res.cost.costUsd };
     },
-  });
+    {
+      onRunFinished: (task, run) => {
+        broadcast({ type: 'task_executed', taskId: task.id, taskName: task.name, ok: run.ok, trigger: run.trigger, error: run.error || '' });
+        broadcast({ type: 'tasks_updated', tasks: cronScheduler.listTasks() });
+      },
+    }
+  );
 
   mcpManager.init();
   cronScheduler.start();
@@ -550,7 +583,7 @@ export async function startServer({
           if (APP_ONLY_ROUTES.some((r) => r.test(pathname)) && req.method !== 'GET') {
             return sendJson(res, 403, { error: "Action réservée à l'application de bureau." });
           }
-          if (/^\/api\/(remote|devices|customization|code\/(tree|file|terminal))/.test(pathname)) {
+          if (/^\/api\/(remote|devices|customization|plugins|code\/(tree|file|terminal))/.test(pathname)) {
             return sendJson(res, 403, { error: "Action réservée à l'application de bureau." });
           }
         }
@@ -688,9 +721,14 @@ export async function startServer({
           const current = loadCustomization(db.dataDir);
           const result = await aiRouter.streamChat({
             conversationId: '',
-            messages: [{ role: 'user', content: `Thème actuel (surcharges) : ${JSON.stringify(current.theme)}
+            messages: [
+              {
+                role: 'user',
+                content: `Thème actuel (surcharges) : ${JSON.stringify(current.theme)}
 
-Demande : ${body.prompt.slice(0, 2000)}` }],
+Demande : ${body.prompt.slice(0, 2000)}`,
+              },
+            ],
             systemPrompt: AI_CUSTOMIZE_SYSTEM,
             fullModelId: model,
             temperature: 0.4,
@@ -721,6 +759,51 @@ Demande : ${body.prompt.slice(0, 2000)}` }],
           return sendJson(res, 200, { scheduled: b.name, restartRequired: true });
         }
 
+        // --- Plugins (API v2) ---
+        if (pathname === '/api/plugins' && req.method === 'GET') {
+          return sendJson(res, 200, { plugins: plugins.list(), safeMode });
+        }
+        if (pathname === '/api/plugins/preview' && req.method === 'POST') {
+          if (safeMode) throw httpError(409, 'Mode sans échec : installation de plugins désactivée.');
+          const body = await readJsonBody(req);
+          return sendJson(res, 200, await plugins.preview(body.source));
+        }
+        if (pathname === '/api/plugins/install' && req.method === 'POST') {
+          if (safeMode) throw httpError(409, 'Mode sans échec : installation de plugins désactivée.');
+          const body = await readJsonBody(req);
+          const plugin = plugins.install(body.token);
+          broadcast({ type: 'plugins_updated' });
+          return sendJson(res, 200, { plugin, plugins: plugins.list() });
+        }
+        if (pathname.match(/^\/api\/plugins\/calls\/[^/]+$/) && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const ok = pluginBridge.resolve(pathname.split('/')[4], body || {});
+          return sendJson(res, ok ? 200 : 404, ok ? { ok: true } : { error: 'Appel inconnu ou expiré.' });
+        }
+        {
+          const pm = pathname.match(/^\/api\/plugins\/([a-z0-9-]+)(?:\/(enable|disable|storage))?$/);
+          if (pm) {
+            const [, pid, action] = pm;
+            if (!action && req.method === 'DELETE') {
+              plugins.remove(pid);
+              broadcast({ type: 'plugins_updated' });
+              return sendJson(res, 200, { plugins: plugins.list() });
+            }
+            if ((action === 'enable' || action === 'disable') && req.method === 'POST') {
+              if (safeMode && action === 'enable') throw httpError(409, 'Mode sans échec : plugins désactivés.');
+              plugins.setEnabled(pid, action === 'enable');
+              broadcast({ type: 'plugins_updated' });
+              return sendJson(res, 200, { plugins: plugins.list() });
+            }
+            if (action === 'storage' && req.method === 'GET') return sendJson(res, 200, { data: plugins.getStorage(pid) });
+            if (action === 'storage' && req.method === 'POST') {
+              const body = await readJsonBody(req);
+              plugins.setStorage(pid, body.data);
+              return sendJson(res, 200, { ok: true });
+            }
+          }
+        }
+
         // --- Every tool the model can be offered, with its class and saved permission ---
         if (pathname === '/api/tools' && req.method === 'GET') {
           const perms = db.getSetting('toolPermissions', {}) || {};
@@ -740,8 +823,9 @@ Demande : ${body.prompt.slice(0, 2000)}` }],
           connectors.getActiveTools().forEach((t) => add(t, 'connector', true));
           skills.getActiveTools().forEach((t) => add(t, 'skill', true));
           getCodeModeTools().forEach((t) => add(t, 'code', true));
+          plugins.tools().forEach((t) => add(t, 'plugin', true));
           // Permissions saved for tools that are not available right now (server stopped…).
-          Object.keys(perms).forEach((name) => add({ name }, name.startsWith('mcp__') ? 'mcp' : 'other', false));
+          Object.keys(perms).forEach((name) => add({ name }, name.startsWith('mcp__') ? 'mcp' : name.startsWith('plugin__') ? 'plugin' : 'other', false));
           return sendJson(res, 200, { tools: [...seen.values()] });
         }
 
@@ -912,7 +996,9 @@ Demande : ${body.prompt.slice(0, 2000)}` }],
 
           if (mode === 'code') {
             const codeCfg = db.getSetting('codeWorkspace', {});
-            parts.push(`\n[Mode Code Actif] Dossier de travail: ${codeCfg.activeFolder || 'Non défini'}. Utilise code_read_file et code_propose_edit pour inspecter et modifier les fichiers.`);
+            parts.push(
+              `\n[Mode Code Actif] Dossier de travail: ${codeCfg.activeFolder || 'Non défini'}. Utilise code_read_file et code_propose_edit pour inspecter et modifier les fichiers.`
+            );
           }
 
           // Gather unified tools
@@ -920,6 +1006,7 @@ Demande : ${body.prompt.slice(0, 2000)}` }],
             ...mcpManager.getAllActiveTools(),
             ...connectors.getActiveTools(),
             ...skills.getActiveTools(),
+            ...plugins.tools(),
             ...(mode === 'code' ? getCodeModeTools() : []),
           ];
 
@@ -1052,7 +1139,13 @@ Demande : ${body.prompt.slice(0, 2000)}` }],
           if (!db.listProjects().some((pr) => pr.id === projectId)) throw httpError(404, 'Projet introuvable.');
           const { text, kind, pages } = await extractDocumentText(body);
           if (!text.trim()) throw httpError(422, 'Aucun texte à indexer dans ce document.');
-          const doc = await rag.ingestDocument({ projectId, filename: body.filename, filePath: body.filePath || '', mimeType: body.mimeType || kind, content: text });
+          const doc = await rag.ingestDocument({
+            projectId,
+            filename: body.filename,
+            filePath: body.filePath || '',
+            mimeType: body.mimeType || kind,
+            content: text,
+          });
           return sendJson(res, 200, { document: { ...doc, kind, pages: pages || null, chars: text.length }, projects: db.listProjects() });
         }
         if (pathname.match(/^\/api\/projects\/[^/]+\/search$/) && req.method === 'GET') {
@@ -1134,7 +1227,15 @@ Demande : ${body.prompt.slice(0, 2000)}` }],
         // Scheduled Tasks
         if (pathname === '/api/tasks' && req.method === 'POST') {
           const body = await readJsonBody(req);
-          requireFields(body, { name: 'string', prompt: 'string', cron_expr: 'string?', model: 'string?', project_id: 'string?', timezone: 'string?', catch_up: 'boolean?' });
+          requireFields(body, {
+            name: 'string',
+            prompt: 'string',
+            cron_expr: 'string?',
+            model: 'string?',
+            project_id: 'string?',
+            timezone: 'string?',
+            catch_up: 'boolean?',
+          });
           cronScheduler.saveTask(body);
           return sendJson(res, 200, { tasks: cronScheduler.listTasks() });
         }
@@ -1272,6 +1373,49 @@ Demande : ${body.prompt.slice(0, 2000)}` }],
         }
 
         return sendJson(res, 404, { error: 'Route API introuvable' });
+      }
+
+      // Plugin frames: sandboxed, opaque origin; CSP lists only the hosts the plugin declared.
+      {
+        const fm = pathname.match(/^\/plugin-frame\/([a-z0-9-]+)$/);
+        const ff = pathname.match(/^\/plugin-files\/([a-z0-9-]+)\/(.+)$/);
+        if (fm || ff) {
+          const host = String(req.headers.host || '').toLowerCase();
+          if (!allowedHosts().has(host)) {
+            res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+            return res.end('Hôte non autorisé.');
+          }
+          if (fm) {
+            const plugin = plugins.enabled().find((x) => x.id === fm[1]);
+            if (!plugin) {
+              res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+              return res.end('Plugin introuvable ou désactivé.');
+            }
+            const origin = `http://${host}`;
+            const nonce = crypto.randomBytes(16).toString('base64');
+            const view = urlObj.searchParams.get('view') === 'panel' ? 'panel' : 'headless';
+            res.writeHead(200, {
+              'Content-Type': 'text/html; charset=utf-8',
+              'Content-Security-Policy': pluginFrameCsp(origin, plugin.manifest, nonce),
+              'X-Content-Type-Options': 'nosniff',
+              'Referrer-Policy': 'no-referrer',
+              'Cache-Control': 'no-store',
+            });
+            return res.end(pluginFrameHtml(origin, plugin.manifest, nonce, view));
+          }
+          const buf = plugins.readFile(ff[1], decodeURIComponent(ff[2]));
+          if (!buf) {
+            res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+            return res.end('Not found');
+          }
+          const ext = path.extname(ff[2]);
+          res.writeHead(200, {
+            'Content-Type': ext === '.js' ? 'text/javascript; charset=utf-8' : MIME_TYPES[ext] || 'application/octet-stream',
+            'X-Content-Type-Options': 'nosniff',
+            'Cache-Control': 'no-store',
+          });
+          return res.end(buf);
+        }
       }
 
       // Artifact rendering frame (sandboxed iframe, own CSP, no network).
@@ -1459,4 +1603,3 @@ Demande : ${body.prompt.slice(0, 2000)}` }],
 
   return { server, db, mcpManager, cronScheduler, port: boundPort, appSecret, close };
 }
-

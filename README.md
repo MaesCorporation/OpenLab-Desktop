@@ -41,6 +41,8 @@
   `user.css`, layout and declarative extensions in your data folder, hot-reloaded, with restore points and a safe
   mode — or describe the look you want and let the model propose a theme you preview before applying.
   See [docs/extensions.md](docs/extensions.md).
+- **Plugins.** Install plugins from GitHub or a folder: they add tools, buttons and panels, run sandboxed, and can only
+  reach the sites they declare. You review permissions and files before installing. See [docs/plugins.md](docs/plugins.md).
 
 | | |
 |---|---|
