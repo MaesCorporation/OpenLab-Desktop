@@ -4,6 +4,7 @@ import { api } from '../services/api';
 import { useAppStore } from '../store/appStore';
 import { formatMoney, formatPerM, formatTokens, PRICE_SOURCE_LABEL } from '../lib/format';
 
+import { tx, txMap } from '../i18n';
 type PriceDraft = { in: string; out: string; cacheRead: string };
 
 interface Props {
@@ -12,6 +13,9 @@ interface Props {
 }
 
 const field = 'px-2 py-1 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]';
+
+const PERIOD = txMap({ day: ['Aujourd’hui', 'Today'], '7d': ['7 jours', '7 days'], '30d': ['30 jours', '30 days'], month: ['Ce mois', 'This month'], all: ['Tout', 'All'] });
+const PRICE_FIELD = txMap({ in: ['entrée', 'input'], out: ['sortie', 'output'], cacheRead: ['cache', 'cache'] });
 
 /** Settings › Utilisation: statistics, budget, currency, editable prices. */
 export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting }) => {
@@ -61,7 +65,7 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
               aria-pressed={period === p}
               className={`px-2.5 py-1 rounded-lg text-xs ${period === p ? 'bg-[var(--accent)] text-[var(--accent-fg)]' : 'bg-[var(--bg-main)] text-[var(--text-secondary)]'}`}
             >
-              {{ day: 'Aujourd’hui', '7d': '7 jours', '30d': '30 jours', month: 'Ce mois', all: 'Tout' }[p]}
+              {PERIOD[p]}
             </button>
           ))}
         </div>
@@ -69,9 +73,9 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
           <>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
               {[
-                ['Requêtes', String(stats.summary.requests)],
-                ['Coût', formatMoney(stats.summary.cost_usd, display, { estimated: stats.summary.estimated > 0 })],
-                ['Tokens locaux', formatTokens(stats.summary.local_tokens)],
+                [tx('Requêtes', 'Requests'), String(stats.summary.requests)],
+                [tx('Coût', 'Cost'), formatMoney(stats.summary.cost_usd, display, { estimated: stats.summary.estimated > 0 })],
+                [tx('Tokens locaux', 'Local tokens'), formatTokens(stats.summary.local_tokens)],
                 ['Tokens API', formatTokens(stats.summary.api_tokens)],
               ].map(([k, v]) => (
                 <div key={k} className="p-2.5 rounded-xl bg-[var(--bg-main)]">
@@ -82,19 +86,21 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
             </div>
             {(stats.summary.estimated > 0 || stats.summary.unknown_cost > 0) && (
               <p className="text-[11px] text-[var(--warning)]">
-                {stats.summary.estimated > 0 && `${stats.summary.estimated} requête(s) au comptage estimé (≈). `}
-                {stats.summary.unknown_cost > 0 && `${stats.summary.unknown_cost} requête(s) sans prix connu, exclues du coût.`}
+                {stats.summary.estimated > 0 &&
+                  tx(`${stats.summary.estimated} requête(s) au comptage estimé (≈). `, `${stats.summary.estimated} request(s) with an estimated count (≈). `)}
+                {stats.summary.unknown_cost > 0 &&
+                  tx(`${stats.summary.unknown_cost} requête(s) sans prix connu, exclues du coût.`, `${stats.summary.unknown_cost} request(s) with no known price, left out of the cost.`)}
               </p>
             )}
             <table className="w-full text-[11px] text-[var(--text-secondary)]">
               <thead>
                 <tr className="text-left text-[var(--text-muted)]">
-                  <th className="font-normal py-1">Modèle</th>
-                  <th className="font-normal text-right">Requêtes</th>
-                  <th className="font-normal text-right">Entrée</th>
-                  <th className="font-normal text-right">Sortie</th>
+                  <th className="font-normal py-1">{tx('Modèle', 'Model')}</th>
+                  <th className="font-normal text-right">{tx('Requêtes', 'Requests')}</th>
+                  <th className="font-normal text-right">{tx('Entrée', 'Input')}</th>
+                  <th className="font-normal text-right">{tx('Sortie', 'Output')}</th>
                   <th className="font-normal text-right">Cache</th>
-                  <th className="font-normal text-right">Coût</th>
+                  <th className="font-normal text-right">{tx('Coût', 'Cost')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -117,10 +123,10 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
       </div>
 
       <div className={box}>
-        <h3 className="text-sm font-medium text-[var(--text-primary)]">Budget mensuel</h3>
+        <h3 className="text-sm font-medium text-[var(--text-primary)]">{tx('Budget mensuel', 'Monthly budget')}</h3>
         <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]">
           <label className="flex items-center gap-2">
-            Plafond (USD)
+            {tx('Plafond (USD)', 'Cap (USD)')}
             <input
               type="number"
               min={0}
@@ -128,7 +134,7 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
               defaultValue={budget.monthlyCapUsd || ''}
               onBlur={(e) => onUpdateSetting('budget', { ...budget, monthlyCapUsd: Number(e.target.value) || 0 })}
               className={`${field} w-24`}
-              aria-label="Plafond mensuel en dollars"
+              aria-label={tx('Plafond mensuel en dollars', 'Monthly cap in dollars')}
             />
           </label>
           <label className="flex items-center gap-2 cursor-pointer">
@@ -138,17 +144,22 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
               onChange={(e) => onUpdateSetting('budget', { ...budget, blockPaidOverCap: e.target.checked })}
               className="accent-[var(--accent)]"
             />
-            Bloquer les modèles payants au-delà du plafond
+            {tx('Bloquer les modèles payants au-delà du plafond', 'Block paid models above the cap')}
           </label>
         </div>
-        <p className="text-[11px] text-[var(--text-muted)]">Une notification est envoyée à 80 % puis à 100 % du plafond. Les modèles locaux ne sont jamais bloqués.</p>
+        <p className="text-[11px] text-[var(--text-muted)]">
+          {tx(
+            'Une notification est envoyée à 80 % puis à 100 % du plafond. Les modèles locaux ne sont jamais bloqués.',
+            'A notification is sent at 80% and then 100% of the cap. Local models are never blocked.'
+          )}
+        </p>
       </div>
 
       <div className={box}>
-        <h3 className="text-sm font-medium text-[var(--text-primary)]">Affichage</h3>
+        <h3 className="text-sm font-medium text-[var(--text-primary)]">{tx('Affichage', 'Display')}</h3>
         <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]">
           <label className="flex items-center gap-2">
-            Devise
+            {tx('Devise', 'Currency')}
             <select
               value={display.currency}
               onChange={(e) => onUpdateSetting('usageDisplay', { ...display, currency: e.target.value as 'USD' | 'EUR' })}
@@ -168,9 +179,9 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
                 defaultValue={display.eurPerUsd}
                 onBlur={(e) => onUpdateSetting('usageDisplay', { ...display, eurPerUsd: Number(e.target.value) || display.eurPerUsd })}
                 className={`${field} w-20`}
-                aria-label="Taux de change euro pour un dollar"
+                aria-label={tx('Taux de change euro pour un dollar', 'Euro exchange rate for one dollar')}
               />
-              € (taux saisi par vous)
+              {tx('€ (taux saisi par vous)', '€ (rate you entered)')}
             </label>
           )}
           <label className="flex items-center gap-2 cursor-pointer">
@@ -180,16 +191,18 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
               onChange={(e) => onUpdateSetting('usageDisplay', { ...display, showWidget: e.target.checked })}
               className="accent-[var(--accent)]"
             />
-            Afficher le widget de consommation dans la barre latérale
+            {tx('Afficher le widget de consommation dans la barre latérale', 'Show the usage widget in the sidebar')}
           </label>
         </div>
       </div>
 
       <div className={box}>
-        <h3 className="text-sm font-medium text-[var(--text-primary)]">Prix des modèles</h3>
+        <h3 className="text-sm font-medium text-[var(--text-primary)]">{tx('Prix des modèles', 'Model prices')}</h3>
         <p className="text-[11px] text-[var(--text-muted)]">
-          OpenLab n’invente aucun prix. Sources : coût facturé (OpenRouter), tarif OpenRouter, prix public de référence OpenRouter pour
-          les fournisseurs directs (marqué ≈), ou votre saisie, prioritaire. Prix en dollars par million de tokens.
+          {tx(
+            'OpenLab n’invente aucun prix. Sources : coût facturé (OpenRouter), tarif OpenRouter, prix public de référence OpenRouter pour les fournisseurs directs (marqué ≈), ou votre saisie, prioritaire. Prix en dollars par million de tokens.',
+            'OpenLab never makes up a price. Sources: billed cost (OpenRouter), OpenRouter price, OpenRouter public reference price for direct providers (marked ≈), or your own entry, which wins. Prices in dollars per million tokens.'
+          )}
         </p>
         <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
           <input
@@ -198,11 +211,17 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
             onChange={(e) => onUpdateSetting('pricing', { ...(settings.pricing || {}), useOpenRouterReference: e.target.checked })}
             className="accent-[var(--accent)]"
           />
-          Utiliser les prix publics d’OpenRouter comme référence (une requête anonyme vers openrouter.ai)
+          {tx('Utiliser les prix publics d’OpenRouter comme référence (une requête anonyme vers openrouter.ai)', 'Use OpenRouter public prices as a reference (one anonymous request to openrouter.ai)')}
         </label>
-        <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filtrer les modèles…" aria-label="Filtrer les modèles" className={`${field} w-full`} />
+        <input
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          placeholder={tx('Filtrer les modèles…', 'Filter models…')}
+          aria-label={tx('Filtrer les modèles', 'Filter models')}
+          className={`${field} w-full`}
+        />
         <div className="max-h-72 overflow-y-auto space-y-1">
-          {cloudModels.length === 0 && <p className="text-[11px] text-[var(--text-muted)]">Aucun modèle API détecté.</p>}
+          {cloudModels.length === 0 && <p className="text-[11px] text-[var(--text-muted)]">{tx('Aucun modèle API détecté.', 'No API model found.')}</p>}
           {cloudModels.map((m) => {
             const d = drafts[m.fullId];
             const ov = overrides[m.fullId];
@@ -212,7 +231,7 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
                   {m.name} <span className="text-[var(--text-muted)]">· {m.providerName}</span>
                 </span>
                 <span className={m.priceIn === null ? 'text-[var(--warning)]' : 'text-[var(--text-muted)]'} title={PRICE_SOURCE_LABEL[m.priceSource]}>
-                  {m.priceIn === null ? 'prix inconnu' : `${formatPerM(m.priceIn, display)} / ${formatPerM(m.priceOut, display)}`}
+                  {m.priceIn === null ? tx('prix inconnu', 'unknown price') : `${formatPerM(m.priceIn, display)} / ${formatPerM(m.priceOut, display)}`}
                 </span>
                 {(['in', 'out', 'cacheRead'] as const).map((k) => (
                   <input
@@ -220,8 +239,8 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
                     type="number"
                     step="0.01"
                     min={0}
-                    placeholder={{ in: 'entrée', out: 'sortie', cacheRead: 'cache' }[k]}
-                    aria-label={`Prix ${k} pour ${m.name}`}
+                    placeholder={PRICE_FIELD[k]}
+                    aria-label={tx(`Prix ${PRICE_FIELD[k]} pour ${m.name}`, `${PRICE_FIELD[k]} price for ${m.name}`)}
                     value={d ? d[k] : ov?.[k] ?? ''}
                     onChange={(e) =>
                       setDrafts((x) => ({
@@ -234,7 +253,7 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
                 ))}
                 {d && (
                   <button onClick={() => savePrice(m.fullId)} className="px-2 py-1 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)]">
-                    Enregistrer
+                    {tx('Enregistrer', 'Save')}
                   </button>
                 )}
               </div>

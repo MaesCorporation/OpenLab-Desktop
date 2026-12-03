@@ -4,6 +4,7 @@ import { FolderKanban, Plus, Trash2, Upload, FileText, MessageSquare } from 'luc
 import type { AIModel, Project } from '../types';
 import { api } from '../services/api';
 
+import { tx } from '../i18n';
 interface ProjectsViewProps {
   projects: Project[];
   models: AIModel[];
@@ -57,7 +58,12 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         const res: any = await api.uploadProjectDoc(uploadTargetId, payload);
         onRefresh(res.projects);
         const d = res.document;
-        notes.push(`${file.name} : ${d.chunksCount} passages indexés${d.pages ? `, ${d.pages} page(s)` : ''}${d.fallback ? ' (Ollama indisponible : embeddings locaux utilisés)' : ''}`);
+        notes.push(
+          tx(
+            `${file.name} : ${d.chunksCount} passages indexés${d.pages ? `, ${d.pages} page(s)` : ''}${d.fallback ? ' (Ollama indisponible : embeddings locaux utilisés)' : ''}`,
+            `${file.name}: ${d.chunksCount} passages indexed${d.pages ? `, ${d.pages} page(s)` : ''}${d.fallback ? ' (Ollama unavailable: built-in embeddings used)' : ''}`
+          )
+        );
       } catch (err: any) {
         error = true;
         notes.push(`${file.name} : ${err.message || err}`);
@@ -72,16 +78,16 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       <div className="max-w-5xl mx-auto space-y-6">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="font-editorial text-3xl text-[var(--text-primary)]">Projets & RAG Local</h1>
+            <h1 className="font-editorial text-3xl text-[var(--text-primary)]">{tx('Projets & RAG Local', 'Projects & local RAG')}</h1>
             <p className="text-sm text-[var(--text-secondary)] mt-1">
-              Espaces de travail avec prompt système dédié (Preset) et base vectorielle locale embarquée.
+              {tx('Espaces de travail avec prompt système dédié (Preset) et base vectorielle locale embarquée.', 'Workspaces with their own system prompt (preset) and a built-in local vector store.')}
             </p>
           </div>
           <button
             onClick={() => setEditing({ name: '', description: '', system_prompt: '', default_model: '' })}
             className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-sm font-medium transition-colors"
           >
-            <Plus className="w-4 h-4" /> Nouveau projet
+            <Plus className="w-4 h-4" /> {tx('Nouveau projet', 'New project')}
           </button>
         </div>
 
@@ -95,33 +101,33 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         />
         {(uploadState.busy || uploadState.message) && (
           <div role="status" className={`p-3 rounded-xl text-xs whitespace-pre-line border ${uploadState.error ? 'border-amber-500/40 text-[var(--warning)]' : 'border-[var(--border-subtle)] text-[var(--text-secondary)]'}`}>
-            {uploadState.busy ? 'Extraction et indexation en cours…' : uploadState.message}
+            {uploadState.busy ? tx('Extraction et indexation en cours…', 'Extracting and indexing…') : uploadState.message}
           </div>
         )}
 
         {editing && (
           <div className="p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-4">
             <h2 className="text-base font-semibold text-[var(--text-primary)]">
-              {editing.id ? 'Modifier le projet' : 'Créer un projet'}
+              {editing.id ? tx('Modifier le projet', 'Edit the project') : tx('Créer un projet', 'Create a project')}
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">Nom du projet</label>
+                <label className="block text-xs text-[var(--text-secondary)] mb-1">{tx('Nom du projet', 'Project name')}</label>
                 <input
                   value={editing.name || ''}
                   onChange={(e) => setEditing({ ...editing, name: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)]"
-                  placeholder="Ex: Architecture Backend Rust"
+                  placeholder={tx('Ex. : Architecture Backend Rust', 'E.g. Rust backend architecture')}
                 />
               </div>
               <div>
-                <label className="block text-xs text-[var(--text-secondary)] mb-1">Modèle par défaut (Preset)</label>
+                <label className="block text-xs text-[var(--text-secondary)] mb-1">{tx('Modèle par défaut (Preset)', 'Default model (preset)')}</label>
                 <select
                   value={editing.default_model || ''}
                   onChange={(e) => setEditing({ ...editing, default_model: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)]"
                 >
-                  <option value="">Modèle global par défaut</option>
+                  <option value="">{tx('Modèle global par défaut', 'Global default model')}</option>
                   {models.map((m) => (
                     <option key={m.fullId} value={m.fullId}>
                       {m.name} ({m.providerName})
@@ -139,13 +145,13 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs text-[var(--text-secondary)] mb-1">Prompt Système (Instructions du projet)</label>
+              <label className="block text-xs text-[var(--text-secondary)] mb-1">{tx('Prompt Système (Instructions du projet)', 'System prompt (project instructions)')}</label>
               <textarea
                 rows={4}
                 value={editing.system_prompt || ''}
                 onChange={(e) => setEditing({ ...editing, system_prompt: e.target.value })}
                 className="w-full px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)]"
-                placeholder="Instructions spécifiques injectées automatiquement..."
+                placeholder={tx('Instructions spécifiques injectées automatiquement…', 'Specific instructions added automatically…')}
               />
             </div>
             <div className="flex justify-end gap-2">
@@ -153,13 +159,13 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 onClick={() => setEditing(null)}
                 className="px-4 py-2 rounded-xl bg-[var(--bg-main)] text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >
-                Annuler
+                {tx('Annuler', 'Cancel')}
               </button>
               <button
                 onClick={handleSave}
                 className="px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-sm text-[var(--accent-fg)] font-medium"
               >
-                Enregistrer
+                {tx('Enregistrer', 'Save')}
               </button>
             </div>
           </div>
@@ -179,10 +185,11 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                       onClick={() => setEditing(p)}
                       className="text-xs px-2 py-1 rounded bg-[var(--bg-main)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     >
-                      Éditer
+                      {tx('Éditer', 'Edit')}
                     </button>
                     <button
                       onClick={() => handleDelete(p.id)}
+                      aria-label={`${tx('Supprimer', 'Delete')} ${p.name}`}
                       className="p-1.5 rounded hover:bg-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--danger)]"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -194,7 +201,9 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 {/* RAG Documents */}
                 <div className="mt-4 space-y-1.5">
                   <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-                    <span>Documents indexés (RAG) : {p.documents.length}</span>
+                    <span>
+                      {tx('Documents indexés (RAG) :', 'Indexed documents (RAG):')} {p.documents.length}
+                    </span>
                     <button
                       onClick={() => {
                         setUploadTargetId(p.id);
@@ -202,7 +211,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                       }}
                       className="flex items-center gap-1 text-[var(--accent)] hover:underline"
                     >
-                      <Upload className="w-3 h-3" /> Ajouter (PDF, DOCX, TXT, MD, CSV…)
+                      <Upload className="w-3 h-3" /> {tx('Ajouter (PDF, DOCX, TXT, MD, CSV…)', 'Add (PDF, DOCX, TXT, MD, CSV…)')}
                     </button>
                   </div>
                   {p.documents.map((d) => (
@@ -234,7 +243,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 onClick={() => onStartProjectChat(p.id)}
                 className="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-[var(--bg-main)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)]"
               >
-                <MessageSquare className="w-3.5 h-3.5 text-[var(--accent)]" /> Ouvrir une discussion dans ce projet
+                <MessageSquare className="w-3.5 h-3.5 text-[var(--accent)]" /> {tx('Ouvrir une discussion dans ce projet', 'Start a chat in this project')}
               </button>
             </div>
           ))}

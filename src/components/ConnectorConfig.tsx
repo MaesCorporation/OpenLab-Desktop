@@ -3,16 +3,49 @@ import { FolderPlus, X } from 'lucide-react';
 import type { Connector } from '../types';
 import { api } from '../services/api';
 
+import { tx } from '../i18n';
 interface ConnectorConfigProps {
   connector: Connector;
   onUpdate: (c: Connector[]) => void;
 }
 
 const ENGINES: Record<string, { label: string; key: boolean; url: boolean; help: string }> = {
-  duckduckgo: { label: 'DuckDuckGo – réponses instantanées (limité)', key: false, url: false, help: 'Définitions encyclopédiques uniquement : ce n’est pas un moteur de recherche complet.' },
-  searxng: { label: 'SearXNG (votre instance)', key: false, url: true, help: 'Métamoteur libre, auto-hébergeable. Activez le format JSON (search.formats) dans settings.yml.' },
-  brave: { label: 'Brave Search API', key: true, url: false, help: 'Clé gratuite ou payante sur api-dashboard.search.brave.com.' },
-  tavily: { label: 'Tavily', key: true, url: false, help: 'Clé sur app.tavily.com (forfait gratuit disponible).' },
+  duckduckgo: {
+    get label() {
+      return tx('DuckDuckGo – réponses instantanées (limité)', 'DuckDuckGo – instant answers (limited)');
+    },
+    key: false,
+    url: false,
+    get help() {
+      return tx('Définitions encyclopédiques uniquement : ce n’est pas un moteur de recherche complet.', 'Encyclopedic definitions only: this is not a full search engine.');
+    },
+  },
+  searxng: {
+    get label() {
+      return tx('SearXNG (votre instance)', 'SearXNG (your instance)');
+    },
+    key: false,
+    url: true,
+    get help() {
+      return tx('Métamoteur libre, auto-hébergeable. Activez le format JSON (search.formats) dans settings.yml.', 'Free, self-hostable metasearch engine. Enable the JSON format (search.formats) in settings.yml.');
+    },
+  },
+  brave: {
+    label: 'Brave Search API',
+    key: true,
+    url: false,
+    get help() {
+      return tx('Clé gratuite ou payante sur api-dashboard.search.brave.com.', 'Free or paid key at api-dashboard.search.brave.com.');
+    },
+  },
+  tavily: {
+    label: 'Tavily',
+    key: true,
+    url: false,
+    get help() {
+      return tx('Clé sur app.tavily.com (forfait gratuit disponible).', 'Key at app.tavily.com (free plan available).');
+    },
+  },
 };
 
 const WebSearchConfig: React.FC<{ connector: Connector; save: (c: Record<string, unknown>) => Promise<void>; error: string }> = ({ connector, save, error }) => {
@@ -25,7 +58,7 @@ const WebSearchConfig: React.FC<{ connector: Connector; save: (c: Record<string,
   return (
     <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)] text-[11px]">
       <label className="flex items-center gap-2 text-[var(--text-secondary)]">
-        Moteur
+        {tx('Moteur', 'Engine')}
         <select value={engine} onChange={(ev) => save({ ...base, engine: ev.target.value })} className="flex-1 px-2 py-1 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)]">
           {Object.entries(ENGINES).map(([id, x]) => (
             <option key={id} value={id}>
@@ -41,7 +74,7 @@ const WebSearchConfig: React.FC<{ connector: Connector; save: (c: Record<string,
             value={url}
             onChange={(ev) => setUrl(ev.target.value)}
             placeholder="http://127.0.0.1:8888"
-            aria-label="URL de l’instance SearXNG"
+            aria-label={tx('URL de l’instance SearXNG', 'SearXNG instance URL')}
             className="flex-1 min-w-0 px-2 py-1 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] font-mono-code"
           />
           <button onClick={() => save({ ...base, searxngUrl: url.trim() })} className="px-2 py-1 rounded-lg border border-[var(--border-subtle)]">
@@ -56,8 +89,8 @@ const WebSearchConfig: React.FC<{ connector: Connector; save: (c: Record<string,
             autoComplete="off"
             value={key}
             onChange={(ev) => setKey(ev.target.value)}
-            placeholder={cfg.hasApiKey ? 'Clé enregistrée — saisir pour remplacer' : 'Clé API'}
-            aria-label="Clé API du moteur de recherche"
+            placeholder={cfg.hasApiKey ? tx('Clé enregistrée — saisir pour remplacer', 'Key saved — type to replace') : tx('Clé API', 'API key')}
+            aria-label={tx('Clé API du moteur de recherche', 'Search engine API key')}
             className="flex-1 min-w-0 px-2 py-1 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] font-mono-code"
           />
           <button
@@ -103,7 +136,8 @@ export const ConnectorConfig: React.FC<ConnectorConfigProps> = ({ connector, onU
     return (
       <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
         <div className="text-[11px] text-[var(--text-muted)]">
-          Dossiers accessibles au modèle {roots.length === 0 && '(aucun : le connecteur ne peut rien lire)'}
+          {tx('Dossiers accessibles au modèle', 'Folders the model can access')}{' '}
+          {roots.length === 0 && tx('(aucun : le connecteur ne peut rien lire)', '(none: the connector cannot read anything)')}
         </div>
         {roots.map((r) => (
           <div key={r} className="flex items-center gap-2 text-[11px] font-mono-code text-[var(--text-primary)]">
@@ -112,7 +146,7 @@ export const ConnectorConfig: React.FC<ConnectorConfigProps> = ({ connector, onU
             </span>
             <button
               onClick={() => save({ ...connector.config, allowedPaths: roots.filter((x) => x !== r) })}
-              aria-label={`Retirer ${r}`}
+              aria-label={`${tx('Retirer', 'Remove')} ${r}`}
               className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--danger)]"
             >
               <X className="w-3 h-3" />
@@ -127,15 +161,15 @@ export const ConnectorConfig: React.FC<ConnectorConfigProps> = ({ connector, onU
             }}
             className="flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
-            <FolderPlus className="w-3.5 h-3.5" aria-hidden="true" /> Ajouter un dossier
+            <FolderPlus className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Ajouter un dossier', 'Add a folder')}
           </button>
         ) : (
           <div className="flex gap-1.5">
             <input
               value={manualPath}
               onChange={(e) => setManualPath(e.target.value)}
-              placeholder="Chemin absolu du dossier"
-              aria-label="Chemin absolu du dossier à autoriser"
+              placeholder={tx('Chemin absolu du dossier', 'Absolute folder path')}
+              aria-label={tx('Chemin absolu du dossier à autoriser', 'Absolute path of the folder to allow')}
               className="flex-1 min-w-0 px-2 py-1 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-[11px] font-mono-code"
             />
             <button
@@ -145,7 +179,7 @@ export const ConnectorConfig: React.FC<ConnectorConfigProps> = ({ connector, onU
               }}
               className="px-2 py-1 rounded-lg text-xs border border-[var(--border-subtle)]"
             >
-              Ajouter
+              {tx('Ajouter', 'Add')}
             </button>
           </div>
         )}
@@ -166,8 +200,10 @@ export const ConnectorConfig: React.FC<ConnectorConfigProps> = ({ connector, onU
             className="mt-0.5 accent-[var(--accent)]"
           />
           <span>
-            Autoriser l’accès au réseau local et à cet ordinateur (déconseillé : un contenu piégé pourrait viser vos appareils
-            internes).
+            {tx(
+              'Autoriser l’accès au réseau local et à cet ordinateur (déconseillé : un contenu piégé pourrait viser vos appareils internes).',
+              'Allow access to the local network and this computer (not recommended: booby-trapped content could target your internal devices).'
+            )}
           </span>
         </label>
         {error && <p className="text-[11px] text-[var(--danger)]">{error}</p>}
@@ -182,7 +218,7 @@ export const ConnectorConfig: React.FC<ConnectorConfigProps> = ({ connector, onU
   if (connector.id === 'shell') {
     return (
       <p className="pt-2 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
-        Chaque commande vous est montrée telle quelle et doit être approuvée avant exécution.
+        {tx('Chaque commande vous est montrée telle quelle et doit être approuvée avant exécution.', 'Each command is shown to you as is and must be approved before it runs.')}
       </p>
     );
   }

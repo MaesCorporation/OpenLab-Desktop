@@ -10,6 +10,7 @@ import React, { useEffect, useSyncExternalStore } from 'react';
 import { AlertTriangle, Sparkles } from 'lucide-react';
 import { api, type Customization, type CustomTheme, type TokenMap } from '../services/api';
 
+import { tx } from '../i18n';
 export const EXTENSION_API_VERSION = 1;
 
 export type SlotId =
@@ -183,11 +184,11 @@ const PromptMenu: React.FC<{ prompts: { id: string; title: string; text: string;
       <button
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        title="Modèles de messages (extensions)"
+        title={tx('Modèles de messages (extensions)', 'Message templates (extensions)')}
         className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
       >
         <Sparkles className="w-4 h-4" aria-hidden="true" />
-        <span className="sr-only">Modèles de messages</span>
+        <span className="sr-only">{tx('Modèles de messages', 'Message templates')}</span>
       </button>
       {open && (
         <div

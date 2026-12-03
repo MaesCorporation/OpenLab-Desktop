@@ -4,21 +4,22 @@ import type { ToolApproval } from '../types';
 import { api } from '../services/api';
 import { useSecureSurface } from '../extensions/registry';
 
-const TOOL_LABELS: Record<string, string> = {
-  connector_shell_exec: 'Exécuter une commande',
-  connector_http_fetch: 'Requête HTTP',
-  connector_fs_read: 'Lire un fichier',
-  connector_fs_list: 'Lister un dossier',
-  code_propose_edit: 'Modifier un fichier',
-};
+import { tx, txMap } from '../i18n';
+const TOOL_LABELS = txMap({
+  connector_shell_exec: ['Exécuter une commande', 'Run a command'],
+  connector_http_fetch: ['Requête HTTP', 'HTTP request'],
+  connector_fs_read: ['Lire un fichier', 'Read a file'],
+  connector_fs_list: ['Lister un dossier', 'List a folder'],
+  code_propose_edit: ['Modifier un fichier', 'Edit a file'],
+});
 
 function describe(a: ToolApproval) {
   if (TOOL_LABELS[a.tool]) return TOOL_LABELS[a.tool];
   if (a.tool.startsWith('mcp__')) {
     const [, server, tool] = a.tool.split('__');
-    return `Outil MCP « ${tool} » (${server})`;
+    return tx(`Outil MCP « ${tool} » (${server})`, `MCP tool “${tool}” (${server})`);
   }
-  if (a.tool.startsWith('skill_exec_')) return 'Script de skill';
+  if (a.tool.startsWith('skill_exec_')) return tx('Script de skill', 'Skill script');
   return a.tool;
 }
 
@@ -60,10 +61,10 @@ export const ToolApprovals: React.FC<ToolApprovalsProps> = ({ approvals, onResol
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-4 h-4 text-[var(--warning)] shrink-0" aria-hidden="true" />
             <span id={`${a.id}-title`} className="text-sm font-medium text-[var(--text-primary)]">
-              Autoriser : {describe(a)} ?
+              {tx(`Autoriser : ${describe(a)} ?`, `Allow: ${describe(a)}?`)}
             </span>
             <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] text-[var(--text-muted)]">
-              Mode {a.executionMode}
+              {tx('Mode', 'Mode')} {a.executionMode}
             </span>
           </div>
           <div className="text-[11px] text-[var(--text-muted)] font-mono-code">{a.tool}</div>
@@ -78,22 +79,22 @@ export const ToolApprovals: React.FC<ToolApprovalsProps> = ({ approvals, onResol
               disabled={busyId === a.id}
               className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs text-[var(--text-primary)] border border-[var(--border-subtle)] hover:bg-[var(--bg-surface)]"
             >
-              <X className="w-3.5 h-3.5" aria-hidden="true" /> Refuser
+              <X className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Refuser', 'Deny')}
             </button>
             <button
               onClick={() => answer(a.id, 'always')}
               disabled={busyId === a.id}
               className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs text-[var(--text-primary)] border border-[var(--border-subtle)] hover:bg-[var(--bg-surface)]"
-              title="Ne plus demander pour cet outil (modifiable dans Plug-ins)"
+              title={tx('Ne plus demander pour cet outil (modifiable dans Plug-ins)', 'Stop asking for this tool (can be changed in Plug-ins)')}
             >
-              <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" /> Toujours autoriser
+              <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Toujours autoriser', 'Always allow')}
             </button>
             <button
               onClick={() => answer(a.id, 'allow')}
               disabled={busyId === a.id}
               className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--accent-fg)] bg-[var(--accent)] hover:bg-[var(--accent-hover)]"
             >
-              <Check className="w-3.5 h-3.5" aria-hidden="true" /> Autoriser une fois
+              <Check className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Autoriser une fois', 'Allow once')}
             </button>
           </div>
         </div>

@@ -4,6 +4,7 @@ import type { AIModel } from '../types';
 import { useAppStore } from '../store/appStore';
 import { formatContext, formatPerM, PRICE_SOURCE_LABEL } from '../lib/format';
 
+import { tx, txMap } from '../i18n';
 interface ModelListProps {
   models: AIModel[];
   selectedModel: string;
@@ -11,13 +12,13 @@ interface ModelListProps {
   onSelect: (fullId: string) => void;
 }
 
-const STATUS_LABEL: Record<string, string> = {
-  offline: 'hors ligne',
-  'no-key': 'clé API manquante',
-  'bad-key': 'clé API refusée',
-  locked: 'verrouillé',
-  error: 'erreur',
-};
+const STATUS_LABEL = txMap({
+  offline: ['hors ligne', 'offline'],
+  'no-key': ['clé API manquante', 'API key missing'],
+  'bad-key': ['clé API refusée', 'API key rejected'],
+  locked: ['verrouillé', 'locked'],
+  error: ['erreur', 'error'],
+});
 
 /** Model picker body: grouped by provider, with prices, context, capabilities and provider status. */
 export const ModelList: React.FC<ModelListProps> = ({ models, selectedModel, filter, onSelect }) => {
@@ -39,10 +40,15 @@ export const ModelList: React.FC<ModelListProps> = ({ models, selectedModel, fil
   const problems = providerStatus.filter((p) => p.status !== 'online');
 
   return (
-    <div className="max-h-80 overflow-y-auto" role="listbox" aria-label="Modèles disponibles">
+    <div className="max-h-80 overflow-y-auto" role="listbox" aria-label={tx('Modèles disponibles', 'Available models')}>
       {groups.length === 0 && (
         <div className="px-2 py-3 text-xs text-[var(--text-muted)] text-center">
-          {filter ? 'Aucun modèle ne correspond.' : 'Aucun modèle détecté. Lancez Ollama, LM Studio ou vLLM, ou ajoutez une clé API dans Paramètres.'}
+          {filter
+            ? tx('Aucun modèle ne correspond.', 'No matching model.')
+            : tx(
+                'Aucun modèle détecté. Lancez Ollama, LM Studio ou vLLM, ou ajoutez une clé API dans Paramètres.',
+                'No model found. Start Ollama, LM Studio or vLLM, or add an API key in Settings.'
+              )}
         </div>
       )}
       {groups.map(([pid, g]) => (
@@ -69,25 +75,31 @@ export const ModelList: React.FC<ModelListProps> = ({ models, selectedModel, fil
                 <div className="min-w-0">
                   <div className="text-xs font-medium truncate">{m.name}</div>
                   <div className="flex items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
-                    {m.context ? <span>{formatContext(m.context)} contexte</span> : <span>contexte ?</span>}
-                    {m.supportsTools && <Wrench className="w-3 h-3" aria-label="Outils" />}
+                    {m.context ? (
+                      <span>
+                        {formatContext(m.context)} {tx('contexte', 'context')}
+                      </span>
+                    ) : (
+                      <span>{tx('contexte ?', 'context ?')}</span>
+                    )}
+                    {m.supportsTools && <Wrench className="w-3 h-3" aria-label={tx('Outils', 'Tools')} />}
                     {m.supportsVision && <Eye className="w-3 h-3" aria-label="Vision" />}
-                    {m.supportsReasoning && <Brain className="w-3 h-3" aria-label="Raisonnement" />}
+                    {m.supportsReasoning && <Brain className="w-3 h-3" aria-label={tx('Raisonnement', 'Reasoning')} />}
                   </div>
                 </div>
                 <span
                   className="text-[10px] text-right shrink-0 text-[var(--text-secondary)]"
-                  title={`${PRICE_SOURCE_LABEL[m.priceSource] || m.priceSource} — prix par million de tokens (entrée / sortie)`}
+                  title={`${PRICE_SOURCE_LABEL[m.priceSource] || m.priceSource} — ${tx('prix par million de tokens (entrée / sortie)', 'price per million tokens (input / output)')}`}
                 >
                   {m.isLocal ? (
-                    <span className="text-[var(--success)]">Gratuit</span>
+                    <span className="text-[var(--success)]">{tx('Gratuit', 'Free')}</span>
                   ) : m.priceIn === null ? (
-                    <span className="text-[var(--warning)]">prix inconnu</span>
+                    <span className="text-[var(--warning)]">{tx('prix inconnu', 'unknown price')}</span>
                   ) : (
                     <>
                       {m.priceSource === 'openrouter-reference' && '≈ '}
                       {formatPerM(m.priceIn, display)} / {formatPerM(m.priceOut, display)}
-                      <span className="block text-[9px] text-[var(--text-muted)]">par M tokens</span>
+                      <span className="block text-[9px] text-[var(--text-muted)]">{tx('par M tokens', 'per M tokens')}</span>
                     </>
                   )}
                 </span>

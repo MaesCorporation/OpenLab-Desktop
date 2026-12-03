@@ -9,6 +9,8 @@
 //   - no forms, no plugins, no nested frames.
 // Libraries are the pinned, hash-checked files of vendor.lock.json.
 
+import { tr } from '../i18n.mjs';
+
 /** CSP for the frame. `origin` is this server's origin as seen by the client. */
 export function artifactFrameCsp(origin) {
   const vendor = `${origin}/vendor/`;
@@ -38,6 +40,7 @@ export function artifactFrameHtml(origin) {
 <html><head><meta charset="utf-8"><title>Artifact</title></head>
 <body><script>
 (function () {
+  var MSG = ${JSON.stringify({ error: tr('Erreur', 'Error'), noExport: tr('Aucun composant exporté (export default) trouvé.', 'No exported component (export default) found.') })};
   var V = ${JSON.stringify({
     react: v('react.production.min.js'),
     reactDom: v('react-dom.production.min.js'),
@@ -50,7 +53,7 @@ export function artifactFrameHtml(origin) {
     try { parent.postMessage(Object.assign({ source: 'openlab-artifact', type: type }, payload || {}), '*'); } catch (e) {}
   }
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
-  var errorHook = '<script>window.addEventListener("error",function(e){parent.postMessage({source:"openlab-artifact",type:"error",message:String(e.message||e.error||"Erreur"),line:e.lineno||0},"*")});' +
+  var errorHook = '<script>window.addEventListener("error",function(e){parent.postMessage({source:"openlab-artifact",type:"error",message:String(e.message||e.error||' + JSON.stringify(MSG.error) + '),line:e.lineno||0},"*")});' +
     'window.addEventListener("unhandledrejection",function(e){parent.postMessage({source:"openlab-artifact",type:"error",message:String(e.reason&&e.reason.message||e.reason)},"*")});' +
     // Content height, so the app can size inline previews without an inner scrollbar.
     'window.addEventListener("load",function(){var last=0;function s(){var b=document.body;var h=Math.ceil(Math.max(b?b.scrollHeight:0,b?b.getBoundingClientRect().height:0));if(Math.abs(h-last)>2){last=h;parent.postMessage({source:"openlab-artifact",type:"size",height:h},"*")}}s();if(document.body)new ResizeObserver(s).observe(document.body);setTimeout(s,500);setTimeout(s,1500)});<\\/script>';
@@ -91,7 +94,7 @@ export function artifactFrameHtml(origin) {
       var target = nameMatch ? nameMatch[1] : '(typeof __DefaultExport__ !== "undefined" ? __DefaultExport__ : (typeof App !== "undefined" ? App : null))';
       var full = 'const { useState, useEffect, useMemo, useRef, useCallback, useReducer, useContext, createContext, Fragment } = React;\\n' +
         cleaned +
-        '\\nconst __Target = ' + target + ';\\nif (!__Target) throw new Error("Aucun composant exporté (export default) trouvé.");\\n' +
+        '\\nconst __Target = ' + target + ';\\nif (!__Target) throw new Error(' + JSON.stringify(MSG.noExport) + ');\\n' +
         'ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(__Target));';
       // Source travels as JSON (never parsed as HTML), compiled explicitly with Babel.
       return '<!DOCTYPE html><html><head><meta charset="utf-8">' + base + errorHook + renderedProbe('react', 'document.getElementById("root").children.length>0') +

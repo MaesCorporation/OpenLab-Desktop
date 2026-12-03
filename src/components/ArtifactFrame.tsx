@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { Artifact } from '../types';
 
+import { tx } from '../i18n';
 interface ArtifactFrameProps {
   kind: Artifact['type'];
   code: string;
@@ -59,7 +60,7 @@ export const ArtifactFrame: React.FC<ArtifactFrameProps> = ({
       if (d.source !== 'openlab-artifact') return;
       if (d.type === 'ready') frame.contentWindow?.postMessage({ type: 'openlab:render', kind, code, bare: autoHeight || inert }, '*');
       else if (d.type === 'size' && autoHeight) setHeight(Math.max(minHeight, Math.min(maxHeight, Number(d.height) || 0)));
-      else if (d.type === 'error') cb.current.onError?.(String(d.message || 'Erreur de rendu').slice(0, 500));
+      else if (d.type === 'error') cb.current.onError?.(String(d.message || tx('Erreur de rendu', 'Render error')).slice(0, 500));
       else if (d.type === 'rendered') cb.current.onRendered?.();
       else if (d.type === 'picked') cb.current.onPicked?.(String(d.id || ''), String(d.element || '').slice(0, 200));
     };
@@ -75,8 +76,10 @@ export const ArtifactFrame: React.FC<ArtifactFrameProps> = ({
         data-testid="artifact-run-gate"
       >
         <p className="max-w-sm">
-          Sur un appareil appairé, un artéfact n’est exécuté qu’à votre demande : son code pourrait envoyer son contenu vers un site en changeant
-          d’adresse.
+          {tx(
+            'Sur un appareil appairé, un artéfact n’est exécuté qu’à votre demande : son code pourrait envoyer son contenu vers un site en changeant d’adresse.',
+            'On a paired device, an artifact only runs when you ask: its code could send its content to a website by changing its address.'
+          )}
         </p>
         {!inert && (
           <div className="flex gap-2">
@@ -84,7 +87,7 @@ export const ArtifactFrame: React.FC<ArtifactFrameProps> = ({
               onClick={() => setAllowed(true)}
               className="px-3 py-1.5 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] font-medium"
             >
-              Exécuter l’aperçu
+              {tx('Exécuter l’aperçu', 'Run the preview')}
             </button>
             <button
               onClick={() => {
@@ -93,7 +96,7 @@ export const ArtifactFrame: React.FC<ArtifactFrameProps> = ({
               }}
               className="px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-[var(--text-primary)]"
             >
-              Toujours pendant cette session
+              {tx('Toujours pendant cette session', 'Always for this session')}
             </button>
           </div>
         )}

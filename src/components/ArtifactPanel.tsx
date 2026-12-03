@@ -3,6 +3,7 @@ import { X, Eye, Code2, Copy, Check, Download, Layers, AlertTriangle, GitCompare
 import type { Artifact } from '../types';
 import { ArtifactFrame } from './ArtifactFrame';
 
+import { tx } from '../i18n';
 interface ArtifactPanelProps {
   artifact: Artifact;
   onClose: () => void;
@@ -16,7 +17,7 @@ interface ArtifactPanelProps {
 function lineDiff(a: string, b: string): Array<{ t: ' ' | '+' | '-'; s: string }> {
   const x = a.split('\n');
   const y = b.split('\n');
-  if (x.length * y.length > 4_000_000) return [{ t: ' ', s: '(versions trop longues pour être comparées ici)' }];
+  if (x.length * y.length > 4_000_000) return [{ t: ' ', s: tx('(versions trop longues pour être comparées ici)', '(versions too long to compare here)') }];
   const dp: number[][] = Array.from({ length: x.length + 1 }, () => new Array(y.length + 1).fill(0));
   for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) dp[i][j] = x[i] === y[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
   const out: Array<{ t: ' ' | '+' | '-'; s: string }> = [];
@@ -139,14 +140,14 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({ artifact, onClose,
           : 'relative h-full shrink-0 border-l border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex flex-col'
       }
       style={fullscreen ? undefined : { width }}
-      aria-label={`Artéfact ${artifact.title}`}
+      aria-label={`${tx('Artéfact', 'Artifact')} ${artifact.title}`}
       data-testid="artifact-panel"
     >
       {!fullscreen && (
         <div
           role="separator"
           aria-orientation="vertical"
-          aria-label="Redimensionner le panneau"
+          aria-label={tx('Redimensionner le panneau', 'Resize the panel')}
           onPointerDown={startDrag}
           onPointerMove={onDrag}
           onPointerUp={endDrag}
@@ -164,7 +165,7 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({ artifact, onClose,
             <select
               value={versionIdx}
               onChange={(e) => setVersionIdx(Number(e.target.value))}
-              aria-label="Version de l’artéfact"
+              aria-label={tx('Version de l’artéfact', 'Artifact version')}
               className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-lg px-1.5 py-0.5 text-xs text-[var(--text-primary)]"
             >
               {artifact.versions.map((v, i) => (
@@ -175,36 +176,41 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({ artifact, onClose,
             </select>
           )}
           {onToggleFullscreen && (
-            <button onClick={onToggleFullscreen} aria-label={fullscreen ? 'Quitter le plein écran' : 'Plein écran'} title={fullscreen ? 'Quitter le plein écran (Échap)' : 'Plein écran'} className={iconBtn}>
+            <button
+              onClick={onToggleFullscreen}
+              aria-label={fullscreen ? tx('Quitter le plein écran', 'Exit full screen') : tx('Plein écran', 'Full screen')}
+              title={fullscreen ? tx('Quitter le plein écran (Échap)', 'Exit full screen (Esc)') : tx('Plein écran', 'Full screen')}
+              className={iconBtn}
+            >
               {fullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
             </button>
           )}
-          <button onClick={onClose} aria-label="Fermer le panneau" title="Fermer" className={iconBtn}>
+          <button onClick={onClose} aria-label={tx('Fermer le panneau', 'Close the panel')} title={tx('Fermer', 'Close')} className={iconBtn}>
             <X className="w-4 h-4" />
           </button>
         </div>
         <div className="flex items-center justify-between gap-2">
           <div className="flex bg-[var(--bg-main)] border border-[var(--border-subtle)] rounded-lg p-0.5 overflow-x-auto" role="tablist">
-            {tabBtn('preview', <Eye className="w-3.5 h-3.5" aria-hidden="true" />, 'Aperçu')}
+            {tabBtn('preview', <Eye className="w-3.5 h-3.5" aria-hidden="true" />, tx('Aperçu', 'Preview'))}
             {tabBtn('code', <Code2 className="w-3.5 h-3.5" aria-hidden="true" />, 'Code')}
-            {tabBtn('split', <Columns2 className="w-3.5 h-3.5" aria-hidden="true" />, 'Côte à côte')}
-            {(artifact.versions?.length || 0) > 1 && tabBtn('diff', <GitCompare className="w-3.5 h-3.5" aria-hidden="true" />, 'Comparer')}
+            {tabBtn('split', <Columns2 className="w-3.5 h-3.5" aria-hidden="true" />, tx('Côte à côte', 'Side by side'))}
+            {(artifact.versions?.length || 0) > 1 && tabBtn('diff', <GitCompare className="w-3.5 h-3.5" aria-hidden="true" />, tx('Comparer', 'Compare'))}
           </div>
           <div className="flex items-center gap-0.5 shrink-0">
-            <button onClick={handleCopy} aria-label="Copier le code" title="Copier le code" className={iconBtn}>
+            <button onClick={handleCopy} aria-label={tx('Copier le code', 'Copy the code')} title={tx('Copier le code', 'Copy the code')} className={iconBtn}>
               {copied ? <Check className="w-4 h-4 text-[var(--success)]" /> : <Copy className="w-4 h-4" />}
             </button>
             {(window as any).electronAPI?.openArtifactWindow && (
               <button
                 onClick={() => (window as any).electronAPI.openArtifactWindow(artifact.type, code, artifact.title)}
-                aria-label="Ouvrir dans une fenêtre séparée"
-                title="Ouvrir dans une fenêtre séparée"
+                aria-label={tx('Ouvrir dans une fenêtre séparée', 'Open in a separate window')}
+                title={tx('Ouvrir dans une fenêtre séparée', 'Open in a separate window')}
                 className={iconBtn}
               >
                 <ExternalLink className="w-4 h-4" />
               </button>
             )}
-            <button onClick={handleDownload} aria-label="Télécharger" title="Télécharger" className={iconBtn}>
+            <button onClick={handleDownload} aria-label={tx('Télécharger', 'Download')} title={tx('Télécharger', 'Download')} className={iconBtn}>
               <Download className="w-4 h-4" />
             </button>
           </div>
@@ -214,10 +220,12 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({ artifact, onClose,
       {renderError && view !== 'code' && (
         <div role="alert" className="flex gap-2 px-4 py-2 text-xs text-[var(--warning)] bg-amber-500/10 border-b border-amber-500/30">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
-          <span className="break-words flex-1">Erreur de rendu : {renderError}</span>
+          <span className="break-words flex-1">
+            {tx('Erreur de rendu :', 'Render error:')} {renderError}
+          </span>
           {onFix && (
             <button onClick={() => onFix(artifact, renderError)} className="flex items-center gap-1 shrink-0 px-2 py-0.5 rounded-md border border-amber-500/40 hover:bg-amber-500/10">
-              <Wand2 className="w-3.5 h-3.5" aria-hidden="true" /> Demander une correction
+              <Wand2 className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Demander une correction', 'Ask for a fix')}
             </button>
           )}
         </div>
@@ -233,7 +241,7 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({ artifact, onClose,
           </>
         )}
         {view === 'diff' && (
-          <pre className="flex-1 overflow-auto p-4 text-xs font-mono-code leading-relaxed m-0" aria-label="Différences avec la version précédente">
+          <pre className="flex-1 overflow-auto p-4 text-xs font-mono-code leading-relaxed m-0" aria-label={tx('Différences avec la version précédente', 'Differences from the previous version')}>
             {lineDiff(artifact.versions?.[versionIdx - 1]?.content ?? '', code).map((l, k) => (
               <div key={k} className={l.t === '+' ? 'bg-emerald-500/10 text-[var(--success)]' : l.t === '-' ? 'bg-red-500/10 text-[var(--danger)]' : 'text-[var(--text-secondary)]'}>
                 {l.t} {l.s}

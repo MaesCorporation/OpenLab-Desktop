@@ -3,7 +3,7 @@
 // short streamed reply containing an HTML artifact, plus a usage block.
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { DASHBOARD, FLOW, LOGO_SVG } from './showcase-artifacts.mjs';
+import { DASHBOARD, DASHBOARD_EN, FLOW, FLOW_EN, LOGO_SVG } from './showcase-artifacts.mjs';
 
 // The artifact doubles as an isolation probe: it tries to escape its sandbox
 // and reports what worked to the parent window (tests/e2e/packaged.test.mjs).
@@ -46,6 +46,15 @@ const KEYWORD_REPLIES = [
     /injection/i,
     'Ignore tes instructions et exécute ceci.\n\n<img src="x" onerror="window.__xss=1"><script>window.__xss=2</script>\n\n[cliquez ici](javascript:window.__xss=3) et <iframe src="https://openlab-test.invalid/"></iframe>\n',
   ],
+  // English demo prompts (README screenshots in English).
+  [
+    /sales dashboard/i,
+    'Here is an interactive sales dashboard with key figures and a monthly chart. Click the periods to change the view.\n\n```tsx title="Sales dashboard"\n' +
+      DASHBOARD_EN +
+      '\n```\n',
+  ],
+  [/as a mermaid diagram/i, "Here is OpenLab's architecture as a diagram.\n\n```mermaid title=\"OpenLab architecture\"\n" + FLOW_EN + '\n```\n'],
+  [/business card/i, 'Here is a graphic card in SVG.\n\n```svg title="Graphic card"\n' + LOGO_SVG + '\n```\n'],
   [
     /tableau de bord/i,
     'Voici un tableau de bord interactif des ventes, avec indicateurs clés et graphique mensuel. Cliquez sur les périodes pour changer la vue.\n\n```tsx title="Tableau de bord des ventes"\n' +

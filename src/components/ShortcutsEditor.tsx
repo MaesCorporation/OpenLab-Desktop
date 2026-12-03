@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useT } from '../i18n';
+import { useT, tx } from '../i18n';
 import {
   SHORTCUT_ACTIONS,
   comboFromEvent,
@@ -56,9 +56,9 @@ export const ShortcutsEditor: React.FC = () => {
   }, [recording, map, overrides, t]);
 
   const fixed: [string, string][] = [
-    ['Entrée / Enter', t('shortcuts.send')],
-    ['Maj+Entrée / Shift+Enter', t('shortcuts.newline')],
-    ['Échap / Esc', t('shortcuts.close')],
+    [tx('Entrée', 'Enter'), t('shortcuts.send')],
+    [tx('Maj+Entrée', 'Shift+Enter'), t('shortcuts.newline')],
+    [tx('Échap', 'Esc'), t('shortcuts.close')],
   ];
 
   return (

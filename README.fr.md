@@ -16,7 +16,7 @@
   <a href="README.md">English</a>
 </p>
 
-![OpenLab — artéfact React affiché à côté de la conversation](docs/screenshots/03-artefact-react.png)
+![OpenLab — artéfact React affiché à côté de la conversation](docs/screenshots/03-react-artifact.png)
 
 ## Ce que fait OpenLab
 
@@ -48,8 +48,8 @@
 
 | | |
 |---|---|
-| ![Espace Design](docs/screenshots/12-design-tablette.png) | ![Thème clair, galerie d'artéfacts](docs/screenshots/11-theme-clair.png) |
-| ![Diagramme Mermaid](docs/screenshots/05-artefact-mermaid.png) | ![Personnalisation](docs/screenshots/10-personnalisation.png) |
+| ![Espace Design](docs/screenshots/12-design-tablet.png) | ![Thème clair, galerie d'artéfacts](docs/screenshots/11-light-theme.png) |
+| ![Diagramme Mermaid](docs/screenshots/05-mermaid-artifact.png) | ![Personnalisation](docs/screenshots/10-customization.png) |
 
 ## Installation
 

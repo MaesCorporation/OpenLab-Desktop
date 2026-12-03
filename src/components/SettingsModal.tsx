@@ -1,4 +1,4 @@
-import { useT, type MessageKey } from '../i18n';
+import { useT, useTx, type MessageKey } from '../i18n';
 import React, { useEffect, useState } from 'react';
 import {
   X,
@@ -66,8 +66,8 @@ const TABS = [
   { id: 'wellness', label: 'settings.tab.wellness', icon: <Heart className="w-4 h-4" />, section: 'main' },
   { id: 'plugins', label: 'settings.tab.plugins', icon: <Plug className="w-4 h-4" />, section: 'bottom' },
   { id: 'code', label: 'settings.tab.code', icon: <Code2 className="w-4 h-4" />, section: 'bottom' },
-  { id: 'remote', label: 'Contrôle à distance', icon: <Smartphone className="w-4 h-4" />, section: 'bottom' },
-  { id: 'desktop', label: 'Application de bureau', icon: <Monitor className="w-4 h-4" />, section: 'bottom' },
+  { id: 'remote', label: 'tx:remote', icon: <Smartphone className="w-4 h-4" />, section: 'bottom' },
+  { id: 'desktop', label: 'tx:desktop', icon: <Monitor className="w-4 h-4" />, section: 'bottom' },
 ];
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -92,11 +92,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }, [open, initialTab]);
   const [search, setSearch] = useState('');
   const tr = useT();
+  const tx = useTx();
   const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({});
 
   if (!open) return null;
 
-  const label = (l: string) => (l.startsWith('settings.tab.') ? tr(l as MessageKey) : l);
+  const label = (l: string) =>
+    l === 'tx:remote'
+      ? tx('Contrôle à distance', 'Remote control')
+      : l === 'tx:desktop'
+        ? tx('Application de bureau', 'Desktop app')
+        : l.startsWith('settings.tab.')
+          ? tr(l as MessageKey)
+          : l;
   const filteredTabs = TABS.filter((t) => label(t.label).toLowerCase().includes(search.toLowerCase()));
   const mainTabs = filteredTabs.filter((t) => t.section === 'main');
   const bottomTabs = filteredTabs.filter((t) => t.section === 'bottom');
@@ -104,7 +112,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="w-full max-w-5xl h-[84vh] bg-[var(--bg-main)] border border-[var(--border-subtle)] rounded-2xl shadow-2xl flex overflow-hidden">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={tx('Paramètres', 'Settings')}
+        className="w-full max-w-5xl h-[84vh] bg-[var(--bg-main)] border border-[var(--border-subtle)] rounded-2xl shadow-2xl flex overflow-hidden"
+      >
         {/* Left Navigation Column */}
         <aside className="w-64 shrink-0 bg-[var(--bg-sidebar)] border-r border-[var(--bg-surface)] flex flex-col p-3">
           <div className="relative mb-3">
@@ -112,7 +125,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Rechercher..."
+              placeholder={tx('Rechercher…', 'Search…')}
               className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--bg-surface-hover)] text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--accent)]"
             />
           </div>
@@ -182,7 +195,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
                     <div>
-                      <label className="block text-[11px] text-[var(--text-muted)] mb-1">Nom complet</label>
+                      <label className="block text-[11px] text-[var(--text-muted)] mb-1">{tx('Nom complet', 'Full name')}</label>
                       <input
                         value={settings.profile.fullName}
                         onChange={(e) =>
@@ -192,7 +205,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] text-[var(--text-muted)] mb-1">Surnom (salutations)</label>
+                      <label className="block text-[11px] text-[var(--text-muted)] mb-1">{tx('Surnom (salutations)', 'Nickname (greetings)')}</label>
                       <input
                         value={settings.profile.nickname}
                         onChange={(e) =>
@@ -202,7 +215,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] text-[var(--text-muted)] mb-1">Catégorie professionnelle</label>
+                      <label className="block text-[11px] text-[var(--text-muted)] mb-1">{tx('Catégorie professionnelle', 'Occupation')}</label>
                       <input
                         value={settings.profile.role}
                         onChange={(e) =>
@@ -216,7 +229,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 <AccountSecurityPanel onLocked={onLocked} />
                 <p className="text-xs text-[var(--text-secondary)]">
-                  Appareils connectés et contrôle à distance : onglet « Contrôle à distance ».
+                  {tx(
+                    'Appareils connectés et contrôle à distance : onglet « Contrôle à distance ».',
+                    'Connected devices and remote access: “Remote control” tab.'
+                  )}
                 </p>
               </div>
             )}
@@ -234,7 +250,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {activeTab === 'billing' && (
               <div className="space-y-3">
                 <p className="text-xs text-[var(--text-secondary)]">
-                  Branchez simultanément vos moteurs locaux (Ollama, LM Studio, llama.cpp) et vos fournisseurs cloud (OpenRouter, OpenAI, Gemini, Groq, Mistral, DeepSeek…).
+                  {tx(
+                    'Branchez simultanément vos moteurs locaux (Ollama, LM Studio, llama.cpp) et vos fournisseurs cloud (OpenRouter, OpenAI, Gemini, Groq, Mistral, DeepSeek…).',
+                    'Use your local engines (Ollama, LM Studio, llama.cpp) and cloud providers (OpenRouter, OpenAI, Gemini, Groq, Mistral, DeepSeek…) side by side.'
+                  )}
                 </p>
                 {providers.map((p) => (
                   <div key={p.id} className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2.5">
@@ -250,7 +269,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           }}
                           className="accent-[var(--accent)]"
                         />
-                        Activé
+                        {tx('Activé', 'Enabled')}
                       </label>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -260,14 +279,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           const res = await api.saveProvider({ ...p, api_key: undefined, base_url: e.target.value });
                           onUpdateProviders(res.providers);
                         }}
-                        placeholder="Base URL"
+                        placeholder={tx('URL de base', 'Base URL')}
                         className="px-3 py-1.5 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs font-mono-code text-[var(--text-primary)]"
                       />
                       <div className="flex items-center gap-2">
                         <input
                           type="password"
                           autoComplete="off"
-                          aria-label={`Clé API ${p.name}`}
+                          aria-label={`${tx('Clé API', 'API key')} ${p.name}`}
                           value={keyDrafts[p.id] ?? ''}
                           onChange={(e) => setKeyDrafts({ ...keyDrafts, [p.id]: e.target.value })}
                           onBlur={async () => {
@@ -277,7 +296,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             setKeyDrafts({ ...keyDrafts, [p.id]: '' });
                             onUpdateProviders(res.providers);
                           }}
-                          placeholder={p.has_key ? `Clé enregistrée (${p.api_key_masked}) — saisir pour remplacer` : 'Clé API (vide pour un modèle local)'}
+                          placeholder={
+                            p.has_key
+                              ? tx(`Clé enregistrée (${p.api_key_masked}) — saisir pour remplacer`, `Key saved (${p.api_key_masked}) — type to replace`)
+                              : tx('Clé API (vide pour un modèle local)', 'API key (empty for a local model)')
+                          }
                           className="flex-1 min-w-0 px-3 py-1.5 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs font-mono-code text-[var(--text-primary)]"
                         />
                         {p.has_key && (
@@ -287,9 +310,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               onUpdateProviders(res.providers);
                             }}
                             className="text-[11px] text-[var(--danger)] hover:text-[var(--danger)] shrink-0"
-                            aria-label={`Supprimer la clé API ${p.name}`}
+                            aria-label={`${tx('Supprimer la clé API', 'Remove the API key')} ${p.name}`}
                           >
-                            Supprimer
+                            {tx('Supprimer', 'Remove')}
                           </button>
                         )}
                       </div>
@@ -305,7 +328,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {activeTab === 'assistant' && (
               <div className="space-y-4">
                 <div>
-                  <label className="block text-xs text-[var(--text-secondary)] mb-1.5">Instructions personnalisées globales</label>
+                  <label className="block text-xs text-[var(--text-secondary)] mb-1.5">
+                    {tx('Instructions personnalisées globales', 'Global custom instructions')}
+                  </label>
                   <textarea
                     rows={5}
                     value={settings.assistant.globalInstructions}
@@ -318,7 +343,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
                     <div className="flex justify-between text-xs mb-2">
-                      <span className="text-[var(--text-secondary)]">Température</span>
+                      <span className="text-[var(--text-secondary)]">{tx('Température', 'Temperature')}</span>
                       <span className="text-[var(--accent)] font-mono-code">{settings.assistant.temperature}</span>
                     </div>
                     <input
@@ -335,9 +360,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                   <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]" data-testid="max-tokens">
                     <div className="flex justify-between items-center text-xs mb-2 gap-2">
-                      <span className="text-[var(--text-secondary)]">Longueur max. des réponses</span>
+                      <span className="text-[var(--text-secondary)]">{tx('Longueur max. des réponses', 'Max response length')}</span>
                       <span className="text-[var(--accent)] font-mono-code">
-                        {settings.assistant.maxTokens > 0 ? `${settings.assistant.maxTokens.toLocaleString('fr-FR')} tokens` : 'Auto'}
+                        {settings.assistant.maxTokens > 0 ? `${settings.assistant.maxTokens.toLocaleString(tx('fr-FR', 'en-US'))} tokens` : 'Auto'}
                       </span>
                     </div>
                     <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer mb-2">
@@ -350,7 +375,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         className="accent-[var(--accent)] w-4 h-4"
                         data-testid="max-tokens-auto"
                       />
-                      Auto : maximum du modèle (recommandé)
+                      {tx('Auto : maximum du modèle (recommandé)', 'Auto: the model’s maximum (recommended)')}
                     </label>
                     {settings.assistant.maxTokens > 0 ? (
                       <input
@@ -359,16 +384,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         max="131072"
                         step="1024"
                         value={settings.assistant.maxTokens}
-                        aria-label="Limite de longueur des réponses, en tokens"
-                        onChange={(e) =>
-                          onUpdateSetting('assistant', { ...settings.assistant, maxTokens: Number(e.target.value) })
-                        }
+                        aria-label={tx('Limite de longueur des réponses, en tokens', 'Response length limit, in tokens')}
+                        onChange={(e) => onUpdateSetting('assistant', { ...settings.assistant, maxTokens: Number(e.target.value) })}
                         className="w-full accent-[var(--accent)]"
                       />
                     ) : null}
                     <p className="text-[11px] text-[var(--text-muted)] mt-1">
-                      La réflexion des modèles qui raisonnent compte dans cette limite. Une limite sert surtout à contenir le
-                      coût des modèles payants ; sans limite, chaque modèle s’arrête à son propre maximum.
+                      {tx(
+                        'La réflexion des modèles qui raisonnent compte dans cette limite. Une limite sert surtout à contenir le coût des modèles payants ; sans limite, chaque modèle s’arrête à son propre maximum.',
+                        'Reasoning models’ thinking counts toward this limit. A limit is mainly useful to contain the cost of paid models; without one, each model stops at its own maximum.'
+                      )}
                     </p>
                   </div>
                 </div>
@@ -380,12 +405,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="space-y-3">
                 <RagSettings settings={settings} onUpdateSetting={onUpdateSetting} />
                 {[
-                  ['artifactsEnabled', 'Panneau d’Artéfacts interactifs (React, HTML, SVG, Mermaid)'],
-                  ['codeExecutionEnabled', 'Mode Code & édition locale avec validation diff'],
-                  ['mcpEnabled', 'Client natif Model Context Protocol (MCP)'],
-                  ['ragEnabled', 'Base vectorielle RAG locale embarquée'],
-                  ['voiceEnabled', 'Contrôles vocaux & dictée'],
-                  ['webSearchEnabled', 'Connecteur de recherche Web'],
+                  [
+                    'artifactsEnabled',
+                    tx('Panneau d’Artéfacts interactifs (React, HTML, SVG, Mermaid)', 'Interactive artifacts panel (React, HTML, SVG, Mermaid)'),
+                  ],
+                  ['codeExecutionEnabled', tx('Mode Code & édition locale avec validation diff', 'Code mode & local editing with diff review')],
+                  ['mcpEnabled', tx('Client natif Model Context Protocol (MCP)', 'Built-in Model Context Protocol (MCP) client')],
+                  ['ragEnabled', tx('Base vectorielle RAG locale embarquée', 'Built-in local RAG vector store')],
+                  ['voiceEnabled', tx('Contrôles vocaux & dictée', 'Voice controls & dictation')],
+                  ['webSearchEnabled', tx('Connecteur de recherche Web', 'Web search connector')],
                 ].map(([k, label]) => (
                   <label key={k} className="flex items-center justify-between p-3.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] cursor-pointer">
                     <span className="text-sm text-[var(--text-primary)]">{label}</span>
@@ -408,9 +436,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {activeTab === 'notifications' && (
               <div className="space-y-3">
                 {[
-                  ['taskCompletion', 'Notifier à la fin d’une tâche planifiée'],
-                  ['desktopAlerts', 'Alertes système natives'],
-                  ['soundEnabled', 'Effets sonores discrets'],
+                  ['taskCompletion', tx('Notifier à la fin d’une tâche planifiée', 'Notify when a scheduled task finishes')],
+                  ['desktopAlerts', tx('Alertes système natives', 'Native system alerts')],
+                  ['soundEnabled', tx('Effets sonores discrets', 'Subtle sound effects')],
                 ].map(([k, label]) => (
                   <label key={k} className="flex items-center justify-between p-3.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] cursor-pointer">
                     <span className="text-sm text-[var(--text-primary)]">{label}</span>
@@ -434,9 +462,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {activeTab === 'privacy' && (
               <div className="space-y-3">
                 {[
-                  ['localOnlyMode', 'Mode 100% Hors-ligne (bloquer les appels API externes)'],
-                  ['storeHistoryLocally', 'Conserver l’historique dans SQLite local'],
-                  ['anonymizeLogs', 'Anonymiser les journaux de télémétrie locale'],
+                  ['localOnlyMode', tx('Mode 100% Hors-ligne (bloquer les appels API externes)', '100% offline mode (block external API calls)')],
+                  ['storeHistoryLocally', tx('Conserver l’historique dans SQLite local', 'Keep history in local SQLite')],
+                  ['anonymizeLogs', tx('Anonymiser les journaux de télémétrie locale', 'Anonymize local telemetry logs')],
                 ].map(([k, label]) => (
                   <label key={k} className="flex items-center justify-between p-3.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] cursor-pointer">
                     <span className="text-sm text-[var(--text-primary)]">{label}</span>
@@ -456,7 +484,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {activeTab === 'wellness' && (
               <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
                 <label className="flex items-center justify-between cursor-pointer">
-                  <span className="text-sm text-[var(--text-primary)]">Rappel bienveillant tard le soir</span>
+                  <span className="text-sm text-[var(--text-primary)]">{tx('Rappel bienveillant tard le soir', 'Gentle late-night reminder')}</span>
                   <input
                     type="checkbox"
                     checked={settings.wellness.lateNightReminder}
@@ -471,9 +499,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             {activeTab === 'plugins' && (
               <div className="p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
-                <h3 className="text-sm font-medium text-[var(--text-primary)]">Gestionnaire MCP, Connecteurs & Skills</h3>
+                <h3 className="text-sm font-medium text-[var(--text-primary)]">
+                  {tx('Gestionnaire MCP, Connecteurs & Skills', 'MCP, connectors & skills manager')}
+                </h3>
                 <p className="text-xs text-[var(--text-secondary)]">
-                  Configurez vos serveurs MCP (stdio/SSE/HTTP), connecteurs natifs et Skills modulaires depuis le hub dédié.
+                  {tx(
+                    'Configurez vos serveurs MCP (stdio/SSE/HTTP), connecteurs natifs et Skills modulaires depuis le hub dédié.',
+                    'Set up your MCP servers (stdio/SSE/HTTP), built-in connectors and modular skills from the dedicated hub.'
+                  )}
                 </p>
                 <button
                   onClick={() => {
@@ -482,20 +515,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   }}
                   className="px-4 py-2 rounded-xl bg-[var(--accent)] text-xs text-[var(--accent-fg)] font-medium"
                 >
-                  Ouvrir le hub Plug-ins
+                  {tx('Ouvrir le hub Plug-ins', 'Open the plug-ins hub')}
                 </button>
               </div>
             )}
 
             {activeTab === 'code' && (
               <div className="p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
-                <label className="block text-xs text-[var(--text-secondary)]">Dossier de travail Code par défaut</label>
+                <label className="block text-xs text-[var(--text-secondary)]">
+                  {tx('Dossier de travail Code par défaut', 'Default Code workspace folder')}
+                </label>
                 <input
                   value={settings.codeWorkspace.activeFolder}
-                  onChange={(e) =>
-                    onUpdateSetting('codeWorkspace', { ...settings.codeWorkspace, activeFolder: e.target.value })
-                  }
-                  placeholder="C:\Users\...\mon-projet"
+                  onChange={(e) => onUpdateSetting('codeWorkspace', { ...settings.codeWorkspace, activeFolder: e.target.value })}
+                  placeholder={tx('C:\\Users\\...\\mon-projet', 'C:\\Users\\...\\my-project')}
                   className="w-full px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs font-mono-code text-[var(--text-primary)]"
                 />
               </div>
@@ -505,7 +538,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="space-y-4">
                 <DesktopSettingsPanel />
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  Données : SQLite sur cet ordinateur uniquement · serveur local 127.0.0.1:{remoteInfo.port}
+                  {tx('Données : SQLite sur cet ordinateur uniquement · serveur local', 'Data: SQLite on this computer only · local server')} 127.0.0.1:
+                  {remoteInfo.port}
                 </p>
                 <BackupsPanel />
               </div>

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { api } from '../services/api';
 
+import { tx, txMap } from '../i18n';
 type Permission = 'default' | 'always' | 'ask' | 'deny';
 interface ToolInfo {
   name: string;
@@ -12,24 +13,26 @@ interface ToolInfo {
   permission: Permission;
 }
 
-const SOURCES: Record<string, string> = {
-  connector: 'Connecteurs',
-  mcp: 'Serveurs MCP',
-  skill: 'Skills',
-  code: 'Mode Code',
-  other: 'Autres',
-};
-const KIND: Record<ToolInfo['kind'], string> = {
-  read: 'Lecture seule',
-  write: 'Effet de bord',
-  gated: 'Validé par diff',
-};
-const CHOICES: [Permission, string][] = [
-  ['default', 'Par défaut'],
-  ['always', 'Toujours autoriser'],
-  ['ask', 'Toujours demander'],
-  ['deny', 'Interdire'],
-];
+const SOURCES = txMap({
+  connector: ['Connecteurs', 'Connectors'],
+  mcp: ['Serveurs MCP', 'MCP servers'],
+  skill: ['Skills', 'Skills'],
+  code: ['Mode Code', 'Code mode'],
+  other: ['Autres', 'Other'],
+});
+const SOURCE_ORDER = ['connector', 'mcp', 'skill', 'code', 'other'];
+const KIND = txMap({
+  read: ['Lecture seule', 'Read-only'],
+  write: ['Effet de bord', 'Side effect'],
+  gated: ['Validé par diff', 'Diff review'],
+});
+const CHOICE_LABEL = txMap({
+  default: ['Par défaut', 'Default'],
+  always: ['Toujours autoriser', 'Always allow'],
+  ask: ['Toujours demander', 'Always ask'],
+  deny: ['Interdire', 'Block'],
+});
+const CHOICES: Permission[] = ['default', 'always', 'ask', 'deny'];
 
 interface Props {
   permissions: Record<string, 'always' | 'ask' | 'deny'> | undefined;
@@ -68,29 +71,32 @@ export const ToolPermissionsPanel: React.FC<Props> = ({ permissions, onChange })
   };
 
   const shown = (tools || []).filter((t) => !filter || (t.name + ' ' + t.description).toLowerCase().includes(filter.toLowerCase()));
-  const groups = Object.keys(SOURCES)
-    .map((src) => [src, shown.filter((t) => t.source === src)] as const)
-    .filter(([, list]) => list.length);
+  const groups = SOURCE_ORDER.map((src) => [src, shown.filter((t) => t.source === src)] as const).filter(([, list]) => list.length);
 
   return (
     <div className="space-y-4" data-testid="tool-permissions">
       <div>
-        <h3 className="text-base font-semibold text-[var(--text-primary)]">Permissions des outils</h3>
+        <h3 className="text-base font-semibold text-[var(--text-primary)]">{tx('Permissions des outils', 'Tool permissions')}</h3>
         <p className="text-sm text-[var(--text-secondary)] mt-1">
-          « Par défaut » suit le mode de la conversation : les outils en lecture seule s’exécutent, ceux qui ont un effet (écrire, lancer une commande, envoyer
-          une requête) demandent votre accord en mode Auto, tout est demandé en mode Demander, et rien d’autre que la lecture n’est permis en mode Plan. «
-          Interdire » s’applique dans tous les modes.
+          {tx(
+            '« Par défaut » suit le mode de la conversation : les outils en lecture seule s’exécutent, ceux qui ont un effet (écrire, lancer une commande, envoyer une requête) demandent votre accord en mode Auto, tout est demandé en mode Demander, et rien d’autre que la lecture n’est permis en mode Plan. « Interdire » s’applique dans tous les modes.',
+            '“Default” follows the conversation mode: read-only tools run, tools with an effect (writing, running a command, sending a request) ask for your OK in Auto mode, everything is asked in Ask mode, and nothing but reading is allowed in Plan mode. “Block” applies in every mode.'
+          )}
         </p>
       </div>
       <div className="flex items-center gap-2">
         <input
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
-          placeholder="Filtrer les outils…"
-          aria-label="Filtrer les outils"
+          placeholder={tx('Filtrer les outils…', 'Filter tools…')}
+          aria-label={tx('Filtrer les outils', 'Filter tools')}
           className="flex-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3 py-1.5 text-sm text-[var(--text-primary)]"
         />
-        <button onClick={load} aria-label="Actualiser" className="p-2 rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]">
+        <button
+          onClick={load}
+          aria-label={tx('Actualiser', 'Refresh')}
+          className="p-2 rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]"
+        >
           <RefreshCw size={14} />
         </button>
       </div>
@@ -104,7 +110,12 @@ export const ToolPermissionsPanel: React.FC<Props> = ({ permissions, onChange })
           Chargement…
         </p>
       ) : groups.length === 0 ? (
-        <p className="text-sm text-[var(--text-secondary)]">Aucun outil disponible. Activez un connecteur, un serveur MCP ou une skill.</p>
+        <p className="text-sm text-[var(--text-secondary)]">
+          {tx(
+            'Aucun outil disponible. Activez un connecteur, un serveur MCP ou une skill.',
+            'No tools available. Turn on a connector, an MCP server or a skill.'
+          )}
+        </p>
       ) : (
         groups.map(([src, list]) => (
           <section key={src} className="space-y-1.5">
@@ -122,14 +133,14 @@ export const ToolPermissionsPanel: React.FC<Props> = ({ permissions, onChange })
                       >
                         {KIND[t.kind]}
                       </span>
-                      {!t.active && <span className="text-[10px] text-[var(--text-muted)]">indisponible actuellement</span>}
+                      {!t.active && <span className="text-[10px] text-[var(--text-muted)]">{tx('indisponible actuellement', 'currently unavailable')}</span>}
                     </div>
                     {t.description && <p className="text-xs text-[var(--text-secondary)] mt-0.5 line-clamp-2">{t.description}</p>}
                   </div>
                   <select
                     value={t.permission}
                     onChange={(e) => set(t.name, e.target.value as Permission)}
-                    aria-label={`Permission pour ${t.name}`}
+                    aria-label={tx(`Permission pour ${t.name}`, `Permission for ${t.name}`)}
                     className={`rounded-lg bg-[var(--bg-surface)] border px-2 py-1 text-xs ${
                       t.permission === 'deny'
                         ? 'border-[var(--danger)] text-[var(--danger)]'
@@ -138,9 +149,9 @@ export const ToolPermissionsPanel: React.FC<Props> = ({ permissions, onChange })
                           : 'border-[var(--border-subtle)] text-[var(--text-primary)]'
                     }`}
                   >
-                    {CHOICES.map(([v, label]) => (
+                    {CHOICES.map((v) => (
                       <option key={v} value={v}>
-                        {label}
+                        {CHOICE_LABEL[v]}
                       </option>
                     ))}
                   </select>

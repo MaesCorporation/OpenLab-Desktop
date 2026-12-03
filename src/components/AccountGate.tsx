@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Lock, ShieldCheck, Loader2, KeyRound, Copy, Check } from 'lucide-react';
 import { api } from '../services/api';
 import { OpenLabLogo } from './OpenLabLogo';
+import { useTx } from '../i18n';
 
 const input =
   'w-full px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]';
@@ -35,13 +36,18 @@ const Field: React.FC<{ id: string; label: string; children: React.ReactNode }> 
 
 /** Shows a recovery code once, and requires the user to confirm they saved it. */
 export const RecoveryCodeNotice: React.FC<{ code: string; onDone: () => void }> = ({ code, onDone }) => {
+  const tx = useTx();
   const [saved, setSaved] = useState(false);
   const [copied, setCopied] = useState(false);
   return (
     <div className="space-y-3">
       <p className="text-sm text-[var(--text-secondary)]">
-        Voici votre <strong>code de secours</strong>. Il est affiché une seule fois. Il permet de choisir un nouveau mot de
-        passe si vous oubliez le vôtre. Notez-le et rangez-le en lieu sûr.
+        {tx('Voici votre ', 'This is your ')}
+        <strong>{tx('code de secours', 'recovery code')}</strong>
+        {tx(
+          '. Il est affiché une seule fois. Il permet de choisir un nouveau mot de passe si vous oubliez le vôtre. Notez-le et rangez-le en lieu sûr.',
+          '. It is shown only once. It lets you choose a new password if you forget yours. Write it down and keep it somewhere safe.'
+        )}
       </p>
       <div className="flex items-center gap-2 p-3 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)]">
         <code className="flex-1 font-mono-code text-sm tracking-wider break-all" data-testid="recovery-code">
@@ -52,7 +58,7 @@ export const RecoveryCodeNotice: React.FC<{ code: string; onDone: () => void }> 
             navigator.clipboard.writeText(code);
             setCopied(true);
           }}
-          aria-label="Copier le code de secours"
+          aria-label={tx('Copier le code de secours', 'Copy the recovery code')}
           className="p-1.5 rounded-lg hover:bg-[var(--bg-surface)]"
         >
           {copied ? <Check className="w-4 h-4 text-[var(--success)]" /> : <Copy className="w-4 h-4" />}
@@ -60,10 +66,13 @@ export const RecoveryCodeNotice: React.FC<{ code: string; onDone: () => void }> 
       </div>
       <label className="flex items-start gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
         <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} className="mt-0.5 accent-[var(--accent)]" />
-        J’ai noté mon code de secours. Sans lui ni mot de passe, les clés API enregistrées seront perdues.
+        {tx(
+          'J’ai noté mon code de secours. Sans lui ni mot de passe, les clés API enregistrées seront perdues.',
+          'I saved my recovery code. Without it or the password, the saved API keys will be lost.'
+        )}
       </label>
       <button className={primary} disabled={!saved} onClick={onDone}>
-        Continuer
+        {tx('Continuer', 'Continue')}
       </button>
     </div>
   );
@@ -71,6 +80,7 @@ export const RecoveryCodeNotice: React.FC<{ code: string; onDone: () => void }> 
 
 /** Account creation form, shared by the first-launch screen and Settings. */
 export const AccountSetupForm: React.FC<{ onCreated: (recoveryCode: string) => void }> = ({ onCreated }) => {
+  const tx = useTx();
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -80,7 +90,7 @@ export const AccountSetupForm: React.FC<{ onCreated: (recoveryCode: string) => v
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (password !== confirm) return setError('Les mots de passe ne correspondent pas.');
+    if (password !== confirm) return setError(tx('Les mots de passe ne correspondent pas.', 'The passwords do not match.'));
     setBusy(true);
     setError('');
     try {
@@ -95,16 +105,16 @@ export const AccountSetupForm: React.FC<{ onCreated: (recoveryCode: string) => v
 
   return (
     <form onSubmit={submit} className="space-y-3">
-      <Field id="acc-user" label="Pseudo">
+      <Field id="acc-user" label={tx('Pseudo', 'Username')}>
         <input id="acc-user" className={input} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
       </Field>
-      <Field id="acc-mail" label="E-mail (facultatif, utilisable pour se connecter)">
+      <Field id="acc-mail" label={tx('E-mail (facultatif, utilisable pour se connecter)', 'Email (optional, can be used to sign in)')}>
         <input id="acc-mail" type="email" className={input} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
       </Field>
-      <Field id="acc-pw" label="Mot de passe (8 caractères minimum)">
+      <Field id="acc-pw" label={tx('Mot de passe (8 caractères minimum)', 'Password (at least 8 characters)')}>
         <input id="acc-pw" type="password" className={input} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" required />
       </Field>
-      <Field id="acc-pw2" label="Confirmer le mot de passe">
+      <Field id="acc-pw2" label={tx('Confirmer le mot de passe', 'Confirm the password')}>
         <input id="acc-pw2" type="password" className={input} value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" required />
       </Field>
       {error && (
@@ -113,7 +123,7 @@ export const AccountSetupForm: React.FC<{ onCreated: (recoveryCode: string) => v
         </p>
       )}
       <button type="submit" className={primary} disabled={busy}>
-        {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />} Créer mon compte
+        {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />} {tx('Créer mon compte', 'Create my account')}
       </button>
     </form>
   );
@@ -121,20 +131,23 @@ export const AccountSetupForm: React.FC<{ onCreated: (recoveryCode: string) => v
 
 /** First launch on the desktop: create a local account or continue without one. */
 export const AccountSetupScreen: React.FC<{ onDone: () => void }> = ({ onDone }) => {
+  const tx = useTx();
   const [recoveryCode, setRecoveryCode] = useState('');
   const [error, setError] = useState('');
   if (recoveryCode) {
     return (
-      <Shell title="Compte créé" icon={<ShieldCheck className="w-4 h-4 text-[var(--success)]" />}>
+      <Shell title={tx('Compte créé', 'Account created')} icon={<ShieldCheck className="w-4 h-4 text-[var(--success)]" />}>
         <RecoveryCodeNotice code={recoveryCode} onDone={onDone} />
       </Shell>
     );
   }
   return (
-    <Shell title="Protéger OpenLab" icon={<Lock className="w-4 h-4" />}>
+    <Shell title={tx('Protéger OpenLab', 'Protect OpenLab')} icon={<Lock className="w-4 h-4" />}>
       <p className="text-sm text-[var(--text-secondary)]">
-        Créez un compte local pour verrouiller OpenLab par un mot de passe. Vos clés API seront chiffrées avec ce mot de
-        passe. Rien n’est envoyé sur Internet. Vous pourrez l’activer ou le désactiver plus tard dans Paramètres › Compte.
+        {tx(
+          'Créez un compte local pour verrouiller OpenLab par un mot de passe. Vos clés API seront chiffrées avec ce mot de passe. Rien n’est envoyé sur Internet. Vous pourrez l’activer ou le désactiver plus tard dans Paramètres › Compte.',
+          'Create a local account to lock OpenLab with a password. Your API keys will be encrypted with this password. Nothing is sent over the Internet. You can turn it on or off later in Settings › Account.'
+        )}
       </p>
       <AccountSetupForm onCreated={setRecoveryCode} />
       {error && <p className="text-xs text-[var(--danger)]">{error}</p>}
@@ -149,7 +162,7 @@ export const AccountSetupScreen: React.FC<{ onDone: () => void }> = ({ onDone })
           }
         }}
       >
-        Continuer sans mot de passe
+        {tx('Continuer sans mot de passe', 'Continue without a password')}
       </button>
     </Shell>
   );
@@ -157,6 +170,7 @@ export const AccountSetupScreen: React.FC<{ onDone: () => void }> = ({ onDone })
 
 /** Lock screen: login, password recovery, last-resort reset. */
 export const LockScreen: React.FC<{ onUnlocked: () => void; canRecover: boolean; username?: string }> = ({ onUnlocked, canRecover, username = '' }) => {
+  const tx = useTx();
   const [mode, setMode] = useState<'login' | 'recover' | 'reset' | 'newCode'>('login');
   const [identifier, setIdentifier] = useState(username);
   const [password, setPassword] = useState('');
@@ -181,7 +195,7 @@ export const LockScreen: React.FC<{ onUnlocked: () => void; canRecover: boolean;
 
   if (mode === 'newCode') {
     return (
-      <Shell title="Nouveau code de secours" icon={<KeyRound className="w-4 h-4" />}>
+      <Shell title={tx('Nouveau code de secours', 'New recovery code')} icon={<KeyRound className="w-4 h-4" />}>
         <RecoveryCodeNotice code={newCode} onDone={onUnlocked} />
       </Shell>
     );
@@ -189,7 +203,7 @@ export const LockScreen: React.FC<{ onUnlocked: () => void; canRecover: boolean;
 
   if (mode === 'recover') {
     return (
-      <Shell title="Mot de passe oublié" icon={<KeyRound className="w-4 h-4" />}>
+      <Shell title={tx('Mot de passe oublié', 'Forgot password')} icon={<KeyRound className="w-4 h-4" />}>
         <form
           className="space-y-3"
           onSubmit={(e) => {
@@ -200,26 +214,26 @@ export const LockScreen: React.FC<{ onUnlocked: () => void; canRecover: boolean;
             });
           }}
         >
-          <Field id="rc-id" label="Pseudo ou e-mail">
+          <Field id="rc-id" label={tx('Pseudo ou e-mail', 'Username or email')}>
             <input id="rc-id" className={input} value={identifier} onChange={(e) => setIdentifier(e.target.value)} required />
           </Field>
-          <Field id="rc-code" label="Code de secours">
+          <Field id="rc-code" label={tx('Code de secours', 'Recovery code')}>
             <input id="rc-code" className={`${input} font-mono-code`} value={code} onChange={(e) => setCode(e.target.value)} required />
           </Field>
-          <Field id="rc-pw" label="Nouveau mot de passe">
+          <Field id="rc-pw" label={tx('Nouveau mot de passe', 'New password')}>
             <input id="rc-pw" type="password" className={input} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" required />
           </Field>
           {error && <p role="alert" className="text-xs text-[var(--danger)]">{error}</p>}
           <button type="submit" className={primary} disabled={busy}>
-            {busy && <Loader2 className="w-4 h-4 animate-spin" />} Changer le mot de passe
+            {busy && <Loader2 className="w-4 h-4 animate-spin" />} {tx('Changer le mot de passe', 'Change the password')}
           </button>
         </form>
         <div className="flex justify-between">
           <button className={link} onClick={() => setMode('login')}>
-            Retour
+            {tx('Retour', 'Back')}
           </button>
           <button className={link} onClick={() => setMode('reset')}>
-            J’ai aussi perdu le code
+            {tx('J’ai aussi perdu le code', 'I also lost the code')}
           </button>
         </div>
       </Shell>
@@ -228,19 +242,22 @@ export const LockScreen: React.FC<{ onUnlocked: () => void; canRecover: boolean;
 
   if (mode === 'reset') {
     return (
-      <Shell title="Réinitialiser le compte" icon={<Lock className="w-4 h-4 text-[var(--danger)]" />}>
+      <Shell title={tx('Réinitialiser le compte', 'Reset the account')} icon={<Lock className="w-4 h-4 text-[var(--danger)]" />}>
         <p className="text-sm text-[var(--text-secondary)]">
-          Sans mot de passe ni code de secours, les <strong>clés API enregistrées sont perdues</strong> : personne ne peut les
-          déchiffrer. Le compte local sera supprimé ; vos conversations, projets et artéfacts sont conservés. Vous
-          devrez saisir à nouveau vos clés API.
+          {tx('Sans mot de passe ni code de secours, les ', 'Without the password or the recovery code, ')}
+          <strong>{tx('clés API enregistrées sont perdues', 'the saved API keys are lost')}</strong>
+          {tx(
+            ' : personne ne peut les déchiffrer. Le compte local sera supprimé ; vos conversations, projets et artéfacts sont conservés. Vous devrez saisir à nouveau vos clés API.',
+            ': nobody can decrypt them. The local account will be deleted; your conversations, projects and artifacts are kept. You will need to enter your API keys again.'
+          )}
         </p>
-        <Field id="reset-confirm" label="Tapez RÉINITIALISER pour confirmer">
+        <Field id="reset-confirm" label={tx('Tapez RÉINITIALISER pour confirmer', 'Type RESET to confirm')}>
           <input id="reset-confirm" className={input} value={confirmText} onChange={(e) => setConfirmText(e.target.value)} />
         </Field>
         {error && <p role="alert" className="text-xs text-[var(--danger)]">{error}</p>}
         <button
           className="w-full px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-sm font-medium disabled:opacity-50"
-          disabled={confirmText !== 'RÉINITIALISER' || busy}
+          disabled={confirmText !== tx('RÉINITIALISER', 'RESET') || busy}
           onClick={() =>
             run(async () => {
               await api.resetForgottenAccount();
@@ -248,17 +265,17 @@ export const LockScreen: React.FC<{ onUnlocked: () => void; canRecover: boolean;
             })
           }
         >
-          Supprimer le compte et les clés API
+          {tx('Supprimer le compte et les clés API', 'Delete the account and the API keys')}
         </button>
         <button className={link} onClick={() => setMode('login')}>
-          Annuler
+          {tx('Annuler', 'Cancel')}
         </button>
       </Shell>
     );
   }
 
   return (
-    <Shell title="OpenLab est verrouillé" icon={<Lock className="w-4 h-4" />}>
+    <Shell title={tx('OpenLab est verrouillé', 'OpenLab is locked')} icon={<Lock className="w-4 h-4" />}>
       <form
         className="space-y-3"
         onSubmit={(e) => {
@@ -270,10 +287,10 @@ export const LockScreen: React.FC<{ onUnlocked: () => void; canRecover: boolean;
           });
         }}
       >
-        <Field id="lk-id" label="Pseudo ou e-mail">
+        <Field id="lk-id" label={tx('Pseudo ou e-mail', 'Username or email')}>
           <input id="lk-id" className={input} value={identifier} onChange={(e) => setIdentifier(e.target.value)} autoComplete="username" required />
         </Field>
-        <Field id="lk-pw" label="Mot de passe">
+        <Field id="lk-pw" label={tx('Mot de passe', 'Password')}>
           <input
             id="lk-pw"
             type="password"
@@ -287,12 +304,12 @@ export const LockScreen: React.FC<{ onUnlocked: () => void; canRecover: boolean;
         </Field>
         {error && <p role="alert" className="text-xs text-[var(--danger)]">{error}</p>}
         <button type="submit" className={primary} disabled={busy}>
-          {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />} Déverrouiller
+          {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />} {tx('Déverrouiller', 'Unlock')}
         </button>
       </form>
       {canRecover && (
         <button className={`${link} block mx-auto`} onClick={() => setMode('recover')}>
-          Mot de passe oublié ?
+          {tx('Mot de passe oublié ?', 'Forgot your password?')}
         </button>
       )}
     </Shell>

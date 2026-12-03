@@ -7,6 +7,7 @@ import { Puzzle, X } from 'lucide-react';
 import { api } from '../services/api';
 import { registerContribution } from '../extensions/registry';
 
+import { tx } from '../i18n';
 export interface PluginManifest {
   id: string;
   name: string;
@@ -87,7 +88,8 @@ function post(id: string, view: 'headless' | 'panel', msg: any) {
 /** WebSocket `plugin_call`: the model called one of a plugin's tools. */
 export function handlePluginCall(msg: { callId: string; pluginId: string; tool: string; args: unknown }) {
   const ok = post(msg.pluginId, 'headless', { type: 'tool', callId: msg.callId, tool: msg.tool, args: msg.args });
-  if (!ok) api.pluginCallResult(msg.callId, { ok: false, error: 'Plugin non chargé dans cette fenêtre.' }).catch(() => {});
+  if (!ok)
+    api.pluginCallResult(msg.callId, { ok: false, error: tx('Plugin non chargé dans cette fenêtre.', 'Plugin not loaded in this window.') }).catch(() => {});
 }
 
 function onMessage(e: MessageEvent) {
@@ -124,14 +126,16 @@ function onMessage(e: MessageEvent) {
       toast(manifest.name, String(d.data?.text || ''));
       break;
     case 'storage_get':
-      if (!manifest.permissions.storage) return reply(d.reqId, false, undefined, 'Permission « storage » non déclarée.');
+      if (!manifest.permissions.storage)
+        return reply(d.reqId, false, undefined, tx('Permission « storage » non déclarée.', 'Permission “storage” not declared.'));
       api
         .pluginStorage(pluginId)
         .then((r) => reply(d.reqId, true, r.data))
         .catch((err) => reply(d.reqId, false, undefined, String(err?.message || err)));
       break;
     case 'storage_set':
-      if (!manifest.permissions.storage) return reply(d.reqId, false, undefined, 'Permission « storage » non déclarée.');
+      if (!manifest.permissions.storage)
+        return reply(d.reqId, false, undefined, tx('Permission « storage » non déclarée.', 'Permission “storage” not declared.'));
       api
         .setPluginStorage(pluginId, d.data)
         .then(() => reply(d.reqId, true))
@@ -199,7 +203,7 @@ const PluginPanelsNav: React.FC = () => {
   const items = plugins.filter((p) => p.enabled && p.manifest?.panel);
   if (!items.length) return null;
   return (
-    <div className="space-y-0.5" aria-label="Panneaux de plugins">
+    <div className="space-y-0.5" aria-label={tx('Panneaux de plugins', 'Plugin panels')}>
       {items.map((p) => (
         <button
           key={p.id}
@@ -255,11 +259,16 @@ export const PluginHost: React.FC = () => {
             <Puzzle className="w-4 h-4 text-[var(--text-muted)]" aria-hidden="true" />
             <div className="min-w-0 flex-1">
               <div className="text-sm font-medium text-[var(--text-primary)] truncate">{panelPlugin.manifest!.panel!.title}</div>
-              <div className="text-[11px] text-[var(--text-muted)] truncate">Plugin « {panelPlugin.manifest!.name} » · isolé du reste d’OpenLab</div>
+              <div className="text-[11px] text-[var(--text-muted)] truncate">
+                {tx(
+                  `Plugin « ${panelPlugin.manifest!.name} » · isolé du reste d’OpenLab`,
+                  `Plugin “${panelPlugin.manifest!.name}” · isolated from the rest of OpenLab`
+                )}
+              </div>
             </div>
             <button
               onClick={() => openPluginPanel(null)}
-              aria-label="Fermer le panneau"
+              aria-label={tx('Fermer le panneau', 'Close the panel')}
               className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             >
               <X className="w-4 h-4" />

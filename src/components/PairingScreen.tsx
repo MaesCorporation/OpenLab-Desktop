@@ -3,6 +3,7 @@ import { Smartphone, Loader2 } from 'lucide-react';
 import { api } from '../services/api';
 import { OpenLabLogo } from './OpenLabLogo';
 
+import { tx } from '../i18n';
 interface PairingScreenProps {
   onPaired: () => void;
   /** Shown when a previously paired device was revoked or remote control was turned off. */
@@ -13,14 +14,14 @@ interface PairingScreenProps {
 export const PairingScreen: React.FC<PairingScreenProps> = ({ onPaired, notice }) => {
   const [code, setCode] = useState('');
   const [deviceName, setDeviceName] = useState(() =>
-    /android|iphone|ipad|mobile/i.test(navigator.userAgent) ? 'Mon téléphone' : 'Mon navigateur'
+    /android|iphone|ipad|mobile/i.test(navigator.userAgent) ? tx('Mon téléphone', 'My phone') : tx('Mon navigateur', 'My browser')
   );
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const submit = async (value = code) => {
     if (!/^\d{6}$/.test(value)) {
-      setError('Le code contient 6 chiffres.');
+      setError(tx('Le code contient 6 chiffres.', 'The code has 6 digits.'));
       return;
     }
     setBusy(true);
@@ -32,7 +33,7 @@ export const PairingScreen: React.FC<PairingScreenProps> = ({ onPaired, notice }
       history.replaceState(null, '', url.pathname + url.search);
       onPaired();
     } catch (e: any) {
-      setError(e.message || 'Échec de l’appairage.');
+      setError(e.message || tx('Échec de l’appairage.', 'Pairing failed.'));
     } finally {
       setBusy(false);
     }
@@ -59,15 +60,17 @@ export const PairingScreen: React.FC<PairingScreenProps> = ({ onPaired, notice }
       >
         <div className="flex items-center gap-2.5">
           <OpenLabLogo size={26} />
-          <h1 className="text-lg font-semibold">Appairer cet appareil</h1>
+          <h1 className="text-lg font-semibold">{tx('Appairer cet appareil', 'Pair this device')}</h1>
         </div>
         {notice && <p className="text-xs text-[var(--warning)]">{notice}</p>}
         <p className="text-sm text-[var(--text-secondary)]">
-          Sur l’ordinateur, ouvrez OpenLab › Paramètres › Contrôle à distance › « Appairer un appareil », puis
-          scannez le QR code ou saisissez le code à 6 chiffres.
+          {tx(
+            'Sur l’ordinateur, ouvrez OpenLab › Paramètres › Contrôle à distance › « Appairer un appareil », puis scannez le QR code ou saisissez le code à 6 chiffres.',
+            'On the computer, open OpenLab › Settings › Remote control › “Pair a device”, then scan the QR code or type the 6-digit code.'
+          )}
         </p>
         <label className="block text-xs text-[var(--text-muted)]" htmlFor="pair-code">
-          Code d’appairage
+          {tx('Code d’appairage', 'Pairing code')}
         </label>
         <input
           id="pair-code"
@@ -80,7 +83,7 @@ export const PairingScreen: React.FC<PairingScreenProps> = ({ onPaired, notice }
           aria-describedby={error ? 'pair-error' : undefined}
         />
         <label className="block text-xs text-[var(--text-muted)]" htmlFor="pair-name">
-          Nom de l’appareil
+          {tx('Nom de l’appareil', 'Device name')}
         </label>
         <input
           id="pair-name"
@@ -100,7 +103,7 @@ export const PairingScreen: React.FC<PairingScreenProps> = ({ onPaired, notice }
           className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-sm font-medium disabled:opacity-60"
         >
           {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Smartphone className="w-4 h-4" />}
-          Appairer
+          {tx('Appairer', 'Pair')}
         </button>
       </form>
     </div>

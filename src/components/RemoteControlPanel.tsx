@@ -5,6 +5,7 @@ import { AlertTriangle, Globe, Smartphone, Trash2, QrCode, Loader2, LogOut, Shie
 import type { DeviceInfo, RemoteInfo } from '../types';
 import { api } from '../services/api';
 
+import { tx } from '../i18n';
 interface RemoteControlPanelProps {
   remoteInfo: RemoteInfo;
   onRemoteInfo: (info: RemoteInfo) => void;
@@ -14,7 +15,7 @@ interface RemoteControlPanelProps {
 
 function formatDate(iso: string) {
   try {
-    return new Date(iso).toLocaleString();
+    return new Date(iso).toLocaleString(tx('fr-FR', 'en-US'));
   } catch {
     return iso;
   }
@@ -91,8 +92,14 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
           <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>
             {remoteInfo.keyStorage === 'weak'
-              ? 'Aucun trousseau système disponible : vos clés API sont chiffrées, mais la clé de chiffrement est stockée sans protection du système (fréquent sous Linux sans gnome-keyring/kwallet).'
-              : 'Mode développement : la clé de chiffrement des clés API est un fichier local.'}
+              ? tx(
+                  'Aucun trousseau système disponible : vos clés API sont chiffrées, mais la clé de chiffrement est stockée sans protection du système (fréquent sous Linux sans gnome-keyring/kwallet).',
+                  'No system keychain available: your API keys are encrypted, but the encryption key is stored without system protection (common on Linux without gnome-keyring/kwallet).'
+                )
+              : tx(
+                  'Mode développement : la clé de chiffrement des clés API est un fichier local.',
+                  'Development mode: the API key encryption key is a local file.'
+                )}
           </span>
         </div>
       )}
@@ -100,14 +107,22 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
       <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h3 className="text-sm font-medium text-[var(--text-primary)]">Contrôle à distance</h3>
+            <h3 className="text-sm font-medium text-[var(--text-primary)]">{tx('Contrôle à distance', 'Remote control')}</h3>
             <p className="text-xs text-[var(--text-secondary)] mt-1">
-              Utiliser OpenLab depuis votre téléphone ou un autre ordinateur. Désactivé (par défaut), OpenLab n’est joignable que depuis cet ordinateur.
+              {tx(
+                'Utiliser OpenLab depuis votre téléphone ou un autre ordinateur. Désactivé (par défaut), OpenLab n’est joignable que depuis cet ordinateur.',
+                'Use OpenLab from your phone or another computer. When off (the default), OpenLab can only be reached from this computer.'
+              )}
             </p>
             <p className="text-xs text-[var(--text-secondary)] mt-1" data-testid="remote-tailscale-intro">
               <ShieldCheck className="inline w-3.5 h-3.5 mr-1 text-[var(--success)]" aria-hidden="true" />
-              Le contrôle à distance s’appuie sur <strong>Tailscale</strong> pour sécuriser la connexion : il chiffre tout ce qui passe entre vos appareils.
-              Tailscale n’est pas obligatoire, mais <strong>sans Tailscale la connexion n’est pas chiffrée</strong>.
+              {tx('Le contrôle à distance s’appuie sur ', 'Remote control relies on ')}
+              <strong>Tailscale</strong>
+              {tx(
+                ' pour sécuriser la connexion : il chiffre tout ce qui passe entre vos appareils. Tailscale n’est pas obligatoire, mais ',
+                ' to secure the connection: it encrypts everything between your devices. Tailscale is not required, but '
+              )}
+              <strong>{tx('sans Tailscale la connexion n’est pas chiffrée', 'without Tailscale the connection is not encrypted')}</strong>.
             </p>
           </div>
           <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer shrink-0">
@@ -118,7 +133,7 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
               onChange={(e) => setEnabled(e.target.checked)}
               className="accent-[var(--accent)] w-4 h-4"
             />
-            {remoteInfo.enabled ? 'Activé' : 'Désactivé'}
+            {remoteInfo.enabled ? tx('Activé', 'On') : tx('Désactivé', 'Off')}
           </label>
         </div>
 
@@ -128,11 +143,14 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5">
-                    <Lock className="w-3.5 h-3.5 text-[var(--success)]" aria-hidden="true" /> Connexion chiffrée avec Tailscale (recommandé)
+                    <Lock className="w-3.5 h-3.5 text-[var(--success)]" aria-hidden="true" />{' '}
+                    {tx('Connexion chiffrée avec Tailscale (recommandé)', 'Encrypted connection with Tailscale (recommended)')}
                   </div>
                   <p className="text-[11px] text-[var(--text-secondary)] mt-1">
-                    Tailscale relie vos appareils par un réseau privé chiffré, à la maison comme ailleurs, sans ouvrir de port. Installez-le sur cet ordinateur
-                    et sur votre téléphone, connectés au même compte. Gratuit pour un usage personnel.
+                    {tx(
+                      'Tailscale relie vos appareils par un réseau privé chiffré, à la maison comme ailleurs, sans ouvrir de port. Installez-le sur cet ordinateur et sur votre téléphone, connectés au même compte. Gratuit pour un usage personnel.',
+                      'Tailscale links your devices through an encrypted private network, at home or away, without opening a port. Install it on this computer and on your phone, signed in to the same account. Free for personal use.'
+                    )}
                   </p>
                 </div>
                 <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer shrink-0">
@@ -144,27 +162,35 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
                     className="accent-[var(--accent)] w-4 h-4"
                     data-testid="remote-tailscale-toggle"
                   />
-                  Utiliser
+                  {tx('Utiliser', 'Use')}
                 </label>
               </div>
               <p className="text-[11px]" data-testid="remote-tailscale-status">
                 {remoteInfo.tailscale?.url ? (
                   <span className="text-[var(--success)]">
-                    Actif : <span className="font-mono-code">{remoteInfo.tailscale.url}</span> (chiffré, visible seulement par vos appareils Tailscale)
+                    {tx('Actif :', 'On:')} <span className="font-mono-code">{remoteInfo.tailscale.url}</span>{' '}
+                    {tx('(chiffré, visible seulement par vos appareils Tailscale)', '(encrypted, visible only to your Tailscale devices)')}
                   </span>
                 ) : ts === null ? (
-                  <span className="text-[var(--text-muted)]">Recherche de Tailscale…</span>
+                  <span className="text-[var(--text-muted)]">{tx('Recherche de Tailscale…', 'Looking for Tailscale…')}</span>
                 ) : !ts.installed ? (
                   <span className="text-[var(--text-secondary)]">
-                    Tailscale n’est pas installé sur cet ordinateur.{' '}
+                    {tx('Tailscale n’est pas installé sur cet ordinateur.', 'Tailscale is not installed on this computer.')}{' '}
                     <a href="https://tailscale.com/download" target="_blank" rel="noreferrer" className="underline text-[var(--accent)]">
-                      Télécharger Tailscale <ExternalLink className="inline w-3 h-3" aria-hidden="true" />
+                      {tx('Télécharger Tailscale', 'Download Tailscale')} <ExternalLink className="inline w-3 h-3" aria-hidden="true" />
                     </a>
                   </span>
                 ) : !ts.running ? (
-                  <span className="text-[var(--warning)]">Tailscale est installé mais pas connecté : ouvrez-le et connectez-vous.</span>
+                  <span className="text-[var(--warning)]">
+                    {tx(
+                      'Tailscale est installé mais pas connecté : ouvrez-le et connectez-vous.',
+                      'Tailscale is installed but not connected: open it and sign in.'
+                    )}
+                  </span>
                 ) : (
-                  <span className="text-[var(--text-secondary)]">Tailscale prêt sur cet ordinateur ({ts.host}).</span>
+                  <span className="text-[var(--text-secondary)]">
+                    {tx(`Tailscale prêt sur cet ordinateur (${ts.host}).`, `Tailscale ready on this computer (${ts.host}).`)}
+                  </span>
                 )}
               </p>
               {tsOn && remoteInfo.tailscale?.error && (
@@ -172,7 +198,7 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
                   {remoteInfo.tailscale.error}{' '}
                   {remoteInfo.tailscale.enableUrl && (
                     <a href={remoteInfo.tailscale.enableUrl} target="_blank" rel="noreferrer" className="underline">
-                      Ouvrir la console Tailscale
+                      {tx('Ouvrir la console Tailscale', 'Open the Tailscale console')}
                     </a>
                   )}
                 </p>
@@ -183,9 +209,15 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5">
-                    <Unlock className="w-3.5 h-3.5 text-[var(--warning)]" aria-hidden="true" /> Réseau local sans Tailscale (non chiffré)
+                    <Unlock className="w-3.5 h-3.5 text-[var(--warning)]" aria-hidden="true" />{' '}
+                    {tx('Réseau local sans Tailscale (non chiffré)', 'Local network without Tailscale (not encrypted)')}
                   </div>
-                  <p className="text-[11px] text-[var(--text-secondary)] mt-1">Le téléphone se connecte directement à cet ordinateur par le Wi-Fi, en HTTP.</p>
+                  <p className="text-[11px] text-[var(--text-secondary)] mt-1">
+                    {tx(
+                      'Le téléphone se connecte directement à cet ordinateur par le Wi-Fi, en HTTP.',
+                      'The phone connects straight to this computer over Wi-Fi, using HTTP.'
+                    )}
+                  </p>
                 </div>
                 <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer shrink-0">
                   <input
@@ -196,7 +228,7 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
                     className="accent-[var(--accent)] w-4 h-4"
                     data-testid="remote-lan-toggle"
                   />
-                  Autoriser
+                  {tx('Autoriser', 'Allow')}
                 </label>
               </div>
               {(confirmLan || lanOn) && (
@@ -204,9 +236,11 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
                   <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <div className="space-y-2">
                     <p>
-                      <strong>Sans Tailscale, la connexion n’est pas chiffrée.</strong> Toute personne connectée au même réseau Wi-Fi peut lire vos
-                      conversations et intercepter l’accès de votre téléphone. À utiliser uniquement sur votre réseau personnel, jamais sur un Wi-Fi public ou
-                      partagé.
+                      <strong>{tx('Sans Tailscale, la connexion n’est pas chiffrée.', 'Without Tailscale, the connection is not encrypted.')}</strong>{' '}
+                      {tx(
+                        'Toute personne connectée au même réseau Wi-Fi peut lire vos conversations et intercepter l’accès de votre téléphone. À utiliser uniquement sur votre réseau personnel, jamais sur un Wi-Fi public ou partagé.',
+                        'Anyone on the same Wi-Fi network can read your conversations and intercept your phone’s access. Use it only on your personal network, never on public or shared Wi-Fi.'
+                      )}
                     </p>
                     {confirmLan && !lanOn && (
                       <div className="flex gap-2">
@@ -215,10 +249,10 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
                           className="px-2.5 py-1 rounded-md bg-[var(--warning)] text-[var(--bg-main)] font-medium"
                           data-testid="remote-lan-confirm"
                         >
-                          J’ai compris, autoriser
+                          {tx('J’ai compris, autoriser', 'I understand, allow')}
                         </button>
                         <button onClick={() => setConfirmLan(false)} className="px-2.5 py-1 rounded-md text-[var(--text-primary)]">
-                          Annuler
+                          {tx('Annuler', 'Cancel')}
                         </button>
                       </div>
                     )}
@@ -230,10 +264,23 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
             <div role="status" className="flex gap-2 p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-[var(--warning)]">
               <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>
-                Accès distant actif. Seuls les appareils appairés peuvent se connecter, et chacun peut lire vos conversations et envoyer des messages.{' '}
+                {tx(
+                  'Accès distant actif. Seuls les appareils appairés peuvent se connecter, et chacun peut lire vos conversations et envoyer des messages.',
+                  'Remote access on. Only paired devices can connect, and each one can read your conversations and send messages.'
+                )}{' '}
                 {reachable
-                  ? `Accessible par : ${[remoteInfo.tailscale?.url && 'Tailscale (chiffré)', lanOn && `réseau local ${remoteInfo.listening.join(', ')} (non chiffré)`, remoteInfo.tunnelUrl && 'tunnel Internet'].filter(Boolean).join(' · ')}.`
-                  : 'Aucun accès possible pour l’instant : activez Tailscale ou le réseau local ci-dessus.'}
+                  ? `${tx('Accessible par :', 'Reachable through:')} ${[
+                      remoteInfo.tailscale?.url && tx('Tailscale (chiffré)', 'Tailscale (encrypted)'),
+                      lanOn &&
+                        tx(`réseau local ${remoteInfo.listening.join(', ')} (non chiffré)`, `local network ${remoteInfo.listening.join(', ')} (not encrypted)`),
+                      remoteInfo.tunnelUrl && tx('tunnel Internet', 'Internet tunnel'),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}.`
+                  : tx(
+                      'Aucun accès possible pour l’instant : activez Tailscale ou le réseau local ci-dessus.',
+                      'No access possible yet: turn on Tailscale or the local network above.'
+                    )}
               </span>
             </div>
 
@@ -243,7 +290,7 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
                 disabled={busy || !reachable}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-xs text-[var(--accent-fg)] font-medium"
               >
-                <QrCode className="w-3.5 h-3.5" aria-hidden="true" /> Appairer un appareil
+                <QrCode className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Appairer un appareil', 'Pair a device')}
               </button>
               <button
                 onClick={() =>
@@ -257,7 +304,9 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
               >
                 {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Globe className="w-3.5 h-3.5" aria-hidden="true" />}
-                {remoteInfo.tunnelUrl ? 'Arrêter le tunnel Internet' : 'Tunnel Internet (cloudflared)'}
+                {remoteInfo.tunnelUrl
+                  ? tx('Arrêter le tunnel Internet', 'Stop the Internet tunnel')
+                  : tx('Tunnel Internet (cloudflared)', 'Internet tunnel (cloudflared)')}
               </button>
             </div>
             {remoteInfo.tunnelUrl && (
@@ -270,17 +319,23 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
             {pairing && (
               <div className="flex flex-col sm:flex-row gap-4 p-3 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)]">
                 {qr ? (
-                  <img src={qr} alt="QR code d’appairage" className="w-40 h-40 rounded-lg bg-white p-1" />
+                  <img src={qr} alt={tx('QR code d’appairage', 'Pairing QR code')} className="w-40 h-40 rounded-lg bg-white p-1" />
                 ) : (
-                  <div className="w-40 h-40 flex items-center justify-center text-xs text-[var(--text-muted)]">Aucune adresse réseau</div>
+                  <div className="w-40 h-40 flex items-center justify-center text-xs text-[var(--text-muted)]">
+                    {tx('Aucune adresse réseau', 'No network address')}
+                  </div>
                 )}
                 <div className="space-y-2 min-w-0">
-                  <div className="text-xs text-[var(--text-secondary)]">Code (usage unique, expire à {formatDate(pairing.expiresAt)}) :</div>
+                  <div className="text-xs text-[var(--text-secondary)]">
+                    {tx(`Code (usage unique, expire à ${formatDate(pairing.expiresAt)}) :`, `Code (single use, expires at ${formatDate(pairing.expiresAt)}):`)}
+                  </div>
                   <div className="text-3xl font-mono-code tracking-[0.3em] text-[var(--text-primary)]">{pairing.code}</div>
-                  <div className="text-xs text-[var(--text-secondary)]">Ou ouvrez sur l’appareil :</div>
+                  <div className="text-xs text-[var(--text-secondary)]">{tx('Ou ouvrez sur l’appareil :', 'Or open on the device:')}</div>
                   {pairing.urls.map((u) => (
                     <div key={u} className="text-[11px] text-[var(--text-muted)] break-all">
-                      <span className={encrypted(u) ? 'text-[var(--success)]' : 'text-[var(--warning)]'}>{encrypted(u) ? 'Chiffré' : 'Non chiffré'}</span>{' '}
+                      <span className={encrypted(u) ? 'text-[var(--success)]' : 'text-[var(--warning)]'}>
+                        {encrypted(u) ? tx('Chiffré', 'Encrypted') : tx('Non chiffré', 'Not encrypted')}
+                      </span>{' '}
                       <span className="font-mono-code">{u}</span>
                     </div>
                   ))}
@@ -298,18 +353,20 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
 
       <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-medium text-[var(--text-primary)]">Connexions actives ({devices.length})</h3>
+          <h3 className="text-sm font-medium text-[var(--text-primary)]">
+            {tx('Connexions actives', 'Active connections')} ({devices.length})
+          </h3>
           {devices.length > 0 && (
             <button
               onClick={() => run(async () => onDevices((await api.revokeAllDevices()).devices))}
               className="flex items-center gap-1 text-xs text-[var(--danger)] hover:text-[var(--danger)]"
             >
-              <LogOut className="w-3.5 h-3.5" aria-hidden="true" /> Se déconnecter de tous les appareils
+              <LogOut className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Se déconnecter de tous les appareils', 'Sign out all devices')}
             </button>
           )}
         </div>
         {devices.length === 0 ? (
-          <p className="text-xs text-[var(--text-muted)]">Aucun appareil appairé.</p>
+          <p className="text-xs text-[var(--text-muted)]">{tx('Aucun appareil appairé.', 'No paired devices.')}</p>
         ) : (
           <ul className="space-y-2">
             {devices.map((d) => (
@@ -323,16 +380,17 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
                   <div className="min-w-0">
                     <div className="text-xs font-medium text-[var(--text-primary)] truncate">{d.name}</div>
                     <div className="text-[10px] text-[var(--text-muted)]">
-                      {d.ip_address || 'IP inconnue'} · appairé le {formatDate(d.created_at)} · vu le {formatDate(d.last_seen_at)}
+                      {d.ip_address || tx('IP inconnue', 'Unknown IP')} · {tx('appairé le', 'paired')} {formatDate(d.created_at)} · {tx('vu le', 'last seen')}{' '}
+                      {formatDate(d.last_seen_at)}
                     </div>
                   </div>
                 </div>
                 <button
                   onClick={() => run(async () => onDevices((await api.revokeDevice(d.id)).devices))}
                   className="flex items-center gap-1 text-xs text-[var(--danger)] hover:text-[var(--danger)] shrink-0"
-                  aria-label={`Révoquer ${d.name}`}
+                  aria-label={`${tx('Révoquer', 'Revoke')} ${d.name}`}
                 >
-                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" /> Révoquer
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Révoquer', 'Revoke')}
                 </button>
               </li>
             ))}

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Search, X, MessageSquare } from 'lucide-react';
 import { api } from '../services/api';
 
+import { tx } from '../i18n';
 interface SearchModalProps {
   open: boolean;
   onClose: () => void;
@@ -78,7 +79,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({ open, onClose, onSelec
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Rechercher dans l’historique"
+        aria-label={tx('Rechercher dans l’historique', 'Search the history')}
         className="w-full max-w-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-2xl shadow-2xl overflow-hidden"
       >
         <div className="flex items-center gap-3 px-4 py-3 border-b border-[var(--bg-surface-hover)]">
@@ -97,12 +98,12 @@ export const SearchModal: React.FC<SearchModalProps> = ({ open, onClose, onSelec
                 setActive((i) => Math.max(0, i - 1));
               } else if (e.key === 'Enter' && results[active]) pick(results[active]);
             }}
-            placeholder="Rechercher dans tout l’historique…"
+            placeholder={tx('Rechercher dans tout l’historique…', 'Search all history…')}
             aria-controls="search-results"
             aria-activedescendant={results[active] ? `sr-${results[active].message_id}` : undefined}
             className="flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none"
           />
-          <button onClick={onClose} aria-label="Fermer" className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+          <button onClick={onClose} aria-label={tx('Fermer', 'Close')} className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -110,7 +111,9 @@ export const SearchModal: React.FC<SearchModalProps> = ({ open, onClose, onSelec
         <div id="search-results" role="listbox" className="max-h-80 overflow-y-auto p-2 space-y-1" data-testid="search-results">
           {results.length === 0 ? (
             <div className="py-8 text-center text-xs text-[var(--text-muted)]">
-              {query.trim() ? 'Aucun résultat trouvé.' : 'Tapez un mot-clé pour rechercher instantanément.'}
+              {query.trim()
+                ? tx('Aucun résultat trouvé.', 'No results found.')
+                : tx('Tapez un mot-clé pour rechercher instantanément.', 'Type a keyword to search instantly.')}
             </div>
           ) : (
             results.map((r, i) => (

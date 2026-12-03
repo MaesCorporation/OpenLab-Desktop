@@ -1,4 +1,4 @@
-import { useT } from '../i18n';
+import { useT, tx } from '../i18n';
 import { Slot } from '../extensions/registry';
 import React from 'react';
 import {
@@ -118,9 +118,9 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             onClick={() => onOpenSettings('remote')}
             className="flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium text-[var(--warning)] border border-amber-500/40 bg-amber-500/10"
-            title="Le contrôle à distance est actif : des appareils appairés peuvent accéder à OpenLab"
+            title={tx('Le contrôle à distance est actif : des appareils appairés peuvent accéder à OpenLab', 'Remote control is on: paired devices can reach OpenLab')}
           >
-            Accès distant actif
+            {tx('Accès distant actif', 'Remote access on')}
           </button>
         )}
         <div

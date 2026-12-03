@@ -16,7 +16,7 @@
   <a href="README.fr.md">Français</a>
 </p>
 
-![OpenLab — React artifact rendered next to the conversation](docs/screenshots/03-artefact-react.png)
+![OpenLab — React artifact rendered next to the conversation](docs/screenshots/03-react-artifact.png)
 
 ## What it does
 
@@ -47,8 +47,8 @@
 
 | | |
 |---|---|
-| ![Design workspace](docs/screenshots/12-design-tablette.png) | ![Light theme, artifact gallery](docs/screenshots/11-theme-clair.png) |
-| ![Mermaid diagram](docs/screenshots/05-artefact-mermaid.png) | ![Customization](docs/screenshots/10-personnalisation.png) |
+| ![Design workspace](docs/screenshots/12-design-tablet.png) | ![Light theme, artifact gallery](docs/screenshots/11-light-theme.png) |
+| ![Mermaid diagram](docs/screenshots/05-mermaid-artifact.png) | ![Customization](docs/screenshots/10-customization.png) |
 
 ## Install
 

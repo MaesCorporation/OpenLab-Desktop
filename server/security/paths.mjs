@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { tr } from '../i18n.mjs';
 
 /** Resolve symlinks when the path exists; otherwise resolve the closest existing parent. */
 export function realResolve(p) {
@@ -32,10 +33,10 @@ export function isPathInside(root, child) {
 
 /** Resolve `relativePath` against `root`, refusing anything that escapes it. */
 export function resolveInside(root, relativePath) {
-  if (!root) throw new Error('Aucun dossier de travail sélectionné.');
+  if (!root) throw new Error(tr('Aucun dossier de travail sélectionné.', 'No working folder selected.'));
   if (typeof relativePath !== 'string' || relativePath.includes('\0')) throw new Error('Chemin invalide.');
   const target = path.resolve(root, relativePath);
-  if (!isPathInside(root, target)) throw new Error('Accès refusé : chemin hors du dossier autorisé.');
+  if (!isPathInside(root, target)) throw new Error(tr('Accès refusé : chemin hors du dossier autorisé.', 'Access denied: path outside the allowed folder.'));
   return target;
 }
 

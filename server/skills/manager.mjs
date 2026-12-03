@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { exec } from 'node:child_process';
+import { delocalizeSkill, localizeSkill } from '../builtin-labels.mjs';
+import { tr } from '../i18n.mjs';
 
 export class SkillsManager {
   constructor(db) {
@@ -21,10 +23,12 @@ export class SkillsManager {
         connectors: JSON.parse(s.connectors_json || '[]'),
         enabled: Boolean(s.enabled),
         is_builtin: Boolean(s.is_builtin),
-      }));
+      }))
+      .map(localizeSkill);
   }
 
   saveSkill(skill) {
+    skill = delocalizeSkill(skill);
     const now = new Date().toISOString();
     const id = skill.id || `skill-${crypto.randomUUID().slice(0, 8)}`;
     const existing = this.db.db.prepare('SELECT created_at FROM skills WHERE id = ?').get(id);
@@ -108,12 +112,12 @@ export class SkillsManager {
     return skills.map((s) => ({
       name: `skill_exec_${s.id.replace(/[^a-zA-Z0-9_]/g, '_')}`,
       source: `skill:${s.name}`,
-      description: `Exécuter le script du Skill "${s.name}": ${s.description}`,
+      description: tr(`Exécuter le script du Skill "${s.name}": ${s.description}`, `Run the script of the skill "${s.name}": ${s.description}`),
       inputSchema: {
         type: 'object',
         properties: {
-          scriptIndex: { type: 'number', description: 'Index du script (0 par défaut)' },
-          args: { type: 'string', description: 'Arguments CLI à passer au script' },
+          scriptIndex: { type: 'number', description: tr('Index du script (0 par défaut)', 'Script index (0 by default)') },
+          args: { type: 'string', description: tr('Arguments CLI à passer au script', 'CLI arguments to pass to the script') },
         },
       },
     }));
@@ -124,7 +128,7 @@ export class SkillsManager {
     const skill = skills.find((s) => `skill_exec_${s.id.replace(/[^a-zA-Z0-9_]/g, '_')}` === toolName);
     if (!skill) throw new Error(`Skill introuvable pour ${toolName}`);
     const script = skill.scripts?.[args.scriptIndex || 0];
-    if (!script) throw new Error('Aucun script configuré dans ce Skill');
+    if (!script) throw new Error(tr('Aucun script configuré dans ce Skill', 'No script configured in this skill'));
 
     return new Promise((resolve) => {
       const cmd = `${script.command} ${args.args || ''}`.trim();

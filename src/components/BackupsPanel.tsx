@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { DatabaseBackup, RotateCcw, Loader2 } from 'lucide-react';
 import { api } from '../services/api';
 
+import { tx, txMap } from '../i18n';
 interface Backup {
   name: string;
   reason: string;
@@ -9,14 +10,14 @@ interface Backup {
   createdAt: string;
 }
 
-const REASONS: Record<string, string> = {
-  daily: 'Quotidienne',
-  manual: 'Manuelle',
-  'before-restore': 'Avant restauration',
-};
+const REASONS = txMap({
+  daily: ['Quotidienne', 'Daily'],
+  manual: ['Manuelle', 'Manual'],
+  'before-restore': ['Avant restauration', 'Before restore'],
+});
 
 function label(reason: string) {
-  if (reason.startsWith('pre-v')) return `Avant mise à jour (schéma ${reason.slice(5)})`;
+  if (reason.startsWith('pre-v')) return tx(`Avant mise à jour (schéma ${reason.slice(5)})`, `Before update (schema ${reason.slice(5)})`);
   return REASONS[reason] || reason;
 }
 
@@ -48,9 +49,12 @@ export const BackupsPanel: React.FC = () => {
     <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 className="text-sm font-medium text-[var(--text-primary)]">Sauvegardes de vos données</h3>
+          <h3 className="text-sm font-medium text-[var(--text-primary)]">{tx('Sauvegardes de vos données', 'Backups of your data')}</h3>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
-            Une sauvegarde est faite chaque jour et avant chaque mise à jour de la base. Elles restent sur cet ordinateur.
+            {tx(
+              'Une sauvegarde est faite chaque jour et avant chaque mise à jour de la base. Elles restent sur cet ordinateur.',
+              'A backup is made every day and before each database update. Backups stay on this computer.'
+            )}
           </p>
         </div>
         <button
@@ -59,7 +63,7 @@ export const BackupsPanel: React.FC = () => {
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] shrink-0"
         >
           {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <DatabaseBackup className="w-3.5 h-3.5" aria-hidden="true" />}
-          Sauvegarder maintenant
+          {tx('Sauvegarder maintenant', 'Back up now')}
         </button>
       </div>
       {message && (
@@ -73,7 +77,7 @@ export const BackupsPanel: React.FC = () => {
         </p>
       )}
       {backups.length === 0 ? (
-        <p className="text-xs text-[var(--text-muted)]">Aucune sauvegarde pour l’instant.</p>
+        <p className="text-xs text-[var(--text-muted)]">{tx('Aucune sauvegarde pour l’instant.', 'No backups yet.')}</p>
       ) : (
         <ul className="space-y-1.5 max-h-64 overflow-y-auto">
           {backups.map((b) => (
@@ -83,7 +87,7 @@ export const BackupsPanel: React.FC = () => {
             >
               <div className="min-w-0">
                 <div className="text-xs text-[var(--text-primary)]">
-                  {new Date(b.createdAt).toLocaleString()} · {label(b.reason)}
+                  {new Date(b.createdAt).toLocaleString(tx('fr-FR', 'en-US'))} · {label(b.reason)}
                 </div>
                 <div className="text-[10px] text-[var(--text-muted)]">{(b.size / 1024 / 1024).toFixed(2)} Mo</div>
               </div>
@@ -91,17 +95,23 @@ export const BackupsPanel: React.FC = () => {
                 onClick={() =>
                   run(async () => {
                     const ok = window.confirm(
-                      `Restaurer la sauvegarde du ${new Date(b.createdAt).toLocaleString()} ?\n\nLes données actuelles seront conservées dans une sauvegarde « Avant restauration ». OpenLab va redémarrer.`
+                      tx(
+                        `Restaurer la sauvegarde du ${new Date(b.createdAt).toLocaleString(tx('fr-FR', 'en-US'))} ?\n\nLes données actuelles seront conservées dans une sauvegarde « Avant restauration ». OpenLab va redémarrer.`,
+                        `Restore the backup from ${new Date(b.createdAt).toLocaleString(tx('fr-FR', 'en-US'))}?\n\nThe current data will be kept in a “Before restore” backup. OpenLab will restart.`
+                      )
                     );
                     if (!ok) return;
                     await api.restoreBackup(b.name);
                     if (bridge?.relaunch) bridge.relaunch();
-                    else setMessage('Restauration programmée : redémarrez OpenLab pour l’appliquer.');
+                    else setMessage(tx('Restauration programmée : redémarrez OpenLab pour l’appliquer.', 'Restore scheduled: restart OpenLab to apply it.'));
                   })
                 }
                 disabled={busy}
                 className="flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] shrink-0"
-                aria-label={`Restaurer la sauvegarde du ${new Date(b.createdAt).toLocaleString()}`}
+                aria-label={tx(
+                  `Restaurer la sauvegarde du ${new Date(b.createdAt).toLocaleString(tx('fr-FR', 'en-US'))}`,
+                  `Restore the backup from ${new Date(b.createdAt).toLocaleString(tx('fr-FR', 'en-US'))}`
+                )}
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" /> Restaurer
               </button>

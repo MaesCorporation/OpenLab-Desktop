@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { SquareTerminal, ChevronDown, ChevronUp, Square, Trash2 } from 'lucide-react';
 import { api } from '../services/api';
 
+import { tx } from '../i18n';
 interface Line {
   kind: 'cmd' | 'out' | 'err' | 'info';
   text: string;
@@ -72,7 +73,7 @@ export const TerminalPanel: React.FC<{ folder: string }> = ({ folder }) => {
           else if (ev.type === 'out') push('out', ev.data);
           else if (ev.type === 'err') push('err', ev.data);
           else if (ev.type === 'cwd') setCwd(ev.cwd);
-          else if (ev.type === 'exit' && ev.code !== 0) push('info', `[code de sortie ${ev.code}]\n`);
+          else if (ev.type === 'exit' && ev.code !== 0) push('info', tx(`[code de sortie ${ev.code}]\n`, `[exit code ${ev.code}]\n`));
         },
         ctrl.signal
       );
@@ -102,11 +103,15 @@ export const TerminalPanel: React.FC<{ folder: string }> = ({ folder }) => {
             </span>
             <span className="flex-1" />
             {busy && (
-              <button onClick={stop} className="flex items-center gap-1 text-[var(--danger)] hover:underline" aria-label="Arrêter la commande">
-                <Square size={11} /> Arrêter
+              <button
+                onClick={stop}
+                className="flex items-center gap-1 text-[var(--danger)] hover:underline"
+                aria-label={tx('Arrêter la commande', 'Stop the command')}
+              >
+                <Square size={11} /> {tx('Arrêter', 'Stop')}
               </button>
             )}
-            <button onClick={() => setLines([])} aria-label="Effacer le terminal" className="p-1 hover:text-[var(--text-primary)]">
+            <button onClick={() => setLines([])} aria-label={tx('Effacer le terminal', 'Clear the terminal')} className="p-1 hover:text-[var(--text-primary)]">
               <Trash2 size={12} />
             </button>
           </>
@@ -115,7 +120,9 @@ export const TerminalPanel: React.FC<{ folder: string }> = ({ folder }) => {
       {open && (
         <div className="h-64 flex flex-col">
           {!folder ? (
-            <p className="px-3 py-4 text-xs text-[var(--text-muted)]">Choisissez d’abord un dossier de travail dans le panneau Code.</p>
+            <p className="px-3 py-4 text-xs text-[var(--text-muted)]">
+              {tx('Choisissez d’abord un dossier de travail dans le panneau Code.', 'First choose a working folder in the Code panel.')}
+            </p>
           ) : (
             <>
               <div
@@ -126,7 +133,10 @@ export const TerminalPanel: React.FC<{ folder: string }> = ({ folder }) => {
               >
                 {lines.length === 0 && (
                   <p className="text-[var(--text-muted)]">
-                    Les commandes s’exécutent dans le dossier de travail, sur votre ordinateur. Le modèle n’a pas accès à ce terminal.
+                    {tx(
+                      'Les commandes s’exécutent dans le dossier de travail, sur votre ordinateur. Le modèle n’a pas accès à ce terminal.',
+                      'Commands run in the working folder, on your computer. The model has no access to this terminal.'
+                    )}
                   </p>
                 )}
                 {lines.map((l, i) => (
@@ -174,8 +184,12 @@ export const TerminalPanel: React.FC<{ folder: string }> = ({ folder }) => {
                     }
                   }}
                   readOnly={busy}
-                  placeholder={busy ? 'Commande en cours… (Ctrl+C pour arrêter)' : 'Tapez une commande puis Entrée'}
-                  aria-label="Commande du terminal"
+                  placeholder={
+                    busy
+                      ? tx('Commande en cours… (Ctrl+C pour arrêter)', 'Command running… (Ctrl+C to stop)')
+                      : tx('Tapez une commande puis Entrée', 'Type a command, then Enter')
+                  }
+                  aria-label={tx('Commande du terminal', 'Terminal command')}
                   spellCheck={false}
                   className="flex-1 bg-transparent font-mono-code text-[11px] text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none"
                 />

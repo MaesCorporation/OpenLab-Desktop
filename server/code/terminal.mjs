@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { tr } from '../i18n.mjs';
 
 const MAX_OUTPUT = 2_000_000; // bytes streamed per command, then truncated
 const MAX_RUNNING = 4;
@@ -31,7 +32,7 @@ export class TerminalSessions {
    */
   run(workspace, command, emit) {
     const cmd = String(command || '').trim();
-    if (!workspace) throw Object.assign(new Error('Choisissez d’abord un dossier de travail.'), { status: 400 });
+    if (!workspace) throw Object.assign(new Error(tr('Choisissez d’abord un dossier de travail.', 'Choose a working folder first.')), { status: 400 });
     if (!cmd) throw Object.assign(new Error('Commande vide.'), { status: 400 });
     if (cmd.length > 4000) throw Object.assign(new Error('Commande trop longue.'), { status: 400 });
     const cwd = this.folder(workspace);
@@ -51,7 +52,8 @@ export class TerminalSessions {
       return { id: null, done: Promise.resolve() };
     }
 
-    if (this.running.size >= MAX_RUNNING) throw Object.assign(new Error('Trop de commandes en cours : arrêtez-en une.'), { status: 429 });
+    if (this.running.size >= MAX_RUNNING)
+      throw Object.assign(new Error(tr('Trop de commandes en cours : arrêtez-en une.', 'Too many commands running: stop one.')), { status: 429 });
     const id = crypto.randomUUID();
     const proc = spawn(cmd, { cwd, shell: true, windowsHide: true, env: { ...process.env, FORCE_COLOR: '0' } });
     this.running.set(id, proc);

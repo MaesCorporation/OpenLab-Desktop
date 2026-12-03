@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { writeFileAtomic } from '../storage/backups.mjs';
+import { tr } from '../i18n.mjs';
 
 /** True if `cmd` is an existing path or is found in PATH (with PATHEXT on Windows). */
 export function commandExists(cmd, env = process.env) {
@@ -217,7 +218,7 @@ export class MCPManager {
       }
     }
     for (const [, p] of rt.pending) {
-      p.reject(new Error('Serveur MCP arrêté'));
+      p.reject(new Error(tr('Serveur MCP arrêté', 'MCP server stopped')));
     }
     rt.status = 'stopped';
     this.processes.delete(id);

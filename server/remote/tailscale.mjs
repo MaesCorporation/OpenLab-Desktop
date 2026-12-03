@@ -16,6 +16,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 
+import { tr } from '../i18n.mjs';
 const CANDIDATES = [
   'tailscale',
   'C:\\Program Files\\Tailscale\\tailscale.exe',
@@ -106,16 +107,20 @@ export class Tailscale {
    * Returns { ok, url, target, error, enableUrl }.
    */
   async serve(port, ownTargets = []) {
-    if (!Number.isInteger(port) || port <= 0 || port > 65535) return { ok: false, error: 'Port invalide.' };
+    if (!Number.isInteger(port) || port <= 0 || port > 65535) return { ok: false, error: tr('Port invalide.', 'Invalid port.') };
     const st = await this.status();
-    if (!st.installed) return { ok: false, error: 'Tailscale n’est pas installé sur cet ordinateur.' };
-    if (!st.host) return { ok: false, error: st.error || 'Nom Tailscale introuvable (MagicDNS désactivé ?).' };
+    if (!st.installed) return { ok: false, error: tr('Tailscale n’est pas installé sur cet ordinateur.', 'Tailscale is not installed on this computer.') };
+    if (!st.host)
+      return { ok: false, error: st.error || tr('Nom Tailscale introuvable (MagicDNS désactivé ?).', 'Tailscale name not found (MagicDNS turned off?).') };
     const target = `http://127.0.0.1:${port}`;
     const other = (await this.served443()).filter((t) => t !== target && !ownTargets.includes(t));
     if (other.length) {
       return {
         ok: false,
-        error: `Le port HTTPS 443 de Tailscale est déjà utilisé sur cet ordinateur (${other[0]}). OpenLab ne le remplace pas : libérez-le avec « tailscale serve --https=443 off ».`,
+        error: tr(
+          `Le port HTTPS 443 de Tailscale est déjà utilisé sur cet ordinateur (${other[0]}). OpenLab ne le remplace pas : libérez-le avec « tailscale serve --https=443 off ».`,
+          `Tailscale HTTPS port 443 is already used on this computer (${other[0]}). OpenLab does not replace it: free it with “tailscale serve --https=443 off”.`
+        ),
       };
     }
     const r = await this.run(await this._cli(), ['serve', '--bg', '--https=443', target], { timeoutMs: 30000 });

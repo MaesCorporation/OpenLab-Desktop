@@ -3,13 +3,14 @@ import { Layers, Code2, Eye, Search } from 'lucide-react';
 import type { Artifact } from '../types';
 import { ArtifactFrame } from './ArtifactFrame';
 
+import { tx } from '../i18n';
 interface ArtifactsViewProps {
   artifacts: Artifact[];
   onOpenArtifact: (art: Artifact) => void;
 }
 
 const TYPES = [
-  { id: 'all', label: 'Tous' },
+  { id: 'all', get label() { return tx('Tous', 'All'); } },
   { id: 'html', label: 'HTML' },
   { id: 'react', label: 'React' },
   { id: 'svg', label: 'SVG' },
@@ -31,9 +32,9 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, onOpenA
     <div className="flex-1 overflow-y-auto p-6 sm:p-10">
       <div className="max-w-5xl mx-auto space-y-6">
         <div>
-          <h1 className="font-editorial text-3xl text-[var(--text-primary)]">Artéfacts générés</h1>
+          <h1 className="font-editorial text-3xl text-[var(--text-primary)]">{tx('Artéfacts générés', 'Generated artifacts')}</h1>
           <p className="text-sm text-[var(--text-secondary)] mt-1">
-            Tous vos composants React, pages HTML, SVG et diagrammes Mermaid indexés localement.
+            {tx('Tous vos composants React, pages HTML, SVG et diagrammes Mermaid indexés localement.', 'All your React components, HTML pages, SVGs and Mermaid diagrams, indexed locally.')}
           </p>
         </div>
 
@@ -43,12 +44,12 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, onOpenA
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Rechercher dans les titres et le code…"
-              aria-label="Rechercher un artéfact"
+              placeholder={tx('Rechercher dans les titres et le code…', 'Search titles and code…')}
+              aria-label={tx('Rechercher un artéfact', 'Search artifacts')}
               className="w-full pl-8 pr-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)]"
             />
           </div>
-          <div className="flex gap-1" role="group" aria-label="Filtrer par type">
+          <div className="flex gap-1" role="group" aria-label={tx('Filtrer par type', 'Filter by type')}>
             {TYPES.map((t) => (
               <button
                 key={t.id}
@@ -65,9 +66,9 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, onOpenA
         {shown.length === 0 ? (
           <div className="p-12 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-center">
             <Layers className="w-10 h-10 text-[var(--accent)] mx-auto mb-3 opacity-80" />
-            <p className="text-sm text-[var(--text-primary)]">{artifacts.length === 0 ? 'Aucun artéfact généré pour le moment.' : 'Aucun artéfact ne correspond.'}</p>
+            <p className="text-sm text-[var(--text-primary)]">{artifacts.length === 0 ? tx('Aucun artéfact généré pour le moment.', 'No artifacts yet.') : tx('Aucun artéfact ne correspond.', 'No matching artifact.')}</p>
             <p className="text-xs text-[var(--text-muted)] mt-1">
-              Demandez à l’assistant de créer un composant React, un diagramme Mermaid ou une page HTML.
+              {tx('Demandez à l’assistant de créer un composant React, un diagramme Mermaid ou une page HTML.', 'Ask the assistant for a React component, a Mermaid diagram or an HTML page.')}
             </p>
           </div>
         ) : (
@@ -95,11 +96,11 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, onOpenA
                 <div>
                   <h3 className="text-sm font-medium text-[var(--text-primary)] truncate">{art.title}</h3>
                   <p className="text-[11px] text-[var(--text-muted)] mt-1">
-                    Mis à jour le {new Date(art.updated_at).toLocaleDateString('fr-FR')}
+                    {tx('Mis à jour le', 'Updated')} {new Date(art.updated_at).toLocaleDateString(tx('fr-FR', 'en-US'))}
                   </p>
                 </div>
                 <div className="flex items-center gap-1 text-xs text-[var(--accent)]">
-                  <Eye className="w-3.5 h-3.5" /> Ouvrir l’aperçu
+                  <Eye className="w-3.5 h-3.5" /> {tx('Ouvrir l’aperçu', 'Open preview')}
                 </div>
               </div>
             ))}

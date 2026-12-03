@@ -5,13 +5,9 @@ import { appStore, useAppStore } from '../store/appStore';
 import { api } from '../services/api';
 import { formatMoney, formatTokens } from '../lib/format';
 
-const PERIODS: Array<{ id: UsageStats['period']; label: string }> = [
-  { id: 'day', label: 'Jour' },
-  { id: '7d', label: '7 j' },
-  { id: '30d', label: '30 j' },
-  { id: 'month', label: 'Mois' },
-  { id: 'all', label: 'Tout' },
-];
+import { tx, txMap } from '../i18n';
+const PERIOD_LABEL = txMap({ day: ['Jour', 'Day'], '7d': ['7 j', '7 d'], '30d': ['30 j', '30 d'], month: ['Mois', 'Month'], all: ['Tout', 'All'] });
+const PERIODS: Array<{ id: UsageStats['period'] }> = [{ id: 'day' }, { id: '7d' }, { id: '30d' }, { id: 'month' }, { id: 'all' }];
 
 /** 14-day sparkline of tokens (local + API). */
 const Sparkline: React.FC<{ days: UsageStats['byDay'] }> = ({ days }) => {
@@ -21,7 +17,7 @@ const Sparkline: React.FC<{ days: UsageStats['byDay'] }> = ({ days }) => {
   const max = Math.max(1, ...vals);
   const pts = vals.map((v, i) => `${(i / Math.max(1, vals.length - 1)) * w},${h - (v / max) * (h - 2) - 1}`).join(' ');
   return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-label="Tokens des 14 derniers jours" role="img">
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-label={tx('Tokens des 14 derniers jours', 'Tokens over the last 14 days')} role="img">
       <polyline points={pts} fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
     </svg>
   );
@@ -85,16 +81,16 @@ export const UsageWidget: React.FC<{ onOpenSettings: () => void; onUpdateDisplay
           >
             <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
               <span>
-                Aujourd’hui <strong className="text-[var(--text-primary)]">{formatMoney(t.cost_usd, display, { estimated: est })}</strong>
+                {tx('Aujourd’hui', 'Today')} <strong className="text-[var(--text-primary)]">{formatMoney(t.cost_usd, display, { estimated: est })}</strong>
               </span>
               <span>
-                Mois <strong className="text-[var(--text-primary)]">{formatMoney(m.cost_usd, display, { estimated: est })}</strong>
+                {tx('Mois', 'Month')} <strong className="text-[var(--text-primary)]">{formatMoney(m.cost_usd, display, { estimated: est })}</strong>
               </span>
             </div>
             {!display.widgetCollapsed && (
               <div className="mt-1.5 flex items-center gap-2">
                 <div className="flex-1 min-w-0">
-                  <div className="text-[10px] text-[var(--text-muted)]">{formatTokens(tokensToday)} tokens aujourd’hui</div>
+                  <div className="text-[10px] text-[var(--text-muted)]">{tx(`${formatTokens(tokensToday)} tokens aujourd’hui`, `${formatTokens(tokensToday)} tokens today`)}</div>
                   <div className="mt-0.5 h-1.5 rounded-full overflow-hidden bg-[var(--bg-main)] flex" title={`Local ${Math.round(localShare * 100)} % · API ${Math.round((1 - localShare) * 100)} %`}>
                     <span className="h-full bg-emerald-400" style={{ width: `${localShare * 100}%` }} />
                     <span className="h-full bg-sky-400" style={{ width: `${tokensToday ? (1 - localShare) * 100 : 0}%` }} />
@@ -106,7 +102,7 @@ export const UsageWidget: React.FC<{ onOpenSettings: () => void; onUpdateDisplay
           </button>
           <button
             onClick={() => onUpdateDisplay({ widgetCollapsed: !display.widgetCollapsed })}
-            aria-label={display.widgetCollapsed ? 'Déplier le widget de consommation' : 'Replier le widget de consommation'}
+            aria-label={display.widgetCollapsed ? tx('Déplier le widget de consommation', 'Expand the usage widget') : tx('Replier le widget de consommation', 'Collapse the usage widget')}
             className="p-1.5 mr-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)]"
           >
             {display.widgetCollapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
@@ -117,16 +113,16 @@ export const UsageWidget: React.FC<{ onOpenSettings: () => void; onUpdateDisplay
       {open && (
         <div
           role="dialog"
-          aria-label="Détail de la consommation"
+          aria-label={tx('Détail de la consommation', 'Usage details')}
           className="absolute bottom-full left-2.5 mb-2 w-[360px] max-h-[70vh] overflow-y-auto p-3 rounded-2xl bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] shadow-2xl z-50 space-y-3"
         >
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-medium text-[var(--text-primary)]">Consommation</h3>
-            <button onClick={() => setOpen(false)} aria-label="Fermer" className="p-1 rounded hover:bg-[var(--bg-surface)]">
+            <h3 className="text-sm font-medium text-[var(--text-primary)]">{tx('Consommation', 'Usage')}</h3>
+            <button onClick={() => setOpen(false)} aria-label={tx('Fermer', 'Close')} className="p-1 rounded hover:bg-[var(--bg-surface)]">
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
-          <div className="flex gap-1" role="tablist" aria-label="Période">
+          <div className="flex gap-1" role="tablist" aria-label={tx('Période', 'Period')}>
             {PERIODS.map((p) => (
               <button
                 key={p.id}
@@ -135,7 +131,7 @@ export const UsageWidget: React.FC<{ onOpenSettings: () => void; onUpdateDisplay
                 onClick={() => setPeriod(p.id)}
                 className={`px-2 py-0.5 rounded text-[11px] ${period === p.id ? 'bg-[var(--accent)] text-[var(--accent-fg)]' : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'}`}
               >
-                {p.label}
+                {PERIOD_LABEL[p.id]}
               </button>
             ))}
           </div>
@@ -143,9 +139,9 @@ export const UsageWidget: React.FC<{ onOpenSettings: () => void; onUpdateDisplay
             <>
               <div className="grid grid-cols-2 gap-2 text-[11px]">
                 <div className="p-2 rounded-lg bg-[var(--bg-surface)]">
-                  <div className="text-[var(--text-muted)]">Coût</div>
+                  <div className="text-[var(--text-muted)]">{tx('Coût', 'Cost')}</div>
                   <div className="text-sm text-[var(--text-primary)]">{formatMoney(detail.summary.cost_usd, display, { estimated: detail.summary.estimated > 0 })}</div>
-                  {detail.summary.unknown_cost > 0 && <div className="text-[var(--warning)]">+ {detail.summary.unknown_cost} sans prix connu</div>}
+                  {detail.summary.unknown_cost > 0 && <div className="text-[var(--warning)]">+ {detail.summary.unknown_cost} {tx('sans prix connu', 'with no known price')}</div>}
                 </div>
                 <div className="p-2 rounded-lg bg-[var(--bg-surface)]">
                   <div className="text-[var(--text-muted)]">Tokens</div>
@@ -155,7 +151,7 @@ export const UsageWidget: React.FC<{ onOpenSettings: () => void; onUpdateDisplay
                   </div>
                 </div>
               </div>
-              <div className="flex gap-1 text-[11px]" role="tablist" aria-label="Répartition">
+              <div className="flex gap-1 text-[11px]" role="tablist" aria-label={tx('Répartition', 'Breakdown')}>
                 {(['model', 'provider'] as const).map((k) => (
                   <button
                     key={k}
@@ -164,18 +160,18 @@ export const UsageWidget: React.FC<{ onOpenSettings: () => void; onUpdateDisplay
                     onClick={() => setTab(k)}
                     className={`px-2 py-0.5 rounded ${tab === k ? 'bg-[var(--bg-surface)] text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}`}
                   >
-                    {k === 'model' ? 'Par modèle' : 'Par fournisseur'}
+                    {k === 'model' ? tx('Par modèle', 'By model') : tx('Par fournisseur', 'By provider')}
                   </button>
                 ))}
               </div>
               <table className="w-full text-[10px] text-[var(--text-secondary)]">
                 <thead>
                   <tr className="text-[var(--text-muted)] text-left">
-                    <th className="font-normal py-1">{tab === 'model' ? 'Modèle' : 'Fournisseur'}</th>
-                    <th className="font-normal text-right">Entrée</th>
-                    <th className="font-normal text-right">Sortie</th>
+                    <th className="font-normal py-1">{tab === 'model' ? tx('Modèle', 'Model') : tx('Fournisseur', 'Provider')}</th>
+                    <th className="font-normal text-right">{tx('Entrée', 'Input')}</th>
+                    <th className="font-normal text-right">{tx('Sortie', 'Output')}</th>
                     <th className="font-normal text-right">Cache</th>
-                    <th className="font-normal text-right">Coût</th>
+                    <th className="font-normal text-right">{tx('Coût', 'Cost')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -197,7 +193,7 @@ export const UsageWidget: React.FC<{ onOpenSettings: () => void; onUpdateDisplay
             </>
           )}
           <button onClick={onOpenSettings} className="text-[11px] text-[var(--accent)] hover:underline">
-            Paramètres › Utilisation
+            {tx('Paramètres › Utilisation', 'Settings › Usage')}
           </button>
         </div>
       )}

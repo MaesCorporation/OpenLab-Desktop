@@ -5,6 +5,7 @@
 
 import dns from 'node:dns/promises';
 import net from 'node:net';
+import { tr } from '../i18n.mjs';
 
 function ipv4ToInt(ip) {
   return ip.split('.').reduce((acc, o) => (acc << 8) + Number(o), 0) >>> 0;
@@ -45,9 +46,9 @@ export async function assertPublicUrl(rawUrl, { allowPrivate = false } = {}) {
   try {
     u = new URL(rawUrl);
   } catch {
-    throw new Error('URL invalide.');
+    throw new Error(tr('URL invalide.', 'Invalid URL.'));
   }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('Seuls les schémas http et https sont autorisés.');
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error(tr('Seuls les schémas http et https sont autorisés.', 'Only the http and https schemes are allowed.'));
   if (allowPrivate) return u;
   const host = u.hostname.replace(/^\[|\]$/g, '');
   const addrs = net.isIP(host) ? [{ address: host }] : await dns.lookup(host, { all: true });
@@ -71,7 +72,7 @@ export function guardedLookup(hostname, options, callback) {
     .lookup(hostname, { all: true, family: opts.family || 0 })
     .then((addrs) => {
       if (addrs.length === 0 || addrs.some((a) => isPrivateAddress(a.address))) {
-        const err = new Error(`Accès refusé : ${hostname} pointe vers la machine locale ou le réseau privé.`);
+        const err = new Error(tr(`Accès refusé : ${hostname} pointe vers la machine locale ou le réseau privé.`, `Access denied: ${hostname} points to this machine or the private network.`));
         err.code = 'EPRIVATE';
         return cb(err);
       }
@@ -111,7 +112,7 @@ export async function guardedRequest(rawUrl, { method = 'GET', headers = {}, bod
         res.on('error', reject);
       }
     );
-    req.on('timeout', () => req.destroy(new Error('Délai dépassé.')));
+    req.on('timeout', () => req.destroy(new Error(tr('Délai dépassé.', 'Timed out.'))));
     req.on('error', reject);
     if (body) req.write(body);
     req.end();

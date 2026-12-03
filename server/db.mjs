@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { SecretBox, maskSecret, OS_PREFIX, VAULT_PREFIX } from './security/secretbox.mjs';
 import { APP, env } from './config.mjs';
 import { createBackup, dailyBackupDue, prepareDatabaseFile, rotateBackups } from './storage/backups.mjs';
+import { tr } from './i18n.mjs';
 
 /** Standalone/dev default. The desktop app always passes its own folder (userData/openlab). */
 const DEFAULT_DATA_DIR = env('DATA_DIR') || path.join(os.homedir(), `.${APP.id}-dev`);
@@ -263,7 +264,14 @@ export class LocalDB {
     if (!hasTables || current >= target) return;
     const file = createBackup(this.db, this.dataDir, `pre-v${target}`);
     rotateBackups(this.dataDir);
-    this.notices.push({ id: 'pre-migration-backup', level: 'info', message: `Sauvegarde créée avant la mise à jour de la base : ${path.basename(file)}.` });
+    const name = path.basename(file);
+    this.notices.push({
+      id: 'pre-migration-backup',
+      level: 'info',
+      get message() {
+        return tr(`Sauvegarde créée avant la mise à jour de la base : ${name}.`, `Backup created before the database update: ${name}.`);
+      },
+    });
   }
 
   runMigrations() {
@@ -281,7 +289,7 @@ export class LocalDB {
         } catch {
           // already rolled back by SQLite
         }
-        throw new Error(`Migration ${m.version} (${m.name}) échouée : ${err.message}`);
+        throw new Error(tr(`Migration ${m.version} (${m.name}) échouée : ${err.message}`, `Migration ${m.version} (${m.name}) failed: ${err.message}`));
       }
     }
   }
@@ -801,7 +809,7 @@ export class LocalDB {
   _writeKey(plain) {
     if (!plain) return '';
     if (this.hasLocalAccount()) {
-      if (!this.vaultBox) throw Object.assign(new Error('OpenLab est verrouillé.'), { status: 423 });
+      if (!this.vaultBox) throw Object.assign(new Error(tr('OpenLab est verrouillé.', 'OpenLab is locked.')), { status: 423 });
       return this.vaultBox.encrypt(plain);
     }
     return this.secretBox.encrypt(plain);

@@ -4,6 +4,7 @@ import type { Artifact } from '../types';
 import { ArtifactFrame } from './ArtifactFrame';
 import { DesignWorkspace } from './DesignWorkspace';
 
+import { tx } from '../i18n';
 interface DesignViewProps {
   artifacts: Artifact[];
   onUsePrompt: (prompt: string) => void;
@@ -12,19 +13,37 @@ interface DesignViewProps {
 
 const TEMPLATES = [
   {
-    title: 'Dashboard Analytics SaaS',
-    desc: 'Interface sombre moderne avec graphiques KPI, filtres et tableau interactif React + Tailwind.',
-    prompt: 'Génère un artéfact React + Tailwind (bloc ```tsx title="Dashboard Analytics") complet avec des graphiques KPI, filtres par période et tableau de métriques.',
+    get title() {
+      return tx('Dashboard Analytics SaaS', 'SaaS analytics dashboard');
+    },
+    get desc() {
+      return tx('Interface sombre moderne avec graphiques KPI, filtres et tableau interactif React + Tailwind.', 'Modern dark interface with KPI charts, filters and an interactive table in React + Tailwind.');
+    },
+    get prompt() {
+      return tx('Génère un artéfact React + Tailwind (bloc ```tsx title="Dashboard Analytics") complet avec des graphiques KPI, filtres par période et tableau de métriques.', 'Generate a complete React + Tailwind artifact (```tsx title="Analytics Dashboard" block) with KPI charts, period filters and a metrics table.');
+    },
   },
   {
-    title: 'Diagramme Architecture Microservices',
-    desc: 'Schéma Mermaid complet d’une architecture distribuée avec API Gateway, Bus d’événements et SQLite/Redis.',
-    prompt: 'Génère un diagramme Mermaid (bloc ```mermaid title="Architecture Système") détaillant une architecture complète API Gateway + Workers + Cache.',
+    get title() {
+      return tx('Diagramme Architecture Microservices', 'Microservices architecture diagram');
+    },
+    get desc() {
+      return tx('Schéma Mermaid complet d’une architecture distribuée avec API Gateway, Bus d’événements et SQLite/Redis.', 'Complete Mermaid diagram of a distributed architecture with an API gateway, event bus and SQLite/Redis.');
+    },
+    get prompt() {
+      return tx('Génère un diagramme Mermaid (bloc ```mermaid title="Architecture Système") détaillant une architecture complète API Gateway + Workers + Cache.', 'Generate a Mermaid diagram (```mermaid title="System Architecture" block) detailing a complete API Gateway + Workers + Cache architecture.');
+    },
   },
   {
-    title: 'Landing Page Éditoriale Minimaliste',
-    desc: 'Page HTML/Tailwind sobre, typographie soignée, une seule couleur d’accent.',
-    prompt: 'Génère une landing page HTML + Tailwind complète (bloc ```html title="Landing Éditoriale") au design sombre élégant avec une seule couleur d’accent.',
+    get title() {
+      return tx('Landing Page Éditoriale Minimaliste', 'Minimal editorial landing page');
+    },
+    get desc() {
+      return tx('Page HTML/Tailwind sobre, typographie soignée, une seule couleur d’accent.', 'Clean HTML/Tailwind page, careful typography, a single accent color.');
+    },
+    get prompt() {
+      return tx('Génère une landing page HTML + Tailwind complète (bloc ```html title="Landing Éditoriale") au design sombre élégant avec une seule couleur d’accent.', 'Generate a complete HTML + Tailwind landing page (```html title="Editorial Landing" block) with an elegant dark design and a single accent color.');
+    },
   },
 ];
 
@@ -37,9 +56,9 @@ export const DesignView: React.FC<DesignViewProps> = ({ artifacts, onUsePrompt, 
     <div className="flex-1 overflow-y-auto p-6 sm:p-10">
       <div className="max-w-5xl mx-auto space-y-6">
         <div>
-          <h1 className="font-editorial text-3xl text-[var(--text-primary)]">Studio Design & UI</h1>
+          <h1 className="font-editorial text-3xl text-[var(--text-primary)]">{tx('Studio Design & UI', 'Design & UI studio')}</h1>
           <p className="text-sm text-[var(--text-secondary)] mt-1">
-            Lancez rapidement des prototypes interactifs rendus en direct dans le panneau d’Artéfacts.
+            {tx('Lancez rapidement des prototypes interactifs rendus en direct dans le panneau d’Artéfacts.', 'Quickly start interactive prototypes rendered live in the artifacts panel.')}
           </p>
         </div>
 
@@ -61,7 +80,7 @@ export const DesignView: React.FC<DesignViewProps> = ({ artifacts, onUsePrompt, 
                 className="flex items-center justify-between px-3 py-2 rounded-xl bg-[var(--bg-main)] hover:bg-[var(--bg-surface-hover)] text-xs font-medium text-[var(--text-primary)]"
               >
                 <span className="flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" /> Générer
+                  <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" /> {tx('Générer', 'Generate')}
                 </span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
@@ -71,10 +90,15 @@ export const DesignView: React.FC<DesignViewProps> = ({ artifacts, onUsePrompt, 
 
         <section aria-labelledby="designs-title" className="pt-2">
           <h2 id="designs-title" className="text-sm font-semibold text-[var(--text-primary)] mb-3">
-            Vos designs
+            {tx('Vos designs', 'Your designs')}
           </h2>
           {designs.length === 0 ? (
-            <p className="text-xs text-[var(--text-muted)]">Les artéfacts HTML et React générés apparaîtront ici pour être revus en cadre Bureau, Tablette ou Mobile.</p>
+            <p className="text-xs text-[var(--text-muted)]">
+              {tx(
+                'Les artéfacts HTML et React générés apparaîtront ici pour être revus en cadre Bureau, Tablette ou Mobile.',
+                'Generated HTML and React artifacts will show up here, to review in a desktop, tablet or mobile frame.'
+              )}
+            </p>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {designs.map((a) => (

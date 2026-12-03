@@ -136,6 +136,19 @@ describe('scheduler', () => {
     expect(parseNaturalSchedule(fr).cron).toBe(cron);
   });
 
+  it.each([
+    ['every day at 9am', '0 9 * * *'],
+    ['every monday at 8:30', '30 8 * * 1'],
+    ['weekdays at 6 pm', '0 18 * * 1-5'],
+    ['every 15 minutes', '*/15 * * * *'],
+    ['hourly', '0 * * * *'],
+    ['the 1st of every month at 10am', '0 10 1 * *'],
+    ['every tuesday and thursday at 7am', '0 7 * * 2,4'],
+    ['every evening', '0 19 * * *'],
+  ])('English « %s » → %s', (en, cron) => {
+    expect(parseNaturalSchedule(en).cron).toBe(cron);
+  });
+
   it('does not guess what it does not understand', () => {
     expect(parseNaturalSchedule('quand il pleut')).toBeNull();
   });

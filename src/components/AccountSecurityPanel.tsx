@@ -3,6 +3,7 @@ import { Lock, ShieldCheck, ShieldOff, KeyRound } from 'lucide-react';
 import { api, type AccountStatus } from '../services/api';
 import { AccountSetupForm, RecoveryCodeNotice } from './AccountGate';
 
+import { tx } from '../i18n';
 const input =
   'w-full px-3 py-1.5 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]';
 const btn = 'px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]';
@@ -56,12 +57,18 @@ export const AccountSecurityPanel: React.FC<{ onLocked: () => void }> = ({ onLoc
         <div>
           <h3 className="text-sm font-medium text-[var(--text-primary)] flex items-center gap-2">
             {status.enabled ? <ShieldCheck className="w-4 h-4 text-[var(--success)]" /> : <ShieldOff className="w-4 h-4 text-[var(--text-muted)]" />}
-            Verrouillage par mot de passe
+            {tx('Verrouillage par mot de passe', 'Password lock')}
           </h3>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
             {status.enabled
-              ? `Compte local « ${status.username} »${status.email ? ` (${status.email})` : ''}. Vos clés API sont chiffrées avec votre mot de passe. Les conversations restent lisibles sur ce disque.`
-              : 'OpenLab s’ouvre sans mot de passe. Créez un compte local pour le verrouiller et chiffrer vos clés API avec votre mot de passe.'}
+              ? tx(
+                  `Compte local « ${status.username} »${status.email ? ` (${status.email})` : ''}. Vos clés API sont chiffrées avec votre mot de passe. Les conversations restent lisibles sur ce disque.`,
+                  `Local account “${status.username}”${status.email ? ` (${status.email})` : ''}. Your API keys are encrypted with your password. Conversations stay readable on this disk.`
+                )
+              : tx(
+                  'OpenLab s’ouvre sans mot de passe. Créez un compte local pour le verrouiller et chiffrer vos clés API avec votre mot de passe.',
+                  'OpenLab opens without a password. Create a local account to lock it and encrypt your API keys with your password.'
+                )}
           </p>
         </div>
         {status.enabled && (
@@ -83,14 +90,14 @@ export const AccountSecurityPanel: React.FC<{ onLocked: () => void }> = ({ onLoc
           <AccountSetupForm onCreated={setRecoveryCode} />
         ) : (
           <button className={btn} onClick={() => setCreating(true)}>
-            Protéger par un mot de passe
+            {tx('Protéger par un mot de passe', 'Protect with a password')}
           </button>
         ))}
 
       {status.enabled && (
         <>
           <label className="flex items-center justify-between gap-3 text-xs text-[var(--text-secondary)]">
-            Verrouiller automatiquement après
+            {tx('Verrouiller automatiquement après', 'Lock automatically after')}
             <select
               value={status.autoLockMinutes}
               onChange={(e) =>
@@ -103,22 +110,22 @@ export const AccountSecurityPanel: React.FC<{ onLocked: () => void }> = ({ onLoc
             >
               {[5, 15, 30, 60, 240].map((m) => (
                 <option key={m} value={m}>
-                  {m < 60 ? `${m} min` : `${m / 60} h`} d’inactivité
+                  {m < 60 ? `${m} min` : `${m / 60} h`} {tx('d’inactivité', 'of inactivity')}
                 </option>
               ))}
-              <option value={0}>Jamais</option>
+              <option value={0}>{tx('Jamais', 'Never')}</option>
             </select>
           </label>
 
           <div className="flex flex-wrap gap-2">
             <button className={btn} onClick={() => setForm(form === 'password' ? 'none' : 'password')}>
-              Changer le mot de passe
+              {tx('Changer le mot de passe', 'Change the password')}
             </button>
             <button className={`${btn} flex items-center gap-1`} onClick={() => setForm(form === 'code' ? 'none' : 'code')}>
-              <KeyRound className="w-3.5 h-3.5" /> Nouveau code de secours
+              <KeyRound className="w-3.5 h-3.5" /> {tx('Nouveau code de secours', 'New recovery code')}
             </button>
             <button className={`${btn} text-[var(--danger)]`} onClick={() => setForm(form === 'disable' ? 'none' : 'disable')}>
-              Désactiver le verrouillage
+              {tx('Désactiver le verrouillage', 'Turn off the lock')}
             </button>
           </div>
 
@@ -130,12 +137,12 @@ export const AccountSecurityPanel: React.FC<{ onLocked: () => void }> = ({ onLoc
                 run(async () => {
                   if (form === 'password') {
                     await api.changePassword(current, next);
-                    setMessage('Mot de passe modifié.');
+                    setMessage(tx('Mot de passe modifié.', 'Password changed.'));
                   } else if (form === 'code') {
                     setRecoveryCode((await api.newRecoveryCode(current)).recoveryCode);
                   } else {
                     await api.disableAccount(current);
-                    setMessage('Verrouillage désactivé. Vos clés API sont de nouveau protégées par le système.');
+                    setMessage(tx('Verrouillage désactivé. Vos clés API sont de nouveau protégées par le système.', 'Lock turned off. Your API keys are protected by the system again.'));
                     refresh();
                   }
                   setCurrent('');
@@ -147,8 +154,8 @@ export const AccountSecurityPanel: React.FC<{ onLocked: () => void }> = ({ onLoc
               <input
                 type="password"
                 className={input}
-                placeholder="Mot de passe actuel"
-                aria-label="Mot de passe actuel"
+                placeholder={tx('Mot de passe actuel', 'Current password')}
+                aria-label={tx('Mot de passe actuel', 'Current password')}
                 value={current}
                 onChange={(e) => setCurrent(e.target.value)}
                 autoComplete="current-password"
@@ -158,8 +165,8 @@ export const AccountSecurityPanel: React.FC<{ onLocked: () => void }> = ({ onLoc
                 <input
                   type="password"
                   className={input}
-                  placeholder="Nouveau mot de passe"
-                  aria-label="Nouveau mot de passe"
+                  placeholder={tx('Nouveau mot de passe', 'New password')}
+                  aria-label={tx('Nouveau mot de passe', 'New password')}
                   value={next}
                   onChange={(e) => setNext(e.target.value)}
                   autoComplete="new-password"
@@ -167,7 +174,7 @@ export const AccountSecurityPanel: React.FC<{ onLocked: () => void }> = ({ onLoc
                 />
               )}
               <button type="submit" className={btn}>
-                Valider
+                {tx('Valider', 'Confirm')}
               </button>
             </form>
           )}

@@ -3,6 +3,7 @@ import { Cpu, Cloud, RefreshCw, Check, ExternalLink } from 'lucide-react';
 import { api } from '../services/api';
 import type { ProviderConfig } from '../types';
 
+import { tx } from '../i18n';
 interface Detected {
   id: string;
   name: string;
@@ -97,20 +98,23 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, onDone }) => {
       <div className="w-full max-w-lg rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-2xl p-6 space-y-4">
         <div>
           <h2 id="ob-title" className="text-lg font-semibold text-[var(--text-primary)]">
-            Choisissons un modèle
+            {tx('Choisissons un modèle', 'Let’s pick a model')}
           </h2>
           <p className="text-sm text-[var(--text-secondary)] mt-1">
-            OpenLab fonctionne avec un modèle sur votre ordinateur (rien ne sort de la machine) ou avec un service en ligne, avec votre propre clé.
+            {tx(
+              'OpenLab fonctionne avec un modèle sur votre ordinateur (rien ne sort de la machine) ou avec un service en ligne, avec votre propre clé.',
+              'OpenLab works with a model on your computer (nothing leaves the machine) or with an online service, using your own key.'
+            )}
           </p>
         </div>
 
         <div role="tablist" className="flex gap-1 p-1 rounded-lg bg-[var(--bg-surface)]">
           {(
             [
-              ['local', 'Sur cet ordinateur', Cpu],
-              ['cloud', 'En ligne', Cloud],
+              ['local', Cpu],
+              ['cloud', Cloud],
             ] as const
-          ).map(([id, label, Icon]) => (
+          ).map(([id, Icon]) => (
             <button
               key={id}
               role="tab"
@@ -120,7 +124,7 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, onDone }) => {
                 tab === id ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)]'
               }`}
             >
-              <Icon size={14} /> {label}
+              <Icon size={14} /> {id === 'local' ? tx('Sur cet ordinateur', 'On this computer') : tx('En ligne', 'Online')}
             </button>
           ))}
         </div>
@@ -129,21 +133,21 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, onDone }) => {
           <div className="space-y-3">
             {detected === null ? (
               <p className="text-sm text-[var(--text-secondary)]" aria-busy="true">
-                Recherche des serveurs locaux (Ollama, LM Studio, llama.cpp)…
+                {tx('Recherche des serveurs locaux (Ollama, LM Studio, llama.cpp)…', 'Looking for local servers (Ollama, LM Studio, llama.cpp)…')}
               </p>
             ) : online.length === 0 ? (
               <div className="text-sm text-[var(--text-secondary)] space-y-2" data-testid="onboarding-none">
-                <p>Aucun serveur local ne répond pour l’instant.</p>
+                <p>{tx('Aucun serveur local ne répond pour l’instant.', 'No local server is answering yet.')}</p>
                 <p>
-                  Installez{' '}
+                  {tx('Installez', 'Install')}{' '}
                   <a href="https://ollama.com" target="_blank" rel="noreferrer" className="underline text-[var(--text-primary)]">
                     Ollama <ExternalLink size={11} className="inline" />
                   </a>{' '}
-                  ou{' '}
+                  {tx('ou', 'or')}{' '}
                   <a href="https://lmstudio.ai" target="_blank" rel="noreferrer" className="underline text-[var(--text-primary)]">
                     LM Studio <ExternalLink size={11} className="inline" />
                   </a>
-                  , téléchargez un modèle, puis cliquez sur « Rechercher à nouveau ».
+                  {tx(', téléchargez un modèle, puis cliquez sur « Rechercher à nouveau ».', ', download a model, then click “Search again”.')}
                 </p>
               </div>
             ) : (
@@ -155,9 +159,11 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, onDone }) => {
                       <span className="text-xs font-normal text-[var(--text-muted)]">{d.base_url}</span>
                     </div>
                     {d.models.length === 0 ? (
-                      <p className="text-xs text-[var(--text-secondary)] mt-1">Le serveur répond mais n’a aucun modèle chargé.</p>
+                      <p className="text-xs text-[var(--text-secondary)] mt-1">
+                        {tx('Le serveur répond mais n’a aucun modèle chargé.', 'The server answers but has no model loaded.')}
+                      </p>
                     ) : (
-                      <div className="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label={`Modèles de ${d.name}`}>
+                      <div className="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label={tx(`Modèles de ${d.name}`, `${d.name} models`)}>
                         {d.models.map((m) => {
                           const id = `${d.id}:${m}`;
                           return (
@@ -183,7 +189,7 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, onDone }) => {
               </ul>
             )}
             <button onClick={detect} className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-              <RefreshCw size={12} /> Rechercher à nouveau
+              <RefreshCw size={12} /> {tx('Rechercher à nouveau', 'Search again')}
             </button>
           </div>
         )}
@@ -191,13 +197,13 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, onDone }) => {
         {tab === 'cloud' && (
           <div className="space-y-3">
             <label className="block text-sm text-[var(--text-secondary)]">
-              Service
+              {tx('Service', 'Service')}
               <select
                 value={cloudId}
                 onChange={(e) => setCloudId(e.target.value)}
                 className="mt-1 w-full rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3 py-2 text-sm text-[var(--text-primary)]"
               >
-                <option value="">Choisir…</option>
+                <option value="">{tx('Choisir…', 'Choose…')}</option>
                 {cloud.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -206,7 +212,7 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, onDone }) => {
               </select>
             </label>
             <label className="block text-sm text-[var(--text-secondary)]">
-              Clé d’API
+              {tx('Clé d’API', 'API key')}
               <input
                 type="password"
                 autoComplete="off"
@@ -216,7 +222,10 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, onDone }) => {
               />
             </label>
             <p className="text-xs text-[var(--text-muted)]">
-              La clé reste sur cet ordinateur et n’est envoyée qu’à ce service. Les modèles apparaîtront ensuite dans le sélecteur.
+              {tx(
+                'La clé reste sur cet ordinateur et n’est envoyée qu’à ce service. Les modèles apparaîtront ensuite dans le sélecteur.',
+                'The key stays on this computer and is only sent to this service. Its models will then show up in the picker.'
+              )}
             </p>
           </div>
         )}
@@ -229,7 +238,7 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, onDone }) => {
 
         <div className="flex justify-between items-center pt-1">
           <button onClick={() => onDone(null)} className="text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)]" data-testid="onboarding-skip">
-            Plus tard
+            {tx('Plus tard', 'Later')}
           </button>
           {tab === 'local' ? (
             <button
@@ -237,7 +246,7 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, onDone }) => {
               onClick={useLocal}
               className="px-4 py-2 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] text-sm font-medium disabled:opacity-40"
             >
-              Utiliser ce modèle
+              {tx('Utiliser ce modèle', 'Use this model')}
             </button>
           ) : (
             <button
@@ -245,7 +254,7 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, onDone }) => {
               onClick={useCloud}
               className="px-4 py-2 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] text-sm font-medium disabled:opacity-40"
             >
-              Enregistrer la clé
+              {tx('Enregistrer la clé', 'Save the key')}
             </button>
           )}
         </div>

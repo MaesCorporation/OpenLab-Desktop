@@ -102,12 +102,12 @@ let updaterState = { status: 'idle', version: '', error: '' };
  */
 function setupAutoUpdates({ enabled, notify }) {
   if (!app.isPackaged) {
-    updaterState = { status: 'disabled', version: '', error: 'Mises à jour indisponibles en développement.' };
+    updaterState = { status: 'disabled', version: '', error: 'Mises à jour indisponibles en développement.', reason: 'dev' };
     return updaterState;
   }
   const ymlPath = path.join(process.resourcesPath, 'app-update.yml');
   if (!fs.existsSync(ymlPath)) {
-    updaterState = { status: 'unavailable', version: '', error: 'Cette version n’a pas de source de mises à jour configurée.' };
+    updaterState = { status: 'unavailable', version: '', error: 'Cette version n’a pas de source de mises à jour configurée.', reason: 'no-feed' };
     return updaterState;
   }
   if (!enabled) {

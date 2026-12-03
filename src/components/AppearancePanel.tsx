@@ -1,7 +1,7 @@
 import React from 'react';
 import { Moon, Sun, Monitor, Check } from 'lucide-react';
 import type { AppSettings } from '../types';
-import { LANGS, setLang, useT } from '../i18n';
+import { LANGS, setLang, useT, tx } from '../i18n';
 import { ACCENTS, resolveAppearance, type AccentName, type ThemeMode } from '../theme/theme';
 
 interface Props {
@@ -109,8 +109,12 @@ export const AppearancePanel: React.FC<Props> = ({ settings, onUpdateSetting }) 
       </section>
 
       <p className="text-xs text-[var(--text-muted)]">
-        Pour aller plus loin : un fichier <code className="font-mono-code">theme.json</code> ou <code className="font-mono-code">user.css</code> dans le dossier
-        de données d’OpenLab remplace n’importe quel jeton de couleur (voir docs/extensions.md).
+        {tx('Pour aller plus loin : un fichier ', 'Going further: a ')}
+        <code className="font-mono-code">theme.json</code> {tx('ou', 'or')} <code className="font-mono-code">user.css</code>{' '}
+        {tx(
+          'dans le dossier de données d’OpenLab remplace n’importe quel jeton de couleur (voir docs/extensions.md).',
+          'file in OpenLab’s data folder overrides any color token (see docs/extensions.md).'
+        )}
       </p>
     </div>
   );

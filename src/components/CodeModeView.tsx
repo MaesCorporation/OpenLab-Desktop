@@ -3,6 +3,7 @@ import { FolderOpen, FileCode, ChevronRight, ChevronDown, Check, X, GitCompare }
 import { api } from '../services/api';
 import type { CodeDiffProposal } from '../types';
 
+import { tx } from '../i18n';
 interface CodeModeViewProps {
   activeFolder: string;
   onChangeFolder: (folder: string) => void;
@@ -99,7 +100,7 @@ export const CodeModeView: React.FC<CodeModeViewProps> = ({
             className="flex items-center gap-1 px-2 py-1 rounded-md bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] text-[11px] text-[var(--text-primary)]"
           >
             <FolderOpen className="w-3 h-3 text-[var(--accent)]" />
-            <span>Ouvrir</span>
+            <span>{tx('Ouvrir', 'Open')}</span>
           </button>
         </div>
         <div className="flex gap-1">
@@ -107,7 +108,7 @@ export const CodeModeView: React.FC<CodeModeViewProps> = ({
             value={folderInput}
             onChange={(e) => setFolderInput(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && onChangeFolder(folderInput)}
-            placeholder="Chemin du dossier local..."
+            placeholder={tx('Chemin du dossier local…', 'Local folder path…')}
             className="flex-1 px-2 py-1 rounded-md bg-[var(--bg-elevated)] border border-[var(--bg-surface-hover)] text-[11px] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
           />
         </div>
@@ -118,7 +119,7 @@ export const CodeModeView: React.FC<CodeModeViewProps> = ({
         <div className="p-2.5 border-b border-[var(--bg-surface)] bg-[var(--bg-sidebar)] space-y-2 max-h-64 overflow-y-auto">
           <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--accent)]">
             <GitCompare className="w-3.5 h-3.5" />
-            <span>Modifications proposées</span>
+            <span>{tx('Modifications proposées', 'Proposed changes')}</span>
           </div>
           {pendingDiffs
             .filter((d) => d.status === 'pending')
@@ -149,7 +150,7 @@ export const CodeModeView: React.FC<CodeModeViewProps> = ({
       <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
         {tree.length === 0 ? (
           <div className="text-xs text-[var(--text-muted)] p-3 text-center">
-            Sélectionnez un dossier local pour explorer et éditer les fichiers avec OpenLab.
+            {tx('Sélectionnez un dossier local pour explorer et éditer les fichiers avec OpenLab.', 'Pick a local folder to browse and edit its files with OpenLab.')}
           </div>
         ) : (
           tree.map((node) => <TreeItem key={node.path} node={node} onSelectFile={handleOpenFile} />)

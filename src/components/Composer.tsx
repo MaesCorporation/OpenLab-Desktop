@@ -1,4 +1,4 @@
-import { useT } from '../i18n';
+import { useT, tx, txMap } from '../i18n';
 import { Slot } from '../extensions/registry';
 import React, { useEffect, useRef, useState } from 'react';
 import { Plus, Mic, MicOff, AudioLines, ArrowUp, Square, Folder, Sparkles, ChevronDown, X, Paperclip, Cpu, Zap } from 'lucide-react';
@@ -22,6 +22,9 @@ interface ComposerProps {
   skills: Skill[];
   compact?: boolean;
 }
+
+// Effort values are stored as-is (Faible/Moyen/Élevé); only the label is translated.
+const EFFORT_LABEL = txMap({ Faible: ['Faible', 'Low'], Moyen: ['Moyen', 'Medium'], Élevé: ['Élevé', 'High'] });
 
 export const Composer: React.FC<ComposerProps> = ({
   onSend,
@@ -64,7 +67,7 @@ export const Composer: React.FC<ComposerProps> = ({
 
   const activeModelObj = models.find((m) => m.fullId === selectedModel) || {
     fullId: selectedModel,
-    name: selectedModel.split(':').slice(1).join(':') || selectedModel || 'Aucun modèle',
+    name: selectedModel.split(':').slice(1).join(':') || selectedModel || tx('Aucun modèle', 'No model'),
     providerName: selectedModel.split(':')[0] || 'Local',
     isLocal: selectedModel.startsWith('ollama:') || selectedModel.startsWith('lmstudio:'),
   };
@@ -121,7 +124,12 @@ export const Composer: React.FC<ComposerProps> = ({
   const toggleVoice = () => {
     const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRec) {
-      alert('La reconnaissance vocale Web Speech API n’est pas disponible sur ce navigateur.');
+      alert(
+        tx(
+          'La reconnaissance vocale Web Speech API n’est pas disponible sur ce navigateur.',
+          'Web Speech API voice recognition is not available in this browser.'
+        )
+      );
       return;
     }
     if (isListening && recognitionRef.current) {
@@ -130,7 +138,7 @@ export const Composer: React.FC<ComposerProps> = ({
       return;
     }
     const rec = new SpeechRec();
-    rec.lang = 'fr-FR';
+    rec.lang = tx('fr-FR', 'en-US');
     rec.interimResults = true;
     rec.onresult = (ev: any) => {
       const transcript = Array.from(ev.results)
@@ -155,7 +163,7 @@ export const Composer: React.FC<ComposerProps> = ({
         {/* Slash Command Skills Popover */}
         {showSlashMenu && matchingSkills.length > 0 && (
           <div className="absolute bottom-full left-0 mb-2 w-80 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl shadow-2xl p-1.5 z-40">
-            <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--text-muted)] uppercase">Skills disponibles</div>
+            <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--text-muted)] uppercase">{tx('Skills disponibles', 'Available skills')}</div>
             {matchingSkills.map((s) => (
               <button
                 key={s.id}
@@ -325,7 +333,7 @@ ${t}`
                   }}
                   className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-surface-hover)] text-xs text-[var(--text-secondary)]"
                 >
-                  Aucun projet (Global)
+                  {tx('Aucun projet (Global)', 'No project (global)')}
                 </button>
                 {projects.map((p) => (
                   <button
@@ -360,7 +368,7 @@ ${t}`
             >
               <Cpu className="w-3.5 h-3.5 text-[var(--accent)]" />
               <span className="text-[var(--text-primary)] font-medium max-w-[160px] truncate">{activeModelObj.name}</span>
-              <span className="text-[var(--text-muted)]">/ {reasoningEffort}</span>
+              <span className="text-[var(--text-muted)]">/ {EFFORT_LABEL[reasoningEffort] ?? reasoningEffort}</span>
               <ChevronDown className="w-3 h-3" />
             </button>
 
@@ -370,11 +378,11 @@ ${t}`
                   type="text"
                   value={modelFilter}
                   onChange={(e) => setModelFilter(e.target.value)}
-                  placeholder="Filtrer modèles (Ollama, OpenRouter...)"
+                  placeholder={tx('Filtrer modèles (Ollama, OpenRouter…)', 'Filter models (Ollama, OpenRouter…)')}
                   className="w-full px-2.5 py-1.5 mb-2 text-xs bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
                 />
                 <div className="flex items-center justify-between px-1 pb-2 mb-1.5 border-b border-[var(--bg-surface-hover)]">
-                  <span className="text-[11px] text-[var(--text-muted)]">Effort de réflexion :</span>
+                  <span className="text-[11px] text-[var(--text-muted)]">{tx('Effort de réflexion :', 'Reasoning effort:')}</span>
                   <div className="flex gap-1">
                     {(['Faible', 'Moyen', 'Élevé'] as const).map((eff) => (
                       <button
@@ -386,7 +394,7 @@ ${t}`
                             : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                         }`}
                       >
-                        {eff}
+                        {EFFORT_LABEL[eff]}
                       </button>
                     ))}
                   </div>

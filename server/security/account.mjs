@@ -19,6 +19,7 @@ import { promisify } from 'node:util';
 import { SecretBox, VAULT_PREFIX } from './secretbox.mjs';
 import { safeEqual } from './auth.mjs';
 
+import { tr } from '../i18n.mjs';
 const scrypt = promisify(crypto.scrypt);
 // ~64 MiB, ~0.1–0.3 s per derivation: slow for offline guessing, fine for a login.
 const KDF = { N: 2 ** 16, r: 8, p: 1, keylen: 32, maxmem: 160 * 1024 * 1024 };
@@ -133,7 +134,7 @@ export class AccountManager {
     const now = this.now();
     if (now < this.blockedUntil) {
       const retryAfter = Math.ceil((this.blockedUntil - now) / 1000);
-      throw httpError(429, `Trop de tentatives. Réessayez dans ${retryAfter} s.`, { retryAfter });
+      throw httpError(429, tr(`Trop de tentatives. Réessayez dans ${retryAfter} s.`, `Too many attempts. Try again in ${retryAfter} s.`), { retryAfter });
     }
   }
 
@@ -197,11 +198,11 @@ export class AccountManager {
   }
 
   async setup({ username, email = '', password }) {
-    if (this.isEnabled()) throw httpError(409, 'Un compte existe déjà.');
+    if (this.isEnabled()) throw httpError(409, tr('Un compte existe déjà.', 'An account already exists.'));
     const user = String(username || '').trim();
-    if (!user || user.length > 80) throw httpError(400, 'Identifiant requis (80 caractères max).');
+    if (!user || user.length > 80) throw httpError(400, tr('Identifiant requis (80 caractères max).', 'Username required (80 characters max).'));
     const mail = String(email || '').trim();
-    if (mail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) throw httpError(400, 'Adresse e-mail invalide.');
+    if (mail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) throw httpError(400, tr('Adresse e-mail invalide.', 'Invalid email address.'));
     const weak = checkPasswordStrength(password, user);
     if (weak) throw httpError(400, weak);
 
@@ -235,13 +236,13 @@ export class AccountManager {
 
   async login({ identifier, password }, { kind = 'app', deviceId = null } = {}) {
     const row = this._row();
-    if (!row) throw httpError(400, 'Aucun compte configuré.');
+    if (!row) throw httpError(400, tr('Aucun compte configuré.', 'No account set up.'));
     this._throttle();
     const kek = await deriveKey(password || '', row.password_salt);
     const vaultKey = this._matchesIdentifier(row, identifier) ? unwrap(kek, this.db.secretBox.decrypt(row.vault_by_password)) : null;
     if (!vaultKey) {
       this._fail();
-      throw httpError(401, 'Identifiant ou mot de passe incorrect.');
+      throw httpError(401, tr('Identifiant ou mot de passe incorrect.', 'Wrong username or password.'));
     }
     this.failures = 0;
     this.blockedUntil = 0;
@@ -253,13 +254,13 @@ export class AccountManager {
   /** New password from the recovery code. A new recovery code is issued (single use). */
   async recover({ identifier, recoveryCode, newPassword }) {
     const row = this._row();
-    if (!row) throw httpError(400, 'Aucun compte configuré.');
+    if (!row) throw httpError(400, tr('Aucun compte configuré.', 'No account set up.'));
     this._throttle();
     const rcKek = await deriveKey(normalizeCode(recoveryCode), row.recovery_salt);
     const vaultKey = this._matchesIdentifier(row, identifier) ? unwrap(rcKek, this.db.secretBox.decrypt(row.vault_by_recovery)) : null;
     if (!vaultKey) {
       this._fail();
-      throw httpError(401, 'Identifiant ou code de secours incorrect.');
+      throw httpError(401, tr('Identifiant ou code de secours incorrect.', 'Wrong username or recovery code.'));
     }
     const weak = checkPasswordStrength(newPassword, row.username);
     if (weak) throw httpError(400, weak);
@@ -273,12 +274,12 @@ export class AccountManager {
 
   async _verifyPassword(password) {
     const row = this._row();
-    if (!row) throw httpError(400, 'Aucun compte configuré.');
+    if (!row) throw httpError(400, tr('Aucun compte configuré.', 'No account set up.'));
     this._throttle();
     const vaultKey = unwrap(await deriveKey(password || '', row.password_salt), this.db.secretBox.decrypt(row.vault_by_password));
     if (!vaultKey) {
       this._fail();
-      throw httpError(401, 'Mot de passe incorrect.');
+      throw httpError(401, tr('Mot de passe incorrect.', 'Wrong password.'));
     }
     return vaultKey;
   }

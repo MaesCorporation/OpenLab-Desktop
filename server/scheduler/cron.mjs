@@ -1,8 +1,9 @@
 // Scheduled tasks on croner (time zones, named days/months, @daily…), with
 // run history, optional catch-up of runs missed while OpenLab was closed, and
-// a small French natural-language parser for common schedules.
+// a small French/English natural-language parser for common schedules.
 import crypto from 'node:crypto';
 import { Cron } from 'croner';
+import { getServerLang, tr } from '../i18n.mjs';
 
 const DAYS = { dimanche: 0, lundi: 1, mardi: 2, mercredi: 3, jeudi: 4, vendredi: 5, samedi: 6 };
 
@@ -14,8 +15,22 @@ export function systemTimezone() {
   }
 }
 
+const EN_DAYS = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6 };
+const DAY_NAMES = {
+  fr: ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'],
+  en: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+};
+
 function hm(text) {
-  const m = text.match(/(\d{1,2})\s*(?:h|:)\s*(\d{2})?/);
+  // English clock: 9am, 8:30 pm, 12pm.
+  let m = text.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/);
+  if (m) {
+    let h = Number(m[1]) % 12;
+    if (m[3] === 'pm') h += 12;
+    const min = Number(m[2] || 0);
+    return Number(m[1]) <= 12 && min < 60 ? { h, min } : null;
+  }
+  m = text.match(/(\d{1,2})\s*(?:h|:)\s*(\d{2})?/);
   if (!m) return null;
   const h = Number(m[1]);
   const min = Number(m[2] || 0);
@@ -23,8 +38,8 @@ function hm(text) {
 }
 
 /**
- * French schedule → cron. Returns null when the sentence is not understood
- * (the UI then asks for a cron expression).
+ * Schedule sentence (French or English) → cron. Returns null when the sentence is not
+ * understood (the UI then asks for a cron expression). The label follows the app language.
  * @returns {{cron:string, label:string}|null}
  */
 export function parseNaturalSchedule(input) {
@@ -36,31 +51,50 @@ export function parseNaturalSchedule(input) {
     .trim();
   if (!t) return null;
   let m;
-  if ((m = t.match(/toutes les (\d{1,2}) minutes?/))) {
-    const n = Number(m[1]);
-    return n >= 1 && n <= 59 ? { cron: `*/${n} * * * *`, label: `toutes les ${n} minutes` } : null;
+  if ((m = t.match(/toutes les (\d{1,2}) minutes?|every (\d{1,2}) minutes?/))) {
+    const n = Number(m[1] || m[2]);
+    return n >= 1 && n <= 59 ? { cron: `*/${n} * * * *`, label: tr(`toutes les ${n} minutes`, `every ${n} minutes`) } : null;
   }
-  if (/toutes les heures|chaque heure/.test(t)) return { cron: '0 * * * *', label: 'toutes les heures' };
-  if ((m = t.match(/toutes les (\d{1,2}) heures/))) {
-    const n = Number(m[1]);
-    return n >= 1 && n <= 23 ? { cron: `0 */${n} * * *`, label: `toutes les ${n} heures` } : null;
+  if (/toutes les heures|chaque heure|every hour|hourly/.test(t)) return { cron: '0 * * * *', label: tr('toutes les heures', 'every hour') };
+  if ((m = t.match(/toutes les (\d{1,2}) heures|every (\d{1,2}) hours/))) {
+    const n = Number(m[1] || m[2]);
+    return n >= 1 && n <= 23 ? { cron: `0 */${n} * * *`, label: tr(`toutes les ${n} heures`, `every ${n} hours`) } : null;
   }
-  const time = hm(t) || (/matin/.test(t) ? { h: 8, min: 0 } : /midi/.test(t) ? { h: 12, min: 0 } : /soir/.test(t) ? { h: 19, min: 0 } : null);
+  const time =
+    hm(t) || (/matin|morning/.test(t) ? { h: 8, min: 0 } : /midi|noon/.test(t) ? { h: 12, min: 0 } : /soir|evening/.test(t) ? { h: 19, min: 0 } : null);
   const at = time ? `${time.min} ${time.h}` : '0 9';
-  const atLabel = time ? `à ${time.h} h ${String(time.min).padStart(2, '0')}` : 'à 9 h 00';
-  if (/en semaine|jours ouvres|du lundi au vendredi/.test(t)) return { cron: `${at} * * 1-5`, label: `du lundi au vendredi ${atLabel}` };
-  if (/week-?end/.test(t)) return { cron: `${at} * * 0,6`, label: `le week-end ${atLabel}` };
-  const dayNames = Object.keys(DAYS).filter((d) => t.includes(d));
-  if (dayNames.length) {
-    const nums = dayNames.map((d) => DAYS[d]).sort((a, b) => a - b);
-    return { cron: `${at} * * ${nums.join(',')}`, label: `chaque ${dayNames.join(', ')} ${atLabel}` };
+  const h = time ? time.h : 9;
+  const min = String(time ? time.min : 0).padStart(2, '0');
+  const atLabel = tr(`à ${h} h ${min}`, `at ${h}:${min}`);
+  if (/en semaine|jours ouvres|du lundi au vendredi|weekdays?|monday to friday|monday through friday/.test(t))
+    return { cron: `${at} * * 1-5`, label: tr(`du lundi au vendredi ${atLabel}`, `Monday to Friday ${atLabel}`) };
+  if (/week-?end/.test(t)) return { cron: `${at} * * 0,6`, label: tr(`le week-end ${atLabel}`, `on weekends ${atLabel}`) };
+  const nums = [
+    ...new Set([
+      ...Object.keys(DAYS)
+        .filter((d) => t.includes(d))
+        .map((d) => DAYS[d]),
+      ...Object.keys(EN_DAYS)
+        .filter((d) => t.includes(d))
+        .map((d) => EN_DAYS[d]),
+    ]),
+  ].sort((a, b) => a - b);
+  if (nums.length) {
+    const names = nums.map((n) => DAY_NAMES[getServerLang()][n]).join(', ');
+    return { cron: `${at} * * ${nums.join(',')}`, label: tr(`chaque ${names} ${atLabel}`, `every ${names} ${atLabel}`) };
   }
-  if ((m = t.match(/(?:le )?(\d{1,2})(?:er|e)? (?:de )?chaque mois|tous les mois le (\d{1,2})/))) {
-    const d = Number(m[1] || m[2]);
-    return d >= 1 && d <= 31 ? { cron: `${at} ${d} * *`, label: `le ${d} de chaque mois ${atLabel}` } : null;
+  if (
+    (m = t.match(
+      /(?:le )?(\d{1,2})(?:er|e)? (?:de )?chaque mois|tous les mois le (\d{1,2})|(?:on )?the (\d{1,2})(?:st|nd|rd|th)? of (?:every|each) month|(?:every|each) month on the (\d{1,2})/
+    ))
+  ) {
+    const d = Number(m[1] || m[2] || m[3] || m[4]);
+    return d >= 1 && d <= 31 ? { cron: `${at} ${d} * *`, label: tr(`le ${d} de chaque mois ${atLabel}`, `on day ${d} of every month ${atLabel}`) } : null;
   }
-  if (/chaque mois|tous les mois|mensuel/.test(t)) return { cron: `${at} 1 * *`, label: `le 1er de chaque mois ${atLabel}` };
-  if (/tous les jours|chaque jour|quotidien|chaque (?:matin|soir)|tous les (?:matins|soirs)/.test(t)) return { cron: `${at} * * *`, label: `tous les jours ${atLabel}` };
+  if (/chaque mois|tous les mois|mensuel|every month|each month|monthly/.test(t))
+    return { cron: `${at} 1 * *`, label: tr(`le 1er de chaque mois ${atLabel}`, `on the 1st of every month ${atLabel}`) };
+  if (/tous les jours|chaque jour|quotidien|chaque (?:matin|soir)|tous les (?:matins|soirs)|every ?day|each day|daily|every (?:morning|evening)/.test(t))
+    return { cron: `${at} * * *`, label: tr(`tous les jours ${atLabel}`, `every day ${atLabel}`) };
   return null;
 }
 
@@ -72,7 +106,7 @@ export function previewSchedule(expr, timezone = systemTimezone(), count = 5) {
     job.stop();
     return { ok: true, nextRuns: next };
   } catch (err) {
-    return { ok: false, error: `Expression invalide : ${err.message}` };
+    return { ok: false, error: tr(`Expression invalide : ${err.message}`, `Invalid expression: ${err.message}`) };
   }
 }
 
@@ -183,8 +217,8 @@ export class CronScheduler {
 
   async runTaskNow(id, trigger = 'manual') {
     const task = this.listTasks().find((t) => t.id === id);
-    if (!task) throw Object.assign(new Error('Tâche introuvable'), { status: 404 });
-    if (this.running.has(id)) return { ok: false, error: 'Cette tâche est déjà en cours.' };
+    if (!task) throw Object.assign(new Error(tr('Tâche introuvable', 'Task not found')), { status: 404 });
+    if (this.running.has(id)) return { ok: false, error: tr('Cette tâche est déjà en cours.', 'This task is already running.') };
     this.running.add(id);
     const runId = crypto.randomUUID();
     const started = new Date().toISOString();

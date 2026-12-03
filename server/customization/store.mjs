@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { writeFileAtomic, writeJsonAtomic } from '../storage/backups.mjs';
 
+import { tr } from '../i18n.mjs';
 export const EXTENSION_API_VERSION = 1;
 const MAX_CSS = 256 * 1024;
 const MAX_JSON = 64 * 1024;
@@ -40,7 +41,7 @@ function readCapped(file, max) {
   const fd = fs.openSync(file, 'r');
   try {
     const st = fs.fstatSync(fd);
-    if (!st.isFile()) throw new Error('pas un fichier');
+    if (!st.isFile()) throw new Error(tr('pas un fichier', 'not a file'));
     if (st.size > max) throw new Error(`fichier trop gros (${st.size} octets, max ${max})`);
     return fs.readFileSync(fd, 'utf-8');
   } finally {
@@ -124,7 +125,7 @@ function loadExtension(dir, id, errors) {
     const real = fs.realpathSync(dir);
     const manifest = readJsonFile(path.join(real, 'manifest.json'));
     if (!manifest) throw new Error('manifest.json manquant');
-    if (manifest.id !== id) throw new Error('le champ "id" doit être le nom du dossier');
+    if (manifest.id !== id) throw new Error(tr('le champ "id" doit être le nom du dossier', 'the "id" field must be the folder name'));
     if (manifest.apiVersion !== EXTENSION_API_VERSION)
       throw new Error(`apiVersion ${manifest.apiVersion} non prise en charge (attendu ${EXTENSION_API_VERSION})`);
     const c = manifest.contributes || {};
@@ -132,9 +133,9 @@ function loadExtension(dir, id, errors) {
     let css = '';
     if (typeof c.css === 'string') {
       const file = path.resolve(real, c.css);
-      if (!file.startsWith(real + path.sep)) throw new Error('chemin CSS hors du dossier de l’extension');
+      if (!file.startsWith(real + path.sep)) throw new Error(tr('chemin CSS hors du dossier de l’extension', 'CSS path outside the extension folder'));
       const realFile = fs.realpathSync(file);
-      if (!realFile.startsWith(real + path.sep)) throw new Error('lien CSS hors du dossier de l’extension');
+      if (!realFile.startsWith(real + path.sep)) throw new Error(tr('lien CSS hors du dossier de l’extension', 'CSS link outside the extension folder'));
       css = sanitizeCss(readCapped(realFile, MAX_CSS));
     }
     const prompts = (Array.isArray(c.prompts) ? c.prompts : [])
@@ -173,7 +174,11 @@ export function loadCustomization(dataDir, { safeMode = false } = {}) {
   try {
     const { theme, rejected } = sanitizeTheme(readJsonFile(path.join(dataDir, FILES.theme)));
     base.theme = theme;
-    if (rejected.length) errors.push({ source: FILES.theme, message: `jetons ignorés : ${rejected.slice(0, 10).join(', ')}` });
+    if (rejected.length)
+      errors.push({
+        source: FILES.theme,
+        message: tr(`jetons ignorés : ${rejected.slice(0, 10).join(', ')}`, `ignored tokens: ${rejected.slice(0, 10).join(', ')}`),
+      });
   } catch (e) {
     errors.push({ source: FILES.theme, message: e.message });
   }
@@ -232,9 +237,10 @@ export function listRestorePoints(dataDir) {
 }
 
 export function restoreRestorePoint(dataDir, name) {
-  if (typeof name !== 'string' || !/^[0-9TZ_a-zA-Z-]{1,80}$/.test(name)) throw Object.assign(new Error('Point de restauration invalide.'), { status: 400 });
+  if (typeof name !== 'string' || !/^[0-9TZ_a-zA-Z-]{1,80}$/.test(name))
+    throw Object.assign(new Error(tr('Point de restauration invalide.', 'Invalid restore point.')), { status: 400 });
   const dir = path.join(restoreRoot(dataDir), name);
-  if (!fs.existsSync(dir)) throw Object.assign(new Error('Point de restauration introuvable.'), { status: 404 });
+  if (!fs.existsSync(dir)) throw Object.assign(new Error(tr('Point de restauration introuvable.', 'Restore point not found.')), { status: 404 });
   createRestorePoint(dataDir, 'before-restore');
   for (const f of Object.values(FILES)) {
     const saved = path.join(dir, f);
@@ -250,7 +256,7 @@ export function restoreRestorePoint(dataDir, name) {
  */
 export function writeCustomization(dataDir, { theme, layout, userCss } = {}, reason = 'change') {
   const touched = [theme, layout, userCss].some((v) => v !== undefined);
-  if (!touched) throw Object.assign(new Error('Rien à modifier.'), { status: 400 });
+  if (!touched) throw Object.assign(new Error(tr('Rien à modifier.', 'Nothing to change.')), { status: 400 });
   const point = createRestorePoint(dataDir, reason);
   if (theme !== undefined) {
     if (theme === null) fs.rmSync(path.join(dataDir, FILES.theme), { force: true });
@@ -263,7 +269,8 @@ export function writeCustomization(dataDir, { theme, layout, userCss } = {}, rea
   if (userCss !== undefined) {
     if (userCss === null || userCss === '') fs.rmSync(path.join(dataDir, FILES.userCss), { force: true });
     else {
-      if (typeof userCss !== 'string' || userCss.length > MAX_CSS) throw Object.assign(new Error('user.css invalide ou trop gros.'), { status: 400 });
+      if (typeof userCss !== 'string' || userCss.length > MAX_CSS)
+        throw Object.assign(new Error(tr('user.css invalide ou trop gros.', 'user.css invalid or too large.')), { status: 400 });
       writeFileAtomic(path.join(dataDir, FILES.userCss), sanitizeCss(userCss));
     }
   }
@@ -278,7 +285,9 @@ export function exportProfile(dataDir, appVersion = '') {
 
 export function importProfile(dataDir, profile) {
   if (!profile || profile.format !== 'olprofile' || profile.version !== 1)
-    throw Object.assign(new Error('Fichier de profil non reconnu (.olprofile v1 attendu).'), { status: 400 });
+    throw Object.assign(new Error(tr('Fichier de profil non reconnu (.olprofile v1 attendu).', 'Profile file not recognized (.olprofile v1 expected).')), {
+      status: 400,
+    });
   return writeCustomization(
     dataDir,
     { theme: profile.theme || null, layout: profile.layout || null, userCss: typeof profile.userCss === 'string' ? profile.userCss : null },
@@ -322,7 +331,8 @@ export function parseAiProposal(text) {
   } catch {
     const s = String(text).indexOf('{');
     const e = String(text).lastIndexOf('}');
-    if (s < 0 || e <= s) throw Object.assign(new Error('Le modèle n’a pas renvoyé de JSON exploitable.'), { status: 422 });
+    if (s < 0 || e <= s)
+      throw Object.assign(new Error(tr('Le modèle n’a pas renvoyé de JSON exploitable.', 'The model did not return usable JSON.')), { status: 422 });
     raw = JSON.parse(String(text).slice(s, e + 1));
   }
   const { theme, rejected } = sanitizeTheme(raw.theme || raw);

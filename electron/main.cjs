@@ -53,12 +53,15 @@ function getDataDir() {
       id: 'data-imported',
       level: 'info',
       message: `Vos données ont été importées depuis ${res.importedFrom}. Le dossier d'origine n'a pas été modifié.`,
+      // English text: the server picks the one matching the app language when it sends the notice.
+      en: `Your data was imported from ${res.importedFrom}. The original folder was not changed.`,
     });
     if (res.otherLegacyDirs.length) {
       startupNotices.push({
         id: 'data-other-legacy',
         level: 'info',
         message: `D'autres dossiers d'anciennes versions existent et n'ont pas été importés : ${res.otherLegacyDirs.join(', ')}.`,
+        en: `Other folders from older versions exist and were not imported: ${res.otherLegacyDirs.join(', ')}.`,
       });
     }
   }

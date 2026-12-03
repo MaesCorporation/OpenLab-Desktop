@@ -5,6 +5,7 @@ import { Code2, Copy, Check, Download, Eye, Maximize2, ChevronDown, ChevronRight
 import type { Artifact } from '../types';
 import { ArtifactFrame } from './ArtifactFrame';
 
+import { tx } from '../i18n';
 const ARTIFACT_LANGS: Record<string, Artifact['type']> = { html: 'html', tsx: 'react', jsx: 'react', react: 'react', svg: 'svg', mermaid: 'mermaid' };
 const TYPE_ICON: Record<Artifact['type'], React.ReactNode> = {
   react: <FileCode2 className="w-4 h-4" aria-hidden="true" />,
@@ -12,7 +13,10 @@ const TYPE_ICON: Record<Artifact['type'], React.ReactNode> = {
   svg: <ImageIcon className="w-4 h-4" aria-hidden="true" />,
   mermaid: <Workflow className="w-4 h-4" aria-hidden="true" />,
 };
-const TYPE_LABEL: Record<Artifact['type'], string> = { react: 'React', html: 'HTML', svg: 'SVG', mermaid: 'Diagramme' };
+const TYPE_LABEL: Record<Artifact['type'], string> = { react: 'React', html: 'HTML', svg: 'SVG', get mermaid() {
+    return tx('Diagramme', 'Diagram');
+  },
+};
 
 function download(name: string, ext: string, body: string) {
   const url = URL.createObjectURL(new Blob([body], { type: 'text/plain;charset=utf-8' }));
@@ -36,10 +40,10 @@ const CopyButton: React.FC<{ text: string }> = ({ text }) => {
         setOk(true);
         setTimeout(() => setOk(false), 1500);
       }}
-      aria-label="Copier le code"
+      aria-label={tx('Copier le code', 'Copy the code')}
     >
       {ok ? <Check className="w-3.5 h-3.5 text-[var(--success)]" /> : <Copy className="w-3.5 h-3.5" />}
-      {ok ? 'Copié' : 'Copier'}
+      {ok ? tx('Copié', 'Copied') : tx('Copier', 'Copy')}
     </button>
   );
 };
@@ -100,17 +104,19 @@ const ArtifactBlock: React.FC<ArtifactBlockProps> = ({ type, title, code, artifa
             {title}
           </div>
           <div className="text-[11px] text-[var(--text-muted)]">
-            {streaming ? `Génération en cours… ${lines} lignes` : `${TYPE_LABEL[type]}${artifact ? ` · v${artifact.current_version}` : ''} · ${lines} lignes`}
+            {streaming
+              ? tx(`Génération en cours… ${lines} lignes`, `Generating… ${lines} lines`)
+              : `${TYPE_LABEL[type]}${artifact ? ` · v${artifact.current_version}` : ''} · ${lines} ${tx('lignes', 'lines')}`}
           </div>
         </div>
         {!streaming && (
           <div className="flex flex-wrap items-center justify-end gap-0.5">
             {artifact && onOpen && (
               <>
-                <button className={btn} onClick={() => onOpen(artifact)} aria-label={`Ouvrir l’aperçu de ${title}`}>
-                  <Eye className="w-3.5 h-3.5" /> Aperçu
+                <button className={btn} onClick={() => onOpen(artifact)} aria-label={tx(`Ouvrir l’aperçu de ${title}`, `Open the preview of ${title}`)}>
+                  <Eye className="w-3.5 h-3.5" /> {tx('Aperçu', 'Preview')}
                 </button>
-                <button className={btn} onClick={() => onOpen(artifact, { fullscreen: true })} aria-label={`Ouvrir ${title} en plein écran`}>
+                <button className={btn} onClick={() => onOpen(artifact, { fullscreen: true })} aria-label={tx(`Ouvrir ${title} en plein écran`, `Open ${title} full screen`)}>
                   <Maximize2 className="w-3.5 h-3.5" />
                 </button>
               </>
@@ -122,7 +128,7 @@ const ArtifactBlock: React.FC<ArtifactBlockProps> = ({ type, title, code, artifa
             <button
               className={btn}
               onClick={() => download(title, ext, type === 'mermaid' ? `\`\`\`mermaid\n${code}\n\`\`\`\n` : code)}
-              aria-label={`Télécharger ${title}`}
+              aria-label={tx(`Télécharger ${title}`, `Download ${title}`)}
             >
               <Download className="w-3.5 h-3.5" />
             </button>
@@ -134,7 +140,7 @@ const ArtifactBlock: React.FC<ArtifactBlockProps> = ({ type, title, code, artifa
           <ArtifactFrame kind={type} code={code} title={title} autoHeight maxHeight={480} minHeight={80} onError={setError} />
         </div>
       )}
-      {error && <div className="px-3 py-1.5 text-[11px] text-[var(--warning)] border-t border-[var(--border-subtle)]">Erreur de rendu : {error}</div>}
+      {error && <div className="px-3 py-1.5 text-[11px] text-[var(--warning)] border-t border-[var(--border-subtle)]">{tx('Erreur de rendu :', 'Render error:')} {error}</div>}
       {(showCode || streaming) && (
         <pre className={`m-0 p-3 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)] overflow-auto text-xs font-mono-code text-[var(--text-primary)] ${streaming ? 'max-h-40' : 'max-h-96'}`}>
           <code>{streaming ? code.split('\n').slice(-12).join('\n') : code}</code>
@@ -166,7 +172,7 @@ export const MessageMarkdown: React.FC<MessageMarkdownProps> = ({ content, artif
           const type = ARTIFACT_LANGS[lang];
           const isArtifact = type && (type === 'svg' || type === 'mermaid' || text.length >= 40);
           if (!isArtifact) return <CodeBlock lang={lang} code={text || String(children)} />;
-          const title = meta.match(/title=["']([^"']+)["']/)?.[1] || `Artéfact ${TYPE_LABEL[type]}`;
+          const title = meta.match(/title=["']([^"']+)["']/)?.[1] || `${tx('Artéfact', 'Artifact')} ${TYPE_LABEL[type]}`;
           const art =
             artifacts.find((a) => !used.has(a.id) && a.title === title) || artifacts.find((a) => !used.has(a.id) && a.type === type);
           if (art) used.add(art.id);

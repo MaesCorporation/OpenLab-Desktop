@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveInside } from '../security/paths.mjs';
+import { tr } from '../i18n.mjs';
 
 const IGNORED = new Set(['node_modules', '.git', 'dist', 'build', '.next', '__pycache__', 'release']);
 
@@ -52,17 +53,20 @@ export function getCodeModeTools(getWorkspaceDir, pendingDiffs) {
     {
       name: 'code_read_file',
       source: 'code_mode',
-      description: 'Lire un fichier dans le dossier de code actif.',
+      description: tr('Lire un fichier dans le dossier de code actif.', 'Read a file in the active code folder.'),
       inputSchema: {
         type: 'object',
-        properties: { relativePath: { type: 'string', description: 'Chemin relatif au dossier de travail' } },
+        properties: { relativePath: { type: 'string', description: tr('Chemin relatif au dossier de travail', 'Path relative to the working folder') } },
         required: ['relativePath'],
       },
     },
     {
       name: 'code_propose_edit',
       source: 'code_mode',
-      description: 'Proposer la création ou modification d’un fichier avec validation diff par l’utilisateur.',
+      description: tr(
+        'Proposer la création ou modification d’un fichier avec validation diff par l’utilisateur.',
+        'Propose creating or changing a file; the user approves the diff.'
+      ),
       inputSchema: {
         type: 'object',
         properties: {
@@ -77,7 +81,7 @@ export function getCodeModeTools(getWorkspaceDir, pendingDiffs) {
 }
 
 export function executeCodeModeTool(name, args, workspaceDir, pendingDiffs, broadcast) {
-  if (!workspaceDir) throw new Error('Aucun dossier Code sélectionné.');
+  if (!workspaceDir) throw new Error(tr('Aucun dossier Code sélectionné.', 'No Code folder selected.'));
   const target = resolveInside(workspaceDir, args.relativePath);
 
   if (name === 'code_read_file') {
@@ -100,7 +104,14 @@ export function executeCodeModeTool(name, args, workspaceDir, pendingDiffs, broa
     };
     pendingDiffs.set(diffId, proposal);
     broadcast({ type: 'code_diff_proposed', proposal });
-    return { status: 'pending_approval', diffId, message: `Diff proposé pour ${args.relativePath}. En attente de validation utilisateur.` };
+    return {
+      status: 'pending_approval',
+      diffId,
+      message: tr(
+        `Diff proposé pour ${args.relativePath}. En attente de validation utilisateur.`,
+        `Diff proposed for ${args.relativePath}. Waiting for the user to approve it.`
+      ),
+    };
   }
 
   throw new Error(`Outil Code Mode inconnu: ${name}`);

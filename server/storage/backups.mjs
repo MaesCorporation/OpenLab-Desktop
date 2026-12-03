@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+import { tr } from '../i18n.mjs';
 const SIDE_FILES = ['', '-wal', '-shm'];
 
 function stamp(d = new Date()) {
@@ -103,9 +104,9 @@ const PENDING = 'restore-pending.json';
 /** Ask for `backupName` to be restored at next start. */
 export function scheduleRestore(dataDir, backupName) {
   const b = listBackups(dataDir).find((x) => x.name === backupName);
-  if (!b) throw Object.assign(new Error('Sauvegarde introuvable.'), { status: 404 });
+  if (!b) throw Object.assign(new Error(tr('Sauvegarde introuvable.', 'Backup not found.')), { status: 404 });
   const check = quickCheck(b.file);
-  if (check !== 'ok') throw Object.assign(new Error(`Sauvegarde illisible : ${check}`), { status: 409 });
+  if (check !== 'ok') throw Object.assign(new Error(tr(`Sauvegarde illisible : ${check}`, `Unreadable backup: ${check}`)), { status: 409 });
   writeJsonAtomic(path.join(dataDir, PENDING), { backup: b.name, requestedAt: new Date().toISOString() });
   return b;
 }
@@ -127,9 +128,13 @@ export function prepareDatabaseFile(dataDir, dbFile) {
       if (b && quickCheck(b.file) === 'ok') {
         if (fs.existsSync(dbFile)) moveDbAside(dbFile, path.join(backupsDir(dataDir), `openlab-${stamp()}-before-restore.sqlite`));
         copyBackupInto(b.file, dbFile);
-        notices.push({ id: 'restored', level: 'info', message: `Sauvegarde restaurée : ${b.name}.` });
+        notices.push({ id: 'restored', level: 'info', message: tr(`Sauvegarde restaurée : ${b.name}.`, `Backup restored: ${b.name}.`) });
       } else {
-        notices.push({ id: 'restore-failed', level: 'error', message: `Restauration annulée : sauvegarde ${backup} introuvable ou illisible.` });
+        notices.push({
+          id: 'restore-failed',
+          level: 'error',
+          message: tr(`Restauration annulée : sauvegarde ${backup} introuvable ou illisible.`, `Restore cancelled: backup ${backup} missing or unreadable.`),
+        });
       }
     } finally {
       fs.rmSync(pendingFile, { force: true });
@@ -149,13 +154,23 @@ export function prepareDatabaseFile(dataDir, dbFile) {
         notices.push({
           id: 'recovered',
           level: 'warning',
-          message: `La base était endommagée (${check}). Elle a été mise de côté dans ${aside} et la sauvegarde ${valid.name} a été restaurée.`,
+          get message() {
+            return tr(
+              `La base était endommagée (${check}). Elle a été mise de côté dans ${aside} et la sauvegarde ${valid.name} a été restaurée.`,
+              `The database was damaged (${check}). It was set aside in ${aside} and the backup ${valid.name} was restored.`
+            );
+          },
         });
       } else {
         notices.push({
           id: 'recovered-empty',
           level: 'error',
-          message: `La base était endommagée (${check}) et aucune sauvegarde valide n'existe. Elle a été mise de côté dans ${aside} ; une base vide a été créée.`,
+          get message() {
+            return tr(
+              `La base était endommagée (${check}) et aucune sauvegarde valide n'existe. Elle a été mise de côté dans ${aside} ; une base vide a été créée.`,
+              `The database was damaged (${check}) and no valid backup exists. It was set aside in ${aside}; an empty database was created.`
+            );
+          },
         });
       }
     }

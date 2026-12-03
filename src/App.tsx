@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { applyAppearance } from './theme/theme';
-import { setLang } from './i18n';
+import { setLang, tx, useTx } from './i18n';
 import { CustomizationStyles, registerContribution, reloadCustomization, useCustomization } from './extensions/registry';
 import { api, AuthError, clearDeviceToken, getCredentials, hasCredentials, onLocked, type AccountStatus } from './services/api';
 import type {
@@ -132,6 +132,7 @@ export function App() {
   const [pendingDiffs, setPendingDiffs] = useState<CodeDiffProposal[]>([]);
 
   const [selectedModel, setSelectedModel] = useState('ollama:llama3.2');
+  useTx(); // re-render the whole tree when the language changes
   const [reasoningEffort, setReasoningEffort] = useState<'Faible' | 'Moyen' | 'Élevé'>('Moyen');
   const [executionMode, setExecutionMode] = useState<'Auto' | 'Demander' | 'Plan'>('Auto');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
@@ -198,7 +199,12 @@ export function App() {
       if (e instanceof AuthError) {
         if (getCredentials().kind === 'device') {
           clearDeviceToken();
-          setPairingNotice('Cet appareil n’est plus autorisé (révoqué, ou contrôle à distance désactivé). Appairez-le à nouveau.');
+          setPairingNotice(
+            tx(
+              'Cet appareil n’est plus autorisé (révoqué, ou contrôle à distance désactivé). Appairez-le à nouveau.',
+              'This device is no longer allowed (revoked, or remote control turned off). Pair it again.'
+            )
+          );
         }
         setNeedsPairing(true);
         return;
@@ -261,13 +267,15 @@ export function App() {
         if (msg.remoteInfo) setRemoteInfo(msg.remoteInfo);
       } else if (msg.type === 'tool_approval_required') {
         setApprovals((prev) => (prev.some((a) => a.id === msg.approval.id) ? prev : [...prev, msg.approval]));
-        notify('Une action attend votre approbation.', 'attention', true);
+        notify(tx('Une action attend votre approbation.', 'An action is waiting for your approval.'), 'attention', true);
       } else if (msg.type === 'tool_approval_resolved') {
         setApprovals((prev) => prev.filter((a) => a.id !== msg.id));
       } else if (msg.type === 'tasks_updated') {
         setTasks(msg.tasks || []);
       } else if (msg.type === 'task_executed') {
-        const text = msg.ok ? `Tâche « ${msg.taskName} » terminée.` : `Tâche « ${msg.taskName} » en erreur : ${msg.error}`;
+        const text = msg.ok
+          ? tx(`Tâche « ${msg.taskName} » terminée.`, `Task “${msg.taskName}” finished.`)
+          : tx(`Tâche « ${msg.taskName} » en erreur : ${msg.error}`, `Task “${msg.taskName}” failed: ${msg.error}`);
         if (settingsRef.current?.notifications?.taskCompletion !== false) notify(text, msg.ok ? 'done' : 'error');
       } else if (msg.type === 'usage_updated') {
         setUsage(msg.usage);
@@ -275,8 +283,14 @@ export function App() {
       } else if (msg.type === 'budget_alert') {
         const text =
           msg.level >= 100
-            ? `Budget mensuel atteint : ${msg.spentUsd.toFixed(2)} $ sur ${msg.capUsd.toFixed(2)} $.`
-            : `80 % du budget mensuel consommé : ${msg.spentUsd.toFixed(2)} $ sur ${msg.capUsd.toFixed(2)} $.`;
+            ? tx(
+                `Budget mensuel atteint : ${msg.spentUsd.toFixed(2)} $ sur ${msg.capUsd.toFixed(2)} $.`,
+                `Monthly budget reached: $${msg.spentUsd.toFixed(2)} of $${msg.capUsd.toFixed(2)}.`
+              )
+            : tx(
+                `80 % du budget mensuel consommé : ${msg.spentUsd.toFixed(2)} $ sur ${msg.capUsd.toFixed(2)} $.`,
+                `80% of the monthly budget used: $${msg.spentUsd.toFixed(2)} of $${msg.capUsd.toFixed(2)}.`
+              );
         setNotices((n) => [...n, { id: `budget-${msg.level}-${Date.now()}`, level: msg.level >= 100 ? 'error' : 'warning', message: text }]);
         notify(text, 'attention');
       } else if (msg.type === 'locked') {
@@ -284,7 +298,7 @@ export function App() {
       } else if (msg.type === 'session_revoked') {
         if (getCredentials().kind === 'device') {
           clearDeviceToken();
-          setPairingNotice('Cet appareil a été déconnecté depuis l’ordinateur.');
+          setPairingNotice(tx('Cet appareil a été déconnecté depuis l’ordinateur.', 'This device was disconnected from the computer.'));
           setNeedsPairing(true);
         }
       } else if (msg.type === 'code_diff_proposed') {
@@ -444,7 +458,7 @@ export function App() {
             patch((s) => ({ tools: s.tools.map((t) => (t.id === ev.id ? { ...t, output: ev.output, isError: ev.isError } : t)) }));
           } else if (ev.type === 'done') {
             addIfViewing(ev.message);
-            notify('Réponse prête.', 'done', true);
+            notify(tx('Réponse prête.', 'Answer ready.'), 'done', true);
             if (ev.artifacts?.length > 0) {
               // A new version of an existing artifact replaces it in the list.
               setArtifacts((prev) => [...ev.artifacts, ...prev.filter((a) => !ev.artifacts.some((n: Artifact) => n.id === a.id))]);
@@ -456,14 +470,14 @@ export function App() {
               appStore.set({ usage: u });
             });
           } else if (ev.type === 'error') {
-            if (isViewing(live)) addIfViewing(errorMessage(`⚠️ **Erreur :** ${ev.error}`));
-            else notify(`Erreur dans une autre discussion : ${ev.error}`, 'error');
+            if (isViewing(live)) addIfViewing(errorMessage(tx(`⚠️ **Erreur :** ${ev.error}`, `⚠️ **Error:** ${ev.error}`)));
+            else notify(tx(`Erreur dans une autre discussion : ${ev.error}`, `Error in another chat: ${ev.error}`), 'error');
           }
         },
         controller.signal
       );
     } catch (err: any) {
-      if (err.name !== 'AbortError') addIfViewing(errorMessage(`⚠️ **Erreur de connexion :** ${err.message}`));
+      if (err.name !== 'AbortError') addIfViewing(errorMessage(tx(`⚠️ **Erreur de connexion :** ${err.message}`, `⚠️ **Connection error:** ${err.message}`)));
     } finally {
       setStreams((prev) => {
         const { [key]: _done, ...rest } = prev;
@@ -499,6 +513,14 @@ export function App() {
     if (key === 'usageDisplay') appStore.set({ usageDisplay: { ...DEFAULT_USAGE_DISPLAY, ...(value as object) } });
     await api.saveSetting(key, value);
     if (key === 'modelPrices' || key === 'pricing') loadModels();
+    if (key === 'appearance' && (value as AppSettings['appearance']).language !== settings.appearance?.language) {
+      // The server writes some texts in the app language (built-in connectors and skills,
+      // stock instructions): read them again.
+      const data = await api.bootstrap();
+      setSettings(data.settings);
+      setConnectors(data.connectors || []);
+      setSkills(data.skills || []);
+    }
   };
 
   updateSettingRef.current = handleUpdateSetting;
@@ -608,7 +630,10 @@ export function App() {
 
         {customization.safeMode && (
           <div role="status" className="mx-4 mt-2 px-3 py-2 rounded-xl text-xs border border-amber-500/40 bg-amber-500/10 text-[var(--warning)]">
-            Mode sans échec : thème personnalisé, user.css et extensions sont ignorés. Relancez OpenLab normalement pour les retrouver.
+            {tx(
+              'Mode sans échec : thème personnalisé, user.css et extensions sont ignorés. Relancez OpenLab normalement pour les retrouver.',
+              'Safe mode: custom theme, user.css and extensions are ignored. Restart OpenLab normally to get them back.'
+            )}
           </div>
         )}
         <Notices notices={notices} />
@@ -744,7 +769,10 @@ export function App() {
               onFix={(art, error) => {
                 if (activeConvId !== art.conversation_id) openConversation(art.conversation_id);
                 handleSend(
-                  `L'artéfact « ${art.title} » (id="${art.id}") affiche cette erreur au rendu :\n\n${error}\n\nCorrige-le et renvoie le bloc complet avec le même titre et id="${art.id}".`,
+                  tx(
+                    `L'artéfact « ${art.title} » (id="${art.id}") affiche cette erreur au rendu :\n\n${error}\n\nCorrige-le et renvoie le bloc complet avec le même titre et id="${art.id}".`,
+                    `The artifact “${art.title}” (id="${art.id}") shows this error when rendering:\n\n${error}\n\nFix it and send back the complete block with the same title and id="${art.id}".`
+                  ),
                   [],
                   [],
                   art.conversation_id

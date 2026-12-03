@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Info, AlertTriangle, XCircle, X } from 'lucide-react';
 
+import { tx } from '../i18n';
 export interface Notice {
   id: string;
   level: 'info' | 'warning' | 'error';
@@ -26,7 +27,7 @@ export const Notices: React.FC<{ notices: Notice[] }> = ({ notices }) => {
           <div key={n.id} role={n.level === 'info' ? 'status' : 'alert'} className={`flex items-start gap-2 p-3 rounded-xl border text-xs ${styles[n.level] || styles.info}`}>
             <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span className="flex-1 break-words">{n.message}</span>
-            <button onClick={() => setDismissed((d) => [...d, n.id])} aria-label="Masquer ce message" className="p-0.5 rounded hover:bg-[var(--bg-surface-hover)]">
+            <button onClick={() => setDismissed((d) => [...d, n.id])} aria-label={tx('Masquer ce message', 'Dismiss this message')} className="p-0.5 rounded hover:bg-[var(--bg-surface-hover)]">
               <X className="w-3.5 h-3.5" />
             </button>
           </div>

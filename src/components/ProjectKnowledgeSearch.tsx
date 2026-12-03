@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Search, Loader2 } from 'lucide-react';
 import { api } from '../services/api';
 
+import { tx } from '../i18n';
 /** Search inside a project's indexed documents (the same retrieval the assistant uses). */
 export const ProjectKnowledgeSearch: React.FC<{ projectId: string }> = ({ projectId }) => {
   const [q, setQ] = useState('');
@@ -28,8 +29,8 @@ export const ProjectKnowledgeSearch: React.FC<{ projectId: string }> = ({ projec
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Chercher dans les documents…"
-          aria-label="Chercher dans la base de connaissances du projet"
+          placeholder={tx('Chercher dans les documents…', 'Search the documents…')}
+          aria-label={tx('Chercher dans la base de connaissances du projet', 'Search the project knowledge base')}
           className="w-full pl-7 pr-7 py-1.5 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
         />
         {busy && <Loader2 className="w-3 h-3 animate-spin absolute right-2.5 top-1/2 -translate-y-1/2" />}

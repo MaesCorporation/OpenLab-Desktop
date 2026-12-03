@@ -28,6 +28,8 @@ import { ConnectorRegistry } from './connectors/registry.mjs';
 import { SkillsManager } from './skills/manager.mjs';
 import { LocalRAGStore } from './rag/vectorStore.mjs';
 import { CronScheduler, parseNaturalSchedule, previewSchedule, systemTimezone } from './scheduler/cron.mjs';
+import { setServerLang, tr } from './i18n.mjs';
+import { instructionsForLang } from './builtin-labels.mjs';
 import { extractDocumentText } from './rag/extract.mjs';
 import { buildFileTree, getCodeModeTools, executeCodeModeTool } from './code/workspace.mjs';
 import { TerminalSessions } from './code/terminal.mjs';
@@ -179,7 +181,7 @@ function readJsonBody(req, limit = MAX_BODY_BYTES) {
       if (size > limit) {
         failed = true;
         chunks.length = 0;
-        reject(httpError(413, 'Requête trop volumineuse.'));
+        reject(httpError(413, tr('Requête trop volumineuse.', 'Request too large.')));
         return;
       }
       chunks.push(chunk);
@@ -195,7 +197,7 @@ function readJsonBody(req, limit = MAX_BODY_BYTES) {
         return reject(httpError(400, 'Corps JSON invalide.'));
       }
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        return reject(httpError(400, 'Le corps doit être un objet JSON.'));
+        return reject(httpError(400, tr('Le corps doit être un objet JSON.', 'The body must be a JSON object.')));
       }
       resolve(parsed);
     });
@@ -298,6 +300,7 @@ export async function startServer({
 } = {}) {
   const secretBox = dataKeyHex ? SecretBox.fromHex(dataKeyHex, keyProtection) : null;
   const db = new LocalDB(dataDir, secretBox ? { secretBox } : {});
+  setServerLang(db.getSetting('appearance', {})?.language);
   const keyStorage = db.secretBox.protection; // 'os' | 'weak' | 'file'
   if (!appSecret) appSecret = randomToken(32);
   const pairing = new PairingCodes();
@@ -355,11 +358,29 @@ export async function startServer({
   // this option existed have no `lan` key: they keep the local network as before.
   const lanEnabled = () => remoteEnabled() && db.getSetting('remote', {})?.lan !== false;
   /** One-off messages for the desktop UI (data import, recovery…). */
-  const notices = [...startupNotices, ...db.notices];
+  // Notices carrying an English text (from the Electron main process) follow the app language when sent.
+  const localized = (n) => {
+    if (!n.en) return n;
+    const { message: fr, en, ...rest } = n;
+    return {
+      ...rest,
+      get message() {
+        return tr(fr, en);
+      },
+    };
+  };
+  const notices = [...startupNotices.map(localized), ...db.notices];
   try {
     db.maybeDailyBackup();
   } catch (err) {
-    notices.push({ id: 'backup-failed', level: 'warning', message: `Sauvegarde quotidienne impossible : ${err.message}` });
+    notices.push(
+      localized({
+        id: 'backup-failed',
+        level: 'warning',
+        message: `Sauvegarde quotidienne impossible : ${err.message}`,
+        en: `Daily backup failed: ${err.message}`,
+      })
+    );
   }
   const backupTimer = setInterval(() => {
     try {
@@ -369,7 +390,15 @@ export async function startServer({
     }
   }, 6 * 3600_000);
   backupTimer.unref?.();
-  if (db.adoptedLegacyFile) notices.push({ id: 'db-renamed', level: 'info', message: `Base renommée : ${db.adoptedLegacyFile} → ${APP.databaseFile}.` });
+  if (db.adoptedLegacyFile)
+    notices.push(
+      localized({
+        id: 'db-renamed',
+        level: 'info',
+        message: `Base renommée : ${db.adoptedLegacyFile} → ${APP.databaseFile}.`,
+        en: `Database renamed: ${db.adoptedLegacyFile} → ${APP.databaseFile}.`,
+      })
+    );
 
   // DNS-rebinding / cross-site guard: the Host header must name one of our own
   // listeners, and a browser Origin (when sent) must be that same origin, or the
@@ -421,7 +450,7 @@ export async function startServer({
     if (name.startsWith('plugin__')) {
       const [, pluginId, tool] = name.split('__');
       if (!plugins.enabled().some((x) => x.id === pluginId && x.manifest.tools.some((t) => t.name === tool)))
-        throw new Error(`Outil de plugin indisponible : ${name}`);
+        throw new Error(tr(`Outil de plugin indisponible : ${name}`, `Plugin tool unavailable: ${name}`));
       return pluginBridge.call(pluginId, tool, args);
     }
     if (name.startsWith('connector_')) return connectors.executeTool(name, args);
@@ -457,7 +486,7 @@ export async function startServer({
     db,
     async (task) => {
       const conv = db.createConversation({
-        title: `[Tâche] ${task.name}`,
+        title: tr(`[Tâche] ${task.name}`, `[Task] ${task.name}`),
         project_id: task.project_id,
         model: task.model || db.getSetting('assistant', {}).defaultModel,
         icon_type: 'task',
@@ -564,21 +593,24 @@ export async function startServer({
         }
 
         if (pathname === '/api/pair' && req.method === 'POST') {
-          if (!remoteEnabled()) return sendJson(res, 403, { error: 'Le contrôle à distance est désactivé sur cet ordinateur.' });
+          if (!remoteEnabled())
+            return sendJson(res, 403, {
+              error: tr('Le contrôle à distance est désactivé sur cet ordinateur.', 'Remote control is turned off on this computer.'),
+            });
           const body = await readJsonBody(req);
           const outcome = pairing.consume(body.code, ip);
           if (outcome !== 'ok') {
             const messages = {
-              invalid: 'Code invalide.',
-              expired: 'Code expiré. Générez-en un nouveau sur l’ordinateur.',
-              rate_limited: 'Trop de tentatives. Réessayez dans quelques minutes.',
+              invalid: tr('Code invalide.', 'Invalid code.'),
+              expired: tr('Code expiré. Générez-en un nouveau sur l’ordinateur.', 'Code expired. Create a new one on the computer.'),
+              rate_limited: tr('Trop de tentatives. Réessayez dans quelques minutes.', 'Too many attempts. Try again in a few minutes.'),
             };
             return sendJson(res, outcome === 'rate_limited' ? 429 : 401, { error: messages[outcome] });
           }
           const token = randomToken(32);
           const ua = String(req.headers['user-agent'] || '');
           const device = db.createDevice({
-            name: String(body.deviceName || '').trim() || (deviceTypeFromUA(ua) === 'mobile' ? 'Téléphone' : 'Navigateur'),
+            name: String(body.deviceName || '').trim() || (deviceTypeFromUA(ua) === 'mobile' ? tr('Téléphone', 'Phone') : tr('Navigateur', 'Browser')),
             device_type: deviceTypeFromUA(ua),
             token_hash: sha256(token),
             ip_address: ip,
@@ -592,23 +624,31 @@ export async function startServer({
         const caller = authenticate(req, urlObj, { appSecret, db, remoteEnabled: remoteEnabled() });
         req.olCaller = caller;
         if (!caller) {
-          if (authFailures.fail(ip)) return sendJson(res, 429, { error: 'Trop de tentatives non autorisées. Réessayez plus tard.' });
-          return sendJson(res, 401, { error: 'Non autorisé. Appairez cet appareil depuis OpenLab (Paramètres > Contrôle à distance).' });
+          if (authFailures.fail(ip))
+            return sendJson(res, 429, {
+              error: tr('Trop de tentatives non autorisées. Réessayez plus tard.', 'Too many unauthorized attempts. Try again later.'),
+            });
+          return sendJson(res, 401, {
+            error: tr(
+              'Non autorisé. Appairez cet appareil depuis OpenLab (Paramètres > Contrôle à distance).',
+              'Unauthorized. Pair this device from OpenLab (Settings > Remote control).'
+            ),
+          });
         }
         if (caller.kind === 'device') {
           db.touchDevice(caller.device.id, ip);
           if (APP_ONLY_ROUTES.some((r) => r.test(pathname)) && req.method !== 'GET') {
-            return sendJson(res, 403, { error: "Action réservée à l'application de bureau." });
+            return sendJson(res, 403, { error: tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.') });
           }
           if (/^\/api\/(remote|devices|customization|plugins|code\/(tree|file|terminal))/.test(pathname)) {
-            return sendJson(res, 403, { error: "Action réservée à l'application de bureau." });
+            return sendJson(res, 403, { error: tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.') });
           }
         }
 
         // --- Local account (app lock) ---
         const sessionToken = readSessionToken(req);
         if (account.isEnabled() && !UNLOCKED_ROUTES.has(pathname) && !account.isSessionValid(sessionToken)) {
-          return sendJson(res, 423, { error: 'OpenLab est verrouillé.', locked: true });
+          return sendJson(res, 423, { error: tr('OpenLab est verrouillé.', 'OpenLab is locked.'), locked: true });
         }
 
         if (pathname === '/api/auth/status' && req.method === 'GET') {
@@ -622,7 +662,7 @@ export async function startServer({
           return sendJson(res, 200, out);
         }
         if (pathname === '/api/auth/skip-setup' && req.method === 'POST') {
-          if (account.isEnabled()) return sendJson(res, 409, { error: 'Un compte existe déjà.' });
+          if (account.isEnabled()) return sendJson(res, 409, { error: tr('Un compte existe déjà.', 'An account already exists.') });
           account.markSetupDecided();
           return sendJson(res, 200, account.status(sessionToken));
         }
@@ -633,7 +673,8 @@ export async function startServer({
           return sendJson(res, 200, out);
         }
         if (pathname === '/api/auth/recover' && req.method === 'POST') {
-          if (caller.kind !== 'app') return sendJson(res, 403, { error: "Action réservée à l'application de bureau." });
+          if (caller.kind !== 'app')
+            return sendJson(res, 403, { error: tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.') });
           const body = await readJsonBody(req);
           requireFields(body, { identifier: 'string', recoveryCode: 'string', newPassword: 'string' });
           const out = await account.recover(body);
@@ -701,7 +742,7 @@ export async function startServer({
           return sendJson(res, 200, loadCustomization(db.dataDir, { safeMode }));
         }
         if (pathname === '/api/customization' && req.method === 'POST') {
-          if (safeMode) return sendJson(res, 409, { error: 'Mode sans échec : la personnalisation est désactivée.' });
+          if (safeMode) return sendJson(res, 409, { error: tr('Mode sans échec : la personnalisation est désactivée.', 'Safe mode: customization is off.') });
           const body = await readJsonBody(req, 512 * 1024);
           const patch = {};
           for (const k of ['theme', 'layout', 'userCss']) if (k in body) patch[k] = body[k];
@@ -724,7 +765,7 @@ export async function startServer({
           return sendJson(res, 200, exportProfile(db.dataDir));
         }
         if (pathname === '/api/customization/profile' && req.method === 'POST') {
-          if (safeMode) return sendJson(res, 409, { error: 'Mode sans échec : la personnalisation est désactivée.' });
+          if (safeMode) return sendJson(res, 409, { error: tr('Mode sans échec : la personnalisation est désactivée.', 'Safe mode: customization is off.') });
           const body = await readJsonBody(req, 512 * 1024);
           const point = importProfile(db.dataDir, body);
           broadcast({ type: 'customization_updated' });
@@ -781,12 +822,12 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, { plugins: plugins.list(), safeMode });
         }
         if (pathname === '/api/plugins/preview' && req.method === 'POST') {
-          if (safeMode) throw httpError(409, 'Mode sans échec : installation de plugins désactivée.');
+          if (safeMode) throw httpError(409, tr('Mode sans échec : installation de plugins désactivée.', 'Safe mode: plugin install is off.'));
           const body = await readJsonBody(req);
           return sendJson(res, 200, await plugins.preview(body.source));
         }
         if (pathname === '/api/plugins/install' && req.method === 'POST') {
-          if (safeMode) throw httpError(409, 'Mode sans échec : installation de plugins désactivée.');
+          if (safeMode) throw httpError(409, tr('Mode sans échec : installation de plugins désactivée.', 'Safe mode: plugin install is off.'));
           const body = await readJsonBody(req);
           const plugin = plugins.install(body.token);
           broadcast({ type: 'plugins_updated' });
@@ -795,7 +836,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         if (pathname.match(/^\/api\/plugins\/calls\/[^/]+$/) && req.method === 'POST') {
           const body = await readJsonBody(req);
           const ok = pluginBridge.resolve(pathname.split('/')[4], body || {});
-          return sendJson(res, ok ? 200 : 404, ok ? { ok: true } : { error: 'Appel inconnu ou expiré.' });
+          return sendJson(res, ok ? 200 : 404, ok ? { ok: true } : { error: tr('Appel inconnu ou expiré.', 'Unknown or expired call.') });
         }
         {
           const pm = pathname.match(/^\/api\/plugins\/([a-z0-9-]+)(?:\/(enable|disable|storage))?$/);
@@ -807,7 +848,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               return sendJson(res, 200, { plugins: plugins.list() });
             }
             if ((action === 'enable' || action === 'disable') && req.method === 'POST') {
-              if (safeMode && action === 'enable') throw httpError(409, 'Mode sans échec : plugins désactivés.');
+              if (safeMode && action === 'enable') throw httpError(409, tr('Mode sans échec : plugins désactivés.', 'Safe mode: plugins are off.'));
               plugins.setEnabled(pid, action === 'enable');
               broadcast({ type: 'plugins_updated' });
               return sendJson(res, 200, { plugins: plugins.list() });
@@ -854,12 +895,12 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           const id = pathname.split('/')[4];
           const body = await readJsonBody(req);
           const ok = approvals.resolve(id, body.decision);
-          return sendJson(res, ok ? 200 : 404, ok ? { ok: true } : { error: 'Demande introuvable ou expirée.' });
+          return sendJson(res, ok ? 200 : 404, ok ? { ok: true } : { error: tr('Demande introuvable ou expirée.', 'Request not found or expired.') });
         }
 
         // --- Remote control: pairing, devices, listeners ---
         if (pathname === '/api/remote/pairing' && req.method === 'POST') {
-          if (!remoteEnabled()) return sendJson(res, 400, { error: 'Activez d’abord le contrôle à distance.' });
+          if (!remoteEnabled()) return sendJson(res, 400, { error: tr('Activez d’abord le contrôle à distance.', 'Turn on remote control first.') });
           const { code, expiresAt } = pairing.create();
           const urls = [];
           if (tailscaleServe.url) urls.push(`${tailscaleServe.url}/?pair=${code}`);
@@ -912,6 +953,13 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             };
           }
           db.setSetting(key, value);
+          if (key === 'appearance') {
+            setServerLang(value?.language);
+            // The stock instructions follow the language; instructions the user wrote are kept.
+            const assistantCfg = db.getSetting('assistant', {}) || {};
+            const nextInstructions = instructionsForLang(assistantCfg.globalInstructions, value?.language);
+            if (nextInstructions !== assistantCfg.globalInstructions) db.setSetting('assistant', { ...assistantCfg, globalInstructions: nextInstructions });
+          }
           if (key === 'remote') {
             await applyRemoteListeners();
             await applyTailscale();
@@ -1091,17 +1139,32 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             // Cut by the output limit: say so instead of saving a silent (or empty) answer.
             let content = result.text;
             if (result.truncated) {
-              const why = (result.usage?.reasoning || 0) > 0 ? ` dont ${result.usage.reasoning} pour sa réflexion` : '';
+              const why =
+                (result.usage?.reasoning || 0) > 0
+                  ? tr(` dont ${result.usage.reasoning} pour sa réflexion`, `, ${result.usage.reasoning} of them for its reasoning`)
+                  : '';
               const userLimit = Number(assistantCfg.maxTokens) > 0;
               const note = userLimit
-                ? `Le modèle a atteint votre limite de ${result.maxTokens} tokens de réponse${why}.`
-                : `Le modèle a atteint sa limite maximale de réponse (${result.usage?.output || result.maxTokens} tokens${why}).`;
+                ? tr(
+                    `Le modèle a atteint votre limite de ${result.maxTokens} tokens de réponse${why}.`,
+                    `The model reached your limit of ${result.maxTokens} answer tokens${why}.`
+                  )
+                : tr(
+                    `Le modèle a atteint sa limite maximale de réponse (${result.usage?.output || result.maxTokens} tokens${why}).`,
+                    `The model reached its maximum answer length (${result.usage?.output || result.maxTokens} tokens${why}).`
+                  );
               const fix = userLimit
-                ? 'Augmentez ou retirez la limite dans Paramètres › Assistant (« Longueur max. des réponses »), ou choisissez un effort de raisonnement plus faible.'
-                : 'Demandez une réponse plus courte, choisissez un effort de raisonnement plus faible, ou un modèle à la limite plus haute.';
+                ? tr(
+                    'Augmentez ou retirez la limite dans Paramètres › Assistant (« Longueur max. des réponses »), ou choisissez un effort de raisonnement plus faible.',
+                    'Raise or remove the limit in Settings › Assistant (“Max response length”), or choose a lower reasoning effort.'
+                  )
+                : tr(
+                    'Demandez une réponse plus courte, choisissez un effort de raisonnement plus faible, ou un modèle à la limite plus haute.',
+                    'Ask for a shorter answer, choose a lower reasoning effort, or a model with a higher limit.'
+                  );
               content = content.trim()
-                ? `${content}\n\n> ⚠️ **Réponse coupée.** ${note} ${fix}`
-                : `⚠️ **Aucune réponse.** ${note} ${fix}`;
+                ? `${content}\n\n> ⚠️ **${tr('Réponse coupée.', 'Answer cut off.')}** ${note} ${fix}`
+                : `⚠️ **${tr('Aucune réponse.', 'No answer.')}** ${note} ${fix}`;
               sendSSE({ type: 'delta', content: content.slice(result.text.length) });
             }
             const assistantMsg = db.addMessage({
@@ -1184,7 +1247,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           requireFields(body, { filename: 'string', content: 'string?', dataBase64: 'string?', mimeType: 'string?', filePath: 'string?' });
           if (!db.listProjects().some((pr) => pr.id === projectId)) throw httpError(404, 'Projet introuvable.');
           const { text, kind, pages } = await extractDocumentText(body);
-          if (!text.trim()) throw httpError(422, 'Aucun texte à indexer dans ce document.');
+          if (!text.trim()) throw httpError(422, tr('Aucun texte à indexer dans ce document.', 'No text to index in this document.'));
           const doc = await rag.ingestDocument({
             projectId,
             filename: body.filename,
@@ -1326,7 +1389,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             broadcast({ type: 'remote_updated', remoteInfo: remoteInfo() });
             return sendJson(res, 200, { tunnelUrl: '' });
           }
-          if (!remoteEnabled()) return sendJson(res, 400, { error: 'Activez d’abord le contrôle à distance.' });
+          if (!remoteEnabled()) return sendJson(res, 400, { error: tr('Activez d’abord le contrôle à distance.', 'Turn on remote control first.') });
           if (body.provider === 'cloudflare') {
             stopTunnel();
             tunnelProc = spawn('cloudflared', ['tunnel', '--url', `http://127.0.0.1:${boundPort}`], { windowsHide: true });
@@ -1350,8 +1413,14 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             return sendJson(res, 200, {
               tunnelUrl: url,
               note: url
-                ? 'Tunnel actif : toute personne disposant d’un appareil appairé peut accéder à OpenLab via cette URL.'
-                : 'cloudflared est introuvable ou n’a pas répondu. Installez-le (https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) puis réessayez.',
+                ? tr(
+                    'Tunnel actif : toute personne disposant d’un appareil appairé peut accéder à OpenLab via cette URL.',
+                    'Tunnel on: anyone with a paired device can reach OpenLab through this URL.'
+                  )
+                : tr(
+                    'cloudflared est introuvable ou n’a pas répondu. Installez-le (https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) puis réessayez.',
+                    'cloudflared was not found or did not answer. Install it (https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) and try again.'
+                  ),
             });
           }
           return sendJson(res, 200, { tunnelUrl: activeTunnelUrl });
@@ -1393,14 +1462,15 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           const workspace = db.getSetting('codeWorkspace', {}).activeFolder;
           if (!workspace) return sendJson(res, 200, { folder: '', tree: [] });
           const requested = urlObj.searchParams.get('folder') || workspace;
-          if (!isPathInside(workspace, requested)) return sendJson(res, 403, { error: 'Dossier hors de l’espace de travail.' });
+          if (!isPathInside(workspace, requested))
+            return sendJson(res, 403, { error: tr('Dossier hors de l’espace de travail.', 'Folder outside the workspace.') });
           return sendJson(res, 200, { folder: requested, tree: buildFileTree(requested) });
         }
         if (pathname === '/api/code/file' && req.method === 'GET') {
           const workspace = db.getSetting('codeWorkspace', {}).activeFolder;
           const filePath = urlObj.searchParams.get('path');
           if (!workspace || !filePath || !isPathInside(workspace, filePath)) {
-            return sendJson(res, 403, { error: 'Fichier hors de l’espace de travail.' });
+            return sendJson(res, 403, { error: tr('Fichier hors de l’espace de travail.', 'File outside the workspace.') });
           }
           let content;
           try {

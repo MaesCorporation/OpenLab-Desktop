@@ -18,6 +18,7 @@ import { Composer } from './Composer';
 import { MessageUsageLine } from './MessageUsageLine';
 import { ConversationUsageBar } from './ConversationUsageBar';
 
+import { tx } from '../i18n';
 interface ChatViewProps {
   messages: Message[];
   streamingText: string;
@@ -60,14 +61,14 @@ const ToolCallCard: React.FC<{ tc: ToolCallRecord }> = ({ tc }) => {
       {open && (
         <div className="px-3 pb-2.5 pt-1 border-t border-[var(--bg-surface-hover)] space-y-2 font-mono-code text-[11px]">
           <div>
-            <div className="text-[var(--text-muted)] mb-0.5">Arguments :</div>
+            <div className="text-[var(--text-muted)] mb-0.5">{tx('Arguments :', 'Arguments:')}</div>
             <pre className="bg-[var(--bg-sidebar)] p-2 rounded-lg overflow-x-auto text-[var(--text-secondary)]">
               {JSON.stringify(tc.args, null, 2)}
             </pre>
           </div>
           {tc.output && (
             <div>
-              <div className="text-[var(--text-muted)] mb-0.5">Résultat :</div>
+              <div className="text-[var(--text-muted)] mb-0.5">{tx('Résultat :', 'Result:')}</div>
               <pre className="bg-[var(--bg-sidebar)] p-2 rounded-lg overflow-x-auto text-[var(--text-primary)] max-h-48">
                 {tc.output}
               </pre>
@@ -91,7 +92,7 @@ const ThinkingBlock: React.FC<{ text: string; answering: boolean }> = ({ text, a
         className="w-full flex items-center gap-2 px-3 py-2 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
       >
         {!answering && <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" aria-hidden="true" />}
-        <span className="font-medium">{answering ? 'Réflexion terminée' : 'Le modèle réfléchit…'}</span>
+        <span className="font-medium">{answering ? tx('Réflexion terminée', 'Thinking done') : tx('Le modèle réfléchit…', 'The model is thinking…')}</span>
         <span className="text-[var(--text-muted)]">({words} mots)</span>
         {open ? <ChevronDown className="w-3.5 h-3.5 ml-auto" aria-hidden="true" /> : <ChevronRight className="w-3.5 h-3.5 ml-auto" aria-hidden="true" />}
       </button>
@@ -186,7 +187,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           className="flex items-center gap-1 hover:text-[var(--text-primary)]"
                         >
                           {copiedId === m.id ? <Check className="w-3 h-3 text-[var(--success)]" /> : <Copy className="w-3 h-3" />}
-                          <span>{copiedId === m.id ? 'Copié' : 'Copier'}</span>
+                          <span>{copiedId === m.id ? tx('Copié', 'Copied') : tx('Copier', 'Copy')}</span>
                         </button>
                       </div>
                       <div className="mt-1 text-[11px] text-[var(--text-muted)]">
@@ -234,7 +235,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 ) : streamingThinking ? null : (
                   <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] py-2">
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />
-                    <span>Réflexion en cours...</span>
+                    <span>{tx('Réflexion en cours…', 'Thinking…')}</span>
                   </div>
                 )}
               </div>

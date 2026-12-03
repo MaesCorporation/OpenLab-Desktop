@@ -1,3 +1,4 @@
+import { tx } from '../i18n';
 // REST + WebSocket client. The UI is always served from the backend's own origin
 // (packaged app, remote web UI) or through the Vite dev proxy, so every call is
 // same-origin and relative.
@@ -29,7 +30,7 @@ export class AuthError extends Error {
 
 /** Thrown when a local account exists and no session is open (HTTP 423). */
 export class LockedError extends Error {
-  constructor(message = 'OpenLab est verrouillé.') {
+  constructor(message = tx('OpenLab est verrouillé.', 'OpenLab is locked.')) {
     super(message);
     this.name = 'LockedError';
   }
@@ -187,7 +188,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(path, { ...options, headers });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-    if (res.status === 401 && !path.startsWith('/api/auth/')) throw new AuthError(err.error || 'Non autorisé');
+    if (res.status === 401 && !path.startsWith('/api/auth/')) throw new AuthError(err.error || tx('Non autorisé', 'Unauthorized'));
     if (res.status === 423) {
       setSessionToken(null);
       lockListener?.();
@@ -379,13 +380,13 @@ export const api = {
       body: JSON.stringify(payload),
       signal,
     });
-    if (res.status === 401) throw new AuthError('Non autorisé');
+    if (res.status === 401) throw new AuthError(tx('Non autorisé', 'Unauthorized'));
     if (res.status === 423) {
       setSessionToken(null);
       lockListener?.();
       throw new LockedError();
     }
-    if (!res.ok || !res.body) throw new Error(`Erreur streaming HTTP ${res.status}`);
+    if (!res.ok || !res.body) throw new Error(tx(`Erreur streaming HTTP ${res.status}`, `Streaming error HTTP ${res.status}`));
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';

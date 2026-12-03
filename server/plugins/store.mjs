@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
+import { tr } from '../i18n.mjs';
 export const PLUGIN_API_VERSION = 2;
 const ID = /^[a-z0-9][a-z0-9-]{1,40}$/;
 const TOOL_NAME = /^[a-z][a-z0-9_]{0,40}$/;
@@ -104,12 +105,20 @@ export function validateManifest(raw) {
 /** Human list of what a plugin may do, shown before installing. */
 export function describePermissions(m) {
   const out = [];
-  if (m.permissions.network.length) out.push({ kind: 'network', text: `Communiquer avec : ${m.permissions.network.join(', ')}` });
-  else out.push({ kind: 'offline', text: 'Aucun accès à Internet' });
-  for (const t of m.tools) out.push({ kind: 'tool', text: `Outil pour le modèle « ${t.name} »${t.readOnly ? ' (lecture seule déclarée)' : ''}` });
-  if (m.permissions.ui.includes('composer')) out.push({ kind: 'ui', text: 'Boutons dans la zone de saisie' });
-  if (m.permissions.ui.includes('panel')) out.push({ kind: 'ui', text: 'Un panneau dans la barre latérale' });
-  if (m.permissions.storage) out.push({ kind: 'storage', text: 'Conserver ses propres données (256 Ko max)' });
+  if (m.permissions.network.length)
+    out.push({ kind: 'network', text: tr(`Communiquer avec : ${m.permissions.network.join(', ')}`, `Talk to: ${m.permissions.network.join(', ')}`) });
+  else out.push({ kind: 'offline', text: tr('Aucun accès à Internet', 'No Internet access') });
+  for (const t of m.tools)
+    out.push({
+      kind: 'tool',
+      text: tr(
+        `Outil pour le modèle « ${t.name} »${t.readOnly ? ' (lecture seule déclarée)' : ''}`,
+        `Tool for the model “${t.name}”${t.readOnly ? ' (declared read-only)' : ''}`
+      ),
+    });
+  if (m.permissions.ui.includes('composer')) out.push({ kind: 'ui', text: tr('Boutons dans la zone de saisie', 'Buttons in the message box') });
+  if (m.permissions.ui.includes('panel')) out.push({ kind: 'ui', text: tr('Un panneau dans la barre latérale', 'A panel in the sidebar') });
+  if (m.permissions.storage) out.push({ kind: 'storage', text: tr('Conserver ses propres données (256 Ko max)', 'Keep its own data (256 KB max)') });
   return out;
 }
 
@@ -172,7 +181,8 @@ export class PluginStore {
       .filter((d) => d.isDirectory() && ID.test(d.name))
       .map((d) => {
         const meta = this._readMeta(d.name);
-        if (!meta) return { id: d.name, broken: true, enabled: false, error: 'Plugin illisible ou manifeste invalide.' };
+        if (!meta)
+          return { id: d.name, broken: true, enabled: false, error: tr('Plugin illisible ou manifeste invalide.', 'Unreadable plugin or invalid manifest.') };
         const integrity = this._checkIntegrity(d.name, meta);
         return {
           id: d.name,
@@ -195,9 +205,13 @@ export class PluginStore {
     for (const [file, hash] of Object.entries(meta.hashes || {})) {
       const full = path.join(this.dir, id, file);
       try {
-        if (sha256(fs.readFileSync(full)) !== hash) return { ok: false, error: `Fichier modifié depuis l’installation : ${file}. Réinstallez le plugin.` };
+        if (sha256(fs.readFileSync(full)) !== hash)
+          return {
+            ok: false,
+            error: tr(`Fichier modifié depuis l’installation : ${file}. Réinstallez le plugin.`, `File changed since install: ${file}. Reinstall the plugin.`),
+          };
       } catch {
-        return { ok: false, error: `Fichier manquant : ${file}.` };
+        return { ok: false, error: tr(`Fichier manquant : ${file}.`, `Missing file: ${file}.`) };
       }
     }
     return { ok: true };
@@ -221,7 +235,7 @@ export class PluginStore {
           const fd = fs.openSync(full, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
           try {
             const st = fs.fstatSync(fd);
-            if (!st.isFile() || st.size > MAX_FILE) throw new Error('refusé');
+            if (!st.isFile() || st.size > MAX_FILE) throw new Error(tr('refusé', 'refused'));
             buf = fs.readFileSync(fd);
           } finally {
             fs.closeSync(fd);
@@ -382,11 +396,19 @@ export class PluginBridge {
   call(pluginId, tool, args, timeoutMs = 60_000) {
     const callId = crypto.randomUUID();
     const reached = this.sendToApp({ type: 'plugin_call', callId, pluginId, tool, args });
-    if (!reached) return Promise.reject(new Error('Les outils de plugin ont besoin de la fenêtre OpenLab (ouverte ou dans la barre des tâches).'));
+    if (!reached)
+      return Promise.reject(
+        new Error(
+          tr(
+            'Les outils de plugin ont besoin de la fenêtre OpenLab (ouverte ou dans la barre des tâches).',
+            'Plugin tools need the OpenLab window (open or in the taskbar).'
+          )
+        )
+      );
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(callId);
-        reject(new Error(`Le plugin « ${pluginId} » n’a pas répondu à temps.`));
+        reject(new Error(tr(`Le plugin « ${pluginId} » n’a pas répondu à temps.`, `The plugin “${pluginId}” did not answer in time.`)));
       }, timeoutMs);
       this.pending.set(callId, { pluginId, resolve, reject, timer });
     });

@@ -7,6 +7,7 @@
 // Each provider adapter converts to and from its own wire format.
 import { classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, wrapToolOutput } from '../security/policy.mjs';
 import { isPrivateAddress } from '../security/netguard.mjs';
+import { tr } from '../i18n.mjs';
 import {
   addUsage,
   computeCost,
@@ -171,12 +172,17 @@ async function httpFail(res, label) {
     // ignore
   }
   const hints = {
-    401: 'clé API invalide ou expirée',
-    403: 'accès refusé par le fournisseur',
-    404: 'modèle ou point d’accès introuvable',
-    429: 'quota ou limite de débit atteint',
+    401: tr('clé API invalide ou expirée', 'invalid or expired API key'),
+    403: tr('accès refusé par le fournisseur', 'access denied by the provider'),
+    404: tr('modèle ou point d’accès introuvable', 'model or endpoint not found'),
+    429: tr('quota ou limite de débit atteint', 'quota or rate limit reached'),
   };
-  const err = new Error(`${label} : erreur ${res.status}${hints[res.status] ? ` (${hints[res.status]})` : ''}. ${body}`);
+  const err = new Error(
+    tr(
+      `${label} : erreur ${res.status}${hints[res.status] ? ` (${hints[res.status]})` : ''}. ${body}`,
+      `${label}: error ${res.status}${hints[res.status] ? ` (${hints[res.status]})` : ''}. ${body}`
+    )
+  );
   err.status = res.status >= 500 ? 502 : res.status === 429 ? 429 : 400;
   err.providerStatus = res.status;
   err.providerBody = body;
@@ -230,7 +236,10 @@ export class AIRouter {
         return {
           allowed: false,
           reason:
-            "Cet outil demande une approbation, impossible dans une exécution sans utilisateur (tâche planifiée). Autorisez-le en permanence dans Plug-ins pour l'utiliser ici.",
+            tr(
+              "Cet outil demande une approbation, impossible dans une exécution sans utilisateur (tâche planifiée). Autorisez-le en permanence dans Plug-ins pour l'utiliser ici.",
+              'This tool needs approval, which is impossible in a run with no user (scheduled task). Always allow it in Plug-ins to use it here.'
+            ),
         };
       }
       const answer = await this.approvals.request({ conversationId, tool: name, args, toolClass, executionMode }, abortSignal);
@@ -241,7 +250,7 @@ export class AIRouter {
       } else {
         decision = answer === 'allow' ? 'allow' : 'deny';
       }
-      if (decision === 'deny') return { allowed: false, reason: "L'utilisateur a refusé cet appel d'outil." };
+      if (decision === 'deny') return { allowed: false, reason: tr("L'utilisateur a refusé cet appel d'outil.", 'The user denied this tool call.') };
     }
 
     if (decision === 'deny') {
@@ -249,8 +258,8 @@ export class AIRouter {
         allowed: false,
         reason:
           executionMode === 'Plan'
-            ? "Mode Plan : les outils à effet de bord sont désactivés. Décris l'action dans le plan."
-            : "Outil interdit par les permissions de l'utilisateur.",
+            ? tr("Mode Plan : les outils à effet de bord sont désactivés. Décris l'action dans le plan.", 'Plan mode: tools with side effects are off. Describe the action in the plan.')
+            : tr("Outil interdit par les permissions de l'utilisateur.", 'Tool blocked by the user’s permissions.'),
       };
     }
     return { allowed: true };
@@ -284,12 +293,12 @@ export class AIRouter {
     const { providerId, modelId } = parseModelId(fullModelId);
     const provider = this.db.listProviders().find((p) => p.id === providerId);
     if (!provider) throw Object.assign(new Error(`Fournisseur introuvable : ${providerId}`), { status: 400 });
-    if (!provider.enabled) throw Object.assign(new Error(`Le fournisseur ${provider.name} est désactivé.`), { status: 400 });
+    if (!provider.enabled) throw Object.assign(new Error(tr(`Le fournisseur ${provider.name} est désactivé.`, `The provider ${provider.name} is turned off.`)), { status: 400 });
 
     const isLocal = isLocalProvider(provider);
     if (!isLocal && !provider.api_key) {
-      if (provider.key_locked) throw Object.assign(new Error('OpenLab est verrouillé : clé API indisponible.'), { status: 423 });
-      throw Object.assign(new Error(`Clé API manquante pour ${provider.name}. Ajoutez-la dans Paramètres › Fournisseurs.`), { status: 400 });
+      if (provider.key_locked) throw Object.assign(new Error(tr('OpenLab est verrouillé : clé API indisponible.', 'OpenLab is locked: API key unavailable.')), { status: 423 });
+      throw Object.assign(new Error(tr(`Clé API manquante pour ${provider.name}. Ajoutez-la dans Paramètres › Fournisseurs.`, `API key missing for ${provider.name}. Add it in Settings › Providers.`)), { status: 400 });
     }
 
     maxTokens = await this._outputBudget(provider, modelId, maxTokens);
@@ -302,7 +311,12 @@ export class AIRouter {
         const spent = this.db.getMonthCostUsd();
         if (spent >= Number(budget.monthlyCapUsd)) {
           throw Object.assign(
-            new Error(`Budget mensuel atteint (${spent.toFixed(2)} $ / ${Number(budget.monthlyCapUsd).toFixed(2)} $). Les modèles payants sont bloqués jusqu’au mois prochain (modifiable dans Paramètres › Utilisation).`),
+            new Error(
+              tr(
+                `Budget mensuel atteint (${spent.toFixed(2)} $ / ${Number(budget.monthlyCapUsd).toFixed(2)} $). Les modèles payants sont bloqués jusqu’au mois prochain (modifiable dans Paramètres › Utilisation).`,
+                `Monthly budget reached ($${spent.toFixed(2)} / $${Number(budget.monthlyCapUsd).toFixed(2)}). Paid models are blocked until next month (can be changed in Settings › Usage).`
+              )
+            ),
             { status: 402 }
           );
         }
@@ -343,7 +357,7 @@ export class AIRouter {
         // Model without tool support: retry once without tools instead of failing.
         if (!toolsDisabled && tools.length && err.providerStatus === 400 && /tool|function/i.test(err.providerBody || '')) {
           toolsDisabled = true;
-          onEvent({ type: 'notice', message: 'Ce modèle ne prend pas en charge les outils : ils ont été désactivés pour cette réponse.' });
+          onEvent({ type: 'notice', message: tr('Ce modèle ne prend pas en charge les outils : ils ont été désactivés pour cette réponse.', 'This model does not support tools: they were turned off for this answer.') });
           rounds--;
           continue;
         }

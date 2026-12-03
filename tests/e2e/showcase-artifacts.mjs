@@ -68,3 +68,21 @@ export const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="320" hei
   <rect x="150" y="98" width="100" height="12" rx="6" fill="#fff" opacity=".6"/>
   <rect x="150" y="120" width="70" height="12" rx="6" fill="#fff" opacity=".4"/>
 </svg>`;
+
+// English versions, for the README screenshots taken with the app in English.
+export const DASHBOARD_EN = DASHBOARD.replace("useState('Année')", "useState('Year')")
+  .replace('>Ventes 2026<', '>Sales 2026<')
+  .replace("['Mois', 'Trimestre', 'Année']", "['Month', 'Quarter', 'Year']")
+  .replace(`label="Chiffre d'affaires" value="482 k€" delta="+18 % vs 2025"`, 'label="Revenue" value="€482k" delta="+18% vs 2025"')
+  .replace('label="Commandes" value="9 214" delta="+11 %"', 'label="Orders" value="9,214" delta="+11%"')
+  .replace('label="Clients actifs" value="3 870" delta="+7 %"', 'label="Active customers" value="3,870" delta="+7%"')
+  .replace('label="Panier moyen" value="52,3 €" delta="+4 %"', 'label="Average basket" value="€52.30" delta="+4%"')
+  .replace(">Chiffre d'affaires mensuel (k€)<", '>Monthly revenue (k€)<');
+
+export const FLOW_EN = `graph LR
+  U[User] --> C{OpenLab}
+  C -->|local| O[Ollama / LM Studio]
+  C -->|API| R[OpenRouter]
+  C --> A[Offline artifacts]
+  C --> M[MCP servers]
+  A --> P[Isolated preview]`;
