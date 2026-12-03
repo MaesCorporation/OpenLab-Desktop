@@ -25,9 +25,11 @@ jobs:
         with:
           languages: javascript-typescript
           queries: security-extended
+          config-file: ./.github/codeql/codeql-config.yml
       # Results are uploaded to GitHub code scanning only when the repository has it
       # (public repo, or GitHub Advanced Security). Otherwise the SARIF report is kept
-      # as a run artifact and the job fails on any finding, so nothing is silently lost.
+      # as a run artifact and the job fails on any finding not reviewed in
+      # .github/codeql/accepted.json, so nothing is silently lost.
       - uses: github/codeql-action/analyze@v3
         with:
           upload: ${{ vars.CODE_SCANNING_ENABLED == 'true' && 'always' || 'never' }}
@@ -37,14 +39,8 @@ jobs:
         with:
           name: codeql-sarif
           path: codeql-results
-      - name: Fail on findings
-        run: |
-          count=$(jq '[.runs[].results[]] | length' codeql-results/*.sarif | awk '{s+=$1} END {print s+0}')
-          echo "CodeQL findings: $count"
-          if [ "$count" -gt 0 ]; then
-            jq -r '.runs[].results[] | "\(.ruleId): \(.message.text) — \(.locations[0].physicalLocation.artifactLocation.uri):\(.locations[0].physicalLocation.region.startLine)"' codeql-results/*.sarif
-            exit 1
-          fi
+      - name: Fail on findings not reviewed in .github/codeql/accepted.json
+        run: node scripts/codeql-gate.mjs codeql-results
 
   secrets:
     name: Secret scan (gitleaks, full history)

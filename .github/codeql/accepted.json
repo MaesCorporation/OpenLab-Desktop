@@ -1,0 +1,15 @@
+{
+  "_comment": "CodeQL findings reviewed and accepted by the project owner (2026-12-03), each with its reason. CI fails on any finding not listed here. Each entry names one rule in one file: a new kind of finding, or the same rule in another file, still fails. Re-read this list at each release.",
+  "accepted": [
+    {
+      "rule": "js/command-line-injection",
+      "file": "server/code/terminal.mjs",
+      "reason": "Code mode terminal: runs the command the user types, by design, with the user's rights. App window only (paired devices get 403), never reachable by the model. See SECURITY_MODEL.md section 6."
+    },
+    {
+      "rule": "js/log-injection",
+      "file": "server/index.mjs",
+      "reason": "Server error log: line breaks are already replaced (one line per error); the log stays on the user's computer and is never parsed or shown to another user."
+    }
+  ]
+}
