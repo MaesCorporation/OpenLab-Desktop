@@ -215,8 +215,23 @@ export class PluginStore {
       for (const f of manifest.files) {
         const full = path.resolve(dir, f);
         if (!full.startsWith(dir + path.sep)) throw fail(`Chemin hors du plugin : ${f}`);
-        if (!fs.existsSync(full) || fs.lstatSync(full).isSymbolicLink()) throw fail(`Fichier manquant ou lien symbolique : ${f}`);
-        files.set(f, fs.readFileSync(full));
+        let buf;
+        try {
+          // O_NOFOLLOW where available: a symbolic link is refused at open time, not checked before.
+          const fd = fs.openSync(full, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+          try {
+            const st = fs.fstatSync(fd);
+            if (!st.isFile() || st.size > MAX_FILE) throw new Error('refusé');
+            buf = fs.readFileSync(fd);
+          } finally {
+            fs.closeSync(fd);
+          }
+        } catch {
+          throw fail(`Fichier manquant, trop gros ou lien symbolique : ${f}`);
+        }
+        // Whatever links there are, the file actually read must live inside the plugin folder.
+        if (!fs.realpathSync(full).startsWith(fs.realpathSync(dir) + path.sep)) throw fail(`Chemin hors du plugin : ${f}`);
+        files.set(f, buf);
       }
       origin = { type: 'folder', path: dir };
       return this._keepPreview(manifest, files, origin);

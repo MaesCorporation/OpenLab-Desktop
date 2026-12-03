@@ -37,8 +37,8 @@ export function randomToken(bytes = 32) {
 
 function readBearer(req) {
   const h = req.headers.authorization || '';
-  const m = /^Bearer\s+(.+)$/i.exec(h);
-  return m ? m[1].trim() : '';
+  // No regex on the raw header (CodeQL js/polynomial-redos): fixed prefix, then trim.
+  return h.slice(0, 7).toLowerCase() === 'bearer ' ? h.slice(7).trim() : '';
 }
 
 /** WebSocket subprotocols. Browsers cannot set headers on a WebSocket, and

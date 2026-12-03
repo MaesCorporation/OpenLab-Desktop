@@ -32,11 +32,12 @@ export class SecretBox {
   static fromKeyFile(dataDir) {
     const file = path.join(dataDir, 'local.key');
     let hex;
-    if (fs.existsSync(file)) {
+    try {
       hex = fs.readFileSync(file, 'utf-8').trim();
-    } else {
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err;
       hex = crypto.randomBytes(32).toString('hex');
-      fs.writeFileSync(file, hex, { mode: 0o600 });
+      fs.writeFileSync(file, hex, { mode: 0o600, flag: 'wx' });
     }
     return SecretBox.fromHex(hex, 'file');
   }

@@ -123,7 +123,9 @@ describe('plugin install, integrity and access', () => {
     const js = fs.readFileSync(path.join(example, 'plugin.js'));
     expect(pv.json.files.find((f) => f.name === 'plugin.js').sha256).toBe(crypto.createHash('sha256').update(js).digest('hex'));
     // Every file was read at the pinned commit, never at a moving branch.
-    expect(gh.hits.filter((u) => u.includes('raw.githubusercontent.com')).every((u) => u.includes(`/${SHA}/`))).toBe(true);
+    const raws = gh.hits.map((u) => new URL(u)).filter((u) => u.hostname === 'raw.githubusercontent.com');
+    expect(raws.length).toBeGreaterThan(0);
+    expect(raws.every((u) => u.pathname.includes(`/${SHA}/`))).toBe(true);
 
     const inst = await post('/api/plugins/install', { token: pv.json.token });
     expect(inst.status).toBe(200);

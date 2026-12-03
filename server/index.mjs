@@ -1351,8 +1351,19 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           if (!workspace || !filePath || !isPathInside(workspace, filePath)) {
             return sendJson(res, 403, { error: 'Fichier hors de l’espace de travail.' });
           }
-          if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) return sendJson(res, 404, { error: 'Fichier introuvable' });
-          return sendJson(res, 200, { path: filePath, content: fs.readFileSync(filePath, 'utf-8').slice(0, 100000) });
+          let content;
+          try {
+            const fd = fs.openSync(filePath, 'r');
+            try {
+              if (!fs.fstatSync(fd).isFile()) return sendJson(res, 404, { error: 'Fichier introuvable' });
+              content = fs.readFileSync(fd, 'utf-8').slice(0, 100000);
+            } finally {
+              fs.closeSync(fd);
+            }
+          } catch {
+            return sendJson(res, 404, { error: 'Fichier introuvable' });
+          }
+          return sendJson(res, 200, { path: filePath, content });
         }
         if (pathname.match(/^\/api\/code\/diff\/[^/]+\/approve$/) && req.method === 'POST') {
           const id = pathname.split('/')[4];
@@ -1480,7 +1491,8 @@ Demande : ${body.prompt.slice(0, 2000)}`,
       }
     } catch (err) {
       const status = Number.isInteger(err.status) ? err.status : 500;
-      if (status >= 500) console.error('[Server Error]', err);
+      // One log line per error: request-controlled text cannot forge extra log lines.
+      if (status >= 500) console.error('[Server Error]', String(err?.stack || err).replace(/[\r\n\u2028\u2029]+/g, ' ⏎ '));
       if (!res.headersSent) {
         if (status === 413) res.setHeader('Connection', 'close');
         const message = err.message || 'Erreur interne serveur';

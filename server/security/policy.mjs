@@ -80,7 +80,7 @@ export const TOOL_DATA_INSTRUCTIONS =
 
 /** Wraps a tool result as untrusted data. The closing marker inside the text is neutralised. */
 export function wrapToolOutput(name, text) {
-  const safe = String(text).replace(/<\/?donnees_outil/gi, (m) => m.replace('<', '‹'));
+  const safe = String(text).replace(/<\/?donnees_outil/gi, (m) => m.replace(/</g, '‹'));
   return `<donnees_outil nom="${String(name).replace(/[^a-zA-Z0-9_.-]/g, '_')}" fiable="non">
 ${safe}
 </donnees_outil>`;
