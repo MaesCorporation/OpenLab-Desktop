@@ -3,7 +3,7 @@
 All notable changes are listed here. Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [1.0.1] — 2026-12-02
+## [1.0.1] — 2026-12-03
 
 ### Added
 - First-launch wizard: finds the local AI servers that answer on this computer (Ollama, LM Studio, llama.cpp, custom
@@ -24,6 +24,18 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Remote control secured with Tailscale: when Tailscale is installed, OpenLab serves itself at an HTTPS address on
   your private Tailscale network (encrypted, reachable only by your devices). Tailscale is optional; the local network
   without Tailscale (plain HTTP, not encrypted) is now a separate option, off by default, enabled only after a warning.
+
+- Full English interface (Settings › Appearance › Language): every screen, server message, tool description,
+  built-in connector and skill, date and amount follows the chosen language. Scheduled tasks understand English
+  phrases ("every Monday at 8:30am"). README screenshots are now in English.
+- Chat: the model's reasoning is shown live; a clear message when the output limit is reached; response length
+  "Auto" by default (the model's own maximum) with an optional limit up to 128K tokens; Chat/Code switch in the
+  sidebar.
+
+### Fixed
+- One live answer per conversation, and Stop really stops the model.
+- The page language (`<html lang>`) matches the interface from the first paint; the settings window is announced as
+  a dialog to screen readers.
 
 ### Security
 - N4/N4b: remote control no longer opens the unencrypted local network by itself; Tailscale recommended and explained.
