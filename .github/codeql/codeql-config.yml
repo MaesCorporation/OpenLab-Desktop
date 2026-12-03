@@ -1,0 +1,8 @@
+# CodeQL configuration (security workflow).
+# Test files are not shipped to users and build code strings on purpose (the e2e
+# tests drive the app with evaluated scripts), so they are not analysed.
+# Decision recorded by the project owner on 2026-12-03.
+paths-ignore:
+  - tests
+  - release
+  - dist
