@@ -1,7 +1,8 @@
 import React, { useMemo } from 'react';
-import { Wrench, Eye, Brain, KeyRound, WifiOff } from 'lucide-react';
+import { Wrench, Eye, Brain, KeyRound, WifiOff, Download } from 'lucide-react';
 import type { AIModel } from '../types';
 import { useAppStore } from '../store/appStore';
+import { getCredentials } from '../services/api';
 import { formatContext, formatPerM, PRICE_SOURCE_LABEL } from '../lib/format';
 
 import { tx, txMap } from '../i18n';
@@ -46,10 +47,18 @@ export const ModelList: React.FC<ModelListProps> = ({ models, selectedModel, fil
           {filter
             ? tx('Aucun modèle ne correspond.', 'No matching model.')
             : tx(
-                'Aucun modèle détecté. Lancez Ollama, LM Studio ou vLLM, ou ajoutez une clé API dans Paramètres.',
-                'No model found. Start Ollama, LM Studio or vLLM, or add an API key in Settings.'
+                'Aucun modèle détecté. Téléchargez-en un, lancez Ollama, LM Studio ou vLLM, ou ajoutez une clé API dans Paramètres.',
+                'No model found. Download one, start Ollama, LM Studio or vLLM, or add an API key in Settings.'
               )}
         </div>
+      )}
+      {!filter && getCredentials().kind === 'app' && (
+        <button
+          onClick={() => window.dispatchEvent(new Event('openlab:open-local-models'))}
+          className="w-full flex items-center gap-2 px-2.5 py-1.5 mb-1 rounded-lg text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface)]"
+        >
+          <Download className="w-3.5 h-3.5" /> {tx('Télécharger un modèle', 'Download a model')}
+        </button>
       )}
       {groups.map(([pid, g]) => (
         <div key={pid} className="mb-1">

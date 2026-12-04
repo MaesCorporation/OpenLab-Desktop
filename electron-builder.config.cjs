@@ -56,6 +56,9 @@ module.exports = {
     category: 'public.app-category.developer-tools',
     icon: 'build/icon.png',
     hardenedRuntime: true,
+    entitlements: 'build/entitlements.mac.plist',
+    entitlementsInherit: 'build/entitlements.mac.plist',
+    extendInfo: { NSMicrophoneUsageDescription: 'Dictation: your voice is transcribed on this computer.' },
     artifactName: '${productName}-${version}-${arch}.${ext}',
   },
   linux: {

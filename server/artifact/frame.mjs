@@ -77,7 +77,14 @@ export function artifactFrameHtml(origin) {
     if (kind === 'svg') return '<!DOCTYPE html><html><head><meta charset="utf-8">' + base + errorHook + renderedProbe('svg', '!!document.querySelector("svg")') + '</head><body style="display:flex;align-items:center;justify-content:center;min-height:100vh">' + code + '</body></html>';
     if (kind === 'mermaid') {
       return '<!DOCTYPE html><html><head><meta charset="utf-8">' + base + errorHook + renderedProbe('mermaid', '!!document.querySelector(".mermaid svg")') + scriptTag(V.mermaid) + '</head><body style="padding:16px"><pre class="mermaid">' + esc(code) +
-        '</pre><style>.mermaid svg{width:100%!important;max-width:100%!important;height:auto}</style><script>mermaid.initialize({startOnLoad:false,securityLevel:"strict",flowchart:{useMaxWidth:true}});mermaid.run().catch(function(e){parent.postMessage({source:"openlab-artifact",type:"error",message:String(e&&e.message||e)},"*")});<\\/script></body></html>';
+        '</pre><style>.mermaid svg{width:100%!important;max-width:100%!important;height:auto}</style><script>mermaid.initialize({startOnLoad:false,securityLevel:"strict",flowchart:{useMaxWidth:true}});' +
+        // Layout needs a laid-out frame: wait for a real width and the fonts, and retry a failed layout (a hidden or
+        // 0-px frame makes Mermaid measure nothing: "Could not find a suitable point..."); only the last error is reported.
+        '(function(){var el=document.querySelector(".mermaid"),src=el.textContent,tries=0,waits=0;' +
+        'function fail(e){parent.postMessage({source:"openlab-artifact",type:"error",message:String(e&&e.message||e)},"*")}' +
+        'function go(){if(window.innerWidth<2&&waits++<100)return setTimeout(go,100);tries++;' +
+        'mermaid.render("openlab-mmd-"+tries,src).then(function(r){el.innerHTML=r.svg}).catch(function(e){if(tries<3)setTimeout(go,300*tries);else fail(e)})}' +
+        '(document.fonts&&document.fonts.ready?document.fonts.ready:Promise.resolve()).then(go,go)})();<\\/script></body></html>';
     }
     if (kind === 'react') {
       var cleaned = String(code)

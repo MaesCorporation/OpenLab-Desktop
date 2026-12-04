@@ -1,3 +1,5 @@
+import { MessageCircleDashed } from 'lucide-react';
+import { isAutoRead, speak, stopSpeaking } from './lib/speech';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { applyAppearance } from './theme/theme';
 import { setLang, tx, useTx } from './i18n';
@@ -150,6 +152,13 @@ export function App() {
     controller: AbortController;
   };
   const [streams, setStreams] = useState<Record<string, LiveStream>>({});
+  // Temporary chat: its messages exist only in this window.
+  const [temporary, setTemporaryState] = useState(false);
+  const temporaryRef = useRef(false);
+  const setTemporary = (on: boolean) => {
+    temporaryRef.current = on;
+    setTemporaryState(on);
+  };
   const viewRef = useRef(0);
   const [view, setView] = useState(0);
   const activeConvIdRef = useRef<string | null>(null);
@@ -232,6 +241,13 @@ export function App() {
     loadModels();
   }, [loadBootstrap, loadModels, needsPairing, authVersion, gate]);
 
+  // "Download a model" in the model picker.
+  useEffect(() => {
+    const open = () => setSettingsModal({ open: true, tab: 'models' });
+    window.addEventListener('openlab:open-local-models', open);
+    return () => window.removeEventListener('openlab:open-local-models', open);
+  }, []);
+
   // WebSocket Real-time Sync (authenticated like the REST API), with reconnection.
   useEffect(() => {
     if (needsPairing || gate !== 'open') return;
@@ -309,6 +325,9 @@ export function App() {
         handlePluginCall(msg);
       } else if (msg.type === 'plugins_updated') {
         reloadPlugins();
+      } else if (msg.type === 'local_models_updated') {
+        window.dispatchEvent(new Event('openlab:local-models'));
+        if (msg.installed) loadModels();
       }
     };
     const connect = () => {
@@ -331,7 +350,7 @@ export function App() {
       if (retry) clearTimeout(retry);
       ws?.close();
     };
-  }, [needsPairing, authVersion, gate]);
+  }, [needsPairing, authVersion, gate, loadModels]);
 
   // Global shortcuts (editable: Profile menu → Shortcuts). Read at key time so edits apply at once.
   const openConversationRef = useRef<(id: string | null) => void>(null as any);
@@ -358,6 +377,11 @@ export function App() {
 
   const openConversation = async (id: string | null, pushHistory = true) => {
     setActiveView('chat');
+    stopSpeaking();
+    if (temporaryRef.current) {
+      activeStream?.controller.abort();
+      setTemporary(false);
+    }
     setActiveConvId(id);
     activeConvIdRef.current = id;
     const thisView = ++viewRef.current;
@@ -380,11 +404,16 @@ export function App() {
     }
   };
 
-  const handleSend = async (text: string, attachments: Attachment[], explicitSkillIds: string[], convIdOverride?: string | null) => {
+  const handleSend = async (text: string, attachments: Attachment[], explicitSkillIds: string[], convIdOverride?: string | null, replace?: Message) => {
     const targetConvId = convIdOverride !== undefined ? convIdOverride : activeConvIdRef.current;
     // Already answering in this conversation: the composer is in "stop" mode, ignore.
     if (Object.values(streams).some((s) => (targetConvId ? s.convId === targetConvId : s.view === viewRef.current))) return;
     setActiveView('chat');
+
+    stopSpeaking();
+    const isTemporary = temporaryRef.current && convIdOverride === undefined;
+    const before = messages;
+    const kept = replace ? before.slice(0, before.indexOf(replace)) : before;
 
     const key = `s_${Date.now()}_${Math.random().toString(36).slice(2)}`;
     const controller = new AbortController();
@@ -406,11 +435,18 @@ export function App() {
       attachments,
       created_at: new Date().toISOString(),
     };
-    setMessages((prev) => [...prev, optimisticUser]);
+    setMessages((prev) => [...(replace ? kept : prev), optimisticUser]);
 
     // Results of this stream only touch the screen if the user is still looking at it.
     const addIfViewing = (m: Message) => {
       if (isViewing(live)) setMessages((prev) => [...prev, m]);
+    };
+    // A replaced message comes back when its new answer fails or is stopped.
+    const restore = () => {
+      if (!replace || !isViewing(live)) return;
+      setMessages(before);
+      // The edited text is not lost: back in the composer.
+      if (text !== replace.content) window.dispatchEvent(new CustomEvent('openlab:insert-text', { detail: text }));
     };
     const errorMessage = (content: string): Message => ({
       id: `err_${Date.now()}`,
@@ -432,10 +468,14 @@ export function App() {
           mode,
           explicitSkillIds,
           attachments,
+          ...(isTemporary
+            ? { temporary: true, history: kept.filter((m) => !m.id.startsWith('err_')).map(({ role, content }) => ({ role, content })) }
+            : { replaceFrom: replace && !replace.id.startsWith('temp_') ? replace.id : undefined }),
         },
         (ev) => {
           if (ev.type === 'init') {
             const stillHere = isViewing(live);
+            if (stillHere) setMessages((prev) => prev.map((m) => (m.id === optimisticUser.id ? { ...m, id: ev.messageId } : m)));
             live.convId = ev.conversationId;
             patch(() => ({ convId: ev.conversationId, skills: ev.matchedSkills || [] }));
             if (stillHere && !activeConvIdRef.current) {
@@ -458,6 +498,7 @@ export function App() {
             patch((s) => ({ tools: s.tools.map((t) => (t.id === ev.id ? { ...t, output: ev.output, isError: ev.isError } : t)) }));
           } else if (ev.type === 'done') {
             addIfViewing(ev.message);
+            if (isAutoRead() && isViewing(live)) speak(ev.message.id, ev.message.content).catch((e) => notify(e.message, 'error'));
             notify(tx('Réponse prête.', 'Answer ready.'), 'done', true);
             if (ev.artifacts?.length > 0) {
               // A new version of an existing artifact replaces it in the list.
@@ -470,6 +511,7 @@ export function App() {
               appStore.set({ usage: u });
             });
           } else if (ev.type === 'error') {
+            restore();
             if (isViewing(live)) addIfViewing(errorMessage(tx(`⚠️ **Erreur :** ${ev.error}`, `⚠️ **Error:** ${ev.error}`)));
             else notify(tx(`Erreur dans une autre discussion : ${ev.error}`, `Error in another chat: ${ev.error}`), 'error');
           }
@@ -477,6 +519,7 @@ export function App() {
         controller.signal
       );
     } catch (err: any) {
+      restore();
       if (err.name !== 'AbortError') addIfViewing(errorMessage(tx(`⚠️ **Erreur de connexion :** ${err.message}`, `⚠️ **Connection error:** ${err.message}`)));
     } finally {
       setStreams((prev) => {
@@ -655,6 +698,27 @@ export function App() {
           {/* Active View */}
           {activeView === 'chat' && (
             <div className="flex-1 flex flex-col min-w-0 min-h-0">
+              {(temporary || (mode === 'chat' && !activeConvId && messages.length === 0 && !isStreaming)) && (
+                <div className="shrink-0 flex flex-wrap items-center justify-end gap-x-3 gap-y-1 px-4 pt-3 text-xs text-[var(--text-secondary)]">
+                  {temporary && (
+                    <span role="status">
+                      {tx('Vos messages ne sont pas enregistrés et disparaissent quand vous quittez cette conversation.', 'Your messages are not saved and disappear when you leave this chat.')}
+                      {!models.find((m) => m.fullId === selectedModel)?.isLocal && ' ' + tx('Le fournisseur du modèle les reçoit quand même.', 'The model provider still receives them.')}
+                    </span>
+                  )}
+                  <button
+                    onClick={() => setTemporary(!temporary)}
+                    disabled={messages.length > 0 || isStreaming}
+                    aria-pressed={temporary}
+                    data-testid="temporary-chat"
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border ${
+                      temporary ? 'border-[var(--accent)] text-[var(--accent)]' : 'border-[var(--border-subtle)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)]'
+                    }`}
+                  >
+                    <MessageCircleDashed className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Conversation temporaire', 'Temporary chat')}
+                  </button>
+                </div>
+              )}
               <div className="flex-1 flex min-h-0 min-w-0">
                 {messages.length === 0 && !isStreaming ? (
                   <WelcomeView
@@ -683,6 +747,7 @@ export function App() {
                     isStreaming={isStreaming}
                     onStop={() => activeStream?.controller.abort()}
                     onSend={handleSend}
+                    onResend={(m, text) => handleSend(text, m.attachments || [], [], undefined, m)}
                     artifacts={artifacts}
                     onOpenArtifact={(art, opts) => {
                       setActiveArtifact(art);
@@ -831,6 +896,10 @@ export function App() {
             setGate('locked');
           }}
           onOpenPluginsView={() => setActiveView('plugins')}
+          onUseModel={(id) => {
+            setSelectedModel(id);
+            setSettingsModal((m) => ({ ...m, open: false }));
+          }}
         />
       )}
     </div>

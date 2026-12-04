@@ -13,6 +13,30 @@ export interface ProviderConfig {
   enabled: boolean;
 }
 
+export interface LocalModelJob {
+  id: string;
+  name: string;
+  status: 'queued' | 'engine' | 'downloading' | 'verifying' | 'paused' | 'error';
+  received: number;
+  total: number;
+  error: string;
+}
+
+/** Models downloaded and run by OpenLab itself (server/engine). */
+export interface LocalModelsState {
+  supported: boolean;
+  engineInstalled: boolean;
+  engineSize: number;
+  freeBytes: number;
+  totalRam: number;
+  recommended: string;
+  catalog: { id: string; name: string; repo: string; size: number; license: string; use: string; installed: boolean }[];
+  installed: { id: string; name: string; repo: string; size: number }[];
+  /** Speech-to-text model used by dictation. */
+  voice: { id: string; name: string; size: number; license: string; installed: boolean };
+  jobs: LocalModelJob[];
+}
+
 export interface AIModel {
   fullId: string;
   id: string;

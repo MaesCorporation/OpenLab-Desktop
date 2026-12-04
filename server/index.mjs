@@ -23,6 +23,7 @@ import { discoverModels, detectLocalProviders } from './ai/catalog.mjs';
 import { PricingService } from './ai/pricing.mjs';
 import { totalInput } from './ai/usage.mjs';
 import { AIRouter } from './ai/router.mjs';
+import { LocalEngine } from './engine/engine.mjs';
 import { MCPManager } from './mcp/manager.mjs';
 import { ConnectorRegistry } from './connectors/registry.mjs';
 import { SkillsManager } from './skills/manager.mjs';
@@ -77,6 +78,8 @@ const APP_ONLY_ROUTES = [
   /^\/api\/skills/,
   /^\/api\/code\/(tree|file|terminal)/,
   /^\/api\/plugins/,
+  /^\/api\/local-models/,
+  /^\/api\/import$/,
   /^\/api\/settings\/(remote|toolPermissions|codeWorkspace|backups|modelPrices|pricing|budget)$/,
   /^\/api\/backups/,
   /^\/api\/auth\/(setup|skip-setup|disable|reset-forgotten|change-password|recovery-code|settings)$/,
@@ -297,6 +300,8 @@ export async function startServer({
   pluginFetch = null,
   tailscaleRunner = null,
   tailscaleExists = null,
+  /** Tests only: replaces the downloads and the program of the built-in engine. */
+  engineOptions = {},
 } = {}) {
   const secretBox = dataKeyHex ? SecretBox.fromHex(dataKeyHex, keyProtection) : null;
   const db = new LocalDB(dataDir, secretBox ? { secretBox } : {});
@@ -463,7 +468,8 @@ export async function startServer({
   };
 
   const pricing = new PricingService(db);
-  const aiRouter = new AIRouter(db, executeUnifiedTool, approvals, { resolvePrice: (p, m) => pricing.resolve(p, m), resolveMaxOutput: (p, m) => pricing.maxOutput(p, m) });
+  const localEngine = new LocalEngine(db.dataDir, { ...engineOptions, onChange: (what) => broadcast({ type: 'local_models_updated', ...what }) });
+  const aiRouter = new AIRouter(db, executeUnifiedTool, approvals, { localEngine, resolvePrice: (p, m) => pricing.resolve(p, m), resolveMaxOutput: (p, m) => pricing.maxOutput(p, m) });
 
   /** After each response: push fresh totals to every client and raise budget alerts (80 % / 100 %). */
   const afterUsage = () => {
@@ -721,7 +727,7 @@ export async function startServer({
             caller: caller.kind,
             settings: publicSettings(db.getAllSettings()),
             providers: db.listProvidersPublic(),
-            conversations: db.listConversations(100),
+            conversations: db.listConversations(1000),
             projects: db.listProjects(),
             artifacts: db.listArtifacts(),
             mcpServers: mcpManager.listServers(),
@@ -933,7 +939,34 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
         if (pathname === '/api/models' && req.method === 'GET') {
           const { models, providers: providerStatus } = await discoverModels(db.listProviders(), pricing);
-          return sendJson(res, 200, { models, providers: providerStatus });
+          return sendJson(res, 200, { models: [...localEngine.models(), ...models], providers: providerStatus });
+        }
+
+        // --- Dictation: the recording is transcribed on this computer and never stored ---
+        if (pathname === '/api/transcribe' && req.method === 'GET') return sendJson(res, 200, { ready: localEngine.voiceReady() });
+        if (pathname === '/api/transcribe' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          requireFields(body, { wav: 'string' });
+          const wav = Buffer.from(body.wav, 'base64');
+          if (wav.toString('latin1', 0, 4) !== 'RIFF') throw httpError(400, tr('Enregistrement invalide.', 'Invalid recording.'));
+          return sendJson(res, 200, { text: await localEngine.transcribe(wav) });
+        }
+
+        // --- Built-in engine: models downloaded and run by OpenLab itself ---
+        if (pathname === '/api/local-models' && req.method === 'GET') return sendJson(res, 200, await localEngine.state());
+        if (pathname === '/api/local-models/search' && req.method === 'GET') return sendJson(res, 200, { results: await localEngine.search(urlObj.searchParams.get('q')) });
+        if (pathname === '/api/local-models/files' && req.method === 'GET') return sendJson(res, 200, { files: await localEngine.files(urlObj.searchParams.get('repo')) });
+        if (pathname.startsWith('/api/local-models/') && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const action = pathname.slice('/api/local-models/'.length);
+          if (action === 'download') {
+            requireFields(body, body.repo ? { repo: 'string', file: 'string' } : { id: 'string' });
+            await localEngine.download(body);
+          } else if (action === 'cancel' || action === 'delete') {
+            requireFields(body, { id: 'string' });
+            await (action === 'cancel' ? localEngine.cancel(body.id) : localEngine.remove(body.id));
+          } else throw httpError(404, 'Route API introuvable');
+          return sendJson(res, 200, await localEngine.state());
         }
 
         if (pathname.startsWith('/api/settings/') && req.method === 'POST') {
@@ -977,7 +1010,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         }
 
         if (pathname === '/api/conversations' && req.method === 'GET') {
-          return sendJson(res, 200, { conversations: db.listConversations(150) });
+          return sendJson(res, 200, { conversations: db.listConversations(1000) });
         }
 
         if (pathname === '/api/conversations' && req.method === 'POST') {
@@ -1009,6 +1042,21 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, { ok: true });
         }
 
+        if (pathname === '/api/import' && req.method === 'POST') {
+          const { conversations } = await readJsonBody(req);
+          const isDate = (d) => typeof d === 'string' && !Number.isNaN(Date.parse(d)) && new Date(d).toISOString() === d;
+          const valid = (c) =>
+            /^import-[\w-]{1,100}$/.test(c?.id) &&
+            typeof c.title === 'string' &&
+            Array.isArray(c.messages) &&
+            c.messages.length > 0 &&
+            c.messages.every((m) => ['user', 'assistant'].includes(m?.role) && typeof m.content === 'string' && isDate(m.created_at));
+          if (!Array.isArray(conversations) || !conversations.every(valid)) throw httpError(400, tr('Conversations invalides.', 'Invalid conversations.'));
+          const imported = conversations.filter((c) => db.importConversation({ ...c, title: c.title.slice(0, 200) })).length;
+          broadcast({ type: 'conversations_updated' });
+          return sendJson(res, 200, { imported, skipped: conversations.length - imported });
+        }
+
         if (pathname === '/api/search' && req.method === 'GET') {
           const q = urlObj.searchParams.get('q') || '';
           return sendJson(res, 200, { results: db.searchMessages(q) });
@@ -1016,10 +1064,18 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
         if (pathname === '/api/chat/send' && req.method === 'POST') {
           const body = await readJsonBody(req);
-          const { conversationId, content, model, reasoningEffort, executionMode, projectId, mode, explicitSkillIds = [], attachments = [] } = body;
+          const { conversationId, content, model, reasoningEffort, executionMode, projectId, mode, explicitSkillIds = [], attachments = [], replaceFrom, temporary, history: past } = body;
 
-          let conv = conversationId ? db.getConversation(conversationId) : null;
-          if (!conv) {
+          let conv = conversationId && !temporary ? db.getConversation(conversationId) : null;
+          // Edited or retried message: it and what follows are replaced once the new answer is there.
+          const cut = replaceFrom ? (conv?.messages || []).findIndex((m) => m.id === replaceFrom && m.role === 'user') : -1;
+          if (replaceFrom && cut < 0) throw httpError(404, tr('Ce message n’existe plus.', 'This message no longer exists.'));
+          const replaced = cut < 0 ? [] : conv.messages.splice(cut).map((m) => m.id);
+          if (temporary) {
+            // Lives in the window only: nothing below writes its messages to the database.
+            const messages = (Array.isArray(past) ? past : []).filter((m) => ['user', 'assistant'].includes(m?.role) && typeof m.content === 'string');
+            conv = { id: `temporary-${crypto.randomUUID()}`, project_id: projectId || null, messages };
+          } else if (!conv) {
             conv = db.createConversation({
               title: content.slice(0, 48) || 'Nouvelle discussion',
               project_id: projectId || null,
@@ -1033,13 +1089,8 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             db.updateConversation(conv.id, { title: content.slice(0, 48) });
           }
 
-          const userMsg = db.addMessage({
-            conversation_id: conv.id,
-            role: 'user',
-            content,
-            attachments,
-          });
-          broadcast({ type: 'message_added', conversationId: conv.id, message: userMsg });
+          const userMsg = { id: crypto.randomUUID(), conversation_id: conv.id, role: 'user', content, attachments };
+          if (!temporary && !replaceFrom) broadcast({ type: 'message_added', conversationId: conv.id, message: db.addMessage(userMsg) });
 
           // Build system prompt: Global + Project Preset + Local RAG + Matched Skills
           const assistantCfg = db.getSetting('assistant', {});
@@ -1064,7 +1115,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             parts.push(`\n[Skill Activé: ${sk.name}]\n${sk.instructions}`);
           }
 
-          if (db.getSetting('capabilities', {})?.artifactsEnabled !== false) {
+          if (!temporary && db.getSetting('capabilities', {})?.artifactsEnabled !== false) {
             parts.push(`\n${artifactInstructions(db.listArtifacts().filter((a) => a.conversation_id === conv.id))}`);
           }
 
@@ -1107,10 +1158,10 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
           const sendSSE = (ev) => {
             if (!res.destroyed && !res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`);
-            broadcast({ type: 'chat_stream', conversationId: conv.id, event: ev });
+            if (!temporary) broadcast({ type: 'chat_stream', conversationId: conv.id, event: ev });
           };
 
-          sendSSE({ type: 'init', conversationId: conv.id, matchedSkills: matchedSkills.map((s) => s.name) });
+          sendSSE({ type: 'init', conversationId: temporary ? null : conv.id, messageId: userMsg.id, matchedSkills: matchedSkills.map((s) => s.name) });
 
           // Stop generating when the client goes away (Stop button, window closed). The
           // request's own 'close' has already fired once its body was read: watch the response.
@@ -1167,7 +1218,8 @@ Demande : ${body.prompt.slice(0, 2000)}`,
                 : `⚠️ **${tr('Aucune réponse.', 'No answer.')}** ${note} ${fix}`;
               sendSSE({ type: 'delta', content: content.slice(result.text.length) });
             }
-            const assistantMsg = db.addMessage({
+            if (replaceFrom) db.replaceMessages(replaced, userMsg);
+            const answer = {
               conversation_id: conv.id,
               role: 'assistant',
               content,
@@ -1178,7 +1230,13 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               cost_usd: result.cost.costUsd ?? 0,
               tool_calls: result.toolCalls,
               usage: messageUsage(result),
-            });
+            };
+            if (temporary) {
+              sendSSE({ type: 'done', message: { ...answer, id: crypto.randomUUID(), created_at: new Date().toISOString() }, artifacts: [] });
+              afterUsage();
+              return res.end();
+            }
+            const assistantMsg = db.addMessage(answer);
             db.attachUsageToMessage(result.usageLogId, assistantMsg.id);
 
             // Auto-extract & index Artifacts
@@ -1755,6 +1813,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
   const close = async () => {
     stopWatch();
     terminal.killAll();
+    await localEngine.close();
     clearInterval(backupTimer);
     clearInterval(sessionSweep);
     stopTunnel();

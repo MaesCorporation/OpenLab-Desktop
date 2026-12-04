@@ -62,7 +62,7 @@ export const fr = {
   'composer.placeholder': 'Comment puis-je vous aider aujourd’hui ?',
   'composer.attach': 'Joindre des fichiers locaux',
   'composer.dictate': 'Dictée vocale',
-  'composer.voice': 'Mode vocal interactif',
+  'composer.voice': 'Lire les réponses à voix haute',
   'composer.stop': 'Arrêter la génération',
   'composer.send': 'Envoyer',
   'composer.project': 'Projet ou dossier',

@@ -886,7 +886,7 @@ export class LocalDB {
     const conv = this.db.prepare('SELECT * FROM conversations WHERE id = ?').get(id);
     if (!conv) return null;
     const messages = this.db
-      .prepare('SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at ASC')
+      .prepare('SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC')
       .all(id)
       .map((m) => ({
         ...m,
@@ -958,6 +958,29 @@ export class LocalDB {
     const id = msg.id || crypto.randomUUID();
     this.tx(() => this._insertMessage(id, msg, now));
     return { ...msg, id, created_at: now };
+  }
+
+  /** Edited or retried message: the old ones go and the new one arrives together, or nothing changes. */
+  replaceMessages(oldIds, msg) {
+    const now = new Date().toISOString();
+    this.tx(() => {
+      for (const id of oldIds) {
+        this.db.prepare('DELETE FROM messages_fts WHERE message_id = ?').run(id);
+        this.db.prepare('DELETE FROM messages WHERE id = ?').run(id);
+      }
+      this._insertMessage(msg.id, msg, now);
+    });
+  }
+
+  /** Conversation from another app, with its own dates. @returns {boolean} false when already imported */
+  importConversation(c) {
+    return this.tx(() => {
+      if (this.db.prepare('SELECT 1 FROM conversations WHERE id = ?').get(c.id)) return false;
+      this.createConversation({ id: c.id, title: c.title });
+      for (const m of c.messages) this._insertMessage(crypto.randomUUID(), { conversation_id: c.id, role: m.role, content: m.content }, m.created_at);
+      this.db.prepare('UPDATE conversations SET created_at = ?, updated_at = ? WHERE id = ?').run(c.messages[0].created_at, c.messages.at(-1).created_at, c.id);
+      return true;
+    });
   }
 
   _insertMessage(id, msg, now) {

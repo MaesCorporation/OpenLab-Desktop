@@ -8,6 +8,7 @@
 import { classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, wrapToolOutput } from '../security/policy.mjs';
 import { isPrivateAddress } from '../security/netguard.mjs';
 import { tr } from '../i18n.mjs';
+import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
 import {
   addUsage,
   computeCost,
@@ -203,6 +204,8 @@ export class AIRouter {
     this.resolvePrice = opts.resolvePrice || (async () => ({ price: null, source: 'unknown' }));
     // Model's own output maximum (OpenRouter top_provider.max_completion_tokens, Anthropic models API max_tokens).
     this.resolveMaxOutput = opts.resolveMaxOutput || (async () => null);
+    /** Built-in engine (server/engine): its models need no configured provider. */
+    this.localEngine = opts.localEngine || null;
   }
 
   /**
@@ -291,7 +294,7 @@ export class AIRouter {
     if (mode === 'Plan') systemPrompt = [systemPrompt, PLAN_MODE_INSTRUCTIONS].filter(Boolean).join('\n\n');
     if (tools?.length) systemPrompt = [systemPrompt, TOOL_DATA_INSTRUCTIONS].filter(Boolean).join('\n\n');
     const { providerId, modelId } = parseModelId(fullModelId);
-    const provider = this.db.listProviders().find((p) => p.id === providerId);
+    const provider = this.localEngine && providerId === ENGINE_PROVIDER_ID ? this.localEngine.provider() : this.db.listProviders().find((p) => p.id === providerId);
     if (!provider) throw Object.assign(new Error(`Fournisseur introuvable : ${providerId}`), { status: 400 });
     if (!provider.enabled) throw Object.assign(new Error(tr(`Le fournisseur ${provider.name} est désactivé.`, `The provider ${provider.name} is turned off.`)), { status: 400 });
 
@@ -450,7 +453,16 @@ export class AIRouter {
     };
   }
 
-  _runSingleTurn(args) {
+  async _runSingleTurn(args) {
+    if (this.localEngine && args.provider.id === ENGINE_PROVIDER_ID) {
+      // Reserved for this turn only: waiting for a tool approval does not block other models.
+      const { release, ...address } = await this.localEngine.acquire(args.modelId, args.abortSignal);
+      try {
+        return await this._streamOpenAICompat({ ...args, provider: { ...args.provider, ...address } });
+      } finally {
+        release();
+      }
+    }
     const t = args.provider.type;
     if (t === 'ollama') return this._streamOllama(args);
     if (t === 'anthropic') return this._streamAnthropic(args);
@@ -522,6 +534,9 @@ export class AIRouter {
     const effort = { Faible: 'low', Moyen: 'medium', Élevé: 'high' }[reasoningEffort];
     if (effort && provider.type === 'openrouter') body.reasoning = { effort };
     else if (effort && provider.type === 'openai' && /^(o\d|gpt-5)/.test(modelId)) body.reasoning_effort = effort;
+
+    // Small local models can think until they run out of room: only when asked to.
+    if (provider.id === ENGINE_PROVIDER_ID) body.chat_template_kwargs = { enable_thinking: reasoningEffort === 'Élevé' };
 
     const headers = { 'Content-Type': 'application/json' };
     if (provider.api_key) headers.Authorization = `Bearer ${provider.api_key}`;

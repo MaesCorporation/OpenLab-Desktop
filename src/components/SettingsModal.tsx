@@ -21,15 +21,18 @@ import {
   Copy,
   Check,
   Wand2,
+  Download,
   ShieldCheck,
 } from 'lucide-react';
 import type { AppSettings, DeviceInfo, ProviderConfig, RemoteInfo } from '../types';
 import { api } from '../services/api';
 import { RemoteControlPanel } from './RemoteControlPanel';
 import { BackupsPanel } from './BackupsPanel';
+import { ImportPanel } from './ImportPanel';
 import { AccountSecurityPanel } from './AccountSecurityPanel';
 import { UsageSettingsPanel } from './UsageSettingsPanel';
 import { RagSettings } from './RagSettings';
+import { LocalModelsPanel } from './LocalModelsPanel';
 import { DesktopSettingsPanel } from './DesktopSettingsPanel';
 import { ToolPermissionsPanel } from './ToolPermissionsPanel';
 import { AppearancePanel } from './AppearancePanel';
@@ -50,11 +53,13 @@ interface SettingsModalProps {
   onUpdateRemoteInfo: (r: RemoteInfo) => void;
   onLocked: () => void;
   onOpenPluginsView: () => void;
+  onUseModel: (fullId: string) => void;
 }
 
 const TABS = [
   { id: 'account', label: 'settings.tab.account', icon: <User className="w-4 h-4" />, section: 'main' },
   { id: 'billing', label: 'settings.tab.billing', icon: <CreditCard className="w-4 h-4" />, section: 'main' },
+  { id: 'models', label: 'tx:models', icon: <Download className="w-4 h-4" />, section: 'main' },
   { id: 'usage', label: 'settings.tab.usage', icon: <BarChart3 className="w-4 h-4" />, section: 'main' },
   { id: 'appearance', label: 'settings.tab.appearance', icon: <Palette className="w-4 h-4" />, section: 'main' },
   { id: 'customize', label: 'settings.tab.customize', icon: <Wand2 className="w-4 h-4" />, section: 'main' },
@@ -85,6 +90,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdateRemoteInfo,
   onLocked,
   onOpenPluginsView,
+  onUseModel,
 }) => {
   const [activeTab, setActiveTab] = useState(initialTab);
   useEffect(() => {
@@ -98,7 +104,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   if (!open) return null;
 
   const label = (l: string) =>
-    l === 'tx:remote'
+    l === 'tx:models'
+      ? tx('Modèles locaux', 'Local models')
+      : l === 'tx:remote'
       ? tx('Contrôle à distance', 'Remote control')
       : l === 'tx:desktop'
         ? tx('Application de bureau', 'Desktop app')
@@ -245,6 +253,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onDevices={onUpdateDevices}
               />
             )}
+
+            {activeTab === 'models' && <LocalModelsPanel onUse={onUseModel} />}
 
             {/* BILLING / API PROVIDERS TAB */}
             {activeTab === 'billing' && (
@@ -541,6 +551,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {tx('Données : SQLite sur cet ordinateur uniquement · serveur local', 'Data: SQLite on this computer only · local server')} 127.0.0.1:
                   {remoteInfo.port}
                 </p>
+                <ImportPanel />
                 <BackupsPanel />
               </div>
             )}

@@ -1,4 +1,5 @@
 import { tx } from '../i18n';
+import type { LocalModelsState } from '../types';
 // REST + WebSocket client. The UI is always served from the backend's own origin
 // (packaged app, remote web UI) or through the Vite dev proxy, so every call is
 // same-origin and relative.
@@ -261,6 +262,17 @@ export const api = {
       }
     ),
   getModels: () => request<{ models: any[]; providers: any[] }>('/api/models'),
+  importConversations: (conversations: object[]) =>
+    request<{ imported: number; skipped: number }>('/api/import', { method: 'POST', body: JSON.stringify({ conversations }) }),
+  transcribeReady: () => request<{ ready: boolean }>('/api/transcribe'),
+  transcribe: (wav: string) => request<{ text: string }>('/api/transcribe', { method: 'POST', body: JSON.stringify({ wav }) }),
+  localModels: () => request<LocalModelsState>('/api/local-models'),
+  searchLocalModels: (q: string) =>
+    request<{ results: { repo: string; downloads: number; license: string }[] }>(`/api/local-models/search?q=${encodeURIComponent(q)}`),
+  localModelFiles: (repo: string) =>
+    request<{ files: { name: string; repo: string; file: string; size: number }[] }>(`/api/local-models/files?repo=${encodeURIComponent(repo)}`),
+  localModelAction: (action: 'download' | 'cancel' | 'delete', body: { id: string } | { repo: string; file: string }) =>
+    request<LocalModelsState>(`/api/local-models/${action}`, { method: 'POST', body: JSON.stringify(body) }),
   listTools: () => request<{ tools: any[] }>('/api/tools'),
   detectLocalProviders: () =>
     request<{ local: { id: string; name: string; type: string; base_url: string; enabled: boolean; online: boolean; models: string[] }[] }>(

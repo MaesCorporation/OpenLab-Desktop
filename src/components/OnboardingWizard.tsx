@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Cpu, Cloud, RefreshCw, Check, ExternalLink } from 'lucide-react';
 import { api } from '../services/api';
+import { LocalModelsPanel } from './LocalModelsPanel';
 import type { ProviderConfig } from '../types';
 
 import { tx } from '../i18n';
@@ -130,16 +131,16 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, onDone }) => {
         </div>
 
         {tab === 'local' && (
-          <div className="space-y-3">
+          <div className="space-y-3 max-h-[60vh] overflow-y-auto">
+            <LocalModelsPanel compact onUse={(id) => onDone(id)} />
             {detected === null ? (
               <p className="text-sm text-[var(--text-secondary)]" aria-busy="true">
                 {tx('Recherche des serveurs locaux (Ollama, LM Studio, llama.cpp)…', 'Looking for local servers (Ollama, LM Studio, llama.cpp)…')}
               </p>
             ) : online.length === 0 ? (
               <div className="text-sm text-[var(--text-secondary)] space-y-2" data-testid="onboarding-none">
-                <p>{tx('Aucun serveur local ne répond pour l’instant.', 'No local server is answering yet.')}</p>
-                <p>
-                  {tx('Installez', 'Install')}{' '}
+                <p className="text-xs">
+                  {tx('Vous préférez un autre logiciel ? Installez', 'Prefer another app? Install')}{' '}
                   <a href="https://ollama.com" target="_blank" rel="noreferrer" className="underline text-[var(--text-primary)]">
                     Ollama <ExternalLink size={11} className="inline" />
                   </a>{' '}

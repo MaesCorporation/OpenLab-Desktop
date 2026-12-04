@@ -63,7 +63,7 @@ export const en: Partial<Record<keyof typeof fr, string>> = {
   'composer.placeholder': 'How can I help you today?',
   'composer.attach': 'Attach local files',
   'composer.dictate': 'Dictation',
-  'composer.voice': 'Interactive voice mode',
+  'composer.voice': 'Read answers aloud',
   'composer.stop': 'Stop generating',
   'composer.send': 'Send',
   'composer.project': 'Project or folder',

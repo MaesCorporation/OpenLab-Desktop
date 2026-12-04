@@ -7,6 +7,10 @@ import {
   ChevronRight,
   Layers,
   Copy,
+  Pencil,
+  RotateCcw,
+  Volume2,
+  VolumeX,
   Check,
   Sparkles,
   AlertCircle,
@@ -19,6 +23,12 @@ import { MessageUsageLine } from './MessageUsageLine';
 import { ConversationUsageBar } from './ConversationUsageBar';
 
 import { tx } from '../i18n';
+import { speak, stopSpeaking, useSpeech } from '../lib/speech';
+
+const ACTIONS =
+  'flex items-center gap-3 text-[11px] text-[var(--text-muted)] opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity';
+const ACTION = 'flex items-center gap-1 hover:text-[var(--text-primary)]';
+
 interface ChatViewProps {
   messages: Message[];
   streamingText: string;
@@ -28,6 +38,8 @@ interface ChatViewProps {
   isStreaming: boolean;
   onStop: () => void;
   onSend: (text: string, attachments: Attachment[], explicitSkillIds: string[]) => void;
+  /** Sends a past message again, edited or not: the answers after it are replaced. */
+  onResend: (message: Message, text: string) => void;
   artifacts: Artifact[];
   onOpenArtifact: (artifact: Artifact, opts?: { fullscreen?: boolean }) => void;
   models: AIModel[];
@@ -116,6 +128,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   isStreaming,
   onStop,
   onSend,
+  onResend,
   artifacts,
   onOpenArtifact,
   models,
@@ -132,6 +145,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
 }) => {
   const bottomRef = useRef<HTMLDivElement>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const [speechError, setSpeechError] = useState<{ id: string; text: string } | null>(null);
+  const { speakingId } = useSpeech();
+  const lastUser = messages.filter((m) => m.role === 'user').at(-1);
+
+  const submitEdit = (m: Message) => {
+    const text = editing?.text.trim();
+    if (!text) return;
+    setEditing(null);
+    onResend(m, text);
+  };
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -149,7 +173,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
         <div className="max-w-3xl mx-auto space-y-6">
           <ConversationUsageBar messages={messages} />
-          {messages.map((m) => {
+          {messages.map((m, index) => {
             const isUser = m.role === 'user';
             const msgArtifacts = artifacts.filter((a) => a.message_id === m.id);
 
@@ -162,9 +186,46 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 )}
 
                 <div className={`min-w-0 ${isUser ? 'max-w-[82%]' : 'flex-1'}`}>
-                  {isUser ? (
-                    <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] px-4 py-2.5 rounded-2xl text-[15px] whitespace-pre-wrap">
-                      {m.content}
+                  {isUser && editing?.id === m.id ? (
+                    <div className="w-[min(32rem,75vw)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-4 py-3 rounded-2xl space-y-2">
+                      <textarea
+                        autoFocus
+                        rows={Math.min(10, editing.text.split('\n').length + 1)}
+                        value={editing.text}
+                        onChange={(e) => setEditing({ id: m.id, text: e.target.value })}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') setEditing(null);
+                          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                            e.preventDefault();
+                            submitEdit(m);
+                          }
+                        }}
+                        aria-label={tx('Modifier le message', 'Edit message')}
+                        data-testid="edit-message"
+                        className="w-full bg-transparent resize-none outline-none text-[15px] text-[var(--text-primary)]"
+                      />
+                      <div className="flex items-center justify-end gap-2 text-xs">
+                        {m !== lastUser && <span className="mr-auto text-[var(--text-secondary)]">{tx('La suite de la conversation sera remplacée.', 'The rest of the conversation will be replaced.')}</span>}
+                        <button onClick={() => setEditing(null)} className="px-3 py-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                          {tx('Annuler', 'Cancel')}
+                        </button>
+                        <button onClick={() => submitEdit(m)} className="px-3 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)]">
+                          {tx('Envoyer', 'Send')}
+                        </button>
+                      </div>
+                    </div>
+                  ) : isUser ? (
+                    <div className="group">
+                      <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] px-4 py-2.5 rounded-2xl text-[15px] whitespace-pre-wrap">
+                        {m.content}
+                      </div>
+                      {!isStreaming && (
+                        <div className={`mt-1 justify-end ${ACTIONS}`}>
+                          <button onClick={() => setEditing({ id: m.id, text: m.content })} className={ACTION}>
+                            <Pencil className="w-3 h-3" /> {tx('Modifier', 'Edit')}
+                          </button>
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="group">
@@ -181,14 +242,31 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       </div>
 
                       {/* Footer metadata */}
-                      <div className="mt-2 flex items-center gap-3 text-[11px] text-[var(--text-muted)] opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div className={`mt-2 ${ACTIONS}`}>
                         <button
                           onClick={() => copyMessage(m.id, m.content)}
-                          className="flex items-center gap-1 hover:text-[var(--text-primary)]"
+                          className={ACTION}
                         >
                           {copiedId === m.id ? <Check className="w-3 h-3 text-[var(--success)]" /> : <Copy className="w-3 h-3" />}
                           <span>{copiedId === m.id ? tx('Copié', 'Copied') : tx('Copier', 'Copy')}</span>
                         </button>
+                        <button
+                          onClick={() => {
+                            setSpeechError(null);
+                            if (speakingId === m.id) stopSpeaking();
+                            else speak(m.id, m.content).catch((e) => setSpeechError({ id: m.id, text: e.message }));
+                          }}
+                          className={ACTION}
+                        >
+                          {speakingId === m.id ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
+                          {speakingId === m.id ? tx('Arrêter', 'Stop') : tx('Écouter', 'Listen')}
+                        </button>
+                        {index === messages.length - 1 && lastUser && !isStreaming && (
+                          <button onClick={() => onResend(lastUser, lastUser.content)} className={ACTION}>
+                            <RotateCcw className="w-3 h-3" /> {tx('Relancer', 'Retry')}
+                          </button>
+                        )}
+                        {speechError?.id === m.id && <span role="alert" className="text-[var(--danger)]">{speechError.text}</span>}
                       </div>
                       <div className="mt-1 text-[11px] text-[var(--text-muted)]">
                         <MessageUsageLine message={m} />

@@ -1,8 +1,11 @@
 import { useT, tx, txMap } from '../i18n';
 import { Slot } from '../extensions/registry';
 import React, { useEffect, useRef, useState } from 'react';
-import { Plus, Mic, MicOff, AudioLines, ArrowUp, Square, Folder, Sparkles, ChevronDown, X, Paperclip, Cpu, Zap } from 'lucide-react';
+import { Plus, Mic, MicOff, AudioLines, ArrowUp, Square, Loader2, Folder, Sparkles, ChevronDown, X, Paperclip, Cpu, Zap } from 'lucide-react';
 import { ModelList } from './ModelList';
+import { api, getCredentials } from '../services/api';
+import { startRecording, type Recording } from '../lib/recorder';
+import { setAutoRead, stopSpeaking, useSpeech } from '../lib/speech';
 import type { AIModel, Attachment, Project, Skill } from '../types';
 
 interface ComposerProps {
@@ -59,11 +62,13 @@ export const Composer: React.FC<ComposerProps> = ({
   const [showModelMenu, setShowModelMenu] = useState(false);
   const [showProjectMenu, setShowProjectMenu] = useState(false);
   const [showExecMenu, setShowExecMenu] = useState(false);
-  const [isListening, setIsListening] = useState(false);
-  const [voiceMode, setVoiceMode] = useState(false);
+  const [dictation, setDictation] = useState<'idle' | 'starting' | 'recording' | 'transcribing'>('idle');
+  const [dictationError, setDictationError] = useState('');
+  const { autoRead } = useSpeech();
   const [modelFilter, setModelFilter] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const recognitionRef = useRef<any>(null);
+  const recordingRef = useRef<Recording | null>(null);
+  const dictationTimer = useRef<number | undefined>(undefined);
 
   const activeModelObj = models.find((m) => m.fullId === selectedModel) || {
     fullId: selectedModel,
@@ -121,36 +126,61 @@ export const Composer: React.FC<ComposerProps> = ({
     e.target.value = '';
   };
 
-  const toggleVoice = () => {
-    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRec) {
-      alert(
-        tx(
-          'La reconnaissance vocale Web Speech API n’est pas disponible sur ce navigateur.',
-          'Web Speech API voice recognition is not available in this browser.'
-        )
-      );
-      return;
+  const stopDictation = async () => {
+    const rec = recordingRef.current;
+    if (!rec) return;
+    recordingRef.current = null;
+    clearTimeout(dictationTimer.current);
+    setDictation('transcribing');
+    try {
+      const wav = await rec.stop();
+      const heard = wav ? (await api.transcribe(wav)).text : '';
+      if (heard) setText((prev) => (prev.trim() ? `${prev.trimEnd()} ${heard}` : heard));
+      else setDictationError(tx('Je n’ai rien entendu. Vérifiez le micro.', 'I heard nothing. Check the microphone.'));
+    } catch (e: any) {
+      setDictationError(e?.message || String(e));
+    } finally {
+      setDictation('idle');
     }
-    if (isListening && recognitionRef.current) {
-      recognitionRef.current.stop();
-      setIsListening(false);
-      return;
-    }
-    const rec = new SpeechRec();
-    rec.lang = tx('fr-FR', 'en-US');
-    rec.interimResults = true;
-    rec.onresult = (ev: any) => {
-      const transcript = Array.from(ev.results)
-        .map((r: any) => r[0].transcript)
-        .join('');
-      setText(transcript);
-    };
-    rec.onend = () => setIsListening(false);
-    recognitionRef.current = rec;
-    rec.start();
-    setIsListening(true);
   };
+
+  const toggleVoice = async () => {
+    setDictationError('');
+    if (dictation === 'recording') return stopDictation();
+    if (dictation !== 'idle') return;
+    stopSpeaking(); // the microphone would hear it
+    setDictation('starting');
+    try {
+      if (!(await api.transcribeReady()).ready) {
+        setDictation('idle');
+        // One click to install it, next to the other local models.
+        if (getCredentials().kind === 'app') window.dispatchEvent(new Event('openlab:open-local-models'));
+        else setDictationError(tx('Installez d’abord la dictée sur l’ordinateur (Paramètres › Modèles locaux).', 'Install dictation on the computer first (Settings › Local models).'));
+        return;
+      }
+      if (!navigator.mediaDevices) throw new Error(tx('Le micro demande une connexion sécurisée (HTTPS).', 'The microphone needs a secure connection (HTTPS).'));
+      recordingRef.current = await startRecording();
+      setDictation('recording');
+      dictationTimer.current = window.setTimeout(stopDictation, 5 * 60_000);
+    } catch (e: any) {
+      setDictation('idle');
+      setDictationError(
+        e?.name === 'NotAllowedError'
+          ? tx('Accès au micro refusé. Autorisez-le dans les réglages du système.', 'Microphone access denied. Allow it in your system settings.')
+          : e?.name === 'NotFoundError'
+            ? tx('Aucun micro détecté.', 'No microphone found.')
+            : e?.message || String(e)
+      );
+    }
+  };
+  // Leaving the page turns the microphone off.
+  useEffect(
+    () => () => {
+      clearTimeout(dictationTimer.current);
+      recordingRef.current?.cancel();
+    },
+    []
+  );
 
   const filteredModels = models.filter(
     (m) => m.name.toLowerCase().includes(modelFilter.toLowerCase()) || m.providerName.toLowerCase().includes(modelFilter.toLowerCase())
@@ -158,6 +188,14 @@ export const Composer: React.FC<ComposerProps> = ({
 
   return (
     <div className="w-full max-w-3xl mx-auto">
+      {(dictationError || dictation === 'recording' || dictation === 'transcribing') && (
+        <p role="status" className={`mb-1.5 px-2 text-xs ${dictationError ? 'text-[var(--danger)]' : 'text-[var(--text-secondary)]'}`}>
+          {dictationError ||
+            (dictation === 'recording'
+              ? tx('Je vous écoute… Cliquez sur le micro pour terminer.', 'Listening… Click the microphone to finish.')
+              : tx('Transcription sur cet ordinateur…', 'Transcribing on your computer…'))}
+        </p>
+      )}
       {/* Main Rounded Input Box */}
       <div className="relative bg-[var(--bg-surface)] border border-[var(--border-subtle)] focus-within:border-[var(--border-strong)] rounded-2xl shadow-lg transition-colors">
         {/* Slash Command Skills Popover */}
@@ -259,22 +297,27 @@ ${t}`
             <button
               onClick={toggleVoice}
               title={t('composer.dictate')}
-              aria-label={t('composer.dictate')}
+              aria-label={dictation === 'recording' ? tx('Terminer la dictée', 'Finish dictation') : t('composer.dictate')}
+              aria-pressed={dictation === 'recording'}
+              disabled={dictation === 'starting' || dictation === 'transcribing'}
+              data-testid="dictate"
               className={`p-2 rounded-lg transition-colors ${
-                isListening
+                dictation === 'recording'
                   ? 'bg-red-500/20 text-[var(--danger)] animate-pulse'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]'
               }`}
             >
-              {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              {dictation === 'recording' ? <MicOff className="w-4 h-4" /> : dictation === 'idle' ? <Mic className="w-4 h-4" /> : <Loader2 className="w-4 h-4 animate-spin" />}
             </button>
 
             <button
-              onClick={() => setVoiceMode(!voiceMode)}
+              onClick={() => setAutoRead(!autoRead)}
+              aria-pressed={autoRead}
+              data-testid="auto-read"
               title={t('composer.voice')}
               aria-label={t('composer.voice')}
               className={`p-2 rounded-lg transition-colors ${
-                voiceMode
+                autoRead
                   ? 'bg-[var(--accent)]/20 text-[var(--accent)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]'
               }`}
