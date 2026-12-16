@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Bell, Check, CircleDollarSign, Lightbulb, MessageSquareText, ThumbsDown, X } from 'lucide-react';
+import { AlertTriangle, Bell, Check, CircleDollarSign, Lightbulb, MessageSquareText, Play, ThumbsDown, X } from 'lucide-react';
 import type { InboxItem } from '../../types';
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
@@ -52,6 +52,23 @@ export const InboxList: React.FC<{ version: number; onOpenConversation: (id: str
                 {!n.read_at && <span className="sr-only">{tx('(non lu)', '(unread)')}</span>}
               </div>
               {n.body && <p className="text-xs text-[var(--text-secondary)] whitespace-pre-wrap line-clamp-6 mt-0.5">{n.body}</p>}
+              {n.payload?.actions?.length > 0 && !n.payload.started && (
+                <div className="flex flex-wrap gap-2 mt-2">
+                  {n.payload.actions.map((a: { title: string; prompt: string }, i: number) => (
+                    <button
+                      key={i}
+                      title={a.prompt}
+                      onClick={async () => {
+                        await api.startProposal(n.id, i);
+                        keep(await api.inbox());
+                      }}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
+                    >
+                      <Play className="w-3 h-3" aria-hidden="true" /> {a.title}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-3 mt-1.5 text-[11px] text-[var(--text-muted)]">
                 <span>{fmtDate(n.updated_at)}</span>
                 {n.conversation_id && (

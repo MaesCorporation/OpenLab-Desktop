@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import type { AppSettings, ProactivitySettings as Settings, TelegramStatus } from '../../types';
+import type { AIModel, AppSettings, ProactivitySettings as Settings, TelegramStatus } from '../../types';
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
 
@@ -44,12 +44,28 @@ const NumberField: React.FC<{ label: string; value: number; min: number; max: nu
   </Field>
 );
 
+export const ModelSelect: React.FC<{ models: AIModel[]; value: string; onChange: (id: string) => void; empty: string }> = ({ models, value, onChange, empty }) => (
+  <select value={value} onChange={(e) => onChange(e.target.value)} className={`${input} max-w-64`}>
+    <option value="">{empty}</option>
+    {value && !models.some((m) => m.fullId === value) && <option value={value}>{value}</option>}
+    {[...models]
+      .sort((a, b) => Number(b.isLocal) - Number(a.isLocal) || a.name.localeCompare(b.name))
+      .map((m) => (
+        <option key={m.fullId} value={m.fullId}>
+          {m.name} · {m.providerName}
+        </option>
+      ))}
+  </select>
+);
+
 /** Settings › Proactive agent: when it may work, interrupt, and what needs the user. */
-export const ProactivitySettings: React.FC<{ settings: AppSettings; onChange: (next: Settings) => Promise<void> }> = ({ settings, onChange }) => {
+export const ProactivitySettings: React.FC<{ settings: AppSettings; models: AIModel[]; onChange: (next: Settings) => Promise<void> }> = ({ settings, models, onChange }) => {
   const p = settings.proactivity;
   if (!p) return null;
   const set = (patch: Partial<Settings>) => onChange({ ...p, ...patch });
   const n = p.notify;
+  const hb = p.heartbeat;
+  const setHeartbeat = (patch: Partial<Settings['heartbeat']>) => set({ heartbeat: { ...hb, ...patch } });
   const setNotify = (patch: Partial<Settings['notify']>) => set({ notify: { ...n, ...patch } });
 
   return (
@@ -66,6 +82,41 @@ export const ProactivitySettings: React.FC<{ settings: AppSettings; onChange: (n
           )}
         />
         <NumberField label={tx('Exécutions en même temps', 'Runs at the same time')} value={p.maxParallel} min={1} max={6} onChange={(maxParallel) => set({ maxParallel })} />
+      </div>
+
+      <div className={card} data-testid="heartbeat">
+        <Toggle
+          checked={hb.enabled}
+          onChange={(enabled) => setHeartbeat({ enabled })}
+          label={tx('Vérification périodique', 'Periodic check')}
+          help={tx(
+            'OpenLab regarde seul ce qui a changé : échéances, objectifs sans mouvement, échecs, événements. Il interroge un modèle seulement s’il y a du nouveau.',
+            'OpenLab looks by itself at what changed: deadlines, goals standing still, failures, events. It asks a model only when something is new.'
+          )}
+        />
+        {hb.enabled && (
+          <>
+            <NumberField label={tx('Toutes les (minutes)', 'Every (minutes)')} value={hb.intervalMinutes} min={5} max={1440} onChange={(intervalMinutes) => setHeartbeat({ intervalMinutes })} />
+            <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+              {tx('De', 'From')}
+              <input type="time" aria-label={tx('Début', 'Start')} value={hb.from} onChange={(e) => setHeartbeat({ from: e.target.value })} className={input} />
+              {tx('à', 'to')}
+              <input type="time" aria-label={tx('Fin', 'End')} value={hb.to} onChange={(e) => setHeartbeat({ to: e.target.value })} className={input} />
+            </div>
+            <Field label={tx('Modèle', 'Model')}>
+              <ModelSelect models={models} value={hb.model} onChange={(model) => setHeartbeat({ model })} empty={tx('Modèle par défaut', 'Default model')} />
+            </Field>
+            <Field label={tx('Ce qu’il fait de ses idées', 'What it does with its ideas')}>
+              <select value={hb.mode} onChange={(e) => setHeartbeat({ mode: e.target.value as 'observe' | 'act' })} className={input}>
+                <option value="observe">{tx('Il les propose dans Activité', 'Suggests them in Activity')}</option>
+                <option value="act">{tx('Il les lance, et demande avant d’agir', 'Starts them, and asks before acting')}</option>
+              </select>
+            </Field>
+            <Field label={tx('Coût maximal par jour (USD)', 'Cost limit per day (USD)')}>
+              <input type="number" min="0" step="0.05" value={hb.maxCostPerDayUsd} onChange={(e) => setHeartbeat({ maxCostPerDayUsd: Math.max(0, Number(e.target.value) || 0) })} className={`${input} w-20`} />
+            </Field>
+          </>
+        )}
       </div>
 
       <div className={card}>

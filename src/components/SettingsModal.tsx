@@ -25,7 +25,7 @@ import {
   Download,
   ShieldCheck,
 } from 'lucide-react';
-import type { AppSettings, DeviceInfo, ProviderConfig, RemoteInfo } from '../types';
+import type { AIModel, AppSettings, DeviceInfo, ProviderConfig, RemoteInfo } from '../types';
 import { api } from '../services/api';
 import { RemoteControlPanel } from './RemoteControlPanel';
 import { BackupsPanel } from './BackupsPanel';
@@ -45,6 +45,7 @@ interface SettingsModalProps {
   initialTab?: string;
   onClose: () => void;
   settings: AppSettings;
+  models: AIModel[];
   onUpdateSetting: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => Promise<void>;
   providers: ProviderConfig[];
   onUpdateProviders: (p: ProviderConfig[]) => void;
@@ -83,6 +84,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   initialTab = 'account',
   onClose,
   settings,
+  models,
   onUpdateSetting,
   providers,
   onUpdateProviders,
@@ -446,7 +448,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             )}
 
-            {activeTab === 'proactivity' && <ProactivitySettings settings={settings} onChange={(next) => onUpdateSetting('proactivity', next)} />}
+            {activeTab === 'proactivity' && <ProactivitySettings settings={settings} models={models} onChange={(next) => onUpdateSetting('proactivity', next)} />}
             {activeTab === 'appearance' && <AppearancePanel settings={settings} onUpdateSetting={onUpdateSetting} />}
             {activeTab === 'customize' && <CustomizationPanel />}
 

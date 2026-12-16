@@ -14,13 +14,18 @@ const minutes = (hhmm) => {
   return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? Number(m[1]) * 60 + Number(m[2]) : null;
 };
 
+/** Is it between these two times of day? 22:00–08:00 crosses midnight; the same time twice means all day. */
+export function insideHours(from, to, now = new Date()) {
+  const [a, b] = [minutes(from), minutes(to)];
+  if (a === null || b === null || a === b) return true;
+  const at = now.getHours() * 60 + now.getMinutes();
+  return a < b ? at >= a && at < b : at >= a || at < b;
+}
+
 /** End of the quiet hours that contain `now`, or null outside them. 22:00–08:00 crosses midnight. */
 export function quietUntil(quiet, now = new Date()) {
   const [from, to] = [minutes(quiet?.from), minutes(quiet?.to)];
-  if (!quiet?.enabled || from === null || to === null || from === to) return null;
-  const at = now.getHours() * 60 + now.getMinutes();
-  const inside = from < to ? at >= from && at < to : at >= from || at < to;
-  if (!inside) return null;
+  if (!quiet?.enabled || from === null || to === null || from === to || !insideHours(quiet.from, quiet.to, now)) return null;
   const end = new Date(now);
   end.setHours(Math.floor(to / 60), to % 60, 0, 0);
   if (end <= now) end.setDate(end.getDate() + 1);

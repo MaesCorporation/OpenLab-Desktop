@@ -10,8 +10,8 @@ Conception : [proactive-agent.md](proactive-agent.md).
 | 3 Approbations persistantes | terminée |
 | 4 Notifications et Telegram | terminée |
 | 5 Mémoire et relances | terminée |
-| 6 Heartbeat | en cours |
-| 7 Événements | à faire |
+| 6 Heartbeat | terminée |
+| 7 Événements | en cours |
 | 8 Routage, budget, délégation | à faire |
 
 ## Phase 0 — Baseline (2026-12-16, commit `ccbf399`)
@@ -147,3 +147,17 @@ Décisions :
 Tests : `tests/proactive/memory.test.mjs`.
 
 Échec isolé, non expliqué : `local-engine.test.mjs › downloads through the API…` a dépassé 30 s une fois. Pas reproduit en 12 passages seul et 9 passages complets.
+
+## Phase 6 — Vérification périodique (heartbeat)
+
+Pas de migration : l'état est dans le réglage interne `heartbeatState`.
+
+- Contrôles sans modèle : échéances, suivis bloqués, objectifs sans mouvement, échecs, tâches en retard, budget, événements. Le modèle est interrogé seulement si l'un d'eux est nouveau.
+- Le modèle n'a aucun outil et répond par un objet vérifié champ par champ. Une réponse invalide ne fait rien.
+- Mode observation : propositions dans Activité, avec un bouton pour les lancer. Seul ce qui est important ou urgent interrompt.
+- Mode « agir » : les propositions deviennent des exécutions ordinaires, qui demandent toujours avant une action à effet de bord.
+- Budget par vérification et par jour. Une fois dépensé, les faits bruts vont dans le résumé quotidien.
+
+Décision : désactivée par défaut, alors que le plan recommande « actif, en observation ». Elle peut interroger un modèle payant, donc l'utilisateur l'active lui-même. Elle commence alors en observation.
+
+Tests : `tests/proactive/heartbeat.test.mjs`.

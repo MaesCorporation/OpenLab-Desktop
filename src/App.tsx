@@ -931,6 +931,7 @@ export function App() {
           initialTab={settingsModal.tab}
           onClose={() => setSettingsModal({ ...settingsModal, open: false })}
           settings={settings}
+          models={models}
           onUpdateSetting={handleUpdateSetting}
           providers={providers}
           onUpdateProviders={(p) => {

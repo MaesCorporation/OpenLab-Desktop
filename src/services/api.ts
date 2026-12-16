@@ -357,6 +357,7 @@ export const api = {
   inbox: () => request<{ notifications: InboxItem[]; unread: number }>('/api/proactive/inbox'),
   markInbox: (ids: string[] | 'all', status: 'read' | 'dismissed', useless = false) =>
     request<{ notifications: InboxItem[]; unread: number }>('/api/proactive/inbox', { method: 'POST', body: JSON.stringify({ ids, status, useless }) }),
+  startProposal: (id: string, index: number) => request<{ run: AgentRun }>(`/api/proactive/inbox/${id}/run`, { method: 'POST', body: JSON.stringify({ index }) }),
   memory: () => request<MemoryData>('/api/proactive/memory'),
   exportMemory: () => request<object>('/api/proactive/memory/export'),
   changeMemory: (path: string, body: object = {}) => request<MemoryData>(`/api/proactive/memory/${path}`, { method: 'POST', body: JSON.stringify(body) }),

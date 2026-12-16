@@ -412,6 +412,17 @@ export interface ProactivitySettings {
   approvalHours: number;
   deviceApprovals: 'all' | 'read' | 'none';
   egressHosts: string[];
+  heartbeat: {
+    enabled: boolean;
+    intervalMinutes: number;
+    from: string;
+    to: string;
+    model: string;
+    mode: 'observe' | 'act';
+    maxActions: number;
+    maxCostPerRunUsd: number;
+    maxCostPerDayUsd: number;
+  };
   notify: {
     quiet: { enabled: boolean; from: string; to: string };
     urgentBypass: boolean;

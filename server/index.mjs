@@ -229,7 +229,7 @@ export const RENDERER_CSP = [
 
 /** Settings sent to clients never include secrets. */
 function publicSettings(all) {
-  const { telegram: _chat, telegramOffset: _offset, ...copy } = all;
+  const { telegram: _chat, telegramOffset: _offset, heartbeatState: _state, ...copy } = all;
   if (copy.remote) {
     const { token, ...rest } = copy.remote;
     copy.remote = rest;

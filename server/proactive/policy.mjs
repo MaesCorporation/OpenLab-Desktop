@@ -24,6 +24,19 @@ const PROACTIVITY_DEFAULTS = {
     digestHour: 18,
     minPriority: { desktop: 'normal', telegram: 'normal' },
   },
+  /** Looks at what changed. Off until the user turns it on, then only observes. */
+  heartbeat: {
+    enabled: false,
+    intervalMinutes: 30,
+    from: '08:00',
+    to: '21:00',
+    model: '',
+    /** 'observe': proposals only. 'act': may start runs, which still ask before acting. */
+    mode: 'observe',
+    maxActions: 2,
+    maxCostPerRunUsd: 0.05,
+    maxCostPerDayUsd: 0.25,
+  },
   /** Sites a run that knows the user's data may read without asking. */
   egressHosts: [],
 };
@@ -32,7 +45,7 @@ export const proactivity = (db) => {
   const saved = db.getSetting('proactivity', {}) || {};
   const notify = { ...PROACTIVITY_DEFAULTS.notify, ...(saved.notify || {}) };
   notify.minPriority = { ...PROACTIVITY_DEFAULTS.notify.minPriority, ...(notify.minPriority || {}) };
-  return { ...PROACTIVITY_DEFAULTS, ...saved, notify };
+  return { ...PROACTIVITY_DEFAULTS, ...saved, notify, heartbeat: { ...PROACTIVITY_DEFAULTS.heartbeat, ...(saved.heartbeat || {}) } };
 };
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });

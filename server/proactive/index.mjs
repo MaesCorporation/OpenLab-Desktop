@@ -4,6 +4,7 @@ import { CronScheduler } from '../scheduler/cron.mjs';
 import { tr } from '../i18n.mjs';
 import { createAgent, isLocalModel } from './agent.mjs';
 import { TelegramChannel } from './channels/telegram.mjs';
+import { Heartbeat } from './heartbeat.mjs';
 import { processDue } from './memory.mjs';
 import { NotificationCenter } from './notifications.mjs';
 import { egressHost, proactivity, readsPrivateData } from './policy.mjs';
@@ -35,7 +36,9 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
   };
 
   /** One run, from the queue to its result. */
-  const execute = async (run, { signal, state, checkpoint, step, patch }) => {
+  const execute = async (run, ctx) => {
+    if (run.kind === 'heartbeat') return heartbeat.decide(run, ctx);
+    const { signal, state, checkpoint, step, patch } = ctx;
     const openTools = new Map();
     // A run that has seen the user's data is more careful about where it connects.
     let sensitive = (state?.executed || []).some((t) => readsPrivateData(t.name));
@@ -131,12 +134,12 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
 
   /** What the end of a run is worth: silence, the inbox, or an interruption. */
   const reportRun = (run) => {
-    if (!['scheduled_task', 'follow_up'].includes(run.kind) || run.status === 'cancelled') return;
+    if (!['scheduled_task', 'follow_up', 'manual'].includes(run.kind) || run.status === 'cancelled') return;
     const policy = scheduler.listTasks().find((t) => t.id === run.source_id)?.notify_policy || 'changes';
     const about = { runId: run.id, conversationId: run.conversation_id, sourceType: run.kind, sourceId: run.source_id };
     if (run.status !== 'succeeded') {
       // The same task failing every hour is one subject, not twenty-four.
-      notifications.notify({ ...about, kind: 'error', title: tr(`« ${run.title} » a échoué`, `“${run.title}” failed`), body: run.error_message, dedupeKey: `run-error:${run.source_id}`, cooldownMs: 6 * 3600_000, push: policy !== 'never' });
+      notifications.notify({ ...about, kind: 'error', title: tr(`« ${run.title} » a échoué`, `“${run.title}” failed`), body: run.error_message, dedupeKey: `run-error:${run.source_id || run.id}`, cooldownMs: 6 * 3600_000, push: policy !== 'never' });
       return;
     }
     const wanted = policy === 'always' || (policy === 'changes' && !run.nothing_new);
@@ -183,6 +186,8 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
   approvals.onAsked = (row) =>
     notifications.notify({ kind: 'approval', priority: 'high', title: tr('Une action attend votre accord', 'An action needs your consent'), body: row.reason, approvalId: row.id, runId: row.run_id, conversationId: row.conversation_id, sourceType: 'approval', sourceId: row.id });
 
+  const heartbeat = new Heartbeat({ db, router, context, queue, approvals, memory, notifications });
+
   let chores = null;
 
   /** Kill switch: kept across restarts, obeyed by everything that starts without the user. */
@@ -201,8 +206,10 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     scheduler,
     notifications,
     telegram,
+    memory,
+    heartbeat,
     setPaused,
-    routes: createProactiveRoutes({ queue, db, approvals, memory, notifications, telegram, setPaused }),
+    routes: createProactiveRoutes({ queue, db, approvals, memory, notifications, heartbeat, telegram, setPaused }),
     start() {
       scheduler.start();
       queue.start();
@@ -211,6 +218,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
         approvals.expire();
         telegram.start(); // allowed again after the local-only mode
         processDue({ memory, queue, notifications, db });
+        heartbeat.tick();
         notifications.tick();
       }, options.choresMs || 15_000);
       chores.unref?.();

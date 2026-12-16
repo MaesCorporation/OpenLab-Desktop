@@ -9,7 +9,7 @@ const httpError = (status, message) => Object.assign(new Error(message), { statu
  * @returns {(req:{method:string, path:string, caller:{kind:'app'|'device'}, body:()=>Promise<object>, query:URLSearchParams}) => Promise<object|null>}
  *   the JSON answer, or null when no route matches
  */
-export function createProactiveRoutes({ db, queue, approvals, memory, notifications, telegram, setPaused }) {
+export function createProactiveRoutes({ db, queue, approvals, memory, notifications, heartbeat, telegram, setPaused }) {
   return async function handle({ method, path, caller, body, query }) {
     const [, section, id, action] = path.split('/');
     const desktopOnly = () => {
@@ -33,6 +33,16 @@ export function createProactiveRoutes({ db, queue, approvals, memory, notificati
     }
 
     if (section === 'inbox') {
+      // The user starts something the agent proposed.
+      if (id && action === 'run' && method === 'POST') {
+        const n = notifications.get(id);
+        const proposal = n?.payload?.actions?.[Number((await body()).index)];
+        if (!proposal) throw httpError(404, tr('Proposition introuvable.', 'Proposal not found.'));
+        if (proactivity(db).paused) throw httpError(409, tr('OpenLab est en pause.', 'OpenLab is paused.'));
+        const run = heartbeat.startAction(proposal);
+        notifications.mark([id], 'read');
+        return { run };
+      }
       if (method === 'POST') {
         const b = await body();
         const ids = b.ids === 'all' ? 'all' : Array.isArray(b.ids) ? b.ids.slice(0, 1000).map(String) : [];
