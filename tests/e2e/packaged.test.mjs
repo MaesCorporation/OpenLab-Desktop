@@ -831,6 +831,49 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
       return imgs.length === 7 && imgs.every((i) => i.naturalWidth > 0) && Math.max(...imgs.map((i) => i.naturalWidth));
     })()`));
     expect(shown).toBe(1536); // scaled down from 3000
+
+    // A click opens the file over the chat: photo, video, document.
+    const open = (name) => evaluate(`(() => { document.querySelector('[data-testid=message-attachments] button[title="${name}"]').click(); return true; })()`);
+    const playing = () => waitFor(() => evaluate("(() => { const v = document.querySelector('dialog[open] [data-testid=viewer-video]'); return v && v.readyState >= 2 && v.videoWidth; })()"));
+    const close = () => evaluate("(() => { document.querySelector('dialog[open]').close(); return true; })()");
+    const shot = async (name) => {
+      if (!process.env.OPENLAB_E2E_SHOTS) return;
+      const id = ++msgId;
+      cdp.send(JSON.stringify({ id, method: 'Page.captureScreenshot', params: { format: 'png' } }));
+      const m = await new Promise((resolve) => pending.set(id, resolve));
+      fs.mkdirSync(process.env.OPENLAB_E2E_SHOTS, { recursive: true });
+      fs.writeFileSync(path.join(process.env.OPENLAB_E2E_SHOTS, name), Buffer.from(m.result.data, 'base64'));
+    };
+    await open('photo_5.jpg');
+    expect(await waitFor(() => evaluate("document.querySelector('dialog[open] [data-testid=viewer-image]')?.naturalWidth"))).toBe(1536);
+    await shot('viewer-photo.png');
+    await evaluate("(() => { document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); return true; })()");
+    expect(await playing()).toBe(320);
+    await shot('viewer-video.png');
+    await close();
+    await waitFor(() => evaluate("!document.querySelector('dialog')"));
+    await open('contrat.pdf');
+    expect(await waitFor(() => evaluate("document.querySelector('dialog[open] [data-testid=viewer-text]')?.innerText"))).toContain(pdfText);
+    await shot('viewer-text.png');
+    await close();
+
+    // After a restart of the window, the video comes from the disk; it goes with its chat.
+    const folder = path.join(profile, APP.dataDirName, 'attachments');
+    expect(fs.readdirSync(folder)).toHaveLength(1);
+    await waitFor(() => evaluate("!!document.querySelector('[data-testid=message-usage]')"));
+    await evaluate('location.reload(); true').catch(() => true);
+    await waitFor(() => evaluate("(() => { const c = [...document.querySelectorAll('aside .truncate')].find((x) => x.innerText === 'Que vois-tu ?'); c?.click(); return !!c; })()"));
+    await waitFor(() => evaluate("!!document.querySelector('[data-testid=message-attachments] button[title=\"film.webm\"]')"));
+    await open('film.webm');
+    expect(await playing()).toBe(320);
+    await close();
+    await evaluate(`(async () => {
+      const h = { 'X-OpenLab-App': window.electronAPI.getAppSecret() };
+      const { conversations } = await fetch('/api/conversations', { headers: h }).then((r) => r.json());
+      const c = conversations.find((x) => x.title === 'Que vois-tu ?');
+      return (await fetch('/api/conversations/' + c.id, { method: 'DELETE', headers: h })).status;
+    })()`);
+    expect(fs.readdirSync(folder)).toHaveLength(0);
   });
 
   it('closing the main window keeps OpenLab running (tray)', async () => {

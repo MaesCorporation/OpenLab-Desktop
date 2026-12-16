@@ -10,6 +10,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Edit a message, retry an answer, temporary chats, import of a ChatGPT or Claude data export, answers read aloud.
 - Photos, videos (a few still pictures, without the sound), PDF, Word and text files joined to a message, also by paste
   or drag and drop. They stay readable for the following questions.
+- A click on a joined photo, video or document opens it. Videos up to 500 MB are kept on the computer until their chat is
+  deleted; they are not part of the automatic backups.
 - Proactive agent (design in `docs/proactive-agent.md`):
   - Scheduled tasks use the project, its documents, skills and previous results, and keep their artifacts and tool calls.
   - Runs survive a crash, a restart and the computer's sleep. Time limit, cost limit, retries, cancellation.

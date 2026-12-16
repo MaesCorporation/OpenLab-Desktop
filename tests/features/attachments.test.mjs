@@ -1,7 +1,11 @@
 // Files joined to a message: what the model really receives, for each kind of provider.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
 import http from 'node:http';
-import { startTestServer, rawRequest, appHeaders } from '../security/helpers.mjs';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { startTestServer, rawRequest, appHeaders, tempDir } from '../security/helpers.mjs';
+import { Originals } from '../../server/storage/originals.mjs';
 import { cleanAttachments, withAttachments, MAX_IMAGES } from '../../server/ai/attachments.mjs';
 import { toAnthropicMessages, toGeminiContents, toOllamaMessages, toOpenAIMessages } from '../../server/ai/router.mjs';
 import { decodeText } from '../../src/lib/attachments.ts';
@@ -134,6 +138,57 @@ describe('Ollama', () => {
     expect(chats).toHaveLength(before);
     expect((await send({ model: 'oll:m', conversationId: id, content: 'go on' })).error).toBeUndefined();
     expect(users()[0].images).toBeUndefined();
+  });
+});
+
+describe('original videos', () => {
+  const id = '11111111-2222-4333-8444-555555555555';
+  const url = `/api/attachments/original/${id}`;
+  const upload = (p, body, headers = appHeaders) => fetch(`${srv.base}${p}`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/octet-stream' }, body });
+
+  it('are kept with the message, given back as they were, and deleted with the chat', async () => {
+    const bytes = new Uint8Array([0, 1, 2, 250, 255]);
+    expect((await upload(url, bytes)).status).toBe(200);
+    expect((await upload(url, new Uint8Array([9]))).status).toBe(200); // a retry changes nothing
+    const back = await fetch(`${srv.base}${url}`, { headers: appHeaders });
+    expect(new Uint8Array(await back.arrayBuffer())).toEqual(bytes);
+    expect(back.headers.get('content-type')).toBe('application/octet-stream');
+
+    const kept = { ...video, id, stored: true };
+    const first = await send({ content: 'look', attachments: [kept, { ...video, stored: true }] });
+    const second = await send({ content: 'again', attachments: [kept] });
+    const saved = (await api('GET', `/api/conversations/${first.id}`)).json.conversation.messages[0].attachments;
+    expect(saved.map((a) => a.stored)).toEqual([true, undefined]); // only what is really there
+    expect(JSON.stringify(chats.at(-1))).not.toContain('stored');
+
+    await api('DELETE', `/api/conversations/${first.id}`);
+    expect((await fetch(`${srv.base}${url}`, { headers: appHeaders })).status).toBe(200); // used by the other chat
+    await api('DELETE', `/api/conversations/${second.id}`);
+    expect((await fetch(`${srv.base}${url}`, { headers: appHeaders })).status).toBe(404);
+  });
+
+  it('need the secret of the window, and an identifier that cannot leave their folder', async () => {
+    expect((await upload(url, 'x', {})).status).toBe(401);
+    expect((await fetch(`${srv.base}${url}`)).status).toBe(401);
+    for (const bad of ['..%2F..%2Fopenlab.sqlite', 'a.part', `${id}x`]) {
+      expect((await upload(`/api/attachments/original/${bad}`, 'x')).status).toBe(400);
+      expect((await fetch(`${srv.base}/api/attachments/original/${bad}`, { headers: appHeaders })).status).toBe(400);
+    }
+  });
+
+  it('leave nothing when they are too large, and go when no message uses them', async () => {
+    const dir = tempDir();
+    const o = new Originals(dir, { maxBytes: 4 });
+    const req = (b) => Object.assign(Readable.from([Buffer.from(b)]), { headers: {} });
+    await expect(o.save(id, req('12345'))).rejects.toMatchObject({ status: 413 });
+    expect(fs.readdirSync(o.dir)).toEqual([]);
+    await o.save(id, req('1234'));
+    const old = new Date(Date.now() - 40 * 86400_000);
+    fs.utimesSync(path.join(o.dir, id), old, old);
+    o.sweep(() => true);
+    expect(o.has(id)).toBe(true);
+    o.sweep(() => false);
+    expect(o.has(id)).toBe(false);
   });
 });
 

@@ -10,6 +10,8 @@ const IMAGE_EDGE = 1536;
 const FRAME_EDGE = 768;
 const MAX_TEXT = 100_000;
 const MAX_BYTES = 20 * 1024 * 1024;
+/** Same limit as server/storage/originals.mjs. */
+const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
 
 const kindOf = (f: File) =>
   f.type === 'image/svg+xml' || /\.svg$/i.test(f.name)
@@ -130,7 +132,37 @@ export async function prepareFile(file: File): Promise<Attachment> {
   const kind = kindOf(file);
   if (kind === 'audio') throw new Error(tx('les fichiers audio ne sont pas pris en charge', 'audio files are not supported'));
   const content = kind === 'image' ? await readImage(file) : kind === 'video' ? await readVideo(file) : await readText(file, kind);
-  return { id: crypto.randomUUID?.() ?? `${Date.now()}_${Math.random()}`, name: file.name, type: file.type, size: file.size, ...content };
+  const id = uuid();
+  if (kind === 'video') videos.set(id, file);
+  return { id, name: file.name, type: file.type, size: file.size, ...content };
+}
+
+/** crypto.randomUUID is missing on a phone connected without HTTPS. */
+function uuid() {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  return [...b].map((x, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + x.toString(16).padStart(2, '0')).join('');
+}
+
+/** Videos joined since the window was opened, by id. */
+const videos = new Map<string, Blob>();
+
+/** Keeps the videos on the computer before the message leaves. One that cannot be kept is sent all the same. */
+export async function keepOriginals(list: Attachment[], signal?: AbortSignal): Promise<Attachment[]> {
+  const out: Attachment[] = [];
+  for (const a of list) {
+    const video = videos.get(a.id);
+    const ok = video && !a.stored && video.size <= MAX_VIDEO_BYTES && (await api.saveOriginal(a.id, video, signal).then(() => true, () => false));
+    out.push(ok ? { ...a, stored: true } : a);
+  }
+  return out;
+}
+
+/** The original video, or null when it was not kept. */
+export async function openOriginal(a: Attachment): Promise<Blob | null> {
+  const blob = videos.get(a.id) || (a.stored ? await api.original(a.id) : null);
+  return blob && blob.type !== a.type && a.type.startsWith('video/') ? blob.slice(0, blob.size, a.type) : blob;
 }
 
 /** Picture that stands for the file, if it has one. */

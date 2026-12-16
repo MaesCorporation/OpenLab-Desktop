@@ -15,8 +15,11 @@ const IMAGE = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2}
 const bad = (message) => Object.assign(new Error(message), { status: 400 });
 const count = (v) => (Number.isFinite(v) && v > 0 ? Math.round(v) : undefined);
 
-/** Keeps the known fields only, and refuses what is not a picture where a picture is expected. */
-export function cleanAttachments(list) {
+/**
+ * Keeps the known fields only, and refuses what is not a picture where a picture is expected.
+ * @param {(id:string) => boolean} [kept] was the original video really stored?
+ */
+export function cleanAttachments(list, kept = () => false) {
   if (list === undefined || list === null) return [];
   if (!Array.isArray(list)) throw bad(tr('Pièces jointes invalides.', 'Invalid attachments.'));
   if (list.length > MAX_ATTACHMENTS) throw bad(tr(`Trop de fichiers joints (${MAX_ATTACHMENTS} au maximum).`, `Too many attached files (${MAX_ATTACHMENTS} at most).`));
@@ -32,6 +35,7 @@ export function cleanAttachments(list) {
     if (Array.isArray(a.frames)) {
       if (a.frames.length > MAX_FRAMES) throw bad(tr(`Trop d’images dans la vidéo : ${name}`, `Too many pictures in the video: ${name}`));
       out.frames = a.frames.map((f) => ({ time: Number(f?.time) || 0, dataUrl: image(f?.dataUrl, name) }));
+      if (a.stored && kept(out.id)) out.stored = true;
       Object.assign(out, { duration: count(a.duration), width: count(a.width), height: count(a.height) });
     }
     if (typeof a.textContent === 'string') {

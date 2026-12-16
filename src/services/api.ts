@@ -264,6 +264,12 @@ export const api = {
   getModels: () => request<{ models: any[]; providers: any[] }>('/api/models'),
   importConversations: (conversations: object[]) =>
     request<{ imported: number; skipped: number }>('/api/import', { method: 'POST', body: JSON.stringify({ conversations }) }),
+  saveOriginal: (id: string, file: Blob, signal?: AbortSignal) =>
+    request<{ ok: boolean }>(`/api/attachments/original/${id}`, { method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' }, signal }),
+  original: async (id: string): Promise<Blob | null> => {
+    const res = await fetch(`/api/attachments/original/${id}`, { headers: authHeaders() });
+    return res.ok ? res.blob() : null;
+  },
   attachmentText: (body: { filename: string; mimeType: string; dataBase64: string }) =>
     request<{ text: string; pages: number | null }>('/api/attachments/text', { method: 'POST', body: JSON.stringify(body) }),
   transcribeReady: () => request<{ ready: boolean }>('/api/transcribe'),

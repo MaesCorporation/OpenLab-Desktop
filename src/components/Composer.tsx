@@ -7,6 +7,7 @@ import { api, getCredentials } from '../services/api';
 import { startRecording, type Recording } from '../lib/recorder';
 import { setAutoRead, stopSpeaking, useSpeech } from '../lib/speech';
 import { MAX_FILES, prepareFile, previewOf } from '../lib/attachments';
+import { AttachmentViewer } from './AttachmentViewer';
 import type { AIModel, Attachment, Project, Skill } from '../types';
 
 interface ComposerProps {
@@ -61,6 +62,7 @@ export const Composer: React.FC<ComposerProps> = ({
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [reading, setReading] = useState(0); // files being prepared
   const [fileErrors, setFileErrors] = useState<string[]>([]);
+  const [viewing, setViewing] = useState<number | null>(null);
   const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
   const [showModelMenu, setShowModelMenu] = useState(false);
   const [showProjectMenu, setShowProjectMenu] = useState(false);
@@ -278,25 +280,26 @@ export const Composer: React.FC<ComposerProps> = ({
                 </span>
               );
             })}
-            {attachments.map((att) => (
+            {attachments.map((att, i) => (
               <span
                 key={att.id}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)]"
               >
-                {previewOf(att) ? (
-                  <img src={previewOf(att)} alt="" className="w-8 h-8 -ml-1 rounded object-cover" />
-                ) : (
-                  <Paperclip className="w-3 h-3 text-[var(--text-secondary)]" />
-                )}
-                <span className="max-w-[140px] truncate" title={att.name}>
-                  {att.name}
-                </span>
+                <button type="button" onClick={() => setViewing(i)} title={att.name} aria-label={tx(`Ouvrir ${att.name}`, `Open ${att.name}`)} className="inline-flex items-center gap-1.5">
+                  {previewOf(att) ? (
+                    <img src={previewOf(att)} alt="" className="w-8 h-8 -ml-1 rounded object-cover" />
+                  ) : (
+                    <Paperclip className="w-3 h-3 text-[var(--text-secondary)]" />
+                  )}
+                  <span className="max-w-[140px] truncate">{att.name}</span>
+                </button>
                 {att.truncated && <span className="text-[var(--warning)]">{tx('coupé', 'cut')}</span>}
                 <button aria-label={tx(`Retirer ${att.name}`, `Remove ${att.name}`)} onClick={() => setAttachments((p) => p.filter((x) => x.id !== att.id))}>
                   <X className="w-3 h-3 text-[var(--text-muted)] hover:text-[var(--text-primary)]" />
                 </button>
               </span>
             ))}
+            {viewing !== null && <AttachmentViewer items={attachments} index={viewing} onMove={setViewing} onClose={() => setViewing(null)} />}
           </div>
         )}
 
