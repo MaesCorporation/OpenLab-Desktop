@@ -310,4 +310,139 @@ export const PROACTIVE_MIGRATIONS = [
       db.exec('CREATE INDEX IF NOT EXISTS idx_runs_started ON agent_runs(started_at)');
     },
   },
+  {
+    version: 15,
+    name: 'markdown-workspace',
+    up(db) {
+      // Whose memory it is: '' is shared by every agent.
+      addColumn(db, 'memories', 'agent_id', "TEXT DEFAULT ''");
+      addColumn(db, 'memories', 'project_id', "TEXT DEFAULT ''");
+      addColumn(db, 'goals', 'agent_id', "TEXT DEFAULT ''");
+      addColumn(db, 'tracked_items', 'agent_id', "TEXT DEFAULT ''");
+      // What OpenLab last saw of each Markdown file. The files are the reference: this can be built again.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS workspace_files (
+          path TEXT PRIMARY KEY,
+          hash TEXT NOT NULL,
+          mtime INTEGER DEFAULT 0,
+          size INTEGER DEFAULT 0,
+          content TEXT DEFAULT '',
+          seen_at TEXT NOT NULL
+        );
+        CREATE VIRTUAL TABLE IF NOT EXISTS workspace_fts USING fts5(path UNINDEXED, content);
+      `);
+    },
+  },
+  {
+    version: 16,
+    name: 'agents',
+    up(db) {
+      // Name, mission and personality are copies of agents/<id>/*.md, for when the files are away.
+      // folders_json and tools_json: null means "those of OpenLab", a list is a limit.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS agents (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          avatar TEXT DEFAULT '',
+          mission TEXT DEFAULT '',
+          personality TEXT DEFAULT '',
+          model TEXT DEFAULT '',
+          fallback_model TEXT DEFAULT '',
+          locality TEXT DEFAULT 'any',
+          project_ids_json TEXT DEFAULT '[]',
+          folders_json TEXT DEFAULT 'null',
+          tools_json TEXT DEFAULT 'null',
+          skill_ids_json TEXT DEFAULT '[]',
+          execution_mode TEXT DEFAULT 'Auto',
+          shared_memory INTEGER DEFAULT 1,
+          daily_cap_usd REAL DEFAULT 0,
+          proactivity_json TEXT DEFAULT '{}',
+          state_json TEXT DEFAULT '{}',
+          conversation_id TEXT DEFAULT '',
+          template TEXT DEFAULT '',
+          status TEXT DEFAULT 'active',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          archived_at TEXT DEFAULT NULL
+        );
+      `);
+      addColumn(db, 'conversations', 'agent_id', "TEXT DEFAULT ''");
+      // Work of an agent: opened from its history, not listed with the conversations.
+      addColumn(db, 'conversations', 'hidden', 'INTEGER DEFAULT 0');
+      addColumn(db, 'conversations', 'read_at', "TEXT DEFAULT ''");
+      // Why an agent spoke by itself.
+      addColumn(db, 'messages', 'meta_json', "TEXT DEFAULT ''");
+      for (const t of ['agent_runs', 'scheduled_tasks', 'event_sources', 'notifications']) addColumn(db, t, 'agent_id', "TEXT DEFAULT ''");
+      db.exec('CREATE INDEX IF NOT EXISTS idx_runs_agent ON agent_runs(agent_id, created_at)');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_conversations_agent ON conversations(agent_id)');
+    },
+  },
+  {
+    version: 17,
+    name: 'channels',
+    up(db) {
+      // channel_log says what happened, never what was said. The outbox is emptied as it is sent.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS channel_sessions (
+          id TEXT PRIMARY KEY,
+          channel TEXT NOT NULL,
+          chat_id TEXT NOT NULL,
+          thread_id TEXT DEFAULT '',
+          kind TEXT NOT NULL,
+          title TEXT DEFAULT '',
+          agent_id TEXT DEFAULT '',
+          conversation_id TEXT DEFAULT '',
+          allowed INTEGER DEFAULT 0,
+          members TEXT DEFAULT 'owner',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          UNIQUE (channel, chat_id, thread_id)
+        );
+        CREATE TABLE IF NOT EXISTS channel_outbox (
+          id TEXT PRIMARY KEY,
+          channel TEXT NOT NULL,
+          chat_id TEXT NOT NULL,
+          thread_id TEXT DEFAULT '',
+          payload_json TEXT NOT NULL,
+          status TEXT NOT NULL,
+          attempt INTEGER DEFAULT 0,
+          next_at TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_outbox_due ON channel_outbox(status, next_at);
+        CREATE TABLE IF NOT EXISTS channel_log (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          channel TEXT NOT NULL,
+          at TEXT NOT NULL,
+          direction TEXT NOT NULL,
+          event TEXT NOT NULL,
+          detail TEXT DEFAULT ''
+        );
+      `);
+      addColumn(db, 'channel_callbacks', 'channel', "TEXT DEFAULT 'telegram'");
+    },
+  },
+  {
+    version: 18,
+    name: 'agent-decisions',
+    up(db) {
+      // Why an agent spoke, or kept quiet.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS agent_decisions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          agent_id TEXT DEFAULT '',
+          at TEXT NOT NULL,
+          trigger TEXT DEFAULT '',
+          action TEXT NOT NULL,
+          reason TEXT DEFAULT '',
+          outcome TEXT NOT NULL,
+          topic TEXT DEFAULT '',
+          confidence REAL DEFAULT NULL,
+          cost_usd REAL DEFAULT NULL,
+          run_id TEXT DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_decisions_agent ON agent_decisions(agent_id, at);
+      `);
+    },
+  },
 ];

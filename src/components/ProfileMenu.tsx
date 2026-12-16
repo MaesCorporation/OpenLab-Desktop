@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useDialog } from './dialog';
 import { Settings, BarChart3, Keyboard, Languages, HelpCircle, Info, Palette, Wand2, Lock, ChevronRight, Check, X } from 'lucide-react';
 import { LANGS, getLang, useT } from '../i18n';
 import { OpenLabLogo } from './OpenLabLogo';
@@ -22,19 +23,17 @@ const item =
 
 const Dialog: React.FC<{ title: string; onClose: () => void; children: React.ReactNode }> = ({ title, onClose, children }) => {
   const t = useT();
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
+  const ref = useDialog(true, onClose);
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={onClose}>
       <div
+        ref={ref}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={title}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-5 shadow-2xl"
+        className="w-full max-w-md rounded-[var(--radius-panel)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-5 shadow-lg"
       >
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-sm font-semibold text-[var(--text-primary)]">{title}</h2>
@@ -88,7 +87,7 @@ export const ProfileMenu: React.FC<Props> = ({ name, initials, avatarColor, comp
         <div
           role="menu"
           aria-label={t('menu.open')}
-          className="absolute bottom-full left-0 w-56 mb-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-lg z-40"
+          className="absolute bottom-full left-0 w-56 mb-2 rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-lg z-40"
         >
           <button role="menuitem" className={item} onClick={go(() => onOpenSettings('account'))}>
             <Settings className="w-4 h-4" aria-hidden="true" /> {t('menu.settings')}
@@ -113,7 +112,7 @@ export const ProfileMenu: React.FC<Props> = ({ name, initials, avatarColor, comp
             {langOpen && (
               <div
                 role="menu"
-                className="absolute left-full bottom-0 ml-1 w-40 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-2xl"
+                className="absolute left-full bottom-0 ml-1 w-40 rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-lg"
               >
                 {LANGS.map((l) => (
                   <button key={l.id} role="menuitemradio" aria-checked={getLang() === l.id} className={item} onClick={go(() => onChangeLanguage?.(l.id))}>

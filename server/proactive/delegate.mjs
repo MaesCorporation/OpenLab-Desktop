@@ -35,8 +35,8 @@ export function createDelegate({ db, router, context, queue, egress }) {
     const left = cfg.maxCostUsd - used.reduce((a, r) => a + (r.cost_usd || 0), 0);
     if (cfg.maxCostUsd > 0 && left <= 0) throw new Error(tr('Budget des délégations atteint.', 'Delegation budget reached.'));
 
-    return queue.inline({ kind: 'delegated', parentRunId: parent.id, title: task.split('\n')[0].slice(0, 120), trigger: 'delegated', model: parent.model, projectId: parent.project_id, timeoutMs: cfg.timeoutMs, input: { prompt: task } }, signal, async ({ signal: own, step }) => {
-      const ctx = await context.build({ query: task, projectId: parent.project_id, interactive: false, cloud: !isLocalModel(db, parent.model) });
+    return queue.inline({ kind: 'delegated', parentRunId: parent.id, title: task.split('\n')[0].slice(0, 120), trigger: 'delegated', model: parent.model, projectId: parent.project_id, agentId: parent.agent_id, timeoutMs: cfg.timeoutMs, input: { prompt: task } }, signal, async ({ signal: own, step }) => {
+      const ctx = await context.build({ query: task, projectId: parent.project_id, interactive: false, agent: context.agents?.raw(parent.agent_id) || null, cloud: !isLocalModel(db, parent.model) });
       const tools = ctx.tools.filter((t) => classifyTool(t.name, {}, t) === 'read');
       const open = new Map();
       const res = await router.streamChat({
@@ -50,6 +50,7 @@ export function createDelegate({ db, router, context, queue, egress }) {
         abortSignal: own,
         maxCostUsd: Math.max(0, left),
         run: {
+          agentId: parent.agent_id,
           egress: ({ name, args: a }) => egress(name, a),
           ask: () => ({ allowed: false, reason: tr('Un assistant ne peut pas demander d’accord. Rends ce que tu as, et dis ce qui manque.', 'A helper cannot ask for consent. Return what you have, and say what is missing.') }),
         },

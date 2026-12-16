@@ -6,6 +6,7 @@ import { setLang, tx, useTx } from './i18n';
 import { CustomizationStyles, registerContribution, reloadCustomization, useCustomization } from './extensions/registry';
 import { api, AuthError, clearDeviceToken, getCredentials, hasCredentials, onLocked, type AccountStatus } from './services/api';
 import type {
+  Agent,
   AIModel,
   AppMode,
   AppSettings,
@@ -36,8 +37,13 @@ import { ProjectsView } from './components/ProjectsView';
 import { ArtifactsView } from './components/ArtifactsView';
 import { TasksView } from './components/TasksView';
 import { ActivityView } from './components/proactive/ActivityView';
-import { GoalsView } from './components/proactive/GoalsView';
+import { MemoryView } from './components/memory/MemoryView';
 import { AgentsView } from './components/AgentsView';
+import { AgentChatHeader, AgentSidePanel } from './components/agents/AgentChat';
+import { AgentWizard } from './components/agents/AgentWizard';
+import { AgentAvatar } from './components/agents/shared';
+import { WatchPanel } from './components/proactive/WatchPanel';
+import { Screen, Tabs } from './components/ui';
 import { DesignView } from './components/DesignView';
 import { PluginsView } from './components/PluginsView';
 import { SearchModal, type Command } from './components/SearchModal';
@@ -46,6 +52,7 @@ import { PairingScreen } from './components/PairingScreen';
 import { ToolApprovals } from './components/ToolApprovals';
 import { Notices, type Notice } from './components/Notices';
 import { AccountSetupScreen, LockScreen } from './components/AccountGate';
+import { WhatsNew } from './components/WhatsNew';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { TerminalPanel } from './components/TerminalPanel';
 import { PluginHost, handlePluginCall, reloadPlugins } from './plugins/host';
@@ -110,7 +117,15 @@ export function App() {
   const [inboxVersion, setInboxVersion] = useState(0);
   const [memoryVersion, setMemoryVersion] = useState(0);
   const [sourcesVersion, setSourcesVersion] = useState(0);
-  const [unread, setUnread] = useState(0);
+  const [attention, setAttention] = useState(0);
+  const [proposed, setProposed] = useState(0);
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [agentsVersion, setAgentsVersion] = useState(0);
+  const [wizard, setWizard] = useState(false);
+  const [agentPanel, setAgentPanel] = useState(false);
+  const [agentsAt, setAgentsAt] = useState<{ id: string } | null>(null);
+  const [memoryFile, setMemoryFile] = useState('');
+  const [tasksTab, setTasksTab] = useState<'tasks' | 'watch'>('tasks');
   const [running, setRunning] = useState(0);
   // Browsers/phones without a device token must pair first. The desktop window always has its secret.
   const [needsPairing, setNeedsPairing] = useState(() => !hasCredentials());
@@ -176,6 +191,9 @@ export function App() {
   const viewRef = useRef(0);
   const [view, setView] = useState(0);
   const activeConvIdRef = useRef<string | null>(null);
+  // Conversations being answered: what arrives from elsewhere must not replace what is on the screen.
+  const streamsRef = useRef(new Set<string | null>());
+  streamsRef.current = new Set(Object.values(streams).map((s) => s.convId));
   activeConvIdRef.current = activeConvId;
   const isViewing = (s: { view: number; convId: string | null }) =>
     s.view === viewRef.current || (s.convId !== null && s.convId === activeConvIdRef.current);
@@ -211,7 +229,9 @@ export function App() {
       appStore.set({ usage: data.usage, usageDisplay: { ...DEFAULT_USAGE_DISPLAY, ...(data.settings?.usageDisplay || {}) } });
       setRemoteInfo(data.remoteInfo || EMPTY_REMOTE);
       setApprovals(data.pendingApprovals || []);
-      setUnread(data.inboxUnread || 0);
+      setAttention(data.inboxAttention || 0);
+      setProposed(data.memoryProposed || 0);
+      setAgents(data.agents || []);
       setNotices(data.notices || []);
       if (data.settings?.assistant?.defaultModel) {
         setSelectedModel(data.settings.assistant.defaultModel);
@@ -318,12 +338,32 @@ export function App() {
       } else if (msg.type === 'desktop_notification') {
         notify([msg.notification.title, msg.notification.body].filter(Boolean).join('\n'));
       } else if (msg.type === 'inbox_updated') {
-        setUnread(msg.unread);
+        setAttention(msg.attention || 0);
         setInboxVersion((v) => v + 1);
       } else if (msg.type === 'sources_updated') {
         setSourcesVersion((v) => v + 1);
       } else if (msg.type === 'memory_updated') {
         setMemoryVersion((v) => v + 1);
+        setProposed(msg.proposed || 0);
+      } else if (msg.type === 'agents_updated') {
+        setAgentsVersion((v) => v + 1);
+        api
+          .agents()
+          .then((r) => setAgents(r.agents.filter((a) => a.status !== 'archived')))
+          .catch(() => {});
+      } else if (msg.type === 'agent_message') {
+        // An agent spoke by itself, or the user wrote to it from their phone.
+        if (msg.conversationId === activeConvIdRef.current) setMessages((prev) => (prev.some((m) => m.id === msg.message.id) ? prev : [...prev, msg.message]));
+        if (msg.message.meta?.proactive) notify('', 'attention', true);
+      } else if (msg.type === 'conversation_changed') {
+        const id = msg.conversationId;
+        if (id === activeConvIdRef.current && !streamsRef.current.has(id))
+          api
+            .getConversation(id)
+            .then((r) => activeConvIdRef.current === id && !streamsRef.current.has(id) && setMessages(r.conversation.messages || []))
+            .catch(() => {});
+      } else if (msg.type === 'channels_updated') {
+        window.dispatchEvent(new Event('openlab:channels'));
       } else if (msg.type === 'telegram_updated') {
         window.dispatchEvent(new Event('openlab:telegram'));
       } else if (msg.type === 'usage_updated') {
@@ -413,6 +453,8 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const agentsRef = useRef<Agent[]>([]);
+  agentsRef.current = agents;
   const openConversation = async (id: string | null, pushHistory = true) => {
     setActiveView('chat');
     stopSpeaking();
@@ -434,6 +476,11 @@ export function App() {
       setMessages(res.conversation.messages || []);
       if (res.conversation.mode) setMode(res.conversation.mode);
       if (res.conversation.project_id !== undefined) setSelectedProjectId(res.conversation.project_id);
+      const own = res.conversation.agent_id && agentsRef.current.find((a) => a.id === res.conversation.agent_id);
+      if (own) {
+        setSelectedModel(own.model || settingsRef.current?.assistant?.defaultModel || selectedModel);
+        setExecutionMode(own.execution_mode);
+      }
     }
     if (pushHistory) {
       const nextHist = history.slice(0, historyIdx + 1);
@@ -618,6 +665,23 @@ export function App() {
   }, [settings?.privacy?.storeHistoryLocally]);
 
   const activeConv = conversations.find((c) => c.id === activeConvId);
+  const activeAgent = (activeConv?.agent_id && agents.find((a) => a.id === activeConv.agent_id)) || null;
+  // What is on the screen is read, unless the user is elsewhere.
+  const unreadHere = activeView === 'chat' ? activeConv?.unread || 0 : 0;
+  useEffect(() => {
+    if (!unreadHere || !activeConvId) return;
+    const seen = () => document.hasFocus() && api.readConversation(activeConvId).catch(() => {});
+    seen();
+    window.addEventListener('focus', seen);
+    return () => window.removeEventListener('focus', seen);
+  }, [unreadHere, activeConvId]);
+
+  const guideSeen = () => {
+    if (!settings) return;
+    const onboarding = { ...settings.onboarding, done: true, guide: 1 };
+    setSettings({ ...settings, onboarding });
+    api.saveSetting('onboarding', onboarding).catch(() => {});
+  };
 
   const recheckGate = () => {
     setGate('checking');
@@ -660,6 +724,10 @@ export function App() {
   const toView = (id: NavView, label: string, icon: React.ReactNode, combo?: string): Command => ({ id: `go-${id}`, label, icon, combo, group: tx('Aller à', 'Go to'), run: () => setActiveView(id) });
   const commands: Command[] = [
     { id: 'new-chat', label: tx('Nouvelle conversation', 'New chat'), icon: <Plus className="w-4 h-4" />, combo: keys.newChat, group: tx('Créer', 'Create'), run: () => openConversation(null) },
+    ...(getCredentials().kind === 'app' ? [{ id: 'new-agent', label: tx('Nouvel agent', 'New agent'), icon: <Bot className="w-4 h-4" />, group: tx('Créer', 'Create'), run: () => setWizard(true) }] : []),
+    { id: 'new-task', label: tx('Nouvelle tâche', 'New task'), icon: <Clock className="w-4 h-4" />, group: tx('Créer', 'Create'), run: () => (setTasksTab('tasks'), setActiveView('tasks'), setTimeout(() => window.dispatchEvent(new Event('openlab:new-task')), 50)) },
+    { id: 'new-project', label: tx('Nouveau projet', 'New project'), icon: <FolderKanban className="w-4 h-4" />, group: tx('Créer', 'Create'), run: () => (setActiveView('projects'), setTimeout(() => window.dispatchEvent(new Event('openlab:new-project')), 50)) },
+    ...agents.map((a): Command => ({ id: `agent-${a.id}`, label: a.name, words: 'agent', icon: <AgentAvatar agent={a} size={16} dot={false} />, group: tx('Vos agents', 'Your agents'), run: () => openConversation(a.conversation_id) })),
     toView('agents', 'Agents', <Bot className="w-4 h-4" />, keys.agents),
     toView('activity', tx('Activité', 'Activity'), <Inbox className="w-4 h-4" />, keys.activity),
     toView('projects', tx('Projets', 'Projects'), <FolderKanban className="w-4 h-4" />),
@@ -694,15 +762,17 @@ export function App() {
         open={sidebarOpen}
         activeView={activeView}
         onSelectView={(v) => setActiveView(v)}
-        onNewAgent={() => setActiveView('agents')}
+        onNewAgent={() => setWizard(true)}
         engine={{ connected: wsConnected, paused, running, model: currentModel?.name || '', isLocal: currentModel?.isLocal !== false, localOnly: settings?.privacy?.localOnlyMode === true }}
         onTogglePause={togglePause}
         conversations={conversations}
-        activityCount={approvals.filter((a) => a.runId).length + unread}
+        activityCount={approvals.filter((a) => a.runId).length + proposed + attention}
         activeConversationId={activeConvId}
         onSelectConversation={(id) => openConversation(id)}
         onNewChat={() => openConversation(null)}
         onDeleteConversation={async (id) => {
+          const agent = agents.find((a) => a.conversation_id === id);
+          if (agent && !window.confirm(tx(`Effacer votre conversation avec « ${agent.name} » ? L’agent reste, avec sa mémoire et ses tâches.`, `Erase your chat with “${agent.name}”? The agent stays, with its memory and tasks.`))) return;
           await api.deleteConversation(id);
           setConversations((prev) => prev.filter((c) => c.id !== id));
           if (activeConvId === id) openConversation(null, false);
@@ -810,8 +880,9 @@ export function App() {
                   </button>
                 </div>
               )}
+              {activeAgent && <AgentChatHeader agent={activeAgent} open={agentPanel} onToggle={() => setAgentPanel(!agentPanel)} />}
               <div className="flex-1 flex min-h-0 min-w-0">
-                {messages.length === 0 && !isStreaming ? (
+                {messages.length === 0 && !isStreaming && !activeAgent ? (
                   <WelcomeView
                     nickname={settings?.profile?.nickname || ''}
                     onSend={handleSend}
@@ -830,6 +901,7 @@ export function App() {
                   />
                 ) : (
                   <ChatView
+                    agent={activeAgent}
                     messages={messages}
                     streamingText={streamingText}
                     streamingThinking={streamingThinking}
@@ -858,16 +930,48 @@ export function App() {
                   />
                 )}
               </div>
-              {mode === 'code' && <TerminalPanel folder={settings?.codeWorkspace?.activeFolder || ''} />}
+              {mode === 'code' && !activeAgent && <TerminalPanel folder={settings?.codeWorkspace?.activeFolder || ''} />}
             </div>
           )}
 
-          {activeView === 'agents' && <AgentsView onOpen={setActiveView} />}
+          {activeView === 'chat' && activeAgent && agentPanel && (
+            <AgentSidePanel
+              agent={activeAgent}
+              agents={agents}
+              models={models}
+              projects={projects}
+              skills={skills}
+              version={agentsVersion + runsVersion + memoryVersion + sourcesVersion}
+              onClose={() => setAgentPanel(false)}
+              onOpenConversation={(id) => openConversation(id)}
+              onOpenAgents={() => {
+                setAgentsAt({ id: activeAgent.id });
+                setActiveView('agents');
+              }}
+            />
+          )}
+
+          {activeView === 'agents' && (
+            <AgentsView
+              models={models}
+              projects={projects}
+              skills={skills}
+              version={agentsVersion + runsVersion + memoryVersion + sourcesVersion}
+              selected={agentsAt}
+              onNew={() => setWizard(true)}
+              onOpenConversation={(id) => openConversation(id)}
+            />
+          )}
 
           {activeView === 'projects' && (
             <ProjectsView
               projects={projects}
               models={models}
+              agents={agents}
+              conversations={conversations}
+              tasks={tasks}
+              onOpenConversation={(id) => openConversation(id)}
+              onOpenTasks={() => setActiveView('tasks')}
               onRefresh={setProjects}
               onStartProjectChat={(pid) => {
                 setSelectedProjectId(pid);
@@ -879,6 +983,8 @@ export function App() {
           {activeView === 'artifacts' && (
             <ArtifactsView
               artifacts={artifacts}
+              conversations={conversations}
+              onOpenConversation={(id) => openConversation(id)}
               onOpenArtifact={(art) => {
                 setActiveArtifact(art);
               }}
@@ -886,11 +992,29 @@ export function App() {
           )}
 
           {activeView === 'tasks' && (
-            <TasksView tasks={tasks} projects={projects} models={models} skills={skills} proactivity={settings?.proactivity} locks={Boolean(accountStatus?.enabled)} onRefresh={setTasks} onOpenConversation={(id) => openConversation(id)} />
+            <Screen title={tx('Tâches', 'Tasks')} width="max-w-5xl" testId="tasks">
+              <Tabs
+                label={tx('Tâches', 'Tasks')}
+                value={tasksTab}
+                onChange={setTasksTab}
+                tabs={[
+                  { id: 'tasks', label: tx('Planifiées', 'Scheduled') },
+                  { id: 'watch', label: tx('Surveillance', 'Watching') },
+                ]}
+              />
+              {tasksTab === 'tasks' ? (
+                <TasksView tasks={tasks} agents={agents} projects={projects} models={models} skills={skills} proactivity={settings?.proactivity} locks={Boolean(accountStatus?.enabled)} onRefresh={setTasks} onOpenConversation={(id) => openConversation(id)} />
+              ) : (
+                <WatchPanel projects={projects} version={sourcesVersion} />
+              )}
+            </Screen>
           )}
 
           {activeView === 'goals' && (
-            <GoalsView
+            <MemoryView
+              key={memoryFile}
+              openPath={memoryFile}
+              agents={agents}
               projects={projects}
               version={memoryVersion}
               enabled={settings?.capabilities?.memoryEnabled !== false}
@@ -905,7 +1029,9 @@ export function App() {
               version={runsVersion}
               inboxVersion={inboxVersion}
               sourcesVersion={sourcesVersion}
-              projects={projects}
+              memoryVersion={memoryVersion}
+              agents={agents}
+              onNewAgent={() => setWizard(true)}
               onOpenConversation={(id) => openConversation(id)}
             />
           )}
@@ -968,21 +1094,61 @@ export function App() {
       {typeof window !== 'undefined' && (window as any).electronAPI && <PluginHost />}
 
       {/* Instant Search Modal */}
-      <SearchModal open={searchOpen} onClose={() => setSearchOpen(false)} onSelectConversation={(id) => openConversation(id)} commands={commands} />
+      <SearchModal open={searchOpen} onClose={() => setSearchOpen(false)} onSelectConversation={(id) => openConversation(id)} commands={commands} onOpenFile={(path) => (setMemoryFile(path), setActiveView('goals'))} />
+
+      {wizard && (
+        <AgentWizard
+          models={models}
+          projects={projects}
+          skills={skills}
+          onClose={() => setWizard(false)}
+          onCreated={async (conversationId) => {
+            setWizard(false);
+            const [a, c] = await Promise.all([api.agents(), api.listConversations()]);
+            setAgents(a.agents.filter((x) => x.status !== 'archived'));
+            agentsRef.current = a.agents;
+            setConversations(c.conversations);
+            openConversation(conversationId);
+          }}
+        />
+      )}
 
       {/* First launch: pick a local model or add a cloud key (skipped for existing users). */}
       {settings && !settings.onboarding?.done && conversations.length === 0 && getCredentials().kind === 'app' && (
         <OnboardingWizard
           providers={providers}
-          onDone={async (model, list) => {
+          settings={settings}
+          onDone={async (model, list, choices) => {
             if (list) setProviders(list);
-            const onboarding = { done: true, at: new Date().toISOString() };
+            const onboarding = { done: true, at: new Date().toISOString(), guide: 1 };
             const assistant = model ? { ...settings.assistant, defaultModel: model } : settings.assistant;
             if (model) setSelectedModel(model);
-            setSettings({ ...settings, assistant, onboarding });
+            const proactivity = choices && settings.proactivity ? { ...settings.proactivity, notify: { ...settings.proactivity.notify, quiet: choices.quiet } } : settings.proactivity;
+            const budget = choices ? { blockPaidOverCap: true, ...settings.budget, monthlyCapUsd: choices.monthlyCapUsd } : settings.budget;
+            setSettings({ ...settings, assistant, onboarding, proactivity, budget });
+            if (choices) {
+              await api.saveSetting('proactivity', proactivity);
+              if (choices.monthlyCapUsd > 0) await api.saveSetting('budget', budget);
+              if (choices.createAgent) setWizard(true);
+            }
             if (model) await api.saveSetting('assistant', assistant);
             await api.saveSetting('onboarding', onboarding);
             loadModels();
+          }}
+        />
+      )}
+
+      {/* Someone who already used OpenLab: what changed, once. */}
+      {settings && gate === 'open' && !settings.onboarding?.guide && (settings.onboarding?.done || conversations.length > 0) && getCredentials().kind === 'app' && (
+        <WhatsNew
+          onClose={guideSeen}
+          onMemory={() => {
+            guideSeen();
+            setActiveView('goals');
+          }}
+          onNewAgent={() => {
+            guideSeen();
+            setWizard(true);
           }}
         />
       )}
@@ -1003,7 +1169,7 @@ export function App() {
           }}
           devices={devices}
           onUpdateDevices={setDevices}
-          usage={usage}
+          agents={agents}
           remoteInfo={remoteInfo}
           onUpdateRemoteInfo={setRemoteInfo}
           onLocked={() => {

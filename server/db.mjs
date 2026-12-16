@@ -920,9 +920,19 @@ export class LocalDB {
   // --- Conversations & Messages ---
   listConversations(limit = 50) {
     return this.db
-      .prepare('SELECT * FROM conversations ORDER BY pinned DESC, updated_at DESC LIMIT ?')
+      .prepare(
+        `SELECT c.*, a.name AS agent_name, a.avatar AS agent_avatar, a.status AS agent_status,
+                CASE WHEN c.agent_id = '' THEN 0 ELSE (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.role = 'assistant' AND m.created_at > c.read_at) END AS unread
+         FROM conversations c LEFT JOIN agents a ON a.id = c.agent_id AND c.agent_id != ''
+         WHERE c.hidden = 0 ORDER BY c.pinned DESC, c.updated_at DESC LIMIT ?`
+      )
       .all(limit)
       .map((c) => ({ ...c, pinned: Boolean(c.pinned) }));
+  }
+
+  /** Everything in it was seen by the user. @returns {boolean} false when it already was */
+  markConversationRead(id) {
+    return this.db.prepare("UPDATE conversations SET read_at = ? WHERE id = ? AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = conversations.id AND m.role = 'assistant' AND m.created_at > conversations.read_at)").run(new Date().toISOString(), id).changes > 0;
   }
 
   getConversation(id) {
@@ -936,6 +946,7 @@ export class LocalDB {
         tool_calls: JSON.parse(m.tool_calls_json || '[]'),
         usage: m.usage_json ? JSON.parse(m.usage_json) : null,
         attachments: JSON.parse(m.attachments_json || '[]'),
+        meta: m.meta_json ? JSON.parse(m.meta_json) : null,
       }));
     return { ...conv, pinned: Boolean(conv.pinned), messages };
   }
@@ -945,8 +956,8 @@ export class LocalDB {
     const id = data.id || crypto.randomUUID();
     this.db
       .prepare(
-        `INSERT INTO conversations (id, title, project_id, mode, model, provider, reasoning_effort, execution_mode, icon_type, pinned, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO conversations (id, title, project_id, mode, model, provider, reasoning_effort, execution_mode, icon_type, pinned, agent_id, hidden, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
@@ -959,6 +970,8 @@ export class LocalDB {
         data.execution_mode || 'Auto',
         data.icon_type || 'chat',
         data.pinned ? 1 : 0,
+        data.agent_id || '',
+        data.hidden ? 1 : 0,
         now,
         now
       );
@@ -1030,8 +1043,8 @@ export class LocalDB {
   _insertMessage(id, msg, now) {
     this.db
       .prepare(
-        `INSERT INTO messages (id, conversation_id, role, content, model, provider, tokens_in, tokens_out, cost_usd, tool_calls_json, attachments_json, usage_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO messages (id, conversation_id, role, content, model, provider, tokens_in, tokens_out, cost_usd, tool_calls_json, attachments_json, usage_json, meta_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
@@ -1046,6 +1059,7 @@ export class LocalDB {
         JSON.stringify(msg.tool_calls || []),
         JSON.stringify(msg.attachments || []),
         msg.usage ? JSON.stringify(msg.usage) : '',
+        msg.meta ? JSON.stringify(msg.meta) : '',
         now
       );
     this.db

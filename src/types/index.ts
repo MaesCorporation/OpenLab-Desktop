@@ -169,6 +169,17 @@ export interface Message {
   tool_calls?: ToolCallRecord[];
   usage?: MessageUsage | null;
   attachments?: Attachment[];
+  /** An agent spoke by itself: why, and what it cost. */
+  meta?: {
+    proactive?: boolean;
+    why?: string;
+    trigger?: string;
+    runId?: string;
+    costUsd?: number | null;
+    notificationId?: string;
+    actions?: { title: string; prompt: string }[];
+    channel?: string;
+  } | null;
   created_at: string;
 }
 
@@ -181,8 +192,14 @@ export interface Conversation {
   provider: string;
   reasoning_effort: 'Faible' | 'Moyen' | 'Élevé';
   execution_mode: 'Auto' | 'Demander' | 'Plan';
-  icon_type: 'chat' | 'project' | 'task' | 'code';
+  icon_type: 'chat' | 'project' | 'task' | 'code' | 'agent';
   pinned: boolean;
+  agent_id?: string;
+  agent_name?: string | null;
+  agent_avatar?: string | null;
+  agent_status?: Agent['status'] | null;
+  /** Messages of an agent not read yet. */
+  unread?: number;
   created_at: string;
   updated_at: string;
   messages?: Message[];
@@ -295,6 +312,16 @@ export interface ScheduledTask {
   max_attempts?: number;
   max_cost_usd?: number;
   notify_policy?: 'changes' | 'always' | 'errors' | 'never';
+  agent_id?: string;
+}
+
+/** First run of a task on a given day, and how many there are that day. */
+export interface UpcomingRun {
+  taskId: string;
+  name: string;
+  agent_id: string;
+  at: string;
+  times: number;
 }
 
 export interface AgentRun {
@@ -322,6 +349,7 @@ export interface AgentRun {
   cost_estimated: number | null;
   parent_run_id: string | null;
   created_at: string;
+  agent_id?: string;
 }
 
 /** One line of a run's journal. Secrets are removed by the server. */
@@ -374,12 +402,15 @@ export interface ToolApproval {
   /** Set when a run without a user asks: the request waits in Activity instead of the chat. */
   runId?: string | null;
   reason?: string;
+  runTitle?: string;
+  agentId?: string;
+  agentName?: string;
   expiresAt?: string;
   /** false: this device cannot accept it (it holds a secret, or the user kept that right for the computer). */
   canAllow?: boolean;
   status?: 'pending' | 'approved' | 'denied' | 'expired' | 'executing' | 'executed' | 'failed';
   decidedAt?: string | null;
-  decidedBy?: 'desktop' | 'paired_device' | 'telegram' | null;
+  decidedBy?: 'desktop' | 'paired_device' | 'telegram' | 'discord' | 'slack' | 'whatsapp' | null;
   result?: string;
 }
 
@@ -388,7 +419,8 @@ export interface ToolGrant {
   id: string;
   tool: string;
   legacy: boolean;
-  scope: 'global' | 'project' | 'task' | 'goal';
+  scope: 'global' | 'project' | 'task' | 'goal' | 'agent';
+  scopeId?: string;
   scopeName: string;
   summary: string;
   usesCount: number | null;
@@ -398,7 +430,7 @@ export interface ToolGrant {
 
 export interface GrantRequest {
   breadth: 'exact' | 'similar';
-  scope: 'global' | 'project' | 'task';
+  scope: 'global' | 'project' | 'task' | 'agent';
   days: number;
   maxUses?: number;
 }
@@ -455,8 +487,112 @@ export interface InboxItem {
   run_id: string | null;
   conversation_id: string;
   payload: any;
+  agent_id?: string;
+  feedback?: string;
+  dedupe_key?: string | null;
+  source_type?: string;
   read_at: string | null;
   updated_at: string;
+}
+
+/** An agent: who it is, what it may use, and what it does by itself. */
+export interface Agent {
+  id: string;
+  name: string;
+  avatar: string;
+  mission: string;
+  personality: string;
+  tool_notes: string;
+  /** What the form shows: sent back when saving, so that nothing written meanwhile is lost. */
+  version: string;
+  model: string;
+  fallback_model: string;
+  locality: 'any' | 'local' | 'cloud';
+  project_ids: string[];
+  /** null: no limit of its own. */
+  folders: string[] | null;
+  tools: string[] | null;
+  skill_ids: string[];
+  execution_mode: 'Auto' | 'Demander' | 'Plan';
+  shared_memory: boolean;
+  daily_cap_usd: number;
+  proactivity: { enabled: boolean; level: 'discreet' | 'balanced' | 'eager'; mode: 'observe' | 'act'; intervalMinutes: number; from: string; to: string };
+  conversation_id: string;
+  template: string;
+  status: 'active' | 'paused' | 'archived';
+  created_at: string;
+  /** Only from the agents screen. */
+  waiting?: number;
+  running?: number;
+  failed?: boolean;
+  last_activity?: string;
+}
+
+export interface AgentDecision {
+  id: number;
+  agent_id: string;
+  at: string;
+  trigger: string;
+  action: 'noop' | 'prepare' | 'notify' | 'ask' | 'act' | 'snooze';
+  reason: string;
+  outcome: 'told' | 'acted' | 'quiet' | 'unsure' | 'muted' | 'limit' | 'cooldown' | 'budget' | 'refused' | 'proposed';
+  confidence: number | null;
+  cost_usd: number | null;
+}
+
+export interface AgentDetail {
+  agent: Agent;
+  goals: Goal[];
+  items: TrackedItem[];
+  memories: Memory[];
+  proposed: Memory[];
+  tasks: ScheduledTask[];
+  sources: EventSource[];
+  grants: ToolGrant[];
+  runs: AgentRun[];
+  channels: { channel: string; label: string; kind: 'private' | 'group'; title: string }[];
+  decisions: AgentDecision[];
+  check: { nextAt: string | null; lastAt: string | null; checks: number; quiet: number; told: number; slower: number } | null;
+  cost: { today: number; month: number };
+}
+
+export interface WorkspaceStatus {
+  enabled: boolean;
+  path: string;
+  missing: boolean;
+  since: string | null;
+  backup: string;
+  files: { path: string; size: number; updatedAt: string; problem: string }[];
+}
+export interface WorkspaceFile {
+  path: string;
+  content: string;
+  hash: string;
+  problem: string;
+}
+
+export interface ChannelStatus {
+  id: string;
+  label: string;
+  enabled: boolean;
+  configured: boolean;
+  linked: boolean;
+  ownerName: string;
+  details: boolean;
+  approve: boolean;
+  code: { value: string; expiresAt: string } | null;
+  link?: { url: string; expiresAt: string } | null;
+  botName?: string;
+  error: string;
+  ignored: number;
+  /** Only for the channels that need an address of their own. */
+  webhook?: { path: string; verifyToken: string };
+}
+export interface ChannelsData {
+  channels: ChannelStatus[];
+  sessions: { id: string; channel: string; kind: 'private' | 'group'; title: string; agent_id: string; agent_name: string | null; allowed: boolean; members: 'owner' | 'all'; updated_at: string }[];
+  log: { channel: string; at: string; direction: 'in' | 'out'; event: string; detail: string }[];
+  waiting: number;
 }
 
 export interface Goal {
@@ -465,6 +601,7 @@ export interface Goal {
   description: string;
   status: 'active' | 'paused' | 'completed' | 'abandoned';
   project_id: string | null;
+  agent_id?: string;
 }
 
 export interface TrackedItem {
@@ -480,6 +617,7 @@ export interface TrackedItem {
   next_check_at: string | null;
   action: 'notify' | 'run';
   prompt: string;
+  agent_id?: string;
 }
 
 export interface Memory {
@@ -490,6 +628,8 @@ export interface Memory {
   source_type: string;
   source_id: string;
   supersedes_id: string | null;
+  agent_id?: string;
+  project_id?: string;
   created_at: string;
 }
 
@@ -510,6 +650,7 @@ export interface EventSource {
   action: 'inbox' | 'notify' | 'run';
   prompt: string;
   project_id: string | null;
+  agent_id?: string;
   next_poll_at: string | null;
   last_polled_at: string | null;
   last_error: string | null;
@@ -576,8 +717,10 @@ export interface AppSettings {
     accentColor: string;
     fontFamily: string;
     editorialFont: string;
-    fontSize: 'small' | 'medium' | 'large';
+    fontSize: 'small' | 'medium' | 'large' | 'xlarge';
     compactMode: boolean;
+    highContrast?: boolean;
+    reduceMotion?: boolean;
     language?: 'fr' | 'en';
   };
   assistant: {
@@ -624,7 +767,8 @@ export interface AppSettings {
   pricing?: { useOpenRouterReference?: boolean };
   usageDisplay?: UsageDisplay;
   rag?: { embeddings: 'hash' | 'ollama'; ollamaModel: string };
-  onboarding?: { done: boolean; at?: string };
+  /** `guide`: the last "what changes" that was shown. */
+  onboarding?: { done: boolean; at?: string; guide?: number };
   /** Action id → key combination ("Ctrl+N"). Missing = default. */
   shortcuts?: Record<string, string>;
   codeWorkspace: {

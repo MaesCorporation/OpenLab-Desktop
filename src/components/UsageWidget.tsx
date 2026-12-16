@@ -109,7 +109,7 @@ export const UsageWidget: React.FC<{ onOpenSettings: () => void; onUpdateDisplay
         <div
           role="dialog"
           aria-label={tx('Détail de la consommation', 'Usage details')}
-          className="absolute bottom-full left-2.5 mb-2 w-[360px] max-h-[70vh] overflow-y-auto p-3 rounded-2xl bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] shadow-lg z-50 space-y-3"
+          className="absolute bottom-full left-2.5 mb-2 w-[360px] max-h-[70vh] overflow-y-auto p-3 rounded-[var(--radius-panel)] bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] shadow-lg z-50 space-y-3"
         >
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-medium text-[var(--text-primary)]">{tx('Consommation', 'Usage')}</h3>
@@ -159,7 +159,7 @@ export const UsageWidget: React.FC<{ onOpenSettings: () => void; onUpdateDisplay
                   </button>
                 ))}
               </div>
-              <table className="w-full text-[10px] text-[var(--text-secondary)]">
+              <table className="w-full text-[11px] text-[var(--text-secondary)]">
                 <thead>
                   <tr className="text-[var(--text-muted)] text-left">
                     <th className="font-normal py-1">{tab === 'model' ? tx('Modèle', 'Model') : tx('Fournisseur', 'Provider')}</th>

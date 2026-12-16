@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import type { AIModel, AppSettings, ProactivitySettings as Settings, TelegramStatus } from '../../types';
+import React, { useState } from 'react';
+import type { AIModel, AppSettings, ProactivitySettings as Settings } from '../../types';
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
 
-const card = 'p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3';
+const card = 'p-4 rounded-[var(--radius-panel)] border border-[var(--border-subtle)] space-y-3';
 const input = 'px-2.5 py-1.5 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]';
 const button = 'px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] disabled:opacity-50';
 
@@ -197,7 +197,6 @@ export const ProactivitySettings: React.FC<{ settings: AppSettings; models: AIMo
         <HostList hosts={p.egressHosts} onChange={(egressHosts) => set({ egressHosts })} />
       </div>
 
-      <TelegramPanel />
     </div>
   );
 };
@@ -222,118 +221,5 @@ const HostList: React.FC<{ hosts: string[]; onChange: (h: string[]) => void }> =
         className={`${input} w-full font-mono-code`}
       />
     </label>
-  );
-};
-
-const TelegramPanel: React.FC = () => {
-  const [s, setS] = useState<TelegramStatus | null>(null);
-  const [token, setToken] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    const load = () => {
-      api
-        .telegram()
-        .then(setS)
-        .catch(() => setS(null));
-    };
-    load();
-    window.addEventListener('openlab:telegram', load);
-    return () => window.removeEventListener('openlab:telegram', load);
-  }, []);
-
-  // Only the computer can set it up.
-  if (!s) return null;
-  const act = async (action: '' | 'token' | 'link' | 'forget', body: object = {}) => {
-    setBusy(true);
-    setError('');
-    try {
-      setS(await api.changeTelegram(action, body));
-      setToken('');
-    } catch (e: any) {
-      setError(e.message || String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className={card} data-testid="telegram">
-      <Title
-        help={tx(
-          'Recevez les messages de l’agent sur votre téléphone et répondez à ses demandes. Telegram peut lire ce qui passe par lui.',
-          'Get the agent’s messages on your phone and answer its requests. Telegram can read what goes through it.'
-        )}
-      >
-        Telegram
-      </Title>
-      {!s.hasToken ? (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            act('token', { token });
-          }}
-          className="space-y-2"
-        >
-          <p className="text-xs text-[var(--text-secondary)]">
-            {tx('Dans Telegram, écrivez /newbot à @BotFather, puis collez ici le jeton qu’il vous donne.', 'In Telegram, send /newbot to @BotFather, then paste here the token it gives you.')}
-          </p>
-          <div className="flex gap-2">
-            <input
-              type="password"
-              autoComplete="off"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              aria-label={tx('Jeton du bot Telegram', 'Telegram bot token')}
-              placeholder={tx('Jeton du bot', 'Bot token')}
-              className={`${input} flex-1 min-w-0 font-mono-code`}
-            />
-            <button type="submit" disabled={busy || !token} className={button}>
-              {tx('Relier', 'Link')}
-            </button>
-          </div>
-        </form>
-      ) : (
-        <>
-          <p className="text-xs text-[var(--text-secondary)]">
-            @{s.botName} · {s.linked ? tx(`relié à ${s.chatName}`, `linked to ${s.chatName}`) : tx('pas encore relié', 'not linked yet')}
-          </p>
-          {s.link ? (
-            <p className="text-xs text-[var(--text-primary)]">
-              {tx('Ouvrez ce lien dans Telegram dans les dix minutes, puis touchez Démarrer :', 'Open this link in Telegram within ten minutes, then tap Start:')}{' '}
-              <a href={s.link.url} target="_blank" rel="noreferrer" className="text-[var(--accent)] underline break-all">
-                {s.link.url}
-              </a>
-            </p>
-          ) : (
-            <button onClick={() => act('link')} disabled={busy} className={button}>
-              {s.linked ? tx('Relier un autre téléphone', 'Link another phone') : tx('Nouveau lien', 'New link')}
-            </button>
-          )}
-          <Toggle checked={s.enabled} onChange={(enabled) => act('', { enabled })} label={tx('Envoyer sur Telegram', 'Send to Telegram')} />
-          <Toggle checked={s.approve} onChange={(approve) => act('', { approve })} label={tx('Pouvoir autoriser une action depuis Telegram', 'Allow actions from Telegram')} />
-          <Toggle
-            checked={s.details}
-            onChange={(details) => act('', { details })}
-            label={tx('Joindre un extrait du résultat', 'Add an extract of the result')}
-            help={tx('Sinon, seul le titre est envoyé.', 'Otherwise only the title is sent.')}
-          />
-          {s.ignored > 0 && (
-            <p className="text-[11px] text-[var(--text-muted)]">
-              {tx(`${s.ignored} message(s) d’inconnus ignoré(s) depuis le démarrage.`, `${s.ignored} message(s) from strangers ignored since startup.`)}
-            </p>
-          )}
-          <button onClick={() => act('forget')} disabled={busy} className="text-xs text-[var(--danger)] hover:underline">
-            {tx('Supprimer le bot d’OpenLab', 'Remove the bot from OpenLab')}
-          </button>
-        </>
-      )}
-      {(error || s.error) && (
-        <p role="alert" className="text-xs text-[var(--danger)]">
-          {error || s.error}
-        </p>
-      )}
-    </div>
   );
 };

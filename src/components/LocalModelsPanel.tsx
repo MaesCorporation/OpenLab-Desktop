@@ -79,7 +79,7 @@ export const LocalModelsPanel: React.FC<Props> = ({ onUse, compact = false }) =>
     const pct = j.total ? Math.min(100, Math.floor((j.received / j.total) * 100)) : 0;
     const stopped = j.status === 'paused' || j.status === 'error';
     return (
-      <li key={j.id} className="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2" data-testid={`job-${j.id}`}>
+      <li key={j.id} className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2" data-testid={`job-${j.id}`}>
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1">
             <div className="text-sm font-medium text-[var(--text-primary)] truncate">{j.name}</div>
@@ -154,7 +154,7 @@ export const LocalModelsPanel: React.FC<Props> = ({ onUse, compact = false }) =>
           <h3 className="text-xs font-medium text-[var(--text-secondary)]">{tx('Installés', 'Installed')}</h3>
           <ul className="space-y-2">
             {state.installed.map((m) => (
-              <li key={m.id} className="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center gap-2">
+              <li key={m.id} className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center gap-2">
                 <Check size={14} className="text-[var(--success)] shrink-0" />
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium text-[var(--text-primary)] truncate">{m.name}</div>
@@ -177,12 +177,12 @@ export const LocalModelsPanel: React.FC<Props> = ({ onUse, compact = false }) =>
           <h3 className="text-xs font-medium text-[var(--text-secondary)]">{tx('Suggestions', 'Suggestions')}</h3>
           <ul className="space-y-2">
             {shown.map((m) => (
-              <li key={m.id} className="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center gap-2">
+              <li key={m.id} className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center gap-2">
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium text-[var(--text-primary)] flex items-center gap-2 flex-wrap">
                     {m.name}
                     {m.id === state.recommended && (
-                      <span className="px-1.5 py-0.5 rounded text-[10px] font-normal border border-[var(--border-strong)] text-[var(--text-primary)]">
+                      <span className="px-1.5 py-0.5 rounded text-[11px] font-normal border border-[var(--border-strong)] text-[var(--text-primary)]">
                         {tx('Conseillé pour cet ordinateur', 'Recommended for this computer')}
                       </span>
                     )}
@@ -212,7 +212,7 @@ export const LocalModelsPanel: React.FC<Props> = ({ onUse, compact = false }) =>
       {!compact && !jobIds.has(state.voice.id) && (
         <section className="space-y-2">
           <h3 className="text-xs font-medium text-[var(--text-secondary)]">{tx('Dictée vocale', 'Dictation')}</h3>
-          <div className="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center gap-2">
+          <div className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center gap-2">
             {state.voice.installed ? <Check size={14} className="text-[var(--success)] shrink-0" /> : <Mic size={14} className="text-[var(--text-secondary)] shrink-0" />}
             <div className="min-w-0 flex-1">
               <div className="text-sm font-medium text-[var(--text-primary)]">{state.voice.name}</div>

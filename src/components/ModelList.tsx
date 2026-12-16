@@ -62,7 +62,7 @@ export const ModelList: React.FC<ModelListProps> = ({ models, selectedModel, fil
       )}
       {groups.map(([pid, g]) => (
         <div key={pid} className="mb-1">
-          <div className="sticky top-0 z-10 px-2 py-1 text-[10px] uppercase tracking-wider text-[var(--text-muted)] bg-[var(--bg-sidebar)] flex items-center gap-1.5">
+          <div className="sticky top-0 z-10 px-2 py-1 text-[11px] uppercase tracking-wider text-[var(--text-muted)] bg-[var(--bg-sidebar)] flex items-center gap-1.5">
             {g.name}
             <span className={`px-1 rounded text-[9px] normal-case ${g.isLocal ? 'bg-emerald-500/15 text-[var(--success)]' : 'bg-sky-500/15 text-[var(--info)]'}`}>
               {g.isLocal ? 'Local' : 'API'}
@@ -83,7 +83,7 @@ export const ModelList: React.FC<ModelListProps> = ({ models, selectedModel, fil
               >
                 <div className="min-w-0">
                   <div className="text-xs font-medium truncate">{m.name}</div>
-                  <div className="flex items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
+                  <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
                     {m.context ? (
                       <span>
                         {formatContext(m.context)} {tx('contexte', 'context')}
@@ -97,7 +97,7 @@ export const ModelList: React.FC<ModelListProps> = ({ models, selectedModel, fil
                   </div>
                 </div>
                 <span
-                  className="text-[10px] text-right shrink-0 text-[var(--text-secondary)]"
+                  className="text-[11px] text-right shrink-0 text-[var(--text-secondary)]"
                   title={`${PRICE_SOURCE_LABEL[m.priceSource] || m.priceSource} — ${tx('prix par million de tokens (entrée / sortie)', 'price per million tokens (input / output)')}`}
                 >
                   {m.isLocal ? (
@@ -120,7 +120,7 @@ export const ModelList: React.FC<ModelListProps> = ({ models, selectedModel, fil
       {problems.length > 0 && (
         <div className="mt-1 pt-1 border-t border-[var(--border-subtle)] space-y-0.5">
           {problems.map((p) => (
-            <div key={p.id} className="flex items-center gap-1.5 px-2 py-1 text-[10px] text-[var(--text-muted)]">
+            <div key={p.id} className="flex items-center gap-1.5 px-2 py-1 text-[11px] text-[var(--text-muted)]">
               {p.status === 'offline' ? <WifiOff className="w-3 h-3" /> : <KeyRound className="w-3 h-3 text-[var(--warning)]" />}
               <span className="truncate">
                 {p.name} : {STATUS_LABEL[p.status] || p.status}

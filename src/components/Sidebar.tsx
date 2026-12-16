@@ -28,6 +28,7 @@ import { formatCombo, resolveShortcuts, useShortcutOverrides } from '../shortcut
 import { ProfileMenu } from './ProfileMenu';
 import type { Conversation, NavView, AppSettings, AppMode } from '../types';
 import { OpenLabLogo } from './OpenLabLogo';
+import { AgentAvatar } from './agents/shared';
 import { btn, CountBadge } from './ui';
 
 const MIN = 220;
@@ -207,7 +208,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const displayed = showAll ? conversations : conversations.filter((c, i) => c.pinned || i < RECENT);
 
   const convIcon = (c: Conversation) => {
-    const cls = 'w-3.5 h-3.5 shrink-0';
+    if (c.agent_id && c.agent_name) return <AgentAvatar agent={{ name: c.agent_name, avatar: c.agent_avatar, status: c.agent_status }} size={20} />;
+    const cls = 'w-3.5 h-3.5 mx-[3px] shrink-0';
     if (c.icon_type === 'task') return <Clock className={cls} aria-hidden="true" />;
     if (c.icon_type === 'project' || c.project_id) return <FileText className={cls} aria-hidden="true" />;
     if (c.mode === 'code') return <Code2 className={cls} aria-hidden="true" />;
@@ -314,8 +316,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     className="flex-1 min-w-0 flex items-center gap-2 px-2.5 py-1.5 rounded-[var(--radius-control)] text-left"
                   >
                     {convIcon(c)}
-                    <span className="truncate">{title}</span>
-                    {c.pinned && <Pin className="w-3 h-3 ml-auto shrink-0 text-[var(--text-muted)] group-hover:invisible" aria-label={tx('Épinglée', 'Pinned')} />}
+                    <span className={`truncate ${c.unread ? 'text-[var(--text-primary)] font-medium' : ''}`}>{title}</span>
+                    {Boolean(c.unread) && (
+                      <span className="ml-auto group-hover:invisible">
+                        <CountBadge n={c.unread!} label={tx(`${c.unread} message(s) non lu(s)`, `${c.unread} unread message(s)`)} testId="conversation-unread" />
+                      </span>
+                    )}
+                    {!c.unread && c.pinned && <Pin className="w-3 h-3 ml-auto shrink-0 text-[var(--text-muted)] group-hover:invisible" aria-label={tx('Épinglée', 'Pinned')} />}
                   </button>
                   <span className="absolute right-0.5 flex rounded-[var(--radius-control)] bg-[var(--bg-surface)] opacity-0 group-hover:opacity-100 focus-within:opacity-100">
                     <button onClick={() => onPinConversation(c.id, !c.pinned)} title={pin} aria-label={`${pin} : ${title}`} className={btn.icon}>

@@ -52,7 +52,7 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
     setDrafts((x) => ({ ...x, [fullId]: undefined as unknown as PriceDraft }));
   };
 
-  const box = 'p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3';
+  const box = 'p-4 rounded-[var(--radius-panel)] border border-[var(--border-subtle)] space-y-3';
 
   return (
     <div className="space-y-5">
@@ -78,8 +78,8 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
                 [tx('Tokens locaux', 'Local tokens'), formatTokens(stats.summary.local_tokens)],
                 ['Tokens API', formatTokens(stats.summary.api_tokens)],
               ].map(([k, v]) => (
-                <div key={k} className="p-2.5 rounded-xl bg-[var(--bg-main)]">
-                  <div className="text-[10px] text-[var(--text-muted)]">{k}</div>
+                <div key={k} className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-main)]">
+                  <div className="text-[11px] text-[var(--text-muted)]">{k}</div>
                   <div className="text-base text-[var(--text-primary)]">{v}</div>
                 </div>
               ))}

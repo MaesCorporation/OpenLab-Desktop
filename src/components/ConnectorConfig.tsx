@@ -59,7 +59,7 @@ const WebSearchConfig: React.FC<{ connector: Connector; save: (c: Record<string,
     <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)] text-[11px]">
       <label className="flex items-center gap-2 text-[var(--text-secondary)]">
         {tx('Moteur', 'Engine')}
-        <select value={engine} onChange={(ev) => save({ ...base, engine: ev.target.value })} className="flex-1 px-2 py-1 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)]">
+        <select value={engine} onChange={(ev) => save({ ...base, engine: ev.target.value })} className="flex-1 min-w-32 px-2 py-1 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)]">
           {Object.entries(ENGINES).map(([id, x]) => (
             <option key={id} value={id}>
               {x.label}
@@ -69,7 +69,7 @@ const WebSearchConfig: React.FC<{ connector: Connector; save: (c: Record<string,
       </label>
       <p className="text-[var(--text-muted)]">{e?.help}</p>
       {e?.url && (
-        <div className="flex gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
           <input
             value={url}
             onChange={(ev) => setUrl(ev.target.value)}
@@ -83,7 +83,7 @@ const WebSearchConfig: React.FC<{ connector: Connector; save: (c: Record<string,
         </div>
       )}
       {e?.key && (
-        <div className="flex gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
           <input
             type="password"
             autoComplete="off"
@@ -164,7 +164,7 @@ export const ConnectorConfig: React.FC<ConnectorConfigProps> = ({ connector, onU
             <FolderPlus className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Ajouter un dossier', 'Add a folder')}
           </button>
         ) : (
-          <div className="flex gap-1.5">
+          <div className="flex flex-wrap gap-1.5">
             <input
               value={manualPath}
               onChange={(e) => setManualPath(e.target.value)}

@@ -166,7 +166,7 @@ export const CodeModeView: React.FC<CodeModeViewProps> = ({
               <X className="w-3 h-3" />
             </button>
           </div>
-          <pre className="flex-1 overflow-auto p-2 text-[10px] font-mono-code text-[var(--text-secondary)] m-0">
+          <pre className="flex-1 overflow-auto p-2 text-[11px] font-mono-code text-[var(--text-secondary)] m-0">
             {selectedFile.content}
           </pre>
         </div>

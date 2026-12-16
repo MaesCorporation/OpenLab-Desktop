@@ -146,9 +146,10 @@ const ARTIFACT_KINDS = new Set(['html', 'react', 'svg', 'mermaid']);
  * includes `sandbox allow-scripts`: even as a top-level window it runs with an
  * opaque origin, no network, no preload.
  */
-function openArtifactWindow({ origin, kind, code, title }) {
+function openArtifactWindow({ origin, kind, code, title, show = true }) {
   if (!ARTIFACT_KINDS.has(kind) || typeof code !== 'string' || code.length > 5_000_000) return false;
   const win = new BrowserWindow({
+    show,
     width: 1000,
     height: 760,
     title: `${String(title || 'Artéfact').slice(0, 80)} — OpenLab`,

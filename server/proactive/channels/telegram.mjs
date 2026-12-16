@@ -1,61 +1,63 @@
 // Telegram: the user's own bot, asked for news by OpenLab (long polling). No port is opened.
-// One private chat is allowed, linked from the computer. Everyone else is ignored.
+// One private chat is linked from the computer, and the groups its owner allowed. Everyone else is ignored.
 //
 // Parameters checked on https://core.telegram.org/bots/api (2026-12): getUpdates(offset, timeout,
 // allowed_updates), sendMessage (text ≤ 4096), callback_data ≤ 64 bytes, ResponseParameters.retry_after;
-// and on /bots/features: t.me/<bot>?start=<code>, code ≤ 64 characters of base64url.
+// and on /bots/features: t.me/<bot>?start=<code>, code ≤ 64 characters of base64url. In a group with the
+// privacy mode (the default), the bot only receives commands, replies to it and mentions.
+// getFile then /file/bot<token>/<file_path> (≤ 20 MB), sendDocument (multipart, ≤ 50 MB), message_thread_id.
 import crypto from 'node:crypto';
+import { BaseChannel, hash, httpError } from '../../channels/base.mjs';
 import { isLocalOnly } from '../policy.mjs';
 import { tr } from '../../i18n.mjs';
 
 const TOKEN = 'telegram.token';
 const LINK_MS = 10 * 60_000;
 const POLL_S = 50;
-/** Longer arguments cannot be read in full on the phone: they are accepted on the computer. */
-const MAX_ARGS = 1500;
-const hash = (s) => crypto.createHash('sha256').update(s).digest('hex');
-const httpError = (status, message) => Object.assign(new Error(message), { status });
 
-export class TelegramChannel {
-  /**
-   * @param {object} deps
-   * @param {import('../approvals.mjs').ApprovalStore} deps.approvals
-   * @param {{pause:() => void, status:() => string}} deps.commands
-   */
-  constructor({ db, approvals, commands, onChange = () => {}, apiBase = 'https://api.telegram.org', retryMs = 5000 }) {
-    Object.assign(this, { store: db, sql: db.db, approvals, commands, onChange, apiBase, retryMs });
+export class TelegramChannel extends BaseChannel {
+  maxText = 4000; // 4096 for Telegram
+
+  /** @param {{db:object, approvals:object, onChange?:() => void, apiBase?:string, retryMs?:number}} deps */
+  constructor({ apiBase = 'https://api.telegram.org', retryMs = 5000, ...deps }) {
+    super('telegram', 'Telegram', deps);
+    Object.assign(this, { apiBase, retryMs });
     this.link = null; // { code, expiresAt }
-    this.error = '';
-    this.ignored = 0;
     this.polling = null; // AbortController
   }
 
   // --- Configuration ---
 
-  config() {
-    return { enabled: false, chatId: 0, chatName: '', botName: '', details: false, approve: true, ...(this.store.getSetting('telegram', {}) || {}) };
+  get settingKey() {
+    return 'telegram';
   }
-
+  defaults() {
+    return { enabled: false, chatId: 0, chatName: '', botName: '', details: false, approve: true };
+  }
+  /** In a private chat, the chat and the person have the same number. */
+  config() {
+    const c = super.config();
+    return { ...c, ownerId: c.chatId ? String(c.chatId) : '', ownerChat: String(c.chatId || ''), ownerName: c.chatName };
+  }
   _save(patch) {
-    this.store.setSetting('telegram', { ...this.config(), ...patch });
+    const { ownerId: _i, ownerChat: _c, ownerName: _n, ...c } = this.config();
+    this.store.setSetting('telegram', { ...c, ...patch });
     this.onChange();
+  }
+  configured() {
+    return Boolean(this.store.getSecret(TOKEN));
   }
 
   /** For the settings screen of the computer. The token itself is never sent. */
   status() {
     const c = this.config();
-    const link = this.link && this.link.expiresAt > Date.now() ? { url: `https://t.me/${c.botName}?start=${this.link.code}`, expiresAt: new Date(this.link.expiresAt).toISOString() } : null;
+    const open = this.link && this.link.expiresAt > Date.now() ? this.link : null;
     return {
-      hasToken: Boolean(this.store.getSecret(TOKEN)),
-      enabled: c.enabled,
-      linked: Boolean(c.chatId),
+      ...super.status(),
+      hasToken: this.configured(),
       chatName: c.chatName,
       botName: c.botName,
-      details: c.details,
-      approve: c.approve,
-      link,
-      error: isLocalOnly(this.store) && c.enabled ? tr('Coupé par le mode local uniquement.', 'Cut off by the local-only mode.') : this.error,
-      ignored: this.ignored,
+      link: open ? { url: `https://t.me/${c.botName}?start=${open.code}`, expiresAt: new Date(open.expiresAt).toISOString() } : null,
     };
   }
 
@@ -73,19 +75,19 @@ export class TelegramChannel {
     this.newLink();
   }
 
-  /** A link to open on the phone, valid ten minutes and once: whoever opens it is the user. */
+  setup({ token }) {
+    return this.setToken(token);
+  }
+  newCode() {
+    this.newLink();
+  }
+
+  /** A link to open on the phone, or a short code to type: ten minutes, once. Whoever has it is the user. */
   newLink() {
     if (!this.config().botName) throw httpError(400, tr('Ajoutez d’abord le jeton du bot.', 'Add the bot token first.'));
     this.link = { code: crypto.randomBytes(24).toString('base64url'), expiresAt: Date.now() + LINK_MS };
+    this.linkCode.create();
     this.start();
-  }
-
-  update({ enabled, details, approve }) {
-    const patch = {};
-    for (const [k, v] of Object.entries({ enabled, details, approve })) if (typeof v === 'boolean') patch[k] = v;
-    this._save(patch);
-    if (this.config().enabled) this.start();
-    else this.stop();
   }
 
   /** Forgets the bot: token, chat, and every button already sent. */
@@ -94,24 +96,21 @@ export class TelegramChannel {
     this.link = null;
     this.error = '';
     this.store.setSecret(TOKEN, '');
-    this.sql.prepare('DELETE FROM channel_callbacks').run();
+    super.unlink();
     this._save({ enabled: false, chatId: 0, chatName: '', botName: '' });
-  }
-
-  _assertOnline() {
-    if (isLocalOnly(this.store)) throw httpError(403, tr('Mode local uniquement : Telegram est bloqué.', 'Local-only mode: Telegram is blocked.'));
   }
 
   // --- Bot API ---
 
   async _call(method, params, { token = this.store.getSecret(TOKEN), signal, timeoutMs = 20_000 } = {}) {
     this._assertOnline();
+    const form = params instanceof FormData;
     let res;
     try {
       res = await fetch(`${this.apiBase}/bot${token}/${method}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(params),
+        headers: form ? {} : { 'Content-Type': 'application/json' },
+        body: form ? params : JSON.stringify(params),
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {
@@ -130,44 +129,29 @@ export class TelegramChannel {
 
   // --- Sending ---
 
-  ready() {
-    const c = this.config();
-    return c.enabled && Boolean(c.chatId) && !isLocalOnly(this.store);
-  }
-
-  async send(n) {
-    const c = this.config();
-    const body = { chat_id: c.chatId, link_preview_options: { is_disabled: true } };
-    const row = n.approval_id ? this.approvals.get(n.approval_id) : null;
-    if (row) Object.assign(body, this._question(row));
-    // Telegram reads what goes through it: the content itself only leaves if the user said so.
-    else body.text = [n.title, (c.details || n.kind === 'digest') && n.body].filter(Boolean).join('\n\n').slice(0, 1500);
-    const sent = await this._call('sendMessage', body);
+  async deliver({ chatId, threadId }, { text, buttons = [], file }) {
+    const where = { chat_id: Number(chatId), ...(threadId ? { message_thread_id: Number(threadId) } : {}) };
+    if (file) {
+      const form = new FormData();
+      for (const [k, v] of Object.entries(where)) form.set(k, String(v));
+      form.set('document', new Blob([file.data], { type: file.mime }), file.name);
+      return String((await this._call('sendDocument', form, { timeoutMs: 60_000 })).message_id);
+    }
+    const rows = [];
+    // Names need room; two or three short answers fit on one line.
+    for (const b of buttons) (buttons.length <= 3 ? (rows[0] ||= []) : (rows.push([]), rows.at(-1))).push({ text: b.text, callback_data: b.data });
+    const sent = await this._call('sendMessage', { ...where, text: String(text).slice(0, 4096), link_preview_options: { is_disabled: true }, ...(rows.length ? { reply_markup: { inline_keyboard: rows } } : {}) });
     return String(sent.message_id);
   }
-
-  _question(row) {
-    const a = this.approvals.view(row, 'telegram');
-    const args = JSON.stringify(a.args, null, 1);
-    const mayAllow = this.config().approve && a.canAllow && args.length <= MAX_ARGS;
-    const token = crypto.randomBytes(16).toString('base64url');
-    this.sql
-      .prepare('INSERT INTO channel_callbacks (token_hash, approval_id, chat_id, may_allow, expires_at) VALUES (?, ?, ?, ?, ?)')
-      .run(hash(token), row.id, String(this.config().chatId), mayAllow ? 1 : 0, row.expires_at);
-    const button = (text, d) => ({ text, callback_data: `${d}:${token}` });
-    return {
-      text: [tr('Votre accord est demandé.', 'Your consent is needed.'), a.reason, `${a.tool}\n${args.slice(0, MAX_ARGS)}`, !mayAllow && tr('Cette action s’accepte sur l’ordinateur.', 'This action can only be allowed on the computer.')]
-        .filter(Boolean)
-        .join('\n\n'),
-      reply_markup: { inline_keyboard: [[...(mayAllow ? [button(tr('Autoriser une fois', 'Allow once'), 'a')] : []), button(tr('Refuser', 'Deny'), 'd')]] },
-    };
+  typing({ chatId, threadId }) {
+    return this._call('sendChatAction', { chat_id: Number(chatId), action: 'typing', ...(threadId ? { message_thread_id: Number(threadId) } : {}) }).catch(() => {});
   }
 
   // --- Receiving ---
 
   start() {
     const c = this.config();
-    const wanted = c.enabled && this.store.getSecret(TOKEN) && (c.chatId || this.link) && !isLocalOnly(this.store);
+    const wanted = c.enabled && this.configured() && (c.chatId || this.link) && !isLocalOnly(this.store);
     if (!wanted || this.polling) return;
     this.polling = new AbortController();
     this.error = '';
@@ -214,51 +198,95 @@ export class TelegramChannel {
     const { chatId } = this.config();
     if (u.callback_query) return this._button(u.callback_query, chatId);
     const m = u.message;
-    if (!m?.chat) return;
+    if (!m?.chat || m.from?.is_bot) return;
+    if (m.chat.type === 'private') {
+      if (this._linked(m)) return;
+      if (!chatId || m.chat.id !== chatId) return this.ignore();
+    } else if (!['group', 'supergroup'].includes(m.chat.type)) return;
+    const said = m.text || m.caption || '';
+    const at = `@${this.config().botName}`.toLowerCase();
+    const me = Number(this.store.getSecret(TOKEN).split(':')[0]);
+    const mentioned = (m.entities || m.caption_entities || []).some((e) => ['mention', 'bot_command'].includes(e.type) && said.slice(e.offset, e.offset + e.length).toLowerCase().endsWith(at)) || m.reply_to_message?.from?.id === me;
+    const index = said.toLowerCase().indexOf(at);
+    return this.gateway.receive({
+      channel: 'telegram',
+      kind: m.chat.type === 'private' ? 'private' : 'group',
+      chatId: String(m.chat.id),
+      threadId: m.is_topic_message ? String(m.message_thread_id) : '',
+      title: m.chat.title || '',
+      userId: String(m.from?.id ?? m.chat.id),
+      userName: [m.from?.first_name, m.from?.last_name].filter(Boolean).join(' '),
+      text: (index >= 0 ? said.slice(0, index) + said.slice(index + at.length) : said).trim(),
+      mentioned,
+      files: this._filesOf(m),
+    });
+  }
+
+  /** The first private message holds the link or the code shown on the computer. */
+  _linked(m) {
     const start = /^\/start ([\w-]{20,64})$/.exec(m.text || '');
-    const linkOpen = this.link && this.link.expiresAt > Date.now();
-    if (start && linkOpen && m.chat.type === 'private' && hash(start[1]) === hash(this.link.code)) {
-      this.link = null;
-      this._save({ chatId: m.chat.id, chatName: [m.chat.first_name, m.chat.last_name].filter(Boolean).join(' ') || m.chat.username || '' });
-      return this._say(tr('Relié à OpenLab. Vous recevrez ici ses messages et ses demandes d’accord. /pause arrête l’agent.', 'Linked to OpenLab. Its messages and requests for consent will come here. /pause stops the agent.'));
-    }
-    if (!chatId || m.chat.id !== chatId) return this._ignore();
-    const command = /^\/(\w+)/.exec(m.text || '')?.[1];
-    if (command === 'pause') {
-      this.commands.pause();
-      return this._say(tr('Agent en pause. Il se relance depuis l’ordinateur.', 'Agent paused. It is started again from the computer.'));
-    }
-    if (command === 'status') return this._say(this.commands.status());
-    return this._say('/status\n/pause');
+    const byLink = start && this.link && this.link.expiresAt > Date.now() && hash(start[1]) === hash(this.link.code);
+    const name = [m.chat.first_name, m.chat.last_name].filter(Boolean).join(' ') || m.chat.username || '';
+    if (byLink) {
+      this._link({ id: m.chat.id, name });
+      this.linkCode.clear();
+      this.gateway?.log('telegram', 'in', 'linked', name);
+    } else if (!this.tryLink({ userId: m.chat.id, chatId: m.chat.id, name, text: m.text })) return false;
+    this.link = null;
+    this.deliver(this.ownerTarget(), { text: tr('Relié à OpenLab. Écrivez à votre agent ici, et recevez ses messages et ses demandes d’accord. /help montre les commandes.', 'Linked to OpenLab. Write to your agent here, and get its messages and requests for consent. /help shows the commands.') })
+      .then(() => this._call('setMyCommands', { scope: { type: 'all_private_chats' }, commands: COMMANDS.map(([command, fr, en]) => ({ command, description: tr(fr, en) })) }))
+      .catch((err) => console.warn('[OpenLab]', err.message));
+    return true;
+  }
+  _link({ id, name }) {
+    this._save({ chatId: Number(id) || 0, chatName: name });
+  }
+
+  _filesOf(m) {
+    const out = [];
+    const add = (f, name, mime) =>
+      out.push({
+        name,
+        mime,
+        size: f.file_size || 0,
+        read: async () => {
+          const { file_path: path } = await this._call('getFile', { file_id: f.file_id });
+          let res;
+          try {
+            res = await fetch(`${this.apiBase}/file/bot${this.store.getSecret(TOKEN)}/${path}`, { signal: AbortSignal.timeout(60_000) });
+          } catch {
+            throw new Error(tr('téléchargement impossible', 'download failed'));
+          }
+          if (!res.ok) throw new Error(tr('téléchargement impossible', 'download failed'));
+          return Buffer.from(await res.arrayBuffer());
+        },
+      });
+    // Same photo in several sizes, smallest first.
+    if (m.photo?.length) add(m.photo.at(-1), 'photo.jpg', 'image/jpeg');
+    if (m.document) add(m.document, m.document.file_name || 'document', m.document.mime_type || 'application/octet-stream');
+    for (const k of ['voice', 'audio', 'video', 'video_note']) if (m[k]) add(m[k], m[k].file_name || k, m[k].mime_type || (k.startsWith('video') ? 'video/mp4' : 'audio/ogg'));
+    return out;
   }
 
   async _button(q, chatId) {
-    if (!chatId || q.message?.chat?.id !== chatId || q.from?.id !== chatId) return this._ignore();
-    const [, d, token] = /^([ad]):([\w-]{22})$/.exec(q.data || '') || [];
-    const now = new Date().toISOString();
-    const row = token && this.sql.prepare('SELECT * FROM channel_callbacks WHERE token_hash = ?').get(hash(token));
-    // A button works once, until the request expires, in the chat it was sent to.
-    const used =
-      row && this.sql.prepare('UPDATE channel_callbacks SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ? AND chat_id = ?').run(now, row.token_hash, now, String(chatId)).changes > 0;
-    let answer = tr('Déjà répondu, ou trop tard.', 'Already answered, or too late.');
-    if (used && (d === 'd' || row.may_allow)) {
-      try {
-        if (this.approvals.decide(row.approval_id, { decision: d === 'a' ? 'allow' : 'deny', by: 'telegram' })) answer = d === 'a' ? tr('Autorisé une fois.', 'Allowed once.') : tr('Refusé.', 'Denied.');
-      } catch (err) {
-        answer = err.message;
-      }
-    }
+    // Only in the private chat, and only by its owner: a button forwarded to a group does nothing.
+    if (!chatId || q.message?.chat?.id !== chatId || q.from?.id !== chatId) return this.ignore();
+    const answer = await this.gateway.press({ channel: 'telegram', chatId: String(chatId), data: q.data });
     await this._call('answerCallbackQuery', { callback_query_id: q.id, text: answer.slice(0, 200) }).catch(() => {});
     await this._call('editMessageText', { chat_id: chatId, message_id: q.message.message_id, text: `${String(q.message.text || '').slice(0, 3500)}\n\n→ ${answer}` }).catch(() => {});
   }
-
-  /** Someone else writes to the bot: counted, never answered, and what they wrote is not kept. */
-  _ignore() {
-    this.ignored++;
-    console.warn('[OpenLab] Telegram : message ignoré (conversation non autorisée).');
-  }
-
-  _say(text) {
-    return this._call('sendMessage', { chat_id: this.config().chatId, text });
-  }
 }
+
+const COMMANDS = [
+  ['agents', 'Voir vos agents et en changer', 'See your agents and change'],
+  ['use', 'Parler à un autre agent', 'Talk to another agent'],
+  ['status', 'Ce qui est en cours', 'What is going on'],
+  ['pause', 'Mettre cet agent en pause', 'Pause this agent'],
+  ['resume', 'Relancer cet agent', 'Start this agent again'],
+  ['goals', 'Ses objectifs', 'Its goals'],
+  ['memory', 'Ce qu’il sait', 'What it knows'],
+  ['tasks', 'Ses tâches', 'Its tasks'],
+  ['approvals', 'Les accords demandés', 'Requests for consent'],
+  ['model', 'Son modèle', 'Its model'],
+  ['help', 'Aide', 'Help'],
+];

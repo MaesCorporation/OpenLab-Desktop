@@ -1,4 +1,5 @@
 // Runs one request to its end without a user: same context, same tools, same history as the chat.
+import { withAttachments } from '../ai/attachments.mjs';
 import { totalInput } from '../ai/usage.mjs';
 import { isLocalProvider, parseModelId } from '../ai/router.mjs';
 import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
@@ -70,6 +71,9 @@ export function createAgent({ db, router, context, afterUsage }) {
    * @param {string} p.model          full model id (context.modelFor)
    * @param {string} [p.conversationId] conversation of an earlier attempt of the same run
    * @param {object} [p.resume]       state saved by `onCheckpoint`
+   * @param {object|null} [p.agent]   agent that works
+   * @param {boolean} [p.history]     answer the last message of the conversation, knowing the ones before
+   * @param {'private'|'group'} [p.audience]
    * @param {object} [p.run]          how tools get approved without a user (queue.mjs)
    * @returns {Promise<{suspended?:{approvalId:string}, checkpoint?:object, text:string, nothingNew:boolean, conversationId:string, costUsd:number|null, model:string, unavailable:object[]}>}
    */
@@ -91,13 +95,16 @@ export function createAgent({ db, router, context, afterUsage }) {
     abortSignal,
     maxCostUsd = 0,
     extraTools = [],
+    agent = null,
+    history = false,
+    audience = 'private',
   }) {
     let conv = conversationId ? db.getConversation(conversationId) : null;
     if (!conv) {
-      conv = db.createConversation({ title, project_id: projectId, model, execution_mode: executionMode, icon_type: 'task' });
+      conv = db.createConversation({ title, project_id: projectId, model, execution_mode: executionMode, icon_type: 'task', agent_id: agent?.id, hidden: Boolean(agent) });
       db.addMessage({ conversation_id: conv.id, role: 'user', content: prompt });
     }
-    const ctx = await context.build({ query: prompt, projectId, skillIds, interactive: false, artifactsOf: conv.id, previous, cloud: !isLocalModel(db, model), extraTools });
+    const ctx = await context.build({ query: prompt, projectId, skillIds, interactive: false, artifactsOf: conv.id, previous, cloud: !isLocalModel(db, model), extraTools, agent, audience, channel: history });
     onStart({ conversationId: conv.id, sensitive: ctx.sensitive, unavailable: ctx.unavailable });
 
     const assistant = db.getSetting('assistant', {}) || {};
@@ -105,7 +112,8 @@ export function createAgent({ db, router, context, afterUsage }) {
     try {
       result = await router.streamChat({
         conversationId: conv.id,
-        messages: [{ role: 'user', content: prompt }],
+        // A long conversation: its end is what matters.
+        messages: history ? withAttachments(conv.messages.slice(-40)).filter((m, i, all) => all.slice(0, i + 1).some((x) => x.role === 'user')) : [{ role: 'user', content: prompt }],
         systemPrompt: ctx.systemPrompt,
         fullModelId: model,
         temperature: assistant.temperature ?? 0.7,

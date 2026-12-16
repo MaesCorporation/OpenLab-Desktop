@@ -37,6 +37,18 @@ export function formatContext(n: number | null | undefined): string {
   return n >= 1_000_000 ? `${(n / 1_000_000).toLocaleString(loc(), { maximumFractionDigits: 1 })} M` : `${Math.round(n / 1000)} k`;
 }
 
+/** Markdown of a model as plain text, for a short preview. */
+export const plainText = (md: string) =>
+  md
+    .replace(/^\s*(```|~~~).*$/gm, '')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g, '$2')
+    .replace(/`([^`\n]+)`/g, '$1')
+    .replace(/^(\s*)[*-]\s+/gm, '$1• ')
+    .replace(/!?\[([^\]\n]*)\]\([^)\s]+\)/g, '$1')
+    .replace(/\n{2,}/g, '\n')
+    .trim();
+
 const priceSourceLabels = (): Record<string, string> => ({
   local: tx('Local (gratuit)', 'Local (free)'),
   override: tx('Prix saisi par vous', 'Price you entered'),

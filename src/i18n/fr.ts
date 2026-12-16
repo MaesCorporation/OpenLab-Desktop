@@ -104,6 +104,7 @@ export const fr = {
   'appearance.small': 'Petite',
   'appearance.medium': 'Normale',
   'appearance.large': 'Grande',
+  'appearance.xlarge': 'Très grande',
   'appearance.compact': 'Affichage compact des messages',
   'appearance.language': 'Langue de l’interface',
   'appearance.languageHint': 'Les menus principaux sont traduits ; certains écrans avancés restent en français.',

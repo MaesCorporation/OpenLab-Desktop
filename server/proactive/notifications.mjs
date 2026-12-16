@@ -77,8 +77,18 @@ export class NotificationCenter {
     return this.sql.prepare("SELECT COUNT(*) AS n FROM notifications WHERE read_at IS NULL AND status != 'dismissed' AND kind NOT IN ('digest', 'approval')").get().n;
   }
 
+  /** Failures and decisions: what the badge counts. Requests and suggested memories are counted apart. */
+  attentionCount() {
+    return this.sql
+      .prepare(
+        `SELECT COUNT(*) AS n FROM notifications WHERE read_at IS NULL AND status != 'dismissed' AND (kind IN ('error', 'budget', 'reminder')
+         OR (kind = 'insight' AND (payload_json LIKE '%"ask":true%' OR (payload_json LIKE '%"actions":[{%' AND payload_json NOT LIKE '%"started":true%'))))`
+      )
+      .get().n;
+  }
+
   _changed() {
-    this.broadcast({ type: 'inbox_updated', unread: this.unreadCount() });
+    this.broadcast({ type: 'inbox_updated', unread: this.unreadCount(), attention: this.attentionCount() });
   }
 
   /**
@@ -90,7 +100,7 @@ export class NotificationCenter {
    * @param {boolean} [n.push]       false: inbox only
    * @returns {object} the stored notification
    */
-  notify({ kind, title, body = '', priority = 'normal', dedupeKey = null, cooldownMs = 24 * HOUR, push = true, runId = null, conversationId = '', approvalId = null, sourceType = '', sourceId = '', payload = null }) {
+  notify({ kind, title, body = '', priority = 'normal', dedupeKey = null, cooldownMs = 24 * HOUR, push = true, runId = null, conversationId = '', approvalId = null, sourceType = '', sourceId = '', payload = null, agentId = '' }) {
     const now = this.now();
     const known = this.secrets();
     const clean = (t, max) => redactText(t, known).trim().slice(0, max);
@@ -106,10 +116,10 @@ export class NotificationCenter {
     const id = crypto.randomUUID();
     this.sql
       .prepare(
-        `INSERT INTO notifications (id, kind, title, body, priority, status, dedupe_key, source_type, source_id, run_id, conversation_id, approval_id, payload_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO notifications (id, kind, title, body, priority, status, dedupe_key, source_type, source_id, run_id, conversation_id, approval_id, agent_id, payload_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(id, kind, clean(title, 200), clean(body, 4000), RANK[priority] === undefined ? 'normal' : priority, dedupeKey, sourceType, sourceId, runId, conversationId || '', approvalId, JSON.stringify(redact(payload, known)), iso(now), iso(now));
+      .run(id, kind, clean(title, 200), clean(body, 4000), RANK[priority] === undefined ? 'normal' : priority, dedupeKey, sourceType, sourceId, runId, conversationId || '', approvalId, agentId || '', JSON.stringify(redact(payload, known)), iso(now), iso(now));
     if (push) this._plan(this.get(id));
     else this.sql.prepare("UPDATE notifications SET status = 'sent' WHERE id = ?").run(id);
     this._changed();
@@ -224,6 +234,12 @@ export class NotificationCenter {
     this._changed();
   }
 
+  /** Useful, not useful, or less often: kept with the message. */
+  judge(id, kind) {
+    this.sql.prepare('UPDATE notifications SET feedback = ?, read_at = COALESCE(read_at, ?) WHERE id = ?').run(kind, iso(this.now()), id);
+    this._changed();
+  }
+
   /** Numbers of the health view. */
   stats() {
     const one = (q, ...a) => this.sql.prepare(q).get(...a).n;
@@ -233,7 +249,7 @@ export class NotificationCenter {
       failed: one("SELECT COUNT(*) AS n FROM notification_deliveries WHERE status = 'failed' AND created_at > ?", week),
       sent: one("SELECT COUNT(*) AS n FROM notification_deliveries WHERE status = 'sent' AND created_at > ?", week),
       read: one("SELECT COUNT(*) AS n FROM notifications WHERE read_at IS NOT NULL AND kind != 'digest' AND created_at > ?", week),
-      useless: one("SELECT COUNT(*) AS n FROM notifications WHERE feedback = 'useless' AND created_at > ?", week),
+      useless: one("SELECT COUNT(*) AS n FROM notifications WHERE feedback IN ('useless', 'less') AND created_at > ?", week),
     };
   }
 }

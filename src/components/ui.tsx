@@ -1,5 +1,5 @@
 // Building blocks shared by every screen: same header, same tabs, same empty states.
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 
 const base =
   'inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] text-[13px] font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none';
@@ -60,8 +60,28 @@ export function Tabs<T extends string>({ tabs, value, onChange, label }: TabsPro
     onChange(tabs[i].id);
     (e.currentTarget.children[i] as HTMLElement)?.focus();
   };
+  const row = useRef<HTMLDivElement>(null);
+  // When they do not all fit: say on which side there are more, and keep the chosen one in view with its neighbours.
+  useEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    const mark = () => {
+      el.toggleAttribute('data-before', el.scrollLeft > 1);
+      el.toggleAttribute('data-after', el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+    };
+    const tab = el.querySelector<HTMLElement>('[aria-selected=true]');
+    if (tab) el.scrollLeft = tab.offsetLeft - el.offsetLeft - (el.clientWidth - tab.offsetWidth) / 2;
+    mark();
+    el.addEventListener('scroll', mark, { passive: true });
+    const size = new ResizeObserver(mark);
+    size.observe(el);
+    return () => {
+      el.removeEventListener('scroll', mark);
+      size.disconnect();
+    };
+  }, [value, tabs.map((t) => `${t.label}${t.count || ''}`).join()]);
   return (
-    <div role="tablist" aria-label={label} onKeyDown={move} className="flex gap-1 overflow-x-auto border-b border-[var(--border-subtle)]">
+    <div ref={row} role="tablist" aria-label={label} onKeyDown={move} className="tab-row flex gap-1 overflow-x-auto border-b border-[var(--border-subtle)]">
       {tabs.map((t) => (
         <button
           key={t.id}

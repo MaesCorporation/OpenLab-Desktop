@@ -130,9 +130,13 @@ export class ApprovalStore extends ApprovalBroker {
   view(row, viewer = 'desktop') {
     const exact = JSON.parse(this.store.secretBox.decrypt(row.args_enc) || 'null');
     const hidden = row.args_json_redacted.includes(HIDDEN);
+    const run = row.run_id ? this.sql.prepare('SELECT r.title, r.agent_id, a.name AS agent_name FROM agent_runs r LEFT JOIN agents a ON a.id = r.agent_id WHERE r.id = ?').get(row.run_id) : null;
     return {
       id: row.id,
       runId: row.run_id,
+      runTitle: run?.title || '',
+      agentId: run?.agent_id || '',
+      agentName: run?.agent_name || '',
       conversationId: row.conversation_id,
       tool: row.tool_name,
       toolClass: row.tool_class,
@@ -273,7 +277,7 @@ export class ApprovalStore extends ApprovalBroker {
       return false;
     }
     const allow = decision === 'allow';
-    const viewer = { desktop: 'desktop', telegram: 'telegram' }[by] || 'device';
+    const viewer = { desktop: 'desktop', telegram: 'telegram', discord: 'telegram', slack: 'telegram', whatsapp: 'telegram' }[by] || 'device';
     if (allow && !this.view(row, viewer).canAllow) throw httpError(403, tr('Cette action s’accepte sur l’ordinateur.', 'This action can only be allowed on the computer.'));
     if (allow && grant) {
       if (by !== 'desktop') throw httpError(403, tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.'));
@@ -306,22 +310,22 @@ export class ApprovalStore extends ApprovalBroker {
   // --- Permissions with a scope ---
 
   _context(scope) {
-    if (scope.projectId || !scope.conversationId) return scope;
-    const conv = this.sql.prepare('SELECT project_id FROM conversations WHERE id = ?').get(scope.conversationId);
-    return { ...scope, projectId: conv?.project_id || null };
+    if (!scope.conversationId || (scope.projectId && scope.agentId)) return scope;
+    const conv = this.sql.prepare('SELECT project_id, agent_id FROM conversations WHERE id = ?').get(scope.conversationId);
+    return { ...scope, projectId: scope.projectId || conv?.project_id || null, agentId: scope.agentId || conv?.agent_id || '' };
   }
 
   _grantFrom(row, { breadth, scope = 'global', days, maxUses }) {
     const args = JSON.parse(this.store.secretBox.decrypt(row.args_enc));
-    const run = row.run_id ? this.sql.prepare('SELECT source_id, project_id FROM agent_runs WHERE id = ?').get(row.run_id) : null;
-    const ctx = this._context({ conversationId: row.conversation_id, projectId: run?.project_id, taskId: run?.source_id });
-    const scopeId = scope === 'project' ? ctx.projectId : scope === 'task' ? ctx.taskId : '';
+    const run = row.run_id ? this.sql.prepare('SELECT source_id, project_id, agent_id FROM agent_runs WHERE id = ?').get(row.run_id) : null;
+    const ctx = this._context({ conversationId: row.conversation_id, projectId: run?.project_id, taskId: run?.source_id, agentId: run?.agent_id });
+    const scopeId = { project: ctx.projectId, task: ctx.taskId, agent: ctx.agentId }[scope] || '';
     if (scope !== 'global' && !scopeId) throw httpError(400, tr('Cette portée n’existe pas ici.', 'This scope does not exist here.'));
     return this.addGrant({ tool: row.tool_name, scope, scopeId, constraints: constraintsFor(row.tool_name, args, breadth), days, maxUses });
   }
 
   addGrant({ tool, scope = 'global', scopeId = '', constraints = {}, days = 30, maxUses = null }) {
-    if (!['global', 'project', 'task', 'goal'].includes(scope)) throw httpError(400, tr('Portée inconnue.', 'Unknown scope.'));
+    if (!['global', 'project', 'task', 'goal', 'agent'].includes(scope)) throw httpError(400, tr('Portée inconnue.', 'Unknown scope.'));
     const id = `grant_${crypto.randomUUID()}`;
     const until = iso(Date.now() + Math.min(365, Math.max(1, Number(days) || 30)) * 86400_000);
     this.sql
@@ -337,7 +341,7 @@ export class ApprovalStore extends ApprovalBroker {
       .prepare('SELECT * FROM tool_grants WHERE tool_name = ? AND revoked_at IS NULL AND expires_at > ? AND (max_uses IS NULL OR uses_count < max_uses)')
       .all(tool, iso());
     for (const g of rows) {
-      const here = { global: true, project: g.scope_id === ctx.projectId, task: g.scope_id === ctx.taskId, goal: g.scope_id === ctx.goalId }[g.scope_type];
+      const here = { global: true, project: g.scope_id === ctx.projectId, task: g.scope_id === ctx.taskId, goal: g.scope_id === ctx.goalId, agent: Boolean(ctx.agentId) && g.scope_id === ctx.agentId }[g.scope_type];
       if (!here || !withinConstraints(tool, args, JSON.parse(g.constraints_json))) continue;
       const { changes } = this.sql
         .prepare('UPDATE tool_grants SET uses_count = uses_count + 1 WHERE id = ? AND revoked_at IS NULL AND (max_uses IS NULL OR uses_count < max_uses)')
@@ -354,7 +358,7 @@ export class ApprovalStore extends ApprovalBroker {
       .map(([tool]) => ({ id: `legacy:${tool}`, tool, legacy: true, scope: 'global', scopeName: '', summary: describe({}), usesCount: null, maxUses: null, expiresAt: null }));
     const rows = this.sql.prepare('SELECT * FROM tool_grants WHERE revoked_at IS NULL AND expires_at > ? ORDER BY created_at DESC').all(iso());
     const nameOf = (g) => {
-      const [table, col] = { project: ['projects', 'name'], task: ['scheduled_tasks', 'name'], goal: ['goals', 'title'] }[g.scope_type] || [];
+      const [table, col] = { project: ['projects', 'name'], task: ['scheduled_tasks', 'name'], goal: ['goals', 'title'], agent: ['agents', 'name'] }[g.scope_type] || [];
       return table ? this.sql.prepare(`SELECT ${col} AS name FROM ${table} WHERE id = ?`).get(g.scope_id)?.name || '' : '';
     };
     return [
@@ -364,6 +368,7 @@ export class ApprovalStore extends ApprovalBroker {
         tool: g.tool_name,
         legacy: false,
         scope: g.scope_type,
+        scopeId: g.scope_id,
         scopeName: nameOf(g),
         summary: describe(JSON.parse(g.constraints_json)),
         usesCount: g.uses_count,

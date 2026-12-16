@@ -7,7 +7,7 @@ import { api, getCredentials } from '../services/api';
 import { startRecording, type Recording } from '../lib/recorder';
 import { setAutoRead, stopSpeaking, useSpeech } from '../lib/speech';
 import { MAX_FILES, prepareFile, previewOf } from '../lib/attachments';
-import type { AIModel, Attachment, Project, Skill } from '../types';
+import type { Agent, AIModel, Attachment, Project, Skill } from '../types';
 
 interface ComposerProps {
   onSend: (text: string, attachments: Attachment[], explicitSkillIds: string[]) => void;
@@ -25,6 +25,7 @@ interface ComposerProps {
   onSelectProject: (id: string | null) => void;
   skills: Skill[];
   compact?: boolean;
+  agent?: Agent | null;
 }
 
 // Effort values are stored as-is (Faible/Moyen/Élevé); only the label is translated.
@@ -46,6 +47,7 @@ export const Composer: React.FC<ComposerProps> = ({
   onSelectProject,
   skills,
   compact = false,
+  agent = null,
 }) => {
   const t = useT();
   const [text, setText] = useState('');
@@ -307,7 +309,8 @@ export const Composer: React.FC<ComposerProps> = ({
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           rows={compact ? 2 : 3}
-          placeholder={t('composer.placeholder')}
+          placeholder={agent ? tx(`Écrire à ${agent.name}`, `Write to ${agent.name}`) : t('composer.placeholder')}
+          aria-label={tx('Message', 'Message')}
           className="w-full bg-transparent text-[var(--text-primary)] placeholder-[var(--text-muted)] text-[15px] px-4 pt-3.5 pb-2 resize-none focus:outline-none max-h-52"
         />
 

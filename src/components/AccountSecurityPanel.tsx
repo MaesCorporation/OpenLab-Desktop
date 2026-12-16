@@ -38,7 +38,7 @@ export const AccountSecurityPanel: React.FC<{ onLocked: () => void }> = ({ onLoc
 
   if (recoveryCode) {
     return (
-      <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+      <div className="p-4 rounded-[var(--radius-panel)] border border-[var(--border-subtle)]">
         <RecoveryCodeNotice
           code={recoveryCode}
           onDone={() => {
@@ -52,7 +52,7 @@ export const AccountSecurityPanel: React.FC<{ onLocked: () => void }> = ({ onLoc
   }
 
   return (
-    <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
+    <div className="p-4 rounded-[var(--radius-panel)] border border-[var(--border-subtle)] space-y-3">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="text-sm font-medium text-[var(--text-primary)] flex items-center gap-2">

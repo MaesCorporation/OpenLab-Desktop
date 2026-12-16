@@ -15,8 +15,8 @@ const usd = (n) => `${n.toFixed(2)} $`;
 
 export class ModelRouter {
   /** @param {{db:object, context:import('./context.mjs').ContextBuilder, fetchImpl?:typeof fetch}} deps */
-  constructor({ db, context, fetchImpl = fetch }) {
-    Object.assign(this, { store: db, sql: db.db, context, fetch: fetchImpl });
+  constructor({ db, context, fetchImpl = fetch, agentOf = () => null }) {
+    Object.assign(this, { store: db, sql: db.db, context, fetch: fetchImpl, agentOf });
     this.checks = new Map(); // provider id -> { at, ok, why }
     this.reserved = new Map(); // run id -> USD
   }
@@ -88,29 +88,42 @@ export class ModelRouter {
     const byDefault = this.context.modelFor({ projectId: run.project_id });
     const local = cfg.localModel || (isLocalModel(this.store, byDefault) ? byDefault : '');
     const cloud = cfg.cloudModel || (isLocalModel(this.store, byDefault) ? '' : byDefault);
-    const list = [];
+    const agent = this.agentOf(run.agent_id);
+    // An agent that stays on the computer never uses an online model, whoever asks.
+    const fits = (m) => !agent || agent.locality === 'any' || isLocalModel(this.store, m) === (agent.locality === 'local');
+    let list = [];
     const add = (model, reason) => model && !list.some((x) => x.model === model) && list.push({ model, reason });
 
     if (run.input.model) add(run.input.model, tr('choisi pour cette tâche', 'chosen for this task'));
+    else if (agent?.model) add(agent.model, tr(`choisi pour « ${agent.name} »`, `chosen for “${agent.name}”`));
     else if (cfg.mode === 'local') add(local, tr('toujours local', 'always local'));
     else if (cfg.mode === 'cloud') add(cloud, tr('toujours en ligne', 'always online'));
     else if (cfg.mode === 'hybrid') {
       if (run.kind === 'heartbeat') add(local, tr('tri : modèle local', 'sorting: local model'));
-      else if (run.project_id) add(local, tr('données d’un projet : modèle local', 'project data: local model'));
+      else if (run.project_id || agent?.project_ids.length) add(local, tr('données d’un projet : modèle local', 'project data: local model'));
       else if (cloud && this._overBudget(this.estimate(run, cloud))) add(local, tr('budget atteint : modèle local', 'budget reached: local model'));
       add(cloud, tr('travail complet : modèle en ligne', 'full work: online model'));
     }
     if (!list.length) add(byDefault, tr('modèle par défaut', 'default model'));
+    if (agent && agent.locality !== 'any') {
+      list = list.filter((x) => fits(x.model));
+      const why = agent.locality === 'local' ? tr('cet agent reste sur l’ordinateur', 'this agent stays on the computer') : tr('cet agent travaille en ligne', 'this agent works online');
+      for (const m of [agent.fallback_model, byDefault, local, cloud]) if (!list.length && m && fits(m)) add(m, why);
+      if (!list.length)
+        throw Object.assign(new Error(agent.locality === 'local' ? tr(`Aucun modèle local pour « ${agent.name} ». Choisissez-en un dans sa fiche.`, `No local model for “${agent.name}”. Choose one in its page.`) : tr(`Aucun modèle en ligne pour « ${agent.name} ». Choisissez-en un dans sa fiche.`, `No online model for “${agent.name}”. Choose one in its page.`)), { status: 400 });
+    }
 
     const first = list[0];
     const problem = await this.problem(first?.model);
     if (!problem) return first;
     const { why, recent } = problem;
+    // The second choice of this agent, set by the user.
+    if (agent?.fallback_model && agent.fallback_model !== first.model && fits(agent.fallback_model) && !(await this.problem(agent.fallback_model))) return { model: agent.fallback_model, reason: tr(`secours : ${why}`, `fallback: ${why}`) };
     if (cfg.fallback) {
       // What was meant to stay on the computer never moves online by itself.
-      const keepLocal = isLocalOnly(this.store) || (isLocalModel(this.store, first.model) && (cfg.mode === 'local' || Boolean(run.project_id)));
+      const keepLocal = isLocalOnly(this.store) || (isLocalModel(this.store, first.model) && (cfg.mode === 'local' || Boolean(run.project_id || agent?.project_ids.length)));
       for (const model of [local, cloud, byDefault]) {
-        if (!model || model === first.model || (keepLocal && !isLocalModel(this.store, model))) continue;
+        if (!model || model === first.model || !fits(model) || (keepLocal && !isLocalModel(this.store, model))) continue;
         if (!(await this.problem(model))) return { model, reason: tr(`secours : ${why}`, `fallback: ${why}`) };
       }
     }
@@ -127,8 +140,8 @@ export class ModelRouter {
     return (run.source_id && avg('source_id = ? AND model = ?', run.source_id, model)) || avg('model = ?', model) || DEFAULT_ESTIMATE_USD;
   }
 
-  spentToday() {
-    return this.sql.prepare('SELECT COALESCE(SUM(cost_usd), 0) AS c FROM agent_runs WHERE started_at >= ?').get(LocalDB.periodStart('day')).c;
+  spentToday(agentId = '') {
+    return this.sql.prepare(`SELECT COALESCE(SUM(cost_usd), 0) AS c FROM agent_runs WHERE started_at >= ?${agentId ? ' AND agent_id = ?' : ''}`).get(LocalDB.periodStart('day'), ...(agentId ? [agentId] : [])).c;
   }
 
   reservedUsd() {
@@ -136,9 +149,10 @@ export class ModelRouter {
   }
 
   /** Why this much more would be too much, or ''. Counts what the other runs have put aside. */
-  _overBudget(amount) {
+  _overBudget(amount, agent = null) {
     if (!(amount > 0)) return '';
     const aside = this.reservedUsd();
+    if (agent?.daily_cap_usd > 0 && this.spentToday(agent.id) + aside + amount > agent.daily_cap_usd) return tr(`budget du jour de « ${agent.name} » atteint (${usd(agent.daily_cap_usd)})`, `daily budget of “${agent.name}” reached (${usd(agent.daily_cap_usd)})`);
     const day = Number(proactivity(this.store).dailyCapUsd);
     if (day > 0 && this.spentToday() + aside + amount > day) return tr(`budget du jour de l’agent atteint (${usd(day)})`, `daily budget of the agent reached (${usd(day)})`);
     const b = this.store.getSetting('budget', {}) || {};
@@ -153,11 +167,12 @@ export class ModelRouter {
    */
   reserve(run, model) {
     const estimate = this.estimate(run, model);
-    const why = this._overBudget(estimate);
+    const agent = this.agentOf(run.agent_id);
+    const why = this._overBudget(estimate, agent);
     if (why) throw Object.assign(new Error(tr(`Exécution non lancée : ${why}.`, `Run not started: ${why}.`)), { code: 'budget', status: 402 });
     this.reserved.set(run.id, estimate);
     // Without a limit of its own, a run may cost a few times what it usually does, not everything.
-    const capped = estimate > 0 && Number(proactivity(this.store).dailyCapUsd) > 0;
+    const capped = estimate > 0 && (Number(proactivity(this.store).dailyCapUsd) > 0 || agent?.daily_cap_usd > 0);
     return { estimate, maxCostUsd: run.input.maxCostUsd || (capped ? Math.max(estimate * 5, DEFAULT_ESTIMATE_USD) : 0), release: () => this.reserved.delete(run.id) };
   }
 }

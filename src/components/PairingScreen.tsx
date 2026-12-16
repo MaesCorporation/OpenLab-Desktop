@@ -56,7 +56,7 @@ export const PairingScreen: React.FC<PairingScreenProps> = ({ onPaired, notice }
           e.preventDefault();
           submit();
         }}
-        className="w-full max-w-sm p-6 rounded-2xl bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] space-y-4"
+        className="w-full max-w-sm p-6 rounded-[var(--radius-panel)] bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] space-y-4"
       >
         <div className="flex items-center gap-2.5">
           <OpenLabLogo size={26} />
@@ -79,7 +79,7 @@ export const PairingScreen: React.FC<PairingScreenProps> = ({ onPaired, notice }
           maxLength={6}
           value={code}
           onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-          className="w-full px-3 py-2.5 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-2xl tracking-[0.5em] text-center font-mono-code focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="w-full px-3 py-2.5 rounded-[var(--radius-control)] bg-[var(--bg-main)] border border-[var(--border-subtle)] text-2xl tracking-[0.5em] text-center font-mono-code focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           aria-describedby={error ? 'pair-error' : undefined}
         />
         <label className="block text-xs text-[var(--text-muted)]" htmlFor="pair-name">
@@ -90,7 +90,7 @@ export const PairingScreen: React.FC<PairingScreenProps> = ({ onPaired, notice }
           value={deviceName}
           maxLength={60}
           onChange={(e) => setDeviceName(e.target.value)}
-          className="w-full px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="w-full px-3 py-2 rounded-[var(--radius-control)] bg-[var(--bg-main)] border border-[var(--border-subtle)] text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
         />
         {error && (
           <p id="pair-error" role="alert" className="text-xs text-[var(--danger)]">
@@ -100,7 +100,7 @@ export const PairingScreen: React.FC<PairingScreenProps> = ({ onPaired, notice }
         <button
           type="submit"
           disabled={busy}
-          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-sm font-medium disabled:opacity-60"
+          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-[var(--radius-control)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-sm font-medium disabled:opacity-60"
         >
           {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Smartphone className="w-4 h-4" />}
           {tx('Appairer', 'Pair')}

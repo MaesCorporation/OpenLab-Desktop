@@ -129,6 +129,41 @@ body,
     scroll-behavior: auto !important;
   }
 }
+/* Paramètres › Accessibilité: the same, whatever the system says. */
+:root[data-motion='none'] *,
+:root[data-motion='none'] *::before,
+:root[data-motion='none'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+:root[data-contrast='high'][data-theme='dark'] {
+  --border-subtle: oklch(0.55 0 0);
+  --border-strong: oklch(0.7 0 0);
+  --text-primary: oklch(1 0 0);
+  --text-secondary: oklch(0.92 0 0);
+  --text-muted: oklch(0.85 0 0);
+}
+:root[data-contrast='high'][data-theme='light'] {
+  --border-subtle: oklch(0.6 0 0);
+  --border-strong: oklch(0.45 0 0);
+  --text-primary: oklch(0.1 0 0);
+  --text-secondary: oklch(0.25 0 0);
+  --text-muted: oklch(0.32 0 0);
+}
+
+/* Nothing to click is smaller than 24 px (WCAG 2.2, target size). */
+@layer base {
+  button {
+    min-width: 1.5rem;
+    min-height: 1.5rem;
+  }
+  label:has(> input[type='checkbox']),
+  input[type='range'] {
+    min-height: 1.5rem;
+  }
+}
 
 /* Subtle scrollbars */
 ::-webkit-scrollbar {
@@ -144,6 +179,23 @@ body,
 }
 ::-webkit-scrollbar-thumb:hover {
   background: var(--scrollbar-hover);
+}
+
+/* A row of tabs that does not fit: faded where it goes on, without a bar under it */
+.tab-row {
+  scrollbar-width: none;
+  --fade-start: 0px;
+  --fade-end: 0px;
+  mask-image: linear-gradient(to right, transparent, black var(--fade-start), black calc(100% - var(--fade-end)), transparent);
+}
+.tab-row::-webkit-scrollbar {
+  display: none;
+}
+.tab-row[data-before] {
+  --fade-start: 2rem;
+}
+.tab-row[data-after] {
+  --fade-end: 2rem;
 }
 
 /* Electron window drag region */
@@ -173,8 +225,17 @@ body,
 }
 .prose-chat ul,
 .prose-chat ol {
-  padding-left: 1.4em;
+  padding-left: 1.6em;
   margin: 0.5em 0;
+}
+.prose-chat ul {
+  list-style: disc;
+}
+.prose-chat ol {
+  list-style: decimal;
+}
+.prose-chat li.task-list-item {
+  list-style: none;
 }
 .prose-chat li {
   margin: 0.25em 0;

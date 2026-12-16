@@ -33,10 +33,11 @@ export class RunQueue {
    * @param {(run:object) => Promise<{model:string, reason?:string, slot:string, slots:number, estimate?:number, maxCostUsd?:number, release?:() => void}>} deps.route
    *   model of a run, how many may use it at once, and the money put aside for it until `release`
    * @param {() => boolean} deps.paused
+   * @param {(run:object) => boolean} [deps.held] this one waits: its agent is paused
    * @param {() => string[]} deps.secrets values removed from the steps
    */
-  constructor({ db, execute, route, paused = () => false, secrets = () => [], maxParallel = () => 2, onChange = () => {}, onFinished = () => {}, backoff = backoffMs, leaseMs = LEASE_MS, tickMs = 5000 }) {
-    Object.assign(this, { store: db, sql: db.db, execute, route, paused, secrets, maxParallel, onChange, onFinished, backoff, leaseMs, tickMs });
+  constructor({ db, execute, route, paused = () => false, secrets = () => [], maxParallel = () => 2, held = () => false, onChange = () => {}, onFinished = () => {}, backoff = backoffMs, leaseMs = LEASE_MS, tickMs = 5000 }) {
+    Object.assign(this, { store: db, sql: db.db, execute, route, paused, secrets, maxParallel, held, onChange, onFinished, backoff, leaseMs, tickMs });
     this.owner = crypto.randomUUID();
     this.active = new Map(); // run id -> { controller, slot, done }
     this.timer = null;
@@ -56,8 +57,8 @@ export class RunQueue {
     return this._row(this.sql.prepare('SELECT * FROM agent_runs WHERE id = ?').get(id));
   }
 
-  list({ sourceId, status, kind, limit = 50 } = {}) {
-    const filters = [sourceId && ['source_id = ?', sourceId], kind && ['kind = ?', kind], status && [`status IN (${status.map(() => '?').join(',')})`, ...status]].filter(Boolean);
+  list({ sourceId, agentId, status, kind, limit = 50 } = {}) {
+    const filters = [sourceId && ['source_id = ?', sourceId], agentId && ['agent_id = ?', agentId], kind && ['kind = ?', kind], status && [`status IN (${status.map(() => '?').join(',')})`, ...status]].filter(Boolean);
     const where = filters.map((f) => f[0]);
     const args = filters.flatMap((f) => f.slice(1));
     return this.sql
@@ -81,15 +82,15 @@ export class RunQueue {
   // --- Writing ---------------------------------------------------------------------------
 
   /** @returns {object|null} the new run, or null when the same `dedupeKey` was already queued */
-  enqueue({ kind, sourceId = '', title = '', input = {}, projectId = null, model = '', trigger = 'manual', scheduledFor = null, dedupeKey = null, priority = 0, timeoutMs = 600_000, maxAttempts = 3, parentRunId = null, status = 'queued' }) {
+  enqueue({ kind, sourceId = '', title = '', input = {}, projectId = null, model = '', trigger = 'manual', scheduledFor = null, dedupeKey = null, priority = 0, timeoutMs = 600_000, maxAttempts = 3, parentRunId = null, status = 'queued', agentId = '', conversationId = '' }) {
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
     const { changes } = this.sql
       .prepare(
-        `INSERT OR IGNORE INTO agent_runs (id, kind, source_id, parent_run_id, title, status, priority, trigger, dedupe_key, scheduled_for, max_attempts, timeout_ms, project_id, model, input_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT OR IGNORE INTO agent_runs (id, kind, source_id, parent_run_id, title, status, priority, trigger, dedupe_key, scheduled_for, max_attempts, timeout_ms, project_id, model, agent_id, conversation_id, input_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(id, kind, sourceId, parentRunId, title, status, priority, trigger, dedupeKey, scheduledFor, Math.max(1, maxAttempts), Math.max(1000, timeoutMs), projectId, model, JSON.stringify(input), now, now);
+      .run(id, kind, sourceId, parentRunId, title, status, priority, trigger, dedupeKey, scheduledFor, Math.max(1, maxAttempts), Math.max(1000, timeoutMs), projectId, model, agentId || '', conversationId || '', JSON.stringify(input), now, now);
     if (!changes) return null;
     const run = this.get(id);
     this.onChange(run);
@@ -156,6 +157,9 @@ export class RunQueue {
     for (const row of waiting) {
       if (this.active.size >= this.maxParallel()) return;
       const run = this._row(row);
+      if (this.held(run)) continue;
+      // Two messages of the same conversation are answered one after the other.
+      if (run.conversation_id && [...this.active.keys()].some((id) => this.get(id)?.conversation_id === run.conversation_id)) continue;
       let target;
       try {
         target = await this.route(run);
@@ -347,6 +351,11 @@ export class RunQueue {
     if (!run || !['queued', 'waiting_approval'].includes(run.status)) return false;
     this._settleError(run, new Error('cancelled'), reason);
     return true;
+  }
+
+  /** Everything this agent has started, except what the user is asking it in a conversation. */
+  stopAgent(agentId, reason = 'pause') {
+    for (const r of this.list({ agentId, status: ['running'], limit: 1000 })) if (r.kind !== 'channel_message') this.cancel(r.id, reason);
   }
 
   stopRunning(reason) {

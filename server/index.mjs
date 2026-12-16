@@ -27,7 +27,7 @@ import { MCPManager } from './mcp/manager.mjs';
 import { ConnectorRegistry } from './connectors/registry.mjs';
 import { SkillsManager } from './skills/manager.mjs';
 import { LocalRAGStore } from './rag/vectorStore.mjs';
-import { parseNaturalSchedule, previewSchedule, systemTimezone } from './scheduler/cron.mjs';
+import { parseNaturalSchedule, previewSchedule, systemTimezone, upcoming } from './scheduler/cron.mjs';
 import { setServerLang, tr } from './i18n.mjs';
 import { instructionsForLang } from './builtin-labels.mjs';
 import { extractDocumentText } from './rag/extract.mjs';
@@ -49,6 +49,9 @@ import { APP, env } from './config.mjs';
 import { artifactFrameCsp, artifactFrameHtml } from './artifact/frame.mjs';
 import { ContextBuilder } from './proactive/context.mjs';
 import { DELEGATE_TOOL } from './proactive/delegate.mjs';
+import { AgentRegistry } from './agents/registry.mjs';
+import { GROUP_TOOLS } from './proactive/context.mjs';
+import { Workspace } from './workspace/workspace.mjs';
 import { MEMORY_TOOLS, MemoryStore } from './proactive/memory.mjs';
 import { createProactive } from './proactive/index.mjs';
 import { answerMessage, isLocalModel, saveArtifacts } from './proactive/agent.mjs';
@@ -155,6 +158,17 @@ function requireFields(body, spec) {
   }
 }
 
+/** The bytes as they came: a signature covers them exactly. */
+async function readRawBody(req, limit) {
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) {
+    if ((size += c.length) > limit) throw httpError(413, tr('Requête trop volumineuse.', 'Request too large.'));
+    chunks.push(c);
+  }
+  return Buffer.concat(chunks);
+}
+
 /**
  * Reads a JSON object body. Stops buffering as soon as the size limit is hit
  * (the old version kept accumulating after rejecting: memory DoS), and only
@@ -233,7 +247,9 @@ export const RENDERER_CSP = [
 
 /** Settings sent to clients never include secrets. */
 function publicSettings(all) {
-  const { telegram: _chat, telegramOffset: _offset, heartbeatState: _state, ...copy } = all;
+  const { telegram: _chat, telegramOffset: _offset, heartbeatState: _state, ...rest } = all;
+  // Who is linked to a messaging application is only shown on its own screen.
+  const copy = Object.fromEntries(Object.entries(rest).filter(([k]) => !k.startsWith('channel.')));
   if (copy.remote) {
     const { token, ...rest } = copy.remote;
     copy.remote = rest;
@@ -296,6 +312,8 @@ export async function startServer({
   onProactiveState = () => {},
   /** Shows a system notification, even with the window closed. */
   onNotification = null,
+  /** Opens a folder in the file manager (Electron). */
+  onOpenFolder = null,
 } = {}) {
   const secretBox = dataKeyHex ? SecretBox.fromHex(dataKeyHex, keyProtection) : null;
   const db = new LocalDB(dataDir, secretBox ? { secretBox } : {});
@@ -453,8 +471,11 @@ export async function startServer({
   const blockedReason = (name, args = {}) =>
     toolBlockedReason(db, name, args, { connector: (id) => connectors._getConfig(id), mcpServer: (tool) => mcpManager.serverOfTool(tool) });
   const executeUnifiedTool = async (name, args, opts = {}) => {
-    const reason = blockedReason(name, args);
+    const agent = opts.run?.agentId ? agents.raw(opts.run.agentId) : agents.ofConversation(opts.conversationId);
+    const reason = blockedReason(name, args) || agents.blockedReason(agent, name, args);
     if (reason) throw new Error(reason);
+    // Others than the user are there: whatever the model was offered, nothing private is read.
+    if (opts.run?.audience === 'group' && !GROUP_TOOLS.has(name)) throw new Error(tr('Outil indisponible dans un groupe.', 'Tool unavailable in a group.'));
     if (name.startsWith('mcp__')) return mcpManager.callTool(name, args);
     if (name.startsWith('plugin__')) {
       const [, pluginId, tool] = name.split('__');
@@ -463,7 +484,7 @@ export async function startServer({
       return pluginBridge.call(pluginId, tool, args);
     }
     if (name === DELEGATE_TOOL && opts.run?.delegate) return opts.run.delegate(args, opts);
-    if (MEMORY_TOOLS.has(name)) return memory.executeTool(name, args, opts);
+    if (MEMORY_TOOLS.has(name)) return memory.executeTool(name, args, { ...opts, agentId: agent?.id || '', agentName: agent?.name || '', shared: agent?.shared_memory ?? true, projectId: agent?.project_ids[0] || null });
     if (name.startsWith('connector_')) return connectors.executeTool(name, args, opts);
     if (name.startsWith('skill_exec_')) return skills.executeSkillTool(name, args, opts);
     if (name.startsWith('code_')) {
@@ -505,8 +526,23 @@ export async function startServer({
     }
   };
 
-  const memory = new MemoryStore({ db, secrets: secretValues, onChange: () => broadcast({ type: 'memory_updated' }) });
-  const contextBuilder = new ContextBuilder({ db, rag, skills, mcp: mcpManager, connectors, plugins, blocked: blockedReason, memory });
+  const memoryChanged = () => broadcast({ type: 'memory_updated', proposed: memory?.pendingCount() ?? 0 });
+  const workspace = new Workspace({ db, secrets: secretValues, onChange: memoryChanged, onNotice: (n) => notices.push(localized(n)) });
+  workspace.openFolder = onOpenFolder ? (dir) => (onOpenFolder(dir), true) : null;
+  const memory = new MemoryStore({ db, secrets: secretValues, onChange: memoryChanged, workspace });
+  try {
+    workspace.init();
+  } catch (err) {
+    // The database alone is enough to work: said, not fatal.
+    notices.push(localized({ id: 'workspace-error', level: 'warning', message: `Fichiers de mémoire inaccessibles : ${err.message}`, en: `Memory files not available: ${err.message}` }));
+  }
+  const agents = new AgentRegistry({ db, workspace, secrets: secretValues, onChange: () => (broadcast({ type: 'agents_updated' }), broadcast({ type: 'conversations_updated' })) });
+  agents.isLocal = (model) => isLocalModel(db, model);
+  agents.onSaid = (conversationId, message) => {
+    broadcast({ type: 'agent_message', conversationId, message });
+    broadcast({ type: 'conversations_updated' });
+  };
+  const contextBuilder = new ContextBuilder({ db, rag, skills, mcp: mcpManager, connectors, plugins, blocked: blockedReason, memory, agents });
   const proactive = createProactive({
     db,
     router: aiRouter,
@@ -516,6 +552,9 @@ export async function startServer({
     secrets: secretValues,
     approvals,
     memory,
+    workspace,
+    agents,
+    listModels: async () => [...localEngine.models(), ...(await discoverModels(db.listProviders(), pricing, { localOnly: isLocalOnly(db) })).models],
     connector: (id) => connectors._getConfig(id),
     mcpServer: (tool) => mcpManager.serverOfTool(tool),
     onState: onProactiveState,
@@ -588,6 +627,15 @@ export async function startServer({
     const ip = req.socket.remoteAddress || '';
 
     try {
+      // WhatsApp, when the user set it up. Every message is signed by Meta: nothing else is read.
+      if (pathname === '/webhooks/whatsapp' && ['GET', 'POST'].includes(req.method)) {
+        const raw = req.method === 'POST' ? await readRawBody(req, 1024 * 1024) : Buffer.alloc(0);
+        const out = proactive.gateway.adapters.get('whatsapp').webhook({ method: req.method, query: urlObj.searchParams, raw, signature: String(req.headers['x-hub-signature-256'] || '') });
+        const status = out.status === 403 && authFailures.fail(ip) ? 429 : out.status;
+        res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
+        return res.end(out.body);
+      }
+
       // API Routes
       if (pathname.startsWith('/api/')) {
         const originError = checkOrigin(req);
@@ -738,7 +786,10 @@ export async function startServer({
             tasks: cronScheduler.listTasks(),
             devices: caller.kind === 'app' ? db.listDevices() : [],
             usage: db.getUsageStats(),
+            agents: agents.list(),
             inboxUnread: proactive.notifications.unreadCount(),
+            inboxAttention: proactive.notifications.attentionCount(),
+            memoryProposed: memory.pendingCount(),
             pendingApprovals: approvals.list(caller.kind === 'app' ? 'desktop' : 'device'),
             notices: caller.kind === 'app' ? notices : [],
             remoteInfo: remoteInfo(),
@@ -1040,6 +1091,11 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, { conversation: conv });
         }
 
+        if (pathname.match(/^\/api\/conversations\/[^/]+\/read$/) && req.method === 'POST') {
+          if (db.markConversationRead(pathname.split('/')[3])) broadcast({ type: 'conversations_updated' });
+          return sendJson(res, 200, { ok: true });
+        }
+
         if (pathname.match(/^\/api\/conversations\/[^/]+$/) && req.method === 'POST') {
           const id = pathname.split('/')[3];
           const body = await readJsonBody(req);
@@ -1072,7 +1128,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
         if (pathname === '/api/search' && req.method === 'GET') {
           const q = urlObj.searchParams.get('q') || '';
-          return sendJson(res, 200, { results: db.searchMessages(q) });
+          return sendJson(res, 200, { results: db.searchMessages(q), files: caller.kind === 'app' ? workspace.search(q, 6) : [] });
         }
 
         // Text of a PDF or Word file joined to a message. Nothing is stored here.
@@ -1111,9 +1167,14 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               execution_mode: executionMode || 'Auto',
               icon_type: projectId ? 'project' : 'chat',
             });
-          } else if (conv.messages.length === 0) {
+          } else if (conv.messages.length === 0 && !conv.agent_id) {
             db.updateConversation(conv.id, { title: (content || attachments[0]?.name || '').slice(0, 48) });
           }
+
+          const agent = conv.agent_id ? agents.raw(conv.agent_id) : null;
+          if (agent?.status === 'archived') throw httpError(409, tr('Cet agent est archivé. Restaurez-le pour lui parler.', 'This agent is archived. Restore it to talk to it.'));
+          const chosenModel = model || agent?.model || conv.model || db.getSetting('assistant', {})?.defaultModel;
+          agents.assertModel(agent, chosenModel);
 
           const userMsg = { id: crypto.randomUUID(), conversation_id: conv.id, role: 'user', content, attachments };
           if (!temporary && !replaceFrom) broadcast({ type: 'message_added', conversationId: conv.id, message: db.addMessage(userMsg) });
@@ -1126,7 +1187,8 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             mode,
             artifactsOf: temporary ? null : conv.id,
             remember: !temporary,
-            cloud: !isLocalModel(db, model || conv.model || assistantCfg.defaultModel),
+            cloud: !isLocalModel(db, chosenModel),
+            agent,
           });
 
           const history = withAttachments([...conv.messages, userMsg]);
@@ -1162,7 +1224,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               conversationId: conv.id,
               messages: history,
               systemPrompt,
-              fullModelId: model || conv.model || assistantCfg.defaultModel,
+              fullModelId: chosenModel,
               temperature: assistantCfg.temperature ?? 0.7,
               maxTokens: assistantCfg.maxTokens ?? 0,
               reasoningEffort: reasoningEffort || conv.reasoning_effort || 'Moyen',
@@ -1389,6 +1451,9 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           const preview = previewSchedule(cron, tz, 5);
           return sendJson(res, 200, { cron, label: natural?.label || '', timezone: tz, ...preview });
         }
+        if (pathname === '/api/tasks/upcoming' && req.method === 'GET') {
+          return sendJson(res, 200, { days: upcoming(cronScheduler.listTasks()) });
+        }
         if (pathname.match(/^\/api\/tasks\/[^/]+\/runs$/) && req.method === 'GET') {
           return sendJson(res, 200, { runs: cronScheduler.listRuns(pathname.split('/')[3]) });
         }
@@ -1398,7 +1463,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         }
 
         if (pathname.startsWith('/api/proactive/')) {
-          const out = await proactive.routes({ method: req.method, path: pathname.slice('/api/proactive'.length), caller, body: () => readJsonBody(req), query: urlObj.searchParams });
+          const out = await proactive.routes({ method: req.method, path: pathname.slice('/api/proactive'.length), caller, body: (limit) => readJsonBody(req, limit), query: urlObj.searchParams });
           if (out) return sendJson(res, 200, out);
         }
 
@@ -1656,7 +1721,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
       if (!res.headersSent) {
         if (status === 413) res.setHeader('Connection', 'close');
         const message = err.message || 'Erreur interne serveur';
-        sendJson(res, status, { error: req.olCaller?.kind === 'app' ? message : scrubPaths(message, [dataDir]) });
+        sendJson(res, status, { error: req.olCaller?.kind === 'app' ? message : scrubPaths(message, [dataDir]), ...(req.olCaller?.kind === 'app' ? err.data : {}) });
       } else {
         res.end();
       }

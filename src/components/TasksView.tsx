@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Clock, Pause, Plus, Play, Trash2, Pencil, History, Loader2, CheckCircle2, XCircle } from 'lucide-react';
-import type { AgentRun, AIModel, AppSettings, Project, ScheduledTask, Skill } from '../types';
+import { Clock, Pause, Plus, Play, Trash2, Pencil, History, Loader2, CheckCircle2, RotateCcw, XCircle } from 'lucide-react';
+import type { Agent, AgentRun, AIModel, AppSettings, Project, ScheduledTask, Skill, UpcomingRun } from '../types';
 import { api } from '../services/api';
 import { fmtDate, RunCard } from './proactive/RunCard';
 
 import { tx } from '../i18n';
+import { Sure } from './dialog';
+import { btn, EmptyState, field, panel } from './ui';
+
 interface TasksViewProps {
   tasks: ScheduledTask[];
   projects: Project[];
@@ -15,11 +18,14 @@ interface TasksViewProps {
   locks: boolean;
   onRefresh: (tasks: ScheduledTask[]) => void;
   onOpenConversation?: (id: string) => void;
+  agents?: Agent[];
+  /** In the page of an agent: only its tasks, without the header of the screen. */
+  embedded?: boolean;
+  agentId?: string;
 }
 
 type Draft = Partial<ScheduledTask> & { schedule?: string };
 
-const field = 'w-full px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)]';
 const systemTz = (() => {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -35,11 +41,12 @@ const zones: string[] = (() => {
   }
 })();
 
-export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, skills, proactivity, locks, onRefresh, onOpenConversation }) => {
+export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, skills, proactivity, locks, onRefresh, onOpenConversation, agents = [], embedded = false, agentId = '' }) => {
   const [editing, setEditing] = useState<Draft | null>(null);
   const [preview, setPreview] = useState<{ ok: boolean; cron: string; label: string; nextRuns?: string[]; error?: string } | null>(null);
   const [error, setError] = useState('');
   const [runningId, setRunningId] = useState<string | null>(null);
+  const [layout, setLayout] = useState<'list' | 'week'>('list');
   const [historyFor, setHistoryFor] = useState<string | null>(null);
   const [runs, setRuns] = useState<AgentRun[]>([]);
 
@@ -66,6 +73,13 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
       .catch(() => setRuns([]));
   }, [historyFor, tasks]);
 
+  // "New task" in the command palette.
+  useEffect(() => {
+    const open = () => setEditing({ name: '', prompt: '', schedule: tx('tous les jours à 9h', 'every day at 9am'), enabled: true, timezone: systemTz, agent_id: agentId });
+    window.addEventListener('openlab:new-task', open);
+    return () => window.removeEventListener('openlab:new-task', open);
+  }, [agentId]);
+
   const sortedModels = useMemo(() => [...models].sort((a, b) => Number(b.isLocal) - Number(a.isLocal) || a.name.localeCompare(b.name)), [models]);
 
   const paused = Boolean(proactivity?.paused || proactivity?.tasksPaused);
@@ -86,12 +100,11 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
   };
 
   return (
-    <div className="flex-1 overflow-y-auto px-5 sm:px-8 py-6">
-      <div className="max-w-5xl mx-auto space-y-6">
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">{tx('Tâches', 'Tasks')}</h1>
-            <p className="text-sm text-[var(--text-secondary)] mt-1">
+    <div className={embedded ? '' : 'space-y-5'}>
+      <div className="space-y-4">
+        <div className={`flex flex-wrap items-center gap-3 ${embedded ? 'justify-end' : 'justify-between'}`}>
+          <div className={embedded ? 'hidden' : 'flex-1 basis-60'}>
+            <p className="text-[13px] text-[var(--text-secondary)]">
               {tx(
                 'Vos consignes récurrentes, exécutées localement. OpenLab doit rester ouvert (ou réduit dans la zone de notification).',
                 'Your recurring instructions, run locally. OpenLab must stay open (or minimized to the notification area).'
@@ -99,18 +112,27 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
               {locks && ' ' + tx('Elles continuent quand OpenLab est verrouillé.', 'They go on while OpenLab is locked.')}
             </p>
           </div>
-          <button
+          {!embedded && tasks.length > 0 && (
+            <div role="group" aria-label={tx('Présentation', 'Layout')} className="flex gap-0.5">
+              {(['list', 'week'] as const).map((l) => (
+                <button key={l} onClick={() => setLayout(l)} aria-pressed={layout === l} className={`${btn.ghost} ${layout === l ? 'bg-[var(--bg-surface-hover)] !text-[var(--text-primary)]' : ''}`}>
+                  {l === 'list' ? tx('Liste', 'List') : tx('Semaine', 'Week')}
+                </button>
+              ))}
+            </div>
+          )}
+          {!embedded && <button
             onClick={() => api.setPaused({ tasksPaused: !paused, ...(proactivity?.paused ? { paused: false } : {}) }).catch((e) => setError(e.message))}
             aria-pressed={paused}
             data-testid="pause-tasks"
-            className="ml-auto flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] hover:bg-[var(--bg-surface)] shrink-0"
+            className={btn.secondary}
           >
             {paused ? <Play className="w-4 h-4" aria-hidden="true" /> : <Pause className="w-4 h-4" aria-hidden="true" />}
-            {paused ? tx('Reprendre les tâches', 'Resume tasks') : tx('Mettre en pause', 'Pause')}
-          </button>
+            {paused ? tx('Reprendre les tâches', 'Resume tasks') : tx('Tout mettre en pause', 'Pause all')}
+          </button>}
           <button
-            onClick={() => setEditing({ name: '', prompt: '', schedule: tx('tous les jours à 9h', 'every day at 9am'), enabled: true, timezone: systemTz })}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-sm font-medium shrink-0"
+            onClick={() => setEditing({ name: '', prompt: '', schedule: tx('tous les jours à 9h', 'every day at 9am'), enabled: true, timezone: systemTz, agent_id: agentId })}
+            className={btn.primary}
           >
             <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Nouvelle tâche', 'New task')}
           </button>
@@ -122,19 +144,19 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
           </p>
         )}
         {paused && (
-          <p role="status" className="px-4 py-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-sm text-[var(--warning)]">
+          <p role="status" className="px-4 py-3 rounded-[var(--radius-control)] border border-[var(--warning)] text-sm text-[var(--warning)]">
             {tx('En pause : aucune tâche planifiée ne démarre.', 'Paused: no scheduled task starts.')}
           </p>
         )}
 
         {editing && (
-          <div className="p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
+          <div className={`${panel} p-4 space-y-3`}>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="space-y-1 text-xs text-[var(--text-muted)]">
+              <label className="space-y-1 text-xs text-[var(--text-secondary)]">
                 {tx('Nom', 'Name')}
                 <input value={editing.name || ''} onChange={(e) => setEditing({ ...editing, name: e.target.value })} className={field} />
               </label>
-              <label className="space-y-1 text-xs text-[var(--text-muted)]">
+              <label className="space-y-1 text-xs text-[var(--text-secondary)]">
                 {tx('Quand ? (phrase ou cron)', 'When? (sentence or cron)')}
                 <input
                   value={editing.schedule || ''}
@@ -143,7 +165,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
                   className={field}
                 />
               </label>
-              <label className="space-y-1 text-xs text-[var(--text-muted)]">
+              <label className="space-y-1 text-xs text-[var(--text-secondary)]">
                 {tx('Fuseau horaire', 'Time zone')}
                 <select value={editing.timezone || systemTz} onChange={(e) => setEditing({ ...editing, timezone: e.target.value })} className={field}>
                   {zones.map((z) => (
@@ -153,7 +175,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
                   ))}
                 </select>
               </label>
-              <label className="space-y-1 text-xs text-[var(--text-muted)]">
+              <label className="space-y-1 text-xs text-[var(--text-secondary)]">
                 {tx('Modèle', 'Model')}
                 <select value={editing.model || ''} onChange={(e) => setEditing({ ...editing, model: e.target.value })} className={field}>
                   <option value="">{tx('Modèle par défaut', 'Default model')}</option>
@@ -164,7 +186,20 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
                   ))}
                 </select>
               </label>
-              <label className="space-y-1 text-xs text-[var(--text-muted)]">
+              {!embedded && agents.length > 0 && (
+                <label className="space-y-1 text-xs text-[var(--text-secondary)]">
+                  Agent
+                  <select value={editing.agent_id || ''} onChange={(e) => setEditing({ ...editing, agent_id: e.target.value })} className={field}>
+                    <option value="">{tx('Aucun', 'None')}</option>
+                    {agents.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label className="space-y-1 text-xs text-[var(--text-secondary)]">
                 {tx('Projet (instructions et documents)', 'Project (instructions and documents)')}
                 <select value={editing.project_id || ''} onChange={(e) => setEditing({ ...editing, project_id: e.target.value || null })} className={field}>
                   <option value="">{tx('Aucun', 'None')}</option>
@@ -175,7 +210,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
                   ))}
                 </select>
               </label>
-              <label className="space-y-1 text-xs text-[var(--text-muted)]">
+              <label className="space-y-1 text-xs text-[var(--text-secondary)]">
                 {tx('Skill à utiliser', 'Skill to use')}
                 <select value={editing.skill_ids?.[0] || ''} onChange={(e) => setEditing({ ...editing, skill_ids: e.target.value ? [e.target.value] : [] })} className={field}>
                   <option value="">{tx('Selon la consigne', 'Depends on the instruction')}</option>
@@ -188,7 +223,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
                     ))}
                 </select>
               </label>
-              <label className="space-y-1 text-xs text-[var(--text-muted)]">
+              <label className="space-y-1 text-xs text-[var(--text-secondary)]">
                 {tx('Ce que la tâche peut faire', 'What the task may do')}
                 <select
                   value={editing.execution_mode === 'Plan' ? 'Plan' : 'Auto'}
@@ -199,7 +234,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
                   <option value="Plan">{tx('Lire seulement', 'Read only')}</option>
                 </select>
               </label>
-              <label className="space-y-1 text-xs text-[var(--text-muted)]">
+              <label className="space-y-1 text-xs text-[var(--text-secondary)]">
                 {tx('Durée maximale', 'Time limit')}
                 <select value={editing.timeout_ms || 600_000} onChange={(e) => setEditing({ ...editing, timeout_ms: Number(e.target.value) })} className={field}>
                   {[2, 10, 30, 60].map((m) => (
@@ -209,7 +244,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
                   ))}
                 </select>
               </label>
-              <label className="space-y-1 text-xs text-[var(--text-muted)]">
+              <label className="space-y-1 text-xs text-[var(--text-secondary)]">
                 {tx('Coût maximal par exécution (USD, 0 : aucun)', 'Cost limit per run (USD, 0: none)')}
                 <input
                   type="number"
@@ -220,7 +255,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
                   className={field}
                 />
               </label>
-              <label className="space-y-1 text-xs text-[var(--text-muted)]">
+              <label className="space-y-1 text-xs text-[var(--text-secondary)]">
                 {tx('Me prévenir', 'Notify me')}
                 <select
                   value={editing.notify_policy || 'changes'}
@@ -272,10 +307,10 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
               </p>
             )}
             <div className="flex justify-end gap-2">
-              <button onClick={() => setEditing(null)} className="px-4 py-2 rounded-xl text-sm text-[var(--text-secondary)]">
+              <button onClick={() => setEditing(null)} className={btn.secondary}>
                 {tx('Annuler', 'Cancel')}
               </button>
-              <button onClick={save} className="px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] text-sm font-medium">
+              <button onClick={save} className={btn.primary}>
                 {tx('Enregistrer', 'Save')}
               </button>
             </div>
@@ -283,29 +318,31 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
         )}
 
         {tasks.length === 0 && !editing ? (
-          <div className="p-12 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-center">
-            <Clock className="w-10 h-10 text-[var(--accent)] mx-auto mb-3 opacity-80" aria-hidden="true" />
-            <p className="text-sm text-[var(--text-primary)]">{tx('Aucune tâche planifiée.', 'No scheduled tasks.')}</p>
-          </div>
+          <EmptyState icon={<Clock className="w-7 h-7" />} title={tx('Aucune tâche planifiée', 'No scheduled tasks')}>
+            {tx('Une tâche donne une consigne au modèle à heure fixe : un résumé chaque matin, une vérification chaque lundi.', 'A task gives the model an instruction at set times: a summary every morning, a check every Monday.')}
+          </EmptyState>
+        ) : layout === 'week' && !embedded ? (
+          <Week tasks={tasks} agents={agents} paused={paused} />
         ) : (
-          <ul className="space-y-3">
+          <ul>
             {tasks.map((t) => (
-              <li key={t.id} className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
+              <li key={t.id} className="py-3 border-b border-[var(--border-subtle)] last:border-0 space-y-2">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex-1 basis-64 min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-medium text-[var(--text-primary)] truncate">{t.name}</span>
-                      {!t.enabled && <span className="text-[10px] px-1.5 rounded bg-[var(--bg-main)] text-[var(--text-muted)]">{tx('désactivée', 'disabled')}</span>}
+                      {!t.enabled && <span className="text-[11px] text-[var(--text-secondary)]">{tx('en pause', 'paused')}</span>}
                       {t.last_status === 'success' && <CheckCircle2 className="w-3.5 h-3.5 text-[var(--success)]" aria-label={tx('Dernière exécution réussie', 'Last run succeeded')} />}
                       {t.last_status === 'error' && <XCircle className="w-3.5 h-3.5 text-[var(--danger)]" aria-label={tx('Dernière exécution en erreur', 'Last run failed')} />}
                     </div>
-                    <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                    <div className="text-xs text-[var(--text-secondary)] mt-0.5">
+                      {!embedded && t.agent_id && `${agents.find((a) => a.id === t.agent_id)?.name || ''} · `}
                       <span className="font-mono-code">{t.cron_expr}</span> · {t.timezone || systemTz}
-                      {t.catch_up ? tx(' · rattrapage', ' · catch-up') : ''} · {tx('prochaine :', 'next:')} {fmtDate(t.next_run_at)} · {tx('dernière :', 'last:')}{' '}
+                      {t.catch_up ? tx(' · rattrapage', ' · catch-up') : ''} · {tx('prochaine :', 'next:')} {t.enabled ? fmtDate(t.next_run_at) : '—'} · {tx('dernière :', 'last:')}{' '}
                       {fmtDate(t.last_run_at)}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1">
                     <button
                       onClick={async () => {
                         setRunningId(t.id);
@@ -320,35 +357,49 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
                       }}
                       disabled={runningId === t.id || t.last_status === 'running'}
                       aria-label={tx(`Exécuter ${t.name} maintenant`, `Run ${t.name} now`)}
-                      className="p-2 rounded-lg hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]"
+                      className={btn.icon}
                     >
                       {runningId === t.id || t.last_status === 'running' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
+                    </button>
+                    <button
+                      onClick={async () => {
+                        try {
+                          onRefresh((await api.saveTask({ ...t, enabled: !t.enabled })).tasks);
+                        } catch (e: any) {
+                          setError(e.message || String(e));
+                        }
+                      }}
+                      aria-pressed={!t.enabled}
+                      aria-label={t.enabled ? tx(`Mettre ${t.name} en pause`, `Pause ${t.name}`) : tx(`Reprendre ${t.name}`, `Resume ${t.name}`)}
+                      title={t.enabled ? tx('Mettre en pause', 'Pause') : tx('Reprendre', 'Resume')}
+                      className={btn.icon}
+                    >
+                      {t.enabled ? <Pause className="w-4 h-4" /> : <RotateCcw className="w-4 h-4" />}
                     </button>
                     <button
                       onClick={() => setHistoryFor(historyFor === t.id ? null : t.id)}
                       aria-label={tx(`Historique de ${t.name}`, `${t.name} history`)}
                       aria-expanded={historyFor === t.id}
-                      className="p-2 rounded-lg hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]"
+                      className={btn.icon}
                     >
                       <History className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => setEditing({ ...t, schedule: t.cron_expr })}
                       aria-label={`${tx('Modifier', 'Edit')} ${t.name}`}
-                      className="p-2 rounded-lg hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]"
+                      className={btn.icon}
                     >
                       <Pencil className="w-4 h-4" />
                     </button>
-                    <button
-                      onClick={async () => {
-                        if (!window.confirm(tx(`Supprimer la tâche « ${t.name} » et son historique ?`, `Delete the task “${t.name}” and its history?`))) return;
-                        onRefresh((await api.deleteTask(t.id)).tasks);
-                      }}
-                      aria-label={`${tx('Supprimer', 'Delete')} ${t.name}`}
-                      className="p-2 rounded-lg hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)] hover:text-[var(--danger)]"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <Sure
+                      label={tx('Supprimer', 'Delete')}
+                      ariaLabel={`${tx('Supprimer', 'Delete')} ${t.name}`}
+                      iconOnly
+                      icon={<Trash2 className="w-4 h-4" aria-hidden="true" />}
+                      confirm={tx('Supprimer la tâche', 'Delete the task')}
+                      consequence={tx('La tâche et son historique sont effacés, sans retour possible. Pour l’arrêter un moment, mettez-la en pause.', 'The task and its history are erased, for good. To stop it for a while, pause it.')}
+                      onConfirm={async () => onRefresh((await api.deleteTask(t.id)).tasks)}
+                    />
                   </div>
                 </div>
                 <p className="text-xs text-[var(--text-secondary)] line-clamp-2">{t.prompt}</p>
@@ -365,6 +416,50 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
           </ul>
         )}
       </div>
+    </div>
+  );
+};
+
+/** The coming seven days. */
+const Week: React.FC<{ tasks: ScheduledTask[]; agents: Agent[]; paused: boolean }> = ({ tasks, agents, paused }) => {
+  const [runs, setRuns] = useState<UpcomingRun[] | null>(null);
+  useEffect(() => {
+    api
+      .upcomingTasks()
+      .then((r) => setRuns(r.days))
+      .catch(() => setRuns([]));
+  }, [tasks]);
+  if (!runs) return <p className="text-[13px] text-[var(--text-secondary)]">{tx('Chargement…', 'Loading…')}</p>;
+  if (!runs.length) return <EmptyState title={tx('Rien de prévu dans les sept jours', 'Nothing planned in the next seven days')}>{tx('Les tâches en pause n’apparaissent pas ici.', 'Paused tasks do not show up here.')}</EmptyState>;
+  const lang = tx('fr-FR', 'en-US');
+  const days = [...new Set(runs.map((r) => new Date(r.at).toDateString()))];
+  return (
+    <div className="space-y-4" data-testid="tasks-week">
+      {days.map((d) => (
+        <section key={d} aria-label={new Date(d).toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long' })}>
+          <h2 className="text-[13px] font-medium text-[var(--text-primary)] first-letter:uppercase pb-1 border-b border-[var(--border-subtle)]">
+            {new Date(d).toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long' })}
+          </h2>
+          <ul>
+            {runs
+              .filter((r) => new Date(r.at).toDateString() === d)
+              .map((r) => (
+                <li key={r.taskId} className={`flex items-baseline gap-4 py-1.5 text-sm ${paused ? 'text-[var(--text-muted)]' : 'text-[var(--text-primary)]'}`}>
+                  <time dateTime={r.at} className="w-14 shrink-0 tabular-nums text-[var(--text-secondary)]">
+                    {new Date(r.at).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' })}
+                  </time>
+                  <span className="min-w-0">
+                    {r.name}
+                    <span className="text-xs text-[var(--text-secondary)]">
+                      {r.times > 1 && ` · ${tx(`${r.times} fois ce jour-là`, `${r.times} times that day`)}`}
+                      {r.agent_id && ` · ${agents.find((a) => a.id === r.agent_id)?.name || ''}`}
+                    </span>
+                  </span>
+                </li>
+              ))}
+          </ul>
+        </section>
+      ))}
     </div>
   );
 };

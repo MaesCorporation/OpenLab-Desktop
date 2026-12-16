@@ -90,7 +90,7 @@ export class Driver {
   /** Clicks the first visible control whose text or accessible name starts with `text`. */
   click(text, scope = 'document') {
     return this.ev(
-      `(() => { const b = [...${scope}.querySelectorAll('button, [role=tab], [role=option], label')].find((x) => x.offsetParent !== null && (x.innerText.trim().startsWith(${JSON.stringify(text)}) || (x.getAttribute('aria-label') || '').startsWith(${JSON.stringify(text)}))); if (b) b.click(); return !!b; })()`
+      `(() => { const b = [...${scope}.querySelectorAll('button, [role=tab], [role=option], label')].find((x) => x.offsetParent !== null && (x.innerText.trim().startsWith(${JSON.stringify(text)}) || (x.getAttribute('aria-label') || '').startsWith(${JSON.stringify(text)}) || x.title === ${JSON.stringify(text)})); if (b) b.click(); return !!b; })()`
     );
   }
   async mustClick(text, scope) {

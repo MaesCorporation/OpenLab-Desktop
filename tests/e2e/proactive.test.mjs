@@ -216,9 +216,8 @@ function childrenOf(pid) {
     const visit = async (lang, words) => {
       await click(words.activity);
       for (const [tab, what, name] of [
-        [words.runs, 'run', 'executions'],
-        [words.watch, 'watch', 'surveillance'],
-        [words.permissions, 'activity', 'autorisations'],
+        [words.runs, 'history', 'historique'],
+        [words.permissions, 'permissions', 'autorisations'],
         [words.health, 'health', 'sante'],
       ]) {
         expect(await click(tab), tab).toBe(true);
@@ -226,27 +225,32 @@ function childrenOf(pid) {
         await shot(`${lang}-${name}`);
       }
       await click(words.goals);
+      await waitFor(() => click(words.memories), 'memory tab');
       await waitFor(() => evaluate("document.querySelectorAll('[data-testid=memory]').length === 1"), 'memory');
       await shot(`${lang}-objectifs`);
       await click(words.tasks);
       await waitFor(() => evaluate("!!document.querySelector('[data-testid=pause-tasks]')"), 'tasks');
       await click(words.newTask);
       await shot(`${lang}-tache`);
+      await click(words.watch);
+      await waitFor(() => evaluate("!!document.querySelector('[data-testid=watch]')"), 'watching');
+      await shot(`${lang}-surveillance`);
       await evaluate("window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true, bubbles: true }))");
       await waitFor(() => click(words.settings), 'settings');
       await waitFor(() => evaluate("!!document.querySelector('[data-testid=proactivity-settings]')"), 'settings panel');
       await shot(`${lang}-reglages`);
-      await waitFor(() => evaluate("(document.querySelector('[data-testid=telegram]').scrollIntoView(), true)"), 'telegram settings');
+      await waitFor(() => click(words.messaging), 'messaging settings');
+      await waitFor(() => evaluate("!!document.querySelector('[data-testid=channel-telegram]')"), 'telegram');
       await shot(`${lang}-telegram`);
       await evaluate("[...document.querySelectorAll('button[aria-label]')].filter((b) => /^(Fermer|Close)/.test(b.getAttribute('aria-label'))).forEach((b) => b.click())");
       await sleep(300);
     };
-    await visit('fr', { activity: 'Activité', runs: 'Exécutions', watch: 'Surveillance', permissions: 'Autorisations', health: 'Santé', goals: 'Mémoire', tasks: 'Tâches', newTask: 'Nouvelle tâche', settings: 'Agent proactif' });
+    await visit('fr', { activity: 'Activité', runs: 'Historique', watch: 'Surveillance', memories: 'Souvenirs', permissions: 'Autorisations', health: 'Santé', goals: 'Mémoire', tasks: 'Tâches', newTask: 'Nouvelle tâche', settings: 'Agent proactif', messaging: 'Messageries' });
     const { appearance } = (await api('/api/bootstrap')).settings;
     await api('/api/settings/appearance', { value: { ...appearance, language: 'en' } });
     await send('Page.reload');
     await waitFor(() => evaluate("!!document.querySelector('textarea')"), 'reload');
-    await visit('en', { activity: 'Activity', runs: 'Runs', watch: 'Watching', permissions: 'Permissions', health: 'Health', goals: 'Memory', tasks: 'Tasks', newTask: 'New task', settings: 'Proactive agent' });
+    await visit('en', { activity: 'Activity', runs: 'History', watch: 'Watching', memories: 'Memories', permissions: 'Permissions', health: 'Health', goals: 'Memory', tasks: 'Tasks', newTask: 'New task', settings: 'Proactive agent', messaging: 'Messaging' });
     expect(errors).toEqual([]);
   });
 });

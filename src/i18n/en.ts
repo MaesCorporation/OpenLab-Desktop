@@ -105,6 +105,7 @@ export const en: Partial<Record<keyof typeof fr, string>> = {
   'appearance.small': 'Small',
   'appearance.medium': 'Normal',
   'appearance.large': 'Large',
+  'appearance.xlarge': 'Very large',
   'appearance.compact': 'Compact messages',
   'appearance.language': 'Interface language',
   'appearance.languageHint': 'Main menus are translated; some advanced screens are still in French.',

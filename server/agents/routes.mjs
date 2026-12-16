@@ -1,0 +1,90 @@
+// HTTP routes of the agents, under /api/proactive/agents. The caller is already authenticated.
+// A paired device can see them and pause them; everything else is for the computer.
+import { LocalDB } from '../db.mjs';
+import { previewSchedule } from '../scheduler/cron.mjs';
+import { tr } from '../i18n.mjs';
+
+const httpError = (status, message) => Object.assign(new Error(message), { status });
+
+export function createAgentRoutes({ db, queue, approvals, memory, events, agents, scheduler, setAgentStatus, channelsOf = () => [], heartbeat = null }) {
+  const sql = db.db;
+
+  /** Its runs, and what it answered in its conversations. An answer given by a run is counted once. */
+  const cost = (id, since) =>
+    sql.prepare("SELECT COALESCE(SUM(m.cost_usd), 0) AS c FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.agent_id = ? AND m.created_at >= ?").get(id, since).c +
+    sql.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS c FROM agent_runs WHERE agent_id = ? AND started_at >= ? AND status != 'succeeded'").get(id, since).c;
+
+  /** One line of the list: what it does now, and whether it needs the user. */
+  const summary = (a) => {
+    const waiting = sql.prepare("SELECT COUNT(*) AS n FROM agent_runs WHERE agent_id = ? AND status = 'waiting_approval'").get(a.id).n;
+    const running = sql.prepare("SELECT COUNT(*) AS n FROM agent_runs WHERE agent_id = ? AND status = 'running'").get(a.id).n;
+    const last = sql.prepare("SELECT status, finished_at FROM agent_runs WHERE agent_id = ? AND finished_at IS NOT NULL AND kind NOT IN ('delegated', 'heartbeat') ORDER BY finished_at DESC LIMIT 1").get(a.id);
+    const spoke = sql.prepare('SELECT MAX(m.created_at) AS at FROM messages m WHERE m.conversation_id = ?').get(a.conversation_id).at;
+    return {
+      ...a,
+      waiting,
+      running,
+      failed: ['failed', 'interrupted'].includes(last?.status),
+      last_activity: [last?.finished_at, spoke, a.created_at].filter(Boolean).sort().at(-1),
+    };
+  };
+
+  const detail = (id) => {
+    const a = agents.need(id);
+    const mine = (x) => (x.agent_id || '') === id;
+    const month = LocalDB.periodStart('month');
+    return {
+      agent: summary(a),
+      goals: memory.goals().filter(mine),
+      items: memory.items({ open: true }).filter(mine),
+      memories: memory.memories().filter(mine),
+      proposed: memory.memories({ proposed: true }).filter(mine),
+      tasks: scheduler.listTasks().filter(mine),
+      sources: events.sources().filter(mine),
+      grants: approvals.grants().filter((g) => g.scope === 'agent' && g.scopeId === id),
+      runs: queue.list({ agentId: id, limit: 30 }),
+      channels: channelsOf(id),
+      decisions: heartbeat?.decisions({ agentId: id, limit: 20 }) || [],
+      check: heartbeat ? (({ nextAt, lastAt, checks, quiet, told, slower }) => ({ nextAt, lastAt, checks, quiet, told, slower }))(heartbeat.agentState(id)) : null,
+      cost: { today: cost(id, LocalDB.periodStart('day')), month: cost(id, month) },
+    };
+  };
+
+  /** Everything is checked first: an agent is created with what goes with it, or not at all. */
+  const create = (b) => {
+    const { goal, task, source, ...fields } = b;
+    if (task) {
+      if (!String(task.prompt || '').trim()) throw httpError(400, tr('Consigne de la tâche requise.', 'Instruction of the task required.'));
+      const check = previewSchedule(task.cron_expr || '', task.timezone, 1);
+      if (!check.ok) throw httpError(400, check.error);
+    }
+    if (source) events.check(source);
+    const a = agents.save({ ...fields, id: undefined });
+    if (goal?.title?.trim()) memory.saveGoal({ title: goal.title, description: goal.description, agent_id: a.id });
+    if (task) scheduler.saveTask({ name: task.name || a.name, prompt: task.prompt, cron_expr: task.cron_expr, timezone: task.timezone, notify_policy: task.notify_policy, agent_id: a.id });
+    if (source) events.saveSource({ ...source, id: undefined, agent_id: a.id });
+    return detail(a.id);
+  };
+
+  return async function handle({ method, id, action, body, desktopOnly }) {
+    if (method === 'GET') return id ? detail(id) : { agents: agents.list({ archived: true }).map(summary) };
+    if (method !== 'POST') return null;
+    if (id && action === 'pause') {
+      setAgentStatus(id, 'paused');
+      return detail(id);
+    }
+    desktopOnly();
+    if (!id) {
+      const b = await body();
+      if (!b.id) return create(b);
+      agents.save(b);
+      return detail(b.id);
+    }
+    if (action === 'resume' || action === 'restore') setAgentStatus(id, 'active');
+    else if (action === 'archive') setAgentStatus(id, 'archived');
+    else if (action === 'duplicate') return detail(agents.duplicate(id).id);
+    else if (action === 'open') return { conversation_id: agents.conversation(agents.need(id).id) };
+    else return null;
+    return detail(id);
+  };
+}

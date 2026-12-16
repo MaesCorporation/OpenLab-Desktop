@@ -11,7 +11,7 @@ interface Props {
 export const RagSettings: React.FC<Props> = ({ settings, onUpdateSetting }) => {
   const rag = { embeddings: 'hash', ollamaModel: 'nomic-embed-text', ...(settings.rag || {}) } as { embeddings: 'hash' | 'ollama'; ollamaModel: string };
   return (
-    <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2 text-xs text-[var(--text-secondary)]">
+    <div className="p-4 rounded-[var(--radius-panel)] border border-[var(--border-subtle)] space-y-2 text-xs text-[var(--text-secondary)]">
       <h3 className="text-sm font-medium text-[var(--text-primary)]">{tx('Recherche dans les documents des projets', 'Search in project documents')}</h3>
       <label className="flex items-center gap-2">
         Embeddings

@@ -120,20 +120,20 @@ export const ToolPermissionsPanel: React.FC<Props> = ({ permissions, onChange })
         groups.map(([src, list]) => (
           <section key={src} className="space-y-1.5">
             <h4 className="text-xs uppercase tracking-wide text-[var(--text-muted)]">{SOURCES[src]}</h4>
-            <ul className="rounded-xl border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)]">
+            <ul className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)]">
               {list.map((t) => (
                 <li key={t.name} className="p-3 flex flex-col sm:flex-row sm:items-center gap-2">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <code className="text-xs font-mono-code text-[var(--text-primary)] break-all">{t.name}</code>
                       <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded-full border ${
+                        className={`text-[11px] px-1.5 py-0.5 rounded-full border ${
                           t.kind === 'write' ? 'border-[var(--warning)] text-[var(--warning)]' : 'border-[var(--border-subtle)] text-[var(--text-muted)]'
                         }`}
                       >
                         {KIND[t.kind]}
                       </span>
-                      {!t.active && <span className="text-[10px] text-[var(--text-muted)]">{tx('indisponible actuellement', 'currently unavailable')}</span>}
+                      {!t.active && <span className="text-[11px] text-[var(--text-muted)]">{tx('indisponible actuellement', 'currently unavailable')}</span>}
                     </div>
                     {t.description && <p className="text-xs text-[var(--text-secondary)] mt-0.5 line-clamp-2">{t.description}</p>}
                   </div>

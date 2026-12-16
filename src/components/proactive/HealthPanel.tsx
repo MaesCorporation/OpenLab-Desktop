@@ -44,7 +44,7 @@ export const HealthPanel: React.FC<{ version: number }> = ({ version }) => {
     ...h.failed.map((r) => `${r.title} : ${r.error_message}`),
   ].filter(Boolean) as string[];
   const quietRate = h.heartbeat.checks ? Math.round((h.heartbeat.quiet / h.heartbeat.checks) * 100) : null;
-  const section = 'p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]';
+  const section = 'p-4 rounded-[var(--radius-panel)] border border-[var(--border-subtle)]';
 
   return (
     <div className="space-y-4" data-testid="health">
@@ -67,8 +67,8 @@ export const HealthPanel: React.FC<{ version: number }> = ({ version }) => {
       <dl className={section}>
         <Row label={tx('Exécutions', 'Runs')}>
           {tx(
-            `${h.runs.running} en cours · ${h.runs.queued} en attente · ${h.runs.waiting_approval} attendent votre accord`,
-            `${h.runs.running} running · ${h.runs.queued} queued · ${h.runs.waiting_approval} need your consent`
+            `${h.runs.running} en cours · ${h.runs.queued} en attente · ${h.runs.waiting_approval} ${h.runs.waiting_approval > 1 ? 'attendent' : 'attend'} votre accord`,
+            `${h.runs.running} running · ${h.runs.queued} queued · ${h.runs.waiting_approval} waiting for your consent`
           )}
         </Row>
         <Row label={tx('Dépensé aujourd’hui par l’agent', 'Spent today by the agent')}>

@@ -5,14 +5,14 @@ import { OpenLabLogo } from './OpenLabLogo';
 import { useTx } from '../i18n';
 
 const input =
-  'w-full px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]';
+  'w-full px-3 py-2 rounded-[var(--radius-control)] bg-[var(--bg-main)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]';
 const primary =
-  'w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-sm font-medium disabled:opacity-60';
+  'w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-[var(--radius-control)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-sm font-medium disabled:opacity-60';
 const link = 'text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-2';
 
 const Shell: React.FC<{ title: string; icon: React.ReactNode; children: React.ReactNode }> = ({ title, icon, children }) => (
   <div className="min-h-screen w-full flex items-center justify-center p-4 bg-[var(--bg-main)] text-[var(--text-primary)]">
-    <div className="w-full max-w-sm p-6 rounded-2xl bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] space-y-4">
+    <div className="w-full max-w-sm p-6 rounded-[var(--radius-panel)] bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] space-y-4">
       <div className="flex items-center gap-2.5">
         <OpenLabLogo size={26} />
         <h1 className="text-lg font-semibold flex items-center gap-2">
@@ -49,7 +49,7 @@ export const RecoveryCodeNotice: React.FC<{ code: string; onDone: () => void }> 
           '. It is shown only once. It lets you choose a new password if you forget yours. Write it down and keep it somewhere safe.'
         )}
       </p>
-      <div className="flex items-center gap-2 p-3 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)]">
+      <div className="flex items-center gap-2 p-3 rounded-[var(--radius-control)] bg-[var(--bg-main)] border border-[var(--border-subtle)]">
         <code className="flex-1 font-mono-code text-sm tracking-wider break-all" data-testid="recovery-code">
           {code}
         </code>
@@ -256,7 +256,7 @@ export const LockScreen: React.FC<{ onUnlocked: () => void; canRecover: boolean;
         </Field>
         {error && <p role="alert" className="text-xs text-[var(--danger)]">{error}</p>}
         <button
-          className="w-full px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-sm font-medium disabled:opacity-50"
+          className="w-full px-4 py-2.5 rounded-[var(--radius-control)] bg-red-600 hover:bg-red-500 text-white text-sm font-medium disabled:opacity-50"
           disabled={confirmText !== tx('RÉINITIALISER', 'RESET') || busy}
           onClick={() =>
             run(async () => {

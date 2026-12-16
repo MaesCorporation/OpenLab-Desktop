@@ -1,173 +1,266 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ShieldCheck } from 'lucide-react';
-import type { AgentRun, Project, ToolApproval, ToolGrant } from '../../types';
-import { api } from '../../services/api';
+// What waits for the user, what is going on, what happened, and whether everything works.
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { CheckCircle2, Search } from 'lucide-react';
+import type { Agent, AgentDecision, AgentRun, InboxItem, MemoryData, ToolApproval } from '../../types';
+import { api, getCredentials } from '../../services/api';
 import { useSecureSurface } from '../../extensions/registry';
-import { tx, txMap } from '../../i18n';
-import { ApprovalCard, toolLabel } from './ApprovalCard';
+import { tx } from '../../i18n';
+import { btn, EmptyState, field, Screen, Tabs } from '../ui';
+import { AgentAvatar, agentState } from '../agents/shared';
+import { Decisions } from '../agents/AgentDetail';
+import { Proposals } from '../memory/sections';
+import { ApprovalCard } from './ApprovalCard';
 import { HealthPanel } from './HealthPanel';
-import { InboxList } from './InboxList';
-import { fmtDate, RunCard } from './RunCard';
-import { WatchPanel } from './WatchPanel';
+import { InboxList, needsUser } from './InboxList';
+import { Permissions } from './Permissions';
+import { RunCard } from './RunCard';
 
-type Tab = 'todo' | 'runs' | 'sources' | 'permissions' | 'health';
+type Tab = 'todo' | 'running' | 'history' | 'permissions' | 'health';
 
-const DECISION = txMap({
-  executed: ['acceptée', 'allowed'],
-  approved: ['acceptée', 'allowed'],
-  executing: ['en cours', 'running'],
-  failed: ['acceptée, en échec', 'allowed, failed'],
-  denied: ['refusée', 'denied'],
-  expired: ['sans réponse', 'not answered'],
-});
-const BY = txMap({ desktop: ['sur l’ordinateur', 'on the computer'], paired_device: ['sur un appareil', 'on a device'], telegram: ['sur Telegram', 'on Telegram'] });
-
-interface ActivityViewProps {
+interface Props {
   approvals: ToolApproval[];
   onApprovalResolved: (id: string) => void;
-  /** Changes when a run moves. */
+  agents: Agent[];
+  /** Change when a run moves, when a message arrives or is read, when the memory changes. */
   version: number;
-  /** Changes when a message arrives or is read. */
   inboxVersion: number;
+  memoryVersion: number;
   sourcesVersion: number;
-  projects: Project[];
   onOpenConversation: (id: string) => void;
+  onNewAgent: () => void;
 }
 
-/** What the agent did and what it waits for. */
-export const ActivityView: React.FC<ActivityViewProps> = ({ approvals, onApprovalResolved, version, inboxVersion, sourcesVersion, projects, onOpenConversation }) => {
+export const ActivityView: React.FC<Props> = ({ approvals, onApprovalResolved, agents, version, inboxVersion, memoryVersion, sourcesVersion, onOpenConversation, onNewAgent }) => {
+  const onComputer = getCredentials().kind === 'app';
   const [tab, setTab] = useState<Tab>('todo');
-  const onComputer = Boolean((window as any).electronAPI);
+  const [items, setItems] = useState<InboxItem[] | null>(null);
+  const [memory, setMemory] = useState<MemoryData | null>(null);
+  const [runs, setRuns] = useState<AgentRun[]>([]);
+  const [error, setError] = useState('');
   useSecureSurface(approvals.length > 0);
 
-  const tabs: [Tab, string][] = [
-    ['todo', tx('À traiter', 'To do')],
-    ['runs', tx('Exécutions', 'Runs')],
-    ['sources', tx('Surveillance', 'Watching')],
-    ...(onComputer ? ([['permissions', tx('Autorisations', 'Permissions')]] as [Tab, string][]) : []),
-    ['health', tx('Santé', 'Health')],
-  ];
-
-  return (
-    <div className="flex-1 overflow-y-auto px-5 sm:px-8 py-6" data-testid="activity">
-      <div className="max-w-4xl mx-auto space-y-5">
-        <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">{tx('Activité', 'Activity')}</h1>
-        <div role="tablist" className="flex flex-wrap gap-1 border-b border-[var(--border-subtle)]">
-          {tabs.map(([id, label]) => (
-            <button
-              key={id}
-              role="tab"
-              aria-selected={tab === id}
-              onClick={() => setTab(id)}
-              className={`px-3 py-2 text-sm border-b-2 -mb-px ${
-                tab === id ? 'border-[var(--accent)] text-[var(--text-primary)]' : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              {label}
-              {id === 'todo' && approvals.length > 0 && ` (${approvals.length})`}
-            </button>
-          ))}
-        </div>
-
-        {tab === 'todo' && (
-          <div className="space-y-3">
-            {approvals.map((a) => (
-              <ApprovalCard key={a.id} approval={a} onResolved={onApprovalResolved} />
-            ))}
-            <InboxList version={inboxVersion} onOpenConversation={onOpenConversation} />
-          </div>
-        )}
-        {tab === 'runs' && <Runs version={version} onOpenConversation={onOpenConversation} />}
-        {tab === 'sources' && <WatchPanel projects={projects} version={sourcesVersion} />}
-        {tab === 'health' && <HealthPanel version={version + inboxVersion + sourcesVersion} />}
-        {tab === 'permissions' && <Permissions version={version} />}
-      </div>
-    </div>
-  );
-};
-
-const Runs: React.FC<{ version: number; onOpenConversation: (id: string) => void }> = ({ version, onOpenConversation }) => {
-  const [runs, setRuns] = useState<AgentRun[] | null>(null);
-  const load = useCallback(() => {
-    api
-      .listRuns(100)
-      .then((r) => setRuns(r.runs))
-      .catch(() => setRuns([]));
-  }, []);
-  useEffect(load, [load, version]);
-  if (!runs) return null;
-  if (!runs.length) return <p className="text-sm text-[var(--text-secondary)]">{tx('Aucune exécution pour l’instant.', 'No runs yet.')}</p>;
-  return (
-    <ul className="space-y-2 p-3 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
-      {runs.map((r) => (
-        <RunCard key={r.id} run={r} showTitle onOpenConversation={onOpenConversation} onChanged={load} />
-      ))}
-    </ul>
-  );
-};
-
-const Permissions: React.FC<{ version: number }> = ({ version }) => {
-  const [data, setData] = useState<{ grants: ToolGrant[]; history: ToolApproval[] }>({ grants: [], history: [] });
+  // Requests have their own cards, and suggestions of memories theirs.
+  const keep = useCallback((r: { notifications: InboxItem[] }) => setItems(r.notifications.filter((n) => n.kind !== 'approval' && n.dedupe_key !== 'memory-proposed')), []);
   useEffect(() => {
     api
-      .grants()
-      .then(setData)
+      .inbox()
+      .then(keep)
+      .catch((e) => setError(e.message));
+  }, [keep, inboxVersion]);
+  useEffect(() => {
+    api
+      .memory()
+      .then(setMemory)
       .catch(() => {});
-  }, [version]);
-  const change = async (action: 'revoke' | 'convert' | 'revoke-all', id?: string) => setData(await api.changeGrant(action, id));
-  const scopeName = (g: ToolGrant) =>
-    g.scope === 'global' ? tx('partout', 'everywhere') : `${{ project: tx('projet', 'project'), task: tx('tâche', 'task'), goal: tx('objectif', 'goal') }[g.scope]} « ${g.scopeName} »`;
+  }, [memoryVersion]);
+  const loadRuns = useCallback(() => {
+    api
+      .listRuns(200)
+      .then((r) => setRuns(r.runs))
+      .catch(() => {});
+  }, []);
+  useEffect(loadRuns, [loadRuns, version]);
+
+  const act = async (p: Promise<MemoryData>) => {
+    setError('');
+    try {
+      setMemory(await p);
+      return true;
+    } catch (e: any) {
+      setError(e.message || String(e));
+      return false;
+    }
+  };
+
+  const unread = (items || []).filter((n) => !n.read_at);
+  const todo = unread.filter(needsUser);
+  const news = unread.filter((n) => !needsUser(n));
+  const proposed = memory?.proposed || [];
+  const active = runs.filter((r) => ['queued', 'running', 'waiting_approval'].includes(r.status));
+  const waiting = approvals.length + proposed.length + todo.length;
+
   return (
-    <div className="space-y-6">
-      <section className="space-y-2">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-sm font-medium text-[var(--text-primary)]">{tx('Ce qui est autorisé sans demander', 'Allowed without asking')}</h2>
-          {data.grants.length > 0 && (
-            <button onClick={() => change('revoke-all')} className="text-xs text-[var(--danger)] hover:underline">
-              {tx('Tout retirer', 'Revoke all')}
-            </button>
+    <Screen title={tx('Activité', 'Activity')} testId="activity">
+      {error && (
+        <p role="alert" className="text-sm text-[var(--danger)]">
+          {error}
+        </p>
+      )}
+      <Tabs
+        label={tx('Activité', 'Activity')}
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { id: 'todo', label: tx('À traiter', 'To do'), count: waiting },
+          { id: 'running', label: tx('En cours', 'In progress'), count: active.length },
+          { id: 'history', label: tx('Historique', 'History') },
+          ...(onComputer ? [{ id: 'permissions' as const, label: tx('Autorisations', 'Permissions') }] : []),
+          { id: 'health', label: tx('Santé', 'Health') },
+        ]}
+      />
+
+      {tab === 'todo' && items && (
+        <div className="space-y-6">
+          {approvals.length > 0 && (
+            <section className="space-y-3">
+              {approvals.map((a) => (
+                <ApprovalCard key={a.id} approval={a} onResolved={onApprovalResolved} />
+              ))}
+            </section>
+          )}
+          <Proposals proposed={proposed} act={act} agents={agents} onOpenConversation={onOpenConversation} />
+          {todo.length > 0 && <InboxList items={todo} agents={agents} onChanged={keep} onOpenConversation={onOpenConversation} />}
+          {news.length > 0 && (
+            <section>
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-sm font-medium text-[var(--text-primary)]">{tx('À lire', 'To read')}</h2>
+                <button onClick={async () => keep(await api.markInbox(news.map((n) => n.id), 'read'))} className={btn.ghost}>
+                  {tx('Tout marquer comme lu', 'Mark all as read')}
+                </button>
+              </div>
+              <InboxList items={news} agents={agents} onChanged={keep} onOpenConversation={onOpenConversation} />
+            </section>
+          )}
+          {waiting === 0 && news.length === 0 && (
+            <EmptyState
+              icon={<CheckCircle2 className="w-7 h-7" />}
+              title={tx('Rien ne vous attend', 'Nothing is waiting for you')}
+              action={
+                onComputer &&
+                agents.length === 0 && (
+                  <button onClick={onNewAgent} className={btn.secondary}>
+                    {tx('Créer un agent', 'Create an agent')}
+                  </button>
+                )
+              }
+            >
+              {tx('Les demandes d’accord, les souvenirs proposés et les erreurs arrivent ici.', 'Requests for consent, suggested memories and errors come here.')}
+            </EmptyState>
           )}
         </div>
-        {data.grants.length === 0 && <p className="text-sm text-[var(--text-secondary)]">{tx('Aucune autorisation durable.', 'No lasting permission.')}</p>}
-        <ul className="space-y-2">
-          {data.grants.map((g) => (
-            <li key={g.id} className="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-start gap-3 text-xs">
-              <ShieldCheck className={`w-4 h-4 shrink-0 ${g.legacy ? 'text-[var(--warning)]' : 'text-[var(--success)]'}`} aria-hidden="true" />
-              <div className="min-w-0 flex-1 text-[var(--text-secondary)]">
-                <span className="text-[var(--text-primary)]">{toolLabel(g.tool)}</span> · {g.summary} · {scopeName(g)}
-                <div className="text-[var(--text-muted)] mt-0.5">
-                  {g.legacy
-                    ? tx('Ancienne autorisation : sans limite ni fin.', 'Old permission: no limit and no end.')
-                    : tx(
-                        `Jusqu’au ${fmtDate(g.expiresAt)} · utilisée ${g.usesCount} fois${g.maxUses ? ` sur ${g.maxUses}` : ''}`,
-                        `Until ${fmtDate(g.expiresAt)} · used ${g.usesCount}${g.maxUses ? ` of ${g.maxUses}` : ''} times`
-                      )}
-                </div>
-              </div>
-              {g.legacy && (
-                <button onClick={() => change('convert', g.id)} className="text-[var(--accent)] hover:underline shrink-0">
-                  {tx('Limiter à 30 jours', 'Limit to 30 days')}
-                </button>
-              )}
-              <button onClick={() => change('revoke', g.id)} className="text-[var(--danger)] hover:underline shrink-0">
-                {tx('Retirer', 'Revoke')}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section>
-      <section className="space-y-2">
-        <h2 className="text-sm font-medium text-[var(--text-primary)]">{tx('Décisions passées', 'Past decisions')}</h2>
+      )}
+
+      {tab === 'running' && (
+        <div className="space-y-6">
+          {active.length === 0 ? (
+            <EmptyState title={tx('Aucun travail en cours', 'No work in progress')}>{tx('Les tâches, les relances et les messages reçus apparaissent ici pendant qu’ils sont traités.', 'Tasks, follow-ups and received messages show up here while they are handled.')}</EmptyState>
+          ) : (
+            <ul className="space-y-1.5">
+              {active.map((r) => (
+                <RunCard key={r.id} run={r} agent={agents.find((a) => a.id === r.agent_id)} showTitle onOpenConversation={onOpenConversation} onChanged={loadRuns} />
+              ))}
+            </ul>
+          )}
+          {agents.length > 0 && (
+            <section>
+              <h2 className="text-sm font-medium text-[var(--text-primary)] mb-1">{tx('Vos agents', 'Your agents')}</h2>
+              <ul>
+                {agents.map((a) => (
+                  <li key={a.id} className="py-2 flex items-center gap-3 border-b border-[var(--border-subtle)] last:border-0">
+                    <AgentAvatar agent={a} size={24} />
+                    <button onClick={() => onOpenConversation(a.conversation_id)} className="text-sm text-[var(--text-primary)] hover:underline truncate">
+                      {a.name}
+                    </button>
+                    <span className={`ml-auto text-xs ${agentState(a).tone}`}>{agentState({ ...a, waiting: active.filter((r) => r.agent_id === a.id && r.status === 'waiting_approval').length, running: active.filter((r) => r.agent_id === a.id && r.status === 'running').length }).text}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      )}
+
+      {tab === 'history' && <History runs={runs} items={items || []} agents={agents} version={version} onChanged={keep} onOpenConversation={onOpenConversation} />}
+      {tab === 'permissions' && <Permissions version={version} />}
+      {tab === 'health' && <HealthPanel version={version + inboxVersion + sourcesVersion} />}
+    </Screen>
+  );
+};
+
+type What = 'runs' | 'messages' | 'decisions';
+const PERIODS = { day: 1, week: 7, month: 30, all: 0 } as const;
+/** '' for no limit. */
+const daysAgo = (n: number) => (n ? new Date(Date.now() - n * 86_400_000).toISOString() : '');
+
+const History: React.FC<{
+  runs: AgentRun[];
+  items: InboxItem[];
+  agents: Agent[];
+  version: number;
+  onChanged: (r: { notifications: InboxItem[] }) => void;
+  onOpenConversation: (id: string) => void;
+}> = ({ runs, items, agents, version, onChanged, onOpenConversation }) => {
+  const [what, setWhat] = useState<What>('runs');
+  const [who, setWho] = useState('*');
+  const [state, setState] = useState('*');
+  const [period, setPeriod] = useState<keyof typeof PERIODS>('all');
+  const [query, setQuery] = useState('');
+  const [decisions, setDecisions] = useState<AgentDecision[]>([]);
+  useEffect(() => {
+    if (what !== 'decisions') return;
+    api
+      .decisions(200)
+      .then((r) => setDecisions(r.decisions))
+      .catch(() => {});
+  }, [what, version]);
+
+  const since = daysAgo(PERIODS[period]);
+  const q = query.trim().toLowerCase();
+  const ok = (agent: string | undefined, at: string, ...texts: (string | undefined | null)[]) => (who === '*' || (agent || '') === who) && at >= since && (!q || texts.join(' ').toLowerCase().includes(q));
+  const shownRuns = useMemo(() => runs.filter((r) => r.finished_at && (state === '*' || (state === 'failed' ? ['failed', 'interrupted'].includes(r.status) : r.status === state)) && ok(r.agent_id, r.created_at, r.title, r.output_text, r.error_message)), [runs, who, state, period, q]);
+  const shownItems = items.filter((n) => ok(n.agent_id, n.updated_at, n.title, n.body));
+  const shownDecisions = decisions.filter((d) => ok(d.agent_id, d.at, d.reason, d.trigger));
+  const select = `${field} !w-auto !py-1.5`;
+  const empty = { runs: shownRuns, messages: shownItems, decisions: shownDecisions }[what].length === 0;
+
+  return (
+    <div className="space-y-4" data-testid="history">
+      <div className="flex flex-wrap gap-2">
+        <select value={what} onChange={(e) => setWhat(e.target.value as What)} aria-label={tx('Type', 'Type')} className={select}>
+          <option value="runs">{tx('Travaux', 'Work')}</option>
+          <option value="messages">{tx('Messages', 'Messages')}</option>
+          <option value="decisions">{tx('Décisions des agents', 'Decisions of the agents')}</option>
+        </select>
+        {what === 'runs' && (
+          <select value={state} onChange={(e) => setState(e.target.value)} aria-label={tx('État', 'State')} className={select}>
+            <option value="*">{tx('Tous les états', 'Any state')}</option>
+            <option value="succeeded">{tx('Réussis', 'Succeeded')}</option>
+            <option value="failed">{tx('En échec', 'Failed')}</option>
+            <option value="cancelled">{tx('Annulés', 'Cancelled')}</option>
+          </select>
+        )}
+        {agents.length > 0 && (
+          <select value={who} onChange={(e) => setWho(e.target.value)} aria-label="Agent" className={select}>
+            <option value="*">{tx('Tous les agents', 'All agents')}</option>
+            <option value="">{tx('Sans agent', 'No agent')}</option>
+            {agents.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        )}
+        <select value={period} onChange={(e) => setPeriod(e.target.value as keyof typeof PERIODS)} aria-label={tx('Période', 'Period')} className={select}>
+          <option value="all">{tx('Depuis le début', 'From the start')}</option>
+          <option value="day">{tx('24 dernières heures', 'Last 24 hours')}</option>
+          <option value="week">{tx('7 derniers jours', 'Last 7 days')}</option>
+          <option value="month">{tx('30 derniers jours', 'Last 30 days')}</option>
+        </select>
+        <div className="relative flex-1 min-w-40">
+          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" aria-hidden="true" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tx('Chercher…', 'Search…')} aria-label={tx('Chercher', 'Search')} className={`${field} !pl-8 !py-1.5`} />
+        </div>
+      </div>
+      {empty && <p className="py-6 text-center text-[13px] text-[var(--text-secondary)]">{tx('Rien à montrer avec ces filtres.', 'Nothing to show with these filters.')}</p>}
+      {what === 'runs' && (
         <ul className="space-y-1.5">
-          {data.history.map((a) => (
-            <li key={a.id} className="text-xs text-[var(--text-secondary)]">
-              <span className="text-[var(--text-muted)]">{fmtDate(a.decidedAt || a.createdAt)}</span> · {toolLabel(a.tool)} · {DECISION[a.status || ''] || a.status}{' '}
-              {a.decidedBy && BY[a.decidedBy]}
-              <code className="block truncate text-[var(--text-muted)]">{JSON.stringify(a.args)}</code>
-            </li>
+          {shownRuns.map((r) => (
+            <RunCard key={r.id} run={r} agent={agents.find((a) => a.id === r.agent_id)} showTitle onOpenConversation={onOpenConversation} />
           ))}
         </ul>
-      </section>
+      )}
+      {what === 'messages' && <InboxList items={shownItems} agents={agents} onChanged={onChanged} onOpenConversation={onOpenConversation} />}
+      {what === 'decisions' && !empty && <Decisions decisions={shownDecisions} agents={agents} />}
     </div>
   );
 };

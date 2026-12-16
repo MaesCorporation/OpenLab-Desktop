@@ -1,0 +1,263 @@
+// Messaging applications: linked from the computer, with one owner, the groups they allow, and a journal.
+import React, { useEffect, useState } from 'react';
+import type { Agent, ChannelsData, ChannelStatus } from '../../types';
+import { api } from '../../services/api';
+import { tx, txMap } from '../../i18n';
+import { btn, field } from '../ui';
+import { fmtDate } from '../proactive/RunCard';
+import { Check, Label } from './AgentFields';
+
+interface Setup {
+  /** Where to create the bot, and what to copy from there. */
+  steps: string[];
+  fields: { id: string; label: string; secret?: boolean; placeholder?: string; optional?: boolean }[];
+  /** What the user should know before turning it on. */
+  note: string;
+}
+
+const setups = (): Record<string, Setup> => ({
+  telegram: {
+    steps: [tx('Dans Telegram, écrivez /newbot à @BotFather et choisissez un nom.', 'In Telegram, send /newbot to @BotFather and choose a name.'), tx('Collez ici le jeton qu’il vous donne.', 'Paste here the token it gives you.')],
+    fields: [{ id: 'token', label: tx('Jeton du bot', 'Bot token'), secret: true, placeholder: '123456789:AA…' }],
+    note: tx('OpenLab interroge Telegram : aucun port n’est ouvert sur cet ordinateur. Telegram peut lire les messages qui passent par lui.', 'OpenLab asks Telegram for news: no port is opened on this computer. Telegram can read the messages that go through it.'),
+  },
+  discord: {
+    steps: [
+      tx('Sur discord.com/developers/applications, créez une application, puis ouvrez Bot.', 'On discord.com/developers/applications, create an application, then open Bot.'),
+      tx('Invitez-la sur un serveur à vous avec Installation : portée « bot », droits « Envoyer des messages » et « Joindre des fichiers ».', 'Invite it to a server of yours with Installation: “bot” scope, “Send Messages” and “Attach Files” permissions.'),
+      tx('Copiez le jeton du bot ici. Aucune « intention privilégiée » n’est nécessaire.', 'Copy the bot token here. No “privileged intent” is needed.'),
+    ],
+    fields: [{ id: 'token', label: tx('Jeton du bot', 'Bot token'), secret: true }],
+    note: tx('OpenLab se connecte à Discord : aucun port n’est ouvert. Les commandes commencent par « ! », par exemple !agents. Discord peut lire les messages qui passent par lui.', 'OpenLab connects to Discord: no port is opened. Commands start with “!”, for example !agents. Discord can read the messages that go through it.'),
+  },
+  slack: {
+    steps: [
+      tx('Sur api.slack.com/apps, créez une application, puis activez Socket Mode et créez un jeton d’application avec connections:write.', 'On api.slack.com/apps, create an app, then turn on Socket Mode and create an app-level token with connections:write.'),
+      tx('Droits du bot : chat:write, im:history, app_mentions:read, files:read, files:write, users:read.', 'Bot scopes: chat:write, im:history, app_mentions:read, files:read, files:write, users:read.'),
+      tx('Événements du bot : message.im et app_mention. Activez l’onglet Messages dans App Home, puis installez l’application.', 'Bot events: message.im and app_mention. Turn on the Messages tab in App Home, then install the app.'),
+    ],
+    fields: [
+      { id: 'botToken', label: tx('Jeton du bot', 'Bot token'), secret: true, placeholder: 'xoxb-…' },
+      { id: 'appToken', label: tx('Jeton d’application', 'App-level token'), secret: true, placeholder: 'xapp-…' },
+    ],
+    note: tx('OpenLab se connecte à Slack : aucun port n’est ouvert. Les commandes commencent par « ! ». Slack et les administrateurs de votre espace peuvent lire les messages.', 'OpenLab connects to Slack: no port is opened. Commands start with “!”. Slack and the administrators of your workspace can read the messages.'),
+  },
+  whatsapp: {
+    steps: [
+      tx('Il faut un compte WhatsApp Business et un numéro dédié, différent du vôtre, créés sur developers.facebook.com.', 'You need a WhatsApp Business account and a dedicated number, different from yours, created on developers.facebook.com.'),
+      tx('Copiez ici le jeton d’accès permanent, la clé secrète de l’application et l’identifiant du numéro.', 'Copy here the permanent access token, the app secret and the phone number ID.'),
+      tx('Meta doit pouvoir joindre OpenLab : il faut un relais ou un tunnel HTTPS vers cet ordinateur. L’adresse à donner s’affiche ensuite.', 'Meta must be able to reach OpenLab: a relay or an HTTPS tunnel to this computer is needed. The address to give shows up next.'),
+    ],
+    fields: [
+      { id: 'token', label: tx('Jeton d’accès', 'Access token'), secret: true, placeholder: 'EAA…' },
+      { id: 'appSecret', label: tx('Clé secrète de l’application', 'App secret'), secret: true },
+      { id: 'phoneId', label: tx('Identifiant du numéro', 'Phone number ID') },
+      { id: 'template', label: tx('Modèle de message approuvé, pour écrire après 24 h (facultatif)', 'Approved template, to write after 24 h (optional)'), optional: true },
+    ],
+    note: tx(
+      'Attention : depuis janvier 2026, les conditions de WhatsApp Business n’autorisent les assistants d’IA généralistes que dans certains pays, et Meta facture les messages au-delà de 1 000 par mois. Vérifiez que votre usage est permis. Telegram est plus simple et gratuit.',
+      'Beware: since January 2026, the WhatsApp Business terms only allow general-purpose AI assistants in some countries, and Meta charges for messages beyond 1,000 a month. Check that your use is allowed. Telegram is simpler and free.'
+    ),
+  },
+});
+
+const EVENT = txMap({
+  linked: ['appareil relié', 'device linked'],
+  message: ['message reçu', 'message received'],
+  command: ['commande', 'command'],
+  approval: ['bouton', 'button'],
+  answer: ['réponse envoyée', 'answer sent'],
+  failed: ['envoi refusé', 'sending refused'],
+  group_refused: ['groupe pas encore autorisé', 'group not allowed yet'],
+});
+
+export const ChannelsPanel: React.FC<{ agents: Agent[] }> = ({ agents }) => {
+  const [data, setData] = useState<ChannelsData | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const load = () => {
+      api
+        .channels()
+        .then(setData)
+        .catch((e) => setError(e.message));
+    };
+    load();
+    window.addEventListener('openlab:channels', load);
+    return () => window.removeEventListener('openlab:channels', load);
+  }, []);
+  const act = async (p: Promise<ChannelsData>) => {
+    setError('');
+    try {
+      setData(await p);
+      return true;
+    } catch (e: any) {
+      setError(e.message || String(e));
+      return false;
+    }
+  };
+  if (!data) return error ? <p className="text-sm text-[var(--danger)]">{error}</p> : null;
+  const groups = data.sessions.filter((s) => s.kind === 'group');
+  const label = (id: string) => data.channels.find((c) => c.id === id)?.label || id;
+
+  return (
+    <div className="space-y-7" data-testid="channels">
+      {error && (
+        <p role="alert" className="text-sm text-[var(--danger)]">
+          {error}
+        </p>
+      )}
+      {data.channels.map((c) => (
+        <Channel key={c.id} channel={c} act={act} />
+      ))}
+
+      <section className="space-y-1">
+        <h2 className="text-sm font-medium text-[var(--text-primary)]">{tx('Groupes', 'Groups')}</h2>
+        <p className="text-[13px] text-[var(--text-secondary)]">
+          {tx('Un agent ne répond dans un groupe que si vous l’avez autorisé ici et si on le mentionne. Il n’y a accès ni à votre mémoire, ni à vos fichiers, ni à vos projets.', 'An agent only answers in a group you allowed here, when it is mentioned. There it has no access to your memory, files or projects.')}
+        </p>
+        {groups.length === 0 && <p className="text-[13px] text-[var(--text-secondary)]">{tx('Pour en ajouter un : invitez le bot dans le groupe, puis mentionnez-le. Le groupe apparaîtra ici.', 'To add one: invite the bot to the group, then mention it. The group will show up here.')}</p>}
+        <ul>
+          {groups.map((s) => (
+            <li key={s.id} data-testid="channel-group" className="py-2.5 flex flex-wrap items-center gap-3 border-b border-[var(--border-subtle)] last:border-0 text-[13px]">
+              <span className="min-w-0 flex-1 basis-40 text-[var(--text-primary)]">
+                {s.title || tx('Groupe sans nom', 'Unnamed group')} <span className="text-[var(--text-secondary)]">· {label(s.channel)}</span>
+              </span>
+              {s.allowed && (
+                <>
+                  <select value={s.agent_id} onChange={(e) => act(api.changeSession({ id: s.id, agent_id: e.target.value }))} aria-label={tx('Agent qui répond', 'Agent that answers')} className={`${field} !w-auto !py-1`}>
+                    <option value="">{tx('Agent principal', 'Main agent')}</option>
+                    {agents.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select value={s.members} onChange={(e) => act(api.changeSession({ id: s.id, members: e.target.value as 'owner' | 'all' }))} aria-label={tx('Qui peut lui parler', 'Who can talk to it')} className={`${field} !w-auto !py-1`}>
+                    <option value="owner">{tx('Moi seulement', 'Only me')}</option>
+                    <option value="all">{tx('Tout le groupe', 'The whole group')}</option>
+                  </select>
+                </>
+              )}
+              <button onClick={() => act(api.changeSession({ id: s.id, allowed: !s.allowed }))} className={s.allowed ? btn.danger : btn.primary}>
+                {s.allowed ? tx('Retirer', 'Remove') : tx('Autoriser', 'Allow')}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="space-y-1">
+        <h2 className="text-sm font-medium text-[var(--text-primary)]">{tx('Journal', 'Journal')}</h2>
+        <p className="text-[13px] text-[var(--text-secondary)]">
+          {tx('Ce qui s’est passé, sans le contenu des messages.', 'What happened, without the content of the messages.')}
+          {data.waiting > 0 && ` ${tx(`${data.waiting} message(s) partiront quand le canal répondra.`, `${data.waiting} message(s) will go when the channel answers.`)}`}
+        </p>
+        <ul className="max-h-60 overflow-y-auto text-xs text-[var(--text-secondary)]">
+          {data.log.map((l, i) => (
+            <li key={i} className="py-1">
+              {fmtDate(l.at)} · {label(l.channel)} · <span className="text-[var(--text-primary)]">{EVENT[l.event] || l.event}</span>
+              {l.detail && ` · ${l.detail}`}
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+};
+
+const Channel: React.FC<{ channel: ChannelStatus; act: (p: Promise<ChannelsData>) => Promise<boolean> }> = ({ channel: c, act }) => {
+  const setup = setups()[c.id];
+  const [open, setOpen] = useState(false);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const run = async (p: Promise<ChannelsData>) => {
+    setBusy(true);
+    const ok = await act(p);
+    setBusy(false);
+    return ok;
+  };
+  const state = !c.configured ? tx('pas configuré', 'not set up') : !c.enabled ? tx('arrêté', 'off') : c.error ? c.error : c.linked ? tx(`relié à ${c.ownerName || tx('vous', 'you')}`, `linked to ${c.ownerName || 'you'}`) : tx('en attente de votre premier message', 'waiting for your first message');
+  return (
+    <section data-testid={`channel-${c.id}`} className="pb-5 border-b border-[var(--border-subtle)] space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-sm font-medium text-[var(--text-primary)]">
+            {c.label} {c.botName && <span className="font-normal text-[var(--text-secondary)]">@{c.botName}</span>}
+          </h2>
+          <p className={`text-xs ${c.error && c.enabled ? 'text-[var(--danger)]' : 'text-[var(--text-secondary)]'}`}>{state}</p>
+        </div>
+        {!c.configured && (
+          <button onClick={() => setOpen(!open)} aria-expanded={open} className={btn.secondary}>
+            {tx('Configurer', 'Set up')}
+          </button>
+        )}
+        {c.configured && (
+          <button onClick={() => run(api.changeChannel(c.id, 'code'))} disabled={busy} className={btn.secondary}>
+            {c.linked ? tx('Relier un autre compte', 'Link another account') : tx('Nouveau code', 'New code')}
+          </button>
+        )}
+      </div>
+
+      {open && !c.configured && (
+        <form
+          className="space-y-3"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (await run(api.changeChannel(c.id, 'setup', values))) {
+              setValues({});
+              setOpen(false);
+            }
+          }}
+        >
+          <ol className="list-decimal pl-5 text-[13px] text-[var(--text-secondary)] space-y-1">
+            {setup?.steps.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ol>
+          {setup?.fields.map((f) => (
+            <Label key={f.id} label={f.label}>
+              <input type={f.secret ? 'password' : 'text'} autoComplete="off" value={values[f.id] || ''} onChange={(e) => setValues({ ...values, [f.id]: e.target.value })} placeholder={f.placeholder} className={`${field} font-mono-code`} />
+            </Label>
+          ))}
+          <p className="text-xs text-[var(--text-secondary)]">{setup?.note}</p>
+          <button type="submit" disabled={busy || setup?.fields.some((f) => !f.optional && !values[f.id]?.trim())} className={btn.primary}>
+            {tx('Enregistrer', 'Save')}
+          </button>
+        </form>
+      )}
+
+      {c.code && (
+        <div className="p-3 rounded-[var(--radius-panel)] bg-[var(--bg-surface)] text-[13px] text-[var(--text-primary)] space-y-1" data-testid="channel-code">
+          <p>
+            {tx('Envoyez ce code au bot, en message privé, dans les dix minutes :', 'Send this code to the bot, in a private message, within ten minutes:')} <strong className="font-mono-code tracking-wider select-all">{c.code.value}</strong>
+          </p>
+          {c.link && (
+            <p>
+              {tx('Ou ouvrez ce lien sur le téléphone :', 'Or open this link on the phone:')}{' '}
+              <a href={c.link.url} target="_blank" rel="noreferrer" className="underline break-all">
+                {c.link.url}
+              </a>
+            </p>
+          )}
+        </div>
+      )}
+      {c.webhook && (
+        <p className="text-xs text-[var(--text-secondary)]">
+          {tx('Adresse à donner à Meta, après celle de votre relais :', 'Address to give Meta, after the one of your relay:')} <code>{c.webhook.path}</code> · {tx('jeton de vérification', 'verify token')} <code className="select-all">{c.webhook.verifyToken}</code>
+        </p>
+      )}
+
+      {c.configured && (
+        <div className="space-y-2">
+          <Check checked={c.enabled} onChange={(enabled) => run(api.changeChannel(c.id, '', { enabled }))} label={tx(`Utiliser ${c.label}`, `Use ${c.label}`)} />
+          <Check checked={c.approve} onChange={(approve) => run(api.changeChannel(c.id, '', { approve }))} label={tx('Pouvoir autoriser une action depuis là', 'Allow actions from there')} help={tx('En privé seulement, une action à la fois. Une autorisation durable se donne sur l’ordinateur.', 'In private only, one action at a time. A lasting permission is given on the computer.')} />
+          <Check checked={c.details} onChange={(details) => run(api.changeChannel(c.id, '', { details }))} label={tx('Joindre un extrait des résultats', 'Add an extract of the results')} help={tx('Sinon, seul le titre est envoyé.', 'Otherwise only the title is sent.')} />
+          {c.ignored > 0 && <p className="text-xs text-[var(--text-secondary)]">{tx(`${c.ignored} message(s) d’inconnus ignoré(s) depuis le démarrage.`, `${c.ignored} message(s) from strangers ignored since startup.`)}</p>}
+          <button onClick={() => window.confirm(tx(`Supprimer ${c.label} d’OpenLab ? La clé et les groupes autorisés sont effacés.`, `Remove ${c.label} from OpenLab? Its key and allowed groups are erased.`)) && run(api.changeChannel(c.id, 'forget'))} className={btn.danger}>
+            {tx('Supprimer', 'Remove')}
+          </button>
+        </div>
+      )}
+    </section>
+  );
+};
