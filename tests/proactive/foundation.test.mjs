@@ -47,10 +47,12 @@ describe('context of a scheduled task', () => {
     await run(api, tasks[0].id);
     expect(model.seen[0].model).toBe('project-model');
     for (const part of ['PROJECT-RULE', '42000', 'SKILL-RULE', 'Exécution sans utilisateur']) expect(systemOf(model.seen[0])).toContain(part);
-    expect(systemOf(model.seen[0])).not.toContain('Exécutions précédentes');
+    expect(systemOf(model.seen[0])).not.toContain('PRÉCÉDENTES');
 
     await run(api, tasks[0].id);
     expect(systemOf(model.seen[1])).toContain('result 1');
+    // What is current comes after what is old.
+    expect(systemOf(model.seen[1]).indexOf('result 1')).toBeLessThan(systemOf(model.seen[1]).indexOf('42000'));
     expect(srv.db.getSchemaVersion()).toBeGreaterThanOrEqual(8);
   });
 

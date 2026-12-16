@@ -1,6 +1,6 @@
 # Agent proactif : suivi
 
-Conception : [proactive-agent.md](proactive-agent.md).
+Conception : [proactive-agent.md](proactive-agent.md). Essais réels : [validation-reelle.md](validation-reelle.md).
 
 | Phase | État |
 |---|---|
