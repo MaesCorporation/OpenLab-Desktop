@@ -1,11 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Clock, Pause, Plus, Play, Trash2, Pencil, History, Loader2, CheckCircle2, XCircle } from 'lucide-react';
-import type { AIModel, AppSettings, Project, ScheduledTask, Skill } from '../types';
+import type { AgentRun, AIModel, AppSettings, Project, ScheduledTask, Skill } from '../types';
 import { api } from '../services/api';
-import { useAppStore } from '../store/appStore';
-import { formatMoney } from '../lib/format';
+import { fmtDate, RunCard } from './proactive/RunCard';
 
-import { tx, txMap } from '../i18n';
+import { tx } from '../i18n';
 interface TasksViewProps {
   tasks: ScheduledTask[];
   projects: Project[];
@@ -36,17 +35,13 @@ const zones: string[] = (() => {
   }
 })();
 
-const TRIGGER = txMap({ manual: ['manuel', 'manual'], schedule: ['planifié', 'scheduled'], 'catch-up': ['rattrapage', 'catch-up'] });
-const fmtDate = (iso?: string | null) => (iso ? new Date(iso).toLocaleString(tx('fr-FR', 'en-US'), { dateStyle: 'medium', timeStyle: 'short' }) : '—');
-
 export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, skills, proactivity, locks, onRefresh, onOpenConversation }) => {
-  const display = useAppStore((s) => s.usageDisplay);
   const [editing, setEditing] = useState<Draft | null>(null);
   const [preview, setPreview] = useState<{ ok: boolean; cron: string; label: string; nextRuns?: string[]; error?: string } | null>(null);
   const [error, setError] = useState('');
   const [runningId, setRunningId] = useState<string | null>(null);
   const [historyFor, setHistoryFor] = useState<string | null>(null);
-  const [runs, setRuns] = useState<any[]>([]);
+  const [runs, setRuns] = useState<AgentRun[]>([]);
 
   // Live preview of the schedule (natural language or cron).
   useEffect(() => {
@@ -121,6 +116,11 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
           </button>
         </div>
 
+        {error && !editing && (
+          <p role="alert" className="text-sm text-[var(--danger)]">
+            {error}
+          </p>
+        )}
         {paused && (
           <p role="status" className="px-4 py-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-sm text-[var(--warning)]">
             {tx('En pause : aucune tâche planifiée ne démarre.', 'Paused: no scheduled task starts.')}
@@ -198,6 +198,27 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
                   <option value="Auto">{tx('Lire, et agir avec votre accord', 'Read, and act with your consent')}</option>
                   <option value="Plan">{tx('Lire seulement', 'Read only')}</option>
                 </select>
+              </label>
+              <label className="space-y-1 text-xs text-[var(--text-muted)]">
+                {tx('Durée maximale', 'Time limit')}
+                <select value={editing.timeout_ms || 600_000} onChange={(e) => setEditing({ ...editing, timeout_ms: Number(e.target.value) })} className={field}>
+                  {[2, 10, 30, 60].map((m) => (
+                    <option key={m} value={m * 60_000}>
+                      {m} min
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1 text-xs text-[var(--text-muted)]">
+                {tx('Coût maximal par exécution (USD, 0 : aucun)', 'Cost limit per run (USD, 0: none)')}
+                <input
+                  type="number"
+                  min="0"
+                  step="0.05"
+                  value={editing.max_cost_usd || 0}
+                  onChange={(e) => setEditing({ ...editing, max_cost_usd: Number(e.target.value) })}
+                  className={field}
+                />
               </label>
               <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer self-end pb-2">
                 <input
@@ -277,16 +298,18 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
                         setRunningId(t.id);
                         try {
                           const res = await api.runTaskNow(t.id);
+                          setError(res.error || '');
                           onRefresh(res.tasks);
+                          setHistoryFor(t.id);
                         } finally {
                           setRunningId(null);
                         }
                       }}
-                      disabled={runningId === t.id}
+                      disabled={runningId === t.id || t.last_status === 'running'}
                       aria-label={tx(`Exécuter ${t.name} maintenant`, `Run ${t.name} now`)}
                       className="p-2 rounded-lg hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]"
                     >
-                      {runningId === t.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
+                      {runningId === t.id || t.last_status === 'running' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
                     </button>
                     <button
                       onClick={() => setHistoryFor(historyFor === t.id ? null : t.id)}
@@ -320,20 +343,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
                   <ul className="mt-2 space-y-1.5 border-t border-[var(--border-subtle)] pt-2">
                     {runs.length === 0 && <li className="text-[11px] text-[var(--text-muted)]">{tx('Aucune exécution pour l’instant.', 'No runs yet.')}</li>}
                     {runs.map((r) => (
-                      <li key={r.id} className="p-2 rounded-lg bg-[var(--bg-main)] text-[11px]">
-                        <div className="flex flex-wrap items-center gap-2 text-[var(--text-muted)]">
-                          <span className={r.status === 'success' ? 'text-[var(--success)]' : r.status === 'error' ? 'text-[var(--danger)]' : ''}>{r.status}</span>
-                          <span>{fmtDate(r.started_at)}</span>
-                          <span>{TRIGGER[r.trigger as string] || r.trigger}</span>
-                          {r.cost_usd !== null && <span>{formatMoney(r.cost_usd, display)}</span>}
-                          {r.conversation_id && onOpenConversation && (
-                            <button onClick={() => onOpenConversation(r.conversation_id)} className="text-[var(--accent)] hover:underline">
-                              {tx('ouvrir la conversation', 'open the conversation')}
-                            </button>
-                          )}
-                        </div>
-                        <p className="text-[var(--text-secondary)] whitespace-pre-wrap line-clamp-4 mt-1">{r.output}</p>
-                      </li>
+                      <RunCard key={r.id} run={r} onOpenConversation={onOpenConversation} />
                     ))}
                   </ul>
                 )}

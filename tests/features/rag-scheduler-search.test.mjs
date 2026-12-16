@@ -161,28 +161,10 @@ describe('scheduler', () => {
     expect(previewSchedule('pas du cron').ok).toBe(false);
   });
 
-  it('records run history, catches up a missed run once, and refuses invalid cron', async () => {
+  it('refuses an invalid cron expression', () => {
     const db = new LocalDB(tempDir());
-    const runs = [];
-    const sched = new CronScheduler(db, async (task) => {
-      runs.push(task.id);
-      return { text: 'rapport prêt', conversationId: 'c1', costUsd: 0.01 };
-    });
+    const sched = new CronScheduler(db, null);
     expect(() => sched.saveTask({ name: 'x', prompt: 'y', cron_expr: 'n importe quoi' })).toThrow(/invalide/);
-    const t = sched.saveTask({ name: 'Veille', prompt: 'fais la veille', cron_expr: '0 * * * *', timezone: 'Europe/Paris', catch_up: true });
-    expect(t).toMatchObject({ timezone: 'Europe/Paris', catch_up: true });
-    expect(t.next_run_at).toBeTruthy();
-
-    // Pretend OpenLab was closed for 3 hours: exactly one catch-up run.
-    db.db.prepare('UPDATE scheduled_tasks SET last_run_at = ? WHERE id = ?').run(new Date(Date.now() - 3 * 3600_000).toISOString(), t.id);
-    await sched.catchUp();
-    expect(runs).toEqual([t.id]);
-    await sched.catchUp();
-    expect(runs).toEqual([t.id]);
-
-    const history = sched.listRuns(t.id);
-    expect(history[0]).toMatchObject({ status: 'success', trigger: 'catch-up', output: 'rapport prêt', conversation_id: 'c1', cost_usd: 0.01 });
-    sched.stop();
     db.close();
   });
 });

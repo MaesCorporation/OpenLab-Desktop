@@ -111,23 +111,29 @@ export function previewSchedule(expr, timezone = systemTimezone(), count = 5) {
   }
 }
 
+const clamp = (v, min, max, fallback) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.min(max, Math.max(min, Math.round(Number(v)))) : fallback);
+
+/** A run this late is not "on time" any more: the computer was asleep, or OpenLab closed. */
+const ON_TIME_MS = 2 * 60_000;
+
+/**
+ * Decides when a task is due. It never runs anything: it adds runs to the durable queue
+ * (server/proactive/queue.mjs), one per scheduled time, even if two triggers notice it.
+ */
 export class CronScheduler {
   /**
    * @param {object} db
-   * @param {(task:object, ctx:{previous:{at:string,text:string}[]}) => Promise<{text:string, conversationId:string, costUsd:number|null}>} onExecuteTask
-   * @param {{ onRunFinished?: (task:object, run:object) => void }} [opts]
+   * @param {import('../proactive/queue.mjs').RunQueue} queue
    */
-  constructor(db, onExecuteTask, opts = {}) {
+  constructor(db, queue) {
     this.db = db;
-    this.onExecuteTask = onExecuteTask;
-    this.onRunFinished = opts.onRunFinished || (() => {});
+    this.queue = queue;
     this.jobs = new Map();
-    this.running = new Set();
   }
 
   start() {
+    this.reconcile();
     for (const t of this.listTasks()) this._schedule(t);
-    this.catchUp().catch(() => {});
   }
 
   stop() {
@@ -135,31 +141,49 @@ export class CronScheduler {
     this.jobs.clear();
   }
 
+  _cron(task, opts, fn) {
+    return new Cron(task.cron_expr, { timezone: task.timezone || systemTimezone(), ...opts }, ...(fn ? [fn] : []));
+  }
+
+  _setNext(task, now) {
+    let next = null;
+    if (task.enabled) {
+      const job = this._cron(task, { paused: true });
+      next = job.nextRun(now)?.toISOString() || null;
+      job.stop();
+    }
+    this.db.db.prepare('UPDATE scheduled_tasks SET next_run_at = ? WHERE id = ?').run(next, task.id);
+  }
+
   _schedule(task) {
     this.jobs.get(task.id)?.stop();
     this.jobs.delete(task.id);
-    if (!task.enabled) return;
     try {
-      const job = new Cron(task.cron_expr, { timezone: task.timezone || systemTimezone(), protect: true }, () => {
-        this.runTaskNow(task.id, 'schedule').catch(() => {});
-      });
-      this.jobs.set(task.id, job);
-      this.db.db.prepare('UPDATE scheduled_tasks SET next_run_at = ? WHERE id = ?').run(job.nextRun()?.toISOString() || null, task.id);
+      this._setNext(task, new Date());
+      if (task.enabled) this.jobs.set(task.id, this._cron(task, {}, () => this.reconcile(new Date(), task.id)));
     } catch {
       this.db.db.prepare("UPDATE scheduled_tasks SET last_status = 'error', last_output = 'Expression cron invalide' WHERE id = ?").run(task.id);
     }
   }
 
-  /** Runs, once, tasks with catch-up enabled whose scheduled time passed while the app was closed. */
-  async catchUp(now = new Date()) {
-    for (const t of this.listTasks()) {
-      if (!t.enabled || !t.catch_up) continue;
-      const since = t.last_run_at ? new Date(t.last_run_at) : new Date(t.created_at);
+  /**
+   * Queues what is due: at a scheduled time, at startup, and when the computer wakes up.
+   * However many times were missed, at most one run follows, and only if the task catches up.
+   */
+  reconcile(now = new Date(), onlyId = null) {
+    for (const task of this.listTasks()) {
+      if (!task.enabled || (onlyId && task.id !== onlyId)) continue;
+      // The timer can fire a few milliseconds early.
+      const edge = new Date(now.getTime() + 1000);
       try {
-        const job = new Cron(t.cron_expr, { timezone: t.timezone || systemTimezone(), paused: true });
-        const due = job.nextRun(since);
+        const job = this._cron(task, { paused: true });
+        const due = task.next_run_at ? new Date(task.next_run_at) : job.nextRun(new Date(task.last_run_at || task.created_at));
+        const last = due && due <= edge ? job.previousRuns(1, edge)[0] || due : null;
         job.stop();
-        if (due && due < now) await this.runTaskNow(t.id, 'catch-up');
+        if (!last) continue;
+        this._setNext(task, edge);
+        const late = now - last > ON_TIME_MS;
+        if (!late || task.catch_up) this.fire(task, late ? 'catch-up' : 'schedule', last);
       } catch {
         // invalid cron: reported by _schedule
       }
@@ -174,14 +198,15 @@ export class CronScheduler {
   }
 
   listRuns(taskId, limit = 30) {
-    return this.db.db.prepare('SELECT * FROM task_runs WHERE task_id = ? ORDER BY started_at DESC LIMIT ?').all(taskId, limit);
+    return this.queue.list({ sourceId: taskId, limit });
   }
 
   /** Results of the last successful runs, newest first: what the next run can compare with. */
   previousResults(taskId, limit = 3) {
-    return this.db.db
-      .prepare("SELECT started_at AS at, output AS text FROM task_runs WHERE task_id = ? AND status = 'success' AND output != '' ORDER BY started_at DESC LIMIT ?")
-      .all(taskId, limit);
+    return this.queue
+      .list({ sourceId: taskId, status: ['succeeded'], limit })
+      .filter((r) => r.output_text)
+      .map((r) => ({ at: r.finished_at, text: r.output_text }));
   }
 
   saveTask(task) {
@@ -202,6 +227,9 @@ export class CronScheduler {
       catch_up: task.catch_up ? 1 : 0,
       skill_ids_json: JSON.stringify((task.skill_ids || []).filter((s) => typeof s === 'string')),
       execution_mode: ['Auto', 'Demander', 'Plan'].includes(task.execution_mode) ? task.execution_mode : 'Auto',
+      timeout_ms: clamp(task.timeout_ms, 30_000, 2 * 3600_000, 600_000),
+      max_attempts: clamp(task.max_attempts, 1, 10, 3),
+      max_cost_usd: Math.max(0, Number(task.max_cost_usd) || 0),
       updated_at: now,
     };
     // An update, not a replacement: replacing the row would delete the history attached to it.
@@ -220,42 +248,47 @@ export class CronScheduler {
   deleteTask(id) {
     this.jobs.get(id)?.stop();
     this.jobs.delete(id);
+    this.queue.deleteFor(id);
     this.db.db.prepare('DELETE FROM scheduled_tasks WHERE id = ?').run(id);
   }
 
-  async runTaskNow(id, trigger = 'manual') {
+  /** @returns {{ok:true, run:object}|{ok:false, error:string}} */
+  runTaskNow(id) {
     const task = this.listTasks().find((t) => t.id === id);
     if (!task) throw Object.assign(new Error(tr('Tâche introuvable', 'Task not found')), { status: 404 });
-    if (this.running.has(id)) return { ok: false, error: tr('Cette tâche est déjà en cours.', 'This task is already running.') };
+    if (proactivity(this.db).paused) return { ok: false, error: tr('OpenLab est en pause : aucune tâche ne démarre.', 'OpenLab is paused: no task starts.') };
+    const run = this.fire(task, 'manual');
+    return run ? { ok: true, run } : { ok: false, error: tr('Cette tâche est déjà en cours.', 'This task is already running.') };
+  }
+
+  /** Adds one run to the queue, unless the task has one that is not finished. */
+  fire(task, trigger, scheduledFor = null) {
     const { paused, tasksPaused } = proactivity(this.db);
-    if (paused || (tasksPaused && trigger !== 'manual')) return { ok: false, error: tr('OpenLab est en pause : aucune tâche ne démarre.', 'OpenLab is paused: no task starts.') };
-    this.running.add(id);
-    const runId = crypto.randomUUID();
-    const started = new Date().toISOString();
-    this.db.db.prepare("UPDATE scheduled_tasks SET last_status = 'running', last_run_at = ? WHERE id = ?").run(started, id);
-    this.db.db
-      .prepare("INSERT INTO task_runs (id, task_id, trigger, status, started_at) VALUES (?, ?, ?, 'running', ?)")
-      .run(runId, id, trigger, started);
-    let run;
-    try {
-      const out = await this.onExecuteTask(task, { previous: this.previousResults(id) });
-      const text = String(out?.text ?? out ?? '');
-      this.db.db
-        .prepare("UPDATE task_runs SET status = 'success', finished_at = ?, output = ?, conversation_id = ?, cost_usd = ? WHERE id = ?")
-        .run(new Date().toISOString(), text.slice(0, 20000), out?.conversationId || '', out?.costUsd ?? null, runId);
-      this.db.db.prepare("UPDATE scheduled_tasks SET last_status = 'success', last_output = ? WHERE id = ?").run(text.slice(0, 10000), id);
-      run = { ok: true, output: text };
-    } catch (err) {
-      const msg = err?.message || String(err);
-      this.db.db.prepare("UPDATE task_runs SET status = 'error', finished_at = ?, output = ? WHERE id = ?").run(new Date().toISOString(), msg, runId);
-      this.db.db.prepare("UPDATE scheduled_tasks SET last_status = 'error', last_output = ? WHERE id = ?").run(msg, id);
-      run = { ok: false, error: msg };
-    } finally {
-      this.running.delete(id);
-      const job = this.jobs.get(id);
-      if (job) this.db.db.prepare('UPDATE scheduled_tasks SET next_run_at = ? WHERE id = ?').run(job.nextRun()?.toISOString() || null, id);
-    }
-    this.onRunFinished(task, { id: runId, trigger, ...run });
+    if (paused || (tasksPaused && trigger !== 'manual')) return null;
+    if (this.queue.activeFor(task.id)) return null;
+    const run = this.queue.enqueue({
+      kind: 'scheduled_task',
+      sourceId: task.id,
+      title: task.name,
+      trigger,
+      scheduledFor: scheduledFor?.toISOString() || null,
+      dedupeKey: scheduledFor ? `task:${task.id}:${scheduledFor.toISOString()}` : null,
+      projectId: task.project_id,
+      model: task.model,
+      timeoutMs: task.timeout_ms,
+      maxAttempts: task.max_attempts,
+      priority: trigger === 'manual' ? 1 : 0,
+      input: { prompt: task.prompt, skillIds: task.skill_ids, executionMode: task.execution_mode, maxCostUsd: task.max_cost_usd },
+    });
+    if (run) this.db.db.prepare("UPDATE scheduled_tasks SET last_run_at = ?, last_status = 'running' WHERE id = ?").run(run.created_at, task.id);
     return run;
+  }
+
+  /** The task list shows how its last run ended. */
+  onRunFinished(run) {
+    const status = run.status === 'succeeded' ? 'success' : 'error';
+    this.db.db
+      .prepare('UPDATE scheduled_tasks SET last_status = ?, last_output = ? WHERE id = ?')
+      .run(status, (run.status === 'succeeded' ? run.output_text : run.error_message).slice(0, 10000), run.source_id);
   }
 }

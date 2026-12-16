@@ -1,5 +1,5 @@
 import { tx } from '../i18n';
-import type { AppSettings, LocalModelsState } from '../types';
+import type { AgentRun, AgentRunStep, AppSettings, LocalModelsState } from '../types';
 // REST + WebSocket client. The UI is always served from the backend's own origin
 // (packaged app, remote web UI) or through the Vite dev proxy, so every call is
 // same-origin and relative.
@@ -319,7 +319,7 @@ export const api = {
 
   saveTask: (task: any) => request<{ tasks: any[] }>('/api/tasks', { method: 'POST', body: JSON.stringify(task) }),
   deleteTask: (id: string) => request<{ tasks: any[] }>(`/api/tasks/${id}`, { method: 'DELETE' }),
-  runTaskNow: (id: string) => request<{ ok: boolean; tasks: any[] }>(`/api/tasks/${id}/run`, { method: 'POST' }),
+  runTaskNow: (id: string) => request<{ ok: boolean; error?: string; tasks: any[] }>(`/api/tasks/${id}/run`, { method: 'POST' }),
   setPaused: (patch: { paused?: boolean; tasksPaused?: boolean }) =>
     request<{ proactivity: AppSettings['proactivity'] }>('/api/proactive/pause', { method: 'POST', body: JSON.stringify(patch) }),
   previewSchedule: (schedule: string, timezone?: string) =>
@@ -327,7 +327,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ schedule, timezone }),
     }),
-  listTaskRuns: (id: string) => request<{ runs: any[] }>(`/api/tasks/${id}/runs`),
+  listTaskRuns: (id: string) => request<{ runs: AgentRun[] }>(`/api/tasks/${id}/runs`),
+  listRuns: (limit = 50) => request<{ runs: AgentRun[]; counts: Record<string, number> }>(`/api/proactive/runs?limit=${limit}`),
+  getRun: (id: string) => request<{ run: AgentRun; steps: AgentRunStep[] }>(`/api/proactive/runs/${id}`),
+  cancelRun: (id: string) => request<{ ok: boolean }>(`/api/proactive/runs/${id}/cancel`, { method: 'POST' }),
 
   getUsage: (period: 'day' | '7d' | '30d' | 'month' | 'all' = '30d') => request<any>(`/api/usage?period=${period}`),
 

@@ -24,4 +24,80 @@ export const PROACTIVE_MIGRATIONS = [
       db.prepare(`UPDATE connectors SET permissions_json = '{"read":true,"write":true}' WHERE id IN ('shell', 'http_rest')`).run();
     },
   },
+  {
+    version: 9,
+    name: 'durable-runs',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS agent_runs (
+          id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
+          source_id TEXT DEFAULT '',
+          parent_run_id TEXT DEFAULT NULL,
+          title TEXT DEFAULT '',
+          status TEXT NOT NULL,
+          priority INTEGER DEFAULT 0,
+          trigger TEXT DEFAULT 'manual',
+          dedupe_key TEXT DEFAULT NULL,
+          scheduled_for TEXT DEFAULT NULL,
+          started_at TEXT DEFAULT NULL,
+          finished_at TEXT DEFAULT NULL,
+          heartbeat_at TEXT DEFAULT NULL,
+          lease_owner TEXT DEFAULT NULL,
+          lease_expires_at TEXT DEFAULT NULL,
+          attempt INTEGER DEFAULT 1,
+          max_attempts INTEGER DEFAULT 3,
+          next_retry_at TEXT DEFAULT NULL,
+          timeout_ms INTEGER DEFAULT 600000,
+          conversation_id TEXT DEFAULT '',
+          project_id TEXT DEFAULT NULL,
+          model TEXT DEFAULT '',
+          route_reason TEXT DEFAULT '',
+          input_json TEXT DEFAULT '{}',
+          state_enc TEXT DEFAULT '',
+          output_text TEXT DEFAULT '',
+          nothing_new INTEGER DEFAULT 0,
+          unavailable_json TEXT DEFAULT '[]',
+          error_code TEXT DEFAULT '',
+          error_message TEXT DEFAULT '',
+          cost_usd REAL DEFAULT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_dedupe ON agent_runs(dedupe_key) WHERE dedupe_key IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS idx_runs_status ON agent_runs(status, next_retry_at);
+        CREATE INDEX IF NOT EXISTS idx_runs_source ON agent_runs(source_id, created_at);
+        CREATE TABLE IF NOT EXISTS agent_run_steps (
+          id TEXT PRIMARY KEY,
+          run_id TEXT NOT NULL,
+          seq INTEGER NOT NULL,
+          type TEXT NOT NULL,
+          name TEXT DEFAULT '',
+          status TEXT NOT NULL,
+          side_effect INTEGER DEFAULT 0,
+          input_json_redacted TEXT DEFAULT '',
+          output_json_redacted TEXT DEFAULT '',
+          started_at TEXT NOT NULL,
+          finished_at TEXT DEFAULT NULL,
+          error_message TEXT DEFAULT '',
+          FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_steps_run ON agent_run_steps(run_id, seq);
+      `);
+      addColumn(db, 'scheduled_tasks', 'timeout_ms', 'INTEGER DEFAULT 600000');
+      addColumn(db, 'scheduled_tasks', 'max_attempts', 'INTEGER DEFAULT 3');
+      addColumn(db, 'scheduled_tasks', 'max_cost_usd', 'REAL DEFAULT 0');
+      // The old history moves into the new table; task_runs itself is left as it was.
+      db.exec(`
+        INSERT OR IGNORE INTO agent_runs (id, kind, source_id, title, status, trigger, started_at, finished_at, conversation_id, output_text, error_message, cost_usd, created_at, updated_at)
+        SELECT r.id, 'scheduled_task', r.task_id, COALESCE(t.name, ''),
+               CASE r.status WHEN 'success' THEN 'succeeded' WHEN 'error' THEN 'failed' ELSE 'interrupted' END,
+               r.trigger, r.started_at, r.finished_at, r.conversation_id,
+               CASE r.status WHEN 'success' THEN r.output ELSE '' END,
+               CASE r.status WHEN 'success' THEN '' ELSE r.output END,
+               r.cost_usd, r.started_at, COALESCE(r.finished_at, r.started_at)
+        FROM task_runs r LEFT JOIN scheduled_tasks t ON t.id = r.task_id;
+      `);
+    },
+  },
 ];

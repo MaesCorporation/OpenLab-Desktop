@@ -6,8 +6,8 @@ Conception : [proactive-agent.md](proactive-agent.md).
 |---|---|
 | 0 Baseline | terminée |
 | 1 Fondations | terminée |
-| 2 File durable | en cours |
-| 3 Approbations persistantes | à faire |
+| 2 File durable | terminée |
+| 3 Approbations persistantes | en cours |
 | 4 Notifications et Telegram | à faire |
 | 5 Mémoire et relances | à faire |
 | 6 Heartbeat | à faire |
@@ -66,3 +66,23 @@ Décisions :
 - Les téléchargements lancés par l'utilisateur (modèles, plug-ins, mises à jour) restent possibles en mode local uniquement.
 
 Tests : `tests/proactive/foundation.test.mjs`.
+
+## Phase 2 — File durable
+
+Migration 9 : `agent_runs`, `agent_run_steps`, colonnes `timeout_ms`, `max_attempts`, `max_cost_usd` des tâches. L'ancien historique (`task_runs`) est copié, la table d'origine reste intacte.
+
+- Le planificateur ajoute à la file et n'appelle plus le modèle. Une heure planifiée donne au plus une exécution, même si le minuteur et le réveil de l'ordinateur la voient tous les deux.
+- Bail de 45 s renouvelé toutes les 10 s. Après un crash, la reprise repart du dernier outil terminé. Une action commencée et jamais confirmée n'est pas rejouée.
+- Délai par exécution, annulation, coût maximal, reprise progressive sur erreur réseau ou fournisseur seulement.
+- Deux exécutions à la fois, une seule par fournisseur local. Réglable par `proactivity.maxParallel`.
+- Compte verrouillé au démarrage : les exécutions en ligne attendent le déverrouillage sans perdre d'essai.
+- Electron redémarre le moteur local s'il meurt (trois fois en cinq minutes), l'arrête proprement, et le prévient au réveil. La pause est dans le menu de la zone de notification.
+
+Décisions :
+
+- `POST /api/tasks/:id/run` répond tout de suite avec l'exécution créée, au lieu d'attendre la fin.
+- Une tâche n'a jamais deux exécutions en même temps. Si la précédente attend un accord, la suivante est sautée.
+- La politique de rattrapage reste la case « rattraper » : une exécution pour la dernière heure manquée, ou aucune.
+- `tool_policy_json` et `context_policy_json` ne sont pas créés : `execution_mode`, `skill_ids` et les autorisations de la phase 3 couvrent le besoin.
+
+Tests : `tests/proactive/queue.test.mjs`.

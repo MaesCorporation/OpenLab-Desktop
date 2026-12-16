@@ -70,16 +70,18 @@ function trayImage() {
   return img;
 }
 
-function createTray({ appName, showWindow, onToggleLaunch, getSettings }) {
+function createTray({ appName, showWindow, onToggleLaunch, getSettings, isPaused, onTogglePause }) {
   if (tray) return tray;
   tray = new Tray(trayImage());
   tray.setToolTip(appName);
   const rebuild = () => {
     const s = getSettings();
+    tray.setToolTip(isPaused() ? `${appName} (agent en pause)` : appName);
     tray.setContextMenu(
       Menu.buildFromTemplate([
         { label: `Ouvrir ${appName}`, click: showWindow },
         { type: 'separator' },
+        { label: 'Mettre l’agent en pause', type: 'checkbox', checked: isPaused(), click: (item) => onTogglePause(item.checked) },
         { label: 'Lancer au démarrage', type: 'checkbox', checked: s.launchAtLogin, click: (item) => onToggleLaunch(item.checked).then(rebuild) },
         { type: 'separator' },
         { label: `Quitter ${appName}`, role: 'quit' },
@@ -170,6 +172,7 @@ module.exports = {
   setupAutoUpdates,
   installUpdateNow,
   openArtifactWindow,
+  refreshTray: () => tray?.rebuildMenu?.(),
   getUpdaterState: () => updaterState,
   linuxAutostartFile,
 };

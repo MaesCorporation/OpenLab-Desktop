@@ -20,11 +20,15 @@ if (parentPort) {
     const msg = e.data || {};
     if (msg.type === 'init') {
       try {
-        instance = await startServer(msg.options || {});
+        instance = await startServer({ ...(msg.options || {}), onProactiveState: (state) => parentPort.postMessage({ type: 'proactive', state }) });
         parentPort.postMessage({ type: 'ready', port: instance.port });
       } catch (err) {
         parentPort.postMessage({ type: 'error', error: err?.message || String(err), code: err?.code });
       }
+    } else if (msg.type === 'resume') {
+      instance?.proactive.resume();
+    } else if (msg.type === 'set-paused') {
+      instance?.proactive.setPaused({ paused: msg.paused });
     } else if (msg.type === 'shutdown') {
       try {
         await instance?.close();

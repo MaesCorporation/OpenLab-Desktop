@@ -284,6 +284,48 @@ export interface ScheduledTask {
   catch_up?: boolean;
   skill_ids?: string[];
   execution_mode?: 'Auto' | 'Demander' | 'Plan';
+  timeout_ms?: number;
+  max_attempts?: number;
+  max_cost_usd?: number;
+}
+
+export interface AgentRun {
+  id: string;
+  kind: 'scheduled_task' | 'heartbeat' | 'event' | 'follow_up' | 'manual' | 'delegated';
+  source_id: string;
+  title: string;
+  status: 'queued' | 'running' | 'waiting_approval' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted';
+  trigger: string;
+  scheduled_for: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  next_retry_at: string | null;
+  attempt: number;
+  max_attempts: number;
+  conversation_id: string;
+  model: string;
+  route_reason: string;
+  output_text: string;
+  nothing_new: boolean;
+  unavailable: { name: string; reason: string }[];
+  error_code: string;
+  error_message: string;
+  cost_usd: number | null;
+  created_at: string;
+}
+
+/** One line of a run's journal. Secrets are removed by the server. */
+export interface AgentRunStep {
+  id: string;
+  seq: number;
+  type: 'model' | 'tool' | 'approval' | 'notification' | 'system';
+  name: string;
+  status: string;
+  input_json_redacted: string;
+  output_json_redacted: string;
+  started_at: string;
+  finished_at: string | null;
+  error_message: string;
 }
 
 /** A paired remote-control device (phone, other browser). */

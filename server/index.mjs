@@ -27,7 +27,7 @@ import { MCPManager } from './mcp/manager.mjs';
 import { ConnectorRegistry } from './connectors/registry.mjs';
 import { SkillsManager } from './skills/manager.mjs';
 import { LocalRAGStore } from './rag/vectorStore.mjs';
-import { CronScheduler, parseNaturalSchedule, previewSchedule, systemTimezone } from './scheduler/cron.mjs';
+import { parseNaturalSchedule, previewSchedule, systemTimezone } from './scheduler/cron.mjs';
 import { setServerLang, tr } from './i18n.mjs';
 import { instructionsForLang } from './builtin-labels.mjs';
 import { extractDocumentText } from './rag/extract.mjs';
@@ -45,9 +45,9 @@ import { SecretBox } from './security/secretbox.mjs';
 import { APP, env } from './config.mjs';
 import { artifactFrameCsp, artifactFrameHtml } from './artifact/frame.mjs';
 import { ContextBuilder } from './proactive/context.mjs';
-import { answerMessage, createAgent, isLocalModel, saveArtifacts } from './proactive/agent.mjs';
-import { createProactiveRoutes } from './proactive/routes.mjs';
-import { capability, isLocalOnly, proactivity, toolBlockedReason } from './proactive/policy.mjs';
+import { createProactive } from './proactive/index.mjs';
+import { answerMessage, isLocalModel, saveArtifacts } from './proactive/agent.mjs';
+import { capability, isLocalOnly, toolBlockedReason } from './proactive/policy.mjs';
 import { listBackups, scheduleRestore, createBackup, rotateBackups } from './storage/backups.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -284,6 +284,10 @@ export async function startServer({
   tailscaleExists = null,
   /** Tests only: replaces the downloads and the program of the built-in engine. */
   engineOptions = {},
+  /** Tests only: shorter delays. */
+  proactiveOptions = {},
+  /** Tells the desktop shell whether the agent is paused. */
+  onProactiveState = () => {},
 } = {}) {
   const secretBox = dataKeyHex ? SecretBox.fromHex(dataKeyHex, keyProtection) : null;
   const db = new LocalDB(dataDir, secretBox ? { secretBox } : {});
@@ -482,37 +486,19 @@ export async function startServer({
   };
 
   const contextBuilder = new ContextBuilder({ db, rag, skills, mcp: mcpManager, connectors, plugins, blocked: blockedReason });
-  const runAgent = createAgent({ db, router: aiRouter, context: contextBuilder, afterUsage });
-
-  const cronScheduler = new CronScheduler(
+  const proactive = createProactive({
     db,
-    (task, { previous }) =>
-      runAgent({
-        prompt: task.prompt,
-        title: tr(`[Tâche] ${task.name}`, `[Task] ${task.name}`),
-        model: contextBuilder.modelFor({ model: task.model, projectId: task.project_id }),
-        projectId: task.project_id,
-        skillIds: task.skill_ids,
-        executionMode: task.execution_mode,
-        previous,
-      }),
-    {
-      onRunFinished: (task, run) => {
-        broadcast({ type: 'task_executed', taskId: task.id, taskName: task.name, ok: run.ok, trigger: run.trigger, error: run.error || '' });
-        broadcast({ type: 'tasks_updated', tasks: cronScheduler.listTasks() });
-        broadcast({ type: 'conversations_updated' });
-      },
-    }
-  );
-
-  /** Kill switch: kept across restarts, obeyed by everything that starts without the user. */
-  const setPaused = ({ paused, tasksPaused }) => {
-    const value = { ...proactivity(db), paused: Boolean(paused), tasksPaused: Boolean(tasksPaused) };
-    db.setSetting('proactivity', value);
-    broadcast({ type: 'settings_updated', key: 'proactivity', value });
-    return { proactivity: value };
-  };
-  const proactiveRoutes = createProactiveRoutes({ db, setPaused });
+    router: aiRouter,
+    context: contextBuilder,
+    broadcast,
+    afterUsage,
+    secrets: {
+      list: () => [...db.listProviders().map((p) => p.api_key), ...mcpManager.secretValues(), connectors._webSearchConfig().apiKey, ...db.secretValues()].filter(Boolean),
+    },
+    onState: onProactiveState,
+    options: proactiveOptions,
+  });
+  const cronScheduler = proactive.scheduler;
 
   // A missed task is caught up only once the MCP servers have answered (or failed): its tools
   // must not depend on which of the two started first.
@@ -521,7 +507,7 @@ export async function startServer({
     .init()
     .catch((err) => console.warn('[MCP]', err.message))
     .then(() => {
-      if (!closed) cronScheduler.start();
+      if (!closed) proactive.start();
     });
 
   const remoteInfo = () => ({
@@ -664,6 +650,7 @@ export async function startServer({
           const body = await readJsonBody(req);
           requireFields(body, { identifier: 'string', password: 'string' });
           const out = await account.login(body, { kind: caller.kind, deviceId: caller.device?.id || null });
+          proactive.unlocked();
           return sendJson(res, 200, out);
         }
         if (pathname === '/api/auth/recover' && req.method === 'POST') {
@@ -1344,6 +1331,9 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             timezone: 'string?',
             catch_up: 'boolean?',
             skill_ids: 'array?',
+            timeout_ms: 'number?',
+            max_attempts: 'number?',
+            max_cost_usd: 'number?',
             execution_mode: 'string?',
           });
           cronScheduler.saveTask(body);
@@ -1366,12 +1356,12 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, { runs: cronScheduler.listRuns(pathname.split('/')[3]) });
         }
         if (pathname.match(/^\/api\/tasks\/[^/]+\/run$/) && req.method === 'POST') {
-          const result = await cronScheduler.runTaskNow(pathname.split('/')[3]);
+          const result = cronScheduler.runTaskNow(pathname.split('/')[3]);
           return sendJson(res, 200, { ...result, tasks: cronScheduler.listTasks() });
         }
 
         if (pathname.startsWith('/api/proactive/')) {
-          const out = await proactiveRoutes({ method: req.method, path: pathname.slice('/api/proactive'.length), caller, body: () => readJsonBody(req), query: urlObj.searchParams });
+          const out = await proactive.routes({ method: req.method, path: pathname.slice('/api/proactive'.length), caller, body: () => readJsonBody(req), query: urlObj.searchParams });
           if (out) return sendJson(res, 200, out);
         }
 
@@ -1764,6 +1754,9 @@ Demande : ${body.prompt.slice(0, 2000)}`,
   const stopWatch = safeMode ? () => {} : watchCustomization(db.dataDir, () => broadcast({ type: 'customization_updated' }));
 
   const close = async () => {
+    closed = true;
+    // First: runs in progress are put back in the queue while everything they use still works.
+    await proactive.stop();
     stopWatch();
     terminal.killAll();
     await localEngine.close();
@@ -1772,12 +1765,10 @@ Demande : ${body.prompt.slice(0, 2000)}`,
     stopTunnel();
     // Leave no Tailscale address pointing at a closed port.
     if (tailscaleServe.target) await tailscale.stop(tailscaleServe.target).catch(() => {});
-    closed = true;
-    cronScheduler.stop();
     mcpManager.stopAll();
     for (const r of remoteServers) await closeServer(r.server);
     await closeServer(server);
   };
 
-  return { server, db, mcpManager, cronScheduler, ready, port: boundPort, appSecret, close };
+  return { server, db, mcpManager, cronScheduler, proactive, ready, port: boundPort, appSecret, close };
 }

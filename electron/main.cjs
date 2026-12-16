@@ -7,6 +7,7 @@ const {
   safeStorage,
   shell,
   session,
+  powerMonitor,
 } = require('electron');
 const path = require('path');
 const ipcGuard = require('./ipc-guard.cjs');
@@ -38,6 +39,13 @@ let mainWindow = null;
 let backend = null;
 let backendPort = null;
 let quitting = false;
+/** Shutdown of the backend, once asked: quitting waits for it, then goes on. */
+let stopping = null;
+let agentPaused = false;
+/** Times of the last unexpected stops of the backend. */
+let crashes = [];
+const RESTART_DELAYS_MS = [1000, 5000, 15000];
+const SHUTDOWN_MS = 5000;
 
 /** Notices shown once in the UI (data import…). */
 const startupNotices = [];
@@ -133,6 +141,7 @@ async function loadDataKey(dataDir) {
 async function startBackend() {
   const dataDir = getDataDir();
   const { hex, protection } = await loadDataKey(dataDir);
+  const port = backendPort || PREFERRED_PORT; // a restart keeps the address of the window
   return new Promise((resolve, reject) => {
 
     backend = utilityProcess.fork(path.join(__dirname, '../server/main.mjs'), [], {
@@ -142,7 +151,12 @@ async function startBackend() {
 
     let settled = false;
     backend.on('message', (msg) => {
-      if (!msg || settled) return;
+      if (!msg) return;
+      if (msg.type === 'proactive') {
+        agentPaused = Boolean(msg.state?.paused);
+        desktop.refreshTray();
+      }
+      if (settled) return;
       if (msg.type === 'ready') {
         settled = true;
         resolve(msg.port);
@@ -159,16 +173,13 @@ async function startBackend() {
         reject(new Error(`Le backend s'est arrêté au démarrage (code ${code}).`));
         return;
       }
-      if (!quitting) {
-        dialog.showErrorBox('OpenLab', `Le moteur local s'est arrêté de façon inattendue (code ${code}). OpenLab va se fermer.`);
-        app.quit();
-      }
+      if (!quitting) restartBackend(code);
     });
 
     backend.postMessage({
       type: 'init',
       options: {
-        port: PREFERRED_PORT,
+        port,
         // In dev the Vite proxy targets a fixed port; packaged builds fall back to any free port.
         allowPortFallback: !isDev,
         dataDir,
@@ -182,6 +193,36 @@ async function startBackend() {
       },
     });
   });
+}
+
+/** The backend died: start it again, unless it keeps dying. */
+async function restartBackend(code) {
+  const now = Date.now();
+  crashes = [...crashes.filter((t) => now - t < 5 * 60_000), now];
+  const delay = RESTART_DELAYS_MS[crashes.length - 1];
+  if (delay === undefined) {
+    dialog.showErrorBox('OpenLab', `Le moteur local s'arrête sans cesse (code ${code}). OpenLab va se fermer.`);
+    app.quit();
+    return;
+  }
+  console.error(`[OpenLab] Moteur local arrêté (code ${code}), redémarrage dans ${delay} ms.`);
+  await new Promise((r) => setTimeout(r, delay));
+  if (quitting) return;
+  try {
+    backendPort = await startBackend();
+    mainWindow?.loadURL(isDev ? DEV_URL : `http://127.0.0.1:${backendPort}/`);
+  } catch (err) {
+    console.error('[OpenLab]', err.message);
+    if (!quitting) restartBackend(code);
+  }
+}
+
+function tellBackend(msg) {
+  try {
+    backend?.postMessage(msg);
+  } catch {
+    // stopped meanwhile
+  }
 }
 
 function appOrigin() {
@@ -311,6 +352,8 @@ if (!gotLock) {
         appName: APP.name,
         showWindow,
         getSettings: desktop.readDesktopSettings,
+        isPaused: () => agentPaused,
+        onTogglePause: (paused) => tellBackend({ type: 'set-paused', paused }),
         onToggleLaunch: async (enabled) => {
           const s = { ...desktop.readDesktopSettings(), launchAtLogin: enabled };
           desktop.writeDesktopSettings(s);
@@ -324,6 +367,8 @@ if (!gotLock) {
       enabled: desktop.readDesktopSettings().autoUpdate,
       notify: (state) => mainWindow?.webContents.send('desktop:update-status', state),
     });
+    // Tasks that came due while the computer slept are looked at now.
+    powerMonitor.on('resume', () => tellBackend({ type: 'resume' }));
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0 && backendPort) createWindow();
     });
@@ -332,15 +377,20 @@ if (!gotLock) {
 
 app.on('before-quit', () => {
   quitting = true;
-  if (backend) {
-    try {
-      backend.postMessage({ type: 'shutdown' });
-    } catch {
-      // ignore
-    }
-    const proc = backend;
-    setTimeout(() => proc?.kill(), 1500);
-  }
+});
+
+// The backend puts its runs back in the queue and closes the database before the app exits.
+app.on('will-quit', (event) => {
+  if (!backend) return;
+  event.preventDefault();
+  stopping ||= new Promise((resolve) => {
+    const timer = setTimeout(() => backend?.kill(), SHUTDOWN_MS);
+    backend.once('exit', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    tellBackend({ type: 'shutdown' });
+  }).then(() => app.quit());
 });
 
 app.on('window-all-closed', () => {

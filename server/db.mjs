@@ -848,6 +848,10 @@ export class LocalDB {
     return this.secretBox.encrypt(plain);
   }
 
+  secretValues() {
+    return this.db.prepare('SELECT value FROM secrets').all().map((r) => this.secretBox.decrypt(r.value));
+  }
+
   /** Re-encrypt every readable provider key under the vault (account created or unlocked). */
   migrateProviderKeysToVault() {
     if (!this.vaultBox) return;
