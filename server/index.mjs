@@ -511,6 +511,7 @@ export async function startServer({
     secrets: secretValues,
     approvals,
     memory,
+    connector: (id) => connectors._getConfig(id),
     mcpServer: (tool) => mcpManager.serverOfTool(tool),
     onState: onProactiveState,
     onNotification,

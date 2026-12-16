@@ -1,14 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
-import type { AgentRun, ToolApproval, ToolGrant } from '../../types';
+import type { AgentRun, Project, ToolApproval, ToolGrant } from '../../types';
 import { api } from '../../services/api';
 import { useSecureSurface } from '../../extensions/registry';
 import { tx, txMap } from '../../i18n';
 import { ApprovalCard, toolLabel } from './ApprovalCard';
 import { InboxList } from './InboxList';
 import { fmtDate, RunCard } from './RunCard';
+import { WatchPanel } from './WatchPanel';
 
-type Tab = 'todo' | 'runs' | 'permissions';
+type Tab = 'todo' | 'runs' | 'sources' | 'permissions';
 
 const DECISION = txMap({
   executed: ['acceptée', 'allowed'],
@@ -27,11 +28,13 @@ interface ActivityViewProps {
   version: number;
   /** Changes when a message arrives or is read. */
   inboxVersion: number;
+  sourcesVersion: number;
+  projects: Project[];
   onOpenConversation: (id: string) => void;
 }
 
 /** What the agent did and what it waits for. */
-export const ActivityView: React.FC<ActivityViewProps> = ({ approvals, onApprovalResolved, version, inboxVersion, onOpenConversation }) => {
+export const ActivityView: React.FC<ActivityViewProps> = ({ approvals, onApprovalResolved, version, inboxVersion, sourcesVersion, projects, onOpenConversation }) => {
   const [tab, setTab] = useState<Tab>('todo');
   const onComputer = Boolean((window as any).electronAPI);
   useSecureSurface(approvals.length > 0);
@@ -39,6 +42,7 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ approvals, onApprova
   const tabs: [Tab, string][] = [
     ['todo', tx('À traiter', 'To do')],
     ['runs', tx('Exécutions', 'Runs')],
+    ['sources', tx('Surveillance', 'Watching')],
     ...(onComputer ? ([['permissions', tx('Autorisations', 'Permissions')]] as [Tab, string][]) : []),
   ];
 
@@ -72,6 +76,7 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ approvals, onApprova
           </div>
         )}
         {tab === 'runs' && <Runs version={version} onOpenConversation={onOpenConversation} />}
+        {tab === 'sources' && <WatchPanel projects={projects} version={sourcesVersion} />}
         {tab === 'permissions' && <Permissions version={version} />}
       </div>
     </div>

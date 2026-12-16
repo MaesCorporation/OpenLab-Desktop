@@ -252,4 +252,53 @@ export const PROACTIVE_MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 13,
+    name: 'event-sources',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS event_sources (
+          id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
+          name TEXT NOT NULL,
+          config_json_redacted TEXT NOT NULL,
+          enabled INTEGER DEFAULT 1,
+          poll_interval_ms INTEGER NOT NULL,
+          action TEXT DEFAULT 'inbox',
+          prompt TEXT DEFAULT '',
+          project_id TEXT DEFAULT NULL,
+          next_poll_at TEXT DEFAULT NULL,
+          last_polled_at TEXT DEFAULT NULL,
+          last_error TEXT DEFAULT NULL,
+          errors INTEGER DEFAULT 0,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS events (
+          id TEXT PRIMARY KEY,
+          source_id TEXT NOT NULL,
+          external_id TEXT DEFAULT '',
+          dedupe_key TEXT NOT NULL UNIQUE,
+          title TEXT NOT NULL,
+          summary TEXT DEFAULT '',
+          url TEXT DEFAULT '',
+          occurred_at TEXT DEFAULT NULL,
+          detected_at TEXT NOT NULL,
+          status TEXT NOT NULL,
+          FOREIGN KEY (source_id) REFERENCES event_sources(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_events_source ON events(source_id, status);
+        CREATE INDEX IF NOT EXISTS idx_events_date ON events(detected_at);
+        CREATE TABLE IF NOT EXISTS event_watermarks (
+          source_id TEXT PRIMARY KEY,
+          cursor_json TEXT DEFAULT '{}',
+          etag TEXT DEFAULT '',
+          last_modified TEXT DEFAULT '',
+          content_hash TEXT DEFAULT '',
+          updated_at TEXT NOT NULL,
+          FOREIGN KEY (source_id) REFERENCES event_sources(id) ON DELETE CASCADE
+        );
+      `);
+    },
+  },
 ];

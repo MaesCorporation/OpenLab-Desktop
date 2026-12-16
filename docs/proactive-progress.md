@@ -11,8 +11,8 @@ Conception : [proactive-agent.md](proactive-agent.md).
 | 4 Notifications et Telegram | terminée |
 | 5 Mémoire et relances | terminée |
 | 6 Heartbeat | terminée |
-| 7 Événements | en cours |
-| 8 Routage, budget, délégation | à faire |
+| 7 Événements | terminée |
+| 8 Routage, budget, délégation | en cours |
 
 ## Phase 0 — Baseline (2026-12-16, commit `ccbf399`)
 
@@ -161,3 +161,24 @@ Pas de migration : l'état est dans le réglage interne `heartbeatState`.
 Décision : désactivée par défaut, alors que le plan recommande « actif, en observation ». Elle peut interroger un modèle payant, donc l'utilisateur l'active lui-même. Elle commence alors en observation.
 
 Tests : `tests/proactive/heartbeat.test.mjs`.
+
+## Phase 7 — Sources surveillées
+
+Migration 13 : `event_sources`, `events`, `event_watermarks`.
+
+- RSS/Atom, page web, dossier autorisé, GitHub (versions, issues, pull requests, vérifications en échec). Écran : Activité › Surveillance.
+- Requêtes conditionnelles (`ETag`, `Last-Modified`), intervalle avec 10 % d'écart, attente croissante après une erreur, respect de `Retry-After` et de la limite GitHub.
+- La première lecture retient l'existant sans rien signaler. Une nouveauté donne au plus une exécution ou une notification, même après un crash.
+- Même protection réseau que le connecteur HTTP, y compris à chaque redirection. Le jeton GitHub n'est pas transmis à un autre site.
+- Le contenu lu est passé au modèle comme une donnée. Une action qu'il demanderait attend l'accord de l'utilisateur.
+
+Décisions :
+
+- Une adresse qui contient une clé ou un jeton est refusée, car elle serait gardée en clair.
+- Les flux sont lus par un petit analyseur interne, pour ne pas ajouter de dépendance. Un flux très mal formé peut donner une erreur.
+- Les liens symboliques d'un dossier surveillé sont ignorés. Limite : 5 000 fichiers.
+- E-mail et calendrier : non faits, le plan les place plus tard.
+
+Testé contre de faux serveurs, pas contre GitHub.
+
+Tests : `tests/proactive/events.test.mjs`.

@@ -4,6 +4,7 @@ import { CronScheduler } from '../scheduler/cron.mjs';
 import { tr } from '../i18n.mjs';
 import { createAgent, isLocalModel } from './agent.mjs';
 import { TelegramChannel } from './channels/telegram.mjs';
+import { EventWatcher } from './events.mjs';
 import { Heartbeat } from './heartbeat.mjs';
 import { processDue } from './memory.mjs';
 import { NotificationCenter } from './notifications.mjs';
@@ -17,6 +18,7 @@ import { createProactiveRoutes } from './routes.mjs';
  * @param {(payload:object, forDevice?:Function) => void} deps.broadcast
  * @param {import('./approvals.mjs').ApprovalStore} deps.approvals
  * @param {import('./memory.mjs').MemoryStore} deps.memory
+ * @param {(id:string) => object|null} deps.connector   stored settings of a connector
  * @param {(tool:string) => object|null} deps.mcpServer server behind an MCP tool
  * @param {() => string[]} deps.secrets  values that must never be written in clear
  * @param {(state:object) => void} [deps.onState] tells the desktop shell about the pause
@@ -25,7 +27,7 @@ import { createProactiveRoutes } from './routes.mjs';
  * @param {() => boolean} [deps.locked] nobody is logged in: system notifications keep their text to themselves
  * @param {object} [deps.options] tests only: shorter delays
  */
-export function createProactive({ db, router, context, broadcast, afterUsage, secrets, approvals, memory, mcpServer, onState = () => {}, onNotification = null, hasWindow = () => false, locked = () => false, options = {} }) {
+export function createProactive({ db, router, context, broadcast, afterUsage, secrets, approvals, memory, connector, mcpServer, onState = () => {}, onNotification = null, hasWindow = () => false, locked = () => false, options = {} }) {
   const runAgent = createAgent({ db, router, context, afterUsage });
 
   const route = async (run) => {
@@ -134,7 +136,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
 
   /** What the end of a run is worth: silence, the inbox, or an interruption. */
   const reportRun = (run) => {
-    if (!['scheduled_task', 'follow_up', 'manual'].includes(run.kind) || run.status === 'cancelled') return;
+    if (!['scheduled_task', 'follow_up', 'manual', 'event'].includes(run.kind) || run.status === 'cancelled') return;
     const policy = scheduler.listTasks().find((t) => t.id === run.source_id)?.notify_policy || 'changes';
     const about = { runId: run.id, conversationId: run.conversation_id, sourceType: run.kind, sourceId: run.source_id };
     if (run.status !== 'succeeded') {
@@ -186,7 +188,17 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
   approvals.onAsked = (row) =>
     notifications.notify({ kind: 'approval', priority: 'high', title: tr('Une action attend votre accord', 'An action needs your consent'), body: row.reason, approvalId: row.id, runId: row.run_id, conversationId: row.conversation_id, sourceType: 'approval', sourceId: row.id });
 
-  const heartbeat = new Heartbeat({ db, router, context, queue, approvals, memory, notifications });
+  const events = new EventWatcher({
+    db,
+    queue,
+    notifications,
+    secrets,
+    roots: () => (connector('filesystem')?.enabled ? connector('filesystem').config.allowedPaths || [] : []),
+    allowPrivate: () => connector('http_rest')?.config?.allowPrivateNetwork === true,
+    onChange: () => broadcast({ type: 'sources_updated' }),
+    ...options.events,
+  });
+  const heartbeat = new Heartbeat({ db, router, context, queue, approvals, memory, notifications, events });
 
   let chores = null;
 
@@ -208,8 +220,9 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     telegram,
     memory,
     heartbeat,
+    events,
     setPaused,
-    routes: createProactiveRoutes({ queue, db, approvals, memory, notifications, heartbeat, telegram, setPaused }),
+    routes: createProactiveRoutes({ queue, db, approvals, memory, notifications, heartbeat, events, telegram, setPaused }),
     start() {
       scheduler.start();
       queue.start();
@@ -218,6 +231,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
         approvals.expire();
         telegram.start(); // allowed again after the local-only mode
         processDue({ memory, queue, notifications, db });
+        events.tick().catch((err) => console.error('[OpenLab] Sources :', err.message));
         heartbeat.tick();
         notifications.tick();
       }, options.choresMs || 15_000);

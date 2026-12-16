@@ -487,6 +487,38 @@ export interface MemoryData {
   proposed: Memory[];
 }
 
+export interface EventSource {
+  id: string;
+  kind: 'rss' | 'http' | 'file' | 'github';
+  name: string;
+  config: { url?: string; path?: string; repo?: string; what?: string[] };
+  enabled: boolean;
+  poll_interval_ms: number;
+  action: 'inbox' | 'notify' | 'run';
+  prompt: string;
+  project_id: string | null;
+  next_poll_at: string | null;
+  last_polled_at: string | null;
+  last_error: string | null;
+  errors: number;
+  events_count: number;
+}
+
+export interface WatchedEvent {
+  id: string;
+  source_name: string;
+  title: string;
+  url: string;
+  detected_at: string;
+  status: 'new' | 'processed' | 'ignored' | 'failed';
+}
+
+export interface SourcesData {
+  sources: EventSource[];
+  events: WatchedEvent[];
+  hasGithubToken: boolean;
+}
+
 export interface TelegramStatus {
   hasToken: boolean;
   enabled: boolean;

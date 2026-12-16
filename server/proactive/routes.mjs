@@ -9,7 +9,7 @@ const httpError = (status, message) => Object.assign(new Error(message), { statu
  * @returns {(req:{method:string, path:string, caller:{kind:'app'|'device'}, body:()=>Promise<object>, query:URLSearchParams}) => Promise<object|null>}
  *   the JSON answer, or null when no route matches
  */
-export function createProactiveRoutes({ db, queue, approvals, memory, notifications, heartbeat, telegram, setPaused }) {
+export function createProactiveRoutes({ db, queue, approvals, memory, notifications, heartbeat, events, telegram, setPaused }) {
   return async function handle({ method, path, caller, body, query }) {
     const [, section, id, action] = path.split('/');
     const desktopOnly = () => {
@@ -70,6 +70,20 @@ export function createProactiveRoutes({ db, queue, approvals, memory, notificati
         else return null;
       } else if (method !== 'GET' || what) return null;
       return { goals: memory.goals(), items: memory.items(), memories: memory.memories(), proposed: memory.memories({ proposed: true }) };
+    }
+
+    // What is watched outside OpenLab. Set up on the computer, visible from a paired device.
+    if (section === 'sources') {
+      if (method !== 'GET') desktopOnly();
+      if (method === 'POST' && id === 'github-token') events.setGithubToken((await body()).token);
+      else if (method === 'POST' && action === 'check') {
+        const source = events.sources().find((s) => s.id === id);
+        if (!source) throw httpError(404, tr('Source introuvable.', 'Source not found.'));
+        await events.poll(source);
+      } else if (method === 'POST' && !id) events.saveSource(await body());
+      else if (method === 'DELETE' && id) events.deleteSource(id);
+      else if (method !== 'GET' || id) return null;
+      return { sources: events.sources(), events: events.events(), hasGithubToken: events.hasGithubToken() };
     }
 
     if (section === 'telegram') {

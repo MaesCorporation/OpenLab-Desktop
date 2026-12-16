@@ -106,6 +106,7 @@ export function App() {
   const [runsVersion, setRunsVersion] = useState(0);
   const [inboxVersion, setInboxVersion] = useState(0);
   const [memoryVersion, setMemoryVersion] = useState(0);
+  const [sourcesVersion, setSourcesVersion] = useState(0);
   const [unread, setUnread] = useState(0);
   // Browsers/phones without a device token must pair first. The desktop window always has its secret.
   const [needsPairing, setNeedsPairing] = useState(() => !hasCredentials());
@@ -314,6 +315,8 @@ export function App() {
       } else if (msg.type === 'inbox_updated') {
         setUnread(msg.unread);
         setInboxVersion((v) => v + 1);
+      } else if (msg.type === 'sources_updated') {
+        setSourcesVersion((v) => v + 1);
       } else if (msg.type === 'memory_updated') {
         setMemoryVersion((v) => v + 1);
       } else if (msg.type === 'telegram_updated') {
@@ -843,6 +846,8 @@ export function App() {
               onApprovalResolved={(id) => setApprovals((prev) => prev.filter((a) => a.id !== id))}
               version={runsVersion}
               inboxVersion={inboxVersion}
+              sourcesVersion={sourcesVersion}
+              projects={projects}
               onOpenConversation={(id) => openConversation(id)}
             />
           )}
