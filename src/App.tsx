@@ -36,6 +36,7 @@ import { ProjectsView } from './components/ProjectsView';
 import { ArtifactsView } from './components/ArtifactsView';
 import { TasksView } from './components/TasksView';
 import { ActivityView } from './components/proactive/ActivityView';
+import { GoalsView } from './components/proactive/GoalsView';
 import { DesignView } from './components/DesignView';
 import { PluginsView } from './components/PluginsView';
 import { SearchModal } from './components/SearchModal';
@@ -104,6 +105,7 @@ export function App() {
   // Changes each time a run moves: the views that show runs read them again.
   const [runsVersion, setRunsVersion] = useState(0);
   const [inboxVersion, setInboxVersion] = useState(0);
+  const [memoryVersion, setMemoryVersion] = useState(0);
   const [unread, setUnread] = useState(0);
   // Browsers/phones without a device token must pair first. The desktop window always has its secret.
   const [needsPairing, setNeedsPairing] = useState(() => !hasCredentials());
@@ -312,6 +314,8 @@ export function App() {
       } else if (msg.type === 'inbox_updated') {
         setUnread(msg.unread);
         setInboxVersion((v) => v + 1);
+      } else if (msg.type === 'memory_updated') {
+        setMemoryVersion((v) => v + 1);
       } else if (msg.type === 'telegram_updated') {
         window.dispatchEvent(new Event('openlab:telegram'));
       } else if (msg.type === 'usage_updated') {
@@ -822,6 +826,15 @@ export function App() {
 
           {activeView === 'tasks' && (
             <TasksView tasks={tasks} projects={projects} models={models} skills={skills} proactivity={settings?.proactivity} locks={Boolean(accountStatus?.enabled)} onRefresh={setTasks} onOpenConversation={(id) => openConversation(id)} />
+          )}
+
+          {activeView === 'goals' && (
+            <GoalsView
+              projects={projects}
+              version={memoryVersion}
+              enabled={settings?.capabilities?.memoryEnabled !== false}
+              onOpenConversation={(id) => openConversation(id)}
+            />
           )}
 
           {activeView === 'activity' && (

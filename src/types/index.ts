@@ -1,5 +1,5 @@
 export type AppMode = 'chat' | 'code';
-export type NavView = 'chat' | 'projects' | 'artifacts' | 'activity' | 'tasks' | 'design' | 'plugins';
+export type NavView = 'chat' | 'projects' | 'artifacts' | 'activity' | 'goals' | 'tasks' | 'design' | 'plugins';
 
 export interface ProviderConfig {
   id: string;
@@ -435,6 +435,47 @@ export interface InboxItem {
   updated_at: string;
 }
 
+export interface Goal {
+  id: string;
+  title: string;
+  description: string;
+  status: 'active' | 'paused' | 'completed' | 'abandoned';
+  project_id: string | null;
+}
+
+export interface TrackedItem {
+  id: string;
+  goal_id: string | null;
+  goal_title?: string | null;
+  goal_status?: string | null;
+  kind: 'commitment' | 'follow_up' | 'reminder' | 'waiting_for' | 'project_task';
+  title: string;
+  details: string;
+  status: 'open' | 'waiting' | 'blocked' | 'done' | 'cancelled';
+  due_at: string | null;
+  next_check_at: string | null;
+  action: 'notify' | 'run';
+  prompt: string;
+}
+
+export interface Memory {
+  id: string;
+  kind: string;
+  content: string;
+  sensitive: boolean;
+  source_type: string;
+  source_id: string;
+  supersedes_id: string | null;
+  created_at: string;
+}
+
+export interface MemoryData {
+  goals: Goal[];
+  items: TrackedItem[];
+  memories: Memory[];
+  proposed: Memory[];
+}
+
 export interface TelegramStatus {
   hasToken: boolean;
   enabled: boolean;
@@ -481,6 +522,8 @@ export interface AppSettings {
     ragEnabled: boolean;
     voiceEnabled: boolean;
     webSearchEnabled: boolean;
+    /** Missing in older databases: on. */
+    memoryEnabled?: boolean;
   };
   notifications: {
     taskCompletion: boolean;

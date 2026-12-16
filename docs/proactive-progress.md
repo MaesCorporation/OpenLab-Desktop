@@ -9,8 +9,8 @@ Conception : [proactive-agent.md](proactive-agent.md).
 | 2 File durable | terminée |
 | 3 Approbations persistantes | terminée |
 | 4 Notifications et Telegram | terminée |
-| 5 Mémoire et relances | en cours |
-| 6 Heartbeat | à faire |
+| 5 Mémoire et relances | terminée |
+| 6 Heartbeat | en cours |
 | 7 Événements | à faire |
 | 8 Routage, budget, délégation | à faire |
 
@@ -126,3 +126,24 @@ Décisions :
 À faire à la main : créer un bot avec @BotFather et coller son jeton dans Paramètres › Agent proactif. Testé contre une fausse API, pas contre Telegram.
 
 Tests : `tests/proactive/notifications.test.mjs`.
+
+## Phase 5 — Objectifs, relances, mémoire
+
+Migration 12 : `goals`, `tracked_items`, `memories`.
+
+- Nouvel écran « Objectifs et mémoire » : voir, corriger, supprimer, exporter.
+- Le modèle propose une mémoire, l'utilisateur l'accepte. Une correction remplace l'ancienne version. Une suppression efface le texte, y compris dans les versions remplacées.
+- Une relance due donne un rappel ou une exécution, une seule fois. Un objectif en pause ne déclenche rien.
+- Le contexte reçoit au plus 2 000 caractères de mémoires et 1 500 d'objectifs.
+
+Décisions :
+
+- Une mémoire marquée sensible (santé, religion, politique, salaire, pièces d'identité…) n'est jamais envoyée à un modèle en ligne. Le repérage se fait par mots, il n'est donc pas complet : un cadenas permet de la marquer à la main.
+- Une phrase qui contient un secret est refusée.
+- Le modèle peut créer un suivi et un rappel, mais pas une exécution différée.
+- Les conversations temporaires ne lisent et n'écrivent aucune mémoire.
+- Capacité `memoryEnabled`, active par défaut. Elle ajoute six outils au modèle.
+
+Tests : `tests/proactive/memory.test.mjs`.
+
+Échec isolé, non expliqué : `local-engine.test.mjs › downloads through the API…` a dépassé 30 s une fois. Pas reproduit en 12 passages seul et 9 passages complets.

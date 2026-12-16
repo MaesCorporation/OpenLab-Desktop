@@ -46,6 +46,7 @@ import { SecretBox } from './security/secretbox.mjs';
 import { APP, env } from './config.mjs';
 import { artifactFrameCsp, artifactFrameHtml } from './artifact/frame.mjs';
 import { ContextBuilder } from './proactive/context.mjs';
+import { MEMORY_TOOLS, MemoryStore } from './proactive/memory.mjs';
 import { createProactive } from './proactive/index.mjs';
 import { answerMessage, isLocalModel, saveArtifacts } from './proactive/agent.mjs';
 import { capability, isLocalOnly, proactivity, toolBlockedReason } from './proactive/policy.mjs';
@@ -457,6 +458,7 @@ export async function startServer({
         throw new Error(tr(`Outil de plugin indisponible : ${name}`, `Plugin tool unavailable: ${name}`));
       return pluginBridge.call(pluginId, tool, args);
     }
+    if (MEMORY_TOOLS.has(name)) return memory.executeTool(name, args, opts);
     if (name.startsWith('connector_')) return connectors.executeTool(name, args, opts);
     if (name.startsWith('skill_exec_')) return skills.executeSkillTool(name, args, opts);
     if (name.startsWith('code_')) {
@@ -498,7 +500,8 @@ export async function startServer({
     }
   };
 
-  const contextBuilder = new ContextBuilder({ db, rag, skills, mcp: mcpManager, connectors, plugins, blocked: blockedReason });
+  const memory = new MemoryStore({ db, secrets: secretValues, onChange: () => broadcast({ type: 'memory_updated' }) });
+  const contextBuilder = new ContextBuilder({ db, rag, skills, mcp: mcpManager, connectors, plugins, blocked: blockedReason, memory });
   const proactive = createProactive({
     db,
     router: aiRouter,
@@ -507,6 +510,7 @@ export async function startServer({
     afterUsage,
     secrets: secretValues,
     approvals,
+    memory,
     mcpServer: (tool) => mcpManager.serverOfTool(tool),
     onState: onProactiveState,
     onNotification,
@@ -881,6 +885,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           skills.getActiveTools().forEach((t) => add(t, 'skill', true));
           getCodeModeTools().forEach((t) => add(t, 'code', true));
           plugins.tools().forEach((t) => add(t, 'plugin', true));
+          memory.tools().forEach((t) => add(t, 'memory', true));
           // Permissions saved for tools that are not available right now (server stopped…).
           Object.keys(perms).forEach((name) => add({ name }, name.startsWith('mcp__') ? 'mcp' : name.startsWith('plugin__') ? 'plugin' : 'other', false));
           return sendJson(res, 200, { tools: [...seen.values()] });

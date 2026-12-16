@@ -4,6 +4,7 @@ import { CronScheduler } from '../scheduler/cron.mjs';
 import { tr } from '../i18n.mjs';
 import { createAgent, isLocalModel } from './agent.mjs';
 import { TelegramChannel } from './channels/telegram.mjs';
+import { processDue } from './memory.mjs';
 import { NotificationCenter } from './notifications.mjs';
 import { egressHost, proactivity, readsPrivateData } from './policy.mjs';
 import { RunQueue } from './queue.mjs';
@@ -14,6 +15,7 @@ import { createProactiveRoutes } from './routes.mjs';
  * @param {import('./context.mjs').ContextBuilder} deps.context
  * @param {(payload:object, forDevice?:Function) => void} deps.broadcast
  * @param {import('./approvals.mjs').ApprovalStore} deps.approvals
+ * @param {import('./memory.mjs').MemoryStore} deps.memory
  * @param {(tool:string) => object|null} deps.mcpServer server behind an MCP tool
  * @param {() => string[]} deps.secrets  values that must never be written in clear
  * @param {(state:object) => void} [deps.onState] tells the desktop shell about the pause
@@ -22,7 +24,7 @@ import { createProactiveRoutes } from './routes.mjs';
  * @param {() => boolean} [deps.locked] nobody is logged in: system notifications keep their text to themselves
  * @param {object} [deps.options] tests only: shorter delays
  */
-export function createProactive({ db, router, context, broadcast, afterUsage, secrets, approvals, mcpServer, onState = () => {}, onNotification = null, hasWindow = () => false, locked = () => false, options = {} }) {
+export function createProactive({ db, router, context, broadcast, afterUsage, secrets, approvals, memory, mcpServer, onState = () => {}, onNotification = null, hasWindow = () => false, locked = () => false, options = {} }) {
   const runAgent = createAgent({ db, router, context, afterUsage });
 
   const route = async (run) => {
@@ -48,7 +50,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
           tool: call.name,
           args: call.args,
           toolClass: call.toolClass,
-          scope: { projectId: run.project_id, taskId: run.source_id },
+          scope: { projectId: run.project_id, taskId: run.source_id, goalId: run.input.goalId },
           executionMode: call.executionMode,
           reason: host
             ? tr(`« ${run.title} » connaît vos données et veut lire ${host}.`, `“${run.title}” knows your data and wants to read ${host}.`)
@@ -124,14 +126,17 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
   });
   const notifications = new NotificationCenter({ db, channels: { desktop, telegram }, secrets, broadcast, ...options.notifications });
 
+  memory.onProposed = () =>
+    notifications.notify({ kind: 'insight', title: tr('OpenLab propose de retenir quelque chose', 'OpenLab suggests remembering something'), body: tr('À accepter ou refuser dans Objectifs et mémoire.', 'Accept or refuse it in Goals and memory.'), dedupeKey: 'memory-proposed', push: false });
+
   /** What the end of a run is worth: silence, the inbox, or an interruption. */
   const reportRun = (run) => {
-    if (run.kind !== 'scheduled_task' || run.status === 'cancelled') return;
+    if (!['scheduled_task', 'follow_up'].includes(run.kind) || run.status === 'cancelled') return;
     const policy = scheduler.listTasks().find((t) => t.id === run.source_id)?.notify_policy || 'changes';
-    const about = { runId: run.id, conversationId: run.conversation_id, sourceType: 'task', sourceId: run.source_id };
+    const about = { runId: run.id, conversationId: run.conversation_id, sourceType: run.kind, sourceId: run.source_id };
     if (run.status !== 'succeeded') {
       // The same task failing every hour is one subject, not twenty-four.
-      notifications.notify({ ...about, kind: 'error', title: tr(`« ${run.title} » a échoué`, `“${run.title}” failed`), body: run.error_message, dedupeKey: `task-error:${run.source_id}`, cooldownMs: 6 * 3600_000, push: policy !== 'never' });
+      notifications.notify({ ...about, kind: 'error', title: tr(`« ${run.title} » a échoué`, `“${run.title}” failed`), body: run.error_message, dedupeKey: `run-error:${run.source_id}`, cooldownMs: 6 * 3600_000, push: policy !== 'never' });
       return;
     }
     const wanted = policy === 'always' || (policy === 'changes' && !run.nothing_new);
@@ -197,7 +202,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     notifications,
     telegram,
     setPaused,
-    routes: createProactiveRoutes({ queue, db, approvals, notifications, telegram, setPaused }),
+    routes: createProactiveRoutes({ queue, db, approvals, memory, notifications, telegram, setPaused }),
     start() {
       scheduler.start();
       queue.start();
@@ -205,6 +210,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
       chores = setInterval(() => {
         approvals.expire();
         telegram.start(); // allowed again after the local-only mode
+        processDue({ memory, queue, notifications, db });
         notifications.tick();
       }, options.choresMs || 15_000);
       chores.unref?.();
@@ -213,6 +219,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     /** The computer wakes up: what was due meanwhile is looked at now, not at the next timer. */
     resume() {
       scheduler.reconcile();
+      processDue({ memory, queue, notifications, db });
       queue.retryNow('transient');
     },
     /** The account was unlocked: runs that needed an online model can go. */

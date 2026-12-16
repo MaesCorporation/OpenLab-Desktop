@@ -98,7 +98,7 @@ export function egressHost(db, name, args, mcpServer) {
 }
 
 /** Tools whose result is the user's own data. */
-export const readsPrivateData = (name) => /^(connector_(fs_|sqlite_|shell_)|mcp__|skill_exec_|memory_|goal_|tracked_item_)/.test(name);
+export const readsPrivateData = (name) => /^(connector_(fs_|sqlite_|shell_)|mcp__|skill_exec_|memory_|goal_|tracked_item_|follow_up_)/.test(name);
 
 // --- Secrets never appear in logs, steps, notifications or API answers --------------------
 

@@ -9,7 +9,7 @@ const httpError = (status, message) => Object.assign(new Error(message), { statu
  * @returns {(req:{method:string, path:string, caller:{kind:'app'|'device'}, body:()=>Promise<object>, query:URLSearchParams}) => Promise<object|null>}
  *   the JSON answer, or null when no route matches
  */
-export function createProactiveRoutes({ db, queue, approvals, notifications, telegram, setPaused }) {
+export function createProactiveRoutes({ db, queue, approvals, memory, notifications, telegram, setPaused }) {
   return async function handle({ method, path, caller, body, query }) {
     const [, section, id, action] = path.split('/');
     const desktopOnly = () => {
@@ -39,6 +39,27 @@ export function createProactiveRoutes({ db, queue, approvals, notifications, tel
         notifications.mark(ids, b.status === 'dismissed' ? 'dismissed' : 'read', b.useless === true);
       } else if (method !== 'GET') return null;
       return { notifications: notifications.list(), unread: notifications.unreadCount() };
+    }
+
+    // Goals, follow-ups and memories: read, correct, delete, export.
+    if (section === 'memory') {
+      if (path === '/memory/export' && method === 'GET') return memory.export();
+      const [, , what, key, verb] = path.split('/');
+      if (method === 'POST') {
+        const b = await body();
+        if (what === 'goals') memory.saveGoal(b);
+        else if (what === 'items') memory.saveItem(b);
+        else if (what === 'memories' && !key) memory.remember({ ...b, source_type: 'user', source_id: '' });
+        else if (what === 'memories' && verb === 'accept') memory.accept(key);
+        else if (what === 'memories' && verb === 'sensitive') memory.setSensitive(key, b.sensitive === true);
+        else return null;
+      } else if (method === 'DELETE' && key) {
+        if (what === 'goals') memory.deleteGoal(key);
+        else if (what === 'items') memory.deleteItem(key);
+        else if (what === 'memories') memory.forget(key);
+        else return null;
+      } else if (method !== 'GET' || what) return null;
+      return { goals: memory.goals(), items: memory.items(), memories: memory.memories(), proposed: memory.memories({ proposed: true }) };
     }
 
     if (section === 'telegram') {

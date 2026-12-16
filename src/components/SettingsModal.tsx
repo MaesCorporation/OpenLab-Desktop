@@ -427,6 +427,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   ['codeExecutionEnabled', tx('Mode Code & édition locale avec validation diff', 'Code mode & local editing with diff review')],
                   ['mcpEnabled', tx('Client natif Model Context Protocol (MCP)', 'Built-in Model Context Protocol (MCP) client')],
                   ['ragEnabled', tx('Base vectorielle RAG locale embarquée', 'Built-in local RAG vector store')],
+                  ['memoryEnabled', tx('Mémoire et objectifs, connus du modèle', 'Memory and goals, known to the model')],
                   ['voiceEnabled', tx('Contrôles vocaux & dictée', 'Voice controls & dictation')],
                   ['webSearchEnabled', tx('Connecteur de recherche Web', 'Web search connector')],
                 ].map(([k, label]) => (
@@ -434,7 +435,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <span className="text-sm text-[var(--text-primary)]">{label}</span>
                     <input
                       type="checkbox"
-                      checked={(settings.capabilities as any)[k]}
+                      checked={(settings.capabilities as any)[k] !== false}
                       onChange={(e) =>
                         onUpdateSetting('capabilities', { ...settings.capabilities, [k]: e.target.checked })
                       }

@@ -19,7 +19,7 @@ export class ContextBuilder {
   /**
    * @param {object} deps
    * @param {(name:string, args?:object) => string} deps.blocked reason a tool may not run now, or ''
-   * @param {{ context:(q:object)=>{text:string, sensitive:boolean} }|null} [deps.memory]
+   * @param {import('./memory.mjs').MemoryStore|null} [deps.memory]
    */
   constructor({ db, rag, skills, mcp, connectors, plugins, blocked, memory = null }) {
     Object.assign(this, { db, rag, skills, mcp, connectors, plugins, blocked, memory });
@@ -101,7 +101,7 @@ export class ContextBuilder {
       parts.push(`\n[Mode Code Actif] Dossier de travail: ${folder || 'Non défini'}. Utilise code_read_file et code_propose_edit pour inspecter et modifier les fichiers.`);
     }
 
-    const { tools, unavailable } = this.tools({ interactive, code: mode === 'code', extra: extraTools });
+    const { tools, unavailable } = this.tools({ interactive, code: mode === 'code', extra: [...(remember && this.memory ? this.memory.tools() : []), ...extraTools] });
 
     if (!interactive) {
       parts.push(`\n${HEADLESS}`);

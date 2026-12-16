@@ -199,4 +199,57 @@ export const PROACTIVE_MIGRATIONS = [
       addColumn(db, 'scheduled_tasks', 'notify_policy', "TEXT DEFAULT 'changes'");
     },
   },
+  {
+    version: 12,
+    name: 'goals-and-memory',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS goals (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          description TEXT DEFAULT '',
+          status TEXT DEFAULT 'active',
+          priority INTEGER DEFAULT 0,
+          project_id TEXT DEFAULT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          completed_at TEXT DEFAULT NULL
+        );
+        CREATE TABLE IF NOT EXISTS tracked_items (
+          id TEXT PRIMARY KEY,
+          goal_id TEXT DEFAULT NULL,
+          kind TEXT DEFAULT 'follow_up',
+          title TEXT NOT NULL,
+          details TEXT DEFAULT '',
+          status TEXT DEFAULT 'open',
+          due_at TEXT DEFAULT NULL,
+          next_check_at TEXT DEFAULT NULL,
+          last_checked_at TEXT DEFAULT NULL,
+          action TEXT DEFAULT 'notify',
+          prompt TEXT DEFAULT '',
+          source_conversation_id TEXT DEFAULT '',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_items_due ON tracked_items(status, next_check_at);
+        CREATE TABLE IF NOT EXISTS memories (
+          id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
+          content TEXT NOT NULL,
+          status TEXT DEFAULT 'active',
+          sensitive INTEGER DEFAULT 0,
+          confidence REAL DEFAULT 1,
+          source_type TEXT DEFAULT 'user',
+          source_id TEXT DEFAULT '',
+          valid_from TEXT DEFAULT NULL,
+          valid_until TEXT DEFAULT NULL,
+          supersedes_id TEXT DEFAULT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          deleted_at TEXT DEFAULT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_memories_status ON memories(status, deleted_at);
+      `);
+    },
+  },
 ];

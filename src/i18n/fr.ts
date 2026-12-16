@@ -5,6 +5,7 @@ export const fr = {
   'sidebar.projects': 'Projets',
   'sidebar.artifacts': 'Artéfacts',
   'sidebar.activity': 'Activité',
+  'sidebar.goals': 'Objectifs et mémoire',
   'sidebar.tasks': 'Tâches planifiées',
   'sidebar.design': 'Design',
   'sidebar.plugins': 'Plug-ins',

@@ -13,13 +13,16 @@ const READ_ONLY_TOOLS = new Set([
   'connector_sqlite_query', // opened with readOnly: true
   'code_read_file',
   'code_list_files',
+  'memory_search',
+  'goal_list',
 ]);
 
 /**
- * Tools whose effect already goes through a dedicated approval step (diff
- * review in Code mode). Requiring a second approval would ask twice.
+ * Tools whose effect already goes through a dedicated approval step (diff review in Code mode,
+ * memories the user accepts or refuses) or stays in OpenLab's own lists, where the user sees and
+ * undoes it. Requiring a second approval would ask twice.
  */
-const SELF_GATED_TOOLS = new Set(['code_propose_edit']);
+const SELF_GATED_TOOLS = new Set(['code_propose_edit', 'memory_propose', 'tracked_item_create', 'tracked_item_update', 'follow_up_schedule']);
 
 /**
  * @param {string} name
