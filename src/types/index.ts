@@ -146,7 +146,14 @@ export interface Attachment {
   type: string;
   size: number;
   textContent?: string;
+  /** The text was longer than what is sent. */
+  truncated?: boolean;
   dataUrl?: string;
+  width?: number;
+  height?: number;
+  /** Video: still pictures taken along it, and its length in seconds. */
+  frames?: { time: number; dataUrl: string }[];
+  duration?: number;
 }
 
 export interface Message {

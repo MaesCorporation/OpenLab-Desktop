@@ -71,6 +71,7 @@ const KEYWORD_REPLIES = [
 /** Starts the mock on `port` (0 = random). Resolves with { port, close }. */
 export function startMock(port = 0) {
   const hits = []; // every URL requested, so tests can prove a leak never arrived
+  const chats = []; // messages of every chat request
   const server = http.createServer((req, res) => {
     hits.push(req.url);
     if (req.url.endsWith('/models')) {
@@ -84,7 +85,10 @@ export function startMock(port = 0) {
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
         const parsed = JSON.parse(body || '{}');
         const msgs = parsed.messages || [];
-        const last = msgs[msgs.length - 1] || {};
+        chats.push(msgs);
+        // Text only: a message with pictures comes in parts.
+        const last = { ...msgs[msgs.length - 1] };
+        if (Array.isArray(last.content)) last.content = last.content.map((p) => p.text || '').join('\n');
         // "compte les mots" → call the example plugin's tool (plugin e2e test).
         if (
           last.role === 'user' &&
@@ -145,7 +149,7 @@ export function startMock(port = 0) {
     res.end();
   });
   return new Promise((resolve) =>
-    server.listen(port, '127.0.0.1', () => resolve({ port: server.address().port, hits, close: () => new Promise((r) => server.close(r)) }))
+    server.listen(port, '127.0.0.1', () => resolve({ port: server.address().port, hits, chats, close: () => new Promise((r) => server.close(r)) }))
   );
 }
 

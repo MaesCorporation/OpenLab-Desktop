@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { ProjectKnowledgeSearch } from './ProjectKnowledgeSearch';
 import { FolderKanban, Plus, Trash2, Upload, FileText, MessageSquare } from 'lucide-react';
 import type { AIModel, Project } from '../types';
+import { toBase64 } from '../lib/attachments';
 import { api } from '../services/api';
 
 import { tx } from '../i18n';
@@ -48,10 +49,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         const binary = /\.(pdf|docx)$/i.test(file.name);
         let payload: Record<string, string>;
         if (binary) {
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          let bin = '';
-          for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-          payload = { filename: file.name, mimeType: file.type, dataBase64: btoa(bin) };
+          payload = { filename: file.name, mimeType: file.type, dataBase64: await toBase64(file) };
         } else {
           payload = { filename: file.name, mimeType: file.type || 'text/plain', content: await file.text() };
         }

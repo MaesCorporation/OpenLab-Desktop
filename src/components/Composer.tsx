@@ -6,6 +6,7 @@ import { ModelList } from './ModelList';
 import { api, getCredentials } from '../services/api';
 import { startRecording, type Recording } from '../lib/recorder';
 import { setAutoRead, stopSpeaking, useSpeech } from '../lib/speech';
+import { MAX_FILES, prepareFile, previewOf } from '../lib/attachments';
 import type { AIModel, Attachment, Project, Skill } from '../types';
 
 interface ComposerProps {
@@ -58,6 +59,8 @@ export const Composer: React.FC<ComposerProps> = ({
     return () => window.removeEventListener('openlab:insert-text', onInsert);
   }, []);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [reading, setReading] = useState(0); // files being prepared
+  const [fileErrors, setFileErrors] = useState<string[]>([]);
   const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
   const [showModelMenu, setShowModelMenu] = useState(false);
   const [showProjectMenu, setShowProjectMenu] = useState(false);
@@ -77,6 +80,10 @@ export const Composer: React.FC<ComposerProps> = ({
     isLocal: selectedModel.startsWith('ollama:') || selectedModel.startsWith('lmstudio:'),
   };
 
+  // Unknown (null) is not "no": the model is then left to answer.
+  const blind = 'supportsVision' in activeModelObj && activeModelObj.supportsVision === false && attachments.some(previewOf);
+  const canSend = (text.trim() !== '' || attachments.length > 0) && !reading && !blind;
+
   const activeProject = projects.find((p) => p.id === selectedProjectId);
 
   const showSlashMenu = text.startsWith('/') && !text.includes(' ');
@@ -87,10 +94,11 @@ export const Composer: React.FC<ComposerProps> = ({
     : [];
 
   const handleSubmit = () => {
-    if ((!text.trim() && attachments.length === 0) || isStreaming) return;
+    if (!canSend || isStreaming) return;
     onSend(text.trim(), attachments, selectedSkillIds);
     setText('');
     setAttachments([]);
+    setFileErrors([]);
     setSelectedSkillIds([]);
   };
 
@@ -101,29 +109,43 @@ export const Composer: React.FC<ComposerProps> = ({
     }
   };
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    for (const file of files) {
-      const isImage = file.type.startsWith('image/');
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = reader.result as string;
-        setAttachments((prev) => [
-          ...prev,
-          {
-            id: `${Date.now()}_${file.name}`,
-            name: file.name,
-            type: file.type,
-            size: file.size,
-            textContent: isImage ? undefined : result.slice(0, 50000),
-            dataUrl: isImage ? result : undefined,
-          },
-        ]);
-      };
-      if (isImage) reader.readAsDataURL(file);
-      else reader.readAsText(file);
+  const addFiles = async (files: File[]) => {
+    if (!files.length) return;
+    setFileErrors([]);
+    const room = Math.max(0, MAX_FILES - attachments.length - reading);
+    const errors = files.length > room ? [tx(`${MAX_FILES} fichiers au maximum par message.`, `${MAX_FILES} files at most per message.`)] : [];
+    const kept = files.slice(0, room);
+    setReading((n) => n + kept.length);
+    for (const file of kept) {
+      try {
+        const ready = await prepareFile(file);
+        setAttachments((prev) => [...prev, ready]);
+      } catch (e: any) {
+        errors.push(`${file.name} : ${e?.message || e}`);
+      } finally {
+        setReading((n) => n - 1);
+      }
     }
+    setFileErrors(errors);
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
     e.target.value = '';
+    addFiles(files);
+  };
+
+  const handlePaste = (e: React.ClipboardEvent) => {
+    // Word and Excel copy a picture along with the text: the text is what is wanted.
+    if (!e.clipboardData.files.length || e.clipboardData.getData('text/plain')) return;
+    e.preventDefault();
+    addFiles(Array.from(e.clipboardData.files));
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    if (!e.dataTransfer.files.length) return;
+    e.preventDefault();
+    addFiles(Array.from(e.dataTransfer.files));
   };
 
   const stopDictation = async () => {
@@ -196,8 +218,24 @@ export const Composer: React.FC<ComposerProps> = ({
               : tx('Transcription sur cet ordinateur…', 'Transcribing on your computer…'))}
         </p>
       )}
+      {(reading > 0 || blind || fileErrors.length > 0) && (
+        <div role="status" data-testid="attachment-status" className="mb-1.5 px-2 text-xs text-[var(--danger)]">
+          {reading > 0 && <p className="text-[var(--text-secondary)]">{tx('Lecture des fichiers…', 'Reading the files…')}</p>}
+          {blind && (
+            <p>
+              {tx(
+                `${activeModelObj.name} ne voit pas les images. Choisissez un modèle avec l’icône œil dans la liste.`,
+                `${activeModelObj.name} cannot see pictures. Choose a model with the eye icon in the list.`
+              )}
+            </p>
+          )}
+          {fileErrors.map((e) => (
+            <p key={e}>{e}</p>
+          ))}
+        </div>
+      )}
       {/* Main Rounded Input Box */}
-      <div className="relative bg-[var(--bg-surface)] border border-[var(--border-subtle)] focus-within:border-[var(--border-strong)] rounded-2xl shadow-lg transition-colors">
+      <div onDrop={handleDrop} onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()} className="relative bg-[var(--bg-surface)] border border-[var(--border-subtle)] focus-within:border-[var(--border-strong)] rounded-2xl shadow-lg transition-colors">
         {/* Slash Command Skills Popover */}
         {showSlashMenu && matchingSkills.length > 0 && (
           <div className="absolute bottom-full left-0 mb-2 w-80 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl shadow-2xl p-1.5 z-40">
@@ -245,9 +283,16 @@ export const Composer: React.FC<ComposerProps> = ({
                 key={att.id}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)]"
               >
-                <Paperclip className="w-3 h-3 text-[var(--text-secondary)]" />
-                <span className="max-w-[140px] truncate">{att.name}</span>
-                <button onClick={() => setAttachments((p) => p.filter((x) => x.id !== att.id))}>
+                {previewOf(att) ? (
+                  <img src={previewOf(att)} alt="" className="w-8 h-8 -ml-1 rounded object-cover" />
+                ) : (
+                  <Paperclip className="w-3 h-3 text-[var(--text-secondary)]" />
+                )}
+                <span className="max-w-[140px] truncate" title={att.name}>
+                  {att.name}
+                </span>
+                {att.truncated && <span className="text-[var(--warning)]">{tx('coupé', 'cut')}</span>}
+                <button aria-label={tx(`Retirer ${att.name}`, `Remove ${att.name}`)} onClick={() => setAttachments((p) => p.filter((x) => x.id !== att.id))}>
                   <X className="w-3 h-3 text-[var(--text-muted)] hover:text-[var(--text-primary)]" />
                 </button>
               </span>
@@ -260,6 +305,7 @@ export const Composer: React.FC<ComposerProps> = ({
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
           rows={compact ? 2 : 3}
           placeholder={t('composer.placeholder')}
           className="w-full bg-transparent text-[var(--text-primary)] placeholder-[var(--text-muted)] text-[15px] px-4 pt-3.5 pb-2 resize-none focus:outline-none max-h-52"
@@ -337,7 +383,7 @@ ${t}`
             ) : (
               <button
                 onClick={handleSubmit}
-                disabled={!text.trim() && attachments.length === 0}
+                disabled={!canSend}
                 title={t('composer.send')}
                 aria-label={t('composer.send')}
                 className="p-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:bg-[var(--border-subtle)] disabled:text-[var(--text-muted)] text-[var(--accent-fg)] transition-colors"

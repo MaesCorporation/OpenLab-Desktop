@@ -2,6 +2,7 @@
 //
 // Internal message format (provider-neutral):
 //   { role: 'system'|'user'|'assistant', content: string }
+//   { role: 'user', content, images: [{ mimeType, data: base64 }] }   (see attachments.mjs)
 //   { role: 'assistant', content, tool_calls: [{ id, function: { name, arguments: string } }], gemini_parts? }
 //   { role: 'tool', tool_call_id, name, content: string }
 // Each provider adapter converts to and from its own wire format.
@@ -9,6 +10,7 @@ import { classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_
 import { isPrivateAddress } from '../security/netguard.mjs';
 import { assertModelAllowed } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
+import { tokensNeeded, withoutImages } from './attachments.mjs';
 import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
 import {
   addUsage,
@@ -72,6 +74,11 @@ export function toOpenAIMessages(messages, systemPrompt) {
           function: { name: tc.function.name, arguments: typeof tc.function.arguments === 'string' ? tc.function.arguments : JSON.stringify(tc.function.arguments || {}) },
         })),
       });
+    } else if (m.images?.length) {
+      out.push({
+        role: m.role,
+        content: [{ type: 'text', text: m.content || '' }, ...m.images.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.mimeType};base64,${i.data}` } }))],
+      });
     } else out.push({ role: m.role, content: m.content ?? '' });
   }
   return out;
@@ -97,7 +104,8 @@ export function toAnthropicMessages(messages) {
       }
       if (blocks.length) push('assistant', blocks);
     } else {
-      push('user', [{ type: 'text', text: String(m.content ?? '') }]);
+      const images = (m.images || []).map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mimeType, data: i.data } }));
+      push('user', [...images, { type: 'text', text: String(m.content ?? '') }]);
     }
   }
   if (out[0]?.role === 'assistant') out.unshift({ role: 'user', content: [{ type: 'text', text: '(suite)' }] });
@@ -125,7 +133,7 @@ export function toGeminiContents(messages) {
         if (parts.length) push('model', parts);
       }
     } else {
-      push('user', [{ text: String(m.content ?? '') }]);
+      push('user', [{ text: String(m.content ?? '') }, ...(m.images || []).map((i) => ({ inlineData: { mimeType: i.mimeType, data: i.data } }))]);
     }
   }
   return out;
@@ -142,9 +150,26 @@ export function toOllamaMessages(messages, systemPrompt) {
         content: m.content || '',
         tool_calls: m.tool_calls.map((tc) => ({ function: { name: tc.function.name, arguments: safeJson(tc.function.arguments) } })),
       });
-    } else out.push({ role: m.role, content: m.content ?? '' });
+    } else out.push({ role: m.role, content: m.content ?? '', ...(m.images?.length ? { images: m.images.map((i) => i.data) } : {}) });
   }
   return out;
+}
+
+/** The model cannot see: refuse the picture just sent, forget the older ones. */
+function forTextOnly(messages, modelId) {
+  if (!messages.some((m) => m.images?.length)) return messages;
+  if (messages.findLast((m) => m.role === 'user')?.images?.length) {
+    throw Object.assign(
+      new Error(
+        tr(
+          `Le modèle ${modelId} ne voit pas les images. Choisissez un modèle avec l’icône œil dans la liste.`,
+          `The model ${modelId} cannot see pictures. Choose a model with the eye icon in the list.`
+        )
+      ),
+      { status: 400 }
+    );
+  }
+  return withoutImages(messages);
 }
 
 // ---------------------------------------------------------------------------
@@ -406,10 +431,12 @@ export class AIRouter {
               rounds--;
               continue;
             }
+            if (working.some((m) => m.images?.length) && err.providerStatus >= 400 && err.providerStatus < 500 && /image|vision|multimodal|mmproj/i.test(err.providerBody || ''))
+              err.message = `${tr('Ce modèle n’a pas accepté les images jointes. Choisissez un modèle avec l’icône œil dans la liste.', 'This model did not accept the attached pictures. Choose a model with the eye icon in the list.')} ${err.message}`;
             throw err;
           }
 
-          const roundUsage = result.usage || estimateUsage(JSON.stringify(working) + (systemPrompt || ''), result.text);
+          const roundUsage = result.usage || estimateUsage(JSON.stringify(working.map(({ images: _pictures, ...m }) => m)) + (systemPrompt || ''), result.text);
           if (result.usage?.evalDurationMs) evalMs += result.usage.evalDurationMs;
           usage = addUsage(usage, roundUsage);
           finalText += result.text || '';
@@ -515,7 +542,7 @@ export class AIRouter {
       // Reserved for this turn only: waiting for a tool approval does not block other models.
       const { release, ...address } = await this.localEngine.acquire(args.modelId, args.abortSignal);
       try {
-        return await this._streamOpenAICompat({ ...args, provider: { ...args.provider, ...address } });
+        return await this._streamOpenAICompat({ ...args, messages: forTextOnly(args.messages, args.modelId), provider: { ...args.provider, ...address } });
       } finally {
         release();
       }
@@ -527,12 +554,39 @@ export class AIRouter {
     return this._streamOpenAICompat(args);
   }
 
+  /**
+   * Joined files need more room than Ollama gives by default (4096 tokens under 24 GB of video
+   * memory, docs.ollama.com/context-length): what does not fit is cut without a word.
+   * @returns {Promise<{messages:object[], numCtx?:number}>}
+   */
+  async _ollamaFiles({ provider, modelId, systemPrompt, messages, tools, abortSignal }) {
+    const ask = async (path, body) => {
+      const res = await fetch(`${provider.base_url.replace(/\/$/, '')}${path}`, {
+        ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+        signal: abortSignal,
+      });
+      return res.ok ? res.json() : null;
+    };
+    const show = await ask('/api/show', { model: modelId }).catch(() => null);
+    if (show?.capabilities && !show.capabilities.includes('vision')) messages = forTextOnly(messages, modelId);
+    const need = tokensNeeded(messages, systemPrompt, tools);
+    if (need <= 4096) return { messages };
+    const loaded = async () => ((await ask('/api/ps').catch(() => null))?.models || []).find((m) => m.model === modelId || m.name === modelId)?.context_length || 0;
+    // An empty request loads the model as the user set it up: its own size may be enough.
+    const current = (await loaded()) || (await ask('/api/generate', { model: modelId }).catch(() => null), await loaded());
+    const key = Object.keys(show?.model_info || {}).find((k) => k.endsWith('.context_length'));
+    const size = [8192, 16384, 32768].find((n) => n >= need) || 32768;
+    return { messages, numCtx: Math.max(current, Math.min(size, Number(show?.model_info?.[key]) || size)) };
+  }
+
   async _streamOllama({ provider, modelId, systemPrompt, messages, temperature, maxTokens, tools, onEvent, abortSignal, schema }) {
+    let numCtx = 0;
+    if (messages.some((m) => m.files)) ({ messages, numCtx = 0 } = await this._ollamaFiles({ provider, modelId, systemPrompt, messages, tools, abortSignal }));
     const body = {
       model: modelId,
       messages: toOllamaMessages(messages, systemPrompt),
       stream: true,
-      options: { temperature, ...(maxTokens > 0 ? { num_predict: maxTokens } : {}) },
+      options: { temperature, ...(maxTokens > 0 ? { num_predict: maxTokens } : {}), ...(numCtx ? { num_ctx: numCtx } : {}) },
       // docs.ollama.com/api/chat: `format` takes a JSON schema, `think: false` asks for the answer alone
       // (a small model can spend its whole limit thinking).
       ...(schema ? { format: schema, think: false } : {}),

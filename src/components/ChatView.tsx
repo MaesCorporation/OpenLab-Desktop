@@ -19,6 +19,7 @@ import {
 import type { AIModel, Artifact, Attachment, Message, Project, Skill, ToolCallRecord } from '../types';
 import { OpenLabLogo } from './OpenLabLogo';
 import { Composer } from './Composer';
+import { MessageAttachments } from './MessageAttachments';
 import { MessageUsageLine } from './MessageUsageLine';
 import { ConversationUsageBar } from './ConversationUsageBar';
 
@@ -216,9 +217,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     </div>
                   ) : isUser ? (
                     <div className="group">
-                      <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] px-4 py-2.5 rounded-2xl text-[15px] whitespace-pre-wrap">
-                        {m.content}
-                      </div>
+                      {m.attachments && m.attachments.length > 0 && <MessageAttachments attachments={m.attachments} />}
+                      {m.content && (
+                        <div className="w-fit ml-auto bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] px-4 py-2.5 rounded-2xl text-[15px] whitespace-pre-wrap">
+                          {m.content}
+                        </div>
+                      )}
                       {!isStreaming && (
                         <div className={`mt-1 justify-end ${ACTIONS}`}>
                           <button onClick={() => setEditing({ id: m.id, text: m.content })} className={ACTION}>

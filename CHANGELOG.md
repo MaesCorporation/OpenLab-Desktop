@@ -8,6 +8,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ### Added
 - Local models: download and run a model from the app, no other program needed. Voice dictation on the device.
 - Edit a message, retry an answer, temporary chats, import of a ChatGPT or Claude data export, answers read aloud.
+- Photos, videos (a few still pictures, without the sound), PDF, Word and text files joined to a message, also by paste
+  or drag and drop. They stay readable for the following questions.
 - Proactive agent (design in `docs/proactive-agent.md`):
   - Scheduled tasks use the project, its documents, skills and previous results, and keep their artifacts and tool calls.
   - Runs survive a crash, a restart and the computer's sleep. Time limit, cost limit, retries, cancellation.
@@ -29,6 +31,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - "Anonymize telemetry logs": there is no telemetry.
 
 ### Fixed
+- Joined photos were never sent to the model, and PDF or Word files were sent as unreadable text.
+- Ollama gets enough room for joined files instead of silently cutting them.
 - Editing a scheduled task deleted its history.
 - A local model could hang for ten minutes while loading when the system picked a port that is blocked.
 - Removing the local account made the web search key unreadable.

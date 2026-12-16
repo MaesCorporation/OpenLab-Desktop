@@ -31,6 +31,7 @@ import { parseNaturalSchedule, previewSchedule, systemTimezone } from './schedul
 import { setServerLang, tr } from './i18n.mjs';
 import { instructionsForLang } from './builtin-labels.mjs';
 import { extractDocumentText } from './rag/extract.mjs';
+import { cleanAttachments, withAttachments } from './ai/attachments.mjs';
 import { buildFileTree, getCodeModeTools, executeCodeModeTool } from './code/workspace.mjs';
 import { TerminalSessions } from './code/terminal.mjs';
 import { Tailscale } from './remote/tailscale.mjs';
@@ -219,6 +220,7 @@ export const RENDERER_CSP = [
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
+  "media-src 'self' blob:", // joined videos, read in the window
   "font-src 'self' data:",
   "connect-src 'self'",
   "frame-src 'self'",
@@ -1073,9 +1075,20 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, { results: db.searchMessages(q) });
         }
 
+        // Text of a PDF or Word file joined to a message. Nothing is stored here.
+        if (pathname === '/api/attachments/text' && req.method === 'POST') {
+          const body = await readJsonBody(req, 30 * 1024 * 1024);
+          requireFields(body, { filename: 'string', dataBase64: 'string', mimeType: 'string?' });
+          const { text, pages } = await extractDocumentText(body);
+          if (!text.trim()) throw httpError(422, tr('Aucun texte dans ce document.', 'No text in this document.'));
+          return sendJson(res, 200, { text, pages: pages || null });
+        }
+
         if (pathname === '/api/chat/send' && req.method === 'POST') {
-          const body = await readJsonBody(req);
-          const { conversationId, content, model, reasoningEffort, executionMode, projectId, mode, explicitSkillIds = [], attachments = [], replaceFrom, history: past } = body;
+          const body = await readJsonBody(req, 60 * 1024 * 1024); // pictures, and those of a temporary chat's past
+          const { conversationId, content, model, reasoningEffort, executionMode, projectId, mode, explicitSkillIds = [], replaceFrom, history: past } = body;
+          if (typeof content !== 'string') throw httpError(400, tr('Message invalide.', 'Invalid message.'));
+          const attachments = cleanAttachments(body.attachments);
           // "Keep history" off: new conversations are temporary, whatever the client says.
           const temporary = Boolean(body.temporary) || (!conversationId && (db.getSetting('privacy', {}) || {}).storeHistoryLocally === false);
 
@@ -1086,11 +1099,11 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           const replaced = cut < 0 ? [] : conv.messages.splice(cut).map((m) => m.id);
           if (temporary) {
             // Lives in the window only: nothing below writes its messages to the database.
-            const messages = (Array.isArray(past) ? past : []).filter((m) => ['user', 'assistant'].includes(m?.role) && typeof m.content === 'string');
+            const messages = (Array.isArray(past) ? past : []).filter((m) => ['user', 'assistant'].includes(m?.role) && typeof m.content === 'string').map((m) => ({ ...m, attachments: cleanAttachments(m.attachments) }));
             conv = { id: `temporary-${crypto.randomUUID()}`, project_id: projectId || null, messages };
           } else if (!conv) {
             conv = db.createConversation({
-              title: content.slice(0, 48) || 'Nouvelle discussion',
+              title: (content || attachments[0]?.name || '').slice(0, 48) || 'Nouvelle discussion',
               project_id: projectId || null,
               mode: mode || 'chat',
               model: model || db.getSetting('assistant', {}).defaultModel,
@@ -1099,7 +1112,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               icon_type: projectId ? 'project' : 'chat',
             });
           } else if (conv.messages.length === 0) {
-            db.updateConversation(conv.id, { title: content.slice(0, 48) });
+            db.updateConversation(conv.id, { title: (content || attachments[0]?.name || '').slice(0, 48) });
           }
 
           const userMsg = { id: crypto.randomUUID(), conversation_id: conv.id, role: 'user', content, attachments };
@@ -1116,14 +1129,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             cloud: !isLocalModel(db, model || conv.model || assistantCfg.defaultModel),
           });
 
-          // Prepare attachment text context
-          let userPromptWithAttachments = content;
-          if (attachments.length > 0) {
-            const textAtts = attachments.filter((a) => a.textContent).map((a) => `\n[Fichier joint: ${a.name}]\n${a.textContent}`);
-            if (textAtts.length) userPromptWithAttachments += '\n' + textAtts.join('\n');
-          }
-
-          const history = [...conv.messages.map((m) => ({ role: m.role, content: m.content })), { role: 'user', content: userPromptWithAttachments }];
+          const history = withAttachments([...conv.messages, userMsg]);
 
           const effectiveMode = ['Auto', 'Demander', 'Plan'].includes(executionMode)
             ? executionMode

@@ -264,6 +264,8 @@ export const api = {
   getModels: () => request<{ models: any[]; providers: any[] }>('/api/models'),
   importConversations: (conversations: object[]) =>
     request<{ imported: number; skipped: number }>('/api/import', { method: 'POST', body: JSON.stringify({ conversations }) }),
+  attachmentText: (body: { filename: string; mimeType: string; dataBase64: string }) =>
+    request<{ text: string; pages: number | null }>('/api/attachments/text', { method: 'POST', body: JSON.stringify(body) }),
   transcribeReady: () => request<{ ready: boolean }>('/api/transcribe'),
   transcribe: (wav: string) => request<{ text: string }>('/api/transcribe', { method: 'POST', body: JSON.stringify({ wav }) }),
   localModels: () => request<LocalModelsState>('/api/local-models'),

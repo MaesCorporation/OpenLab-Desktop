@@ -777,6 +777,62 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     expect(state).toEqual({ text: 'Fenêtre artéfact', origin: 'null', net: 'blocked', storage: 'blocked', bridge: 'undefined' });
   });
 
+  it('joined photos, video, PDF and text really reach the model, and show in the chat', async () => {
+    await evaluate('location.reload(); true').catch(() => true);
+    await waitFor(() => evaluate("document.readyState === 'complete' && !!document.querySelector('input[type=file]')"));
+    const pdfText = 'Code secret 7431';
+    const stream = `BT /F1 12 Tf 20 100 Td (${pdfText}) Tj ET`;
+    const pdf = `%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 144]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length ${stream.length}>>stream\n${stream}\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Size 6/Root 1 0 R>>\n%%EOF`;
+    await evaluate(`(async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 3000; canvas.height = 1500;
+      const ctx = canvas.getContext('2d');
+      const photo = () => new Promise((r) => canvas.toBlob(r, 'image/jpeg'));
+      const files = [];
+      for (let i = 0; i < 6; i++) { ctx.fillStyle = 'hsl(' + i * 60 + ' 90% 50%)'; ctx.fillRect(0, 0, 3000, 1500); files.push(new File([await photo()], 'photo_' + i + '.jpg', { type: 'image/jpeg' })); }
+      canvas.width = 320; canvas.height = 240;
+      const rec = new MediaRecorder(canvas.captureStream(20), { mimeType: 'video/webm' });
+      const chunks = [];
+      rec.ondataavailable = (e) => chunks.push(e.data);
+      const timer = setInterval(() => { ctx.fillStyle = 'hsl(' + Math.random() * 360 + ' 90% 50%)'; ctx.fillRect(0, 0, 320, 240); }, 50);
+      rec.start(); await new Promise((r) => setTimeout(r, 1500)); rec.stop(); clearInterval(timer);
+      await new Promise((r) => (rec.onstop = r));
+      files.push(new File(chunks, 'film.webm', { type: 'video/webm' }));
+      files.push(new File([${JSON.stringify(pdf)}], 'contrat.pdf', { type: 'application/pdf' }));
+      files.push(new File(['ligne de notes'], 'notes.md'));
+      files.push(new File([new Uint8Array([80, 75, 3, 4, 0, 0])], 'tableau.xlsx'));
+      const dt = new DataTransfer();
+      files.forEach((f) => dt.items.add(f));
+      const input = document.querySelector('input[type=file]');
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`);
+    const status = await waitFor(() => evaluate("(() => { const s = document.querySelector('[data-testid=attachment-status]')?.innerText || ''; return s.includes('tableau.xlsx') && s; })()"));
+    expect(status).toContain('Exportez-le en PDF');
+    expect(status.trim().split('\n')).toHaveLength(1); // the other nine were accepted
+    await evaluate(`(async () => {
+      const ta = document.querySelector('textarea');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, 'Que vois-tu ?');
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 200));
+      ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+      return true;
+    })()`);
+    const sent = await waitFor(async () => mock.chats.map((m) => m.at(-1)).find((m) => Array.isArray(m.content) && m.content[0].text.includes('Que vois-tu')));
+    const images = sent.content.filter((p) => p.type === 'image_url');
+    expect(images).toHaveLength(6 + 2);
+    expect(images.every((p) => p.image_url.url.startsWith('data:image/jpeg;base64,'))).toBe(true);
+    expect(sent.content[0].text).toContain(pdfText);
+    expect(sent.content[0].text).toContain('ligne de notes');
+    expect(sent.content[0].text).toContain('film.webm');
+    const shown = await waitFor(() => evaluate(`(() => {
+      const imgs = [...document.querySelectorAll('[data-testid=message-attachments] img')];
+      return imgs.length === 7 && imgs.every((i) => i.naturalWidth > 0) && Math.max(...imgs.map((i) => i.naturalWidth));
+    })()`));
+    expect(shown).toBe(1536); // scaled down from 3000
+  });
+
   it('closing the main window keeps OpenLab running (tray)', async () => {
     // The title-bar close button goes through the bridge (BrowserWindow.close → cancellable "close").
     await evaluate('window.electronAPI.close(); true').catch(() => true);

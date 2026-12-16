@@ -498,7 +498,7 @@ export function App() {
           explicitSkillIds,
           attachments,
           ...(isTemporary
-            ? { temporary: true, history: kept.filter((m) => !m.id.startsWith('err_')).map(({ role, content }) => ({ role, content })) }
+            ? { temporary: true, history: kept.filter((m) => !m.id.startsWith('err_')).map(({ role, content, attachments }) => ({ role, content, attachments })) }
             : { replaceFrom: replace && !replace.id.startsWith('temp_') ? replace.id : undefined }),
         },
         (ev) => {
