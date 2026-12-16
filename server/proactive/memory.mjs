@@ -310,7 +310,7 @@ export class MemoryStore {
     if (name === 'memory_propose') {
       const m = this.remember({ content: args.content, kind: args.kind, supersedes_id: args.supersedes_id, confidence: 0.7, source_type: 'conversation', source_id: conversationId }, { proposed: true });
       if (m.status === 'proposed') this.onProposed(m);
-      return { id: m.id, status: m.status, note: m.status === 'proposed' ? tr('L’utilisateur décidera dans Objectifs et mémoire.', 'The user will decide in Goals and memory.') : '' };
+      return { id: m.id, status: m.status, note: m.status === 'proposed' ? tr('L’utilisateur décidera dans Mémoire.', 'The user will decide in Memory.') : '' };
     }
     if (name === 'goal_list') return { goals: this.goals().filter((g) => ['active', 'paused'].includes(g.status)).map(({ id, title, description, status }) => ({ id, title, description, status })), items: this.items({ open: true }).map(item) };
     if (name === 'tracked_item_create') return item(this.saveItem({ title: args.title, details: args.details, kind: args.kind, goal_id: args.goal_id || null, due_at: args.due_at || null, source_conversation_id: conversationId }));

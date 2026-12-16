@@ -4,6 +4,7 @@ import type { Artifact } from '../types';
 import { ArtifactFrame } from './ArtifactFrame';
 
 import { tx } from '../i18n';
+import { btn, EmptyState, Screen } from './ui';
 interface ArtifactsViewProps {
   artifacts: Artifact[];
   onOpenArtifact: (art: Artifact) => void;
@@ -29,15 +30,11 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, onOpenA
     );
   }, [artifacts, query, type]);
   return (
-    <div className="flex-1 overflow-y-auto p-6 sm:p-10">
-      <div className="max-w-5xl mx-auto space-y-6">
-        <div>
-          <h1 className="font-editorial text-3xl text-[var(--text-primary)]">{tx('Artéfacts générés', 'Generated artifacts')}</h1>
-          <p className="text-sm text-[var(--text-secondary)] mt-1">
-            {tx('Tous vos composants React, pages HTML, SVG et diagrammes Mermaid indexés localement.', 'All your React components, HTML pages, SVGs and Mermaid diagrams, indexed locally.')}
-          </p>
-        </div>
-
+    <Screen
+      title={tx('Artéfacts', 'Artifacts')}
+      context={tx('Pages, composants, images et diagrammes créés dans vos conversations.', 'Pages, components, images and diagrams made in your chats.')}
+      width="max-w-5xl"
+    >
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1 min-w-[200px]">
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" aria-hidden="true" />
@@ -64,13 +61,25 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, onOpenA
         </div>
 
         {shown.length === 0 ? (
-          <div className="p-12 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-center">
-            <Layers className="w-10 h-10 text-[var(--accent)] mx-auto mb-3 opacity-80" />
-            <p className="text-sm text-[var(--text-primary)]">{artifacts.length === 0 ? tx('Aucun artéfact généré pour le moment.', 'No artifacts yet.') : tx('Aucun artéfact ne correspond.', 'No matching artifact.')}</p>
-            <p className="text-xs text-[var(--text-muted)] mt-1">
-              {tx('Demandez à l’assistant de créer un composant React, un diagramme Mermaid ou une page HTML.', 'Ask the assistant for a React component, a Mermaid diagram or an HTML page.')}
-            </p>
-          </div>
+          <EmptyState
+            icon={<Layers className="w-7 h-7" />}
+            title={artifacts.length === 0 ? tx('Aucun artéfact pour le moment', 'No artifacts yet') : tx('Aucun artéfact ne correspond', 'No matching artifact')}
+            action={
+              artifacts.length > 0 && (
+                <button
+                  onClick={() => {
+                    setQuery('');
+                    setType('all');
+                  }}
+                  className={btn.secondary}
+                >
+                  {tx('Effacer les filtres', 'Clear the filters')}
+                </button>
+              )
+            }
+          >
+            {artifacts.length === 0 && tx('Demandez dans une conversation une page HTML, un composant React ou un diagramme.', 'Ask for an HTML page, a React component or a diagram in a chat.')}
+          </EmptyState>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {shown.map((art) => (
@@ -106,7 +115,6 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, onOpenA
             ))}
           </div>
         )}
-      </div>
-    </div>
+    </Screen>
   );
 };

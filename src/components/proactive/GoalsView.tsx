@@ -61,11 +61,11 @@ export const GoalsView: React.FC<{ projects: Project[]; version: number; enabled
   const closedItems = data.items.length - openItems.length;
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 sm:p-10" data-testid="goals">
+    <div className="flex-1 overflow-y-auto px-5 sm:px-8 py-6" data-testid="goals">
       <div className="max-w-4xl mx-auto space-y-8">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h1 className="font-editorial text-3xl text-[var(--text-primary)]">{tx('Objectifs et mémoire', 'Goals and memory')}</h1>
+            <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">{tx('Mémoire', 'Memory')}</h1>
             <p className="text-sm text-[var(--text-secondary)] mt-1">
               {enabled
                 ? tx('Ce que le modèle sait de vous et de vos projets en cours. Rien n’est retenu sans votre accord.', 'What the model knows about you and your work in progress. Nothing is kept without your consent.')

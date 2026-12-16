@@ -1,5 +1,5 @@
 export type AppMode = 'chat' | 'code';
-export type NavView = 'chat' | 'projects' | 'artifacts' | 'activity' | 'goals' | 'tasks' | 'design' | 'plugins';
+export type NavView = 'chat' | 'agents' | 'projects' | 'artifacts' | 'activity' | 'goals' | 'tasks' | 'design' | 'plugins';
 
 export interface ProviderConfig {
   id: string;

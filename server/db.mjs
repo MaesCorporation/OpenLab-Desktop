@@ -983,7 +983,8 @@ export class LocalDB {
         patch.execution_mode ?? existing.execution_mode,
         patch.icon_type ?? existing.icon_type,
         patch.pinned !== undefined ? (patch.pinned ? 1 : 0) : existing.pinned,
-        now,
+        // Pinning is not activity: the conversation keeps its place in time.
+        Object.keys(patch).join() === 'pinned' ? existing.updated_at : now,
         id
       );
     return this.getConversation(id);

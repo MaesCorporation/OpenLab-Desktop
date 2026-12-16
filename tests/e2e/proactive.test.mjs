@@ -241,12 +241,12 @@ function childrenOf(pid) {
       await evaluate("[...document.querySelectorAll('button[aria-label]')].filter((b) => /^(Fermer|Close)/.test(b.getAttribute('aria-label'))).forEach((b) => b.click())");
       await sleep(300);
     };
-    await visit('fr', { activity: 'Activité', runs: 'Exécutions', watch: 'Surveillance', permissions: 'Autorisations', health: 'Santé', goals: 'Objectifs et mémoire', tasks: 'Tâches planifiées', newTask: 'Nouvelle tâche', settings: 'Agent proactif' });
+    await visit('fr', { activity: 'Activité', runs: 'Exécutions', watch: 'Surveillance', permissions: 'Autorisations', health: 'Santé', goals: 'Mémoire', tasks: 'Tâches', newTask: 'Nouvelle tâche', settings: 'Agent proactif' });
     const { appearance } = (await api('/api/bootstrap')).settings;
     await api('/api/settings/appearance', { value: { ...appearance, language: 'en' } });
     await send('Page.reload');
     await waitFor(() => evaluate("!!document.querySelector('textarea')"), 'reload');
-    await visit('en', { activity: 'Activity', runs: 'Runs', watch: 'Watching', permissions: 'Permissions', health: 'Health', goals: 'Goals and memory', tasks: 'Scheduled tasks', newTask: 'New task', settings: 'Proactive agent' });
+    await visit('en', { activity: 'Activity', runs: 'Runs', watch: 'Watching', permissions: 'Permissions', health: 'Health', goals: 'Memory', tasks: 'Tasks', newTask: 'New task', settings: 'Proactive agent' });
     expect(errors).toEqual([]);
   });
 });

@@ -72,13 +72,13 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 sm:p-10">
+    <div className="flex-1 overflow-y-auto px-5 sm:px-8 py-6">
       <div className="max-w-5xl mx-auto space-y-6">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="font-editorial text-3xl text-[var(--text-primary)]">{tx('Projets & RAG Local', 'Projects & local RAG')}</h1>
+            <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">{tx('Projets', 'Projects')}</h1>
             <p className="text-sm text-[var(--text-secondary)] mt-1">
-              {tx('Espaces de travail avec prompt système dédié (Preset) et base vectorielle locale embarquée.', 'Workspaces with their own system prompt (preset) and a built-in local vector store.')}
+              {tx('Des consignes et des documents réunis pour un même travail. Tout est indexé sur cet ordinateur.', 'Instructions and documents gathered for one piece of work. Everything is indexed on this computer.')}
             </p>
           </div>
           <button

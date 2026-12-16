@@ -1,4 +1,4 @@
-import { MessageCircleDashed } from 'lucide-react';
+import { Bot, Brain, Clock, FolderKanban, Inbox, Layers, MessageCircleDashed, MessageSquare, Palette, PanelLeft, Pause, Play, Plug, Plus, Settings } from 'lucide-react';
 import { isAutoRead, speak, stopSpeaking } from './lib/speech';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { applyAppearance } from './theme/theme';
@@ -37,9 +37,10 @@ import { ArtifactsView } from './components/ArtifactsView';
 import { TasksView } from './components/TasksView';
 import { ActivityView } from './components/proactive/ActivityView';
 import { GoalsView } from './components/proactive/GoalsView';
+import { AgentsView } from './components/AgentsView';
 import { DesignView } from './components/DesignView';
 import { PluginsView } from './components/PluginsView';
-import { SearchModal } from './components/SearchModal';
+import { SearchModal, type Command } from './components/SearchModal';
 import { SettingsModal } from './components/SettingsModal';
 import { PairingScreen } from './components/PairingScreen';
 import { ToolApprovals } from './components/ToolApprovals';
@@ -56,7 +57,9 @@ import { appStore, DEFAULT_USAGE_DISPLAY } from './store/appStore';
 const EMPTY_REMOTE: RemoteInfo = { enabled: false, ips: [], port: 0, listening: [], tunnelUrl: '', keyStorage: 'os' };
 
 export function App() {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpenState] = useState(() => localStorage.getItem('openlab_sidebar') !== 'rail' && window.innerWidth >= 760);
+  const setSidebarOpen = useCallback((next: boolean | ((v: boolean) => boolean)) => setSidebarOpenState(next), []);
+  useEffect(() => localStorage.setItem('openlab_sidebar', sidebarOpen ? 'open' : 'rail'), [sidebarOpen]);
   const [activeView, setActiveView] = useState<NavView>('chat');
   const [mode, setMode] = useState<AppMode>('chat');
 
@@ -108,6 +111,7 @@ export function App() {
   const [memoryVersion, setMemoryVersion] = useState(0);
   const [sourcesVersion, setSourcesVersion] = useState(0);
   const [unread, setUnread] = useState(0);
+  const [running, setRunning] = useState(0);
   // Browsers/phones without a device token must pair first. The desktop window always has its secret.
   const [needsPairing, setNeedsPairing] = useState(() => !hasCredentials());
   const [pairingNotice, setPairingNotice] = useState('');
@@ -305,6 +309,7 @@ export function App() {
         setSettings((s) => (s ? { ...s, proactivity: msg.value } : s));
       } else if (msg.type === 'runs_updated') {
         setRunsVersion((v) => v + 1);
+        setRunning(msg.counts?.running || 0);
       } else if (msg.type === 'tasks_updated') {
         setTasks(msg.tasks || []);
       } else if (msg.type === 'task_executed') {
@@ -382,6 +387,7 @@ export function App() {
 
   // Global shortcuts (editable: Profile menu → Shortcuts). Read at key time so edits apply at once.
   const openConversationRef = useRef<(id: string | null) => void>(null as any);
+  const togglePauseRef = useRef<() => void>(() => {});
   const lockEnabledRef = useRef(false);
   lockEnabledRef.current = Boolean(accountStatus?.enabled);
   useEffect(() => {
@@ -397,6 +403,10 @@ export function App() {
       else if (action === 'newChat') openConversationRef.current?.(null);
       else if (action === 'sidebar') setSidebarOpen((v) => !v);
       else if (action === 'settings') setSettingsModal({ open: true, tab: 'account' });
+      else if (action === 'agents') setActiveView('agents');
+      else if (action === 'activity') setActiveView('activity');
+      else if (action === 'memory') setActiveView('goals');
+      else if (action === 'pause') togglePauseRef.current();
       else if (action === 'lock') api.lockNow().then(() => setGate('locked'));
     };
     window.addEventListener('keydown', onKey);
@@ -637,6 +647,45 @@ export function App() {
     );
   }
 
+  const paused = Boolean(settings?.proactivity?.paused);
+  // A paired device can stop the agents, not start them again.
+  const togglePause =
+    getCredentials().kind !== 'app' && paused
+      ? undefined
+      : () => void api.setPaused({ paused: !paused }).catch((e) => setNotices((n) => [...n, { id: `pause-${Date.now()}`, level: 'error', message: e.message }]));
+  togglePauseRef.current = togglePause || (() => {});
+  const currentModel = models.find((m) => m.fullId === selectedModel);
+  const keys = getShortcuts();
+  const actions = tx('Actions', 'Actions');
+  const toView = (id: NavView, label: string, icon: React.ReactNode, combo?: string): Command => ({ id: `go-${id}`, label, icon, combo, group: tx('Aller à', 'Go to'), run: () => setActiveView(id) });
+  const commands: Command[] = [
+    { id: 'new-chat', label: tx('Nouvelle conversation', 'New chat'), icon: <Plus className="w-4 h-4" />, combo: keys.newChat, group: tx('Créer', 'Create'), run: () => openConversation(null) },
+    toView('agents', 'Agents', <Bot className="w-4 h-4" />, keys.agents),
+    toView('activity', tx('Activité', 'Activity'), <Inbox className="w-4 h-4" />, keys.activity),
+    toView('projects', tx('Projets', 'Projects'), <FolderKanban className="w-4 h-4" />),
+    toView('tasks', tx('Tâches', 'Tasks'), <Clock className="w-4 h-4" />),
+    toView('artifacts', tx('Artéfacts', 'Artifacts'), <Layers className="w-4 h-4" />),
+    toView('goals', tx('Mémoire', 'Memory'), <Brain className="w-4 h-4" />, keys.memory),
+    toView('design', 'Design', <Palette className="w-4 h-4" />),
+    toView('plugins', 'Plug-ins', <Plug className="w-4 h-4" />),
+    toView('chat', tx('Conversation en cours', 'Current chat'), <MessageSquare className="w-4 h-4" />),
+    ...(togglePause
+      ? [
+          {
+            id: 'pause',
+            label: paused ? tx('Relancer les agents', 'Start the agents again') : tx('Mettre tous les agents en pause', 'Pause all agents'),
+            words: 'pause stop arrêter reprendre resume',
+            icon: paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />,
+            combo: keys.pause,
+            group: actions,
+            run: togglePause,
+          },
+        ]
+      : []),
+    { id: 'sidebar', label: tx('Replier ou déplier la barre latérale', 'Collapse or expand the sidebar'), icon: <PanelLeft className="w-4 h-4" />, combo: keys.sidebar, group: actions, run: () => setSidebarOpen((v) => !v) },
+    { id: 'settings', label: tx('Paramètres', 'Settings'), words: tx('réglages modèles clés thème', 'options models keys theme'), icon: <Settings className="w-4 h-4" />, combo: keys.settings, group: actions, run: () => setSettingsModal({ open: true, tab: 'account' }) },
+  ];
+
   return (
     <div className="h-screen w-screen flex bg-[var(--bg-main)] text-[var(--text-primary)] overflow-hidden">
       <CustomizationStyles />
@@ -645,6 +694,9 @@ export function App() {
         open={sidebarOpen}
         activeView={activeView}
         onSelectView={(v) => setActiveView(v)}
+        onNewAgent={() => setActiveView('agents')}
+        engine={{ connected: wsConnected, paused, running, model: currentModel?.name || '', isLocal: currentModel?.isLocal !== false, localOnly: settings?.privacy?.localOnlyMode === true }}
+        onTogglePause={togglePause}
         conversations={conversations}
         activityCount={approvals.filter((a) => a.runId).length + unread}
         activeConversationId={activeConvId}
@@ -655,9 +707,13 @@ export function App() {
           setConversations((prev) => prev.filter((c) => c.id !== id));
           if (activeConvId === id) openConversation(null, false);
         }}
+        onPinConversation={async (id, pinned) => {
+          await api.updateConversation(id, { pinned });
+          setConversations((await api.listConversations()).conversations);
+        }}
         onOpenSearch={() => setSearchOpen(true)}
         onOpenSettings={(tab = 'account') => setSettingsModal({ open: true, tab })}
-        onToggleSidebar={() => setSidebarOpen(false)}
+        onToggleSidebar={() => setSidebarOpen((v) => !v)}
         onChangeLanguage={(language) => {
           setLang(language);
           if (settings) handleUpdateSetting('appearance', { ...settings.appearance, language });
@@ -806,6 +862,8 @@ export function App() {
             </div>
           )}
 
+          {activeView === 'agents' && <AgentsView onOpen={setActiveView} />}
+
           {activeView === 'projects' && (
             <ProjectsView
               projects={projects}
@@ -910,7 +968,7 @@ export function App() {
       {typeof window !== 'undefined' && (window as any).electronAPI && <PluginHost />}
 
       {/* Instant Search Modal */}
-      <SearchModal open={searchOpen} onClose={() => setSearchOpen(false)} onSelectConversation={(id) => openConversation(id)} />
+      <SearchModal open={searchOpen} onClose={() => setSearchOpen(false)} onSelectConversation={(id) => openConversation(id)} commands={commands} />
 
       {/* First launch: pick a local model or add a cloud key (skipped for existing users). */}
       {settings && !settings.onboarding?.done && conversations.length === 0 && getCredentials().kind === 'app' && (

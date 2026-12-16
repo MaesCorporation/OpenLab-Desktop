@@ -32,6 +32,7 @@
   --accent: oklch(0.93 0 0);
   --accent-hover: oklch(0.86 0 0);
   --accent-fg: oklch(0.18 0 0);
+  --focus: oklch(0.78 0.1 240);
 }
 
 :root[data-theme='light'] {
@@ -56,6 +57,7 @@
   --accent: oklch(0.22 0 0);
   --accent-hover: oklch(0.32 0 0);
   --accent-fg: oklch(0.99 0 0);
+  --focus: oklch(0.5 0.16 250);
 }
 
 /* Accent presets (Paramètres › Apparence). */
@@ -72,6 +74,10 @@
 
 :root {
   --ui-scale: 1;
+  /* Shape: controls 8, panels 12, dialogs 16 (px at the normal text size). Spacing follows a 4/8 px grid. */
+  --radius-control: 0.5rem;
+  --radius-panel: 0.75rem;
+  --radius-dialog: 1rem;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-serif: 'Newsreader', 'Georgia', serif;
   --font-mono: 'JetBrains Mono', monospace;
@@ -105,6 +111,23 @@ body,
 
 .font-mono-code {
   font-family: var(--font-mono);
+}
+
+/* Keyboard focus is always visible, even where a component removed the browser's outline. */
+:is(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Subtle scrollbars */

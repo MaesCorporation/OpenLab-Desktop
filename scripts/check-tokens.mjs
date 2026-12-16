@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const files = [path.join(root, 'src', 'App.tsx'), ...fs.readdirSync(path.join(root, 'src', 'components')).map((f) => path.join(root, 'src', 'components', f))];
+const files = [path.join(root, 'src', 'App.tsx'), ...fs.readdirSync(path.join(root, 'src', 'components'), { recursive: true }).map((f) => path.join(root, 'src', 'components', f))];
 const HEX = /#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?\b/g;
 let bad = 0;
 for (const f of files) {

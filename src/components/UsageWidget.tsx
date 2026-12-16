@@ -24,7 +24,7 @@ const Sparkline: React.FC<{ days: UsageStats['byDay'] }> = ({ days }) => {
 };
 
 /**
- * Sidebar usage card, just above the profile block (slot `sidebar.footer`).
+ * Usage in one quiet line at the bottom of the sidebar (slot `sidebar.footer`).
  * Updated live through the WebSocket (`usage_updated`) at the end of every reply.
  */
 export const UsageWidget: React.FC<{ onOpenSettings: () => void; onUpdateDisplay: (d: Partial<ReturnType<typeof appStore.get>['usageDisplay']>) => void }> = ({
@@ -69,52 +69,47 @@ export const UsageWidget: React.FC<{ onOpenSettings: () => void; onUpdateDisplay
   const localShare = tokensToday ? t.local_tokens / tokensToday : 0;
 
   return (
-    <div ref={ref} className="relative px-2.5 pb-1" data-ol-slot="sidebar.footer.usage">
-      <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
-        <div className="flex items-center">
-          <button
-            onClick={() => setOpen((o) => !o)}
-            aria-expanded={open}
-            aria-haspopup="dialog"
-            className="flex-1 min-w-0 text-left px-2.5 py-2 rounded-xl hover:bg-[var(--bg-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
-            data-testid="usage-widget"
-          >
-            <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
-              <span>
-                {tx('Aujourd’hui', 'Today')} <strong className="text-[var(--text-primary)]">{formatMoney(t.cost_usd, display, { estimated: est })}</strong>
-              </span>
-              <span>
-                {tx('Mois', 'Month')} <strong className="text-[var(--text-primary)]">{formatMoney(m.cost_usd, display, { estimated: est })}</strong>
-              </span>
-            </div>
-            {!display.widgetCollapsed && (
-              <div className="mt-1.5 flex items-center gap-2">
-                <div className="flex-1 min-w-0">
-                  <div className="text-[10px] text-[var(--text-muted)]">{tx(`${formatTokens(tokensToday)} tokens aujourd’hui`, `${formatTokens(tokensToday)} tokens today`)}</div>
-                  <div className="mt-0.5 h-1.5 rounded-full overflow-hidden bg-[var(--bg-main)] flex" title={`Local ${Math.round(localShare * 100)} % · API ${Math.round((1 - localShare) * 100)} %`}>
-                    <span className="h-full bg-emerald-400" style={{ width: `${localShare * 100}%` }} />
-                    <span className="h-full bg-sky-400" style={{ width: `${tokensToday ? (1 - localShare) * 100 : 0}%` }} />
-                  </div>
-                </div>
-                <Sparkline days={usage.byDay} />
-              </div>
-            )}
-          </button>
-          <button
-            onClick={() => onUpdateDisplay({ widgetCollapsed: !display.widgetCollapsed })}
-            aria-label={display.widgetCollapsed ? tx('Déplier le widget de consommation', 'Expand the usage widget') : tx('Replier le widget de consommation', 'Collapse the usage widget')}
-            className="p-1.5 mr-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-          >
-            {display.widgetCollapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
-          </button>
-        </div>
+    <div ref={ref} className="relative px-2.5" data-ol-slot="sidebar.footer.usage">
+      <div className="flex items-center text-[11px] text-[var(--text-secondary)]">
+        <button
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          className="flex-1 min-w-0 text-left px-2.5 py-1 rounded-[var(--radius-control)] hover:bg-[var(--bg-elevated)]"
+          data-testid="usage-widget"
+        >
+          <span className="flex items-center justify-between gap-2">
+            <span className="truncate">
+              {tx('Aujourd’hui', 'Today')} <span className="text-[var(--text-primary)]">{formatMoney(t.cost_usd, display, { estimated: est })}</span>
+            </span>
+            <span className="truncate">
+              {tx('Mois', 'Month')} <span className="text-[var(--text-primary)]">{formatMoney(m.cost_usd, display, { estimated: est })}</span>
+            </span>
+          </span>
+          {!display.widgetCollapsed && (
+            <span
+              className="mt-0.5 flex items-center justify-between gap-2 text-[var(--text-muted)]"
+              title={`Local ${Math.round(localShare * 100)} % · API ${tokensToday ? Math.round((1 - localShare) * 100) : 0} %`}
+            >
+              <span className="truncate">{tx(`${formatTokens(tokensToday)} tokens aujourd’hui`, `${formatTokens(tokensToday)} tokens today`)}</span>
+              <Sparkline days={usage.byDay} />
+            </span>
+          )}
+        </button>
+        <button
+          onClick={() => onUpdateDisplay({ widgetCollapsed: !display.widgetCollapsed })}
+          aria-label={display.widgetCollapsed ? tx('Déplier le widget de consommation', 'Expand the usage widget') : tx('Replier le widget de consommation', 'Collapse the usage widget')}
+          className="w-7 h-7 shrink-0 flex items-center justify-center rounded-[var(--radius-control)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+        >
+          {display.widgetCollapsed ? <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" /> : <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />}
+        </button>
       </div>
 
       {open && (
         <div
           role="dialog"
           aria-label={tx('Détail de la consommation', 'Usage details')}
-          className="absolute bottom-full left-2.5 mb-2 w-[360px] max-h-[70vh] overflow-y-auto p-3 rounded-2xl bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] shadow-2xl z-50 space-y-3"
+          className="absolute bottom-full left-2.5 mb-2 w-[360px] max-h-[70vh] overflow-y-auto p-3 rounded-2xl bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] shadow-lg z-50 space-y-3"
         >
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-medium text-[var(--text-primary)]">{tx('Consommation', 'Usage')}</h3>

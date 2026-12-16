@@ -53,12 +53,12 @@ export const DesignView: React.FC<DesignViewProps> = ({ artifacts, onUsePrompt, 
   const open = designs.find((a) => a.id === openId);
   if (open) return <DesignWorkspace artifact={open} onBack={() => setOpenId(null)} onSendToModel={onSendToModel} />;
   return (
-    <div className="flex-1 overflow-y-auto p-6 sm:p-10">
+    <div className="flex-1 overflow-y-auto px-5 sm:px-8 py-6">
       <div className="max-w-5xl mx-auto space-y-6">
         <div>
-          <h1 className="font-editorial text-3xl text-[var(--text-primary)]">{tx('Studio Design & UI', 'Design & UI studio')}</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">Design</h1>
           <p className="text-sm text-[var(--text-secondary)] mt-1">
-            {tx('Lancez rapidement des prototypes interactifs rendus en direct dans le panneau d’Artéfacts.', 'Quickly start interactive prototypes rendered live in the artifacts panel.')}
+            {tx('Partez d’un modèle, puis revoyez le résultat en cadre Bureau, Tablette ou Mobile.', 'Start from a template, then review the result in a desktop, tablet or mobile frame.')}
           </p>
         </div>
 

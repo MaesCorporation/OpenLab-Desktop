@@ -10,6 +10,8 @@ interface Props {
   name: string;
   initials: string;
   avatarColor: string;
+  /** Only the avatar (icon bar). */
+  compact?: boolean;
   onOpenSettings: (tab?: string) => void;
   onChangeLanguage?: (lang: 'fr' | 'en') => void;
   onLock?: () => void;
@@ -50,7 +52,7 @@ const Dialog: React.FC<{ title: string; onClose: () => void; children: React.Rea
   );
 };
 
-export const ProfileMenu: React.FC<Props> = ({ name, initials, avatarColor, onOpenSettings, onChangeLanguage, onLock }) => {
+export const ProfileMenu: React.FC<Props> = ({ name, initials, avatarColor, compact = false, onOpenSettings, onChangeLanguage, onLock }) => {
   const t = useT();
   const [open, setOpen] = useState(false);
   const [langOpen, setLangOpen] = useState(false);
@@ -86,7 +88,7 @@ export const ProfileMenu: React.FC<Props> = ({ name, initials, avatarColor, onOp
         <div
           role="menu"
           aria-label={t('menu.open')}
-          className="absolute bottom-full left-0 right-0 mb-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-2xl z-40"
+          className="absolute bottom-full left-0 w-56 mb-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 shadow-lg z-40"
         >
           <button role="menuitem" className={item} onClick={go(() => onOpenSettings('account'))}>
             <Settings className="w-4 h-4" aria-hidden="true" /> {t('menu.settings')}
@@ -144,6 +146,7 @@ export const ProfileMenu: React.FC<Props> = ({ name, initials, avatarColor, onOp
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={t('menu.open')}
+        title={compact ? name : undefined}
         data-testid="profile-menu"
         className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] transition-colors text-left min-w-0"
       >
@@ -154,11 +157,12 @@ export const ProfileMenu: React.FC<Props> = ({ name, initials, avatarColor, onOp
         >
           {initials}
         </div>
-        <div className="min-w-0 flex-1">
-          <div className="text-[13px] font-medium text-[var(--text-primary)] truncate">{name}</div>
-          <div className="text-[11px] text-[var(--text-muted)] truncate">{t('sidebar.subtitle')}</div>
-        </div>
-        <Settings className="w-4 h-4 text-[var(--text-muted)]" aria-hidden="true" />
+        {!compact && (
+          <>
+            <span className="min-w-0 flex-1 text-[13px] text-[var(--text-primary)] truncate">{name}</span>
+            <Settings className="w-4 h-4 text-[var(--text-muted)]" aria-hidden="true" />
+          </>
+        )}
       </button>
 
       {dialog === 'shortcuts' && (

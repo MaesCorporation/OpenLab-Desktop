@@ -86,11 +86,11 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 sm:p-10">
+    <div className="flex-1 overflow-y-auto px-5 sm:px-8 py-6">
       <div className="max-w-5xl mx-auto space-y-6">
         <div className="flex items-center justify-between gap-4">
           <div>
-            <h1 className="font-editorial text-3xl text-[var(--text-primary)]">{tx('Tâches planifiées', 'Scheduled tasks')}</h1>
+            <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">{tx('Tâches', 'Tasks')}</h1>
             <p className="text-sm text-[var(--text-secondary)] mt-1">
               {tx(
                 'Vos consignes récurrentes, exécutées localement. OpenLab doit rester ouvert (ou réduit dans la zone de notification).',

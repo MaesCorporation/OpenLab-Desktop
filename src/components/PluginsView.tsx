@@ -54,17 +54,17 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 sm:p-10">
+    <div className="flex-1 overflow-y-auto px-5 sm:px-8 py-6">
       <div className="max-w-5xl mx-auto space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="font-editorial text-3xl text-[var(--text-primary)]">
-              {tx('Plug-ins, MCP, Connecteurs & Skills', 'Plug-ins, MCP, connectors & skills')}
+            <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">
+              Plug-ins
             </h1>
             <p className="text-sm text-[var(--text-secondary)] mt-1">
               {tx(
-                'Orchestration unifiée d’outils compatible avec tous vos modèles locaux (Ollama) et Cloud.',
-                'Unified tool orchestration for all your local (Ollama) and cloud models.'
+                'Les outils que vos modèles et vos agents peuvent utiliser : serveurs MCP, connecteurs, skills et plug-ins.',
+                'The tools your models and agents can use: MCP servers, connectors, skills and plug-ins.'
               )}
             </p>
           </div>

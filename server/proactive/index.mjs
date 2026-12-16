@@ -145,7 +145,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
   const notifications = new NotificationCenter({ db, channels: { desktop, telegram }, secrets, broadcast, ...options.notifications });
 
   memory.onProposed = () =>
-    notifications.notify({ kind: 'insight', title: tr('OpenLab propose de retenir quelque chose', 'OpenLab suggests remembering something'), body: tr('À accepter ou refuser dans Objectifs et mémoire.', 'Accept or refuse it in Goals and memory.'), dedupeKey: 'memory-proposed', push: false });
+    notifications.notify({ kind: 'insight', title: tr('OpenLab propose de retenir quelque chose', 'OpenLab suggests remembering something'), body: tr('À accepter ou refuser dans Mémoire.', 'Accept or refuse it in Memory.'), dedupeKey: 'memory-proposed', push: false });
 
   /** What the end of a run is worth: silence, the inbox, or an interruption. */
   const reportRun = (run) => {

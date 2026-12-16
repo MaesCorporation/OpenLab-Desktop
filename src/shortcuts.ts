@@ -4,13 +4,17 @@
 import { useSyncExternalStore } from 'react';
 import type { MessageKey } from './i18n';
 
-export type ShortcutAction = 'search' | 'newChat' | 'sidebar' | 'settings' | 'lock';
+export type ShortcutAction = 'search' | 'newChat' | 'sidebar' | 'settings' | 'lock' | 'agents' | 'activity' | 'memory' | 'pause';
 
 export const SHORTCUT_ACTIONS: { id: ShortcutAction; labelKey: MessageKey; def: string }[] = [
   { id: 'search', labelKey: 'shortcuts.search', def: 'Mod+K' },
   { id: 'newChat', labelKey: 'shortcuts.new', def: 'Mod+N' },
   { id: 'sidebar', labelKey: 'shortcuts.sidebar', def: 'Mod+B' },
   { id: 'settings', labelKey: 'shortcuts.settings', def: 'Mod+,' },
+  { id: 'agents', labelKey: 'shortcuts.agents', def: 'Mod+Shift+A' },
+  { id: 'activity', labelKey: 'shortcuts.activity', def: 'Mod+Shift+I' },
+  { id: 'memory', labelKey: 'shortcuts.memory', def: 'Mod+Shift+M' },
+  { id: 'pause', labelKey: 'shortcuts.pause', def: 'Mod+Shift+P' },
   { id: 'lock', labelKey: 'shortcuts.lock', def: 'Mod+L' },
 ];
 

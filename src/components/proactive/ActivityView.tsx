@@ -49,9 +49,9 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ approvals, onApprova
   ];
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 sm:p-10" data-testid="activity">
+    <div className="flex-1 overflow-y-auto px-5 sm:px-8 py-6" data-testid="activity">
       <div className="max-w-4xl mx-auto space-y-5">
-        <h1 className="font-editorial text-3xl text-[var(--text-primary)]">{tx('Activité', 'Activity')}</h1>
+        <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">{tx('Activité', 'Activity')}</h1>
         <div role="tablist" className="flex flex-wrap gap-1 border-b border-[var(--border-subtle)]">
           {tabs.map(([id, label]) => (
             <button
