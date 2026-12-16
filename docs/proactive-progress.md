@@ -206,3 +206,37 @@ Tests : `tests/proactive/routing.test.mjs`, `tests/security/ports.test.mjs`.
 - **Ce qui manque** : un dossier de travail isolé par exécution (git worktree), la revue des différences avant fusion, et le relais des demandes d'accord de l'agent vers `approvals`.
 - **Risque** : ces agents lancent des commandes sans passer par les outils d'OpenLab. Sans bac à sable, les autorisations et le mode local uniquement ne les contrôlent pas.
 - **Avis** : un projet séparé, en commençant par un seul agent, en lecture seule, dans un worktree.
+
+## Vérification finale (2026-12-16)
+
+- Tests automatiques : voir `npm test`, dont 125 dans `tests/proactive/`.
+- Application Windows construite : `tests/e2e/packaged.test.mjs` (22) et `tests/e2e/proactive.test.mjs` (4) : accord donné à la souris après un redémarrage, moteur tué pendant une exécution, fermeture pendant une exécution, tous les nouveaux écrans en français et en anglais.
+- Base de la version 1.0.1 (schéma 7) mise à jour sans perte, après sauvegarde : `tests/proactive/upgrade.test.mjs`.
+- Modèles réels par Ollama (`qwen3.5:4b`, `qwen2.5:3b`, `lfm2.5-thinking:1.2b`) : le mécanisme fonctionne. Deux défauts trouvés ainsi et corrigés : un modèle qui réfléchit épuisait sa limite avant de répondre à la vérification périodique, et une réponse vide était annoncée comme un résultat. Les deux plus petits modèles inventent souvent le contenu qu'ils envoient.
+- Une exécution de `qwen2.5:3b` a dépassé quatre minutes sans raison trouvée, une fois sur dix. La limite de dix minutes l'aurait arrêtée.
+
+### Activé ou non par défaut
+
+| Activé | Désactivé |
+|---|---|
+| File durable, approbations, boîte de réception, notifications du bureau | Vérification périodique (puis observation) |
+| Mémoire et objectifs, avec accord | Telegram |
+| Choix du modèle « manuel », comme avant | Heures de silence, plafond quotidien, modèle de secours, assistants |
+
+### Non vérifié
+
+- Telegram et GitHub réels : testés contre de faux serveurs. Il faut un bot créé par @BotFather, et un jeton GitHub pour un dépôt privé.
+- macOS et Linux.
+- Mise en veille réelle de l'ordinateur : le réveil est simulé dans les tests.
+- L'affichage des notifications Windows et le menu de la zone de notification : le message part, son affichage n'a pas été contrôlé.
+- Modèles en ligne payants : aucun appel réel.
+
+### Essayer de bout en bout
+
+1. Créer une tâche qui envoie une requête HTTP, la lancer avec ▶, ouvrir Activité et accepter.
+2. Relancer, quitter OpenLab pendant l'attente, le rouvrir : la demande est toujours là.
+3. Objectifs et mémoire › Nouveau suivi, avec un rappel dans deux minutes.
+4. Activité › Surveillance : ajouter un dossier autorisé, y déposer un fichier, cliquer sur « Lire maintenant ».
+5. Paramètres › Agent proactif : activer la vérification périodique, puis relier Telegram.
+6. Mettre en pause depuis la zone de notification : plus rien ne démarre.
+

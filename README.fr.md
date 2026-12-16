@@ -37,6 +37,9 @@
   plongements Ollama en option.
 - **Tâches planifiées.** Expressions cron ou phrases (« tous les lundis à 9h »), historique, rattrapage après une
   mise en veille.
+- **Agent proactif.** Les tâches survivent à un crash ou à un redémarrage et attendent votre accord avant d'agir.
+  Relances, mémoire que vous contrôlez, flux et dossiers surveillés, notifications sur le bureau ou Telegram. Un seul
+  bouton met tout en pause.
 - **Des outils sous contrôle.** Serveurs MCP, skills, connecteurs fichiers et web, avec politique d'approbation
   (Auto / Demander / Plan), protection SSRF et dossiers autorisés.
 - **Verrou et accès à distance.** Compte local en option (mot de passe + code de secours) qui scelle aussi vos clés

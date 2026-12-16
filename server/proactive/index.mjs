@@ -46,7 +46,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     try {
       return await (run.kind === 'heartbeat' ? heartbeat.decide(run, ctx) : work(run, ctx));
     } catch (err) {
-      if (!ctx.signal.aborted && isTransient(err)) models.markDown(run.model, String(err.message).slice(0, 200));
+      if (!ctx.signal.aborted && !err.retry && isTransient(err)) models.markDown(run.model, String(err.message).slice(0, 200));
       throw err;
     }
   };

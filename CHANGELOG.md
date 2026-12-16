@@ -3,6 +3,40 @@
 All notable changes are listed here. Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Local models: download and run a model from the app, no other program needed. Voice dictation on the device.
+- Edit a message, retry an answer, temporary chats, import of a ChatGPT or Claude data export, answers read aloud.
+- Proactive agent (design in `docs/proactive-agent.md`):
+  - Scheduled tasks use the project, its documents, skills and previous results, and keep their artifacts and tool calls.
+  - Runs survive a crash, a restart and the computer's sleep. Time limit, cost limit, retries, cancellation.
+  - An action with an effect waits for your consent, even after a restart. Lasting permissions have a scope, an end and
+    a number of uses.
+  - Activity: messages, requests, runs, permissions, health. Native notifications with the window closed, quiet hours,
+    daily summary, Telegram.
+  - Goals, follow-ups and memory: nothing is kept without your consent, everything can be corrected or deleted.
+  - Optional periodic check, watched feeds, pages, folders and GitHub repositories, model routing, helpers.
+- One switch pauses everything, also in the tray menu.
+
+### Changed
+- "Always allow" in a request now gives a limited permission. The old ones still work and are listed in Activity.
+- A paired device can allow an action once, but can no longer give a lasting permission.
+- Local-only mode, capabilities, connector permissions and "keep history" are now really applied by the local engine.
+- The engine restarts by itself when it stops unexpectedly.
+
+### Removed
+- "Anonymize telemetry logs": there is no telemetry.
+
+### Fixed
+- Editing a scheduled task deleted its history.
+- A local model could hang for ten minutes while loading when the system picked a port that is blocked.
+- Removing the local account made the web search key unreadable.
+
+### Security
+- MCP environment values and headers are encrypted, and no longer sent to paired devices or written in exports.
+- The network guard also recognises private IPv4 addresses written inside IPv6.
+
 ## [1.0.1] — 2026-12-03
 
 ### Added

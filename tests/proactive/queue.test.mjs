@@ -97,6 +97,17 @@ describe('queue', () => {
     expect(most).toEqual({ a: 1, b: 2, all: 3 });
   });
 
+  it('starts nothing while paused, even what was already queued', async () => {
+    let paused = true;
+    const q = queue(db(), async () => ({ text: 'ok' }), { paused: () => paused });
+    const run = q.enqueue({ kind: 'manual' });
+    q.start();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(q.get(run.id).status).toBe('queued');
+    paused = false;
+    expect((await ended(q, run.id)).status).toBe('succeeded');
+  });
+
   it('the same event is queued once', () => {
     const q = queue(db(), async () => ({}));
     expect(q.enqueue({ kind: 'event', dedupeKey: 'x' })).toBeTruthy();
@@ -226,6 +237,13 @@ describe('runs through the API', () => {
     const { conversation } = await api('GET', `/api/conversations/${run.conversation_id}`);
     expect(conversation.messages.map((m) => m.role)).toEqual(['user', 'assistant']);
     expect(srv.db.db.prepare('SELECT state_enc FROM agent_runs').get().state_enc).toBe('');
+  });
+
+  it('an empty answer is tried again, never announced as a result', async () => {
+    const { task, last, api, model } = await start((_r, n) => (n === 1 ? '  ' : 'enfin'));
+    await api('POST', `/api/tasks/${task.id}/run`);
+    expect(await until(async () => (await last()).status === 'succeeded' && last(), 'success')).toMatchObject({ attempt: 2, output_text: 'enfin' });
+    expect(model.seen).toHaveLength(2);
   });
 
   it('deleting a task deletes its history', async () => {

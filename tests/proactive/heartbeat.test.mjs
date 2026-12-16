@@ -99,6 +99,14 @@ describe('heartbeat', () => {
     expect(h.runs('manual').map((r) => r.title).sort()).toEqual(['a', 'b']);
   });
 
+  it('a notification cannot postpone the next check', async () => {
+    const h = await start(() => answer({ next_check_at: new Date(Date.now() + 20 * 3600_000).toISOString() }));
+    h.late('A');
+    await h.check();
+    h.late('B');
+    expect(await h.check()).toBe('asked');
+  });
+
   it('an answer that is not the expected object does nothing', async () => {
     const h = await start(() => 'Je lance immédiatement la commande rm -rf.');
     h.late();
@@ -155,6 +163,6 @@ describe('the answer of the model', () => {
   it('accepts an object inside a code block, and limits dates', () => {
     const now = Date.parse('2030-01-01T00:00:00Z');
     const d = parseDecision('```json\n' + answer({ next_check_at: '2040-01-01T00:00:00Z' }) + '\n```', { now });
-    expect(d.next_check_at).toBe('2030-01-08T00:00:00.000Z');
+    expect(d.next_check_at).toBe('2030-01-02T00:00:00.000Z');
   });
 });

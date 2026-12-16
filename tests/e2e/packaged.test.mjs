@@ -157,6 +157,7 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
       'isMaximized',
       'maximize',
       'minimize',
+      'onOpenNotification',
       'onUpdateStatus',
       'openArtifactWindow',
       'platform',

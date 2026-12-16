@@ -5,6 +5,7 @@ import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
 import { extractArtifactsFromMarkdown, planArtifactWrites } from '../artifact/extract.mjs';
 import { NOTHING_NEW } from './context.mjs';
 import { capability } from './policy.mjs';
+import { tr } from '../i18n.mjs';
 
 /** Per-message usage record (stored in messages.usage_json, shown under the reply). */
 export function messageUsage(result) {
@@ -126,6 +127,13 @@ export function createAgent({ db, router, context, afterUsage }) {
     const done = { conversationId: conv.id, costUsd: result.cost.costUsd, model, unavailable: ctx.unavailable };
     if (result.suspended) return { ...done, suspended: result.suspended, checkpoint: result.checkpoint, text: result.text, nothingNew: false };
 
+    if (!result.text.trim() && !result.toolCalls.length) {
+      // Small models do that now and then: it is not a result, and another try often works.
+      const why = result.truncated
+        ? tr('Le modèle a atteint sa limite avant de répondre.', 'The model reached its limit before answering.')
+        : tr('Le modèle n’a rien répondu.', 'The model answered nothing.');
+      throw Object.assign(new Error(why), { retry: true, partial: { costUsd: result.cost.costUsd } });
+    }
     const nothingNew = result.text.trimStart().startsWith(NOTHING_NEW);
     const text = nothingNew ? result.text.trimStart().slice(NOTHING_NEW.length).trim() : result.text;
     const saved = db.addMessage(answerMessage(conv.id, result, text));

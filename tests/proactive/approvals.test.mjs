@@ -227,6 +227,18 @@ describe('limits of a permission', () => {
     expect(ok('t', {}, { somethingNew: true })).toBe(false);
   });
 
+  it('a consent covers the call that was shown, once', () => {
+    const db = new LocalDB(tempDir());
+    open.push(() => db.close());
+    const store = new ApprovalStore({ db, broadcast: () => {} });
+    const ask = (args) => store.ask({ runId: 'r', callKey: '0:c', tool: 'connector_shell_exec', toolClass: 'write', args });
+    const { approvalId } = ask({ command: 'ls' });
+    store.decide(approvalId, { decision: 'allow' });
+    expect(ask({ command: 'rm -rf /' })).toMatchObject({ allowed: false, reason: expect.stringContaining('pas celle') });
+    expect(ask({ command: 'ls' }).allowed).toBe(true);
+    expect(ask({ command: 'ls' })).toMatchObject({ allowed: false, reason: expect.stringContaining('déjà servi') });
+  });
+
   it('ends with its time, its uses, its scope; the old "always" can be converted', () => {
     const db = new LocalDB(tempDir());
     open.push(() => db.close());

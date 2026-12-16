@@ -301,6 +301,8 @@ export class AIRouter {
     /** Called after each tool call, with everything needed to go on later. */
     onCheckpoint = null,
     maxCostUsd = 0,
+    /** JSON schema of the answer, for the servers that can enforce one. The caller still checks it. */
+    schema = null,
   }) {
     const startMs = Date.now();
     const mode = ['Auto', 'Demander', 'Plan'].includes(executionMode) ? executionMode : 'Auto';
@@ -394,6 +396,7 @@ export class AIRouter {
               tools: toolsDisabled ? [] : tools,
               onEvent: wrappedEvent,
               abortSignal,
+              schema,
             });
           } catch (err) {
             // Model without tool support: retry once without tools instead of failing.
@@ -524,12 +527,15 @@ export class AIRouter {
     return this._streamOpenAICompat(args);
   }
 
-  async _streamOllama({ provider, modelId, systemPrompt, messages, temperature, maxTokens, tools, onEvent, abortSignal }) {
+  async _streamOllama({ provider, modelId, systemPrompt, messages, temperature, maxTokens, tools, onEvent, abortSignal, schema }) {
     const body = {
       model: modelId,
       messages: toOllamaMessages(messages, systemPrompt),
       stream: true,
       options: { temperature, ...(maxTokens > 0 ? { num_predict: maxTokens } : {}) },
+      // docs.ollama.com/api/chat: `format` takes a JSON schema, `think: false` asks for the answer alone
+      // (a small model can spend its whole limit thinking).
+      ...(schema ? { format: schema, think: false } : {}),
     };
     if (tools.length) body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description || '', parameters: schemaOf(t) } }));
     const res = await fetch(`${provider.base_url.replace(/\/$/, '')}/api/chat`, {

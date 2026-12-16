@@ -33,6 +33,8 @@
 - **Projects and knowledge.** Per-project instructions and a local knowledge base (PDF, DOCX, text) with optional
   Ollama embeddings.
 - **Scheduled tasks.** Cron or plain-language schedules ("tous les lundis à 9h"), run history, catch-up after sleep.
+- **Proactive agent.** Tasks survive a crash or a restart and wait for your consent before acting. Follow-ups, memory you
+  control, watched feeds and folders, notifications on the desktop or Telegram. One switch pauses everything.
 - **Tools, under your control.** MCP servers, skills, file and web connectors with an approval policy
   (Auto / Ask / Plan), SSRF protection and folder confinement.
 - **Lock and remote.** Optional local account (password + recovery code) that also seals your API keys; optional

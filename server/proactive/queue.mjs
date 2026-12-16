@@ -12,6 +12,7 @@ const STEP_TEXT = 4000;
 
 /** Errors worth another try: the provider or the network, never the request itself. */
 export function isTransient(err) {
+  if (err?.retry) return true;
   if ([408, 425, 429, 500, 502, 503, 504, 529].includes(err?.providerStatus)) return true;
   const code = err?.cause?.code || err?.code || '';
   return /^(ECONNRESET|ECONNREFUSED|ECONNABORTED|EPIPE|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ENETUNREACH|ENETDOWN|EHOSTUNREACH|UND_ERR_\w+)$/.test(code) || /^(fetch failed|terminated)$/.test(err?.message || '');
