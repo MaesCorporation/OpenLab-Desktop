@@ -287,6 +287,7 @@ export interface ScheduledTask {
   timeout_ms?: number;
   max_attempts?: number;
   max_cost_usd?: number;
+  notify_policy?: 'changes' | 'always' | 'errors' | 'never';
 }
 
 export interface AgentRun {
@@ -404,6 +405,49 @@ export interface CodeDiffProposal {
   status: 'pending' | 'approved' | 'rejected';
 }
 
+export interface ProactivitySettings {
+  paused: boolean;
+  tasksPaused: boolean;
+  maxParallel: number;
+  approvalHours: number;
+  deviceApprovals: 'all' | 'read' | 'none';
+  egressHosts: string[];
+  notify: {
+    quiet: { enabled: boolean; from: string; to: string };
+    urgentBypass: boolean;
+    maxPerHour: number;
+    maxPerDay: number;
+    digestHour: number;
+  };
+}
+
+export interface InboxItem {
+  id: string;
+  kind: 'result' | 'approval' | 'error' | 'reminder' | 'insight' | 'budget' | 'system';
+  title: string;
+  body: string;
+  priority: 'low' | 'normal' | 'high' | 'urgent';
+  count: number;
+  run_id: string | null;
+  conversation_id: string;
+  payload: any;
+  read_at: string | null;
+  updated_at: string;
+}
+
+export interface TelegramStatus {
+  hasToken: boolean;
+  enabled: boolean;
+  linked: boolean;
+  chatName: string;
+  botName: string;
+  details: boolean;
+  approve: boolean;
+  link: { url: string; expiresAt: string } | null;
+  error: string;
+  ignored: number;
+}
+
 export interface AppSettings {
   profile: {
     fullName: string;
@@ -447,14 +491,7 @@ export interface AppSettings {
     localOnlyMode: boolean;
     storeHistoryLocally: boolean;
   };
-  proactivity?: {
-    paused: boolean;
-    tasksPaused: boolean;
-    maxParallel?: number;
-    approvalHours?: number;
-    deviceApprovals?: 'all' | 'read' | 'none';
-    egressHosts?: string[];
-  };
+  proactivity?: ProactivitySettings;
   wellness: {
     lateNightReminder: boolean;
     breakIntervalMinutes: number;

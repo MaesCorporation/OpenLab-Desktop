@@ -48,7 +48,7 @@ import { artifactFrameCsp, artifactFrameHtml } from './artifact/frame.mjs';
 import { ContextBuilder } from './proactive/context.mjs';
 import { createProactive } from './proactive/index.mjs';
 import { answerMessage, isLocalModel, saveArtifacts } from './proactive/agent.mjs';
-import { capability, isLocalOnly, toolBlockedReason } from './proactive/policy.mjs';
+import { capability, isLocalOnly, proactivity, toolBlockedReason } from './proactive/policy.mjs';
 import { listBackups, scheduleRestore, createBackup, rotateBackups } from './storage/backups.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -228,7 +228,7 @@ export const RENDERER_CSP = [
 
 /** Settings sent to clients never include secrets. */
 function publicSettings(all) {
-  const copy = { ...all };
+  const { telegram: _chat, telegramOffset: _offset, ...copy } = all;
   if (copy.remote) {
     const { token, ...rest } = copy.remote;
     copy.remote = rest;
@@ -289,6 +289,8 @@ export async function startServer({
   proactiveOptions = {},
   /** Tells the desktop shell whether the agent is paused. */
   onProactiveState = () => {},
+  /** Shows a system notification, even with the window closed. */
+  onNotification = null,
 } = {}) {
   const secretBox = dataKeyHex ? SecretBox.fromHex(dataKeyHex, keyProtection) : null;
   const db = new LocalDB(dataDir, secretBox ? { secretBox } : {});
@@ -486,6 +488,13 @@ export async function startServer({
     if (level > alerted) {
       db.setSetting('budget', { ...budget, alerted: { month: monthKey, level } });
       broadcast({ type: 'budget_alert', level, spentUsd: spent, capUsd: cap });
+      proactive.notifications.notify({
+        kind: 'budget',
+        priority: level >= 100 ? 'high' : 'normal',
+        title: level >= 100 ? tr('Budget mensuel atteint', 'Monthly budget reached') : tr('80 % du budget mensuel consommé', '80% of the monthly budget used'),
+        body: `${spent.toFixed(2)} $ / ${cap.toFixed(2)} $`,
+        dedupeKey: `budget:${monthKey}:${level}`,
+      });
     }
   };
 
@@ -500,6 +509,9 @@ export async function startServer({
     approvals,
     mcpServer: (tool) => mcpManager.serverOfTool(tool),
     onState: onProactiveState,
+    onNotification,
+    hasWindow: () => [...wsClients.values()].some((i) => i.kind === 'app'),
+    locked: () => account.isEnabled() && account.sessions.size === 0,
     options: proactiveOptions,
   });
   const cronScheduler = proactive.scheduler;
@@ -704,7 +716,8 @@ export async function startServer({
         if (pathname === '/api/bootstrap' && req.method === 'GET') {
           return sendJson(res, 200, {
             caller: caller.kind,
-            settings: publicSettings(db.getAllSettings()),
+            // With the default values: the screens show what is really applied.
+            settings: { ...publicSettings(db.getAllSettings()), proactivity: proactivity(db) },
             providers: db.listProvidersPublic(),
             conversations: db.listConversations(1000),
             projects: db.listProjects(),
@@ -715,6 +728,7 @@ export async function startServer({
             tasks: cronScheduler.listTasks(),
             devices: caller.kind === 'app' ? db.listDevices() : [],
             usage: db.getUsageStats(),
+            inboxUnread: proactive.notifications.unreadCount(),
             pendingApprovals: approvals.list(caller.kind === 'app' ? 'desktop' : 'device'),
             notices: caller.kind === 'app' ? notices : [],
             remoteInfo: remoteInfo(),
@@ -1337,6 +1351,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             project_id: 'string?',
             timezone: 'string?',
             catch_up: 'boolean?',
+            notify_policy: 'string?',
             skill_ids: 'array?',
             timeout_ms: 'number?',
             max_attempts: 'number?',

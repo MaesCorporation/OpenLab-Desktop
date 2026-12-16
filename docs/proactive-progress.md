@@ -8,8 +8,8 @@ Conception : [proactive-agent.md](proactive-agent.md).
 | 1 Fondations | terminée |
 | 2 File durable | terminée |
 | 3 Approbations persistantes | terminée |
-| 4 Notifications et Telegram | en cours |
-| 5 Mémoire et relances | à faire |
+| 4 Notifications et Telegram | terminée |
+| 5 Mémoire et relances | en cours |
 | 6 Heartbeat | à faire |
 | 7 Événements | à faire |
 | 8 Routage, budget, délégation | à faire |
@@ -103,3 +103,26 @@ Décisions :
 - Le mode « Demander » pose toutes les questions, même si une autorisation couvre l'appel.
 
 Tests : `tests/proactive/approvals.test.mjs`.
+
+## Phase 4 — Notifications, boîte de réception, Telegram
+
+Migration 11 : `notifications`, `notification_deliveries`, `channel_callbacks`, colonne `notify_policy` des tâches.
+
+- Tout message est enregistré avant d'être envoyé. Un canal absent est réessayé pendant un jour environ. Un message lu dans l'application n'est plus envoyé.
+- Même sujet : une ligne et une interruption. Heures de silence, limites par heure et par jour, résumé quotidien.
+- Notifications du bureau par le processus principal d'Electron : elles marchent fenêtre fermée, et n'affichent que le titre quand OpenLab est verrouillé.
+- Telegram : interrogation sortante, une seule conversation privée, reliée depuis l'ordinateur par un lien valable dix minutes et une fois. Un bouton sert une fois et expire avec la demande.
+
+Décisions :
+
+- Telegram ne reçoit que les titres. L'extrait du résultat est une option, car Telegram peut le lire.
+- Une action dont les arguments sont masqués ou trop longs pour être lus sur le téléphone ne peut qu'y être refusée.
+- `/pause` marche depuis Telegram, la reprise non.
+- Le nouveau réglage par défaut d'une tâche est « s'il y a du nouveau » : le modèle signale lui-même l'absence de nouveauté par `[RIEN_DE_NOUVEAU]`.
+- Les heures de silence sont désactivées par défaut.
+- `paired_device` n'est pas un canal d'envoi : un appareil connecté voit la boîte de réception en direct, mais un téléphone fermé ne reçoit rien. Telegram couvre ce besoin.
+- WhatsApp : non fait. Un canal est un objet `{ ready(), send(notification) }` passé à `NotificationCenter`. L'ajout se fait là.
+
+À faire à la main : créer un bot avec @BotFather et coller son jeton dans Paramètres › Agent proactif. Testé contre une fausse API, pas contre Telegram.
+
+Tests : `tests/proactive/notifications.test.mjs`.

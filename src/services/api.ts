@@ -1,5 +1,5 @@
 import { tx } from '../i18n';
-import type { AgentRun, AgentRunStep, AppSettings, GrantRequest, LocalModelsState, ToolApproval, ToolGrant } from '../types';
+import type { AgentRun, AgentRunStep, AppSettings, GrantRequest, InboxItem, LocalModelsState, TelegramStatus, ToolApproval, ToolGrant } from '../types';
 // REST + WebSocket client. The UI is always served from the backend's own origin
 // (packaged app, remote web UI) or through the Vite dev proxy, so every call is
 // same-origin and relative.
@@ -354,6 +354,12 @@ export const api = {
 
   // Tool approvals
   listApprovals: () => request<{ approvals: any[] }>('/api/tools/approvals'),
+  inbox: () => request<{ notifications: InboxItem[]; unread: number }>('/api/proactive/inbox'),
+  markInbox: (ids: string[] | 'all', status: 'read' | 'dismissed', useless = false) =>
+    request<{ notifications: InboxItem[]; unread: number }>('/api/proactive/inbox', { method: 'POST', body: JSON.stringify({ ids, status, useless }) }),
+  telegram: () => request<TelegramStatus>('/api/proactive/telegram'),
+  changeTelegram: (action: '' | 'token' | 'link' | 'forget', body: object = {}) =>
+    request<TelegramStatus>(`/api/proactive/telegram${action && `/${action}`}`, { method: 'POST', body: JSON.stringify(body) }),
   grants: () => request<{ grants: ToolGrant[]; history: ToolApproval[] }>('/api/proactive/grants'),
   changeGrant: (action: 'revoke' | 'convert' | 'revoke-all', id?: string) =>
     request<{ grants: ToolGrant[]; history: ToolApproval[] }>(`/api/proactive/grants/${action}`, { method: 'POST', body: JSON.stringify({ id }) }),

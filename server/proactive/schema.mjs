@@ -144,4 +144,59 @@ export const PROACTIVE_MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 11,
+    name: 'notifications',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS notifications (
+          id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
+          title TEXT NOT NULL,
+          body TEXT DEFAULT '',
+          priority TEXT DEFAULT 'normal',
+          status TEXT NOT NULL,
+          dedupe_key TEXT DEFAULT NULL,
+          count INTEGER DEFAULT 1,
+          source_type TEXT DEFAULT '',
+          source_id TEXT DEFAULT '',
+          run_id TEXT DEFAULT NULL,
+          conversation_id TEXT DEFAULT '',
+          approval_id TEXT DEFAULT NULL,
+          payload_json TEXT DEFAULT 'null',
+          feedback TEXT DEFAULT '',
+          scheduled_for TEXT DEFAULT NULL,
+          sent_at TEXT DEFAULT NULL,
+          read_at TEXT DEFAULT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_notifications_dedupe ON notifications(dedupe_key, created_at);
+        CREATE INDEX IF NOT EXISTS idx_notifications_status ON notifications(status, scheduled_for);
+        CREATE TABLE IF NOT EXISTS notification_deliveries (
+          id TEXT PRIMARY KEY,
+          notification_id TEXT NOT NULL,
+          channel TEXT NOT NULL,
+          status TEXT NOT NULL,
+          attempt INTEGER DEFAULT 0,
+          last_error TEXT DEFAULT '',
+          external_ref TEXT DEFAULT '',
+          next_attempt_at TEXT NOT NULL,
+          sent_at TEXT DEFAULT NULL,
+          created_at TEXT NOT NULL,
+          FOREIGN KEY (notification_id) REFERENCES notifications(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_deliveries_due ON notification_deliveries(status, next_attempt_at);
+        CREATE TABLE IF NOT EXISTS channel_callbacks (
+          token_hash TEXT PRIMARY KEY,
+          approval_id TEXT NOT NULL,
+          chat_id TEXT NOT NULL,
+          may_allow INTEGER DEFAULT 0,
+          expires_at TEXT NOT NULL,
+          used_at TEXT DEFAULT NULL
+        );
+      `);
+      addColumn(db, 'scheduled_tasks', 'notify_policy', "TEXT DEFAULT 'changes'");
+    },
+  },
 ];

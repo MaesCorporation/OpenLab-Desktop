@@ -14,11 +14,26 @@ const PROACTIVITY_DEFAULTS = {
   approvalHours: 24,
   /** What a paired device may allow: 'all', 'read' or 'none'. Lasting permissions stay on the computer. */
   deviceApprovals: 'all',
+  notify: {
+    quiet: { enabled: false, from: '22:00', to: '08:00' },
+    /** An urgent message still goes through during the quiet hours. */
+    urgentBypass: true,
+    maxPerHour: 10,
+    maxPerDay: 40,
+    /** Hour of the summary of what was not worth an interruption. */
+    digestHour: 18,
+    minPriority: { desktop: 'normal', telegram: 'normal' },
+  },
   /** Sites a run that knows the user's data may read without asking. */
   egressHosts: [],
 };
 
-export const proactivity = (db) => ({ ...PROACTIVITY_DEFAULTS, ...(db.getSetting('proactivity', {}) || {}) });
+export const proactivity = (db) => {
+  const saved = db.getSetting('proactivity', {}) || {};
+  const notify = { ...PROACTIVITY_DEFAULTS.notify, ...(saved.notify || {}) };
+  notify.minPriority = { ...PROACTIVITY_DEFAULTS.notify.minPriority, ...(notify.minPriority || {}) };
+  return { ...PROACTIVITY_DEFAULTS, ...saved, notify };
+};
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 const offline = (what) => tr(`Mode local uniquement : ${what}.`, `Local-only mode: ${what}.`);

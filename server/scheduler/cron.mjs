@@ -230,6 +230,7 @@ export class CronScheduler {
       timeout_ms: clamp(task.timeout_ms, 30_000, 2 * 3600_000, 600_000),
       max_attempts: clamp(task.max_attempts, 1, 10, 3),
       max_cost_usd: Math.max(0, Number(task.max_cost_usd) || 0),
+      notify_policy: ['changes', 'always', 'errors', 'never'].includes(task.notify_policy) ? task.notify_policy : 'changes',
       updated_at: now,
     };
     // An update, not a replacement: replacing the row would delete the history attached to it.

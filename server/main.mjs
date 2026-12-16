@@ -20,7 +20,11 @@ if (parentPort) {
     const msg = e.data || {};
     if (msg.type === 'init') {
       try {
-        instance = await startServer({ ...(msg.options || {}), onProactiveState: (state) => parentPort.postMessage({ type: 'proactive', state }) });
+        instance = await startServer({
+          ...(msg.options || {}),
+          onProactiveState: (state) => parentPort.postMessage({ type: 'proactive', state }),
+          onNotification: (notification) => parentPort.postMessage({ type: 'notification', notification }),
+        });
         parentPort.postMessage({ type: 'ready', port: instance.port });
       } catch (err) {
         parentPort.postMessage({ type: 'error', error: err?.message || String(err), code: err?.code });

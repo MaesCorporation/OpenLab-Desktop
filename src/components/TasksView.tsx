@@ -220,6 +220,19 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
                   className={field}
                 />
               </label>
+              <label className="space-y-1 text-xs text-[var(--text-muted)]">
+                {tx('Me prévenir', 'Notify me')}
+                <select
+                  value={editing.notify_policy || 'changes'}
+                  onChange={(e) => setEditing({ ...editing, notify_policy: e.target.value as ScheduledTask['notify_policy'] })}
+                  className={field}
+                >
+                  <option value="changes">{tx('S’il y a du nouveau, ou une erreur', 'If something is new, or on error')}</option>
+                  <option value="always">{tx('À chaque fois', 'Every time')}</option>
+                  <option value="errors">{tx('En cas d’erreur seulement', 'On error only')}</option>
+                  <option value="never">{tx('Jamais (résultats dans Activité)', 'Never (results in Activity)')}</option>
+                </select>
+              </label>
               <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer self-end pb-2">
                 <input
                   type="checkbox"

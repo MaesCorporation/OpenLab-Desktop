@@ -10,6 +10,7 @@ import {
   Bot,
   Cpu,
   Bell,
+  Bot as Agent,
   Shield,
   Heart,
   Plug,
@@ -29,6 +30,7 @@ import { api } from '../services/api';
 import { RemoteControlPanel } from './RemoteControlPanel';
 import { BackupsPanel } from './BackupsPanel';
 import { ImportPanel } from './ImportPanel';
+import { ProactivitySettings } from './proactive/ProactivitySettings';
 import { AccountSecurityPanel } from './AccountSecurityPanel';
 import { UsageSettingsPanel } from './UsageSettingsPanel';
 import { RagSettings } from './RagSettings';
@@ -64,6 +66,7 @@ const TABS = [
   { id: 'appearance', label: 'settings.tab.appearance', icon: <Palette className="w-4 h-4" />, section: 'main' },
   { id: 'customize', label: 'settings.tab.customize', icon: <Wand2 className="w-4 h-4" />, section: 'main' },
   { id: 'assistant', label: 'settings.tab.assistant', icon: <Bot className="w-4 h-4" />, section: 'main' },
+  { id: 'proactivity', label: 'tx:proactivity', icon: <Agent className="w-4 h-4" />, section: 'main' },
   { id: 'capabilities', label: 'settings.tab.capabilities', icon: <Cpu className="w-4 h-4" />, section: 'main' },
   { id: 'notifications', label: 'settings.tab.notifications', icon: <Bell className="w-4 h-4" />, section: 'main' },
   { id: 'permissions', label: 'settings.tab.permissions', icon: <ShieldCheck className="w-4 h-4" />, section: 'main' },
@@ -106,6 +109,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const label = (l: string) =>
     l === 'tx:models'
       ? tx('Modèles locaux', 'Local models')
+      : l === 'tx:proactivity'
+      ? tx('Agent proactif', 'Proactive agent')
       : l === 'tx:remote'
       ? tx('Contrôle à distance', 'Remote control')
       : l === 'tx:desktop'
@@ -440,6 +445,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             )}
 
+            {activeTab === 'proactivity' && <ProactivitySettings settings={settings} onChange={(next) => onUpdateSetting('proactivity', next)} />}
             {activeTab === 'appearance' && <AppearancePanel settings={settings} onUpdateSetting={onUpdateSetting} />}
             {activeTab === 'customize' && <CustomizationPanel />}
 

@@ -103,6 +103,8 @@ export function App() {
   const [notices, setNotices] = useState<Notice[]>([]);
   // Changes each time a run moves: the views that show runs read them again.
   const [runsVersion, setRunsVersion] = useState(0);
+  const [inboxVersion, setInboxVersion] = useState(0);
+  const [unread, setUnread] = useState(0);
   // Browsers/phones without a device token must pair first. The desktop window always has its secret.
   const [needsPairing, setNeedsPairing] = useState(() => !hasCredentials());
   const [pairingNotice, setPairingNotice] = useState('');
@@ -202,6 +204,7 @@ export function App() {
       appStore.set({ usage: data.usage, usageDisplay: { ...DEFAULT_USAGE_DISPLAY, ...(data.settings?.usageDisplay || {}) } });
       setRemoteInfo(data.remoteInfo || EMPTY_REMOTE);
       setApprovals(data.pendingApprovals || []);
+      setUnread(data.inboxUnread || 0);
       setNotices(data.notices || []);
       if (data.settings?.assistant?.defaultModel) {
         setSelectedModel(data.settings.assistant.defaultModel);
@@ -253,6 +256,9 @@ export function App() {
     return () => window.removeEventListener('openlab:open-local-models', open);
   }, []);
 
+  // The user clicked a system notification.
+  useEffect(() => (window as any).electronAPI?.onOpenNotification?.(() => setActiveView('activity')), []);
+
   // WebSocket Real-time Sync (authenticated like the REST API), with reconnection.
   useEffect(() => {
     if (needsPairing || gate !== 'open') return;
@@ -288,7 +294,8 @@ export function App() {
         if (msg.remoteInfo) setRemoteInfo(msg.remoteInfo);
       } else if (msg.type === 'tool_approval_required') {
         setApprovals((prev) => (prev.some((a) => a.id === msg.approval.id) ? prev : [...prev, msg.approval]));
-        notify(tx('Une action attend votre approbation.', 'An action is waiting for your approval.'), 'attention', true);
+        // A run without a user is announced by the server, even with the window closed.
+        notify(msg.approval.runId ? '' : tx('Une action attend votre approbation.', 'An action is waiting for your approval.'), 'attention', true);
       } else if (msg.type === 'tool_approval_resolved') {
         setApprovals((prev) => prev.filter((a) => a.id !== msg.id));
       } else if (msg.type === 'settings_updated' && msg.key === 'proactivity') {
@@ -298,10 +305,15 @@ export function App() {
       } else if (msg.type === 'tasks_updated') {
         setTasks(msg.tasks || []);
       } else if (msg.type === 'task_executed') {
-        const text = msg.ok
-          ? tx(`Tâche « ${msg.taskName} » terminée.`, `Task “${msg.taskName}” finished.`)
-          : tx(`Tâche « ${msg.taskName} » en erreur : ${msg.error}`, `Task “${msg.taskName}” failed: ${msg.error}`);
-        if (settingsRef.current?.notifications?.taskCompletion !== false) notify(text, msg.ok ? 'done' : 'error');
+        // The server decides whether this is worth a notification; the window only plays its sound.
+        if (settingsRef.current?.notifications?.taskCompletion !== false && !msg.nothingNew) notify('', msg.ok ? 'done' : 'error');
+      } else if (msg.type === 'desktop_notification') {
+        notify([msg.notification.title, msg.notification.body].filter(Boolean).join('\n'));
+      } else if (msg.type === 'inbox_updated') {
+        setUnread(msg.unread);
+        setInboxVersion((v) => v + 1);
+      } else if (msg.type === 'telegram_updated') {
+        window.dispatchEvent(new Event('openlab:telegram'));
       } else if (msg.type === 'usage_updated') {
         setUsage(msg.usage);
         appStore.set({ usage: msg.usage });
@@ -317,7 +329,7 @@ export function App() {
                 `80% of the monthly budget used: $${msg.spentUsd.toFixed(2)} of $${msg.capUsd.toFixed(2)}.`
               );
         setNotices((n) => [...n, { id: `budget-${msg.level}-${Date.now()}`, level: msg.level >= 100 ? 'error' : 'warning', message: text }]);
-        notify(text, 'attention');
+        notify('', 'attention');
       } else if (msg.type === 'locked') {
         setGate('locked');
       } else if (msg.type === 'session_revoked') {
@@ -627,7 +639,7 @@ export function App() {
         activeView={activeView}
         onSelectView={(v) => setActiveView(v)}
         conversations={conversations}
-        activityCount={approvals.filter((a) => a.runId).length}
+        activityCount={approvals.filter((a) => a.runId).length + unread}
         activeConversationId={activeConvId}
         onSelectConversation={(id) => openConversation(id)}
         onNewChat={() => openConversation(null)}
@@ -817,6 +829,7 @@ export function App() {
               approvals={approvals}
               onApprovalResolved={(id) => setApprovals((prev) => prev.filter((a) => a.id !== id))}
               version={runsVersion}
+              inboxVersion={inboxVersion}
               onOpenConversation={(id) => openConversation(id)}
             />
           )}

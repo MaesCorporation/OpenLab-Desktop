@@ -9,7 +9,7 @@ const httpError = (status, message) => Object.assign(new Error(message), { statu
  * @returns {(req:{method:string, path:string, caller:{kind:'app'|'device'}, body:()=>Promise<object>, query:URLSearchParams}) => Promise<object|null>}
  *   the JSON answer, or null when no route matches
  */
-export function createProactiveRoutes({ db, queue, approvals, setPaused }) {
+export function createProactiveRoutes({ db, queue, approvals, notifications, telegram, setPaused }) {
   return async function handle({ method, path, caller, body, query }) {
     const [, section, id, action] = path.split('/');
     const desktopOnly = () => {
@@ -30,6 +30,25 @@ export function createProactiveRoutes({ db, queue, approvals, setPaused }) {
       if (!run) throw httpError(404, tr('Exécution introuvable.', 'Run not found.'));
       if (!action && method === 'GET') return { run, steps: queue.steps(id) };
       if (action === 'cancel' && method === 'POST') return { ok: queue.cancel(id) };
+    }
+
+    if (section === 'inbox') {
+      if (method === 'POST') {
+        const b = await body();
+        const ids = b.ids === 'all' ? 'all' : Array.isArray(b.ids) ? b.ids.slice(0, 1000).map(String) : [];
+        notifications.mark(ids, b.status === 'dismissed' ? 'dismissed' : 'read', b.useless === true);
+      } else if (method !== 'GET') return null;
+      return { notifications: notifications.list(), unread: notifications.unreadCount() };
+    }
+
+    if (section === 'telegram') {
+      desktopOnly();
+      if (method === 'POST' && id === 'token') await telegram.setToken((await body()).token);
+      else if (method === 'POST' && id === 'link') telegram.newLink();
+      else if (method === 'POST' && id === 'forget') telegram.forget();
+      else if (method === 'POST' && !id) telegram.update(await body());
+      else if (method !== 'GET') return null;
+      return telegram.status();
     }
 
     // Lasting permissions, and what was accepted or refused before.

@@ -3,6 +3,8 @@ import { parseModelId } from '../ai/router.mjs';
 import { CronScheduler } from '../scheduler/cron.mjs';
 import { tr } from '../i18n.mjs';
 import { createAgent, isLocalModel } from './agent.mjs';
+import { TelegramChannel } from './channels/telegram.mjs';
+import { NotificationCenter } from './notifications.mjs';
 import { egressHost, proactivity, readsPrivateData } from './policy.mjs';
 import { RunQueue } from './queue.mjs';
 import { createProactiveRoutes } from './routes.mjs';
@@ -15,9 +17,12 @@ import { createProactiveRoutes } from './routes.mjs';
  * @param {(tool:string) => object|null} deps.mcpServer server behind an MCP tool
  * @param {() => string[]} deps.secrets  values that must never be written in clear
  * @param {(state:object) => void} [deps.onState] tells the desktop shell about the pause
+ * @param {((n:object) => void)|null} [deps.onNotification] shows a system notification (Electron). Without it, the window does.
+ * @param {() => boolean} [deps.hasWindow] a window of the app is connected
+ * @param {() => boolean} [deps.locked] nobody is logged in: system notifications keep their text to themselves
  * @param {object} [deps.options] tests only: shorter delays
  */
-export function createProactive({ db, router, context, broadcast, afterUsage, secrets, approvals, mcpServer, onState = () => {}, options = {} }) {
+export function createProactive({ db, router, context, broadcast, afterUsage, secrets, approvals, mcpServer, onState = () => {}, onNotification = null, hasWindow = () => false, locked = () => false, options = {} }) {
   const runAgent = createAgent({ db, router, context, afterUsage });
 
   const route = async (run) => {
@@ -94,6 +99,47 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     }
   };
 
+  const desktop = {
+    ready: () => (db.getSetting('notifications', {}) || {}).desktopAlerts !== false,
+    async send(n) {
+      const message = { id: n.id, title: n.title, body: locked() ? '' : n.body.slice(0, 300) };
+      if (onNotification) return onNotification(message);
+      if (!hasWindow()) throw new Error(tr('Aucune fenêtre ouverte.', 'No window open.'));
+      broadcast({ type: 'desktop_notification', notification: message }, () => null);
+    },
+  };
+  const telegram = new TelegramChannel({
+    db,
+    approvals,
+    commands: {
+      pause: () => setPaused({ ...proactivity(db), paused: true }),
+      status: () => {
+        const c = queue.counts();
+        const state = proactivity(db).paused ? tr('En pause.', 'Paused.') : tr('Actif.', 'Running.');
+        return `${state}\n${tr(`${c.running} en cours, ${c.queued} en attente, ${c.waiting_approval} demandent votre accord.`, `${c.running} running, ${c.queued} queued, ${c.waiting_approval} need your consent.`)}`;
+      },
+    },
+    onChange: () => broadcast({ type: 'telegram_updated' }, () => null),
+    ...options.telegram,
+  });
+  const notifications = new NotificationCenter({ db, channels: { desktop, telegram }, secrets, broadcast, ...options.notifications });
+
+  /** What the end of a run is worth: silence, the inbox, or an interruption. */
+  const reportRun = (run) => {
+    if (run.kind !== 'scheduled_task' || run.status === 'cancelled') return;
+    const policy = scheduler.listTasks().find((t) => t.id === run.source_id)?.notify_policy || 'changes';
+    const about = { runId: run.id, conversationId: run.conversation_id, sourceType: 'task', sourceId: run.source_id };
+    if (run.status !== 'succeeded') {
+      // The same task failing every hour is one subject, not twenty-four.
+      notifications.notify({ ...about, kind: 'error', title: tr(`« ${run.title} » a échoué`, `“${run.title}” failed`), body: run.error_message, dedupeKey: `task-error:${run.source_id}`, cooldownMs: 6 * 3600_000, push: policy !== 'never' });
+      return;
+    }
+    const wanted = policy === 'always' || (policy === 'changes' && !run.nothing_new);
+    const push = wanted && (db.getSetting('notifications', {}) || {}).taskCompletion !== false;
+    const title = run.nothing_new ? tr(`« ${run.title} » : rien de nouveau`, `“${run.title}”: nothing new`) : tr(`« ${run.title} » est terminée`, `“${run.title}” is done`);
+    notifications.notify({ ...about, kind: 'result', title, body: run.output_text.slice(0, 1000), push });
+  };
+
   let announce = null;
   const queue = new RunQueue({
     db,
@@ -104,6 +150,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     secrets,
     onFinished: (run) => {
       approvals.dropFor(run.id);
+      reportRun(run);
       if (run.kind === 'scheduled_task') {
         scheduler.onRunFinished(run);
         broadcast({ type: 'task_executed', taskId: run.source_id, taskName: run.title, ok: run.status === 'succeeded', trigger: run.trigger, error: run.error_message, nothingNew: run.nothing_new });
@@ -122,7 +169,14 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
   });
 
   const scheduler = new CronScheduler(db, queue);
-  approvals.onDecided = (row) => row.run_id && queue.wake(row.run_id);
+  approvals.onDecided = (row) => {
+    if (!row.run_id) return;
+    notifications.mark(notificationsOf(row.id), 'read');
+    queue.wake(row.run_id);
+  };
+  const notificationsOf = (approvalId) => db.db.prepare('SELECT id FROM notifications WHERE approval_id = ?').all(approvalId).map((n) => n.id);
+  approvals.onAsked = (row) =>
+    notifications.notify({ kind: 'approval', priority: 'high', title: tr('Une action attend votre accord', 'An action needs your consent'), body: row.reason, approvalId: row.id, runId: row.run_id, conversationId: row.conversation_id, sourceType: 'approval', sourceId: row.id });
 
   let chores = null;
 
@@ -140,12 +194,19 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
   return {
     queue,
     scheduler,
+    notifications,
+    telegram,
     setPaused,
-    routes: createProactiveRoutes({ db, queue, approvals, setPaused }),
+    routes: createProactiveRoutes({ queue, db, approvals, notifications, telegram, setPaused }),
     start() {
       scheduler.start();
       queue.start();
-      chores = setInterval(() => approvals.expire(), options.choresMs || 30_000);
+      telegram.start();
+      chores = setInterval(() => {
+        approvals.expire();
+        telegram.start(); // allowed again after the local-only mode
+        notifications.tick();
+      }, options.choresMs || 15_000);
       chores.unref?.();
       onState({ paused: proactivity(db).paused });
     },
@@ -161,8 +222,10 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     async stop() {
       scheduler.stop();
       clearInterval(chores);
+      telegram.stop();
       clearTimeout(announce);
       await queue.stop();
+      await notifications.flushing;
       clearTimeout(announce);
     },
   };

@@ -5,6 +5,7 @@ import { api } from '../../services/api';
 import { useSecureSurface } from '../../extensions/registry';
 import { tx, txMap } from '../../i18n';
 import { ApprovalCard, toolLabel } from './ApprovalCard';
+import { InboxList } from './InboxList';
 import { fmtDate, RunCard } from './RunCard';
 
 type Tab = 'todo' | 'runs' | 'permissions';
@@ -24,11 +25,13 @@ interface ActivityViewProps {
   onApprovalResolved: (id: string) => void;
   /** Changes when a run moves. */
   version: number;
+  /** Changes when a message arrives or is read. */
+  inboxVersion: number;
   onOpenConversation: (id: string) => void;
 }
 
 /** What the agent did and what it waits for. */
-export const ActivityView: React.FC<ActivityViewProps> = ({ approvals, onApprovalResolved, version, onOpenConversation }) => {
+export const ActivityView: React.FC<ActivityViewProps> = ({ approvals, onApprovalResolved, version, inboxVersion, onOpenConversation }) => {
   const [tab, setTab] = useState<Tab>('todo');
   const onComputer = Boolean((window as any).electronAPI);
   useSecureSurface(approvals.length > 0);
@@ -65,7 +68,7 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ approvals, onApprova
             {approvals.map((a) => (
               <ApprovalCard key={a.id} approval={a} onResolved={onApprovalResolved} />
             ))}
-            {approvals.length === 0 && <p className="text-sm text-[var(--text-secondary)]">{tx('Rien n’attend votre accord.', 'Nothing is waiting for your consent.')}</p>}
+            <InboxList version={inboxVersion} onOpenConversation={onOpenConversation} />
           </div>
         )}
         {tab === 'runs' && <Runs version={version} onOpenConversation={onOpenConversation} />}

@@ -24,6 +24,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('desktop:update-status', listener);
     return () => ipcRenderer.removeListener('desktop:update-status', listener);
   },
+  /** The user clicked a system notification. */
+  onOpenNotification: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, id) => callback(id);
+    ipcRenderer.on('desktop:open-notification', listener);
+    return () => ipcRenderer.removeListener('desktop:open-notification', listener);
+  },
   openArtifactWindow: (kind, code, title) => ipcRenderer.invoke('artifact:open-window', { kind, code, title }),
   /** PNG (data URL) of a rectangle of this window — used to export a design preview. */
   capturePreview: (rect) => ipcRenderer.invoke('artifact:capture', rect),

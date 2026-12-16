@@ -8,6 +8,7 @@ const {
   shell,
   session,
   powerMonitor,
+  Notification,
 } = require('electron');
 const path = require('path');
 const ipcGuard = require('./ipc-guard.cjs');
@@ -156,6 +157,7 @@ async function startBackend() {
         agentPaused = Boolean(msg.state?.paused);
         desktop.refreshTray();
       }
+      if (msg.type === 'notification') showNotification(msg.notification);
       if (settled) return;
       if (msg.type === 'ready') {
         settled = true;
@@ -193,6 +195,30 @@ async function startBackend() {
       },
     });
   });
+}
+
+/** System notifications come from here: they work with the window closed. A click opens the subject. */
+const shown = new Set();
+function showNotification({ id, title, body }) {
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title: String(title).slice(0, 200), body: String(body || '').slice(0, 300), silent: true });
+  shown.add(n); // kept until it closes, or its click would be lost
+  const forget = () => shown.delete(n);
+  n.on('close', forget);
+  n.on('failed', forget);
+  n.on('click', () => {
+    forget();
+    openWindow();
+    mainWindow?.webContents.send('desktop:open-notification', String(id));
+  });
+  n.show();
+}
+
+function openWindow() {
+  if (!mainWindow) createWindow();
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
 }
 
 /** The backend died: start it again, unless it keeps dying. */
@@ -319,12 +345,11 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
+    if (mainWindow) openWindow();
   });
 
+  // Windows shows notifications only for an application it can name.
+  if (process.platform === 'win32') app.setAppUserModelId(APP.appId);
   app.whenReady().then(async () => {
     try {
       backendPort = await startBackend();
@@ -342,15 +367,10 @@ if (!gotLock) {
       callback({ cancel: blocked });
     });
     createWindow();
-    const showWindow = () => {
-      if (!mainWindow) createWindow();
-      mainWindow.show();
-      mainWindow.focus();
-    };
     try {
       desktop.createTray({
         appName: APP.name,
-        showWindow,
+        showWindow: openWindow,
         getSettings: desktop.readDesktopSettings,
         isPaused: () => agentPaused,
         onTogglePause: (paused) => tellBackend({ type: 'set-paused', paused }),
