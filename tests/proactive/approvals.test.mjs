@@ -1,13 +1,12 @@
 // Phase 3: consent that survives a restart and serves once, permissions with a scope.
 import { afterEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
 import { LocalDB } from '../../server/db.mjs';
 import { startServer } from '../../server/index.mjs';
 import { ApprovalStore, constraintsFor, withinConstraints } from '../../server/proactive/approvals.mjs';
 import { APP_SECRET, appHeaders, rawRequest, tempDir } from '../security/helpers.mjs';
-import { fakeModel, pairDevice, startWithModel, toolCall, until } from './helpers.mjs';
+import { fakeModel, serve, pairDevice, startWithModel, toolCall, until } from './helpers.mjs';
 
 const open = [];
 afterEach(async () => {
@@ -18,11 +17,10 @@ const FAST = { queue: { tickMs: 20, backoff: () => 10 }, choresMs: 30 };
 /** A site that counts what it receives. */
 async function site() {
   const hits = [];
-  const srv = http.createServer((req, res) => {
+  const srv = await serve((req, res) => {
     hits.push(`${req.method} ${req.url}`);
     res.end('posted');
   });
-  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   open.push(() => (srv.closeAllConnections(), new Promise((r) => srv.close(r))));
   return { hits, url: `http://127.0.0.1:${srv.address().port}/x` };
 }

@@ -24,6 +24,17 @@ const PROACTIVITY_DEFAULTS = {
     digestHour: 18,
     minPriority: { desktop: 'normal', telegram: 'normal' },
   },
+  /** Most the agent may spend in a day, all runs together (USD). 0: no limit of its own. */
+  dailyCapUsd: 0,
+  /** Finished runs, requests and read messages are deleted after this long. */
+  retentionDays: 90,
+  /**
+   * 'manual': the model of the task, of the project, or the default one. 'local' / 'cloud': always that one.
+   * 'hybrid': local for sorting and project data, online for the rest. A model chosen for a task always wins.
+   */
+  routing: { mode: 'manual', localModel: '', cloudModel: '', fallback: false },
+  /** Helpers started by a run: reading only, one level deep. */
+  delegation: { enabled: false, maxPerRun: 3, maxCostUsd: 0.1, timeoutMs: 120_000 },
   /** Looks at what changed. Off until the user turns it on, then only observes. */
   heartbeat: {
     enabled: false,
@@ -45,7 +56,8 @@ export const proactivity = (db) => {
   const saved = db.getSetting('proactivity', {}) || {};
   const notify = { ...PROACTIVITY_DEFAULTS.notify, ...(saved.notify || {}) };
   notify.minPriority = { ...PROACTIVITY_DEFAULTS.notify.minPriority, ...(notify.minPriority || {}) };
-  return { ...PROACTIVITY_DEFAULTS, ...saved, notify, heartbeat: { ...PROACTIVITY_DEFAULTS.heartbeat, ...(saved.heartbeat || {}) } };
+  const merged = Object.fromEntries(['heartbeat', 'routing', 'delegation'].map((k) => [k, { ...PROACTIVITY_DEFAULTS[k], ...(saved[k] || {}) }]));
+  return { ...PROACTIVITY_DEFAULTS, ...saved, ...merged, notify };
 };
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });

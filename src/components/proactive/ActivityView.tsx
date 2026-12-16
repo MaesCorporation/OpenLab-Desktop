@@ -5,11 +5,12 @@ import { api } from '../../services/api';
 import { useSecureSurface } from '../../extensions/registry';
 import { tx, txMap } from '../../i18n';
 import { ApprovalCard, toolLabel } from './ApprovalCard';
+import { HealthPanel } from './HealthPanel';
 import { InboxList } from './InboxList';
 import { fmtDate, RunCard } from './RunCard';
 import { WatchPanel } from './WatchPanel';
 
-type Tab = 'todo' | 'runs' | 'sources' | 'permissions';
+type Tab = 'todo' | 'runs' | 'sources' | 'permissions' | 'health';
 
 const DECISION = txMap({
   executed: ['acceptée', 'allowed'],
@@ -44,6 +45,7 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ approvals, onApprova
     ['runs', tx('Exécutions', 'Runs')],
     ['sources', tx('Surveillance', 'Watching')],
     ...(onComputer ? ([['permissions', tx('Autorisations', 'Permissions')]] as [Tab, string][]) : []),
+    ['health', tx('Santé', 'Health')],
   ];
 
   return (
@@ -77,6 +79,7 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ approvals, onApprova
         )}
         {tab === 'runs' && <Runs version={version} onOpenConversation={onOpenConversation} />}
         {tab === 'sources' && <WatchPanel projects={projects} version={sourcesVersion} />}
+        {tab === 'health' && <HealthPanel version={version + inboxVersion + sourcesVersion} />}
         {tab === 'permissions' && <Permissions version={version} />}
       </div>
     </div>

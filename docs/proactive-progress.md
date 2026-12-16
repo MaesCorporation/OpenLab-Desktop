@@ -12,7 +12,7 @@ Conception : [proactive-agent.md](proactive-agent.md).
 | 5 Mémoire et relances | terminée |
 | 6 Heartbeat | terminée |
 | 7 Événements | terminée |
-| 8 Routage, budget, délégation | en cours |
+| 8 Routage, budget, délégation | terminée |
 
 ## Phase 0 — Baseline (2026-12-16, commit `ccbf399`)
 
@@ -182,3 +182,27 @@ Décisions :
 Testé contre de faux serveurs, pas contre GitHub.
 
 Tests : `tests/proactive/events.test.mjs`.
+
+## Phase 8 — Modèles, budget, assistants, santé
+
+Migration 14 : `cost_estimated`, index.
+
+- Choix du modèle : celui du projet ou par défaut, toujours local, toujours en ligne, ou les deux. Le modèle choisi dans une tâche passe avant. Le modèle utilisé et la raison sont dans le détail de l'exécution.
+- Modèle de secours, si l'utilisateur l'active. Les données d'un projet ne partent jamais en ligne par ce biais.
+- Budget quotidien de l'agent. Le coût estimé est réservé avant le départ, donc deux exécutions simultanées ne dépensent pas le même argent.
+- Assistants (délégation) : un seul niveau, trois par exécution, deux minutes, outils de lecture seulement. Ils ne peuvent pas demander d'accord.
+- Activité › Santé : pannes, coûts, prochaines échéances, part des vérifications sans nouveauté, notifications jugées inutiles.
+- Nettoyage quotidien des enregistrements terminés de plus de 90 jours (réglable). Les conversations restent.
+
+Décisions : choix « manuel », secours et délégation désactivés, aucun plafond quotidien par défaut. Rien ne change donc pour un utilisateur existant.
+
+Corrigé au passage : le système peut donner un port que `fetch()` et la fenêtre refusent (6000, 10080…). Un modèle local restait alors bloqué dix minutes au chargement. C'est très probablement la cause de l'échec isolé noté en phase 5.
+
+Tests : `tests/proactive/routing.test.mjs`, `tests/security/ports.test.mjs`.
+
+### Agents de code : évaluation, rien n'est fait
+
+- **Branchement possible** : lancer un agent en ligne de commande, ou parler le protocole ACP, depuis une exécution de la file. La file apporte déjà le délai, l'annulation, le journal et la reprise.
+- **Ce qui manque** : un dossier de travail isolé par exécution (git worktree), la revue des différences avant fusion, et le relais des demandes d'accord de l'agent vers `approvals`.
+- **Risque** : ces agents lancent des commandes sans passer par les outils d'OpenLab. Sans bac à sable, les autorisations et le mode local uniquement ne les contrôlent pas.
+- **Avis** : un projet séparé, en commençant par un seul agent, en lecture seule, dans un worktree.

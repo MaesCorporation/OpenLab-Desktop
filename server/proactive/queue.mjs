@@ -21,6 +21,7 @@ export function isTransient(err) {
 export const backoffMs = (attempt, random = Math.random) => Math.min(3600_000, 30_000 * 4 ** (attempt - 1)) * (0.8 + 0.4 * random());
 
 /** Why a run was stopped from outside ('timeout', 'shutdown', 'pause', 'cancel'). */
+const iso = (ms) => new Date(ms).toISOString();
 const stopped = (kind) => Object.assign(new Error(kind), { kind });
 
 export class RunQueue {
@@ -28,7 +29,8 @@ export class RunQueue {
    * @param {object} deps
    * @param {(run:object, ctx:{signal:AbortSignal, state:object|null, checkpoint:(s:object)=>void, step:Function, patch:(p:object)=>void}) => Promise<object>} deps.execute
    *   resolves with `{ text, nothingNew, conversationId, costUsd }`, or `{ suspended, checkpoint }` when a tool waits for an approval
-   * @param {(run:object) => Promise<{model:string, reason?:string, slot:string, slots:number}>} deps.route model of a run, and how many may use it at once
+   * @param {(run:object) => Promise<{model:string, reason?:string, slot:string, slots:number, estimate?:number, maxCostUsd?:number, release?:() => void}>} deps.route
+   *   model of a run, how many may use it at once, and the money put aside for it until `release`
    * @param {() => boolean} deps.paused
    * @param {() => string[]} deps.secrets values removed from the steps
    */
@@ -65,6 +67,10 @@ export class RunQueue {
 
   steps(id) {
     return this.sql.prepare('SELECT * FROM agent_run_steps WHERE run_id = ? ORDER BY seq').all(id);
+  }
+
+  children(parentId) {
+    return this.sql.prepare('SELECT * FROM agent_runs WHERE parent_run_id = ?').all(parentId).map((r) => this._row(r));
   }
 
   activeFor(sourceId) {
@@ -156,9 +162,9 @@ export class RunQueue {
         this._settleError(run, err, 0);
         continue;
       }
-      if (!this.started || this.paused()) return;
       const same = [...this.active.values()].filter((a) => a.slot === target.slot).length;
-      if (same < target.slots) this._launch(run, target);
+      const go = this.started && !this.paused() && same < target.slots && this._launch(run, target);
+      if (!go) target.release?.();
     }
   }
 
@@ -166,21 +172,23 @@ export class RunQueue {
     const now = new Date();
     const { changes } = this.sql
       .prepare(
-        `UPDATE agent_runs SET status = 'running', lease_owner = ?, lease_expires_at = ?, heartbeat_at = ?, started_at = COALESCE(started_at, ?), model = ?, route_reason = ?, next_retry_at = NULL, error_code = '', error_message = '', updated_at = ?
+        `UPDATE agent_runs SET status = 'running', lease_owner = ?, lease_expires_at = ?, heartbeat_at = ?, started_at = COALESCE(started_at, ?), model = ?, route_reason = ?, cost_estimated = ?, next_retry_at = NULL, error_code = '', error_message = '', updated_at = ?
          WHERE id = ? AND status = 'queued'`
       )
-      .run(this.owner, new Date(now.getTime() + this.leaseMs).toISOString(), now.toISOString(), now.toISOString(), target.model, target.reason || '', now.toISOString(), run.id);
-    if (!changes) return;
+      .run(this.owner, new Date(now.getTime() + this.leaseMs).toISOString(), now.toISOString(), now.toISOString(), target.model, target.reason || '', target.estimate ?? null, now.toISOString(), run.id);
+    if (!changes) return false;
     const controller = new AbortController();
     const entry = { controller, slot: target.slot, done: null };
     this.active.set(run.id, entry);
-    entry.done = this._work(this.get(run.id), controller).finally(() => {
+    entry.done = this._work(this.get(run.id), controller, target.maxCostUsd || 0).finally(() => {
+      target.release?.();
       this.active.delete(run.id);
       this.kick();
     });
+    return true;
   }
 
-  async _work(run, controller) {
+  async _work(run, controller, maxCostUsd = 0) {
     this.onChange(run);
     const { signal } = controller;
     const timeout = setTimeout(() => controller.abort(stopped('timeout')), run.timeout_ms);
@@ -197,6 +205,7 @@ export class RunQueue {
       const out = await this.execute(run, {
         signal,
         state,
+        maxCostUsd,
         checkpoint: (s) => this.patch(run.id, { state_enc: seal(s) }),
         step: (s) => this.step(run.id, s),
         patch: (p) => this.patch(run.id, p),
@@ -295,6 +304,30 @@ export class RunQueue {
       this.kick();
     }
     return Boolean(changes);
+  }
+
+  /**
+   * A run inside another one: recorded like the others, but never queued (it would wait for a
+   * place its parent holds). `fn` resolves with `{ text, costUsd, value }`; `value` is returned.
+   */
+  async inline(fields, parentSignal, fn) {
+    const run = this.enqueue({ ...fields, status: 'running', maxAttempts: 1 });
+    const now = Date.now();
+    this.patch(run.id, { started_at: iso(now), heartbeat_at: iso(now), lease_owner: this.owner, lease_expires_at: iso(now + run.timeout_ms + this.leaseMs) });
+    const signal = AbortSignal.any([AbortSignal.timeout(run.timeout_ms), ...(parentSignal ? [parentSignal] : [])]);
+    try {
+      const out = await fn({ signal, step: (s) => this.step(run.id, s) });
+      if (signal.aborted) throw signal.reason;
+      this._finish(run.id, { status: 'succeeded', output_text: String(out.text).slice(0, 100_000), cost_usd: out.costUsd });
+      return out.value;
+    } catch (err) {
+      this._closeSteps(run.id);
+      const late = signal.aborted && !parentSignal?.aborted;
+      const message = late ? tr('Délai dépassé.', 'Timed out.') : redactText(err?.message || String(err), this.secrets()).slice(0, 2000);
+      this._finish(run.id, { status: parentSignal?.aborted ? 'cancelled' : 'failed', error_code: late ? 'timeout' : 'error', error_message: message, cost_usd: err?.partial?.costUsd ?? null });
+      if (parentSignal?.aborted) throw err;
+      return { status: 'failed', error: message };
+    }
   }
 
   /** Waiting for nothing more than time (account unlocked, network back). */

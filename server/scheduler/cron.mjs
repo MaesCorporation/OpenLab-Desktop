@@ -275,11 +275,10 @@ export class CronScheduler {
       scheduledFor: scheduledFor?.toISOString() || null,
       dedupeKey: scheduledFor ? `task:${task.id}:${scheduledFor.toISOString()}` : null,
       projectId: task.project_id,
-      model: task.model,
       timeoutMs: task.timeout_ms,
       maxAttempts: task.max_attempts,
       priority: trigger === 'manual' ? 1 : 0,
-      input: { prompt: task.prompt, skillIds: task.skill_ids, executionMode: task.execution_mode, maxCostUsd: task.max_cost_usd },
+      input: { prompt: task.prompt, model: task.model, skillIds: task.skill_ids, executionMode: task.execution_mode, maxCostUsd: task.max_cost_usd },
     });
     if (run) this.db.db.prepare("UPDATE scheduled_tasks SET last_run_at = ?, last_status = 'running' WHERE id = ?").run(run.created_at, task.id);
     return run;

@@ -452,7 +452,7 @@ export class AIRouter {
           } else {
             onEvent({ type: 'tool_run', id: tc.id, name: fnName, args: parsedArgs, toolClass: auth.toolClass, approvalId: auth.approvalId });
             try {
-              output = await this.toolExecutor(fnName, parsedArgs, { signal: abortSignal, conversationId, cloud: !isLocal });
+              output = await this.toolExecutor(fnName, parsedArgs, { signal: abortSignal, conversationId, cloud: !isLocal, run });
             } catch (err) {
               isError = true;
               output = { error: err.message || String(err) };

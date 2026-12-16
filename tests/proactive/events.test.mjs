@@ -1,12 +1,11 @@
 // Phase 7: sources read without a model, each change handled once, nothing read is obeyed.
 import { afterEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
 import { LocalDB } from '../../server/db.mjs';
 import { EventWatcher, pageText, parseFeed } from '../../server/proactive/events.mjs';
 import { tempDir } from '../security/helpers.mjs';
-import { fakeModel, startWithModel, toolCall, until } from './helpers.mjs';
+import { fakeModel, serve, startWithModel, toolCall, until } from './helpers.mjs';
 
 const open = [];
 afterEach(async () => {
@@ -18,13 +17,12 @@ const rss = (...items) => `<?xml version="1.0"?><rss version="2.0"><channel><tit
 /** A site whose answer the test controls. */
 async function site(handler) {
   const seen = [];
-  const srv = http.createServer((req, res) => {
+  const srv = await serve((req, res) => {
     seen.push({ url: req.url, headers: req.headers });
     const r = handler(req, seen.length) || {};
     res.writeHead(r.status || 200, r.headers || {});
     res.end(r.body || '');
   });
-  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   open.push(() => (srv.closeAllConnections(), new Promise((r) => srv.close(r))));
   return { seen, url: `http://127.0.0.1:${srv.address().port}` };
 }

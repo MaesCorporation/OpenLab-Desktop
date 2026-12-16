@@ -1,5 +1,8 @@
 // Assembles the proactive agent: what starts runs, what executes them, what they may do.
 import { parseModelId } from '../ai/router.mjs';
+import { createDelegate, delegateTool } from './delegate.mjs';
+import { healthReport, prune } from './health.mjs';
+import { ModelRouter } from './routing.mjs';
 import { CronScheduler } from '../scheduler/cron.mjs';
 import { tr } from '../i18n.mjs';
 import { createAgent, isLocalModel } from './agent.mjs';
@@ -9,7 +12,7 @@ import { Heartbeat } from './heartbeat.mjs';
 import { processDue } from './memory.mjs';
 import { NotificationCenter } from './notifications.mjs';
 import { egressHost, proactivity, readsPrivateData } from './policy.mjs';
-import { RunQueue } from './queue.mjs';
+import { isTransient, RunQueue } from './queue.mjs';
 import { createProactiveRoutes } from './routes.mjs';
 
 /**
@@ -30,17 +33,25 @@ import { createProactiveRoutes } from './routes.mjs';
 export function createProactive({ db, router, context, broadcast, afterUsage, secrets, approvals, memory, connector, mcpServer, onState = () => {}, onNotification = null, hasWindow = () => false, locked = () => false, options = {} }) {
   const runAgent = createAgent({ db, router, context, afterUsage });
 
+  const models = new ModelRouter({ db, context, ...options.routing });
   const route = async (run) => {
-    const model = context.modelFor({ model: run.model || run.input.model, projectId: run.project_id });
+    const { model, reason } = await models.choose(run);
     const { providerId } = parseModelId(model);
     // A local model answers one request at a time; an online one can take two.
-    return { model, slot: providerId, slots: isLocalModel(db, model) ? 1 : 2 };
+    return { model, reason, slot: providerId, slots: isLocalModel(db, model) ? 1 : 2, ...models.reserve(run, model) };
   };
 
   /** One run, from the queue to its result. */
   const execute = async (run, ctx) => {
-    if (run.kind === 'heartbeat') return heartbeat.decide(run, ctx);
-    const { signal, state, checkpoint, step, patch } = ctx;
+    try {
+      return await (run.kind === 'heartbeat' ? heartbeat.decide(run, ctx) : work(run, ctx));
+    } catch (err) {
+      if (!ctx.signal.aborted && isTransient(err)) models.markDown(run.model, String(err.message).slice(0, 200));
+      throw err;
+    }
+  };
+
+  const work = async (run, { signal, state, checkpoint, step, patch, maxCostUsd }) => {
     const openTools = new Map();
     // A run that has seen the user's data is more careful about where it connects.
     let sensitive = (state?.executed || []).some((t) => readsPrivateData(t.name));
@@ -64,6 +75,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
         if (res.pending) step({ type: 'approval', name: call.name, input: call.args })('suspended');
         return res;
       },
+      delegate: (args, opts) => delegate(run, args, opts),
     };
     const model = step({ type: 'model', name: run.model });
     try {
@@ -78,7 +90,8 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
         conversationId: run.conversation_id,
         resume: state,
         onCheckpoint: checkpoint,
-        maxCostUsd: run.input.maxCostUsd || 0,
+        maxCostUsd,
+        extraTools: proactivity(db).delegation.enabled ? [delegateTool()] : [],
         abortSignal: signal,
         run: runContext,
         onStart: (s) => {
@@ -200,6 +213,12 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
   });
   const heartbeat = new Heartbeat({ db, router, context, queue, approvals, memory, notifications, events });
 
+  // A helper is never trusted with a site its parent would have to ask about.
+  const delegate = createDelegate({ db, router, context, queue, egress: (name, args) => Boolean(egressHost(db, name, args, mcpServer)) });
+  const startedAt = new Date().toISOString();
+  const health = () => healthReport({ db, queue, scheduler, models, notifications, heartbeat, events, memory, telegram, mcp: context.mcp, startedAt });
+  let pruned = '';
+
   let chores = null;
 
   /** Kill switch: kept across restarts, obeyed by everything that starts without the user. */
@@ -221,8 +240,9 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     memory,
     heartbeat,
     events,
+    models,
     setPaused,
-    routes: createProactiveRoutes({ queue, db, approvals, memory, notifications, heartbeat, events, telegram, setPaused }),
+    routes: createProactiveRoutes({ queue, db, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused }),
     start() {
       scheduler.start();
       queue.start();
@@ -234,6 +254,9 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
         events.tick().catch((err) => console.error('[OpenLab] Sources :', err.message));
         heartbeat.tick();
         notifications.tick();
+        const today = new Date().toDateString();
+        if (pruned !== today) prune(db);
+        pruned = today;
       }, options.choresMs || 15_000);
       chores.unref?.();
       onState({ paused: proactivity(db).paused });

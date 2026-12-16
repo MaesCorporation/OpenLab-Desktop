@@ -1,10 +1,9 @@
 // Phase 4: inbox, outbox, when to interrupt, and Telegram (against a fake Bot API).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import http from 'node:http';
 import { LocalDB } from '../../server/db.mjs';
 import { NotificationCenter, quietUntil } from '../../server/proactive/notifications.mjs';
 import { appHeaders, rawRequest, tempDir } from '../security/helpers.mjs';
-import { fakeModel, pairDevice, startWithModel, toolCall, until } from './helpers.mjs';
+import { fakeModel, serve, pairDevice, startWithModel, toolCall, until } from './helpers.mjs';
 
 const open = [];
 afterEach(async () => {
@@ -134,7 +133,7 @@ async function fakeTelegram() {
     bot.updates.push({ update_id: bot.next++, ...u });
     for (const w of bot.waiting.splice(0)) w();
   };
-  const server = http.createServer((req, res) => {
+  const server = await serve((req, res) => {
     let data = '';
     req.on('data', (d) => (data += d));
     req.on('end', async () => {
@@ -153,7 +152,6 @@ async function fakeTelegram() {
       reply({ message_id: bot.calls.length });
     });
   });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
   open.push(() => (server.closeAllConnections(), new Promise((r) => server.close(r))));
   const message = (id, text, type = 'private') => push({ message: { chat: { id, type, first_name: 'Ada' }, from: { id }, text } });
   const press = (id, data, from = id) => push({ callback_query: { id: 'q', from: { id: from }, data, message: { message_id: 1, chat: { id }, text: 'question' } } });
@@ -165,8 +163,7 @@ const TOKEN = `123456789:${'A'.repeat(35)}`;
 
 async function withTelegram(reply) {
   const target = { hits: 0 };
-  const site = http.createServer((_q, r) => (target.hits++, r.end('ok')));
-  await new Promise((r) => site.listen(0, '127.0.0.1', r));
+  const site = await serve((_q, r) => (target.hits++, r.end('ok')));
   const url = `http://127.0.0.1:${site.address().port}/`;
   const tg = await fakeTelegram();
   const model = await fakeModel((r, n) => reply(n, url));

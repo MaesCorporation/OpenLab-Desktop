@@ -34,6 +34,11 @@ Le planificateur est un déclencheur : il ajoute une exécution à la file et n'
 | `heartbeat.mjs` | Contrôles sans modèle, puis décision structurée du modèle |
 | `events.mjs` | RSS, HTTP, dossiers, GitHub |
 | `channels/telegram.mjs` | Bot Telegram en interrogation sortante |
+| `agent.mjs` | Une demande menée à son terme, avec son historique et ses artéfacts |
+| `routing.mjs` | Choix du modèle, disponibilité, budget réservé |
+| `delegate.mjs` | Assistants limités à la lecture |
+| `health.mjs` | Vue santé, nettoyage des vieux enregistrements |
+| `index.mjs` | Assemblage |
 | `routes.mjs` | Routes `/api/proactive/*` |
 
 Les notifications du bureau passent par le port du processus principal d'Electron (`server/main.mjs` → `electron/main.cjs`).

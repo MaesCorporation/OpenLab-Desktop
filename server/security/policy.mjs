@@ -15,6 +15,7 @@ const READ_ONLY_TOOLS = new Set([
   'code_list_files',
   'memory_search',
   'goal_list',
+  'delegate_task', // its helper only gets reading tools (proactive/delegate.mjs)
 ]);
 
 /**

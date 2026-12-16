@@ -301,4 +301,13 @@ export const PROACTIVE_MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 14,
+    name: 'run-cost-estimate',
+    up(db) {
+      addColumn(db, 'agent_runs', 'cost_estimated', 'REAL DEFAULT NULL');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_runs_parent ON agent_runs(parent_run_id)');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_runs_started ON agent_runs(started_at)');
+    },
+  },
 ];

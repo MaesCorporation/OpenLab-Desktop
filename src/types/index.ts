@@ -312,6 +312,8 @@ export interface AgentRun {
   error_code: string;
   error_message: string;
   cost_usd: number | null;
+  cost_estimated: number | null;
+  parent_run_id: string | null;
   created_at: string;
 }
 
@@ -412,6 +414,10 @@ export interface ProactivitySettings {
   approvalHours: number;
   deviceApprovals: 'all' | 'read' | 'none';
   egressHosts: string[];
+  dailyCapUsd: number;
+  retentionDays: number;
+  routing: { mode: 'manual' | 'local' | 'cloud' | 'hybrid'; localModel: string; cloudModel: string; fallback: boolean };
+  delegation: { enabled: boolean; maxPerRun: number; maxCostUsd: number; timeoutMs: number };
   heartbeat: {
     enabled: boolean;
     intervalMinutes: number;
@@ -517,6 +523,23 @@ export interface SourcesData {
   sources: EventSource[];
   events: WatchedEvent[];
   hasGithubToken: boolean;
+}
+
+export interface AgentHealth {
+  paused: boolean;
+  tasksPaused: boolean;
+  startedAt: string;
+  runs: { queued: number; running: number; waiting_approval: number };
+  failed: { id: string; title: string; status: string; finished_at: string; error_message: string }[];
+  next: { what: 'task' | 'item'; title: string; at: string }[];
+  heartbeat: { enabled: boolean; mode: string; nextAt: string | null; checks: number; quiet: number; asked: number; refused: number; costToday: number };
+  sources: { id: string; name: string; last_error: string; errors: number; next_poll_at: string }[];
+  notifications: { waiting: number; failed: number; sent: number; read: number; useless: number };
+  expiringApprovals: number;
+  cost: { today: number; reserved: number; dailyCap: number; month: number; monthlyCap: number };
+  providers: { provider: string; why: string }[];
+  mcp: string[];
+  telegram: string;
 }
 
 export interface TelegramStatus {

@@ -66,6 +66,7 @@ export const ProactivitySettings: React.FC<{ settings: AppSettings; models: AIMo
   const n = p.notify;
   const hb = p.heartbeat;
   const setHeartbeat = (patch: Partial<Settings['heartbeat']>) => set({ heartbeat: { ...hb, ...patch } });
+  const setRouting = (patch: Partial<Settings['routing']>) => set({ routing: { ...p.routing, ...patch } });
   const setNotify = (patch: Partial<Settings['notify']>) => set({ notify: { ...n, ...patch } });
 
   return (
@@ -136,6 +137,51 @@ export const ProactivitySettings: React.FC<{ settings: AppSettings; models: AIMo
         <NumberField label={tx('Notifications par heure, au plus', 'Notifications per hour, at most')} value={n.maxPerHour} min={1} max={60} onChange={(maxPerHour) => setNotify({ maxPerHour })} />
         <NumberField label={tx('Notifications par jour, au plus', 'Notifications per day, at most')} value={n.maxPerDay} min={1} max={500} onChange={(maxPerDay) => setNotify({ maxPerDay })} />
         <NumberField label={tx('Heure du résumé', 'Hour of the summary')} value={n.digestHour} min={1} max={23} onChange={(digestHour) => setNotify({ digestHour })} />
+      </div>
+
+      <div className={card} data-testid="routing">
+        <Title help={tx('Le modèle choisi dans une tâche passe toujours avant.', 'The model chosen in a task always comes first.')}>{tx('Modèles et budget', 'Models and budget')}</Title>
+        <Field label={tx('Choix du modèle', 'Choice of the model')}>
+          <select value={p.routing.mode} onChange={(e) => setRouting({ mode: e.target.value as Settings['routing']['mode'] })} className={input}>
+            <option value="manual">{tx('Celui du projet, sinon celui par défaut', 'The project’s, else the default one')}</option>
+            <option value="local">{tx('Toujours local', 'Always local')}</option>
+            <option value="cloud">{tx('Toujours en ligne', 'Always online')}</option>
+            <option value="hybrid">{tx('Les deux : local pour trier et pour les projets', 'Both: local for sorting and for projects')}</option>
+          </select>
+        </Field>
+        {p.routing.mode !== 'manual' && (
+          <>
+            {p.routing.mode !== 'cloud' && (
+              <Field label={tx('Modèle local', 'Local model')}>
+                <ModelSelect models={models.filter((m) => m.isLocal)} value={p.routing.localModel} onChange={(localModel) => setRouting({ localModel })} empty={tx('Le modèle par défaut, s’il est local', 'The default one, if it is local')} />
+              </Field>
+            )}
+            {p.routing.mode !== 'local' && (
+              <Field label={tx('Modèle en ligne', 'Online model')}>
+                <ModelSelect models={models.filter((m) => !m.isLocal)} value={p.routing.cloudModel} onChange={(cloudModel) => setRouting({ cloudModel })} empty={tx('Le modèle par défaut, s’il est en ligne', 'The default one, if it is online')} />
+              </Field>
+            )}
+          </>
+        )}
+        <Toggle
+          checked={p.routing.fallback}
+          onChange={(fallback) => setRouting({ fallback })}
+          label={tx('Utiliser un autre modèle si le premier ne répond pas', 'Use another model when the first does not answer')}
+          help={tx('Ce qui doit rester sur l’ordinateur n’est jamais envoyé en ligne pour autant.', 'What must stay on the computer is never sent online because of this.')}
+        />
+        <Field label={tx('Dépense maximale de l’agent par jour (USD, 0 : aucune limite)', 'Most the agent may spend per day (USD, 0: no limit)')}>
+          <input type="number" min="0" step="0.1" value={p.dailyCapUsd} onChange={(e) => set({ dailyCapUsd: Math.max(0, Number(e.target.value) || 0) })} className={`${input} w-20`} />
+        </Field>
+        <Toggle
+          checked={p.delegation.enabled}
+          onChange={(enabled) => set({ delegation: { ...p.delegation, enabled } })}
+          label={tx('Laisser une tâche confier des lectures à des assistants', 'Let a task hand reading to helpers')}
+          help={tx(
+            `${p.delegation.maxPerRun} au plus par tâche. Ils ne peuvent que lire.`,
+            `${p.delegation.maxPerRun} at most per task. They can only read.`
+          )}
+        />
+        <NumberField label={tx('Garder l’historique de l’agent (jours)', 'Keep the history of the agent (days)')} value={p.retentionDays} min={7} max={3650} onChange={(retentionDays) => set({ retentionDays })} />
       </div>
 
       <div className={card}>

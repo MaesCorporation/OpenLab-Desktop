@@ -1,5 +1,5 @@
 import { tx } from '../i18n';
-import type { AgentRun, AgentRunStep, AppSettings, GrantRequest, InboxItem, LocalModelsState, MemoryData, SourcesData, TelegramStatus, ToolApproval, ToolGrant } from '../types';
+import type { AgentHealth, AgentRun, AgentRunStep, AppSettings, GrantRequest, InboxItem, LocalModelsState, MemoryData, SourcesData, TelegramStatus, ToolApproval, ToolGrant } from '../types';
 // REST + WebSocket client. The UI is always served from the backend's own origin
 // (packaged app, remote web UI) or through the Vite dev proxy, so every call is
 // same-origin and relative.
@@ -328,6 +328,7 @@ export const api = {
       body: JSON.stringify({ schedule, timezone }),
     }),
   listTaskRuns: (id: string) => request<{ runs: AgentRun[] }>(`/api/tasks/${id}/runs`),
+  agentHealth: () => request<AgentHealth>('/api/proactive/health'),
   listRuns: (limit = 50) => request<{ runs: AgentRun[]; counts: Record<string, number> }>(`/api/proactive/runs?limit=${limit}`),
   getRun: (id: string) => request<{ run: AgentRun; steps: AgentRunStep[] }>(`/api/proactive/runs/${id}`),
   cancelRun: (id: string) => request<{ ok: boolean }>(`/api/proactive/runs/${id}/cancel`, { method: 'POST' }),

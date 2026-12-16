@@ -9,7 +9,7 @@ const httpError = (status, message) => Object.assign(new Error(message), { statu
  * @returns {(req:{method:string, path:string, caller:{kind:'app'|'device'}, body:()=>Promise<object>, query:URLSearchParams}) => Promise<object|null>}
  *   the JSON answer, or null when no route matches
  */
-export function createProactiveRoutes({ db, queue, approvals, memory, notifications, heartbeat, events, telegram, setPaused }) {
+export function createProactiveRoutes({ db, queue, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused }) {
   return async function handle({ method, path, caller, body, query }) {
     const [, section, id, action] = path.split('/');
     const desktopOnly = () => {
@@ -23,6 +23,8 @@ export function createProactiveRoutes({ db, queue, approvals, memory, notificati
       if ((now.paused && next.paused === false) || (now.tasksPaused && next.tasksPaused === false)) desktopOnly();
       return setPaused({ paused: next.paused ?? now.paused, tasksPaused: next.tasksPaused ?? now.tasksPaused });
     }
+
+    if (path === '/health' && method === 'GET') return health();
 
     if (section === 'runs') {
       if (!id && method === 'GET') return { runs: queue.list({ limit: Math.min(200, Number(query.get('limit')) || 50) }), counts: queue.counts() };

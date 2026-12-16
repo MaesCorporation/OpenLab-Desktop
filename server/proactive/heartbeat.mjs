@@ -156,11 +156,10 @@ export class Heartbeat {
       title: tr('Vérification périodique', 'Periodic check'),
       trigger: 'heartbeat',
       dedupeKey: `heartbeat:${key}:${iso(nowMs).slice(0, 13)}`,
-      model: cfg.model,
       priority: -1,
       timeoutMs: 2 * 60_000,
       maxAttempts: 2,
-      input: { signals: fresh, maxCostUsd: cfg.maxCostPerRunUsd },
+      input: { signals: fresh, model: cfg.model, maxCostUsd: cfg.maxCostPerRunUsd },
     });
     this._save({ ...base, asked: s.asked + 1 });
     return 'asked';

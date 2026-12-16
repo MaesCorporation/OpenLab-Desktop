@@ -1,6 +1,10 @@
 // A model under the test's control, and a backend talking to it.
 import http from 'node:http';
+import { listenOnFreePort } from '../../server/security/ports.mjs';
 import { startTestServer, rawRequest, appHeaders } from '../security/helpers.mjs';
+
+/** HTTP server on a port that fetch() accepts. */
+export const serve = (handler) => listenOnFreePort(() => http.createServer(handler));
 
 /**
  * @param {(request:object, n:number, res:import('node:http').ServerResponse) => string|object|undefined} reply
@@ -8,7 +12,7 @@ import { startTestServer, rawRequest, appHeaders } from '../security/helpers.mjs
  */
 export async function fakeModel(reply) {
   const seen = [];
-  const server = http.createServer((req, res) => {
+  const server = await serve((req, res) => {
     let data = '';
     req.on('data', (d) => (data += d));
     req.on('end', async () => {
@@ -24,7 +28,6 @@ export async function fakeModel(reply) {
       res.end('data: [DONE]\n\n');
     });
   });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
   return { seen, url: `http://127.0.0.1:${server.address().port}/v1`, close: () => (server.closeAllConnections(), new Promise((r) => server.close(r))) };
 }
 

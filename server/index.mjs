@@ -40,12 +40,14 @@ import { classifyTool } from './security/policy.mjs';
 import { ApprovalStore } from './proactive/approvals.mjs';
 import { AccountManager } from './security/account.mjs';
 import { isPathInside } from './security/paths.mjs';
+import { listenOnFreePort } from './security/ports.mjs';
 import { isPrivateHostUrl } from './security/netguard.mjs';
 import { scrubPaths } from './security/scrub.mjs';
 import { SecretBox } from './security/secretbox.mjs';
 import { APP, env } from './config.mjs';
 import { artifactFrameCsp, artifactFrameHtml } from './artifact/frame.mjs';
 import { ContextBuilder } from './proactive/context.mjs';
+import { DELEGATE_TOOL } from './proactive/delegate.mjs';
 import { MEMORY_TOOLS, MemoryStore } from './proactive/memory.mjs';
 import { createProactive } from './proactive/index.mjs';
 import { answerMessage, isLocalModel, saveArtifacts } from './proactive/agent.mjs';
@@ -458,6 +460,7 @@ export async function startServer({
         throw new Error(tr(`Outil de plugin indisponible : ${name}`, `Plugin tool unavailable: ${name}`));
       return pluginBridge.call(pluginId, tool, args);
     }
+    if (name === DELEGATE_TOOL && opts.run?.delegate) return opts.run.delegate(args, opts);
     if (MEMORY_TOOLS.has(name)) return memory.executeTool(name, args, opts);
     if (name.startsWith('connector_')) return connectors.executeTool(name, args, opts);
     if (name.startsWith('skill_exec_')) return skills.executeSkillTool(name, args, opts);
@@ -1762,16 +1765,15 @@ Demande : ${body.prompt.slice(0, 2000)}`,
     }
   }
 
-  const server = makeServer();
+  let server;
   try {
-    boundPort = await listen(server, port, '127.0.0.1');
+    if (port) await listen((server = makeServer()), port, '127.0.0.1');
+    else server = await listenOnFreePort(makeServer);
   } catch (err) {
-    if (err.code === 'EADDRINUSE' && allowPortFallback) {
-      boundPort = await listen(server, 0, '127.0.0.1');
-    } else {
-      throw err;
-    }
+    if (err.code !== 'EADDRINUSE' || !allowPortFallback) throw err;
+    server = await listenOnFreePort(makeServer);
   }
+  boundPort = server.address().port;
   console.log(`[OpenLab Backend] Listening on http://127.0.0.1:${boundPort}`);
   await applyRemoteListeners();
   // Not awaited: a slow Tailscale CLI must not delay the window.

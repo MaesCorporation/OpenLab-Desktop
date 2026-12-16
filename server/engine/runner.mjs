@@ -4,20 +4,17 @@ import net from 'node:net';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { listenOnFreePort } from '../security/ports.mjs';
 import { tr } from '../i18n.mjs';
 
 const bad = (status, message) => Object.assign(new Error(message), { status });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const s = net.createServer();
-    s.once('error', reject);
-    s.listen(0, '127.0.0.1', () => {
-      const { port } = s.address();
-      s.close(() => resolve(port));
-    });
-  });
+async function freePort() {
+  const s = await listenOnFreePort(() => net.createServer());
+  const { port } = s.address();
+  await new Promise((resolve) => s.close(resolve));
+  return port;
 }
 
 /** Only what a program needs to start: no token of the user's shell reaches the engine. */

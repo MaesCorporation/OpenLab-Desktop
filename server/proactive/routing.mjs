@@ -1,0 +1,163 @@
+// Which model does a run use, is it there, and is there money for it?
+// The choice follows the user's rule and is written down with its reason.
+import { LocalDB } from '../db.mjs';
+import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
+import { parseModelId } from '../ai/router.mjs';
+import { tr } from '../i18n.mjs';
+import { isLocalModel } from './agent.mjs';
+import { assertModelAllowed, isLocalOnly, proactivity } from './policy.mjs';
+
+const CHECK_TTL_MS = 30_000;
+const DOWN_MS = 2 * 60_000;
+/** Cost assumed for a first online run, when nothing is known about it. */
+const DEFAULT_ESTIMATE_USD = 0.02;
+const usd = (n) => `${n.toFixed(2)} $`;
+
+export class ModelRouter {
+  /** @param {{db:object, context:import('./context.mjs').ContextBuilder, fetchImpl?:typeof fetch}} deps */
+  constructor({ db, context, fetchImpl = fetch }) {
+    Object.assign(this, { store: db, sql: db.db, context, fetch: fetchImpl });
+    this.checks = new Map(); // provider id -> { at, ok, why }
+    this.reserved = new Map(); // run id -> USD
+  }
+
+  config() {
+    return proactivity(this.store).routing;
+  }
+
+  // --- Is it there? ---
+
+  /**
+   * @returns {Promise<{why:string, recent?:boolean}|null>} why the model cannot be used now.
+   *   `recent`: it failed a moment ago and may work again. Reason enough to prefer another model,
+   *   not to give up when there is none.
+   */
+  async problem(fullId) {
+    const no = (why) => ({ why });
+    if (!fullId) return no(tr('aucun modèle choisi', 'no model chosen'));
+    const { providerId, modelId } = parseModelId(fullId);
+    if (providerId === ENGINE_PROVIDER_ID) return null;
+    const provider = this.store.listProviders().find((x) => x.id === providerId);
+    if (!provider) return no(tr(`fournisseur inconnu : ${providerId}`, `unknown provider: ${providerId}`));
+    if (!provider.enabled) return no(tr(`${provider.name} est désactivé`, `${provider.name} is turned off`));
+    const local = isLocalModel(this.store, fullId);
+    try {
+      assertModelAllowed(this.store, provider, modelId, local);
+    } catch (err) {
+      return no(err.message);
+    }
+    // A locked key is not a failure: the run itself waits for the user to unlock OpenLab.
+    if (!local && !provider.key_locked && !provider.api_key) return no(tr(`clé manquante pour ${provider.name}`, `key missing for ${provider.name}`));
+    const known = this.checks.get(providerId);
+    const age = known ? Date.now() - known.at : Infinity;
+    if (known && !known.ok && age < DOWN_MS) return { why: known.why, recent: true };
+    if (!local || (known?.ok && age < CHECK_TTL_MS)) return null;
+    const base = provider.base_url.replace(/\/$/, '');
+    const ok = await this.fetch(provider.type === 'ollama' ? `${base}/api/version` : `${base}/models`, {
+      headers: provider.api_key ? { Authorization: `Bearer ${provider.api_key}` } : {},
+      signal: AbortSignal.timeout(2500),
+    }).then(
+      (r) => r.status < 500,
+      () => false
+    );
+    const why = ok ? '' : tr(`${provider.name} ne répond pas`, `${provider.name} does not answer`);
+    this.checks.set(providerId, { at: Date.now(), ok, why });
+    return ok ? null : { why, recent: true };
+  }
+
+  /** A run failed because of its provider: the next ones know it for a while. */
+  markDown(fullId, why) {
+    this.checks.set(parseModelId(fullId).providerId, { at: Date.now(), ok: false, why });
+  }
+
+  /** Providers known to be failing, for the health view. */
+  down() {
+    return [...this.checks].filter(([, c]) => !c.ok && Date.now() - c.at < DOWN_MS).map(([provider, c]) => ({ provider, why: c.why }));
+  }
+
+  // --- Which one? ---
+
+  /**
+   * @returns {Promise<{model:string, reason:string}>}
+   * @throws when no model can be used: wrong settings, not a passing failure
+   */
+  async choose(run) {
+    // Half of an answer is already there: the same model finishes it.
+    if (run.resumable && run.model && !(await this.problem(run.model))) return { model: run.model, reason: run.route_reason };
+    const cfg = this.config();
+    const byDefault = this.context.modelFor({ projectId: run.project_id });
+    const local = cfg.localModel || (isLocalModel(this.store, byDefault) ? byDefault : '');
+    const cloud = cfg.cloudModel || (isLocalModel(this.store, byDefault) ? '' : byDefault);
+    const list = [];
+    const add = (model, reason) => model && !list.some((x) => x.model === model) && list.push({ model, reason });
+
+    if (run.input.model) add(run.input.model, tr('choisi pour cette tâche', 'chosen for this task'));
+    else if (cfg.mode === 'local') add(local, tr('toujours local', 'always local'));
+    else if (cfg.mode === 'cloud') add(cloud, tr('toujours en ligne', 'always online'));
+    else if (cfg.mode === 'hybrid') {
+      if (run.kind === 'heartbeat') add(local, tr('tri : modèle local', 'sorting: local model'));
+      else if (run.project_id) add(local, tr('données d’un projet : modèle local', 'project data: local model'));
+      else if (cloud && this._overBudget(this.estimate(run, cloud))) add(local, tr('budget atteint : modèle local', 'budget reached: local model'));
+      add(cloud, tr('travail complet : modèle en ligne', 'full work: online model'));
+    }
+    if (!list.length) add(byDefault, tr('modèle par défaut', 'default model'));
+
+    const first = list[0];
+    const problem = await this.problem(first?.model);
+    if (!problem) return first;
+    const { why, recent } = problem;
+    if (cfg.fallback) {
+      // What was meant to stay on the computer never moves online by itself.
+      const keepLocal = isLocalOnly(this.store) || (isLocalModel(this.store, first.model) && (cfg.mode === 'local' || Boolean(run.project_id)));
+      for (const model of [local, cloud, byDefault]) {
+        if (!model || model === first.model || (keepLocal && !isLocalModel(this.store, model))) continue;
+        if (!(await this.problem(model))) return { model, reason: tr(`secours : ${why}`, `fallback: ${why}`) };
+      }
+    }
+    if (recent) return first; // nothing better: the run tries, and comes back later if it fails
+    throw Object.assign(new Error(tr(`Modèle indisponible : ${why}.`, `Model unavailable: ${why}.`)), { status: 400 });
+  }
+
+  // --- Is there money? ---
+
+  estimate(run, model) {
+    if (isLocalModel(this.store, model)) return 0;
+    if (run.input.maxCostUsd > 0) return run.input.maxCostUsd;
+    const avg = (where, ...args) => this.sql.prepare(`SELECT AVG(cost_usd) AS c FROM (SELECT cost_usd FROM agent_runs WHERE cost_usd > 0 AND ${where} ORDER BY created_at DESC LIMIT 10)`).get(...args).c;
+    return (run.source_id && avg('source_id = ? AND model = ?', run.source_id, model)) || avg('model = ?', model) || DEFAULT_ESTIMATE_USD;
+  }
+
+  spentToday() {
+    return this.sql.prepare('SELECT COALESCE(SUM(cost_usd), 0) AS c FROM agent_runs WHERE started_at >= ?').get(LocalDB.periodStart('day')).c;
+  }
+
+  reservedUsd() {
+    return [...this.reserved.values()].reduce((a, b) => a + b, 0);
+  }
+
+  /** Why this much more would be too much, or ''. Counts what the other runs have put aside. */
+  _overBudget(amount) {
+    if (!(amount > 0)) return '';
+    const aside = this.reservedUsd();
+    const day = Number(proactivity(this.store).dailyCapUsd);
+    if (day > 0 && this.spentToday() + aside + amount > day) return tr(`budget du jour de l’agent atteint (${usd(day)})`, `daily budget of the agent reached (${usd(day)})`);
+    const b = this.store.getSetting('budget', {}) || {};
+    const month = Number(b.monthlyCapUsd);
+    if (b.blockPaidOverCap && month > 0 && this.store.getMonthCostUsd() + aside + amount > month) return tr(`budget mensuel atteint (${usd(month)})`, `monthly budget reached (${usd(month)})`);
+    return '';
+  }
+
+  /**
+   * Puts the cost of a run aside before it starts, so that several runs cannot spend the same money.
+   * @returns {{estimate:number, maxCostUsd:number, release:() => void}}
+   */
+  reserve(run, model) {
+    const estimate = this.estimate(run, model);
+    const why = this._overBudget(estimate);
+    if (why) throw Object.assign(new Error(tr(`Exécution non lancée : ${why}.`, `Run not started: ${why}.`)), { code: 'budget', status: 402 });
+    this.reserved.set(run.id, estimate);
+    // Without a limit of its own, a run may cost a few times what it usually does, not everything.
+    const capped = estimate > 0 && Number(proactivity(this.store).dailyCapUsd) > 0;
+    return { estimate, maxCostUsd: run.input.maxCostUsd || (capped ? Math.max(estimate * 5, DEFAULT_ESTIMATE_USD) : 0), release: () => this.reserved.delete(run.id) };
+  }
+}
