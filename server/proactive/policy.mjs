@@ -6,7 +6,17 @@ import { tr } from '../i18n.mjs';
 export const capability = (db, key) => (db.getSetting('capabilities', {}) || {})[key] !== false;
 export const isLocalOnly = (db) => (db.getSetting('privacy', {}) || {}).localOnlyMode === true;
 
-const PROACTIVITY_DEFAULTS = { paused: false, tasksPaused: false };
+const PROACTIVITY_DEFAULTS = {
+  paused: false,
+  tasksPaused: false,
+  maxParallel: 2,
+  /** How long a run waits for the user's consent. */
+  approvalHours: 24,
+  /** What a paired device may allow: 'all', 'read' or 'none'. Lasting permissions stay on the computer. */
+  deviceApprovals: 'all',
+  /** Sites a run that knows the user's data may read without asking. */
+  egressHosts: [],
+};
 
 export const proactivity = (db) => ({ ...PROACTIVITY_DEFAULTS, ...(db.getSetting('proactivity', {}) || {}) });
 
@@ -52,6 +62,28 @@ export function toolBlockedReason(db, name, args, { connector, mcpServer }) {
   if (id && connector(id)?.permissions?.[need] === false) return tr('Permission désactivée pour ce connecteur.', 'Permission turned off for this connector.');
   return '';
 }
+
+/**
+ * Reading can also send: an address can carry a document away. A run that holds the user's own
+ * data asks before reading a site that is not on the list. Web search goes to the engine the
+ * user chose and is not concerned.
+ * @returns {string} the host to ask about, or ''
+ */
+export function egressHost(db, name, args, mcpServer) {
+  const url = name === 'connector_http_fetch' ? args?.url : name.startsWith('mcp__') ? mcpServer(name)?.url : '';
+  if (!url || isPrivateHostUrl(url)) return '';
+  let host;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+  const allowed = (proactivity(db).egressHosts || []).some((h) => host === h || host.endsWith(`.${h}`));
+  return allowed ? '' : host;
+}
+
+/** Tools whose result is the user's own data. */
+export const readsPrivateData = (name) => /^(connector_(fs_|sqlite_|shell_)|mcp__|skill_exec_|memory_|goal_|tracked_item_)/.test(name);
 
 // --- Secrets never appear in logs, steps, notifications or API answers --------------------
 

@@ -1,0 +1,175 @@
+import React, { useState } from 'react';
+import { Check, CheckCheck, ShieldAlert, X } from 'lucide-react';
+import type { GrantRequest, ToolApproval } from '../../types';
+import { api } from '../../services/api';
+import { tx, txMap } from '../../i18n';
+import { fmtDate } from './RunCard';
+
+const TOOL_LABELS = txMap({
+  connector_shell_exec: ['Exécuter une commande', 'Run a command'],
+  connector_http_fetch: ['Requête HTTP', 'HTTP request'],
+  connector_fs_read: ['Lire un fichier', 'Read a file'],
+  connector_fs_list: ['Lister un dossier', 'List a folder'],
+  code_propose_edit: ['Modifier un fichier', 'Edit a file'],
+});
+
+export function toolLabel(tool: string) {
+  if (TOOL_LABELS[tool]) return TOOL_LABELS[tool];
+  if (tool.startsWith('mcp__')) {
+    const [, server, name] = tool.split('__');
+    return tx(`Outil MCP « ${name} » (${server})`, `MCP tool “${name}” (${server})`);
+  }
+  if (tool.startsWith('skill_exec_')) return tx('Script de skill', 'Skill script');
+  return tool;
+}
+
+/** What "actions of the same kind" means for this call, or '' when only the exact action can be allowed again. */
+function similarLabel(a: ToolApproval): string {
+  if (a.tool === 'connector_http_fetch') {
+    try {
+      return tx(`Toute requête ${a.args.method || 'GET'} vers ${new URL(String(a.args.url)).host}`, `Any ${a.args.method || 'GET'} request to ${new URL(String(a.args.url)).host}`);
+    } catch {
+      return '';
+    }
+  }
+  if (a.tool === 'connector_shell_exec') {
+    const cmd = String(a.args.command || '').trim();
+    // Same rule as the server: nothing that can chain another command.
+    if (!cmd || /[;&|<>`$(){}[\]^%!"'\\\r\n]/.test(cmd)) return '';
+    return tx(`Toute commande « ${cmd.split(/\s+/).slice(0, 2).join(' ')} … »`, `Any “${cmd.split(/\s+/).slice(0, 2).join(' ')} …” command`);
+  }
+  if (a.tool.startsWith('connector_fs_')) return tx('Tout fichier du même dossier', 'Any file in the same folder');
+  if (a.tool.startsWith('mcp__')) return tx('Cet outil, avec n’importe quels arguments', 'This tool, with any arguments');
+  return '';
+}
+
+const button = 'flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs text-[var(--text-primary)] border border-[var(--border-subtle)] hover:bg-[var(--bg-surface)] disabled:opacity-50';
+const select = 'px-2 py-1 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]';
+
+/** One request for consent. On the computer, the call is shown exactly as it will run. */
+export const ApprovalCard: React.FC<{ approval: ToolApproval; onResolved: (id: string) => void }> = ({ approval: a, onResolved }) => {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [lasting, setLasting] = useState<GrantRequest | null>(null);
+  const onComputer = Boolean((window as any).electronAPI);
+  const canAllow = a.canAllow !== false;
+  const similar = similarLabel(a);
+
+  const answer = async (decision: 'allow' | 'deny', grant?: GrantRequest) => {
+    setBusy(true);
+    setError('');
+    try {
+      await api.resolveApproval(a.id, decision, grant);
+      onResolved(a.id);
+    } catch (e: any) {
+      // Answered elsewhere, or too late: there is nothing left to answer.
+      if (/introuvable|expirée|not found|expired/i.test(e.message || '')) onResolved(a.id);
+      else setError(e.message || String(e));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      role="alertdialog"
+      aria-labelledby={`${a.id}-title`}
+      data-testid="approval"
+      className="p-4 rounded-2xl bg-[var(--bg-sidebar)] border border-amber-500/40 shadow-2xl space-y-3"
+    >
+      <div className="flex items-center gap-2">
+        <ShieldAlert className="w-4 h-4 text-[var(--warning)] shrink-0" aria-hidden="true" />
+        <span id={`${a.id}-title`} className="text-sm font-medium text-[var(--text-primary)]">
+          {tx(`Autoriser : ${toolLabel(a.tool)} ?`, `Allow: ${toolLabel(a.tool)}?`)}
+        </span>
+        <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] text-[var(--text-muted)]">
+          {tx('Mode', 'Mode')} {a.executionMode}
+        </span>
+      </div>
+      {a.reason && <p className="text-xs text-[var(--text-secondary)]">{a.reason}</p>}
+      <div className="text-[11px] text-[var(--text-muted)]">
+        <code>{a.tool}</code>
+        {a.runId && a.expiresAt && tx(` · sans réponse avant le ${fmtDate(a.expiresAt)}, l’action est refusée`, ` · denied if not answered by ${fmtDate(a.expiresAt)}`)}
+      </div>
+      <pre className="max-h-48 overflow-auto p-2.5 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs font-mono-code text-[var(--text-primary)] whitespace-pre-wrap break-all">
+        {a.tool === 'connector_shell_exec' && typeof a.args?.command === 'string'
+          ? `${a.args.command}${a.args.cwd ? `\n\n(${tx('dossier :', 'folder:')} ${String(a.args.cwd)})` : ''}`
+          : JSON.stringify(a.args, null, 2)}
+      </pre>
+      {!canAllow && (
+        <p className="text-xs text-[var(--warning)]">{tx('Cette action s’accepte sur l’ordinateur.', 'This action can only be allowed on the computer.')}</p>
+      )}
+
+      {lasting && (
+        <div className="p-3 rounded-lg border border-[var(--border-subtle)] space-y-2 text-xs text-[var(--text-secondary)]" data-testid="grant-form">
+          <label className="flex items-center gap-2">
+            <input type="radio" checked={lasting.breadth === 'exact'} onChange={() => setLasting({ ...lasting, breadth: 'exact' })} className="accent-[var(--accent)]" />
+            {tx('Exactement cette action', 'Exactly this action')}
+          </label>
+          {similar && (
+            <label className="flex items-center gap-2">
+              <input type="radio" checked={lasting.breadth === 'similar'} onChange={() => setLasting({ ...lasting, breadth: 'similar' })} className="accent-[var(--accent)]" />
+              {similar}
+            </label>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <select aria-label={tx('Où', 'Where')} value={lasting.scope} onChange={(e) => setLasting({ ...lasting, scope: e.target.value as GrantRequest['scope'] })} className={select}>
+              {a.runId && <option value="task">{tx('Pour cette tâche', 'For this task')}</option>}
+              <option value="project">{tx('Pour ce projet', 'For this project')}</option>
+              <option value="global">{tx('Partout', 'Everywhere')}</option>
+            </select>
+            <select aria-label={tx('Combien de temps', 'How long')} value={lasting.days} onChange={(e) => setLasting({ ...lasting, days: Number(e.target.value) })} className={select}>
+              {[1, 7, 30, 90].map((d) => (
+                <option key={d} value={d}>
+                  {d} {d > 1 ? tx('jours', 'days') : tx('jour', 'day')}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label={tx('Combien de fois', 'How many times')}
+              value={lasting.maxUses || 0}
+              onChange={(e) => setLasting({ ...lasting, maxUses: Number(e.target.value) || undefined })}
+              className={select}
+            >
+              <option value={0}>{tx('Sans limite de nombre', 'Any number of times')}</option>
+              {[5, 20, 100].map((n) => (
+                <option key={n} value={n}>
+                  {tx(`${n} fois`, `${n} times`)}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="text-xs text-[var(--danger)]">
+          {error}
+        </p>
+      )}
+
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <button onClick={() => answer('deny')} disabled={busy} className={button}>
+          <X className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Refuser', 'Deny')}
+        </button>
+        {onComputer && canAllow && (
+          <button
+            onClick={() => setLasting(lasting ? null : { breadth: 'exact', scope: a.runId ? 'task' : 'global', days: 30 })}
+            aria-expanded={Boolean(lasting)}
+            disabled={busy}
+            className={button}
+          >
+            <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Autoriser aussi la suite…', 'Also allow the next ones…')}
+          </button>
+        )}
+        {canAllow && (
+          <button
+            onClick={() => answer('allow', lasting || undefined)}
+            disabled={busy}
+            className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--accent-fg)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50"
+          >
+            <Check className="w-3.5 h-3.5" aria-hidden="true" /> {lasting ? tx('Autoriser', 'Allow') : tx('Autoriser une fois', 'Allow once')}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};

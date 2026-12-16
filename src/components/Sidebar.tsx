@@ -6,6 +6,7 @@ import {
   FolderKanban,
   Layers,
   Clock,
+  Inbox,
   Palette,
   Plug,
   MessageSquare,
@@ -25,6 +26,8 @@ interface SidebarProps {
   activeView: NavView;
   onSelectView: (view: NavView) => void;
   conversations: Conversation[];
+  /** Requests and messages waiting for the user. */
+  activityCount?: number;
   activeConversationId: string | null;
   onSelectConversation: (id: string) => void;
   onNewChat: () => void;
@@ -56,6 +59,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeView,
   onSelectView,
   conversations,
+  activityCount = 0,
   activeConversationId,
   onSelectConversation,
   onNewChat,
@@ -78,6 +82,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const navItems: Array<{ id: NavView; label: string; icon: React.ReactNode }> = [
     { id: 'projects', label: t('sidebar.projects'), icon: <FolderKanban className="w-4 h-4" /> },
     { id: 'artifacts', label: t('sidebar.artifacts'), icon: <Layers className="w-4 h-4" /> },
+    { id: 'activity', label: t('sidebar.activity'), icon: <Inbox className="w-4 h-4" /> },
     { id: 'tasks', label: t('sidebar.tasks'), icon: <Clock className="w-4 h-4" /> },
     { id: 'design', label: t('sidebar.design'), icon: <Palette className="w-4 h-4" /> },
     { id: 'plugins', label: t('sidebar.plugins'), icon: <Plug className="w-4 h-4" /> },
@@ -185,6 +190,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               <span className={isActive ? 'text-[var(--accent)]' : ''}>{item.icon}</span>
               <span>{item.label}</span>
+              {item.id === 'activity' && activityCount > 0 && (
+                <span data-testid="activity-count" className="ml-auto min-w-5 px-1.5 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] text-[11px] text-center font-medium">
+                  {activityCount > 99 ? '99+' : activityCount}
+                </span>
+              )}
             </button>
           );
         })}

@@ -71,11 +71,12 @@ describe('S7 — execution policy', () => {
     const okRead = await router._authorizeToolCall({ name: 'connector_fs_read', args: {}, executionMode: 'Auto', interactive: true });
     expect(okRead.allowed).toBe(true);
 
-    // "always" is remembered for the next call
-    const alwaysBroker = { request: async () => 'always' };
-    const r2 = new AIRouter(db, async () => 'ran', alwaysBroker);
-    expect((await r2._authorizeToolCall({ name: 'connector_shell_exec', args: {}, executionMode: 'Auto', interactive: true })).allowed).toBe(true);
-    expect(db.getSetting('toolPermissions').connector_shell_exec).toBe('always');
+    // A permission that covers the call avoids the question, except when the user wants every question.
+    const granting = new AIRouter(db, async () => 'ran', { request: async () => 'deny', useGrant: () => true });
+    const call = (executionMode) => granting._authorizeToolCall({ name: 'connector_shell_exec', args: {}, executionMode, interactive: true });
+    expect((await call('Auto')).allowed).toBe(true);
+    expect((await call('Demander')).allowed).toBe(false);
+    expect((await call('Plan')).allowed).toBe(false);
     db.db.close();
     fs.rmSync(dataDir, { recursive: true, force: true });
   });

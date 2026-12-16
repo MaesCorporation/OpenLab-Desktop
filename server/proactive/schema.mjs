@@ -100,4 +100,48 @@ export const PROACTIVE_MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 10,
+    name: 'approvals',
+    up(db) {
+      // args_enc: the exact arguments (shown on the computer, checked when they run), encrypted.
+      // Everything else here is redacted.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS approvals (
+          id TEXT PRIMARY KEY,
+          run_id TEXT DEFAULT NULL,
+          call_key TEXT DEFAULT '',
+          conversation_id TEXT DEFAULT '',
+          tool_name TEXT NOT NULL,
+          tool_class TEXT NOT NULL,
+          execution_mode TEXT DEFAULT 'Auto',
+          args_json_redacted TEXT NOT NULL,
+          args_enc TEXT NOT NULL,
+          args_hash TEXT NOT NULL,
+          reason TEXT DEFAULT '',
+          status TEXT NOT NULL,
+          requested_at TEXT NOT NULL,
+          expires_at TEXT NOT NULL,
+          decided_at TEXT DEFAULT NULL,
+          decided_by TEXT DEFAULT NULL,
+          decision_scope TEXT DEFAULT 'once',
+          result_json_redacted TEXT DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_approvals_status ON approvals(status, expires_at);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_approvals_call ON approvals(run_id, call_key) WHERE run_id IS NOT NULL;
+        CREATE TABLE IF NOT EXISTS tool_grants (
+          id TEXT PRIMARY KEY,
+          tool_name TEXT NOT NULL,
+          scope_type TEXT NOT NULL,
+          scope_id TEXT DEFAULT '',
+          constraints_json TEXT DEFAULT '{}',
+          max_uses INTEGER DEFAULT NULL,
+          uses_count INTEGER DEFAULT 0,
+          expires_at TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          revoked_at TEXT DEFAULT NULL
+        );
+      `);
+    },
+  },
 ];

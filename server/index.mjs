@@ -36,7 +36,8 @@ import { TerminalSessions } from './code/terminal.mjs';
 import { Tailscale } from './remote/tailscale.mjs';
 import { PluginStore, PluginBridge, pluginFrameCsp, pluginFrameHtml } from './plugins/store.mjs';
 import { authenticate, AuthFailureLimiter, PairingCodes, randomToken, readSessionToken, sha256, WS_PROTOCOL } from './security/auth.mjs';
-import { ApprovalBroker, classifyTool } from './security/policy.mjs';
+import { classifyTool } from './security/policy.mjs';
+import { ApprovalStore } from './proactive/approvals.mjs';
 import { AccountManager } from './security/account.mjs';
 import { isPathInside } from './security/paths.mjs';
 import { isPrivateHostUrl } from './security/netguard.mjs';
@@ -317,7 +318,6 @@ export async function startServer({
     }
   };
 
-  const approvals = new ApprovalBroker({ broadcast });
   const account = new AccountManager(db);
 
   /** Close the sockets of sessions that were locked or expired. */
@@ -464,6 +464,10 @@ export async function startServer({
     throw new Error(`Outil inconnu: ${name}`);
   };
 
+  /** Values that must never be written in clear: journal, notifications, requests for consent. */
+  const secretValues = () => [...db.listProviders().map((p) => p.api_key), ...mcpManager.secretValues(), connectors._webSearchConfig().apiKey, ...db.secretValues()].filter(Boolean);
+  const approvals = new ApprovalStore({ db, broadcast, secrets: secretValues });
+
   const pricing = new PricingService(db);
   const localEngine = new LocalEngine(db.dataDir, { ...engineOptions, onChange: (what) => broadcast({ type: 'local_models_updated', ...what }) });
   const aiRouter = new AIRouter(db, executeUnifiedTool, approvals, { localEngine, resolvePrice: (p, m) => pricing.resolve(p, m), resolveMaxOutput: (p, m) => pricing.maxOutput(p, m) });
@@ -492,9 +496,9 @@ export async function startServer({
     context: contextBuilder,
     broadcast,
     afterUsage,
-    secrets: {
-      list: () => [...db.listProviders().map((p) => p.api_key), ...mcpManager.secretValues(), connectors._webSearchConfig().apiKey, ...db.secretValues()].filter(Boolean),
-    },
+    secrets: secretValues,
+    approvals,
+    mcpServer: (tool) => mcpManager.serverOfTool(tool),
     onState: onProactiveState,
     options: proactiveOptions,
   });
@@ -711,7 +715,7 @@ export async function startServer({
             tasks: cronScheduler.listTasks(),
             devices: caller.kind === 'app' ? db.listDevices() : [],
             usage: db.getUsageStats(),
-            pendingApprovals: approvals.list(),
+            pendingApprovals: approvals.list(caller.kind === 'app' ? 'desktop' : 'device'),
             notices: caller.kind === 'app' ? notices : [],
             remoteInfo: remoteInfo(),
             account: account.status(sessionToken),
@@ -870,12 +874,15 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
         // --- Tool approvals (Demander / Auto with side effects) ---
         if (pathname === '/api/tools/approvals' && req.method === 'GET') {
-          return sendJson(res, 200, { approvals: approvals.list() });
+          return sendJson(res, 200, { approvals: approvals.list(caller.kind === 'app' ? 'desktop' : 'device') });
         }
         if (pathname.match(/^\/api\/tools\/approvals\/[^/]+$/) && req.method === 'POST') {
           const id = pathname.split('/')[4];
           const body = await readJsonBody(req);
-          const ok = approvals.resolve(id, body.decision);
+          // "always" (older clients) means: the same action, for a month.
+          const grant = body.decision === 'always' ? { breadth: 'exact' } : body.grant && typeof body.grant === 'object' ? body.grant : null;
+          const decision = ['allow', 'always'].includes(body.decision) ? 'allow' : 'deny';
+          const ok = approvals.decide(id, { decision, grant, by: caller.kind === 'app' ? 'desktop' : 'paired_device' });
           return sendJson(res, ok ? 200 : 404, ok ? { ok: true } : { error: tr('Demande introuvable ou expirée.', 'Request not found or expired.') });
         }
 

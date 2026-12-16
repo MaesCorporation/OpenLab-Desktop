@@ -105,10 +105,10 @@ export class ApprovalBroker {
     return Array.from(this.pending.values()).map((p) => p.info);
   }
 
-  /** @returns {Promise<'allow'|'always'|'deny'>} */
+  /** @returns {Promise<'allow'|'deny'>} */
   request(info, abortSignal) {
-    const id = `appr_${crypto.randomUUID()}`;
-    const fullInfo = { id, createdAt: new Date().toISOString(), ...info };
+    const id = info.id || `appr_${crypto.randomUUID()}`;
+    const fullInfo = { createdAt: new Date().toISOString(), ...info, id };
     return new Promise((resolve) => {
       const finish = (decision) => {
         const entry = this.pending.get(id);
@@ -131,7 +131,7 @@ export class ApprovalBroker {
   resolve(id, decision) {
     const entry = this.pending.get(id);
     if (!entry) return false;
-    entry.resolve(decision === 'always' ? 'always' : decision === 'allow' ? 'allow' : 'deny');
+    entry.resolve(decision === 'allow' ? 'allow' : 'deny');
     return true;
   }
 }

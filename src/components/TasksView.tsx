@@ -249,8 +249,8 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
             </label>
             <p className="text-[11px] text-[var(--text-muted)]">
               {tx(
-                'Sans vous pour approuver, les outils à effet de bord sont refusés, sauf ceux que vous avez « toujours autorisés ». Les plug-ins et les outils du mode Code ne sont pas disponibles dans une tâche.',
-                'With no one to approve, tools with side effects are denied, except those you set to “always allow”. Plug-ins and Code mode tools are not available in a task.'
+                'Une action qui change quelque chose attend votre accord dans Activité, puis la tâche reprend. Les plug-ins et les outils du mode Code ne sont pas disponibles dans une tâche.',
+                'An action that changes something waits for your consent in Activity, then the task goes on. Plug-ins and Code mode tools are not available in a task.'
               )}
             </p>
             {error && (

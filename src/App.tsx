@@ -35,6 +35,7 @@ import { CodeModeView } from './components/CodeModeView';
 import { ProjectsView } from './components/ProjectsView';
 import { ArtifactsView } from './components/ArtifactsView';
 import { TasksView } from './components/TasksView';
+import { ActivityView } from './components/proactive/ActivityView';
 import { DesignView } from './components/DesignView';
 import { PluginsView } from './components/PluginsView';
 import { SearchModal } from './components/SearchModal';
@@ -100,6 +101,8 @@ export function App() {
   const [remoteInfo, setRemoteInfo] = useState<RemoteInfo>(EMPTY_REMOTE);
   const [approvals, setApprovals] = useState<ToolApproval[]>([]);
   const [notices, setNotices] = useState<Notice[]>([]);
+  // Changes each time a run moves: the views that show runs read them again.
+  const [runsVersion, setRunsVersion] = useState(0);
   // Browsers/phones without a device token must pair first. The desktop window always has its secret.
   const [needsPairing, setNeedsPairing] = useState(() => !hasCredentials());
   const [pairingNotice, setPairingNotice] = useState('');
@@ -290,6 +293,8 @@ export function App() {
         setApprovals((prev) => prev.filter((a) => a.id !== msg.id));
       } else if (msg.type === 'settings_updated' && msg.key === 'proactivity') {
         setSettings((s) => (s ? { ...s, proactivity: msg.value } : s));
+      } else if (msg.type === 'runs_updated') {
+        setRunsVersion((v) => v + 1);
       } else if (msg.type === 'tasks_updated') {
         setTasks(msg.tasks || []);
       } else if (msg.type === 'task_executed') {
@@ -622,6 +627,7 @@ export function App() {
         activeView={activeView}
         onSelectView={(v) => setActiveView(v)}
         conversations={conversations}
+        activityCount={approvals.filter((a) => a.runId).length}
         activeConversationId={activeConvId}
         onSelectConversation={(id) => openConversation(id)}
         onNewChat={() => openConversation(null)}
@@ -806,6 +812,15 @@ export function App() {
             <TasksView tasks={tasks} projects={projects} models={models} skills={skills} proactivity={settings?.proactivity} locks={Boolean(accountStatus?.enabled)} onRefresh={setTasks} onOpenConversation={(id) => openConversation(id)} />
           )}
 
+          {activeView === 'activity' && (
+            <ActivityView
+              approvals={approvals}
+              onApprovalResolved={(id) => setApprovals((prev) => prev.filter((a) => a.id !== id))}
+              version={runsVersion}
+              onOpenConversation={(id) => openConversation(id)}
+            />
+          )}
+
           {activeView === 'design' && (
             <DesignView
               artifacts={artifacts}
@@ -858,7 +873,7 @@ export function App() {
         </div>
       </div>
 
-      <ToolApprovals approvals={approvals} onResolved={(id) => setApprovals((prev) => prev.filter((a) => a.id !== id))} />
+      <ToolApprovals approvals={approvals.filter((a) => !a.runId)} onResolved={(id) => setApprovals((prev) => prev.filter((a) => a.id !== id))} />
 
       {/* Plugins run only in the desktop window, never on a paired device. */}
       {typeof window !== 'undefined' && (window as any).electronAPI && <PluginHost />}

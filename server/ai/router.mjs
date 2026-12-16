@@ -230,7 +230,7 @@ export class AIRouter {
    * Applies the execution policy to one tool call.
    * Without a user (`interactive` false), `run` speaks for them: it files a request that
    * outlives this process and answers `pending`, or returns the decision already taken.
-   * @param {{ egress?:(call:object)=>boolean, ask:(call:object)=>{allowed?:boolean, reason?:string, pending?:boolean, approvalId?:string}, scope?:object }} [p.run]
+   * @param {{ egress?:(call:object)=>boolean, ask:(call:object)=>{allowed?:boolean, reason?:string, pending?:boolean, approvalId?:string} }} [p.run]
    * @returns {Promise<{allowed:boolean, reason?:string, pending?:boolean, approvalId?:string, toolClass:string}>}
    */
   async _authorizeToolCall(p) {
@@ -244,10 +244,10 @@ export class AIRouter {
     // Reading tools can carry data out (an address, a query): see policy.mjs.
     const leaves = decision === 'allow' && Boolean(run?.egress?.({ name, args, toolClass }));
     if (leaves) decision = 'ask';
-    if (decision === 'ask' && executionMode !== 'Demander' && this.approvals?.useGrant?.({ tool: name, args, scope: run?.scope || { conversationId } })) return { allowed: true };
-
     if (decision === 'ask') {
       if (!interactive && run) return run.ask({ callId, name, args, toolClass: leaves ? 'egress' : toolClass, executionMode });
+      // A lasting permission avoids the question, except when the user wants every question.
+      if (executionMode !== 'Demander' && this.approvals?.useGrant?.({ tool: name, args, scope: { conversationId } })) return { allowed: true };
       if (!interactive || !this.approvals) {
         return {
           allowed: false,
@@ -259,13 +259,7 @@ export class AIRouter {
         };
       }
       const answer = await this.approvals.request({ conversationId, tool: name, args, toolClass, executionMode }, abortSignal);
-      if (answer === 'always') {
-        const next = { ...(this.db.getSetting('toolPermissions', {}) || {}), [name]: 'always' };
-        this.db.setSetting('toolPermissions', next);
-        decision = 'allow';
-      } else {
-        decision = answer === 'allow' ? 'allow' : 'deny';
-      }
+      decision = answer === 'allow' ? 'allow' : 'deny';
       if (decision === 'deny') return { allowed: false, reason: tr("L'utilisateur a refusé cet appel d'outil.", 'The user denied this tool call.') };
     }
 
@@ -456,7 +450,7 @@ export class AIRouter {
             isError = true;
             output = { error: auth.reason, denied: true };
           } else {
-            onEvent({ type: 'tool_run', id: tc.id, name: fnName, args: parsedArgs, toolClass: auth.toolClass });
+            onEvent({ type: 'tool_run', id: tc.id, name: fnName, args: parsedArgs, toolClass: auth.toolClass, approvalId: auth.approvalId });
             try {
               output = await this.toolExecutor(fnName, parsedArgs, { signal: abortSignal, run, toolClass: auth.toolClass });
             } catch (err) {

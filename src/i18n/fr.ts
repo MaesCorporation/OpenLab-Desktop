@@ -4,6 +4,7 @@ export const fr = {
   'sidebar.search': 'Rechercher',
   'sidebar.projects': 'Projets',
   'sidebar.artifacts': 'Artéfacts',
+  'sidebar.activity': 'Activité',
   'sidebar.tasks': 'Tâches planifiées',
   'sidebar.design': 'Design',
   'sidebar.plugins': 'Plug-ins',

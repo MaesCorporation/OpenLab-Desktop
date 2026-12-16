@@ -1,5 +1,5 @@
 import { tx } from '../i18n';
-import type { AgentRun, AgentRunStep, AppSettings, LocalModelsState } from '../types';
+import type { AgentRun, AgentRunStep, AppSettings, GrantRequest, LocalModelsState, ToolApproval, ToolGrant } from '../types';
 // REST + WebSocket client. The UI is always served from the backend's own origin
 // (packaged app, remote web UI) or through the Vite dev proxy, so every call is
 // same-origin and relative.
@@ -354,8 +354,11 @@ export const api = {
 
   // Tool approvals
   listApprovals: () => request<{ approvals: any[] }>('/api/tools/approvals'),
-  resolveApproval: (id: string, decision: 'allow' | 'always' | 'deny') =>
-    request<{ ok: boolean }>(`/api/tools/approvals/${id}`, { method: 'POST', body: JSON.stringify({ decision }) }),
+  grants: () => request<{ grants: ToolGrant[]; history: ToolApproval[] }>('/api/proactive/grants'),
+  changeGrant: (action: 'revoke' | 'convert' | 'revoke-all', id?: string) =>
+    request<{ grants: ToolGrant[]; history: ToolApproval[] }>(`/api/proactive/grants/${action}`, { method: 'POST', body: JSON.stringify({ id }) }),
+  resolveApproval: (id: string, decision: 'allow' | 'deny', grant?: GrantRequest) =>
+    request<{ ok: boolean }>(`/api/tools/approvals/${id}`, { method: 'POST', body: JSON.stringify({ decision, grant }) }),
 
   getCodeTree: (folder?: string) => request<{ folder: string; tree: any[] }>(`/api/code/tree${folder ? `?folder=${encodeURIComponent(folder)}` : ''}`),
   readCodeFile: (path: string) => request<{ path: string; content: string }>(`/api/code/file?path=${encodeURIComponent(path)}`),

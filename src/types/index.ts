@@ -1,5 +1,5 @@
 export type AppMode = 'chat' | 'code';
-export type NavView = 'chat' | 'projects' | 'artifacts' | 'tasks' | 'design' | 'plugins';
+export type NavView = 'chat' | 'projects' | 'artifacts' | 'activity' | 'tasks' | 'design' | 'plugins';
 
 export interface ProviderConfig {
   id: string;
@@ -358,9 +358,39 @@ export interface ToolApproval {
   conversationId?: string;
   tool: string;
   args: Record<string, unknown>;
-  toolClass: 'read' | 'write' | 'gated';
+  toolClass: 'read' | 'write' | 'gated' | 'egress';
   executionMode: 'Auto' | 'Demander' | 'Plan';
   createdAt: string;
+  /** Set when a run without a user asks: the request waits in Activity instead of the chat. */
+  runId?: string | null;
+  reason?: string;
+  expiresAt?: string;
+  /** false: this device cannot accept it (it holds a secret, or the user kept that right for the computer). */
+  canAllow?: boolean;
+  status?: 'pending' | 'approved' | 'denied' | 'expired' | 'executing' | 'executed' | 'failed';
+  decidedAt?: string | null;
+  decidedBy?: 'desktop' | 'paired_device' | 'telegram' | null;
+  result?: string;
+}
+
+/** A lasting permission, with its limits. `legacy`: an old "always allow" of a whole tool. */
+export interface ToolGrant {
+  id: string;
+  tool: string;
+  legacy: boolean;
+  scope: 'global' | 'project' | 'task' | 'goal';
+  scopeName: string;
+  summary: string;
+  usesCount: number | null;
+  maxUses: number | null;
+  expiresAt: string | null;
+}
+
+export interface GrantRequest {
+  breadth: 'exact' | 'similar';
+  scope: 'global' | 'project' | 'task';
+  days: number;
+  maxUses?: number;
 }
 
 export interface CodeDiffProposal {
@@ -417,7 +447,14 @@ export interface AppSettings {
     localOnlyMode: boolean;
     storeHistoryLocally: boolean;
   };
-  proactivity?: { paused: boolean; tasksPaused: boolean };
+  proactivity?: {
+    paused: boolean;
+    tasksPaused: boolean;
+    maxParallel?: number;
+    approvalHours?: number;
+    deviceApprovals?: 'all' | 'read' | 'none';
+    egressHosts?: string[];
+  };
   wellness: {
     lateNightReminder: boolean;
     breakIntervalMinutes: number;

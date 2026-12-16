@@ -9,7 +9,7 @@ const httpError = (status, message) => Object.assign(new Error(message), { statu
  * @returns {(req:{method:string, path:string, caller:{kind:'app'|'device'}, body:()=>Promise<object>, query:URLSearchParams}) => Promise<object|null>}
  *   the JSON answer, or null when no route matches
  */
-export function createProactiveRoutes({ db, queue, setPaused }) {
+export function createProactiveRoutes({ db, queue, approvals, setPaused }) {
   return async function handle({ method, path, caller, body, query }) {
     const [, section, id, action] = path.split('/');
     const desktopOnly = () => {
@@ -30,6 +30,16 @@ export function createProactiveRoutes({ db, queue, setPaused }) {
       if (!run) throw httpError(404, tr('Exécution introuvable.', 'Run not found.'));
       if (!action && method === 'GET') return { run, steps: queue.steps(id) };
       if (action === 'cancel' && method === 'POST') return { ok: queue.cancel(id) };
+    }
+
+    // Lasting permissions, and what was accepted or refused before.
+    if (section === 'grants') {
+      desktopOnly();
+      if (method === 'POST' && id === 'revoke-all') approvals.revokeAll();
+      else if (method === 'POST' && id === 'convert') approvals.convertLegacy(String((await body()).id || ''));
+      else if (method === 'POST' && id === 'revoke') approvals.revoke(String((await body()).id || ''));
+      else if (method !== 'GET') return null;
+      return { grants: approvals.grants(), history: approvals.history() };
     }
     return null;
   };

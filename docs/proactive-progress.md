@@ -7,8 +7,8 @@ Conception : [proactive-agent.md](proactive-agent.md).
 | 0 Baseline | terminée |
 | 1 Fondations | terminée |
 | 2 File durable | terminée |
-| 3 Approbations persistantes | en cours |
-| 4 Notifications et Telegram | à faire |
+| 3 Approbations persistantes | terminée |
+| 4 Notifications et Telegram | en cours |
 | 5 Mémoire et relances | à faire |
 | 6 Heartbeat | à faire |
 | 7 Événements | à faire |
@@ -86,3 +86,20 @@ Décisions :
 - `tool_policy_json` et `context_policy_json` ne sont pas créés : `execution_mode`, `skill_ids` et les autorisations de la phase 3 couvrent le besoin.
 
 Tests : `tests/proactive/queue.test.mjs`.
+
+## Phase 3 — Approbations persistantes
+
+Migration 10 : `approvals`, `tool_grants`.
+
+- Une action à effet de bord met l'exécution en `waiting_approval`. La demande survit au redémarrage, sert une seule fois et expire après 24 h (`proactivity.approvalHours`).
+- « Toujours autoriser » devient une autorisation limitée : même action ou même genre d'action, tâche / projet / partout, durée, nombre d'utilisations. Elle est révocable dans Activité › Autorisations.
+- Les anciens « toujours » restent valables, sont signalés comme tels et peuvent être convertis ou retirés.
+- Une exécution qui connaît les données de l'utilisateur demande avant de lire un site qui n'est pas dans `proactivity.egressHosts`.
+
+Décisions :
+
+- Les arguments exacts sont chiffrés (`args_enc`) et montrés seulement sur l'ordinateur. Ailleurs, si le masquage a caché quelque chose, l'action ne peut pas être acceptée : un texte dangereux pourrait se cacher derrière ce qui ressemble à un mot de passe.
+- Un appareil appairé peut toujours accepter une action une fois, comme avant. Il ne peut plus accorder d'autorisation durable. Réglage : `proactivity.deviceApprovals` (`all`, `read`, `none`).
+- Le mode « Demander » pose toutes les questions, même si une autorisation couvre l'appel.
+
+Tests : `tests/proactive/approvals.test.mjs`.
