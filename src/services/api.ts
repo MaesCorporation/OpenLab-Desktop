@@ -1,5 +1,5 @@
 import { tx } from '../i18n';
-import type { LocalModelsState } from '../types';
+import type { AppSettings, LocalModelsState } from '../types';
 // REST + WebSocket client. The UI is always served from the backend's own origin
 // (packaged app, remote web UI) or through the Vite dev proxy, so every call is
 // same-origin and relative.
@@ -320,6 +320,8 @@ export const api = {
   saveTask: (task: any) => request<{ tasks: any[] }>('/api/tasks', { method: 'POST', body: JSON.stringify(task) }),
   deleteTask: (id: string) => request<{ tasks: any[] }>(`/api/tasks/${id}`, { method: 'DELETE' }),
   runTaskNow: (id: string) => request<{ ok: boolean; tasks: any[] }>(`/api/tasks/${id}/run`, { method: 'POST' }),
+  setPaused: (patch: { paused?: boolean; tasksPaused?: boolean }) =>
+    request<{ proactivity: AppSettings['proactivity'] }>('/api/proactive/pause', { method: 'POST', body: JSON.stringify(patch) }),
   previewSchedule: (schedule: string, timezone?: string) =>
     request<{ ok: boolean; cron: string; label: string; timezone: string; nextRuns?: string[]; error?: string }>('/api/tasks/preview', {
       method: 'POST',

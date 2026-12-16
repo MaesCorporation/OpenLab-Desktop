@@ -282,6 +282,8 @@ export interface ScheduledTask {
   created_at: string;
   timezone?: string;
   catch_up?: boolean;
+  skill_ids?: string[];
+  execution_mode?: 'Auto' | 'Demander' | 'Plan';
 }
 
 /** A paired remote-control device (phone, other browser). */
@@ -372,8 +374,8 @@ export interface AppSettings {
   privacy: {
     localOnlyMode: boolean;
     storeHistoryLocally: boolean;
-    anonymizeLogs: boolean;
   };
+  proactivity?: { paused: boolean; tasksPaused: boolean };
   wellness: {
     lateNightReminder: boolean;
     breakIntervalMinutes: number;

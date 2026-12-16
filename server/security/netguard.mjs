@@ -33,11 +33,28 @@ export function isPrivateAddress(ip) {
   if (net.isIPv6(ip)) {
     const lower = ip.toLowerCase();
     if (lower === '::' || lower === '::1') return true;
-    const mapped = lower.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    // IPv4 inside IPv6, in both spellings (URL turns ::ffff:127.0.0.1 into ::ffff:7f00:1), and NAT64.
+    const mapped = lower.match(/^(?:::ffff:|::|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/);
     if (mapped) return isPrivateAddress(mapped[1]);
+    const hex = lower.match(/^(?:::ffff:|::|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (hex) {
+      const [hi, lo] = [parseInt(hex[1], 16), parseInt(hex[2], 16)];
+      return isPrivateAddress([hi >> 8, hi & 255, lo >> 8, lo & 255].join('.'));
+    }
     return /^(fc|fd|fe8|fe9|fea|feb|ff)/.test(lower);
   }
   return true;
+}
+
+/** The address names this machine or the local network, without asking DNS (local-only mode). */
+export function isPrivateHostUrl(rawUrl) {
+  try {
+    const host = new URL(rawUrl).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    if (net.isIP(host)) return isPrivateAddress(host);
+    return !host.includes('.') || /\.(localhost|local|lan|home\.arpa|internal)$/.test(host);
+  } catch {
+    return false;
+  }
 }
 
 /** Throws if the URL is not http(s) or resolves to a loopback / private / link-local address. */

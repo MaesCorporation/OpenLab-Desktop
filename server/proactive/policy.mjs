@@ -1,0 +1,89 @@
+// Rules applied by the backend to every run, with or without a user in front of the screen:
+// capabilities, local-only mode, pause, and what must never be written or sent in clear.
+import { isPrivateHostUrl } from '../security/netguard.mjs';
+import { tr } from '../i18n.mjs';
+
+export const capability = (db, key) => (db.getSetting('capabilities', {}) || {})[key] !== false;
+export const isLocalOnly = (db) => (db.getSetting('privacy', {}) || {}).localOnlyMode === true;
+
+const PROACTIVITY_DEFAULTS = { paused: false, tasksPaused: false };
+
+export const proactivity = (db) => ({ ...PROACTIVITY_DEFAULTS, ...(db.getSetting('proactivity', {}) || {}) });
+
+const httpError = (status, message) => Object.assign(new Error(message), { status });
+const offline = (what) => tr(`Mode local uniquement : ${what}.`, `Local-only mode: ${what}.`);
+
+/** Throws when the model would leave this computer (or the local network) in local-only mode. */
+export function assertModelAllowed(db, provider, modelId, isLocal) {
+  if (!isLocalOnly(db)) return;
+  // Ollama also relays models that run on its own servers: their names end in "cloud".
+  const relayed = provider.type === 'ollama' && /[:-]cloud$/i.test(modelId);
+  if (!isLocal || relayed || (provider.base_url && !isPrivateHostUrl(provider.base_url)))
+    throw httpError(403, offline(tr(`le modèle ${modelId} est en ligne`, `the model ${modelId} is online`)));
+}
+
+/**
+ * Why a tool may not run right now (capability off, connector permission, local-only mode), or ''.
+ * @param {object} ctx
+ * @param {(id:string) => object|null} ctx.connector  raw connector row
+ * @param {(tool:string) => object|null} ctx.mcpServer server behind an MCP tool
+ */
+export function toolBlockedReason(db, name, args, { connector, mcpServer }) {
+  const off = (what) => tr(`${what} : désactivé dans Paramètres › Capacités.`, `${what}: turned off in Settings › Capabilities.`);
+  const local = isLocalOnly(db);
+  if (name.startsWith('mcp__')) {
+    if (!capability(db, 'mcpEnabled')) return off('MCP');
+    const server = mcpServer(name);
+    if (local && server && server.transport !== 'stdio' && !isPrivateHostUrl(server.url)) return offline(tr('ce serveur MCP est en ligne', 'this MCP server is online'));
+  }
+  if (name.startsWith('code_') && !capability(db, 'codeExecutionEnabled')) return off(tr('Mode Code', 'Code mode'));
+  if (name === 'connector_web_search') {
+    if (!capability(db, 'webSearchEnabled')) return off(tr('Recherche web', 'Web search'));
+    const cfg = connector('web_search')?.config || {};
+    if (local && !(cfg.engine === 'searxng' && isPrivateHostUrl(cfg.searxngUrl))) return offline(tr('la recherche web est bloquée', 'web search is blocked'));
+  }
+  if (name === 'connector_http_fetch') {
+    if (local && args?.url && !isPrivateHostUrl(args.url)) return offline(tr('cette adresse est en ligne', 'this address is online'));
+    const write = String(args?.method || 'GET').toUpperCase() !== 'GET';
+    if (connector('http_rest')?.permissions?.[write ? 'write' : 'read'] === false)
+      return tr('Ce type de requête est désactivé pour le connecteur HTTP.', 'This kind of request is turned off for the HTTP connector.');
+  }
+  const [id, need] = { connector_fs_read: ['filesystem', 'read'], connector_fs_list: ['filesystem', 'read'], connector_shell_exec: ['shell', 'write'], connector_sqlite_query: ['sqlite_inspector', 'read'] }[name] || [];
+  if (id && connector(id)?.permissions?.[need] === false) return tr('Permission désactivée pour ce connecteur.', 'Permission turned off for this connector.');
+  return '';
+}
+
+// --- Secrets never appear in logs, steps, notifications or API answers --------------------
+
+const SECRET_KEY = /(pass(word|wd|phrase)?|secret|token|api[-_]?key|authori[sz]ation|cookie|credential|private[-_]?key|access[-_]?key|signature)$/i;
+const SECRET_VALUE = [
+  /\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}/g,
+  /\b(ghp|gho|ghu|ghs|ghr|github_pat|glpat|hf|xox[abprs]|npm|tvly|BSA)[-_][A-Za-z0-9_-]{10,}/g,
+  /\bAIza[A-Za-z0-9_-]{30,}/g,
+  /\b(AKIA|ASIA)[A-Z0-9]{16}\b/g,
+  /\b\d{8,10}:[A-Za-z0-9_-]{30,}/g, // Telegram bot token
+  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+/g, // JWT
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g,
+];
+export const HIDDEN = '••••';
+
+/** Text with anything that looks like a secret, and the known secrets, replaced. */
+export function redactText(text, known = []) {
+  let out = String(text ?? '');
+  for (const k of known) if (k && k.length >= 6) out = out.split(k).join(HIDDEN);
+  for (const re of SECRET_VALUE) out = out.replace(re, HIDDEN);
+  return out
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${HIDDEN}`)
+    .replace(/([?&][^=&\s]*(?:key|token|secret|password|signature|auth)[^=&\s]*=)[^&\s"']+/gi, `$1${HIDDEN}`)
+    .replace(/((?:--?|\b)[\w-]*(?:password|passwd|secret|token|api[-_]?key)["']?\s*[=:]\s*["']?)[^\s"',}&]+/gi, `$1${HIDDEN}`)
+    .replace(/(\/\/[^/\s:@]+:)[^/\s@]+@/g, `$1${HIDDEN}@`);
+}
+
+/** Same for a JSON value: secret-looking keys lose their value whatever it looks like. */
+export function redact(value, known = [], depth = 0) {
+  if (typeof value === 'string') return redactText(value, known);
+  if (!value || typeof value !== 'object') return value;
+  if (depth > 8) return '…';
+  if (Array.isArray(value)) return value.slice(0, 200).map((v) => redact(v, known, depth + 1));
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, SECRET_KEY.test(k) && v ? HIDDEN : redact(v, known, depth + 1)]));
+}

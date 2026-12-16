@@ -189,9 +189,32 @@ export const ConnectorConfig: React.FC<ConnectorConfigProps> = ({ connector, onU
   }
 
   if (connector.id === 'http_rest') {
+    const setPermission = async (key: 'read' | 'write', on: boolean) => {
+      try {
+        onUpdate((await api.updateConnector(connector.id, { permissions: { ...connector.permissions, [key]: on } })).connectors);
+      } catch (e: any) {
+        setError(e.message || String(e));
+      }
+    };
     const allowPrivate = connector.config.allowPrivateNetwork === true;
     return (
-      <div className="pt-2 border-t border-[var(--border-subtle)]">
+      <div className="pt-2 space-y-1.5 border-t border-[var(--border-subtle)]">
+        {(
+          [
+            ['read', tx('Lire des adresses (GET)', 'Read addresses (GET)')],
+            ['write', tx('Envoyer des données (POST, PUT, DELETE), avec votre accord', 'Send data (POST, PUT, DELETE), with your consent')],
+          ] as const
+        ).map(([key, label]) => (
+          <label key={key} className="flex items-start gap-2 text-[11px] text-[var(--text-secondary)] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={connector.permissions[key] !== false}
+              onChange={(e) => setPermission(key, e.target.checked)}
+              className="mt-0.5 accent-[var(--accent)]"
+            />
+            <span>{label}</span>
+          </label>
+        ))}
         <label className="flex items-start gap-2 text-[11px] text-[var(--text-secondary)] cursor-pointer">
           <input
             type="checkbox"

@@ -7,6 +7,7 @@ import { SecretBox, maskSecret, OS_PREFIX, VAULT_PREFIX } from './security/secre
 import { APP, env } from './config.mjs';
 import { createBackup, dailyBackupDue, prepareDatabaseFile, rotateBackups } from './storage/backups.mjs';
 import { tr } from './i18n.mjs';
+import { PROACTIVE_MIGRATIONS } from './proactive/schema.mjs';
 
 /** Standalone/dev default. The desktop app always passes its own folder (userData/openlab). */
 const DEFAULT_DATA_DIR = env('DATA_DIR') || path.join(os.homedir(), `.${APP.id}-dev`);
@@ -220,6 +221,8 @@ MIGRATIONS.push({
   },
 });
 
+MIGRATIONS.push(...PROACTIVE_MIGRATIONS);
+
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
 
 export class LocalDB {
@@ -345,6 +348,37 @@ export class LocalDB {
     for (const r of rows) {
       if (!r.api_key.startsWith(OS_PREFIX) && !r.api_key.startsWith(VAULT_PREFIX)) upd.run(this.secretBox.encrypt(r.api_key), r.id);
     }
+    // MCP environment values and headers. They use the OS key, not the account vault:
+    // servers start with the computer, before anyone unlocks OpenLab.
+    let sealed = 0;
+    for (const r of this.db.prepare('SELECT id, env_json, headers_json FROM mcp_servers').all()) {
+      const seal = (json) => {
+        const map = JSON.parse(json || '{}');
+        for (const [k, v] of Object.entries(map)) {
+          if (!v || this.secretBox.isEncrypted(v)) continue;
+          map[k] = this.secretBox.encrypt(String(v));
+          sealed++;
+        }
+        return JSON.stringify(map);
+      };
+      this.db.prepare('UPDATE mcp_servers SET env_json = ?, headers_json = ? WHERE id = ?').run(seal(r.env_json), seal(r.headers_json), r.id);
+    }
+    if (sealed) {
+      // The old pages of the file still hold the clear text until SQLite rewrites them.
+      this.db.exec('VACUUM');
+      this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    }
+  }
+
+  /** Values kept outside any table of their own (Telegram token…), encrypted with the OS key. '' removes. */
+  setSecret(name, value) {
+    if (!value) this.db.prepare('DELETE FROM secrets WHERE name = ?').run(name);
+    else this.db.prepare('INSERT OR REPLACE INTO secrets (name, value, updated_at) VALUES (?, ?, ?)').run(name, this.secretBox.encrypt(value), new Date().toISOString());
+  }
+
+  getSecret(name) {
+    const row = this.db.prepare('SELECT value FROM secrets WHERE name = ?').get(name);
+    return row ? this.secretBox.decrypt(row.value) : '';
   }
 
   initSchema() {
@@ -585,7 +619,6 @@ export class LocalDB {
       privacy: {
         localOnlyMode: false,
         storeHistoryLocally: true,
-        anonymizeLogs: false,
       },
       wellness: {
         lateNightReminder: true,
@@ -832,6 +865,12 @@ export class LocalDB {
     const rows = this.db.prepare("SELECT id, api_key FROM providers WHERE api_key LIKE 'enc:v2:%'").all();
     const upd = this.db.prepare('UPDATE providers SET api_key = ? WHERE id = ?');
     for (const r of rows) upd.run(this.secretBox.encrypt(this._readKey(r.api_key)), r.id);
+    // Connector keys saved while the account existed are in the vault too.
+    for (const c of this.db.prepare("SELECT id, config_json FROM connectors WHERE config_json LIKE '%enc:v2:%'").all()) {
+      const cfg = JSON.parse(c.config_json);
+      cfg.apiKeyEnc = this.secretBox.encrypt(this._readKey(cfg.apiKeyEnc));
+      this.db.prepare('UPDATE connectors SET config_json = ? WHERE id = ?').run(JSON.stringify(cfg), c.id);
+    }
   }
 
   /** Forgotten password and recovery code: these keys are unrecoverable, drop them. */

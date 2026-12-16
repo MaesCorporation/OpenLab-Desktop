@@ -472,12 +472,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {activeTab === 'privacy' && (
               <div className="space-y-3">
                 {[
-                  ['localOnlyMode', tx('Mode 100% Hors-ligne (bloquer les appels API externes)', '100% offline mode (block external API calls)')],
-                  ['storeHistoryLocally', tx('Conserver l’historique dans SQLite local', 'Keep history in local SQLite')],
-                  ['anonymizeLogs', tx('Anonymiser les journaux de télémétrie locale', 'Anonymize local telemetry logs')],
-                ].map(([k, label]) => (
+                  [
+                    'localOnlyMode',
+                    tx('Mode local uniquement', 'Local-only mode'),
+                    tx(
+                      'Bloque les modèles en ligne, la recherche web, les requêtes vers Internet et les serveurs MCP distants. Un serveur MCP lancé sur cet ordinateur ou une commande que vous approuvez peut encore utiliser le réseau.',
+                      'Blocks online models, web search, requests to the Internet and remote MCP servers. An MCP server started on this computer, or a command you approve, can still use the network.'
+                    ),
+                  ],
+                  [
+                    'storeHistoryLocally',
+                    tx('Conserver l’historique', 'Keep history'),
+                    tx(
+                      'Décoché : vos nouvelles conversations sont temporaires. Celles qui existent restent, et les tâches planifiées gardent leurs résultats.',
+                      'Unchecked: your new chats are temporary. Existing ones stay, and scheduled tasks keep their results.'
+                    ),
+                  ],
+                ].map(([k, label, help]) => (
                   <label key={k} className="flex items-center justify-between p-3.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] cursor-pointer">
-                    <span className="text-sm text-[var(--text-primary)]">{label}</span>
+                    <span className="pr-4">
+                      <span className="block text-sm text-[var(--text-primary)]">{label}</span>
+                      <span className="block text-xs text-[var(--text-secondary)] mt-1">{help}</span>
+                    </span>
                     <input
                       type="checkbox"
                       checked={(settings.privacy as any)[k]}

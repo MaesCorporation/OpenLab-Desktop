@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Clock, Plus, Play, Trash2, Pencil, History, Loader2, CheckCircle2, XCircle } from 'lucide-react';
-import type { AIModel, Project, ScheduledTask } from '../types';
+import { Clock, Pause, Plus, Play, Trash2, Pencil, History, Loader2, CheckCircle2, XCircle } from 'lucide-react';
+import type { AIModel, AppSettings, Project, ScheduledTask, Skill } from '../types';
 import { api } from '../services/api';
 import { useAppStore } from '../store/appStore';
 import { formatMoney } from '../lib/format';
@@ -10,6 +10,10 @@ interface TasksViewProps {
   tasks: ScheduledTask[];
   projects: Project[];
   models: AIModel[];
+  skills: Skill[];
+  proactivity?: AppSettings['proactivity'];
+  /** OpenLab has a password: say that tasks go on while it is locked. */
+  locks: boolean;
   onRefresh: (tasks: ScheduledTask[]) => void;
   onOpenConversation?: (id: string) => void;
 }
@@ -35,7 +39,7 @@ const zones: string[] = (() => {
 const TRIGGER = txMap({ manual: ['manuel', 'manual'], schedule: ['planifié', 'scheduled'], 'catch-up': ['rattrapage', 'catch-up'] });
 const fmtDate = (iso?: string | null) => (iso ? new Date(iso).toLocaleString(tx('fr-FR', 'en-US'), { dateStyle: 'medium', timeStyle: 'short' }) : '—');
 
-export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, onRefresh, onOpenConversation }) => {
+export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, skills, proactivity, locks, onRefresh, onOpenConversation }) => {
   const display = useAppStore((s) => s.usageDisplay);
   const [editing, setEditing] = useState<Draft | null>(null);
   const [preview, setPreview] = useState<{ ok: boolean; cron: string; label: string; nextRuns?: string[]; error?: string } | null>(null);
@@ -69,6 +73,8 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, o
 
   const sortedModels = useMemo(() => [...models].sort((a, b) => Number(b.isLocal) - Number(a.isLocal) || a.name.localeCompare(b.name)), [models]);
 
+  const paused = Boolean(proactivity?.paused || proactivity?.tasksPaused);
+
   const save = async () => {
     if (!editing) return;
     setError('');
@@ -95,8 +101,18 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, o
                 'Vos consignes récurrentes, exécutées localement. OpenLab doit rester ouvert (ou réduit dans la zone de notification).',
                 'Your recurring instructions, run locally. OpenLab must stay open (or minimized to the notification area).'
               )}
+              {locks && ' ' + tx('Elles continuent quand OpenLab est verrouillé.', 'They go on while OpenLab is locked.')}
             </p>
           </div>
+          <button
+            onClick={() => api.setPaused({ tasksPaused: !paused, ...(proactivity?.paused ? { paused: false } : {}) }).catch((e) => setError(e.message))}
+            aria-pressed={paused}
+            data-testid="pause-tasks"
+            className="ml-auto flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] hover:bg-[var(--bg-surface)] shrink-0"
+          >
+            {paused ? <Play className="w-4 h-4" aria-hidden="true" /> : <Pause className="w-4 h-4" aria-hidden="true" />}
+            {paused ? tx('Reprendre les tâches', 'Resume tasks') : tx('Mettre en pause', 'Pause')}
+          </button>
           <button
             onClick={() => setEditing({ name: '', prompt: '', schedule: tx('tous les jours à 9h', 'every day at 9am'), enabled: true, timezone: systemTz })}
             className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-sm font-medium shrink-0"
@@ -104,6 +120,12 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, o
             <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Nouvelle tâche', 'New task')}
           </button>
         </div>
+
+        {paused && (
+          <p role="status" className="px-4 py-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-sm text-[var(--warning)]">
+            {tx('En pause : aucune tâche planifiée ne démarre.', 'Paused: no scheduled task starts.')}
+          </p>
+        )}
 
         {editing && (
           <div className="p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
@@ -153,6 +175,30 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, o
                   ))}
                 </select>
               </label>
+              <label className="space-y-1 text-xs text-[var(--text-muted)]">
+                {tx('Skill à utiliser', 'Skill to use')}
+                <select value={editing.skill_ids?.[0] || ''} onChange={(e) => setEditing({ ...editing, skill_ids: e.target.value ? [e.target.value] : [] })} className={field}>
+                  <option value="">{tx('Selon la consigne', 'Depends on the instruction')}</option>
+                  {skills
+                    .filter((s) => s.enabled)
+                    .map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label className="space-y-1 text-xs text-[var(--text-muted)]">
+                {tx('Ce que la tâche peut faire', 'What the task may do')}
+                <select
+                  value={editing.execution_mode === 'Plan' ? 'Plan' : 'Auto'}
+                  onChange={(e) => setEditing({ ...editing, execution_mode: e.target.value as 'Auto' | 'Plan' })}
+                  className={field}
+                >
+                  <option value="Auto">{tx('Lire, et agir avec votre accord', 'Read, and act with your consent')}</option>
+                  <option value="Plan">{tx('Lire seulement', 'Read only')}</option>
+                </select>
+              </label>
               <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer self-end pb-2">
                 <input
                   type="checkbox"
@@ -182,8 +228,8 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, o
             </label>
             <p className="text-[11px] text-[var(--text-muted)]">
               {tx(
-                'Sans vous pour approuver, les outils à effet de bord sont refusés, sauf ceux que vous avez « toujours autorisés ».',
-                'With no one to approve, tools with side effects are denied, except those you set to “always allow”.'
+                'Sans vous pour approuver, les outils à effet de bord sont refusés, sauf ceux que vous avez « toujours autorisés ». Les plug-ins et les outils du mode Code ne sont pas disponibles dans une tâche.',
+                'With no one to approve, tools with side effects are denied, except those you set to “always allow”. Plug-ins and Code mode tools are not available in a task.'
               )}
             </p>
             {error && (

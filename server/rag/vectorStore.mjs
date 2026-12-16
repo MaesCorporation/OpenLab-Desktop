@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import { isLocalOnly } from '../proactive/policy.mjs';
+import { isPrivateHostUrl } from '../security/netguard.mjs';
 
 // Lightweight Embedded Local Vector RAG (Zero external server / zero Docker)
 // Uses normalized TF-IDF + n-gram hashing embeddings (256-dim dense vector) + cosine similarity
@@ -91,7 +93,8 @@ export class LocalRAGStore {
 
   _ollamaUrl() {
     const p = this.db.listProviders().find((x) => x.type === 'ollama' && x.enabled);
-    return p ? p.base_url.replace(/\/$/, '') : null;
+    if (!p || (isLocalOnly(this.db) && !isPrivateHostUrl(p.base_url))) return null;
+    return p.base_url.replace(/\/$/, '');
   }
 
   /** @returns {Promise<number[][]|null>} null when Ollama embeddings are unavailable */

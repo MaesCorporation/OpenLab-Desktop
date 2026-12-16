@@ -159,6 +159,8 @@ export function App() {
     temporaryRef.current = on;
     setTemporaryState(on);
   };
+  /** "Keep history" off (Settings › Privacy): every new chat is temporary. */
+  const keepsHistory = () => settingsRef.current?.privacy?.storeHistoryLocally !== false;
   const viewRef = useRef(0);
   const [view, setView] = useState(0);
   const activeConvIdRef = useRef<string | null>(null);
@@ -286,6 +288,8 @@ export function App() {
         notify(tx('Une action attend votre approbation.', 'An action is waiting for your approval.'), 'attention', true);
       } else if (msg.type === 'tool_approval_resolved') {
         setApprovals((prev) => prev.filter((a) => a.id !== msg.id));
+      } else if (msg.type === 'settings_updated' && msg.key === 'proactivity') {
+        setSettings((s) => (s ? { ...s, proactivity: msg.value } : s));
       } else if (msg.type === 'tasks_updated') {
         setTasks(msg.tasks || []);
       } else if (msg.type === 'task_executed') {
@@ -387,6 +391,7 @@ export function App() {
     const thisView = ++viewRef.current;
     setView(thisView);
     if (!id) {
+      if (!keepsHistory()) setTemporary(true);
       setMessages([]);
     } else {
       const res = await api.getConversation(id);
@@ -573,6 +578,11 @@ export function App() {
     openConversationRef.current = (id) => openConversation(id);
   });
 
+  useEffect(() => {
+    if (!activeConvId && settings?.privacy?.storeHistoryLocally === false) setTemporary(true);
+    // Only when the setting changes: the user can open a saved chat meanwhile.
+  }, [settings?.privacy?.storeHistoryLocally]);
+
   const activeConv = conversations.find((c) => c.id === activeConvId);
 
   const recheckGate = () => {
@@ -708,7 +718,7 @@ export function App() {
                   )}
                   <button
                     onClick={() => setTemporary(!temporary)}
-                    disabled={messages.length > 0 || isStreaming}
+                    disabled={messages.length > 0 || isStreaming || (temporary && !keepsHistory())}
                     aria-pressed={temporary}
                     data-testid="temporary-chat"
                     className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border ${
@@ -793,7 +803,7 @@ export function App() {
           )}
 
           {activeView === 'tasks' && (
-            <TasksView tasks={tasks} projects={projects} models={models} onRefresh={setTasks} onOpenConversation={(id) => openConversation(id)} />
+            <TasksView tasks={tasks} projects={projects} models={models} skills={skills} proactivity={settings?.proactivity} locks={Boolean(accountStatus?.enabled)} onRefresh={setTasks} onOpenConversation={(id) => openConversation(id)} />
           )}
 
           {activeView === 'design' && (

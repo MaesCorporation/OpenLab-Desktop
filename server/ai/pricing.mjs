@@ -6,6 +6,8 @@
 //   4. 'unknown'               — shown as "prix inconnu"; costs are not computed
 // Local providers are free ('local').
 
+import { isLocalOnly } from '../proactive/policy.mjs';
+
 const OPENROUTER_MODELS = 'https://openrouter.ai/api/v1/models';
 const TTL_MS = 6 * 3600_000;
 
@@ -57,6 +59,7 @@ export class PricingService {
   async openRouterCatalog({ force = false } = {}) {
     if (!force && this.cache.list.length && Date.now() - this.cache.ts < TTL_MS) return this.cache;
     if (this.loading) return this.loading;
+    if (isLocalOnly(this.db)) return this.cache;
     this.loading = (async () => {
       try {
         const res = await this.fetch(OPENROUTER_MODELS, { signal: AbortSignal.timeout(6000) });

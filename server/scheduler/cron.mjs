@@ -4,6 +4,7 @@
 import crypto from 'node:crypto';
 import { Cron } from 'croner';
 import { getServerLang, tr } from '../i18n.mjs';
+import { proactivity } from '../proactive/policy.mjs';
 
 const DAYS = { dimanche: 0, lundi: 1, mardi: 2, mercredi: 3, jeudi: 4, vendredi: 5, samedi: 6 };
 
@@ -113,7 +114,7 @@ export function previewSchedule(expr, timezone = systemTimezone(), count = 5) {
 export class CronScheduler {
   /**
    * @param {object} db
-   * @param {(task:object) => Promise<{text:string, conversationId:string, costUsd:number|null}>} onExecuteTask
+   * @param {(task:object, ctx:{previous:{at:string,text:string}[]}) => Promise<{text:string, conversationId:string, costUsd:number|null}>} onExecuteTask
    * @param {{ onRunFinished?: (task:object, run:object) => void }} [opts]
    */
   constructor(db, onExecuteTask, opts = {}) {
@@ -169,11 +170,18 @@ export class CronScheduler {
     return this.db.db
       .prepare('SELECT * FROM scheduled_tasks ORDER BY created_at DESC')
       .all()
-      .map((t) => ({ ...t, enabled: Boolean(t.enabled), catch_up: Boolean(t.catch_up) }));
+      .map(({ skill_ids_json, ...t }) => ({ ...t, enabled: Boolean(t.enabled), catch_up: Boolean(t.catch_up), skill_ids: JSON.parse(skill_ids_json || '[]') }));
   }
 
   listRuns(taskId, limit = 30) {
     return this.db.db.prepare('SELECT * FROM task_runs WHERE task_id = ? ORDER BY started_at DESC LIMIT ?').all(taskId, limit);
+  }
+
+  /** Results of the last successful runs, newest first: what the next run can compare with. */
+  previousResults(taskId, limit = 3) {
+    return this.db.db
+      .prepare("SELECT started_at AS at, output AS text FROM task_runs WHERE task_id = ? AND status = 'success' AND output != '' ORDER BY started_at DESC LIMIT ?")
+      .all(taskId, limit);
   }
 
   saveTask(task) {
@@ -182,28 +190,28 @@ export class CronScheduler {
     if (!check.ok) throw Object.assign(new Error(check.error), { status: 400 });
     const now = new Date().toISOString();
     const id = task.id || crypto.randomUUID();
-    const existing = this.db.db.prepare('SELECT * FROM scheduled_tasks WHERE id = ?').get(id);
+    const row = {
+      name: task.name,
+      prompt: task.prompt,
+      cron_expr: task.cron_expr || '0 9 * * *',
+      project_id: task.project_id || null,
+      model: task.model || '',
+      enabled: task.enabled !== false ? 1 : 0,
+      next_run_at: null,
+      timezone: tz,
+      catch_up: task.catch_up ? 1 : 0,
+      skill_ids_json: JSON.stringify((task.skill_ids || []).filter((s) => typeof s === 'string')),
+      execution_mode: ['Auto', 'Demander', 'Plan'].includes(task.execution_mode) ? task.execution_mode : 'Auto',
+      updated_at: now,
+    };
+    // An update, not a replacement: replacing the row would delete the history attached to it.
+    const cols = Object.keys(row);
     this.db.db
       .prepare(
-        `INSERT OR REPLACE INTO scheduled_tasks (id, name, prompt, cron_expr, project_id, model, enabled, last_run_at, next_run_at, last_status, last_output, created_at, timezone, catch_up)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO scheduled_tasks (id, created_at, ${cols.join(', ')}) VALUES (?, ?, ${cols.map(() => '?').join(', ')})
+         ON CONFLICT(id) DO UPDATE SET ${cols.map((c) => `${c} = excluded.${c}`).join(', ')}`
       )
-      .run(
-        id,
-        task.name,
-        task.prompt,
-        task.cron_expr || '0 9 * * *',
-        task.project_id || null,
-        task.model || '',
-        task.enabled !== false ? 1 : 0,
-        existing?.last_run_at || null,
-        null,
-        existing?.last_status || 'idle',
-        existing?.last_output || '',
-        existing?.created_at || now,
-        tz,
-        task.catch_up ? 1 : 0
-      );
+      .run(id, now, ...Object.values(row));
     const saved = this.listTasks().find((t) => t.id === id);
     this._schedule(saved);
     return this.listTasks().find((t) => t.id === id);
@@ -219,6 +227,8 @@ export class CronScheduler {
     const task = this.listTasks().find((t) => t.id === id);
     if (!task) throw Object.assign(new Error(tr('Tâche introuvable', 'Task not found')), { status: 404 });
     if (this.running.has(id)) return { ok: false, error: tr('Cette tâche est déjà en cours.', 'This task is already running.') };
+    const { paused, tasksPaused } = proactivity(this.db);
+    if (paused || (tasksPaused && trigger !== 'manual')) return { ok: false, error: tr('OpenLab est en pause : aucune tâche ne démarre.', 'OpenLab is paused: no task starts.') };
     this.running.add(id);
     const runId = crypto.randomUUID();
     const started = new Date().toISOString();
@@ -228,7 +238,7 @@ export class CronScheduler {
       .run(runId, id, trigger, started);
     let run;
     try {
-      const out = await this.onExecuteTask(task);
+      const out = await this.onExecuteTask(task, { previous: this.previousResults(id) });
       const text = String(out?.text ?? out ?? '');
       this.db.db
         .prepare("UPDATE task_runs SET status = 'success', finished_at = ?, output = ?, conversation_id = ?, cost_usd = ? WHERE id = ?")

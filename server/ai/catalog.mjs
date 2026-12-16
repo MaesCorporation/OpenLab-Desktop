@@ -3,6 +3,7 @@
 // come from each provider's own listing endpoint; prices from pricing.mjs.
 import { isLocalProvider } from './router.mjs';
 import { fromOpenRouterModel } from './pricing.mjs';
+import { isPrivateHostUrl } from '../security/netguard.mjs';
 
 async function fetchJson(url, options = {}, timeoutMs = 2500) {
   const res = await fetch(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
@@ -90,8 +91,9 @@ async function listGemini(p) {
  * @param {import('./pricing.mjs').PricingService} pricing
  * @returns {Promise<{models:object[], providers:object[]}>}
  */
-export async function discoverModels(providers, pricing) {
-  const enabled = providers.filter((p) => p.enabled);
+export async function discoverModels(providers, pricing, { localOnly = false } = {}) {
+  // Local-only mode: online providers are neither listed nor contacted.
+  const enabled = providers.filter((p) => p.enabled && (!localOnly || (isLocalProvider(p) && isPrivateHostUrl(p.base_url))));
   const needsOpenRouter = enabled.some((p) => !isLocalProvider(p));
   if (needsOpenRouter && pricing) await pricing.openRouterCatalog();
 

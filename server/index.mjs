@@ -21,7 +21,6 @@ import { WebSocketServer } from 'ws';
 import { LocalDB } from './db.mjs';
 import { discoverModels, detectLocalProviders } from './ai/catalog.mjs';
 import { PricingService } from './ai/pricing.mjs';
-import { totalInput } from './ai/usage.mjs';
 import { AIRouter } from './ai/router.mjs';
 import { LocalEngine } from './engine/engine.mjs';
 import { MCPManager } from './mcp/manager.mjs';
@@ -40,11 +39,15 @@ import { authenticate, AuthFailureLimiter, PairingCodes, randomToken, readSessio
 import { ApprovalBroker, classifyTool } from './security/policy.mjs';
 import { AccountManager } from './security/account.mjs';
 import { isPathInside } from './security/paths.mjs';
+import { isPrivateHostUrl } from './security/netguard.mjs';
 import { scrubPaths } from './security/scrub.mjs';
 import { SecretBox } from './security/secretbox.mjs';
 import { APP, env } from './config.mjs';
 import { artifactFrameCsp, artifactFrameHtml } from './artifact/frame.mjs';
-import { artifactInstructions, extractArtifactsFromMarkdown, planArtifactWrites } from './artifact/extract.mjs';
+import { ContextBuilder } from './proactive/context.mjs';
+import { answerMessage, createAgent, isLocalModel, saveArtifacts } from './proactive/agent.mjs';
+import { createProactiveRoutes } from './proactive/routes.mjs';
+import { capability, isLocalOnly, proactivity, toolBlockedReason } from './proactive/policy.mjs';
 import { listBackups, scheduleRestore, createBackup, rotateBackups } from './storage/backups.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -80,7 +83,7 @@ const APP_ONLY_ROUTES = [
   /^\/api\/plugins/,
   /^\/api\/local-models/,
   /^\/api\/import$/,
-  /^\/api\/settings\/(remote|toolPermissions|codeWorkspace|backups|modelPrices|pricing|budget)$/,
+  /^\/api\/settings\/(remote|toolPermissions|codeWorkspace|backups|modelPrices|pricing|budget|privacy|capabilities|proactivity)$/,
   /^\/api\/backups/,
   /^\/api\/auth\/(setup|skip-setup|disable|reset-forgotten|change-password|recovery-code|settings)$/,
 ];
@@ -112,6 +115,7 @@ const SETTINGS_KEYS = new Set([
   'capabilities',
   'notifications',
   'privacy',
+  'proactivity',
   'wellness',
   'remote',
   'codeWorkspace',
@@ -125,28 +129,6 @@ const SETTINGS_KEYS = new Set([
   'onboarding',
   'shortcuts',
 ]);
-
-/** Per-message usage record (stored in messages.usage_json, shown under the reply). */
-function messageUsage(result) {
-  return {
-    input: result.usage.input,
-    cacheRead: result.usage.cacheRead,
-    cacheWrite: result.usage.cacheWrite,
-    output: result.usage.output,
-    reasoning: result.usage.reasoning,
-    estimated: result.usage.estimated,
-    costUsd: result.cost.costUsd,
-    costKnown: result.cost.known,
-    costSource: result.cost.source,
-    priceSource: result.priceSource,
-    price: result.price,
-    latencyMs: result.latencyMs,
-    firstTokenMs: result.firstTokenMs,
-    tokensPerSec: result.tokensPerSec,
-    rounds: result.rounds,
-    toolsDisabled: result.toolsDisabled || false,
-  };
-}
 
 /**
  * Minimal schema check for request bodies: `spec` maps field → 'string' |
@@ -321,10 +303,13 @@ export async function startServer({
   let boundPort = port;
   const remoteServers = []; // extra listeners on LAN addresses while remote control is on
 
-  const broadcast = (payload) => {
+  /** `forDevice` gives paired devices their own version of the message (null: nothing). */
+  const broadcast = (payload, forDevice = null) => {
     const msg = JSON.stringify(payload);
-    for (const [ws] of wsClients) {
-      if (ws.readyState === 1) ws.send(msg);
+    const deviceMsg = forDevice ? JSON.stringify(forDevice(payload)) : msg;
+    for (const [ws, info] of wsClients) {
+      const text = info.kind === 'app' ? msg : deviceMsg;
+      if (ws.readyState === 1 && text !== 'null') ws.send(text);
     }
   };
 
@@ -431,7 +416,11 @@ export async function startServer({
     return 'Origine non autorisée.';
   };
 
-  const mcpManager = new MCPManager(db, () => broadcast({ type: 'mcp_updated', servers: mcpManager.listServers() }));
+  // A paired device sees which servers exist, not how they are started nor what they print.
+  const mcpForDevice = (servers) => servers.map((m) => ({ ...m, command: '', args: [], env: {}, url: '', headers: {}, logs: [] }));
+  const mcpManager = new MCPManager(db, () =>
+    broadcast({ type: 'mcp_updated', servers: mcpManager.listServers() }, (p) => ({ ...p, servers: mcpForDevice(p.servers) }))
+  );
   const connectors = new ConnectorRegistry(db);
   const skills = new SkillsManager(db);
   const rag = new LocalRAGStore(db);
@@ -450,7 +439,11 @@ export async function startServer({
   });
 
   // Unified Tool Orchestrator (MCP + Connectors + Skills + Code Mode)
-  const executeUnifiedTool = async (name, args) => {
+  const blockedReason = (name, args = {}) =>
+    toolBlockedReason(db, name, args, { connector: (id) => connectors._getConfig(id), mcpServer: (tool) => mcpManager.serverOfTool(tool) });
+  const executeUnifiedTool = async (name, args, opts = {}) => {
+    const reason = blockedReason(name, args);
+    if (reason) throw new Error(reason);
     if (name.startsWith('mcp__')) return mcpManager.callTool(name, args);
     if (name.startsWith('plugin__')) {
       const [, pluginId, tool] = name.split('__');
@@ -458,8 +451,8 @@ export async function startServer({
         throw new Error(tr(`Outil de plugin indisponible : ${name}`, `Plugin tool unavailable: ${name}`));
       return pluginBridge.call(pluginId, tool, args);
     }
-    if (name.startsWith('connector_')) return connectors.executeTool(name, args);
-    if (name.startsWith('skill_exec_')) return skills.executeSkillTool(name, args);
+    if (name.startsWith('connector_')) return connectors.executeTool(name, args, opts);
+    if (name.startsWith('skill_exec_')) return skills.executeSkillTool(name, args, opts);
     if (name.startsWith('code_')) {
       const codeCfg = db.getSetting('codeWorkspace', {});
       return executeCodeModeTool(name, args, codeCfg.activeFolder, pendingDiffs, broadcast);
@@ -488,53 +481,48 @@ export async function startServer({
     }
   };
 
+  const contextBuilder = new ContextBuilder({ db, rag, skills, mcp: mcpManager, connectors, plugins, blocked: blockedReason });
+  const runAgent = createAgent({ db, router: aiRouter, context: contextBuilder, afterUsage });
+
   const cronScheduler = new CronScheduler(
     db,
-    async (task) => {
-      const conv = db.createConversation({
+    (task, { previous }) =>
+      runAgent({
+        prompt: task.prompt,
         title: tr(`[Tâche] ${task.name}`, `[Task] ${task.name}`),
-        project_id: task.project_id,
-        model: task.model || db.getSetting('assistant', {}).defaultModel,
-        icon_type: 'task',
-      });
-      db.addMessage({ conversation_id: conv.id, role: 'user', content: task.prompt });
-      const res = await aiRouter.streamChat({
-        conversationId: conv.id,
-        messages: [{ role: 'user', content: task.prompt }],
-        systemPrompt: db.getSetting('assistant', {}).globalInstructions || '',
-        fullModelId: conv.model,
-        executionMode: 'Auto',
-        // Nobody is there to approve: tools needing approval are refused unless "always allowed".
-        interactive: false,
-        tools: [...mcpManager.getAllActiveTools(), ...connectors.getActiveTools(), ...skills.getActiveTools()],
-        source: 'task',
-        onEvent: () => {},
-      });
-      const taskMsg = db.addMessage({
-        conversation_id: conv.id,
-        role: 'assistant',
-        content: res.text,
-        model: res.model,
-        provider: res.provider,
-        tokens_in: totalInput(res.usage),
-        tokens_out: res.usage.output,
-        cost_usd: res.cost.costUsd ?? 0,
-        usage: messageUsage(res),
-      });
-      db.attachUsageToMessage(res.usageLogId, taskMsg.id);
-      afterUsage();
-      return { text: res.text, conversationId: conv.id, costUsd: res.cost.costUsd };
-    },
+        model: contextBuilder.modelFor({ model: task.model, projectId: task.project_id }),
+        projectId: task.project_id,
+        skillIds: task.skill_ids,
+        executionMode: task.execution_mode,
+        previous,
+      }),
     {
       onRunFinished: (task, run) => {
         broadcast({ type: 'task_executed', taskId: task.id, taskName: task.name, ok: run.ok, trigger: run.trigger, error: run.error || '' });
         broadcast({ type: 'tasks_updated', tasks: cronScheduler.listTasks() });
+        broadcast({ type: 'conversations_updated' });
       },
     }
   );
 
-  mcpManager.init();
-  cronScheduler.start();
+  /** Kill switch: kept across restarts, obeyed by everything that starts without the user. */
+  const setPaused = ({ paused, tasksPaused }) => {
+    const value = { ...proactivity(db), paused: Boolean(paused), tasksPaused: Boolean(tasksPaused) };
+    db.setSetting('proactivity', value);
+    broadcast({ type: 'settings_updated', key: 'proactivity', value });
+    return { proactivity: value };
+  };
+  const proactiveRoutes = createProactiveRoutes({ db, setPaused });
+
+  // A missed task is caught up only once the MCP servers have answered (or failed): its tools
+  // must not depend on which of the two started first.
+  let closed = false;
+  const ready = mcpManager
+    .init()
+    .catch((err) => console.warn('[MCP]', err.message))
+    .then(() => {
+      if (!closed) cronScheduler.start();
+    });
 
   const remoteInfo = () => ({
     enabled: remoteEnabled(),
@@ -646,7 +634,7 @@ export async function startServer({
           if (APP_ONLY_ROUTES.some((r) => r.test(pathname)) && req.method !== 'GET') {
             return sendJson(res, 403, { error: tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.') });
           }
-          if (/^\/api\/(remote|devices|customization|plugins|code\/(tree|file|terminal))/.test(pathname)) {
+          if (/^\/api\/(remote|devices|customization|plugins|mcp\/export|code\/(tree|file|terminal))/.test(pathname)) {
             return sendJson(res, 403, { error: tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.') });
           }
         }
@@ -730,7 +718,7 @@ export async function startServer({
             conversations: db.listConversations(1000),
             projects: db.listProjects(),
             artifacts: db.listArtifacts(),
-            mcpServers: mcpManager.listServers(),
+            mcpServers: caller.kind === 'app' ? mcpManager.listServers() : mcpForDevice(mcpManager.listServers()),
             connectors: connectors.listConnectors(),
             skills: skills.listSkills(),
             tasks: cronScheduler.listTasks(),
@@ -938,13 +926,14 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         }
 
         if (pathname === '/api/models' && req.method === 'GET') {
-          const { models, providers: providerStatus } = await discoverModels(db.listProviders(), pricing);
+          const { models, providers: providerStatus } = await discoverModels(db.listProviders(), pricing, { localOnly: isLocalOnly(db) });
           return sendJson(res, 200, { models: [...localEngine.models(), ...models], providers: providerStatus });
         }
 
         // --- Dictation: the recording is transcribed on this computer and never stored ---
         if (pathname === '/api/transcribe' && req.method === 'GET') return sendJson(res, 200, { ready: localEngine.voiceReady() });
         if (pathname === '/api/transcribe' && req.method === 'POST') {
+          if (!capability(db, 'voiceEnabled')) throw httpError(403, tr('La dictée est désactivée dans Paramètres › Capacités.', 'Dictation is turned off in Settings › Capabilities.'));
           const body = await readJsonBody(req);
           requireFields(body, { wav: 'string' });
           const wav = Buffer.from(body.wav, 'base64');
@@ -986,6 +975,11 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             };
           }
           db.setSetting(key, value);
+          if (key === 'capabilities' || key === 'privacy') {
+            // Takes effect now, not at the next start.
+            if (!capability(db, 'mcpEnabled')) mcpManager.stopAll();
+            else if (isLocalOnly(db)) for (const s of mcpManager.listServers()) if (s.status === 'running' && s.url && !isPrivateHostUrl(s.url)) mcpManager.stopServer(s.id);
+          }
           if (key === 'appearance') {
             setServerLang(value?.language);
             // The stock instructions follow the language; instructions the user wrote are kept.
@@ -1064,7 +1058,9 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
         if (pathname === '/api/chat/send' && req.method === 'POST') {
           const body = await readJsonBody(req);
-          const { conversationId, content, model, reasoningEffort, executionMode, projectId, mode, explicitSkillIds = [], attachments = [], replaceFrom, temporary, history: past } = body;
+          const { conversationId, content, model, reasoningEffort, executionMode, projectId, mode, explicitSkillIds = [], attachments = [], replaceFrom, history: past } = body;
+          // "Keep history" off: new conversations are temporary, whatever the client says.
+          const temporary = Boolean(body.temporary) || (!conversationId && (db.getSetting('privacy', {}) || {}).storeHistoryLocally === false);
 
           let conv = conversationId && !temporary ? db.getConversation(conversationId) : null;
           // Edited or retried message: it and what follows are replaced once the new answer is there.
@@ -1092,48 +1088,16 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           const userMsg = { id: crypto.randomUUID(), conversation_id: conv.id, role: 'user', content, attachments };
           if (!temporary && !replaceFrom) broadcast({ type: 'message_added', conversationId: conv.id, message: db.addMessage(userMsg) });
 
-          // Build system prompt: Global + Project Preset + Local RAG + Matched Skills
           const assistantCfg = db.getSetting('assistant', {});
-          const parts = [assistantCfg.globalInstructions || ''];
-
-          if (conv.project_id) {
-            const proj = db.listProjects().find((p) => p.id === conv.project_id);
-            if (proj) {
-              if (proj.system_prompt) parts.push(`\n[Projet "${proj.name}" - Instructions]\n${proj.system_prompt}`);
-              const ragHits = await rag.queryProject(proj.id, content, 4);
-              if (ragHits.length > 0) {
-                parts.push(
-                  `\n[Base de connaissances locale du projet - Extraits pertinents]\n` +
-                    ragHits.map((h) => `--- ${h.filename} (score ${h.score.toFixed(2)}) ---\n${h.content}`).join('\n\n')
-                );
-              }
-            }
-          }
-
-          const matchedSkills = skills.matchSkillsForPrompt(content, explicitSkillIds);
-          for (const sk of matchedSkills) {
-            parts.push(`\n[Skill Activé: ${sk.name}]\n${sk.instructions}`);
-          }
-
-          if (!temporary && db.getSetting('capabilities', {})?.artifactsEnabled !== false) {
-            parts.push(`\n${artifactInstructions(db.listArtifacts().filter((a) => a.conversation_id === conv.id))}`);
-          }
-
-          if (mode === 'code') {
-            const codeCfg = db.getSetting('codeWorkspace', {});
-            parts.push(
-              `\n[Mode Code Actif] Dossier de travail: ${codeCfg.activeFolder || 'Non défini'}. Utilise code_read_file et code_propose_edit pour inspecter et modifier les fichiers.`
-            );
-          }
-
-          // Gather unified tools
-          const tools = [
-            ...mcpManager.getAllActiveTools(),
-            ...connectors.getActiveTools(),
-            ...skills.getActiveTools(),
-            ...plugins.tools(),
-            ...(mode === 'code' ? getCodeModeTools() : []),
-          ];
+          const { systemPrompt, tools, skills: matchedSkills } = await contextBuilder.build({
+            query: content,
+            projectId: conv.project_id,
+            skillIds: explicitSkillIds,
+            mode,
+            artifactsOf: temporary ? null : conv.id,
+            remember: !temporary,
+            cloud: !isLocalModel(db, model || conv.model || assistantCfg.defaultModel),
+          });
 
           // Prepare attachment text context
           let userPromptWithAttachments = content;
@@ -1174,7 +1138,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             const result = await aiRouter.streamChat({
               conversationId: conv.id,
               messages: history,
-              systemPrompt: parts.filter(Boolean).join('\n'),
+              systemPrompt,
               fullModelId: model || conv.model || assistantCfg.defaultModel,
               temperature: assistantCfg.temperature ?? 0.7,
               maxTokens: assistantCfg.maxTokens ?? 0,
@@ -1219,18 +1183,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               sendSSE({ type: 'delta', content: content.slice(result.text.length) });
             }
             if (replaceFrom) db.replaceMessages(replaced, userMsg);
-            const answer = {
-              conversation_id: conv.id,
-              role: 'assistant',
-              content,
-              model: result.model,
-              provider: result.provider,
-              tokens_in: totalInput(result.usage),
-              tokens_out: result.usage.output,
-              cost_usd: result.cost.costUsd ?? 0,
-              tool_calls: result.toolCalls,
-              usage: messageUsage(result),
-            };
+            const answer = answerMessage(conv.id, result, content);
             if (temporary) {
               sendSSE({ type: 'done', message: { ...answer, id: crypto.randomUUID(), created_at: new Date().toISOString() }, artifacts: [] });
               afterUsage();
@@ -1239,20 +1192,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             const assistantMsg = db.addMessage(answer);
             db.attachUsageToMessage(result.usageLogId, assistantMsg.id);
 
-            // Auto-extract & index Artifacts
-            // Artifacts: new ones are created, known ones (same id or title in this conversation) get a new version.
-            const convArtifacts = db.listArtifacts().filter((a) => a.conversation_id === conv.id);
-            const savedArtifacts = [];
-            for (const { target, art } of planArtifactWrites(extractArtifactsFromMarkdown(result.text), convArtifacts)) {
-              const { ref, ...data } = art;
-              const saved = db.upsertArtifact({
-                ...data,
-                ...(target ? { id: target } : {}),
-                conversation_id: conv.id,
-                message_id: assistantMsg.id,
-              });
-              savedArtifacts.push(saved);
-            }
+            const savedArtifacts = saveArtifacts(db, conv.id, assistantMsg.id, result.text);
 
             sendSSE({ type: 'done', message: assistantMsg, artifacts: savedArtifacts });
             broadcast({ type: 'conversations_updated' });
@@ -1316,6 +1256,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, { document: { ...doc, kind, pages: pages || null, chars: text.length }, projects: db.listProjects() });
         }
         if (pathname.match(/^\/api\/projects\/[^/]+\/search$/) && req.method === 'GET') {
+          if (!capability(db, 'ragEnabled')) throw httpError(403, tr('La base de documents est désactivée dans Paramètres › Capacités.', 'The document base is turned off in Settings › Capabilities.'));
           const projectId = pathname.split('/')[3];
           const q = String(urlObj.searchParams.get('q') || '').slice(0, 500);
           const hits = await rag.queryProject(projectId, q, 8);
@@ -1402,6 +1343,8 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             project_id: 'string?',
             timezone: 'string?',
             catch_up: 'boolean?',
+            skill_ids: 'array?',
+            execution_mode: 'string?',
           });
           cronScheduler.saveTask(body);
           return sendJson(res, 200, { tasks: cronScheduler.listTasks() });
@@ -1425,6 +1368,11 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         if (pathname.match(/^\/api\/tasks\/[^/]+\/run$/) && req.method === 'POST') {
           const result = await cronScheduler.runTaskNow(pathname.split('/')[3]);
           return sendJson(res, 200, { ...result, tasks: cronScheduler.listTasks() });
+        }
+
+        if (pathname.startsWith('/api/proactive/')) {
+          const out = await proactiveRoutes({ method: req.method, path: pathname.slice('/api/proactive'.length), caller, body: () => readJsonBody(req), query: urlObj.searchParams });
+          if (out) return sendJson(res, 200, out);
         }
 
         // Usage
@@ -1483,6 +1431,9 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           }
           return sendJson(res, 200, { tunnelUrl: activeTunnelUrl });
         }
+
+        if (pathname.startsWith('/api/code/') && req.method === 'POST' && !capability(db, 'codeExecutionEnabled'))
+          throw httpError(403, tr('Le mode Code est désactivé dans Paramètres › Capacités.', 'Code mode is turned off in Settings › Capabilities.'));
 
         // Code mode terminal (user commands only; app-only route).
         if (pathname === '/api/code/terminal/run' && req.method === 'POST') {
@@ -1582,11 +1533,13 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               return res.end('Plugin introuvable ou désactivé.');
             }
             const origin = `http://${host}`;
+            // Local-only mode: the plugin keeps working, without its network access.
+            const manifest = isLocalOnly(db) ? { ...plugin.manifest, permissions: { ...plugin.manifest.permissions, network: [] } } : plugin.manifest;
             const nonce = crypto.randomBytes(16).toString('base64');
             const view = urlObj.searchParams.get('view') === 'panel' ? 'panel' : 'headless';
             res.writeHead(200, {
               'Content-Type': 'text/html; charset=utf-8',
-              'Content-Security-Policy': pluginFrameCsp(origin, plugin.manifest, nonce),
+              'Content-Security-Policy': pluginFrameCsp(origin, manifest, nonce),
               'X-Content-Type-Options': 'nosniff',
               'Referrer-Policy': 'no-referrer',
               'Cache-Control': 'no-store',
@@ -1819,11 +1772,12 @@ Demande : ${body.prompt.slice(0, 2000)}`,
     stopTunnel();
     // Leave no Tailscale address pointing at a closed port.
     if (tailscaleServe.target) await tailscale.stop(tailscaleServe.target).catch(() => {});
+    closed = true;
     cronScheduler.stop();
-    for (const id of Array.from(mcpManager.processes.keys())) mcpManager.stopServer(id);
+    mcpManager.stopAll();
     for (const r of remoteServers) await closeServer(r.server);
     await closeServer(server);
   };
 
-  return { server, db, mcpManager, cronScheduler, port: boundPort, appSecret, close };
+  return { server, db, mcpManager, cronScheduler, ready, port: boundPort, appSecret, close };
 }

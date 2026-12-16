@@ -1,0 +1,136 @@
+// Runs one request to its end without a user: same context, same tools, same history as the chat.
+import { totalInput } from '../ai/usage.mjs';
+import { isLocalProvider, parseModelId } from '../ai/router.mjs';
+import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
+import { extractArtifactsFromMarkdown, planArtifactWrites } from '../artifact/extract.mjs';
+import { NOTHING_NEW } from './context.mjs';
+import { capability } from './policy.mjs';
+
+/** Per-message usage record (stored in messages.usage_json, shown under the reply). */
+export function messageUsage(result) {
+  return {
+    input: result.usage.input,
+    cacheRead: result.usage.cacheRead,
+    cacheWrite: result.usage.cacheWrite,
+    output: result.usage.output,
+    reasoning: result.usage.reasoning,
+    estimated: result.usage.estimated,
+    costUsd: result.cost.costUsd,
+    costKnown: result.cost.known,
+    costSource: result.cost.source,
+    priceSource: result.priceSource,
+    price: result.price,
+    latencyMs: result.latencyMs,
+    firstTokenMs: result.firstTokenMs,
+    tokensPerSec: result.tokensPerSec,
+    rounds: result.rounds,
+    toolsDisabled: result.toolsDisabled || false,
+  };
+}
+
+/** The `messages` row of an answer. */
+export const answerMessage = (conversationId, result, content = result.text) => ({
+  conversation_id: conversationId,
+  role: 'assistant',
+  content,
+  model: result.model,
+  provider: result.provider,
+  tokens_in: totalInput(result.usage),
+  tokens_out: result.usage.output,
+  cost_usd: result.cost.costUsd ?? 0,
+  tool_calls: result.toolCalls,
+  usage: messageUsage(result),
+});
+
+/** Artifacts of an answer: new ones are created, known ones (same id or title in this conversation) get a new version. */
+export function saveArtifacts(db, conversationId, messageId, text) {
+  const known = db.listArtifacts().filter((a) => a.conversation_id === conversationId);
+  return planArtifactWrites(extractArtifactsFromMarkdown(text), known).map(({ target, art: { ref: _ref, ...data } }) =>
+    db.upsertArtifact({ ...data, ...(target ? { id: target } : {}), conversation_id: conversationId, message_id: messageId })
+  );
+}
+
+/** Does this model run on the computer or the local network? */
+export function isLocalModel(db, fullModelId) {
+  const { providerId } = parseModelId(fullModelId);
+  if (providerId === ENGINE_PROVIDER_ID) return true;
+  const provider = db.listProviders().find((p) => p.id === providerId);
+  return Boolean(provider && isLocalProvider(provider));
+}
+
+/**
+ * @param {{db:object, router:object, context:import('./context.mjs').ContextBuilder, afterUsage:()=>void}} deps
+ */
+export function createAgent({ db, router, context, afterUsage }) {
+  /**
+   * @param {object} p
+   * @param {string} p.prompt
+   * @param {string} p.title          title of the conversation, when there is none yet
+   * @param {string} p.model          full model id (context.modelFor)
+   * @param {string} [p.conversationId] conversation of an earlier attempt of the same run
+   * @param {object} [p.resume]       state saved by `onCheckpoint`
+   * @param {object} [p.run]          how tools get approved without a user (queue.mjs)
+   * @returns {Promise<{suspended?:{approvalId:string}, checkpoint?:object, text:string, nothingNew:boolean, conversationId:string, costUsd:number|null, model:string, unavailable:object[]}>}
+   */
+  return async function runAgent({
+    prompt,
+    title,
+    model,
+    projectId = null,
+    skillIds = [],
+    executionMode = 'Auto',
+    previous = [],
+    source = 'task',
+    conversationId = '',
+    resume = null,
+    run = null,
+    onStart = () => {},
+    onEvent = () => {},
+    onCheckpoint = null,
+    abortSignal,
+    maxCostUsd = 0,
+    extraTools = [],
+  }) {
+    let conv = conversationId ? db.getConversation(conversationId) : null;
+    if (!conv) {
+      conv = db.createConversation({ title, project_id: projectId, model, execution_mode: executionMode, icon_type: 'task' });
+      db.addMessage({ conversation_id: conv.id, role: 'user', content: prompt });
+    }
+    const ctx = await context.build({ query: prompt, projectId, skillIds, interactive: false, artifactsOf: conv.id, previous, cloud: !isLocalModel(db, model), extraTools });
+    onStart({ conversationId: conv.id, sensitive: ctx.sensitive, unavailable: ctx.unavailable });
+
+    const assistant = db.getSetting('assistant', {}) || {};
+    let result;
+    try {
+      result = await router.streamChat({
+        conversationId: conv.id,
+        messages: [{ role: 'user', content: prompt }],
+        systemPrompt: ctx.systemPrompt,
+        fullModelId: model,
+        temperature: assistant.temperature ?? 0.7,
+        maxTokens: assistant.maxTokens ?? 0,
+        executionMode,
+        interactive: false,
+        tools: ctx.tools,
+        source,
+        onEvent,
+        run,
+        resume,
+        onCheckpoint,
+        abortSignal,
+        maxCostUsd,
+      });
+    } finally {
+      afterUsage();
+    }
+    const done = { conversationId: conv.id, costUsd: result.cost.costUsd, model, unavailable: ctx.unavailable };
+    if (result.suspended) return { ...done, suspended: result.suspended, checkpoint: result.checkpoint, text: result.text, nothingNew: false };
+
+    const nothingNew = result.text.trimStart().startsWith(NOTHING_NEW);
+    const text = nothingNew ? result.text.trimStart().slice(NOTHING_NEW.length).trim() : result.text;
+    const saved = db.addMessage(answerMessage(conv.id, result, text));
+    db.attachUsageToMessage(result.usageLogId, saved.id);
+    if (capability(db, 'artifactsEnabled')) saveArtifacts(db, conv.id, saved.id, text);
+    return { ...done, text, nothingNew };
+  };
+}

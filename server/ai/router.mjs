@@ -7,6 +7,7 @@
 // Each provider adapter converts to and from its own wire format.
 import { classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, wrapToolOutput } from '../security/policy.mjs';
 import { isPrivateAddress } from '../security/netguard.mjs';
+import { assertModelAllowed } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
 import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
 import {
@@ -227,14 +228,26 @@ export class AIRouter {
 
   /**
    * Applies the execution policy to one tool call.
-   * @returns {Promise<{allowed:boolean, reason?:string}>}
+   * Without a user (`interactive` false), `run` speaks for them: it files a request that
+   * outlives this process and answers `pending`, or returns the decision already taken.
+   * @param {{ egress?:(call:object)=>boolean, ask:(call:object)=>{allowed?:boolean, reason?:string, pending?:boolean, approvalId?:string}, scope?:object }} [p.run]
+   * @returns {Promise<{allowed:boolean, reason?:string, pending?:boolean, approvalId?:string, toolClass:string}>}
    */
-  async _authorizeToolCall({ name, args, toolDef, executionMode, interactive, conversationId, abortSignal }) {
-    const toolClass = classifyTool(name, args, toolDef);
+  async _authorizeToolCall(p) {
+    const toolClass = classifyTool(p.name, p.args, p.toolDef);
+    return { toolClass, ...(await this._decideToolCall({ ...p, toolClass })) };
+  }
+
+  async _decideToolCall({ callId, name, args, toolClass, executionMode, interactive, conversationId, abortSignal, run }) {
     const permissions = this.db.getSetting('toolPermissions', {}) || {};
     let decision = decide({ mode: executionMode, toolClass, permission: permissions[name] });
+    // Reading tools can carry data out (an address, a query): see policy.mjs.
+    const leaves = decision === 'allow' && Boolean(run?.egress?.({ name, args, toolClass }));
+    if (leaves) decision = 'ask';
+    if (decision === 'ask' && executionMode !== 'Demander' && this.approvals?.useGrant?.({ tool: name, args, scope: run?.scope || { conversationId } })) return { allowed: true };
 
     if (decision === 'ask') {
+      if (!interactive && run) return run.ask({ callId, name, args, toolClass: leaves ? 'egress' : toolClass, executionMode });
       if (!interactive || !this.approvals) {
         return {
           allowed: false,
@@ -287,6 +300,13 @@ export class AIRouter {
     source = 'chat',
     onEvent = () => {},
     abortSignal,
+    /** Run without a user: see _authorizeToolCall. */
+    run = null,
+    /** State given to `onCheckpoint` earlier: the answer goes on from there. */
+    resume = null,
+    /** Called after each tool call, with everything needed to go on later. */
+    onCheckpoint = null,
+    maxCostUsd = 0,
   }) {
     const startMs = Date.now();
     const mode = ['Auto', 'Demander', 'Plan'].includes(executionMode) ? executionMode : 'Auto';
@@ -299,6 +319,7 @@ export class AIRouter {
     if (!provider.enabled) throw Object.assign(new Error(tr(`Le fournisseur ${provider.name} est désactivé.`, `The provider ${provider.name} is turned off.`)), { status: 400 });
 
     const isLocal = isLocalProvider(provider);
+    assertModelAllowed(this.db, provider, modelId, isLocal);
     if (!isLocal && !provider.api_key) {
       if (provider.key_locked) throw Object.assign(new Error(tr('OpenLab est verrouillé : clé API indisponible.', 'OpenLab is locked: API key unavailable.')), { status: 423 });
       throw Object.assign(new Error(tr(`Clé API manquante pour ${provider.name}. Ajoutez-la dans Paramètres › Fournisseurs.`, `API key missing for ${provider.name}. Add it in Settings › Providers.`)), { status: 400 });
@@ -326,109 +347,148 @@ export class AIRouter {
       }
     }
 
-    const working = [...messages];
+    const working = resume?.working || [...messages];
+    let pending = resume?.pending || [];
     let usage = emptyUsage();
-    let finalText = '';
+    let finalText = resume?.text || '';
     let firstTokenMs = null;
     let evalMs = 0;
     let toolsDisabled = false;
     let truncated = false;
-    const executed = [];
+    const executed = resume?.executed || [];
     const wrappedEvent = (ev) => {
       if (firstTokenMs === null && (ev.type === 'delta' || ev.type === 'thinking')) firstTokenMs = Date.now() - startMs;
       onEvent(ev);
     };
 
-    let rounds = 0;
-    for (; rounds < 8; rounds++) {
-      if (abortSignal?.aborted) break;
-      let result;
-      try {
-        result = await this._runSingleTurn({
-          provider,
-          modelId,
-          systemPrompt,
-          messages: working,
-          temperature,
-          maxTokens,
-          reasoningEffort,
-          tools: toolsDisabled ? [] : tools,
-          onEvent: wrappedEvent,
-          abortSignal,
-        });
-      } catch (err) {
-        // Model without tool support: retry once without tools instead of failing.
-        if (!toolsDisabled && tools.length && err.providerStatus === 400 && /tool|function/i.test(err.providerBody || '')) {
-          toolsDisabled = true;
-          onEvent({ type: 'notice', message: tr('Ce modèle ne prend pas en charge les outils : ils ont été désactivés pour cette réponse.', 'This model does not support tools: they were turned off for this answer.') });
-          rounds--;
-          continue;
-        }
-        throw err;
-      }
+    /** Records what was used so far, whether the answer is complete or not. */
+    const settle = () => {
+      const latencyMs = Date.now() - startMs;
+      const cost = computeCost(usage, price, { isLocal });
+      const usageLogId = this.db.logUsage({
+        conversation_id: conversationId,
+        model: modelId,
+        provider: provider.id,
+        is_local: isLocal,
+        usage,
+        price,
+        price_source: priceSource,
+        cost,
+        latency_ms: latencyMs,
+        source,
+      });
+      return { latencyMs, cost, usageLogId };
+    };
 
-      const roundUsage = result.usage || estimateUsage(JSON.stringify(working) + (systemPrompt || ''), result.text);
-      if (result.usage?.evalDurationMs) evalMs += result.usage.evalDurationMs;
-      usage = addUsage(usage, roundUsage);
-      finalText += result.text || '';
-      truncated = Boolean(result.truncated);
-
-      if (!result.toolCalls?.length) break;
-
-      working.push({ role: 'assistant', content: result.text || '', tool_calls: result.toolCalls, gemini_parts: result.geminiParts });
-
-      for (const tc of result.toolCalls) {
-        const fnName = tc.function.name;
-        const parsedArgs = safeJson(tc.function.arguments);
-        onEvent({ type: 'tool_start', id: tc.id, name: fnName, args: parsedArgs });
-        let output;
-        let isError = false;
-        const auth = await this._authorizeToolCall({
-          name: fnName,
-          args: parsedArgs,
-          toolDef: tools.find((t) => t.name === fnName),
-          executionMode: mode,
-          interactive,
-          conversationId,
-          abortSignal,
-        });
-        if (!auth.allowed) {
-          isError = true;
-          output = { error: auth.reason, denied: true };
-        } else {
+    let rounds = resume?.rounds || 0;
+    let suspended = null;
+    const snapshot = () => ({ working, pending, text: finalText, executed, rounds });
+    try {
+      for (; rounds < 8; rounds++) {
+        if (abortSignal?.aborted) break;
+        if (!pending.length) {
+          let result;
           try {
-            output = await this.toolExecutor(fnName, parsedArgs);
+            result = await this._runSingleTurn({
+              provider,
+              modelId,
+              systemPrompt,
+              messages: working,
+              temperature,
+              maxTokens,
+              reasoningEffort,
+              tools: toolsDisabled ? [] : tools,
+              onEvent: wrappedEvent,
+              abortSignal,
+            });
           } catch (err) {
-            isError = true;
-            output = { error: err.message || String(err) };
+            // Model without tool support: retry once without tools instead of failing.
+            if (!toolsDisabled && tools.length && err.providerStatus === 400 && /tool|function/i.test(err.providerBody || '')) {
+              toolsDisabled = true;
+              onEvent({ type: 'notice', message: tr('Ce modèle ne prend pas en charge les outils : ils ont été désactivés pour cette réponse.', 'This model does not support tools: they were turned off for this answer.') });
+              rounds--;
+              continue;
+            }
+            throw err;
           }
+
+          const roundUsage = result.usage || estimateUsage(JSON.stringify(working) + (systemPrompt || ''), result.text);
+          if (result.usage?.evalDurationMs) evalMs += result.usage.evalDurationMs;
+          usage = addUsage(usage, roundUsage);
+          finalText += result.text || '';
+          truncated = Boolean(result.truncated);
+
+          if (!result.toolCalls?.length) break;
+          if (maxCostUsd > 0 && (computeCost(usage, price, { isLocal }).costUsd || 0) >= maxCostUsd)
+            throw Object.assign(new Error(tr('Plafond de coût de cette exécution atteint.', 'Cost limit of this run reached.')), { status: 402, code: 'budget' });
+
+          working.push({ role: 'assistant', content: result.text || '', tool_calls: result.toolCalls, gemini_parts: result.geminiParts });
+          pending = [...result.toolCalls];
+          onCheckpoint?.(snapshot());
         }
-        const outputStr = typeof output === 'string' ? output : JSON.stringify(output, null, 2);
-        onEvent({ type: 'tool_result', id: tc.id, name: fnName, output: outputStr, isError });
-        executed.push({ id: tc.id, name: fnName, args: parsedArgs, output: outputStr, isError });
-        working.push({ role: 'tool', tool_call_id: tc.id, name: fnName, content: wrapToolOutput(fnName, outputStr) });
+
+        while (pending.length) {
+          if (abortSignal?.aborted) break;
+          const tc = pending[0];
+          const fnName = tc.function.name;
+          const parsedArgs = safeJson(tc.function.arguments);
+          onEvent({ type: 'tool_start', id: tc.id, name: fnName, args: parsedArgs });
+          let output;
+          let isError = false;
+          const toolDef = tools.find((t) => t.name === fnName);
+          // A model can make up a tool, or call one that was withheld from it here.
+          const auth = !toolDef ? { allowed: false, reason: tr(`Outil indisponible ici : ${fnName}`, `Tool unavailable here: ${fnName}`) } : await this._authorizeToolCall({
+            callId: `${rounds}:${tc.id}`,
+            run,
+            name: fnName,
+            args: parsedArgs,
+            toolDef,
+            executionMode: mode,
+            interactive,
+            conversationId,
+            abortSignal,
+          });
+          if (auth.pending) {
+            suspended = { approvalId: auth.approvalId };
+            break;
+          }
+          if (!auth.allowed) {
+            isError = true;
+            output = { error: auth.reason, denied: true };
+          } else {
+            onEvent({ type: 'tool_run', id: tc.id, name: fnName, args: parsedArgs, toolClass: auth.toolClass });
+            try {
+              output = await this.toolExecutor(fnName, parsedArgs, { signal: abortSignal, run, toolClass: auth.toolClass });
+            } catch (err) {
+              isError = true;
+              output = { error: err.message || String(err) };
+            }
+          }
+          const outputStr = typeof output === 'string' ? output : JSON.stringify(output, null, 2);
+          onEvent({ type: 'tool_result', id: tc.id, name: fnName, output: outputStr, isError });
+          executed.push({ id: tc.id, name: fnName, args: parsedArgs, output: outputStr, isError });
+          working.push({ role: 'tool', tool_call_id: tc.id, name: fnName, content: wrapToolOutput(fnName, outputStr) });
+          pending.shift();
+          onCheckpoint?.(snapshot());
+        }
+        if (suspended) break;
       }
+    } catch (err) {
+      // The rounds already answered were paid for: they are counted even though the answer failed.
+      if (usage.input || usage.output) {
+        const { cost, usageLogId } = settle();
+        err.partial = { costUsd: cost.costUsd, usageLogId };
+      }
+      throw err;
     }
 
-    const latencyMs = Date.now() - startMs;
+    const { latencyMs, cost, usageLogId } = settle();
     const genMs = evalMs || (firstTokenMs !== null ? latencyMs - firstTokenMs : 0);
     const tokensPerSec = usage.output > 0 && genMs > 0 ? Math.round((usage.output / genMs) * 1000 * 10) / 10 : null;
-    const cost = computeCost(usage, price, { isLocal });
-
-    const usageLogId = this.db.logUsage({
-      conversation_id: conversationId,
-      model: modelId,
-      provider: provider.id,
-      is_local: isLocal,
-      usage,
-      price,
-      price_source: priceSource,
-      cost,
-      latency_ms: latencyMs,
-      source,
-    });
 
     return {
+      suspended,
+      checkpoint: suspended ? snapshot() : null,
       text: finalText,
       toolCalls: executed,
       usage,

@@ -123,7 +123,7 @@ export class SkillsManager {
     }));
   }
 
-  async executeSkillTool(toolName, args = {}) {
+  async executeSkillTool(toolName, args = {}, { signal } = {}) {
     const skills = this.listSkills();
     const skill = skills.find((s) => `skill_exec_${s.id.replace(/[^a-zA-Z0-9_]/g, '_')}` === toolName);
     if (!skill) throw new Error(`Skill introuvable pour ${toolName}`);
@@ -132,7 +132,7 @@ export class SkillsManager {
 
     return new Promise((resolve) => {
       const cmd = `${script.command} ${args.args || ''}`.trim();
-      exec(cmd, { cwd: skill.folder_path || process.cwd(), timeout: 20000 }, (err, stdout, stderr) => {
+      exec(cmd, { cwd: skill.folder_path || process.cwd(), timeout: 20000, signal }, (err, stdout, stderr) => {
         resolve({ exitCode: err ? err.code || 1 : 0, stdout, stderr });
       });
     });
