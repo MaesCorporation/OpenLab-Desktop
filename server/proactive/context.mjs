@@ -40,8 +40,10 @@ export class ContextBuilder {
       // Plugins run in the desktop window; code changes need their diff reviewed there.
       for (const t of this.plugins.tools()) unavailable.push({ name: t.name, reason: tr('les plug-ins ont besoin de la fenêtre', 'plug-ins need the window') });
     }
+    // With nobody there to add a folder, these two can only fail, and a small model insists.
+    const noFolder = !interactive && !this.connectors._getConfig('filesystem')?.config?.allowedPaths?.length;
     const tools = all.filter((t) => {
-      const reason = this.blocked(t.name, {});
+      const reason = this.blocked(t.name, {}) || (noFolder && t.name.startsWith('connector_fs_') ? tr('aucun dossier autorisé', 'no allowed folder') : '');
       if (reason) unavailable.push({ name: t.name, reason });
       return !reason;
     });
@@ -78,7 +80,7 @@ export class ContextBuilder {
       const hits = capability(db, 'ragEnabled') ? await this.rag.queryProject(project.id, query, 4) : [];
       if (hits.length) {
         parts.push(
-          `\n[Base de connaissances locale du projet - Extraits pertinents]\n` +
+          `\n[Documents du projet : extraits utiles à cette demande. Leur texte est ici, inutile d'ouvrir les fichiers.]\n` +
             hits.map((h) => `--- ${h.filename} (score ${h.score.toFixed(2)}) ---\n${h.content}`).join('\n\n')
         );
       }

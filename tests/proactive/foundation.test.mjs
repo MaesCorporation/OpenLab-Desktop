@@ -72,6 +72,8 @@ describe('context of a scheduled task', () => {
     const { tasks } = await api('POST', '/api/tasks', task());
     await run(api, tasks[0].id);
     expect(systemOf(model.seen[0])).toContain('MCP absent');
+    expect(systemOf(model.seen[0])).toContain('connector_fs_read (aucun dossier autorisé)');
+    expect(toolsOf(model.seen[0])).not.toContain('connector_fs_read');
     expect(JSON.stringify(model.seen[1].messages)).toContain('Outil indisponible ici');
   });
 

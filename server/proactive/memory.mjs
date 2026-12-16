@@ -277,6 +277,11 @@ export class MemoryStore {
     if (!this.enabled()) return [];
     const tool = (name, description, properties, required = []) => ({ name, source: 'memory', description, inputSchema: { type: 'object', properties, required } });
     const str = (description) => ({ type: 'string', description });
+    // Nothing to look for yet: the tool would only distract the model.
+    const empty = {
+      memory_search: !this.memories().length,
+      goal_list: !this.goals().length && !this.items({ open: true }).length,
+    };
     return [
       tool('memory_search', tr('Chercher dans ce que l’utilisateur a accepté de retenir.', 'Search what the user agreed to remember.'), { query: str(tr('Mots à chercher', 'Words to look for')) }, ['query']),
       tool(
@@ -294,7 +299,7 @@ export class MemoryStore {
       ),
       tool('tracked_item_update', tr('Mettre à jour un suivi.', 'Update a follow-up.'), { id: str(''), status: { type: 'string', enum: ITEM_STATUS }, details: str(''), due_at: str('ISO 8601') }, ['id']),
       tool('follow_up_schedule', tr('Rappeler un suivi à l’utilisateur à une date.', 'Remind the user of a follow-up on a date.'), { id: str(''), at: str('ISO 8601') }, ['id', 'at']),
-    ];
+    ].filter((t) => !empty[t.name]);
   }
 
   /** @param {{conversationId?:string, cloud?:boolean}} ctx */

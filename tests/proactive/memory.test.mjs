@@ -157,6 +157,17 @@ describe('with the model', () => {
     expect(toolsOf(model.seen[2])).not.toContain('memory_propose');
   });
 
+  it('offers a search only when there is something to find', async () => {
+    const { api, model, chat } = await start(() => 'ok');
+    await chat({ content: 'x' });
+    expect(toolsOf(model.seen[0])).not.toContain('memory_search');
+    expect(toolsOf(model.seen[0])).not.toContain('goal_list');
+    await api('POST', '/api/proactive/memory/memories', { content: 'Aime le thé' });
+    await api('POST', '/api/proactive/memory/goals', { title: 'G' });
+    await chat({ content: 'x' });
+    expect(toolsOf(model.seen[1])).toEqual(expect.arrayContaining(['memory_search', 'goal_list']));
+  });
+
   it('a follow-up with an instruction runs once, by itself', async () => {
     const { api, model } = await start(() => 'devis reçu');
     await api('POST', '/api/proactive/memory/items', { title: 'Devis', next_check_at: new Date(Date.now() + 200).toISOString(), action: 'run', prompt: 'regarde le devis' });
