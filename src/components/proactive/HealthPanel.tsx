@@ -94,6 +94,9 @@ export const HealthPanel: React.FC<{ version: number }> = ({ version }) => {
         </Row>
         <Row label={tx('En attente d’envoi', 'Waiting to be sent')}>{h.notifications.waiting}</Row>
         <Row label={tx('Moteur démarré le', 'Engine started on')}>{fmtDate(h.startedAt)}</Row>
+        <Row label={tx('Ce que prend le moteur', 'What the engine takes')}>
+          {tx(`${h.resources.cpuPercent.toLocaleString('fr-FR')} % de processeur depuis le dernier coup d’œil · ${h.resources.memoryMb} Mo de mémoire · ${h.resources.modelCallsToday} appel(s) de modèle aujourd’hui, dont ${h.resources.onlineCallsToday} en ligne`, `${h.resources.cpuPercent}% of the processor since the last look · ${h.resources.memoryMb} MB of memory · ${h.resources.modelCallsToday} model call(s) today, ${h.resources.onlineCallsToday} of them online`)}
+        </Row>
       </dl>
 
       {h.next.length > 0 && (

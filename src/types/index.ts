@@ -983,6 +983,8 @@ export interface SourcesData {
 
 export interface AgentHealth {
   paused: boolean;
+  /** The engine alone (not the window), measured since the last look. */
+  resources: { cpuPercent: number; memoryMb: number; modelCallsToday: number; onlineCallsToday: number };
   tasksPaused: boolean;
   startedAt: string;
   runs: { queued: number; running: number; waiting_approval: number };

@@ -70,21 +70,28 @@ function trayImage() {
   return img;
 }
 
-function createTray({ appName, showWindow, onToggleLaunch, getSettings, isPaused, onTogglePause }) {
+function createTray({ appName, showWindow, onToggleLaunch, getSettings, isPaused, onTogglePause, getState = () => ({ running: 0, waiting: 0, agents: 0 }), onActivity = showWindow, onQuit }) {
   if (tray) return tray;
   tray = new Tray(trayImage());
   tray.setToolTip(appName);
   const rebuild = () => {
     const s = getSettings();
-    tray.setToolTip(isPaused() ? `${appName} (agent en pause)` : appName);
+    const st = getState();
+    const line = isPaused()
+      ? 'Agents en pause'
+      : [st.agents ? `${st.agents} agent${st.agents > 1 ? 's' : ''} actif${st.agents > 1 ? 's' : ''}` : 'Aucun agent actif', st.running && `${st.running} en cours`, st.waiting && `${st.waiting} accord${st.waiting > 1 ? 's' : ''} attendu${st.waiting > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
+    tray.setToolTip(`${appName} : ${line}`);
     tray.setContextMenu(
       Menu.buildFromTemplate([
+        { label: line, enabled: false },
+        { type: 'separator' },
         { label: `Ouvrir ${appName}`, click: showWindow },
+        ...(st.waiting ? [{ label: 'Voir les accords demandés', click: onActivity }] : []),
         { type: 'separator' },
         { label: 'Mettre l’agent en pause', type: 'checkbox', checked: isPaused(), click: (item) => onTogglePause(item.checked) },
         { label: 'Lancer au démarrage', type: 'checkbox', checked: s.launchAtLogin, click: (item) => onToggleLaunch(item.checked).then(rebuild) },
         { type: 'separator' },
-        { label: `Quitter ${appName}`, role: 'quit' },
+        onQuit ? { label: `Quitter ${appName} et arrêter les agents`, click: onQuit } : { label: `Quitter ${appName}`, role: 'quit' },
       ])
     );
   };
