@@ -1,0 +1,9 @@
+{$OPENLAB_HOST} {
+	tls {$OPENLAB_TLS}
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	reverse_proxy openlab:3847
+}

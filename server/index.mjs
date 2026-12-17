@@ -328,6 +328,11 @@ export async function startServer({
   onNotification = null,
   /** Opens a folder in the file manager (Electron). */
   onOpenFolder = null,
+  /**
+   * On a server (server/host.mjs): `{ publicHost, listenHost }`. Reached through a proxy with HTTPS, every
+   * client is a paired device that logs in; scripts and the terminal are off.
+   */
+  hosted = null,
 } = {}) {
   const secretBox = dataKeyHex ? SecretBox.fromHex(dataKeyHex, keyProtection) : null;
   const db = new LocalDB(dataDir, secretBox ? { secretBox } : {});
@@ -395,10 +400,10 @@ export async function startServer({
     '/api/auth/skip-setup',
     '/api/auth/reset-forgotten',
   ]);
-  const remoteEnabled = () => Boolean(db.getSetting('remote', {})?.enabled);
+  const remoteEnabled = () => Boolean(hosted) || Boolean(db.getSetting('remote', {})?.enabled);
   // Local network without Tailscale (plain HTTP, not encrypted). Settings saved before
   // this option existed have no `lan` key: they keep the local network as before.
-  const lanEnabled = () => remoteEnabled() && db.getSetting('remote', {})?.lan !== false;
+  const lanEnabled = () => !hosted && remoteEnabled() && db.getSetting('remote', {})?.lan !== false;
   /** One-off messages for the desktop UI (data import, recovery…). */
   // Notices carrying an English text (from the Electron main process) follow the app language when sent.
   const localized = (n) => {
@@ -449,6 +454,7 @@ export async function startServer({
     const hosts = new Set([`127.0.0.1:${boundPort}`, `localhost:${boundPort}`]);
     if (lanEnabled()) for (const ipAddr of getLocalIPs()) hosts.add(`${ipAddr}:${boundPort}`);
     if (remoteEnabled() && tailscaleServe.host) hosts.add(tailscaleServe.host);
+    if (hosted?.publicHost) for (const h of [hosted.publicHost, `${hosted.publicHost}:443`]) hosts.add(h);
     if (activeTunnelUrl) {
       try {
         hosts.add(new URL(activeTunnelUrl).host);
@@ -511,7 +517,11 @@ export async function startServer({
   });
 
   // Unified Tool Orchestrator (MCP + Connectors + Skills + Code Mode)
+  /** Nothing runs a program on a server until scripts have a sandbox of their own. */
+  const offServer = (name) =>
+    hosted && (name.startsWith('skill_exec_') || name.startsWith('connector_shell') || name.startsWith('code_')) ? tr('désactivé sur un serveur, faute de bac à sable', 'turned off on a server, without a sandbox') : '';
   const blockedReason = (name, args = {}) =>
+    offServer(name) ||
     toolBlockedReason(db, name, args, { connector: (id) => connectors._getConfig(id), mcpServer: (tool) => mcpManager.serverOfTool(tool) }) || (name.startsWith('skill_exec_') ? skills.packages.blockedReason(name) : '');
   const executeUnifiedTool = async (name, args, opts = {}) => {
     const agent = opts.run?.agentId ? agents.raw(opts.run.agentId) : agents.ofConversation(opts.conversationId);
@@ -706,7 +716,9 @@ export async function startServer({
 
     const urlObj = new URL(req.url, 'http://openlab.local');
     const pathname = urlObj.pathname;
-    const ip = req.socket.remoteAddress || '';
+    // On a server, behind its own proxy: the address of the visitor is the one the proxy saw.
+    const forwarded = hosted && /^(::ffff:)?(10|127|172\.(1[6-9]|2\d|3[01])|192\.168)\./.test(req.socket.remoteAddress || '') && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    const ip = forwarded || req.socket.remoteAddress || '';
 
     try {
       // WhatsApp, when the user set it up. Every message is signed by Meta: nothing else is read.
@@ -805,7 +817,10 @@ export async function startServer({
 
         // --- Local account (app lock) ---
         const sessionToken = readSessionToken(req);
-        if (account.isEnabled() && !UNLOCKED_ROUTES.has(pathname) && !account.isSessionValid(sessionToken)) {
+        // A command run inside the server itself (server/host.mjs pair, backup).
+        const fromInside = hosted && caller.kind === 'app' && ['/api/remote/pairing', '/api/backups'].includes(pathname);
+        if (hosted && caller.kind === 'device' && !account.isEnabled()) return sendJson(res, 423, { error: tr('Ce serveur n’a pas encore de compte.', 'This server has no account yet.'), locked: true });
+        if (account.isEnabled() && !fromInside && !UNLOCKED_ROUTES.has(pathname) && !account.isSessionValid(sessionToken)) {
           return sendJson(res, 423, { error: tr('OpenLab est verrouillé.', 'OpenLab is locked.'), locked: true });
         }
 
@@ -1076,6 +1091,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             for (const addr of getLocalIPs()) if (addr !== '127.0.0.1') urls.push(`http://${addr}:${boundPort}/?pair=${code}`);
           }
           if (activeTunnelUrl) urls.push(`${activeTunnelUrl}/?pair=${code}`);
+          if (hosted?.publicHost) urls.push(`https://${hosted.publicHost}/?pair=${code}`);
           return sendJson(res, 200, { code, expiresAt, urls });
         }
         if (pathname === '/api/devices' && req.method === 'GET') {
@@ -1733,6 +1749,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           throw httpError(403, tr('Le mode Code est désactivé dans Paramètres › Capacités.', 'Code mode is turned off in Settings › Capabilities.'));
 
         // Code mode terminal (user commands only; app-only route).
+        if (hosted && pathname.startsWith('/api/code/terminal')) throw httpError(403, tr('Le terminal est désactivé sur un serveur.', 'The terminal is turned off on a server.'));
         if (pathname === '/api/code/terminal/run' && req.method === 'POST') {
           const body = await readJsonBody(req);
           const workspace = db.getSetting('codeWorkspace', {}).activeFolder;
@@ -2043,7 +2060,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
   let server;
   try {
-    if (port) await listen((server = makeServer()), port, '127.0.0.1');
+    if (port) await listen((server = makeServer()), port, hosted?.listenHost || '127.0.0.1');
     else server = await listenOnFreePort(makeServer);
   } catch (err) {
     if (err.code !== 'EADDRINUSE' || !allowPortFallback) throw err;
@@ -2078,5 +2095,5 @@ Demande : ${body.prompt.slice(0, 2000)}`,
     await closeServer(server);
   };
 
-  return { server, db, mcpManager, cronScheduler, proactive, ready, port: boundPort, appSecret, close };
+  return { server, db, mcpManager, cronScheduler, proactive, ready, port: boundPort, appSecret, account, close };
 }
