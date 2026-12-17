@@ -12,8 +12,8 @@ const fail = (message, status = 400) => Object.assign(new Error(message), { stat
 const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 export class Projects {
-  constructor({ db, rag, agents, studies, secrets = () => [], onChange = () => {} }) {
-    Object.assign(this, { store: db, sql: db.db, rag, agents, studies, secrets, onChange });
+  constructor({ db, rag, agents, studies, originals = null, secrets = () => [], onChange = () => {} }) {
+    Object.assign(this, { store: db, sql: db.db, rag, agents, studies, originals, secrets, onChange });
   }
 
   need(id) {
@@ -73,7 +73,7 @@ export class Projects {
     this.onChange(id);
   }
 
-  async note(id, { id: noteId, title, content }) {
+  async note(id, { id: noteId, title, content, audio_id }) {
     this.need(id);
     const name = text(title, 200);
     const body = String(content ?? '').slice(0, 500_000);
@@ -84,12 +84,14 @@ export class Projects {
       if (!d || d.project_id !== id) throw fail(tr('Document introuvable.', 'Document not found.'), 404);
       if (d.mime_type !== NOTE) throw fail(tr('Seules les notes écrites ici se modifient.', 'Only the notes written here can be changed.'));
     }
-    await this.rag.ingestDocument({ projectId: id, filename: name, mimeType: NOTE, content: body, replace: noteId || '' });
+    if (audio_id && !this.originals?.has(String(audio_id))) throw fail(tr('L’enregistrement n’est pas arrivé. Réessayez.', 'The recording did not arrive. Try again.'));
+    const doc = await this.rag.ingestDocument({ projectId: id, filename: name, mimeType: NOTE, content: body, replace: noteId || '' });
+    if (audio_id) this.sql.prepare('UPDATE project_documents SET audio_id = ? WHERE id = ?').run(String(audio_id), doc.id);
     this.onChange(id);
   }
 
   document(docId) {
-    const d = this.sql.prepare('SELECT id, project_id, filename, mime_type, content, in_context, created_at, updated_at FROM project_documents WHERE id = ?').get(String(docId));
+    const d = this.sql.prepare('SELECT id, project_id, filename, mime_type, content, in_context, audio_id, created_at, updated_at FROM project_documents WHERE id = ?').get(String(docId));
     if (!d) throw fail(tr('Ce document n’est plus dans le projet.', 'This document is no longer in the project.'), 404);
     return { ...d, in_context: d.in_context !== 0 };
   }

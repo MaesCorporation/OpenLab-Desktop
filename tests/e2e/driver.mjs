@@ -32,7 +32,8 @@ export async function until(fn, what, ms = 30_000) {
 export const MOCK_KEYCHAIN = process.platform === 'darwin' ? ['--use-mock-keychain'] : [];
 
 export class Driver {
-  constructor({ shots = process.env.OPENLAB_E2E_SHOTS } = {}) {
+  constructor({ shots = process.env.OPENLAB_E2E_SHOTS, args = [] } = {}) {
+    this.args = args;
     this.profile = fs.mkdtempSync(path.join(os.tmpdir(), 'openlab-e2e-drv-'));
     this.shots = shots;
     this.errors = [];
@@ -42,7 +43,7 @@ export class Driver {
     const holder = await listenOnFreePort(() => http.createServer());
     const { port } = holder.address();
     await new Promise((r) => holder.close(r));
-    this.proc = spawn(binary, [`--remote-debugging-port=${port}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', ...MOCK_KEYCHAIN], {
+    this.proc = spawn(binary, [`--remote-debugging-port=${port}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', ...MOCK_KEYCHAIN, ...this.args], {
       env: { ...process.env, [`${APP.envPrefix}USER_DATA_DIR`]: this.profile },
       stdio: 'ignore',
     });

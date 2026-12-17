@@ -76,7 +76,12 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
 
   // "New task" in the command palette.
   useEffect(() => {
-    const open = () => setEditing({ name: '', prompt: '', schedule: tx('tous les jours à 9h', 'every day at 9am'), enabled: true, timezone: systemTz, agent_id: agentId });
+    const open = (e: Event) => {
+      const { ready: _ready, ...from } = (e as CustomEvent).detail || {};
+      // Sent again by the app once this screen is there.
+      if ((e as CustomEvent).detail && !_ready) return;
+      setEditing({ name: '', prompt: '', schedule: tx('tous les jours à 9h', 'every day at 9am'), enabled: true, timezone: systemTz, agent_id: agentId, ...from });
+    };
     window.addEventListener('openlab:new-task', open);
     return () => window.removeEventListener('openlab:new-task', open);
   }, [agentId]);

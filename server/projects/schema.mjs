@@ -14,6 +14,8 @@ export const PROJECT_MIGRATIONS = [
       // 0: kept in the project, never given to a model.
       addColumn(db, 'project_documents', 'in_context', 'INTEGER DEFAULT 1');
       addColumn(db, 'project_documents', 'updated_at', "TEXT DEFAULT ''");
+      // The sound of a voice note, kept with the originals (server/storage/originals.mjs).
+      addColumn(db, 'project_documents', 'audio_id', "TEXT DEFAULT ''");
 
       // An artifact used to be erased with its conversation. Both tables are written again without that
       // link: dropping the old one first would erase its versions, which still point to it.

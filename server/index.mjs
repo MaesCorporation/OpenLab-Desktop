@@ -358,7 +358,7 @@ export async function startServer({
 
   // Videos joined to a chat, next to the database.
   const originals = new Originals(db.dataDir);
-  const originalUsed = (id) => Boolean(db.db.prepare('SELECT 1 FROM messages WHERE instr(attachments_json, ?) > 0 LIMIT 1').get(`"id":"${id}"`));
+  const originalUsed = (id) => Boolean(db.db.prepare('SELECT 1 FROM messages WHERE instr(attachments_json, ?) > 0 LIMIT 1').get(`"id":"${id}"`) || db.db.prepare('SELECT 1 FROM project_documents WHERE audio_id = ?').get(id));
   try {
     originals.sweep(originalUsed);
   } catch (err) {
@@ -622,12 +622,13 @@ export async function startServer({
     options: proactiveOptions,
   });
   const cronScheduler = proactive.scheduler;
+  proactive.gateway.transcribe = { ready: () => capability(db, 'voiceEnabled') && localEngine.voiceReady(), run: (wav) => localEngine.transcribe(wav) };
   // A paid search follows the same limits as a paid model: those of the runs, and the month.
   connectors.overBudget = (amount, { agentId, run }) => (run ? proactive.models.overBudget(amount, agents.raw(agentId)) : proactive.models.overMonth(amount));
 
   const projectChanged = (projectId) => broadcast({ type: 'projects_updated', projectId });
   const studies = new Studies({ db, router: aiRouter, rag, secrets: secretValues, onChange: projectChanged, afterUsage });
-  const projects = new Projects({ db, rag, agents, studies, secrets: secretValues, onChange: projectChanged });
+  const projects = new Projects({ db, rag, agents, studies, originals, secrets: secretValues, onChange: projectChanged });
   const projectRoutes = createProjectRoutes({ projects, studies, packages: new ProjectPackages({ db, rag, studies, agents, secrets: secretValues, onChange: projectChanged }) });
 
   const imports = new Imports({
@@ -1434,10 +1435,14 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             folder_path: 'string?',
           });
           if (body.color && !/^[a-z]{1,12}$/.test(body.color)) throw httpError(400, tr('Couleur inconnue.', 'Unknown colour.'));
-          return sendJson(res, 200, { project: db.saveProject({ ...body, name: body.name.trim().slice(0, 160) }), projects: db.listProjects() });
+          const project = db.saveProject({ ...body, name: body.name.trim().slice(0, 160) });
+          projectChanged(project.id);
+          return sendJson(res, 200, { project, projects: db.listProjects() });
         }
         if (pathname.match(/^\/api\/projects\/[^/]+$/) && req.method === 'DELETE') {
+          const sounds = db.db.prepare("SELECT audio_id FROM project_documents WHERE project_id = ? AND audio_id != ''").all(pathname.split('/')[3]).map((d) => d.audio_id);
           db.deleteProject(pathname.split('/')[3]);
+          originals.remove(sounds, originalUsed);
           broadcast({ type: 'conversations_updated' });
           broadcast({ type: 'agents_updated' });
           projectChanged('');
@@ -1468,7 +1473,9 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, { results: hits.map((h) => ({ filename: h.filename, score: h.score, content: h.content })) });
         }
         if (pathname.match(/^\/api\/documents\/[^/]+$/) && req.method === 'DELETE') {
+          const sound = db.db.prepare('SELECT audio_id FROM project_documents WHERE id = ?').get(pathname.split('/')[3])?.audio_id;
           rag.deleteDocument(pathname.split('/')[3]);
+          if (sound) originals.remove([sound], originalUsed);
           return sendJson(res, 200, { projects: db.listProjects() });
         }
 

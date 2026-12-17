@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const DEFAULTS = { minimizeToTray: true, launchAtLogin: false, startHidden: false, autoUpdate: true };
+const DEFAULTS = { minimizeToTray: true, launchAtLogin: false, startHidden: false, autoUpdate: true, talkShortcut: false };
 
 function settingsFile() {
   return path.join(app.getPath('userData'), 'desktop.json');

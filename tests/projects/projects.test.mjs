@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LocalDB, MIGRATIONS, SCHEMA_VERSION } from '../../server/db.mjs';
 import { fakeModel, pairDevice, startWithModel, systemOf, until } from '../proactive/helpers.mjs';
-import { rawRequest, tempDir } from '../security/helpers.mjs';
+import { appHeaders, rawRequest, tempDir } from '../security/helpers.mjs';
 
 const open = [];
 afterEach(async () => {
@@ -220,4 +220,21 @@ describe('a project in one file', () => {
     expect((await rawRequest(t.srv.base, { method: 'POST', path: '/api/projects/preview', headers: phone, body: { file: '{}' } })).status).toBe(403);
     expect((await rawRequest(t.srv.base, { method: 'GET', path: `/api/projects/${p.id}`, headers: phone })).status).toBe(200);
   });
+});
+
+it('a voice note keeps its sound, and the sound goes with the note', async () => {
+  const t = await start();
+  const p = await t.project();
+  const id = '6f1b8a52-3c44-4a0e-9d1e-0c7a5b1f2e33';
+  const note = (more) => t.api('POST', `/api/projects/${p.id}/notes`, { title: 'Réunion', content: 'Rappeler lundi.', ...more });
+  expect((await note({ audio_id: id })).status_code).toBe(400); // the sound never came
+  await fetch(`${t.srv.base}/api/attachments/original/${id}`, { method: 'POST', headers: { ...appHeaders, 'Content-Type': 'application/octet-stream' }, body: Buffer.from('RIFF') });
+  const [doc] = (await note({ audio_id: id })).project.documents;
+  expect(doc.audio_id).toBe(id);
+  await note({ id: doc.id, content: 'Rappeler mardi.' }); // corrected: the sound stays
+  expect((await t.detail(p.id)).project.documents[0].audio_id).toBe(id);
+  const sound = async () => (await fetch(`${t.srv.base}/api/attachments/original/${id}`, { headers: appHeaders })).status;
+  expect(await sound()).toBe(200);
+  await t.api('DELETE', `/api/documents/${doc.id}`);
+  expect(await sound()).toBe(404);
 });

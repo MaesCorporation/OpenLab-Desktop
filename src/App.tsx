@@ -35,6 +35,7 @@ import { ChatView } from './components/ChatView';
 import { ArtifactPanel } from './components/ArtifactPanel';
 import { CodeModeView } from './components/CodeModeView';
 import { ProjectsView } from './components/projects/ProjectsView';
+import { interrupt, voiceDelta, voiceDone, voiceFailed, voiceOn, wireVoice } from './lib/voiceChat';
 import { ImportChats } from './components/ImportChats';
 import { ProjectIcon } from './components/projects/shared';
 import { ArtifactsView } from './components/ArtifactsView';
@@ -314,6 +315,28 @@ export function App() {
     return () => window.removeEventListener('openlab:import-chats', open);
   }, []);
 
+  // A task made from something else: its form opens already filled.
+  useEffect(() => {
+    const onTask = (e: Event) => {
+      if (!(e as CustomEvent).detail || (e as CustomEvent).detail.ready) return;
+      setTasksTab('tasks');
+      setActiveView('tasks');
+      setTimeout(() => window.dispatchEvent(new CustomEvent('openlab:new-task', { detail: { ...(e as CustomEvent).detail, ready: true } })), 60);
+    };
+    window.addEventListener('openlab:new-task', onTask);
+    return () => window.removeEventListener('openlab:new-task', onTask);
+  }, []);
+
+  // The shortcut to speak, from anywhere in the system.
+  useEffect(
+    () =>
+      (window as any).electronAPI?.onTalk?.(() => {
+        setActiveView('chat');
+        setTimeout(() => window.dispatchEvent(new Event('openlab:talk')), 60);
+      }),
+    []
+  );
+
   // The user clicked a system notification.
   useEffect(() => (window as any).electronAPI?.onOpenNotification?.(() => setActiveView('activity')), []);
   useEffect(() => appStore.set({ setConnectors, openPlugins: (tab) => (setPluginsTab((p) => ({ tab, n: p.n + 1 })), setWizard(false), setActiveView('plugins')) }), []);
@@ -511,6 +534,7 @@ export function App() {
   agentsRef.current = agents;
   const openConversation = async (id: string | null, pushHistory = true) => {
     setActiveView('chat');
+    if (voiceOn()) interrupt();
     stopSpeaking();
     if (temporaryRef.current) {
       activeStream?.controller.abort();
@@ -552,7 +576,8 @@ export function App() {
     if (Object.values(streams).some((s) => (targetConvId ? s.convId === targetConvId : s.view === viewRef.current))) return;
     setActiveView('chat');
 
-    stopSpeaking();
+    // In a voice conversation, what reads the answer is already waiting for it.
+    if (!voiceOn()) stopSpeaking();
     const isTemporary = temporaryRef.current && convIdOverride === undefined;
     const before = messages;
     const kept = replace ? before.slice(0, before.indexOf(replace)) : before;
@@ -598,6 +623,7 @@ export function App() {
       created_at: new Date().toISOString(),
     });
 
+    let said = '';
     try {
       // A temporary chat leaves nothing on the disk.
       const files = isTemporary ? attachments : await keepOriginals(attachments, controller.signal);
@@ -633,6 +659,8 @@ export function App() {
               .catch(() => {});
           } else if (ev.type === 'delta') {
             patch((s) => ({ text: s.text + ev.content }));
+            said += ev.content;
+            if (isViewing(live)) voiceDelta(said);
           } else if (ev.type === 'thinking') {
             // Reasoning models (Qwen, DeepSeek…) think before answering: show it live,
             // otherwise the answer looks stuck. Only the last 20 000 characters are kept.
@@ -643,7 +671,8 @@ export function App() {
             patch((s) => ({ tools: s.tools.map((t) => (t.id === ev.id ? { ...t, output: ev.output, isError: ev.isError } : t)) }));
           } else if (ev.type === 'done') {
             addIfViewing(ev.message);
-            if (isAutoRead() && isViewing(live)) speak(ev.message.id, ev.message.content).catch((e) => notify(e.message, 'error'));
+            if (voiceOn() && isViewing(live)) voiceDone(ev.message.content);
+            else if (isAutoRead() && isViewing(live)) speak(ev.message.id, ev.message.content).catch((e) => notify(e.message, 'error'));
             notify(tx('Réponse prête.', 'Answer ready.'), 'done', true);
             if (ev.artifacts?.length > 0) {
               // A new version of an existing artifact replaces it in the list.
@@ -657,6 +686,7 @@ export function App() {
             });
           } else if (ev.type === 'error') {
             restore();
+            if (isViewing(live)) voiceFailed(ev.error);
             if (isViewing(live)) addIfViewing(errorMessage(tx(`⚠️ **Erreur :** ${ev.error}`, `⚠️ **Error:** ${ev.error}`)));
             else notify(tx(`Erreur dans une autre discussion : ${ev.error}`, `Error in another chat: ${ev.error}`), 'error');
           }
@@ -779,6 +809,7 @@ export function App() {
       ? undefined
       : () => void api.setPaused({ paused: !paused }).catch((e) => setNotices((n) => [...n, { id: `pause-${Date.now()}`, level: 'error', message: e.message }]));
   togglePauseRef.current = togglePause || (() => {});
+  wireVoice({ send: (text) => void handleSend(text, [], []), stop: () => activeStream?.controller.abort() });
   const currentModel = models.find((m) => m.fullId === selectedModel);
   const keys = getShortcuts();
   const actions = tx('Actions', 'Actions');

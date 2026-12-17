@@ -18,6 +18,13 @@ The database is updated at the first start, after a copy (`pre-v22`). An older O
     a mark. Your own opinion is kept apart. The report and the raw answers can be exported.
   - Export to a single file without keys or paths, and import after a preview.
 - An artifact can be changed by hand: what you write becomes a new version.
+- Speaking with a model. Press, speak, and the answer is read aloud from its first sentence. A click, the space bar or
+  Escape cuts it. Speed and voice can be chosen, and the time it took is shown. Hands free only when you turn it on. The
+  voice is transcribed on this computer and not kept; the answer is read by a voice installed there.
+- Voice notes in a project: transcribed, corrected by you, kept with their sound, and turned into a task or an artifact.
+- Voice messages sent to an agent on Telegram are transcribed on the computer. The agent says what it heard, then answers
+  in writing.
+- A shortcut to speak from anywhere (Ctrl + Alt + Space), off at first.
 - Moving in from ChatGPT or Claude, with the official export and nothing else (no password, no connection to the account):
   - Everything is shown first: chats, projects, documents, memories, and what is left out and why. You tick what you want.
   - Claude projects come with their instructions, documents and chats. ChatGPT projects come without a name, which you

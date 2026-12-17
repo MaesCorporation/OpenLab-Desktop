@@ -31,6 +31,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('desktop:open-notification', listener);
     return () => ipcRenderer.removeListener('desktop:open-notification', listener);
   },
+  /** The shortcut to speak was pressed, wherever the user is. */
+  onTalk: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = () => callback();
+    ipcRenderer.on('desktop:talk', listener);
+    return () => ipcRenderer.removeListener('desktop:talk', listener);
+  },
   openArtifactWindow: (kind, code, title) => ipcRenderer.invoke('artifact:open-window', { kind, code, title }),
   /** PNG (data URL) of a rectangle of this window — used to export a design preview. */
   capturePreview: (rect) => ipcRenderer.invoke('artifact:capture', rect),

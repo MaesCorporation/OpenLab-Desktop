@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { startTestServer, rawRequest, appHeaders } from '../security/helpers.mjs';
-import { speakable } from '../../src/lib/speech.ts';
+import { readyUntil, speakable } from '../../src/lib/speech.ts';
 
 let srv;
 let model;
@@ -103,4 +103,13 @@ describe('temporary chats', () => {
 it('reads aloud what a person would read', () => {
   const md = '# Title\n\nSee **this** [page](https://x.y) https://z.w\n\n```js\nconst a = 1;\n```\n- item `one`\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nsnake_case stays';
   expect(speakable(md)).toEqual(['Title', 'See this page', 'item one', 'A, B', '1, 2', 'snake_case stays']);
+});
+
+it('reads an answer that still arrives sentence by sentence, and never inside a code block', () => {
+  const cut = (text, from = 0) => text.slice(from, readyUntil(text, from));
+  expect(cut('Il est midi. Bon app')).toBe('Il est midi.');
+  expect(cut('Version 3.5 du mod')).toBe('');
+  expect(cut('Un. Deux ? Trois', 3)).toBe(' Deux ?');
+  expect(cut('Voici :\n```js\nconst a = 1;\nconst b')).toBe('Voici :\n');
+  expect(cut('Voici :\n```js\na;\n```\nFini. Et')).toBe('Voici :\n```js\na;\n```\nFini.');
 });

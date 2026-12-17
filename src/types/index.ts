@@ -249,6 +249,8 @@ export interface ProjectDocument {
   chunks_count: number;
   /** false: kept in the project, never given to a model. */
   in_context: boolean;
+  /** Recording of a voice note, or ''. */
+  audio_id: string;
   created_at: string;
   updated_at: string;
 }

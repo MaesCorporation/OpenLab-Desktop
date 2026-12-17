@@ -39,6 +39,9 @@
   seul fichier.
 - **Emménager.** Retrouvez vos discussions, projets, documents et souvenirs à partir de l'export officiel de ChatGPT ou de
   Claude. Vous voyez tout avant, un export plus récent n'ajoute que le nouveau, et un import se retire en un geste.
+- **La voix, sur votre ordinateur.** Dictez, ou tenez toute une conversation : la parole est transcrite sur place et les
+  réponses sont lues par les voix de votre système. Les notes vocales se rangent dans vos projets. Rien ne part vers un
+  service de voix en ligne.
 - **Tâches planifiées.** Expressions cron ou phrases (« tous les lundis à 9h »), historique, rattrapage après une
   mise en veille.
 - **Agents.** Donnez à chacun une mission, un modèle (local d'abord), sa mémoire, ses outils, son budget et ses tâches,

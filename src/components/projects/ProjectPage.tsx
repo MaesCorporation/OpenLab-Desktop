@@ -387,7 +387,7 @@ export const ProjectPage: React.FC<ProjectsViewProps & { project: Project; onBac
           </div>
         )}
 
-        {part === 'documents' && <Documents project={p} onRefresh={onRefresh} />}
+        {part === 'documents' && <Documents project={p} onRefresh={onRefresh} onStartChat={(text) => onStartChat(p.id, text)} />}
         {part === 'studies' && <Studies projectId={p.id} studies={data?.studies || []} models={models} hasDocuments={p.documents.some((d) => d.in_context)} version={version} />}
         {part === 'activity' && data && <Journal events={data.journal} projectId={p.id} onChange={setData} />}
 

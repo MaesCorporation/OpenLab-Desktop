@@ -1,9 +1,16 @@
 // Phase 13: talking to the agents from Telegram. A fake Bot API stands for the real one.
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LocalEngine } from '../../server/engine/engine.mjs';
 import { LinkCode } from '../../server/channels/base.mjs';
 import { phoneText, splitText } from '../../server/channels/gateway.mjs';
 import { fakeTelegram, TOKEN } from './fake-telegram.mjs';
 import { fakeModel, serve, startWithModel, systemOf, toolCall, toolsOf, until } from './helpers.mjs';
+
+/** 0.6 s of a 440 Hz sound, as the phones send it: Opus in an Ogg file. */
+const VOICE = Buffer.from(
+  'T2dnUwACAAAAAAAAAABnb3cjAAAAAJr/iiEBE09wdXNIZWFkAQE4AYC7AAAAAABPZ2dTAAAAAAAAAAAAAGdvdyMBAAAAw5TL2wE+T3B1c1RhZ3MNAAAATGF2ZjYyLjEzLjEwMgEAAAAdAAAAZW5jb2Rlcj1MYXZjNjIuMzAuMTAwIGxpYm9wdXNPZ2dTAAS4cQAAAAAAAGdvdyMCAAAAkrBOjh8zKSktLTIvKicnJCspJSkqJiUeHBgYMRodIx0nGSUWSIIut2xWt/QAAeXNne0apukF6hWQZ2KkC5KbXEyVNxBD68hlLPD8gzDYh9tZCJ1+JBKgSKSIV6yYhQNXTAIfGTm0nkHJWMGbL8eZiIIftpTJWuVBs6TbD3R6leBInBtST9nJoT5QndYhnZEYGRT1JEUJjAFGIQS+rD/Y7CjMclBO83jeKEicG1JWziIpfymIrvf1RTzYpV/4QNQthv2p/uPiD7ABdW+9NvB//C7t7t2WMEicG1G0HL9KKVnYToJPlMdg/tl3jTur0bkF+HTUmYe+Nd3fLZCR2L1/MEeh+kicG1JWziIak09JvrwCZSNAmZJR8Rv9cwxuueTFPuLgeCbWWe/htX/MFszRsuAaAPDgSJwbUbQcv6ZaU7N527f9ZsIOrpnBDna6vPVZUlLIUfITz/yDbpqmIZ0n3dkN+kBInBtSVs4jiHSRwySOhUdOc2pYRLZeDDvWkBI6WKnc+m2KENavvzpGroBInBtSVs4iKkUCACR84Sn8rxlyUABhDm20C8NYiV+X7cEy7odzQIBInBufdZz8RZ5zKQpFxkv42Udy8xxrAeU3uhFrXtJLJOc4rPXI7SBInBtXS92wCqLv0K2MMnp3mxb199ZYfZVc71YMKAaYkvg5f4BInJOSVs4iKjb4n5jgVCooeNyWcfMQRf8I6MHlrLSKXptBzFnMvD4RrbKmSJyTklbOI3Z7O8gp+NFVLsIKE497XacIXX/bsnl4dkX0jfT05p0/bjBInJOSVs4f6hDJIUy05wrqegp0Py5QiUDGvd2VevdHlPryryOcSJyTklbOH9aNC1lc8TazgU4EL6ves4sTMqSkiKnljuX+kdcgeZ+cZ8BInJOXZtpXLvfmd5U5HG88lYAnvVewq6KvEH39DNw6k9qbthuDLGopH0hInJwXwTpTj3VeOjQ3Vd1lcO7y6Ss6uhgmo6ln6q5lEXFbL+M2qkidaPl4XIvjcwKrVwgUnL9DJUnF3ggze1dhCx7S5II0dCHM1CBInWj5eFyCNa4/LDAxAMgx27DgQD2JMmXqimlbYKRInWj5eFyCAHS7niAEbO0SCjQeEUM2Chqlx002SJ1pB0t+eiqle97lO5lR/o69xotHTeqcSJ1o+XhcgfnW3HWqj2ha+Q2AkBmkx0/YSKB5bC/9c5YunWd8E6mcY0Hj3v/HLqurrLlY638A9FGRT8XxCY6+3eD7NDSl0sUTc0if+pLZ/R9cX7AtgKTPxHmS35ZjgsTkmVJASJ/x9IA2QzzrYD7iRTx8MWe9NEAzNQ+ytJK6oqpIn/qMCadOZ1MKouWj7XIaVoZfZZLof1xnIRzu437HwNIIKEif8fSANkM86z6zngMO3OSMHjQpxNGIz2X3NmmfSKBvp//BjYFUCHfryYN7b6VgpoORyKwjg2AbEbyPHLJxvVimGS5SSJ/6ktn9H1xRW0AAZvK6/vJj2Jkm0dk5mEif+owJp05HlKZhQojhols6lE/5yaMM0Js8IK/EgeAr9VZA44BIBhnl8BHmwnUQwJpJ2KoESdG6LIuK',
+  'base64'
+);
 
 const open = [];
 afterEach(async () => {
@@ -89,7 +96,7 @@ describe('talking to an agent', () => {
     expect(model.seen).toHaveLength(0);
   });
 
-  it('reads a photo and a document, refuses a voice message', async () => {
+  it('reads a photo and a document, refuses a song, and says what a voice message needs', async () => {
     const { tg, make, ask, model } = await start();
     await make({ name: 'A' });
     tg.bot.files.ph = Buffer.from('iVBORw0KGgo', 'base64');
@@ -99,8 +106,34 @@ describe('talking to an agent', () => {
     expect(user(model.seen[0]).content.map((p) => p.type)).toEqual(['text', 'image_url']);
     await ask(undefined, { document: { file_id: 'doc', file_name: 'notes.txt', mime_type: 'text/plain', file_size: 16 } });
     expect(JSON.stringify(user(model.seen[1]).content)).toContain('7431');
-    expect((await ask(undefined, { voice: { file_id: 'v', mime_type: 'audio/ogg', file_size: 5 } })).text).toMatch(/son et la vidéo/);
+    expect((await ask(undefined, { audio: { file_id: 'v', mime_type: 'audio/mpeg', file_size: 5 } })).text).toMatch(/son et la vidéo/);
+    expect((await ask(undefined, { voice: { file_id: 'v', mime_type: 'audio/ogg', file_size: 5 } })).text).toMatch(/installez la dictée/);
     expect(model.seen).toHaveLength(2);
+  });
+
+  it('understands a voice message on this computer, shows what it heard, and answers', async () => {
+    const { srv, tg, make, model } = await start(() => 'Entendu.');
+    const a = await make({ name: 'A' });
+    const heard = [];
+    vi.spyOn(LocalEngine.prototype, 'voiceReady').mockReturnValue(true);
+    vi.spyOn(LocalEngine.prototype, 'transcribe').mockImplementation(async (wav) => (heard.push(wav), 'Quel temps fait-il ?'));
+    tg.bot.files.v = VOICE;
+    tg.message(42, undefined, { voice: { file_id: 'v', mime_type: 'audio/ogg', file_size: VOICE.length } });
+    await until(() => tg.texts().includes('Entendu.'), 'answer');
+    expect(tg.texts()).toContain('J’ai entendu : « Quel temps fait-il ? »');
+    // 16 kHz mono, and the 440 Hz of the recording.
+    expect([heard[0].toString('latin1', 0, 4), heard[0].readUInt32LE(24), heard[0].readUInt16LE(22)]).toEqual(['RIFF', 16000, 1]);
+    let turns = 0;
+    for (let i = 46; i < heard[0].length; i += 2) if (heard[0].readInt16LE(i - 2) < 0 && heard[0].readInt16LE(i) >= 0) turns++;
+    expect(Math.abs(turns / ((heard[0].length - 44) / 32000) - 440)).toBeLessThan(15);
+    const { messages } = srv.db.getConversation(a.conversation_id);
+    expect(messages[0]).toMatchObject({ role: 'user', content: 'Quel temps fait-il ?', meta: { channel: 'telegram', voice: true }, attachments: [] });
+    expect(model.seen).toHaveLength(1);
+    // Damaged: said, and nothing is asked to a model.
+    tg.bot.files.v = VOICE.subarray(0, 60);
+    tg.message(42, undefined, { voice: { file_id: 'v', mime_type: 'audio/ogg', file_size: 60 } });
+    await until(() => tg.texts().some((x) => x.includes('message vocal illisible')), 'refused');
+    expect(model.seen).toHaveLength(1);
   });
 
   it('cuts a long answer, and sends what does not fit as a file', async () => {

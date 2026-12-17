@@ -1,8 +1,9 @@
 // Documents and notes of a project, and which of them the models may read.
-import React, { useRef, useState } from 'react';
-import { FileText, NotebookPen, Trash2, Upload } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { FileText, Mic, NotebookPen, Square, Trash2, Upload } from 'lucide-react';
 import type { Project, ProjectDocument } from '../../types';
 import { toBase64 } from '../../lib/attachments';
+import { startRecording, type Recording } from '../../lib/recorder';
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
 import { Sure } from '../dialog';
@@ -13,28 +14,88 @@ import { Failure, row, rowButton } from './shared';
 const ACCEPT = '.pdf,.docx,.txt,.md,.markdown,.csv,.tsv,.json,.yaml,.yml,.xml,.html,.htm,.js,.ts,.tsx,.jsx,.py,.java,.go,.rs,.c,.cpp,.cs,.php,.rb,.sh,.sql,.log';
 const NOTE = 'text/x-openlab-note';
 
-const NoteForm: React.FC<{ projectId: string; note: { id?: string; title: string; content: string }; onClose: () => void }> = ({ projectId, note, onClose }) => {
+interface Note {
+  id?: string;
+  title: string;
+  content: string;
+  /** A recording just made, not saved yet. */
+  wav?: string;
+  audio_id?: string;
+}
+
+const bytesOf = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+
+/** The sound of a voice note. Read from this computer only. */
+const Sound: React.FC<{ note: Note }> = ({ note }) => {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    let made = '';
+    let here = true;
+    const show = (b: Blob) => {
+      if (!here) return;
+      made = URL.createObjectURL(b);
+      setUrl(made);
+    };
+    if (note.wav) show(new Blob([bytesOf(note.wav)], { type: 'audio/wav' }));
+    else if (note.audio_id)
+      api
+        .original(note.audio_id)
+        .then((b) => b && show(new Blob([b], { type: 'audio/wav' })))
+        .catch(() => {});
+    return () => {
+      here = false;
+      URL.revokeObjectURL(made);
+    };
+  }, [note.wav, note.audio_id]);
+  return url ? <audio controls src={url} aria-label={tx('Écouter la note vocale', 'Listen to the voice note')} className="w-full h-10" data-testid="note-sound" /> : null;
+};
+
+const NoteForm: React.FC<{ projectId: string; note: Note; onClose: () => void; onStartChat: (text: string) => void }> = ({ projectId, note, onClose, onStartChat }) => {
   const [title, setTitle] = useState(note.title);
   const [content, setContent] = useState(note.content);
   const [error, setError] = useState('');
+  const save = async () => {
+    let audio_id: string | undefined;
+    if (note.wav) {
+      audio_id = crypto.randomUUID();
+      await api.saveOriginal(audio_id, new Blob([bytesOf(note.wav)]));
+    }
+    await api.saveNote(projectId, { id: note.id, title, content, audio_id });
+  };
+  const then = (next: () => void) => async () => {
+    setError('');
+    try {
+      await save();
+      onClose();
+      next();
+    } catch (err: any) {
+      setError(err.message || String(err));
+    }
+  };
   return (
     <form
       className={`${panel} p-3 space-y-2`}
       data-testid="note-form"
-      onSubmit={async (e) => {
+      onSubmit={(e) => {
         e.preventDefault();
-        try {
-          await api.saveNote(projectId, { id: note.id, title, content });
-          onClose();
-        } catch (err: any) {
-          setError(err.message || String(err));
-        }
+        void then(() => {})();
       }}
     >
       <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tx('Titre', 'Title')} aria-label={tx('Titre de la note', 'Title of the note')} className={field} />
+      {(note.wav || note.audio_id) && <Sound note={note} />}
       <textarea rows={8} value={content} onChange={(e) => setContent(e.target.value)} aria-label={tx('Texte de la note', 'Text of the note')} className={field} />
       <Failure message={error} />
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
+        {(note.wav || note.audio_id) && (
+          <>
+            <button type="button" disabled={!content.trim()} onClick={then(() => window.dispatchEvent(new CustomEvent('openlab:new-task', { detail: { name: title, prompt: content, project_id: projectId } })))} className={btn.ghost}>
+              {tx('En faire une tâche', 'Make it a task')}
+            </button>
+            <button type="button" disabled={!content.trim()} onClick={then(() => onStartChat(tx(`Fais une page HTML claire à partir de cette note :\n\n${content}`, `Make a clear HTML page from this note:\n\n${content}`)))} className={btn.ghost}>
+              {tx('En faire un artéfact', 'Make it an artifact')}
+            </button>
+          </>
+        )}
         <button type="button" onClick={onClose} className={btn.secondary}>
           {tx('Annuler', 'Cancel')}
         </button>
@@ -46,10 +107,43 @@ const NoteForm: React.FC<{ projectId: string; note: { id?: string; title: string
   );
 };
 
-export const Documents: React.FC<{ project: Project; onRefresh: (projects: Project[]) => void }> = ({ project: p, onRefresh }) => {
+/** Speaks, reads what was understood, corrects it, then keeps it. */
+const VoiceNote: React.FC<{ onReady: (n: Note) => void; onError: (m: string) => void }> = ({ onReady, onError }) => {
+  const [phase, setPhase] = useState<'idle' | 'recording' | 'transcribing'>('idle');
+  const rec = useRef<Recording | null>(null);
+  useEffect(() => () => rec.current?.cancel(), []);
+  const toggle = async () => {
+    onError('');
+    try {
+      if (phase === 'idle') {
+        if (!(await api.transcribeReady()).ready) throw new Error(tx('Installez d’abord la dictée : Paramètres › Modèles locaux.', 'Install dictation first: Settings › Local models.'));
+        rec.current = await startRecording();
+        return setPhase('recording');
+      }
+      const wav = await rec.current!.stop();
+      rec.current = null;
+      if (!wav) throw new Error(tx('Je n’ai rien entendu. Vérifiez le micro.', 'I heard nothing. Check the microphone.'));
+      setPhase('transcribing');
+      const { text } = await api.transcribe(wav);
+      onReady({ title: tx(`Note vocale du ${new Date().toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })}`, `Voice note of ${new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}`), content: text, wav });
+      setPhase('idle');
+    } catch (e: any) {
+      setPhase('idle');
+      onError(e?.name === 'NotAllowedError' ? tx('Accès au micro refusé. Autorisez-le dans les réglages du système.', 'Microphone access denied. Allow it in your system settings.') : e?.message || String(e));
+    }
+  };
+  return (
+    <button type="button" onClick={toggle} disabled={phase === 'transcribing'} data-testid="voice-note" aria-pressed={phase === 'recording'} className={phase === 'recording' ? btn.danger : btn.secondary}>
+      {phase === 'recording' ? <Square className="w-4 h-4 fill-current" aria-hidden="true" /> : <Mic className="w-4 h-4" aria-hidden="true" />}
+      {phase === 'recording' ? tx('Micro ouvert : terminer', 'Microphone open: finish') : phase === 'transcribing' ? tx('Transcription ici…', 'Transcribing here…') : tx('Note vocale', 'Voice note')}
+    </button>
+  );
+};
+
+export const Documents: React.FC<{ project: Project; onRefresh: (projects: Project[]) => void; onStartChat: (text: string) => void }> = ({ project: p, onRefresh, onStartChat }) => {
   const fileRef = useRef<HTMLInputElement>(null);
   const [state, setState] = useState<{ busy: boolean; message: string; error: boolean }>({ busy: false, message: '', error: false });
-  const [note, setNote] = useState<{ id?: string; title: string; content: string } | null>(null);
+  const [note, setNote] = useState<Note | null>(null);
   const [open, setOpen] = useState<{ id: string; content: string } | null>(null);
   const [error, setError] = useState('');
   const attempt = async (fn: () => Promise<unknown>) => {
@@ -93,7 +187,7 @@ export const Documents: React.FC<{ project: Project; onRefresh: (projects: Proje
     attempt(async () => {
       if (open?.id === d.id) return setOpen(null);
       const { document } = await api.document(d.id);
-      if (d.mime_type === NOTE) setNote({ id: d.id, title: document.filename, content: document.content });
+      if (d.mime_type === NOTE) setNote({ id: d.id, title: document.filename, content: document.content, audio_id: document.audio_id });
       else setOpen({ id: d.id, content: document.content });
     });
 
@@ -119,9 +213,10 @@ export const Documents: React.FC<{ project: Project; onRefresh: (projects: Proje
         <button onClick={() => setNote({ title: '', content: '' })} className={btn.secondary} data-testid="new-note">
           <NotebookPen className="w-4 h-4" aria-hidden="true" /> {tx('Écrire une note', 'Write a note')}
         </button>
+        <VoiceNote onReady={setNote} onError={setError} />
         <p className="text-xs text-[var(--text-secondary)]">{tx('PDF, Word, texte, tableaux CSV ou code.', 'PDF, Word, text, CSV tables or code.')}</p>
       </div>
-      {note && <NoteForm key={note.id || 'new'} projectId={p.id} note={note} onClose={() => setNote(null)} />}
+      {note && <NoteForm key={note.id || note.title || 'new'} projectId={p.id} note={note} onClose={() => setNote(null)} onStartChat={onStartChat} />}
       <Failure message={error} />
       {(state.busy || state.message) && (
         <p role="status" className={`${panel} p-3 text-[13px] whitespace-pre-line ${state.error ? 'text-[var(--warning)]' : 'text-[var(--text-secondary)]'}`}>
@@ -146,7 +241,7 @@ export const Documents: React.FC<{ project: Project; onRefresh: (projects: Proje
                 <button onClick={() => show(d)} aria-expanded={open?.id === d.id} className={rowButton}>
                   {d.mime_type === NOTE ? <NotebookPen className="w-4 h-4 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" /> : <FileText className="w-4 h-4 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />}
                   <span className="flex-1 min-w-0 text-sm text-[var(--text-primary)] truncate">{d.filename}</span>
-                  <span className="shrink-0 text-xs text-[var(--text-secondary)]">{d.mime_type === NOTE ? 'Note' : `${d.chunks_count} passage${d.chunks_count > 1 ? 's' : ''}`}</span>
+                  <span className="shrink-0 text-xs text-[var(--text-secondary)]">{d.mime_type === NOTE ? (d.audio_id ? tx('Note vocale', 'Voice note') : 'Note') : `${d.chunks_count} passage${d.chunks_count > 1 ? 's' : ''}`}</span>
                 </button>
                 <label className="flex items-center gap-1.5 min-h-6 text-xs text-[var(--text-secondary)] cursor-pointer">
                   <input type="checkbox" checked={d.in_context} onChange={(e) => attempt(() => api.shareDocument(d.id, e.target.checked))} aria-label={tx(`Donner « ${d.filename} » aux modèles`, `Give “${d.filename}” to the models`)} className="accent-[var(--accent)]" />

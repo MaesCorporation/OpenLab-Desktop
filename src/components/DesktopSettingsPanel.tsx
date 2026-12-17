@@ -7,6 +7,7 @@ interface DesktopSettings {
   launchAtLogin: boolean;
   startHidden: boolean;
   autoUpdate: boolean;
+  talkShortcut: boolean;
 }
 interface UpdateState {
   status: 'idle' | 'disabled' | 'unavailable' | 'checking' | 'downloading' | 'up-to-date' | 'ready' | 'error';
@@ -37,6 +38,7 @@ export const DesktopSettingsPanel: React.FC = () => {
   const [s, setS] = useState<DesktopSettings | null>(null);
   const [update, setUpdate] = useState<UpdateState | null>(null);
   const [version, setVersion] = useState('');
+  const [talkTaken, setTalkTaken] = useState(false);
 
   useEffect(() => {
     if (!bridge?.getDesktopSettings) return;
@@ -55,7 +57,11 @@ export const DesktopSettingsPanel: React.FC = () => {
   }
   if (!s) return null;
 
-  const set = async (patch: Partial<DesktopSettings>) => setS(await bridge.setDesktopSettings(patch));
+  const set = async (patch: Partial<DesktopSettings>) => {
+    const next = await bridge.setDesktopSettings(patch);
+    if (patch.talkShortcut !== undefined) setTalkTaken(patch.talkShortcut && !next.talkShortcut);
+    setS(next);
+  };
   const row = (key: keyof DesktopSettings, label: string, help: string, disabled = false) => (
     <label className={`flex items-start gap-3 ${disabled ? 'opacity-50' : 'cursor-pointer'}`}>
       <input type="checkbox" checked={s[key]} disabled={disabled} onChange={(e) => set({ [key]: e.target.checked })} className="mt-0.5 accent-[var(--accent)]" />
@@ -84,6 +90,13 @@ export const DesktopSettingsPanel: React.FC = () => {
           'Windows et macOS : élément de connexion du système. Linux : fichier ~/.config/autostart.',
           'Windows and macOS: system login item. Linux: ~/.config/autostart file.'
         )
+      )}
+      {row(
+        'talkShortcut',
+        tx(`Parler de n’importe où avec ${bridge.platform === 'darwin' ? 'Cmd' : 'Ctrl'} + Alt + Espace`, `Speak from anywhere with ${bridge.platform === 'darwin' ? 'Cmd' : 'Ctrl'} + Alt + Space`),
+        talkTaken
+          ? tx('Ce raccourci est déjà pris par un autre programme.', 'Another program already uses this shortcut.')
+          : tx('Ouvre OpenLab et lance la dictée, ou la question suivante d’une conversation vocale. Désactivé au départ.', 'Opens OpenLab and starts dictation, or the next question of a voice conversation. Off at first.')
       )}
       {row(
         'startHidden',

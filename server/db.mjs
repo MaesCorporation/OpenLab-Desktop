@@ -1191,7 +1191,7 @@ export class LocalDB {
   // --- Projects ---
   /** Those that moved last come first. */
   listProjects() {
-    const documents = this.db.prepare('SELECT id, project_id, filename, file_path, mime_type, chunks_count, in_context, created_at, updated_at FROM project_documents WHERE project_id = ? ORDER BY created_at');
+    const documents = this.db.prepare('SELECT id, project_id, filename, file_path, mime_type, chunks_count, in_context, audio_id, created_at, updated_at FROM project_documents WHERE project_id = ? ORDER BY created_at');
     const activity = this.db.prepare(
       `SELECT MAX(at) AS at FROM (SELECT MAX(updated_at) AS at FROM conversations WHERE project_id = @id UNION ALL SELECT MAX(updated_at) FROM artifacts WHERE project_id = @id
          UNION ALL SELECT MAX(at) FROM project_log WHERE project_id = @id)`

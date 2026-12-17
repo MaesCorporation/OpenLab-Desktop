@@ -8,6 +8,7 @@ const {
   shell,
   session,
   powerMonitor,
+  globalShortcut,
   Notification,
 } = require('electron');
 const path = require('path');
@@ -407,6 +408,7 @@ if (!gotLock) {
     } catch (err) {
       console.error('[OpenLab] Zone de notification indisponible :', err.message);
     }
+    setTalkShortcut(desktop.readDesktopSettings().talkShortcut);
     desktop.setupAutoUpdates({
       enabled: desktop.readDesktopSettings().autoUpdate,
       notify: (state) => mainWindow?.webContents.send('desktop:update-status', state),
@@ -416,6 +418,17 @@ if (!gotLock) {
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0 && backendPort) createWindow();
     });
+  });
+}
+
+/** Off unless the user turned it on: a shortcut of the whole system can belong to another program. */
+const TALK = 'CommandOrControl+Alt+Space';
+function setTalkShortcut(on) {
+  globalShortcut.unregister(TALK);
+  if (!on) return true;
+  return globalShortcut.register(TALK, () => {
+    openWindow();
+    mainWindow?.webContents.send('desktop:talk');
   });
 }
 
@@ -468,6 +481,11 @@ ipcMain.handle('desktop:set-settings', (event, patch) => {
   desktop.writeDesktopSettings(next);
   if (next.launchAtLogin !== prev.launchAtLogin || next.startHidden !== prev.startHidden) {
     desktop.applyLaunchAtLogin(next.launchAtLogin, { appName: APP.name, startHidden: next.startHidden });
+  }
+  if (next.talkShortcut !== prev.talkShortcut && !setTalkShortcut(next.talkShortcut)) {
+    // Another program holds it: the setting says what is true.
+    next.talkShortcut = false;
+    desktop.writeDesktopSettings(next);
   }
   if (next.autoUpdate && !prev.autoUpdate) {
     desktop.setupAutoUpdates({ enabled: true, notify: (state) => mainWindow?.webContents.send('desktop:update-status', state) });
