@@ -20,6 +20,8 @@ export function useDialog(open: boolean, onClose: () => void) {
     if (!el.contains(before)) (el.querySelector<HTMLElement>('[data-autofocus]') || inside()[0] || el).focus();
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
+      // Something open inside (a list, a question) closes first, by itself.
+      if (e.key === 'Escape' && (e.target as HTMLElement).closest('[data-owns-escape]')) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         close.current();
@@ -78,6 +80,7 @@ export const Sure: React.FC<{
   return (
     <div
       role="alertdialog"
+      data-owns-escape
       aria-label={ariaLabel || label}
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return;

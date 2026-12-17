@@ -61,7 +61,11 @@ export interface ProviderStatus {
   id: string;
   name: string;
   kind: 'local' | 'cloud';
-  status: 'online' | 'offline' | 'no-key' | 'bad-key' | 'locked' | 'error';
+  /** `disabled`: a local server that is not turned on in OpenLab. `detected`: it answers all the same. */
+  status: 'online' | 'offline' | 'disabled' | 'no-key' | 'bad-key' | 'locked' | 'error';
+  detected?: boolean;
+  /** Models it offered the last time it answered. */
+  known?: string[];
   error: string;
   count: number;
   hasKey: boolean;
@@ -126,6 +130,8 @@ export interface UsageStats {
 
 export interface UsageDisplay {
   currency: 'USD' | 'EUR';
+  /** The user picked it. Otherwise it follows the language. */
+  currencyChosen?: boolean;
   /** User-entered rate (no network call). */
   eurPerUsd: number;
   showWidget: boolean;
@@ -507,6 +513,8 @@ export interface Agent {
   version: string;
   model: string;
   fallback_model: string;
+  /** What it answers with: its model, else the default one. '' when none fits. */
+  effective_model?: string;
   locality: 'any' | 'local' | 'cloud';
   project_ids: string[];
   /** null: no limit of its own. */
@@ -516,7 +524,7 @@ export interface Agent {
   execution_mode: 'Auto' | 'Demander' | 'Plan';
   shared_memory: boolean;
   daily_cap_usd: number;
-  proactivity: { enabled: boolean; level: 'discreet' | 'balanced' | 'eager'; mode: 'observe' | 'act'; intervalMinutes: number; from: string; to: string };
+  proactivity: { enabled: boolean; level: 'discreet' | 'balanced' | 'eager'; mode: 'observe' | 'act'; intervalMinutes: number; from: string; to: string; quiet: { enabled: boolean; from: string; to: string } };
   conversation_id: string;
   template: string;
   status: 'active' | 'paused' | 'archived';

@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { LocalDB } from '../../server/db.mjs';
 import { MemoryStore } from '../../server/proactive/memory.mjs';
-import { dayOf, Workspace } from '../../server/workspace/workspace.mjs';
-import { goalEntry, parseEntries } from '../../server/workspace/markdown.mjs';
+import { dayOf, readable, Workspace } from '../../server/workspace/workspace.mjs';
+import { goalEntry, parseEntries, visible } from '../../server/workspace/markdown.mjs';
 import { listBackups } from '../../server/storage/backups.mjs';
 import { tempDir } from '../security/helpers.mjs';
 import { fakeModel, pairDevice, startWithModel, systemOf, until } from './helpers.mjs';
@@ -238,6 +238,18 @@ describe('editor', () => {
     }
     expect(() => ws.open('lien/secret.md')).toThrow();
     expect(ws.status().files.some((f) => f.path.startsWith('lien'))).toBe(false);
+  });
+});
+
+describe('reading', () => {
+  it('comments are taken out whole, and a long row of # does not block anything', () => {
+    expect(visible('a<!-- x -->b')).toBe('ab');
+    expect(visible('a<!<!-- x -->-- y -->b')).toBe('ab');
+    expect(visible('a<!-- jamais fermé')).toBe('a<!-- jamais fermé');
+    const t = Date.now();
+    expect(readable(`${'#'.repeat(50_000)}!\nsuite`)).toContain('suite');
+    expect(readable('# Titre\n\n## Autre\n')).toBe('');
+    expect(Date.now() - t).toBeLessThan(1000);
   });
 });
 

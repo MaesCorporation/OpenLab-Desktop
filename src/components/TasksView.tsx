@@ -5,6 +5,7 @@ import { api } from '../services/api';
 import { fmtDate, RunCard } from './proactive/RunCard';
 
 import { tx } from '../i18n';
+import { MoneyField } from './MoneyField';
 import { Sure } from './dialog';
 import { btn, EmptyState, field, panel } from './ui';
 
@@ -245,15 +246,10 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
                 </select>
               </label>
               <label className="space-y-1 text-xs text-[var(--text-secondary)]">
-                {tx('Coût maximal par exécution (USD, 0 : aucun)', 'Cost limit per run (USD, 0: none)')}
-                <input
-                  type="number"
-                  min="0"
-                  step="0.05"
-                  value={editing.max_cost_usd || 0}
-                  onChange={(e) => setEditing({ ...editing, max_cost_usd: Number(e.target.value) })}
-                  className={field}
-                />
+                {tx('Coût maximal par exécution (vide : aucun)', 'Cost limit per run (empty: none)')}
+                <span className="block">
+                  <MoneyField usd={editing.max_cost_usd || 0} onChange={(max_cost_usd) => setEditing({ ...editing, max_cost_usd })} />
+                </span>
               </label>
               <label className="space-y-1 text-xs text-[var(--text-secondary)]">
                 {tx('Me prévenir', 'Notify me')}

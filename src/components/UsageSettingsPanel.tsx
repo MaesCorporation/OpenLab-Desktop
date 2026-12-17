@@ -1,3 +1,4 @@
+import { MoneyField } from './MoneyField';
 import React, { useEffect, useMemo, useState } from 'react';
 import type { AppSettings, UsageStats } from '../types';
 import { api } from '../services/api';
@@ -126,16 +127,8 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
         <h3 className="text-sm font-medium text-[var(--text-primary)]">{tx('Budget mensuel', 'Monthly budget')}</h3>
         <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]">
           <label className="flex items-center gap-2">
-            {tx('Plafond (USD)', 'Cap (USD)')}
-            <input
-              type="number"
-              min={0}
-              step="0.5"
-              defaultValue={budget.monthlyCapUsd || ''}
-              onBlur={(e) => onUpdateSetting('budget', { ...budget, monthlyCapUsd: Number(e.target.value) || 0 })}
-              className={`${field} w-24`}
-              aria-label={tx('Plafond mensuel en dollars', 'Monthly cap in dollars')}
-            />
+            {tx('Plafond', 'Cap')}
+            <MoneyField key={display.currency} usd={budget.monthlyCapUsd || 0} onChange={(monthlyCapUsd) => onUpdateSetting('budget', { ...budget, monthlyCapUsd })} ariaLabel={tx('Plafond mensuel', 'Monthly cap')} onlyOnBlur />
           </label>
           <label className="flex items-center gap-2 cursor-pointer">
             <input
@@ -162,7 +155,7 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
             {tx('Devise', 'Currency')}
             <select
               value={display.currency}
-              onChange={(e) => onUpdateSetting('usageDisplay', { ...display, currency: e.target.value as 'USD' | 'EUR' })}
+              onChange={(e) => onUpdateSetting('usageDisplay', { ...display, currency: e.target.value as 'USD' | 'EUR', currencyChosen: true })}
               className={field}
             >
               <option value="USD">Dollar (USD)</option>
@@ -181,7 +174,7 @@ export const UsageSettingsPanel: React.FC<Props> = ({ settings, onUpdateSetting 
                 className={`${field} w-20`}
                 aria-label={tx('Taux de change euro pour un dollar', 'Euro exchange rate for one dollar')}
               />
-              {tx('€ (taux saisi par vous)', '€ (rate you entered)')}
+              {tx('€ (taux fixe, à mettre à jour vous-même)', '€ (fixed rate, for you to update)')}
             </label>
           )}
           <label className="flex items-center gap-2 cursor-pointer">

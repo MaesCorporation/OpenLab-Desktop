@@ -308,7 +308,8 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
       evaluate("document.readyState === 'complete' && !!document.querySelector('textarea') && document.documentElement.dataset.theme === 'light'")
     );
     expect(await evaluate('document.documentElement.dataset.accent')).toBe('blue');
-    expect(await bg()).toMatch(/oklch\(1 0 0\)|rgb\(255, 255, 255\)/);
+    // The colour glides from one theme to the other: read it once it is there.
+    await waitFor(async () => /okl(ch|ab)\(1 0 0\)|rgb\(255, 255, 255\)/.test(await bg()));
     // Interface language: English strings in the chrome.
     expect(await evaluate("document.querySelector('textarea').placeholder")).toBe('How can I help you today?');
     expect(await evaluate('document.documentElement.lang')).toBe('en');

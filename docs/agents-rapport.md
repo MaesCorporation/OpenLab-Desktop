@@ -9,6 +9,8 @@
 - **Activité** : accords, souvenirs proposés, travaux, historique, autorisations, santé.
 - **Messageries** : Telegram, Discord, Slack, WhatsApp officiel. Toutes désactivées au départ.
 - **Initiative** : trois niveaux, raison affichée, plafonds par jour, « Moins souvent ».
+- **Création sur une page** : nom, mission, modèle, initiative. Le reste est dans « Personnaliser ». Outils et skills limités à ce que demande la mission.
+- **Modèles locaux d'abord**, avec l'état de chaque serveur. « Sur cet ordinateur seulement » vaut aussi pour le modèle de secours.
 - **Écrans refaits** : projets, tâches, artéfacts, design, plug-ins, paramètres, premier lancement, téléphone relié.
 - **Mise à jour guidée**, aide dans l'application, revue de sécurité (`SECURITY_MODEL.md`, 5.9).
 
@@ -17,13 +19,14 @@
 - 492 tests automatiques, et 54 tests dans l'application Windows construite, sans fenêtre (`OPENLAB_HEADLESS=1`).
 - Les 15 scénarios du plan : `tests/proactive/acceptance.test.mjs` (2 à 13 et 15), `tests/e2e/agents.test.mjs` (1), `tests/e2e/quality.test.mjs` (14).
 - Tous les écrans en clair et en sombre à 640 (zoom 200 %), 900, 1280 et 1600 px : noms, contrastes, taille des cibles, débordements.
+- Création d'un agent, discussion et tâche avec de vrais modèles locaux, depuis l'application construite : Ollama (`qwen3.5:4b`) et llama.cpp (`llama-server`, LFM3-VL 2B). Rien n'est parti en ligne, coût nul.
 - Mise à jour d'une copie d'une vraie base 1.0.1 : aucune ligne perdue, base intacte.
 - Vitesse sur le PC de développement : démarrage 1,7 s, changement d'écran 23 ms au plus, palette 16 ms au plus, recherche 37 ms au plus, avec peu de données.
 
 ## Testé avec de faux services seulement
 
 - Telegram, Discord, Slack, WhatsApp. Aucun vrai compte n'a servi.
-- Les modèles : un faux modèle répond dans les tests. La qualité du tri et des initiatives avec de vrais modèles n'est pas mesurée.
+- La qualité du tri et des initiatives avec de vrais modèles n'est pas mesurée : les tests automatiques utilisent un faux modèle.
 
 ## À faire à la main
 

@@ -52,17 +52,18 @@ export function createAgentRoutes({ db, queue, approvals, memory, events, agents
 
   /** Everything is checked first: an agent is created with what goes with it, or not at all. */
   const create = (b) => {
-    const { goal, task, source, ...fields } = b;
+    const { goal, task, source, sources = source ? [source] : [], ...fields } = b;
+    if (!Array.isArray(sources) || sources.length > 10) throw httpError(400, tr('Dix sources au plus.', 'Ten sources at most.'));
     if (task) {
       if (!String(task.prompt || '').trim()) throw httpError(400, tr('Consigne de la tâche requise.', 'Instruction of the task required.'));
       const check = previewSchedule(task.cron_expr || '', task.timezone, 1);
       if (!check.ok) throw httpError(400, check.error);
     }
-    if (source) events.check(source);
+    for (const s of sources) events.check(s);
     const a = agents.save({ ...fields, id: undefined });
     if (goal?.title?.trim()) memory.saveGoal({ title: goal.title, description: goal.description, agent_id: a.id });
     if (task) scheduler.saveTask({ name: task.name || a.name, prompt: task.prompt, cron_expr: task.cron_expr, timezone: task.timezone, notify_policy: task.notify_policy, agent_id: a.id });
-    if (source) events.saveSource({ ...source, id: undefined, agent_id: a.id });
+    for (const s of sources) events.saveSource({ ...s, id: undefined, agent_id: a.id });
     return detail(a.id);
   };
 

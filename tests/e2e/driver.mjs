@@ -28,6 +28,9 @@ export async function until(fn, what, ms = 30_000) {
   }
 }
 
+/** On macOS, the second start of an app that is not signed waits for someone to answer the system keychain. */
+export const MOCK_KEYCHAIN = process.platform === 'darwin' ? ['--use-mock-keychain'] : [];
+
 export class Driver {
   constructor({ shots = process.env.OPENLAB_E2E_SHOTS } = {}) {
     this.profile = fs.mkdtempSync(path.join(os.tmpdir(), 'openlab-e2e-drv-'));
@@ -39,7 +42,7 @@ export class Driver {
     const holder = await listenOnFreePort(() => http.createServer());
     const { port } = holder.address();
     await new Promise((r) => holder.close(r));
-    this.proc = spawn(binary, [`--remote-debugging-port=${port}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'], {
+    this.proc = spawn(binary, [`--remote-debugging-port=${port}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', ...MOCK_KEYCHAIN], {
       env: { ...process.env, [`${APP.envPrefix}USER_DATA_DIR`]: this.profile },
       stdio: 'ignore',
     });

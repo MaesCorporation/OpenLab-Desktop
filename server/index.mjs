@@ -19,6 +19,7 @@ import { spawn } from 'node:child_process';
 import { WebSocketServer } from 'ws';
 
 import { LocalDB } from './db.mjs';
+import { money } from './ai/money.mjs';
 import { discoverModels, detectLocalProviders } from './ai/catalog.mjs';
 import { PricingService } from './ai/pricing.mjs';
 import { AIRouter } from './ai/router.mjs';
@@ -520,7 +521,7 @@ export async function startServer({
         kind: 'budget',
         priority: level >= 100 ? 'high' : 'normal',
         title: level >= 100 ? tr('Budget mensuel atteint', 'Monthly budget reached') : tr('80 % du budget mensuel consommé', '80% of the monthly budget used'),
-        body: `${spent.toFixed(2)} $ / ${cap.toFixed(2)} $`,
+        body: `${money(db, spent)} / ${money(db, cap)}`,
         dedupeKey: `budget:${monthKey}:${level}`,
       });
     }
@@ -996,8 +997,16 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         }
 
         if (pathname === '/api/models' && req.method === 'GET') {
-          const { models, providers: providerStatus } = await discoverModels(db.listProviders(), pricing, { localOnly: isLocalOnly(db) });
-          return sendJson(res, 200, { models: [...localEngine.models(), ...models], providers: providerStatus });
+          const seen = { get: () => db.getSetting('localModelsSeen', {}), set: (v) => db.setSetting('localModelsSeen', v) };
+          const { models, providers: providerStatus } = await discoverModels(db.listProviders(), pricing, { localOnly: isLocalOnly(db), seen });
+          const builtIn = localEngine.models();
+          const engine = localEngine.provider();
+          return sendJson(res, 200, {
+            models: [...builtIn, ...models],
+            providers: [{ id: engine.id, name: engine.name, kind: 'local', status: 'online', error: '', count: builtIn.length, hasKey: false }, ...providerStatus],
+            // What "the default one" really is, for the forms that offer it.
+            defaults: Object.fromEntries(['any', 'local', 'cloud'].map((locality) => [locality, agents.defaultFor({ locality })])),
+          });
         }
 
         // --- Dictation: the recording is transcribed on this computer and never stored ---
@@ -1173,7 +1182,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
           const agent = conv.agent_id ? agents.raw(conv.agent_id) : null;
           if (agent?.status === 'archived') throw httpError(409, tr('Cet agent est archivé. Restaurez-le pour lui parler.', 'This agent is archived. Restore it to talk to it.'));
-          const chosenModel = model || agent?.model || conv.model || db.getSetting('assistant', {})?.defaultModel;
+          const chosenModel = model || agent?.model || (agent && agents.defaultFor(agent)) || conv.model || db.getSetting('assistant', {})?.defaultModel;
           agents.assertModel(agent, chosenModel);
 
           const userMsg = { id: crypto.randomUUID(), conversation_id: conv.id, role: 'user', content, attachments };

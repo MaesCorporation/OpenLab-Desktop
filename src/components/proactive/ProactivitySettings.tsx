@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { AIModel, AppSettings, ProactivitySettings as Settings } from '../../types';
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
+import { MoneyField } from '../MoneyField';
 
 const card = 'p-4 rounded-[var(--radius-panel)] border border-[var(--border-subtle)] space-y-3';
 const input = 'px-2.5 py-1.5 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]';
@@ -113,8 +114,8 @@ export const ProactivitySettings: React.FC<{ settings: AppSettings; models: AIMo
                 <option value="act">{tx('Il les lance, et demande avant d’agir', 'Starts them, and asks before acting')}</option>
               </select>
             </Field>
-            <Field label={tx('Coût maximal par jour (USD)', 'Cost limit per day (USD)')}>
-              <input type="number" min="0" step="0.05" value={hb.maxCostPerDayUsd} onChange={(e) => setHeartbeat({ maxCostPerDayUsd: Math.max(0, Number(e.target.value) || 0) })} className={`${input} w-20`} />
+            <Field label={tx('Coût maximal par jour', 'Cost limit per day')}>
+              <MoneyField usd={hb.maxCostPerDayUsd} onChange={(maxCostPerDayUsd) => setHeartbeat({ maxCostPerDayUsd })} onlyOnBlur />
             </Field>
           </>
         )}
@@ -169,8 +170,8 @@ export const ProactivitySettings: React.FC<{ settings: AppSettings; models: AIMo
           label={tx('Utiliser un autre modèle si le premier ne répond pas', 'Use another model when the first does not answer')}
           help={tx('Ce qui doit rester sur l’ordinateur n’est jamais envoyé en ligne pour autant.', 'What must stay on the computer is never sent online because of this.')}
         />
-        <Field label={tx('Dépense maximale de l’agent par jour (USD, 0 : aucune limite)', 'Most the agent may spend per day (USD, 0: no limit)')}>
-          <input type="number" min="0" step="0.1" value={p.dailyCapUsd} onChange={(e) => set({ dailyCapUsd: Math.max(0, Number(e.target.value) || 0) })} className={`${input} w-20`} />
+        <Field label={tx('Dépense maximale de tous les agents par jour (vide : aucune limite)', 'Most all the agents may spend per day (empty: no limit)')}>
+          <MoneyField usd={p.dailyCapUsd} onChange={(dailyCapUsd) => set({ dailyCapUsd })} onlyOnBlur />
         </Field>
         <Toggle
           checked={p.delegation.enabled}

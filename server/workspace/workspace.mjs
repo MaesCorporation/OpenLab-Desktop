@@ -48,7 +48,7 @@ export const readable = (text, secrets = []) => {
   const body = visible(text)
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-  return /^(#[^\n]*\s*)*$/.test(body) ? '' : redactText(body, secrets);
+  return body.split('\n').every((l) => !l.trim() || l.startsWith('#')) ? '' : redactText(body, secrets);
 };
 
 export class Workspace {
@@ -209,19 +209,23 @@ export class Workspace {
 
   /** @returns {string|null} null: the file does not exist */
   readText(rel) {
-    let p;
+    let fd;
     try {
-      p = this._path(rel);
-      const st = fs.statSync(p);
+      const p = this._path(rel);
+      // Opened once: what is measured is what is read, even if someone puts another file there meanwhile.
+      fd = fs.openSync(p, 'r');
+      const st = fs.fstatSync(fd);
       if (!st.isFile()) return null;
       if (st.size > MAX_BYTES) {
         this.problems.set(rel, tr('Fichier trop grand (256 Ko au maximum) : il n’est pas lu.', 'File too large (256 KB at most): it is not read.'));
         return null;
       }
-      return fs.readFileSync(p, 'utf-8').replace(/^﻿/, '');
+      return fs.readFileSync(fd, 'utf-8').replace(/^\uFEFF/, '');
     } catch (err) {
       if (err.status) throw err;
       return null;
+    } finally {
+      if (fd !== undefined) fs.closeSync(fd);
     }
   }
 
@@ -737,7 +741,7 @@ export class Workspace {
           .map((e) =>
             theirs.lines
               .slice(e.from, e.to)
-              .map((l) => l.replace(/\s*<!--[\s\S]*?-->/g, ''))
+              .map((l) => (l.includes('<!--') ? visible(l).trimEnd() : l))
               .map((l, i) => (i || /^([-*+]|\d{1,3}[.)])\s/.test(l) ? l : `- ${l.trim()}`))
               .join('\n')
           );

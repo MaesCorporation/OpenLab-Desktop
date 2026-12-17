@@ -281,7 +281,7 @@ export const api = {
         body: JSON.stringify({ prompt, model }),
       }
     ),
-  getModels: () => request<{ models: any[]; providers: any[] }>('/api/models'),
+  getModels: () => request<{ models: any[]; providers: any[]; defaults?: { any: string; local: string; cloud: string } }>('/api/models'),
   importConversations: (conversations: object[]) =>
     request<{ imported: number; skipped: number }>('/api/import', { method: 'POST', body: JSON.stringify({ conversations }) }),
   attachmentText: (body: { filename: string; mimeType: string; dataBase64: string }) =>

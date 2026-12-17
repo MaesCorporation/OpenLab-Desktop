@@ -13,6 +13,7 @@ import { Permissions } from '../proactive/Permissions';
 import { fmtDate, RunCard } from '../proactive/RunCard';
 import { WatchPanel } from '../proactive/WatchPanel';
 import { TasksView } from '../TasksView';
+import { missingModel, modelLabel } from '../../lib/models';
 import { BrainFields, ContextFields, ControlFields, MissionFields, ProactivityFields, type AgentDraft } from './AgentFields';
 import { AgentAvatar, agentState } from './shared';
 
@@ -71,6 +72,7 @@ interface Props {
 export const AgentDetail: React.FC<Props> = ({ id, agents, models, projects, skills, version, initialTab = 'overview', beside = false, onOpenConversation, onOpenChannels, onSelect }) => {
   const onComputer = getCredentials().kind === 'app';
   const display = useAppStore((s) => s.usageDisplay);
+  const providers = useAppStore((s) => s.providerStatus);
   const [d, setD] = useState<Detail | null>(null);
   const [ws, setWs] = useState<WorkspaceStatus | null>(null);
   const [tab, setTab] = useState<AgentTab>(initialTab);
@@ -131,7 +133,9 @@ export const AgentDetail: React.FC<Props> = ({ id, agents, models, projects, ski
     { id: 'history', label: tx('Historique', 'History') },
     ...(onComputer ? [{ id: 'settings' as const, label: tx('Réglages', 'Settings') }] : []),
   ];
-  const model = models.find((m) => m.fullId === a.model);
+  const used = a.effective_model || a.model;
+  const model = models.find((m) => m.fullId === used);
+  const gone = used && !model ? missingModel(used, providers) : null;
   const files = ws?.enabled && !ws.missing;
   const fact = (label: string, value: React.ReactNode) => (
     <div className="flex gap-3 py-1.5 border-b border-[var(--border-subtle)] last:border-0">
@@ -222,7 +226,7 @@ export const AgentDetail: React.FC<Props> = ({ id, agents, models, projects, ski
           {a.mission ? <p className="text-sm text-[var(--text-primary)] whitespace-pre-wrap">{a.mission}</p> : <p className="text-sm text-[var(--text-secondary)]">{tx('Pas encore de mission. Écrivez-la dans Réglages.', 'No mission yet. Write it in Settings.')}</p>}
           <Proposals proposed={d.proposed} act={act} agents={[]} onOpenConversation={onOpenConversation} />
           <dl className="text-[13px]">
-            {fact(tx('Modèle', 'Model'), `${model?.name || a.model || tx('celui par défaut', 'the default one')} · ${{ local: tx('sur cet ordinateur seulement', 'on this computer only'), cloud: tx('en ligne seulement', 'online only'), any: model ? (model.isLocal ? 'local' : tx('en ligne', 'online')) : tx('au mieux', 'wherever suits') }[a.locality]}`)}
+            {fact(tx('Modèle', 'Model'), [a.model ? '' : tx('par défaut :', 'default:'), model ? modelLabel(model) : gone ? `${gone.name} · ${gone.provider} · ${gone.why}` : tx('aucun modèle', 'no model'), a.locality === 'local' ? tx('(sur cet ordinateur seulement)', '(on this computer only)') : a.locality === 'cloud' ? tx('(en ligne seulement)', '(online only)') : ''].filter(Boolean).join(' '))}
             {a.project_ids.length > 0 && fact(tx('Projets', 'Projects'), a.project_ids.map((p) => projects.find((x) => x.id === p)?.name).filter(Boolean).join(', '))}
             {fact(
               tx('Initiative', 'Initiative'),

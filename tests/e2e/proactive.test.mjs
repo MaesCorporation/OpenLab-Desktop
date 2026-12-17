@@ -1,6 +1,7 @@
 // The proactive agent in the PACKAGED app: consent given with the mouse, engine killed during a
 // run, quit and started again. Same variables as packaged.test.mjs; OPENLAB_E2E_SHOTS=<folder>
 // also saves a picture of each screen.
+import { MOCK_KEYCHAIN } from './driver.mjs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -89,7 +90,7 @@ function childrenOf(pid) {
     const holder = await listenOnFreePort(() => http.createServer());
     const { port } = holder.address();
     await new Promise((r) => holder.close(r));
-    proc = spawn(binary, [`--remote-debugging-port=${port}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'], {
+    proc = spawn(binary, [`--remote-debugging-port=${port}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', ...MOCK_KEYCHAIN], {
       env: { ...process.env, [`${APP.envPrefix}USER_DATA_DIR`]: profile },
       stdio: 'ignore',
     });

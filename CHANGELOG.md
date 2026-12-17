@@ -20,8 +20,10 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
   - Goals, follow-ups and memory: nothing is kept without your consent, everything can be corrected or deleted.
   - Optional periodic check, watched feeds, pages, folders and GitHub repositories, model routing, helpers.
 - One switch pauses everything, also in the tray menu.
-- Agents: each has a mission, a model, its own memory, tools, folders, budget and tasks. They are created from the
-  sidebar in five steps at most, and talked to in Recents like any chat.
+- Agents: each has a mission, a model, its own memory, tools, folders, budget and tasks. They are created on one page
+  (name, mission, model, initiative; the rest under "Personalise") and talked to in Recents like any chat.
+- Model picker: local servers first (Ollama, llama.cpp, LM Studio, vLLM, custom endpoint), with a search and a refresh.
+  A server that does not answer is shown as not detected, with the models it last offered.
 - Memory in Markdown files (`USER.md`, `MEMORY.md`, `GOALS.md`, daily notes) that can be edited by hand. A change made in
   two places is merged line by line, or shown as a conflict. Nothing is overwritten.
 - Talk to the agents from Telegram: choose an agent, pause it, start a task, answer a request, receive files. Groups
@@ -42,6 +44,9 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - The engine restarts by itself when it stops unexpectedly.
 - "Goals and memory" is now Memory, "Scheduled tasks" is Tasks, and watched sources moved there from Activity.
 - Telegram is set up in Settings › Messaging.
+- Amounts and limits are in euros in French, in dollars in English, unless a currency was chosen. The rate is fixed and
+  can be changed in Settings › Usage.
+- A chosen model whose server is stopped stays chosen. OpenLab no longer takes the first online model in its place.
 - Deleting a project, a document, a task, a server, a skill, a key or a device says what is lost before doing it.
 
 ### Removed
@@ -52,6 +57,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Ollama gets enough room for joined files instead of silently cutting them.
 - Editing a scheduled task deleted its history.
 - Numbers and bullets were missing from lists in answers.
+- Escape in a list or a question inside a window closed the whole window.
 - A local model could hang for ten minutes while loading when the system picked a port that is blocked.
 - Removing the local account made the web search key unreadable.
 

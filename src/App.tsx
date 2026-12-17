@@ -59,7 +59,7 @@ import { PluginHost, handlePluginCall, reloadPlugins } from './plugins/host';
 import { playSound } from './sounds';
 import { comboFromEvent, getShortcuts, setShortcutOverrides, setShortcutSaver } from './shortcuts';
 import { UsageWidget } from './components/UsageWidget';
-import { appStore, DEFAULT_USAGE_DISPLAY } from './store/appStore';
+import { appStore, DEFAULT_USAGE_DISPLAY, usageDisplayOf } from './store/appStore';
 
 const EMPTY_REMOTE: RemoteInfo = { enabled: false, ips: [], port: 0, listening: [], tunnelUrl: '', keyStorage: 'os' };
 
@@ -226,7 +226,7 @@ export function App() {
       setTasks(data.tasks || []);
       setDevices(data.devices || []);
       setUsage(data.usage);
-      appStore.set({ usage: data.usage, usageDisplay: { ...DEFAULT_USAGE_DISPLAY, ...(data.settings?.usageDisplay || {}) } });
+      appStore.set({ usage: data.usage, usageDisplay: usageDisplayOf(data.settings?.usageDisplay, data.settings?.appearance?.language || 'fr') });
       setRemoteInfo(data.remoteInfo || EMPTY_REMOTE);
       setApprovals(data.pendingApprovals || []);
       setAttention(data.inboxAttention || 0);
@@ -258,15 +258,18 @@ export function App() {
   }, []);
 
   const loadModels = useCallback(async () => {
+    appStore.set({ modelsLoading: true });
     try {
       const res = await api.getModels();
       setModels(res.models || []);
-      appStore.set({ models: res.models || [], providerStatus: res.providers || [] });
-      if (res.models?.length > 0) {
-        setSelectedModel((prev) => (res.models.some((m: AIModel) => m.fullId === prev) ? prev : res.models[0].fullId));
-      }
+      appStore.set({ models: res.models || [], providerStatus: res.providers || [], ...(res.defaults ? { modelDefaults: res.defaults } : {}) });
+      // A model that is not there now stays chosen: its server may only be stopped, and another one,
+      // online, is never taken in its place. Without any choice: the first one of this computer.
+      setSelectedModel((prev) => prev || res.models?.find((m: AIModel) => m.isLocal)?.fullId || '');
     } catch {
       // ignore
+    } finally {
+      appStore.set({ modelsLoading: false });
     }
   }, []);
 
@@ -275,6 +278,12 @@ export function App() {
     loadBootstrap();
     loadModels();
   }, [loadBootstrap, loadModels, needsPairing, authVersion, gate]);
+
+  // "Refresh" in the model picker.
+  useEffect(() => {
+    window.addEventListener('openlab:refresh-models', loadModels);
+    return () => window.removeEventListener('openlab:refresh-models', loadModels);
+  }, [loadModels]);
 
   // "Download a model" in the model picker.
   useEffect(() => {
@@ -478,7 +487,7 @@ export function App() {
       if (res.conversation.project_id !== undefined) setSelectedProjectId(res.conversation.project_id);
       const own = res.conversation.agent_id && agentsRef.current.find((a) => a.id === res.conversation.agent_id);
       if (own) {
-        setSelectedModel(own.model || settingsRef.current?.assistant?.defaultModel || selectedModel);
+        setSelectedModel(own.effective_model || own.model || settingsRef.current?.assistant?.defaultModel || selectedModel);
         setExecutionMode(own.execution_mode);
       }
     }
@@ -625,9 +634,8 @@ export function App() {
           <UsageWidget
             onOpenSettings={() => setSettingsModal({ open: true, tab: 'usage' })}
             onUpdateDisplay={(patch) => {
-              const next = { ...appStore.get().usageDisplay, ...patch };
-              appStore.set({ usageDisplay: next });
-              updateSettingRef.current?.('usageDisplay', next);
+              // Only what changed is written: the currency keeps following the language until it is chosen.
+              updateSettingRef.current?.('usageDisplay', { ...DEFAULT_USAGE_DISPLAY, ...settingsRef.current?.usageDisplay, ...patch });
             }}
           />
         ),
@@ -639,9 +647,12 @@ export function App() {
   const handleUpdateSetting = async <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
     if (!settings) return;
     setSettings({ ...settings, [key]: value });
-    if (key === 'usageDisplay') appStore.set({ usageDisplay: { ...DEFAULT_USAGE_DISPLAY, ...(value as object) } });
+    if (key === 'usageDisplay' || key === 'appearance') {
+      const next = { ...settings, [key]: value } as AppSettings;
+      appStore.set({ usageDisplay: usageDisplayOf(next.usageDisplay, next.appearance?.language || 'fr') });
+    }
     await api.saveSetting(key, value);
-    if (key === 'modelPrices' || key === 'pricing') loadModels();
+    if (['modelPrices', 'pricing', 'assistant', 'proactivity', 'privacy'].includes(key)) loadModels();
     if (key === 'appearance' && (value as AppSettings['appearance']).language !== settings.appearance?.language) {
       // The server writes some texts in the app language (built-in connectors and skills,
       // stock instructions): read them again.

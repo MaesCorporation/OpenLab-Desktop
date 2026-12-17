@@ -198,7 +198,8 @@ describe('limits', () => {
     await api('POST', `/api/tasks/${task.id}/run`);
     await idle();
     expect(srv.proactive.queue.list({ agentId: a.id })[0]).toMatchObject({ status: 'succeeded', model: 'fake:m' });
-    expect((await say(a, 'x')).error).toBeTruthy(); // the conversation asks for the default model, which is online
+    // Its conversation takes the same local one, whatever the default model is.
+    expect((await say(a, 'x')).request.model).toBe('m');
   });
 
   it('a lasting permission can be for one agent only', async () => {

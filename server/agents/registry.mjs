@@ -18,7 +18,7 @@ const strings = (v, max = 200) => (Array.isArray(v) ? [...new Set(v.filter((x) =
 export const LEVELS = ['discreet', 'balanced', 'eager'];
 export const LOCALITY = ['any', 'local', 'cloud'];
 /** Off until the user turns it on. */
-const PROACTIVITY = { enabled: false, level: 'balanced', mode: 'observe', intervalMinutes: 60, from: '08:00', to: '21:00' };
+const PROACTIVITY = { enabled: false, level: 'balanced', mode: 'observe', intervalMinutes: 60, from: '08:00', to: '21:00', quiet: { enabled: false, from: '22:00', to: '08:00' } };
 /** Tools every agent has: its own memory, and handing over a reading. */
 const ALWAYS = /^(memory_|note_add$|goal_list$|tracked_item_|follow_up_|delegate_task$)/;
 
@@ -124,6 +124,8 @@ export class AgentRegistry {
       ...a,
       personality: personality === null ? a.personality : text(visible(personality).replace(/^#\s+.+$/m, ''), 4000),
       tool_notes: text(visible(read('TOOLS') || '').replace(/^#\s+.+$/m, ''), 4000),
+      /** What it answers with: its own model, else the default one. '' when none fits. */
+      effective_model: a.model || this.defaultFor(a),
       /** Version of what the form shows: see save(). */
       version: hashOf(`${file ?? a.mission}\n---\n${personality ?? a.personality}`).slice(0, 16),
     };
@@ -170,6 +172,8 @@ export class AgentRegistry {
         intervalMinutes: Math.max(5, Math.min(1440, Math.round(Number(pro.intervalMinutes)) || 60)),
         from: hhmm(pro.from, '08:00'),
         to: hhmm(pro.to, '21:00'),
+        // It works, but does not ring: what it says waits in its conversation.
+        quiet: { enabled: pro.quiet?.enabled === true, from: hhmm(pro.quiet?.from, '22:00'), to: hhmm(pro.quiet?.to, '08:00') },
       }),
       template: before?.template || text(p.template, 40),
       updated_at: iso(),
@@ -181,6 +185,10 @@ export class AgentRegistry {
       if (row.locality === 'local' && !local) throw httpError(400, tr(`${m.what} est en ligne, mais cet agent reste sur l’ordinateur.`, `${m.what} is online, but this agent stays on the computer.`));
       if (row.locality === 'cloud' && local) throw httpError(400, tr(`${m.what} est local, mais cet agent travaille en ligne.`, `${m.what} is local, but this agent works online.`));
     }
+    // "On this computer only" without any local model would fail at the first message.
+    const asked = p.locality !== undefined || p.model !== undefined || !before;
+    if (asked && row.locality === 'local' && !row.model && !this.defaultFor({ locality: 'local', project_ids: JSON.parse(row.project_ids_json) }))
+      throw httpError(400, tr('Cet agent reste sur l’ordinateur : choisissez un modèle local.', 'This agent stays on the computer: choose a local model.'));
     const id = before?.id || slug(name);
     const cols = Object.keys(row);
     if (before) this.sql.prepare(`UPDATE agents SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`).run(...Object.values(row), id);
@@ -232,6 +240,8 @@ export class AgentRegistry {
 
   /** Set by the server: runs on this computer or the local network. */
   isLocal = () => true;
+  /** Set by the assembly: the model of an agent that has none of its own. */
+  defaultFor = () => '';
 
   /** Why this agent may not use this tool, or ''. */
   blockedReason(agent, name, args = {}) {

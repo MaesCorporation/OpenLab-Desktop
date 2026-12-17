@@ -14,7 +14,7 @@ import { TelegramChannel } from './channels/telegram.mjs';
 import { EventWatcher } from './events.mjs';
 import { Heartbeat } from './heartbeat.mjs';
 import { processDue } from './memory.mjs';
-import { NotificationCenter } from './notifications.mjs';
+import { insideHours, NotificationCenter } from './notifications.mjs';
 import { egressHost, proactivity, readsPrivateData } from './policy.mjs';
 import { isTransient, RunQueue } from './queue.mjs';
 import { createProactiveRoutes } from './routes.mjs';
@@ -38,6 +38,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
   const runAgent = createAgent({ db, router, context, afterUsage });
 
   const models = new ModelRouter({ db, context, agentOf: (id) => agents.raw(id), ...options.routing });
+  agents.defaultFor = (a) => models.defaultFor(a);
   const route = async (run) => {
     const { model, reason } = await models.choose(run);
     const { providerId } = parseModelId(model);
@@ -173,6 +174,9 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     const agent = agents.raw(n.agentId);
     if (!agent || agent.status === 'archived') return notifications.notify({ ...n, agentId: agent?.id || '' });
     const conversationId = agents.conversation(agent.id);
+    // Its own quiet hours: it says it, without ringing. An emergency still rings.
+    const q = agent.proactivity.quiet;
+    if (q?.enabled && n.priority !== 'urgent' && q.from !== q.to && insideHours(q.from, q.to)) quietly = true;
     // Said in its conversation without a notification: it will be read when the user comes by.
     const note = notifications.notify({ ...n, conversationId, ...(quietly ? { push: false } : {}) });
     // The same subject again: it was already said.

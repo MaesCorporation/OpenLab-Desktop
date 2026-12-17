@@ -79,7 +79,7 @@ export const Composer: React.FC<ComposerProps> = ({
     fullId: selectedModel,
     name: selectedModel.split(':').slice(1).join(':') || selectedModel || tx('Aucun modèle', 'No model'),
     providerName: selectedModel.split(':')[0] || 'Local',
-    isLocal: selectedModel.startsWith('ollama:') || selectedModel.startsWith('lmstudio:'),
+    isLocal: /^(openlab|ollama|llamacpp|lmstudio|vllm|custom):/.test(selectedModel),
   };
 
   // Unknown (null) is not "no": the model is then left to answer.
@@ -470,7 +470,7 @@ ${t}`
                   type="text"
                   value={modelFilter}
                   onChange={(e) => setModelFilter(e.target.value)}
-                  placeholder={tx('Filtrer modèles (Ollama, OpenRouter…)', 'Filter models (Ollama, OpenRouter…)')}
+                  placeholder={tx('Rechercher un modèle ou un fournisseur…', 'Search a model or a provider…')}
                   className="w-full px-2.5 py-1.5 mb-2 text-xs bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
                 />
                 <div className="flex items-center justify-between px-1 pb-2 mb-1.5 border-b border-[var(--bg-surface-hover)]">

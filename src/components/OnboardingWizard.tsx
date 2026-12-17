@@ -6,6 +6,7 @@ import type { AppSettings, ProviderConfig, WorkspaceStatus } from '../types';
 
 import { tx } from '../i18n';
 import { SwitchRow, useDialog } from './dialog';
+import { MoneyField } from './MoneyField';
 import { btn, field } from './ui';
 
 /** What the second step asks. Nothing in it turns an agent, a channel or a check on. */
@@ -283,7 +284,7 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, settings, onDone 
 
 const FirstSettings: React.FC<{ settings: AppSettings; onDone: (c: FirstChoices) => void }> = ({ settings, onDone }) => {
   const [quiet, setQuiet] = useState(settings.proactivity?.notify.quiet || { enabled: false, from: '22:00', to: '08:00' });
-  const [cap, setCap] = useState(String(settings.budget?.monthlyCapUsd || ''));
+  const [cap, setCap] = useState(settings.budget?.monthlyCapUsd || 0);
   const [files, setFiles] = useState<WorkspaceStatus | null>(null);
   useEffect(() => {
     api
@@ -291,7 +292,7 @@ const FirstSettings: React.FC<{ settings: AppSettings; onDone: (c: FirstChoices)
       .then(setFiles)
       .catch(() => {});
   }, []);
-  const done = (createAgent: boolean) => onDone({ quiet, monthlyCapUsd: Math.max(0, Number(cap.replace(',', '.')) || 0), createAgent });
+  const done = (createAgent: boolean) => onDone({ quiet, monthlyCapUsd: cap, createAgent });
   const ref = useDialog(true, () => done(false));
   return (
     <div ref={ref} className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="ob-title" data-testid="onboarding-settings">
@@ -314,10 +315,10 @@ const FirstSettings: React.FC<{ settings: AppSettings; onDone: (c: FirstChoices)
           )}
           <label className="flex flex-wrap items-center justify-between gap-3 py-3 border-b border-[var(--border-subtle)] text-sm text-[var(--text-primary)]">
             <span className="flex-1 basis-56">
-              {tx('Budget par mois, en dollars', 'Budget per month, in dollars')}
+              {tx('Budget par mois', 'Budget per month')}
               <span className="block text-[13px] text-[var(--text-secondary)]">{tx('Pour les modèles payants. Vide : aucune limite.', 'For paid models. Empty: no limit.')}</span>
             </span>
-            <input inputMode="decimal" value={cap} onChange={(e) => setCap(e.target.value)} className={`${field} !w-24`} />
+            <MoneyField usd={cap} onChange={setCap} />
           </label>
         </div>
         <div className="text-[13px] text-[var(--text-secondary)] space-y-2">

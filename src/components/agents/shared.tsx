@@ -56,13 +56,16 @@ export interface ToolGroup {
   help: string;
 }
 
+/** The last list, so that a form that opens does not first say that there is no tool. */
+let lastTools: string[] = [];
+
 /** Only what is turned on: an agent cannot have more than OpenLab. */
 export function useToolGroups(): ToolGroup[] {
-  const [names, setNames] = useState<string[]>([]);
+  const [names, setNames] = useState<string[]>(lastTools);
   useEffect(() => {
     api
       .listTools()
-      .then((r) => setNames(r.tools.map((t) => t.name)))
+      .then((r) => setNames((lastTools = r.tools.map((t) => t.name))))
       .catch(() => {});
   }, []);
   const known: ToolGroup[] = [

@@ -4,6 +4,7 @@ import { LocalDB } from '../db.mjs';
 import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
 import { parseModelId } from '../ai/router.mjs';
 import { tr } from '../i18n.mjs';
+import { money } from '../ai/money.mjs';
 import { isLocalModel } from './agent.mjs';
 import { assertModelAllowed, isLocalOnly, proactivity } from './policy.mjs';
 
@@ -11,7 +12,6 @@ const CHECK_TTL_MS = 30_000;
 const DOWN_MS = 2 * 60_000;
 /** Cost assumed for a first online run, when nothing is known about it. */
 const DEFAULT_ESTIMATE_USD = 0.02;
-const usd = (n) => `${n.toFixed(2)} $`;
 
 export class ModelRouter {
   /** @param {{db:object, context:import('./context.mjs').ContextBuilder, fetchImpl?:typeof fetch}} deps */
@@ -121,7 +121,7 @@ export class ModelRouter {
     if (agent?.fallback_model && agent.fallback_model !== first.model && fits(agent.fallback_model) && !(await this.problem(agent.fallback_model))) return { model: agent.fallback_model, reason: tr(`secours : ${why}`, `fallback: ${why}`) };
     if (cfg.fallback) {
       // What was meant to stay on the computer never moves online by itself.
-      const keepLocal = isLocalOnly(this.store) || (isLocalModel(this.store, first.model) && (cfg.mode === 'local' || Boolean(run.project_id || agent?.project_ids.length)));
+      const keepLocal = isLocalOnly(this.store) || (isLocalModel(this.store, first.model) && (cfg.mode === 'local' || agent?.model === first.model || Boolean(run.project_id || agent?.project_ids.length)));
       for (const model of [local, cloud, byDefault]) {
         if (!model || model === first.model || !fits(model) || (keepLocal && !isLocalModel(this.store, model))) continue;
         if (!(await this.problem(model))) return { model, reason: tr(`secours : ${why}`, `fallback: ${why}`) };
@@ -148,10 +148,23 @@ export class ModelRouter {
     return [...this.reserved.values()].reduce((a, b) => a + b, 0);
   }
 
+  /**
+   * What an agent without a model of its own answers with: the default model, or the one that fits where
+   * it works. '' when there is none: it has to be chosen, never replaced in silence.
+   */
+  defaultFor({ locality = 'any', project_ids = [] } = {}) {
+    const cfg = this.config();
+    const byDefault = this.context.modelFor({ projectId: project_ids.length === 1 ? project_ids[0] : null });
+    if (locality === 'any') return byDefault;
+    const own = locality === 'local' ? cfg.localModel : cfg.cloudModel;
+    return [byDefault, own].find((m) => m && isLocalModel(this.store, m) === (locality === 'local')) || '';
+  }
+
   /** Why this much more would be too much, or ''. Counts what the other runs have put aside. */
   _overBudget(amount, agent = null) {
     if (!(amount > 0)) return '';
     const aside = this.reservedUsd();
+    const usd = (n) => money(this.store, n);
     if (agent?.daily_cap_usd > 0 && this.spentToday(agent.id) + aside + amount > agent.daily_cap_usd) return tr(`budget du jour de « ${agent.name} » atteint (${usd(agent.daily_cap_usd)})`, `daily budget of “${agent.name}” reached (${usd(agent.daily_cap_usd)})`);
     const day = Number(proactivity(this.store).dailyCapUsd);
     if (day > 0 && this.spentToday() + aside + amount > day) return tr(`budget du jour de l’agent atteint (${usd(day)})`, `daily budget of the agent reached (${usd(day)})`);

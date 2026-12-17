@@ -176,7 +176,7 @@ export class MemoryStore {
    */
   remember(m, { proposed = false } = {}) {
     // On one line, like in the file.
-    const content = this._clean(String(m.content ?? '').replace(/<!--|-->/g, ' ').replace(/\s+/g, ' '), 1000);
+    const content = this._clean(String(m.content ?? '').replace(/<!--|--!?>/g, ' ').replace(/\s+/g, ' '), 1000);
     if (!content) throw httpError(400, tr('Texte requis.', 'Text required.'));
     if (content.includes(HIDDEN)) throw httpError(400, tr('Cette phrase contient un secret : elle n’est pas gardée.', 'This sentence holds a secret: it is not kept.'));
     const old = m.supersedes_id ? this.sql.prepare('SELECT * FROM memories WHERE id = ? AND deleted_at IS NULL').get(m.supersedes_id) : null;

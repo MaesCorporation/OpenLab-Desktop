@@ -6,8 +6,16 @@
 
 const COMMENT = /\s*<!--([\s\S]*?)-->\s*/g;
 
-/** Text without its HTML comments. */
-export const visible = (text) => String(text).replace(/<!--[\s\S]*?-->/g, '');
+/** Text without its HTML comments, also when taking one out makes another. One that is never closed stays visible. */
+export function visible(text) {
+  let s = String(text);
+  for (let from = s.indexOf('<!--'); from >= 0; from = s.indexOf('<!--')) {
+    const to = s.indexOf('-->', from + 4);
+    if (to < 0) break;
+    s = s.slice(0, from) + s.slice(to + 3);
+  }
+  return s;
+}
 
 /** "mem:1a2b kind:fact sensitive" → { mem: '1a2b', kind: 'fact', sensitive: true } */
 function readTags(comment) {
