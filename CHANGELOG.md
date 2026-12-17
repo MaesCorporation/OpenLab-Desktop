@@ -5,7 +5,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
-The database is updated at the first start, after a copy (`pre-v22`). An older OpenLab cannot open it afterwards.
+The database is updated at the first start, after a copy (`pre-v23`). An older OpenLab cannot open it afterwards.
 
 ### Added
 - Projects, in the sidebar, gather everything about one subject:
@@ -25,6 +25,9 @@ The database is updated at the first start, after a copy (`pre-v22`). An older O
   Agents about money, health, law, paperwork or people have stronger rules: they explain and prepare, and stop before
   the act.
 - Models know the date, and the days to come, so that “on Friday at six” is understood.
+- An API for other programs, and OpenLab as an MCP server for Claude Code and the other tools (`docs/api.md`). A token
+  is made in Settings › API and MCP for one use: it does only what was ticked, ends, is journaled, refused once revoked,
+  and only works on this computer. What an agent does on its behalf asks for consent as always.
 - Speaking with a model. Press, speak, and the answer is read aloud from its first sentence. A click, the space bar or
   Escape cuts it. Speed and voice can be chosen, and the time it took is shown. Hands free only when you turn it on. The
   voice is transcribed on this computer and not kept; the answer is read by a voice installed there.

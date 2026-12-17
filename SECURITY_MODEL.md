@@ -101,6 +101,7 @@ Légende : ✅ protégé et testé · 🟡 partiel (protection présente, test o
 | N15 | Entrées malformées qui font planter le serveur ou atteignent SQLite | Liste blanche des clés de paramètres ; schémas minimaux ; corps limité à 25 Mo (lecture arrêtée au dépassement) ; JSON objet uniquement | `robustness › input limits` (6 tests), fuzz déterministe de 300 requêtes avec **zéro réponse 5xx exigée**, trames WS aléatoires | ✅ — 13 réponses 500 trouvées puis corrigées pendant cette étape |
 | N16 | Pollution de prototype par JSON | `JSON.parse` ne pollue pas ; aucune fusion profonde d'objets non fiables | fuzz `__proto__` / `constructor.prototype` | ✅ |
 | N17 | Traversée de répertoire (statique et `/vendor`) | Décodage, normalisation, `path.relative`, refus de `\0` | `S11 — static file serving` (8 variantes) | ✅ |
+| N18 | Un programme muni d'un jeton d'API en fait trop, ou un jeton volé sert longtemps | Routes séparées (`/api/v1/`) qui ne mènent à rien d'autre ; droits cochés un par un ; aucune clé, aucun fichier, aucun réglage ; ce qu'un agent fait avec un effet demande l'accord ; jeton affiché une fois, gardé haché, à durée limitée, 60 appels par minute, chaque appel noté, révocation immédiate ; refusé s'il vient du réseau, d'un tunnel ou d'une page web | `api › tokens`, `api › what a token may do`, `e2e/api` | ✅ (un programme qui lit le jeton sur l'ordinateur peut s'en servir jusqu'à sa révocation) |
 
 ### 5.2 Electron
 

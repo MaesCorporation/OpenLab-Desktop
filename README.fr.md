@@ -42,6 +42,8 @@
 - **La voix, sur votre ordinateur.** Dictez, ou tenez toute une conversation : la parole est transcrite sur place et les
   réponses sont lues par les voix de votre système. Les notes vocales se rangent dans vos projets. Rien ne part vers un
   service de voix en ligne.
+- **Une API, et un serveur MCP.** Laissez un script ou Claude Code parler à vos agents avec un jeton qui ne fait que
+  ce que vous avez permis. Voir [docs/api.md](docs/api.md).
 - **Tâches planifiées.** Expressions cron ou phrases (« tous les lundis à 9h »), historique, rattrapage après une
   mise en veille.
 - **Un assistant personnel, et un catalogue.** Au premier lancement, un assistant qui se souvient, prépare et vous

@@ -37,6 +37,8 @@
   everything before it is written, a newer export adds only what is new, and one gesture takes an import away.
 - **Voice, on your computer.** Dictate, or hold a whole conversation: speech is transcribed locally and answers are read by
   the voices of your system. Voice notes go in your projects. Nothing is sent to an online voice service.
+- **An API, and an MCP server.** Let a script or Claude Code talk to your agents with a token that does only what you
+  allowed. See [docs/api.md](docs/api.md) (in French).
 - **Scheduled tasks.** Cron or plain-language schedules ("tous les lundis à 9h"), run history, catch-up after sleep.
 - **A personal assistant, and a catalogue.** At the first start, an assistant that remembers, prepares and reminds you
   in time. Then 23 ready-made agents for everyday life, each with a sheet that says what it does and never does.

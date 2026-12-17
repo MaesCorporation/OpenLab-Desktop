@@ -370,6 +370,8 @@ export function App() {
             })
           )
           .catch(() => {});
+      } else if (msg.type === 'api_updated') {
+        window.dispatchEvent(new Event('openlab:api'));
       } else if (msg.type === 'import_progress') {
         window.dispatchEvent(new CustomEvent('openlab:import-progress', { detail: msg }));
       } else if (msg.type === 'projects_updated') {

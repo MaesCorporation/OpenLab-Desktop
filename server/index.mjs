@@ -59,6 +59,7 @@ import { GROUP_TOOLS } from './proactive/context.mjs';
 import { Workspace } from './workspace/workspace.mjs';
 import { MEMORY_TOOLS, MemoryStore } from './proactive/memory.mjs';
 import { createProactive } from './proactive/index.mjs';
+import { ApiTokens, createApiRoutes } from './api/api.mjs';
 import { createImportRoutes, Imports } from './imports/imports.mjs';
 import { createProjectRoutes, Projects } from './projects/projects.mjs';
 import { ProjectPackages } from './projects/package.mjs';
@@ -643,6 +644,8 @@ export async function startServer({
     },
   });
   const importRoutes = createImportRoutes(imports);
+  const apiTokens = new ApiTokens({ db, onChange: () => broadcast({ type: 'api_updated' }) });
+  const apiRoutes = createApiRoutes({ db, agents, queue: proactive.queue, scheduler: proactive.scheduler, approvals, memory, rag, secrets: secretValues });
 
   // A missed task is caught up only once the MCP servers have answered (or failed): its tools
   // must not depend on which of the two started first.
@@ -751,6 +754,28 @@ export async function startServer({
           });
           broadcast({ type: 'devices_updated', devices: db.listDevices() });
           return sendJson(res, 200, { token, deviceId: device.id });
+        }
+
+        // --- The API for other programs: its own tokens, its own routes, nothing else ---
+        if (pathname.startsWith('/api/v1/')) {
+          const started = Date.now();
+          // Through a tunnel, Tailscale or the local network, the request does not come from this computer.
+          const here = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip) && [`127.0.0.1:${boundPort}`, `localhost:${boundPort}`].includes(String(req.headers.host)) && !req.headers['x-forwarded-for'] && !req.headers['cf-connecting-ip'];
+          let token = null;
+          try {
+            token = apiTokens.check(req.headers.authorization, { remote: !here });
+            if (!token) throw httpError(401, tr('Jeton d’API requis : OpenLab › Paramètres › API et MCP.', 'API token required: OpenLab › Settings › API and MCP.'));
+            if (req.headers.origin) throw httpError(403, tr('L’API ne répond pas aux pages web.', 'The API does not answer web pages.'));
+            const out = await apiRoutes({ method: req.method, path: pathname.split('/').slice(3).map(decodeURIComponent), query: urlObj.searchParams, body: () => readJsonBody(req), token });
+            if (!out) throw httpError(404, tr('Adresse inconnue.', 'Unknown address.'));
+            apiTokens.log(token.id, { method: req.method, path: pathname, status: 200, ms: Date.now() - started });
+            return sendJson(res, 200, out);
+          } catch (err) {
+            const status = err.status || 500;
+            if (status === 401 && authFailures.fail(ip)) return sendJson(res, 429, { error: tr('Trop de tentatives.', 'Too many attempts.') });
+            if (token) apiTokens.log(token.id, { method: req.method, path: pathname, status, ms: Date.now() - started });
+            return sendJson(res, status, { error: status === 500 ? tr('Erreur interne.', 'Internal error.') : scrubPaths(err.message, [dataDir]) });
+          }
         }
 
         // --- Everything else requires the app secret or a paired device token ---
@@ -1202,6 +1227,25 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           broadcast({ type: 'conversations_updated' });
           projectChanged('');
           return sendJson(res, 200, { ok: true });
+        }
+
+        if (/^\/api\/api-tokens(\/|$)/.test(pathname)) {
+          if (caller.kind !== 'app') throw httpError(403, tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.'));
+          const id = pathname.split('/')[3];
+          if (req.method === 'GET' && !id) return sendJson(res, 200, { tokens: apiTokens.list(), journal: apiTokens.journal(), url: `http://127.0.0.1:${boundPort}` });
+          if (req.method === 'POST' && !id) return sendJson(res, 200, apiTokens.create(await readJsonBody(req)));
+          if (req.method === 'POST' && id === 'mcp') {
+            // Copied next to the data: a path that stays the same, outside the program, that Node.js can read.
+            const dir = path.join(db.dataDir, 'mcp');
+            fs.mkdirSync(dir, { recursive: true });
+            const file = path.join(dir, 'openlab-mcp.mjs');
+            fs.copyFileSync(path.join(__dirname, 'api', 'openlab-mcp.mjs'), file);
+            return sendJson(res, 200, { file, url: `http://127.0.0.1:${boundPort}` });
+          }
+          if (req.method === 'DELETE' && id) {
+            apiTokens.revoke(id);
+            return sendJson(res, 200, { tokens: apiTokens.list() });
+          }
         }
 
         if (/^\/api\/imports(\/|$)/.test(pathname)) {
