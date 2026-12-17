@@ -123,11 +123,12 @@ export class LocalRAGStore {
   }
 
   /**
+   * @param {object} p `replace`: id of the document whose text changes
    * @returns {Promise<{id:string, filename:string, chunksCount:number, embeddings:'hash'|'ollama', fallback:boolean}>}
    */
-  async ingestDocument({ projectId, filename, filePath = '', mimeType = 'text/plain', content }) {
+  async ingestDocument({ projectId, filename, filePath = '', mimeType = 'text/plain', content, replace = '', inContext = true }) {
     const now = new Date().toISOString();
-    const docId = crypto.randomUUID();
+    const docId = replace || crypto.randomUUID();
     const chunks = chunkText(content);
     const wanted = this.settings().embeddings;
     const dense = chunks.length ? await this._ollamaEmbed(chunks) : null;
@@ -135,11 +136,17 @@ export class LocalRAGStore {
     const vectors = dense || chunks.map(embedText);
 
     this.db.tx(() => {
-      this.db.db
-        .prepare(
-          'INSERT INTO project_documents (id, project_id, filename, file_path, mime_type, content, chunks_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-        )
-        .run(docId, projectId, filename, filePath, mimeType, content, chunks.length, now);
+      if (replace) {
+        this.db.db.prepare('UPDATE project_documents SET filename = ?, content = ?, chunks_count = ?, updated_at = ? WHERE id = ?').run(filename, content, chunks.length, now, docId);
+        this.db.db.prepare('DELETE FROM project_chunks WHERE document_id = ?').run(docId);
+      } else {
+        this.db.db
+          .prepare(
+            'INSERT INTO project_documents (id, project_id, filename, file_path, mime_type, content, chunks_count, in_context, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          )
+          .run(docId, projectId, filename, filePath, mimeType, content, chunks.length, inContext ? 1 : 0, now, now);
+      }
+      this.db.logProject(projectId, replace ? 'document_changed' : 'document_added', filename, docId);
       const insertChunk = this.db.db.prepare(
         'INSERT INTO project_chunks (id, document_id, project_id, chunk_index, content, vector_json, embed_kind) VALUES (?, ?, ?, ?, ?, ?, ?)'
       );
@@ -149,18 +156,23 @@ export class LocalRAGStore {
   }
 
   deleteDocument(docId) {
+    const d = this.db.db.prepare('SELECT project_id, filename FROM project_documents WHERE id = ?').get(docId);
+    if (d) this.db.logProject(d.project_id, 'document_removed', d.filename, docId);
     this.db.db.prepare('DELETE FROM project_documents WHERE id = ?').run(docId);
   }
 
-  /** Top-k chunks of a project for `query`, scored with the vector kind each chunk was stored with. */
-  async queryProject(projectId, query, topK = 4) {
+  /**
+   * Top-k chunks of a project for `query`, scored with the vector kind each chunk was stored with.
+   * @param {{all?:boolean}} [o] `all`: also the documents the user keeps away from the models
+   */
+  async queryProject(projectId, query, topK = 4, { all = false } = {}) {
     if (!projectId || !query) return [];
     const rows = this.db.db
       .prepare(
-        `SELECT c.id, c.content, c.vector_json, c.embed_kind, d.filename
+        `SELECT c.id, c.content, c.vector_json, c.embed_kind, c.document_id, d.filename
          FROM project_chunks c
          JOIN project_documents d ON d.id = c.document_id
-         WHERE c.project_id = ?`
+         WHERE c.project_id = ? ${all ? '' : 'AND d.in_context != 0'}`
       )
       .all(projectId);
     if (!rows.length) return [];
@@ -197,7 +209,7 @@ export class LocalRAGStore {
       .map((r) => {
         const kind = r.embed_kind || 'hash';
         const q = qVecs[kind];
-        return q ? { id: r.id, filename: r.filename, content: r.content, score: cosineSimilarity(q, JSON.parse(r.vector_json)) } : null;
+        return q ? { id: r.id, document_id: r.document_id, filename: r.filename, content: r.content, score: cosineSimilarity(q, JSON.parse(r.vector_json)) } : null;
       })
       .filter((s) => s && s.score > 0.05)
       .sort((a, b) => b.score - a.score)

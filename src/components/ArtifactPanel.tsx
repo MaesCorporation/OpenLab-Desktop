@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Eye, Code2, Copy, Check, Download, Layers, AlertTriangle, GitCompare, Wand2, ExternalLink, Columns2, Maximize2, Minimize2 } from 'lucide-react';
+import { X, Eye, Code2, Copy, Check, Download, Layers, AlertTriangle, GitCompare, Wand2, ExternalLink, Columns2, Pencil, Maximize2, Minimize2 } from 'lucide-react';
 import type { Artifact } from '../types';
 import { ArtifactFrame } from './ArtifactFrame';
+import { btn } from './ui';
 
 import { tx } from '../i18n';
 interface ArtifactPanelProps {
@@ -9,6 +10,8 @@ interface ArtifactPanelProps {
   onClose: () => void;
   /** Ask the model to fix a render error (new version of the same artifact). */
   onFix?: (artifact: Artifact, error: string) => void;
+  /** Saves what the user wrote as a new version. */
+  onSave?: (artifact: Artifact, content: string) => Promise<void>;
   fullscreen?: boolean;
   onToggleFullscreen?: () => void;
 }
@@ -50,13 +53,20 @@ type View = 'preview' | 'code' | 'split' | 'diff';
  * Side panel for an artifact: preview / code / side by side / diff, versions,
  * full screen, resizable. The preview runs in the sandboxed ArtifactFrame.
  */
-export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({ artifact, onClose, onFix, fullscreen = false, onToggleFullscreen }) => {
+export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({ artifact, onClose, onFix, onSave, fullscreen = false, onToggleFullscreen }) => {
   const [view, setView] = useState<View>('preview');
   const [versionIdx, setVersionIdx] = useState(Math.max(0, (artifact.versions?.length || 1) - 1));
   const [copied, setCopied] = useState(false);
   const [renderError, setRenderError] = useState('');
   const [width, setWidth] = useState(readWidth);
   const dragging = useRef(false);
+  /** null: not being changed. */
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState('');
+  useEffect(() => {
+    setDraft(null);
+    setSaveError('');
+  }, [artifact.id]);
 
   useEffect(() => {
     setVersionIdx(Math.max(0, (artifact.versions?.length || 1) - 1));
@@ -125,11 +135,51 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({ artifact, onClose,
       <span>{label}</span>
     </button>
   );
-  const codeView = (
+  const codeView =
+    draft !== null ? (
+      <div className="w-full h-full flex flex-col">
+        <textarea
+          autoFocus
+          spellCheck={false}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          aria-label={tx('Contenu de l’artéfact', 'Content of the artifact')}
+          data-testid="artifact-editor"
+          className="flex-1 min-h-0 w-full resize-none p-4 text-xs font-mono-code text-[var(--text-primary)] leading-relaxed bg-[var(--bg-main)]"
+        />
+        <div className="flex flex-wrap items-center justify-end gap-2 p-2 border-t border-[var(--border-subtle)]">
+          {saveError && (
+            <span role="alert" className="flex-1 text-xs text-[var(--danger)]">
+              {saveError}
+            </span>
+          )}
+          <button type="button" onClick={() => setDraft(null)} className={btn.secondary}>
+            {tx('Annuler', 'Cancel')}
+          </button>
+          <button
+            type="button"
+            data-testid="artifact-save"
+            disabled={!draft.trim() || draft === code}
+            onClick={async () => {
+              try {
+                await onSave!(artifact, draft);
+                setDraft(null);
+                setView('preview');
+              } catch (e: any) {
+                setSaveError(e.message || String(e));
+              }
+            }}
+            className={btn.primary}
+          >
+            {tx(`Enregistrer la version ${artifact.current_version + 1}`, `Save version ${artifact.current_version + 1}`)}
+          </button>
+        </div>
+      </div>
+    ) : (
     <pre className="w-full h-full overflow-auto p-4 text-xs font-mono-code text-[var(--text-primary)] leading-relaxed m-0 bg-[var(--bg-main)]">
       <code>{code}</code>
     </pre>
-  );
+    );
   const preview = <ArtifactFrame key={frameKey} kind={artifact.type} code={code} title={artifact.title} className="w-full h-full" onError={setRenderError} />;
 
   return (
@@ -197,6 +247,20 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({ artifact, onClose,
             {(artifact.versions?.length || 0) > 1 && tabBtn('diff', <GitCompare className="w-3.5 h-3.5" aria-hidden="true" />, tx('Comparer', 'Compare'))}
           </div>
           <div className="flex items-center gap-0.5 shrink-0">
+            {onSave && draft === null && (
+              <button
+                onClick={() => {
+                  setDraft(code);
+                  setView('code');
+                }}
+                aria-label={tx('Modifier', 'Edit')}
+                title={tx('Modifier', 'Edit')}
+                data-testid="artifact-edit"
+                className={iconBtn}
+              >
+                <Pencil className="w-4 h-4" />
+              </button>
+            )}
             <button onClick={handleCopy} aria-label={tx('Copier le code', 'Copy the code')} title={tx('Copier le code', 'Copy the code')} className={iconBtn}>
               {copied ? <Check className="w-4 h-4 text-[var(--success)]" /> : <Copy className="w-4 h-4" />}
             </button>

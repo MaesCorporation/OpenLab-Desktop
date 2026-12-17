@@ -34,7 +34,8 @@ import { WelcomeView } from './components/WelcomeView';
 import { ChatView } from './components/ChatView';
 import { ArtifactPanel } from './components/ArtifactPanel';
 import { CodeModeView } from './components/CodeModeView';
-import { ProjectsView } from './components/ProjectsView';
+import { ProjectsView } from './components/projects/ProjectsView';
+import { ProjectIcon } from './components/projects/shared';
 import { ArtifactsView } from './components/ArtifactsView';
 import { TasksView } from './components/TasksView';
 import { ActivityView } from './components/proactive/ActivityView';
@@ -169,6 +170,9 @@ export function App() {
   const [reasoningEffort, setReasoningEffort] = useState<'Faible' | 'Moyen' | 'Élevé'>('Moyen');
   const [executionMode, setExecutionMode] = useState<'Auto' | 'Demander' | 'Plan'>('Auto');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  /** The project on the screen of the projects, or null for their list. */
+  const [openProjectId, setOpenProjectId] = useState<string | null>(null);
+  const [projectsVersion, setProjectsVersion] = useState(0);
 
   // One live answer per conversation: a slow model in one conversation never blocks
   // another. `view` identifies the chat screen a stream was started from, so a stream
@@ -326,6 +330,20 @@ export function App() {
               return merged.length === prev.length && merged.every((a, i) => a === prev[i]) ? prev : merged;
             })
           )
+          .catch(() => {});
+      } else if (msg.type === 'projects_updated') {
+        setProjectsVersion((v) => v + 1);
+        api
+          .listProjects()
+          .then((r) => setProjects(r.projects))
+          .catch(() => {});
+        api
+          .listArtifacts()
+          .then((r) => {
+            setArtifacts(r.artifacts);
+            // The one on the screen changed, or was deleted.
+            setActiveArtifact((a) => a && (r.artifacts.find((x: Artifact) => x.id === a.id) || null));
+          })
           .catch(() => {});
       } else if (msg.type === 'mcp_updated') {
         setMcpServers(msg.servers);
@@ -746,12 +764,21 @@ export function App() {
   const currentModel = models.find((m) => m.fullId === selectedModel);
   const keys = getShortcuts();
   const actions = tx('Actions', 'Actions');
+  const openProject = (id: string | null) => {
+    setOpenProjectId(id);
+    setActiveView('projects');
+  };
+  const newProject = () => {
+    openProject(null);
+    setTimeout(() => window.dispatchEvent(new Event('openlab:new-project')), 50);
+  };
   const toView = (id: NavView, label: string, icon: React.ReactNode, combo?: string): Command => ({ id: `go-${id}`, label, icon, combo, group: tx('Aller à', 'Go to'), run: () => setActiveView(id) });
   const commands: Command[] = [
     { id: 'new-chat', label: tx('Nouvelle conversation', 'New chat'), icon: <Plus className="w-4 h-4" />, combo: keys.newChat, group: tx('Créer', 'Create'), run: () => openConversation(null) },
     ...(getCredentials().kind === 'app' ? [{ id: 'new-agent', label: tx('Nouvel agent', 'New agent'), icon: <Bot className="w-4 h-4" />, group: tx('Créer', 'Create'), run: () => setWizard(true) }] : []),
     { id: 'new-task', label: tx('Nouvelle tâche', 'New task'), icon: <Clock className="w-4 h-4" />, group: tx('Créer', 'Create'), run: () => (setTasksTab('tasks'), setActiveView('tasks'), setTimeout(() => window.dispatchEvent(new Event('openlab:new-task')), 50)) },
-    { id: 'new-project', label: tx('Nouveau projet', 'New project'), icon: <FolderKanban className="w-4 h-4" />, group: tx('Créer', 'Create'), run: () => (setActiveView('projects'), setTimeout(() => window.dispatchEvent(new Event('openlab:new-project')), 50)) },
+    { id: 'new-project', label: tx('Nouveau projet', 'New project'), icon: <FolderKanban className="w-4 h-4" />, group: tx('Créer', 'Create'), run: newProject },
+    ...projects.map((p): Command => ({ id: `project-${p.id}`, label: p.name, words: `projet project ${p.goal}`, icon: <ProjectIcon color={p.color} />, group: tx('Vos projets', 'Your projects'), run: () => openProject(p.id) })),
     ...agents.map((a): Command => ({ id: `agent-${a.id}`, label: a.name, words: 'agent', icon: <AgentAvatar agent={a} size={16} dot={false} />, group: tx('Vos agents', 'Your agents'), run: () => openConversation(a.conversation_id) })),
     toView('agents', 'Agents', <Bot className="w-4 h-4" />, keys.agents),
     toView('activity', tx('Activité', 'Activity'), <Inbox className="w-4 h-4" />, keys.activity),
@@ -786,7 +813,11 @@ export function App() {
       <Sidebar
         open={sidebarOpen}
         activeView={activeView}
-        onSelectView={(v) => setActiveView(v)}
+        onSelectView={(v) => (v === 'projects' ? openProject(null) : setActiveView(v))}
+        projects={projects}
+        openProjectId={activeView === 'projects' ? openProjectId : null}
+        onOpenProject={openProject}
+        onNewProject={newProject}
         onNewAgent={() => setWizard(true)}
         engine={{ connected: wsConnected, paused, running, model: currentModel?.name || '', isLocal: currentModel?.isLocal !== false, localOnly: settings?.privacy?.localOnlyMode === true }}
         onTogglePause={togglePause}
@@ -950,7 +981,11 @@ export function App() {
                     onChangeExecutionMode={setExecutionMode}
                     projects={projects}
                     selectedProjectId={selectedProjectId}
-                    onSelectProject={setSelectedProjectId}
+                    onSelectProject={(pid) => {
+                      setSelectedProjectId(pid);
+                      // A chat that exists moves at once, with its messages and its artifacts.
+                      if (activeConvId && !activeAgent) api.updateConversation(activeConvId, { project_id: pid }).catch((e) => setNotices((n) => [...n, { id: `move-${Date.now()}`, level: 'error', message: e.message }]));
+                    }}
                     skills={skills}
                   />
                 )}
@@ -990,17 +1025,25 @@ export function App() {
 
           {activeView === 'projects' && (
             <ProjectsView
+              openId={openProjectId}
+              onOpen={setOpenProjectId}
               projects={projects}
               models={models}
               agents={agents}
               conversations={conversations}
+              artifacts={artifacts}
               tasks={tasks}
+              version={projectsVersion + runsVersion}
+              onOpenArtifact={setActiveArtifact}
               onOpenConversation={(id) => openConversation(id)}
               onOpenTasks={() => setActiveView('tasks')}
               onRefresh={setProjects}
-              onStartProjectChat={(pid) => {
+              onStartChat={(pid, text) => {
                 setSelectedProjectId(pid);
+                const own = projects.find((p) => p.id === pid)?.default_model;
+                if (own && models.some((m) => m.fullId === own)) setSelectedModel(own);
                 openConversation(null);
+                if (text) setTimeout(() => window.dispatchEvent(new CustomEvent('openlab:insert-text', { detail: text })), 60);
               }}
             />
           )}
@@ -1013,6 +1056,7 @@ export function App() {
               onOpenArtifact={(art) => {
                 setActiveArtifact(art);
               }}
+              onDelete={async (art) => setArtifacts((await api.deleteArtifact(art.id)).artifacts)}
             />
           )}
 
@@ -1100,8 +1144,15 @@ export function App() {
               }}
               fullscreen={artifactFullscreen}
               onToggleFullscreen={() => setArtifactFullscreen((f) => !f)}
-              onFix={(art, error) => {
-                if (activeConvId !== art.conversation_id) openConversation(art.conversation_id);
+              onSave={async (art, content) => {
+                const { artifact } = await api.saveArtifact({ id: art.id, content });
+                setArtifacts((prev) => [artifact, ...prev.filter((a) => a.id !== artifact.id)]);
+                setActiveArtifact(artifact);
+              }}
+              onFix={async (art, error) => {
+                // Its chat may be gone: a new one, in the same project, can still change it.
+                if (!art.conversation_id) setSelectedProjectId(art.project_id || null);
+                if (!art.conversation_id || activeConvId !== art.conversation_id) await openConversation(art.conversation_id || null);
                 handleSend(
                   tx(
                     `L'artéfact « ${art.title} » (id="${art.id}") affiche cette erreur au rendu :\n\n${error}\n\nCorrige-le et renvoie le bloc complet avec le même titre et id="${art.id}".`,
@@ -1109,7 +1160,7 @@ export function App() {
                   ),
                   [],
                   [],
-                  art.conversation_id
+                  art.conversation_id || null
                 );
               }}
             />

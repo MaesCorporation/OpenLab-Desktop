@@ -30,8 +30,9 @@
   comments on the preview and send them to the model as one revision request. Export TSX/HTML or PNG.
 - **Real usage and costs.** Tokens (input, cache, output, reasoning) as reported by each provider; prices from your
   own overrides or OpenRouter's catalogue, marked as estimates — never invented. Monthly budget with alerts.
-- **Projects and knowledge.** Per-project instructions and a local knowledge base (PDF, DOCX, text) with optional
-  Ollama embeddings.
+- **Projects.** Chats, agents, artifacts, documents (PDF, DOCX, text, notes) and tasks about one subject, on one page.
+  Answers show the extracts they were given. Measured studies compare models on your own questions: the criteria are
+  frozen first, and the verdict is computed by the code, never by a model. Export and import in one file.
 - **Scheduled tasks.** Cron or plain-language schedules ("tous les lundis à 9h"), run history, catch-up after sleep.
 - **Agents.** Give each one a mission, a model (local first), its own memory, tools, budget and tasks, then talk to it
   like in any chat. An agent can take the first step, says why, and waits for your consent before anything that sends,

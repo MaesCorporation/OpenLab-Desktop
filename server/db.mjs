@@ -8,6 +8,7 @@ import { APP, env } from './config.mjs';
 import { createBackup, dailyBackupDue, prepareDatabaseFile, rotateBackups } from './storage/backups.mjs';
 import { tr } from './i18n.mjs';
 import { PROACTIVE_MIGRATIONS } from './proactive/schema.mjs';
+import { PROJECT_MIGRATIONS } from './projects/schema.mjs';
 
 /** Standalone/dev default. The desktop app always passes its own folder (userData/openlab). */
 const DEFAULT_DATA_DIR = env('DATA_DIR') || path.join(os.homedir(), `.${APP.id}-dev`);
@@ -221,9 +222,11 @@ MIGRATIONS.push({
   },
 });
 
-MIGRATIONS.push(...PROACTIVE_MIGRATIONS);
+MIGRATIONS.push(...PROACTIVE_MIGRATIONS, ...PROJECT_MIGRATIONS);
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
+
+const PROJECT_STATUS = ['active', 'paused', 'done'];
 
 export class LocalDB {
   /**
@@ -976,6 +979,7 @@ export class LocalDB {
         now,
         now
       );
+    if (data.project_id) this.logProject(data.project_id, 'conversation_added', data.title || 'Nouvelle discussion', id);
     return this.getConversation(id);
   }
 
@@ -983,13 +987,14 @@ export class LocalDB {
     const existing = this.db.prepare('SELECT * FROM conversations WHERE id = ?').get(id);
     if (!existing) return null;
     const now = new Date().toISOString();
+    if (patch.project_id !== undefined && (patch.project_id || null) !== (existing.project_id || null)) this._moveConversation(existing, patch.project_id || null);
     this.db
       .prepare(
         `UPDATE conversations SET title = ?, project_id = ?, mode = ?, model = ?, provider = ?, reasoning_effort = ?, execution_mode = ?, icon_type = ?, pinned = ?, updated_at = ? WHERE id = ?`
       )
       .run(
         patch.title ?? existing.title,
-        patch.project_id !== undefined ? patch.project_id : existing.project_id,
+        patch.project_id !== undefined ? patch.project_id || null : existing.project_id,
         patch.mode ?? existing.mode,
         patch.model ?? existing.model,
         patch.provider ?? existing.provider,
@@ -997,15 +1002,31 @@ export class LocalDB {
         patch.execution_mode ?? existing.execution_mode,
         patch.icon_type ?? existing.icon_type,
         patch.pinned !== undefined ? (patch.pinned ? 1 : 0) : existing.pinned,
-        // Pinning is not activity: the conversation keeps its place in time.
-        Object.keys(patch).join() === 'pinned' ? existing.updated_at : now,
+        // Pinning or filing is not activity: the conversation keeps its place in time.
+        ['pinned', 'project_id'].includes(Object.keys(patch).join()) ? existing.updated_at : now,
         id
       );
     return this.getConversation(id);
   }
 
+  /** Its artifacts follow it, unless they were put somewhere else. */
+  _moveConversation(conv, to) {
+    const from = conv.project_id || null;
+    this.db.prepare('UPDATE artifacts SET project_id = ? WHERE conversation_id = ? AND project_id IS ?').run(to, conv.id, from);
+    if (from) this.logProject(from, 'conversation_removed', conv.title, conv.id);
+    if (to) this.logProject(to, 'conversation_added', conv.title, conv.id);
+  }
+
+  /** The messages go. The artifacts stay: in their project, or among all the artifacts. */
   deleteConversation(id) {
     this.tx(() => {
+      const conv = this.db.prepare('SELECT title, project_id FROM conversations WHERE id = ?').get(id);
+      if (conv) {
+        this.db
+          .prepare("UPDATE artifacts SET conversation_id = '', message_id = '', origin_title = ?, project_id = COALESCE(project_id, ?) WHERE conversation_id = ?")
+          .run(conv.title, conv.project_id, id);
+        if (conv.project_id) this.logProject(conv.project_id, 'conversation_deleted', conv.title, id);
+      }
       this.db.prepare('DELETE FROM messages_fts WHERE conversation_id = ?').run(id);
       this.db.prepare('DELETE FROM conversations WHERE id = ?').run(id);
     });
@@ -1144,17 +1165,20 @@ export class LocalDB {
       this.db
         .prepare('INSERT INTO artifact_versions (id, artifact_id, version, content, created_at) VALUES (?, ?, ?, ?, ?)')
         .run(crypto.randomUUID(), existing.id, nextVersion, art.content, now);
+      if (existing.project_id) this.logProject(existing.project_id, 'artifact_updated', art.title || existing.title, existing.id, `v${nextVersion}`);
       return this.getArtifact(existing.id);
     } else {
       const id = art.id || crypto.randomUUID();
+      const projectId = art.project_id || this.db.prepare('SELECT project_id FROM conversations WHERE id = ?').get(art.conversation_id || '')?.project_id || null;
       this.db
         .prepare(
-          'INSERT INTO artifacts (id, conversation_id, message_id, title, type, language, current_version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)'
+          'INSERT INTO artifacts (id, conversation_id, message_id, title, type, language, current_version, created_at, updated_at, project_id) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)'
         )
-        .run(id, art.conversation_id, art.message_id || '', art.title, art.type, art.language || 'html', now, now);
+        .run(id, art.conversation_id || '', art.message_id || '', art.title, art.type, art.language || 'html', now, now, projectId);
       this.db
         .prepare('INSERT INTO artifact_versions (id, artifact_id, version, content, created_at) VALUES (?, ?, 1, ?, ?)')
         .run(crypto.randomUUID(), id, art.content, now);
+      if (projectId) this.logProject(projectId, 'artifact_added', art.title, id);
       return this.getArtifact(id);
     }
   }
@@ -1166,35 +1190,73 @@ export class LocalDB {
     return a;
   }
 
-  // --- Projects ---
-  listProjects() {
-    const projects = this.db.prepare('SELECT * FROM projects ORDER BY updated_at DESC').all();
-    return projects.map((p) => ({
-      ...p,
-      documents: this.db
-        .prepare('SELECT id, project_id, filename, file_path, mime_type, chunks_count, created_at FROM project_documents WHERE project_id = ?')
-        .all(p.id),
-    }));
+  deleteArtifact(id) {
+    const a = this.db.prepare('SELECT title, project_id FROM artifacts WHERE id = ?').get(id);
+    if (!a) return false;
+    this.db.prepare('DELETE FROM artifacts WHERE id = ?').run(id);
+    if (a.project_id) this.logProject(a.project_id, 'artifact_deleted', a.title, id);
+    return true;
   }
 
+  // --- Projects ---
+  /** Those that moved last come first. */
+  listProjects() {
+    const documents = this.db.prepare('SELECT id, project_id, filename, file_path, mime_type, chunks_count, in_context, created_at, updated_at FROM project_documents WHERE project_id = ? ORDER BY created_at');
+    const activity = this.db.prepare(
+      `SELECT MAX(at) AS at FROM (SELECT MAX(updated_at) AS at FROM conversations WHERE project_id = @id UNION ALL SELECT MAX(updated_at) FROM artifacts WHERE project_id = @id
+         UNION ALL SELECT MAX(at) FROM project_log WHERE project_id = @id)`
+    );
+    return this.db
+      .prepare('SELECT * FROM projects')
+      .all()
+      .map((p) => ({
+        ...p,
+        documents: documents.all(p.id).map((d) => ({ ...d, in_context: d.in_context !== 0 })),
+        activity_at: [p.updated_at, activity.get({ id: p.id }).at].filter(Boolean).sort().at(-1),
+      }))
+      .sort((a, b) => b.activity_at.localeCompare(a.activity_at));
+  }
+
+  hasProject(id) {
+    return Boolean(id && this.db.prepare('SELECT 1 FROM projects WHERE id = ?').get(id));
+  }
+
+  /** Creates a project, or changes the fields given. */
   saveProject(p) {
     const now = new Date().toISOString();
     const id = p.id || crypto.randomUUID();
-    const existing = this.db.prepare('SELECT id FROM projects WHERE id = ?').get(id);
-    if (existing) {
-      this.db
-        .prepare('UPDATE projects SET name = ?, description = ?, system_prompt = ?, default_model = ?, folder_path = ?, updated_at = ? WHERE id = ?')
-        .run(p.name, p.description || '', p.system_prompt || '', p.default_model || '', p.folder_path || '', now, id);
-    } else {
-      this.db
-        .prepare('INSERT INTO projects (id, name, description, system_prompt, default_model, folder_path, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(id, p.name, p.description || '', p.system_prompt || '', p.default_model || '', p.folder_path || '', now, now);
-    }
+    const before = this.db.prepare('SELECT * FROM projects WHERE id = ?').get(id);
+    const row = Object.fromEntries(['name', 'description', 'goal', 'status', 'color', 'system_prompt', 'default_model', 'folder_path'].map((k) => [k, p[k] ?? before?.[k] ?? (k === 'status' ? 'active' : '')]));
+    if (!PROJECT_STATUS.includes(row.status)) row.status = before?.status || 'active';
+    const cols = Object.keys(row);
+    this.tx(() => {
+      if (before) this.db.prepare(`UPDATE projects SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`).run(...Object.values(row), now, id);
+      else this.db.prepare(`INSERT INTO projects (id, ${cols.join(', ')}, created_at, updated_at) VALUES (?, ${cols.map(() => '?').join(', ')}, ?, ?)`).run(id, ...Object.values(row), now, now);
+      if (!before) this.logProject(id, 'created', row.name);
+      else if (before.status !== row.status) this.logProject(id, 'status', row.name, '', row.status);
+      else if (cols.some((c) => row[c] !== (before[c] ?? ''))) this.logProject(id, 'changed', row.name);
+    });
     return this.listProjects().find((x) => x.id === id);
   }
 
+  /** Its documents, studies and journal go with it. Chats, artifacts, tasks and agents stay, without a project. */
   deleteProject(id) {
-    this.db.prepare('DELETE FROM projects WHERE id = ?').run(id);
+    this.tx(() => {
+      for (const table of ['conversations', 'artifacts', 'scheduled_tasks']) this.db.prepare(`UPDATE ${table} SET project_id = NULL WHERE project_id = ?`).run(id);
+      for (const a of this.db.prepare('SELECT id, project_ids_json FROM agents').all()) {
+        const ids = JSON.parse(a.project_ids_json || '[]');
+        if (ids.includes(id)) this.db.prepare('UPDATE agents SET project_ids_json = ? WHERE id = ?').run(JSON.stringify(ids.filter((x) => x !== id)), a.id);
+      }
+      this.db.prepare('DELETE FROM projects WHERE id = ?').run(id);
+    });
+  }
+
+  /** One line of the journal of a project. Nothing when the project is gone. */
+  logProject(projectId, event, subject = '', refId = '', detail = '') {
+    if (!this.hasProject(projectId)) return;
+    this.db
+      .prepare('INSERT INTO project_log (project_id, at, event, subject, ref_id, detail) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(projectId, new Date().toISOString(), event, String(subject).slice(0, 200), refId, String(detail).slice(0, 2000));
   }
 
   // --- Usage ---

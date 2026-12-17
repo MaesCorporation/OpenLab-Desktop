@@ -5,9 +5,19 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
-The database is updated at the first start, after a copy (`pre-v20`). An older OpenLab cannot open it afterwards.
+The database is updated at the first start, after a copy (`pre-v21`). An older OpenLab cannot open it afterwards.
 
 ### Added
+- Projects, in the sidebar, gather everything about one subject:
+  - Chats, agents, artifacts, documents, scheduled tasks and studies on one page, with a goal, a state and a journal. What
+    exists already can be put in a project, or taken out, without a copy. An agent stays in the recent chats.
+  - Notes written in OpenLab, and a choice for each document: read by the models, or kept in the project only.
+  - The extracts given to the model are shown under its answer, with the name of the document.
+  - Measured studies: the same questions to one or more models, with the expected answers and the criteria frozen before
+    the first run. The verdict is computed by the code, with a 95% interval, and says when it is fragile. No model gives
+    a mark. Your own opinion is kept apart. The report and the raw answers can be exported.
+  - Export to a single file without keys or paths, and import after a preview.
+- An artifact can be changed by hand: what you write becomes a new version.
 - Web search that can be trusted:
   - A query already sent in the same answer is not sent again. Two searches in a row without a result, or a refused key,
     end the searches. Each agent has its own limit (5 by default). The model is told why, and always ends with an answer.
@@ -26,6 +36,9 @@ The database is updated at the first start, after a copy (`pre-v20`). An older O
   model that is not there, a skill that lacks something.
 
 ### Changed
+- Deleting a chat no longer erases its artifacts. They stay in their project, or among all the artifacts, and only you can
+  delete them.
+- Choosing a project under a chat that exists moves the chat at once. Before, only new chats followed the choice.
 - DuckDuckGo is named for what it is: instant answers only, often no result. Tavily is recommended to start, SearXNG to
   stay local.
 - Local-only mode: a SearXNG instance is used when it is on this computer, or at an address you confirmed as yours. The

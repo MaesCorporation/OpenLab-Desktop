@@ -59,6 +59,9 @@ import { GROUP_TOOLS } from './proactive/context.mjs';
 import { Workspace } from './workspace/workspace.mjs';
 import { MEMORY_TOOLS, MemoryStore } from './proactive/memory.mjs';
 import { createProactive } from './proactive/index.mjs';
+import { createProjectRoutes, Projects } from './projects/projects.mjs';
+import { ProjectPackages } from './projects/package.mjs';
+import { Studies } from './projects/studies.mjs';
 import { answerMessage, isLocalModel, saveArtifacts, searchOf } from './proactive/agent.mjs';
 import { capability, isLocalOnly, proactivity, toolBlockedReason } from './proactive/policy.mjs';
 import { listBackups, scheduleRestore, createBackup, rotateBackups } from './storage/backups.mjs';
@@ -621,6 +624,11 @@ export async function startServer({
   // A paid search follows the same limits as a paid model: those of the runs, and the month.
   connectors.overBudget = (amount, { agentId, run }) => (run ? proactive.models.overBudget(amount, agents.raw(agentId)) : proactive.models.overMonth(amount));
 
+  const projectChanged = (projectId) => broadcast({ type: 'projects_updated', projectId });
+  const studies = new Studies({ db, router: aiRouter, rag, secrets: secretValues, onChange: projectChanged, afterUsage });
+  const projects = new Projects({ db, rag, agents, studies, secrets: secretValues, onChange: projectChanged });
+  const projectRoutes = createProjectRoutes({ projects, studies, packages: new ProjectPackages({ db, rag, studies, agents, secrets: secretValues, onChange: projectChanged }) });
+
   // A missed task is caught up only once the MCP servers have answered (or failed): its tools
   // must not depend on which of the two started first.
   let closed = false;
@@ -1164,7 +1172,9 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         if (pathname.match(/^\/api\/conversations\/[^/]+$/) && req.method === 'POST') {
           const id = pathname.split('/')[3];
           const body = await readJsonBody(req);
+          if (body.project_id && !db.hasProject(body.project_id)) throw httpError(404, tr('Projet introuvable.', 'Project not found.'));
           const conv = db.updateConversation(id, body);
+          if (body.project_id !== undefined) projectChanged(body.project_id || '');
           broadcast({ type: 'conversations_updated' });
           return sendJson(res, 200, { conversation: conv });
         }
@@ -1175,6 +1185,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           db.deleteConversation(id);
           originals.remove(files, originalUsed);
           broadcast({ type: 'conversations_updated' });
+          projectChanged('');
           return sendJson(res, 200, { ok: true });
         }
 
@@ -1257,7 +1268,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           if (!temporary && !replaceFrom) broadcast({ type: 'message_added', conversationId: conv.id, message: db.addMessage(userMsg) });
 
           const assistantCfg = db.getSetting('assistant', {});
-          const { systemPrompt, tools, unavailable, searchBlocked, skills: matchedSkills } = await contextBuilder.build({
+          const { systemPrompt, tools, unavailable, searchBlocked, documents, skills: matchedSkills } = await contextBuilder.build({
             query: content,
             projectId: conv.project_id,
             skillIds: explicitSkillIds,
@@ -1348,7 +1359,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               sendSSE({ type: 'delta', content: content.slice(result.text.length) });
             }
             if (replaceFrom) db.replaceMessages(replaced, userMsg);
-            const answer = answerMessage(conv.id, result, content, searchOf(result, searchBlocked));
+            const answer = answerMessage(conv.id, result, content, searchOf(result, searchBlocked), documents);
             if (temporary) {
               sendSSE({ type: 'done', message: { ...answer, id: crypto.randomUUID(), created_at: new Date().toISOString() }, artifacts: [] });
               afterUsage();
@@ -1386,21 +1397,45 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, { artifact: art });
         }
 
+        if (pathname.match(/^\/api\/artifacts\/[^/]+$/) && req.method === 'DELETE') {
+          if (!db.deleteArtifact(pathname.split('/')[3])) throw httpError(404, tr('Artéfact introuvable.', 'Artifact not found.'));
+          projectChanged('');
+          return sendJson(res, 200, { artifacts: db.listArtifacts() });
+        }
+
         // Projects & Local RAG
+        if (/^\/api\/(projects|studies|documents)(\/|$)/.test(pathname)) {
+          const out = await projectRoutes({
+            method: req.method,
+            path: pathname.split('/').slice(2).map(decodeURIComponent),
+            body: (limit) => readJsonBody(req, limit),
+            desktopOnly: () => {
+              if (caller.kind !== 'app') throw httpError(403, tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.'));
+            },
+          });
+          if (out) return sendJson(res, 200, out);
+        }
         if (pathname === '/api/projects' && req.method === 'POST') {
           const body = await readJsonBody(req);
           requireFields(body, {
             name: 'string',
             id: 'string?',
             description: 'string?',
+            goal: 'string?',
+            status: 'string?',
+            color: 'string?',
             system_prompt: 'string?',
             default_model: 'string?',
             folder_path: 'string?',
           });
-          return sendJson(res, 200, { project: db.saveProject(body), projects: db.listProjects() });
+          if (body.color && !/^[a-z]{1,12}$/.test(body.color)) throw httpError(400, tr('Couleur inconnue.', 'Unknown colour.'));
+          return sendJson(res, 200, { project: db.saveProject({ ...body, name: body.name.trim().slice(0, 160) }), projects: db.listProjects() });
         }
         if (pathname.match(/^\/api\/projects\/[^/]+$/) && req.method === 'DELETE') {
           db.deleteProject(pathname.split('/')[3]);
+          broadcast({ type: 'conversations_updated' });
+          broadcast({ type: 'agents_updated' });
+          projectChanged('');
           return sendJson(res, 200, { projects: db.listProjects() });
         }
         if (pathname.match(/^\/api\/projects\/[^/]+\/documents$/) && req.method === 'POST') {
@@ -1970,6 +2005,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
   const close = async () => {
     closed = true;
+    studies.close();
     // First: runs in progress are put back in the queue while everything they use still works.
     await proactive.stop();
     stopWatch();

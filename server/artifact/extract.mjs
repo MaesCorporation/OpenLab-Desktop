@@ -40,11 +40,12 @@ export function extractArtifactsFromMarkdown(text) {
  * Decide, for each extracted block, whether it updates an existing artifact.
  * @param {ReturnType<typeof extractArtifactsFromMarkdown>} extracted
  * @param {{id:string,title:string,type:string,conversation_id:string}[]} existing  artifacts of THIS conversation
+ * @param {{id:string}[]} [elsewhere]  others it may change, but only when it names their id (same project, or left alone)
  * @returns {{target:string|null, art:object}[]}
  */
-export function planArtifactWrites(extracted, existing) {
+export function planArtifactWrites(extracted, existing, elsewhere = []) {
   return extracted.map((art) => {
-    const byId = art.ref ? existing.find((a) => a.id === art.ref) : null;
+    const byId = art.ref ? [...existing, ...elsewhere].find((a) => a.id === art.ref) : null;
     if (byId) return { target: byId.id, art };
     const byTitle = existing.find((a) => a.title === art.title && a.type === art.type && !art.title.startsWith('Artéfact '));
     return { target: byTitle ? byTitle.id : null, art };
@@ -52,7 +53,7 @@ export function planArtifactWrites(extracted, existing) {
 }
 
 /** System-prompt section telling the model how to create and update artifacts. */
-export function artifactInstructions(existing) {
+export function artifactInstructions(existing, inProject = []) {
   const lines = [
     "[Artéfacts] Pour une page, un composant ou un visuel autonome, réponds avec UN bloc de code complet : ```html, ```tsx (React avec export default, Tailwind et lucide-react disponibles), ```svg ou ```mermaid, suivi de title=\"Titre court\". Exemple : ```tsx title=\"Tableau de bord\". Les artéfacts s'exécutent hors ligne : aucune requête réseau, aucune bibliothèque externe.",
   ];
@@ -61,6 +62,10 @@ export function artifactInstructions(existing) {
       "Pour MODIFIER un artéfact existant, renvoie le bloc complet avec le même titre et son id, par exemple ```html title=\"Titre\" id=\"<id>\". Artéfacts de cette conversation :"
     );
     for (const a of existing.slice(0, 20)) lines.push(`- id="${a.id}" · ${a.type} · « ${a.title} » · v${a.current_version}`);
+  }
+  if (inProject.length) {
+    lines.push('Artéfacts du même projet, faits ailleurs. Pour en modifier un, même règle, avec son id :');
+    for (const a of inProject.slice(0, 20)) lines.push(`- id="${a.id}" · ${a.type} · « ${a.title} » · v${a.current_version}`);
   }
   return lines.join('\n');
 }

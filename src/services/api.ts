@@ -7,11 +7,16 @@ import type {
   AgentRun,
   AgentRunStep,
   AppSettings,
+  Artifact,
   ChannelsData,
   GrantRequest,
   InboxItem,
   LocalModelsState,
   MemoryData,
+  Project,
+  ProjectDetail,
+  ProjectDocument,
+  ProjectPreview,
   SearchesData,
   SkillChoice,
   SkillFile,
@@ -19,6 +24,7 @@ import type {
   SkillPreviewData,
   SkillSource,
   SourcesData,
+  Study,
   TelegramStatus,
   ToolApproval,
   ToolGrant,
@@ -226,6 +232,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return res.json();
 }
 
+const post = <T>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });
+
 export const api = {
   /** Exchange a 6-digit pairing code for a personal device token (remote devices only). */
   async pair(code: string, deviceName: string): Promise<void> {
@@ -331,6 +339,24 @@ export const api = {
   saveArtifact: (art: any) => request<{ artifact: any }>('/api/artifacts', { method: 'POST', body: JSON.stringify(art) }),
 
   saveProject: (proj: any) => request<{ project: any; projects: any[] }>('/api/projects', { method: 'POST', body: JSON.stringify(proj) }),
+  deleteArtifact: (id: string) => request<{ artifacts: any[] }>(`/api/artifacts/${id}`, { method: 'DELETE' }),
+  listProjects: () => request<{ projects: Project[] }>('/api/projects'),
+  project: (id: string) => request<ProjectDetail>(`/api/projects/${id}`),
+  attachToProject: (id: string, what: { kind: 'conversation' | 'artifact' | 'agent'; ref: string; on?: boolean }) => post<ProjectDetail>(`/api/projects/${id}/attach`, what),
+  saveNote: (id: string, note: { id?: string; title: string; content: string }) => post<ProjectDetail>(`/api/projects/${id}/notes`, note),
+  addDecision: (id: string, text: string) => post<ProjectDetail>(`/api/projects/${id}/decisions`, { text }),
+  addProjectArtifact: (id: string, art: { title: string; type: string; content: string }) => post<{ artifact: Artifact }>(`/api/projects/${id}/artifacts`, art),
+  document: (id: string) => request<{ document: ProjectDocument & { content: string } }>(`/api/documents/${id}`),
+  shareDocument: (id: string, in_context: boolean) => post<ProjectDetail>(`/api/documents/${id}`, { in_context }),
+  exportProject: (id: string) => request<{ filename: string; data: unknown }>(`/api/projects/${id}/export`),
+  previewProject: (file: string) => post<ProjectPreview>('/api/projects/preview', { file }),
+  importProject: (p: { token: string; name: string; parts: string[] }) => post<{ id: string; projects: Project[] }>('/api/projects/import', p),
+  study: (id: string) => request<{ study: Study }>(`/api/studies/${id}`),
+  saveStudy: (projectId: string, s: Partial<Study>) => post<{ study: Study }>(s.id ? `/api/studies/${s.id}` : `/api/projects/${projectId}/studies`, s),
+  studyAction: (id: string, action: 'start' | 'stop' | 'duplicate') => post<{ study: Study }>(`/api/studies/${id}/${action}`, {}),
+  rateAnswer: (id: string, result: string, rating: string) => post<{ study: Study }>(`/api/studies/${id}/rate`, { result, rating }),
+  studyReport: (id: string) => request<{ filename: string; markdown: string; data: unknown }>(`/api/studies/${id}/report`),
+  deleteStudy: (id: string) => request<{ ok: boolean }>(`/api/studies/${id}`, { method: 'DELETE' }),
   deleteProject: (id: string) => request<{ projects: any[] }>(`/api/projects/${id}`, { method: 'DELETE' }),
   uploadProjectDoc: (projectId: string, doc: any) =>
     request<{ projects: any[] }>(`/api/projects/${projectId}/documents`, { method: 'POST', body: JSON.stringify(doc) }),

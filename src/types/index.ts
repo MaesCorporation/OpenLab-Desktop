@@ -188,6 +188,8 @@ export interface Message {
     actions?: { title: string; prompt: string }[];
     channel?: string;
     search?: SearchReport;
+    /** Extracts of the project that were given to the model. */
+    documents?: { id: string; title: string; excerpt: string }[];
   } | null;
   created_at: string;
 }
@@ -224,7 +226,10 @@ export interface ArtifactVersion {
 
 export interface Artifact {
   id: string;
+  /** '' when its chat was deleted: `origin_title` says which one it was. */
   conversation_id: string;
+  project_id?: string | null;
+  origin_title?: string;
   message_id?: string;
   title: string;
   type: 'html' | 'react' | 'svg' | 'mermaid';
@@ -242,19 +247,139 @@ export interface ProjectDocument {
   file_path: string;
   mime_type: string;
   chunks_count: number;
+  /** false: kept in the project, never given to a model. */
+  in_context: boolean;
   created_at: string;
+  updated_at: string;
 }
+
+export type ProjectStatus = 'active' | 'paused' | 'done';
 
 export interface Project {
   id: string;
   name: string;
   description: string;
+  goal: string;
+  status: ProjectStatus;
+  color: string;
+  /** Last time something moved in it. */
+  activity_at: string;
   system_prompt: string;
   default_model: string;
   folder_path: string;
   created_at: string;
   updated_at: string;
   documents: ProjectDocument[];
+}
+
+export interface ProjectEvent {
+  at: string;
+  event: string;
+  subject: string;
+  ref_id: string;
+  detail: string;
+  agent?: string;
+}
+
+export interface ProjectDetail {
+  project: Project;
+  conversations: { id: string; title: string; created_at: string; updated_at: string }[];
+  artifacts: Artifact[];
+  studies: StudySummary[];
+  journal: ProjectEvent[];
+}
+
+export type StudyCheck = 'contains' | 'absent' | 'equals' | 'number' | 'human';
+
+export interface StudyCase {
+  id: string;
+  prompt: string;
+  check: StudyCheck;
+  expected: string;
+  tolerance: number;
+}
+
+/** Computed by the backend from the stored answers: no model decides it. */
+export interface StudyMeasure {
+  model: string;
+  verdict: 'passed' | 'failed' | 'incomplete' | 'unmeasured';
+  fragile: boolean;
+  wanted: number;
+  done: number;
+  errors: number;
+  checked: number;
+  passed: number;
+  rate: number | null;
+  interval: [number, number] | null;
+  questions: number;
+  medianMs: number | null;
+  costUsd: number | null;
+  human: { wanted: number; good: number; bad: number };
+  reasons: { kind: 'rate' | 'latency' | 'cost'; ok: boolean; value: number | null; limit: number }[];
+}
+
+export interface StudyDefinition {
+  question: string;
+  protocol: string;
+  instruction: string;
+  useDocuments: boolean;
+  models: string[];
+  turns: number;
+  temperature: number;
+  criteria: { minRate: number; maxMedianMs: number; maxCostUsd: number };
+}
+
+interface StudyBase extends StudyDefinition {
+  id: string;
+  project_id: string;
+  title: string;
+  status: 'draft' | 'running' | 'stopped' | 'done';
+  message: string;
+  frozen_at: string;
+  frozen_hash: string;
+  created_at: string;
+  updated_at: string;
+  /** Why it cannot run yet, or ''. */
+  missing: string;
+  wanted: number;
+  measures: StudyMeasure[];
+}
+
+export interface StudySummary extends StudyBase {
+  questions: number;
+  done: number;
+}
+
+export interface StudyResult {
+  id: string;
+  model: string;
+  case_id: string;
+  turn: number;
+  answer: string;
+  error: string;
+  latency_ms: number;
+  cost_usd: number | null;
+  sources: { id: string; title: string }[];
+  rating: '' | 'good' | 'bad';
+  /** null: only a person can tell. */
+  passed: boolean | null;
+}
+
+export interface Study extends StudyBase {
+  cases: StudyCase[];
+  results: StudyResult[];
+}
+
+export interface ProjectPreview {
+  token: string;
+  exported_at: string;
+  project: { name: string; description: string; goal: string; system_prompt: string };
+  documents: { title: string; chars: number }[];
+  conversations: { title: string; messages: number; updated_at: string }[];
+  artifacts: { title: string; type: string; versions: number }[];
+  studies: { title: string; answers: number; frozen: boolean }[];
+  agents: string[];
+  skipped: { what: string; why: string }[];
 }
 
 export interface MCPServer {

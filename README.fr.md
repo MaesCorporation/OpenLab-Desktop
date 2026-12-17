@@ -33,8 +33,10 @@
 - **Consommation et coûts réels.** Jetons (entrée, cache, sortie, raisonnement) tels que renvoyés par chaque
   fournisseur ; prix issus de vos réglages ou du catalogue OpenRouter, signalés comme estimations — jamais
   inventés. Budget mensuel avec alertes.
-- **Projets et connaissances.** Instructions par projet et base de connaissances locale (PDF, DOCX, texte), avec
-  plongements Ollama en option.
+- **Projets.** Discussions, agents, artéfacts, documents (PDF, DOCX, texte, notes) et tâches d'un même sujet, sur une
+  page. Les réponses montrent les extraits reçus. Les études mesurées comparent des modèles sur vos propres questions :
+  les critères sont figés d'abord, et le verdict est calculé par le code, jamais par un modèle. Export et import en un
+  seul fichier.
 - **Tâches planifiées.** Expressions cron ou phrases (« tous les lundis à 9h »), historique, rattrapage après une
   mise en veille.
 - **Agents.** Donnez à chacun une mission, un modèle (local d'abord), sa mémoire, ses outils, son budget et ses tâches,

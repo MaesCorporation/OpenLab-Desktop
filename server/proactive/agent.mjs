@@ -35,7 +35,7 @@ export function messageUsage(result) {
 export const searchOf = (result, blocked = '') => searchReport(result.toolCalls) || (blocked ? { status: 'blocked', engine: '', searches: 0, message: blocked, sources: [] } : null);
 
 /** The `messages` row of an answer. */
-export const answerMessage = (conversationId, result, content = result.text, search = searchOf(result)) => ({
+export const answerMessage = (conversationId, result, content = result.text, search = searchOf(result), documents = []) => ({
   conversation_id: conversationId,
   role: 'assistant',
   content,
@@ -46,14 +46,18 @@ export const answerMessage = (conversationId, result, content = result.text, sea
   cost_usd: result.cost.costUsd ?? 0,
   tool_calls: result.toolCalls,
   usage: messageUsage(result),
-  ...(search ? { meta: { search } } : {}),
+  ...(search || documents.length ? { meta: { ...(search ? { search } : {}), ...(documents.length ? { documents } : {}) } } : {}),
 });
 
 /** Artifacts of an answer: new ones are created, known ones (same id or title in this conversation) get a new version. */
 export function saveArtifacts(db, conversationId, messageId, text) {
-  const known = db.listArtifacts().filter((a) => a.conversation_id === conversationId);
-  return planArtifactWrites(extractArtifactsFromMarkdown(text), known).map(({ target, art: { ref: _ref, ...data } }) =>
-    db.upsertArtifact({ ...data, ...(target ? { id: target } : {}), conversation_id: conversationId, message_id: messageId })
+  const all = db.listArtifacts();
+  const known = all.filter((a) => a.conversation_id === conversationId);
+  const projectId = db.getConversation(conversationId)?.project_id;
+  const elsewhere = all.filter((a) => a.conversation_id !== conversationId && (!a.conversation_id || (projectId && a.project_id === projectId)));
+  return planArtifactWrites(extractArtifactsFromMarkdown(text), known, elsewhere).map(({ target, art: { ref: _ref, ...data } }) =>
+    // The one changed from another conversation keeps the message it comes from.
+    db.upsertArtifact({ ...data, ...(target ? { id: target } : {}), conversation_id: conversationId, ...(elsewhere.some((a) => a.id === target) ? {} : { message_id: messageId }) })
   );
 }
 
@@ -152,7 +156,7 @@ export function createAgent({ db, router, context, afterUsage }) {
     const nothingNew = result.text.trimStart().startsWith(NOTHING_NEW);
     const text = nothingNew ? result.text.trimStart().slice(NOTHING_NEW.length).trim() : result.text;
     const search = searchOf(result, ctx.searchBlocked);
-    const saved = db.addMessage(answerMessage(conv.id, result, text, search));
+    const saved = db.addMessage(answerMessage(conv.id, result, text, search, ctx.documents));
     db.attachUsageToMessage(result.usageLogId, saved.id);
     if (capability(db, 'artifactsEnabled')) saveArtifacts(db, conv.id, saved.id, text);
     return { ...done, text, nothingNew, search };
