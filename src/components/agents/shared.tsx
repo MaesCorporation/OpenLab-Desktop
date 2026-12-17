@@ -57,17 +57,18 @@ export interface ToolGroup {
 }
 
 /** The last list, so that a form that opens does not first say that there is no tool. */
-let lastTools: string[] = [];
+let lastTools: string[] | null = null;
 
-/** Only what is turned on: an agent cannot have more than OpenLab. */
-export function useToolGroups(): ToolGroup[] {
-  const [names, setNames] = useState<string[]>(lastTools);
+/** Only what is turned on: an agent cannot have more than OpenLab. null: not known yet, which is not "none". */
+export function useToolGroups(): ToolGroup[] | null {
+  const [names, setNames] = useState<string[] | null>(lastTools);
   useEffect(() => {
     api
       .listTools()
       .then((r) => setNames((lastTools = r.tools.map((t) => t.name))))
-      .catch(() => {});
+      .catch(() => setNames((n) => n || []));
   }, []);
+  if (!names) return null;
   const known: ToolGroup[] = [
     { id: 'connector_web_search', label: tx('Chercher sur le web', 'Search the web'), help: tx('lecture', 'reading') },
     { id: 'connector_http_fetch', label: tx('Lire une adresse web, ou y envoyer', 'Read a web address, or send to it'), help: tx('l’envoi demande votre accord', 'sending asks for your consent') },

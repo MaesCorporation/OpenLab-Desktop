@@ -72,7 +72,9 @@ describe.skipIf(!binary)('agents', () => {
     expect(jobs).toMatchObject({ chosen: 'jobs', name: 'Veille emploi', initiative: 'discreet' });
     expect(jobs.mission).toContain('offres');
     expect(jobs.summary).toContain('du lundi au vendredi à 8h30');
-    expect(jobs.summary).toContain('chercher sur le web');
+    // The list of tools may still be on its way: it is never said that there is none.
+    expect(jobs.summary).toMatch(/Outils\s+(chercher sur le web|chargement)/);
+    await until(async () => (await read()).summary.includes('chercher sur le web'), 'tools');
     expect(jobs.summary).not.toMatch(/commandes|Skills/);
     const dev = await pick('openlab-dev');
     expect(dev.summary).toContain('MaesCorporation/OpenLab-Desktop');

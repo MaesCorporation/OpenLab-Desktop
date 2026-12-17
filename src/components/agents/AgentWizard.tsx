@@ -118,7 +118,7 @@ export const AgentWizard: React.FC<Props> = ({ models, projects, skills, onClose
   };
 
   const p = draft.proactivity;
-  const toolNames = draft.tools === null ? tx('tous', 'all') : groups.filter((g) => draft.tools!.includes(g.id)).map((g) => g.label.toLowerCase()).join(', ');
+  const toolNames = draft.tools === null ? tx('tous', 'all') : !groups && draft.tools.length ? tx('chargement…', 'loading…') : (groups || []).filter((g) => draft.tools!.includes(g.id)).map((g) => g.label.toLowerCase()).join(', ');
   const watched = sources.filter(sourceValue);
   const summary: [string, string][] = [
     [tx('Objectif', 'Goal'), goal],

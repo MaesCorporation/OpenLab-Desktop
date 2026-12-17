@@ -357,14 +357,15 @@ export const ProactivityFields: React.FC<Pick<Props, 'draft' | 'set'> & { detail
 };
 
 export const ControlFields: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft, set }) => {
-  const groups = useToolGroups();
+  const known = useToolGroups();
+  const groups = known || [];
   const chosen = draft.tools === null ? [] : groups.filter((g) => draft.tools!.includes(g.id));
   return (
     <div className="space-y-5">
       <fieldset className="space-y-2" data-testid="agent-tools">
         <legend className="text-[13px] font-medium text-[var(--text-primary)] mb-1.5">{tx('Outils', 'Tools')}</legend>
         <p className="text-[13px] text-[var(--text-primary)]">
-          {draft.tools === null ? tx('Tous ceux d’OpenLab', 'All those of OpenLab') : chosen.length ? chosen.map((g) => g.label).join(', ') : tx('Aucun : il répond avec ce qu’il sait et sa mémoire.', 'None: it answers with what it knows and its memory.')}
+          {draft.tools === null ? tx('Tous ceux d’OpenLab', 'All those of OpenLab') : chosen.length ? chosen.map((g) => g.label).join(', ') : !known && draft.tools.length ? tx('Chargement…', 'Loading…') : tx('Aucun : il répond avec ce qu’il sait et sa mémoire.', 'None: it answers with what it knows and its memory.')}
         </p>
         <details>
           <summary className="py-1 text-xs text-[var(--text-secondary)] cursor-pointer">{tx('Voir et modifier la liste', 'See and change the list')}</summary>
