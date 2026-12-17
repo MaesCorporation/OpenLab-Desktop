@@ -1,7 +1,7 @@
 // Moving in from ChatGPT and Claude, with the mouse, in the packaged app. The exports are made by hand.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chatgpt, claude, cut, more, recipes, trip } from '../imports/fixtures.mjs';
-import { AUDIT } from './audit.mjs';
+import { AUDIT, SETTLED } from './audit.mjs';
 import { binary, Driver, sleep, until } from './driver.mjs';
 
 describe.skipIf(!binary)('import', () => {
@@ -14,7 +14,7 @@ describe.skipIf(!binary)('import', () => {
   const audit = async () => {
     for (const t of ['light', 'dark']) {
       await app.ev(`document.documentElement.dataset.theme = '${t}'; true`);
-      await sleep(350);
+      await until(() => app.ev(SETTLED), 'colours settled', 10_000); // they fade from one theme to the other
       expect((await app.ev(AUDIT)).filter((l) => !l.startsWith('0 main headings'))).toEqual([]);
     }
   };

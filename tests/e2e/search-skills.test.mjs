@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fakeModel, serve, toolCall } from '../proactive/helpers.mjs';
-import { AUDIT } from './audit.mjs';
+import { AUDIT, SETTLED } from './audit.mjs';
 import { binary, Driver, sleep, until } from './driver.mjs';
 
 const md = (version, extra = '') => `---\nname: compteur-de-mots\ndescription: Compte les mots d’un texte.\nversion: ${version}\n---\n\nLance {baseDir}/scripts/compte.mjs avec le texte.${extra}\n`;
@@ -37,7 +37,7 @@ describe.skipIf(!binary)('search and skills', () => {
   const audit = async () => {
     for (const t of ['light', 'dark']) {
       await app.ev(`document.documentElement.dataset.theme = '${t}'; true`);
-      await sleep(350); // the colours fade from one theme to the other
+      await until(() => app.ev(SETTLED), 'colours settled', 10_000); // they fade from one theme to the other
       // An ordinary chat has no title of its own: that was so before, and is not what is looked at here.
       expect((await app.ev(AUDIT)).filter((l) => !l.startsWith('0 main headings'))).toEqual([]);
     }

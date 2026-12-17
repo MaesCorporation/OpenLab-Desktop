@@ -1,5 +1,6 @@
 // Navigation of the packaged app: sidebar, icon bar, command palette, keyboard, window widths, themes.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { SETTLED } from './audit.mjs';
 import { binary, Driver, sleep, until } from './driver.mjs';
 
 const CTRL = 2;
@@ -39,7 +40,7 @@ describe.skipIf(!binary)('interface', () => {
     await until(() => app.ev("document.activeElement.getAttribute('aria-controls') === 'search-results'"), 'palette');
     await app.shot2('9-palette');
     await app.send('Input.insertText', { text: 'tach' });
-    await sleep(350);
+    await until(() => app.ev(SETTLED), 'colours settled', 10_000); // they fade from one theme to the other
     expect(await app.ev("document.querySelector('[role=option][aria-selected=true]').innerText")).toBe('Tâches');
     await app.key('Enter');
     expect(await heading()).toBe('Tâches');

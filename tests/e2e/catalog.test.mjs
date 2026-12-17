@@ -1,7 +1,7 @@
 // The personal assistant at the first start, and the catalogue of agents, in the packaged app.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fakeModel } from '../proactive/helpers.mjs';
-import { AUDIT } from './audit.mjs';
+import { AUDIT, SETTLED } from './audit.mjs';
 import { binary, Driver, sleep, until } from './driver.mjs';
 
 describe.skipIf(!binary)('assistant and catalogue', () => {
@@ -13,7 +13,7 @@ describe.skipIf(!binary)('assistant and catalogue', () => {
   const audit = async () => {
     for (const t of ['light', 'dark']) {
       await app.ev(`document.documentElement.dataset.theme = '${t}'; true`);
-      await sleep(350);
+      await until(() => app.ev(SETTLED), 'colours settled', 10_000); // they fade from one theme to the other
       expect((await app.ev(AUDIT)).filter((l) => !l.startsWith('0 main headings'))).toEqual([]);
     }
   };

@@ -96,3 +96,6 @@ function audit() {
 }
 
 export const AUDIT = `(${audit.toString()})()`;
+
+/** No colour is still changing: a contrast measured in the middle of a fade means nothing. */
+export const SETTLED = "document.getAnimations().every((a) => a.playState !== 'running')";

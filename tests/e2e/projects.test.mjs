@@ -1,7 +1,7 @@
 // A subject kept in a project, from its creation to its copy, with the mouse, in the packaged app.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fakeModel } from '../proactive/helpers.mjs';
-import { AUDIT } from './audit.mjs';
+import { AUDIT, SETTLED } from './audit.mjs';
 import { binary, Driver, sleep, until } from './driver.mjs';
 
 const PAGE = '```html title="Fiche tarifs"\n<main><h1>Tarifs</h1><p>Forfait Atelier : 42 euros.</p></main>\n```';
@@ -24,7 +24,7 @@ describe.skipIf(!binary)('projects', () => {
   const audit = async () => {
     for (const t of ['light', 'dark']) {
       await app.ev(`document.documentElement.dataset.theme = '${t}'; true`);
-      await sleep(350);
+      await until(() => app.ev(SETTLED), 'colours settled', 10_000); // they fade from one theme to the other
       expect((await app.ev(AUDIT)).filter((l) => !l.startsWith('0 main headings'))).toEqual([]);
     }
   };
