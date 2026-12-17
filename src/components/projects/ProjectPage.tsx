@@ -30,6 +30,7 @@ const EVENT = txMap({
   imported: ['Projet importé', 'Project imported'],
   exported: ['Projet exporté', 'Project exported'],
   conversation_added: ['Discussion ajoutée', 'Chat added'],
+  conversations_imported: ['Discussions importées', 'Chats imported'],
   conversation_removed: ['Discussion retirée', 'Chat taken out'],
   conversation_deleted: ['Discussion supprimée', 'Chat deleted'],
   artifact_added: ['Artéfact ajouté', 'Artifact added'],

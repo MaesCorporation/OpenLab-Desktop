@@ -1,5 +1,5 @@
 import { keepOriginals } from './lib/attachments';
-import { Bot, Brain, Clock, FolderKanban, Inbox, Layers, MessageCircleDashed, MessageSquare, Palette, PanelLeft, Pause, Play, Plug, Plus, Settings } from 'lucide-react';
+import { Bot, Brain, Clock, FolderKanban, Inbox, Layers, MessageCircleDashed, MessageSquare, Palette, PanelLeft, Pause, Play, Plug, Plus, Settings, Upload } from 'lucide-react';
 import { isAutoRead, speak, stopSpeaking } from './lib/speech';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { applyAppearance } from './theme/theme';
@@ -35,6 +35,7 @@ import { ChatView } from './components/ChatView';
 import { ArtifactPanel } from './components/ArtifactPanel';
 import { CodeModeView } from './components/CodeModeView';
 import { ProjectsView } from './components/projects/ProjectsView';
+import { ImportChats } from './components/ImportChats';
 import { ProjectIcon } from './components/projects/shared';
 import { ArtifactsView } from './components/ArtifactsView';
 import { TasksView } from './components/TasksView';
@@ -171,7 +172,10 @@ export function App() {
   const [executionMode, setExecutionMode] = useState<'Auto' | 'Demander' | 'Plan'>('Auto');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   /** The project on the screen of the projects, or null for their list. */
+  /** Where the chat on the screen comes from, when it was imported. */
+  const [importedFrom, setImportedFrom] = useState<{ source: string; at: string } | null>(null);
   const [openProjectId, setOpenProjectId] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const [projectsVersion, setProjectsVersion] = useState(0);
 
   // One live answer per conversation: a slow model in one conversation never blocks
@@ -300,6 +304,16 @@ export function App() {
     return () => window.removeEventListener('openlab:open-local-models', open);
   }, []);
 
+  // "Import from ChatGPT or Claude": from the settings, the projects, the palette or the welcome.
+  useEffect(() => {
+    const open = () => {
+      setSettingsModal((s) => ({ ...s, open: false }));
+      setImportOpen(true);
+    };
+    window.addEventListener('openlab:import-chats', open);
+    return () => window.removeEventListener('openlab:import-chats', open);
+  }, []);
+
   // The user clicked a system notification.
   useEffect(() => (window as any).electronAPI?.onOpenNotification?.(() => setActiveView('activity')), []);
   useEffect(() => appStore.set({ setConnectors, openPlugins: (tab) => (setPluginsTab((p) => ({ tab, n: p.n + 1 })), setWizard(false), setActiveView('plugins')) }), []);
@@ -331,6 +345,8 @@ export function App() {
             })
           )
           .catch(() => {});
+      } else if (msg.type === 'import_progress') {
+        window.dispatchEvent(new CustomEvent('openlab:import-progress', { detail: msg }));
       } else if (msg.type === 'projects_updated') {
         setProjectsVersion((v) => v + 1);
         api
@@ -504,6 +520,7 @@ export function App() {
     activeConvIdRef.current = id;
     const thisView = ++viewRef.current;
     setView(thisView);
+    setImportedFrom(null);
     if (!id) {
       if (!keepsHistory()) setTemporary(true);
       setMessages([]);
@@ -512,6 +529,7 @@ export function App() {
       // The user may have opened something else while this was loading.
       if (viewRef.current !== thisView) return;
       setMessages(res.conversation.messages || []);
+      setImportedFrom(res.conversation.imported || null);
       if (res.conversation.mode) setMode(res.conversation.mode);
       if (res.conversation.project_id !== undefined) setSelectedProjectId(res.conversation.project_id);
       const own = res.conversation.agent_id && agentsRef.current.find((a) => a.id === res.conversation.agent_id);
@@ -778,6 +796,7 @@ export function App() {
     ...(getCredentials().kind === 'app' ? [{ id: 'new-agent', label: tx('Nouvel agent', 'New agent'), icon: <Bot className="w-4 h-4" />, group: tx('Créer', 'Create'), run: () => setWizard(true) }] : []),
     { id: 'new-task', label: tx('Nouvelle tâche', 'New task'), icon: <Clock className="w-4 h-4" />, group: tx('Créer', 'Create'), run: () => (setTasksTab('tasks'), setActiveView('tasks'), setTimeout(() => window.dispatchEvent(new Event('openlab:new-task')), 50)) },
     { id: 'new-project', label: tx('Nouveau projet', 'New project'), icon: <FolderKanban className="w-4 h-4" />, group: tx('Créer', 'Create'), run: newProject },
+    ...(getCredentials().kind === 'app' ? [{ id: 'import-chats', label: tx('Importer depuis ChatGPT ou Claude', 'Import from ChatGPT or Claude'), words: 'import export migration', icon: <Upload className="w-4 h-4" />, group: tx('Créer', 'Create'), run: () => setImportOpen(true) }] : []),
     ...projects.map((p): Command => ({ id: `project-${p.id}`, label: p.name, words: `projet project ${p.goal}`, icon: <ProjectIcon color={p.color} />, group: tx('Vos projets', 'Your projects'), run: () => openProject(p.id) })),
     ...agents.map((a): Command => ({ id: `agent-${a.id}`, label: a.name, words: 'agent', icon: <AgentAvatar agent={a} size={16} dot={false} />, group: tx('Vos agents', 'Your agents'), run: () => openConversation(a.conversation_id) })),
     toView('agents', 'Agents', <Bot className="w-4 h-4" />, keys.agents),
@@ -935,6 +954,11 @@ export function App() {
                     <MessageCircleDashed className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Conversation temporaire', 'Temporary chat')}
                   </button>
                 </div>
+              )}
+              {importedFrom && (
+                <p data-testid="imported-from" className="shrink-0 px-5 py-1.5 text-center text-xs text-[var(--text-secondary)] border-b border-[var(--border-subtle)]">
+                  {tx(`Importée de ${importedFrom.source === 'claude' ? 'Claude' : 'ChatGPT'} le ${new Date(importedFrom.at).toLocaleDateString('fr-FR')}`, `Imported from ${importedFrom.source === 'claude' ? 'Claude' : 'ChatGPT'} on ${new Date(importedFrom.at).toLocaleDateString('en-US')}`)}
+                </p>
               )}
               {activeAgent && <AgentChatHeader agent={activeAgent} open={agentPanel} onToggle={() => setAgentPanel(!agentPanel)} />}
               <div className="flex-1 flex min-h-0 min-w-0">
@@ -1168,6 +1192,7 @@ export function App() {
         </div>
       </div>
 
+      <ImportChats open={importOpen} onClose={() => setImportOpen(false)} onOpenMemory={() => setActiveView('goals')} />
       <ToolApprovals approvals={approvals.filter((a) => !a.runId)} onResolved={(id) => setApprovals((prev) => prev.filter((a) => a.id !== id))} />
 
       {/* Plugins run only in the desktop window, never on a paired device. */}

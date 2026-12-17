@@ -33,6 +33,8 @@
 - **Projects.** Chats, agents, artifacts, documents (PDF, DOCX, text, notes) and tasks about one subject, on one page.
   Answers show the extracts they were given. Measured studies compare models on your own questions: the criteria are
   frozen first, and the verdict is computed by the code, never by a model. Export and import in one file.
+- **Moving in.** Bring your chats, projects, documents and memories from the official export of ChatGPT or Claude. You see
+  everything before it is written, a newer export adds only what is new, and one gesture takes an import away.
 - **Scheduled tasks.** Cron or plain-language schedules ("tous les lundis à 9h"), run history, catch-up after sleep.
 - **Agents.** Give each one a mission, a model (local first), its own memory, tools, budget and tasks, then talk to it
   like in any chat. An agent can take the first step, says why, and waits for your consent before anything that sends,

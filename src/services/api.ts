@@ -10,6 +10,9 @@ import type {
   Artifact,
   ChannelsData,
   GrantRequest,
+  ImportChoice,
+  ImportPreview,
+  ImportRecord,
   InboxItem,
   LocalModelsState,
   MemoryData,
@@ -296,8 +299,6 @@ export const api = {
       }
     ),
   getModels: () => request<{ models: any[]; providers: any[]; defaults?: { any: string; local: string; cloud: string } }>('/api/models'),
-  importConversations: (conversations: object[]) =>
-    request<{ imported: number; skipped: number }>('/api/import', { method: 'POST', body: JSON.stringify({ conversations }) }),
   saveOriginal: (id: string, file: Blob, signal?: AbortSignal) =>
     request<{ ok: boolean }>(`/api/attachments/original/${id}`, { method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' }, signal }),
   original: async (id: string): Promise<Blob | null> => {
@@ -351,6 +352,17 @@ export const api = {
   exportProject: (id: string) => request<{ filename: string; data: unknown }>(`/api/projects/${id}/export`),
   previewProject: (file: string) => post<ProjectPreview>('/api/projects/preview', { file }),
   importProject: (p: { token: string; name: string; parts: string[] }) => post<{ id: string; projects: Project[] }>('/api/projects/import', p),
+  /** The file goes to the backend of this computer, and nowhere else. */
+  readExport: async (file: File): Promise<ImportPreview> => {
+    const res = await fetch('/api/imports/read', { method: 'POST', headers: { ...authHeaders(), 'X-Filename': encodeURIComponent(file.name) }, body: file });
+    const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  },
+  forgetExport: (token: string) => request(`/api/imports/read/${token}`, { method: 'DELETE' }),
+  runImport: (p: ImportChoice) => post<{ id: string; counts: ImportRecord['counts'] }>('/api/imports', p),
+  imports: () => request<{ imports: ImportRecord[] }>('/api/imports'),
+  undoImport: (id: string) => request<{ imports: ImportRecord[] }>(`/api/imports/${id}`, { method: 'DELETE' }),
   study: (id: string) => request<{ study: Study }>(`/api/studies/${id}`),
   saveStudy: (projectId: string, s: Partial<Study>) => post<{ study: Study }>(s.id ? `/api/studies/${s.id}` : `/api/projects/${projectId}/studies`, s),
   studyAction: (id: string, action: 'start' | 'stop' | 'duplicate') => post<{ study: Study }>(`/api/studies/${id}/${action}`, {}),

@@ -1,11 +1,9 @@
-// Edit / retry, temporary chats, import from other apps, text prepared for reading aloud.
+// Edit / retry, temporary chats, text prepared for reading aloud.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import zlib from 'node:zlib';
 import { startTestServer, rawRequest, appHeaders } from '../security/helpers.mjs';
-import { batches, parseConversations, readExport } from '../../src/lib/importChats.ts';
 import { speakable } from '../../src/lib/speech.ts';
 
 let srv;
@@ -99,100 +97,6 @@ describe('temporary chats', () => {
     const holding = (text) => files.filter((f) => fs.readFileSync(f).includes(text));
     expect(holding(control).length).toBeGreaterThan(0); // the search itself works
     expect(holding(secret)).toEqual([]);
-  });
-});
-
-const node = (id, parent, role, parts, extra = {}) => ({ id, parent, message: role && { author: { role }, create_time: 1700000000, recipient: 'all', content: { content_type: 'text', parts }, ...extra } });
-const TREE = {
-  id: 'abc-1',
-  title: 'Recipes',
-  create_time: 1700000000,
-  current_node: 'n6',
-  mapping: Object.fromEntries(
-    [
-      node('n0', null),
-      node('n1', 'n0', 'system', ['hidden']),
-      node('n2', 'n1', 'user', ['Cake?']),
-      node('old', 'n2', 'assistant', ['abandoned branch']),
-      node('n3', 'n2', 'assistant', ['search("cake")'], { recipient: 'browser' }),
-      node('n4', 'n3', 'assistant', ['Flourciteturn0.']),
-      node('n5', 'n4', 'assistant', ['And eggs.']),
-      node('n6', 'n5', 'user', [{ asset_pointer: 'file-service://x' }, 'Thanks'], { content: { content_type: 'multimodal_text', parts: [{ asset_pointer: 'x' }, 'Thanks'] }, create_time: null }),
-    ].map((n) => [n.id, n])
-  ),
-};
-const LIST = {
-  uuid: 'def-2',
-  name: 'Trip',
-  created_at: '2024-01-15T10:30:00.000Z',
-  chat_messages: [
-    { sender: 'human', text: 'Where?', created_at: '2024-01-15T10:30:00.000Z' },
-    { sender: 'assistant', text: 'old', content: [{ type: 'thinking', thinking: 'hmm' }, { type: 'text', text: 'Lisbon' }], created_at: '2024-01-15T10:30:05.000Z' },
-  ],
-};
-
-/** Minimal zip: one stored file, the others compressed. */
-function zip(files) {
-  const parts = [];
-  const directory = [];
-  let offset = 0;
-  files.forEach(([name, text], i) => {
-    const raw = Buffer.from(text);
-    const data = i ? zlib.deflateRawSync(raw) : raw;
-    const local = Buffer.alloc(30);
-    local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(name.length, 26);
-    local.writeUInt16LE(4, 28); // extra field only in the local header
-    const entry = Buffer.alloc(46);
-    entry.writeUInt32LE(0x02014b50, 0);
-    entry.writeUInt16LE(i ? 8 : 0, 10);
-    entry.writeUInt32LE(data.length, 20);
-    entry.writeUInt32LE(raw.length, 24);
-    entry.writeUInt16LE(name.length, 28);
-    entry.writeUInt32LE(offset, 42);
-    parts.push(local, Buffer.from(name), Buffer.alloc(4), data);
-    directory.push(entry, Buffer.from(name));
-    offset += 34 + name.length + data.length;
-  });
-  const dir = Buffer.concat(directory);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(files.length, 10);
-  end.writeUInt32LE(dir.length, 12);
-  end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...parts, dir, end]);
-}
-
-describe('import', () => {
-  it('reads both export formats, as a zip or a plain file', async () => {
-    const [tree, list] = parseConversations([TREE, LIST, { id: 'empty', mapping: {} }, null]);
-    expect(tree.messages.map((m) => [m.role, m.content])).toEqual([['user', 'Cake?'], ['assistant', 'Flour.\n\nAnd eggs.'], ['user', 'Thanks']]);
-    expect(list).toMatchObject({ id: 'import-def-2', title: 'Trip' });
-    expect(list.messages.map((m) => m.content)).toEqual(['Where?', 'Lisbon']);
-
-    const archive = zip([['data/conversations-000.json', JSON.stringify([TREE])], ['photo.png', 'x'], ['conversations-001.json', JSON.stringify([LIST])]]);
-    expect((await readExport(new File([archive], 'e.zip'))).map((c) => c.title)).toEqual(['Recipes', 'Trip']);
-    expect((await readExport(new File([JSON.stringify([LIST])], 'conversations.json'))).length).toBe(1);
-    await expect(readExport(new File(['hello'], 'x.txt'))).rejects.toThrow();
-    expect(batches([tree, list], 10).length).toBe(2);
-  });
-
-  it('keeps dates and order, can be searched and continued, and imports nothing twice', async () => {
-    const conversations = parseConversations([TREE, LIST]);
-    expect(await api('POST', '/api/import', { conversations })).toEqual({ imported: 2, skipped: 0 });
-    expect(await api('POST', '/api/import', { conversations })).toEqual({ imported: 0, skipped: 2 });
-    const { conversation } = await api('GET', '/api/conversations/import-def-2');
-    expect(conversation.updated_at).toBe('2024-01-15T10:30:05.000Z');
-    expect(await texts('import-abc-1')).toEqual(['Cake?', 'Flour.\n\nAnd eggs.', 'Thanks']);
-    expect((await api('GET', '/api/search?q=Lisbon')).results).toHaveLength(1);
-    await send({ conversationId: 'import-def-2', content: 'Why?' });
-    expect(seen.messages.map((m) => m.content).slice(-3)).toEqual(['Where?', 'Lisbon', 'Why?']);
-  });
-
-  it('refuses malformed data', async () => {
-    const ok = parseConversations([LIST])[0];
-    for (const bad of [{ ...ok, id: '../x' }, { ...ok, messages: [] }, { ...ok, id: 'import-z', messages: [{ role: 'system', content: 'x', created_at: ok.messages[0].created_at }] }, null])
-      expect((await rawRequest(srv.base, { method: 'POST', path: '/api/import', headers: appHeaders, body: { conversations: [bad] } })).status).toBe(400);
   });
 });
 

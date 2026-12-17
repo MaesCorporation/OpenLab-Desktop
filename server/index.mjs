@@ -59,6 +59,7 @@ import { GROUP_TOOLS } from './proactive/context.mjs';
 import { Workspace } from './workspace/workspace.mjs';
 import { MEMORY_TOOLS, MemoryStore } from './proactive/memory.mjs';
 import { createProactive } from './proactive/index.mjs';
+import { createImportRoutes, Imports } from './imports/imports.mjs';
 import { createProjectRoutes, Projects } from './projects/projects.mjs';
 import { ProjectPackages } from './projects/package.mjs';
 import { Studies } from './projects/studies.mjs';
@@ -629,6 +630,19 @@ export async function startServer({
   const projects = new Projects({ db, rag, agents, studies, secrets: secretValues, onChange: projectChanged });
   const projectRoutes = createProjectRoutes({ projects, studies, packages: new ProjectPackages({ db, rag, studies, agents, secrets: secretValues, onChange: projectChanged }) });
 
+  const imports = new Imports({
+    db,
+    rag,
+    memory,
+    onProgress: (p) => broadcast({ type: 'import_progress', ...p }),
+    onChange: () => {
+      broadcast({ type: 'conversations_updated' });
+      projectChanged('');
+      memoryChanged();
+    },
+  });
+  const importRoutes = createImportRoutes(imports);
+
   // A missed task is caught up only once the MCP servers have answered (or failed): its tools
   // must not depend on which of the two started first.
   let closed = false;
@@ -1161,7 +1175,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           const id = pathname.split('/')[3];
           const conv = db.getConversation(id);
           if (!conv) return sendJson(res, 404, { error: 'Conversation introuvable' });
-          return sendJson(res, 200, { conversation: conv });
+          return sendJson(res, 200, { conversation: { ...conv, imported: imports.originOf(conv.id) } });
         }
 
         if (pathname.match(/^\/api\/conversations\/[^/]+\/read$/) && req.method === 'POST') {
@@ -1189,19 +1203,10 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, { ok: true });
         }
 
-        if (pathname === '/api/import' && req.method === 'POST') {
-          const { conversations } = await readJsonBody(req);
-          const isDate = (d) => typeof d === 'string' && !Number.isNaN(Date.parse(d)) && new Date(d).toISOString() === d;
-          const valid = (c) =>
-            /^import-[\w-]{1,100}$/.test(c?.id) &&
-            typeof c.title === 'string' &&
-            Array.isArray(c.messages) &&
-            c.messages.length > 0 &&
-            c.messages.every((m) => ['user', 'assistant'].includes(m?.role) && typeof m.content === 'string' && isDate(m.created_at));
-          if (!Array.isArray(conversations) || !conversations.every(valid)) throw httpError(400, tr('Conversations invalides.', 'Invalid conversations.'));
-          const imported = conversations.filter((c) => db.importConversation({ ...c, title: c.title.slice(0, 200) })).length;
-          broadcast({ type: 'conversations_updated' });
-          return sendJson(res, 200, { imported, skipped: conversations.length - imported });
+        if (/^\/api\/imports(\/|$)/.test(pathname)) {
+          if (caller.kind !== 'app') throw httpError(403, tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.'));
+          const out = await importRoutes({ method: req.method, path: pathname.split('/').slice(2), req, body: () => readJsonBody(req) });
+          if (out) return sendJson(res, 200, out);
         }
 
         if (pathname === '/api/search' && req.method === 'GET') {
@@ -2006,6 +2011,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
   const close = async () => {
     closed = true;
     studies.close();
+    imports.close();
     // First: runs in progress are put back in the queue while everything they use still works.
     await proactive.stop();
     stopWatch();

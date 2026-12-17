@@ -370,6 +370,53 @@ export interface Study extends StudyBase {
   results: StudyResult[];
 }
 
+/** What an export of ChatGPT or Claude holds. Nothing is written yet. */
+export interface ImportPreview {
+  token: string;
+  filename: string;
+  size: number;
+  source: 'chatgpt' | 'claude';
+  conversations: {
+    id: string;
+    title: string;
+    created_at: string;
+    updated_at: string;
+    messages: number;
+    files: number;
+    /** Other versions of the chat, after an edited question or a second answer. */
+    branches: number;
+    /** Key of its project, or ''. */
+    group: string;
+    /** erased: imported before, then deleted by the user. */
+    state: 'new' | 'updated' | 'same' | 'erased';
+    added: number;
+  }[];
+  /** `named` false: the export does not give the name of the project. */
+  projects: { key: string; name: string; named: boolean; description: string; instructions: string; documents: { name: string; chars: number }[]; conversations: number; here: boolean }[];
+  memories: string[];
+  files: { present: number; absent: number };
+  skipped: { what: string; why: string }[];
+}
+
+export interface ImportChoice {
+  token: string;
+  conversations: string[];
+  projects: { key: string; name: string }[];
+  groups: Record<string, string>;
+  memories: number[];
+  branches: boolean;
+  files: boolean;
+}
+
+export interface ImportRecord {
+  id: string;
+  source: 'chatgpt' | 'claude';
+  filename: string;
+  at: string;
+  undone_at: string;
+  counts: { conversations: number; updated: number; messages: number; projects: number; documents: number; files: number; memories: number };
+}
+
 export interface ProjectPreview {
   token: string;
   exported_at: string;

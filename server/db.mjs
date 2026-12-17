@@ -9,6 +9,7 @@ import { createBackup, dailyBackupDue, prepareDatabaseFile, rotateBackups } from
 import { tr } from './i18n.mjs';
 import { PROACTIVE_MIGRATIONS } from './proactive/schema.mjs';
 import { PROJECT_MIGRATIONS } from './projects/schema.mjs';
+import { IMPORT_MIGRATIONS } from './imports/schema.mjs';
 
 /** Standalone/dev default. The desktop app always passes its own folder (userData/openlab). */
 const DEFAULT_DATA_DIR = env('DATA_DIR') || path.join(os.homedir(), `.${APP.id}-dev`);
@@ -222,7 +223,7 @@ MIGRATIONS.push({
   },
 });
 
-MIGRATIONS.push(...PROACTIVE_MIGRATIONS, ...PROJECT_MIGRATIONS);
+MIGRATIONS.push(...PROACTIVE_MIGRATIONS, ...PROJECT_MIGRATIONS, ...IMPORT_MIGRATIONS);
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
 
@@ -1048,17 +1049,6 @@ export class LocalDB {
         this.db.prepare('DELETE FROM messages WHERE id = ?').run(id);
       }
       this._insertMessage(msg.id, msg, now);
-    });
-  }
-
-  /** Conversation from another app, with its own dates. @returns {boolean} false when already imported */
-  importConversation(c) {
-    return this.tx(() => {
-      if (this.db.prepare('SELECT 1 FROM conversations WHERE id = ?').get(c.id)) return false;
-      this.createConversation({ id: c.id, title: c.title });
-      for (const m of c.messages) this._insertMessage(crypto.randomUUID(), { conversation_id: c.id, role: m.role, content: m.content }, m.created_at);
-      this.db.prepare('UPDATE conversations SET created_at = ?, updated_at = ? WHERE id = ?').run(c.messages[0].created_at, c.messages.at(-1).created_at, c.id);
-      return true;
     });
   }
 

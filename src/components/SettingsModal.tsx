@@ -28,7 +28,7 @@ import type { Agent as AgentInfo, AIModel, AppSettings, DeviceInfo, ProviderConf
 import { api } from '../services/api';
 import { RemoteControlPanel } from './RemoteControlPanel';
 import { BackupsPanel } from './BackupsPanel';
-import { ImportPanel } from './ImportPanel';
+import { ImportEntry } from './ImportChats';
 import { ProactivitySettings } from './proactive/ProactivitySettings';
 import { AccountSecurityPanel } from './AccountSecurityPanel';
 import { UsageSettingsPanel } from './UsageSettingsPanel';
@@ -564,7 +564,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {tx('Données : SQLite sur cet ordinateur uniquement · serveur local', 'Data: SQLite on this computer only · local server')} 127.0.0.1:
                   {remoteInfo.port}
                 </p>
-                <ImportPanel />
+                <ImportEntry />
                 <BackupsPanel />
               </div>
             )}

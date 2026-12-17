@@ -120,7 +120,20 @@ export const ProjectsView: React.FC<ProjectsViewProps> = (props) => {
           <ProjectForm models={models} onCancel={() => setCreating(false)} onSaved={done} />
         </section>
       ) : projects.length === 0 ? (
-        <EmptyState icon={<FolderKanban className="w-7 h-7" />} title={tx('Aucun projet pour le moment', 'No project yet')} action={create}>
+        <EmptyState
+          icon={<FolderKanban className="w-7 h-7" />}
+          title={tx('Aucun projet pour le moment', 'No project yet')}
+          action={
+            <>
+              {create}
+              {desktop && (
+                <button onClick={() => window.dispatchEvent(new Event('openlab:import-chats'))} className={btn.secondary}>
+                  {tx('Venir de ChatGPT ou Claude', 'Move from ChatGPT or Claude')}
+                </button>
+              )}
+            </>
+          }
+        >
           {tx('Un projet garde ensemble tout ce qui concerne un sujet. Vos discussions actuelles ne changent pas.', 'A project keeps together everything about one subject. Your current chats do not change.')}
         </EmptyState>
       ) : (

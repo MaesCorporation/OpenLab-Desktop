@@ -5,7 +5,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
-The database is updated at the first start, after a copy (`pre-v21`). An older OpenLab cannot open it afterwards.
+The database is updated at the first start, after a copy (`pre-v22`). An older OpenLab cannot open it afterwards.
 
 ### Added
 - Projects, in the sidebar, gather everything about one subject:
@@ -18,6 +18,13 @@ The database is updated at the first start, after a copy (`pre-v21`). An older O
     a mark. Your own opinion is kept apart. The report and the raw answers can be exported.
   - Export to a single file without keys or paths, and import after a preview.
 - An artifact can be changed by hand: what you write becomes a new version.
+- Moving in from ChatGPT or Claude, with the official export and nothing else (no password, no connection to the account):
+  - Everything is shown first: chats, projects, documents, memories, and what is left out and why. You tick what you want.
+  - Claude projects come with their instructions, documents and chats. ChatGPT projects come without a name, which you
+    write. Pictures and documents of a ChatGPT export are taken when they are in it.
+  - Memories wait for your consent, one by one. No model reads them before.
+  - A newer export only adds what is new. An import can be taken away in one gesture.
+  - A damaged archive is explained, and what can still be read is kept.
 - Web search that can be trusted:
   - A query already sent in the same answer is not sent again. Two searches in a row without a result, or a refused key,
     end the searches. Each agent has its own limit (5 by default). The model is told why, and always ends with an answer.
@@ -36,6 +43,7 @@ The database is updated at the first start, after a copy (`pre-v21`). An older O
   model that is not there, a skill that lacks something.
 
 ### Changed
+- The former import of chats, without a preview, is replaced by the new one. Chats it brought are recognised and not doubled.
 - Deleting a chat no longer erases its artifacts. They stay in their project, or among all the artifacts, and only you can
   delete them.
 - Choosing a project under a chat that exists moves the chat at once. Before, only new chats followed the choice.

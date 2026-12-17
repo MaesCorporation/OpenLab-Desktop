@@ -37,6 +37,8 @@
   page. Les réponses montrent les extraits reçus. Les études mesurées comparent des modèles sur vos propres questions :
   les critères sont figés d'abord, et le verdict est calculé par le code, jamais par un modèle. Export et import en un
   seul fichier.
+- **Emménager.** Retrouvez vos discussions, projets, documents et souvenirs à partir de l'export officiel de ChatGPT ou de
+  Claude. Vous voyez tout avant, un export plus récent n'ajoute que le nouveau, et un import se retire en un geste.
 - **Tâches planifiées.** Expressions cron ou phrases (« tous les lundis à 9h »), historique, rattrapage après une
   mise en veille.
 - **Agents.** Donnez à chacun une mission, un modèle (local d'abord), sa mémoire, ses outils, son budget et ses tâches,
