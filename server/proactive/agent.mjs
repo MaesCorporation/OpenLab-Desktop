@@ -109,7 +109,7 @@ export function createAgent({ db, router, context, afterUsage }) {
       conv = db.createConversation({ title, project_id: projectId, model, execution_mode: executionMode, icon_type: 'task', agent_id: agent?.id, hidden: Boolean(agent) });
       db.addMessage({ conversation_id: conv.id, role: 'user', content: prompt });
     }
-    const ctx = await context.build({ query: prompt, projectId, skillIds, interactive: false, artifactsOf: conv.id, previous, cloud: !isLocalModel(db, model), extraTools, agent, audience, channel: history });
+    const ctx = await context.build({ query: prompt, projectId, skillIds, interactive: false, artifactsOf: conv.id, previous, cloud: !isLocalModel(db, model), extraTools, agent, audience, channel: history, onSkill: (s) => !resume && context.skills.log({ skillId: s.id, name: s.name, event: 'loaded', agentId: agent?.id, conversationId: conv.id, runId: run?.runId }) });
     onStart({ conversationId: conv.id, sensitive: ctx.sensitive, unavailable: ctx.unavailable });
 
     const assistant = db.getSetting('assistant', {}) || {};

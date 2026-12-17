@@ -309,6 +309,8 @@ export async function startServer({
   pluginFetch = null,
   /** Tests only: replaces the network of the web search engines. */
   searchFetch = null,
+  /** Tests only: replaces the downloads of skills. */
+  skillFetch = null,
   tailscaleRunner = null,
   tailscaleExists = null,
   /** Tests only: replaces the downloads and the program of the built-in engine. */
@@ -486,7 +488,8 @@ export async function startServer({
       });
     },
   });
-  const skills = new SkillsManager(db);
+  const skillsChanged = () => broadcast({ type: 'skills_updated', skills: skills.listSkills() });
+  const skills = new SkillsManager(db, { ...(skillFetch ? { fetchImpl: skillFetch } : {}), secrets: () => secretValues(), revoke: (tool) => approvals.revokeTool(tool), onChange: () => broadcast({ type: 'skill_log_updated' }) });
   const rag = new LocalRAGStore(db);
   // Plugins (API v2): code runs in sandboxed frames of the desktop window, never here.
   const plugins = new PluginStore(db.dataDir, { safeMode, ...(pluginFetch ? { fetchImpl: pluginFetch } : {}) });
@@ -504,7 +507,7 @@ export async function startServer({
 
   // Unified Tool Orchestrator (MCP + Connectors + Skills + Code Mode)
   const blockedReason = (name, args = {}) =>
-    toolBlockedReason(db, name, args, { connector: (id) => connectors._getConfig(id), mcpServer: (tool) => mcpManager.serverOfTool(tool) });
+    toolBlockedReason(db, name, args, { connector: (id) => connectors._getConfig(id), mcpServer: (tool) => mcpManager.serverOfTool(tool) }) || (name.startsWith('skill_exec_') ? skills.packages.blockedReason(name) : '');
   const executeUnifiedTool = async (name, args, opts = {}) => {
     const agent = opts.run?.agentId ? agents.raw(opts.run.agentId) : agents.ofConversation(opts.conversationId);
     const reason = blockedReason(name, args) || agents.blockedReason(agent, name, args);
@@ -525,7 +528,8 @@ export async function startServer({
     if (name === DELEGATE_TOOL && opts.run?.delegate) return opts.run.delegate(args, opts);
     if (MEMORY_TOOLS.has(name)) return memory.executeTool(name, args, { ...opts, agentId: agent?.id || '', agentName: agent?.name || '', shared: agent?.shared_memory ?? true, projectId: agent?.project_ids[0] || null });
     if (name.startsWith('connector_')) return connectors.executeTool(name, args, { ...opts, agentId: agent?.id || '', runId: opts.run?.runId || '' });
-    if (name.startsWith('skill_exec_')) return skills.executeSkillTool(name, args, opts);
+    if (name === 'skill_read') return skills.packages.read(args);
+    if (name.startsWith('skill_exec_')) return skills.executeSkillTool(name, args, { ...opts, agentId: agent?.id || '', runId: opts.run?.runId || '' });
     if (name.startsWith('code_')) {
       const codeCfg = db.getSetting('codeWorkspace', {});
       return executeCodeModeTool(name, args, codeCfg.activeFolder, pendingDiffs, broadcast);
@@ -544,9 +548,11 @@ export async function startServer({
     searchLog.add({ agentId, conversationId, runId: run?.runId || '', engine: connectors._webSearchConfig().engine, query: args.query, status: kind });
   };
 
+  const prepareArgs = (name, args, { conversationId, run }) => (name.startsWith('skill_exec_') ? skills.packages.prepare(name, args, { agentId: run?.agentId || agents.ofConversation(conversationId)?.id || '' }) : args);
+
   const pricing = new PricingService(db);
   const localEngine = new LocalEngine(db.dataDir, { ...engineOptions, onChange: (what) => broadcast({ type: 'local_models_updated', ...what }) });
-  const aiRouter = new AIRouter(db, executeUnifiedTool, approvals, { localEngine, resolvePrice: (p, m) => pricing.resolve(p, m), resolveMaxOutput: (p, m) => pricing.maxOutput(p, m), onGuarded });
+  const aiRouter = new AIRouter(db, executeUnifiedTool, approvals, { localEngine, resolvePrice: (p, m) => pricing.resolve(p, m), resolveMaxOutput: (p, m) => pricing.maxOutput(p, m), onGuarded, prepareArgs });
 
   /** After each response: push fresh totals to every client and raise budget alerts (80 % / 100 %). */
   const afterUsage = () => {
@@ -608,6 +614,7 @@ export async function startServer({
     hasWindow: () => [...wsClients.values()].some((i) => i.kind === 'app'),
     locked: () => account.isEnabled() && account.sessions.size === 0,
     searchLog,
+    skillJournal: (n) => skills.journal(n),
     options: proactiveOptions,
   });
   const cronScheduler = proactive.scheduler;
@@ -743,7 +750,7 @@ export async function startServer({
           if (APP_ONLY_ROUTES.some((r) => r.test(pathname)) && req.method !== 'GET') {
             return sendJson(res, 403, { error: tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.') });
           }
-          if (/^\/api\/(remote|devices|customization|plugins|mcp\/export|code\/(tree|file|terminal))/.test(pathname)) {
+          if (/^\/api\/(remote|devices|customization|plugins|skills|mcp\/export|code\/(tree|file|terminal))/.test(pathname)) {
             return sendJson(res, 403, { error: tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.') });
           }
         }
@@ -1259,6 +1266,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             remember: !temporary,
             cloud: !isLocalModel(db, chosenModel),
             agent,
+            onSkill: (s) => skills.log({ skillId: s.id, name: s.name, event: 'loaded', agentId: agent?.id, conversationId: conv.id }),
           });
 
           const history = withAttachments([...conv.messages, userMsg]);
@@ -1473,6 +1481,42 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, { ...result, connectors: connectors.listConnectors() });
         }
 
+        // Skills that come from elsewhere: shown first, installed only as they were shown.
+        if (pathname === '/api/skills/preview' && req.method === 'POST') {
+          const { source } = await readJsonBody(req, 30 * 1024 * 1024);
+          return sendJson(res, 200, await skills.packages.preview(source));
+        }
+        if (pathname === '/api/skills/install' && req.method === 'POST') {
+          const { id } = skills.packages.install((await readJsonBody(req)).token);
+          skillsChanged();
+          return sendJson(res, 200, { id, skills: skills.listSkills() });
+        }
+        {
+          const m = /^\/api\/skills\/(ext-[a-z0-9-]+)\/(check|settings|agents|content)$/.exec(pathname);
+          if (m && m[2] === 'content' && req.method === 'GET') return sendJson(res, 200, skills.packages.content(m[1]));
+          if (m && req.method === 'POST') {
+            const [, id, action] = m;
+            const body = await readJsonBody(req);
+            if (action === 'check') return sendJson(res, 200, await skills.packages.check(id));
+            if (action === 'settings') {
+              requireFields(body, { env: 'object?', enabled: 'boolean?', everywhere: 'boolean?' });
+              skills.packages.update(id, body);
+            } else if (action === 'agents') {
+              requireFields(body, { agents: 'array?' });
+              const { name } = skills.packages.need(id);
+              const wanted = (body.agents || []).map(String);
+              for (const a of agents.list()) {
+                const has = a.skill_ids.includes(id);
+                if (has === wanted.includes(a.id)) continue;
+                agents.save({ id: a.id, skill_ids: has ? a.skill_ids.filter((x) => x !== id) : [...a.skill_ids, id] });
+                skills.log({ skillId: id, name, event: has ? 'taken' : 'given', agentId: a.id });
+              }
+            } else return sendJson(res, 404, { error: 'Route API introuvable' });
+            skillsChanged();
+            return sendJson(res, 200, { skills: skills.listSkills() });
+          }
+        }
+
         // Skills
         if (pathname === '/api/skills' && req.method === 'POST') {
           const body = await readJsonBody(req);
@@ -1486,8 +1530,10 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, { skills: skills.listSkills() });
         }
         if (pathname.match(/^\/api\/skills\/[^/]+$/) && req.method === 'DELETE') {
-          skills.deleteSkill(pathname.split('/')[3]);
-          return sendJson(res, 200, { skills: skills.listSkills() });
+          const out = skills.deleteSkill(pathname.split('/')[3]);
+          if (out) broadcast({ type: 'agents_updated' });
+          skillsChanged();
+          return sendJson(res, 200, { skills: skills.listSkills(), kept: out?.kept || '' });
         }
 
         // Scheduled Tasks

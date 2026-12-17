@@ -481,4 +481,27 @@ export const PROACTIVE_MIGRATIONS = [
         db.prepare("UPDATE connectors SET config_json = ? WHERE id = 'web_search'").run(JSON.stringify({ ...cfg, searxngConfirmed: originOf(cfg.searxngUrl) }));
     },
   },
+  {
+    version: 20,
+    name: 'skill-packages',
+    up(db) {
+      // package_json: a skill that comes from elsewhere, with its source, its hash and what it asks for.
+      addColumn(db, 'skills', 'package_json', "TEXT DEFAULT ''");
+      // 1: also used in the ordinary chats. Off until the user says so.
+      addColumn(db, 'skills', 'everywhere', 'INTEGER DEFAULT 0');
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS skill_log (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          at TEXT NOT NULL,
+          skill_id TEXT NOT NULL,
+          name TEXT DEFAULT '',
+          event TEXT NOT NULL,
+          agent_id TEXT DEFAULT '',
+          conversation_id TEXT DEFAULT '',
+          run_id TEXT DEFAULT '',
+          detail TEXT DEFAULT ''
+        );
+      `);
+    },
+  },
 ];

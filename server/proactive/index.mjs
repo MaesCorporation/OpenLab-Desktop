@@ -34,7 +34,7 @@ import { createProactiveRoutes } from './routes.mjs';
  * @param {() => boolean} [deps.locked] nobody is logged in: system notifications keep their text to themselves
  * @param {object} [deps.options] tests only: shorter delays
  */
-export function createProactive({ db, router, context, broadcast, afterUsage, secrets, approvals, memory, connector, mcpServer, workspace = null, agents, listModels, searchLog = null, onState = () => {}, onNotification = null, hasWindow = () => false, locked = () => false, options = {} }) {
+export function createProactive({ db, router, context, broadcast, afterUsage, secrets, approvals, memory, connector, mcpServer, workspace = null, agents, listModels, searchLog = null, skillJournal = () => [], onState = () => {}, onNotification = null, hasWindow = () => false, locked = () => false, options = {} }) {
   const runAgent = createAgent({ db, router, context, afterUsage });
 
   const models = new ModelRouter({ db, context, agentOf: (id) => agents.raw(id), ...options.routing });
@@ -327,7 +327,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     events,
     models,
     setPaused,
-    routes: createProactiveRoutes({ queue, db, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused, workspace, agents, scheduler, setAgentStatus, gateway, searchLog }),
+    routes: createProactiveRoutes({ queue, db, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused, workspace, agents, scheduler, setAgentStatus, gateway, searchLog, skillJournal }),
     gateway,
     agents,
     setAgentStatus,

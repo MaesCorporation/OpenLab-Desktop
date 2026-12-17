@@ -242,6 +242,8 @@ export class AIRouter {
     this.localEngine = opts.localEngine || null;
     /** Told about the calls answered by the guard instead of being sent (toolguard.mjs). */
     this.onGuarded = opts.onGuarded || (() => {});
+    /** Writes out what a call will really do, before the user is asked about it. */
+    this.prepareArgs = opts.prepareArgs || ((_name, args) => args);
   }
 
   /**
@@ -477,7 +479,7 @@ export class AIRouter {
           if (abortSignal?.aborted) break;
           const tc = pending[0];
           const fnName = tc.function.name;
-          const parsedArgs = safeJson(tc.function.arguments);
+          const parsedArgs = this.prepareArgs(fnName, safeJson(tc.function.arguments), { conversationId, run });
           onEvent({ type: 'tool_start', id: tc.id, name: fnName, args: parsedArgs });
           let output;
           let isError = false;

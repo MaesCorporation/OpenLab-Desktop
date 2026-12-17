@@ -21,7 +21,7 @@ export const LOCALITY = ['any', 'local', 'cloud'];
 /** Off until the user turns it on. */
 const PROACTIVITY = { enabled: false, level: 'balanced', mode: 'observe', intervalMinutes: 60, from: '08:00', to: '21:00', quiet: { enabled: false, from: '22:00', to: '08:00' } };
 /** Tools every agent has: its own memory, and handing over a reading. */
-const ALWAYS = /^(memory_|note_add$|goal_list$|tracked_item_|follow_up_|delegate_task$)/;
+const ALWAYS = /^(memory_|note_add$|goal_list$|tracked_item_|follow_up_|delegate_task$|skill_read$)/;
 
 const slug = (name) =>
   `${

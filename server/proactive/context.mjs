@@ -3,8 +3,12 @@
 import { artifactInstructions } from '../artifact/extract.mjs';
 import { getCodeModeTools } from '../code/workspace.mjs';
 import { wrapToolOutput } from '../security/policy.mjs';
+import { toolOf } from '../skills/packages.mjs';
 import { capability } from './policy.mjs';
 import { tr } from '../i18n.mjs';
+
+/** Characters all the installed skills of a request may take: beyond, a local model forgets the question. */
+const SKILL_ROOM = 48_000;
 
 /** First line of an answer that brings nothing new: the result is filed without a notification. */
 export const NOTHING_NEW = '[RIEN_DE_NOUVEAU]';
@@ -44,8 +48,8 @@ export class ContextBuilder {
   }
 
   /** Tools the model may be offered, and those it cannot have here (with the reason). */
-  tools({ interactive = true, code = false, extra = [], agent = null, audience = 'private' } = {}) {
-    const all = [...this.mcp.getAllActiveTools(), ...this.connectors.getActiveTools(), ...this.skills.getActiveTools(), ...extra];
+  tools({ interactive = true, code = false, extra = [], agent = null, audience = 'private', installed = [] } = {}) {
+    const all = [...this.mcp.getAllActiveTools(), ...this.connectors.getActiveTools(), ...this.skills.getActiveTools(installed), ...extra];
     const unavailable = [];
     if (interactive) all.push(...this.plugins.tools(), ...(code ? getCodeModeTools() : []));
     else {
@@ -83,12 +87,13 @@ export class ContextBuilder {
    * @param {object|null} [p.agent]     agent that answers
    * @param {'private'|'group'} [p.audience] others than the user read it: nothing about them goes in
    * @param {boolean} [p.channel]       answered on a phone
+   * @param {(skill:object) => void} [p.onSkill] told of each installed skill given to the model
    * @param {boolean} [p.cloud]         the model is online: memories marked sensitive stay out
    * @returns {Promise<{systemPrompt:string, tools:object[], unavailable:object[], skills:object[], sensitive:boolean, searchBlocked:string}>}
    *   `searchBlocked`: why the web cannot be searched, when this question or this agent needs it
    *   `sensitive`: the context holds the user's own data (documents, memories, project)
    */
-  async build({ query, projectId = null, skillIds = [], interactive = true, mode = 'chat', artifactsOf = null, previous = [], remember = true, cloud = true, extraTools = [], agent = null, audience = 'private', channel = false }) {
+  async build({ query, projectId = null, skillIds = [], interactive = true, mode = 'chat', artifactsOf = null, previous = [], remember = true, cloud = true, extraTools = [], agent = null, audience = 'private', channel = false, onSkill = () => {} }) {
     const { db } = this;
     const open = audience === 'group';
     if (open) remember = false;
@@ -121,6 +126,22 @@ export class ContextBuilder {
 
     const skills = open ? [] : this.skills.matchSkillsForPrompt(query, [...skillIds, ...(agent?.skill_ids || [])]);
     for (const sk of skills) parts.push(`\n[Skill Activé: ${sk.name}]\n${sk.instructions}`);
+    // Those that come from elsewhere: only for the agent they were given to, or when the user picked them.
+    const { ready, waiting } = open ? { ready: [], waiting: [] } : this.skills.installedFor(query, [...skillIds, ...(agent?.skill_ids || [])]);
+    const { tools, unavailable } = this.tools({ interactive, code: mode === 'code', extra: [...(remember && this.memory ? this.memory.tools() : []), ...extraTools], agent, audience, installed: ready });
+    let room = SKILL_ROOM;
+    for (const s of ready) {
+      const text = this.skills.packages.instructions(s, { canRun: tools.some((t) => t.name === toolOf(s.id)) });
+      if (text.length > room) {
+        unavailable.push({ name: `Skill ${s.name}`, reason: tr('trop long pour être ajouté aux autres', 'too long to be added to the others') });
+        continue;
+      }
+      room -= text.length;
+      parts.push(`\n${text}`);
+      skills.push(s);
+      onSkill(s);
+    }
+    for (const s of waiting) unavailable.push({ name: `Skill ${s.name}`, reason: tr('à configurer dans Plug-ins › Skills', 'to be set up in Plug-ins › Skills') });
 
     if (remember && this.memory) {
       const m = this.memory.context({ query, projectId, cloud, agentId: agent?.id || '', shared: agent?.shared_memory ?? true });
@@ -134,8 +155,6 @@ export class ContextBuilder {
       const folder = db.getSetting('codeWorkspace', {})?.activeFolder;
       parts.push(`\n[Mode Code Actif] Dossier de travail: ${folder || 'Non défini'}. Utilise code_read_file et code_propose_edit pour inspecter et modifier les fichiers.`);
     }
-
-    const { tools, unavailable } = this.tools({ interactive, code: mode === 'code', extra: [...(remember && this.memory ? this.memory.tools() : []), ...extraTools], agent, audience });
 
     // The model must not answer from memory as if it had searched.
     const noSearch = unavailable.find((u) => u.name === 'connector_web_search')?.reason || '';
