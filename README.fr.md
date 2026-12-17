@@ -44,6 +44,9 @@
   service de voix en ligne.
 - **Tâches planifiées.** Expressions cron ou phrases (« tous les lundis à 9h »), historique, rattrapage après une
   mise en veille.
+- **Un assistant personnel, et un catalogue.** Au premier lancement, un assistant qui se souvient, prépare et vous
+  relance à temps. Puis 23 agents prêts à l'emploi pour la vie de tous les jours, chacun avec une fiche qui dit ce qu'il
+  fait et ne fait jamais.
 - **Agents.** Donnez à chacun une mission, un modèle (local d'abord), sa mémoire, ses outils, son budget et ses tâches,
   puis parlez-lui comme dans n'importe quelle conversation. Un agent peut prendre l'initiative, dit pourquoi, et attend
   votre accord avant d'envoyer, de modifier ou de supprimer. Un seul bouton met tout en pause. Guide :

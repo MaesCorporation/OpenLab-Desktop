@@ -36,6 +36,8 @@ import { ArtifactPanel } from './components/ArtifactPanel';
 import { CodeModeView } from './components/CodeModeView';
 import { ProjectsView } from './components/projects/ProjectsView';
 import { interrupt, voiceDelta, voiceDone, voiceFailed, voiceOn, wireVoice } from './lib/voiceChat';
+import { addFromCatalog } from './components/agents/CatalogView';
+import { catalog } from './components/agents/catalog';
 import { ImportChats } from './components/ImportChats';
 import { ProjectIcon } from './components/projects/shared';
 import { ArtifactsView } from './components/ArtifactsView';
@@ -817,6 +819,11 @@ export function App() {
     setOpenProjectId(id);
     setActiveView('projects');
   };
+  /** A chat with a message already written: the user sends it, changes it or erases it. */
+  const openFirst = async (id: string, first?: string) => {
+    await openConversation(id);
+    if (first) setTimeout(() => window.dispatchEvent(new CustomEvent('openlab:insert-text', { detail: first })), 80);
+  };
   const newProject = () => {
     openProject(null);
     setTimeout(() => window.dispatchEvent(new Event('openlab:new-project')), 50);
@@ -1074,7 +1081,7 @@ export function App() {
               version={agentsVersion + runsVersion + memoryVersion + sourcesVersion}
               selected={agentsAt}
               onNew={() => setWizard(true)}
-              onOpenConversation={(id) => openConversation(id)}
+              onOpenConversation={openFirst}
             />
           )}
 
@@ -1265,11 +1272,19 @@ export function App() {
             if (choices) {
               await api.saveSetting('proactivity', proactivity);
               if (choices.monthlyCapUsd > 0) await api.saveSetting('budget', budget);
-              if (choices.createAgent) setWizard(true);
             }
             if (model) await api.saveSetting('assistant', assistant);
             await api.saveSetting('onboarding', onboarding);
-            loadModels();
+            await loadModels();
+            const a = choices?.assistant;
+            if (!a) return;
+            try {
+              const star = catalog()[0];
+              const { conversationId } = await addFromCatalog(star, { name: a.name, personality: a.personality, task: a.morning, proactivity: { level: a.level } as Agent['proactivity'] });
+              await openFirst(conversationId, star.first);
+            } catch (e: any) {
+              setNotices((n) => [...n, { id: `assistant-${Date.now()}`, level: 'error', message: e.message || String(e) }]);
+            }
           }}
         />
       )}

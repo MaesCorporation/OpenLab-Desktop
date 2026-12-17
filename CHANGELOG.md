@@ -18,6 +18,13 @@ The database is updated at the first start, after a copy (`pre-v22`). An older O
     a mark. Your own opinion is kept apart. The report and the raw answers can be exported.
   - Export to a single file without keys or paths, and import after a preview.
 - An artifact can be changed by hand: what you write becomes a new version.
+- A personal assistant, offered at the first start: its name, its tone, how often it may speak, and a morning brief. It
+  remembers what matters by asking first, follows your deadlines and reminds you the day before.
+- A catalogue of 23 agents for everyday life, work, money and paperwork, learning and small businesses. Each sheet says
+  what the agent does, what it needs, what it cannot do yet, what it never does without you, and what it costs.
+  Agents about money, health, law, paperwork or people have stronger rules: they explain and prepare, and stop before
+  the act.
+- Models know the date, and the days to come, so that “on Friday at six” is understood.
 - Speaking with a model. Press, speak, and the answer is read aloud from its first sentence. A click, the space bar or
   Escape cuts it. Speed and voice can be chosen, and the time it took is shown. Hands free only when you turn it on. The
   voice is transcribed on this computer and not kept; the answer is read by a voice installed there.
@@ -50,6 +57,7 @@ The database is updated at the first start, after a copy (`pre-v22`). An older O
   model that is not there, a skill that lacks something.
 
 ### Changed
+- A deadline is reminded the day before at nine, or two hours before, instead of at the very moment it falls.
 - The former import of chats, without a preview, is replaced by the new one. Chats it brought are recognised and not doubled.
 - Deleting a chat no longer erases its artifacts. They stay in their project, or among all the artifacts, and only you can
   delete them.

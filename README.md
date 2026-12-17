@@ -38,6 +38,8 @@
 - **Voice, on your computer.** Dictate, or hold a whole conversation: speech is transcribed locally and answers are read by
   the voices of your system. Voice notes go in your projects. Nothing is sent to an online voice service.
 - **Scheduled tasks.** Cron or plain-language schedules ("tous les lundis à 9h"), run history, catch-up after sleep.
+- **A personal assistant, and a catalogue.** At the first start, an assistant that remembers, prepares and reminds you
+  in time. Then 23 ready-made agents for everyday life, each with a sheet that says what it does and never does.
 - **Agents.** Give each one a mission, a model (local first), its own memory, tools, budget and tasks, then talk to it
   like in any chat. An agent can take the first step, says why, and waits for your consent before anything that sends,
   changes or deletes. One switch pauses everything. Guide: [docs/agents-guide.md](docs/agents-guide.md) (in French).

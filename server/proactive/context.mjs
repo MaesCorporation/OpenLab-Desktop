@@ -5,7 +5,7 @@ import { getCodeModeTools } from '../code/workspace.mjs';
 import { wrapToolOutput } from '../security/policy.mjs';
 import { toolOf } from '../skills/packages.mjs';
 import { capability } from './policy.mjs';
-import { tr } from '../i18n.mjs';
+import { getServerLang, tr } from '../i18n.mjs';
 
 /** Characters all the installed skills of a request may take: beyond, a local model forgets the question. */
 const SKILL_ROOM = 48_000;
@@ -30,6 +30,26 @@ export const GROUP_TOOLS = new Set(['connector_web_search']);
 const ASKS_WEB = /\b(cherche|recherche|trouve|google|internet|web|en ligne|actualit|news|aujourd.hui|ce soir|demain|m[ée]t[ée]o|weather|prix|price|horaires?|ouvert|dernier|derni[èe]re|latest|search|find|look up|today)/i;
 
 const clip = (text, max) => (text.length > max ? `${text.slice(0, max)}…` : text);
+
+/**
+ * The day, for « Friday at six » and for deadlines. To the hour only: a text that changes at every minute
+ * would make the models read the whole conversation again each time.
+ */
+export function today(now = new Date()) {
+  const lang = getServerLang() === 'en' ? 'en-GB' : 'fr-FR';
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const offset = -now.getTimezoneOffset();
+  const iso = `${offset < 0 ? '-' : '+'}${String(Math.floor(Math.abs(offset) / 60)).padStart(2, '0')}:${String(Math.abs(offset) % 60).padStart(2, '0')}`;
+  const day = now.toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  // A small model counts the days badly: they are written for it. Each name of a day once, or it picks the wrong one.
+  const next = Array.from({ length: 6 }, (_, i) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + i + 1))
+    .map((d) => `« ${d.toLocaleDateString(lang, { weekday: 'long' })} » = ${d.toLocaleDateString(lang, { day: 'numeric', month: 'long' })}, ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`)
+    .join(' ; ');
+  return tr(
+    `[Date] Nous sommes le ${day}, il est environ ${now.getHours()} h (${zone}, UTC${iso}). Les prochains jours : ${next}.`,
+    `[Date] Today is ${day}, it is about ${now.getHours()}:00 (${zone}, UTC${iso}). The next days: ${next}.`
+  );
+}
 
 export class ContextBuilder {
   /**
@@ -167,6 +187,8 @@ export class ContextBuilder {
       const folder = db.getSetting('codeWorkspace', {})?.activeFolder;
       parts.push(`\n[Mode Code Actif] Dossier de travail: ${folder || 'Non défini'}. Utilise code_read_file et code_propose_edit pour inspecter et modifier les fichiers.`);
     }
+
+    parts.push(`\n${today()}`);
 
     // The model must not answer from memory as if it had searched.
     const noSearch = unavailable.find((u) => u.name === 'connector_web_search')?.reason || '';
