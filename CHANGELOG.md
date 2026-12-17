@@ -57,6 +57,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Ollama gets enough room for joined files instead of silently cutting them.
 - Editing a scheduled task deleted its history.
 - Numbers and bullets were missing from lists in answers.
+- MCP servers imported together changed places in the list when one of them was edited.
 - Escape in a list or a question inside a window closed the whole window.
 - A local model could hang for ten minutes while loading when the system picked a port that is blocked.
 - Removing the local account made the web search key unreadable.

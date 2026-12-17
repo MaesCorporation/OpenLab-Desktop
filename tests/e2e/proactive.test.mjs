@@ -214,33 +214,35 @@ function childrenOf(pid) {
     await api('/api/proactive/memory/goals', { title: 'Ouvrir la boutique', description: 'Première vente' });
     await api('/api/proactive/memory/items', { title: 'Relancer le fournisseur', next_check_at: '2999-01-01T09:00:00.000Z' });
     await api('/api/proactive/memory/memories', { content: 'Préfère les réponses courtes', kind: 'preference' });
+    // Right after a reload, the page before is still there: a click is tried until its target exists.
+    const go = (text) => waitFor(() => click(text), text);
     const visit = async (lang, words) => {
-      await click(words.activity);
+      await go(words.activity);
       for (const [tab, what, name] of [
         [words.runs, 'history', 'historique'],
         [words.permissions, 'permissions', 'autorisations'],
         [words.health, 'health', 'sante'],
       ]) {
-        expect(await click(tab), tab).toBe(true);
+        await go(tab);
         await waitFor(() => evaluate(`!!document.querySelector('[data-testid=${what}]')`), tab);
         await shot(`${lang}-${name}`);
       }
-      await click(words.goals);
-      await waitFor(() => click(words.memories), 'memory tab');
+      await go(words.goals);
+      await go(words.memories);
       await waitFor(() => evaluate("document.querySelectorAll('[data-testid=memory]').length === 1"), 'memory');
       await shot(`${lang}-objectifs`);
-      await click(words.tasks);
+      await go(words.tasks);
       await waitFor(() => evaluate("!!document.querySelector('[data-testid=pause-tasks]')"), 'tasks');
-      await click(words.newTask);
+      await go(words.newTask);
       await shot(`${lang}-tache`);
-      await click(words.watch);
+      await go(words.watch);
       await waitFor(() => evaluate("!!document.querySelector('[data-testid=watch]')"), 'watching');
       await shot(`${lang}-surveillance`);
       await evaluate("window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true, bubbles: true }))");
-      await waitFor(() => click(words.settings), 'settings');
+      await go(words.settings);
       await waitFor(() => evaluate("!!document.querySelector('[data-testid=proactivity-settings]')"), 'settings panel');
       await shot(`${lang}-reglages`);
-      await waitFor(() => click(words.messaging), 'messaging settings');
+      await go(words.messaging);
       await waitFor(() => evaluate("!!document.querySelector('[data-testid=channel-telegram]')"), 'telegram');
       await shot(`${lang}-telegram`);
       await evaluate("[...document.querySelectorAll('button[aria-label]')].filter((b) => /^(Fermer|Close)/.test(b.getAttribute('aria-label'))).forEach((b) => b.click())");

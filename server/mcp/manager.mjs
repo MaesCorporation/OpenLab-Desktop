@@ -85,7 +85,7 @@ export class MCPManager {
   _rows() {
     const open = (json) => mapValues(parseMap(json), (v) => this.db.secretBox.decrypt(String(v)));
     return this.db.db
-      .prepare('SELECT * FROM mcp_servers ORDER BY created_at ASC')
+      .prepare('SELECT * FROM mcp_servers ORDER BY created_at, rowid')
       .all()
       .map((row) => ({ ...row, args: JSON.parse(row.args_json || '[]'), env: open(row.env_json), headers: open(row.headers_json), enabled: Boolean(row.enabled), auto_start: Boolean(row.auto_start) }));
   }
@@ -104,7 +104,7 @@ export class MCPManager {
   listServers() {
     const masked = (json) => mapValues(parseMap(json), (v) => (v ? HIDDEN : ''));
     return this.db.db
-      .prepare('SELECT * FROM mcp_servers ORDER BY created_at ASC')
+      .prepare('SELECT * FROM mcp_servers ORDER BY created_at, rowid')
       .all()
       .map(({ args_json, env_json, headers_json, ...row }) => {
         const runtime = this.processes.get(row.id);
@@ -130,10 +130,13 @@ export class MCPManager {
     // A masked value sent back by the UI keeps the stored one.
     const before = this._rows().find((s) => s.id === id);
     const seal = (next, prev = {}) => JSON.stringify(mapValues(next || prev, (v, k) => this.db.secretBox.encrypt(v === HIDDEN ? prev[k] || '' : String(v ?? ''))));
+    // An update, not a replacement: a new row would move the server to the end of those made at the same time.
     this.db.db
       .prepare(
-        `INSERT OR REPLACE INTO mcp_servers (id, name, transport, command, args_json, env_json, url, headers_json, enabled, auto_start, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT created_at FROM mcp_servers WHERE id = ?), ?))`
+        `INSERT INTO mcp_servers (id, name, transport, command, args_json, env_json, url, headers_json, enabled, auto_start, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name, transport = excluded.transport, command = excluded.command, args_json = excluded.args_json,
+           env_json = excluded.env_json, url = excluded.url, headers_json = excluded.headers_json, enabled = excluded.enabled, auto_start = excluded.auto_start`
       )
       .run(
         id,
@@ -146,7 +149,6 @@ export class MCPManager {
         seal(srv.headers, before?.headers),
         srv.enabled !== false ? 1 : 0,
         srv.auto_start !== false ? 1 : 0,
-        id,
         now
       );
     this.exportConfigFile();

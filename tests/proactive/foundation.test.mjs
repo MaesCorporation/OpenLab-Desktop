@@ -1,5 +1,5 @@
 // Phase 1: scheduled tasks get the same context as the chat; settings and secrets are handled by the backend.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -139,6 +139,18 @@ describe('MCP servers', () => {
     await expect(m._rpcHttp(rt, { url: `http://127.0.0.1:${silent.address().port}` }, 'ping', {}, 100)).rejects.toThrow(/Timeout MCP/);
     silent.closeAllConnections();
     silent.close();
+  });
+
+  it('servers made at the same instant keep their place when one is changed', () => {
+    const { m } = manager();
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+    try {
+      const made = ['a', 'b', 'c'].map((name) => m.saveServer({ name, transport: 'http', url: 'http://127.0.0.1:9', auto_start: false }));
+      m.saveServer({ ...made[0], name: 'a2' });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(m.listServers().map((s) => s.name)).toEqual(['a2', 'b', 'c']);
   });
 
   it('secrets are encrypted at rest, masked everywhere, and still reach the server', async () => {

@@ -234,7 +234,7 @@ export class Heartbeat {
   async _proposeMemories(run, signal) {
     const agent = this.agents.raw(run.agent_id);
     const cloud = !isLocalModel(this.store, run.model);
-    const said = this.sql.prepare('SELECT role, content FROM messages WHERE conversation_id = ? AND created_at > ? ORDER BY created_at LIMIT 60').all(agent.conversation_id, run.input.consolidate.since);
+    const said = this.sql.prepare('SELECT role, content FROM messages WHERE conversation_id = ? AND created_at > ? ORDER BY created_at, rowid LIMIT 60').all(agent.conversation_id, run.input.consolidate.since);
     const known = this.memory.context({ query: said.map((m) => m.content).join(' ').slice(0, 4000), cloud, agentId: agent.id, shared: agent.shared_memory });
     const res = await this.router.streamChat({
       conversationId: '',
