@@ -20,6 +20,11 @@
       "rule": "js/file-access-to-http",
       "file": "server/engine/runner.mjs",
       "reason": "Accepted 2026-12-17. At startup OpenLab looks for its own local engine left by a crash. The port and the key come from a file it wrote itself; the host is always 127.0.0.1 and the port is turned into a number, so nothing leaves the computer."
+    },
+    {
+      "rule": "js/xss-through-dom",
+      "file": "src/components/AttachmentViewer.tsx",
+      "reason": "Accepted 2026-12-17. The viewer plays the video the user joined: the value is the blob: address that URL.createObjectURL gives for it, set by React as the src of a <video> element, which runs no script. No text is turned into HTML."
     }
   ]
 }
