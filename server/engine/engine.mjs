@@ -108,7 +108,9 @@ export class LocalEngine {
     const exe = () => this.engineExe();
     this.chat = new ModelRunner({ exe, command, runFile: path.join(this.engineRoot, 'running.json'), extraArgs: () => ['--ctx-size', String(contextFor(os.totalmem()))] });
     // Its own process: dictating does not unload the chat model.
-    this.voice = new ModelRunner({ exe, command, runFile: path.join(this.engineRoot, 'running-voice.json'), extraArgs: (id) => ['--ctx-size', '8192', '--mmproj', this._projector(id)] });
+    // On the processor: the speech model is small, and the graphics card is left whole to the chat model.
+    // Next to a large local model, a 16 GB card had no room left, and the chat model failed to load.
+    this.voice = new ModelRunner({ exe, command, runFile: path.join(this.engineRoot, 'running-voice.json'), extraArgs: (id) => ['--ctx-size', '8192', '--mmproj', this._projector(id), '--device', 'none', '--no-mmproj-offload'] });
     this._loadInterrupted();
   }
 

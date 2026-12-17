@@ -116,6 +116,14 @@ describe.skipIf(!binary)('voice', () => {
     expect(n).toBeLessThan(10);
     await app.key('Escape');
     await phase('idle');
+    // Two quick taps, the second while the microphone is still opening: it closes, and nothing is sent.
+    await app.ev("window.heard.length = 0; window.heard.push('ne doit pas partir'); true");
+    await app.ev("(() => { const b = document.querySelector('[data-testid=voice-talk]'); b.click(); b.click(); return true; })()");
+    await phase('idle');
+    await sleep(1500);
+    expect(await app.ev("document.querySelector('[data-testid=voice-bar]').dataset.phase")).toBe('idle');
+    expect(await app.ev('window.heard.length')).toBe(1); // nothing was sent to be transcribed
+    await app.ev('window.heard.length = 0; true');
     await press('[data-testid=voice-close]');
     await until(() => app.ev("!document.querySelector('[data-testid=voice-bar]')"), 'closed');
   });

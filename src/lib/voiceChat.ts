@@ -107,6 +107,11 @@ export async function talk() {
     recording = null;
     const mine = turn;
     if (r) await ask(await r.stop(), mine);
+    // Tapped again while the microphone was still opening: nothing was said yet, so it closes.
+    else {
+      turn++;
+      set({ phase: 'idle' });
+    }
     return;
   }
   if (state.phase === 'transcribing') return;
