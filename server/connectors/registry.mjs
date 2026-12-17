@@ -10,7 +10,7 @@ import { capability, isLocalOnly, toolBlockedReason } from '../proactive/policy.
 import { tr } from '../i18n.mjs';
 
 /** A key saved before each engine had its own: whose is it? */
-const ownerOfKey = (key, engine) => (/^tvly-/.test(key) ? 'tavily' : /^BSA/.test(key) ? 'brave' : ENGINES[engine]?.needsKey ? engine : '');
+const ownerOfKey = (key, engine) => (key.startsWith('tvly-') ? 'tavily' : key.startsWith('BSA') ? 'brave' : ENGINES[engine]?.needsKey ? engine : '');
 /** Parts of the web search settings that a client never sends. */
 const OURS = ['hasApiKey', 'keys', 'health', 'searxngConfirmed', 'searxngTrust', 'apiKeyEnc', 'apiKeysEnc'];
 const QUOTA_EVERY_MS = 30 * 60_000;

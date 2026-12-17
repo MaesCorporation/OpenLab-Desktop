@@ -107,6 +107,9 @@ export function App() {
   const [mcpServers, setMcpServers] = useState<MCPServer[]>([]);
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [skills, setSkills] = useState<Skill[]>([]);
+  const [pluginsTab, setPluginsTab] = useState<{ tab: 'mcp' | 'connectors' | 'skills'; n: number }>({ tab: 'mcp', n: 0 });
+  const [searchesVersion, setSearchesVersion] = useState(0);
+  useEffect(() => appStore.set({ connectors, skills }), [connectors, skills]);
   const [tasks, setTasks] = useState<ScheduledTask[]>([]);
   const [devices, setDevices] = useState<DeviceInfo[]>([]);
   const [usage, setUsage] = useState<any>(null);
@@ -295,6 +298,7 @@ export function App() {
 
   // The user clicked a system notification.
   useEffect(() => (window as any).electronAPI?.onOpenNotification?.(() => setActiveView('activity')), []);
+  useEffect(() => appStore.set({ openPlugins: (tab) => (setPluginsTab((p) => ({ tab, n: p.n + 1 })), setWizard(false), setActiveView('plugins')) }), []);
 
   // WebSocket Real-time Sync (authenticated like the REST API), with reconnection.
   useEffect(() => {
@@ -325,6 +329,10 @@ export function App() {
           .catch(() => {});
       } else if (msg.type === 'mcp_updated') {
         setMcpServers(msg.servers);
+      } else if (msg.type === 'connectors_updated') {
+        setConnectors(msg.connectors);
+      } else if (msg.type === 'searches_updated') {
+        setSearchesVersion((v) => v + 1);
       } else if (msg.type === 'devices_updated') {
         setDevices(msg.devices || []);
       } else if (msg.type === 'remote_updated') {
@@ -1045,6 +1053,7 @@ export function App() {
               inboxVersion={inboxVersion}
               sourcesVersion={sourcesVersion}
               memoryVersion={memoryVersion}
+              searchesVersion={searchesVersion}
               agents={agents}
               onNewAgent={() => setWizard(true)}
               onOpenConversation={(id) => openConversation(id)}
@@ -1067,6 +1076,8 @@ export function App() {
 
           {activeView === 'plugins' && (
             <PluginsView
+              key={pluginsTab.n}
+              initialTab={pluginsTab.tab}
               mcpServers={mcpServers}
               connectors={connectors}
               skills={skills}

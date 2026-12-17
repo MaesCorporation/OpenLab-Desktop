@@ -14,6 +14,7 @@ import { HealthPanel } from './HealthPanel';
 import { InboxList, needsUser } from './InboxList';
 import { Permissions } from './Permissions';
 import { RunCard } from './RunCard';
+import { SearchHistory } from './SearchHistory';
 
 type Tab = 'todo' | 'running' | 'history' | 'permissions' | 'health';
 
@@ -26,11 +27,12 @@ interface Props {
   inboxVersion: number;
   memoryVersion: number;
   sourcesVersion: number;
+  searchesVersion: number;
   onOpenConversation: (id: string) => void;
   onNewAgent: () => void;
 }
 
-export const ActivityView: React.FC<Props> = ({ approvals, onApprovalResolved, agents, version, inboxVersion, memoryVersion, sourcesVersion, onOpenConversation, onNewAgent }) => {
+export const ActivityView: React.FC<Props> = ({ approvals, onApprovalResolved, agents, version, inboxVersion, memoryVersion, sourcesVersion, searchesVersion, onOpenConversation, onNewAgent }) => {
   const onComputer = getCredentials().kind === 'app';
   const [tab, setTab] = useState<Tab>('todo');
   const [items, setItems] = useState<InboxItem[] | null>(null);
@@ -170,14 +172,14 @@ export const ActivityView: React.FC<Props> = ({ approvals, onApprovalResolved, a
         </div>
       )}
 
-      {tab === 'history' && <History runs={runs} items={items || []} agents={agents} version={version} onChanged={keep} onOpenConversation={onOpenConversation} />}
+      {tab === 'history' && <History runs={runs} items={items || []} agents={agents} version={version} searchesVersion={searchesVersion} onChanged={keep} onOpenConversation={onOpenConversation} />}
       {tab === 'permissions' && <Permissions version={version} />}
       {tab === 'health' && <HealthPanel version={version + inboxVersion + sourcesVersion} />}
     </Screen>
   );
 };
 
-type What = 'runs' | 'messages' | 'decisions';
+type What = 'runs' | 'messages' | 'decisions' | 'searches';
 const PERIODS = { day: 1, week: 7, month: 30, all: 0 } as const;
 /** '' for no limit. */
 const daysAgo = (n: number) => (n ? new Date(Date.now() - n * 86_400_000).toISOString() : '');
@@ -187,9 +189,10 @@ const History: React.FC<{
   items: InboxItem[];
   agents: Agent[];
   version: number;
+  searchesVersion: number;
   onChanged: (r: { notifications: InboxItem[] }) => void;
   onOpenConversation: (id: string) => void;
-}> = ({ runs, items, agents, version, onChanged, onOpenConversation }) => {
+}> = ({ runs, items, agents, version, searchesVersion, onChanged, onOpenConversation }) => {
   const [what, setWhat] = useState<What>('runs');
   const [who, setWho] = useState('*');
   const [state, setState] = useState('*');
@@ -211,7 +214,7 @@ const History: React.FC<{
   const shownItems = items.filter((n) => ok(n.agent_id, n.updated_at, n.title, n.body));
   const shownDecisions = decisions.filter((d) => ok(d.agent_id, d.at, d.reason, d.trigger));
   const select = `${field} !w-auto !py-1.5`;
-  const empty = { runs: shownRuns, messages: shownItems, decisions: shownDecisions }[what].length === 0;
+  const empty = { runs: shownRuns, messages: shownItems, decisions: shownDecisions, searches: null }[what]?.length === 0;
 
   return (
     <div className="space-y-4" data-testid="history">
@@ -220,6 +223,7 @@ const History: React.FC<{
           <option value="runs">{tx('Travaux', 'Work')}</option>
           <option value="messages">{tx('Messages', 'Messages')}</option>
           <option value="decisions">{tx('Décisions des agents', 'Decisions of the agents')}</option>
+          <option value="searches">{tx('Recherches web', 'Web searches')}</option>
         </select>
         {what === 'runs' && (
           <select value={state} onChange={(e) => setState(e.target.value)} aria-label={tx('État', 'State')} className={select}>
@@ -260,6 +264,7 @@ const History: React.FC<{
         </ul>
       )}
       {what === 'messages' && <InboxList items={shownItems} agents={agents} onChanged={onChanged} onOpenConversation={onOpenConversation} />}
+      {what === 'searches' && <SearchHistory agents={agents} version={searchesVersion} keep={(s) => ok(s.agent_id, s.at, s.query, s.detail)} />}
       {what === 'decisions' && !empty && <Decisions decisions={shownDecisions} agents={agents} />}
     </div>
   );

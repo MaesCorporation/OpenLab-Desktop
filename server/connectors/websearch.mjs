@@ -16,7 +16,7 @@ export const ENGINES = {
     needsUrl: false,
     leaves: true,
     get about() {
-      return tr('Vraie recherche sur le web, faite pour les agents. Recommandé pour démarrer : 1 000 recherches gratuites par mois, sans carte bancaire.', 'Real web search, made for agents. Recommended to start: 1,000 free searches a month, without a bank card.');
+      return tr('Vraie recherche sur le web, faite pour les agents. 1 000 recherches gratuites par mois, sans carte bancaire.', 'Real web search, made for agents. 1,000 free searches a month, without a bank card.');
     },
     get privacy() {
       return tr('Chaque requête part chez Tavily.', 'Each query is sent to Tavily.');
@@ -30,7 +30,7 @@ export const ENGINES = {
     needsUrl: true,
     leaves: true,
     get about() {
-      return tr('Vraie recherche sur le web avec un moteur libre que vous hébergez. Recommandé pour le strictement local. Le format « json » doit être activé (search.formats dans settings.yml).', 'Real web search with a free engine you host yourself. Recommended to stay strictly local. The “json” format must be enabled (search.formats in settings.yml).');
+      return tr('Vraie recherche sur le web avec un moteur libre que vous hébergez. Le format « json » doit être activé (search.formats dans settings.yml).', 'Real web search with a free engine you host yourself. The “json” format must be enabled (search.formats in settings.yml).');
     },
     get privacy() {
       return tr('OpenLab ne parle qu’à votre instance. C’est elle qui interroge ensuite les moteurs que vous y avez choisis.', 'OpenLab only talks to your instance. The instance then asks the engines you chose in it.');
@@ -42,7 +42,7 @@ export const ENGINES = {
     needsUrl: false,
     leaves: true,
     get about() {
-      return tr('Vraie recherche sur le web, avec l’index de Brave. Une clé est nécessaire.', 'Real web search, with the index of Brave. A key is required.');
+      return tr('Vraie recherche sur le web, avec l’index de Brave.', 'Real web search, with the index of Brave.');
     },
     get privacy() {
       return tr('Chaque requête part chez Brave.', 'Each query is sent to Brave.');

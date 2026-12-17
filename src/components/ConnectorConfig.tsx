@@ -2,113 +2,13 @@ import React, { useState } from 'react';
 import { FolderPlus, X } from 'lucide-react';
 import type { Connector } from '../types';
 import { api } from '../services/api';
+import { WebSearchConfig } from './WebSearchConfig';
 
 import { tx } from '../i18n';
 interface ConnectorConfigProps {
   connector: Connector;
   onUpdate: (c: Connector[]) => void;
 }
-
-const ENGINES: Record<string, { label: string; key: boolean; url: boolean; help: string }> = {
-  duckduckgo: {
-    get label() {
-      return tx('DuckDuckGo – réponses instantanées (limité)', 'DuckDuckGo – instant answers (limited)');
-    },
-    key: false,
-    url: false,
-    get help() {
-      return tx('Définitions encyclopédiques uniquement : ce n’est pas un moteur de recherche complet.', 'Encyclopedic definitions only: this is not a full search engine.');
-    },
-  },
-  searxng: {
-    get label() {
-      return tx('SearXNG (votre instance)', 'SearXNG (your instance)');
-    },
-    key: false,
-    url: true,
-    get help() {
-      return tx('Métamoteur libre, auto-hébergeable. Activez le format JSON (search.formats) dans settings.yml.', 'Free, self-hostable metasearch engine. Enable the JSON format (search.formats) in settings.yml.');
-    },
-  },
-  brave: {
-    label: 'Brave Search API',
-    key: true,
-    url: false,
-    get help() {
-      return tx('Clé gratuite ou payante sur api-dashboard.search.brave.com.', 'Free or paid key at api-dashboard.search.brave.com.');
-    },
-  },
-  tavily: {
-    label: 'Tavily',
-    key: true,
-    url: false,
-    get help() {
-      return tx('Clé sur app.tavily.com (forfait gratuit disponible).', 'Key at app.tavily.com (free plan available).');
-    },
-  },
-};
-
-const WebSearchConfig: React.FC<{ connector: Connector; save: (c: Record<string, unknown>) => Promise<void>; error: string }> = ({ connector, save, error }) => {
-  const cfg = connector.config as Record<string, any>;
-  const engine = (cfg.engine as string) || 'duckduckgo';
-  const [url, setUrl] = useState(String(cfg.searxngUrl || ''));
-  const [key, setKey] = useState('');
-  const e = ENGINES[engine];
-  const base = { engine, searxngUrl: cfg.searxngUrl || '' };
-  return (
-    <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)] text-[11px]">
-      <label className="flex items-center gap-2 text-[var(--text-secondary)]">
-        {tx('Moteur', 'Engine')}
-        <select value={engine} onChange={(ev) => save({ ...base, engine: ev.target.value })} className="flex-1 min-w-32 px-2 py-1 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)]">
-          {Object.entries(ENGINES).map(([id, x]) => (
-            <option key={id} value={id}>
-              {x.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <p className="text-[var(--text-muted)]">{e?.help}</p>
-      {e?.url && (
-        <div className="flex flex-wrap gap-1.5">
-          <input
-            value={url}
-            onChange={(ev) => setUrl(ev.target.value)}
-            placeholder="http://127.0.0.1:8888"
-            aria-label={tx('URL de l’instance SearXNG', 'SearXNG instance URL')}
-            className="flex-1 min-w-0 px-2 py-1 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] font-mono-code"
-          />
-          <button onClick={() => save({ ...base, searxngUrl: url.trim() })} className="px-2 py-1 rounded-lg border border-[var(--border-subtle)]">
-            OK
-          </button>
-        </div>
-      )}
-      {e?.key && (
-        <div className="flex flex-wrap gap-1.5">
-          <input
-            type="password"
-            autoComplete="off"
-            value={key}
-            onChange={(ev) => setKey(ev.target.value)}
-            placeholder={cfg.hasApiKey ? tx('Clé enregistrée — saisir pour remplacer', 'Key saved — type to replace') : tx('Clé API', 'API key')}
-            aria-label={tx('Clé API du moteur de recherche', 'Search engine API key')}
-            className="flex-1 min-w-0 px-2 py-1 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] font-mono-code"
-          />
-          <button
-            onClick={async () => {
-              await save({ ...base, apiKey: key });
-              setKey('');
-            }}
-            disabled={!key}
-            className="px-2 py-1 rounded-lg border border-[var(--border-subtle)]"
-          >
-            OK
-          </button>
-        </div>
-      )}
-      {error && <p className="text-[var(--danger)]">{error}</p>}
-    </div>
-  );
-};
 
 /** Security-relevant settings of built-in connectors (allowed folders, private network access). */
 export const ConnectorConfig: React.FC<ConnectorConfigProps> = ({ connector, onUpdate }) => {
@@ -235,7 +135,7 @@ export const ConnectorConfig: React.FC<ConnectorConfigProps> = ({ connector, onU
   }
 
   if (connector.id === 'web_search') {
-    return <WebSearchConfig connector={connector} save={save} error={error} />;
+    return <WebSearchConfig connector={connector} onUpdate={onUpdate} />;
   }
 
   if (connector.id === 'shell') {

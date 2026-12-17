@@ -12,7 +12,7 @@ export const DEFAULT_SEARCHES = 5;
 
 /** Words that do not change what a query looks for. */
 const EMPTY_WORDS = new Set(
-  'a an and at au aux avec by c ce ces chercher cherche d dans de des du en est et find for from google how in info infos information informations internet is l la le les ligne me moi n of on online ou par please pour qu que quel quelle quels quelles qui recherche rechercher result results resultat resultats s search search: sur the to trouver un une web what where which with y'.split(' ')
+  'a an and at au aux avec by c ce ces chercher cherche d dans de des du en est et find for from google how in info infos information informations internet is l la le les ligne me moi n of on online ou par please pour qu que quel quelle quels quelles qui recherche rechercher result results resultat resultats s search sur the to trouver un une web what where which with y'.split(' ')
 );
 
 /** Two queries with the same key ask the same thing: case, accents, order, plural and small words aside. */
@@ -21,8 +21,8 @@ export function queryKey(query) {
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
-    .replace(/(^|\s)-(?=\w)/g, '$1\u0001') // "-word" leaves results out: not the same query
-    .split(/[^\p{L}\p{N}\u0001+#]+/u)
+    .replace(/(^|\s)-(?=\w)/g, '$1¬') // "-word" leaves results out: not the same query
+    .split(/[^\p{L}\p{N}¬+#]+/u)
     .filter((w) => w && !EMPTY_WORDS.has(w))
     .map((w) => (w.length > 4 && /[sx]$/.test(w) ? w.slice(0, -1) : w));
   return [...new Set(words)].sort().join(' ');

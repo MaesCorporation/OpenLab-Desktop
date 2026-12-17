@@ -187,6 +187,7 @@ export interface Message {
     notificationId?: string;
     actions?: { title: string; prompt: string }[];
     channel?: string;
+    search?: SearchReport;
   } | null;
   created_at: string;
 }
@@ -284,6 +285,38 @@ export interface Connector {
   enabled: boolean;
   status: 'connected' | 'disconnected' | 'error';
   updated_at: string;
+  /** Web search only: can the models really search now? */
+  search?: { ready: boolean; code: string; message: string; engine: string; limited: boolean };
+  engines?: { id: string; label: string; about: string; privacy: string; needsKey: boolean; needsUrl: boolean; limited: boolean }[];
+}
+
+/** What the searches of an answer gave. Made by the backend from what the tools returned. */
+export interface SearchReport {
+  status: 'ok' | 'empty' | 'failed' | 'blocked';
+  engine: string;
+  searches: number;
+  message: string;
+  sources: { title: string; domain: string; url: string }[];
+}
+
+export interface SearchEntry {
+  id: number;
+  at: string;
+  agent_id: string;
+  conversation_id: string;
+  engine: string;
+  query: string;
+  status: 'ok' | 'empty' | 'error' | 'blocked' | 'duplicate' | 'stopped' | 'limit';
+  results: number;
+  latency_ms: number;
+  cost_usd: number | null;
+  detail: string;
+}
+export interface SearchesData {
+  searches: SearchEntry[];
+  today: { agent_id: string; engine: string; searches: number; found: number; cost_usd: number | null }[];
+  stats: { engines: { engine: string; searches: number; found: number; latency_ms: number }[]; stopped: number };
+  quota: { engine: string; used: number; limit: number; at: string } | null;
 }
 
 export interface Skill {
@@ -297,6 +330,10 @@ export interface Skill {
   enabled: boolean;
   is_builtin: boolean;
   folder_path: string;
+  /** Tools of OpenLab it asks for, named as in the form of an agent. */
+  tools?: string[];
+  /** What it still needs before it can be used. */
+  missing?: string[];
 }
 
 export interface ScheduledTask {
@@ -526,6 +563,8 @@ export interface Agent {
   execution_mode: 'Auto' | 'Demander' | 'Plan';
   shared_memory: boolean;
   daily_cap_usd: number;
+  /** Web searches for one answer, at most. */
+  max_searches: number;
   proactivity: { enabled: boolean; level: 'discreet' | 'balanced' | 'eager'; mode: 'observe' | 'act'; intervalMinutes: number; from: string; to: string; quiet: { enabled: boolean; from: string; to: string } };
   conversation_id: string;
   template: string;

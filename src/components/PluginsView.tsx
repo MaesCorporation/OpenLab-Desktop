@@ -13,7 +13,9 @@ import { CodePluginsPanel } from './CodePluginsPanel';
 import { tx } from '../i18n';
 import { Sure } from './dialog';
 import { btn, EmptyState, field, panel, Screen, Tabs } from './ui';
+type Tab = 'mcp' | 'connectors' | 'skills' | 'plugins';
 interface PluginsViewProps {
+  initialTab?: Tab;
   mcpServers: MCPServer[];
   connectors: Connector[];
   skills: Skill[];
@@ -22,8 +24,8 @@ interface PluginsViewProps {
   onUpdateSkills: (s: Skill[]) => void;
 }
 
-export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors, skills, onUpdateMCP, onUpdateConnectors, onUpdateSkills }) => {
-  const [subTab, setSubTab] = useState<'mcp' | 'connectors' | 'skills' | 'plugins'>('mcp');
+export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors, skills, onUpdateMCP, onUpdateConnectors, onUpdateSkills, initialTab = 'mcp' }) => {
+  const [subTab, setSubTab] = useState<Tab>(initialTab);
   const [newMCP, setNewMCP] = useState<Partial<MCPServer> | null>(null);
   const [newSkill, setNewSkill] = useState<Partial<Skill> | null>(null);
   const [importJsonText, setImportJsonText] = useState('');
@@ -338,8 +340,8 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
         {/* CONNECTORS TAB */}
         {subTab === 'connectors' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {connectors.map((c) => (
-              <div key={c.id} className={`${panel} min-w-0 p-4 flex flex-col justify-between gap-3`}>
+            {[...connectors].sort((a, b) => Number(b.id === 'web_search') - Number(a.id === 'web_search')).map((c) => (
+              <div key={c.id} data-connector={c.id} className={`${panel} min-w-0 p-4 flex flex-col justify-between gap-3 ${c.id === 'web_search' ? 'md:col-span-2' : ''}`}>
                 <div>
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-medium text-[var(--text-primary)]">{c.name}</span>
@@ -358,15 +360,19 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
                 <ConnectorConfig connector={c} onUpdate={onUpdateConnectors} />
 
                 <div className="flex items-center justify-between pt-2 border-t border-[var(--bg-surface-hover)]">
-                  <button
-                    onClick={async () => {
-                      const res = await api.testConnector(c.id);
-                      onUpdateConnectors(res.connectors);
-                    }}
-                    className="flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[var(--success)]" /> {tx('Tester', 'Test')}
-                  </button>
+                  {c.id === 'web_search' ? (
+                    <span />
+                  ) : (
+                    <button
+                      onClick={async () => {
+                        const res = await api.testConnector(c.id);
+                        onUpdateConnectors(res.connectors);
+                      }}
+                      className="flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[var(--success)]" /> {tx('Tester', 'Test')}
+                    </button>
+                  )}
                   <button
                     onClick={async () => {
                       const res = await api.updateConnector(c.id, { enabled: !c.enabled });

@@ -9,10 +9,12 @@ import { tx } from '../../i18n';
 import { btn } from '../ui';
 import { FeedbackButtons } from '../proactive/InboxList';
 import { AgentDetail } from './AgentDetail';
+import { useAgentWarnings } from './AgentWarnings';
 import { AgentAvatar, agentState } from './shared';
 
 export const AgentChatHeader: React.FC<{ agent: Agent; open: boolean; onToggle: () => void }> = ({ agent, open, onToggle }) => {
   const state = agentState(agent);
+  const [warning] = useAgentWarnings(agent);
   const onComputer = getCredentials().kind === 'app';
   return (
     <div className="shrink-0 px-4 sm:px-8 py-2 border-b border-[var(--border-subtle)] flex items-center gap-3" data-testid="agent-header">
@@ -23,6 +25,12 @@ export const AgentChatHeader: React.FC<{ agent: Agent; open: boolean; onToggle: 
           {state.text}
           {agent.mission && <span className="text-[var(--text-secondary)]"> · {agent.mission.split('\n')[0]}</span>}
         </p>
+        {/* It must not look ready when it is not. */}
+        {warning && agent.status !== 'archived' && (
+          <p data-testid="agent-header-warning" title={warning.text} className="text-xs truncate text-[var(--warning)]">
+            {warning.text}
+          </p>
+        )}
       </div>
       <div className="ml-auto flex items-center gap-1 shrink-0">
         {agent.status === 'active' && (
