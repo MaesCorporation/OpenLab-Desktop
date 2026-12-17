@@ -39,6 +39,8 @@
   the voices of your system. Voice notes go in your projects. Nothing is sent to an online voice service.
 - **An API, and an MCP server.** Let a script or Claude Code talk to your agents with a token that does only what you
   allowed. See [docs/api.md](docs/api.md) (in French).
+- **On a server, if you want (in preparation).** Your agents available while your computer is off, behind a passphrase.
+  Not yet ready to be put online: see [docs/hosting.md](docs/hosting.md) (in French).
 - **Scheduled tasks.** Cron or plain-language schedules ("tous les lundis à 9h"), run history, catch-up after sleep.
 - **A personal assistant, and a catalogue.** At the first start, an assistant that remembers, prepares and reminds you
   in time. Then 23 ready-made agents for everyday life, each with a sheet that says what it does and never does.

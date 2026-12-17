@@ -102,6 +102,7 @@ Légende : ✅ protégé et testé · 🟡 partiel (protection présente, test o
 | N16 | Pollution de prototype par JSON | `JSON.parse` ne pollue pas ; aucune fusion profonde d'objets non fiables | fuzz `__proto__` / `constructor.prototype` | ✅ |
 | N17 | Traversée de répertoire (statique et `/vendor`) | Décodage, normalisation, `path.relative`, refus de `\0` | `S11 — static file serving` (8 variantes) | ✅ |
 | N18 | Un programme muni d'un jeton d'API en fait trop, ou un jeton volé sert longtemps | Routes séparées (`/api/v1/`) qui ne mènent à rien d'autre ; droits cochés un par un ; aucune clé, aucun fichier, aucun réglage ; ce qu'un agent fait avec un effet demande l'accord ; jeton affiché une fois, gardé haché, à durée limitée, 60 appels par minute, chaque appel noté, révocation immédiate ; refusé s'il vient du réseau, d'un tunnel ou d'une page web | `api › tokens`, `api › what a token may do`, `e2e/api` | ✅ (un programme qui lit le jeton sur l'ordinateur peut s'en servir jusqu'à sa révocation) |
+| N19 | Mode serveur (préparé, pas encore ouvert sur Internet) : la machine est volée ou copiée, la phrase secrète devinée, un téléphone non appairé ou une page lance un programme | La clé qui protège les secrets n'existe sur le disque que chiffrée par la phrase secrète (scrypt N=2^17, AES-256-GCM) ; rien ne démarre avant elle ; chaque essai faux double l'attente, jusqu'à 15 min ; compte obligatoire avant tout appareil ; un seul nom d'hôte accepté ; adresse réelle lue seulement derrière un relais privé ; HTTPS par Caddy ; scripts des skills, shell et terminal coupés sur un serveur | `host › the vault…`, `host › a server…`, `host › no program…` | 🟡 prouvé sur cet ordinateur, jamais sur un vrai VPS ; la base reste en clair sur le disque du serveur |
 
 ### 5.2 Electron
 
@@ -266,6 +267,7 @@ La requête écrite par le modèle quitte l'ordinateur, sauf vers une instance S
 9. **Messageries** : Telegram, Discord, Slack et Meta peuvent lire ce qui passe par eux. Aucune n'a été essayée avec un vrai compte sur cette version.
 10. **Fichiers de mémoire** : ils ne sont pas chiffrés, et un autre programme de l'ordinateur peut les modifier. Un texte glissé dans `USER.md` est lu par les agents, mais ne donne aucun droit.
 11. **Scripts des skills** : il n'y a pas de bac à sable du système. Un script accepté s'exécute avec les droits de l'utilisateur : il peut lire ses fichiers et utiliser le réseau. En mode local uniquement, les scripts où un accès au réseau est repéré sont bloqués ; un accès caché ne le serait pas.
+12. **Mode serveur** : préparé, pas ouvert en ligne. L'hébergeur a la main sur la machine : il peut lire la base, qui n'est pas chiffrée, mais pas les clés sans la phrase secrète. Donnée par un secret Docker pour redémarrer seul, la phrase devient lisible par l'administrateur du serveur.
 
 Corrigés en 1.0.1 : **C9** (contrôle DNS au moment de la connexion), **N13** (chemins masqués pour les appareils appairés), **E2** (vérification IPC isolée et testée), **C1** (résultats d'outils marqués comme données), **C5** sur navigateur appairé (exécution sur demande).
 

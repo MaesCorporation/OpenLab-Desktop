@@ -30,6 +30,10 @@ The database is updated at the first start, after a copy (`pre-v23`). An older O
   and only works on this computer. What an agent does on its behalf asks for consent as always.
 - The icon next to the clock says how many agents are active, what runs and what waits for your consent. Quitting
   from it says first what would stop. Activity › Health shows what the engine takes: processor, memory and model calls.
+- A server mode, prepared but not yet put online (`docs/hosting.md`): OpenLab without a window, in Docker, behind
+  Caddy for HTTPS. Nothing starts before its passphrase, which alone opens the keys; every client logs in with the
+  account made at the first start. Scripts of skills, the shell and the terminal are off on a server until scripts have
+  a sandbox. Backups, restore and moving in from a computer are commands of the server.
 - Speaking with a model. Press, speak, and the answer is read aloud from its first sentence. A click, the space bar or
   Escape cuts it. Speed and voice can be chosen, and the time it took is shown. Hands free only when you turn it on. The
   voice is transcribed on this computer and not kept; the answer is read by a voice installed there.

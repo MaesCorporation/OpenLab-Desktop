@@ -44,6 +44,8 @@
   service de voix en ligne.
 - **Une API, et un serveur MCP.** Laissez un script ou Claude Code parler à vos agents avec un jeton qui ne fait que
   ce que vous avez permis. Voir [docs/api.md](docs/api.md).
+- **Sur un serveur, si vous voulez (en préparation).** Vos agents disponibles quand l'ordinateur est éteint, derrière
+  une phrase secrète. Pas encore prêt à être mis en ligne : voir [docs/hosting.md](docs/hosting.md).
 - **Tâches planifiées.** Expressions cron ou phrases (« tous les lundis à 9h »), historique, rattrapage après une
   mise en veille.
 - **Un assistant personnel, et un catalogue.** Au premier lancement, un assistant qui se souvient, prépare et vous
