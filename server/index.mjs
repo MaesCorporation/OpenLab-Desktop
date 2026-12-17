@@ -2067,7 +2067,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
     server = await listenOnFreePort(makeServer);
   }
   boundPort = server.address().port;
-  console.log(`[OpenLab Backend] Listening on http://127.0.0.1:${boundPort}`);
+  console.log(`[OpenLab Backend] Listening on http://${server.address().address}:${boundPort}`);
   await applyRemoteListeners();
   // Not awaited: a slow Tailscale CLI must not delay the window.
   applyTailscale()

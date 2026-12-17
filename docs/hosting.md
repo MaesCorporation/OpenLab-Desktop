@@ -52,12 +52,26 @@ docker compose -f deploy/compose.yml exec openlab node server/host.mjs restore <
 docker compose -f deploy/compose.yml restart openlab
 ```
 
-Les sauvegardes sont dans le volume `openlab-data`, dossier `openlab/backups`. Copiez-les aussi hors du serveur.
+La commande `backup` donne le nom de la sauvegarde. Elles sont dans le volume `openlab-data`, dossier `backups` ;
+copiez-les aussi hors du serveur :
+
+```sh
+docker compose -f deploy/compose.yml cp openlab:/data/backups ./sauvegardes-openlab
+```
+
+Après un redémarrage, chaque téléphone ou navigateur se reconnecte avec le compte (il reste relié).
 
 ## Passer de l'ordinateur au serveur, et revenir
 
-- **Vers le serveur**, avant le premier démarrage : copiez le dossier de données de l'ordinateur dans le volume, puis
-  `node server/host.mjs import <dossier>`.
+- **Vers le serveur**, avant de donner la phrase secrète la première fois : fermez OpenLab sur l'ordinateur, puis
+
+  ```sh
+  docker compose -f deploy/compose.yml cp "<dossier de données d'OpenLab>" openlab:/data/depuis-pc
+  docker compose -f deploy/compose.yml exec openlab node server/host.mjs import /data/depuis-pc
+  ```
+
+  Les discussions, projets, documents, notes vocales, mémoires et skills passent. Un serveur qui a déjà des données
+  n'est jamais remplacé.
 - **Vers l'ordinateur** : copiez une sauvegarde du serveur dans le dossier `backups` des données de l'ordinateur,
   puis restaurez-la dans OpenLab, Paramètres › Application de bureau › Sauvegardes.
 
@@ -78,6 +92,8 @@ l'ordinateur, la phrase secrète du serveur). Ressaisissez-les une fois.
 
 **AI Act :** OpenLab est un outil. Si vous l'utilisez pour décider pour d'autres personnes (recrutement, crédit,
 accès à un service), ces usages ont des obligations propres : transparence, contrôle humain, traces.
+
+Si l'ordinateur avait un compte, il est gardé à la place de celui du formulaire. Ce cas n'a pas encore été essayé.
 
 ## Mode local strict
 

@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { env } from './config.mjs';
+import { checkPasswordStrength } from './security/account.mjs';
 
 const DATA = path.resolve(env('DATA_DIR') || '/data');
 const PORT = Number(env('PORT') || 3847);
@@ -113,12 +114,20 @@ ${first ? '<label for="c">La même, encore</label><input id="c" name="confirm" t
             const weak = weakPassphrase(pass);
             if (weak) return send(form(weak));
             if (pass !== q.get('confirm')) return send(form('Les deux phrases ne sont pas les mêmes.'));
-            if (!q.get('username') || String(q.get('password') || '').length < 12)
-              return send(form('Le mot de passe du compte doit faire au moins 12 caractères.'));
+            // The account is checked here, before the vault exists: refused later, the server would have no account.
+            const user = String(q.get('username') || '').trim();
+            const password = String(q.get('password') || '');
+            const weakAccount =
+              !user || user.length > 80
+                ? 'Identifiant du compte requis (80 caractères au plus).'
+                : password.length < 12
+                  ? 'Le mot de passe du compte doit faire au moins 12 caractères : ce serveur sera joignable depuis Internet.'
+                  : checkPasswordStrength(password, user);
+            if (weakAccount) return send(form(weakAccount));
             const key = createVault(vaultFile(), pass);
             send(page('<h1>C’est parti</h1><p>OpenLab démarre. Rechargez cette page dans quelques secondes.</p>'));
             server.close();
-            resolve({ key, account: { username: q.get('username'), password: q.get('password') } });
+            resolve({ key, account: { username: user, password } });
           } else {
             const key = openVault(vaultFile(), pass);
             send(page('<h1>Déverrouillé</h1><p>OpenLab démarre. Rechargez cette page dans quelques secondes.</p>'));
@@ -167,7 +176,8 @@ async function start() {
   // For the commands run inside the server (pair, backup): in memory only, gone at the next start.
   fs.mkdirSync(RUN, { recursive: true, mode: 0o700 });
   fs.writeFileSync(SECRET_FILE, `${instance.port}\n${appSecret}`, { mode: 0o600 });
-  if (unlocked.account) {
+  if (unlocked.account && instance.account.isEnabled()) log('les données importées ont déjà un compte : c’est lui qui sert, pas celui du formulaire');
+  else if (unlocked.account) {
     await instance.account.setup(unlocked.account);
     log('compte créé');
   }
@@ -204,19 +214,21 @@ if (main)
     else if (command === 'pair') {
       const { code, urls } = await ask('POST', '/api/remote/pairing');
       console.log(`Code d’appairage, valable 10 minutes : ${code}\n${urls.join('\n')}`);
-    } else if (command === 'backup') console.log((await ask('POST', '/api/backups', {})).backup?.file || 'Sauvegarde faite.');
-    else if (command === 'restore') {
+    } else if (command === 'backup') {
+      const made = (await ask('POST', '/api/backups', {})).backups?.[0];
+      console.log(`Sauvegarde faite : ${made?.name}\nPour la remettre : node server/host.mjs restore ${made?.name}`);
+    } else if (command === 'restore') {
       if (!arg) throw new Error('Quelle sauvegarde ? node server/host.mjs backup la crée, et son nom est dans le dossier backups.');
       const { scheduleRestore } = await import('./storage/backups.mjs');
-      scheduleRestore(path.join(DATA, 'openlab'), arg);
+      scheduleRestore(DATA, arg);
       console.log('Elle sera remise au prochain démarrage. Redémarrez le conteneur.');
     } else if (command === 'import') {
       const from = path.resolve(String(arg || ''));
-      const to = path.join(DATA, 'openlab');
+      const to = DATA;
       if (!fs.existsSync(path.join(from, 'openlab.sqlite'))) throw new Error('Ce dossier ne contient pas de données OpenLab (openlab.sqlite).');
       if (fs.existsSync(path.join(to, 'openlab.sqlite'))) throw new Error('Ce serveur a déjà des données : rien n’est remplacé.');
       fs.mkdirSync(to, { recursive: true });
-      for (const name of ['openlab.sqlite', 'OpenLabWorkspace', 'skills', 'attachments'])
+      for (const name of ['openlab.sqlite', 'openlab.sqlite-wal', 'OpenLabWorkspace', 'skills', 'attachments'])
         if (fs.existsSync(path.join(from, name))) fs.cpSync(path.join(from, name), path.join(to, name), { recursive: true });
       console.log('Données copiées. Les clés de l’ordinateur ne passent pas : elles étaient protégées par son système, ressaisissez-les ici.');
     } else throw new Error(`Commande inconnue : ${command}`);

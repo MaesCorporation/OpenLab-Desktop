@@ -38,7 +38,9 @@ describe('a server', () => {
     const port = holder.address().port;
     await new Promise((r) => holder.close(r));
     const run = path.join(data, 'run');
-    const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/host.mjs'], { env: { ...process.env, OPENLAB_DATA_DIR: data, OPENLAB_PORT: String(port), OPENLAB_PUBLIC_HOST: 'openlab.localhost', TMPDIR: run, TEMP: run, TMP: run } });
+    const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/host.mjs'], {
+      env: { ...process.env, OPENLAB_DATA_DIR: data, OPENLAB_PORT: String(port), OPENLAB_PUBLIC_HOST: 'openlab.localhost', TMPDIR: run, TEMP: run, TMP: run },
+    });
     open.push(() => child.kill());
     let out = '';
     child.stdout.on('data', (d) => (out += d));
@@ -49,6 +51,10 @@ describe('a server', () => {
     expect(await (await fetch(base)).text()).toContain('Premier démarrage');
     const post = (form) => fetch(`${base}/unlock`, { method: 'POST', body: new URLSearchParams(form) }).then((r) => r.text());
     expect(await post({ passphrase: 'trop court', confirm: 'trop court', username: 'a', password: 'x' })).toContain('16 caractères');
+    // The account is checked before the vault is made: refused later, the server would stay without an account.
+    expect(await post({ passphrase: PASS, confirm: PASS, username: 'staline', password: 'court' })).toContain('12 caractères');
+    expect(await post({ passphrase: PASS, confirm: PASS, username: 'staline', password: 'aaaaaaaaaaaaaa' })).toContain('trop simple');
+    expect(fs.existsSync(path.join(data, 'openlab', 'host-vault.json'))).toBe(false);
     expect(await post({ passphrase: PASS, confirm: PASS, username: 'staline', password: 'un mot de passe long' })).toContain('C’est parti');
     await until(() => out.includes('compte créé'), 'started', 60_000);
     expect(fs.readdirSync(path.join(data, 'openlab'))).not.toContain('local.key'); // no key in clear
@@ -56,23 +62,63 @@ describe('a server', () => {
     expect(fs.existsSync(path.join(data, 'openlab', 'host-vault.json'))).toBe(true);
 
     // A pairing code, from inside only; a device then has to log in.
-    const pair = spawn(process.execPath, ['server/host.mjs', 'pair'], { env: { ...process.env, OPENLAB_DATA_DIR: data, TMPDIR: run, TEMP: run, TMP: run } });
-    let said = '';
-    pair.stdout.on('data', (d) => (said += d));
-    await new Promise((r) => pair.on('exit', r));
+    const inside = async (...args) => {
+      const cmd = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/host.mjs', ...args], {
+        env: { ...process.env, OPENLAB_DATA_DIR: data, TMPDIR: run, TEMP: run, TMP: run },
+      });
+      let text = '';
+      cmd.stdout.on('data', (d) => (text += d));
+      cmd.stderr.on('data', (d) => (text += d));
+      await new Promise((r) => cmd.on('exit', r));
+      return text;
+    };
+    const said = await inside('pair');
     const code = /valable 10 minutes : (\d{6})/.exec(said)?.[1];
     expect(code).toBeTruthy();
     expect(said).toContain('https://openlab.localhost/?pair=');
-    const { token } = (await rawRequest(base, { method: 'POST', path: '/api/pair', headers: { 'content-type': 'application/json' }, body: { code, deviceName: 'téléphone' } })).json;
+    const { token } = (
+      await rawRequest(base, { method: 'POST', path: '/api/pair', headers: { 'content-type': 'application/json' }, body: { code, deviceName: 'téléphone' } })
+    ).json;
     expect((await rawRequest(base, { path: '/api/bootstrap', headers: { authorization: `Bearer ${token}` } })).status).toBe(423);
     // A request for another name than the one of the server is refused.
     expect((await rawRequest(base, { path: '/api/health', headers: { host: 'evil.example' } })).status).toBe(403);
     expect(secret).toMatch(/^\d+\n/);
 
+    // A backup, then a project made after it: putting the backup back takes the project away.
+    const login = async (appSecret) => {
+      const h = { 'x-openlab-app': appSecret, 'content-type': 'application/json' };
+      const { json } = await rawRequest(base, {
+        method: 'POST',
+        path: '/api/auth/login',
+        headers: h,
+        body: { identifier: 'staline', password: 'un mot de passe long' },
+      });
+      return { ...h, 'x-openlab-session': json.sessionToken };
+    };
+    const app = await login(secret.split('\n')[1]);
+    const made = await inside('backup');
+    const name = /Sauvegarde faite : (\S+)/.exec(made)?.[1];
+    expect(name).toMatch(/\.sqlite$/);
+    expect(made).toContain(`restore ${name}`);
+    expect(
+      (
+        await rawRequest(base, {
+          method: 'POST',
+          path: '/api/projects',
+          headers: { ...app, 'content-type': 'application/json' },
+          body: { name: 'Après la sauvegarde' },
+        })
+      ).status
+    ).toBe(200);
+    expect(await inside('restore', 'pas-une-sauvegarde')).toContain('introuvable');
+    expect(await inside('restore', name)).toContain('prochain démarrage');
+
     // Restarted: the passphrase again, and a wrong one makes the next try wait.
     child.kill();
     await new Promise((r) => child.on('exit', r));
-    const again = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/host.mjs'], { env: { ...process.env, OPENLAB_DATA_DIR: data, OPENLAB_PORT: String(port), TMPDIR: run, TEMP: run, TMP: run } });
+    const again = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/host.mjs'], {
+      env: { ...process.env, OPENLAB_DATA_DIR: data, OPENLAB_PORT: String(port), TMPDIR: run, TEMP: run, TMP: run },
+    });
     open.push(() => again.kill());
     let out2 = '';
     again.stdout.on('data', (d) => (out2 += d));
@@ -80,13 +126,23 @@ describe('a server', () => {
     expect(await (await fetch(base)).text()).toContain('Ce serveur a redémarré');
     expect(await post({ passphrase: 'pas la bonne phrase du tout' })).toContain('Phrase secrète incorrecte');
     expect(await post({ passphrase: PASS })).toContain('Trop d’essais');
-  }, 120_000);
+    await new Promise((r) => setTimeout(r, 2100));
+    expect(await post({ passphrase: PASS })).toContain('Déverrouillé');
+    await until(() => out2.includes('démarré'), 'started again', 60_000);
+    const secret2 = fs.readFileSync(path.join(run, 'openlab-run', 'app-secret'), 'utf-8').split('\n')[1];
+    const { status, json } = await rawRequest(base, { path: '/api/projects', headers: await login(secret2) });
+    expect(status).toBe(200);
+    expect(JSON.stringify(json)).not.toContain('Après la sauvegarde');
+  }, 150_000);
 
   it('runs no program and no terminal', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const model = await fakeModel(() => 'ok');
     const srv = await startWithModel(model, { hosted: { publicHost: 'openlab.localhost', listenHost: '127.0.0.1' } });
-    open.push(() => srv.stop(), () => model.close());
+    open.push(
+      () => srv.stop(),
+      () => model.close()
+    );
     expect((await srv.api('POST', '/api/code/terminal/run', { command: 'whoami' })).status_code).toBe(403);
     // Even in Code mode, with the shell turned on: the model is offered none of them.
     await srv.api('POST', '/api/connectors/shell', { enabled: true });
