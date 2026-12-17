@@ -5,6 +5,10 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+## [1.1.0] — 2026-12-17
+
+The database is updated at the first start, after a copy (`pre-v18`). An older OpenLab cannot open it afterwards.
+
 ### Added
 - Local models: download and run a model from the app, no other program needed. Voice dictation on the device.
 - Edit a message, retry an answer, temporary chats, import of a ChatGPT or Claude data export, answers read aloud.
@@ -48,6 +52,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
   can be changed in Settings › Usage.
 - A chosen model whose server is stopped stays chosen. OpenLab no longer takes the first online model in its place.
 - Deleting a project, a document, a task, a server, a skill, a key or a device says what is lost before doing it.
+- Updated libraries: Electron 45.7, PDF reading (unpdf 3), Word reading, task schedules, WebSocket.
 
 ### Removed
 - "Anonymize telemetry logs": there is no telemetry.

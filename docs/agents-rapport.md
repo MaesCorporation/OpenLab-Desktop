@@ -1,6 +1,6 @@
 # Agents et refonte (phases 9 à 18) : rapport final
 
-17 décembre 2026, version 1.0.1 non publiée. Guide et dépannage : [agents-guide.md](agents-guide.md). Suivi : [agents-progress.md](agents-progress.md).
+17 décembre 2026, version 1.1.0. Guide et dépannage : [agents-guide.md](agents-guide.md). Suivi : [agents-progress.md](agents-progress.md).
 
 ## Fait
 
@@ -16,7 +16,7 @@
 
 ## Réellement testé
 
-- 492 tests automatiques, et 54 tests dans l'application Windows construite, sans fenêtre (`OPENLAB_HEADLESS=1`).
+- 503 tests automatiques, et 58 tests dans l'application construite, sous Windows, macOS et Linux (GitHub Actions).
 - Les 15 scénarios du plan : `tests/proactive/acceptance.test.mjs` (2 à 13 et 15), `tests/e2e/agents.test.mjs` (1), `tests/e2e/quality.test.mjs` (14).
 - Tous les écrans en clair et en sombre à 640 (zoom 200 %), 900, 1280 et 1600 px : noms, contrastes, taille des cibles, débordements.
 - Création d'un agent, discussion et tâche avec de vrais modèles locaux, depuis l'application construite : Ollama (`qwen3.5:4b`) et llama.cpp (`llama-server`, LFM3-VL 2B). Rien n'est parti en ligne, coût nul.
@@ -31,8 +31,8 @@
 ## À faire à la main
 
 - Relier chaque messagerie avec son propre compte.
-- Installer avec `OpenLab-Setup-1.0.1-x64.exe` : il est construit, pas essayé.
-- Vérifier macOS et Linux. Essayer un lecteur d'écran.
+- Installer avec `OpenLab-Setup-1.1.0-x64.exe` : il est construit par GitHub, pas essayé à la main.
+- Essayer macOS et Linux à la main : l'application y est testée par GitHub, pas par une personne. Essayer un lecteur d'écran.
 - Fusionner la branche `visionneuse` : des conflits sont probables dans la zone de saisie.
 
 ## Risques

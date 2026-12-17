@@ -33,8 +33,12 @@
 - **Projects and knowledge.** Per-project instructions and a local knowledge base (PDF, DOCX, text) with optional
   Ollama embeddings.
 - **Scheduled tasks.** Cron or plain-language schedules ("tous les lundis à 9h"), run history, catch-up after sleep.
-- **Proactive agent.** Tasks survive a crash or a restart and wait for your consent before acting. Follow-ups, memory you
-  control, watched feeds and folders, notifications on the desktop or Telegram. One switch pauses everything.
+- **Agents.** Give each one a mission, a model (local first), its own memory, tools, budget and tasks, then talk to it
+  like in any chat. An agent can take the first step, says why, and waits for your consent before anything that sends,
+  changes or deletes. One switch pauses everything. Guide: [docs/agents-guide.md](docs/agents-guide.md) (in French).
+- **Memory you can read.** Your profile, goals and memories are Markdown files you can edit with any editor.
+- **From your phone.** Talk to your agents and answer their requests from Telegram. Discord, Slack and the official
+  WhatsApp API are there too, off by default and not yet tried with real accounts.
 - **Tools, under your control.** MCP servers, skills, file and web connectors with an approval policy
   (Auto / Ask / Plan), SSRF protection and folder confinement.
 - **Lock and remote.** Optional local account (password + recovery code) that also seals your API keys; optional
@@ -100,11 +104,12 @@ written atomically with backups. Threats, protections, tests and open risks are 
 
 ## Status
 
-Version 1.0 is tested automatically (unit, security, integrity and end-to-end tests on the packaged binary) on
+Version 1.1 is tested automatically (unit, security, integrity and end-to-end tests on the packaged binary) on
 Windows, macOS and Linux in CI. What is **not** verified yet:
 
 - providers were exercised against a local OpenAI-compatible test server and protocol unit tests, not yet against
   every real cloud API;
+- messaging (Telegram, Discord, Slack, WhatsApp) was tested against simulated services, not with real accounts;
 - macOS and Linux builds are tested in CI but have not been tried by hand;
 - builds are not code-signed until signing certificates are configured.
 

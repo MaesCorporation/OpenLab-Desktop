@@ -37,9 +37,14 @@
   plongements Ollama en option.
 - **Tâches planifiées.** Expressions cron ou phrases (« tous les lundis à 9h »), historique, rattrapage après une
   mise en veille.
-- **Agent proactif.** Les tâches survivent à un crash ou à un redémarrage et attendent votre accord avant d'agir.
-  Relances, mémoire que vous contrôlez, flux et dossiers surveillés, notifications sur le bureau ou Telegram. Un seul
-  bouton met tout en pause.
+- **Agents.** Donnez à chacun une mission, un modèle (local d'abord), sa mémoire, ses outils, son budget et ses tâches,
+  puis parlez-lui comme dans n'importe quelle conversation. Un agent peut prendre l'initiative, dit pourquoi, et attend
+  votre accord avant d'envoyer, de modifier ou de supprimer. Un seul bouton met tout en pause. Guide :
+  [docs/agents-guide.md](docs/agents-guide.md).
+- **Une mémoire lisible.** Votre profil, vos objectifs et vos souvenirs sont des fichiers Markdown que vous pouvez
+  modifier avec n'importe quel éditeur.
+- **Depuis le téléphone.** Parlez à vos agents et répondez à leurs demandes depuis Telegram. Discord, Slack et l'API
+  officielle de WhatsApp sont là aussi, désactivés au départ et pas encore essayés avec de vrais comptes.
 - **Des outils sous contrôle.** Serveurs MCP, skills, connecteurs fichiers et web, avec politique d'approbation
   (Auto / Demander / Plan), protection SSRF et dossiers autorisés.
 - **Verrou et accès à distance.** Compte local en option (mot de passe + code de secours) qui scelle aussi vos clés
@@ -107,11 +112,13 @@ une vulnérabilité : [SECURITY.md](SECURITY.md).
 
 ## État du projet
 
-La version 1.0 est testée automatiquement (tests unitaires, de sécurité, d'intégrité et de bout en bout sur le
+La version 1.1 est testée automatiquement (tests unitaires, de sécurité, d'intégrité et de bout en bout sur le
 binaire empaqueté) sous Windows, macOS et Linux dans la CI. Ce qui **n'est pas encore** vérifié :
 
 - les fournisseurs ont été testés contre un serveur local compatible OpenAI et par des tests de protocole, pas
   encore contre chaque API cloud réelle ;
+- les messageries (Telegram, Discord, Slack, WhatsApp) ont été testées avec des services simulés, pas avec de vrais
+  comptes ;
 - les versions macOS et Linux sont testées en CI mais pas encore essayées à la main ;
 - les installeurs ne sont pas signés tant que les certificats ne sont pas configurés.
 
