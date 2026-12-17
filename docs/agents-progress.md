@@ -80,6 +80,4 @@ Migration 18. Discret, équilibré ou très présent : écart entre vérificatio
 - Fenêtre « Ce qui change » pour qui utilisait déjà OpenLab, une seule fois.
 - Revue de sécurité : `SECURITY_MODEL.md`, partie 5.9. Guide et retour en arrière : `docs/agents-guide.md`.
 
-**État au 16 décembre 2026 :** types, style, 481 tests sans fenêtre et 42 tests dans l'application Windows construite (`release/agents`, sans installateur) passent. Ces derniers tournent avec `OPENLAB_HEADLESS=1`, donc sans fenêtre.
-
-Pas vérifié : les messageries avec de vrais comptes, les agents avec de vrais modèles, les 15 scénarios d'acceptation déroulés en entier, macOS et Linux. Pas fait : mesures de démarrage et de fluidité, installateur Windows, rapport final.
+**État au 17 décembre 2026 :** phases 9 à 18 terminées. Ce qui est testé et ce qui ne l'est pas : [agents-rapport.md](agents-rapport.md).

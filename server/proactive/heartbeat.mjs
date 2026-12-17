@@ -473,7 +473,7 @@ export class Heartbeat {
     if (acts) for (const a of d.proposed_actions) this.startAction(a, run.id, agent.id);
   }
 
-  startAction(a, parentRunId = null, agentId = '') {
-    return this.queue.enqueue({ kind: 'manual', title: a.title, trigger: 'heartbeat', parentRunId, agentId, dedupeKey: parentRunId ? `action:${parentRunId}:${a.title}` : null, input: { prompt: a.prompt } });
+  startAction(a, parentRunId = null, agentId = '', once = null) {
+    return this.queue.enqueue({ kind: 'manual', title: a.title, trigger: 'heartbeat', parentRunId, agentId, dedupeKey: once || (parentRunId ? `action:${parentRunId}:${a.title}` : null), input: { prompt: a.prompt } });
   }
 }

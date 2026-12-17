@@ -120,7 +120,7 @@ export const AgentWizard: React.FC<Props> = ({ models, projects, skills, onClose
         ...draft,
         ...(goal.trim() ? { goal: { title: goal.trim() } } : {}),
         ...(planned ? { task: planned } : {}),
-        ...(feed.trim() ? { source: { kind: 'rss', config: { url: feed.trim() }, action: 'notify' } } : {}),
+        ...(feed.trim() ? { source: { kind: 'rss', config: { url: feed.trim() }, action: draft.proactivity.enabled ? 'inbox' : 'notify' } } : {}),
       });
       onCreated(made.agent.conversation_id);
     } catch (e: any) {

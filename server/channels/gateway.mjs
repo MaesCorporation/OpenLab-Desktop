@@ -238,16 +238,22 @@ export class ChannelGateway {
     }
     const said = /^fb:(useful|useless|less):([\w-]{36})$/.exec(data || '');
     if (said) return this.onFeedback(said[2], said[1]);
+    const go = /^go:([0-2]):([\w-]{36})$/.exec(data || '');
+    if (go) return this.onProposal(go[2], Number(go[1]));
     const answer = pressCard({ sql: this.sql, approvals: this.approvals, channel, chatId, data });
     this.log(channel, 'in', 'approval', answer);
     return answer;
   }
   /** Set by the assembly: the user judges a message. */
   onFeedback = () => '';
+  /** Set by the assembly: the user starts what an agent proposed. */
+  onProposal = () => '';
   /** Buttons under a message of an agent. */
   buttonsFor(n) {
     if (!n.agent_id || !['insight', 'result', 'reminder'].includes(n.kind)) return [];
+    const todo = n.payload?.started ? [] : (n.payload?.actions || []).slice(0, 2);
     return [
+      ...todo.map((a, i) => ({ text: a.title.slice(0, 60), data: `go:${i}:${n.id}` })),
       { text: tr('Utile', 'Useful'), data: `fb:useful:${n.id}` },
       { text: tr('Pas utile', 'Not useful'), data: `fb:useless:${n.id}` },
       { text: tr('Moins souvent', 'Less often'), data: `fb:less:${n.id}` },

@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { tx } from '../i18n';
 import { btn } from './ui';
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'a[href], summary, button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** Focus goes in, Tab stays in, Escape closes, and the focus goes back where it was. */
 export function useDialog(open: boolean, onClose: () => void) {
@@ -32,9 +32,16 @@ export function useDialog(open: boolean, onClose: () => void) {
       e.preventDefault();
       (e.shiftKey ? all.at(-1) : all[0])?.focus();
     };
+    // Whatever the list above forgets (an area that scrolls, for one): the focus comes back.
+    const out = (e: FocusEvent) => {
+      const to = e.target as HTMLElement;
+      if (!el.contains(to) && !to.closest?.('[role=dialog]')) (inside()[0] || el).focus();
+    };
     el.addEventListener('keydown', key);
+    document.addEventListener('focusin', out);
     return () => {
       el.removeEventListener('keydown', key);
+      document.removeEventListener('focusin', out);
       if (before?.isConnected) before.focus();
     };
   }, [open]);

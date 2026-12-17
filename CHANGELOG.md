@@ -29,6 +29,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Discord, Slack and the official WhatsApp API, off by default and tested against simulated services only. See
   `docs/agents-guide.md` for the limits of WhatsApp.
 - Agents can take the first step (discreet, balanced, eager). Every message says why it came, and can be made rarer.
+- What an agent proposes can be started from the phone, once.
+- Starting another copy of OpenLab while one is open asks which one to keep, instead of showing the old one.
 - Command palette (Ctrl+K), icon sidebar, pinned chats.
 - Tasks: week view, and a pause for each task. Projects: list and detail, with their agents, chats and tasks.
 - Settings: grouped sections, accessibility (very large text, higher contrast, no animation), help.

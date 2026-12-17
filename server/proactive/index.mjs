@@ -273,6 +273,16 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
   for (const c of [telegram, discord, slack, whatsapp]) gateway.add(c);
   const heartbeat = new Heartbeat({ db, router, context, queue, approvals, memory, notifications, events, agents, workspace, tell, secrets });
   gateway.onFeedback = (id, kind) => heartbeat.feedback(id, kind);
+  gateway.onProposal = (id, index) => {
+    const n = notifications.get(id);
+    const proposal = n?.payload?.actions?.[index];
+    if (!proposal) return tr('Cette proposition n’existe plus.', 'This proposal no longer exists.');
+    if (proactivity(db).paused) return tr('OpenLab est en pause.', 'OpenLab is paused.');
+    // An ordinary run: what has an effect still asks. Pressed twice, it starts once.
+    const run = heartbeat.startAction(proposal, null, n.agent_id, `proposal:${id}:${index}`);
+    notifications.mark([id], 'read');
+    return run ? tr(`C’est lancé : ${proposal.title}`, `Started: ${proposal.title}`) : tr('Déjà lancé.', 'Already started.');
+  };
 
   // A helper is never trusted with a site its parent would have to ask about.
   const delegate = createDelegate({ db, router, context, queue, egress: (name, args) => Boolean(egressHost(db, name, args, mcpServer)) });

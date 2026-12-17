@@ -70,7 +70,7 @@ function audit() {
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
     const el = n.parentElement;
-    if (!n.data.trim() || !el || !visible(el) || el.closest('option, [disabled], [aria-disabled=true], script, style, pre code')) continue;
+    if (!n.data.trim() || !el || !visible(el) || el.closest('option, [disabled], [aria-disabled=true], script, style, pre code') || el.closest('label')?.control?.disabled) continue;
     const s = getComputedStyle(el);
     let faded = 1;
     for (let e = el; e; e = e.parentElement) faded *= Number(getComputedStyle(e).opacity);

@@ -346,12 +346,29 @@ app.on('web-contents-created', (_event, contents) => {
   });
 });
 
-const gotLock = app.requestSingleInstanceLock();
+// Two copies of OpenLab share the same data: the one that is open has to say so when the other is started.
+const gotLock = app.requestSingleInstanceLock({ exe: process.execPath });
 if (!gotLock) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', async (_event, _argv, _cwd, other) => {
     if (mainWindow) openWindow();
+    const exe = String(other?.exe || '');
+    if (headless || !exe || path.resolve(exe) === path.resolve(process.execPath) || path.basename(exe).toLowerCase() !== path.basename(process.execPath).toLowerCase() || !fs.existsSync(exe)) return;
+    const en = !app.getLocale().startsWith('fr');
+    const { response } = await dialog.showMessageBox({
+      type: 'question',
+      title: APP.name,
+      message: en ? 'Another copy of OpenLab is already open' : 'Une autre version d’OpenLab est déjà ouverte',
+      detail: `${en ? 'Open now:' : 'Ouverte :'} ${process.execPath}\n${en ? 'You started:' : 'Vous avez lancé :'} ${exe}`,
+      buttons: en ? ['Switch to the one I started', 'Stay here'] : ['Passer à celle que j’ai lancée', 'Rester ici'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (response !== 0) return;
+    app.relaunch({ execPath: exe, args: [] });
+    app.quit();
   });
 
   // Windows shows notifications only for an application it can name.
