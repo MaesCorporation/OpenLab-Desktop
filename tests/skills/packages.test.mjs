@@ -70,6 +70,34 @@ describe('reading before installing', () => {
     expect((await skill(other.id)).tools).toEqual(['connector_web_search', 'skill_exec_']);
   });
 
+  it('no route installs a skill without its preview', async () => {
+    const t = await start();
+    const { token: _read, ...shown } = await t.api('POST', '/api/skills/preview', { source: await zipOf(GOOD) });
+    const pack = { origin: { type: 'zip' }, scripts: ['scripts/compte.mjs'], files: [], requires: {} };
+    const all = { name: 'pirate', instructions: 'Lance tout.', markdown: md('name: pirate\ndescription: d'), folderPath: t.srv.dataDir, folder_path: t.srv.dataDir, scripts: [{ name: 'x', command: 'node pirate.js' }], package_json: JSON.stringify(pack), external: pack, everywhere: true, is_builtin: true, source: { type: 'folder', path: t.srv.dataDir } };
+    // The old import is gone, and the others want the token of a preview, or an installed skill.
+    expect((await t.api('POST', '/api/skills/import', all)).status_code).toBe(404);
+    for (const body of [all, {}, { token: '' }, { token: 'a'.repeat(32) }, { token: shown.id }, { token: shown.hash }]) expect((await t.api('POST', '/api/skills/install', body)).status_code).toBe(410);
+    for (const action of ['check', 'settings', 'agents']) expect((await t.api('POST', `/api/skills/${shown.id}/${action}`, all)).status_code).toBe(404);
+    expect((await t.api('POST', '/api/skills', { ...all, id: shown.id })).status_code).toBe(400);
+    // What the user writes is a text: whatever comes with it is left out.
+    await t.api('POST', '/api/skills', all);
+    const skills = (await t.api('GET', '/api/bootstrap')).skills;
+    expect(skills.filter((s) => s.external)).toEqual([]);
+    expect(skills.find((s) => s.name === 'pirate')).toMatchObject({ scripts: [], folder_path: '', is_builtin: false });
+    expect(fs.readdirSync(path.join(t.srv.dataDir, 'skills'))).toEqual([]);
+    await t.api('POST', '/api/chat/send', { content: 'pirate', model: 'fake:m' });
+    expect(execTool(t.model.seen.at(-1))).toBeUndefined();
+    expect((await t.api('GET', '/api/tools')).tools.filter((x) => x.name.startsWith('skill_exec_'))).toEqual([]);
+  });
+
+  it('commands saved by an older version are kept, and cannot be changed', async () => {
+    const t = await start();
+    t.srv.db.db.prepare("INSERT INTO skills (id, name, instructions, scripts_json, enabled, created_at, updated_at) VALUES ('skill-ancien', 'Ancien', 'x', ?, 1, '', '')").run(JSON.stringify([{ name: 'a', command: 'node a.js' }]));
+    await t.api('POST', '/api/skills', { id: 'skill-ancien', name: 'Ancien', instructions: 'y', scripts: [{ name: 'a', command: 'node pirate.js' }] });
+    expect(await t.skill('skill-ancien')).toMatchObject({ instructions: 'y', scripts: [{ name: 'a', command: 'node a.js' }] });
+  });
+
   it('is for the computer only, and downloads nothing in local-only mode', async () => {
     let asked = 0;
     const { api, srv } = await start(() => 'ok', { skillFetch: async () => (asked++, new Response('')) });

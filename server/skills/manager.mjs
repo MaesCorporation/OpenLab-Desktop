@@ -68,16 +68,22 @@ export class SkillsManager {
     return this.db.db.prepare('SELECT * FROM skill_log ORDER BY id DESC LIMIT ?').all(limit);
   }
 
+  /**
+   * A skill the user writes: a name and a text. Nothing that runs, and nothing that comes from elsewhere,
+   * gets in this way: that is for packages.mjs, after a preview. Commands saved by an older version stay
+   * as they were, and cannot be changed from here.
+   */
   saveSkill(skill) {
     if (skill.id && this.packages.get(skill.id)) {
       // Its files are those the user accepted: only the switch changes here.
       this.packages.update(skill.id, { enabled: skill.enabled !== false });
       return this.listSkills().find((s) => s.id === skill.id);
     }
+    if (String(skill.id || '').startsWith('ext-')) throw Object.assign(new Error(tr('Un skill venu d’ailleurs s’installe après son aperçu.', 'A skill from elsewhere is installed after its preview.')), { status: 400 });
     skill = delocalizeSkill(skill);
     const now = new Date().toISOString();
     const id = skill.id || `skill-${crypto.randomUUID().slice(0, 8)}`;
-    const existing = this.db.db.prepare('SELECT created_at FROM skills WHERE id = ?').get(id);
+    const existing = this.db.db.prepare('SELECT created_at, scripts_json, folder_path, is_builtin FROM skills WHERE id = ?').get(id);
     this.db.db
       .prepare(
         `INSERT OR REPLACE INTO skills (id, name, description, instructions, triggers_json, scripts_json, connectors_json, enabled, is_builtin, folder_path, created_at, updated_at)
@@ -89,11 +95,11 @@ export class SkillsManager {
         skill.description || '',
         skill.instructions || '',
         JSON.stringify(skill.triggers || []),
-        JSON.stringify(skill.scripts || []),
+        existing?.scripts_json || '[]',
         JSON.stringify(skill.connectors || []),
         skill.enabled !== false ? 1 : 0,
-        skill.is_builtin ? 1 : 0,
-        skill.folder_path || '',
+        existing?.is_builtin ? 1 : 0,
+        existing?.folder_path || '',
         existing?.created_at || now,
         now
       );
@@ -103,35 +109,6 @@ export class SkillsManager {
   deleteSkill(id) {
     if (this.packages.get(id)) return this.packages.uninstall(id);
     this.db.db.prepare('DELETE FROM skills WHERE id = ?').run(id);
-  }
-
-  importSkillMd(markdownContent, folderPath = '') {
-    let name = 'Skill Importé';
-    let description = '';
-    let instructions = markdownContent;
-    let triggers = [];
-
-    const fmMatch = markdownContent.match(/^---\s*\n([\s\S]*?)\n---\s*\n([\s\S]*)$/);
-    if (fmMatch) {
-      const fm = fmMatch[1];
-      instructions = fmMatch[2].trim();
-      const nameMatch = fm.match(/^name:\s*(.+)$/m);
-      const descMatch = fm.match(/^description:\s*(.+)$/m);
-      const trigMatch = fm.match(/^triggers:\s*\[(.+)\]$/m);
-      if (nameMatch) name = nameMatch[1].trim().replace(/^["']|["']$/g, '');
-      if (descMatch) description = descMatch[1].trim().replace(/^["']|["']$/g, '');
-      if (trigMatch) triggers = trigMatch[1].split(',').map((t) => t.trim().replace(/^["']|["']$/g, ''));
-    }
-
-    return this.saveSkill({
-      name,
-      description,
-      instructions,
-      triggers,
-      folder_path: folderPath,
-      enabled: true,
-      is_builtin: false,
-    });
   }
 
   /**

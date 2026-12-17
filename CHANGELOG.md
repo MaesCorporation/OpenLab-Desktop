@@ -29,12 +29,16 @@ The database is updated at the first start, after a copy (`pre-v20`). An older O
 - DuckDuckGo is named for what it is: instant answers only, often no result. Tavily is recommended to start, SearXNG to
   stay local.
 - Local-only mode: a SearXNG instance is used when it is on this computer, or at an address you confirmed as yours. The
-  address you already used stays allowed. Redirections are not followed.
+  address you already used is kept, and asked about the first time. Redirections are not followed.
 - After eight turns of tools the model gives its answer, instead of stopping without a word.
 
 ### Fixed
 - The key of one search engine is no longer sent to another one when the engine is changed.
 - The test of the web search went out even in local-only mode.
+
+### Security
+- No skill can be installed without its preview any more: the old route that took a `SKILL.md` directly is removed, and the
+  one that saves a skill you write no longer accepts commands.
 
 ## [1.1.0] — 2026-12-17
 

@@ -107,6 +107,24 @@ describe.skipIf(!binary)('search and skills', () => {
     expect(await one('[data-testid=search-nothing]')).toContain('sans résultat (SearXNG)');
   });
 
+  it('local-only mode: a SearXNG address never confirmed is asked about in the chat, before anything is sent', async () => {
+    await app.api('/api/connectors/web_search', { config: { searxngUrl: 'http://192.168.77.77:8888' } });
+    const { settings } = await app.api('/api/bootstrap');
+    await app.api('/api/settings/privacy', { value: { ...settings.privacy, localOnlyMode: true } });
+    const before = asked.length;
+    await app.mustClick('Nouvelle conversation');
+    await write('Cherche la météo');
+    await has('[data-testid=search-confirm]');
+    expect(await one('[data-testid=search-confirm]')).toContain('http://192.168.77.77:8888');
+    await audit();
+    await app.shot2('recherche-confirmation');
+    await press('[data-testid=search-confirm] [data-testid=confirm-instance]');
+    await until(async () => (await one('[data-testid=search-confirm]')).includes('Posez de nouveau'), 'confirmed');
+    expect((await app.api('/api/bootstrap')).connectors.find((c) => c.id === 'web_search').search).toMatchObject({ ready: true });
+    expect(asked).toHaveLength(before);
+    await app.api('/api/settings/privacy', { value: settings.privacy });
+  });
+
   it('an agent that could not search says so, and Activity lists every search', async () => {
     await app.api('/api/connectors/web_search', { config: { engine: 'tavily' } });
     const { agent } = await app.api('/api/proactive/agents', { name: 'Veilleur', mission: 'Faire une veille.', tools: ['connector_web_search', 'skill_exec_'] });

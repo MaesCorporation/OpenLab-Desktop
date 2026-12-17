@@ -1520,13 +1520,8 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         // Skills
         if (pathname === '/api/skills' && req.method === 'POST') {
           const body = await readJsonBody(req);
-          requireFields(body, { name: 'string', instructions: 'string?', description: 'string?', triggers: 'array?', scripts: 'array?' });
+          requireFields(body, { name: 'string', instructions: 'string?', description: 'string?', triggers: 'array?' });
           skills.saveSkill(body);
-          return sendJson(res, 200, { skills: skills.listSkills() });
-        }
-        if (pathname === '/api/skills/import' && req.method === 'POST') {
-          const body = await readJsonBody(req);
-          skills.importSkillMd(body.markdown, body.folderPath || '');
           return sendJson(res, 200, { skills: skills.listSkills() });
         }
         if (pathname.match(/^\/api\/skills\/[^/]+$/) && req.method === 'DELETE') {

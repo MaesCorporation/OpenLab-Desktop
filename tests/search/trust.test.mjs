@@ -149,7 +149,7 @@ describe('local-only mode', () => {
     expect(reached).toBe(false);
   });
 
-  it('the address in use before this version stays allowed', () => {
+  it('an address saved by an older version is kept, but has to be confirmed like a new one', async () => {
     const dir = tempDir();
     const old = new LocalDB(dir);
     old.db.prepare("UPDATE connectors SET config_json = ? WHERE id = 'web_search'").run(JSON.stringify({ engine: 'searxng', searxngUrl: 'http://192.168.1.9:8080/' }));
@@ -158,9 +158,26 @@ describe('local-only mode', () => {
     old.db.exec('PRAGMA user_version = 18; DROP TABLE search_log');
     old.close();
     const db = new LocalDB(dir);
-    const c = new ConnectorRegistry(db).listConnectors().find((x) => x.id === 'web_search');
-    expect(c.config).toMatchObject({ engine: 'searxng', searxngUrl: 'http://192.168.1.9:8080/', searxngTrust: 'confirmed' });
+    const c = () => new ConnectorRegistry(db).listConnectors().find((x) => x.id === 'web_search');
+    expect(c().config).toMatchObject({ engine: 'searxng', searxngUrl: 'http://192.168.1.9:8080/', searxngTrust: 'unconfirmed' });
+    // Outside local-only mode, nothing changes for the user.
+    expect(c().search.ready).toBe(true);
+    db.setSetting('privacy', { localOnlyMode: true });
+    expect(c().search).toMatchObject({ ready: false, code: 'local_only', message: expect.stringMatching(/confirmez/) });
     db.close();
+
+    // At the first question: nothing is sent, the user is asked, and their yes is enough.
+    let sent = 0;
+    const { api, srv } = await start(search, { dataDir: dir, searchFetch: async () => (sent++, json(shops)) });
+    const ask = async () => {
+      await api('POST', '/api/chat/send', { content: 'Cherche le prix des chips', model: 'fake:m' });
+      return srv.db.getConversation(srv.db.listConversations(1)[0].id).messages.at(-1).meta.search;
+    };
+    expect(await ask()).toMatchObject({ status: 'blocked', message: expect.stringMatching(/confirmez/) });
+    expect(sent).toBe(0);
+    await api('POST', '/api/connectors/web_search', { config: { confirmInstance: true } });
+    expect(await ask()).toMatchObject({ status: 'ok', engine: 'searxng' });
+    expect(sent).toBe(1);
   });
 });
 

@@ -14,6 +14,8 @@ export interface AppStoreState {
   usageDisplay: UsageDisplay;
   connectors: Connector[];
   skills: Skill[];
+  /** Set by the app: the list that the server answered after a change. */
+  setConnectors: (c: Connector[]) => void;
   /** Set by the app: opens Plug-ins on one of its tabs. */
   openPlugins: (tab: 'connectors' | 'skills') => void;
 }
@@ -26,7 +28,7 @@ export function usageDisplayOf(stored: Partial<UsageDisplay> | null | undefined,
   return { ...d, currency: d.currencyChosen || stored?.currency === 'EUR' ? d.currency : lang === 'en' ? 'USD' : 'EUR' };
 }
 
-let state: AppStoreState = { models: [], providerStatus: [], modelDefaults: { any: '', local: '', cloud: '' }, modelsLoading: false, usage: null, usageDisplay: DEFAULT_USAGE_DISPLAY, connectors: [], skills: [], openPlugins: () => {} };
+let state: AppStoreState = { models: [], providerStatus: [], modelDefaults: { any: '', local: '', cloud: '' }, modelsLoading: false, usage: null, usageDisplay: DEFAULT_USAGE_DISPLAY, connectors: [], skills: [], setConnectors: () => {}, openPlugins: () => {} };
 const listeners = new Set<() => void>();
 
 export const appStore = {

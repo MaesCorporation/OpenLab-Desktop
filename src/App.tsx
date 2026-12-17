@@ -298,7 +298,7 @@ export function App() {
 
   // The user clicked a system notification.
   useEffect(() => (window as any).electronAPI?.onOpenNotification?.(() => setActiveView('activity')), []);
-  useEffect(() => appStore.set({ openPlugins: (tab) => (setPluginsTab((p) => ({ tab, n: p.n + 1 })), setWizard(false), setActiveView('plugins')) }), []);
+  useEffect(() => appStore.set({ setConnectors, openPlugins: (tab) => (setPluginsTab((p) => ({ tab, n: p.n + 1 })), setWizard(false), setActiveView('plugins')) }), []);
 
   // WebSocket Real-time Sync (authenticated like the REST API), with reconnection.
   useEffect(() => {

@@ -403,7 +403,7 @@ export class ChannelGateway {
     });
     const r = run.search;
     // What OpenLab knows, whatever the model says.
-    const nothing = { empty: tr('(Recherche web : aucun résultat.)', '(Web search: no result.)'), failed: tr('(La recherche web n’a pas marché.)', '(The web search did not work.)'), blocked: tr('(Recherche web bloquée : mode local uniquement.)', '(Web search blocked: local-only mode.)') }[r?.status];
+    const nothing = { empty: tr('(Recherche web : aucun résultat.)', '(Web search: no result.)'), failed: tr('(La recherche web n’a pas marché.)', '(The web search did not work.)'), blocked: `(${r?.message})` }[r?.status];
     this.say(target, [phoneText(text), nothing].filter(Boolean).join('\n\n'), { files, sources: r?.sources || [] });
     this.log(target.channel, 'out', 'answer', run.title);
   }

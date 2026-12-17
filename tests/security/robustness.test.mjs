@@ -85,7 +85,7 @@ describe('seeded fuzzing of the HTTP surface', () => {
   const paths = [
     '/api/bootstrap', '/api/models', '/api/conversations', '/api/conversations/x', '/api/search', '/api/chat/send',
     '/api/artifacts', '/api/projects', '/api/projects/x/documents', '/api/documents/x', '/api/mcp', '/api/mcp/x/start',
-    '/api/mcp/import', '/api/connectors/shell', '/api/connectors/filesystem/test', '/api/skills', '/api/skills/import',
+    '/api/mcp/import', '/api/connectors/shell', '/api/connectors/filesystem/test', '/api/skills', '/api/skills/preview', '/api/skills/install',
     '/api/tasks', '/api/tasks/x/run', '/api/usage', '/api/settings/profile', '/api/settings/remote', '/api/providers',
     '/api/pair', '/api/remote/pairing', '/api/remote/tunnel', '/api/devices', '/api/devices/x/revoke', '/api/tools/approvals',
     '/api/tools/approvals/x', '/api/code/tree', '/api/code/file', '/api/code/diff/x/approve', '/vendor/x', '/', '/assets/x',

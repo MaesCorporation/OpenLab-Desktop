@@ -1,7 +1,5 @@
 // Tables of the proactive agent (docs/proactive-agent.md). Same rule as db.mjs:
 // never edit a released migration, append a new one.
-import { originOf } from '../connectors/websearch.mjs';
-import { isPrivateHostUrl } from '../security/netguard.mjs';
 
 const addColumn = (db, table, col, def) => {
   const cols = db
@@ -474,11 +472,8 @@ export const PROACTIVE_MIGRATIONS = [
         );
         CREATE INDEX IF NOT EXISTS idx_search_log_at ON search_log(at);
       `);
-      // The SearXNG address in use until today was typed by the user: it stays allowed in local-only mode.
-      const row = db.prepare("SELECT config_json FROM connectors WHERE id = 'web_search'").get();
-      const cfg = JSON.parse(row?.config_json || '{}');
-      if (cfg.searxngUrl && isPrivateHostUrl(cfg.searxngUrl))
-        db.prepare("UPDATE connectors SET config_json = ? WHERE id = 'web_search'").run(JSON.stringify({ ...cfg, searxngConfirmed: originOf(cfg.searxngUrl) }));
+      // The SearXNG address saved until today is kept, but not confirmed: in local-only mode, a private
+      // address that the user never approved as such is asked about, like a new one.
     },
   },
   {
