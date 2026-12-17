@@ -279,7 +279,9 @@ export class SkillPackages {
       scan: s.scan,
       scripts: s.scripts,
       files: s.files.length,
-      tools: [...s.tools, ...(s.scripts.length ? ['skill_exec_'] : [])],
+      // "Bash" and "Read" are how other applications run its scripts and open its files: here, skill_exec_ and
+      // skill_read do it, without giving the shell or the files of the user.
+      tools: [...s.tools.filter((t) => !(t === 'connector_shell_exec' && s.scripts.length) && !(t === 'connector_fs_' && s.files.length > 1)), ...(s.scripts.length ? ['skill_exec_'] : [])],
       otherTools: s.otherTools,
       install: s.install,
       homepage: s.homepage,

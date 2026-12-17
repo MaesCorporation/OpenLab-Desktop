@@ -65,6 +65,9 @@ describe('reading before installing', () => {
     expect(lock.skills[id]).toMatchObject({ name: 'compteur', version: '1.0.0', hash: preview.hash, source: { type: 'zip' } });
     expect(Object.keys(lock.skills[id].files)).toHaveLength(3);
     expect(await skill(id)).toMatchObject({ enabled: true, external: { everywhere: false, missing: [], tools: ['skill_exec_'] } });
+    // What it asks for in the words of another application does not become the shell, nor the files of the user.
+    const other = await install({ ...GOOD, 'SKILL.md': md('name: autre\ndescription: d\nallowed-tools: Bash Read WebSearch') });
+    expect((await skill(other.id)).tools).toEqual(['connector_web_search', 'skill_exec_']);
   });
 
   it('is for the computer only, and downloads nothing in local-only mode', async () => {

@@ -334,6 +334,91 @@ export interface Skill {
   tools?: string[];
   /** What it still needs before it can be used. */
   missing?: string[];
+  /** Comes from elsewhere. */
+  external?: {
+    origin: SkillOrigin;
+    version: string;
+    hash: string;
+    level: 'low' | 'medium' | 'high';
+    scripts: string[];
+    files: number;
+    install: { bins: string[]; how: string }[];
+    homepage: string;
+    everywhere: boolean;
+    env: { name: string; required: boolean; set: boolean }[];
+    missing: string[];
+  };
+}
+
+export interface SkillOrigin {
+  type: 'clawhub' | 'github' | 'folder' | 'zip';
+  owner?: string;
+  slug?: string;
+  repo?: string;
+  dir?: string;
+  sha?: string;
+  path?: string;
+  file?: string;
+  url?: string;
+}
+/** Where to read a skill: what the user typed, a folder, or an archive. */
+export interface SkillSource {
+  input?: string;
+  type?: 'folder' | 'zip';
+  path?: string;
+  name?: string;
+  dataBase64?: string;
+  dir?: string;
+}
+export interface SkillChoice {
+  label: string;
+  source?: string;
+  dir?: string;
+}
+export interface SkillFile {
+  path: string;
+  size: number;
+  sha256: string;
+  kind: 'skill' | 'script' | 'code' | 'text' | 'program' | 'binary';
+  content?: string;
+  cut?: boolean;
+}
+export interface SkillChange {
+  path: string;
+  kind: SkillFile['kind'];
+  change: 'added' | 'changed' | 'removed';
+  lines: { t: '+' | '-' | ' ' | '…'; text: string }[] | null;
+}
+export interface SkillPreviewData {
+  token: string;
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  license: string;
+  compatibility: string;
+  origin: SkillOrigin;
+  hash: string;
+  scan: { by: string; status: 'clean' | 'suspicious' | 'malicious' | 'unknown'; warnings: boolean; summary: string } | null;
+  risk: { level: 'low' | 'medium' | 'high'; label: string; items: { kind: string; level: string; text: string; where: { file: string; line: number; text: string }[] }[]; hosts: string[] };
+  requires: { bins: string[]; anyBins: string[]; env: string[]; config: string[]; os: string[] };
+  optionalEnv: string[];
+  install: { bins: string[]; how: string }[];
+  tools: string[];
+  otherTools: string[];
+  missing: string[];
+  files: SkillFile[];
+  update: { from: string; same: boolean; sensitive: boolean; changes: SkillChange[]; demands: { bins: string[]; env: string[]; tools: string[]; hosts: string[] } } | null;
+  namesake: SkillOrigin | null;
+}
+export interface SkillLogEntry {
+  id: number;
+  at: string;
+  skill_id: string;
+  name: string;
+  event: string;
+  agent_id: string;
+  detail: string;
 }
 
 export interface ScheduledTask {

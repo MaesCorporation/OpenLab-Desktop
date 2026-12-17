@@ -331,7 +331,9 @@ export function App() {
         setMcpServers(msg.servers);
       } else if (msg.type === 'connectors_updated') {
         setConnectors(msg.connectors);
-      } else if (msg.type === 'searches_updated') {
+      } else if (msg.type === 'skills_updated') {
+        setSkills(msg.skills);
+      } else if (msg.type === 'searches_updated' || msg.type === 'skill_log_updated') {
         setSearchesVersion((v) => v + 1);
       } else if (msg.type === 'devices_updated') {
         setDevices(msg.devices || []);
@@ -1081,6 +1083,7 @@ export function App() {
               mcpServers={mcpServers}
               connectors={connectors}
               skills={skills}
+              agents={agents}
               onUpdateMCP={setMcpServers}
               onUpdateConnectors={setConnectors}
               onUpdateSkills={setSkills}

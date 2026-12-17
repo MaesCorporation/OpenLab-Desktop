@@ -15,6 +15,7 @@ import { InboxList, needsUser } from './InboxList';
 import { Permissions } from './Permissions';
 import { RunCard } from './RunCard';
 import { SearchHistory } from './SearchHistory';
+import { SkillHistory } from './SkillHistory';
 
 type Tab = 'todo' | 'running' | 'history' | 'permissions' | 'health';
 
@@ -179,7 +180,7 @@ export const ActivityView: React.FC<Props> = ({ approvals, onApprovalResolved, a
   );
 };
 
-type What = 'runs' | 'messages' | 'decisions' | 'searches';
+type What = 'runs' | 'messages' | 'decisions' | 'searches' | 'skills';
 const PERIODS = { day: 1, week: 7, month: 30, all: 0 } as const;
 /** '' for no limit. */
 const daysAgo = (n: number) => (n ? new Date(Date.now() - n * 86_400_000).toISOString() : '');
@@ -214,7 +215,7 @@ const History: React.FC<{
   const shownItems = items.filter((n) => ok(n.agent_id, n.updated_at, n.title, n.body));
   const shownDecisions = decisions.filter((d) => ok(d.agent_id, d.at, d.reason, d.trigger));
   const select = `${field} !w-auto !py-1.5`;
-  const empty = { runs: shownRuns, messages: shownItems, decisions: shownDecisions, searches: null }[what]?.length === 0;
+  const empty = { runs: shownRuns, messages: shownItems, decisions: shownDecisions, searches: null, skills: null }[what]?.length === 0;
 
   return (
     <div className="space-y-4" data-testid="history">
@@ -224,6 +225,7 @@ const History: React.FC<{
           <option value="messages">{tx('Messages', 'Messages')}</option>
           <option value="decisions">{tx('Décisions des agents', 'Decisions of the agents')}</option>
           <option value="searches">{tx('Recherches web', 'Web searches')}</option>
+          <option value="skills">Skills</option>
         </select>
         {what === 'runs' && (
           <select value={state} onChange={(e) => setState(e.target.value)} aria-label={tx('État', 'State')} className={select}>
@@ -265,6 +267,7 @@ const History: React.FC<{
       )}
       {what === 'messages' && <InboxList items={shownItems} agents={agents} onChanged={onChanged} onOpenConversation={onOpenConversation} />}
       {what === 'searches' && <SearchHistory agents={agents} version={searchesVersion} keep={(s) => ok(s.agent_id, s.at, s.query, s.detail)} />}
+      {what === 'skills' && <SkillHistory agents={agents} version={searchesVersion} keep={(e) => ok(e.agent_id, e.at, e.name, e.detail)} />}
       {what === 'decisions' && !empty && <Decisions decisions={shownDecisions} agents={agents} />}
     </div>
   );
