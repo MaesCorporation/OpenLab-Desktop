@@ -372,7 +372,8 @@ if (!gotLock) {
   });
 
   // Windows shows notifications only for an application it can name.
-  if (process.platform === 'win32') app.setAppUserModelId(APP.appId);
+  // Not in a test profile: Electron then points the Start menu shortcut of the user at the copy under test.
+  if (process.platform === 'win32' && !isolatedProfile) app.setAppUserModelId(APP.appId);
   app.whenReady().then(async () => {
     try {
       backendPort = await startBackend();
