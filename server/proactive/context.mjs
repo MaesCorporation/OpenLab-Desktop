@@ -22,6 +22,9 @@ const IN_GROUP =
 /** The only tool of an agent in a group: it reads the public web, and nothing of the user. */
 export const GROUP_TOOLS = new Set(['connector_web_search']);
 
+/** A question whose answer is on the web. Only used to say that the search is blocked, never to decide anything. */
+const ASKS_WEB = /\b(cherche|recherche|trouve|google|internet|web|en ligne|actualit|news|aujourd.hui|ce soir|demain|m[ée]t[ée]o|weather|prix|price|horaires?|ouvert|dernier|derni[èe]re|latest|search|find|look up|today)/i;
+
 const clip = (text, max) => (text.length > max ? `${text.slice(0, max)}…` : text);
 
 export class ContextBuilder {
@@ -81,7 +84,8 @@ export class ContextBuilder {
    * @param {'private'|'group'} [p.audience] others than the user read it: nothing about them goes in
    * @param {boolean} [p.channel]       answered on a phone
    * @param {boolean} [p.cloud]         the model is online: memories marked sensitive stay out
-   * @returns {Promise<{systemPrompt:string, tools:object[], unavailable:object[], skills:object[], sensitive:boolean}>}
+   * @returns {Promise<{systemPrompt:string, tools:object[], unavailable:object[], skills:object[], sensitive:boolean, searchBlocked:string}>}
+   *   `searchBlocked`: why the web cannot be searched, when this question or this agent needs it
    *   `sensitive`: the context holds the user's own data (documents, memories, project)
    */
   async build({ query, projectId = null, skillIds = [], interactive = true, mode = 'chat', artifactsOf = null, previous = [], remember = true, cloud = true, extraTools = [], agent = null, audience = 'private', channel = false }) {
@@ -133,10 +137,15 @@ export class ContextBuilder {
 
     const { tools, unavailable } = this.tools({ interactive, code: mode === 'code', extra: [...(remember && this.memory ? this.memory.tools() : []), ...extraTools], agent, audience });
 
+    // The model must not answer from memory as if it had searched.
+    const noSearch = unavailable.find((u) => u.name === 'connector_web_search')?.reason || '';
+    const searchBlocked = noSearch && (agent?.tools?.includes('connector_web_search') || ASKS_WEB.test(query)) ? noSearch : '';
+    if (noSearch && interactive) parts.push(`\n[Recherche web indisponible] ${noSearch} Si la question demande une information récente ou locale, dis que tu n'as pas pu chercher. N'invente rien.`);
+
     if (!interactive) {
       parts.push(`\n${channel ? (open ? '' : ON_PHONE) : HEADLESS}`);
       if (unavailable.length) parts.push(`[Outils indisponibles ici] ${unavailable.map((u) => `${u.name} (${u.reason})`).join(', ')}`);
     }
-    return { systemPrompt: parts.filter(Boolean).join('\n'), tools, unavailable, skills, sensitive };
+    return { systemPrompt: parts.filter(Boolean).join('\n'), tools, unavailable, skills, sensitive, searchBlocked };
   }
 }

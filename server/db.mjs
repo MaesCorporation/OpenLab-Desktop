@@ -872,7 +872,8 @@ export class LocalDB {
     // Connector keys saved while the account existed are in the vault too.
     for (const c of this.db.prepare("SELECT id, config_json FROM connectors WHERE config_json LIKE '%enc:v2:%'").all()) {
       const cfg = JSON.parse(c.config_json);
-      cfg.apiKeyEnc = this.secretBox.encrypt(this._readKey(cfg.apiKeyEnc));
+      if (cfg.apiKeyEnc) cfg.apiKeyEnc = this.secretBox.encrypt(this._readKey(cfg.apiKeyEnc));
+      for (const k of Object.keys(cfg.apiKeysEnc || {})) cfg.apiKeysEnc[k] = this.secretBox.encrypt(this._readKey(cfg.apiKeysEnc[k]));
       this.db.prepare('UPDATE connectors SET config_json = ? WHERE id = ?').run(JSON.stringify(cfg), c.id);
     }
   }

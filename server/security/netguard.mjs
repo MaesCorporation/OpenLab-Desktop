@@ -77,6 +77,21 @@ export async function assertPublicUrl(rawUrl, { allowPrivate = false } = {}) {
   return u;
 }
 
+/** The other way round: only addresses of this computer or its network. Used for a server the user said is theirs. */
+export function privateLookup(hostname, options, callback) {
+  const cb = typeof options === 'function' ? options : callback;
+  const opts = typeof options === 'object' && options ? options : {};
+  dns
+    .lookup(hostname, { all: true, family: opts.family || 0 })
+    .then((addrs) => {
+      if (addrs.length === 0 || addrs.some((a) => !isPrivateAddress(a.address)))
+        return cb(Object.assign(new Error(tr(`Accès refusé : ${hostname} n’est ni sur cet ordinateur ni sur votre réseau.`, `Access denied: ${hostname} is neither on this computer nor on your network.`)), { code: 'EPRIVATE' }));
+      if (opts.all) return cb(null, addrs);
+      cb(null, addrs[0].address, addrs[0].family);
+    })
+    .catch((err) => cb(err));
+}
+
 /**
  * DNS lookup used for the actual connection: every resolved address is checked
  * at connect time, so a host cannot answer "public" to the check and "private"
@@ -103,15 +118,18 @@ export function guardedLookup(hostname, options, callback) {
  * fetch-like request for tool calls (HTTP connector). The URL is checked first,
  * then the connection itself goes through guardedLookup. Redirects are never
  * followed. Resolves with { status, headers: Map-like get(), text(), bytes(), cut }.
+ * `onlyPrivate`: the address must be on this computer or its network (with `allowPrivate`).
  * `cut`: the answer was longer than maxBytes, and only its beginning is there.
  */
-export async function guardedRequest(rawUrl, { method = 'GET', headers = {}, body, timeoutMs = 15000, allowPrivate = false, maxBytes = 2_000_000 } = {}) {
+export async function guardedRequest(rawUrl, { method = 'GET', headers = {}, body, timeoutMs = 15000, allowPrivate = false, onlyPrivate = false, maxBytes = 2_000_000 } = {}) {
   const u = await assertPublicUrl(rawUrl, { allowPrivate });
+  const ip = u.hostname.replace(/^\[|\]$/g, '');
+  if (onlyPrivate && net.isIP(ip) && !isPrivateAddress(ip)) throw Object.assign(new Error(tr(`Accès refusé : ${ip} n’est pas sur votre réseau.`, `Access denied: ${ip} is not on your network.`)), { code: 'EPRIVATE' });
   const mod = u.protocol === 'https:' ? await import('node:https') : await import('node:http');
   return new Promise((resolve, reject) => {
     const req = mod.request(
       u,
-      { method, headers, timeout: timeoutMs, ...(allowPrivate ? {} : { lookup: guardedLookup }) },
+      { method, headers, timeout: timeoutMs, ...(onlyPrivate ? { lookup: privateLookup } : allowPrivate ? {} : { lookup: guardedLookup }) },
       (res) => {
         const chunks = [];
         let size = 0;
@@ -132,7 +150,7 @@ export async function guardedRequest(rawUrl, { method = 'GET', headers = {}, bod
         res.on('error', reject);
       }
     );
-    req.on('timeout', () => req.destroy(new Error(tr('Délai dépassé.', 'Timed out.'))));
+    req.on('timeout', () => req.destroy(Object.assign(new Error(tr('Délai dépassé.', 'Timed out.')), { code: 'ETIMEDOUT' })));
     req.on('error', reject);
     if (body) req.write(body);
     req.end();

@@ -401,12 +401,15 @@ export class ChannelGateway {
       if (!files.some((f) => f.data.toString().trim() === code.trim())) files.push({ name: `code-${files.length + 1}.txt`, mime: 'text/plain', data: Buffer.from(code) });
       return tr('(en pièce jointe)', '(attached)');
     });
-    this.say(target, phoneText(text), { files });
+    const r = run.search;
+    // What OpenLab knows, whatever the model says.
+    const nothing = { empty: tr('(Recherche web : aucun résultat.)', '(Web search: no result.)'), failed: tr('(La recherche web n’a pas marché.)', '(The web search did not work.)'), blocked: tr('(Recherche web bloquée : mode local uniquement.)', '(Web search blocked: local-only mode.)') }[r?.status];
+    this.say(target, [phoneText(text), nothing].filter(Boolean).join('\n\n'), { files, sources: r?.sources || [] });
     this.log(target.channel, 'out', 'answer', run.title);
   }
 
   /** Puts a message in the outbox: sent now, or as soon as the channel is back. */
-  say(target, text, { buttons = [], files = [] } = {}) {
+  say(target, text, { buttons = [], files = [], sources = [] } = {}) {
     const adapter = this.adapters.get(target.channel);
     const add = (payload) =>
       this.sql
@@ -417,7 +420,13 @@ export class ChannelGateway {
     if (parts.length > 3) {
       add({ text: `${parts[0].slice(0, adapter.maxText - 60)}\n\n${tr('La suite est dans le fichier joint.', 'The rest is in the attached file.')}` });
       files = [{ name: tr('reponse.md', 'answer.md'), mime: 'text/markdown', data: Buffer.from(clean) }, ...files];
-    } else parts.forEach((t, i) => add({ text: t, buttons: i === parts.length - 1 ? buttons : [] }));
+      if (sources.length) add({ text: '', sources });
+    } else {
+      // Under the last part when there is room, else on their own.
+      const apart = sources.length > 0 && (parts.at(-1) || '').length + adapter.sourcesLength(sources) > adapter.maxText;
+      parts.forEach((t, i) => add({ text: t, ...(i === parts.length - 1 ? { buttons, ...(apart ? {} : { sources }) } : { buttons: [] }) }));
+      if (apart) add({ text: '', sources });
+    }
     for (const f of files.slice(0, 5)) if (f.data.length <= MAX_FILE) add({ file: { name: f.name, mime: f.mime, data: f.data.toString('base64') } });
     return this.flush();
   }

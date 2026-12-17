@@ -1,6 +1,7 @@
 // A run can hand a piece of reading to a helper: one level deep, a few times, with a time limit,
 // a budget, and reading tools only. Anything that needs the user goes through the main run.
 import { classifyTool } from '../security/policy.mjs';
+import { searchReport } from '../connectors/report.mjs';
 import { tr } from '../i18n.mjs';
 import { isLocalModel } from './agent.mjs';
 import { proactivity } from './policy.mjs';
@@ -49,6 +50,7 @@ export function createDelegate({ db, router, context, queue, egress }) {
         source: 'delegated',
         abortSignal: own,
         maxCostUsd: Math.max(0, left),
+        maxSearches: context.agents?.raw(parent.agent_id)?.max_searches,
         run: {
           agentId: parent.agent_id,
           egress: ({ name, args: a }) => egress(name, a),
@@ -59,7 +61,8 @@ export function createDelegate({ db, router, context, queue, egress }) {
           else if (ev.type === 'tool_result') open.get(ev.id)?.(ev.isError ? 'failed' : 'succeeded', { output: ev.output });
         },
       });
-      return { text: res.text, costUsd: res.cost.costUsd, value: { status: 'done', result: res.text.slice(0, 12_000), tools_used: [...new Set(res.toolCalls.map((t) => t.name))] } };
+      const sources = searchReport(res.toolCalls)?.sources || [];
+      return { text: res.text, costUsd: res.cost.costUsd, value: { status: 'done', result: res.text.slice(0, 12_000), tools_used: [...new Set(res.toolCalls.map((t) => t.name))], ...(sources.length ? { sources } : {}) } };
     });
   };
 }

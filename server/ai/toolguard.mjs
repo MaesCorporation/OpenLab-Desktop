@@ -1,0 +1,96 @@
+// Stops a model that goes round in circles. Small models do it often, and a sentence in the
+// instructions does not prevent it: the rules are applied here, before anything is sent.
+//
+// Everything is worked out from the calls already made, which are saved with the run: the rules
+// still hold after a restart.
+import { classifyTool } from '../security/policy.mjs';
+import { engineName, PERMANENT } from '../connectors/websearch.mjs';
+import { tr } from '../i18n.mjs';
+
+export const SEARCH_TOOL = 'connector_web_search';
+export const DEFAULT_SEARCHES = 5;
+
+/** Words that do not change what a query looks for. */
+const EMPTY_WORDS = new Set(
+  'a an and at au aux avec by c ce ces chercher cherche d dans de des du en est et find for from google how in info infos information informations internet is l la le les ligne me moi n of on online ou par please pour qu que quel quelle quels quelles qui recherche rechercher result results resultat resultats s search search: sur the to trouver un une web what where which with y'.split(' ')
+);
+
+/** Two queries with the same key ask the same thing: case, accents, order, plural and small words aside. */
+export function queryKey(query) {
+  const words = String(query || '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/(^|\s)-(?=\w)/g, '$1\u0001') // "-word" leaves results out: not the same query
+    .split(/[^\p{L}\p{N}\u0001+#]+/u)
+    .filter((w) => w && !EMPTY_WORDS.has(w))
+    .map((w) => (w.length > 4 && /[sx]$/.test(w) ? w.slice(0, -1) : w));
+  return [...new Set(words)].sort().join(' ');
+}
+
+/** What a search gave, from the output the tool really returned. null for anything else. */
+export function searchOutcome(call) {
+  if (call?.name !== SEARCH_TOOL || call.guard) return null;
+  let out = null;
+  try {
+    out = JSON.parse(call.output);
+  } catch {
+    // not ours
+  }
+  const results = Array.isArray(out?.results) ? out.results : [];
+  return { status: out?.status || (results.length ? 'ok' : call.isError ? 'error' : 'no_results'), code: out?.code || '', engine: out?.engine || '', message: out?.message || out?.error || '', denied: Boolean(out?.denied), results };
+}
+
+const STOP = () => tr('Ne lance plus de recherche. Réponds maintenant avec ce que tu as, et dis clairement ce que tu n’as pas trouvé. N’invente rien.', 'Do not search any more. Answer now with what you have, and say clearly what you did not find. Invent nothing.');
+
+function checkSearch(args, executed, maxSearches) {
+  const past = executed.filter((t) => t.name === SEARCH_TOOL && !t.guard);
+  const key = queryKey(args.query);
+  const same = key && past.find((t) => queryKey(t.args?.query) === key);
+  if (same) {
+    const before = searchOutcome(same);
+    const what = before.denied
+      ? tr('L’utilisateur a déjà refusé cette recherche.', 'The user already refused this search.')
+      : before.status === 'ok'
+        ? tr('Requête déjà effectuée, résultats inchangés : ils sont plus haut.', 'Query already sent, same results: they are above.')
+        : tr('Requête déjà effectuée : elle n’avait rien donné, et ne donnera rien de plus.', 'Query already sent: it gave nothing, and will not give more.');
+    return { kind: 'duplicate', output: { status: 'duplicate', query: args.query, message: `${what} ${tr('Réponds avec ce que tu as, ou reformule avec des mots vraiment différents. N’invente rien.', 'Answer with what you have, or rephrase with really different words. Invent nothing.')}` } };
+  }
+  const outcomes = past.map(searchOutcome).filter((o) => !o.denied);
+  const last = outcomes.at(-1);
+  if (last?.status === 'error' && PERMANENT.has(last.code)) return { kind: 'stopped', output: { status: 'stopped', query: args.query, message: `${tr('La recherche ne marche pas en ce moment', 'Search does not work right now')} : ${last.message} ${STOP()}` } };
+  if (outcomes.length >= 2 && outcomes.slice(-2).every((o) => o.status !== 'ok'))
+    return { kind: 'stopped', output: { status: 'stopped', query: args.query, message: `${tr(`Deux recherches de suite sans résultat avec ${engineName(last.engine)}.`, `Two searches in a row without a result with ${engineName(last.engine)}.`)} ${STOP()}` } };
+  if (past.length >= maxSearches) return { kind: 'limit', output: { status: 'limit', query: args.query, message: `${tr(`Limite de ${maxSearches} recherches atteinte pour cette réponse.`, `Limit of ${maxSearches} searches reached for this answer.`)} ${STOP()}` } };
+  return null;
+}
+
+/** Local readings worth doing again only when something may have changed. A server's state is its own affair: not MCP. */
+const REPEATABLE = new Set(['connector_fs_read', 'connector_fs_list', 'connector_sqlite_query', 'connector_http_fetch', 'memory_search', 'goal_list', 'code_read_file', 'code_list_files', 'skill_read']);
+const sorted = (v) => JSON.stringify(v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v);
+
+function checkReading(name, args, executed) {
+  if (!REPEATABLE.has(name) || classifyTool(name, args) !== 'read') return null;
+  const want = sorted(args);
+  const seen = [];
+  for (const t of executed) {
+    // Something acted in between: reading again makes sense.
+    if (!t.guard && classifyTool(t.name, t.args) !== 'read') seen.length = 0;
+    else if (t.name === name && !t.guard && sorted(t.args) === want) seen.push(t.output);
+  }
+  if (seen.length < 2 || seen.at(-1) !== seen.at(-2)) return null;
+  return { kind: 'duplicate', output: { status: 'duplicate', message: tr('Déjà lu deux fois, avec le même résultat : il est plus haut. Sers-t’en pour répondre, ou lis autre chose.', 'Already read twice, with the same result: it is above. Use it to answer, or read something else.') } };
+}
+
+/**
+ * Should this call be answered here, without being sent?
+ * @param {{name:string, args:object, executed:object[], maxSearches?:number}} p
+ * @returns {{kind:'duplicate'|'stopped'|'limit', output:object}|null} `output`: what the model reads instead
+ */
+export function guardCall({ name, args = {}, executed, maxSearches = DEFAULT_SEARCHES }) {
+  return name === SEARCH_TOOL ? checkSearch(args, executed, Math.max(1, maxSearches)) : checkReading(name, args, executed);
+}
+
+/** Added to the instructions of the last turn, where no tool can be called any more. */
+export const CONCLUDE = () =>
+  `[${tr('Fin des outils', 'End of the tools')}] ${tr('Tu ne peux plus appeler d’outil pour cette réponse. Réponds maintenant à l’utilisateur avec ce que tu as obtenu. Dis clairement ce que tu n’as pas trouvé ou pas pu faire. N’invente rien.', 'You cannot call a tool any more for this answer. Answer the user now with what you got. Say clearly what you did not find or could not do. Invent nothing.')}`;

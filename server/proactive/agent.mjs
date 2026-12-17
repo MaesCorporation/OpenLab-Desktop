@@ -6,6 +6,7 @@ import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
 import { extractArtifactsFromMarkdown, planArtifactWrites } from '../artifact/extract.mjs';
 import { NOTHING_NEW } from './context.mjs';
 import { capability } from './policy.mjs';
+import { searchReport } from '../connectors/report.mjs';
 import { tr } from '../i18n.mjs';
 
 /** Per-message usage record (stored in messages.usage_json, shown under the reply). */
@@ -30,8 +31,11 @@ export function messageUsage(result) {
   };
 }
 
+/** What the searches of an answer gave. `blocked`: why it could not search at all. */
+export const searchOf = (result, blocked = '') => searchReport(result.toolCalls) || (blocked ? { status: 'blocked', engine: '', searches: 0, message: blocked, sources: [] } : null);
+
 /** The `messages` row of an answer. */
-export const answerMessage = (conversationId, result, content = result.text) => ({
+export const answerMessage = (conversationId, result, content = result.text, search = searchOf(result)) => ({
   conversation_id: conversationId,
   role: 'assistant',
   content,
@@ -42,6 +46,7 @@ export const answerMessage = (conversationId, result, content = result.text) => 
   cost_usd: result.cost.costUsd ?? 0,
   tool_calls: result.toolCalls,
   usage: messageUsage(result),
+  ...(search ? { meta: { search } } : {}),
 });
 
 /** Artifacts of an answer: new ones are created, known ones (same id or title in this conversation) get a new version. */
@@ -128,6 +133,8 @@ export function createAgent({ db, router, context, afterUsage }) {
         onCheckpoint,
         abortSignal,
         maxCostUsd,
+        maxSearches: agent?.max_searches,
+        unavailable: ctx.unavailable,
       });
     } finally {
       afterUsage();
@@ -144,9 +151,10 @@ export function createAgent({ db, router, context, afterUsage }) {
     }
     const nothingNew = result.text.trimStart().startsWith(NOTHING_NEW);
     const text = nothingNew ? result.text.trimStart().slice(NOTHING_NEW.length).trim() : result.text;
-    const saved = db.addMessage(answerMessage(conv.id, result, text));
+    const search = searchOf(result, ctx.searchBlocked);
+    const saved = db.addMessage(answerMessage(conv.id, result, text, search));
     db.attachUsageToMessage(result.usageLogId, saved.id);
     if (capability(db, 'artifactsEnabled')) saveArtifacts(db, conv.id, saved.id, text);
-    return { ...done, text, nothingNew };
+    return { ...done, text, nothingNew, search };
   };
 }

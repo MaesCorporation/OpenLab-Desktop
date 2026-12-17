@@ -8,7 +8,7 @@
 import { isLocalOnly } from '../proactive/policy.mjs';
 import { guardedRequest } from '../security/netguard.mjs';
 import { tr } from '../i18n.mjs';
-import { BaseChannel, httpError } from './base.mjs';
+import { BaseChannel, httpError, sourcesText } from './base.mjs';
 import { KeptSocket } from './socket.mjs';
 
 const TOKEN = 'discord.token';
@@ -177,12 +177,16 @@ export class DiscordChannel extends BaseChannel {
 
   // --- Sending ---
 
-  async deliver({ chatId }, { text = '', buttons = [], file }) {
+  /** A link with a title, in the Markdown of Discord. Nothing in a title can end the link early. */
+  sourcesOf(sources) {
+    return sourcesText(sources, (s, label) => (/[\s<>]/.test(s.url) || s.url.length > 250 ? label : `[${label.replace(/[[\]()*_`~|<>\\@]/g, ' ')}](<${s.url}>)`));
+  }
+  async deliver({ chatId }, { text = '', buttons = [], sources = [], file }) {
     const rows = [];
     for (let i = 0; i < buttons.length && rows.length < 5; i += 5)
       rows.push({ type: 1, components: buttons.slice(i, i + 5).map((b) => ({ type: 2, style: b.data.startsWith('a:') ? 1 : 2, label: b.text.slice(0, 80), custom_id: b.data })) });
     // Never wakes a whole server, whatever the model writes.
-    const payload = { content: text.slice(0, 2000), allowed_mentions: { parse: [] }, ...(rows.length ? { components: rows } : {}) };
+    const payload = { content: `${text}${this.sourcesOf(sources)}`.trimStart().slice(0, 2000), allowed_mentions: { parse: [] }, ...(rows.length ? { components: rows } : {}) };
     if (!file) return (await this._call('POST', `/channels/${chatId}/messages`, payload)).id;
     const form = new FormData();
     form.set('payload_json', JSON.stringify({ ...payload, attachments: [{ id: 0, filename: file.name }] }));

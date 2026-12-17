@@ -225,10 +225,13 @@ describe('web search', () => {
     raw.close();
     expect(stored).not.toContain('BSA-SECRET');
     expect(reg._webSearchConfig().apiKey).toBe('BSA-SECRET-123');
-    // Saving other fields keeps the key; an empty string removes it.
+    // Each engine has its own key: Brave's is never sent to Tavily, and is still there when the user comes back.
     reg.updateConnector('web_search', { config: { engine: 'tavily' } });
-    expect(reg._webSearchConfig()).toMatchObject({ engine: 'tavily', apiKey: 'BSA-SECRET-123' });
-    reg.updateConnector('web_search', { config: { engine: 'tavily', apiKey: '' } });
+    expect(reg._webSearchConfig()).toMatchObject({ engine: 'tavily', apiKey: '' });
+    reg.updateConnector('web_search', { config: { engine: 'brave' } });
+    expect(reg._webSearchConfig()).toMatchObject({ engine: 'brave', apiKey: 'BSA-SECRET-123' });
+    // An empty string removes it.
+    reg.updateConnector('web_search', { config: { engine: 'brave', apiKey: '' } });
     expect(reg._webSearchConfig().apiKey).toBe('');
     expect(() => reg.updateConnector('web_search', { config: { engine: 'google' } })).toThrow(/inconnu/);
     db.close();

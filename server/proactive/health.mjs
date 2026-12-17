@@ -47,6 +47,7 @@ export function prune(db, now = Date.now()) {
     run('DELETE FROM channel_callbacks WHERE expires_at < ?', iso(now - DAY));
     run('DELETE FROM channel_log WHERE at < ?', before);
     run('DELETE FROM agent_decisions WHERE at < ?', before);
+    run('DELETE FROM search_log WHERE at < ?', before);
     run('DELETE FROM tool_grants WHERE expires_at < ?', before);
     // Events are kept longer: an old entry still present in a feed would look new again.
     run('DELETE FROM events WHERE detected_at < ?', iso(now - Math.max(days, 365) * DAY));

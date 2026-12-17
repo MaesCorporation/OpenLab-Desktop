@@ -1,5 +1,7 @@
 // Tables of the proactive agent (docs/proactive-agent.md). Same rule as db.mjs:
 // never edit a released migration, append a new one.
+import { originOf } from '../connectors/websearch.mjs';
+import { isPrivateHostUrl } from '../security/netguard.mjs';
 
 const addColumn = (db, table, col, def) => {
   const cols = db
@@ -443,6 +445,40 @@ export const PROACTIVE_MIGRATIONS = [
         );
         CREATE INDEX IF NOT EXISTS idx_decisions_agent ON agent_decisions(agent_id, at);
       `);
+    },
+  },
+  {
+    version: 19,
+    name: 'web-search-trust',
+    up(db) {
+      // Searches an agent may send for one answer.
+      addColumn(db, 'agents', 'max_searches', 'INTEGER DEFAULT 5');
+      // What the searches of a run gave, for the messaging applications.
+      addColumn(db, 'agent_runs', 'search_json', "TEXT DEFAULT ''");
+      // hidden: forgotten by the user, only counted until the end of the day.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS search_log (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          at TEXT NOT NULL,
+          agent_id TEXT DEFAULT '',
+          conversation_id TEXT DEFAULT '',
+          run_id TEXT DEFAULT '',
+          engine TEXT DEFAULT '',
+          query TEXT DEFAULT '',
+          status TEXT NOT NULL,
+          results INTEGER DEFAULT 0,
+          latency_ms INTEGER DEFAULT 0,
+          cost_usd REAL DEFAULT NULL,
+          detail TEXT DEFAULT '',
+          hidden INTEGER DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_search_log_at ON search_log(at);
+      `);
+      // The SearXNG address in use until today was typed by the user: it stays allowed in local-only mode.
+      const row = db.prepare("SELECT config_json FROM connectors WHERE id = 'web_search'").get();
+      const cfg = JSON.parse(row?.config_json || '{}');
+      if (cfg.searxngUrl && isPrivateHostUrl(cfg.searxngUrl))
+        db.prepare("UPDATE connectors SET config_json = ? WHERE id = 'web_search'").run(JSON.stringify({ ...cfg, searxngConfirmed: originOf(cfg.searxngUrl) }));
     },
   },
 ];
