@@ -138,6 +138,17 @@ describe('local-only mode', () => {
     expect(searxngTrust({ searxngUrl: 'http://localhost.pirate.fr' })).toBe('public');
   });
 
+  it('only known settings are kept, and an engine is one of the list', async () => {
+    const { api, srv } = await start(() => 'ok');
+    const set = (config) => api('POST', '/api/connectors/web_search', { config });
+    for (const engine of ['constructor', '__proto__', 'toString', 'google', 42]) expect((await set({ engine })).status_code).toBe(400);
+    await set(JSON.parse('{"engine":"brave","apiKey":"BSA-cle-de-test","__proto__":{"x":1},"health":{"ok":true},"apiKeysEnc":{"tavily":"x"},"intrus":"y","prices":{"constructor":1,"brave":0.01}}'));
+    const saved = JSON.parse(srv.db.db.prepare("SELECT config_json FROM connectors WHERE id = 'web_search'").get().config_json);
+    expect(Object.keys(saved).sort()).toEqual(['apiKeysEnc', 'engine', 'prices']);
+    expect(Object.keys(saved.apiKeysEnc)).toEqual(['brave']);
+    expect(saved.prices).toEqual({ brave: 0.01 });
+  });
+
   it('a redirection of the instance is not followed', async () => {
     let reached = false;
     const other = await serve((_q, res) => ((reached = true), res.end('{}')));

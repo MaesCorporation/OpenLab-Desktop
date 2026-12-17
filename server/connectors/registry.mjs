@@ -11,8 +11,6 @@ import { tr } from '../i18n.mjs';
 
 /** A key saved before each engine had its own: whose is it? */
 const ownerOfKey = (key, engine) => (key.startsWith('tvly-') ? 'tavily' : key.startsWith('BSA') ? 'brave' : ENGINES[engine]?.needsKey ? engine : '');
-/** Parts of the web search settings that a client never sends. */
-const OURS = ['hasApiKey', 'keys', 'health', 'searxngConfirmed', 'searxngTrust', 'apiKeyEnc', 'apiKeysEnc'];
 const QUOTA_EVERY_MS = 30 * 60_000;
 
 export class ConnectorRegistry {
@@ -93,15 +91,19 @@ export class ConnectorRegistry {
     return this.listConnectors().find((c) => c.id === id);
   }
 
-  /** Saved settings of the web search, with what the user changed. Fields left out stay as they are. */
+  /**
+   * Saved settings of the web search, with what the user changed. Fields left out stay as they are, and only
+   * the fields read here can be changed: nothing else that a client sends is kept.
+   */
   _searchConfigFrom(prev, patch) {
     const bad = (text) => {
       throw Object.assign(new Error(text), { status: 400 });
     };
     const next = { ...prev };
-    const engine = patch.engine || prev.engine || 'duckduckgo';
-    if (!ENGINES[engine]) bad(tr('Moteur de recherche inconnu.', 'Unknown search engine.'));
-    for (const [k, v] of Object.entries(patch)) if (!OURS.includes(k) && !['apiKey', 'confirmInstance', 'prices'].includes(k)) next[k] = v;
+    // The name comes from our own list, never from the request: "constructor" is not an engine.
+    const wanted = patch.engine || prev.engine || 'duckduckgo';
+    const engine = Object.keys(ENGINES).find((e) => e === wanted);
+    if (!engine) bad(tr('Moteur de recherche inconnu.', 'Unknown search engine.'));
     next.engine = engine;
     // Each engine has its own key: one is never sent to another.
     next.apiKeysEnc = { ...(prev.apiKeysEnc || {}) };
