@@ -8,7 +8,7 @@ const rank = (id: string) => (ORDER.includes(id) ? ORDER.indexOf(id) : ORDER.len
 
 /** "Ollama (Local)" → "Ollama": the section already says it. */
 export const providerLabel = (name: string, id = '') =>
-  id === 'custom' && /^custom|personnalis/i.test(name) ? tx('Endpoint personnalisé', 'Custom endpoint') : name.replace(/\s*\((local|local server|serveur local)\)\s*$/i, '').replace(/^llama\.cpp server$/i, 'llama.cpp');
+  id === 'custom' && (/^custom/i.test(name) || /personnalis/i.test(name)) ? tx('Endpoint personnalisé', 'Custom endpoint') : name.replace(/\s*\((local|local server|serveur local)\)\s*$/i, '').replace(/^llama\.cpp server$/i, 'llama.cpp');
 
 export const whereLabel = (isLocal: boolean) => (isLocal ? tx('local', 'local') : tx('en ligne', 'online'));
 
