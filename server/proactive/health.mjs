@@ -4,7 +4,7 @@ import { proactivity } from './policy.mjs';
 const DAY = 24 * 3600_000;
 const iso = (ms) => new Date(ms).toISOString();
 
-export function healthReport({ db, queue, scheduler, models, notifications, heartbeat, events, memory, telegram, mcp, startedAt }) {
+export function healthReport({ db, queue, scheduler, models, notifications, heartbeat, events, memory, channels, mcp, startedAt }) {
   const p = proactivity(db);
   const now = Date.now();
   const hb = heartbeat.state();
@@ -27,7 +27,11 @@ export function healthReport({ db, queue, scheduler, models, notifications, hear
     cost: { today: models.spentToday(), reserved: models.reservedUsd(), dailyCap: Number(p.dailyCapUsd) || 0, month: db.getMonthCostUsd(), monthlyCap: Number(budget.monthlyCapUsd) || 0 },
     providers: models.down(),
     mcp: mcp.listServers().filter((s) => s.enabled && s.auto_start && s.status === 'error').map((s) => s.name),
-    telegram: telegram.status().error,
+    telegram: channels
+      .status()
+      .channels.filter((c) => c.enabled && c.error)
+      .map((c) => `${c.label} : ${c.error}`)
+      .join(' '),
   };
 }
 
@@ -41,6 +45,8 @@ export function prune(db, now = Date.now()) {
     run("DELETE FROM approvals WHERE status NOT IN ('pending', 'approved', 'executing') AND requested_at < ?", before);
     run('DELETE FROM notifications WHERE read_at IS NOT NULL AND created_at < ?', before);
     run('DELETE FROM channel_callbacks WHERE expires_at < ?', iso(now - DAY));
+    run('DELETE FROM channel_log WHERE at < ?', before);
+    run('DELETE FROM agent_decisions WHERE at < ?', before);
     run('DELETE FROM tool_grants WHERE expires_at < ?', before);
     // Events are kept longer: an old entry still present in a feed would look new again.
     run('DELETE FROM events WHERE detected_at < ?', iso(now - Math.max(days, 365) * DAY));

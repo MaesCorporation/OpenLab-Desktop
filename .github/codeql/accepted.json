@@ -1,5 +1,5 @@
 {
-  "_comment": "CodeQL findings reviewed and accepted by the project owner (2026-12-03), each with its reason. CI fails on any finding not listed here. Each entry names one rule in one file: a new kind of finding, or the same rule in another file, still fails. Re-read this list at each release.",
+  "_comment": "CodeQL findings reviewed and accepted by the project owner (2026-12-03, then 2026-12-17), each with its reason. CI fails on any finding not listed here. Each entry names one rule in one file: a new kind of finding, or the same rule in another file, still fails. Re-read this list at each release.",
   "accepted": [
     {
       "rule": "js/command-line-injection",
@@ -10,6 +10,16 @@
       "rule": "js/log-injection",
       "file": "server/index.mjs",
       "reason": "Server error log: line breaks are already replaced (one line per error); the log stays on the user's computer and is never parsed or shown to another user."
+    },
+    {
+      "rule": "js/xss-through-dom",
+      "file": "src/lib/attachments.ts",
+      "reason": "Accepted 2026-12-17. The value is the blob: address that URL.createObjectURL gives for a video the user just joined, set as the src of a <video> element that is never in the page. No text of the page is turned into HTML."
+    },
+    {
+      "rule": "js/file-access-to-http",
+      "file": "server/engine/runner.mjs",
+      "reason": "Accepted 2026-12-17. At startup OpenLab looks for its own local engine left by a crash. The port and the key come from a file it wrote itself; the host is always 127.0.0.1 and the port is turned into a number, so nothing leaves the computer."
     }
   ]
 }

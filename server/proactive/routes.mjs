@@ -1,4 +1,5 @@
 // HTTP routes of the proactive agent, under /api/proactive. The caller is already authenticated.
+import { createAgentRoutes } from '../agents/routes.mjs';
 import { proactivity } from './policy.mjs';
 import { tr } from '../i18n.mjs';
 
@@ -9,7 +10,8 @@ const httpError = (status, message) => Object.assign(new Error(message), { statu
  * @returns {(req:{method:string, path:string, caller:{kind:'app'|'device'}, body:()=>Promise<object>, query:URLSearchParams}) => Promise<object|null>}
  *   the JSON answer, or null when no route matches
  */
-export function createProactiveRoutes({ db, queue, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused }) {
+export function createProactiveRoutes({ db, queue, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused, workspace, agents, scheduler, setAgentStatus, gateway }) {
+  const agentRoutes = createAgentRoutes({ db, queue, approvals, memory, events, agents, scheduler, setAgentStatus, channelsOf: (id) => gateway.channelsOf(id), heartbeat });
   return async function handle({ method, path, caller, body, query }) {
     const [, section, id, action] = path.split('/');
     const desktopOnly = () => {
@@ -25,6 +27,8 @@ export function createProactiveRoutes({ db, queue, approvals, memory, notificati
     }
 
     if (path === '/health' && method === 'GET') return health();
+    if (path === '/decisions' && method === 'GET') return { decisions: heartbeat.decisions({ agentId: query.get('agent') ?? null, limit: Math.min(200, Number(query.get('limit')) || 50) }) };
+    if (section === 'agents') return agentRoutes({ method, id, action, body, desktopOnly });
 
     if (section === 'runs') {
       if (!id && method === 'GET') return { runs: queue.list({ limit: Math.min(200, Number(query.get('limit')) || 50) }), counts: queue.counts() };
@@ -41,10 +45,11 @@ export function createProactiveRoutes({ db, queue, approvals, memory, notificati
         const proposal = n?.payload?.actions?.[Number((await body()).index)];
         if (!proposal) throw httpError(404, tr('Proposition introuvable.', 'Proposal not found.'));
         if (proactivity(db).paused) throw httpError(409, tr('OpenLab est en pause.', 'OpenLab is paused.'));
-        const run = heartbeat.startAction(proposal);
+        const run = heartbeat.startAction(proposal, null, n.agent_id);
         notifications.mark([id], 'read');
         return { run };
       }
+      if (id && action === 'feedback' && method === 'POST') return { text: heartbeat.feedback(id, (await body()).kind), notifications: notifications.list(), unread: notifications.unreadCount() };
       if (method === 'POST') {
         const b = await body();
         const ids = b.ids === 'all' ? 'all' : Array.isArray(b.ids) ? b.ids.slice(0, 1000).map(String) : [];
@@ -74,6 +79,25 @@ export function createProactiveRoutes({ db, queue, approvals, memory, notificati
       return { goals: memory.goals(), items: memory.items(), memories: memory.memories(), proposed: memory.memories({ proposed: true }) };
     }
 
+    // The Markdown files behind the memory. Only on the computer.
+    if (section === 'workspace') {
+      desktopOnly();
+      if (!workspace) return null;
+      if (method === 'GET' && !id) return workspace.status();
+      if (method === 'GET' && id === 'file') return workspace.open(query.get('path'));
+      if (method === 'GET' && id === 'export') return { name: 'OpenLabWorkspace.zip', dataBase64: (await workspace.export()).toString('base64') };
+      if (method !== 'POST') return null;
+      const b = await body(40 * 1024 * 1024);
+      if (id === 'file') return workspace.save(b.path, b.content, b.hash);
+      if (id === 'move') return workspace.move(b.path);
+      if (id === 'enable') return workspace.enable() || workspace.status();
+      if (id === 'disable') return workspace.disable();
+      if (id === 'rebuild') return workspace.rebuild();
+      if (id === 'import') return { report: await workspace.import(Buffer.from(String(b.dataBase64 || ''), 'base64')), ...workspace.status() };
+      if (id === 'open-folder') return { ok: workspace.ready() && Boolean(workspace.openFolder?.(workspace.root)) };
+      return null;
+    }
+
     // What is watched outside OpenLab. Set up on the computer, visible from a paired device.
     if (section === 'sources') {
       if (method !== 'GET') desktopOnly();
@@ -86,6 +110,25 @@ export function createProactiveRoutes({ db, queue, approvals, memory, notificati
       else if (method === 'DELETE' && id) events.deleteSource(id);
       else if (method !== 'GET' || id) return null;
       return { sources: events.sources(), events: events.events(), hasGithubToken: events.hasGithubToken() };
+    }
+
+    // Every messaging application, its groups and its journal.
+    if (section === 'channels') {
+      desktopOnly();
+      if (method === 'POST' && id === 'session') {
+        const b = await body();
+        gateway.changeSession(b.id, b);
+      }
+      else if (method === 'POST' && id) {
+        const channel = gateway.adapters.get(id);
+        if (!channel) throw httpError(404, tr('Canal inconnu.', 'Unknown channel.'));
+        if (action === 'setup') await channel.setup(await body());
+        else if (action === 'code') channel.newCode();
+        else if (action === 'forget') channel.forget();
+        else if (!action) channel.update(await body());
+        else return null;
+      } else if (method !== 'GET') return null;
+      return gateway.status();
     }
 
     if (section === 'telegram') {

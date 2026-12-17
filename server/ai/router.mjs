@@ -6,6 +6,7 @@
 //   { role: 'assistant', content, tool_calls: [{ id, function: { name, arguments: string } }], gemini_parts? }
 //   { role: 'tool', tool_call_id, name, content: string }
 // Each provider adapter converts to and from its own wire format.
+import { money } from './money.mjs';
 import { classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, wrapToolOutput } from '../security/policy.mjs';
 import { isPrivateAddress } from '../security/netguard.mjs';
 import { assertModelAllowed } from '../proactive/policy.mjs';
@@ -358,8 +359,8 @@ export class AIRouter {
           throw Object.assign(
             new Error(
               tr(
-                `Budget mensuel atteint (${spent.toFixed(2)} $ / ${Number(budget.monthlyCapUsd).toFixed(2)} $). Les modèles payants sont bloqués jusqu’au mois prochain (modifiable dans Paramètres › Utilisation).`,
-                `Monthly budget reached ($${spent.toFixed(2)} / $${Number(budget.monthlyCapUsd).toFixed(2)}). Paid models are blocked until next month (can be changed in Settings › Usage).`
+                `Budget mensuel atteint (${money(this.db, spent)} / ${money(this.db, Number(budget.monthlyCapUsd))}). Les modèles payants sont bloqués jusqu’au mois prochain (modifiable dans Paramètres › Utilisation).`,
+                `Monthly budget reached (${money(this.db, spent)} / ${money(this.db, Number(budget.monthlyCapUsd))}). Paid models are blocked until next month (can be changed in Settings › Usage).`
               )
             ),
             { status: 402 }

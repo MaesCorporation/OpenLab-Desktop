@@ -2,9 +2,20 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Cpu, Cloud, RefreshCw, Check, ExternalLink } from 'lucide-react';
 import { api } from '../services/api';
 import { LocalModelsPanel } from './LocalModelsPanel';
-import type { ProviderConfig } from '../types';
+import type { AppSettings, ProviderConfig, WorkspaceStatus } from '../types';
 
 import { tx } from '../i18n';
+import { SwitchRow, useDialog } from './dialog';
+import { MoneyField } from './MoneyField';
+import { btn, field } from './ui';
+
+/** What the second step asks. Nothing in it turns an agent, a channel or a check on. */
+export interface FirstChoices {
+  quiet: { enabled: boolean; from: string; to: string };
+  monthlyCapUsd: number;
+  createAgent: boolean;
+}
+
 interface Detected {
   id: string;
   name: string;
@@ -18,7 +29,8 @@ interface Detected {
 interface Props {
   providers: ProviderConfig[];
   /** Called with the chosen model id ("provider:model"), or null when skipped. */
-  onDone: (defaultModel: string | null, providers?: ProviderConfig[]) => void;
+  onDone: (defaultModel: string | null, providers?: ProviderConfig[], choices?: FirstChoices) => void;
+  settings: AppSettings;
 }
 
 /**
@@ -26,7 +38,10 @@ interface Props {
  * LM Studio, llama.cpp…) and lets the user pick a model, or add a cloud key.
  * Nothing is enabled without a click; everything can be changed later in Settings.
  */
-export const OnboardingWizard: React.FC<Props> = ({ providers, onDone }) => {
+export const OnboardingWizard: React.FC<Props> = ({ providers, settings, onDone }) => {
+  /** The model is chosen: what is left is optional. */
+  const [chosen, setChosen] = useState<{ model: string | null; list?: ProviderConfig[] } | null>(null);
+  const dialog = useDialog(true, () => (chosen ? onDone(chosen.model, chosen.list) : onDone(null)));
   const [detected, setDetected] = useState<Detected[] | null>(null);
   const [choice, setChoice] = useState('');
   const [tab, setTab] = useState<'local' | 'cloud'>('local');
@@ -63,7 +78,7 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, onDone }) => {
       const d = detected?.find((x) => x.id === pid);
       let list: ProviderConfig[] | undefined;
       if (d && !d.enabled) list = (await api.saveProvider({ id: d.id, name: d.name, type: d.type, base_url: d.base_url, enabled: true })).providers;
-      onDone(choice, list);
+      setChosen({ model: choice, list });
     } catch (e: any) {
       setError(e?.message || String(e));
     } finally {
@@ -78,7 +93,7 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, onDone }) => {
     setError('');
     try {
       const list = (await api.saveProvider({ ...p, api_key: key.trim(), enabled: true })).providers;
-      onDone(null, list);
+      setChosen({ model: null, list });
     } catch (e: any) {
       setError(e?.message || String(e));
     } finally {
@@ -86,17 +101,20 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, onDone }) => {
     }
   };
 
+  if (chosen) return <FirstSettings settings={settings} onDone={(choices) => onDone(chosen.model, chosen.list, choices)} />;
+
   const online = (detected || []).filter((d) => d.online);
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      ref={dialog}
       role="dialog"
       aria-modal="true"
       aria-labelledby="ob-title"
       data-testid="onboarding"
     >
-      <div className="w-full max-w-lg rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-2xl p-6 space-y-4">
+      <div className="w-full max-w-lg rounded-[var(--radius-dialog)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-lg p-6 space-y-4">
         <div>
           <h2 id="ob-title" className="text-lg font-semibold text-[var(--text-primary)]">
             {tx('Choisissons un modèle', 'Let’s pick a model')}
@@ -132,7 +150,7 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, onDone }) => {
 
         {tab === 'local' && (
           <div className="space-y-3 max-h-[60vh] overflow-y-auto">
-            <LocalModelsPanel compact onUse={(id) => onDone(id)} />
+            <LocalModelsPanel compact onUse={(id) => setChosen({ model: id })} />
             {detected === null ? (
               <p className="text-sm text-[var(--text-secondary)]" aria-busy="true">
                 {tx('Recherche des serveurs locaux (Ollama, LM Studio, llama.cpp)…', 'Looking for local servers (Ollama, LM Studio, llama.cpp)…')}
@@ -154,7 +172,7 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, onDone }) => {
             ) : (
               <ul className="space-y-2 max-h-64 overflow-y-auto" data-testid="onboarding-detected">
                 {online.map((d) => (
-                  <li key={d.id} className="rounded-xl border border-[var(--border-subtle)] p-3">
+                  <li key={d.id} className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] p-3">
                     <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
                       <Check size={14} className="text-[var(--success)]" /> {d.name}
                       <span className="text-xs font-normal text-[var(--text-muted)]">{d.base_url}</span>
@@ -202,7 +220,7 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, onDone }) => {
               <select
                 value={cloudId}
                 onChange={(e) => setCloudId(e.target.value)}
-                className="mt-1 w-full rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3 py-2 text-sm text-[var(--text-primary)]"
+                className={`${field} mt-1`}
               >
                 <option value="">{tx('Choisir…', 'Choose…')}</option>
                 {cloud.map((p) => (
@@ -219,7 +237,7 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, onDone }) => {
                 autoComplete="off"
                 value={key}
                 onChange={(e) => setKey(e.target.value)}
-                className="mt-1 w-full rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3 py-2 text-sm text-[var(--text-primary)]"
+                className={`${field} mt-1`}
               />
             </label>
             <p className="text-xs text-[var(--text-muted)]">
@@ -238,14 +256,14 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, onDone }) => {
         )}
 
         <div className="flex justify-between items-center pt-1">
-          <button onClick={() => onDone(null)} className="text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)]" data-testid="onboarding-skip">
+          <button onClick={() => onDone(null)} className={btn.ghost} data-testid="onboarding-skip">
             {tx('Plus tard', 'Later')}
           </button>
           {tab === 'local' ? (
             <button
               disabled={!choice || busy}
               onClick={useLocal}
-              className="px-4 py-2 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] text-sm font-medium disabled:opacity-40"
+              className={btn.primary}
             >
               {tx('Utiliser ce modèle', 'Use this model')}
             </button>
@@ -253,11 +271,72 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, onDone }) => {
             <button
               disabled={!cloudId || !key.trim() || busy}
               onClick={useCloud}
-              className="px-4 py-2 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] text-sm font-medium disabled:opacity-40"
+              className={btn.primary}
             >
               {tx('Enregistrer la clé', 'Save the key')}
             </button>
           )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const FirstSettings: React.FC<{ settings: AppSettings; onDone: (c: FirstChoices) => void }> = ({ settings, onDone }) => {
+  const [quiet, setQuiet] = useState(settings.proactivity?.notify.quiet || { enabled: false, from: '22:00', to: '08:00' });
+  const [cap, setCap] = useState(settings.budget?.monthlyCapUsd || 0);
+  const [files, setFiles] = useState<WorkspaceStatus | null>(null);
+  useEffect(() => {
+    api
+      .workspace()
+      .then(setFiles)
+      .catch(() => {});
+  }, []);
+  const done = (createAgent: boolean) => onDone({ quiet, monthlyCapUsd: cap, createAgent });
+  const ref = useDialog(true, () => done(false));
+  return (
+    <div ref={ref} className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="ob-title" data-testid="onboarding-settings">
+      <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-[var(--radius-dialog)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-lg p-6 space-y-4">
+        <div>
+          <h2 id="ob-title" data-autofocus tabIndex={-1} className="text-lg font-semibold text-[var(--text-primary)] outline-none">
+            {tx('Encore deux réglages', 'Two more settings')}
+          </h2>
+          <p className="text-sm text-[var(--text-secondary)] mt-1">{tx('Facultatif : tout se change ensuite dans les Paramètres.', 'Optional: everything can be changed later in Settings.')}</p>
+        </div>
+        <div>
+          <SwitchRow label={tx('Heures de silence', 'Quiet hours')} help={tx('Aucune notification pendant ces heures, sauf une urgence.', 'No notification during these hours, except for an emergency.')} checked={quiet.enabled} onChange={(enabled) => setQuiet({ ...quiet, enabled })} />
+          {quiet.enabled && (
+            <div className="flex items-center gap-2 py-3 text-[13px] text-[var(--text-secondary)]">
+              {tx('De', 'From')}
+              <input type="time" aria-label={tx('Début', 'Start')} value={quiet.from} onChange={(e) => setQuiet({ ...quiet, from: e.target.value })} className={`${field} !w-auto`} />
+              {tx('à', 'to')}
+              <input type="time" aria-label={tx('Fin', 'End')} value={quiet.to} onChange={(e) => setQuiet({ ...quiet, to: e.target.value })} className={`${field} !w-auto`} />
+            </div>
+          )}
+          <label className="flex flex-wrap items-center justify-between gap-3 py-3 border-b border-[var(--border-subtle)] text-sm text-[var(--text-primary)]">
+            <span className="flex-1 basis-56">
+              {tx('Budget par mois', 'Budget per month')}
+              <span className="block text-[13px] text-[var(--text-secondary)]">{tx('Pour les modèles payants. Vide : aucune limite.', 'For paid models. Empty: no limit.')}</span>
+            </span>
+            <MoneyField usd={cap} onChange={setCap} />
+          </label>
+        </div>
+        <div className="text-[13px] text-[var(--text-secondary)] space-y-2">
+          {files?.enabled && (
+            <p>
+              {tx('Votre profil, vos objectifs et vos souvenirs sont dans des fichiers que vous pouvez lire et modifier :', 'Your profile, goals and memories are in files you can read and edit:')}{' '}
+              <code className="font-mono-code text-xs break-all text-[var(--text-primary)]">{files.path}</code>
+            </p>
+          )}
+          <p>{tx('Pour parler à vos agents depuis Telegram : Paramètres › Messageries.', 'To talk to your agents from Telegram: Settings › Messaging.')}</p>
+        </div>
+        <div className="flex flex-wrap justify-end gap-2 pt-1">
+          <button onClick={() => done(false)} className={btn.secondary} data-testid="onboarding-finish">
+            {tx('Terminer', 'Finish')}
+          </button>
+          <button onClick={() => done(true)} className={btn.primary} data-testid="onboarding-agent">
+            {tx('Créer mon premier agent', 'Create my first agent')}
+          </button>
         </div>
       </div>
     </div>

@@ -1,5 +1,25 @@
 import { tx } from '../i18n';
-import type { AgentHealth, AgentRun, AgentRunStep, AppSettings, GrantRequest, InboxItem, LocalModelsState, MemoryData, SourcesData, TelegramStatus, ToolApproval, ToolGrant } from '../types';
+import type {
+  Agent,
+  AgentDecision,
+  AgentDetail,
+  AgentHealth,
+  AgentRun,
+  AgentRunStep,
+  AppSettings,
+  ChannelsData,
+  GrantRequest,
+  InboxItem,
+  LocalModelsState,
+  MemoryData,
+  SourcesData,
+  TelegramStatus,
+  ToolApproval,
+  ToolGrant,
+  WorkspaceFile,
+  WorkspaceStatus,
+  UpcomingRun,
+} from '../types';
 // REST + WebSocket client. The UI is always served from the backend's own origin
 // (packaged app, remote web UI) or through the Vite dev proxy, so every call is
 // same-origin and relative.
@@ -261,7 +281,7 @@ export const api = {
         body: JSON.stringify({ prompt, model }),
       }
     ),
-  getModels: () => request<{ models: any[]; providers: any[] }>('/api/models'),
+  getModels: () => request<{ models: any[]; providers: any[]; defaults?: { any: string; local: string; cloud: string } }>('/api/models'),
   importConversations: (conversations: object[]) =>
     request<{ imported: number; skipped: number }>('/api/import', { method: 'POST', body: JSON.stringify({ conversations }) }),
   saveOriginal: (id: string, file: Blob, signal?: AbortSignal) =>
@@ -299,7 +319,7 @@ export const api = {
   createConversation: (data: any) => request<{ conversation: any }>('/api/conversations', { method: 'POST', body: JSON.stringify(data) }),
   updateConversation: (id: string, patch: any) => request<{ conversation: any }>(`/api/conversations/${id}`, { method: 'POST', body: JSON.stringify(patch) }),
   deleteConversation: (id: string) => request(`/api/conversations/${id}`, { method: 'DELETE' }),
-  searchMessages: (q: string) => request<{ results: any[] }>(`/api/search?q=${encodeURIComponent(q)}`),
+  searchMessages: (q: string) => request<{ results: any[]; files?: { path: string; snippet: string }[] }>(`/api/search?q=${encodeURIComponent(q)}`),
 
   listArtifacts: () => request<{ artifacts: any[] }>('/api/artifacts'),
   saveArtifact: (art: any) => request<{ artifact: any }>('/api/artifacts', { method: 'POST', body: JSON.stringify(art) }),
@@ -335,6 +355,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ schedule, timezone }),
     }),
+  upcomingTasks: () => request<{ days: UpcomingRun[] }>('/api/tasks/upcoming'),
   listTaskRuns: (id: string) => request<{ runs: AgentRun[] }>(`/api/tasks/${id}/runs`),
   agentHealth: () => request<AgentHealth>('/api/proactive/health'),
   listRuns: (limit = 50) => request<{ runs: AgentRun[]; counts: Record<string, number> }>(`/api/proactive/runs?limit=${limit}`),
@@ -374,6 +395,41 @@ export const api = {
   sources: () => request<SourcesData>('/api/proactive/sources'),
   changeSource: (path: string, body: object = {}) => request<SourcesData>(`/api/proactive/sources${path}`, { method: 'POST', body: JSON.stringify(body) }),
   deleteSource: (id: string) => request<SourcesData>(`/api/proactive/sources/${id}`, { method: 'DELETE' }),
+  judgeMessage: (id: string, kind: 'useful' | 'useless' | 'less') =>
+    request<{ text: string; notifications: InboxItem[]; unread: number }>(`/api/proactive/inbox/${id}/feedback`, { method: 'POST', body: JSON.stringify({ kind }) }),
+
+  // Agents
+  agents: () => request<{ agents: Agent[] }>('/api/proactive/agents'),
+  agent: (id: string) => request<AgentDetail>(`/api/proactive/agents/${id}`),
+  saveAgent: (agent: object) => request<AgentDetail>('/api/proactive/agents', { method: 'POST', body: JSON.stringify(agent) }),
+  changeAgent: (id: string, action: 'pause' | 'resume' | 'archive' | 'restore' | 'duplicate') => request<AgentDetail>(`/api/proactive/agents/${id}/${action}`, { method: 'POST', body: '{}' }),
+  openAgent: (id: string) => request<{ conversation_id: string }>(`/api/proactive/agents/${id}/open`, { method: 'POST', body: '{}' }),
+  decisions: (limit = 50) => request<{ decisions: AgentDecision[] }>(`/api/proactive/decisions?limit=${limit}`),
+  readConversation: (id: string) => request(`/api/conversations/${id}/read`, { method: 'POST', body: '{}' }),
+
+  // Markdown files of the memory
+  workspace: () => request<WorkspaceStatus>('/api/proactive/workspace'),
+  openFile: (path: string) => request<WorkspaceFile>(`/api/proactive/workspace/file?path=${encodeURIComponent(path)}`),
+  /** Not an error when the file changed meanwhile: the caller shows both versions. */
+  async saveFile(path: string, content: string, hash: string): Promise<WorkspaceFile | { conflict: true; current: string; hash: string }> {
+    const res = await fetch('/api/proactive/workspace/file', { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify({ path, content, hash }) });
+    const json = await res.json().catch(() => ({}));
+    if (res.ok || json.conflict) return json;
+    throw new Error(json.error || `HTTP ${res.status}`);
+  },
+  changeWorkspace: (action: 'move' | 'enable' | 'disable' | 'rebuild' | 'open-folder', body: object = {}) =>
+    request<WorkspaceStatus>(`/api/proactive/workspace/${action}`, { method: 'POST', body: JSON.stringify(body) }),
+  exportWorkspace: () => request<{ name: string; dataBase64: string }>('/api/proactive/workspace/export'),
+  importWorkspace: (dataBase64: string) =>
+    request<WorkspaceStatus & { report: { added: string[]; merged: string[]; aside: string[]; refused: string[] } }>('/api/proactive/workspace/import', { method: 'POST', body: JSON.stringify({ dataBase64 }) }),
+
+  // Messaging applications
+  channels: () => request<ChannelsData>('/api/proactive/channels'),
+  changeChannel: (id: string, action: '' | 'setup' | 'code' | 'forget', body: object = {}) =>
+    request<ChannelsData>(`/api/proactive/channels/${id}${action && `/${action}`}`, { method: 'POST', body: JSON.stringify(body) }),
+  changeSession: (body: { id: string; allowed?: boolean; agent_id?: string; members?: 'owner' | 'all'; remove?: boolean }) =>
+    request<ChannelsData>('/api/proactive/channels/session', { method: 'POST', body: JSON.stringify(body) }),
+
   telegram: () => request<TelegramStatus>('/api/proactive/telegram'),
   changeTelegram: (action: '' | 'token' | 'link' | 'forget', body: object = {}) =>
     request<TelegramStatus>(`/api/proactive/telegram${action && `/${action}`}`, { method: 'POST', body: JSON.stringify(body) }),

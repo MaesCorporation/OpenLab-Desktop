@@ -16,7 +16,7 @@ interface Preview {
   update: { from: string; morePermissions: boolean } | null;
 }
 
-const btn = 'flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium';
+const btn = 'flex items-center gap-1.5 px-3.5 py-2 rounded-[var(--radius-control)] text-xs font-medium';
 
 export const CodePluginsPanel: React.FC = () => {
   const { plugins } = usePlugins();
@@ -55,7 +55,7 @@ export const CodePluginsPanel: React.FC = () => {
 
   return (
     <div className="space-y-4" data-testid="code-plugins">
-      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
+      <div className="rounded-[var(--radius-panel)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
         <div className="flex items-start gap-2 text-sm text-[var(--text-secondary)]">
           <ShieldCheck className="w-4 h-4 mt-0.5 text-[var(--success)] shrink-0" aria-hidden="true" />
           <p>
@@ -75,7 +75,7 @@ export const CodePluginsPanel: React.FC = () => {
             onChange={(e) => setRepo(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && repo.trim() && fromGitHub()}
             placeholder={tx('propriétaire/dépôt[/dossier][@branche]', 'owner/repo[/folder][@branch]')}
-            className="flex-1 min-w-[16rem] px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)]"
+            className="flex-1 min-w-[16rem] px-3 py-2 rounded-[var(--radius-control)] bg-[var(--bg-main)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)]"
           />
           <button
             disabled={busy || !repo.trim()}
@@ -101,7 +101,7 @@ export const CodePluginsPanel: React.FC = () => {
 
       {preview && (
         <div
-          className="rounded-2xl border-2 border-[var(--accent)] bg-[var(--bg-elevated)] p-5 space-y-4"
+          className="rounded-[var(--radius-panel)] border-2 border-[var(--accent)] bg-[var(--bg-elevated)] p-5 space-y-4"
           role="dialog"
           aria-label={tx('Vérification du plugin', 'Plugin review')}
           data-testid="plugin-review"
@@ -121,7 +121,7 @@ export const CodePluginsPanel: React.FC = () => {
             </p>
           </div>
           {preview.update && (
-            <div className="flex items-start gap-2 text-sm rounded-xl p-3 bg-[var(--bg-surface)]">
+            <div className="flex items-start gap-2 text-sm rounded-[var(--radius-control)] p-3 bg-[var(--bg-surface)]">
               <AlertTriangle className="w-4 h-4 mt-0.5 text-[var(--warning)] shrink-0" aria-hidden="true" />
               <span className="text-[var(--text-primary)]">
                 {tx(`Mise à jour depuis la v${preview.update.from}.`, `Update from v${preview.update.from}.`)}
@@ -190,7 +190,7 @@ export const CodePluginsPanel: React.FC = () => {
       ) : (
         <ul className="space-y-2">
           {plugins.map((p) => (
-            <li key={p.id} className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4" data-testid="plugin-row">
+            <li key={p.id} className="rounded-[var(--radius-panel)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4" data-testid="plugin-row">
               <div className="flex items-start gap-3">
                 <Puzzle className="w-5 h-5 mt-0.5 text-[var(--text-muted)]" aria-hidden="true" />
                 <div className="flex-1 min-w-0">

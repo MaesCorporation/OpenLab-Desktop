@@ -24,6 +24,7 @@ if (parentPort) {
           ...(msg.options || {}),
           onProactiveState: (state) => parentPort.postMessage({ type: 'proactive', state }),
           onNotification: (notification) => parentPort.postMessage({ type: 'notification', notification }),
+          onOpenFolder: (folder) => parentPort.postMessage({ type: 'open-folder', folder }),
         });
         parentPort.postMessage({ type: 'ready', port: instance.port });
       } catch (err) {

@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronRight, Square } from 'lucide-react';
-import type { AgentRun, AgentRunStep } from '../../types';
+import type { Agent, AgentRun, AgentRunStep } from '../../types';
 import { api } from '../../services/api';
 import { useAppStore } from '../../store/appStore';
-import { formatMoney } from '../../lib/format';
+import { formatMoney, plainText } from '../../lib/format';
 import { tx, txMap } from '../../i18n';
 
 export const fmtDate = (iso?: string | null) => (iso ? new Date(iso).toLocaleString(tx('fr-FR', 'en-US'), { dateStyle: 'medium', timeStyle: 'short' }) : '—');
@@ -26,6 +26,7 @@ const TRIGGER = txMap({
   follow_up: ['relance', 'follow-up'],
   event: ['événement', 'event'],
   delegated: ['sous-tâche', 'subtask'],
+  channel: ['message reçu', 'message received'],
 });
 const TONE: Record<string, string> = {
   succeeded: 'text-[var(--success)]',
@@ -41,8 +42,9 @@ const duration = (from?: string | null, to?: string | null) => {
 };
 
 /** One run: how it went, what it cost, what it did. */
-export const RunCard: React.FC<{ run: AgentRun; showTitle?: boolean; onOpenConversation?: (id: string) => void; onChanged?: () => void }> = ({
+export const RunCard: React.FC<{ run: AgentRun; agent?: Agent; showTitle?: boolean; onOpenConversation?: (id: string) => void; onChanged?: () => void }> = ({
   run,
+  agent,
   showTitle,
   onOpenConversation,
   onChanged,
@@ -52,9 +54,10 @@ export const RunCard: React.FC<{ run: AgentRun; showTitle?: boolean; onOpenConve
   const active = ['queued', 'running', 'waiting_approval'].includes(run.status);
   const late = run.scheduled_for && run.started_at ? Date.parse(run.started_at) - Date.parse(run.scheduled_for) : 0;
   return (
-    <li className="p-2.5 rounded-lg bg-[var(--bg-main)] text-[11px]" data-testid="run" data-status={run.status}>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[var(--text-muted)]">
-        {showTitle && <span className="text-[var(--text-primary)] font-medium">{run.title}</span>}
+    <li className="p-3 rounded-[var(--radius-control)] border border-[var(--border-subtle)] text-xs" data-testid="run" data-status={run.status}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[var(--text-secondary)]">
+        {agent && <span>{agent.name}</span>}
+        {showTitle && <span className="text-[13px] text-[var(--text-primary)] font-medium">{run.title}</span>}
         <span className={TONE[run.status] || 'text-[var(--text-secondary)]'}>{STATUS[run.status] || run.status}</span>
         <span>{fmtDate(run.started_at || run.created_at)}</span>
         <span>{TRIGGER[run.trigger] || run.trigger}</span>
@@ -89,7 +92,9 @@ export const RunCard: React.FC<{ run: AgentRun; showTitle?: boolean; onOpenConve
         )}
       </div>
       {(run.error_message || run.output_text) && (
-        <p className={`whitespace-pre-wrap line-clamp-4 mt-1 ${run.error_message ? 'text-[var(--danger)]' : 'text-[var(--text-secondary)]'}`}>{run.error_message || run.output_text}</p>
+        <p className={`whitespace-pre-wrap line-clamp-4 mt-1 ${run.error_message ? 'text-[var(--danger)]' : 'text-[var(--text-secondary)]'}`}>
+          {run.error_message || plainText(run.output_text)}
+        </p>
       )}
       {steps && (
         <div className="mt-2 pt-2 border-t border-[var(--border-subtle)] space-y-1.5 text-[var(--text-secondary)]">
@@ -106,7 +111,8 @@ export const RunCard: React.FC<{ run: AgentRun; showTitle?: boolean; onOpenConve
           <ol className="space-y-1">
             {steps.map((s) => (
               <li key={s.id}>
-                <span className="text-[var(--text-muted)]">{s.seq}.</span> <code>{s.name || s.type}</code> · {STATUS[s.status] || s.status} {duration(s.started_at, s.finished_at)}
+                <span className="text-[var(--text-muted)]">{s.seq}.</span> <code>{s.name || s.type}</code> · {STATUS[s.status] || s.status}{' '}
+                {duration(s.started_at, s.finished_at)}
                 {s.input_json_redacted && <code className="block truncate text-[var(--text-muted)]">{s.input_json_redacted}</code>}
                 {s.error_message && <span className="block text-[var(--danger)]">{s.error_message}</span>}
               </li>

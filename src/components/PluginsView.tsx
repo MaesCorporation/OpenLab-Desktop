@@ -4,13 +4,15 @@ import { useSecureSurface } from '../extensions/registry';
 // Same list as server/mcp/manager.mjs: these are dropped at import.
 const DANGEROUS_ENV =
   /^(PATH|PATHEXT|COMSPEC|NODE_OPTIONS|NODE_PATH|PYTHONPATH|PYTHONSTARTUP|PYTHONHOME|PERL5OPT|PERL5LIB|RUBYOPT|BASH_ENV|ENV|LD_.*|DYLD_.*)$/i;
-import { Plug, Server, Sparkles, Plus, Play, Square, Trash2, Terminal, CheckCircle2, Upload, Puzzle } from 'lucide-react';
+import { Server, Sparkles, Plus, Play, Square, Trash2, Terminal, CheckCircle2, Upload } from 'lucide-react';
 import type { Connector, MCPServer, Skill } from '../types';
 import { api } from '../services/api';
 import { ConnectorConfig } from './ConnectorConfig';
 import { CodePluginsPanel } from './CodePluginsPanel';
 
 import { tx } from '../i18n';
+import { Sure } from './dialog';
+import { btn, EmptyState, field, panel, Screen, Tabs } from './ui';
 interface PluginsViewProps {
   mcpServers: MCPServer[];
   connectors: Connector[];
@@ -54,41 +56,23 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 sm:p-10">
-      <div className="max-w-5xl mx-auto space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="font-editorial text-3xl text-[var(--text-primary)]">
-              {tx('Plug-ins, MCP, Connecteurs & Skills', 'Plug-ins, MCP, connectors & skills')}
-            </h1>
-            <p className="text-sm text-[var(--text-secondary)] mt-1">
-              {tx(
-                'Orchestration unifiée d’outils compatible avec tous vos modèles locaux (Ollama) et Cloud.',
-                'Unified tool orchestration for all your local (Ollama) and cloud models.'
-              )}
-            </p>
-          </div>
-
-          <div className="flex bg-[var(--bg-sidebar)] border border-[var(--bg-surface-hover)] rounded-xl p-1">
-            {[
-              { id: 'mcp', label: tx('Serveurs MCP', 'MCP servers'), icon: <Server className="w-3.5 h-3.5" /> },
-              { id: 'connectors', label: tx('Connecteurs', 'Connectors'), icon: <Plug className="w-3.5 h-3.5" /> },
-              { id: 'skills', label: 'Skills', icon: <Sparkles className="w-3.5 h-3.5" /> },
-              { id: 'plugins', label: 'Plugins', icon: <Puzzle className="w-3.5 h-3.5" /> },
-            ].map((t) => (
-              <button
-                key={t.id}
-                onClick={() => setSubTab(t.id as any)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                  subTab === t.id ? 'bg-[var(--bg-surface)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                {t.icon}
-                <span>{t.label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
+    <Screen
+      title="Plug-ins"
+      context={tx('Les outils que vos modèles et vos agents peuvent utiliser. Ce qui agit demande toujours votre accord.', 'The tools your models and agents can use. What acts always asks for your consent.')}
+      width="max-w-5xl"
+      testId="plugins"
+    >
+      <Tabs
+        label="Plug-ins"
+        value={subTab}
+        onChange={setSubTab}
+        tabs={[
+          { id: 'mcp', label: tx('Serveurs MCP', 'MCP servers') },
+          { id: 'connectors', label: tx('Connecteurs', 'Connectors') },
+          { id: 'skills', label: 'Skills' },
+          { id: 'plugins', label: 'Plugins' },
+        ]}
+      />
 
         {subTab === 'plugins' && <CodePluginsPanel />}
 
@@ -98,20 +82,20 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setNewMCP({ name: '', transport: 'stdio', command: 'npx', args: [], enabled: true, auto_start: true })}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium"
+                className={btn.primary}
               >
                 <Plus className="w-3.5 h-3.5" /> {tx('Ajouter serveur MCP', 'Add MCP server')}
               </button>
               <button
                 onClick={() => setShowImportJson(!showImportJson)}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
+                className={btn.secondary}
               >
                 <Upload className="w-3.5 h-3.5" /> {tx('Importer mcp_config.json', 'Import mcp_config.json')}
               </button>
             </div>
 
             {showImportJson && (
-              <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
+              <div className={`${panel} p-4 space-y-3`}>
                 <textarea
                   rows={5}
                   value={importJsonText}
@@ -120,7 +104,8 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
                     setImportPreview(null);
                   }}
                   placeholder='{"mcpServers": {"filesystem": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "."]}}}'
-                  className="w-full p-3 rounded-xl bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] text-xs font-mono-code text-[var(--text-primary)]"
+                  aria-label="mcp_config.json"
+                  className={`${field} font-mono-code`}
                 />
                 {importError && (
                   <div role="alert" className="text-xs text-[var(--danger)]">
@@ -128,7 +113,7 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
                   </div>
                 )}
                 {importPreview && (
-                  <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 space-y-2">
+                  <div className="rounded-[var(--radius-control)] border border-[var(--warning)] p-3 space-y-2">
                     <p className="text-xs text-[var(--warning)]">
                       {tx(
                         'Ces commandes s’exécuteront sur votre ordinateur quand vous démarrerez chaque serveur. Rien ne démarre à l’import : vérifiez-les, puis démarrez seulement ceux que vous connaissez.',
@@ -157,7 +142,7 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
                   </div>
                 )}
                 <div className="flex justify-end gap-2">
-                  <button onClick={() => setShowImportJson(false)} className="px-3 py-1.5 text-xs text-[var(--text-secondary)]">
+                  <button onClick={() => setShowImportJson(false)} className={btn.secondary}>
                     {tx('Fermer', 'Close')}
                   </button>
                   {!importPreview ? (
@@ -180,7 +165,7 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
                           setImportError(tx('JSON invalide.', 'Invalid JSON.'));
                         }
                       }}
-                      className="px-3.5 py-1.5 rounded-lg bg-[var(--accent)] text-xs text-[var(--accent-fg)] font-medium"
+                      className={btn.primary}
                     >
                       {tx('Vérifier', 'Review')}
                     </button>
@@ -197,7 +182,7 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
                           setImportError(e?.message || String(e));
                         }
                       }}
-                      className="px-3.5 py-1.5 rounded-lg bg-[var(--accent)] text-xs text-[var(--accent-fg)] font-medium"
+                      className={btn.primary}
                     >
                       {tx(
                         `Importer ${importPreview.length} serveur${importPreview.length > 1 ? 's' : ''}`,
@@ -210,18 +195,20 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
             )}
 
             {newMCP && (
-              <div className="p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
+              <div className={`${panel} p-4 space-y-3`}>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <input
                     value={newMCP.name || ''}
                     onChange={(e) => setNewMCP({ ...newMCP, name: e.target.value })}
                     placeholder={tx('Nom (ex. : filesystem)', 'Name (e.g. filesystem)')}
-                    className="px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
+                    aria-label={tx('Nom (ex. : filesystem)', 'Name (e.g. filesystem)')}
+                    className={field}
                   />
                   <select
+                    aria-label="Transport"
                     value={newMCP.transport || 'stdio'}
                     onChange={(e) => setNewMCP({ ...newMCP, transport: e.target.value as any })}
-                    className="px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
+                    className={field}
                   >
                     <option value="stdio">stdio (npx / uvx / python / node)</option>
                     <option value="sse">SSE (HTTP)</option>
@@ -232,14 +219,16 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
                       value={newMCP.command || ''}
                       onChange={(e) => setNewMCP({ ...newMCP, command: e.target.value })}
                       placeholder={tx('Commande (npx, uvx, python…)', 'Command (npx, uvx, python…)')}
-                      className="px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
+                      aria-label={tx('Commande (npx, uvx, python…)', 'Command (npx, uvx, python…)')}
+                      className={field}
                     />
                   ) : (
                     <input
                       value={newMCP.url || ''}
                       onChange={(e) => setNewMCP({ ...newMCP, url: e.target.value })}
                       placeholder={tx('URL du serveur MCP', 'MCP server URL')}
-                      className="px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
+                      aria-label={tx('URL du serveur MCP', 'MCP server URL')}
+                      className={field}
                     />
                   )}
                 </div>
@@ -251,14 +240,18 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
                       'Arguments séparés par espace (ex. : -y @modelcontextprotocol/server-memory)',
                       'Space-separated arguments (e.g. -y @modelcontextprotocol/server-memory)'
                     )}
-                    className="w-full px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs font-mono-code text-[var(--text-primary)]"
+                    aria-label={tx(
+                      'Arguments séparés par espace (ex. : -y @modelcontextprotocol/server-memory)',
+                      'Space-separated arguments (e.g. -y @modelcontextprotocol/server-memory)'
+                    )}
+                    className={`${field} font-mono-code`}
                   />
                 )}
                 <div className="flex justify-end gap-2">
-                  <button onClick={() => setNewMCP(null)} className="px-3 py-1.5 text-xs text-[var(--text-secondary)]">
+                  <button onClick={() => setNewMCP(null)} className={btn.secondary}>
                     {tx('Annuler', 'Cancel')}
                   </button>
-                  <button onClick={handleSaveMCP} className="px-4 py-1.5 rounded-lg bg-[var(--accent)] text-xs text-[var(--accent-fg)] font-medium">
+                  <button onClick={handleSaveMCP} className={btn.primary}>
                     {tx('Enregistrer', 'Save')}
                   </button>
                 </div>
@@ -267,60 +260,56 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
 
             <div className="space-y-3">
               {mcpServers.length === 0 ? (
-                <div className="p-8 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-center text-xs text-[var(--text-muted)]">
-                  {tx(
-                    'Aucun serveur MCP configuré. Ajoutez un serveur stdio/SSE/HTTP ou importez votre',
-                    'No MCP server set up. Add a stdio/SSE/HTTP server or import your'
-                  )}{' '}
-                  <code>mcp_config.json</code>.
-                </div>
+                <EmptyState icon={<Server className="w-7 h-7" />} title={tx('Aucun serveur MCP', 'No MCP server')}>
+                  {tx('Un serveur MCP donne de nouveaux outils à vos modèles : fichiers, base de données, agenda… Ajoutez-en un, ou importez votre', 'An MCP server gives your models new tools: files, database, calendar… Add one, or import your')} <code>mcp_config.json</code>.
+                </EmptyState>
               ) : (
                 mcpServers.map((s) => (
-                  <div key={s.id} className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <span
-                          className={`w-2.5 h-2.5 rounded-full ${
-                            s.status === 'running' ? 'bg-emerald-400' : s.status === 'error' ? 'bg-red-400' : 'bg-[var(--text-muted)]'
-                          }`}
-                        />
+                  <div key={s.id} className={`${panel} p-4 space-y-2`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-x-2.5">
                         <span className="text-sm font-medium text-[var(--text-primary)]">{s.name}</span>
                         <span className="text-[11px] px-2 py-0.5 rounded bg-[var(--bg-main)] text-[var(--text-secondary)]">{s.transport}</span>
-                        <span className="text-[11px] text-[var(--text-muted)]">
-                          {s.tools.length} {tx('outils', 'tools')}
+                        <span className={`text-xs ${s.status === 'running' ? 'text-[var(--success)]' : s.status === 'error' ? 'text-[var(--danger)]' : 'text-[var(--text-secondary)]'}`}>
+                          {{ running: tx('en marche', 'running'), error: tx('en échec, voir les journaux', 'failed, see the logs'), starting: tx('démarre…', 'starting…'), stopped: tx('arrêté', 'stopped') }[s.status]}
+                          {s.status === 'running' && ` · ${s.tools.length} ${tx('outils', 'tools')}`}
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {s.status === 'running' ? (
                           <button
                             onClick={async () => onUpdateMCP((await api.stopMCP(s.id)).servers)}
-                            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-main)] text-xs text-[var(--text-primary)] hover:bg-[var(--border-subtle)]"
+                            className={btn.secondary}
                           >
                             <Square className="w-3 h-3 text-[var(--danger)]" /> {tx('Arrêter', 'Stop')}
                           </button>
                         ) : (
                           <button
                             onClick={async () => onUpdateMCP((await api.startMCP(s.id)).servers)}
-                            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-main)] text-xs text-[var(--text-primary)] hover:bg-[var(--border-subtle)]"
+                            className={btn.secondary}
                           >
                             <Play className="w-3 h-3 text-[var(--success)]" /> {tx('Démarrer', 'Start')}
                           </button>
                         )}
                         <button
                           onClick={() => setLogsServerId(logsServerId === s.id ? null : s.id)}
-                          className="p-1.5 rounded-lg bg-[var(--bg-main)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                          className={btn.icon}
                           title={tx('Journaux', 'Logs')}
+                          aria-label={`${tx('Journaux', 'Logs')} ${s.name}`}
+                          aria-expanded={logsServerId === s.id}
                         >
                           <Terminal className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          onClick={async () => onUpdateMCP((await api.deleteMCP(s.id)).servers)}
-                          aria-label={`${tx('Supprimer', 'Delete')} ${s.name}`}
-                          className="p-1.5 rounded-lg hover:bg-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--danger)]"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <Sure
+                          label={tx('Supprimer', 'Delete')}
+                          ariaLabel={`${tx('Supprimer', 'Delete')} ${s.name}`}
+                          iconOnly
+                          icon={<Trash2 className="w-4 h-4" aria-hidden="true" />}
+                          confirm={tx('Supprimer le serveur', 'Delete the server')}
+                          consequence={tx('Sa configuration et ses clés sont effacées d’OpenLab. Vos modèles et vos agents perdent ses outils.', 'Its configuration and keys are erased from OpenLab. Your models and agents lose its tools.')}
+                          onConfirm={async () => onUpdateMCP((await api.deleteMCP(s.id)).servers)}
+                        />
                       </div>
                     </div>
 
@@ -335,7 +324,7 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
                     )}
 
                     {logsServerId === s.id && (
-                      <pre className="mt-2 p-2.5 rounded-xl bg-[var(--bg-sidebar)] border border-[var(--bg-surface-hover)] text-[11px] font-mono-code text-[var(--text-secondary)] max-h-40 overflow-y-auto">
+                      <pre className="mt-2 p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-sidebar)] border border-[var(--bg-surface-hover)] text-[11px] font-mono-code text-[var(--text-secondary)] max-h-40 overflow-y-auto">
                         {s.logs.length ? s.logs.map((l) => `[${l.level}] ${l.msg}`).join('\n') : tx('Aucun journal.', 'No logs.')}
                       </pre>
                     )}
@@ -350,12 +339,12 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
         {subTab === 'connectors' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {connectors.map((c) => (
-              <div key={c.id} className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex flex-col justify-between gap-3">
+              <div key={c.id} className={`${panel} min-w-0 p-4 flex flex-col justify-between gap-3`}>
                 <div>
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-medium text-[var(--text-primary)]">{c.name}</span>
                     <span
-                      className={`text-[10px] px-2 py-0.5 rounded-full ${
+                      className={`text-[11px] px-2 py-0.5 rounded-full ${
                         c.enabled ? 'bg-emerald-500/15 text-[var(--success)]' : 'bg-[var(--bg-main)] text-[var(--text-muted)]'
                       }`}
                     >
@@ -401,46 +390,50 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
             <div className="flex gap-2">
               <button
                 onClick={() => setNewSkill({ name: '', description: '', instructions: '', triggers: [], enabled: true })}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] text-xs font-medium"
+                className={btn.primary}
               >
                 <Plus className="w-3.5 h-3.5" /> {tx('Créer un Skill', 'Create a skill')}
               </button>
             </div>
 
             {newSkill && (
-              <div className="p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
+              <div className={`${panel} p-4 space-y-3`}>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <input
                     value={newSkill.name || ''}
                     onChange={(e) => setNewSkill({ ...newSkill, name: e.target.value })}
                     placeholder={tx('Nom du Skill', 'Skill name')}
-                    className="px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
+                    aria-label={tx('Nom du Skill', 'Skill name')}
+                    className={field}
                   />
                   <input
                     value={(newSkill as any).triggersText ?? (newSkill.triggers || []).join(', ')}
                     onChange={(e) => setNewSkill({ ...newSkill, triggersText: e.target.value } as any)}
                     placeholder={tx('Déclencheurs (ex. : /audit, sécurité)', 'Triggers (e.g. /audit, security)')}
-                    className="px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
+                    aria-label={tx('Déclencheurs (ex. : /audit, sécurité)', 'Triggers (e.g. /audit, security)')}
+                    className={field}
                   />
                 </div>
                 <input
                   value={newSkill.description || ''}
                   onChange={(e) => setNewSkill({ ...newSkill, description: e.target.value })}
                   placeholder={tx('Description courte', 'Short description')}
-                  className="w-full px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
+                  aria-label={tx('Description courte', 'Short description')}
+                  className={field}
                 />
                 <textarea
                   rows={4}
                   value={newSkill.instructions || ''}
                   onChange={(e) => setNewSkill({ ...newSkill, instructions: e.target.value })}
                   placeholder={tx('Instructions spécialisées (SKILL.md)…', 'Specialized instructions (SKILL.md)…')}
-                  className="w-full px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
+                  aria-label={tx('Instructions spécialisées (SKILL.md)…', 'Specialized instructions (SKILL.md)…')}
+                  className={field}
                 />
                 <div className="flex justify-end gap-2">
-                  <button onClick={() => setNewSkill(null)} className="px-3 py-1.5 text-xs text-[var(--text-secondary)]">
+                  <button onClick={() => setNewSkill(null)} className={btn.secondary}>
                     {tx('Annuler', 'Cancel')}
                   </button>
-                  <button onClick={handleSaveSkill} className="px-4 py-1.5 rounded-lg bg-[var(--accent)] text-xs text-[var(--accent-fg)] font-medium">
+                  <button onClick={handleSaveSkill} className={btn.primary}>
                     {tx('Enregistrer', 'Save')}
                   </button>
                 </div>
@@ -449,7 +442,7 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {skills.map((s) => (
-                <div key={s.id} className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex flex-col justify-between gap-3">
+                <div key={s.id} className={`${panel} min-w-0 p-4 flex flex-col justify-between gap-3`}>
                   <div>
                     <div className="flex items-center justify-between">
                       <span className="flex items-center gap-1.5 text-sm font-medium text-[var(--text-primary)]">
@@ -457,6 +450,9 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
                         {s.name}
                       </span>
                       <button
+                        role="switch"
+                        aria-checked={s.enabled}
+                        aria-label={s.name}
                         onClick={async () => {
                           const res = await api.saveSkill({ ...s, enabled: !s.enabled });
                           onUpdateSkills(res.skills);
@@ -471,7 +467,7 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
                     <p className="text-xs text-[var(--text-secondary)] mt-1.5">{s.description}</p>
                     <div className="flex flex-wrap gap-1 mt-2">
                       {s.triggers.map((tr) => (
-                        <span key={tr} className="text-[10px] font-mono-code px-1.5 py-0.5 rounded bg-[var(--bg-main)] text-[var(--accent)]">
+                        <span key={tr} className="text-[11px] font-mono-code px-1.5 py-0.5 rounded bg-[var(--bg-main)] text-[var(--accent)]">
                           {tr}
                         </span>
                       ))}
@@ -479,12 +475,14 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
                   </div>
                   {!s.is_builtin && (
                     <div className="flex justify-end">
-                      <button
-                        onClick={async () => onUpdateSkills((await api.deleteSkill(s.id)).skills)}
-                        className="text-xs text-[var(--text-muted)] hover:text-[var(--danger)] flex items-center gap-1"
-                      >
-                        <Trash2 className="w-3 h-3" /> {tx('Supprimer', 'Delete')}
-                      </button>
+                      <Sure
+                        label={tx('Supprimer', 'Delete')}
+                        ariaLabel={`${tx('Supprimer', 'Delete')} ${s.name}`}
+                        icon={<Trash2 className="w-3.5 h-3.5" aria-hidden="true" />}
+                        confirm={tx('Supprimer le skill', 'Delete the skill')}
+                        consequence={tx('Ses instructions sont effacées, sans retour possible. Pour l’arrêter un moment, désactivez-le.', 'Its instructions are erased, for good. To stop it for a while, turn it off.')}
+                        onConfirm={async () => onUpdateSkills((await api.deleteSkill(s.id)).skills)}
+                      />
                     </div>
                   )}
                 </div>
@@ -492,7 +490,6 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
             </div>
           </div>
         )}
-      </div>
-    </div>
+    </Screen>
   );
 };

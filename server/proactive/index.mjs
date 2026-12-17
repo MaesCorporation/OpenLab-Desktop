@@ -6,11 +6,15 @@ import { ModelRouter } from './routing.mjs';
 import { CronScheduler } from '../scheduler/cron.mjs';
 import { tr } from '../i18n.mjs';
 import { createAgent, isLocalModel } from './agent.mjs';
+import { ChannelGateway } from '../channels/gateway.mjs';
+import { DiscordChannel } from '../channels/discord.mjs';
+import { SlackChannel } from '../channels/slack.mjs';
+import { WhatsAppChannel } from '../channels/whatsapp.mjs';
 import { TelegramChannel } from './channels/telegram.mjs';
 import { EventWatcher } from './events.mjs';
 import { Heartbeat } from './heartbeat.mjs';
 import { processDue } from './memory.mjs';
-import { NotificationCenter } from './notifications.mjs';
+import { insideHours, NotificationCenter } from './notifications.mjs';
 import { egressHost, proactivity, readsPrivateData } from './policy.mjs';
 import { isTransient, RunQueue } from './queue.mjs';
 import { createProactiveRoutes } from './routes.mjs';
@@ -30,10 +34,11 @@ import { createProactiveRoutes } from './routes.mjs';
  * @param {() => boolean} [deps.locked] nobody is logged in: system notifications keep their text to themselves
  * @param {object} [deps.options] tests only: shorter delays
  */
-export function createProactive({ db, router, context, broadcast, afterUsage, secrets, approvals, memory, connector, mcpServer, onState = () => {}, onNotification = null, hasWindow = () => false, locked = () => false, options = {} }) {
+export function createProactive({ db, router, context, broadcast, afterUsage, secrets, approvals, memory, connector, mcpServer, workspace = null, agents, listModels, onState = () => {}, onNotification = null, hasWindow = () => false, locked = () => false, options = {} }) {
   const runAgent = createAgent({ db, router, context, afterUsage });
 
-  const models = new ModelRouter({ db, context, ...options.routing });
+  const models = new ModelRouter({ db, context, agentOf: (id) => agents.raw(id), ...options.routing });
+  agents.defaultFor = (a) => models.defaultFor(a);
   const route = async (run) => {
     const { model, reason } = await models.choose(run);
     const { providerId } = parseModelId(model);
@@ -55,7 +60,11 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     const openTools = new Map();
     // A run that has seen the user's data is more careful about where it connects.
     let sensitive = (state?.executed || []).some((t) => readsPrivateData(t.name));
+    const agent = agents.raw(run.agent_id);
+    const audience = run.input.audience || 'private';
     const runContext = {
+      agentId: run.agent_id,
+      audience,
       egress: ({ name, args }) => sensitive && Boolean(egressHost(db, name, args, mcpServer)),
       ask: (call) => {
         const host = call.toolClass === 'egress' ? egressHost(db, call.name, call.args, mcpServer) : '';
@@ -66,11 +75,13 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
           tool: call.name,
           args: call.args,
           toolClass: call.toolClass,
-          scope: { projectId: run.project_id, taskId: run.source_id, goalId: run.input.goalId },
+          scope: { projectId: run.project_id, taskId: run.source_id, goalId: run.input.goalId, agentId: run.agent_id },
           executionMode: call.executionMode,
           reason: host
             ? tr(`« ${run.title} » connaît vos données et veut lire ${host}.`, `“${run.title}” knows your data and wants to read ${host}.`)
-            : tr(`Demandé par « ${run.title} ».`, `Asked by “${run.title}”.`),
+            : agent
+              ? tr(`Demandé par l’agent « ${agent.name} » pour « ${run.title} ».`, `Asked by the agent “${agent.name}” for “${run.title}”.`)
+              : tr(`Demandé par « ${run.title} ».`, `Asked by “${run.title}”.`),
         });
         if (res.pending) step({ type: 'approval', name: call.name, input: call.args })('suspended');
         return res;
@@ -85,13 +96,16 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
         model: run.model,
         projectId: run.project_id,
         skillIds: run.input.skillIds,
-        executionMode: run.input.executionMode,
+        executionMode: run.input.executionMode || agent?.execution_mode,
         previous: run.source_id ? scheduler.previousResults(run.source_id) : [],
         conversationId: run.conversation_id,
+        agent,
+        history: run.kind === 'channel_message',
+        audience,
         resume: state,
         onCheckpoint: checkpoint,
         maxCostUsd,
-        extraTools: proactivity(db).delegation.enabled ? [delegateTool()] : [],
+        extraTools: proactivity(db).delegation.enabled && audience === 'private' ? [delegateTool()] : [],
         abortSignal: signal,
         run: runContext,
         onStart: (s) => {
@@ -131,36 +145,62 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
   const telegram = new TelegramChannel({
     db,
     approvals,
-    commands: {
-      pause: () => setPaused({ ...proactivity(db), paused: true }),
-      status: () => {
-        const c = queue.counts();
-        const state = proactivity(db).paused ? tr('En pause.', 'Paused.') : tr('Actif.', 'Running.');
-        return `${state}\n${tr(`${c.running} en cours, ${c.queued} en attente, ${c.waiting_approval} demandent votre accord.`, `${c.running} running, ${c.queued} queued, ${c.waiting_approval} need your consent.`)}`;
-      },
+    onChange: () => {
+      broadcast({ type: 'telegram_updated' }, () => null);
+      broadcast({ type: 'channels_updated' }, () => null);
     },
-    onChange: () => broadcast({ type: 'telegram_updated' }, () => null),
     ...options.telegram,
   });
-  const notifications = new NotificationCenter({ db, channels: { desktop, telegram }, secrets, broadcast, ...options.notifications });
+  const shared = { db, approvals, onChange: () => broadcast({ type: 'channels_updated' }, () => null) };
+  const discord = new DiscordChannel({ ...shared, ...options.discord });
+  const slack = new SlackChannel({ ...shared, ...options.slack });
+  const whatsapp = new WhatsAppChannel({ ...shared, ...options.whatsapp });
+  const notifications = new NotificationCenter({ db, channels: { desktop, telegram, discord, slack, whatsapp }, secrets, broadcast, ...options.notifications });
 
-  memory.onProposed = () =>
-    notifications.notify({ kind: 'insight', title: tr('OpenLab propose de retenir quelque chose', 'OpenLab suggests remembering something'), body: tr('À accepter ou refuser dans Objectifs et mémoire.', 'Accept or refuse it in Goals and memory.'), dedupeKey: 'memory-proposed', push: false });
+  const WHY = {
+    schedule: (run) => tr(`Tâche « ${run.title} », à l’heure prévue`, `Task “${run.title}”, on schedule`),
+    'catch-up': (run) => tr(`Tâche « ${run.title} », rattrapée`, `Task “${run.title}”, caught up`),
+    event: (run) => tr(`Nouveauté sur « ${run.title} »`, `Something new on “${run.title}”`),
+    follow_up: (run) => tr(`Relance « ${run.title} »`, `Follow-up “${run.title}”`),
+    heartbeat: (run) => tr(`Vérification périodique : « ${run.title} »`, `Periodic check: “${run.title}”`),
+    manual: (run) => tr(`« ${run.title} », que vous avez lancée`, `“${run.title}”, which you started`),
+  };
+
+  /**
+   * Same as notify(), and the agent says it in its conversation when it is worth an interruption.
+   * @param {object} n  `say`: what it says. `why`: shown under the message, with the cost.
+   */
+  const tell = ({ say = '', why = '', trigger = '', costUsd = null, quietly = false, ...n }) => {
+    const agent = agents.raw(n.agentId);
+    if (!agent || agent.status === 'archived') return notifications.notify({ ...n, agentId: agent?.id || '' });
+    const conversationId = agents.conversation(agent.id);
+    // Its own quiet hours: it says it, without ringing. An emergency still rings.
+    const q = agent.proactivity.quiet;
+    if (q?.enabled && n.priority !== 'urgent' && q.from !== q.to && insideHours(q.from, q.to)) quietly = true;
+    // Said in its conversation without a notification: it will be read when the user comes by.
+    const note = notifications.notify({ ...n, conversationId, ...(quietly ? { push: false } : {}) });
+    // The same subject again: it was already said.
+    if (say && n.push !== false && note.count === 1) agents.say(agent.id, say, { why, trigger, runId: n.runId || '', costUsd, notificationId: note.id, actions: n.payload?.actions?.length && !n.payload.started ? n.payload.actions : undefined });
+    return note;
+  };
+
+  memory.onProposed = (m) =>
+    notifications.notify({ agentId: m?.agent_id, kind: 'insight', title: tr('OpenLab propose de retenir quelque chose', 'OpenLab suggests remembering something'), body: tr('À accepter ou refuser dans Mémoire.', 'Accept or refuse it in Memory.'), dedupeKey: 'memory-proposed', push: false });
 
   /** What the end of a run is worth: silence, the inbox, or an interruption. */
   const reportRun = (run) => {
     if (!['scheduled_task', 'follow_up', 'manual', 'event'].includes(run.kind) || run.status === 'cancelled') return;
     const policy = scheduler.listTasks().find((t) => t.id === run.source_id)?.notify_policy || 'changes';
-    const about = { runId: run.id, conversationId: run.conversation_id, sourceType: run.kind, sourceId: run.source_id };
+    const about = { runId: run.id, conversationId: run.conversation_id, sourceType: run.kind, sourceId: run.source_id, agentId: run.agent_id };
     if (run.status !== 'succeeded') {
       // The same task failing every hour is one subject, not twenty-four.
-      notifications.notify({ ...about, kind: 'error', title: tr(`« ${run.title} » a échoué`, `“${run.title}” failed`), body: run.error_message, dedupeKey: `run-error:${run.source_id || run.id}`, cooldownMs: 6 * 3600_000, push: policy !== 'never' });
+      tell({ ...about, kind: 'error', title: tr(`« ${run.title} » a échoué`, `“${run.title}” failed`), body: run.error_message, dedupeKey: `run-error:${run.source_id || run.id}`, cooldownMs: 6 * 3600_000, push: policy !== 'never' });
       return;
     }
     const wanted = policy === 'always' || (policy === 'changes' && !run.nothing_new);
     const push = wanted && (db.getSetting('notifications', {}) || {}).taskCompletion !== false;
     const title = run.nothing_new ? tr(`« ${run.title} » : rien de nouveau`, `“${run.title}”: nothing new`) : tr(`« ${run.title} » est terminée`, `“${run.title}” is done`);
-    notifications.notify({ ...about, kind: 'result', title, body: run.output_text.slice(0, 1000), push });
+    tell({ ...about, kind: 'result', title, body: run.output_text.slice(0, 1000), push, say: run.output_text, why: WHY[run.trigger]?.(run) || run.title, trigger: run.trigger, costUsd: run.cost_usd });
   };
 
   let announce = null;
@@ -169,11 +209,16 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     execute,
     route,
     paused: () => proactivity(db).paused,
+    held: (run) => run.kind !== 'channel_message' && agents.held(run.agent_id),
     maxParallel: () => Math.max(1, Math.min(6, Number(proactivity(db).maxParallel) || 2)),
     secrets,
     onFinished: (run) => {
       approvals.dropFor(run.id);
       reportRun(run);
+      if (run.kind === 'channel_message') {
+        gateway.finished(run);
+        if (run.input.audience !== 'group') broadcast({ type: 'conversation_changed', conversationId: run.conversation_id });
+      }
       if (run.kind === 'scheduled_task') {
         scheduler.onRunFinished(run);
         broadcast({ type: 'task_executed', taskId: run.source_id, taskName: run.title, ok: run.status === 'succeeded', trigger: run.trigger, error: run.error_message, nothingNew: run.nothing_new });
@@ -192,6 +237,8 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
   });
 
   const scheduler = new CronScheduler(db, queue);
+  const held = (agentId) => agents.held(agentId);
+  scheduler.held = held;
   approvals.onDecided = (row) => {
     if (!row.run_id) return;
     notifications.mark(notificationsOf(row.id), 'read');
@@ -199,27 +246,63 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
   };
   const notificationsOf = (approvalId) => db.db.prepare('SELECT id FROM notifications WHERE approval_id = ?').all(approvalId).map((n) => n.id);
   approvals.onAsked = (row) =>
-    notifications.notify({ kind: 'approval', priority: 'high', title: tr('Une action attend votre accord', 'An action needs your consent'), body: row.reason, approvalId: row.id, runId: row.run_id, conversationId: row.conversation_id, sourceType: 'approval', sourceId: row.id });
+    notifications.notify({ kind: 'approval', priority: 'high', title: tr('Une action attend votre accord', 'An action needs your consent'), body: row.reason, approvalId: row.id, runId: row.run_id, agentId: row.run_id ? queue.get(row.run_id)?.agent_id : '', conversationId: row.conversation_id, sourceType: 'approval', sourceId: row.id });
 
   const events = new EventWatcher({
     db,
     queue,
-    notifications,
+    notifications: { notify: tell },
+    held,
     secrets,
     roots: () => (connector('filesystem')?.enabled ? connector('filesystem').config.allowedPaths || [] : []),
     allowPrivate: () => connector('http_rest')?.config?.allowPrivateNetwork === true,
     onChange: () => broadcast({ type: 'sources_updated' }),
     ...options.events,
   });
-  const heartbeat = new Heartbeat({ db, router, context, queue, approvals, memory, notifications, events });
+  const gateway = new ChannelGateway({
+    db,
+    agents,
+    queue,
+    approvals,
+    memory,
+    scheduler,
+    workspace,
+    models: listModels,
+    secrets,
+    setAgentStatus: (id, status) => setAgentStatus(id, status),
+    setPaused: ({ paused }) => setPaused({ ...proactivity(db), paused }),
+    onChange: () => broadcast({ type: 'channels_updated' }, () => null),
+    ...options.gateway,
+  });
+  for (const c of [telegram, discord, slack, whatsapp]) gateway.add(c);
+  const heartbeat = new Heartbeat({ db, router, context, queue, approvals, memory, notifications, events, agents, workspace, tell, secrets });
+  gateway.onFeedback = (id, kind) => heartbeat.feedback(id, kind);
+  gateway.onProposal = (id, index) => {
+    const n = notifications.get(id);
+    const proposal = n?.payload?.actions?.[index];
+    if (!proposal) return tr('Cette proposition n’existe plus.', 'This proposal no longer exists.');
+    if (proactivity(db).paused) return tr('OpenLab est en pause.', 'OpenLab is paused.');
+    // An ordinary run: what has an effect still asks. Pressed twice, it starts once.
+    const run = heartbeat.startAction(proposal, null, n.agent_id, `proposal:${id}:${index}`);
+    notifications.mark([id], 'read');
+    return run ? tr(`C’est lancé : ${proposal.title}`, `Started: ${proposal.title}`) : tr('Déjà lancé.', 'Already started.');
+  };
 
   // A helper is never trusted with a site its parent would have to ask about.
   const delegate = createDelegate({ db, router, context, queue, egress: (name, args) => Boolean(egressHost(db, name, args, mcpServer)) });
   const startedAt = new Date().toISOString();
-  const health = () => healthReport({ db, queue, scheduler, models, notifications, heartbeat, events, memory, telegram, mcp: context.mcp, startedAt });
+  const health = () => healthReport({ db, queue, scheduler, models, notifications, heartbeat, events, memory, channels: gateway, mcp: context.mcp, startedAt });
   let pruned = '';
 
   let chores = null;
+
+  /** Pause, start again or archive one agent: the others go on. */
+  const setAgentStatus = (id, status) => {
+    const a = agents.setStatus(id, status);
+    if (status !== 'active') queue.stopAgent(id);
+    else queue.kick();
+    return a;
+  };
 
   /** Kill switch: kept across restarts, obeyed by everything that starts without the user. */
   const setPaused = ({ paused, tasksPaused }) => {
@@ -234,6 +317,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
 
   return {
     queue,
+    approvals,
     scheduler,
     notifications,
     telegram,
@@ -242,15 +326,20 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     events,
     models,
     setPaused,
-    routes: createProactiveRoutes({ queue, db, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused }),
+    routes: createProactiveRoutes({ queue, db, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused, workspace, agents, scheduler, setAgentStatus, gateway }),
+    gateway,
+    agents,
+    setAgentStatus,
+    tell,
     start() {
       scheduler.start();
       queue.start();
-      telegram.start();
+      gateway.start();
       chores = setInterval(() => {
         approvals.expire();
-        telegram.start(); // allowed again after the local-only mode
-        processDue({ memory, queue, notifications, db });
+        workspace?.sync(); // files edited by hand
+        gateway.start(); // allowed again after the local-only mode
+        processDue({ memory, queue, notifications: { notify: tell }, db, held });
         events.tick().catch((err) => console.error('[OpenLab] Sources :', err.message));
         heartbeat.tick();
         notifications.tick();
@@ -264,7 +353,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     /** The computer wakes up: what was due meanwhile is looked at now, not at the next timer. */
     resume() {
       scheduler.reconcile();
-      processDue({ memory, queue, notifications, db });
+      processDue({ memory, queue, notifications: { notify: tell }, db, held });
       queue.retryNow('transient');
     },
     /** The account was unlocked: runs that needed an online model can go. */
@@ -274,9 +363,10 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     async stop() {
       scheduler.stop();
       clearInterval(chores);
-      telegram.stop();
+      const closing = gateway.stop();
       clearTimeout(announce);
       await queue.stop();
+      await closing;
       await notifications.flushing;
       clearTimeout(announce);
     },

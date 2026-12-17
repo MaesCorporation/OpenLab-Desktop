@@ -49,6 +49,11 @@ export const AttachmentViewer: React.FC<{ items: Attachment[]; index: number; on
   const ref = useRef<HTMLDialogElement>(null);
   // The native modal dialog keeps the focus inside, closes with Escape and gives the focus back.
   useEffect(() => ref.current?.showModal(), []);
+  // close() gives the focus back; its event waits for the next frame, which a covered window does not draw.
+  const close = () => {
+    ref.current?.close();
+    onClose();
+  };
   const a = items[index];
   if (!a) return null;
   const go = (step: number) => items[index + step] && onMove(index + step);
@@ -73,7 +78,7 @@ export const AttachmentViewer: React.FC<{ items: Attachment[]; index: number; on
             {a.name}
             {items.length > 1 && ` (${index + 1}/${items.length})`}
           </span>
-          <button autoFocus onClick={() => ref.current?.close()} aria-label={tx('Fermer', 'Close')} className={`ml-auto ${round}`}>
+          <button autoFocus onClick={close} aria-label={tx('Fermer', 'Close')} className={`ml-auto ${round}`}>
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
@@ -82,7 +87,7 @@ export const AttachmentViewer: React.FC<{ items: Attachment[]; index: number; on
             <ChevronLeft className="w-5 h-5" aria-hidden="true" />
           </button>
           <div
-            onClick={(e) => e.target === e.currentTarget && ref.current?.close()}
+            onClick={(e) => e.target === e.currentTarget && close()}
             className="flex h-full min-w-0 flex-1 items-center justify-center"
           >
             {a.dataUrl ? (

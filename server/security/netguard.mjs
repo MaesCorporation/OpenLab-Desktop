@@ -102,7 +102,8 @@ export function guardedLookup(hostname, options, callback) {
 /**
  * fetch-like request for tool calls (HTTP connector). The URL is checked first,
  * then the connection itself goes through guardedLookup. Redirects are never
- * followed. Resolves with { status, headers: Map-like get(), text() }.
+ * followed. Resolves with { status, headers: Map-like get(), text(), bytes(), cut }.
+ * `cut`: the answer was longer than maxBytes, and only its beginning is there.
  */
 export async function guardedRequest(rawUrl, { method = 'GET', headers = {}, body, timeoutMs = 15000, allowPrivate = false, maxBytes = 2_000_000 } = {}) {
   const u = await assertPublicUrl(rawUrl, { allowPrivate });
@@ -119,11 +120,13 @@ export async function guardedRequest(rawUrl, { method = 'GET', headers = {}, bod
           if (size <= maxBytes) chunks.push(c);
         });
         res.on('end', () => {
-          const text = Buffer.concat(chunks).toString('utf-8');
+          const data = Buffer.concat(chunks);
           resolve({
             status: res.statusCode,
             headers: { get: (k) => res.headers[String(k).toLowerCase()] ?? null },
-            text: async () => text,
+            text: async () => data.toString('utf-8'),
+            bytes: async () => data,
+            cut: size > maxBytes,
           });
         });
         res.on('error', reject);

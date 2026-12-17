@@ -1,135 +1,174 @@
-import React, { useMemo } from 'react';
-import { Wrench, Eye, Brain, KeyRound, WifiOff, Download } from 'lucide-react';
+// The list of models, the same everywhere: what runs on this computer first, by server, then what is online.
+// A local server that does not answer keeps its line and says so: nothing disappears without a word.
+import React, { useMemo, useState } from 'react';
+import { Brain, Check, Download, Eye, RefreshCw, Wrench } from 'lucide-react';
 import type { AIModel } from '../types';
-import { useAppStore } from '../store/appStore';
-import { getCredentials } from '../services/api';
+import { tx } from '../i18n';
 import { formatContext, formatPerM, PRICE_SOURCE_LABEL } from '../lib/format';
+import { groupModels, providerLabel, providerState, startHint, type ModelGroup } from '../lib/models';
+import { api, getCredentials } from '../services/api';
+import { useAppStore } from '../store/appStore';
 
-import { tx, txMap } from '../i18n';
 interface ModelListProps {
   models: AIModel[];
   selectedModel: string;
   filter: string;
   onSelect: (fullId: string) => void;
+  /** Only where the agent may work. */
+  where?: 'any' | 'local' | 'cloud';
+  className?: string;
 }
 
-const STATUS_LABEL = txMap({
-  offline: ['hors ligne', 'offline'],
-  'no-key': ['clé API manquante', 'API key missing'],
-  'bad-key': ['clé API refusée', 'API key rejected'],
-  locked: ['verrouillé', 'locked'],
-  error: ['erreur', 'error'],
-});
+/** An online provider can offer hundreds of models: the rest comes with the search, or on request. */
+const SHOWN_ONLINE = 8;
+const SHOWN_FOUND = 60;
 
-/** Model picker body: grouped by provider, with prices, context, capabilities and provider status. */
-export const ModelList: React.FC<ModelListProps> = ({ models, selectedModel, filter, onSelect }) => {
-  const display = useAppStore((s) => s.usageDisplay);
-  const providerStatus = useAppStore((s) => s.providerStatus);
+export const refreshModels = () => window.dispatchEvent(new Event('openlab:refresh-models'));
 
-  const groups = useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    const filtered = q ? models.filter((m) => `${m.name} ${m.id} ${m.providerName}`.toLowerCase().includes(q)) : models;
-    const map = new Map<string, { name: string; isLocal: boolean; items: AIModel[] }>();
-    for (const m of filtered) {
-      if (!map.has(m.providerId)) map.set(m.providerId, { name: m.providerName, isLocal: m.isLocal, items: [] });
-      map.get(m.providerId)!.items.push(m);
-    }
-    // Local providers first, then cloud, alphabetical inside.
-    return [...map.entries()].sort(([, a], [, b]) => (a.isLocal === b.isLocal ? a.name.localeCompare(b.name) : a.isLocal ? -1 : 1));
-  }, [models, filter]);
+/** Up and down go from a model to the next. */
+const move = (e: React.KeyboardEvent<HTMLElement>) => {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  if (!step) return;
+  const all = [...e.currentTarget.querySelectorAll<HTMLElement>('[role=option]:not([aria-disabled=true])')];
+  const at = all.indexOf(document.activeElement as HTMLElement);
+  if (at < 0) return;
+  e.preventDefault();
+  e.stopPropagation();
+  all[at + step]?.focus();
+};
 
-  const problems = providerStatus.filter((p) => p.status !== 'online');
-
+export const ModelList: React.FC<ModelListProps> = ({ models, selectedModel, filter, onSelect, where = 'any', className = 'max-h-80' }) => {
+  const providers = useAppStore((s) => s.providerStatus);
+  const loading = useAppStore((s) => s.modelsLoading);
+  const groups = useMemo(() => groupModels(models, providers, filter).filter((g) => where === 'any' || g.isLocal === (where === 'local')), [models, providers, filter, where]);
+  const local = groups.filter((g) => g.isLocal);
+  const online = groups.filter((g) => !g.isLocal);
+  const broken = providers.filter((p) => p.kind === 'cloud' && !['online', 'no-key'].includes(p.status));
+  const onComputer = getCredentials().kind === 'app';
+  const section = (title: string, list: ModelGroup[], extra?: React.ReactNode) => (
+    <div role="group" aria-label={title}>
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 px-2 py-1 bg-[var(--bg-elevated)] border-b border-[var(--border-subtle)]">
+        <span className="text-xs font-semibold text-[var(--text-primary)]">{title}</span>
+        {extra}
+      </div>
+      {list.map((g) => (
+        <Group key={g.id} group={g} selected={selectedModel} searching={Boolean(filter.trim())} onSelect={onSelect} onComputer={onComputer} />
+      ))}
+    </div>
+  );
   return (
-    <div className="max-h-80 overflow-y-auto" role="listbox" aria-label={tx('Modèles disponibles', 'Available models')}>
-      {groups.length === 0 && (
-        <div className="px-2 py-3 text-xs text-[var(--text-muted)] text-center">
-          {filter
-            ? tx('Aucun modèle ne correspond.', 'No matching model.')
-            : tx(
-                'Aucun modèle détecté. Téléchargez-en un, lancez Ollama, LM Studio ou vLLM, ou ajoutez une clé API dans Paramètres.',
-                'No model found. Download one, start Ollama, LM Studio or vLLM, or add an API key in Settings.'
-              )}
-        </div>
-      )}
-      {!filter && getCredentials().kind === 'app' && (
-        <button
-          onClick={() => window.dispatchEvent(new Event('openlab:open-local-models'))}
-          className="w-full flex items-center gap-2 px-2.5 py-1.5 mb-1 rounded-lg text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface)]"
-        >
-          <Download className="w-3.5 h-3.5" /> {tx('Télécharger un modèle', 'Download a model')}
+    <div className={`${className} overflow-y-auto`} role="listbox" aria-label={tx('Modèles disponibles', 'Available models')} aria-busy={loading} onKeyDown={move} data-testid="model-list">
+      {where !== 'cloud' &&
+        section(
+          tx('Sur cet ordinateur', 'On this computer'),
+          local,
+          <span className="flex items-center gap-1">
+            {onComputer && (
+              <button type="button" onClick={() => window.dispatchEvent(new Event('openlab:open-local-models'))} className="flex items-center gap-1 px-1.5 rounded text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)]">
+                <Download className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Télécharger', 'Download')}
+              </button>
+            )}
+            <button type="button" onClick={refreshModels} disabled={loading} data-testid="refresh-models" className="flex items-center gap-1 px-1.5 rounded text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)]">
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" /> {loading ? tx('Recherche…', 'Looking…') : tx('Actualiser', 'Refresh')}
+            </button>
+          </span>
+        )}
+      {where !== 'cloud' && local.length === 0 && <p className="px-2 py-2 text-xs text-[var(--text-secondary)]">{tx('Aucun modèle local ne correspond.', 'No local model matches.')}</p>}
+      {where !== 'local' && online.length > 0 && section(tx('En ligne', 'Online'), online)}
+      {where !== 'local' && online.length === 0 && <p className="px-2 py-2 text-xs text-[var(--text-secondary)]">{filter ? tx('Aucun modèle en ligne ne correspond.', 'No online model matches.') : tx('Aucun modèle en ligne. Ajoutez une clé dans Paramètres › Fournisseurs et modèles.', 'No online model. Add a key in Settings › Providers and models.')}</p>}
+      {where !== 'local' &&
+        !filter &&
+        broken.map((p) => (
+          <p key={p.id} className="px-2 py-1 text-xs text-[var(--text-secondary)]">
+            {providerLabel(p.name, p.id)} <span className="text-[var(--warning)]">· {providerState(p)}</span>
+          </p>
+        ))}
+    </div>
+  );
+};
+
+const Group: React.FC<{ group: ModelGroup; selected: string; searching: boolean; onSelect: (id: string) => void; onComputer: boolean }> = ({ group: g, selected, searching, onSelect, onComputer }) => {
+  const [all, setAll] = useState(false);
+  const limit = all ? Infinity : g.isLocal || searching ? SHOWN_FOUND : SHOWN_ONLINE;
+  // The chosen one is always in sight.
+  const shown = g.items.filter((m, i) => i < limit || m.fullId === selected);
+  const off = g.status && g.status.status !== 'online' ? providerState(g.status) : '';
+  const detected = g.status?.status === 'disabled' && g.status.detected;
+  const turnOn = async () => {
+    const { providers } = await api.bootstrap();
+    const p = providers.find((x: { id: string }) => x.id === g.id);
+    if (p) await api.saveProvider({ ...p, api_key: undefined, enabled: true });
+    refreshModels();
+  };
+  return (
+    <div role="group" aria-label={providerLabel(g.name, g.id)} data-provider={g.id} className="py-1">
+      <div className="flex flex-wrap items-center gap-x-2 px-2 py-0.5 text-xs text-[var(--text-secondary)]">
+        <span className="font-medium">{providerLabel(g.name, g.id)}</span>
+        {off ? <span className={detected ? 'text-[var(--success)]' : 'text-[var(--warning)]'}>{off}</span> : <span>{g.items.length || tx('aucun modèle', 'no model')}</span>}
+        {detected && onComputer && (
+          <button type="button" onClick={turnOn} className="px-1.5 rounded underline text-[var(--text-primary)]">
+            {tx('Activer', 'Turn on')}
+          </button>
+        )}
+      </div>
+      {((off && !detected) || (g.isLocal && !off && !g.items.length)) && <p className="px-2 text-xs text-[var(--text-secondary)]">{startHint(g.id)}</p>}
+      {shown.map((m) => (
+        <Row key={m.fullId} model={m} selected={m.fullId === selected} onSelect={() => onSelect(m.fullId)} />
+      ))}
+      {g.items.length === 0 &&
+        g.status?.known?.slice(0, 6).map((id) => (
+          <div key={id} role="option" aria-selected={selected === `${g.id}:${id}`} aria-disabled="true" className="flex items-center justify-between gap-2 px-2 py-1 text-[13px] text-[var(--text-secondary)]">
+            <span className="truncate">{id}</span>
+            <span className="shrink-0 text-xs">{tx('indisponible', 'unavailable')}</span>
+          </div>
+        ))}
+      {shown.length < g.items.length && (
+        <button type="button" onClick={() => setAll(true)} className="px-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline">
+          {tx(`Afficher les ${g.items.length} modèles`, `Show all ${g.items.length} models`)}
         </button>
       )}
-      {groups.map(([pid, g]) => (
-        <div key={pid} className="mb-1">
-          <div className="sticky top-0 z-10 px-2 py-1 text-[10px] uppercase tracking-wider text-[var(--text-muted)] bg-[var(--bg-sidebar)] flex items-center gap-1.5">
-            {g.name}
-            <span className={`px-1 rounded text-[9px] normal-case ${g.isLocal ? 'bg-emerald-500/15 text-[var(--success)]' : 'bg-sky-500/15 text-[var(--info)]'}`}>
-              {g.isLocal ? 'Local' : 'API'}
-            </span>
-            <span className="ml-auto normal-case">{g.items.length}</span>
-          </div>
-          {g.items.map((m) => {
-            const selected = selectedModel === m.fullId;
-            return (
-              <button
-                key={m.fullId}
-                role="option"
-                aria-selected={selected}
-                onClick={() => onSelect(m.fullId)}
-                className={`w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-surface)] flex items-center justify-between gap-2 ${
-                  selected ? 'bg-[var(--bg-surface)] text-[var(--accent)]' : 'text-[var(--text-primary)]'
-                }`}
-              >
-                <div className="min-w-0">
-                  <div className="text-xs font-medium truncate">{m.name}</div>
-                  <div className="flex items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
-                    {m.context ? (
-                      <span>
-                        {formatContext(m.context)} {tx('contexte', 'context')}
-                      </span>
-                    ) : (
-                      <span>{tx('contexte ?', 'context ?')}</span>
-                    )}
-                    {m.supportsTools && <Wrench className="w-3 h-3" aria-label={tx('Outils', 'Tools')} />}
-                    {m.supportsVision && <Eye className="w-3 h-3" aria-label="Vision" />}
-                    {m.supportsReasoning && <Brain className="w-3 h-3" aria-label={tx('Raisonnement', 'Reasoning')} />}
-                  </div>
-                </div>
-                <span
-                  className="text-[10px] text-right shrink-0 text-[var(--text-secondary)]"
-                  title={`${PRICE_SOURCE_LABEL[m.priceSource] || m.priceSource} — ${tx('prix par million de tokens (entrée / sortie)', 'price per million tokens (input / output)')}`}
-                >
-                  {m.isLocal ? (
-                    <span className="text-[var(--success)]">{tx('Gratuit', 'Free')}</span>
-                  ) : m.priceIn === null ? (
-                    <span className="text-[var(--warning)]">{tx('prix inconnu', 'unknown price')}</span>
-                  ) : (
-                    <>
-                      {m.priceSource === 'openrouter-reference' && '≈ '}
-                      {formatPerM(m.priceIn, display)} / {formatPerM(m.priceOut, display)}
-                      <span className="block text-[9px] text-[var(--text-muted)]">{tx('par M tokens', 'per M tokens')}</span>
-                    </>
-                  )}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      ))}
-      {problems.length > 0 && (
-        <div className="mt-1 pt-1 border-t border-[var(--border-subtle)] space-y-0.5">
-          {problems.map((p) => (
-            <div key={p.id} className="flex items-center gap-1.5 px-2 py-1 text-[10px] text-[var(--text-muted)]">
-              {p.status === 'offline' ? <WifiOff className="w-3 h-3" /> : <KeyRound className="w-3 h-3 text-[var(--warning)]" />}
-              <span className="truncate">
-                {p.name} : {STATUS_LABEL[p.status] || p.status}
-                {p.error && p.status !== 'offline' ? ` (${p.error})` : ''}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
     </div>
+  );
+};
+
+const Row: React.FC<{ model: AIModel; selected: boolean; onSelect: () => void }> = ({ model: m, selected, onSelect }) => {
+  const display = useAppStore((s) => s.usageDisplay);
+  const ready = m.isLocal || m.hasKey !== false;
+  return (
+    <button
+      type="button"
+      role="option"
+      aria-selected={selected}
+      data-model={m.fullId}
+      onClick={onSelect}
+      className={`w-full text-left px-2 py-1 rounded-[var(--radius-control)] flex items-center gap-2 hover:bg-[var(--bg-surface-hover)] ${selected ? 'bg-[var(--bg-surface-hover)]' : ''}`}
+    >
+      <Check className={`w-3.5 h-3.5 shrink-0 text-[var(--text-primary)] ${selected ? '' : 'invisible'}`} aria-hidden="true" />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px] text-[var(--text-primary)] truncate">{m.name}</span>
+        <span className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-[var(--text-secondary)]">
+          <span>{providerLabel(m.providerName, m.providerId)}</span>
+          <span>· {m.isLocal ? 'local' : tx('en ligne', 'online')}</span>
+          <span className={ready ? 'text-[var(--success)]' : 'text-[var(--warning)]'}>· {ready ? tx('disponible', 'available') : tx('clé API manquante', 'API key missing')}</span>
+          {m.context ? <span>· {formatContext(m.context)}</span> : null}
+          {m.supportsTools && <Wrench className="w-3 h-3" aria-label={tx('Outils', 'Tools')} />}
+          {m.supportsVision && <Eye className="w-3 h-3" aria-label="Vision" />}
+          {m.supportsReasoning && <Brain className="w-3 h-3" aria-label={tx('Raisonnement', 'Reasoning')} />}
+        </span>
+      </span>
+      <span className="text-[11px] text-right shrink-0 text-[var(--text-secondary)]" title={`${PRICE_SOURCE_LABEL[m.priceSource] || m.priceSource} — ${tx('prix par million de tokens (entrée / sortie)', 'price per million tokens (input / output)')}`}>
+        {m.isLocal ? (
+          tx('gratuit', 'free')
+        ) : m.priceIn === null ? (
+          tx('prix inconnu', 'unknown price')
+        ) : (
+          <>
+            {m.priceSource === 'openrouter-reference' && '≈ '}
+            {formatPerM(m.priceIn, display)} / {formatPerM(m.priceOut, display)}
+            <span className="block">{tx('par M tokens', 'per M tokens')}</span>
+          </>
+        )}
+      </span>
+    </button>
   );
 };

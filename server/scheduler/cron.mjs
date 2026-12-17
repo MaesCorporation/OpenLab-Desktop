@@ -111,6 +111,25 @@ export function previewSchedule(expr, timezone = systemTimezone(), count = 5) {
   }
 }
 
+/** What the coming days hold, one line per task and per local day: "every 15 minutes" is one line, not 96. */
+export function upcoming(tasks, days = 7, now = Date.now()) {
+  const until = now + days * 86_400_000;
+  const out = [];
+  for (const t of tasks) {
+    if (!t.enabled) continue;
+    const byDay = new Map();
+    for (const at of previewSchedule(t.cron_expr, t.timezone || systemTimezone(), 1500).nextRuns || []) {
+      if (Date.parse(at) > until) break;
+      const day = new Date(at).toDateString();
+      const line = byDay.get(day);
+      if (line) line.times++;
+      else byDay.set(day, { taskId: t.id, name: t.name, agent_id: t.agent_id || '', at, times: 1 });
+    }
+    out.push(...byDay.values());
+  }
+  return out.sort((a, b) => a.at.localeCompare(b.at));
+}
+
 const clamp = (v, min, max, fallback) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.min(max, Math.max(min, Math.round(Number(v)))) : fallback);
 
 /** A run this late is not "on time" any more: the computer was asleep, or OpenLab closed. */
@@ -129,6 +148,8 @@ export class CronScheduler {
     this.db = db;
     this.queue = queue;
     this.jobs = new Map();
+    /** The agent of a task is paused. Set by the assembly. */
+    this.held = () => false;
   }
 
   start() {
@@ -230,6 +251,7 @@ export class CronScheduler {
       timeout_ms: clamp(task.timeout_ms, 30_000, 2 * 3600_000, 600_000),
       max_attempts: clamp(task.max_attempts, 1, 10, 3),
       max_cost_usd: Math.max(0, Number(task.max_cost_usd) || 0),
+      agent_id: task.agent_id || '',
       notify_policy: ['changes', 'always', 'errors', 'never'].includes(task.notify_policy) ? task.notify_policy : 'changes',
       updated_at: now,
     };
@@ -258,6 +280,7 @@ export class CronScheduler {
     const task = this.listTasks().find((t) => t.id === id);
     if (!task) throw Object.assign(new Error(tr('Tâche introuvable', 'Task not found')), { status: 404 });
     if (proactivity(this.db).paused) return { ok: false, error: tr('OpenLab est en pause : aucune tâche ne démarre.', 'OpenLab is paused: no task starts.') };
+    if (this.held(task.agent_id)) return { ok: false, error: tr('L’agent de cette tâche est en pause.', 'The agent of this task is paused.') };
     const run = this.fire(task, 'manual');
     return run ? { ok: true, run } : { ok: false, error: tr('Cette tâche est déjà en cours.', 'This task is already running.') };
   }
@@ -265,7 +288,7 @@ export class CronScheduler {
   /** Adds one run to the queue, unless the task has one that is not finished. */
   fire(task, trigger, scheduledFor = null) {
     const { paused, tasksPaused } = proactivity(this.db);
-    if (paused || (tasksPaused && trigger !== 'manual')) return null;
+    if (paused || this.held(task.agent_id) || (tasksPaused && trigger !== 'manual')) return null;
     if (this.queue.activeFor(task.id)) return null;
     const run = this.queue.enqueue({
       kind: 'scheduled_task',
@@ -275,6 +298,7 @@ export class CronScheduler {
       scheduledFor: scheduledFor?.toISOString() || null,
       dedupeKey: scheduledFor ? `task:${task.id}:${scheduledFor.toISOString()}` : null,
       projectId: task.project_id,
+      agentId: task.agent_id,
       timeoutMs: task.timeout_ms,
       maxAttempts: task.max_attempts,
       priority: trigger === 'manual' ? 1 : 0,

@@ -2,10 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { FolderOpen, Globe, Pencil, Plus, RefreshCw, Rss, Trash2 } from 'lucide-react';
 import type { EventSource, Project, SourcesData } from '../../types';
 import { api } from '../../services/api';
+import { EmptyState } from '../ui';
 import { tx } from '../../i18n';
 import { fmtDate } from './RunCard';
 
-const field = 'w-full px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)]';
+const field = 'w-full px-3 py-2 rounded-[var(--radius-control)] bg-[var(--bg-main)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)]';
 const icon = 'p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]';
 const ICONS = {
   rss: <Rss className="w-4 h-4" aria-hidden="true" />,
@@ -18,7 +19,7 @@ const MINUTE = 60_000;
 type Draft = Partial<EventSource> & { kind: EventSource['kind'] };
 
 /** Feeds, pages, folders and repositories read without a model, and what to do with what is new. */
-export const WatchPanel: React.FC<{ projects: Project[]; version: number }> = ({ projects, version }) => {
+export const WatchPanel: React.FC<{ projects: Project[]; version: number; agentId?: string }> = ({ projects, version, agentId }) => {
   const [data, setData] = useState<SourcesData | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [token, setToken] = useState('');
@@ -43,6 +44,7 @@ export const WatchPanel: React.FC<{ projects: Project[]; version: number }> = ({
       return false;
     }
   };
+  const sources = agentId ? data.sources.filter((s) => s.agent_id === agentId) : data.sources;
   const target = (s: EventSource) => s.config.url || s.config.path || s.config.repo || '';
   const setConfig = (patch: EventSource['config']) => draft && setDraft({ ...draft, config: { ...draft.config, ...patch } });
 
@@ -57,8 +59,8 @@ export const WatchPanel: React.FC<{ projects: Project[]; version: number }> = ({
         </p>
         {bridge && (
           <button
-            onClick={() => setDraft({ kind: 'rss', action: 'inbox', poll_interval_ms: 30 * MINUTE, config: {} })}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] text-sm font-medium shrink-0"
+            onClick={() => setDraft({ kind: 'rss', action: agentId ? 'notify' : 'inbox', agent_id: agentId, poll_interval_ms: 30 * MINUTE, config: {} })}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-[var(--radius-control)] bg-[var(--accent)] text-[var(--accent-fg)] text-sm font-medium shrink-0"
           >
             <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Surveiller', 'Watch')}
           </button>
@@ -69,15 +71,20 @@ export const WatchPanel: React.FC<{ projects: Project[]; version: number }> = ({
           {error}
         </p>
       )}
+      {sources.length === 0 && !draft && (
+        <EmptyState title={tx('Rien n’est surveillé', 'Nothing is watched')}>
+          {tx('Un flux d’actualités, une page web, un dossier ou un dépôt GitHub : OpenLab vous prévient quand il y a du nouveau.', 'A news feed, a web page, a folder or a GitHub repository: OpenLab tells you when something is new.')}
+        </EmptyState>
+      )}
 
       {draft && (
         <form
           data-testid="source-form"
-          className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3"
+          className="p-4 rounded-[var(--radius-panel)] border border-[var(--border-subtle)] space-y-3"
           onSubmit={async (e) => {
             e.preventDefault();
-            const { id, kind, name, config, poll_interval_ms, action, prompt, project_id } = draft;
-            if (await act(api.changeSource('', { id, kind, name, config, poll_interval_ms, action, prompt, project_id }))) setDraft(null);
+            const { id, kind, name, config, poll_interval_ms, action, prompt, project_id, agent_id } = draft;
+            if (await act(api.changeSource('', { id, kind, name, config, poll_interval_ms, action, prompt, project_id, agent_id }))) setDraft(null);
           }}
         >
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-[var(--text-muted)]">
@@ -108,7 +115,7 @@ export const WatchPanel: React.FC<{ projects: Project[]; version: number }> = ({
                     const path = await bridge.selectFolder();
                     if (path) setConfig({ path });
                   }}
-                  className="px-3 rounded-xl border border-[var(--border-subtle)] text-sm shrink-0"
+                  className="px-3 rounded-[var(--radius-control)] border border-[var(--border-subtle)] text-sm shrink-0"
                 >
                   {tx('Choisir', 'Choose')}
                 </button>
@@ -146,7 +153,7 @@ export const WatchPanel: React.FC<{ projects: Project[]; version: number }> = ({
                   placeholder={data.hasGithubToken ? tx('Jeton enregistré — saisir pour remplacer', 'Token saved — type to replace') : tx('Jeton GitHub (dépôts privés, facultatif)', 'GitHub token (private repositories, optional)')}
                   className={field}
                 />
-                <button type="button" disabled={!token} onClick={async () => (await act(api.changeSource('/github-token', { token }))) && setToken('')} className="px-3 rounded-xl border border-[var(--border-subtle)] text-sm shrink-0 disabled:opacity-50">
+                <button type="button" disabled={!token} onClick={async () => (await act(api.changeSource('/github-token', { token }))) && setToken('')} className="px-3 rounded-[var(--radius-control)] border border-[var(--border-subtle)] text-sm shrink-0 disabled:opacity-50">
                   OK
                 </button>
               </div>
@@ -197,7 +204,7 @@ export const WatchPanel: React.FC<{ projects: Project[]; version: number }> = ({
             <button type="button" onClick={() => setDraft(null)} className="px-4 py-2 text-sm text-[var(--text-secondary)]">
               {tx('Annuler', 'Cancel')}
             </button>
-            <button type="submit" className="px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-fg)] text-sm font-medium">
+            <button type="submit" className="px-4 py-2 rounded-[var(--radius-control)] bg-[var(--accent)] text-[var(--accent-fg)] text-sm font-medium">
               {tx('Enregistrer', 'Save')}
             </button>
           </div>
@@ -205,8 +212,8 @@ export const WatchPanel: React.FC<{ projects: Project[]; version: number }> = ({
       )}
 
       <ul className="space-y-2">
-        {data.sources.map((s) => (
-          <li key={s.id} data-testid="source" className="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-start gap-3">
+        {sources.map((s) => (
+          <li key={s.id} data-testid="source" className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-start gap-3">
             <span className="mt-0.5 text-[var(--text-secondary)]">{ICONS[s.kind]}</span>
             <div className="min-w-0 flex-1 text-[11px] text-[var(--text-muted)]">
               <span className="text-sm text-[var(--text-primary)]">{s.name}</span>
@@ -244,7 +251,7 @@ export const WatchPanel: React.FC<{ projects: Project[]; version: number }> = ({
         ))}
       </ul>
 
-      {data.events.some((e) => e.status !== 'ignored') && (
+      {!agentId && data.events.some((e) => e.status !== 'ignored') && (
         <section className="space-y-1.5">
           <h2 className="text-sm font-medium text-[var(--text-primary)]">{tx('Dernières nouveautés', 'Latest news')}</h2>
           {data.events

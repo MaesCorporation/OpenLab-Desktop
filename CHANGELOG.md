@@ -22,12 +22,34 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
   - Goals, follow-ups and memory: nothing is kept without your consent, everything can be corrected or deleted.
   - Optional periodic check, watched feeds, pages, folders and GitHub repositories, model routing, helpers.
 - One switch pauses everything, also in the tray menu.
+- Agents: each has a mission, a model, its own memory, tools, folders, budget and tasks. They are created on one page
+  (name, mission, model, initiative; the rest under "Personalise") and talked to in Recents like any chat.
+- Model picker: local servers first (Ollama, llama.cpp, LM Studio, vLLM, custom endpoint), with a search and a refresh.
+  A server that does not answer is shown as not detected, with the models it last offered.
+- Memory in Markdown files (`USER.md`, `MEMORY.md`, `GOALS.md`, daily notes) that can be edited by hand. A change made in
+  two places is merged line by line, or shown as a conflict. Nothing is overwritten.
+- Talk to the agents from Telegram: choose an agent, pause it, start a task, answer a request, receive files. Groups
+  have to be allowed on the computer, and see nothing private.
+- Discord, Slack and the official WhatsApp API, off by default and tested against simulated services only. See
+  `docs/agents-guide.md` for the limits of WhatsApp.
+- Agents can take the first step (discreet, balanced, eager). Every message says why it came, and can be made rarer.
+- What an agent proposes can be started from the phone, once.
+- Starting another copy of OpenLab while one is open asks which one to keep, instead of showing the old one.
+- Command palette (Ctrl+K), icon sidebar, pinned chats.
+- Tasks: week view, and a pause for each task. Projects: list and detail, with their agents, chats and tasks.
+- Settings: grouped sections, accessibility (very large text, higher contrast, no animation), help.
 
 ### Changed
 - "Always allow" in a request now gives a limited permission. The old ones still work and are listed in Activity.
 - A paired device can allow an action once, but can no longer give a lasting permission.
 - Local-only mode, capabilities, connector permissions and "keep history" are now really applied by the local engine.
 - The engine restarts by itself when it stops unexpectedly.
+- "Goals and memory" is now Memory, "Scheduled tasks" is Tasks, and watched sources moved there from Activity.
+- Telegram is set up in Settings › Messaging.
+- Amounts and limits are in euros in French, in dollars in English, unless a currency was chosen. The rate is fixed and
+  can be changed in Settings › Usage.
+- A chosen model whose server is stopped stays chosen. OpenLab no longer takes the first online model in its place.
+- Deleting a project, a document, a task, a server, a skill, a key or a device says what is lost before doing it.
 
 ### Removed
 - "Anonymize telemetry logs": there is no telemetry.
@@ -36,11 +58,14 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Joined photos were never sent to the model, and PDF or Word files were sent as unreadable text.
 - Ollama gets enough room for joined files instead of silently cutting them.
 - Editing a scheduled task deleted its history.
+- Numbers and bullets were missing from lists in answers.
+- Escape in a list or a question inside a window closed the whole window.
 - A local model could hang for ten minutes while loading when the system picked a port that is blocked.
 - Removing the local account made the web search key unreadable.
 
 ### Security
 - MCP environment values and headers are encrypted, and no longer sent to paired devices or written in exports.
+- What an agent may use is checked by the engine at each call, not only in the interface.
 - The network guard also recognises private IPv4 addresses written inside IPv6.
 
 ## [1.0.1] — 2026-12-03

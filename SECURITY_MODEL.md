@@ -198,6 +198,25 @@ Conception : [docs/proactive-agent.md](docs/proactive-agent.md). Tests : `tests/
 | A12 | Mode local uniquement contourné | Vérifié à l'appel pour les modèles, la recherche, HTTP, MCP distant, les sources et Telegram | `foundation`, `events`, `notifications` | 🟡 un serveur MCP local ou une commande approuvée garde l'accès au réseau |
 | A13 | Dépense incontrôlée | Coût réservé avant le départ ; plafonds par exécution, par jour et par mois | `routing › budget` | ✅ (un fournisseur dont le prix est inconnu compte pour l'estimation, pas pour le réel) |
 
+### 5.9 Agents, fichiers de mémoire et messageries
+
+Revue faite le 2026-12-16 sur le code des phases 10 à 18. Les messageries sont testées contre de faux services.
+
+| ID | Menace | Protection | Test | Statut |
+|---|---|---|---|---|
+| G1 | Un texte (mission, AGENT.md, message) donne des droits à un agent | Les droits sont dans la base. Outils, dossiers, lieu du modèle et budget sont vérifiés par le moteur à chaque appel | `agents` | ✅ |
+| G2 | Un agent lit la mémoire d'un autre | Chaque souvenir a une portée ; seul le profil approuvé est partagé | `agents`, `workspace` | ✅ |
+| G3 | Un secret finit dans un fichier Markdown | Refusé à l'écriture. Écrit à la main, il n'est ni indexé ni envoyé | `workspace` | 🟡 repérage par motifs ; le fichier reste en clair sur le disque |
+| G4 | Une archive importée écrit hors du dossier | Chemins vérifiés, types limités, tailles plafonnées | `workspace` | ✅ |
+| G5 | Un inconnu parle à un agent, ou devine le code | Code de huit caractères à usage unique, cinq essais, dix minutes ; un seul propriétaire ; inconnus ignorés sans réponse | `channels`, `messaging` | ✅ |
+| G6 | Un groupe soutire des données privées | Groupe autorisé sur l'ordinateur, mention obligatoire, outils et contexte privés absents côté moteur | `channels › groups`, `messaging` | ✅ |
+| G7 | Un accord donné deux fois, ou par un autre | Bouton aléatoire, à usage unique, lié au propriétaire et à l'action exacte. Accord depuis WhatsApp désactivé par défaut | `channels › consent`, `messaging` | ✅ |
+| G8 | Faux webhook WhatsApp | Signature HMAC sur les octets reçus, comparaison à temps constant, taille limitée, fermé tant que rien n'est configuré | `messaging › WhatsApp` | ✅ |
+| G9 | Un message mentionne tout un serveur | Mentions neutralisées sur Discord et Slack | `messaging` | ✅ |
+| G10 | Un appareil appairé élargit ses droits | Réglages d'agents, de mémoire, de canaux et de proactivité réservés à l'ordinateur | `agents`, `channels`, `workspace` | ✅ |
+| G11 | Un agent écrit trop, ou sans raison | Seuil de confiance, délai par sujet, nombre par jour, plafond de coût, raison affichée, journal des silences | `agent-proactivity` | ✅ |
+| G12 | Journaux trop bavards ou gardés trop longtemps | Le journal des canaux ne contient pas les messages ; 300 lignes par canal ; historique effacé après 90 jours, réglable | `channels` | ✅ |
+
 ## 6. Risques ouverts à ce jour
 
 1. **D4** : mises à jour branchées mais jamais testées sur une vraie Release ; binaires non signés (certificats payants nécessaires).
@@ -209,6 +228,8 @@ Conception : [docs/proactive-agent.md](docs/proactive-agent.md). Tests : `tests/
 
 7. **Contrôle à distance sans Tailscale** : sur le réseau local, la connexion est en HTTP **non chiffré** ; une personne sur le même Wi-Fi peut lire les échanges et intercepter le jeton du téléphone. Option désactivée par défaut, avertissement à confirmer. Avec Tailscale, la connexion est chiffrée ; Tailscale (le service de coordination) distribue les clés publiques et doit donc être digne de confiance. Intégration testée avec une CLI simulée ; à vérifier avec un vrai Tailscale.
 8. **Plugins** : un plugin qui a déclaré un hôte réseau peut y envoyer ce que le modèle passe à ses outils ; c'est pourquoi ces outils demandent toujours l'approbation et que la liste des hôtes est montrée avant l'installation. Le code d'un plugin n'est pas audité par OpenLab : la revue (commit, fichiers, empreintes) est faite par l'utilisateur.
+9. **Messageries** : Telegram, Discord, Slack et Meta peuvent lire ce qui passe par eux. Aucune n'a été essayée avec un vrai compte sur cette version.
+10. **Fichiers de mémoire** : ils ne sont pas chiffrés, et un autre programme de l'ordinateur peut les modifier. Un texte glissé dans `USER.md` est lu par les agents, mais ne donne aucun droit.
 
 Corrigés en 1.0.1 : **C9** (contrôle DNS au moment de la connexion), **N13** (chemins masqués pour les appareils appairés), **E2** (vérification IPC isolée et testée), **C1** (résultats d'outils marqués comme données), **C5** sur navigateur appairé (exécution sur demande).
 

@@ -1,25 +1,13 @@
 import { Slot } from '../extensions/registry';
 import React, { useEffect, useRef, useState } from 'react';
 import { MessageMarkdown } from './MessageMarkdown';
-import {
-  Wrench,
-  ChevronDown,
-  ChevronRight,
-  Layers,
-  Copy,
-  Pencil,
-  RotateCcw,
-  Volume2,
-  VolumeX,
-  Check,
-  Sparkles,
-  AlertCircle,
-  Loader2,
-} from 'lucide-react';
-import type { AIModel, Artifact, Attachment, Message, Project, Skill, ToolCallRecord } from '../types';
+import { Wrench, ChevronDown, ChevronRight, Layers, Copy, Pencil, RotateCcw, Volume2, VolumeX, Check, Sparkles, AlertCircle, Loader2 } from 'lucide-react';
+import type { Agent, AIModel, Artifact, Attachment, Message, Project, Skill, ToolCallRecord } from '../types';
 import { OpenLabLogo } from './OpenLabLogo';
 import { Composer } from './Composer';
 import { MessageAttachments } from './MessageAttachments';
+import { WhyLine } from './agents/AgentChat';
+import { AgentAvatar } from './agents/shared';
 import { MessageUsageLine } from './MessageUsageLine';
 import { ConversationUsageBar } from './ConversationUsageBar';
 
@@ -54,6 +42,8 @@ interface ChatViewProps {
   selectedProjectId: string | null;
   onSelectProject: (id: string | null) => void;
   skills: Skill[];
+  /** The agent of this conversation. */
+  agent?: Agent | null;
 }
 
 const ToolCallCard: React.FC<{ tc: ToolCallRecord }> = ({ tc }) => {
@@ -143,8 +133,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
   selectedProjectId,
   onSelectProject,
   skills,
+  agent = null,
 }) => {
   const bottomRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [speechError, setSpeechError] = useState<{ id: string; text: string } | null>(null);
@@ -162,6 +154,26 @@ export const ChatView: React.FC<ChatViewProps> = ({
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, streamingText, streamingTools.length, streamingThinking.length > 0]);
 
+  // The agent's panel, a longer text box or a late image change the height: whoever was at the end stays there.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el?.firstElementChild) return;
+    let atEnd = true;
+    const look = () => {
+      atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    };
+    const size = new ResizeObserver(() => {
+      if (atEnd) el.scrollTop = el.scrollHeight;
+    });
+    el.addEventListener('scroll', look, { passive: true });
+    size.observe(el);
+    size.observe(el.firstElementChild);
+    return () => {
+      el.removeEventListener('scroll', look);
+      size.disconnect();
+    };
+  }, []);
+
   const copyMessage = (id: string, text: string) => {
     navigator.clipboard.writeText(text);
     setCopiedId(id);
@@ -171,7 +183,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   return (
     <div className="flex-1 flex flex-col h-full min-h-0">
       {/* Messages Scroll Area */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
         <div className="max-w-3xl mx-auto space-y-6">
           <ConversationUsageBar messages={messages} />
           {messages.map((m, index) => {
@@ -180,11 +192,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
             return (
               <div key={m.id} className={`flex gap-3.5 ${isUser ? 'justify-end' : 'justify-start'}`}>
-                {!isUser && (
-                  <div className="mt-1 shrink-0">
-                    <OpenLabLogo size={22} />
-                  </div>
-                )}
+                {!isUser && <div className="mt-1 shrink-0">{agent ? <AgentAvatar agent={agent} size={22} dot={false} /> : <OpenLabLogo size={22} />}</div>}
 
                 <div className={`min-w-0 ${isUser ? 'max-w-[82%]' : 'flex-1'}`}>
                   {isUser && editing?.id === m.id ? (
@@ -245,6 +253,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         <MessageMarkdown content={m.content} artifacts={msgArtifacts} onOpenArtifact={onOpenArtifact} />
                       </div>
 
+                      <WhyLine message={m} />
+
                       {/* Footer metadata */}
                       <div className={`mt-2 ${ACTIONS}`}>
                         <button
@@ -286,9 +296,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           {/* Streaming Live Turn */}
           {isStreaming && (
             <div className="flex gap-3.5 justify-start">
-              <div className="mt-1 shrink-0 animate-pulse">
-                <OpenLabLogo size={22} />
-              </div>
+              <div className="mt-1 shrink-0 animate-pulse">{agent ? <AgentAvatar agent={agent} size={22} dot={false} /> : <OpenLabLogo size={22} />}</div>
               <div className="flex-1 min-w-0">
                 {matchedSkills.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 mb-2">
@@ -332,6 +340,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       <div className="shrink-0 px-4 sm:px-8 pb-4 pt-2 bg-gradient-to-t from-[var(--bg-main)] via-[var(--bg-main)] to-transparent">
         <Composer
           compact
+          agent={agent}
           onSend={onSend}
           isStreaming={isStreaming}
           onStop={onStop}

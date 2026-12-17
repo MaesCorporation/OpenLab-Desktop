@@ -8,7 +8,7 @@ import { startRecording, type Recording } from '../lib/recorder';
 import { setAutoRead, stopSpeaking, useSpeech } from '../lib/speech';
 import { MAX_FILES, prepareFile, previewOf } from '../lib/attachments';
 import { AttachmentViewer } from './AttachmentViewer';
-import type { AIModel, Attachment, Project, Skill } from '../types';
+import type { Agent, AIModel, Attachment, Project, Skill } from '../types';
 
 interface ComposerProps {
   onSend: (text: string, attachments: Attachment[], explicitSkillIds: string[]) => void;
@@ -26,6 +26,7 @@ interface ComposerProps {
   onSelectProject: (id: string | null) => void;
   skills: Skill[];
   compact?: boolean;
+  agent?: Agent | null;
 }
 
 // Effort values are stored as-is (Faible/Moyen/Élevé); only the label is translated.
@@ -47,6 +48,7 @@ export const Composer: React.FC<ComposerProps> = ({
   onSelectProject,
   skills,
   compact = false,
+  agent = null,
 }) => {
   const t = useT();
   const [text, setText] = useState('');
@@ -79,7 +81,7 @@ export const Composer: React.FC<ComposerProps> = ({
     fullId: selectedModel,
     name: selectedModel.split(':').slice(1).join(':') || selectedModel || tx('Aucun modèle', 'No model'),
     providerName: selectedModel.split(':')[0] || 'Local',
-    isLocal: selectedModel.startsWith('ollama:') || selectedModel.startsWith('lmstudio:'),
+    isLocal: /^(openlab|ollama|llamacpp|lmstudio|vllm|custom):/.test(selectedModel),
   };
 
   // Unknown (null) is not "no": the model is then left to answer.
@@ -285,7 +287,7 @@ export const Composer: React.FC<ComposerProps> = ({
                 key={att.id}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)]"
               >
-                <button type="button" onClick={() => setViewing(i)} title={att.name} aria-label={tx(`Ouvrir ${att.name}`, `Open ${att.name}`)} className="inline-flex items-center gap-1.5">
+                <button type="button" onClick={() => setViewing(i)} title={att.name} aria-label={tx(`Ouvrir ${att.name}`, `Open ${att.name}`)} className="inline-flex min-h-6 items-center gap-1.5">
                   {previewOf(att) ? (
                     <img src={previewOf(att)} alt="" className="w-8 h-8 -ml-1 rounded object-cover" />
                   ) : (
@@ -310,7 +312,8 @@ export const Composer: React.FC<ComposerProps> = ({
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           rows={compact ? 2 : 3}
-          placeholder={t('composer.placeholder')}
+          placeholder={agent ? tx(`Écrire à ${agent.name}`, `Write to ${agent.name}`) : t('composer.placeholder')}
+          aria-label={tx('Message', 'Message')}
           className="w-full bg-transparent text-[var(--text-primary)] placeholder-[var(--text-muted)] text-[15px] px-4 pt-3.5 pb-2 resize-none focus:outline-none max-h-52"
         />
 
@@ -470,7 +473,7 @@ ${t}`
                   type="text"
                   value={modelFilter}
                   onChange={(e) => setModelFilter(e.target.value)}
-                  placeholder={tx('Filtrer modèles (Ollama, OpenRouter…)', 'Filter models (Ollama, OpenRouter…)')}
+                  placeholder={tx('Rechercher un modèle ou un fournisseur…', 'Search a model or a provider…')}
                   className="w-full px-2.5 py-1.5 mb-2 text-xs bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
                 />
                 <div className="flex items-center justify-between px-1 pb-2 mb-1.5 border-b border-[var(--bg-surface-hover)]">

@@ -169,7 +169,7 @@ export const DesignWorkspace: React.FC<Props> = ({ artifact, onBack, onSendToMod
           <div className="text-sm font-medium text-[var(--text-primary)] truncate">{artifact.title}</div>
           <div className="text-[11px] text-[var(--text-muted)]">{artifact.type === 'react' ? 'React' : 'HTML'}</div>
         </div>
-        <div role="radiogroup" aria-label={tx('Cadre', 'Frame')} className="flex items-center gap-0.5 rounded-xl bg-[var(--bg-surface)] p-0.5">
+        <div role="radiogroup" aria-label={tx('Cadre', 'Frame')} className="flex items-center gap-0.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)] p-0.5">
           {(Object.keys(DEVICES) as Device[]).map((d) => {
             const Icon = DEVICES[d].icon;
             return (
@@ -228,7 +228,7 @@ export const DesignWorkspace: React.FC<Props> = ({ artifact, onBack, onSendToMod
         <div ref={stage} className="flex-1 min-w-0 flex items-center justify-center bg-[var(--bg-sidebar)] overflow-hidden">
           <div
             style={{ width: dev.w * scale, height: dev.h * scale }}
-            className="relative shadow-2xl rounded-xl overflow-hidden ring-1 ring-[var(--border-subtle)]"
+            className="relative shadow-lg rounded-[var(--radius-control)] overflow-hidden ring-1 ring-[var(--border-subtle)]"
           >
             <div ref={canvas} style={{ width: dev.w, height: dev.h, transform: `scale(${scale})`, transformOrigin: 'top left' }} className="relative">
               <ArtifactFrame
@@ -274,7 +274,7 @@ export const DesignWorkspace: React.FC<Props> = ({ artifact, onBack, onSendToMod
           </div>
           <div className="flex-1 overflow-y-auto p-3 space-y-2">
             {draft && (
-              <div className="p-2.5 rounded-xl border border-[var(--accent)] bg-[var(--bg-surface)] space-y-2">
+              <div className="p-2.5 rounded-[var(--radius-control)] border border-[var(--accent)] bg-[var(--bg-surface)] space-y-2">
                 <div className="text-[11px] text-[var(--text-muted)] break-words">{draft.element || tx('Élément…', 'Element…')}</div>
                 <textarea
                   autoFocus
@@ -302,14 +302,14 @@ export const DesignWorkspace: React.FC<Props> = ({ artifact, onBack, onSendToMod
               </p>
             )}
             {pending.map((c, i) => (
-              <div key={c.id} className="p-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+              <div key={c.id} className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
                 <div className="flex items-start gap-2">
-                  <span className="w-5 h-5 shrink-0 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] text-[10px] font-semibold flex items-center justify-center">
+                  <span className="w-5 h-5 shrink-0 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] text-[11px] font-semibold flex items-center justify-center">
                     {i + 1}
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="text-xs text-[var(--text-primary)] break-words">{c.text}</div>
-                    <div className="text-[10px] text-[var(--text-muted)] truncate" title={c.element}>
+                    <div className="text-[11px] text-[var(--text-muted)] truncate" title={c.element}>
                       {DEVICES[c.device].label} · {c.element || `${Math.round(c.x)}×${Math.round(c.y)}`}
                     </div>
                   </div>
@@ -332,7 +332,7 @@ export const DesignWorkspace: React.FC<Props> = ({ artifact, onBack, onSendToMod
                 onSendToModel(artifact.conversation_id, commentsToPrompt(artifact, pending, vNum));
                 setComments((all) => all.filter((c) => c.version !== vNum));
               }}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] disabled:opacity-40"
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[var(--radius-control)] text-xs font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] disabled:opacity-40"
             >
               <Send className="w-3.5 h-3.5" aria-hidden="true" />{' '}
               {tx(

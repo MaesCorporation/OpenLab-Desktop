@@ -43,6 +43,21 @@ function similarLabel(a: ToolApproval): string {
   return '';
 }
 
+/** What happens if the user says yes, in their words. */
+function consequence(a: ToolApproval): string {
+  let host = '';
+  try {
+    host = new URL(String(a.args?.url)).host;
+  } catch {
+    // no address
+  }
+  if (a.toolClass === 'egress') return tx(`Il lira ${host}. Ce site verra l’adresse demandée, qui peut contenir une de vos informations.`, `It will read ${host}. That site will see the address asked for, which may hold some of your information.`);
+  if (a.tool === 'connector_shell_exec') return tx('Cette commande s’exécute sur votre ordinateur, avec vos droits. OpenLab ne peut pas l’annuler ensuite.', 'This command runs on your computer, with your rights. OpenLab cannot undo it afterwards.');
+  if (a.tool === 'connector_http_fetch') return tx(`Ces données sont envoyées à ${host}. OpenLab ne peut pas les reprendre.`, `This data is sent to ${host}. OpenLab cannot take it back.`);
+  if (a.toolClass === 'read') return tx('Il lit seulement : rien n’est modifié.', 'It only reads: nothing is changed.');
+  return tx('Cette action peut modifier quelque chose en dehors d’OpenLab.', 'This action may change something outside OpenLab.');
+}
+
 const button = 'flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs text-[var(--text-primary)] border border-[var(--border-subtle)] hover:bg-[var(--bg-surface)] disabled:opacity-50';
 const select = 'px-2 py-1 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]';
 
@@ -74,18 +89,19 @@ export const ApprovalCard: React.FC<{ approval: ToolApproval; onResolved: (id: s
       role="alertdialog"
       aria-labelledby={`${a.id}-title`}
       data-testid="approval"
-      className="p-4 rounded-2xl bg-[var(--bg-sidebar)] border border-amber-500/40 shadow-2xl space-y-3"
+      className="p-4 rounded-[var(--radius-panel)] bg-[var(--bg-elevated)] border border-[var(--warning)]/60 shadow-md space-y-3"
     >
       <div className="flex items-center gap-2">
         <ShieldAlert className="w-4 h-4 text-[var(--warning)] shrink-0" aria-hidden="true" />
         <span id={`${a.id}-title`} className="text-sm font-medium text-[var(--text-primary)]">
           {tx(`Autoriser : ${toolLabel(a.tool)} ?`, `Allow: ${toolLabel(a.tool)}?`)}
         </span>
-        <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] text-[var(--text-muted)]">
+        <span className="ml-auto text-[11px] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] text-[var(--text-muted)]">
           {tx('Mode', 'Mode')} {a.executionMode}
         </span>
       </div>
-      {a.reason && <p className="text-xs text-[var(--text-secondary)]">{a.reason}</p>}
+      {a.reason && <p className="text-[13px] text-[var(--text-primary)]">{a.reason}</p>}
+      <p className="text-[13px] text-[var(--text-secondary)]">{consequence(a)}</p>
       <div className="text-[11px] text-[var(--text-muted)]">
         <code>{a.tool}</code>
         {a.runId && a.expiresAt && tx(` · sans réponse avant le ${fmtDate(a.expiresAt)}, l’action est refusée`, ` · denied if not answered by ${fmtDate(a.expiresAt)}`)}
@@ -114,6 +130,7 @@ export const ApprovalCard: React.FC<{ approval: ToolApproval; onResolved: (id: s
           <div className="flex flex-wrap gap-2">
             <select aria-label={tx('Où', 'Where')} value={lasting.scope} onChange={(e) => setLasting({ ...lasting, scope: e.target.value as GrantRequest['scope'] })} className={select}>
               {a.runId && <option value="task">{tx('Pour cette tâche', 'For this task')}</option>}
+              {a.agentId && <option value="agent">{tx(`Pour ${a.agentName}`, `For ${a.agentName}`)}</option>}
               <option value="project">{tx('Pour ce projet', 'For this project')}</option>
               <option value="global">{tx('Partout', 'Everywhere')}</option>
             </select>

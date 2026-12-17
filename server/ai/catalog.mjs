@@ -46,12 +46,15 @@ async function listOllama(p) {
   });
 }
 
+/** llama-server names a model by the whole path of its file. */
+const fileName = (id) => (/\.gguf$/i.test(id) ? String(id).split(/[\\/]/).pop() : id);
+
 async function listOpenAICompat(p) {
   const headers = p.api_key ? { Authorization: `Bearer ${p.api_key}` } : {};
   const json = await fetchJson(`${base(p)}/models`, { headers }, isLocalProvider(p) ? 1500 : 5000);
   return (json.data || json.models || []).map((m) => ({
     id: m.id,
-    name: m.name || m.id,
+    name: m.name || fileName(m.id),
     // vLLM: max_model_len; LM Studio/llama.cpp sometimes expose context in meta.
     context: m.max_model_len || m.context_length || m.context_window || m.meta?.n_ctx_train || null,
     supportsTools: null,
@@ -89,15 +92,20 @@ async function listGemini(p) {
 /**
  * @param {object[]} providers  decrypted providers (db.listProviders())
  * @param {import('./pricing.mjs').PricingService} pricing
+ * @param {object} [opts]
+ * @param {{get:() => Record<string,string[]>, set:(v:object) => void}} [opts.seen] what each local server offered last:
+ *   its models are named while it is stopped, instead of vanishing
  * @returns {Promise<{models:object[], providers:object[]}>}
  */
-export async function discoverModels(providers, pricing, { localOnly = false } = {}) {
+export async function discoverModels(providers, pricing, { localOnly = false, seen = null } = {}) {
   // Local-only mode: online providers are neither listed nor contacted.
   const enabled = providers.filter((p) => p.enabled && (!localOnly || (isLocalProvider(p) && isPrivateHostUrl(p.base_url))));
   const needsOpenRouter = enabled.some((p) => !isLocalProvider(p));
   if (needsOpenRouter && pricing) await pricing.openRouterCatalog();
 
   const statuses = [];
+  const last = seen?.get() || {};
+  const now = { ...last };
   const lists = await Promise.all(
     enabled.map(async (p) => {
       const local = isLocalProvider(p);
@@ -115,6 +123,7 @@ export async function discoverModels(providers, pricing, { localOnly = false } =
         else if (p.type === 'openrouter') raw = (await pricing.openRouterCatalog()).list;
         else raw = await listOpenAICompat(p);
         status.count = raw.length;
+        if (local) now[p.id] = raw.map((m) => m.id).slice(0, 50);
         return raw.map((m) => {
           const priced = local ? { price: { in: 0, out: 0 }, source: 'local' } : pricing ? pricing.peek(p, m.id) : { price: null, source: 'unknown' };
           const ref = priced.meta;
@@ -139,11 +148,23 @@ export async function discoverModels(providers, pricing, { localOnly = false } =
         });
       } catch (err) {
         status.status = local ? 'offline' : err.status === 401 || err.status === 403 ? 'bad-key' : 'error';
+        if (local) status.known = last[p.id] || [];
         status.error = err.status ? `HTTP ${err.status}` : local ? 'Hors ligne' : String(err.message || err).slice(0, 120);
         return [];
       }
     })
   );
+  // A local server that is not turned on in OpenLab is still looked for: it is said, never used by itself.
+  const taken = new Set(enabled.map((p) => base(p)));
+  await Promise.all(
+    providers
+      .filter((p) => !p.enabled && isLocalProvider(p) && isPrivateHostUrl(p.base_url))
+      .map(async (p) => {
+        const raw = taken.has(base(p)) ? null : await (p.type === 'ollama' ? listOllama(p) : listOpenAICompat(p)).catch(() => null);
+        statuses.push({ id: p.id, name: p.name, kind: 'local', status: 'disabled', error: '', count: raw?.length || 0, hasKey: false, detected: Boolean(raw) });
+      })
+  );
+  if (seen && JSON.stringify(now) !== JSON.stringify(last)) seen.set(now);
   return { models: lists.flat(), providers: statuses };
 }
 

@@ -7,13 +7,22 @@ import type { AIModel, ProviderStatus, UsageDisplay, UsageStats } from '../types
 export interface AppStoreState {
   models: AIModel[];
   providerStatus: ProviderStatus[];
+  /** What "the default model" is, by place of work. '' when there is none. */
+  modelDefaults: { any: string; local: string; cloud: string };
+  modelsLoading: boolean;
   usage: UsageStats | null;
   usageDisplay: UsageDisplay;
 }
 
 export const DEFAULT_USAGE_DISPLAY: UsageDisplay = { currency: 'USD', eurPerUsd: 0.92, showWidget: true, widgetCollapsed: false };
 
-let state: AppStoreState = { models: [], providerStatus: [], usage: null, usageDisplay: DEFAULT_USAGE_DISPLAY };
+/** The costs are shown in the currency the user picked, else in the one of the language. Same rule as server/ai/money.mjs. */
+export function usageDisplayOf(stored: Partial<UsageDisplay> | null | undefined, lang: string): UsageDisplay {
+  const d = { ...DEFAULT_USAGE_DISPLAY, ...stored };
+  return { ...d, currency: d.currencyChosen || stored?.currency === 'EUR' ? d.currency : lang === 'en' ? 'USD' : 'EUR' };
+}
+
+let state: AppStoreState = { models: [], providerStatus: [], modelDefaults: { any: '', local: '', cloud: '' }, modelsLoading: false, usage: null, usageDisplay: DEFAULT_USAGE_DISPLAY };
 const listeners = new Set<() => void>();
 
 export const appStore = {

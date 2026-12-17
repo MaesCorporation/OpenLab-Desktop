@@ -1,31 +1,47 @@
 import { Slot } from '../extensions/registry';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  Bot,
+  Brain,
+  ChevronDown,
+  Clock,
+  Code2,
+  FileText,
+  FolderKanban,
+  Inbox,
+  Layers,
+  MessageSquare,
+  Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Pause,
+  Pin,
+  PinOff,
+  Play,
+  Plug,
   Plus,
   Search,
-  FolderKanban,
-  Layers,
-  Clock,
-  Inbox,
-  Target,
-  Palette,
-  Plug,
-  MessageSquare,
-  FileText,
-  Code2,
   Trash2,
-  ChevronDown,
-  PanelLeftClose,
 } from 'lucide-react';
-import { useT } from '../i18n';
+import { tx, useT } from '../i18n';
+import { formatCombo, resolveShortcuts, useShortcutOverrides } from '../shortcuts';
 import { ProfileMenu } from './ProfileMenu';
 import type { Conversation, NavView, AppSettings, AppMode } from '../types';
 import { OpenLabLogo } from './OpenLabLogo';
+import { AgentAvatar } from './agents/shared';
+import { btn, CountBadge } from './ui';
+
+const MIN = 220;
+const MAX = 400;
+const SIZE_KEY = 'openlab_sidebar_width';
+const RECENT = 14;
 
 interface SidebarProps {
+  /** false: only the icons (nothing at all on a narrow screen). */
   open: boolean;
   activeView: NavView;
   onSelectView: (view: NavView) => void;
+  onNewAgent: () => void;
   conversations: Conversation[];
   /** Requests and messages waiting for the user. */
   activityCount?: number;
@@ -33,20 +49,22 @@ interface SidebarProps {
   onSelectConversation: (id: string) => void;
   onNewChat: () => void;
   onDeleteConversation: (id: string) => void;
+  onPinConversation: (id: string, pinned: boolean) => void;
   onOpenSearch: () => void;
   onOpenSettings: (tab?: string) => void;
   profile: AppSettings['profile'];
-  /** Slot `sidebar.footer`: rendered just above the profile block (usage widget). */
-  footerSlot?: React.ReactNode;
-  onToggleSidebar?: () => void;
+  onToggleSidebar: () => void;
   onChangeLanguage?: (lang: 'fr' | 'en') => void;
   onLock?: () => void;
   mode: AppMode;
   onChangeMode: (m: AppMode) => void;
+  /** State of the local engine, said in one line at the bottom. */
+  engine: { connected: boolean; paused: boolean; running: number; model: string; isLocal: boolean; localOnly: boolean };
+  onTogglePause?: () => void;
 }
 
 /** Up to two initials from a display name ("Ada Lovelace" → "AL"); empty → "?". */
-function initialsOf(name: string): string {
+export function initialsOf(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '?';
   return parts
@@ -55,76 +73,161 @@ function initialsOf(name: string): string {
     .join('');
 }
 
+const clampWidth = (n: number) => Math.min(MAX, Math.max(MIN, Math.round(n) || 260));
+
+const row = 'rounded-[var(--radius-control)] text-[13px] transition-colors';
+const idle = 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]';
+const selected = 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium';
+
 export const Sidebar: React.FC<SidebarProps> = ({
   open,
   activeView,
   onSelectView,
+  onNewAgent,
   conversations,
   activityCount = 0,
   activeConversationId,
   onSelectConversation,
   onNewChat,
   onDeleteConversation,
+  onPinConversation,
   onOpenSearch,
   onOpenSettings,
   profile,
-  footerSlot,
   onToggleSidebar,
   onChangeLanguage,
   onLock,
   mode,
   onChangeMode,
+  engine,
+  onTogglePause,
 }) => {
   const [showAll, setShowAll] = useState(false);
+  const [width, setWidth] = useState(() => clampWidth(Number(localStorage.getItem(SIZE_KEY)) || 260));
+  const widthRef = useRef(width);
+  widthRef.current = width;
   const t = useT();
+  const keys = resolveShortcuts(useShortcutOverrides());
 
-  if (!open) return null;
+  useEffect(() => {
+    const id = setTimeout(() => localStorage.setItem(SIZE_KEY, String(width)), 200);
+    return () => clearTimeout(id);
+  }, [width]);
 
-  const navItems: Array<{ id: NavView; label: string; icon: React.ReactNode }> = [
+  const drag = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const from = e.clientX;
+    const start = widthRef.current;
+    const move = (ev: PointerEvent) => setWidth(clampWidth(start + ev.clientX - from));
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      document.body.style.cursor = '';
+    };
+    document.body.style.cursor = 'col-resize';
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+
+  const navItems: Array<{ id: NavView; label: string; icon: React.ReactNode; hint?: string }> = [
+    { id: 'agents', label: t('sidebar.agents'), icon: <Bot className="w-4 h-4" />, hint: keys.agents },
+    { id: 'activity', label: t('sidebar.activity'), icon: <Inbox className="w-4 h-4" />, hint: keys.activity },
     { id: 'projects', label: t('sidebar.projects'), icon: <FolderKanban className="w-4 h-4" /> },
-    { id: 'artifacts', label: t('sidebar.artifacts'), icon: <Layers className="w-4 h-4" /> },
-    { id: 'activity', label: t('sidebar.activity'), icon: <Inbox className="w-4 h-4" /> },
-    { id: 'goals', label: t('sidebar.goals'), icon: <Target className="w-4 h-4" /> },
     { id: 'tasks', label: t('sidebar.tasks'), icon: <Clock className="w-4 h-4" /> },
+    { id: 'artifacts', label: t('sidebar.artifacts'), icon: <Layers className="w-4 h-4" /> },
+    { id: 'goals', label: t('sidebar.goals'), icon: <Brain className="w-4 h-4" />, hint: keys.memory },
     { id: 'design', label: t('sidebar.design'), icon: <Palette className="w-4 h-4" /> },
     { id: 'plugins', label: t('sidebar.plugins'), icon: <Plug className="w-4 h-4" /> },
   ];
+  const tip = (label: string, combo?: string) => (combo ? `${label} (${formatCombo(combo)})` : label);
 
-  const displayedConvs = showAll ? conversations : conversations.slice(0, 14);
+  const profileMenu = (
+    <ProfileMenu
+      compact={!open}
+      name={profile?.fullName || profile?.nickname || t('sidebar.you')}
+      initials={profile?.avatarInitials || initialsOf(profile?.fullName || profile?.nickname || '')}
+      avatarColor={profile?.avatarColor || ''}
+      onOpenSettings={onOpenSettings}
+      onChangeLanguage={onChangeLanguage}
+      onLock={onLock}
+    />
+  );
+  const state = !engine.connected
+    ? { text: tx('Moteur injoignable', 'Engine unreachable'), dot: 'bg-[var(--danger)]' }
+    : engine.paused
+      ? { text: tx('Agents en pause', 'Agents paused'), dot: 'bg-[var(--warning)]' }
+      : engine.running > 0
+        ? { text: tx(`${engine.running} en cours`, `${engine.running} running`), dot: 'bg-[var(--success)]' }
+        : { text: engine.localOnly ? tx('Local uniquement', 'Local only') : engine.isLocal ? 'Local' : tx('En ligne', 'Online'), dot: 'bg-[var(--success)]' };
+  const pauseLabel = engine.paused ? tx('Relancer les agents', 'Start the agents again') : tx('Mettre tous les agents en pause', 'Pause all agents');
 
-  const getConvIcon = (c: Conversation) => {
-    if (c.icon_type === 'task') return <Clock className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />;
-    if (c.icon_type === 'project' || c.project_id) return <FileText className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />;
-    if (c.mode === 'code') return <Code2 className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />;
-    return <MessageSquare className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />;
+  // --- Icons only ---
+  if (!open)
+    return (
+      <aside
+        data-ol-slot="sidebar"
+        data-testid="sidebar-rail"
+        className="hidden sm:flex w-14 shrink-0 h-full bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] flex-col items-center gap-0.5 py-2 select-none"
+      >
+        <button onClick={onToggleSidebar} title={tip(t('sidebar.expand'), keys.sidebar)} aria-label={t('sidebar.expand')} className={`${btn.icon} !w-9 !h-9`}>
+          <PanelLeftOpen className="w-4 h-4" aria-hidden="true" />
+        </button>
+        <button onClick={onNewChat} title={tip(t('sidebar.new'), keys.newChat)} aria-label={t('sidebar.new')} className={`${btn.icon} !w-9 !h-9`}>
+          <Plus className="w-4 h-4" aria-hidden="true" />
+        </button>
+        <button onClick={onOpenSearch} title={tip(t('sidebar.search'), keys.search)} aria-label={t('sidebar.search')} className={`${btn.icon} !w-9 !h-9 mb-1.5`}>
+          <Search className="w-4 h-4" aria-hidden="true" />
+        </button>
+        <nav data-ol-slot="sidebar.nav" aria-label={tx('Navigation principale', 'Main navigation')} className="flex flex-col gap-0.5">
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              onClick={() => onSelectView(item.id)}
+              title={tip(item.label, item.hint)}
+              aria-label={item.id === 'activity' && activityCount > 0 ? `${item.label} (${activityCount})` : item.label}
+              aria-current={activeView === item.id ? 'page' : undefined}
+              className={`relative w-9 h-9 flex items-center justify-center ${row} ${activeView === item.id ? selected : idle}`}
+            >
+              {item.icon}
+              {item.id === 'activity' && activityCount > 0 && <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[var(--accent)]" aria-hidden="true" />}
+            </button>
+          ))}
+        </nav>
+        <div className="mt-auto flex flex-col items-center gap-1">
+          {onTogglePause && (
+            <button onClick={onTogglePause} title={`${state.text} · ${tip(pauseLabel, keys.pause)}`} aria-label={pauseLabel} className={`${btn.icon} !w-9 !h-9 relative`}>
+              {engine.paused ? <Play className="w-4 h-4" aria-hidden="true" /> : <Pause className="w-4 h-4" aria-hidden="true" />}
+              <span className={`absolute bottom-1.5 right-1.5 w-1.5 h-1.5 rounded-full ${state.dot}`} aria-hidden="true" />
+            </button>
+          )}
+          {profileMenu}
+        </div>
+      </aside>
+    );
+
+  const displayed = showAll ? conversations : conversations.filter((c, i) => c.pinned || i < RECENT);
+
+  const convIcon = (c: Conversation) => {
+    if (c.agent_id && c.agent_name) return <AgentAvatar agent={{ name: c.agent_name, avatar: c.agent_avatar, status: c.agent_status }} size={20} />;
+    const cls = 'w-3.5 h-3.5 mx-[3px] shrink-0';
+    if (c.icon_type === 'task') return <Clock className={cls} aria-hidden="true" />;
+    if (c.icon_type === 'project' || c.project_id) return <FileText className={cls} aria-hidden="true" />;
+    if (c.mode === 'code') return <Code2 className={cls} aria-hidden="true" />;
+    return <MessageSquare className={cls} aria-hidden="true" />;
   };
 
   return (
-    <aside data-ol-slot="sidebar" className="w-[260px] shrink-0 h-full bg-[var(--bg-sidebar)] border-r border-[var(--bg-surface)] flex flex-col select-none">
-      {/* Brand header */}
-      <div data-ol-slot="sidebar.header" className="h-11 px-3.5 flex items-center gap-2.5">
-        <OpenLabLogo size={22} />
-        <span className="font-editorial text-[17px] font-medium tracking-tight text-[var(--text-primary)]">
-          OpenLab
-        </span>
-        <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded-md bg-[var(--bg-elevated)] text-[var(--text-secondary)] border border-[var(--border-subtle)]">
-          {t('sidebar.local')}
-        </span>
-        {onToggleSidebar && (
-          <button
-            onClick={onToggleSidebar}
-            title={t('sidebar.collapse')}
-            aria-label={t('sidebar.collapse')}
-            className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-          >
-            <PanelLeftClose className="w-4 h-4" aria-hidden="true" />
-          </button>
-        )}
+    <aside data-ol-slot="sidebar" style={{ width }} className="relative shrink-0 max-w-[85vw] h-full bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] flex flex-col select-none">
+      <div data-ol-slot="sidebar.header" className="h-11 shrink-0 px-3.5 flex items-center gap-2.5">
+        <OpenLabLogo size={20} />
+        <span className="font-editorial text-[17px] font-medium tracking-tight text-[var(--text-primary)]">OpenLab</span>
+        <button onClick={onToggleSidebar} title={tip(t('sidebar.collapse'), keys.sidebar)} aria-label={t('sidebar.collapse')} className={`${btn.icon} ml-auto`}>
+          <PanelLeftClose className="w-4 h-4" aria-hidden="true" />
+        </button>
       </div>
 
-      {/* Chat / Code, at the top of the sidebar */}
-      <div className="px-2.5 mt-1">
-        <div role="group" aria-label={t('top.mode')} className="flex p-0.5 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)]" data-testid="mode-switcher">
+      <div className="shrink-0 px-2.5">
+        <div role="group" aria-label={t('top.mode')} className="flex p-0.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)]" data-testid="mode-switcher">
           {(
             [
               ['chat', <MessageSquare key="i" className="w-3.5 h-3.5" aria-hidden="true" />, t('top.modeChat'), 'Chat'],
@@ -137,10 +240,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               title={label}
               aria-pressed={mode === m}
               data-testid={`mode-${m}`}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-[13px] font-medium transition-colors ${
-                mode === m
-                  ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-sm'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              className={`flex-1 flex items-center justify-center gap-1.5 py-1 rounded-md text-xs transition-colors ${
+                mode === m ? 'bg-[var(--bg-surface-hover)] text-[var(--text-primary)] font-medium' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               {icon}
@@ -148,130 +249,143 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           ))}
         </div>
-      </div>
-
-      {/* Quick Actions */}
-      <div className="px-2.5 space-y-0.5 mt-2">
         <button
           onClick={onNewChat}
-          className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-[var(--text-primary)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-surface-hover)] border border-[var(--bg-surface-hover)] transition-colors"
+          title={tip(t('sidebar.new'), keys.newChat)}
+          className={`mt-2 w-full flex items-center gap-2.5 px-2.5 py-1.5 ${row} text-[var(--text-primary)] font-medium hover:bg-[var(--bg-elevated)]`}
         >
-          <span className="w-5 h-5 rounded-md bg-[var(--accent)]/15 text-[var(--accent)] flex items-center justify-center">
-            <Plus className="w-3.5 h-3.5" />
-          </span>
+          <Plus className="w-4 h-4" aria-hidden="true" />
           <span>{t('sidebar.new')}</span>
         </button>
-
-        <button
-          onClick={onOpenSearch}
-          className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[13px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors"
-        >
-          <span className="flex items-center gap-2.5">
-            <Search className="w-4 h-4" />
-            <span>{t('sidebar.search')}</span>
-          </span>
-          <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--bg-surface-hover)] text-[var(--text-muted)]">
-            Ctrl+K
-          </kbd>
+        <button onClick={onOpenSearch} className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 ${row} ${idle}`}>
+          <Search className="w-4 h-4" aria-hidden="true" />
+          <span>{t('sidebar.search')}</span>
+          <kbd className="ml-auto text-[11px] text-[var(--text-muted)]">{formatCombo(keys.search)}</kbd>
         </button>
       </div>
 
-      {/* Navigation Sections */}
-      <nav data-ol-slot="sidebar.nav" className="px-2.5 mt-2 space-y-0.5">
+      <nav data-ol-slot="sidebar.nav" aria-label={tx('Navigation principale', 'Main navigation')} className="shrink-0 px-2.5 mt-3 space-y-px">
         {navItems.map((item) => {
           const isActive = activeView === item.id;
           return (
-            <button
-              key={item.id}
-              onClick={() => onSelectView(item.id)}
-              className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] transition-colors ${
-                isActive
-                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
-              }`}
-            >
-              <span className={isActive ? 'text-[var(--accent)]' : ''}>{item.icon}</span>
-              <span>{item.label}</span>
-              {item.id === 'activity' && activityCount > 0 && (
-                <span data-testid="activity-count" className="ml-auto min-w-5 px-1.5 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] text-[11px] text-center font-medium">
-                  {activityCount > 99 ? '99+' : activityCount}
-                </span>
+            <div key={item.id} className={`flex items-center ${row} ${isActive ? selected : idle}`}>
+              <button
+                onClick={() => onSelectView(item.id)}
+                aria-current={isActive ? 'page' : undefined}
+                title={item.hint ? tip(item.label, item.hint) : undefined}
+                className="flex-1 min-w-0 flex items-center gap-2.5 px-2.5 py-1.5 rounded-[var(--radius-control)] text-left"
+              >
+                <span aria-hidden="true">{item.icon}</span>
+                <span className="truncate">{item.label}</span>
+                {item.id === 'activity' && activityCount > 0 && (
+                  <span className="ml-auto">
+                    <CountBadge n={activityCount} testId="activity-count" label={tx(`${activityCount} à traiter`, `${activityCount} to do`)} />
+                  </span>
+                )}
+              </button>
+              {item.id === 'agents' && (
+                <button onClick={onNewAgent} title={t('sidebar.newAgent')} aria-label={t('sidebar.newAgent')} data-testid="new-agent" className={`${btn.icon} mr-0.5`}>
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
               )}
-            </button>
+            </div>
           );
         })}
       </nav>
 
-      {/* Recents */}
       <Slot id="sidebar.sections" className="mt-3 px-2.5" />
-      <div data-ol-slot="sidebar.recents" className="mt-4 px-3.5 flex items-center justify-between">
-        <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
-          {t('sidebar.recents')}
-        </span>
-        <span className="text-[11px] text-[var(--text-muted)]">{conversations.length}</span>
-      </div>
+      <h2 data-ol-slot="sidebar.recents" className="shrink-0 mt-4 px-5 text-[11px] font-medium text-[var(--text-muted)]">
+        {t('sidebar.recents')}
+      </h2>
 
-      <div className="flex-1 overflow-y-auto px-2.5 mt-1.5 space-y-0.5">
-        {displayedConvs.length === 0 ? (
-          <div className="px-2.5 py-4 text-xs text-[var(--text-muted)] italic">
-            {t('sidebar.noRecents')}
-          </div>
+      <div className="flex-1 min-h-0 overflow-y-auto px-2.5 mt-1 pb-2" data-testid="recents">
+        {displayed.length === 0 ? (
+          <p className="px-2.5 py-2 text-xs text-[var(--text-muted)]">{t('sidebar.noRecents')}</p>
         ) : (
-          displayedConvs.map((c) => {
-            const isSelected = activeView === 'chat' && activeConversationId === c.id;
-            return (
-              <div
-                key={c.id}
-                onClick={() => onSelectConversation(c.id)}
-                className={`group flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[13px] cursor-pointer transition-colors ${
-                  isSelected
-                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)]'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
-                }`}
-              >
-                {getConvIcon(c)}
-                <span className="truncate flex-1">{c.title || 'Discussion'}</span>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDeleteConversation(c.id);
-                  }}
-                  title={t('sidebar.delete')}
-                  aria-label={t('sidebar.delete')}
-                  className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--danger)] transition-opacity"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
-              </div>
-            );
-          })
+          <ul className="space-y-px">
+            {displayed.map((c) => {
+              const isSelected = activeView === 'chat' && activeConversationId === c.id;
+              const title = c.title || 'Discussion';
+              const pin = t(c.pinned ? 'sidebar.unpin' : 'sidebar.pin');
+              return (
+                <li key={c.id} className={`group relative flex items-center ${row} ${isSelected ? selected : idle}`}>
+                  <button
+                    onClick={() => onSelectConversation(c.id)}
+                    aria-current={isSelected ? 'page' : undefined}
+                    title={title}
+                    className="flex-1 min-w-0 flex items-center gap-2 px-2.5 py-1.5 rounded-[var(--radius-control)] text-left"
+                  >
+                    {convIcon(c)}
+                    <span className={`truncate ${c.unread ? 'text-[var(--text-primary)] font-medium' : ''}`}>{title}</span>
+                    {Boolean(c.unread) && (
+                      <span className="ml-auto group-hover:invisible">
+                        <CountBadge n={c.unread!} label={tx(`${c.unread} message(s) non lu(s)`, `${c.unread} unread message(s)`)} testId="conversation-unread" />
+                      </span>
+                    )}
+                    {!c.unread && c.pinned && <Pin className="w-3 h-3 ml-auto shrink-0 text-[var(--text-muted)] group-hover:invisible" aria-label={tx('Épinglée', 'Pinned')} />}
+                  </button>
+                  <span className="absolute right-0.5 flex rounded-[var(--radius-control)] bg-[var(--bg-surface)] opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+                    <button onClick={() => onPinConversation(c.id, !c.pinned)} title={pin} aria-label={`${pin} : ${title}`} className={btn.icon}>
+                      {c.pinned ? <PinOff className="w-3.5 h-3.5" aria-hidden="true" /> : <Pin className="w-3.5 h-3.5" aria-hidden="true" />}
+                    </button>
+                    <button
+                      onClick={() => onDeleteConversation(c.id)}
+                      title={t('sidebar.delete')}
+                      aria-label={`${t('sidebar.delete')} : ${title}`}
+                      className={`${btn.icon} hover:!text-[var(--danger)]`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
         )}
-
-        {conversations.length > 14 && (
-          <button
-            onClick={() => setShowAll(!showAll)}
-            className="w-full flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
-          >
-            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showAll ? 'rotate-180' : ''}`} />
-            <span>{showAll ? t('sidebar.showLess') : t('sidebar.showAll')}</span>
+        {conversations.length > RECENT && (
+          <button onClick={() => setShowAll(!showAll)} aria-expanded={showAll} className={`w-full flex items-center gap-1.5 px-2.5 py-1.5 ${row} !text-xs ${idle}`}>
+            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showAll ? 'rotate-180' : ''}`} aria-hidden="true" />
+            <span>{showAll ? t('sidebar.showLess') : `${t('sidebar.showAll')} (${conversations.length})`}</span>
           </button>
         )}
       </div>
 
-      {footerSlot}
-      <Slot id="sidebar.footer" />
-
-      {/* Profile: opens the menu (settings, usage, shortcuts, language, help, about) */}
-      <div className="p-2.5 border-t border-[var(--border-subtle)]">
-        <ProfileMenu
-          name={profile?.fullName || profile?.nickname || t('sidebar.you')}
-          initials={profile?.avatarInitials || initialsOf(profile?.fullName || profile?.nickname || '')}
-          avatarColor={profile?.avatarColor || ''}
-          onOpenSettings={onOpenSettings}
-          onChangeLanguage={onChangeLanguage}
-          onLock={onLock}
-        />
+      <div className="shrink-0 border-t border-[var(--border-subtle)] pt-1.5">
+        <Slot id="sidebar.footer" />
+        <div className="flex items-center gap-2 pl-5 pr-3 text-[11px] text-[var(--text-secondary)]" data-testid="engine-state">
+          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${state.dot}`} aria-hidden="true" />
+          <span className="truncate" title={engine.model}>
+            {state.text}
+            {engine.model && <span className="text-[var(--text-muted)]"> · {engine.model}</span>}
+          </span>
+          {onTogglePause && (
+            <button onClick={onTogglePause} title={tip(pauseLabel, keys.pause)} aria-label={pauseLabel} data-testid="pause-all" className={`${btn.icon} ml-auto`}>
+              {engine.paused ? <Play className="w-3.5 h-3.5" aria-hidden="true" /> : <Pause className="w-3.5 h-3.5" aria-hidden="true" />}
+            </button>
+          )}
+        </div>
+        <div className="px-2.5 pb-2 pt-0.5">{profileMenu}</div>
       </div>
+
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={t('sidebar.resize')}
+        aria-valuemin={MIN}
+        aria-valuemax={MAX}
+        aria-valuenow={width}
+        tabIndex={0}
+        data-testid="sidebar-resize"
+        onPointerDown={drag}
+        onDoubleClick={() => setWidth(260)}
+        onKeyDown={(e) => {
+          const step = { ArrowLeft: -16, ArrowRight: 16 }[e.key];
+          if (!step) return;
+          e.preventDefault();
+          setWidth((w) => clampWidth(w + step));
+        }}
+        className="absolute inset-y-0 -right-1 w-2 cursor-col-resize hover:bg-[var(--border-strong)]/40 focus-visible:bg-[var(--focus)]"
+      />
     </aside>
   );
 };

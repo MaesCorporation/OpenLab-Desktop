@@ -67,7 +67,7 @@ export const DesktopSettingsPanel: React.FC = () => {
   );
 
   return (
-    <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-4 text-xs">
+    <div className="p-4 rounded-[var(--radius-panel)] border border-[var(--border-subtle)] space-y-4 text-xs">
       <div className="text-sm font-medium text-[var(--text-primary)]">OpenLab {version && `v${version}`}</div>
       {row(
         'minimizeToTray',

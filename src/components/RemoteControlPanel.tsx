@@ -6,11 +6,16 @@ import type { DeviceInfo, RemoteInfo } from '../types';
 import { api } from '../services/api';
 
 import { tx } from '../i18n';
+import { Sure } from './dialog';
+import { field } from './ui';
 interface RemoteControlPanelProps {
   remoteInfo: RemoteInfo;
   onRemoteInfo: (info: RemoteInfo) => void;
   devices: DeviceInfo[];
   onDevices: (d: DeviceInfo[]) => void;
+  /** What a linked device may allow in the place of the user. */
+  role?: 'all' | 'read' | 'none';
+  onRole: (role: 'all' | 'read' | 'none') => void;
 }
 
 function formatDate(iso: string) {
@@ -21,7 +26,7 @@ function formatDate(iso: string) {
   }
 }
 
-export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteInfo, onRemoteInfo, devices, onDevices }) => {
+export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteInfo, onRemoteInfo, devices, onDevices, role = 'all', onRole }) => {
   const [pairing, setPairing] = useState<{ code: string; expiresAt: string; urls: string[] } | null>(null);
   const [qr, setQr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -88,7 +93,7 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
   return (
     <div className="space-y-4">
       {remoteInfo.keyStorage !== 'os' && (
-        <div role="note" className="flex gap-2 p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-[var(--warning)]">
+        <div role="note" className="flex gap-2 p-3 rounded-[var(--radius-control)] border border-[var(--warning)] text-xs text-[var(--warning)]">
           <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>
             {remoteInfo.keyStorage === 'weak'
@@ -104,7 +109,7 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
         </div>
       )}
 
-      <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
+      <div className="p-4 rounded-[var(--radius-panel)] border border-[var(--border-subtle)] space-y-3">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h3 className="text-sm font-medium text-[var(--text-primary)]">{tx('Contrôle à distance', 'Remote control')}</h3>
@@ -139,7 +144,7 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
 
         {remoteInfo.enabled && (
           <>
-            <div className="p-3 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] space-y-2" data-testid="remote-tailscale">
+            <div className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-main)] border border-[var(--border-subtle)] space-y-2" data-testid="remote-tailscale">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5">
@@ -205,7 +210,7 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
               )}
             </div>
 
-            <div className="p-3 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)] space-y-2" data-testid="remote-lan">
+            <div className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-main)] border border-[var(--border-subtle)] space-y-2" data-testid="remote-lan">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5">
@@ -232,7 +237,7 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
                 </label>
               </div>
               {(confirmLan || lanOn) && (
-                <div role="alert" className="flex gap-2 p-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-[11px] text-[var(--warning)]">
+                <div role="alert" className="flex gap-2 p-2.5 rounded-lg border border-[var(--warning)] text-[11px] text-[var(--warning)]">
                   <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <div className="space-y-2">
                     <p>
@@ -261,7 +266,7 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
               )}
             </div>
 
-            <div role="status" className="flex gap-2 p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-[var(--warning)]">
+            <div role="status" className="flex gap-2 p-3 rounded-[var(--radius-control)] border border-[var(--warning)] text-xs text-[var(--warning)]">
               <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>
                 {tx(
@@ -311,13 +316,13 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
             </div>
             {remoteInfo.tunnelUrl && (
               <p className="text-xs text-[var(--text-secondary)]">
-                Tunnel actif : <span className="font-mono-code">{remoteInfo.tunnelUrl}</span>
+                {tx('Tunnel actif :', 'Tunnel on:')} <span className="font-mono-code">{remoteInfo.tunnelUrl}</span>
               </p>
             )}
             {tunnelNote && <p className="text-xs text-[var(--text-muted)]">{tunnelNote}</p>}
 
             {pairing && (
-              <div className="flex flex-col sm:flex-row gap-4 p-3 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)]">
+              <div className="flex flex-col sm:flex-row gap-4 p-3 rounded-[var(--radius-control)] bg-[var(--bg-main)] border border-[var(--border-subtle)]">
                 {qr ? (
                   <img src={qr} alt={tx('QR code d’appairage', 'Pairing QR code')} className="w-40 h-40 rounded-lg bg-white p-1" />
                 ) : (
@@ -351,26 +356,37 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
         )}
       </div>
 
-      <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
-        <div className="flex items-center justify-between">
+      <div className="p-4 rounded-[var(--radius-panel)] border border-[var(--border-subtle)] space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-medium text-[var(--text-primary)]">
             {tx('Connexions actives', 'Active connections')} ({devices.length})
           </h3>
           {devices.length > 0 && (
-            <button
-              onClick={() => run(async () => onDevices((await api.revokeAllDevices()).devices))}
-              className="flex items-center gap-1 text-xs text-[var(--danger)] hover:text-[var(--danger)]"
-            >
-              <LogOut className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Se déconnecter de tous les appareils', 'Sign out all devices')}
-            </button>
+            <Sure
+              label={tx('Tout déconnecter', 'Sign out all')}
+              icon={<LogOut className="w-3.5 h-3.5" aria-hidden="true" />}
+              consequence={tx('Tous les appareils perdent l’accès tout de suite. Il faudra les appairer à nouveau.', 'All devices lose access right away. They will have to be paired again.')}
+              onConfirm={() => run(async () => onDevices((await api.revokeAllDevices()).devices))}
+            />
           )}
         </div>
+        <label className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-[var(--text-primary)]">
+          <span>
+            {tx('Ce qu’un appareil relié peut autoriser', 'What a linked device may allow')}
+            <span className="block text-xs text-[var(--text-secondary)]">{tx('Toujours une seule fois : une autorisation durable se donne ici, sur l’ordinateur.', 'Always once: a lasting permission is given here, on the computer.')}</span>
+          </span>
+          <select value={role} onChange={(e) => onRole(e.target.value as 'all' | 'read' | 'none')} className={`${field} !w-auto`} data-testid="device-role">
+            <option value="all">{tx('Toutes les actions', 'Any action')}</option>
+            <option value="read">{tx('Les lectures seulement', 'Reading only')}</option>
+            <option value="none">{tx('Rien', 'Nothing')}</option>
+          </select>
+        </label>
         {devices.length === 0 ? (
           <p className="text-xs text-[var(--text-muted)]">{tx('Aucun appareil appairé.', 'No paired devices.')}</p>
         ) : (
           <ul className="space-y-2">
             {devices.map((d) => (
-              <li key={d.id} className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)]">
+              <li key={d.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 rounded-[var(--radius-control)] bg-[var(--bg-main)] border border-[var(--border-subtle)]">
                 <div className="flex items-center gap-2.5 min-w-0">
                   {d.device_type === 'mobile' ? (
                     <Smartphone className="w-4 h-4 text-[var(--accent)] shrink-0" aria-hidden="true" />
@@ -379,19 +395,19 @@ export const RemoteControlPanel: React.FC<RemoteControlPanelProps> = ({ remoteIn
                   )}
                   <div className="min-w-0">
                     <div className="text-xs font-medium text-[var(--text-primary)] truncate">{d.name}</div>
-                    <div className="text-[10px] text-[var(--text-muted)]">
+                    <div className="text-[11px] text-[var(--text-muted)]">
                       {d.ip_address || tx('IP inconnue', 'Unknown IP')} · {tx('appairé le', 'paired')} {formatDate(d.created_at)} · {tx('vu le', 'last seen')}{' '}
                       {formatDate(d.last_seen_at)}
                     </div>
                   </div>
                 </div>
-                <button
-                  onClick={() => run(async () => onDevices((await api.revokeDevice(d.id)).devices))}
-                  className="flex items-center gap-1 text-xs text-[var(--danger)] hover:text-[var(--danger)] shrink-0"
-                  aria-label={`${tx('Révoquer', 'Revoke')} ${d.name}`}
-                >
-                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Révoquer', 'Revoke')}
-                </button>
+                <Sure
+                  label={tx('Révoquer', 'Revoke')}
+                  ariaLabel={`${tx('Révoquer', 'Revoke')} ${d.name}`}
+                  icon={<Trash2 className="w-3.5 h-3.5" aria-hidden="true" />}
+                  consequence={tx(`« ${d.name} » perd l’accès tout de suite. Pour revenir, il faudra l’appairer à nouveau.`, `“${d.name}” loses access right away. To come back, it will have to be paired again.`)}
+                  onConfirm={() => run(async () => onDevices((await api.revokeDevice(d.id)).devices))}
+                />
               </li>
             ))}
           </ul>

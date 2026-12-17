@@ -46,7 +46,7 @@ export const BackupsPanel: React.FC = () => {
   }, []);
 
   return (
-    <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
+    <div className="p-4 rounded-[var(--radius-panel)] border border-[var(--border-subtle)] space-y-3">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="text-sm font-medium text-[var(--text-primary)]">{tx('Sauvegardes de vos données', 'Backups of your data')}</h3>
@@ -83,13 +83,13 @@ export const BackupsPanel: React.FC = () => {
           {backups.map((b) => (
             <li
               key={b.name}
-              className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)]"
+              className="flex items-center justify-between gap-3 px-3 py-2 rounded-[var(--radius-control)] bg-[var(--bg-main)] border border-[var(--border-subtle)]"
             >
               <div className="min-w-0">
                 <div className="text-xs text-[var(--text-primary)]">
                   {new Date(b.createdAt).toLocaleString(tx('fr-FR', 'en-US'))} · {label(b.reason)}
                 </div>
-                <div className="text-[10px] text-[var(--text-muted)]">{(b.size / 1024 / 1024).toFixed(2)} Mo</div>
+                <div className="text-[11px] text-[var(--text-muted)]">{(b.size / 1024 / 1024).toFixed(2)} Mo</div>
               </div>
               <button
                 onClick={() =>

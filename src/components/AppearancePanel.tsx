@@ -25,7 +25,7 @@ const SWATCH: Record<AccentName, string> = {
 };
 
 const chip = (active: boolean) =>
-  `flex items-center gap-2 px-3 py-2 rounded-xl border text-sm transition-colors focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${
+  `flex items-center gap-2 px-3 py-2 rounded-[var(--radius-control)] border text-sm transition-colors focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${
     active
       ? 'border-[var(--accent)] bg-[var(--bg-surface-hover)] text-[var(--text-primary)]'
       : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]'
@@ -73,6 +73,7 @@ export const AppearancePanel: React.FC<Props> = ({ settings, onUpdateSetting }) 
               ['small', 'appearance.small'],
               ['medium', 'appearance.medium'],
               ['large', 'appearance.large'],
+              ['xlarge', 'appearance.xlarge'],
             ] as const
           ).map(([id, label]) => (
             <button key={id} role="radio" aria-checked={cur.fontSize === id} className={chip(cur.fontSize === id)} onClick={() => set({ fontSize: id })}>
@@ -82,7 +83,7 @@ export const AppearancePanel: React.FC<Props> = ({ settings, onUpdateSetting }) 
         </div>
       </section>
 
-      <label className="flex items-center justify-between p-3.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] cursor-pointer">
+      <label className="flex items-center justify-between p-3.5 rounded-[var(--radius-control)] border border-[var(--border-subtle)] cursor-pointer">
         <span className="text-sm text-[var(--text-primary)]">{t('appearance.compact')}</span>
         <input type="checkbox" checked={cur.compact} onChange={(e) => set({ compactMode: e.target.checked })} className="accent-[var(--accent)] w-4 h-4" />
       </label>

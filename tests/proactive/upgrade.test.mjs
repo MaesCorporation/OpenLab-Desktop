@@ -11,8 +11,8 @@ it('upgrades a version 7 database, after a backup', () => {
   const old = new LocalDB(dir, { migrations: MIGRATIONS.filter((m) => m.version <= 7) });
   expect(old.getSchemaVersion()).toBe(7);
   const project = old.saveProject({ name: 'P', system_prompt: 'rule' });
-  const conv = old.createConversation({ title: 'Avant' });
-  old.addMessage({ conversation_id: conv.id, role: 'user', content: 'bonjour' });
+  const conv = { id: 'c' }; // written as that version did
+  old.db.exec("INSERT INTO conversations (id, title, created_at, updated_at) VALUES ('c', 'Avant', '2026-01-01', '2026-01-01'); INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('m', 'c', 'user', 'bonjour', '2026-01-01')");
   old.setSetting('toolPermissions', { mcp__x__y: 'always', connector_shell_exec: 'deny' });
   old.setSetting('privacy', { localOnlyMode: false, storeHistoryLocally: true, anonymizeLogs: true });
   old.db.exec(`INSERT INTO scheduled_tasks (id, name, prompt, cron_expr, project_id, model, created_at) VALUES ('t', 'Veille', 'p', '0 9 * * *', '${project.id}', 'ollama:x', '2026-01-01');

@@ -308,7 +308,8 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
       evaluate("document.readyState === 'complete' && !!document.querySelector('textarea') && document.documentElement.dataset.theme === 'light'")
     );
     expect(await evaluate('document.documentElement.dataset.accent')).toBe('blue');
-    expect(await bg()).toMatch(/oklch\(1 0 0\)|rgb\(255, 255, 255\)/);
+    // The colour glides from one theme to the other: read it once it is there.
+    await waitFor(async () => /okl(ch|ab)\(1 0 0\)|rgb\(255, 255, 255\)/.test(await bg()));
     // Interface language: English strings in the chrome.
     expect(await evaluate("document.querySelector('textarea').placeholder")).toBe('How can I help you today?');
     expect(await evaluate('document.documentElement.lang')).toBe('en');
@@ -835,7 +836,7 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     // A click opens the file over the chat: photo, video, document.
     const open = (name) => evaluate(`(() => { document.querySelector('[data-testid=message-attachments] button[title="${name}"]').click(); return true; })()`);
     const playing = () => waitFor(() => evaluate("(() => { const v = document.querySelector('dialog[open] [data-testid=viewer-video]'); return v && v.readyState >= 2 && v.videoWidth; })()"));
-    const close = () => evaluate("(() => { document.querySelector('dialog[open]').close(); return true; })()");
+    const close = () => evaluate("(() => { document.querySelector('dialog[open] button[aria-label=Fermer]').click(); return true; })()");
     const shot = async (name) => {
       if (!process.env.OPENLAB_E2E_SHOTS) return;
       const id = ++msgId;

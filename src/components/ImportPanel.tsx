@@ -45,7 +45,7 @@ export const ImportPanel: React.FC = () => {
   };
 
   return (
-    <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
+    <div className="p-4 rounded-[var(--radius-panel)] border border-[var(--border-subtle)] space-y-3">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="text-sm font-medium text-[var(--text-primary)]">{tx('Importer vos conversations', 'Import your conversations')}</h3>

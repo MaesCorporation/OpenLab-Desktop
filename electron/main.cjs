@@ -27,6 +27,8 @@ app.setName(APP.name);
 
 // Isolated profile for tests and development (never touches the user's real data).
 const isolatedProfile = Boolean(process.env[`${APP.envPrefix}USER_DATA_DIR`]);
+/** Tests only, in their own profile: the page is drawn in memory, no window and no system notification. */
+const headless = isolatedProfile && process.env[`${APP.envPrefix}HEADLESS`] === '1';
 if (isolatedProfile) {
   app.setPath('userData', path.resolve(process.env[`${APP.envPrefix}USER_DATA_DIR`]));
 }
@@ -158,6 +160,8 @@ async function startBackend() {
         desktop.refreshTray();
       }
       if (msg.type === 'notification') showNotification(msg.notification);
+      // Only a folder: a file would be run by its program.
+      if (msg.type === 'open-folder' && fs.existsSync(msg.folder) && fs.statSync(msg.folder).isDirectory()) shell.openPath(msg.folder);
       if (settled) return;
       if (msg.type === 'ready') {
         settled = true;
@@ -200,7 +204,7 @@ async function startBackend() {
 /** System notifications come from here: they work with the window closed. A click opens the subject. */
 const shown = new Set();
 function showNotification({ id, title, body }) {
-  if (!Notification.isSupported()) return;
+  if (headless || !Notification.isSupported()) return;
   const n = new Notification({ title: String(title).slice(0, 200), body: String(body || '').slice(0, 300), silent: true });
   shown.add(n); // kept until it closes, or its click would be lost
   const forget = () => shown.delete(n);
@@ -216,6 +220,7 @@ function showNotification({ id, title, body }) {
 
 function openWindow() {
   if (!mainWindow) createWindow();
+  if (headless) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
@@ -288,11 +293,12 @@ function createWindow() {
       webSecurity: true,
       allowRunningInsecureContent: false,
       spellcheck: false,
+      offscreen: headless,
     },
   });
 
   // Launched at login with "start hidden": stay in the tray.
-  const startHidden = process.argv.includes('--hidden');
+  const startHidden = headless || process.argv.includes('--hidden');
   mainWindow.once('ready-to-show', () => {
     if (!startHidden) mainWindow?.show();
   });
@@ -340,16 +346,34 @@ app.on('web-contents-created', (_event, contents) => {
   });
 });
 
-const gotLock = app.requestSingleInstanceLock();
+// Two copies of OpenLab share the same data: the one that is open has to say so when the other is started.
+const gotLock = app.requestSingleInstanceLock({ exe: process.execPath });
 if (!gotLock) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', async (_event, _argv, _cwd, other) => {
     if (mainWindow) openWindow();
+    const exe = String(other?.exe || '');
+    if (headless || !exe || path.resolve(exe) === path.resolve(process.execPath) || path.basename(exe).toLowerCase() !== path.basename(process.execPath).toLowerCase() || !fs.existsSync(exe)) return;
+    const en = !app.getLocale().startsWith('fr');
+    const { response } = await dialog.showMessageBox({
+      type: 'question',
+      title: APP.name,
+      message: en ? 'Another copy of OpenLab is already open' : 'Une autre version d’OpenLab est déjà ouverte',
+      detail: `${en ? 'Open now:' : 'Ouverte :'} ${process.execPath}\n${en ? 'You started:' : 'Vous avez lancé :'} ${exe}`,
+      buttons: en ? ['Switch to the one I started', 'Stay here'] : ['Passer à celle que j’ai lancée', 'Rester ici'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (response !== 0) return;
+    app.relaunch({ execPath: exe, args: [] });
+    app.quit();
   });
 
   // Windows shows notifications only for an application it can name.
-  if (process.platform === 'win32') app.setAppUserModelId(APP.appId);
+  // Not in a test profile: Electron then points the Start menu shortcut of the user at the copy under test.
+  if (process.platform === 'win32' && !isolatedProfile) app.setAppUserModelId(APP.appId);
   app.whenReady().then(async () => {
     try {
       backendPort = await startBackend();
@@ -463,7 +487,7 @@ ipcMain.handle('artifact:capture', async (event, rect) => {
 });
 ipcMain.handle('artifact:open-window', (event, payload) => {
   if (!isTrustedSender(event) || !payload || typeof payload !== 'object') return false;
-  return desktop.openArtifactWindow({ origin: appOriginForArtifacts(), kind: payload.kind, code: payload.code, title: payload.title });
+  return desktop.openArtifactWindow({ origin: appOriginForArtifacts(), kind: payload.kind, code: payload.code, title: payload.title, show: !headless });
 });
 
 /** Artifact windows load /artifact-frame from the backend (also in dev, where the UI is on Vite). */

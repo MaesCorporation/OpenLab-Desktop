@@ -224,7 +224,7 @@ export const ArtifactPanel: React.FC<ArtifactPanelProps> = ({ artifact, onClose,
             {tx('Erreur de rendu :', 'Render error:')} {renderError}
           </span>
           {onFix && (
-            <button onClick={() => onFix(artifact, renderError)} className="flex items-center gap-1 shrink-0 px-2 py-0.5 rounded-md border border-amber-500/40 hover:bg-amber-500/10">
+            <button onClick={() => onFix(artifact, renderError)} className="flex items-center gap-1 shrink-0 px-2 py-0.5 rounded-md border border-[var(--warning)] hover:bg-amber-500/10">
               <Wand2 className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Demander une correction', 'Ask for a fix')}
             </button>
           )}

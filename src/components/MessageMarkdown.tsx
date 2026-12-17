@@ -54,7 +54,7 @@ const CodeBlock: React.FC<{ lang: string; code: string }> = ({ lang, code }) => 
   const long = lines > 24;
   const [open, setOpen] = useState(!long);
   return (
-    <div className="my-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] overflow-hidden not-prose">
+    <div className="my-3 rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] overflow-hidden not-prose">
       <div className="flex items-center justify-between px-3 py-1 border-b border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
         <span className="font-mono-code">{lang || 'texte'}</span>
         <div className="flex items-center gap-1">
@@ -94,9 +94,9 @@ const ArtifactBlock: React.FC<ArtifactBlockProps> = ({ type, title, code, artifa
   const inline = !streaming && (type === 'svg' || type === 'mermaid');
   const ext = type === 'react' ? 'tsx' : type === 'mermaid' ? 'md' : type;
   return (
-    <div className="my-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden not-prose" data-testid="artifact-block">
+    <div className="my-3 rounded-[var(--radius-panel)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden not-prose" data-testid="artifact-block">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5">
-        <span className="w-9 h-9 shrink-0 rounded-xl bg-[var(--accent)]/15 text-[var(--accent)] flex items-center justify-center">
+        <span className="w-9 h-9 shrink-0 rounded-[var(--radius-control)] bg-[var(--accent)]/15 text-[var(--accent)] flex items-center justify-center">
           {streaming ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : TYPE_ICON[type]}
         </span>
         <div className="min-w-[11rem] flex-1">
