@@ -41,10 +41,10 @@ export const MessageSources: React.FC<{ message: Message; advice: boolean }> = (
           <span className="shrink-0">{`${n} source${n > 1 ? 's' : ''}`}</span>
           <span className="truncate">· {[...new Set(s.sources.map((x) => x.domain))].join(', ')}</span>
         </summary>
-        <ol className="mt-1 ml-[18px] space-y-1">
+        <ol className="mt-1 ml-[18px]">
           {s.sources.map((x) => (
-            <li key={x.url} className="flex gap-2">
-              <a href={x.url} target="_blank" rel="noreferrer noopener" className="min-w-0 truncate text-[var(--text-primary)] hover:underline">
+            <li key={x.url} className="flex items-center gap-2">
+              <a href={x.url} target="_blank" rel="noreferrer noopener" className="min-w-0 truncate py-1 text-[var(--text-primary)] hover:underline">
                 {x.title}
               </a>
               <span className="shrink-0 text-[var(--text-secondary)]">{x.domain}</span>

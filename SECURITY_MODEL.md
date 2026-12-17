@@ -134,7 +134,13 @@ Légende : ✅ protégé et testé · 🟡 partiel (protection présente, test o
 | ID | Menace | Protection | Test | Statut |
 |---|---|---|---|---|
 | X1 | Serveur MCP importé lancé automatiquement (commande arbitraire) | Création, import et démarrage réservés à l'app de bureau ; l'import enregistre les serveurs **sans démarrage automatique** (`auto_start` désactivé), refuse les entrées mal formées, et l'interface affiche chaque commande avant confirmation ; commande absente → message clair (Node.js/npx, uv/uvx) | `tests/security/mcp-import.test.mjs`, `pairs a device… (POST /api/mcp → 403)` | ✅ |
-| X2 | Script de skill exécuté sans approbation | Classé « effet de bord », donc politique d'approbation | `classifies tools by side effect` | ✅ |
+| X2 | Script de skill exécuté sans approbation | Classé « effet de bord », donc politique d'approbation. Pour un skill installé, la demande nomme le script, ses arguments, son dossier et son empreinte ; un accord durable ne vaut que pour ce script, tant qu'il ne change pas | `classifies tools by side effect`, `packages › a run without the user waits…` | ✅ |
+| X5 | Skill malveillant installé sans être lu | Aperçu obligatoire : tous les fichiers, ce que le skill demande, provenance, avis du registre, signes repérés ; seul ce qui a été montré est installé (jeton à usage unique) ; refus de ce que ClawHub a classé malveillant ; l'interface ne dit jamais qu'un skill est sûr | `packages › criterion b…`, `sources › help to read…` | 🟡 les signes sont des motifs connus : un code malveillant peut leur échapper. C'est l'accord avant chaque script qui bloque |
+| X6 | Archive ou dépôt qui écrit ailleurs (zip slip, lien, flux NTFS, nom réservé, bombe) | Chemins vérifiés tels qu'ils sont écrits dans l'archive ; liens refusés ; 300 fichiers, 2 Mo par fichier, 15 Mo au total, comptés pendant la décompression | `sources › zip archives`, `sources › names that would leave the folder` | ✅ |
+| X7 | Skill modifié après la revue | Commit figé, fichier de verrouillage avec l'empreinte de chaque fichier, revérifié avant chaque script ; un fichier ajouté suffit à le bloquer ; aucune mise à jour sans voir les différences, et elle efface les accords durables | `packages › a file changed on the disk…`, `criterion d…` | ✅ |
+| X8 | Skill qui s'attribue des outils, ou se répand | Il n'obtient aucun outil ; donné agent par agent, absent des autres et des discussions ordinaires ; ce qu'il demande est signalé, jamais accordé | `packages › gives no tool…`, `is not used anywhere else…` | ✅ |
+| X9 | Script qui lit les clés d'OpenLab ou l'environnement | Environnement neuf : chemin des programmes et seules clés déclarées par ce skill, chiffrées dans le coffre ; `HOME` pointe vers son dossier de travail ; pas d'interpréteur de commandes ; variables qui détournent un programme refusées | `packages › receives only the keys it declared…` | ✅ |
+| X10 | Instructions piégées dans `SKILL.md` | Présentées au modèle comme écrites par quelqu'un d'autre, sans effet sur les règles ni les accords ; formules connues signalées à l'aperçu | `packages › criterion b…` | 🟡 un modèle peut encore les suivre (C1) ; les actions restent soumises à accord |
 | X3 | Extension d'interface malveillante | API v1 **déclarative uniquement** : jetons validés (liste blanche de caractères, pas d'`url()`/`expression`), CSS assaini (`@import` et `url()` distantes retirés), modèles de messages limités ; aucun code chargé depuis le disque ; fichier CSS confiné au dossier de l'extension (`realpath`) ; `apiVersion` vérifiée ; chaque contribution rendue dans sa propre ErrorBoundary ; `--safe-mode` ignore toutes les couches ; écriture réservée à l'app de bureau | `tests/security/customization.test.mjs` (C1–C4), e2e `themes, customization layers…` | ✅ pour l'API v1. Une future API avec code devra passer par un bac à sable (iframe isolée comme les artéfacts) |
 | X3b | Personnalisation qui rend l'interface inutilisable (CSS `display:none`, contraste nul) | Point de restauration avant chaque écriture (20 gardés), mode sans échec, bouton « Thème par défaut » | `every write is restorable`, `safe mode refuses writes` | ✅ |
 | X3c | Proposition de l'IA (« Personnaliser avec l'IA ») contenant des valeurs dangereuses | Même validation que `theme.json` ; rien n'est écrit sans clic « Appliquer » après aperçu et diff | `parses an AI proposal and filters unsafe values` | ✅ |
@@ -228,6 +234,18 @@ Revue faite le 2026-12-16 sur le code des phases 10 à 18. Les messageries sont 
 
 Une conversation temporaire n'écrit rien. Les vidéos ne sont ni chiffrées, ni comprises dans les sauvegardes automatiques.
 
+### 5.11 Recherche sur le web
+
+| ID | Menace | Protection | Test | Statut |
+|---|---|---|---|---|
+| R1 | Un modèle relance la même recherche en boucle | Règles appliquées par le moteur avant l'envoi, déduites des appels enregistrés (elles tiennent après un redémarrage) : requête identique ou presque, deux recherches vides de suite, clé refusée, plafond par réponse | `guard` | ✅ |
+| R2 | Une réponse inventée passe pour une recherche | Sources construites par le moteur à partir des résultats reçus ; recherche vide, en échec ou bloquée signalée sous la réponse et dans les messageries | `guard › sources come from the tools`, `trust` | 🟡 le texte du modèle peut rester faux : il est affiché avec ce signal |
+| R3 | L'adresse SearXNG sert à atteindre autre chose (SSRF) | En mode local uniquement : cet ordinateur, ou une adresse privée confirmée par l'utilisateur, à reconfirmer si elle change ; adresse résolue vérifiée à la connexion ; redirections jamais suivies | `trust › local-only mode` | ✅ |
+| R4 | Clé envoyée à un autre service, ou écrite dans un journal | Une clé par moteur, chiffrée, masquée partout | `rag-scheduler-search`, `guard › criterion d…` | ✅ |
+| R5 | Historique des recherches indiscret | Local, effaçable, effacé après 90 jours ; rien n'est gardé d'une conversation temporaire ; un appareil appairé peut le lire mais pas l'effacer | `trust › the journal can be erased…` | 🟡 en clair dans la base, comme les conversations |
+
+La requête écrite par le modèle quitte l'ordinateur, sauf vers une instance SearXNG locale. Elle peut contenir une information de la conversation.
+
 ## 6. Risques ouverts à ce jour
 
 1. **D4** : mises à jour branchées mais jamais testées sur une vraie Release ; binaires non signés (certificats payants nécessaires).
@@ -241,6 +259,7 @@ Une conversation temporaire n'écrit rien. Les vidéos ne sont ni chiffrées, ni
 8. **Plugins** : un plugin qui a déclaré un hôte réseau peut y envoyer ce que le modèle passe à ses outils ; c'est pourquoi ces outils demandent toujours l'approbation et que la liste des hôtes est montrée avant l'installation. Le code d'un plugin n'est pas audité par OpenLab : la revue (commit, fichiers, empreintes) est faite par l'utilisateur.
 9. **Messageries** : Telegram, Discord, Slack et Meta peuvent lire ce qui passe par eux. Aucune n'a été essayée avec un vrai compte sur cette version.
 10. **Fichiers de mémoire** : ils ne sont pas chiffrés, et un autre programme de l'ordinateur peut les modifier. Un texte glissé dans `USER.md` est lu par les agents, mais ne donne aucun droit.
+11. **Scripts des skills** : il n'y a pas de bac à sable du système. Un script accepté s'exécute avec les droits de l'utilisateur : il peut lire ses fichiers et utiliser le réseau. En mode local uniquement, les scripts où un accès au réseau est repéré sont bloqués ; un accès caché ne le serait pas.
 
 Corrigés en 1.0.1 : **C9** (contrôle DNS au moment de la connexion), **N13** (chemins masqués pour les appareils appairés), **E2** (vérification IPC isolée et testée), **C1** (résultats d'outils marqués comme données), **C5** sur navigateur appairé (exécution sur demande).
 

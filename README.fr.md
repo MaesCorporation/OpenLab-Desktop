@@ -45,8 +45,13 @@
   modifier avec n'importe quel éditeur.
 - **Depuis le téléphone.** Parlez à vos agents et répondez à leurs demandes depuis Telegram. Discord, Slack et l'API
   officielle de WhatsApp sont là aussi, désactivés au départ et pas encore essayés avec de vrais comptes.
-- **Des outils sous contrôle.** Serveurs MCP, skills, connecteurs fichiers et web, avec politique d'approbation
+- **Des outils sous contrôle.** Serveurs MCP, connecteurs fichiers et web, avec politique d'approbation
   (Auto / Demander / Plan), protection SSRF et dossiers autorisés.
+- **Des skills venus d'ailleurs.** Installez-les depuis ClawHub, GitHub, un dossier ou une archive, au format ouvert
+  AgentSkills. Vous voyez tout avant, vous choisissez quels agents les reçoivent, et chaque script demande votre accord.
+  Voir [docs/skills.md](docs/skills.md).
+- **Une recherche web honnête.** Tavily, Brave ou votre SearXNG. Les sources viennent de la recherche, pas du modèle, et
+  une recherche sans résultat est dite.
 - **Verrou et accès à distance.** Compte local en option (mot de passe + code de secours) qui scelle aussi vos clés
   API ; appairage d'un téléphone sur votre réseau en option.
 - **À votre image.** Thème sombre, clair ou système, six couleurs d'accent, taille du texte, français ou anglais.

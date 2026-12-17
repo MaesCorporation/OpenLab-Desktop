@@ -39,8 +39,13 @@
 - **Memory you can read.** Your profile, goals and memories are Markdown files you can edit with any editor.
 - **From your phone.** Talk to your agents and answer their requests from Telegram. Discord, Slack and the official
   WhatsApp API are there too, off by default and not yet tried with real accounts.
-- **Tools, under your control.** MCP servers, skills, file and web connectors with an approval policy
+- **Tools, under your control.** MCP servers, file and web connectors with an approval policy
   (Auto / Ask / Plan), SSRF protection and folder confinement.
+- **Skills from elsewhere.** Install them from ClawHub, GitHub, a folder or an archive, in the open AgentSkills format.
+  You see everything first, you choose which agents get them, and each script asks for your consent.
+  See [docs/skills.md](docs/skills.md) (in French).
+- **An honest web search.** Tavily, Brave or your own SearXNG. The sources come from the search, not from the model, and
+  a search that found nothing says so.
 - **Lock and remote.** Optional local account (password + recovery code) that also seals your API keys; optional
   pairing of a phone, encrypted through [Tailscale](https://tailscale.com) (recommended; without it the local
   network connection is not encrypted).
