@@ -90,7 +90,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({ projects, models, ag
                       className={`w-full text-left px-3 py-2 rounded-[var(--radius-control)] ${!creating && openId === p.id ? 'bg-[var(--bg-surface)]' : 'hover:bg-[var(--bg-surface)]'}`}
                     >
                       <span className="block text-sm font-medium text-[var(--text-primary)] truncate">{p.name}</span>
-                      <span className="block text-xs text-[var(--text-secondary)] truncate">{p.description || p.documents.length ? tx(`${p.documents.length} document(s)`, `${p.documents.length} document(s)`) : tx('Aucun document', 'No document')}</span>
+                      <span className="block text-xs text-[var(--text-secondary)] truncate">{p.description || (p.documents.length ? tx(`${p.documents.length} document(s)`, `${p.documents.length} document(s)`) : tx('Aucun document', 'No document'))}</span>
                     </button>
                   </li>
                 ))}

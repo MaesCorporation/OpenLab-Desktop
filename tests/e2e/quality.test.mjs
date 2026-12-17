@@ -52,6 +52,11 @@ describe.skipIf(!binary)('quality', () => {
         expect(found).toEqual({});
       });
 
+  it('a project is listed with its description', async () => {
+    await app.mustClick('Projets', NAV);
+    expect(await app.ev("document.querySelector('[data-testid=project-line]').innerText")).toContain('CV et lettres');
+  });
+
   it('every section of the settings too, with the keyboard kept inside', async () => {
     await app.size(1280);
     await app.key(',', 2, 'Comma');

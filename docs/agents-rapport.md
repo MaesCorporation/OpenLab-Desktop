@@ -14,7 +14,7 @@
 
 ## Réellement testé
 
-- 492 tests automatiques, et 53 tests dans l'application Windows construite, sans fenêtre (`OPENLAB_HEADLESS=1`).
+- 492 tests automatiques, et 54 tests dans l'application Windows construite, sans fenêtre (`OPENLAB_HEADLESS=1`).
 - Les 15 scénarios du plan : `tests/proactive/acceptance.test.mjs` (2 à 13 et 15), `tests/e2e/agents.test.mjs` (1), `tests/e2e/quality.test.mjs` (14).
 - Tous les écrans en clair et en sombre à 640 (zoom 200 %), 900, 1280 et 1600 px : noms, contrastes, taille des cibles, débordements.
 - Mise à jour d'une copie d'une vraie base 1.0.1 : aucune ligne perdue, base intacte.
