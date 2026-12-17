@@ -160,6 +160,8 @@ export interface Attachment {
   /** Video: still pictures taken along it, and its length in seconds. */
   frames?: { time: number; dataUrl: string }[];
   duration?: number;
+  /** The original video is kept on the computer and can be played again. */
+  stored?: boolean;
 }
 
 export interface Message {

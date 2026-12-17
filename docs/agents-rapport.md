@@ -16,7 +16,7 @@
 
 ## Réellement testé
 
-- 503 tests automatiques, et 58 tests dans l'application construite, sous Windows, macOS et Linux (GitHub Actions).
+- 506 tests automatiques, et 58 tests dans l'application construite, sous Windows, macOS et Linux (GitHub Actions).
 - Les 15 scénarios du plan : `tests/proactive/acceptance.test.mjs` (2 à 13 et 15), `tests/e2e/agents.test.mjs` (1), `tests/e2e/quality.test.mjs` (14).
 - Tous les écrans en clair et en sombre à 640 (zoom 200 %), 900, 1280 et 1600 px : noms, contrastes, taille des cibles, débordements.
 - Création d'un agent, discussion et tâche avec de vrais modèles locaux, depuis l'application construite : Ollama (`qwen3.5:4b`) et llama.cpp (`llama-server`, LFM3-VL 2B). Rien n'est parti en ligne, coût nul.

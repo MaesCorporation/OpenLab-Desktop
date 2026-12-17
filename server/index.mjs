@@ -32,6 +32,7 @@ import { parseNaturalSchedule, previewSchedule, systemTimezone, upcoming } from 
 import { setServerLang, tr } from './i18n.mjs';
 import { instructionsForLang } from './builtin-labels.mjs';
 import { extractDocumentText } from './rag/extract.mjs';
+import { Originals } from './storage/originals.mjs';
 import { cleanAttachments, withAttachments } from './ai/attachments.mjs';
 import { buildFileTree, getCodeModeTools, executeCodeModeTool } from './code/workspace.mjs';
 import { TerminalSessions } from './code/terminal.mjs';
@@ -343,6 +344,15 @@ export async function startServer({
       if (ws.readyState === 1 && text !== 'null') ws.send(text);
     }
   };
+
+  // Videos joined to a chat, next to the database.
+  const originals = new Originals(db.dataDir);
+  const originalUsed = (id) => Boolean(db.db.prepare('SELECT 1 FROM messages WHERE instr(attachments_json, ?) > 0 LIMIT 1').get(`"id":"${id}"`));
+  try {
+    originals.sweep(originalUsed);
+  } catch (err) {
+    console.warn('[OpenLab Backend] Nettoyage des vidéos impossible :', err.message);
+  }
 
   const account = new AccountManager(db);
 
@@ -1115,7 +1125,9 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
         if (pathname.match(/^\/api\/conversations\/[^/]+$/) && req.method === 'DELETE') {
           const id = pathname.split('/')[3];
+          const files = (db.getConversation(id)?.messages || []).flatMap((m) => m.attachments.map((a) => a.id));
           db.deleteConversation(id);
+          originals.remove(files, originalUsed);
           broadcast({ type: 'conversations_updated' });
           return sendJson(res, 200, { ok: true });
         }
@@ -1140,6 +1152,16 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, { results: db.searchMessages(q), files: caller.kind === 'app' ? workspace.search(q, 6) : [] });
         }
 
+        // Original of a joined video, to play it again.
+        if (/^\/api\/attachments\/original\/[^/]+$/.test(pathname)) {
+          const id = pathname.split('/')[4];
+          if (req.method === 'GET') return await originals.send(id, res);
+          if (req.method === 'POST') {
+            await originals.save(id, req);
+            return sendJson(res, 200, { ok: true });
+          }
+        }
+
         // Text of a PDF or Word file joined to a message. Nothing is stored here.
         if (pathname === '/api/attachments/text' && req.method === 'POST') {
           const body = await readJsonBody(req, 30 * 1024 * 1024);
@@ -1153,7 +1175,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           const body = await readJsonBody(req, 60 * 1024 * 1024); // pictures, and those of a temporary chat's past
           const { conversationId, content, model, reasoningEffort, executionMode, projectId, mode, explicitSkillIds = [], replaceFrom, history: past } = body;
           if (typeof content !== 'string') throw httpError(400, tr('Message invalide.', 'Invalid message.'));
-          const attachments = cleanAttachments(body.attachments);
+          const attachments = cleanAttachments(body.attachments, (id) => originals.has(id));
           // "Keep history" off: new conversations are temporary, whatever the client says.
           const temporary = Boolean(body.temporary) || (!conversationId && (db.getSetting('privacy', {}) || {}).storeHistoryLocally === false);
 

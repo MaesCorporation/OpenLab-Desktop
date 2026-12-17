@@ -1,3 +1,4 @@
+import { keepOriginals } from './lib/attachments';
 import { Bot, Brain, Clock, FolderKanban, Inbox, Layers, MessageCircleDashed, MessageSquare, Palette, PanelLeft, Pause, Play, Plug, Plus, Settings } from 'lucide-react';
 import { isAutoRead, speak, stopSpeaking } from './lib/speech';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -552,6 +553,9 @@ export function App() {
     });
 
     try {
+      // A temporary chat leaves nothing on the disk.
+      const files = isTemporary ? attachments : await keepOriginals(attachments, controller.signal);
+      if (controller.signal.aborted) throw new DOMException('', 'AbortError');
       await api.streamChat(
         {
           conversationId: targetConvId,
@@ -562,7 +566,7 @@ export function App() {
           projectId: selectedProjectId,
           mode,
           explicitSkillIds,
-          attachments,
+          attachments: files,
           ...(isTemporary
             ? { temporary: true, history: kept.filter((m) => !m.id.startsWith('err_')).map(({ role, content, attachments }) => ({ role, content, attachments })) }
             : { replaceFrom: replace && !replace.id.startsWith('temp_') ? replace.id : undefined }),

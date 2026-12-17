@@ -217,6 +217,17 @@ Revue faite le 2026-12-16 sur le code des phases 10 à 18. Les messageries sont 
 | G11 | Un agent écrit trop, ou sans raison | Seuil de confiance, délai par sujet, nombre par jour, plafond de coût, raison affichée, journal des silences | `agent-proactivity` | ✅ |
 | G12 | Journaux trop bavards ou gardés trop longtemps | Le journal des canaux ne contient pas les messages ; 300 lignes par canal ; historique effacé après 90 jours, réglable | `channels` | ✅ |
 
+### 5.10 Vidéos jointes gardées sur l'ordinateur
+
+| ID | Menace | Protection | Test | Statut |
+|---|---|---|---|---|
+| V1 | Un identifiant piégé lit ou écrit hors du dossier | Seul un UUID est accepté comme nom de fichier | `attachments › original videos` | ✅ |
+| V2 | Une vidéo piégée s'ouvre comme une page de l'application | Servie en octets bruts, en pièce jointe, `nosniff` ; lue par un lecteur vidéo depuis une adresse `blob:` | `attachments › original videos` | ✅ |
+| V3 | Un fichier reste après la suppression de sa conversation | Effacé avec elle, sauf s'il sert ailleurs ; les restes sans message partent après 30 jours | `attachments › original videos`, `e2e/packaged` | ✅ |
+| V4 | Le disque se remplit | 500 Mo par vidéo, rien de partiel n'est gardé | `attachments › original videos` | 🟡 pas de limite totale ; un appareil appairé peut aussi en envoyer |
+
+Une conversation temporaire n'écrit rien. Les vidéos ne sont ni chiffrées, ni comprises dans les sauvegardes automatiques.
+
 ## 6. Risques ouverts à ce jour
 
 1. **D4** : mises à jour branchées mais jamais testées sur une vraie Release ; binaires non signés (certificats payants nécessaires).
