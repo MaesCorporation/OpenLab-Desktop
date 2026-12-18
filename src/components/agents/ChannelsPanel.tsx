@@ -103,7 +103,7 @@ export const ChannelsPanel: React.FC<{ agents: Agent[] }> = ({ agents }) => {
     <div className="space-y-7" data-testid="channels">
       <section className="space-y-1 text-[13px] text-[var(--text-secondary)]" data-testid="channels-howto">
         <h2 className="text-sm font-medium text-[var(--text-primary)]">{tx('Parler à vos agents depuis votre téléphone', 'Talk to your agents from your phone')}</h2>
-        <p>{tx('Un canal = un bot, avec un jeton que vous créez dans l’application de messagerie et collez ici. Ce bot sert tous vos agents : en privé, écrivez /agents pour voir la liste et /use suivi du nom pour changer d’agent. Chaque agent garde sa propre conversation.', 'One channel = one bot, with a token you create in the messaging app and paste here. That bot serves all your agents: in private, send /agents to see the list and /use followed by the name to switch. Each agent keeps its own conversation.')}</p>
+        <p>{tx('Un bot = un jeton, que vous créez dans l’application de messagerie et collez ici. Le mieux : un bot par agent (plus bas), qui a son nom et ne répond que comme cet agent. Le bot principal de chaque canal, lui, sert tous vos agents : en privé, /agents montre la liste et /use suivi du nom change d’agent.', 'One bot = one token, which you create in the messaging app and paste here. Best: one bot per agent (below), with its own name, answering only as that agent. The main bot of each channel serves all your agents: in private, /agents shows the list and /use followed by the name switches.')}</p>
         <p>{tx('Le jeton va au coffre chiffré, jamais au modèle ni aux journaux. Un seul ordinateur peut répondre à un bot à la fois : si OpenLab tourne sur deux ordinateurs, configurez le bot sur un seul.', 'The token goes to the encrypted vault, never to the model or the logs. Only one computer can answer a bot at a time: if OpenLab runs on two computers, set the bot up on only one.')}</p>
       </section>
       {error && (
@@ -111,9 +111,12 @@ export const ChannelsPanel: React.FC<{ agents: Agent[] }> = ({ agents }) => {
           {error}
         </p>
       )}
-      {data.channels.map((c) => (
-        <Channel key={c.id} channel={c} act={act} />
-      ))}
+      {data.channels
+        .filter((c) => !c.agentId)
+        .map((c) => (
+          <Channel key={c.id} channel={c} act={act} />
+        ))}
+      <AgentBots agents={agents} bots={data.channels.filter((c) => c.agentId)} act={act} />
 
       <section className="space-y-1">
         <h2 className="text-sm font-medium text-[var(--text-primary)]">{tx('Groupes', 'Groups')}</h2>
@@ -170,8 +173,46 @@ export const ChannelsPanel: React.FC<{ agents: Agent[] }> = ({ agents }) => {
   );
 };
 
+/** One bot per agent: created here, then set up like any channel; it answers as that agent only. */
+const AgentBots: React.FC<{ agents: Agent[]; bots: ChannelStatus[]; act: (p: Promise<ChannelsData>) => Promise<boolean> }> = ({ agents, bots, act }) => {
+  const [agentId, setAgentId] = useState('');
+  const [kind, setKind] = useState('telegram');
+  const names: Record<string, string> = { telegram: 'Telegram', discord: 'Discord', slack: 'Slack', whatsapp: 'WhatsApp' };
+  return (
+    <section className="space-y-3" data-testid="agent-bots">
+      <div className="space-y-1">
+        <h2 className="text-sm font-medium text-[var(--text-primary)]">{tx('Un bot pour un agent', 'A bot for one agent')}</h2>
+        <p className="text-[13px] text-[var(--text-secondary)]">{tx('Chaque agent peut avoir son propre bot : il a son nom, sa conversation, et ne répond que comme cet agent. Créez un bot dans l’application de messagerie, puis collez son jeton ci-dessous.', 'Each agent can have its own bot: it has its name, its conversation, and answers only as that agent. Create a bot in the messaging app, then paste its token below.')}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <select value={agentId} onChange={(e) => setAgentId(e.target.value)} aria-label="Agent" className={`${field} !w-auto`}>
+          <option value="">{tx('Choisir un agent', 'Choose an agent')}</option>
+          {agents.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name}
+            </option>
+          ))}
+        </select>
+        <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label={tx('Canal', 'Channel')} className={`${field} !w-auto`}>
+          {Object.entries(names).map(([id, n]) => (
+            <option key={id} value={id}>
+              {n}
+            </option>
+          ))}
+        </select>
+        <button type="button" disabled={!agentId || bots.some((b) => b.id === `${kind}@${agentId}`)} onClick={() => act(api.addChannelBot(kind, agentId))} className={btn.primary} data-testid="agent-bot-add">
+          {tx('Créer son bot', 'Create its bot')}
+        </button>
+      </div>
+      {bots.map((c) => (
+        <Channel key={c.id} channel={c} act={act} />
+      ))}
+    </section>
+  );
+};
+
 const Channel: React.FC<{ channel: ChannelStatus; act: (p: Promise<ChannelsData>) => Promise<boolean> }> = ({ channel: c, act }) => {
-  const setup = setups()[c.id];
+  const setup = setups()[c.kind || c.id];
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -187,7 +228,9 @@ const Channel: React.FC<{ channel: ChannelStatus; act: (p: Promise<ChannelsData>
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <h2 className="text-sm font-medium text-[var(--text-primary)]">
-            {c.label} {c.botName && <span className="font-normal text-[var(--text-secondary)]">@{c.botName}</span>}
+            {c.label}
+            {c.agentId && <span className="font-normal"> · {tx(`bot de ${c.agentName || 'l’agent'}`, `bot of ${c.agentName || 'the agent'}`)}</span>}{' '}
+            {c.botName && <span className="font-normal text-[var(--text-secondary)]">@{c.botName}</span>}
           </h2>
           <p className={`text-xs ${c.error && c.enabled ? 'text-[var(--danger)]' : 'text-[var(--text-secondary)]'}`}>{state}</p>
         </div>
@@ -262,6 +305,11 @@ const Channel: React.FC<{ channel: ChannelStatus; act: (p: Promise<ChannelsData>
             {tx('Supprimer', 'Remove')}
           </button>
         </div>
+      )}
+      {c.agentId && (
+        <button onClick={() => window.confirm(tx(`Retirer le bot ${c.label} de ${c.agentName} ? Sa clé, son lien et ses discussions sur ce canal sont effacés.`, `Remove the ${c.label} bot of ${c.agentName}? Its key, link and chats on this channel are erased.`)) && run(api.changeChannel(c.id, 'remove'))} className={btn.secondary} data-testid="channel-bot-remove">
+          {tx('Retirer ce bot', 'Remove this bot')}
+        </button>
       )}
     </section>
   );

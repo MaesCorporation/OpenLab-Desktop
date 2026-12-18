@@ -129,12 +129,17 @@ export function createProactiveRoutes({ db, queue, approvals, memory, notificati
         const b = await body();
         gateway.changeSession(b.id, b);
       }
+      else if (method === 'POST' && id === 'bot') {
+        const b = await body();
+        gateway.addBot(String(b.kind || ''), String(b.agentId || ''));
+      }
       else if (method === 'POST' && id) {
         const channel = gateway.adapters.get(id);
         if (!channel) throw httpError(404, tr('Canal inconnu.', 'Unknown channel.'));
         if (action === 'setup') await channel.setup(await body());
         else if (action === 'code') channel.newCode();
         else if (action === 'forget') channel.forget();
+        else if (action === 'remove') gateway.removeBot(id);
         else if (!action) channel.update(await body());
         else return null;
       } else if (method !== 'GET') return null;

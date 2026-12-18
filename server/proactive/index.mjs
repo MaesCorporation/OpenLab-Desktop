@@ -158,7 +158,23 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
   const discord = new DiscordChannel({ ...shared, ...options.discord });
   const slack = new SlackChannel({ ...shared, ...options.slack });
   const whatsapp = new WhatsAppChannel({ ...shared, ...options.whatsapp });
-  const notifications = new NotificationCenter({ db, channels: { desktop, telegram, discord, slack, whatsapp }, secrets, broadcast, ...options.notifications });
+  // An agent's message goes out through its own bot when it has one on that channel, else through the main bot.
+  let gatewayRef = null;
+  const via = (main) => {
+    const own = (agentId) => {
+      const bot = agentId ? gatewayRef?.adapters.get(`${main.id}@${agentId}`) : null;
+      return bot?.ready() ? bot : null;
+    };
+    return {
+      ready: () => main.ready() || [...(gatewayRef?.adapters.values() || [])].some((a) => a.kind === main.id && a.agentId && a.ready()),
+      send: (n) => {
+        const bot = own(n.agent_id) || (main.ready() ? main : null);
+        if (!bot) throw new Error(tr('Aucun bot prêt sur ce canal pour cet agent.', 'No bot ready on this channel for this agent.'));
+        return bot.send(n);
+      },
+    };
+  };
+  const notifications = new NotificationCenter({ db, channels: { desktop, telegram: via(telegram), discord: via(discord), slack: via(slack), whatsapp: via(whatsapp) }, secrets, broadcast, ...options.notifications });
 
   const WHY = {
     schedule: (run) => tr(`Tâche « ${run.title} », à l’heure prévue`, `Task “${run.title}”, on schedule`),
@@ -279,6 +295,16 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     ...options.gateway,
   });
   for (const c of [telegram, discord, slack, whatsapp]) gateway.add(c);
+  gatewayRef = gateway;
+  // One bot per agent: same classes, an id `kind@agent`, its own keys and settings.
+  gateway.makeBot = (kind, agentId) => {
+    const deps = { db, approvals, agentId, onChange: () => broadcast({ type: 'channels_updated' }, () => null) };
+    if (kind === 'telegram') return new TelegramChannel({ ...deps, ...options.telegram, agentId });
+    if (kind === 'discord') return new DiscordChannel({ ...deps, ...options.discord, agentId });
+    if (kind === 'slack') return new SlackChannel({ ...deps, ...options.slack, agentId });
+    return new WhatsAppChannel({ ...deps, ...options.whatsapp, agentId });
+  };
+  gateway.restoreBots();
   const heartbeat = new Heartbeat({ db, router, context, queue, approvals, memory, notifications, events, agents, workspace, tell, secrets });
   gateway.onFeedback = (id, kind) => heartbeat.feedback(id, kind);
   gateway.onProposal = (id, index) => {

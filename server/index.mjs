@@ -821,9 +821,11 @@ export async function startServer({
 
     try {
       // WhatsApp, when the user set it up. Every message is signed by Meta: nothing else is read.
-      if (pathname === '/webhooks/whatsapp' && ['GET', 'POST'].includes(req.method)) {
+      // The bot of one agent has its own address: /webhooks/whatsapp@<agent>.
+      const hook = /^\/webhooks\/(whatsapp(?:@[a-z0-9-]{1,64})?)$/.exec(pathname);
+      if (hook && proactive.gateway.adapters.has(hook[1]) && ['GET', 'POST'].includes(req.method)) {
         const raw = req.method === 'POST' ? await readRawBody(req, 1024 * 1024) : Buffer.alloc(0);
-        const out = proactive.gateway.adapters.get('whatsapp').webhook({ method: req.method, query: urlObj.searchParams, raw, signature: String(req.headers['x-hub-signature-256'] || '') });
+        const out = proactive.gateway.adapters.get(hook[1]).webhook({ method: req.method, query: urlObj.searchParams, raw, signature: String(req.headers['x-hub-signature-256'] || '') });
         const status = out.status === 403 && authFailures.fail(ip) ? 429 : out.status;
         res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
         return res.end(out.body);

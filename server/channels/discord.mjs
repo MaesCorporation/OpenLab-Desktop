@@ -11,7 +11,6 @@ import { tr } from '../i18n.mjs';
 import { BaseChannel, httpError, sourcesText } from './base.mjs';
 import { KeptSocket } from './socket.mjs';
 
-const TOKEN = 'discord.token';
 const INTENTS = (1 << 9) | (1 << 12);
 const FATAL = [4004, 4010, 4011, 4012, 4013, 4014];
 
@@ -20,7 +19,7 @@ export class DiscordChannel extends BaseChannel {
   maxText = 1900;
 
   constructor({ apiBase = 'https://discord.com/api/v10', gatewayUrl = 'wss://gateway.discord.gg', retryMs = 2000, fetchFile = download, ...deps }) {
-    super('discord', 'Discord', deps);
+    super(deps.agentId ? `discord@${deps.agentId}` : 'discord', 'Discord', deps);
     Object.assign(this, { apiBase, gatewayUrl, fetchFile });
     this.session = null; // { id, url, seq }
     this.names = new Map();
@@ -41,7 +40,7 @@ export class DiscordChannel extends BaseChannel {
   }
 
   configured() {
-    return Boolean(this.store.getSecret(TOKEN));
+    return Boolean(this.store.getSecret(this.k('token')));
   }
   defaults() {
     return { ...super.defaults(), botId: '', botName: '' };
@@ -57,13 +56,13 @@ export class DiscordChannel extends BaseChannel {
       throw httpError(400, err.permanent ? tr('Discord refuse ce jeton.', 'Discord refuses this token.') : err.message);
     });
     this.stop();
-    this.store.setSecret(TOKEN, value);
+    this.store.setSecret(this.k('token'), value);
     this._save({ enabled: true, botId: me.id, botName: me.username, ownerId: '', ownerChat: '', ownerName: '' });
     this.newCode();
   }
   forget() {
     this.stop();
-    this.store.setSecret(TOKEN, '');
+    this.store.setSecret(this.k('token'), '');
     this.error = '';
     this.unlink();
     this._save({ enabled: false, botId: '', botName: '' });
@@ -79,7 +78,7 @@ export class DiscordChannel extends BaseChannel {
     this.session = null;
   }
 
-  async _call(method, path, body, { token = this.store.getSecret(TOKEN), auth = true } = {}) {
+  async _call(method, path, body, { token = this.store.getSecret(this.k('token')), auth = true } = {}) {
     this._assertOnline();
     const form = body instanceof FormData;
     let res;
@@ -118,7 +117,7 @@ export class DiscordChannel extends BaseChannel {
         heartbeat();
       }, d.heartbeat_interval);
       this.beat.unref?.();
-      const token = this.store.getSecret(TOKEN);
+      const token = this.store.getSecret(this.k('token'));
       if (this.session?.id) ws.send(JSON.stringify({ op: 6, d: { token, session_id: this.session.id, seq: this.session.seq } }));
       else ws.send(JSON.stringify({ op: 2, d: { token, intents: INTENTS, properties: { os: process.platform, browser: 'openlab', device: 'openlab' } } }));
     } else if (op === 11) this.acked?.();
@@ -149,7 +148,7 @@ export class DiscordChannel extends BaseChannel {
     const mentioned = (m.mentions || []).some((u) => u.id === c.botId);
     if (group && !mentioned) return;
     return this.gateway.receive({
-      channel: 'discord',
+      channel: this.id,
       kind: group ? 'group' : 'private',
       chatId: m.channel_id,
       title: group ? await this._channelName(m.channel_id) : '',
@@ -171,7 +170,7 @@ export class DiscordChannel extends BaseChannel {
     const user = i.user || i.member?.user;
     // A button only works in the private conversation of its owner.
     if (i.guild_id || !this.isOwner(user?.id)) return this.ignore();
-    const answer = await this.gateway.press({ channel: 'discord', chatId: this.config().ownerChat, data: i.data?.custom_id });
+    const answer = await this.gateway.press({ channel: this.id, chatId: this.config().ownerChat, data: i.data?.custom_id });
     await this._call('POST', `/interactions/${i.id}/${i.token}/callback`, { type: 7, data: { content: `${String(i.message?.content || '').slice(0, 1700)}\n\n→ ${answer}`, components: [], allowed_mentions: { parse: [] } } }, { auth: false }).catch((err) => console.warn('[OpenLab]', err.message));
   }
 

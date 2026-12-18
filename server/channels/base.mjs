@@ -102,6 +102,8 @@ export class BaseChannel {
   /** @param {{db:object, approvals:object, onChange?:() => void}} deps */
   constructor(id, label, { db, approvals, onChange = () => {} }) {
     Object.assign(this, { id, label, store: db, sql: db.db, approvals, onChange });
+    /** `telegram`, or `telegram@<agent id>` for the bot of one agent, which answers as that agent only. */
+    [this.kind, this.agentId = ''] = id.split('@');
     this.linkCode = new LinkCode();
     this.error = '';
     this.ignored = 0;
@@ -168,11 +170,18 @@ export class BaseChannel {
   }
 
   /** For the settings screen of the computer. No key in it. */
+  /** Where a key of this bot is kept in the encrypted store: `telegram.token`, `telegram@<agent>.token`. */
+  k(name) {
+    return `${this.id}.${name}`;
+  }
+
   status() {
     const c = this.config();
     const code = this.linkCode.open;
     return {
       id: this.id,
+      kind: this.kind,
+      agentId: this.agentId,
       label: this.label,
       enabled: c.enabled,
       configured: this.configured(),

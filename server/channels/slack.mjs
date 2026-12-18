@@ -11,20 +11,18 @@ import { BaseChannel, httpError, sourcesText } from './base.mjs';
 import { download, linkedText } from './discord.mjs';
 import { KeptSocket } from './socket.mjs';
 
-const BOT = 'slack.botToken';
-const APP = 'slack.appToken';
 
 export class SlackChannel extends BaseChannel {
   prefix = '!'; // Slack keeps "/" for its own commands
   maxText = 3800;
 
   constructor({ apiBase = 'https://slack.com/api', retryMs = 2000, fetchFile = download, ...deps }) {
-    super('slack', 'Slack', deps);
+    super(deps.agentId ? `slack@${deps.agentId}` : 'slack', 'Slack', deps);
     Object.assign(this, { apiBase, fetchFile });
     this.seen = new Set(); // events delivered twice by Slack
     this.socket = new KeptSocket({
       retryMs,
-      url: async () => (await this._call('apps.connections.open', {}, { token: this.store.getSecret(APP) })).url,
+      url: async () => (await this._call('apps.connections.open', {}, { token: this.store.getSecret(this.k('appToken')) })).url,
       onMessage: (ws, m) => this._envelope(ws, m),
       onState: (error) => {
         if (error === this.error) return;
@@ -35,7 +33,7 @@ export class SlackChannel extends BaseChannel {
   }
 
   configured() {
-    return Boolean(this.store.getSecret(BOT) && this.store.getSecret(APP));
+    return Boolean(this.store.getSecret(this.k('botToken')) && this.store.getSecret(this.k('appToken')));
   }
   defaults() {
     return { ...super.defaults(), botId: '', botName: '' };
@@ -54,15 +52,15 @@ export class SlackChannel extends BaseChannel {
     const me = await this._call('auth.test', {}, { token: bot }).catch(refused);
     await this._call('apps.connections.open', {}, { token: app }).catch(refused);
     this.stop();
-    this.store.setSecret(BOT, bot);
-    this.store.setSecret(APP, app);
+    this.store.setSecret(this.k('botToken'), bot);
+    this.store.setSecret(this.k('appToken'), app);
     this._save({ enabled: true, botId: me.user_id, botName: me.user, ownerId: '', ownerChat: '', ownerName: '' });
     this.newCode();
   }
   forget() {
     this.stop();
-    this.store.setSecret(BOT, '');
-    this.store.setSecret(APP, '');
+    this.store.setSecret(this.k('botToken'), '');
+    this.store.setSecret(this.k('appToken'), '');
     this.error = '';
     this.unlink();
     this._save({ enabled: false, botId: '', botName: '' });
@@ -76,7 +74,7 @@ export class SlackChannel extends BaseChannel {
     this.socket.stop();
   }
 
-  async _call(method, params, { token = this.store.getSecret(BOT), form = false } = {}) {
+  async _call(method, params, { token = this.store.getSecret(this.k('botToken')), form = false } = {}) {
     this._assertOnline();
     let res;
     try {
@@ -128,7 +126,7 @@ export class SlackChannel extends BaseChannel {
     }
     const { botId } = this.config();
     return this.gateway.receive({
-      channel: 'slack',
+      channel: this.id,
       kind: group ? 'group' : 'private',
       chatId: e.channel,
       // In a channel, the answer goes in the thread of the question.
@@ -138,7 +136,7 @@ export class SlackChannel extends BaseChannel {
       userName: group ? await this._name(e.user) : '',
       text: unescape(String(e.text || '').replaceAll(`<@${botId}>`, '')).trim(),
       mentioned: group,
-      files: (e.files || []).map((f) => ({ name: f.name || 'fichier', mime: f.mimetype || 'application/octet-stream', size: f.size || 0, read: () => this.fetchFile(f.url_private, { Authorization: `Bearer ${this.store.getSecret(BOT)}` }) })),
+      files: (e.files || []).map((f) => ({ name: f.name || 'fichier', mime: f.mimetype || 'application/octet-stream', size: f.size || 0, read: () => this.fetchFile(f.url_private, { Authorization: `Bearer ${this.store.getSecret(this.k('botToken'))}` }) })),
     });
   }
 
@@ -154,7 +152,7 @@ export class SlackChannel extends BaseChannel {
     if (p.type !== 'block_actions' || !p.actions?.[0]) return;
     const { ownerChat } = this.config();
     if (!this.isOwner(p.user?.id) || p.channel?.id !== ownerChat) return this.ignore();
-    const answer = await this.gateway.press({ channel: 'slack', chatId: ownerChat, data: p.actions[0].value });
+    const answer = await this.gateway.press({ channel: this.id, chatId: ownerChat, data: p.actions[0].value });
     const text = `${String(p.message?.text || '').slice(0, 2500)}\n\n→ ${answer}`;
     await this._call('chat.update', { channel: ownerChat, ts: p.message?.ts, text, blocks: blocksOf(text, []) }).catch((err) => console.warn('[OpenLab]', err.message));
   }

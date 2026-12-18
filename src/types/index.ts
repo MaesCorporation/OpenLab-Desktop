@@ -887,6 +887,11 @@ export interface WorkspaceFile {
 export interface ChannelStatus {
   id: string;
   label: string;
+  /** telegram, discord, slack or whatsapp. */
+  kind?: string;
+  /** Set on the bot of one agent, which answers as that agent only. */
+  agentId?: string;
+  agentName?: string;
   enabled: boolean;
   configured: boolean;
   linked: boolean;

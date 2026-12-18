@@ -527,7 +527,8 @@ export const api = {
 
   // Messaging applications
   channels: () => request<ChannelsData>('/api/proactive/channels'),
-  changeChannel: (id: string, action: '' | 'setup' | 'code' | 'forget', body: object = {}) =>
+  addChannelBot: (kind: string, agentId: string) => request<ChannelsData>('/api/proactive/channels/bot', { method: 'POST', body: JSON.stringify({ kind, agentId }) }),
+  changeChannel: (id: string, action: '' | 'setup' | 'code' | 'forget' | 'remove', body: object = {}) =>
     request<ChannelsData>(`/api/proactive/channels/${id}${action && `/${action}`}`, { method: 'POST', body: JSON.stringify(body) }),
   changeSession: (body: { id: string; allowed?: boolean; agent_id?: string; members?: 'owner' | 'all'; remove?: boolean }) =>
     request<ChannelsData>('/api/proactive/channels/session', { method: 'POST', body: JSON.stringify(body) }),

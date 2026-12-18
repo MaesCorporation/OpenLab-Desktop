@@ -11,7 +11,6 @@ import { BaseChannel, hash, httpError, sourcesText } from '../../channels/base.m
 import { isLocalOnly } from '../policy.mjs';
 import { tr } from '../../i18n.mjs';
 
-const TOKEN = 'telegram.token';
 const LINK_MS = 10 * 60_000;
 const POLL_S = 50;
 
@@ -20,7 +19,7 @@ export class TelegramChannel extends BaseChannel {
 
   /** @param {{db:object, approvals:object, onChange?:() => void, apiBase?:string, retryMs?:number}} deps */
   constructor({ apiBase = 'https://api.telegram.org', retryMs = 5000, ...deps }) {
-    super('telegram', 'Telegram', deps);
+    super(deps.agentId ? `telegram@${deps.agentId}` : 'telegram', 'Telegram', deps);
     Object.assign(this, { apiBase, retryMs });
     this.link = null; // { code, expiresAt }
     this.polling = null; // AbortController
@@ -29,7 +28,7 @@ export class TelegramChannel extends BaseChannel {
   // --- Configuration ---
 
   get settingKey() {
-    return 'telegram';
+    return this.agentId ? `channel.${this.id}` : 'telegram';
   }
   defaults() {
     return { enabled: false, chatId: 0, chatName: '', botName: '', details: false, approve: true };
@@ -41,11 +40,11 @@ export class TelegramChannel extends BaseChannel {
   }
   _save(patch) {
     const { ownerId: _i, ownerChat: _c, ownerName: _n, ...c } = this.config();
-    this.store.setSetting('telegram', { ...c, ...patch });
+    this.store.setSetting(this.settingKey, { ...c, ...patch });
     this.onChange();
   }
   configured() {
-    return Boolean(this.store.getSecret(TOKEN));
+    return Boolean(this.store.getSecret(this.k('token')));
   }
 
   /** For the settings screen of the computer. The token itself is never sent. */
@@ -69,8 +68,8 @@ export class TelegramChannel extends BaseChannel {
       throw httpError(400, err.permanent ? tr('Telegram refuse ce jeton.', 'Telegram refuses this token.') : err.message);
     });
     this.stop();
-    this.store.setSecret(TOKEN, value);
-    this.store.setSetting('telegramOffset', 0);
+    this.store.setSecret(this.k('token'), value);
+    this.store.setSetting(`${this.settingKey}Offset`, 0);
     this._save({ enabled: true, botName: me.username, chatId: 0, chatName: '' });
     this.newLink();
   }
@@ -95,14 +94,14 @@ export class TelegramChannel extends BaseChannel {
     this.stop();
     this.link = null;
     this.error = '';
-    this.store.setSecret(TOKEN, '');
+    this.store.setSecret(this.k('token'), '');
     super.unlink();
     this._save({ enabled: false, chatId: 0, chatName: '', botName: '' });
   }
 
   // --- Bot API ---
 
-  async _call(method, params, { token = this.store.getSecret(TOKEN), signal, timeoutMs = 20_000 } = {}) {
+  async _call(method, params, { token = this.store.getSecret(this.k('token')), signal, timeoutMs = 20_000 } = {}) {
     this._assertOnline();
     const form = params instanceof FormData;
     let res;
@@ -177,7 +176,7 @@ export class TelegramChannel extends BaseChannel {
     while (!signal.aborted) {
       if (isLocalOnly(this.store)) return this.stop();
       try {
-        const updates = await this._call('getUpdates', { offset: this.store.getSetting('telegramOffset', 0) || 0, timeout: POLL_S, allowed_updates: ['message', 'callback_query'] }, { signal, timeoutMs: (POLL_S + 15) * 1000 });
+        const updates = await this._call('getUpdates', { offset: this.store.getSetting(`${this.settingKey}Offset`, 0) || 0, timeout: POLL_S, allowed_updates: ['message', 'callback_query'] }, { signal, timeoutMs: (POLL_S + 15) * 1000 });
         if (this.error || failures) {
           this.error = '';
           this.onChange();
@@ -185,7 +184,7 @@ export class TelegramChannel extends BaseChannel {
         failures = 0;
         for (const u of updates) {
           // Confirmed before it is handled: a message that breaks something is never read again.
-          this.store.setSetting('telegramOffset', u.update_id + 1);
+          this.store.setSetting(`${this.settingKey}Offset`, u.update_id + 1);
           await this._handle(u).catch((err) => console.error('[OpenLab]', err.message));
         }
       } catch (err) {
@@ -214,11 +213,11 @@ export class TelegramChannel extends BaseChannel {
     } else if (!['group', 'supergroup'].includes(m.chat.type)) return;
     const said = m.text || m.caption || '';
     const at = `@${this.config().botName}`.toLowerCase();
-    const me = Number(this.store.getSecret(TOKEN).split(':')[0]);
+    const me = Number(this.store.getSecret(this.k('token')).split(':')[0]);
     const mentioned = (m.entities || m.caption_entities || []).some((e) => ['mention', 'bot_command'].includes(e.type) && said.slice(e.offset, e.offset + e.length).toLowerCase().endsWith(at)) || m.reply_to_message?.from?.id === me;
     const index = said.toLowerCase().indexOf(at);
     return this.gateway.receive({
-      channel: 'telegram',
+      channel: this.id,
       kind: m.chat.type === 'private' ? 'private' : 'group',
       chatId: String(m.chat.id),
       threadId: m.is_topic_message ? String(m.message_thread_id) : '',
@@ -239,7 +238,7 @@ export class TelegramChannel extends BaseChannel {
     if (byLink) {
       this._link({ id: m.chat.id, name });
       this.linkCode.clear();
-      this.gateway?.log('telegram', 'in', 'linked', name);
+      this.gateway?.log(this.id, 'in', 'linked', name);
     } else if (!this.tryLink({ userId: m.chat.id, chatId: m.chat.id, name, text: m.text })) return false;
     this.link = null;
     this.deliver(this.ownerTarget(), { text: tr('Relié à OpenLab. Écrivez à votre agent ici, et recevez ses messages et ses demandes d’accord. /help montre les commandes.', 'Linked to OpenLab. Write to your agent here, and get its messages and requests for consent. /help shows the commands.') })
@@ -262,7 +261,7 @@ export class TelegramChannel extends BaseChannel {
           const { file_path: path } = await this._call('getFile', { file_id: f.file_id });
           let res;
           try {
-            res = await fetch(`${this.apiBase}/file/bot${this.store.getSecret(TOKEN)}/${path}`, { signal: AbortSignal.timeout(60_000) });
+            res = await fetch(`${this.apiBase}/file/bot${this.store.getSecret(this.k('token'))}/${path}`, { signal: AbortSignal.timeout(60_000) });
           } catch {
             throw new Error(tr('téléchargement impossible', 'download failed'));
           }
@@ -280,7 +279,7 @@ export class TelegramChannel extends BaseChannel {
   async _button(q, chatId) {
     // Only in the private chat, and only by its owner: a button forwarded to a group does nothing.
     if (!chatId || q.message?.chat?.id !== chatId || q.from?.id !== chatId) return this.ignore();
-    const answer = await this.gateway.press({ channel: 'telegram', chatId: String(chatId), data: q.data });
+    const answer = await this.gateway.press({ channel: this.id, chatId: String(chatId), data: q.data });
     await this._call('answerCallbackQuery', { callback_query_id: q.id, text: answer.slice(0, 200) }).catch(() => {});
     await this._call('editMessageText', { chat_id: chatId, message_id: q.message.message_id, text: `${String(q.message.text || '').slice(0, 3500)}\n\n→ ${answer}` }).catch(() => {});
   }

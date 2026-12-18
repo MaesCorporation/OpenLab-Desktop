@@ -67,6 +67,42 @@ export class ChannelGateway {
     adapter.gateway = this;
     this.adapters.set(adapter.id, adapter);
   }
+
+  /** Set by the assembly: makes the bot of one agent on a kind of channel. */
+  makeBot = null;
+  static KINDS = ['telegram', 'discord', 'slack', 'whatsapp'];
+  /** The bots of single agents, kept in the settings (their keys are in the encrypted store). */
+  botList() {
+    return (this.store.getSetting('channelBots', []) || []).filter((b) => ChannelGateway.KINDS.includes(b.kind) && this.agents.raw(b.agentId));
+  }
+  /** Brings back the bots of single agents at start. */
+  restoreBots() {
+    for (const b of this.botList()) if (!this.adapters.has(`${b.kind}@${b.agentId}`)) this.add(this.makeBot(b.kind, b.agentId));
+  }
+  /** A bot for one agent: it answers as that agent only, in its own conversations. Set up like any channel. */
+  addBot(kind, agentId) {
+    if (!ChannelGateway.KINDS.includes(kind)) throw httpError(400, tr('Canal inconnu.', 'Unknown channel.'));
+    const agent = this.agents.need(agentId);
+    const id = `${kind}@${agent.id}`;
+    if (!this.adapters.has(id)) {
+      const bot = this.makeBot(kind, agent.id);
+      this.add(bot);
+      this.store.setSetting('channelBots', [...this.botList().filter((b) => `${b.kind}@${b.agentId}` !== id), { kind, agentId: agent.id }]);
+      if (!this.stopped) bot.start();
+    }
+    this.onChange();
+    return id;
+  }
+  /** Removes the bot of an agent: its keys, its link and its conversations on that channel are forgotten. */
+  removeBot(id) {
+    const bot = this.adapters.get(id);
+    if (!bot?.agentId) throw httpError(404, tr('Canal inconnu.', 'Unknown channel.'));
+    bot.forget();
+    bot.stop();
+    this.adapters.delete(id);
+    this.store.setSetting('channelBots', this.botList().filter((b) => `${b.kind}@${b.agentId}` !== id));
+    this.onChange();
+  }
   start() {
     this.stopped = false;
     for (const a of this.adapters.values()) a.start();
@@ -111,6 +147,9 @@ export class ChannelGateway {
   /** The agent that answers here: the one chosen, else the main one, else the first. */
   agentOf(session) {
     const list = this.agents.list();
+    // The bot of one agent speaks as that agent, whatever was chosen before.
+    const bound = this.adapters.get(session?.channel)?.agentId;
+    if (bound) return list.find((a) => a.id === bound) || null;
     return list.find((a) => a.id === session?.agent_id) || list.find((a) => a.template === 'main') || list[0] || null;
   }
 
@@ -320,7 +359,11 @@ export class ChannelGateway {
             `${p}model : ${tr('son modèle', 'its model')}`,
           ].join('\n'),
         };
-      case 'agents': {
+      case 'agents':
+      case 'use':
+        if (adapter.agentId) return { text: tr(`Ce bot est celui de ${agent?.name || 'cet agent'}. Pour parler à un autre agent, écrivez à son propre bot, ou au bot principal.`, `This bot belongs to ${agent?.name || 'this agent'}. To talk to another agent, write to its own bot, or to the main bot.`) };
+        return this.command(session, `${name}!`, arg, adapter);
+      case 'agents!': {
         const list = this.agents.list();
         if (!list.length) return none;
         return {
@@ -328,7 +371,7 @@ export class ChannelGateway {
           buttons: list.slice(0, 8).map((a) => ({ text: a.name.slice(0, 40), data: `use:${a.id}` })),
         };
       }
-      case 'use': {
+      case 'use!': {
         const a = pick(this.agents.list(), (x) => x.name);
         if (!a) return { text: tr(`Agent introuvable. ${p}agents les montre.`, `Agent not found. ${p}agents shows them.`) };
         this._setSession(session.id, { agent_id: a.id });
@@ -510,7 +553,7 @@ export class ChannelGateway {
 
   status() {
     return {
-      channels: [...this.adapters.values()].map((a) => a.status()),
+      channels: [...this.adapters.values()].map((a) => ({ ...a.status(), ...(a.agentId ? { agentName: this.agents.raw(a.agentId)?.name || '' } : {}) })),
       sessions: this.sql
         .prepare("SELECT s.id, s.channel, s.kind, s.title, s.agent_id, s.allowed, s.members, s.updated_at, a.name AS agent_name FROM channel_sessions s LEFT JOIN agents a ON a.id = s.agent_id ORDER BY s.kind DESC, s.updated_at DESC")
         .all()
