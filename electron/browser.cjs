@@ -634,8 +634,16 @@ async function wait({ tab, ms = 1000, text = '' } = {}) {
 /** A picture of the visible part of the page, for a page that says too little through its structure. */
 async function screenshot({ tab } = {}) {
   const t = tabFor(tab);
-  const { data } = await cdp(t, 'Page.captureScreenshot', { format: 'jpeg', quality: 55, captureBeyondViewport: false });
-  return { tab: t.id, url: t.view.webContents.getURL(), mimeType: 'image/jpeg', data };
+  const wc = t.view.webContents;
+  const within = (promise, ms) => Promise.race([promise, sleep(ms).then(() => null)]);
+  // Electron's own picture first; on a computer without a graphics card it can stay empty, then the page is asked.
+  const image = await within(wc.capturePage(), 10_000).catch(() => null);
+  let data = image && !image.isEmpty() ? image.toJPEG(55).toString('base64') : '';
+  if (!data)
+    data =
+      (await within(cdp(t, 'Page.captureScreenshot', { format: 'jpeg', quality: 55, captureBeyondViewport: false }), 15_000).catch(() => null))?.data || '';
+  if (!data) throw fail('no_picture', 'Le navigateur n’a pas pu prendre de capture de cette page.');
+  return { tab: t.id, url: wc.getURL(), mimeType: 'image/jpeg', data };
 }
 
 // --- What the engine asks for, through the bridge ----------------------------------------------------------
