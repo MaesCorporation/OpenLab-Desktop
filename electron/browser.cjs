@@ -652,6 +652,22 @@ async function screenshot({ tab } = {}) {
         }),
         8_000
       )) || '';
+  // The window is closed: a hidden page is not drawn. It is drawn for an instant, transparent and without focus.
+  if (!data && !headless && win && !win.isDestroyed() && !win.isVisible()) {
+    const prev = active;
+    select(t.id);
+    win.setOpacity(0);
+    win.showInactive();
+    try {
+      await sleep(500);
+      const img = await within(wc.capturePage(), 10_000).catch(() => null);
+      data = img && !img.isEmpty() ? img.toJPEG(55).toString('base64') : '';
+    } finally {
+      win.hide();
+      win.setOpacity(1);
+      if (prev && prev !== t.id) select(prev);
+    }
+  }
   if (!data) throw fail('no_picture', 'Le navigateur n’a pas pu prendre de capture de cette page.');
   return { tab: t.id, url: wc.getURL(), mimeType: 'image/jpeg', data };
 }
