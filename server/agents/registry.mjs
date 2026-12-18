@@ -3,6 +3,7 @@
 // Who they are is written in Markdown (agents/<id>/AGENT.md, SOUL.md, TOOLS.md) and read again from
 // there. What they may do is in the database: a text file never gives a permission.
 import crypto from 'node:crypto';
+import { DEFAULT_SEARCHES } from '../ai/toolguard.mjs';
 import { isAllowedByRoots } from '../security/paths.mjs';
 import { redactText } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
@@ -20,7 +21,7 @@ export const LOCALITY = ['any', 'local', 'cloud'];
 /** Off until the user turns it on. */
 const PROACTIVITY = { enabled: false, level: 'balanced', mode: 'observe', intervalMinutes: 60, from: '08:00', to: '21:00', quiet: { enabled: false, from: '22:00', to: '08:00' } };
 /** Tools every agent has: its own memory, and handing over a reading. */
-const ALWAYS = /^(memory_|note_add$|goal_list$|tracked_item_|follow_up_|delegate_task$)/;
+const ALWAYS = /^(memory_|note_add$|goal_list$|tracked_item_|follow_up_|delegate_task$|skill_read$)/;
 
 const slug = (name) =>
   `${
@@ -165,6 +166,7 @@ export class AgentRegistry {
       execution_mode: pick(keep('execution_mode', p.execution_mode), ['Auto', 'Demander', 'Plan'], 'Auto'),
       shared_memory: (p.shared_memory ?? before?.shared_memory ?? true) ? 1 : 0,
       daily_cap_usd: Math.max(0, Number(keep('daily_cap_usd', p.daily_cap_usd)) || 0),
+      max_searches: Math.max(1, Math.min(20, Math.round(Number(keep('max_searches', p.max_searches))) || DEFAULT_SEARCHES)),
       proactivity_json: JSON.stringify({
         enabled: pro.enabled === true,
         level: pick(pro.level, LEVELS, 'balanced'),

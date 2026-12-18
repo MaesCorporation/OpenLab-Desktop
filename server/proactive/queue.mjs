@@ -49,8 +49,8 @@ export class RunQueue {
 
   _row(row) {
     if (!row) return null;
-    const { input_json, unavailable_json, state_enc, lease_owner, ...r } = row;
-    return { ...r, input: JSON.parse(input_json || '{}'), unavailable: JSON.parse(unavailable_json || '[]'), nothing_new: Boolean(r.nothing_new), resumable: Boolean(state_enc) };
+    const { input_json, unavailable_json, search_json, state_enc, lease_owner, ...r } = row;
+    return { ...r, search: search_json ? JSON.parse(search_json) : null, input: JSON.parse(input_json || '{}'), unavailable: JSON.parse(unavailable_json || '[]'), nothing_new: Boolean(r.nothing_new), resumable: Boolean(state_enc) };
   }
 
   get(id) {
@@ -222,7 +222,7 @@ export class RunQueue {
         // Decided while the run was being put to sleep: nothing would wake it up any more.
         if (out.suspended.decided?.()) this.wake(run.id);
       } else {
-        this._finish(run.id, { ...common, status: 'succeeded', output_text: String(out.text ?? '').slice(0, 100_000), nothing_new: out.nothingNew ? 1 : 0 });
+        this._finish(run.id, { ...common, status: 'succeeded', output_text: String(out.text ?? '').slice(0, 100_000), nothing_new: out.nothingNew ? 1 : 0, search_json: out.search ? JSON.stringify(out.search) : '' });
       }
     } catch (err) {
       this._settleError({ ...run, cost_usd: total(err.partial?.costUsd) }, err, signal.aborted ? signal.reason.kind : null);

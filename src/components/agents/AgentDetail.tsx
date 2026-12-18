@@ -15,6 +15,7 @@ import { WatchPanel } from '../proactive/WatchPanel';
 import { TasksView } from '../TasksView';
 import { missingModel, modelLabel } from '../../lib/models';
 import { BrainFields, ContextFields, ControlFields, MissionFields, ProactivityFields, type AgentDraft } from './AgentFields';
+import { AgentWarnings } from './AgentWarnings';
 import { AgentAvatar, agentState } from './shared';
 
 export type AgentTab = 'overview' | 'goals' | 'memory' | 'tasks' | 'watch' | 'channels' | 'permissions' | 'history' | 'settings';
@@ -219,6 +220,7 @@ export const AgentDetail: React.FC<Props> = ({ id, agents, models, projects, ski
           {error}
         </p>
       )}
+      {tab !== 'settings' && a.status !== 'archived' && <AgentWarnings agent={a} />}
       <Tabs tabs={tabs} value={tab} onChange={setTab} label={a.name} />
 
       {tab === 'overview' && (
@@ -339,6 +341,7 @@ const Settings: React.FC<{ agent: Agent; models: AIModel[]; projects: Project[];
       {section(tx('Contexte', 'Context'), <ContextFields draft={draft} set={set} models={models} projects={projects} skills={skills} />)}
       {section(tx('Proactivité', 'Initiative'), <ProactivityFields draft={draft} set={set} />)}
       {section(tx('Contrôle', 'Control'), <ControlFields draft={draft} set={set} />)}
+      <AgentWarnings agent={patch.model === undefined && patch.locality === undefined ? draft : { ...draft, effective_model: undefined }} />
       <div className="sticky bottom-0 py-3 bg-[var(--bg-main)] flex items-center justify-end gap-3">
         <span role="status" className="text-xs text-[var(--text-secondary)]">
           {saved ? tx('Enregistré.', 'Saved.') : Object.keys(patch).length ? tx('Modifications non enregistrées', 'Unsaved changes') : ''}

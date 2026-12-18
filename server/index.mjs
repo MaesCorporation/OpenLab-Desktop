@@ -26,6 +26,9 @@ import { AIRouter } from './ai/router.mjs';
 import { LocalEngine } from './engine/engine.mjs';
 import { MCPManager } from './mcp/manager.mjs';
 import { ConnectorRegistry } from './connectors/registry.mjs';
+import { SearchLog } from './connectors/searchlog.mjs';
+import { engineName } from './connectors/websearch.mjs';
+import { SEARCH_TOOL } from './ai/toolguard.mjs';
 import { SkillsManager } from './skills/manager.mjs';
 import { LocalRAGStore } from './rag/vectorStore.mjs';
 import { parseNaturalSchedule, previewSchedule, systemTimezone, upcoming } from './scheduler/cron.mjs';
@@ -56,7 +59,7 @@ import { GROUP_TOOLS } from './proactive/context.mjs';
 import { Workspace } from './workspace/workspace.mjs';
 import { MEMORY_TOOLS, MemoryStore } from './proactive/memory.mjs';
 import { createProactive } from './proactive/index.mjs';
-import { answerMessage, isLocalModel, saveArtifacts } from './proactive/agent.mjs';
+import { answerMessage, isLocalModel, saveArtifacts, searchOf } from './proactive/agent.mjs';
 import { capability, isLocalOnly, proactivity, toolBlockedReason } from './proactive/policy.mjs';
 import { listBackups, scheduleRestore, createBackup, rotateBackups } from './storage/backups.mjs';
 
@@ -249,7 +252,7 @@ export const RENDERER_CSP = [
 
 /** Settings sent to clients never include secrets. */
 function publicSettings(all) {
-  const { telegram: _chat, telegramOffset: _offset, heartbeatState: _state, ...rest } = all;
+  const { telegram: _chat, telegramOffset: _offset, heartbeatState: _state, searchQuota: _quota, ...rest } = all;
   // Who is linked to a messaging application is only shown on its own screen.
   const copy = Object.fromEntries(Object.entries(rest).filter(([k]) => !k.startsWith('channel.')));
   if (copy.remote) {
@@ -304,6 +307,10 @@ export async function startServer({
   safeMode = false,
   /** Tests only: replaces fetch for plugin downloads from GitHub. */
   pluginFetch = null,
+  /** Tests only: replaces the network of the web search engines. */
+  searchFetch = null,
+  /** Tests only: replaces the downloads of skills. */
+  skillFetch = null,
   tailscaleRunner = null,
   tailscaleExists = null,
   /** Tests only: replaces the downloads and the program of the built-in engine. */
@@ -461,8 +468,28 @@ export async function startServer({
   const mcpManager = new MCPManager(db, () =>
     broadcast({ type: 'mcp_updated', servers: mcpManager.listServers() }, (p) => ({ ...p, servers: mcpForDevice(p.servers) }))
   );
-  const connectors = new ConnectorRegistry(db);
-  const skills = new SkillsManager(db);
+  const connectorsChanged = () => broadcast({ type: 'connectors_updated', connectors: connectors.listConnectors() });
+  const searchLog = new SearchLog({ db, secrets: () => secretValues(), onChange: () => broadcast({ type: 'searches_updated' }) });
+  const connectors = new ConnectorRegistry(db, {
+    fetchImpl: searchFetch,
+    searchLog,
+    onChange: connectorsChanged,
+    onQuota: ({ engine, used, limit }) => {
+      const level = used >= limit ? 100 : used >= limit * 0.8 ? 80 : 0;
+      if (!level) return;
+      const name = engineName(engine);
+      proactive.notifications.notify({
+        kind: 'budget',
+        priority: level >= 100 ? 'high' : 'normal',
+        title: level >= 100 ? tr(`Quota de recherche ${name} atteint`, `${name} search quota reached`) : tr(`Quota de recherche ${name} presque atteint`, `${name} search quota almost reached`),
+        body: tr(`${used} recherches utilisées sur ${limit} ce mois-ci.`, `${used} searches used out of ${limit} this month.`),
+        dedupeKey: `search-quota:${engine}:${new Date().toISOString().slice(0, 7)}:${level}`,
+        cooldownMs: 31 * 24 * 3600_000,
+      });
+    },
+  });
+  const skillsChanged = () => broadcast({ type: 'skills_updated', skills: skills.listSkills() });
+  const skills = new SkillsManager(db, { ...(skillFetch ? { fetchImpl: skillFetch } : {}), secrets: () => secretValues(), revoke: (tool) => approvals.revokeTool(tool), onChange: () => broadcast({ type: 'skill_log_updated' }) });
   const rag = new LocalRAGStore(db);
   // Plugins (API v2): code runs in sandboxed frames of the desktop window, never here.
   const plugins = new PluginStore(db.dataDir, { safeMode, ...(pluginFetch ? { fetchImpl: pluginFetch } : {}) });
@@ -480,10 +507,14 @@ export async function startServer({
 
   // Unified Tool Orchestrator (MCP + Connectors + Skills + Code Mode)
   const blockedReason = (name, args = {}) =>
-    toolBlockedReason(db, name, args, { connector: (id) => connectors._getConfig(id), mcpServer: (tool) => mcpManager.serverOfTool(tool) });
+    toolBlockedReason(db, name, args, { connector: (id) => connectors._getConfig(id), mcpServer: (tool) => mcpManager.serverOfTool(tool) }) || (name.startsWith('skill_exec_') ? skills.packages.blockedReason(name) : '');
   const executeUnifiedTool = async (name, args, opts = {}) => {
     const agent = opts.run?.agentId ? agents.raw(opts.run.agentId) : agents.ofConversation(opts.conversationId);
     const reason = blockedReason(name, args) || agents.blockedReason(agent, name, args);
+    if (reason && name === SEARCH_TOOL) {
+      searchLog.add({ agentId: agent?.id, conversationId: opts.conversationId, runId: opts.run?.runId, engine: connectors._webSearchConfig().engine, query: args.query, status: 'blocked', detail: reason });
+      throw Object.assign(new Error(reason), { toolOutput: { status: 'error', code: 'blocked', query: args.query, message: `${reason} ${tr('Dis-le à l’utilisateur, et n’invente rien.', 'Tell the user, and invent nothing.')}` } });
+    }
     if (reason) throw new Error(reason);
     // Others than the user are there: whatever the model was offered, nothing private is read.
     if (opts.run?.audience === 'group' && !GROUP_TOOLS.has(name)) throw new Error(tr('Outil indisponible dans un groupe.', 'Tool unavailable in a group.'));
@@ -496,8 +527,9 @@ export async function startServer({
     }
     if (name === DELEGATE_TOOL && opts.run?.delegate) return opts.run.delegate(args, opts);
     if (MEMORY_TOOLS.has(name)) return memory.executeTool(name, args, { ...opts, agentId: agent?.id || '', agentName: agent?.name || '', shared: agent?.shared_memory ?? true, projectId: agent?.project_ids[0] || null });
-    if (name.startsWith('connector_')) return connectors.executeTool(name, args, opts);
-    if (name.startsWith('skill_exec_')) return skills.executeSkillTool(name, args, opts);
+    if (name.startsWith('connector_')) return connectors.executeTool(name, args, { ...opts, agentId: agent?.id || '', runId: opts.run?.runId || '' });
+    if (name === 'skill_read') return skills.packages.read(args);
+    if (name.startsWith('skill_exec_')) return skills.executeSkillTool(name, args, { ...opts, agentId: agent?.id || '', runId: opts.run?.runId || '' });
     if (name.startsWith('code_')) {
       const codeCfg = db.getSetting('codeWorkspace', {});
       return executeCodeModeTool(name, args, codeCfg.activeFolder, pendingDiffs, broadcast);
@@ -506,12 +538,21 @@ export async function startServer({
   };
 
   /** Values that must never be written in clear: journal, notifications, requests for consent. */
-  const secretValues = () => [...db.listProviders().map((p) => p.api_key), ...mcpManager.secretValues(), connectors._webSearchConfig().apiKey, ...db.secretValues()].filter(Boolean);
+  const secretValues = () => [...db.listProviders().map((p) => p.api_key), ...mcpManager.secretValues(), ...connectors.searchKeys(), ...db.secretValues()].filter(Boolean);
   const approvals = new ApprovalStore({ db, broadcast, secrets: secretValues });
+
+  /** Searches the guard answered by itself: written down like the others, as not sent. */
+  const onGuarded = ({ name, args, kind, conversationId, run }) => {
+    if (name !== SEARCH_TOOL) return;
+    const agentId = run?.agentId || agents.ofConversation(conversationId)?.id || '';
+    searchLog.add({ agentId, conversationId, runId: run?.runId || '', engine: connectors._webSearchConfig().engine, query: args.query, status: kind });
+  };
+
+  const prepareArgs = (name, args, { conversationId, run }) => (name.startsWith('skill_exec_') ? skills.packages.prepare(name, args, { agentId: run?.agentId || agents.ofConversation(conversationId)?.id || '' }) : args);
 
   const pricing = new PricingService(db);
   const localEngine = new LocalEngine(db.dataDir, { ...engineOptions, onChange: (what) => broadcast({ type: 'local_models_updated', ...what }) });
-  const aiRouter = new AIRouter(db, executeUnifiedTool, approvals, { localEngine, resolvePrice: (p, m) => pricing.resolve(p, m), resolveMaxOutput: (p, m) => pricing.maxOutput(p, m) });
+  const aiRouter = new AIRouter(db, executeUnifiedTool, approvals, { localEngine, resolvePrice: (p, m) => pricing.resolve(p, m), resolveMaxOutput: (p, m) => pricing.maxOutput(p, m), onGuarded, prepareArgs });
 
   /** After each response: push fresh totals to every client and raise budget alerts (80 % / 100 %). */
   const afterUsage = () => {
@@ -572,9 +613,13 @@ export async function startServer({
     onNotification,
     hasWindow: () => [...wsClients.values()].some((i) => i.kind === 'app'),
     locked: () => account.isEnabled() && account.sessions.size === 0,
+    searchLog,
+    skillJournal: (n) => skills.journal(n),
     options: proactiveOptions,
   });
   const cronScheduler = proactive.scheduler;
+  // A paid search follows the same limits as a paid model: those of the runs, and the month.
+  connectors.overBudget = (amount, { agentId, run }) => (run ? proactive.models.overBudget(amount, agents.raw(agentId)) : proactive.models.overMonth(amount));
 
   // A missed task is caught up only once the MCP servers have answered (or failed): its tools
   // must not depend on which of the two started first.
@@ -705,7 +750,7 @@ export async function startServer({
           if (APP_ONLY_ROUTES.some((r) => r.test(pathname)) && req.method !== 'GET') {
             return sendJson(res, 403, { error: tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.') });
           }
-          if (/^\/api\/(remote|devices|customization|plugins|mcp\/export|code\/(tree|file|terminal))/.test(pathname)) {
+          if (/^\/api\/(remote|devices|customization|plugins|skills|mcp\/export|code\/(tree|file|terminal))/.test(pathname)) {
             return sendJson(res, 403, { error: tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.') });
           }
         }
@@ -1065,6 +1110,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           }
           db.setSetting(key, value);
           if (key === 'capabilities' || key === 'privacy') {
+            connectorsChanged(); // whether the models can search depends on it
             // Takes effect now, not at the next start.
             if (!capability(db, 'mcpEnabled')) mcpManager.stopAll();
             else if (isLocalOnly(db)) for (const s of mcpManager.listServers()) if (s.status === 'running' && s.url && !isPrivateHostUrl(s.url)) mcpManager.stopServer(s.id);
@@ -1211,7 +1257,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           if (!temporary && !replaceFrom) broadcast({ type: 'message_added', conversationId: conv.id, message: db.addMessage(userMsg) });
 
           const assistantCfg = db.getSetting('assistant', {});
-          const { systemPrompt, tools, skills: matchedSkills } = await contextBuilder.build({
+          const { systemPrompt, tools, unavailable, searchBlocked, skills: matchedSkills } = await contextBuilder.build({
             query: content,
             projectId: conv.project_id,
             skillIds: explicitSkillIds,
@@ -1220,6 +1266,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             remember: !temporary,
             cloud: !isLocalModel(db, chosenModel),
             agent,
+            onSkill: (s) => skills.log({ skillId: s.id, name: s.name, event: 'loaded', agentId: agent?.id, conversationId: conv.id }),
           });
 
           const history = withAttachments([...conv.messages, userMsg]);
@@ -1265,6 +1312,8 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               source: mode === 'code' ? 'code' : 'chat',
               onEvent: sendSSE,
               abortSignal: controller.signal,
+              maxSearches: agent?.max_searches,
+              unavailable,
             });
 
             // Cut by the output limit: say so instead of saving a silent (or empty) answer.
@@ -1299,7 +1348,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               sendSSE({ type: 'delta', content: content.slice(result.text.length) });
             }
             if (replaceFrom) db.replaceMessages(replaced, userMsg);
-            const answer = answerMessage(conv.id, result, content);
+            const answer = answerMessage(conv.id, result, content, searchOf(result, searchBlocked));
             if (temporary) {
               sendSSE({ type: 'done', message: { ...answer, id: crypto.randomUUID(), created_at: new Date().toISOString() }, artifacts: [] });
               afterUsage();
@@ -1424,6 +1473,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         if (pathname.match(/^\/api\/connectors\/[^/]+$/) && req.method === 'POST') {
           const body = await readJsonBody(req);
           connectors.updateConnector(pathname.split('/')[3], body);
+          connectorsChanged();
           return sendJson(res, 200, { connectors: connectors.listConnectors() });
         }
         if (pathname.match(/^\/api\/connectors\/[^/]+\/test$/) && req.method === 'POST') {
@@ -1431,21 +1481,54 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, { ...result, connectors: connectors.listConnectors() });
         }
 
+        // Skills that come from elsewhere: shown first, installed only as they were shown.
+        if (pathname === '/api/skills/preview' && req.method === 'POST') {
+          const { source } = await readJsonBody(req, 30 * 1024 * 1024);
+          return sendJson(res, 200, await skills.packages.preview(source));
+        }
+        if (pathname === '/api/skills/install' && req.method === 'POST') {
+          const { id } = skills.packages.install((await readJsonBody(req)).token);
+          skillsChanged();
+          return sendJson(res, 200, { id, skills: skills.listSkills() });
+        }
+        {
+          const m = /^\/api\/skills\/(ext-[a-z0-9-]+)\/(check|settings|agents|content)$/.exec(pathname);
+          if (m && m[2] === 'content' && req.method === 'GET') return sendJson(res, 200, skills.packages.content(m[1]));
+          if (m && req.method === 'POST') {
+            const [, id, action] = m;
+            const body = await readJsonBody(req);
+            if (action === 'check') return sendJson(res, 200, await skills.packages.check(id));
+            if (action === 'settings') {
+              requireFields(body, { env: 'object?', enabled: 'boolean?', everywhere: 'boolean?' });
+              skills.packages.update(id, body);
+            } else if (action === 'agents') {
+              requireFields(body, { agents: 'array?' });
+              const { name } = skills.packages.need(id);
+              const wanted = (body.agents || []).map(String);
+              for (const a of agents.list()) {
+                const has = a.skill_ids.includes(id);
+                if (has === wanted.includes(a.id)) continue;
+                agents.save({ id: a.id, skill_ids: has ? a.skill_ids.filter((x) => x !== id) : [...a.skill_ids, id] });
+                skills.log({ skillId: id, name, event: has ? 'taken' : 'given', agentId: a.id });
+              }
+            } else return sendJson(res, 404, { error: 'Route API introuvable' });
+            skillsChanged();
+            return sendJson(res, 200, { skills: skills.listSkills() });
+          }
+        }
+
         // Skills
         if (pathname === '/api/skills' && req.method === 'POST') {
           const body = await readJsonBody(req);
-          requireFields(body, { name: 'string', instructions: 'string?', description: 'string?', triggers: 'array?', scripts: 'array?' });
+          requireFields(body, { name: 'string', instructions: 'string?', description: 'string?', triggers: 'array?' });
           skills.saveSkill(body);
           return sendJson(res, 200, { skills: skills.listSkills() });
         }
-        if (pathname === '/api/skills/import' && req.method === 'POST') {
-          const body = await readJsonBody(req);
-          skills.importSkillMd(body.markdown, body.folderPath || '');
-          return sendJson(res, 200, { skills: skills.listSkills() });
-        }
         if (pathname.match(/^\/api\/skills\/[^/]+$/) && req.method === 'DELETE') {
-          skills.deleteSkill(pathname.split('/')[3]);
-          return sendJson(res, 200, { skills: skills.listSkills() });
+          const out = skills.deleteSkill(pathname.split('/')[3]);
+          if (out) broadcast({ type: 'agents_updated' });
+          skillsChanged();
+          return sendJson(res, 200, { skills: skills.listSkills(), kept: out?.kept || '' });
         }
 
         // Scheduled Tasks

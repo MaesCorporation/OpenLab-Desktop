@@ -79,6 +79,8 @@ export function constraintsFor(tool, args = {}, breadth = 'exact') {
     }
     if (tool.startsWith('connector_fs_')) return { roots: [tool === 'connector_fs_list' ? args.dirPath : path.dirname(String(args.filePath || ''))] };
     if (tool.startsWith('mcp__')) return {};
+    // This script of this skill, in this folder, and not a later version of it.
+    if (tool.startsWith('skill_exec_') && args.sha256) return { args: { script: args.script, cwd: args.cwd, sha256: args.sha256 } };
   }
   return { hash: argsHash(tool, args) };
 }
@@ -88,6 +90,7 @@ function describe(c) {
   if (c.commandPrefix) return tr(`commandes « ${c.commandPrefix} … »`, `commands “${c.commandPrefix} …”`);
   if (c.hosts) return `${(c.methods || []).join(', ')} ${c.hosts.join(', ')}${c.pathPrefix || ''}`.trim();
   if (c.roots) return c.roots.join(', ');
+  if (c.args?.sha256) return tr(`script « ${c.args.script} », tant qu’il ne change pas`, `script “${c.args.script}”, as long as it does not change`);
   if (c.args)
     return Object.entries(c.args)
       .map(([k, v]) => `${k} = ${Array.isArray(v) ? v.join(' / ') : v}`)
@@ -385,6 +388,12 @@ export class ApprovalStore extends ApprovalBroker {
       return true;
     }
     return this.sql.prepare('UPDATE tool_grants SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').run(iso(), id).changes > 0;
+  }
+
+  /** Every lasting permission of one tool. */
+  revokeTool(tool) {
+    this.revoke(`legacy:${tool}`);
+    this.sql.prepare('UPDATE tool_grants SET revoked_at = ? WHERE tool_name = ? AND revoked_at IS NULL').run(iso(), tool);
   }
 
   /** An "always allow" without limits becomes a permission that ends, is counted and can be revoked. */

@@ -152,7 +152,8 @@ export class WhatsAppChannel extends BaseChannel {
 
   // --- Sending ---
 
-  async deliver({ chatId }, { text = '', buttons = [], file }) {
+  async deliver({ chatId }, { text = '', buttons = [], sources = [], file }) {
+    text = `${text}${this.sourcesOf(sources)}`.trimStart();
     const c = this.config();
     const send = (body) => this._call('POST', `/${c.phoneId}/messages`, { messaging_product: 'whatsapp', recipient_type: 'individual', to: chatId, ...body }).then((r) => r.messages?.[0]?.id || '');
     if (Date.now() - Date.parse(c.lastInAt || 0) > WINDOW_MS) {

@@ -86,6 +86,15 @@ export function pressCard({ sql, approvals, channel, chatId, data }) {
   return late;
 }
 
+/**
+ * The sources of an answer, under it: title and site, five at most. They come from OpenLab, not from
+ * the model, and are kept apart from its text so that it cannot write a list of its own.
+ * @param {{title:string, domain:string, url:string}[]} sources
+ * @param {(s:object, label:string) => string} [line] how this application writes a link
+ */
+export const sourcesText = (sources = [], line = (_s, label) => label) =>
+  sources.length ? `\n\n${tr('Sources :', 'Sources:')}\n${sources.slice(0, 5).map((s) => `• ${line(s, `${s.title.slice(0, 90)} — ${s.domain}`)}`).join('\n')}` : '';
+
 export class BaseChannel {
   /** Text written before a command: some applications keep "/" for themselves. */
   prefix = '/';
@@ -199,17 +208,24 @@ export class BaseChannel {
     if (row) return this.deliver(target, approvalCard({ sql: this.sql, approvals: this.approvals, row, channel: this.id, chatId: target.chatId, approve: c.approve }));
     // The service reads what goes through it: the content itself only leaves if the user said so.
     const text = [n.title, (c.details || n.kind === 'digest') && n.body].filter(Boolean).join('\n\n').slice(0, 1500);
-    return this.deliver(target, { text, buttons: this.gateway?.buttonsFor(n, c.details) || [] });
+    return this.deliver(target, { text, buttons: this.gateway?.buttonsFor(n, c.details) || [], sources: (c.details && n.payload?.sources) || [] });
   }
 
   /**
    * Sends one message now, or throws (`permanent`: trying again changes nothing, `retryAfterMs`: when to).
    * @param {{chatId:string, threadId:string}} _target
-   * @param {{text?:string, buttons?:{text:string, data:string}[], file?:{name:string, mime:string, data:Buffer}}} _message
+   * @param {{text?:string, sources?:{title:string, domain:string, url:string}[], buttons?:{text:string, data:string}[], file?:{name:string, mime:string, data:Buffer}}} _message
    * @returns {Promise<string>} reference of the message
    */
   async deliver(_target, _message) {
     throw new Error('not implemented');
+  }
+  /** Room the sources take, written the way this application does. */
+  sourcesLength(sources) {
+    return this.sourcesOf(sources).length;
+  }
+  sourcesOf(sources) {
+    return sourcesText(sources);
   }
   typing(_target) {}
   start() {}

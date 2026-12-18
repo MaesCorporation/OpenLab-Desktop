@@ -216,7 +216,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
                 <select value={editing.skill_ids?.[0] || ''} onChange={(e) => setEditing({ ...editing, skill_ids: e.target.value ? [e.target.value] : [] })} className={field}>
                   <option value="">{tx('Selon la consigne', 'Depends on the instruction')}</option>
                   {skills
-                    .filter((s) => s.enabled)
+                    .filter((s) => s.enabled && !s.missing?.length)
                     .map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name}

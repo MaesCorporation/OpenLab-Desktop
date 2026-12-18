@@ -7,7 +7,7 @@
 // privacy mode (the default), the bot only receives commands, replies to it and mentions.
 // getFile then /file/bot<token>/<file_path> (≤ 20 MB), sendDocument (multipart, ≤ 50 MB), message_thread_id.
 import crypto from 'node:crypto';
-import { BaseChannel, hash, httpError } from '../../channels/base.mjs';
+import { BaseChannel, hash, httpError, sourcesText } from '../../channels/base.mjs';
 import { isLocalOnly } from '../policy.mjs';
 import { tr } from '../../i18n.mjs';
 
@@ -129,7 +129,7 @@ export class TelegramChannel extends BaseChannel {
 
   // --- Sending ---
 
-  async deliver({ chatId, threadId }, { text, buttons = [], file }) {
+  async deliver({ chatId, threadId }, { text = '', buttons = [], sources = [], file }) {
     const where = { chat_id: Number(chatId), ...(threadId ? { message_thread_id: Number(threadId) } : {}) };
     if (file) {
       const form = new FormData();
@@ -140,7 +140,16 @@ export class TelegramChannel extends BaseChannel {
     const rows = [];
     // Names need room; two or three short answers fit on one line.
     for (const b of buttons) (buttons.length <= 3 ? (rows[0] ||= []) : (rows.push([]), rows.at(-1))).push({ text: b.text, callback_data: b.data });
-    const sent = await this._call('sendMessage', { ...where, text: String(text).slice(0, 4096), link_preview_options: { is_disabled: true }, ...(rows.length ? { reply_markup: { inline_keyboard: rows } } : {}) });
+    // Each source is a link (core.telegram.org/bots/api#messageentity: offsets in UTF-16 units, as here).
+    const block = sourcesText(sources);
+    const full = `${text}${block}`.trimStart();
+    const entities = [];
+    let at = full.length - block.trimStart().length;
+    for (const line of block.trimStart().split('\n')) {
+      if (line.startsWith('• ')) entities.push({ type: 'text_link', offset: at + 2, length: line.length - 2, url: sources[entities.length].url });
+      at += line.length + 1;
+    }
+    const sent = await this._call('sendMessage', { ...where, text: full.slice(0, 4096), ...(entities.length ? { entities: entities.filter((e) => e.offset + e.length <= 4096) } : {}), link_preview_options: { is_disabled: true }, ...(rows.length ? { reply_markup: { inline_keyboard: rows } } : {}) });
     return String(sent.message_id);
   }
   typing({ chatId, threadId }) {

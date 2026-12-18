@@ -101,7 +101,7 @@ export class ModelRouter {
     else if (cfg.mode === 'hybrid') {
       if (run.kind === 'heartbeat') add(local, tr('tri : modèle local', 'sorting: local model'));
       else if (run.project_id || agent?.project_ids.length) add(local, tr('données d’un projet : modèle local', 'project data: local model'));
-      else if (cloud && this._overBudget(this.estimate(run, cloud))) add(local, tr('budget atteint : modèle local', 'budget reached: local model'));
+      else if (cloud && this.overBudget(this.estimate(run, cloud))) add(local, tr('budget atteint : modèle local', 'budget reached: local model'));
       add(cloud, tr('travail complet : modèle en ligne', 'full work: online model'));
     }
     if (!list.length) add(byDefault, tr('modèle par défaut', 'default model'));
@@ -160,18 +160,23 @@ export class ModelRouter {
     return [byDefault, own].find((m) => m && isLocalModel(this.store, m) === (locality === 'local')) || '';
   }
 
+  /** Why this much more would be over the limit of the month, or ''. */
+  overMonth(amount) {
+    const b = this.store.getSetting('budget', {}) || {};
+    const month = Number(b.monthlyCapUsd);
+    if (b.blockPaidOverCap && month > 0 && this.store.getMonthCostUsd() + amount > month) return tr(`budget mensuel atteint (${money(this.store, month)})`, `monthly budget reached (${money(this.store, month)})`);
+    return '';
+  }
+
   /** Why this much more would be too much, or ''. Counts what the other runs have put aside. */
-  _overBudget(amount, agent = null) {
+  overBudget(amount, agent = null) {
     if (!(amount > 0)) return '';
     const aside = this.reservedUsd();
     const usd = (n) => money(this.store, n);
     if (agent?.daily_cap_usd > 0 && this.spentToday(agent.id) + aside + amount > agent.daily_cap_usd) return tr(`budget du jour de « ${agent.name} » atteint (${usd(agent.daily_cap_usd)})`, `daily budget of “${agent.name}” reached (${usd(agent.daily_cap_usd)})`);
     const day = Number(proactivity(this.store).dailyCapUsd);
     if (day > 0 && this.spentToday() + aside + amount > day) return tr(`budget du jour de l’agent atteint (${usd(day)})`, `daily budget of the agent reached (${usd(day)})`);
-    const b = this.store.getSetting('budget', {}) || {};
-    const month = Number(b.monthlyCapUsd);
-    if (b.blockPaidOverCap && month > 0 && this.store.getMonthCostUsd() + aside + amount > month) return tr(`budget mensuel atteint (${usd(month)})`, `monthly budget reached (${usd(month)})`);
-    return '';
+    return this.overMonth(aside + amount);
   }
 
   /**
@@ -181,7 +186,7 @@ export class ModelRouter {
   reserve(run, model) {
     const estimate = this.estimate(run, model);
     const agent = this.agentOf(run.agent_id);
-    const why = this._overBudget(estimate, agent);
+    const why = this.overBudget(estimate, agent);
     if (why) throw Object.assign(new Error(tr(`Exécution non lancée : ${why}.`, `Run not started: ${why}.`)), { code: 'budget', status: 402 });
     this.reserved.set(run.id, estimate);
     // Without a limit of its own, a run may cost a few times what it usually does, not everything.

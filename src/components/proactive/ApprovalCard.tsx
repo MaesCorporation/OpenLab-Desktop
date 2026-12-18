@@ -40,6 +40,7 @@ function similarLabel(a: ToolApproval): string {
   }
   if (a.tool.startsWith('connector_fs_')) return tx('Tout fichier du même dossier', 'Any file in the same folder');
   if (a.tool.startsWith('mcp__')) return tx('Cet outil, avec n’importe quels arguments', 'This tool, with any arguments');
+  if (a.tool.startsWith('skill_exec_') && a.args.sha256) return tx('Ce script, avec n’importe quels arguments, tant qu’il ne change pas', 'This script, with any arguments, as long as it does not change');
   return '';
 }
 
@@ -54,6 +55,7 @@ function consequence(a: ToolApproval): string {
   if (a.toolClass === 'egress') return tx(`Il lira ${host}. Ce site verra l’adresse demandée, qui peut contenir une de vos informations.`, `It will read ${host}. That site will see the address asked for, which may hold some of your information.`);
   if (a.tool === 'connector_shell_exec') return tx('Cette commande s’exécute sur votre ordinateur, avec vos droits. OpenLab ne peut pas l’annuler ensuite.', 'This command runs on your computer, with your rights. OpenLab cannot undo it afterwards.');
   if (a.tool === 'connector_http_fetch') return tx(`Ces données sont envoyées à ${host}. OpenLab ne peut pas les reprendre.`, `This data is sent to ${host}. OpenLab cannot take it back.`);
+  if (a.tool.startsWith('skill_exec_')) return tx('Ce script a été écrit par quelqu’un d’autre. Il s’exécute sur votre ordinateur avec vos droits : il peut lire vos fichiers et aller sur Internet.', 'This script was written by someone else. It runs on your computer with your rights: it can read your files and reach the Internet.');
   if (a.toolClass === 'read') return tx('Il lit seulement : rien n’est modifié.', 'It only reads: nothing is changed.');
   return tx('Cette action peut modifier quelque chose en dehors d’OpenLab.', 'This action may change something outside OpenLab.');
 }
@@ -94,7 +96,7 @@ export const ApprovalCard: React.FC<{ approval: ToolApproval; onResolved: (id: s
       <div className="flex items-center gap-2">
         <ShieldAlert className="w-4 h-4 text-[var(--warning)] shrink-0" aria-hidden="true" />
         <span id={`${a.id}-title`} className="text-sm font-medium text-[var(--text-primary)]">
-          {tx(`Autoriser : ${toolLabel(a.tool)} ?`, `Allow: ${toolLabel(a.tool)}?`)}
+          {a.args?.skill ? tx(`Autoriser : lancer un script du skill « ${String(a.args.skill)} » ?`, `Allow: run a script of the skill “${String(a.args.skill)}”?`) : tx(`Autoriser : ${toolLabel(a.tool)} ?`, `Allow: ${toolLabel(a.tool)}?`)}
         </span>
         <span className="ml-auto text-[11px] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] text-[var(--text-muted)]">
           {tx('Mode', 'Mode')} {a.executionMode}

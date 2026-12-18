@@ -4,16 +4,20 @@ import { useSecureSurface } from '../extensions/registry';
 // Same list as server/mcp/manager.mjs: these are dropped at import.
 const DANGEROUS_ENV =
   /^(PATH|PATHEXT|COMSPEC|NODE_OPTIONS|NODE_PATH|PYTHONPATH|PYTHONSTARTUP|PYTHONHOME|PERL5OPT|PERL5LIB|RUBYOPT|BASH_ENV|ENV|LD_.*|DYLD_.*)$/i;
-import { Server, Sparkles, Plus, Play, Square, Trash2, Terminal, CheckCircle2, Upload } from 'lucide-react';
-import type { Connector, MCPServer, Skill } from '../types';
+import { Server, Plus, Play, Square, Trash2, Terminal, CheckCircle2, Upload } from 'lucide-react';
+import type { Agent, Connector, MCPServer, Skill } from '../types';
 import { api } from '../services/api';
 import { ConnectorConfig } from './ConnectorConfig';
 import { CodePluginsPanel } from './CodePluginsPanel';
+import { SkillsTab } from './skills/SkillsTab';
 
 import { tx } from '../i18n';
 import { Sure } from './dialog';
 import { btn, EmptyState, field, panel, Screen, Tabs } from './ui';
+type Tab = 'mcp' | 'connectors' | 'skills' | 'plugins';
 interface PluginsViewProps {
+  initialTab?: Tab;
+  agents: Agent[];
   mcpServers: MCPServer[];
   connectors: Connector[];
   skills: Skill[];
@@ -22,10 +26,9 @@ interface PluginsViewProps {
   onUpdateSkills: (s: Skill[]) => void;
 }
 
-export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors, skills, onUpdateMCP, onUpdateConnectors, onUpdateSkills }) => {
-  const [subTab, setSubTab] = useState<'mcp' | 'connectors' | 'skills' | 'plugins'>('mcp');
+export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors, skills, onUpdateMCP, onUpdateConnectors, onUpdateSkills, agents, initialTab = 'mcp' }) => {
+  const [subTab, setSubTab] = useState<Tab>(initialTab);
   const [newMCP, setNewMCP] = useState<Partial<MCPServer> | null>(null);
-  const [newSkill, setNewSkill] = useState<Partial<Skill> | null>(null);
   const [importJsonText, setImportJsonText] = useState('');
   const [showImportJson, setShowImportJson] = useState(false);
   const [importPreview, setImportPreview] = useState<{ name: string; line: string; env: [string, string][] }[] | null>(null);
@@ -39,20 +42,6 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
     const res = await api.saveMCP({ ...newMCP, args });
     onUpdateMCP(res.servers);
     setNewMCP(null);
-  };
-
-  const handleSaveSkill = async () => {
-    if (!newSkill?.name || !newSkill?.instructions) return;
-    const triggers =
-      typeof (newSkill as any).triggersText === 'string'
-        ? (newSkill as any).triggersText
-            .split(',')
-            .map((t: string) => t.trim())
-            .filter(Boolean)
-        : newSkill.triggers || [];
-    const res = await api.saveSkill({ ...newSkill, triggers });
-    onUpdateSkills(res.skills);
-    setNewSkill(null);
   };
 
   return (
@@ -338,8 +327,8 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
         {/* CONNECTORS TAB */}
         {subTab === 'connectors' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {connectors.map((c) => (
-              <div key={c.id} className={`${panel} min-w-0 p-4 flex flex-col justify-between gap-3`}>
+            {[...connectors].sort((a, b) => Number(b.id === 'web_search') - Number(a.id === 'web_search')).map((c) => (
+              <div key={c.id} data-connector={c.id} className={`${panel} min-w-0 p-4 flex flex-col justify-between gap-3 ${c.id === 'web_search' ? 'md:col-span-2' : ''}`}>
                 <div>
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-medium text-[var(--text-primary)]">{c.name}</span>
@@ -358,15 +347,19 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
                 <ConnectorConfig connector={c} onUpdate={onUpdateConnectors} />
 
                 <div className="flex items-center justify-between pt-2 border-t border-[var(--bg-surface-hover)]">
-                  <button
-                    onClick={async () => {
-                      const res = await api.testConnector(c.id);
-                      onUpdateConnectors(res.connectors);
-                    }}
-                    className="flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[var(--success)]" /> {tx('Tester', 'Test')}
-                  </button>
+                  {c.id === 'web_search' ? (
+                    <span />
+                  ) : (
+                    <button
+                      onClick={async () => {
+                        const res = await api.testConnector(c.id);
+                        onUpdateConnectors(res.connectors);
+                      }}
+                      className="flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[var(--success)]" /> {tx('Tester', 'Test')}
+                    </button>
+                  )}
                   <button
                     onClick={async () => {
                       const res = await api.updateConnector(c.id, { enabled: !c.enabled });
@@ -384,112 +377,7 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
           </div>
         )}
 
-        {/* SKILLS TAB */}
-        {subTab === 'skills' && (
-          <div className="space-y-4">
-            <div className="flex gap-2">
-              <button
-                onClick={() => setNewSkill({ name: '', description: '', instructions: '', triggers: [], enabled: true })}
-                className={btn.primary}
-              >
-                <Plus className="w-3.5 h-3.5" /> {tx('Créer un Skill', 'Create a skill')}
-              </button>
-            </div>
-
-            {newSkill && (
-              <div className={`${panel} p-4 space-y-3`}>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <input
-                    value={newSkill.name || ''}
-                    onChange={(e) => setNewSkill({ ...newSkill, name: e.target.value })}
-                    placeholder={tx('Nom du Skill', 'Skill name')}
-                    aria-label={tx('Nom du Skill', 'Skill name')}
-                    className={field}
-                  />
-                  <input
-                    value={(newSkill as any).triggersText ?? (newSkill.triggers || []).join(', ')}
-                    onChange={(e) => setNewSkill({ ...newSkill, triggersText: e.target.value } as any)}
-                    placeholder={tx('Déclencheurs (ex. : /audit, sécurité)', 'Triggers (e.g. /audit, security)')}
-                    aria-label={tx('Déclencheurs (ex. : /audit, sécurité)', 'Triggers (e.g. /audit, security)')}
-                    className={field}
-                  />
-                </div>
-                <input
-                  value={newSkill.description || ''}
-                  onChange={(e) => setNewSkill({ ...newSkill, description: e.target.value })}
-                  placeholder={tx('Description courte', 'Short description')}
-                  aria-label={tx('Description courte', 'Short description')}
-                  className={field}
-                />
-                <textarea
-                  rows={4}
-                  value={newSkill.instructions || ''}
-                  onChange={(e) => setNewSkill({ ...newSkill, instructions: e.target.value })}
-                  placeholder={tx('Instructions spécialisées (SKILL.md)…', 'Specialized instructions (SKILL.md)…')}
-                  aria-label={tx('Instructions spécialisées (SKILL.md)…', 'Specialized instructions (SKILL.md)…')}
-                  className={field}
-                />
-                <div className="flex justify-end gap-2">
-                  <button onClick={() => setNewSkill(null)} className={btn.secondary}>
-                    {tx('Annuler', 'Cancel')}
-                  </button>
-                  <button onClick={handleSaveSkill} className={btn.primary}>
-                    {tx('Enregistrer', 'Save')}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {skills.map((s) => (
-                <div key={s.id} className={`${panel} min-w-0 p-4 flex flex-col justify-between gap-3`}>
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <span className="flex items-center gap-1.5 text-sm font-medium text-[var(--text-primary)]">
-                        <Sparkles className="w-4 h-4 text-[var(--accent)]" />
-                        {s.name}
-                      </span>
-                      <button
-                        role="switch"
-                        aria-checked={s.enabled}
-                        aria-label={s.name}
-                        onClick={async () => {
-                          const res = await api.saveSkill({ ...s, enabled: !s.enabled });
-                          onUpdateSkills(res.skills);
-                        }}
-                        className={`px-2.5 py-0.5 rounded-full text-[11px] ${
-                          s.enabled ? 'bg-emerald-500/15 text-[var(--success)]' : 'bg-[var(--bg-main)] text-[var(--text-muted)]'
-                        }`}
-                      >
-                        {s.enabled ? tx('Activé', 'On') : tx('Désactivé', 'Off')}
-                      </button>
-                    </div>
-                    <p className="text-xs text-[var(--text-secondary)] mt-1.5">{s.description}</p>
-                    <div className="flex flex-wrap gap-1 mt-2">
-                      {s.triggers.map((tr) => (
-                        <span key={tr} className="text-[11px] font-mono-code px-1.5 py-0.5 rounded bg-[var(--bg-main)] text-[var(--accent)]">
-                          {tr}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                  {!s.is_builtin && (
-                    <div className="flex justify-end">
-                      <Sure
-                        label={tx('Supprimer', 'Delete')}
-                        ariaLabel={`${tx('Supprimer', 'Delete')} ${s.name}`}
-                        icon={<Trash2 className="w-3.5 h-3.5" aria-hidden="true" />}
-                        confirm={tx('Supprimer le skill', 'Delete the skill')}
-                        consequence={tx('Ses instructions sont effacées, sans retour possible. Pour l’arrêter un moment, désactivez-le.', 'Its instructions are erased, for good. To stop it for a while, turn it off.')}
-                        onConfirm={async () => onUpdateSkills((await api.deleteSkill(s.id)).skills)}
-                      />
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        {subTab === 'skills' && <SkillsTab skills={skills} agents={agents} onUpdate={onUpdateSkills} />}
     </Screen>
   );
 };

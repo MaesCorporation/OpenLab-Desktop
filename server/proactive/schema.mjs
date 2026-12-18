@@ -445,4 +445,58 @@ export const PROACTIVE_MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 19,
+    name: 'web-search-trust',
+    up(db) {
+      // Searches an agent may send for one answer.
+      addColumn(db, 'agents', 'max_searches', 'INTEGER DEFAULT 5');
+      // What the searches of a run gave, for the messaging applications.
+      addColumn(db, 'agent_runs', 'search_json', "TEXT DEFAULT ''");
+      // hidden: forgotten by the user, only counted until the end of the day.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS search_log (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          at TEXT NOT NULL,
+          agent_id TEXT DEFAULT '',
+          conversation_id TEXT DEFAULT '',
+          run_id TEXT DEFAULT '',
+          engine TEXT DEFAULT '',
+          query TEXT DEFAULT '',
+          status TEXT NOT NULL,
+          results INTEGER DEFAULT 0,
+          latency_ms INTEGER DEFAULT 0,
+          cost_usd REAL DEFAULT NULL,
+          detail TEXT DEFAULT '',
+          hidden INTEGER DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_search_log_at ON search_log(at);
+      `);
+      // The SearXNG address saved until today is kept, but not confirmed: in local-only mode, a private
+      // address that the user never approved as such is asked about, like a new one.
+    },
+  },
+  {
+    version: 20,
+    name: 'skill-packages',
+    up(db) {
+      // package_json: a skill that comes from elsewhere, with its source, its hash and what it asks for.
+      addColumn(db, 'skills', 'package_json', "TEXT DEFAULT ''");
+      // 1: also used in the ordinary chats. Off until the user says so.
+      addColumn(db, 'skills', 'everywhere', 'INTEGER DEFAULT 0');
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS skill_log (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          at TEXT NOT NULL,
+          skill_id TEXT NOT NULL,
+          name TEXT DEFAULT '',
+          event TEXT NOT NULL,
+          agent_id TEXT DEFAULT '',
+          conversation_id TEXT DEFAULT '',
+          run_id TEXT DEFAULT '',
+          detail TEXT DEFAULT ''
+        );
+      `);
+    },
+  },
 ];

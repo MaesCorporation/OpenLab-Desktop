@@ -7,7 +7,7 @@
 // then files.completeUploadExternal (files:write); url_private with the bot token (files:read).
 import { isLocalOnly } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
-import { BaseChannel, httpError } from './base.mjs';
+import { BaseChannel, httpError, sourcesText } from './base.mjs';
 import { download, linkedText } from './discord.mjs';
 import { KeptSocket } from './socket.mjs';
 
@@ -161,7 +161,10 @@ export class SlackChannel extends BaseChannel {
 
   // --- Sending ---
 
-  async deliver({ chatId, threadId }, { text = '', buttons = [], file }) {
+  sourcesOf(sources) {
+    return sourcesText(sources, (s, label) => (/[\s<>|]/.test(s.url) || s.url.length > 250 ? escape(label) : `<${escape(s.url)}|${escape(label).replace(/\|/g, ' ')}>`));
+  }
+  async deliver({ chatId, threadId }, { text = '', buttons = [], sources = [], file }) {
     const thread = threadId ? { thread_ts: threadId } : {};
     if (file) {
       const { upload_url: url, file_id: id } = await this._call('files.getUploadURLExternal', { filename: file.name, length: String(file.data.length) }, { form: true });
@@ -170,7 +173,7 @@ export class SlackChannel extends BaseChannel {
       await this._call('files.completeUploadExternal', { files: [{ id, title: file.name }], channel_id: chatId, ...thread });
       return id;
     }
-    const sent = await this._call('chat.postMessage', { channel: chatId, ...thread, text: escape(text).slice(0, 4000), unfurl_links: false, unfurl_media: false, ...(buttons.length ? { blocks: blocksOf(text, buttons) } : {}) });
+    const sent = await this._call('chat.postMessage', { channel: chatId, ...thread, text: `${escape(text)}${this.sourcesOf(sources)}`.trimStart().slice(0, 4000), unfurl_links: false, unfurl_media: false, ...(buttons.length ? { blocks: blocksOf(text, buttons, this.sourcesOf(sources).trim()) } : {}) });
     return sent.ts;
   }
 }
@@ -179,8 +182,9 @@ export class SlackChannel extends BaseChannel {
 const escape = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const unescape = (s) => s.replace(/<(https?:[^|>]+)(?:\|[^>]*)?>/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
-const blocksOf = (text, buttons) => [
+const blocksOf = (text, buttons, sources = '') => [
   { type: 'section', text: { type: 'plain_text', text: text.slice(0, 3000) } },
+  ...(sources ? [{ type: 'section', text: { type: 'mrkdwn', text: sources.slice(0, 3000) } }] : []),
   ...(buttons.length
     ? [{ type: 'actions', elements: buttons.slice(0, 25).map((b, i) => ({ type: 'button', action_id: `ol_${i}`, text: { type: 'plain_text', text: b.text.slice(0, 75) }, value: b.data, ...(b.data.startsWith('a:') ? { style: 'primary' } : {}) })) }]
     : []),

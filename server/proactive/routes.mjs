@@ -10,7 +10,7 @@ const httpError = (status, message) => Object.assign(new Error(message), { statu
  * @returns {(req:{method:string, path:string, caller:{kind:'app'|'device'}, body:()=>Promise<object>, query:URLSearchParams}) => Promise<object|null>}
  *   the JSON answer, or null when no route matches
  */
-export function createProactiveRoutes({ db, queue, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused, workspace, agents, scheduler, setAgentStatus, gateway }) {
+export function createProactiveRoutes({ db, queue, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused, workspace, agents, scheduler, setAgentStatus, gateway, searchLog = null, skillJournal = () => [] }) {
   const agentRoutes = createAgentRoutes({ db, queue, approvals, memory, events, agents, scheduler, setAgentStatus, channelsOf: (id) => gateway.channelsOf(id), heartbeat });
   return async function handle({ method, path, caller, body, query }) {
     const [, section, id, action] = path.split('/');
@@ -28,6 +28,16 @@ export function createProactiveRoutes({ db, queue, approvals, memory, notificati
 
     if (path === '/health' && method === 'GET') return health();
     if (path === '/decisions' && method === 'GET') return { decisions: heartbeat.decisions({ agentId: query.get('agent') ?? null, limit: Math.min(200, Number(query.get('limit')) || 50) }) };
+    // What was asked to the search engines. A paired device can read it; erasing is for the computer.
+    if (section === 'searches' && searchLog) {
+      if (method === 'POST' && id === 'purge') {
+        desktopOnly();
+        searchLog.purge();
+      } else if (method !== 'GET' || id) return null;
+      const quota = db.getSetting('searchQuota', null);
+      return { searches: searchLog.list({ agentId: query.get('agent'), limit: Math.min(500, Number(query.get('limit')) || 200) }), today: searchLog.today(), stats: searchLog.stats(), quota };
+    }
+    if (path === '/skills' && method === 'GET') return { entries: skillJournal(Math.min(500, Number(query.get('limit')) || 200)) };
     if (section === 'agents') return agentRoutes({ method, id, action, body, desktopOnly });
 
     if (section === 'runs') {

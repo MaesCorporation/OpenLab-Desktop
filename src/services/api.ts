@@ -12,6 +12,12 @@ import type {
   InboxItem,
   LocalModelsState,
   MemoryData,
+  SearchesData,
+  SkillChoice,
+  SkillFile,
+  SkillLogEntry,
+  SkillPreviewData,
+  SkillSource,
   SourcesData,
   TelegramStatus,
   ToolApproval,
@@ -339,11 +345,19 @@ export const api = {
   importMCP: (json: any) => request<{ servers: any[] }>('/api/mcp/import', { method: 'POST', body: JSON.stringify(json) }),
 
   updateConnector: (id: string, patch: any) => request<{ connectors: any[] }>(`/api/connectors/${id}`, { method: 'POST', body: JSON.stringify(patch) }),
-  testConnector: (id: string) => request<{ ok: boolean; message: string; connectors: any[] }>(`/api/connectors/${id}/test`, { method: 'POST' }),
+  testConnector: (id: string) => request<{ ok: boolean; message: string; results?: number; latencyMs?: number; connectors: any[] }>(`/api/connectors/${id}/test`, { method: 'POST' }),
 
   saveSkill: (skill: any) => request<{ skills: any[] }>('/api/skills', { method: 'POST', body: JSON.stringify(skill) }),
-  importSkillMd: (markdown: string) => request<{ skills: any[] }>('/api/skills/import', { method: 'POST', body: JSON.stringify({ markdown }) }),
-  deleteSkill: (id: string) => request<{ skills: any[] }>(`/api/skills/${id}`, { method: 'DELETE' }),
+  deleteSkill: (id: string) => request<{ skills: any[]; kept?: string }>(`/api/skills/${id}`, { method: 'DELETE' }),
+  /** Reads a skill without installing anything. */
+  previewSkill: (source: SkillSource) => request<SkillPreviewData | { choices: SkillChoice[] }>('/api/skills/preview', { method: 'POST', body: JSON.stringify({ source }) }),
+  /** Installs exactly what the preview showed. */
+  installSkill: (token: string) => request<{ id: string; skills: any[] }>('/api/skills/install', { method: 'POST', body: JSON.stringify({ token }) }),
+  checkSkill: (id: string) => request<SkillPreviewData>(`/api/skills/${id}/check`, { method: 'POST', body: '{}' }),
+  setSkill: (id: string, p: { env?: Record<string, string>; everywhere?: boolean; enabled?: boolean }) => request<{ skills: any[] }>(`/api/skills/${id}/settings`, { method: 'POST', body: JSON.stringify(p) }),
+  giveSkill: (id: string, agents: string[]) => request<{ skills: any[] }>(`/api/skills/${id}/agents`, { method: 'POST', body: JSON.stringify({ agents }) }),
+  skillContent: (id: string) => request<{ files: SkillFile[] }>(`/api/skills/${id}/content`),
+  skillLog: () => request<{ entries: SkillLogEntry[] }>('/api/proactive/skills'),
 
   saveTask: (task: any) => request<{ tasks: any[] }>('/api/tasks', { method: 'POST', body: JSON.stringify(task) }),
   deleteTask: (id: string) => request<{ tasks: any[] }>(`/api/tasks/${id}`, { method: 'DELETE' }),
@@ -404,6 +418,8 @@ export const api = {
   saveAgent: (agent: object) => request<AgentDetail>('/api/proactive/agents', { method: 'POST', body: JSON.stringify(agent) }),
   changeAgent: (id: string, action: 'pause' | 'resume' | 'archive' | 'restore' | 'duplicate') => request<AgentDetail>(`/api/proactive/agents/${id}/${action}`, { method: 'POST', body: '{}' }),
   openAgent: (id: string) => request<{ conversation_id: string }>(`/api/proactive/agents/${id}/open`, { method: 'POST', body: '{}' }),
+  searches: () => request<SearchesData>('/api/proactive/searches'),
+  purgeSearches: () => request<SearchesData>('/api/proactive/searches/purge', { method: 'POST', body: '{}' }),
   decisions: (limit = 50) => request<{ decisions: AgentDecision[] }>(`/api/proactive/decisions?limit=${limit}`),
   readConversation: (id: string) => request(`/api/conversations/${id}/read`, { method: 'POST', body: '{}' }),
 

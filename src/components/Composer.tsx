@@ -93,7 +93,7 @@ export const Composer: React.FC<ComposerProps> = ({
   const showSlashMenu = text.startsWith('/') && !text.includes(' ');
   const matchingSkills = showSlashMenu
     ? skills.filter(
-        (s) => s.enabled && (s.name.toLowerCase().includes(text.slice(1).toLowerCase()) || s.triggers.some((t) => t.toLowerCase().includes(text.toLowerCase())))
+        (s) => s.enabled && !s.missing?.length && (s.name.toLowerCase().includes(text.slice(1).toLowerCase()) || s.triggers.some((t) => t.toLowerCase().includes(text.toLowerCase())))
       )
     : [];
 

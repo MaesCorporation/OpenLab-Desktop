@@ -13,6 +13,8 @@ import { assertModelAllowed } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
 import { tokensNeeded, withoutImages } from './attachments.mjs';
 import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
+import { nothingSaid } from '../connectors/report.mjs';
+import { CONCLUDE, guardCall } from './toolguard.mjs';
 import {
   addUsage,
   computeCost,
@@ -53,6 +55,11 @@ const safeJson = (s, fallback = {}) => {
     return fallback;
   }
 };
+
+/** Turns in which tools may be called. After them, the model answers with what it has. */
+const MAX_ROUNDS = 8;
+/** Turns in a row where every call was stopped by the guard: the model goes round in circles. */
+const MAX_IDLE = 2;
 
 const schemaOf = (t) => t.inputSchema || { type: 'object', properties: {} };
 
@@ -233,6 +240,10 @@ export class AIRouter {
     this.resolveMaxOutput = opts.resolveMaxOutput || (async () => null);
     /** Built-in engine (server/engine): its models need no configured provider. */
     this.localEngine = opts.localEngine || null;
+    /** Told about the calls answered by the guard instead of being sent (toolguard.mjs). */
+    this.onGuarded = opts.onGuarded || (() => {});
+    /** Writes out what a call will really do, before the user is asked about it. */
+    this.prepareArgs = opts.prepareArgs || ((_name, args) => args);
   }
 
   /**
@@ -329,6 +340,10 @@ export class AIRouter {
     maxCostUsd = 0,
     /** JSON schema of the answer, for the servers that can enforce one. The caller still checks it. */
     schema = null,
+    /** Web searches allowed for this answer. */
+    maxSearches = undefined,
+    /** Tools that exist but cannot be used now, with the reason: said to a model that calls one anyway. */
+    unavailable = [],
   }) {
     const startMs = Date.now();
     const mode = ['Auto', 'Demander', 'Plan'].includes(executionMode) ? executionMode : 'Auto';
@@ -372,6 +387,9 @@ export class AIRouter {
     const working = resume?.working || [...messages];
     let pending = resume?.pending || [];
     let usage = emptyUsage();
+    /** What the tools themselves cost (paid searches). */
+    let toolUsd = 0;
+    let idle = 0;
     let finalText = resume?.text || '';
     let firstTokenMs = null;
     let evalMs = 0;
@@ -386,7 +404,7 @@ export class AIRouter {
     /** Records what was used so far, whether the answer is complete or not. */
     const settle = () => {
       const latencyMs = Date.now() - startMs;
-      const cost = computeCost(usage, price, { isLocal });
+      let cost = computeCost(usage, price, { isLocal });
       const usageLogId = this.db.logUsage({
         conversation_id: conversationId,
         model: modelId,
@@ -399,6 +417,8 @@ export class AIRouter {
         latency_ms: latencyMs,
         source,
       });
+      // A search is in the usage log already: it only joins the cost of this answer.
+      if (toolUsd > 0) cost = { ...cost, costUsd: (cost.costUsd || 0) + toolUsd };
       return { latencyMs, cost, usageLogId };
     };
 
@@ -406,15 +426,17 @@ export class AIRouter {
     let suspended = null;
     const snapshot = () => ({ working, pending, text: finalText, executed, rounds });
     try {
-      for (; rounds < 8; rounds++) {
+      for (; rounds <= MAX_ROUNDS; rounds++) {
         if (abortSignal?.aborted) break;
         if (!pending.length) {
+          const conclude = rounds === MAX_ROUNDS || idle >= MAX_IDLE;
           let result;
           try {
             result = await this._runSingleTurn({
               provider,
               modelId,
-              systemPrompt,
+              systemPrompt: conclude ? [systemPrompt, CONCLUDE()].filter(Boolean).join('\n\n') : systemPrompt,
+              conclude,
               messages: working,
               temperature,
               maxTokens,
@@ -443,8 +465,8 @@ export class AIRouter {
           finalText += result.text || '';
           truncated = Boolean(result.truncated);
 
-          if (!result.toolCalls?.length) break;
-          if (maxCostUsd > 0 && (computeCost(usage, price, { isLocal }).costUsd || 0) >= maxCostUsd)
+          if (conclude || !result.toolCalls?.length) break;
+          if (maxCostUsd > 0 && (computeCost(usage, price, { isLocal }).costUsd || 0) + toolUsd >= maxCostUsd)
             throw Object.assign(new Error(tr('Plafond de coût de cette exécution atteint.', 'Cost limit of this run reached.')), { status: 402, code: 'budget' });
 
           working.push({ role: 'assistant', content: result.text || '', tool_calls: result.toolCalls, gemini_parts: result.geminiParts });
@@ -452,17 +474,20 @@ export class AIRouter {
           onCheckpoint?.(snapshot());
         }
 
+        let sent = 0;
         while (pending.length) {
           if (abortSignal?.aborted) break;
           const tc = pending[0];
           const fnName = tc.function.name;
-          const parsedArgs = safeJson(tc.function.arguments);
+          const parsedArgs = this.prepareArgs(fnName, safeJson(tc.function.arguments), { conversationId, run });
           onEvent({ type: 'tool_start', id: tc.id, name: fnName, args: parsedArgs });
           let output;
           let isError = false;
           const toolDef = tools.find((t) => t.name === fnName);
+          const why = !toolDef && unavailable.find((u) => u.name === fnName)?.reason;
+          const guard = toolDef ? guardCall({ name: fnName, args: parsedArgs, executed, maxSearches }) : null;
           // A model can make up a tool, or call one that was withheld from it here.
-          const auth = !toolDef ? { allowed: false, reason: tr(`Outil indisponible ici : ${fnName}`, `Tool unavailable here: ${fnName}`) } : await this._authorizeToolCall({
+          const auth = guard ? { allowed: false } : !toolDef ? { allowed: false, reason: why || tr(`Outil indisponible ici : ${fnName}`, `Tool unavailable here: ${fnName}`) } : await this._authorizeToolCall({
             callId: `${rounds}:${tc.id}`,
             run,
             name: fnName,
@@ -477,30 +502,41 @@ export class AIRouter {
             suspended = { approvalId: auth.approvalId };
             break;
           }
-          if (!auth.allowed) {
+          if (guard) {
+            output = guard.output;
+            this.onGuarded({ name: fnName, args: parsedArgs, kind: guard.kind, conversationId, run });
+          } else if (!auth.allowed) {
+            if (toolDef) sent++; // refused by the user: not the model going round in circles
             isError = true;
             output = { error: auth.reason, denied: true };
           } else {
+            sent++;
             onEvent({ type: 'tool_run', id: tc.id, name: fnName, args: parsedArgs, toolClass: auth.toolClass, approvalId: auth.approvalId });
             try {
-              output = await this.toolExecutor(fnName, parsedArgs, { signal: abortSignal, conversationId, cloud: !isLocal, run });
+              output = await this.toolExecutor(fnName, parsedArgs, { signal: abortSignal, conversationId, cloud: !isLocal, run, spentUsd: toolUsd, onCost: (usd) => (toolUsd += usd) });
             } catch (err) {
               isError = true;
-              output = { error: err.message || String(err) };
+              output = err.toolOutput || { error: err.message || String(err) };
             }
           }
           const outputStr = typeof output === 'string' ? output : JSON.stringify(output, null, 2);
           onEvent({ type: 'tool_result', id: tc.id, name: fnName, output: outputStr, isError });
-          executed.push({ id: tc.id, name: fnName, args: parsedArgs, output: outputStr, isError });
+          executed.push({ id: tc.id, name: fnName, args: parsedArgs, output: outputStr, isError, ...(guard ? { guard: guard.kind } : {}) });
           working.push({ role: 'tool', tool_call_id: tc.id, name: fnName, content: wrapToolOutput(fnName, outputStr) });
           pending.shift();
           onCheckpoint?.(snapshot());
         }
         if (suspended) break;
+        idle = sent ? 0 : idle + 1;
+      }
+      // Tools were used, and the model ends without a word: the user still gets an honest answer.
+      if (!suspended && !abortSignal?.aborted && !finalText.trim() && executed.length && !truncated) {
+        finalText = nothingSaid(executed);
+        wrappedEvent({ type: 'delta', content: finalText });
       }
     } catch (err) {
       // The rounds already answered were paid for: they are counted even though the answer failed.
-      if (usage.input || usage.output) {
+      if (usage.input || usage.output || toolUsd) {
         const { cost, usageLogId } = settle();
         err.partial = { costUsd: cost.costUsd, usageLogId };
       }
@@ -580,7 +616,7 @@ export class AIRouter {
     return { messages, numCtx: Math.max(current, Math.min(size, Number(show?.model_info?.[key]) || size)) };
   }
 
-  async _streamOllama({ provider, modelId, systemPrompt, messages, temperature, maxTokens, tools, onEvent, abortSignal, schema }) {
+  async _streamOllama({ provider, modelId, systemPrompt, messages, temperature, maxTokens, tools, onEvent, abortSignal, schema, conclude = false }) {
     let numCtx = 0;
     if (messages.some((m) => m.files)) ({ messages, numCtx = 0 } = await this._ollamaFiles({ provider, modelId, systemPrompt, messages, tools, abortSignal }));
     const body = {
@@ -592,7 +628,8 @@ export class AIRouter {
       // (a small model can spend its whole limit thinking).
       ...(schema ? { format: schema, think: false } : {}),
     };
-    if (tools.length) body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description || '', parameters: schemaOf(t) } }));
+    // Ollama has no way to say "no tool this time": they are simply not offered.
+    if (tools.length && !conclude) body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description || '', parameters: schemaOf(t) } }));
     const res = await fetch(`${provider.base_url.replace(/\/$/, '')}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -632,7 +669,7 @@ export class AIRouter {
     return { text, toolCalls, usage, truncated };
   }
 
-  async _streamOpenAICompat({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoningEffort, tools, onEvent, abortSignal }) {
+  async _streamOpenAICompat({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoningEffort, tools, onEvent, abortSignal, conclude = false }) {
     const body = {
       model: modelId,
       messages: toOpenAIMessages(messages, systemPrompt),
@@ -644,7 +681,7 @@ export class AIRouter {
     };
     if (tools.length) {
       body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description || '', parameters: schemaOf(t) } }));
-      body.tool_choice = 'auto';
+      body.tool_choice = conclude ? 'none' : 'auto';
     }
     const effort = { Faible: 'low', Moyen: 'medium', Élevé: 'high' }[reasoningEffort];
     if (effort && provider.type === 'openrouter') body.reasoning = { effort };
@@ -712,7 +749,7 @@ export class AIRouter {
     return { text, toolCalls: [...tcMap.values()], usage, truncated };
   }
 
-  async _streamAnthropic({ provider, modelId, systemPrompt, messages, temperature, maxTokens, tools, onEvent, abortSignal }) {
+  async _streamAnthropic({ provider, modelId, systemPrompt, messages, temperature, maxTokens, tools, onEvent, abortSignal, conclude = false }) {
     const body = {
       model: modelId,
       max_tokens: maxTokens,
@@ -722,6 +759,7 @@ export class AIRouter {
     };
     if (systemPrompt) body.system = systemPrompt;
     if (tools.length) body.tools = tools.map((t) => ({ name: t.name, description: t.description || '', input_schema: schemaOf(t) }));
+    if (tools.length && conclude) body.tool_choice = { type: 'none' };
 
     const res = await fetch(`${provider.base_url.replace(/\/$/, '')}/messages`, {
       method: 'POST',
@@ -770,7 +808,7 @@ export class AIRouter {
     return { text, toolCalls, usage: fromAnthropicUsage(startUsage, deltaUsage), truncated };
   }
 
-  async _streamGemini({ provider, modelId, systemPrompt, messages, temperature, maxTokens, tools, onEvent, abortSignal }) {
+  async _streamGemini({ provider, modelId, systemPrompt, messages, temperature, maxTokens, tools, onEvent, abortSignal, conclude = false }) {
     const body = {
       contents: toGeminiContents(messages),
       generationConfig: { temperature, ...(maxTokens > 0 ? { maxOutputTokens: maxTokens } : {}) },
@@ -778,6 +816,7 @@ export class AIRouter {
     if (systemPrompt) body.systemInstruction = { parts: [{ text: systemPrompt }] };
     if (tools.length) {
       body.tools = [{ functionDeclarations: tools.map((t) => ({ name: t.name, description: t.description || '', parametersJsonSchema: schemaOf(t) })) }];
+      if (conclude) body.toolConfig = { functionCallingConfig: { mode: 'NONE' } };
     }
     const model = modelId.startsWith('models/') ? modelId.slice(7) : modelId;
     const res = await fetch(`${provider.base_url.replace(/\/$/, '')}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {

@@ -5,6 +5,41 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+The database is updated at the first start, after a copy (`pre-v20`). An older OpenLab cannot open it afterwards.
+
+### Added
+- Web search that can be trusted:
+  - A query already sent in the same answer is not sent again. Two searches in a row without a result, or a refused key,
+    end the searches. Each agent has its own limit (5 by default). The model is told why, and always ends with an answer.
+  - An empty or failed search is said: to the model, under the answer, and on the phone.
+  - The sources are listed under the answer, and at the end of a Telegram, Discord, Slack or WhatsApp message. They come
+    from what the search returned, never from the model.
+  - The connector says what each engine really does, whether it needs a key and where the query goes. Its test is a real
+    search, with the number of results and the time it took.
+  - Activity › History lists every search (query, engine, results, time) and the counters of the day. It can be erased.
+  - Optional price for each search, counted in the budgets. Warning before the monthly quota of Tavily or Brave is used up.
+- Skills from elsewhere (`docs/skills.md`): install from ClawHub, GitHub, a folder or a zip archive, in the open
+  AgentSkills format, without changing them. Everything is shown first: the files, what the skill asks for, where it comes
+  from, and the signs worth a look. A skill is given to agents one by one, gets no tool by itself, and its scripts ask for
+  your consent. An update shows its differences before it is applied.
+- An agent says when it is not ready: search without a key or failing, a mission that needs the web without the tool, a
+  model that is not there, a skill that lacks something.
+
+### Changed
+- DuckDuckGo is named for what it is: instant answers only, often no result. Tavily is recommended to start, SearXNG to
+  stay local.
+- Local-only mode: a SearXNG instance is used when it is on this computer, or at an address you confirmed as yours. The
+  address you already used is kept, and asked about the first time. Redirections are not followed.
+- After eight turns of tools the model gives its answer, instead of stopping without a word.
+
+### Fixed
+- The key of one search engine is no longer sent to another one when the engine is changed.
+- The test of the web search went out even in local-only mode.
+
+### Security
+- No skill can be installed without its preview any more: the old route that took a `SKILL.md` directly is removed, and the
+  one that saves a skill you write no longer accepts commands.
+
 ## [1.1.0] — 2026-12-17
 
 The database is updated at the first start, after a copy (`pre-v18`). An older OpenLab cannot open it afterwards.

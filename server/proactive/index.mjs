@@ -34,7 +34,7 @@ import { createProactiveRoutes } from './routes.mjs';
  * @param {() => boolean} [deps.locked] nobody is logged in: system notifications keep their text to themselves
  * @param {object} [deps.options] tests only: shorter delays
  */
-export function createProactive({ db, router, context, broadcast, afterUsage, secrets, approvals, memory, connector, mcpServer, workspace = null, agents, listModels, onState = () => {}, onNotification = null, hasWindow = () => false, locked = () => false, options = {} }) {
+export function createProactive({ db, router, context, broadcast, afterUsage, secrets, approvals, memory, connector, mcpServer, workspace = null, agents, listModels, searchLog = null, skillJournal = () => [], onState = () => {}, onNotification = null, hasWindow = () => false, locked = () => false, options = {} }) {
   const runAgent = createAgent({ db, router, context, afterUsage });
 
   const models = new ModelRouter({ db, context, agentOf: (id) => agents.raw(id), ...options.routing });
@@ -63,6 +63,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     const agent = agents.raw(run.agent_id);
     const audience = run.input.audience || 'private';
     const runContext = {
+      runId: run.id,
       agentId: run.agent_id,
       audience,
       egress: ({ name, args }) => sensitive && Boolean(egressHost(db, name, args, mcpServer)),
@@ -170,7 +171,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
    * Same as notify(), and the agent says it in its conversation when it is worth an interruption.
    * @param {object} n  `say`: what it says. `why`: shown under the message, with the cost.
    */
-  const tell = ({ say = '', why = '', trigger = '', costUsd = null, quietly = false, ...n }) => {
+  const tell = ({ say = '', why = '', trigger = '', costUsd = null, quietly = false, search = null, ...n }) => {
     const agent = agents.raw(n.agentId);
     if (!agent || agent.status === 'archived') return notifications.notify({ ...n, agentId: agent?.id || '' });
     const conversationId = agents.conversation(agent.id);
@@ -180,7 +181,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     // Said in its conversation without a notification: it will be read when the user comes by.
     const note = notifications.notify({ ...n, conversationId, ...(quietly ? { push: false } : {}) });
     // The same subject again: it was already said.
-    if (say && n.push !== false && note.count === 1) agents.say(agent.id, say, { why, trigger, runId: n.runId || '', costUsd, notificationId: note.id, actions: n.payload?.actions?.length && !n.payload.started ? n.payload.actions : undefined });
+    if (say && n.push !== false && note.count === 1) agents.say(agent.id, say, { why, trigger, runId: n.runId || '', costUsd, notificationId: note.id, ...(search ? { search } : {}), actions: n.payload?.actions?.length && !n.payload.started ? n.payload.actions : undefined });
     return note;
   };
 
@@ -200,7 +201,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     const wanted = policy === 'always' || (policy === 'changes' && !run.nothing_new);
     const push = wanted && (db.getSetting('notifications', {}) || {}).taskCompletion !== false;
     const title = run.nothing_new ? tr(`« ${run.title} » : rien de nouveau`, `“${run.title}”: nothing new`) : tr(`« ${run.title} » est terminée`, `“${run.title}” is done`);
-    tell({ ...about, kind: 'result', title, body: run.output_text.slice(0, 1000), push, say: run.output_text, why: WHY[run.trigger]?.(run) || run.title, trigger: run.trigger, costUsd: run.cost_usd });
+    tell({ ...about, kind: 'result', title, body: run.output_text.slice(0, 1000), push, say: run.output_text, why: WHY[run.trigger]?.(run) || run.title, trigger: run.trigger, costUsd: run.cost_usd, search: run.search, payload: run.search?.sources.length ? { sources: run.search.sources } : null });
   };
 
   let announce = null;
@@ -326,7 +327,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     events,
     models,
     setPaused,
-    routes: createProactiveRoutes({ queue, db, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused, workspace, agents, scheduler, setAgentStatus, gateway }),
+    routes: createProactiveRoutes({ queue, db, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused, workspace, agents, scheduler, setAgentStatus, gateway, searchLog, skillJournal }),
     gateway,
     agents,
     setAgentStatus,

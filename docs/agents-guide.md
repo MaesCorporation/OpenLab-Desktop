@@ -40,5 +40,8 @@ Retour en arrière :
 | Un agent proactif ne dit rien | C'est normal sans nouveauté. Activité › Historique › Décisions donne la raison de chaque silence. |
 | Telegram : « jeton refusé » | Le jeton a été remplacé chez BotFather : « Supprimer », puis recommencer. |
 | Un message Telegram n'arrive pas | Il attend dans la file, au plus trois jours. Agents › Canaux montre combien attendent et la dernière erreur. |
+| « Il ne peut pas chercher sur le web » | Le message donne la raison : clé absente ou refusée, connecteur désactivé, mode local uniquement. Plug-ins › Connecteurs › Recherche web, puis « Tester ». |
+| Les recherches ne donnent rien | DuckDuckGo ne donne que des définitions. Tavily (clé gratuite) ou votre SearXNG font une vraie recherche. |
+| Un skill est « à configurer » | Sa carte dit ce qui manque : programme, clé, système. Relancez OpenLab si vous venez d'installer un programme. |
 | Conflit dans un fichier | Il a changé des deux côtés. Les deux versions sont affichées, rien n'est effacé avant votre choix. |
 | Dossier de mémoire introuvable | Disque débranché ou dossier déplacé. « Indiquer où il est ». La base garde objectifs et souvenirs. |

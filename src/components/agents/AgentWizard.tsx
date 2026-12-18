@@ -9,6 +9,7 @@ import { useAppStore } from '../../store/appStore';
 import { useDialog } from '../dialog';
 import { btn, field } from '../ui';
 import { Check, ContextFields, ControlFields, emptyDraft, FallbackFields, InitiativeChoice, Label, MissionFields, ModelFields, ProactivityFields, SourceFields, sourceValue, type AgentDraft } from './AgentFields';
+import { AgentWarnings } from './AgentWarnings';
 import { useToolGroups } from './shared';
 import { templateNamed, templates, type SourceDraft, type TaskDraft, type Template } from './templates';
 
@@ -219,7 +220,11 @@ export const AgentWizard: React.FC<Props> = ({ models, projects, skills, onClose
           </div>
         </div>
 
-        <footer className="shrink-0 px-5 py-3 border-t border-[var(--border-subtle)] flex items-center gap-3">
+        {/* Always in sight: this agent would not be ready. */}
+        <div className="shrink-0 px-5 empty:hidden">
+          <AgentWarnings agent={draft} />
+        </div>
+        <footer className="shrink-0 mt-2 px-5 py-3 border-t border-[var(--border-subtle)] flex items-center gap-3">
           <p role={error ? 'alert' : undefined} className={`flex-1 text-xs ${error ? 'text-[var(--danger)]' : 'text-[var(--text-secondary)]'}`}>
             {error || tx('Tout se change ensuite dans sa fiche.', 'Everything can be changed later in its page.')}
           </p>

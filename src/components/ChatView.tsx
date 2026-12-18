@@ -6,6 +6,7 @@ import type { Agent, AIModel, Artifact, Attachment, Message, Project, Skill, Too
 import { OpenLabLogo } from './OpenLabLogo';
 import { Composer } from './Composer';
 import { MessageAttachments } from './MessageAttachments';
+import { adviceFor, MessageSources } from './MessageSources';
 import { WhyLine } from './agents/AgentChat';
 import { AgentAvatar } from './agents/shared';
 import { MessageUsageLine } from './MessageUsageLine';
@@ -142,6 +143,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [speechError, setSpeechError] = useState<{ id: string; text: string } | null>(null);
   const { speakingId } = useSpeech();
   const lastUser = messages.filter((m) => m.role === 'user').at(-1);
+  const adviceId = adviceFor(messages);
 
   const submitEdit = (m: Message) => {
     const text = editing?.text.trim();
@@ -253,6 +255,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         <MessageMarkdown content={m.content} artifacts={msgArtifacts} onOpenArtifact={onOpenArtifact} />
                       </div>
 
+                      <MessageSources message={m} advice={adviceId === m.id} />
                       <WhyLine message={m} />
 
                       {/* Footer metadata */}

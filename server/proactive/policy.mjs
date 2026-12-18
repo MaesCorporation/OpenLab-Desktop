@@ -1,5 +1,6 @@
 // Rules applied by the backend to every run, with or without a user in front of the screen:
 // capabilities, local-only mode, pause, and what must never be written or sent in clear.
+import { searxngAllowedLocally, searxngTrust } from '../connectors/websearch.mjs';
 import { isPrivateHostUrl } from '../security/netguard.mjs';
 import { tr } from '../i18n.mjs';
 
@@ -90,7 +91,12 @@ export function toolBlockedReason(db, name, args, { connector, mcpServer }) {
   if (name === 'connector_web_search') {
     if (!capability(db, 'webSearchEnabled')) return off(tr('Recherche web', 'Web search'));
     const cfg = connector('web_search')?.config || {};
-    if (local && !(cfg.engine === 'searxng' && isPrivateHostUrl(cfg.searxngUrl))) return offline(tr('la recherche web est bloquée', 'web search is blocked'));
+    if (local && !(cfg.engine === 'searxng' && searxngAllowedLocally(cfg)))
+      return offline(
+        cfg.engine === 'searxng' && searxngTrust(cfg) === 'unconfirmed'
+          ? tr('confirmez que cette adresse SearXNG est bien votre instance, dans Plug-ins › Connecteurs › Recherche web', 'confirm that this SearXNG address is your own instance, in Plug-ins › Connectors › Web search')
+          : tr('la recherche web est bloquée. Seule une instance SearXNG sur cet ordinateur ou sur votre réseau reste possible', 'web search is blocked. Only a SearXNG instance on this computer or your network is possible')
+      );
   }
   if (name === 'connector_http_fetch') {
     if (local && args?.url && !isPrivateHostUrl(args.url)) return offline(tr('cette adresse est en ligne', 'this address is online'));

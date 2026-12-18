@@ -27,6 +27,7 @@ export type AgentDraft = Pick<
   | 'execution_mode'
   | 'shared_memory'
   | 'daily_cap_usd'
+  | 'max_searches'
   | 'proactivity'
   | 'template'
 >;
@@ -47,6 +48,7 @@ export const emptyDraft = (): AgentDraft => ({
   execution_mode: 'Auto',
   shared_memory: true,
   daily_cap_usd: 0,
+  max_searches: 5,
   proactivity: { enabled: false, level: 'balanced', mode: 'observe', intervalMinutes: 60, from: '08:00', to: '21:00', quiet: { enabled: false, from: '22:00', to: '08:00' } },
   template: '',
 });
@@ -405,6 +407,28 @@ export const ControlFields: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft, s
           {tx('Vide : pas de limite propre à cet agent. Un modèle local ne coûte rien.', 'Empty: no limit of its own. A local model costs nothing.')} <RateNote />
         </p>
       </div>
+      {(draft.tools === null || draft.tools.includes('connector_web_search')) && (
+        <details data-testid="agent-advanced">
+          <summary className="py-1 text-xs text-[var(--text-secondary)] cursor-pointer">{tx('Avancé', 'Advanced')}</summary>
+          <div className="pt-2">
+            <Label
+              label={tx('Recherches web par réponse, au plus', 'Web searches for each answer, at most')}
+              help={tx('Au-delà, il répond avec ce qu’il a trouvé. Une requête déjà faite n’est pas renvoyée et ne compte pas.', 'Beyond that, it answers with what it found. A query already sent is not sent again and does not count.')}
+            >
+              <input
+                type="number"
+                min={1}
+                max={20}
+                data-testid="agent-max-searches"
+                value={draft.max_searches || ''}
+                onChange={(e) => set({ max_searches: Math.min(20, Math.floor(Number(e.target.value)) || 0) })}
+                onBlur={() => !draft.max_searches && set({ max_searches: 5 })}
+                className={`${field} !w-24`}
+              />
+            </Label>
+          </div>
+        </details>
+      )}
     </div>
   );
 };

@@ -7,11 +7,11 @@ import { field } from './ui';
  * An amount typed in the currency the costs are shown in. It is kept in dollars, like every cost of the
  * providers: `usd` in, `onChange(usd)` out.
  */
-export const MoneyField: React.FC<{ usd: number; onChange: (usd: number) => void; ariaLabel?: string; id?: string; testId?: string; onlyOnBlur?: boolean }> = ({ usd, onChange, ariaLabel, id, testId, onlyOnBlur }) => {
+export const MoneyField: React.FC<{ usd: number; onChange: (usd: number) => void; ariaLabel?: string; id?: string; testId?: string; onlyOnBlur?: boolean; digits?: number }> = ({ usd, onChange, ariaLabel, id, testId, onlyOnBlur, digits = 2 }) => {
   const display = useAppStore((s) => s.usageDisplay);
   const eur = display.currency === 'EUR';
   const rate = eur ? display.eurPerUsd || 0.92 : 1;
-  const [text, setText] = useState(() => (usd > 0 ? String(Math.round(usd * rate * 100) / 100).replace('.', tx(',', '.')) : ''));
+  const [text, setText] = useState(() => (usd > 0 ? String(Number((usd * rate).toFixed(digits))).replace('.', tx(',', '.')) : ''));
   const save = (v: string) => onChange(Math.max(0, Number(v.replace(',', '.')) || 0) / rate);
   return (
     <span className="inline-flex items-center gap-1.5">
