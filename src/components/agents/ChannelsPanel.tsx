@@ -101,6 +101,11 @@ export const ChannelsPanel: React.FC<{ agents: Agent[] }> = ({ agents }) => {
 
   return (
     <div className="space-y-7" data-testid="channels">
+      <section className="space-y-1 text-[13px] text-[var(--text-secondary)]" data-testid="channels-howto">
+        <h2 className="text-sm font-medium text-[var(--text-primary)]">{tx('Parler à vos agents depuis votre téléphone', 'Talk to your agents from your phone')}</h2>
+        <p>{tx('Un canal = un bot, avec un jeton que vous créez dans l’application de messagerie et collez ici. Ce bot sert tous vos agents : en privé, écrivez /agents pour voir la liste et /use suivi du nom pour changer d’agent. Chaque agent garde sa propre conversation.', 'One channel = one bot, with a token you create in the messaging app and paste here. That bot serves all your agents: in private, send /agents to see the list and /use followed by the name to switch. Each agent keeps its own conversation.')}</p>
+        <p>{tx('Le jeton va au coffre chiffré, jamais au modèle ni aux journaux. Un seul ordinateur peut répondre à un bot à la fois : si OpenLab tourne sur deux ordinateurs, configurez le bot sur un seul.', 'The token goes to the encrypted vault, never to the model or the logs. Only one computer can answer a bot at a time: if OpenLab runs on two computers, set the bot up on only one.')}</p>
+      </section>
       {error && (
         <p role="alert" className="text-sm text-[var(--danger)]">
           {error}
