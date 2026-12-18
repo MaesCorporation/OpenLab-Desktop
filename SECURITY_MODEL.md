@@ -225,6 +225,10 @@ Revue faite le 2026-12-16 sur le code des phases 10 à 18. Les messageries sont 
 | G6 | Un groupe soutire des données privées | Groupe autorisé sur l'ordinateur, mention obligatoire, outils et contexte privés absents côté moteur | `channels › groups`, `messaging` | ✅ |
 | G7 | Un accord donné deux fois, ou par un autre | Bouton aléatoire, à usage unique, lié au propriétaire et à l'action exacte. Accord depuis WhatsApp désactivé par défaut | `channels › consent`, `messaging` | ✅ |
 | G8 | Faux webhook WhatsApp | Signature HMAC sur les octets reçus, comparaison à temps constant, taille limitée, fermé tant que rien n'est configuré | `messaging › WhatsApp` | ✅ |
+| G9 | Faux message Teams ou Google Chat | Jeton RS256 vérifié sur chaque message : clé publiée par Microsoft ou Google, émetteur, destinataire (ID du bot, numéro du projet) et dates ; pour Teams, l'adresse de réponse doit être celle du jeton et d'un domaine Microsoft | `channels-more › Teams`, `channels-more › Google Chat` | ✅ |
+| G10 | E-mail falsifié au nom du propriétaire | Lu seulement si le serveur de réception atteste l'expéditeur (DKIM, SPF ou DMARC « pass » pour son domaine) ; sinon laissé non lu, jamais répondu ; accord depuis l'e-mail désactivé par défaut ; ports chiffrés seulement | `channels-more › e-mail` | ✅ |
+| G11 | Bot d'un agent qui parle pour un autre | Un bot lié à un agent répond toujours comme cet agent, refuse /use et /agents, a sa propre clé au coffre | `channels › one bot per agent` | ✅ |
+| G12 | Service Signal détourné | Seule une adresse de cet ordinateur (localhost) est acceptée pour signal-cli-rest-api | `channels-more › Signal` | ✅ |
 | G9 | Un message mentionne tout un serveur | Mentions neutralisées sur Discord et Slack | `messaging` | ✅ |
 | G10 | Un appareil appairé élargit ses droits | Réglages d'agents, de mémoire, de canaux et de proactivité réservés à l'ordinateur | `agents`, `channels`, `workspace` | ✅ |
 | G11 | Un agent écrit trop, ou sans raison | Seuil de confiance, délai par sujet, nombre par jour, plafond de coût, raison affichée, journal des silences | `agent-proactivity` | ✅ |
