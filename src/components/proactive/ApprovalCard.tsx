@@ -15,6 +15,7 @@ const TOOL_LABELS = txMap({
 
 export function toolLabel(tool: string) {
   if (TOOL_LABELS[tool]) return TOOL_LABELS[tool];
+  if (tool.startsWith('browser_')) return tx('une action dans le navigateur d’OpenLab', 'an action in OpenLab’s browser');
   if (tool.startsWith('mcp__')) {
     const [, server, name] = tool.split('__');
     return tx(`Outil MCP « ${name} » (${server})`, `MCP tool “${name}” (${server})`);
@@ -44,6 +45,9 @@ function similarLabel(a: ToolApproval): string {
   return '';
 }
 
+/** An act in a web page, described by the engine from the element itself (server/browser/risk.mjs). */
+const pageAct = (a: ToolApproval) => String((a.args?._risk as { what?: string } | undefined)?.what || '');
+
 /** What happens if the user says yes, in their words. */
 function consequence(a: ToolApproval): string {
   let host = '';
@@ -52,6 +56,7 @@ function consequence(a: ToolApproval): string {
   } catch {
     // no address
   }
+  if (a.args?._risk) return tx('L’agent agira sur ce site en votre nom. OpenLab ne peut pas l’annuler ensuite. Une capture de la page sera gardée dans le journal du navigateur.', 'The agent will act on this site on your behalf. OpenLab cannot undo it afterwards. A picture of the page will be kept in the browser journal.');
   if (a.toolClass === 'egress') return tx(`Il lira ${host}. Ce site verra l’adresse demandée, qui peut contenir une de vos informations.`, `It will read ${host}. That site will see the address asked for, which may hold some of your information.`);
   if (a.tool === 'connector_shell_exec') return tx('Cette commande s’exécute sur votre ordinateur, avec vos droits. OpenLab ne peut pas l’annuler ensuite.', 'This command runs on your computer, with your rights. OpenLab cannot undo it afterwards.');
   if (a.tool === 'connector_http_fetch') return tx(`Ces données sont envoyées à ${host}. OpenLab ne peut pas les reprendre.`, `This data is sent to ${host}. OpenLab cannot take it back.`);
@@ -102,7 +107,7 @@ export const ApprovalCard: React.FC<{ approval: ToolApproval; onResolved: (id: s
           {tx('Mode', 'Mode')} {a.executionMode}
         </span>
       </div>
-      {a.reason && <p className="text-[13px] text-[var(--text-primary)]">{a.reason}</p>}
+      {(a.reason || pageAct(a)) && <p className="text-[13px] text-[var(--text-primary)]">{a.reason || pageAct(a)}</p>}
       <p className="text-[13px] text-[var(--text-secondary)]">{consequence(a)}</p>
       <div className="text-[11px] text-[var(--text-muted)]">
         <code>{a.tool}</code>
@@ -169,7 +174,7 @@ export const ApprovalCard: React.FC<{ approval: ToolApproval; onResolved: (id: s
         <button onClick={() => answer('deny')} disabled={busy} className={button}>
           <X className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Refuser', 'Deny')}
         </button>
-        {onComputer && canAllow && (
+        {onComputer && canAllow && !a.args?._risk && (
           <button
             onClick={() => setLasting(lasting ? null : { breadth: 'exact', scope: a.runId ? 'task' : 'global', days: 30 })}
             aria-expanded={Boolean(lasting)}

@@ -49,6 +49,8 @@ export interface CatalogEntry {
 const WEB = ['connector_web_search', 'connector_http_fetch'];
 const FILES = ['connector_fs_'];
 const TABLES = ['connector_sqlite_query'];
+/** OpenLab's browser: pages read and acted on, with the user's consent for every act (server/browser). */
+const BROWSER = ['browser_'];
 
 /** Said to every agent of the catalogue, after its mission. The user reads it, and can change it. */
 export const COMMON = () =>
@@ -208,7 +210,7 @@ export const catalog = (): CatalogEntry[] => [
       ),
       schedule: tx('tous les jours à 8h', 'every day at 8am'),
     },
-    tools: [...WEB, ...FILES, ...TABLES],
+    tools: [...WEB, ...FILES, ...TABLES, ...BROWSER],
     level: 'balanced',
     first: tx('Je dois rendre mon dossier vendredi à 18 h. Aide-moi à ne rien oublier.', 'I must hand in my file on Friday at 6 pm. Help me forget nothing.'),
     use: [3000, 500, 90],
@@ -308,7 +310,7 @@ export const catalog = (): CatalogEntry[] => [
       prompt: tx('Prépare mon résumé du matin.', 'Prepare my morning summary.'),
       schedule: tx('tous les jours à 7h30', 'every day at 7:30am'),
     },
-    tools: WEB,
+    tools: [...WEB, ...BROWSER],
     level: 'discreet',
     first: tx('Trois dîners pour quatre, 40 euros, un enfant allergique aux arachides.', 'Three dinners for four, 40 euros, one child allergic to peanuts.'),
     use: [2500, 500, 120],
@@ -412,7 +414,7 @@ export const catalog = (): CatalogEntry[] => [
     ],
     personality: tx('Clair, structuré et poli. Va droit au but.', 'Clear, structured and polite. Goes straight to the point.'),
     goal: '',
-    tools: [...WEB, ...FILES, ...TABLES],
+    tools: [...WEB, ...FILES, ...TABLES, ...BROWSER],
     level: 'discreet',
     first: tx(
       'Réponds à ce message : « Bonjour, pouvez-vous nous confirmer votre venue jeudi à 9 h ? Merci, Paul. » Je ne peux venir qu’à 10 h.',
@@ -675,7 +677,7 @@ export const catalog = (): CatalogEntry[] => [
       ),
       schedule: tx('chaque lundi à 8h', 'every monday at 8am'),
     },
-    tools: WEB,
+    tools: [...WEB, ...BROWSER],
     level: 'off',
     first: tx('Devis pour 3 jours de peinture à 320 euros par jour, TVA 10 %.', 'A quote for 3 days of painting at 320 euros a day, VAT 10%.'),
     use: [4000, 600, 110],

@@ -74,6 +74,11 @@ export function useToolGroups(): ToolGroup[] | null {
     { id: 'connector_http_fetch', label: tx('Lire une adresse web, ou y envoyer', 'Read a web address, or send to it'), help: tx('l’envoi demande votre accord', 'sending asks for your consent') },
     { id: 'connector_fs_', label: tx('Lire vos fichiers', 'Read your files'), help: tx('dossiers autorisés seulement', 'allowed folders only') },
     { id: 'connector_sqlite_query', label: tx('Lire une base SQLite', 'Read an SQLite database'), help: tx('lecture', 'reading') },
+    {
+      id: 'browser_',
+      label: tx('Naviguer avec le navigateur d’OpenLab', 'Browse with OpenLab’s browser'),
+      help: tx('envoyer, réserver ou supprimer vous est demandé ; payer, jamais', 'sending, booking or deleting is asked of you; paying, never'),
+    },
     { id: 'connector_shell_exec', label: tx('Lancer des commandes', 'Run commands'), help: tx('demande votre accord', 'asks for your consent') },
     { id: 'skill_exec_', label: tx('Scripts des skills', 'Skill scripts'), help: tx('demande votre accord', 'asks for your consent') },
   ];

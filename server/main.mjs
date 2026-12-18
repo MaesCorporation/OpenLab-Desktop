@@ -33,12 +33,18 @@ if (parentPort) {
       });
       parentPort.postMessage({ type: 'browser', id, op, args });
     });
-  const browser = { ask };
+  const listeners = new Set();
+  const browser = { ask, on: (fn) => (listeners.add(fn), () => listeners.delete(fn)) };
   parentPort.on('message', async (e) => {
     const msg = e.data || {};
     if (msg.type === 'browser-result') {
       waiting.get(msg.id)?.(msg);
       waiting.delete(msg.id);
+    } else if (msg.type === 'browser-event') {
+      for (const fn of listeners) fn(msg.event);
+    } else if (msg.type === 'browser-need') {
+      const value = await Promise.resolve(browser.serve?.(msg.op, msg.args)).catch(() => null);
+      parentPort.postMessage({ type: 'browser-need-result', id: msg.id, value: value ?? null });
     } else if (msg.type === 'init') {
       try {
         instance = await startServer({

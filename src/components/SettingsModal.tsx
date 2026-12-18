@@ -24,6 +24,7 @@ import {
   Download,
   ShieldCheck,
   KeyRound,
+  Globe,
 } from 'lucide-react';
 import type { Agent as AgentInfo, AIModel, AppSettings, DeviceInfo, ProviderConfig, RemoteInfo } from '../types';
 import { api } from '../services/api';
@@ -31,6 +32,7 @@ import { RemoteControlPanel } from './RemoteControlPanel';
 import { BackupsPanel } from './BackupsPanel';
 import { ImportEntry } from './ImportChats';
 import { ApiPanel } from './ApiPanel';
+import { BrowserPanel } from './BrowserPanel';
 import { ProactivitySettings } from './proactive/ProactivitySettings';
 import { AccountSecurityPanel } from './AccountSecurityPanel';
 import { UsageSettingsPanel } from './UsageSettingsPanel';
@@ -82,6 +84,13 @@ const TABS: { id: string; label: string; icon: React.ReactNode; group: 'you' | '
   { id: 'channels', label: 'tx:channels', icon: <MessageCircle className="w-4 h-4" />, group: 'agents', words: 'telegram discord slack whatsapp messagerie' },
   { id: 'capabilities', label: 'settings.tab.capabilities', icon: <Cpu className="w-4 h-4" />, group: 'agents', words: 'mémoire memory voix voice web rag' },
   { id: 'plugins', label: 'settings.tab.plugins', icon: <Plug className="w-4 h-4" />, group: 'agents', words: 'mcp skill connecteur connector' },
+  {
+    id: 'browser',
+    label: 'tx:browser',
+    icon: <Globe className="w-4 h-4" />,
+    group: 'agents',
+    words: 'navigateur browser chromium web site page onglet tab profil cookies journal',
+  },
   { id: 'code', label: 'settings.tab.code', icon: <Code2 className="w-4 h-4" />, group: 'agents', words: 'dossier folder terminal' },
   { id: 'privacy', label: 'settings.tab.privacy', icon: <Shield className="w-4 h-4" />, group: 'computer', words: 'local historique history' },
   { id: 'remote', label: 'tx:remote', icon: <Smartphone className="w-4 h-4" />, group: 'computer', words: 'téléphone phone tailscale qr appareil device' },
@@ -129,6 +138,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     'tx:channels': tx('Messageries', 'Messaging'),
     'tx:remote': tx('Contrôle à distance', 'Remote control'),
     'tx:api': tx('API et MCP', 'API and MCP'),
+    'tx:browser': tx('Navigateur', 'Browser'),
     'tx:desktop': tx('Application de bureau', 'Desktop app'),
     'tx:help': tx('Aide', 'Help'),
   };
@@ -273,6 +283,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
 
             {activeTab === 'api' && <ApiPanel />}
+            {activeTab === 'browser' && <BrowserPanel />}
             {activeTab === 'remote' && (
               <RemoteControlPanel
                 remoteInfo={remoteInfo}

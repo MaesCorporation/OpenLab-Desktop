@@ -98,6 +98,11 @@ export function toolBlockedReason(db, name, args, { connector, mcpServer }) {
           : tr('la recherche web est bloquée. Seule une instance SearXNG sur cet ordinateur ou sur votre réseau reste possible', 'web search is blocked. Only a SearXNG instance on this computer or your network is possible')
       );
   }
+  // OpenLab's browser goes to the Internet by nature: in local-only mode it is not used, and that is said.
+  if (name.startsWith('browser_')) {
+    if (local) return offline(tr('le navigateur d’OpenLab va sur Internet', 'OpenLab’s browser goes to the Internet'));
+    if ((db.getSetting('browser', {}) || {}).enabled === false) return tr('Le navigateur d’OpenLab est désactivé dans Paramètres › Navigateur.', 'OpenLab’s browser is turned off in Settings › Browser.');
+  }
   if (name === 'connector_http_fetch') {
     if (local && args?.url && !isPrivateHostUrl(args.url)) return offline(tr('cette adresse est en ligne', 'this address is online'));
     const write = String(args?.method || 'GET').toUpperCase() !== 'GET';

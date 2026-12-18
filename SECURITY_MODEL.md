@@ -254,6 +254,25 @@ Une conversation temporaire n'écrit rien. Les vidéos ne sont ni chiffrées, ni
 
 La requête écrite par le modèle quitte l'ordinateur, sauf vers une instance SearXNG locale. Elle peut contenir une information de la conversation.
 
+### 5.12 Navigateur d'OpenLab (agents aux commandes)
+
+Le navigateur est le Chromium de l'application, dans un profil à part (`persist:openlab-browser`). Code : `electron/browser.cjs` (fenêtre, onglets, pilotage), `server/browser/` (règles, journal, identifiants).
+
+| ID | Menace | Protection | Test | Statut |
+|---|---|---|---|---|
+| B1 | Une page dicte ses consignes à l'agent (injection) | Le contenu des pages est encadré comme donnée non fiable ; un texte qui s'adresse à un agent est signalé au modèle et noté au journal ; les actes restent soumis à l'accord | `browser-tools › reads a page…` | 🟡 un modèle peut encore se laisser influencer : seuls les actes sont bloqués |
+| B2 | L'agent envoie, réserve, s'inscrit, publie ou supprime sans vous | L'élément visé est lu par le navigateur avant l'accord (`risk.mjs`) ; ces actes demandent votre accord à chaque fois, même si l'outil est « toujours autorisé » ; ce que le modèle écrit dans `_risk` est jeté | `browser-tools › a link is free…`, `browser-tools › what needs consent` | ✅ (les mots des boutons sont reconnus en français et en anglais ; un bouton sans mot clair passe pour une lecture, sauf un formulaire POST) |
+| B3 | L'agent paie, ou tape un mot de passe | Payer et taper un mot de passe sont refusés quoi qu'il demande ; l'utilisateur paie et se connecte lui-même dans la fenêtre | idem | ✅ |
+| B4 | Un site sensible est visité par un agent | Sites interdits à tous les agents (et leurs sous-domaines), y compris par un lien suivi ; un agent n'a le navigateur que si ses outils le permettent | `browser-tools › a site forbidden…` | ✅ |
+| B5 | L'agent boucle sans fin | Plafond d'actions par réponse et par travail (30 par défaut, réglable) | `browser-tools › browsing on and on…` | ✅ |
+| B6 | Un site impose une vérification (CAPTCHA, anti-robot) | Détectée : l'agent s'arrête, le dit, et propose à l'utilisateur de prendre la main ; jamais contournée | essai réel (Google), `browser › search` | ✅ |
+| B7 | Fichier téléchargé et lancé à votre insu | Aucun téléchargement sans votre accord dans OpenLab ; dossier dédié ; rien n'est jamais ouvert ; un programme est signalé | `browser-tools › a download waits…` | ✅ |
+| B8 | Identifiants enregistrés qui fuient | Chiffrés comme les clés ; jamais envoyés à un client, un modèle, un journal ou une capture ; remplis par le processus principal sur votre clic, sur le site exact seulement | `browser-tools › a saved login…` | ✅ (la page elle-même voit ce qui est rempli : c'est le but) |
+| B9 | Sessions connectées détournées | Profil séparé du navigateur personnel ; effaçable en un geste ; un agent agit avec vos sessions dans ce profil, d'où les accords des actes | `e2e/browser` | 🟡 un agent connecté à un site peut lire ce que vous y voyez |
+| B10 | Ce que l'agent a fait est invisible | Journal de chaque page et action, avec la capture des actes acceptés ; rejouable étape par étape, exportable, effaçable ; fenêtre visible en un clic, « Prendre la main » met l'agent en attente | `e2e/browser` | ✅ |
+
+Ce que le navigateur ne garantit pas : qu'un site est honnête, qu'un résultat de recherche est juste, ni qu'un modèle comprend une page. Il garantit que les actes importants passent par vous.
+
 ## 6. Risques ouverts à ce jour
 
 1. **D4** : mises à jour branchées mais jamais testées sur une vraie Release ; binaires non signés (certificats payants nécessaires).

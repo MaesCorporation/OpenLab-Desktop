@@ -165,6 +165,10 @@ async function startBackend() {
         desktop.refreshTray();
       }
       if (msg.type === 'notification') showNotification(msg.notification);
+      if (msg.type === 'browser-need-result') {
+        engineAsks.get(msg.id)?.(msg.value ?? null);
+        engineAsks.delete(msg.id);
+      }
       // The engine asks OpenLab's browser for something: a search, a page. The answer goes back with its number.
       if (msg.type === 'browser') {
         const reply = (out) => {
@@ -217,6 +221,28 @@ async function startBackend() {
         safeMode: process.argv.includes('--safe-mode'),
       },
     });
+  });
+}
+
+/** The browser asks the engine for what only it holds (a login the user saved). No answer within 10 s: nothing. */
+const engineAsks = new Map();
+let engineAskId = 0;
+function askEngine(op, args) {
+  return new Promise((resolve) => {
+    const id = ++engineAskId;
+    const timer = setTimeout(() => {
+      engineAsks.delete(id);
+      resolve(null);
+    }, 10_000);
+    engineAsks.set(id, (value) => {
+      clearTimeout(timer);
+      resolve(value);
+    });
+    try {
+      backend?.postMessage({ type: 'browser-need', id, op, args });
+    } catch {
+      resolve(null);
+    }
   });
 }
 
@@ -397,7 +423,19 @@ if (!gotLock) {
   // Not in a test profile: Electron then points the Start menu shortcut of the user at the copy under test.
   if (process.platform === 'win32' && !isolatedProfile) app.setAppUserModelId(APP.appId);
   app.whenReady().then(async () => {
-    browser.setup({ headless });
+    browser.setup({
+      headless,
+      askEngine,
+      downloads: path.join(getDataDir(), 'browser-downloads'),
+      // What happens in the browser outside an agent's calls (a download asked for) goes to the engine.
+      onEvent: (event) => {
+        try {
+          backend?.postMessage({ type: 'browser-event', event });
+        } catch {
+          // the engine is restarting
+        }
+      },
+    });
     try {
       backendPort = await startBackend();
     } catch (err) {
