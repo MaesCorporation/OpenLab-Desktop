@@ -270,7 +270,7 @@ if (main)
   } catch (err) {
     // A system error names the path that was typed: only its code is said.
     console.error(
-      `[OpenLab serveur] ${err.code ? `Erreur du système (${String(err.code).replace(/[^A-Z_]/g, '')}).` : String(err.message).replace(/[\r\n]+/g, ' ')}`
+      `[OpenLab serveur] ${err.code ? `Erreur du système (${String(err.code).replace(/[^A-Z_]/g, '')}).` : String(err.message).replace(/\n|\r/g, '')}`
     );
     process.exit(1);
   }
