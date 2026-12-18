@@ -172,7 +172,9 @@ export const MessageMarkdown: React.FC<MessageMarkdownProps> = ({ content, artif
           const type = ARTIFACT_LANGS[lang];
           const isArtifact = type && (type === 'svg' || type === 'mermaid' || text.length >= 40);
           if (!isArtifact) return <CodeBlock lang={lang} code={text || String(children)} />;
-          const title = meta.match(/title=["']([^"']+)["']/)?.[1] || `${tx('Artéfact', 'Artifact')} ${TYPE_LABEL[type]}`;
+          // An apostrophe belongs to a title between double quotes, as the server reads it.
+          const named = meta.match(/title="([^"]{1,120})"|title='([^']{1,120})'/);
+          const title = named?.[1] || named?.[2] || `${tx('Artéfact', 'Artifact')} ${TYPE_LABEL[type]}`;
           const art =
             artifacts.find((a) => !used.has(a.id) && a.title === title) || artifacts.find((a) => !used.has(a.id) && a.type === type);
           if (art) used.add(art.id);

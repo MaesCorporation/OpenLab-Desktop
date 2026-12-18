@@ -59,6 +59,11 @@ import { GROUP_TOOLS } from './proactive/context.mjs';
 import { Workspace } from './workspace/workspace.mjs';
 import { MEMORY_TOOLS, MemoryStore } from './proactive/memory.mjs';
 import { createProactive } from './proactive/index.mjs';
+import { ApiTokens, createApiRoutes } from './api/api.mjs';
+import { createImportRoutes, Imports } from './imports/imports.mjs';
+import { createProjectRoutes, Projects } from './projects/projects.mjs';
+import { ProjectPackages } from './projects/package.mjs';
+import { Studies } from './projects/studies.mjs';
 import { answerMessage, isLocalModel, saveArtifacts, searchOf } from './proactive/agent.mjs';
 import { capability, isLocalOnly, proactivity, toolBlockedReason } from './proactive/policy.mjs';
 import { listBackups, scheduleRestore, createBackup, rotateBackups } from './storage/backups.mjs';
@@ -323,6 +328,11 @@ export async function startServer({
   onNotification = null,
   /** Opens a folder in the file manager (Electron). */
   onOpenFolder = null,
+  /**
+   * On a server (server/host.mjs): `{ publicHost, listenHost }`. Reached through a proxy with HTTPS, every
+   * client is a paired device that logs in; scripts and the terminal are off.
+   */
+  hosted = null,
 } = {}) {
   const secretBox = dataKeyHex ? SecretBox.fromHex(dataKeyHex, keyProtection) : null;
   const db = new LocalDB(dataDir, secretBox ? { secretBox } : {});
@@ -354,7 +364,7 @@ export async function startServer({
 
   // Videos joined to a chat, next to the database.
   const originals = new Originals(db.dataDir);
-  const originalUsed = (id) => Boolean(db.db.prepare('SELECT 1 FROM messages WHERE instr(attachments_json, ?) > 0 LIMIT 1').get(`"id":"${id}"`));
+  const originalUsed = (id) => Boolean(db.db.prepare('SELECT 1 FROM messages WHERE instr(attachments_json, ?) > 0 LIMIT 1').get(`"id":"${id}"`) || db.db.prepare('SELECT 1 FROM project_documents WHERE audio_id = ?').get(id));
   try {
     originals.sweep(originalUsed);
   } catch (err) {
@@ -390,10 +400,10 @@ export async function startServer({
     '/api/auth/skip-setup',
     '/api/auth/reset-forgotten',
   ]);
-  const remoteEnabled = () => Boolean(db.getSetting('remote', {})?.enabled);
+  const remoteEnabled = () => Boolean(hosted) || Boolean(db.getSetting('remote', {})?.enabled);
   // Local network without Tailscale (plain HTTP, not encrypted). Settings saved before
   // this option existed have no `lan` key: they keep the local network as before.
-  const lanEnabled = () => remoteEnabled() && db.getSetting('remote', {})?.lan !== false;
+  const lanEnabled = () => !hosted && remoteEnabled() && db.getSetting('remote', {})?.lan !== false;
   /** One-off messages for the desktop UI (data import, recovery…). */
   // Notices carrying an English text (from the Electron main process) follow the app language when sent.
   const localized = (n) => {
@@ -444,6 +454,7 @@ export async function startServer({
     const hosts = new Set([`127.0.0.1:${boundPort}`, `localhost:${boundPort}`]);
     if (lanEnabled()) for (const ipAddr of getLocalIPs()) hosts.add(`${ipAddr}:${boundPort}`);
     if (remoteEnabled() && tailscaleServe.host) hosts.add(tailscaleServe.host);
+    if (hosted?.publicHost) for (const h of [hosted.publicHost, `${hosted.publicHost}:443`]) hosts.add(h);
     if (activeTunnelUrl) {
       try {
         hosts.add(new URL(activeTunnelUrl).host);
@@ -506,7 +517,11 @@ export async function startServer({
   });
 
   // Unified Tool Orchestrator (MCP + Connectors + Skills + Code Mode)
+  /** Nothing runs a program on a server until scripts have a sandbox of their own. */
+  const offServer = (name) =>
+    hosted && (name.startsWith('skill_exec_') || name.startsWith('connector_shell') || name.startsWith('code_')) ? tr('désactivé sur un serveur, faute de bac à sable', 'turned off on a server, without a sandbox') : '';
   const blockedReason = (name, args = {}) =>
+    offServer(name) ||
     toolBlockedReason(db, name, args, { connector: (id) => connectors._getConfig(id), mcpServer: (tool) => mcpManager.serverOfTool(tool) }) || (name.startsWith('skill_exec_') ? skills.packages.blockedReason(name) : '');
   const executeUnifiedTool = async (name, args, opts = {}) => {
     const agent = opts.run?.agentId ? agents.raw(opts.run.agentId) : agents.ofConversation(opts.conversationId);
@@ -618,8 +633,29 @@ export async function startServer({
     options: proactiveOptions,
   });
   const cronScheduler = proactive.scheduler;
+  proactive.gateway.transcribe = { ready: () => capability(db, 'voiceEnabled') && localEngine.voiceReady(), run: (wav) => localEngine.transcribe(wav) };
   // A paid search follows the same limits as a paid model: those of the runs, and the month.
   connectors.overBudget = (amount, { agentId, run }) => (run ? proactive.models.overBudget(amount, agents.raw(agentId)) : proactive.models.overMonth(amount));
+
+  const projectChanged = (projectId) => broadcast({ type: 'projects_updated', projectId });
+  const studies = new Studies({ db, router: aiRouter, rag, secrets: secretValues, onChange: projectChanged, afterUsage });
+  const projects = new Projects({ db, rag, agents, studies, originals, secrets: secretValues, onChange: projectChanged });
+  const projectRoutes = createProjectRoutes({ projects, studies, packages: new ProjectPackages({ db, rag, studies, agents, secrets: secretValues, onChange: projectChanged }) });
+
+  const imports = new Imports({
+    db,
+    rag,
+    memory,
+    onProgress: (p) => broadcast({ type: 'import_progress', ...p }),
+    onChange: () => {
+      broadcast({ type: 'conversations_updated' });
+      projectChanged('');
+      memoryChanged();
+    },
+  });
+  const importRoutes = createImportRoutes(imports);
+  const apiTokens = new ApiTokens({ db, onChange: () => broadcast({ type: 'api_updated' }) });
+  const apiRoutes = createApiRoutes({ db, agents, queue: proactive.queue, scheduler: proactive.scheduler, approvals, memory, rag, secrets: secretValues });
 
   // A missed task is caught up only once the MCP servers have answered (or failed): its tools
   // must not depend on which of the two started first.
@@ -680,7 +716,9 @@ export async function startServer({
 
     const urlObj = new URL(req.url, 'http://openlab.local');
     const pathname = urlObj.pathname;
-    const ip = req.socket.remoteAddress || '';
+    // On a server, behind its own proxy: the address of the visitor is the one the proxy saw.
+    const forwarded = hosted && /^(::ffff:)?(10|127|172\.(1[6-9]|2\d|3[01])|192\.168)\./.test(req.socket.remoteAddress || '') && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    const ip = forwarded || req.socket.remoteAddress || '';
 
     try {
       // WhatsApp, when the user set it up. Every message is signed by Meta: nothing else is read.
@@ -730,6 +768,28 @@ export async function startServer({
           return sendJson(res, 200, { token, deviceId: device.id });
         }
 
+        // --- The API for other programs: its own tokens, its own routes, nothing else ---
+        if (pathname.startsWith('/api/v1/')) {
+          const started = Date.now();
+          // Through a tunnel, Tailscale or the local network, the request does not come from this computer.
+          const here = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip) && [`127.0.0.1:${boundPort}`, `localhost:${boundPort}`].includes(String(req.headers.host)) && !req.headers['x-forwarded-for'] && !req.headers['cf-connecting-ip'];
+          let token = null;
+          try {
+            token = apiTokens.check(req.headers.authorization, { remote: !here });
+            if (!token) throw httpError(401, tr('Jeton d’API requis : OpenLab › Paramètres › API et MCP.', 'API token required: OpenLab › Settings › API and MCP.'));
+            if (req.headers.origin) throw httpError(403, tr('L’API ne répond pas aux pages web.', 'The API does not answer web pages.'));
+            const out = await apiRoutes({ method: req.method, path: pathname.split('/').slice(3).map(decodeURIComponent), query: urlObj.searchParams, body: () => readJsonBody(req), token });
+            if (!out) throw httpError(404, tr('Adresse inconnue.', 'Unknown address.'));
+            apiTokens.log(token.id, { method: req.method, path: pathname, status: 200, ms: Date.now() - started });
+            return sendJson(res, 200, out);
+          } catch (err) {
+            const status = err.status || 500;
+            if (status === 401 && authFailures.fail(ip)) return sendJson(res, 429, { error: tr('Trop de tentatives.', 'Too many attempts.') });
+            if (token) apiTokens.log(token.id, { method: req.method, path: pathname, status, ms: Date.now() - started });
+            return sendJson(res, status, { error: status === 500 ? tr('Erreur interne.', 'Internal error.') : scrubPaths(err.message, [dataDir]) });
+          }
+        }
+
         // --- Everything else requires the app secret or a paired device token ---
         const caller = authenticate(req, urlObj, { appSecret, db, remoteEnabled: remoteEnabled() });
         req.olCaller = caller;
@@ -757,7 +817,10 @@ export async function startServer({
 
         // --- Local account (app lock) ---
         const sessionToken = readSessionToken(req);
-        if (account.isEnabled() && !UNLOCKED_ROUTES.has(pathname) && !account.isSessionValid(sessionToken)) {
+        // A command run inside the server itself (server/host.mjs pair, backup).
+        const fromInside = hosted && caller.kind === 'app' && ['/api/remote/pairing', '/api/backups'].includes(pathname);
+        if (hosted && caller.kind === 'device' && !account.isEnabled()) return sendJson(res, 423, { error: tr('Ce serveur n’a pas encore de compte.', 'This server has no account yet.'), locked: true });
+        if (account.isEnabled() && !fromInside && !UNLOCKED_ROUTES.has(pathname) && !account.isSessionValid(sessionToken)) {
           return sendJson(res, 423, { error: tr('OpenLab est verrouillé.', 'OpenLab is locked.'), locked: true });
         }
 
@@ -1028,6 +1091,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             for (const addr of getLocalIPs()) if (addr !== '127.0.0.1') urls.push(`http://${addr}:${boundPort}/?pair=${code}`);
           }
           if (activeTunnelUrl) urls.push(`${activeTunnelUrl}/?pair=${code}`);
+          if (hosted?.publicHost) urls.push(`https://${hosted.publicHost}/?pair=${code}`);
           return sendJson(res, 200, { code, expiresAt, urls });
         }
         if (pathname === '/api/devices' && req.method === 'GET') {
@@ -1153,7 +1217,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           const id = pathname.split('/')[3];
           const conv = db.getConversation(id);
           if (!conv) return sendJson(res, 404, { error: 'Conversation introuvable' });
-          return sendJson(res, 200, { conversation: conv });
+          return sendJson(res, 200, { conversation: { ...conv, imported: imports.originOf(conv.id) } });
         }
 
         if (pathname.match(/^\/api\/conversations\/[^/]+\/read$/) && req.method === 'POST') {
@@ -1164,7 +1228,9 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         if (pathname.match(/^\/api\/conversations\/[^/]+$/) && req.method === 'POST') {
           const id = pathname.split('/')[3];
           const body = await readJsonBody(req);
+          if (body.project_id && !db.hasProject(body.project_id)) throw httpError(404, tr('Projet introuvable.', 'Project not found.'));
           const conv = db.updateConversation(id, body);
+          if (body.project_id !== undefined) projectChanged(body.project_id || '');
           broadcast({ type: 'conversations_updated' });
           return sendJson(res, 200, { conversation: conv });
         }
@@ -1175,22 +1241,33 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           db.deleteConversation(id);
           originals.remove(files, originalUsed);
           broadcast({ type: 'conversations_updated' });
+          projectChanged('');
           return sendJson(res, 200, { ok: true });
         }
 
-        if (pathname === '/api/import' && req.method === 'POST') {
-          const { conversations } = await readJsonBody(req);
-          const isDate = (d) => typeof d === 'string' && !Number.isNaN(Date.parse(d)) && new Date(d).toISOString() === d;
-          const valid = (c) =>
-            /^import-[\w-]{1,100}$/.test(c?.id) &&
-            typeof c.title === 'string' &&
-            Array.isArray(c.messages) &&
-            c.messages.length > 0 &&
-            c.messages.every((m) => ['user', 'assistant'].includes(m?.role) && typeof m.content === 'string' && isDate(m.created_at));
-          if (!Array.isArray(conversations) || !conversations.every(valid)) throw httpError(400, tr('Conversations invalides.', 'Invalid conversations.'));
-          const imported = conversations.filter((c) => db.importConversation({ ...c, title: c.title.slice(0, 200) })).length;
-          broadcast({ type: 'conversations_updated' });
-          return sendJson(res, 200, { imported, skipped: conversations.length - imported });
+        if (/^\/api\/api-tokens(\/|$)/.test(pathname)) {
+          if (caller.kind !== 'app') throw httpError(403, tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.'));
+          const id = pathname.split('/')[3];
+          if (req.method === 'GET' && !id) return sendJson(res, 200, { tokens: apiTokens.list(), journal: apiTokens.journal(), url: `http://127.0.0.1:${boundPort}` });
+          if (req.method === 'POST' && !id) return sendJson(res, 200, apiTokens.create(await readJsonBody(req)));
+          if (req.method === 'POST' && id === 'mcp') {
+            // Copied next to the data: a path that stays the same, outside the program, that Node.js can read.
+            const dir = path.join(db.dataDir, 'mcp');
+            fs.mkdirSync(dir, { recursive: true });
+            const file = path.join(dir, 'openlab-mcp.mjs');
+            fs.copyFileSync(path.join(__dirname, 'api', 'openlab-mcp.mjs'), file);
+            return sendJson(res, 200, { file, url: `http://127.0.0.1:${boundPort}` });
+          }
+          if (req.method === 'DELETE' && id) {
+            apiTokens.revoke(id);
+            return sendJson(res, 200, { tokens: apiTokens.list() });
+          }
+        }
+
+        if (/^\/api\/imports(\/|$)/.test(pathname)) {
+          if (caller.kind !== 'app') throw httpError(403, tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.'));
+          const out = await importRoutes({ method: req.method, path: pathname.split('/').slice(2), req, body: () => readJsonBody(req) });
+          if (out) return sendJson(res, 200, out);
         }
 
         if (pathname === '/api/search' && req.method === 'GET') {
@@ -1257,7 +1334,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           if (!temporary && !replaceFrom) broadcast({ type: 'message_added', conversationId: conv.id, message: db.addMessage(userMsg) });
 
           const assistantCfg = db.getSetting('assistant', {});
-          const { systemPrompt, tools, unavailable, searchBlocked, skills: matchedSkills } = await contextBuilder.build({
+          const { systemPrompt, tools, unavailable, searchBlocked, documents, skills: matchedSkills } = await contextBuilder.build({
             query: content,
             projectId: conv.project_id,
             skillIds: explicitSkillIds,
@@ -1348,7 +1425,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               sendSSE({ type: 'delta', content: content.slice(result.text.length) });
             }
             if (replaceFrom) db.replaceMessages(replaced, userMsg);
-            const answer = answerMessage(conv.id, result, content, searchOf(result, searchBlocked));
+            const answer = answerMessage(conv.id, result, content, searchOf(result, searchBlocked), documents);
             if (temporary) {
               sendSSE({ type: 'done', message: { ...answer, id: crypto.randomUUID(), created_at: new Date().toISOString() }, artifacts: [] });
               afterUsage();
@@ -1386,21 +1463,49 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, { artifact: art });
         }
 
+        if (pathname.match(/^\/api\/artifacts\/[^/]+$/) && req.method === 'DELETE') {
+          if (!db.deleteArtifact(pathname.split('/')[3])) throw httpError(404, tr('Artéfact introuvable.', 'Artifact not found.'));
+          projectChanged('');
+          return sendJson(res, 200, { artifacts: db.listArtifacts() });
+        }
+
         // Projects & Local RAG
+        if (/^\/api\/(projects|studies|documents)(\/|$)/.test(pathname)) {
+          const out = await projectRoutes({
+            method: req.method,
+            path: pathname.split('/').slice(2).map(decodeURIComponent),
+            body: (limit) => readJsonBody(req, limit),
+            desktopOnly: () => {
+              if (caller.kind !== 'app') throw httpError(403, tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.'));
+            },
+          });
+          if (out) return sendJson(res, 200, out);
+        }
         if (pathname === '/api/projects' && req.method === 'POST') {
           const body = await readJsonBody(req);
           requireFields(body, {
             name: 'string',
             id: 'string?',
             description: 'string?',
+            goal: 'string?',
+            status: 'string?',
+            color: 'string?',
             system_prompt: 'string?',
             default_model: 'string?',
             folder_path: 'string?',
           });
-          return sendJson(res, 200, { project: db.saveProject(body), projects: db.listProjects() });
+          if (body.color && !/^[a-z]{1,12}$/.test(body.color)) throw httpError(400, tr('Couleur inconnue.', 'Unknown colour.'));
+          const project = db.saveProject({ ...body, name: body.name.trim().slice(0, 160) });
+          projectChanged(project.id);
+          return sendJson(res, 200, { project, projects: db.listProjects() });
         }
         if (pathname.match(/^\/api\/projects\/[^/]+$/) && req.method === 'DELETE') {
+          const sounds = db.db.prepare("SELECT audio_id FROM project_documents WHERE project_id = ? AND audio_id != ''").all(pathname.split('/')[3]).map((d) => d.audio_id);
           db.deleteProject(pathname.split('/')[3]);
+          originals.remove(sounds, originalUsed);
+          broadcast({ type: 'conversations_updated' });
+          broadcast({ type: 'agents_updated' });
+          projectChanged('');
           return sendJson(res, 200, { projects: db.listProjects() });
         }
         if (pathname.match(/^\/api\/projects\/[^/]+\/documents$/) && req.method === 'POST') {
@@ -1428,7 +1533,9 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, { results: hits.map((h) => ({ filename: h.filename, score: h.score, content: h.content })) });
         }
         if (pathname.match(/^\/api\/documents\/[^/]+$/) && req.method === 'DELETE') {
+          const sound = db.db.prepare('SELECT audio_id FROM project_documents WHERE id = ?').get(pathname.split('/')[3])?.audio_id;
           rag.deleteDocument(pathname.split('/')[3]);
+          if (sound) originals.remove([sound], originalUsed);
           return sendJson(res, 200, { projects: db.listProjects() });
         }
 
@@ -1642,6 +1749,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           throw httpError(403, tr('Le mode Code est désactivé dans Paramètres › Capacités.', 'Code mode is turned off in Settings › Capabilities.'));
 
         // Code mode terminal (user commands only; app-only route).
+        if (hosted && pathname.startsWith('/api/code/terminal')) throw httpError(403, tr('Le terminal est désactivé sur un serveur.', 'The terminal is turned off on a server.'));
         if (pathname === '/api/code/terminal/run' && req.method === 'POST') {
           const body = await readJsonBody(req);
           const workspace = db.getSetting('codeWorkspace', {}).activeFolder;
@@ -1952,14 +2060,14 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
   let server;
   try {
-    if (port) await listen((server = makeServer()), port, '127.0.0.1');
+    if (port) await listen((server = makeServer()), port, hosted?.listenHost || '127.0.0.1');
     else server = await listenOnFreePort(makeServer);
   } catch (err) {
     if (err.code !== 'EADDRINUSE' || !allowPortFallback) throw err;
     server = await listenOnFreePort(makeServer);
   }
   boundPort = server.address().port;
-  console.log(`[OpenLab Backend] Listening on http://127.0.0.1:${boundPort}`);
+  console.log(`[OpenLab Backend] Listening on http://${server.address().address}:${boundPort}`);
   await applyRemoteListeners();
   // Not awaited: a slow Tailscale CLI must not delay the window.
   applyTailscale()
@@ -1970,6 +2078,8 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
   const close = async () => {
     closed = true;
+    studies.close();
+    imports.close();
     // First: runs in progress are put back in the queue while everything they use still works.
     await proactive.stop();
     stopWatch();
@@ -1985,5 +2095,5 @@ Demande : ${body.prompt.slice(0, 2000)}`,
     await closeServer(server);
   };
 
-  return { server, db, mcpManager, cronScheduler, proactive, ready, port: boundPort, appSecret, close };
+  return { server, db, mcpManager, cronScheduler, proactive, ready, port: boundPort, appSecret, account, close };
 }

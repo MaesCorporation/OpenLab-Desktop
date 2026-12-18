@@ -27,6 +27,7 @@ const SOURCE = txMap({
   user: ['écrit par vous', 'written by you'],
   conversation: ['tiré d’une conversation', 'from a chat'],
   file: ['écrit dans le fichier', 'written in the file'],
+  import: ['venu d’un import', 'from an import'],
   conflict: ['autre version d’une ligne modifiée dans le fichier', 'other version of a line changed in the file'],
 });
 

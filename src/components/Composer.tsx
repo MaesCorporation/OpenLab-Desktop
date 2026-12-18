@@ -1,11 +1,13 @@
 import { useT, tx, txMap } from '../i18n';
 import { Slot } from '../extensions/registry';
 import React, { useEffect, useRef, useState } from 'react';
-import { Plus, Mic, MicOff, AudioLines, ArrowUp, Square, Loader2, Folder, Sparkles, ChevronDown, X, Paperclip, Cpu, Zap } from 'lucide-react';
+import { ArrowUp, AudioLines, ChevronDown, Cpu, Folder, Headphones, Loader2, Mic, MicOff, Paperclip, Plus, Sparkles, Square, X, Zap } from 'lucide-react';
 import { ModelList } from './ModelList';
 import { api, getCredentials } from '../services/api';
 import { startRecording, type Recording } from '../lib/recorder';
 import { setAutoRead, stopSpeaking, useSpeech } from '../lib/speech';
+import { openVoice, talk, useVoiceChat, voiceOn } from '../lib/voiceChat';
+import { VoiceBar } from './VoiceBar';
 import { MAX_FILES, prepareFile, previewOf } from '../lib/attachments';
 import { AttachmentViewer } from './AttachmentViewer';
 import type { Agent, AIModel, Attachment, Project, Skill } from '../types';
@@ -199,6 +201,18 @@ export const Composer: React.FC<ComposerProps> = ({
       );
     }
   };
+  // The shortcut of the system: dictation, or the next question of a voice conversation.
+  const dictateRef = useRef(toggleVoice);
+  useEffect(() => {
+    dictateRef.current = toggleVoice;
+  });
+  useEffect(() => {
+    const onTalk = () => void (voiceOn() ? talk() : dictateRef.current());
+    window.addEventListener('openlab:talk', onTalk);
+    return () => window.removeEventListener('openlab:talk', onTalk);
+  }, []);
+  const voice = useVoiceChat();
+
   // Leaving the page turns the microphone off.
   useEffect(
     () => () => {
@@ -238,8 +252,9 @@ export const Composer: React.FC<ComposerProps> = ({
           ))}
         </div>
       )}
+      {voice.on && <VoiceBar />}
       {/* Main Rounded Input Box */}
-      <div onDrop={handleDrop} onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()} className="relative bg-[var(--bg-surface)] border border-[var(--border-subtle)] focus-within:border-[var(--border-strong)] rounded-2xl shadow-lg transition-colors">
+      <div hidden={voice.on} onDrop={handleDrop} onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()} className="relative bg-[var(--bg-surface)] border border-[var(--border-subtle)] focus-within:border-[var(--border-strong)] rounded-2xl shadow-lg transition-colors">
         {/* Slash Command Skills Popover */}
         {showSlashMenu && matchingSkills.length > 0 && (
           <div className="absolute bottom-full left-0 mb-2 w-80 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl shadow-2xl p-1.5 z-40">
@@ -375,6 +390,16 @@ ${t}`
               }`}
             >
               <AudioLines className="w-4 h-4" />
+            </button>
+
+            <button
+              onClick={openVoice}
+              data-testid="voice-chat"
+              title={tx('Conversation vocale', 'Voice conversation')}
+              aria-label={tx('Conversation vocale', 'Voice conversation')}
+              className="p-2 rounded-lg transition-colors text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
+            >
+              <Headphones className="w-4 h-4" />
             </button>
 
             {isStreaming ? (

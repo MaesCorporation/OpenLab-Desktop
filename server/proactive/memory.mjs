@@ -41,6 +41,25 @@ const words = (s) =>
       .match(/[a-z0-9]{4,}/g) || []
   );
 
+/** Before the deadline, while something can still be done: the day before at nine, or two hours before when it is near. */
+export function remindAt(due, now = new Date()) {
+  const at = new Date(due);
+  const left = at - now;
+  const eve = new Date(at.getFullYear(), at.getMonth(), at.getDate() - 1, 9);
+  if (eve > now) return eve.toISOString();
+  return left > 3 * 3600_000 ? new Date(at - 2 * 3600_000).toISOString() : at.toISOString();
+}
+
+/** What was written down, in words: a small model repeats it instead of guessing the day. */
+function recorded(i) {
+  const say = (d) => new Date(d).toLocaleString(tr('fr-FR', 'en-GB'), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return [
+    i.due_at ? tr(`Échéance enregistrée : ${say(i.due_at)}.`, `Deadline recorded: ${say(i.due_at)}.`) : tr('Aucune échéance enregistrée.', 'No deadline recorded.'),
+    i.next_check_at ? tr(`Un seul rappel prévu : ${say(i.next_check_at)}.`, `One reminder planned: ${say(i.next_check_at)}.`) : tr('Aucun rappel prévu.', 'No reminder planned.'),
+    tr('Redis ces dates telles quelles, et n’annonce aucun autre rappel.', 'Repeat these dates as they are, and announce no other reminder.'),
+  ].join(' ');
+}
+
 export class MemoryStore {
   /** @param {{db:object, secrets?:() => string[], onChange?:() => void}} deps */
   constructor({ db, secrets = () => [], onChange = () => {}, onProposed = () => {}, workspace = null }) {
@@ -126,7 +145,7 @@ export class MemoryStore {
     const due = i.due_at === undefined ? undefined : date(i.due_at);
     let next = i.next_check_at === undefined ? undefined : date(i.next_check_at);
     // A deadline without a date to come back to it would never be noticed.
-    if (!i.id && next === undefined) next = due || null;
+    if (!i.id && next === undefined) next = due ? remindAt(due) : null;
     const saved = this._save('tracked_items', i.id, {
       goal_id: i.goal_id === undefined ? undefined : this.sql.prepare('SELECT id FROM goals WHERE id = ?').get(String(i.goal_id || ''))?.id || null,
       kind: i.kind === undefined ? (i.id ? undefined : 'follow_up') : pick(i.kind, ITEM_KINDS, 'follow_up'),
@@ -351,6 +370,7 @@ export class MemoryStore {
   executeTool(name, args = {}, { conversationId = '', cloud = true, agentId = '', agentName = '', shared = true, projectId = null } = {}) {
     if (!this.enabled()) throw new Error(tr('La mémoire est désactivée.', 'Memory is turned off.'));
     const item = (i) => ({ id: i.id, kind: i.kind, title: i.title, status: i.status, goal_id: i.goal_id, due_at: i.due_at, next_check_at: i.next_check_at });
+    const written = (i) => ({ ...item(i), recorded: recorded(i) });
     if (name === 'memory_search') return this.search(args.query, 10, { cloud, agentId, projectId, shared }).map(({ id, kind, content, updated_at }) => ({ id, kind, content, updated_at }));
     if (name === 'memory_propose') {
       const m = this.remember({ content: args.content, kind: args.kind, supersedes_id: args.supersedes_id, confidence: 0.7, source_type: 'conversation', source_id: conversationId, ...(args.supersedes_id ? {} : { agent_id: agentId }) }, { proposed: true });
@@ -365,10 +385,10 @@ export class MemoryStore {
       return i.id;
     };
     if (name === 'goal_list') return { goals: this.goals().filter((g) => mine(g) && ['active', 'paused'].includes(g.status)).map(({ id, title, description, status }) => ({ id, title, description, status })), items: this.items({ open: true }).filter(mine).map(item) };
-    if (name === 'tracked_item_create') return item(this.saveItem({ title: args.title, details: args.details, kind: args.kind, goal_id: args.goal_id || null, due_at: args.due_at || null, source_conversation_id: conversationId, agent_id: agentId }));
-    if (name === 'tracked_item_update') return item(this.saveItem({ id: own(args.id), status: args.status, details: args.details, due_at: args.due_at }));
+    if (name === 'tracked_item_create') return written(this.saveItem({ title: args.title, details: args.details, kind: args.kind, goal_id: args.goal_id || null, due_at: args.due_at || null, source_conversation_id: conversationId, agent_id: agentId }));
+    if (name === 'tracked_item_update') return written(this.saveItem({ id: own(args.id), status: args.status, details: args.details, due_at: args.due_at }));
     // A reminder only: the model cannot program itself to act later.
-    if (name === 'follow_up_schedule') return item(this.saveItem({ id: own(args.id), next_check_at: args.at, action: 'notify' }));
+    if (name === 'follow_up_schedule') return written(this.saveItem({ id: own(args.id), next_check_at: args.at, action: 'notify' }));
     throw new Error(`Outil inconnu: ${name}`);
   }
 

@@ -1,0 +1,38 @@
+# OpenLab and its HTTPS, on one server.
+#   OPENLAB_HOST=openlab.example.com docker compose -f deploy/compose.yml up -d
+# Caddy asks for the certificate itself. Without a real name (a test on your own computer), use
+# OPENLAB_HOST=openlab.localhost and OPENLAB_TLS=internal: the certificate is then made locally.
+# OpenLab itself is never reached without Caddy: only ports 80 and 443 are open.
+name: openlab
+services:
+  openlab:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: openlab-server
+    restart: unless-stopped
+    environment:
+      OPENLAB_PUBLIC_HOST: ${OPENLAB_HOST:?set OPENLAB_HOST}
+    volumes:
+      - openlab-data:/data
+    tmpfs:
+      - /run/openlab:mode=0700,uid=1000,gid=1000
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+    environment:
+      OPENLAB_HOST: ${OPENLAB_HOST}
+      OPENLAB_TLS: ${OPENLAB_TLS:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on: [openlab]
+volumes:
+  openlab-data:
+  caddy-data:

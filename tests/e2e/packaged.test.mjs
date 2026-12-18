@@ -158,6 +158,7 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
       'maximize',
       'minimize',
       'onOpenNotification',
+      'onTalk',
       'onUpdateStatus',
       'openArtifactWindow',
       'platform',
@@ -743,8 +744,8 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
       const update = await window.electronAPI.getUpdateStatus();
       return { before, after, update };
     })()`);
-    expect(r.before).toEqual({ minimizeToTray: true, launchAtLogin: false, startHidden: false, autoUpdate: true });
-    expect(r.after).toEqual({ minimizeToTray: true, launchAtLogin: false, startHidden: false, autoUpdate: false });
+    expect(r.before).toEqual({ talkShortcut: false, minimizeToTray: true, launchAtLogin: false, startHidden: false, autoUpdate: true });
+    expect(r.after).toEqual({ talkShortcut: false, minimizeToTray: true, launchAtLogin: false, startHidden: false, autoUpdate: false });
     expect(r.update.status).toBe('unavailable'); // no publish config yet: no error dialog, no request
     const saved = JSON.parse(fs.readFileSync(path.join(profile, 'desktop.json'), 'utf-8'));
     expect(saved).toEqual(r.after);

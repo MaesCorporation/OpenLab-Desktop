@@ -5,9 +5,51 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
-The database is updated at the first start, after a copy (`pre-v20`). An older OpenLab cannot open it afterwards.
+The database is updated at the first start, after a copy (`pre-v23`). An older OpenLab cannot open it afterwards.
 
 ### Added
+- Projects, in the sidebar, gather everything about one subject:
+  - Chats, agents, artifacts, documents, scheduled tasks and studies on one page, with a goal, a state and a journal. What
+    exists already can be put in a project, or taken out, without a copy. An agent stays in the recent chats.
+  - Notes written in OpenLab, and a choice for each document: read by the models, or kept in the project only.
+  - The extracts given to the model are shown under its answer, with the name of the document.
+  - Measured studies: the same questions to one or more models, with the expected answers and the criteria frozen before
+    the first run. The verdict is computed by the code, with a 95% interval, and says when it is fragile. No model gives
+    a mark. Your own opinion is kept apart. The report and the raw answers can be exported.
+  - Export to a single file without keys or paths, and import after a preview.
+- An artifact can be changed by hand: what you write becomes a new version.
+- A personal assistant, offered at the first start: its name, its tone, how often it may speak, and a morning brief. It
+  remembers what matters by asking first, follows your deadlines and reminds you the day before.
+- A catalogue of agents, one for each domain of life, after the personal assistant: family and home, work and office,
+  money and paperwork, learning and creating, small business and freelancers. Each one knows several things (the work
+  agent: e-mail, meetings, research, writing, spreadsheets) and its tools stop at its domain; only the personal
+  assistant covers them all. Each sheet says what the agent does, what it needs, what it cannot do yet, what it never
+  does without you, and what it costs. Money, health, law, paperwork and people have stronger rules: the agent explains
+  and prepares, and stops before the act.
+- Models know the date, and the days to come, so that “on Friday at six” is understood.
+- An API for other programs, and OpenLab as an MCP server for Claude Code and the other tools (`docs/api.md`). A token
+  is made in Settings › API and MCP for one use: it does only what was ticked, ends, is journaled, refused once revoked,
+  and only works on this computer. What an agent does on its behalf asks for consent as always.
+- The icon next to the clock says how many agents are active, what runs and what waits for your consent. Quitting
+  from it says first what would stop. Activity › Health shows what the engine takes: processor, memory and model calls.
+- A server mode, prepared but not yet put online (`docs/hosting.md`): OpenLab without a window, in Docker, behind
+  Caddy for HTTPS. Nothing starts before its passphrase, which alone opens the keys; every client logs in with the
+  account made at the first start. Scripts of skills, the shell and the terminal are off on a server until scripts have
+  a sandbox. Backups, restore and moving in from a computer are commands of the server.
+- Speaking with a model. Press, speak, and the answer is read aloud from its first sentence. A click, the space bar or
+  Escape cuts it. Speed and voice can be chosen, and the time it took is shown. Hands free only when you turn it on. The
+  voice is transcribed on this computer and not kept; the answer is read by a voice installed there.
+- Voice notes in a project: transcribed, corrected by you, kept with their sound, and turned into a task or an artifact.
+- Voice messages sent to an agent on Telegram are transcribed on the computer. The agent says what it heard, then answers
+  in writing.
+- A shortcut to speak from anywhere (Ctrl + Alt + Space), off at first.
+- Moving in from ChatGPT or Claude, with the official export and nothing else (no password, no connection to the account):
+  - Everything is shown first: chats, projects, documents, memories, and what is left out and why. You tick what you want.
+  - Claude projects come with their instructions, documents and chats. ChatGPT projects come without a name, which you
+    write. Pictures and documents of a ChatGPT export are taken when they are in it.
+  - Memories wait for your consent, one by one. No model reads them before.
+  - A newer export only adds what is new. An import can be taken away in one gesture.
+  - A damaged archive is explained, and what can still be read is kept.
 - Web search that can be trusted:
   - A query already sent in the same answer is not sent again. Two searches in a row without a result, or a refused key,
     end the searches. Each agent has its own limit (5 by default). The model is told why, and always ends with an answer.
@@ -26,6 +68,11 @@ The database is updated at the first start, after a copy (`pre-v20`). An older O
   model that is not there, a skill that lacks something.
 
 ### Changed
+- A deadline is reminded the day before at nine, or two hours before, instead of at the very moment it falls.
+- The former import of chats, without a preview, is replaced by the new one. Chats it brought are recognised and not doubled.
+- Deleting a chat no longer erases its artifacts. They stay in their project, or among all the artifacts, and only you can
+  delete them.
+- Choosing a project under a chat that exists moves the chat at once. Before, only new chats followed the choice.
 - DuckDuckGo is named for what it is: instant answers only, often no result. Tavily is recommended to start, SearXNG to
   stay local.
 - Local-only mode: a SearXNG instance is used when it is on this computer, or at an address you confirmed as yours. The

@@ -33,10 +33,24 @@
 - **Consommation et coûts réels.** Jetons (entrée, cache, sortie, raisonnement) tels que renvoyés par chaque
   fournisseur ; prix issus de vos réglages ou du catalogue OpenRouter, signalés comme estimations — jamais
   inventés. Budget mensuel avec alertes.
-- **Projets et connaissances.** Instructions par projet et base de connaissances locale (PDF, DOCX, texte), avec
-  plongements Ollama en option.
+- **Projets.** Discussions, agents, artéfacts, documents (PDF, DOCX, texte, notes) et tâches d'un même sujet, sur une
+  page. Les réponses montrent les extraits reçus. Les études mesurées comparent des modèles sur vos propres questions :
+  les critères sont figés d'abord, et le verdict est calculé par le code, jamais par un modèle. Export et import en un
+  seul fichier.
+- **Emménager.** Retrouvez vos discussions, projets, documents et souvenirs à partir de l'export officiel de ChatGPT ou de
+  Claude. Vous voyez tout avant, un export plus récent n'ajoute que le nouveau, et un import se retire en un geste.
+- **La voix, sur votre ordinateur.** Dictez, ou tenez toute une conversation : la parole est transcrite sur place et les
+  réponses sont lues par les voix de votre système. Les notes vocales se rangent dans vos projets. Rien ne part vers un
+  service de voix en ligne.
+- **Une API, et un serveur MCP.** Laissez un script ou Claude Code parler à vos agents avec un jeton qui ne fait que
+  ce que vous avez permis. Voir [docs/api.md](docs/api.md).
+- **Sur un serveur, si vous voulez (en préparation).** Vos agents disponibles quand l'ordinateur est éteint, derrière
+  une phrase secrète. Pas encore prêt à être mis en ligne : voir [docs/hosting.md](docs/hosting.md).
 - **Tâches planifiées.** Expressions cron ou phrases (« tous les lundis à 9h »), historique, rattrapage après une
   mise en veille.
+- **Un assistant personnel, et un catalogue.** Au premier lancement, un assistant qui se souvient, prépare et vous
+  relance à temps. Puis un agent par domaine de la vie (famille, travail, argent et démarches, apprendre, petite
+  entreprise), chacun avec une fiche qui dit ce qu'il fait et ne fait jamais, et des outils limités à son domaine.
 - **Agents.** Donnez à chacun une mission, un modèle (local d'abord), sa mémoire, ses outils, son budget et ses tâches,
   puis parlez-lui comme dans n'importe quelle conversation. Un agent peut prendre l'initiative, dit pourquoi, et attend
   votre accord avant d'envoyer, de modifier ou de supprimer. Un seul bouton met tout en pause. Guide :

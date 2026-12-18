@@ -5,6 +5,7 @@ import { LocalModelsPanel } from './LocalModelsPanel';
 import type { AppSettings, ProviderConfig, WorkspaceStatus } from '../types';
 
 import { tx } from '../i18n';
+import { catalog } from './agents/catalog';
 import { SwitchRow, useDialog } from './dialog';
 import { MoneyField } from './MoneyField';
 import { btn, field } from './ui';
@@ -13,7 +14,8 @@ import { btn, field } from './ui';
 export interface FirstChoices {
   quiet: { enabled: boolean; from: string; to: string };
   monthlyCapUsd: number;
-  createAgent: boolean;
+  /** The personal assistant, as the user wants it; null: not now. */
+  assistant: { name: string; personality: string; level: 'discreet' | 'balanced' | 'eager'; morning: boolean } | null;
 }
 
 interface Detected {
@@ -292,16 +294,53 @@ const FirstSettings: React.FC<{ settings: AppSettings; onDone: (c: FirstChoices)
       .then(setFiles)
       .catch(() => {});
   }, []);
-  const done = (createAgent: boolean) => onDone({ quiet, monthlyCapUsd: cap, createAgent });
+  const star = catalog()[0];
+  const tones: Record<string, string> = {
+    warm: star.personality,
+    short: tx('Bref et factuel. Des réponses courtes, sans politesse inutile. Dit quand il n’est pas sûr.', 'Brief and factual. Short answers, no needless politeness. Says when it is not sure.'),
+    formal: tx('Professionnel et soigné, au vouvoiement. Dit quand il n’est pas sûr.', 'Professional and careful. Says when it is not sure.'),
+  };
+  const [name, setName] = useState(star.name);
+  const [tone, setTone] = useState('warm');
+  const [level, setLevel] = useState<'discreet' | 'balanced' | 'eager'>('balanced');
+  const [morning, setMorning] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const done = (create: boolean) => {
+    setBusy(true);
+    onDone({ quiet, monthlyCapUsd: cap, assistant: create ? { name, personality: tones[tone], level, morning } : null });
+  };
   const ref = useDialog(true, () => done(false));
   return (
     <div ref={ref} className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="ob-title" data-testid="onboarding-settings">
       <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-[var(--radius-dialog)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-lg p-6 space-y-4">
         <div>
           <h2 id="ob-title" data-autofocus tabIndex={-1} className="text-lg font-semibold text-[var(--text-primary)] outline-none">
-            {tx('Encore deux réglages', 'Two more settings')}
+            {tx('Votre assistant personnel', 'Your personal assistant')}
           </h2>
-          <p className="text-sm text-[var(--text-secondary)] mt-1">{tx('Facultatif : tout se change ensuite dans les Paramètres.', 'Optional: everything can be changed later in Settings.')}</p>
+          <p className="text-sm text-[var(--text-secondary)] mt-1">{tx('Il vous aide pour tout, se souvient de ce qui compte et vous relance à temps. Il prépare, vous décidez. Tout se change ensuite.', 'It helps with anything, remembers what matters and reminds you in time. It prepares, you decide. Everything can be changed later.')}</p>
+        </div>
+        <div className="space-y-3">
+          <label className="block text-sm text-[var(--text-primary)] space-y-1">
+            {tx('Son nom', 'Its name')}
+            <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} className={field} data-testid="assistant-name" />
+          </label>
+          <label className="block text-sm text-[var(--text-primary)] space-y-1">
+            {tx('Son ton', 'Its tone')}
+            <select value={tone} onChange={(e) => setTone(e.target.value)} className={field}>
+              <option value="warm">{tx('Chaleureux et direct', 'Warm and direct')}</option>
+              <option value="short">{tx('Bref et factuel', 'Brief and factual')}</option>
+              <option value="formal">{tx('Professionnel', 'Professional')}</option>
+            </select>
+          </label>
+          <label className="block text-sm text-[var(--text-primary)] space-y-1">
+            {tx('Son initiative', 'Its initiative')}
+            <select value={level} onChange={(e) => setLevel(e.target.value as typeof level)} className={field} data-testid="assistant-level">
+              <option value="discreet">{tx('Prudent : deux messages par jour au plus', 'Careful: two messages a day at most')}</option>
+              <option value="balanced">{tx('Équilibré : cinq messages par jour au plus', 'Balanced: five messages a day at most')}</option>
+              <option value="eager">{tx('Hyper actif : douze messages par jour au plus', 'Hyperactive: twelve messages a day at most')}</option>
+            </select>
+          </label>
+          <SwitchRow label={tx('Point du matin à 8 h', 'Morning brief at 8am')} help={tx('Échéances, avancées et trois priorités, en cinq lignes.', 'Deadlines, progress and three priorities, in five lines.')} checked={morning} onChange={setMorning} testId="assistant-morning" />
         </div>
         <div>
           <SwitchRow label={tx('Heures de silence', 'Quiet hours')} help={tx('Aucune notification pendant ces heures, sauf une urgence.', 'No notification during these hours, except for an emergency.')} checked={quiet.enabled} onChange={(enabled) => setQuiet({ ...quiet, enabled })} />
@@ -331,11 +370,11 @@ const FirstSettings: React.FC<{ settings: AppSettings; onDone: (c: FirstChoices)
           <p>{tx('Pour parler à vos agents depuis Telegram : Paramètres › Messageries.', 'To talk to your agents from Telegram: Settings › Messaging.')}</p>
         </div>
         <div className="flex flex-wrap justify-end gap-2 pt-1">
-          <button onClick={() => done(false)} className={btn.secondary} data-testid="onboarding-finish">
-            {tx('Terminer', 'Finish')}
+          <button onClick={() => done(false)} disabled={busy} className={btn.secondary} data-testid="onboarding-finish">
+            {tx('Sans assistant', 'Without an assistant')}
           </button>
-          <button onClick={() => done(true)} className={btn.primary} data-testid="onboarding-agent">
-            {tx('Créer mon premier agent', 'Create my first agent')}
+          <button onClick={() => done(true)} disabled={busy || !name.trim()} className={btn.primary} data-testid="onboarding-agent">
+            {tx('Créer mon assistant', 'Create my assistant')}
           </button>
         </div>
       </div>

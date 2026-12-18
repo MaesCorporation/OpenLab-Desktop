@@ -231,6 +231,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
       announce ||= setTimeout(() => {
         announce = null;
         broadcast({ type: 'runs_updated', counts: queue.counts() });
+        onState(trayState());
         broadcast({ type: 'tasks_updated', tasks: scheduler.listTasks() });
       }, 100);
     },
@@ -305,6 +306,12 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     return a;
   };
 
+  /** What the icon next to the clock says, and what quitting would stop. */
+  const trayState = () => {
+    const c = queue.counts();
+    return { paused: proactivity(db).paused, running: c.running + c.queued, waiting: c.waiting_approval, agents: agents.actives().filter((a) => a.proactivity.enabled).length };
+  };
+
   /** Kill switch: kept across restarts, obeyed by everything that starts without the user. */
   const setPaused = ({ paused, tasksPaused }) => {
     const value = { ...proactivity(db), paused: Boolean(paused), tasksPaused: Boolean(tasksPaused) };
@@ -312,7 +319,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     if (value.paused) queue.stopRunning('pause');
     else queue.kick();
     broadcast({ type: 'settings_updated', key: 'proactivity', value });
-    onState({ paused: value.paused });
+    onState(trayState());
     return { proactivity: value };
   };
 
@@ -349,7 +356,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
         pruned = today;
       }, options.choresMs || 15_000);
       chores.unref?.();
-      onState({ paused: proactivity(db).paused });
+      onState(trayState());
     },
     /** The computer wakes up: what was due meanwhile is looked at now, not at the next timer. */
     resume() {

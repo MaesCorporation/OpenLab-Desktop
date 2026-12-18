@@ -23,12 +23,14 @@ import {
   Wand2,
   Download,
   ShieldCheck,
+  KeyRound,
 } from 'lucide-react';
 import type { Agent as AgentInfo, AIModel, AppSettings, DeviceInfo, ProviderConfig, RemoteInfo } from '../types';
 import { api } from '../services/api';
 import { RemoteControlPanel } from './RemoteControlPanel';
 import { BackupsPanel } from './BackupsPanel';
-import { ImportPanel } from './ImportPanel';
+import { ImportEntry } from './ImportChats';
+import { ApiPanel } from './ApiPanel';
 import { ProactivitySettings } from './proactive/ProactivitySettings';
 import { AccountSecurityPanel } from './AccountSecurityPanel';
 import { UsageSettingsPanel } from './UsageSettingsPanel';
@@ -83,6 +85,7 @@ const TABS: { id: string; label: string; icon: React.ReactNode; group: 'you' | '
   { id: 'code', label: 'settings.tab.code', icon: <Code2 className="w-4 h-4" />, group: 'agents', words: 'dossier folder terminal' },
   { id: 'privacy', label: 'settings.tab.privacy', icon: <Shield className="w-4 h-4" />, group: 'computer', words: 'local historique history' },
   { id: 'remote', label: 'tx:remote', icon: <Smartphone className="w-4 h-4" />, group: 'computer', words: 'téléphone phone tailscale qr appareil device' },
+  { id: 'api', label: 'tx:api', icon: <KeyRound className="w-4 h-4" />, group: 'computer', words: 'api mcp jeton token claude code script programme' },
   { id: 'desktop', label: 'tx:desktop', icon: <Monitor className="w-4 h-4" />, group: 'computer', words: 'sauvegarde backup importer import mise à jour update démarrage startup' },
   { id: 'customize', label: 'settings.tab.customize', icon: <Wand2 className="w-4 h-4" />, group: 'computer', words: 'css raccourci shortcut slot' },
   { id: 'help', label: 'tx:help', icon: <CircleHelp className="w-4 h-4" />, group: 'computer', words: 'guide dépannage troubleshooting documentation' },
@@ -125,6 +128,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     'tx:proactivity': tx('Agent proactif', 'Proactive agent'),
     'tx:channels': tx('Messageries', 'Messaging'),
     'tx:remote': tx('Contrôle à distance', 'Remote control'),
+    'tx:api': tx('API et MCP', 'API and MCP'),
     'tx:desktop': tx('Application de bureau', 'Desktop app'),
     'tx:help': tx('Aide', 'Help'),
   };
@@ -268,6 +272,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             )}
 
+            {activeTab === 'api' && <ApiPanel />}
             {activeTab === 'remote' && (
               <RemoteControlPanel
                 remoteInfo={remoteInfo}
@@ -564,7 +569,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {tx('Données : SQLite sur cet ordinateur uniquement · serveur local', 'Data: SQLite on this computer only · local server')} 127.0.0.1:
                   {remoteInfo.port}
                 </p>
-                <ImportPanel />
+                <ImportEntry />
                 <BackupsPanel />
               </div>
             )}

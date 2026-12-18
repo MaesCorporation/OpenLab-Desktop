@@ -10,8 +10,9 @@ it('upgrades a version 7 database, after a backup', () => {
   const dir = tempDir();
   const old = new LocalDB(dir, { migrations: MIGRATIONS.filter((m) => m.version <= 7) });
   expect(old.getSchemaVersion()).toBe(7);
-  const project = old.saveProject({ name: 'P', system_prompt: 'rule' });
-  const conv = { id: 'c' }; // written as that version did
+  const project = { id: 'p' }; // written as that version did
+  const conv = { id: 'c' };
+  old.db.exec("INSERT INTO projects (id, name, system_prompt, created_at, updated_at) VALUES ('p', 'P', 'rule', '2026-01-01', '2026-01-01')");
   old.db.exec("INSERT INTO conversations (id, title, created_at, updated_at) VALUES ('c', 'Avant', '2026-01-01', '2026-01-01'); INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('m', 'c', 'user', 'bonjour', '2026-01-01')");
   old.setSetting('toolPermissions', { mcp__x__y: 'always', connector_shell_exec: 'deny' });
   old.setSetting('privacy', { localOnlyMode: false, storeHistoryLocally: true, anonymizeLogs: true });

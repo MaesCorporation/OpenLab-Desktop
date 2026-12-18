@@ -61,7 +61,46 @@ const ConfirmInstance: React.FC<{ address: string; confirmed: boolean }> = ({ ad
   );
 };
 
-export const MessageSources: React.FC<{ message: Message; advice: boolean }> = ({ message, advice }) => {
+/** Extracts of the project given to the model for this answer. Those it names come first. */
+const DocumentSources: React.FC<{ message: Message }> = ({ message }) => {
+  const list = message.meta?.documents || [];
+  const named = (title: string) => message.content.toLowerCase().includes(title.toLowerCase().replace(/\.\w{1,5}$/, ''));
+  const files = [...new Map(list.map((d) => [d.id || d.title, { ...d, extracts: list.filter((x) => (x.id || x.title) === (d.id || d.title)) }])).values()].sort((a, b) => Number(named(b.title)) - Number(named(a.title)));
+  return (
+    <details className="mt-2 text-xs group/doc" data-testid="document-sources">
+      <summary className="flex items-center gap-1 py-1 cursor-pointer list-none [&::-webkit-details-marker]:hidden text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+        <ChevronRight className="w-3.5 h-3.5 shrink-0 group-open/doc:rotate-90" aria-hidden="true" />
+        <span className="shrink-0">{tx(`${files.length} document${files.length > 1 ? 's' : ''} du projet`, `${files.length} project document${files.length > 1 ? 's' : ''}`)}</span>
+        <span className="truncate">· {files.map((f) => f.title).join(', ')}</span>
+      </summary>
+      <div className="mt-1 ml-[18px] space-y-2">
+        <p className="text-[var(--text-secondary)]">{tx('Extraits donnés au modèle pour cette réponse.', 'Extracts given to the model for this answer.')}</p>
+        {files.map((f) => (
+          <div key={f.id || f.title} data-testid="document-source">
+            <p className="text-[var(--text-primary)] font-medium break-words">
+              {f.title}
+              {named(f.title) && <span className="ml-2 font-normal text-[var(--text-secondary)]">{tx('cité dans la réponse', 'named in the answer')}</span>}
+            </p>
+            {f.extracts.map((x, i) => (
+              <blockquote key={i} className="mt-1 pl-3 border-l border-[var(--border-strong)] text-[var(--text-secondary)] whitespace-pre-wrap break-words max-h-40 overflow-y-auto" tabIndex={0}>
+                {x.excerpt}
+              </blockquote>
+            ))}
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+};
+
+export const MessageSources: React.FC<{ message: Message; advice: boolean }> = ({ message, advice }) => (
+  <>
+    {Boolean(message.meta?.documents?.length) && <DocumentSources message={message} />}
+    <WebSources message={message} advice={advice} />
+  </>
+);
+
+const WebSources: React.FC<{ message: Message; advice: boolean }> = ({ message, advice }) => {
   const s = message.meta?.search;
   const open = useAppStore((x) => x.openPlugins);
   const config = useAppStore((x) => x.connectors.find((c: Connector) => c.id === 'web_search')?.config);

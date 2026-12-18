@@ -2,6 +2,7 @@
 // tools, the skills and the initiative always go together. The model is the user's, and is never changed.
 import type { Agent, EventSource } from '../../types';
 import { tx } from '../../i18n';
+import { asTemplate, catalog } from './catalog';
 
 export interface SourceDraft {
   kind: EventSource['kind'];
@@ -37,18 +38,7 @@ const noTask = (): TaskDraft => ({ on: false, name: '', prompt: '', schedule: tx
 
 export const templates = (): Template[] => [
   { ...none, id: 'blank', label: tx('Page blanche', 'Blank page'), name: '', avatar: '', mission: '', task: noTask(), tools: [] },
-  {
-    ...none,
-    id: 'main',
-    label: tx('Assistant principal', 'Main assistant'),
-    name: tx('Assistant principal', 'Main assistant'),
-    avatar: '✦',
-    mission: tx('M’aider au quotidien : répondre à mes questions, suivre mes objectifs et mes relances, me rappeler ce qui compte.', 'Help me every day: answer my questions, follow my goals and reminders, tell me what matters.'),
-    personality: tx('Clair, calme et concis. Dit quand il n’est pas sûr.', 'Clear, calm and brief. Says when it is not sure.'),
-    task: noTask(),
-    tools: WEB,
-    proactivity: { enabled: true, level: 'balanced', mode: 'observe', intervalMinutes: 60 },
-  },
+  { ...asTemplate(catalog()[0]), label: catalog()[0].name },
   {
     ...none,
     id: 'jobs',

@@ -17,7 +17,7 @@ describe.skipIf(!binary)('interface', () => {
   afterAll(() => app.dispose());
 
   it('every destination of the sidebar opens its screen', async () => {
-    const places = { Agents: 'Agents', Activité: 'Activité', Projets: 'Projets', Tâches: 'Tâches', Artéfacts: 'Artéfacts', Mémoire: 'Mémoire', Design: 'Design', 'Plug-ins': 'Plug-ins' };
+    const places = { Agents: 'Agents', Activité: 'Activité', Tâches: 'Tâches', Artéfacts: 'Artéfacts', Mémoire: 'Mémoire', Design: 'Design', 'Plug-ins': 'Plug-ins', Projets: 'Projets' };
     const nav = "document.querySelector('aside nav')";
     const shown = await app.ev(`[...${nav}.querySelectorAll('button')].map((b) => b.innerText.trim()).filter(Boolean)`);
     expect(shown).toEqual(Object.keys(places));

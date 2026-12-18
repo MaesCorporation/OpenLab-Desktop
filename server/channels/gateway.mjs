@@ -3,6 +3,7 @@
 //
 // In private, the owner talks to their agents, in the same conversation as on the computer.
 // In a group, the agent has a conversation of its own, without memory, files or projects.
+import { oggToWav } from '../voice/ogg.mjs';
 import crypto from 'node:crypto';
 import { cleanAttachments } from '../ai/attachments.mjs';
 import { extractArtifactsFromMarkdown } from '../artifact/extract.mjs';
@@ -176,14 +177,19 @@ export class ChannelGateway {
       if (n >= GROUP_PER_HOUR) return this.say(target, tr('Trop de messages dans ce groupe pour cette heure.', 'Too many messages in this group for this hour.'));
     }
     const refused = [];
-    const attachments = group ? [] : await this._files(m.files || [], refused);
+    const isVoice = (f) => /^audio\/(ogg|opus)/.test(f.mime);
+    const files = group ? [] : m.files || [];
+    const heard = await this._voice(files.filter(isVoice), refused);
+    const attachments = await this._files(files.filter((f) => !isVoice(f)), refused);
     if (refused.length) this.say(target, refused.join('\n'));
-    const text = String(m.text || '').trim().slice(0, 20_000);
+    // What was understood is shown first: a wrong word is easier to correct there than in an answer.
+    if (heard) this.say(target, tr(`J’ai entendu : « ${heard} »`, `I heard: “${heard}”`));
+    const text = [String(m.text || '').trim(), heard].filter(Boolean).join('\n').slice(0, 20_000);
     if (!text && !attachments.length) return;
 
     const conversationId = group ? this._groupConversation(session, agent) : this.agents.conversation(agent.id);
     const content = group ? `${String(m.userName || tr('Participant', 'Member')).replace(/[\r\n:]+/g, ' ').slice(0, 60)} : ${text}` : text;
-    const message = this.store.addMessage({ conversation_id: conversationId, role: 'user', content, attachments, meta: { channel: m.channel } });
+    const message = this.store.addMessage({ conversation_id: conversationId, role: 'user', content, attachments, meta: { channel: m.channel, ...(heard ? { voice: true } : {}) } });
     if (!group) this.agents.onSaid(conversationId, message);
     this.log(m.channel, 'in', 'message', agent.name);
     this.queue.enqueue({
@@ -205,6 +211,27 @@ export class ChannelGateway {
     this._setSession(session.id, { conversation_id: conv.id });
     session.conversation_id = conv.id;
     return conv.id;
+  }
+
+  /** Set by the assembly: speech to text on this computer. */
+  transcribe = { ready: () => false, run: async () => '' };
+
+  /** Voice messages, as text. The sound is not stored, and goes nowhere else. */
+  async _voice(files, refused) {
+    const said = [];
+    for (const f of files.slice(0, 3)) {
+      try {
+        if (!this.transcribe.ready()) throw new Error(tr('pour écouter vos messages vocaux, installez la dictée sur l’ordinateur (Paramètres › Modèles locaux)', 'to listen to your voice messages, install dictation on the computer (Settings › Local models)'));
+        if (f.size > MAX_FILE) throw new Error(tr('trop lourd (20 Mo au maximum)', 'too large (20 MB at most)'));
+        const { wav } = await oggToWav(await f.read());
+        const text = (await this.transcribe.run(wav)).trim();
+        if (!text) throw new Error(tr('je n’ai rien entendu', 'I heard nothing'));
+        said.push(text);
+      } catch (err) {
+        refused.push(`${tr('Message vocal', 'Voice message')} : ${err.message}`);
+      }
+    }
+    return said.join('\n');
   }
 
   /** Files sent to an agent, in the form a conversation keeps. */

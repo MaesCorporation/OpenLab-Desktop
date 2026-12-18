@@ -8,6 +8,7 @@ const {
   shell,
   session,
   powerMonitor,
+  globalShortcut,
   Notification,
 } = require('electron');
 const path = require('path');
@@ -45,6 +46,8 @@ let quitting = false;
 /** Shutdown of the backend, once asked: quitting waits for it, then goes on. */
 let stopping = null;
 let agentPaused = false;
+/** What the engine said last: work under way, consent waited for, agents that take the initiative. */
+let engineState = { running: 0, waiting: 0, agents: 0 };
 /** Times of the last unexpected stops of the backend. */
 let crashes = [];
 const RESTART_DELAYS_MS = [1000, 5000, 15000];
@@ -157,6 +160,7 @@ async function startBackend() {
       if (!msg) return;
       if (msg.type === 'proactive') {
         agentPaused = Boolean(msg.state?.paused);
+        engineState = { running: Number(msg.state?.running) || 0, waiting: Number(msg.state?.waiting) || 0, agents: Number(msg.state?.agents) || 0 };
         desktop.refreshTray();
       }
       if (msg.type === 'notification') showNotification(msg.notification);
@@ -397,6 +401,12 @@ if (!gotLock) {
         showWindow: openWindow,
         getSettings: desktop.readDesktopSettings,
         isPaused: () => agentPaused,
+        getState: () => engineState,
+        onActivity: () => {
+          openWindow();
+          mainWindow?.webContents.send('desktop:open-notification', '');
+        },
+        onQuit: () => quitForGood(),
         onTogglePause: (paused) => tellBackend({ type: 'set-paused', paused }),
         onToggleLaunch: async (enabled) => {
           const s = { ...desktop.readDesktopSettings(), launchAtLogin: enabled };
@@ -407,6 +417,7 @@ if (!gotLock) {
     } catch (err) {
       console.error('[OpenLab] Zone de notification indisponible :', err.message);
     }
+    setTalkShortcut(desktop.readDesktopSettings().talkShortcut);
     desktop.setupAutoUpdates({
       enabled: desktop.readDesktopSettings().autoUpdate,
       notify: (state) => mainWindow?.webContents.send('desktop:update-status', state),
@@ -416,6 +427,41 @@ if (!gotLock) {
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0 && backendPort) createWindow();
     });
+  });
+}
+
+/** Quitting stops the agents too: said first when something is under way or waits for the user. */
+async function quitForGood() {
+  const { running, waiting, agents } = engineState;
+  if (running || waiting || agents) {
+    const en = app.getLocale().startsWith('en');
+    const said = [
+      running && (en ? `${running} run(s) under way: they will start again at the next opening.` : `${running} exécution(s) en cours : elles reprendront à la prochaine ouverture.`),
+      waiting && (en ? `${waiting} request(s) waiting for your consent.` : `${waiting} demande(s) attendent votre accord.`),
+      agents && (en ? `${agents} agent(s) with initiative will stop reminding you.` : `${agents} agent(s) avec initiative ne vous relanceront plus.`),
+    ].filter(Boolean);
+    const { response } = await dialog.showMessageBox({
+      type: 'warning',
+      title: APP.name,
+      message: en ? 'Quit OpenLab and stop the agents?' : 'Quitter OpenLab et arrêter les agents ?',
+      detail: said.join('\n'),
+      buttons: en ? ['Keep it running', 'Quit'] : ['Le garder ouvert', 'Quitter'],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (response !== 1) return;
+  }
+  app.quit();
+}
+
+/** Off unless the user turned it on: a shortcut of the whole system can belong to another program. */
+const TALK = 'CommandOrControl+Alt+Space';
+function setTalkShortcut(on) {
+  globalShortcut.unregister(TALK);
+  if (!on) return true;
+  return globalShortcut.register(TALK, () => {
+    openWindow();
+    mainWindow?.webContents.send('desktop:talk');
   });
 }
 
@@ -468,6 +514,11 @@ ipcMain.handle('desktop:set-settings', (event, patch) => {
   desktop.writeDesktopSettings(next);
   if (next.launchAtLogin !== prev.launchAtLogin || next.startHidden !== prev.startHidden) {
     desktop.applyLaunchAtLogin(next.launchAtLogin, { appName: APP.name, startHidden: next.startHidden });
+  }
+  if (next.talkShortcut !== prev.talkShortcut && !setTalkShortcut(next.talkShortcut)) {
+    // Another program holds it: the setting says what is true.
+    next.talkShortcut = false;
+    desktop.writeDesktopSettings(next);
   }
   if (next.autoUpdate && !prev.autoUpdate) {
     desktop.setupAutoUpdates({ enabled: true, notify: (state) => mainWindow?.webContents.send('desktop:update-status', state) });

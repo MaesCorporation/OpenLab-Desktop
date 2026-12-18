@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { LayoutGrid, Layers, List, Search } from 'lucide-react';
+import { LayoutGrid, Layers, List, Search, Trash2 } from 'lucide-react';
 import type { Artifact, Conversation } from '../types';
 import { tx } from '../i18n';
 import { ArtifactFrame } from './ArtifactFrame';
+import { Sure } from './dialog';
 import { btn, EmptyState, field, Screen } from './ui';
 
 interface ArtifactsViewProps {
@@ -10,6 +11,7 @@ interface ArtifactsViewProps {
   conversations: Conversation[];
   onOpenArtifact: (art: Artifact) => void;
   onOpenConversation: (id: string) => void;
+  onDelete: (art: Artifact) => Promise<void>;
 }
 
 const TYPES = { all: '', html: 'HTML', react: 'React', svg: 'SVG', mermaid: 'Mermaid' } as const;
@@ -26,7 +28,7 @@ export const ArtifactThumb: React.FC<{ artifact: Artifact; className?: string }>
   </div>
 );
 
-export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, conversations, onOpenArtifact, onOpenConversation }) => {
+export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, conversations, onOpenArtifact, onOpenConversation, onDelete }) => {
   const [query, setQuery] = useState('');
   const [type, setType] = useState<keyof typeof TYPES>('all');
   const [layout, setLayout] = useState<'grid' | 'list'>(() => (localStorage.getItem(LAYOUT_KEY) === 'list' ? 'list' : 'grid'));
@@ -45,6 +47,12 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
   const about = (a: Artifact) => `${TYPES[a.type]} · v${a.current_version} · ${date(a)}`;
   const source = (a: Artifact) => {
     const c = conversations.find((x) => x.id === a.conversation_id);
+    if (!a.conversation_id)
+      return (
+        <span data-testid="artifact-orphan" className="block min-h-6 truncate text-xs text-[var(--text-secondary)]" title={a.origin_title}>
+          {a.origin_title ? tx(`Discussion supprimée : « ${a.origin_title} »`, `Deleted chat: “${a.origin_title}”`) : tx('Créé hors discussion', 'Made outside a chat')}
+        </span>
+      );
     return (
       c && (
         <button onClick={() => onOpenConversation(c.id)} title={tx('Ouvrir la conversation d’origine', 'Open the chat it comes from')} className="max-w-full min-h-6 truncate text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline">
@@ -53,6 +61,17 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
       )
     );
   };
+
+  const remove = (a: Artifact) => (
+    <Sure
+      label={tx('Supprimer', 'Delete')}
+      ariaLabel={`${tx('Supprimer', 'Delete')} ${a.title}`}
+      iconOnly
+      icon={<Trash2 className="w-3.5 h-3.5" aria-hidden="true" />}
+      consequence={tx(`« ${a.title} » et toutes ses versions seront effacés, sans retour possible.`, `“${a.title}” and all its versions will be erased, for good.`)}
+      onConfirm={() => onDelete(a)}
+    />
+  );
 
   return (
     <Screen
@@ -114,7 +133,10 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
                 <span className="block mt-2 text-sm font-medium text-[var(--text-primary)] truncate">{a.title}</span>
                 <span className="block text-xs text-[var(--text-secondary)]">{about(a)}</span>
               </button>
-              {source(a)}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex-1 min-w-0">{source(a)}</div>
+                {remove(a)}
+              </div>
             </li>
           ))}
         </ul>
@@ -127,6 +149,7 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
                 <span className="block text-xs text-[var(--text-secondary)]">{about(a)}</span>
               </button>
               <span className="min-w-0 max-w-64 px-2">{source(a)}</span>
+              {remove(a)}
             </li>
           ))}
         </ul>

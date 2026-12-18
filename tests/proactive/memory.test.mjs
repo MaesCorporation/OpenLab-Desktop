@@ -1,7 +1,8 @@
 // Phase 5: goals, follow-ups and memories the user controls.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LocalDB } from '../../server/db.mjs';
-import { MemoryStore, processDue } from '../../server/proactive/memory.mjs';
+import { today } from '../../server/proactive/context.mjs';
+import { MemoryStore, processDue, remindAt } from '../../server/proactive/memory.mjs';
 import { appHeaders, rawRequest, tempDir } from '../security/helpers.mjs';
 import { fakeModel, startWithModel, systemOf, toolCall, toolsOf, until } from './helpers.mjs';
 
@@ -109,7 +110,7 @@ describe('store', () => {
   });
 
   it('a deadline alone is enough to be reminded; a wrong date is refused', () => {
-    expect(memory.saveItem({ title: 'TVA', due_at: '2030-05-01' }).next_check_at).toContain('2030-05-01');
+    expect(memory.saveItem({ title: 'TVA', due_at: '2030-05-01' }).next_check_at).toContain('2030-04-30');
     expect(() => memory.saveItem({ title: 'x', due_at: 'bientôt' })).toThrow(/Date/);
     expect(() => memory.saveItem({ title: '  ' })).toThrow();
     expect(memory.saveItem({ title: 'x', goal_id: 'nope' }).goal_id).toBeNull();
@@ -186,5 +187,25 @@ describe('with the model', () => {
     await chat({ content: 'note de relancer Anna' });
     const { items } = await api('GET', '/api/proactive/memory');
     expect(items).toMatchObject([{ title: 'Relancer Anna', action: 'notify', prompt: '', next_check_at: '2999-01-01T00:00:00.000Z' }]);
+  });
+});
+
+describe('dates', () => {
+  it('a reminder comes while something can still be done', () => {
+    const now = new Date(2026, 11, 16, 12); // a Wednesday, at noon
+    const at = (...d) => new Date(2026, 11, ...d).toISOString();
+    expect(remindAt(at(18, 18), now)).toBe(at(17, 9)); // the day before, at nine
+    expect(remindAt(at(16, 20), now)).toBe(at(16, 18)); // the same day: two hours before
+    expect(remindAt(at(16, 13), now)).toBe(at(16, 13)); // too near: at the time
+    expect(remindAt(at(15, 9), now)).toBe(at(15, 9)); // late already
+  });
+
+  it('a model is told the day, those to come, and what was really written down', async () => {
+    const text = today(new Date(2026, 11, 17, 23, 10));
+    expect(text).toContain('jeudi 17 décembre 2026, il est environ 23 h');
+    expect(text).toContain('« vendredi » = 18 décembre, 2026-12-18 ;');
+    // Each day once: with two Fridays, a small model took the wrong one.
+    expect(text.match(/vendredi/g)).toHaveLength(1);
+    expect(text).toContain('« mercredi » = 23 décembre, 2026-12-23');
   });
 });

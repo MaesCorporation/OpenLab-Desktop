@@ -4,6 +4,24 @@ import { proactivity } from './policy.mjs';
 const DAY = 24 * 3600_000;
 const iso = (ms) => new Date(ms).toISOString();
 
+/** What OpenLab takes from the computer, measured, never estimated. CPU over the time since the last look. */
+let last = { at: process.hrtime.bigint(), cpu: process.cpuUsage() };
+export function resources(db) {
+  const now = process.hrtime.bigint();
+  const cpu = process.cpuUsage(last.cpu);
+  const elapsed = Number(now - last.at) / 1000;
+  last = { at: now, cpu: process.cpuUsage() };
+  const day = new Date();
+  day.setHours(0, 0, 0, 0);
+  const calls = db.db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(is_local = 0), 0) AS online FROM usage_logs WHERE created_at >= ?').get(day.toISOString());
+  return {
+    cpuPercent: elapsed > 0 ? Math.round(((cpu.user + cpu.system) / elapsed) * 1000) / 10 : 0,
+    memoryMb: Math.round(process.memoryUsage().rss / 1048576),
+    modelCallsToday: calls.n,
+    onlineCallsToday: calls.online,
+  };
+}
+
 export function healthReport({ db, queue, scheduler, models, notifications, heartbeat, events, memory, channels, mcp, startedAt }) {
   const p = proactivity(db);
   const now = Date.now();
@@ -13,6 +31,7 @@ export function healthReport({ db, queue, scheduler, models, notifications, hear
   return {
     paused: p.paused,
     tasksPaused: p.tasksPaused,
+    resources: resources(db),
     startedAt,
     runs: queue.counts(),
     failed: queue.list({ status: ['failed', 'interrupted'], limit: 20 }).filter((r) => Date.parse(r.finished_at) > now - DAY).map(({ id, title, status, finished_at, error_message }) => ({ id, title, status, finished_at, error_message })),

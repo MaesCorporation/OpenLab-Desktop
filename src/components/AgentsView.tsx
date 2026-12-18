@@ -6,6 +6,7 @@ import { api, getCredentials } from '../services/api';
 import { tx } from '../i18n';
 import { AgentAvatar, agentState, ago } from './agents/shared';
 import { AgentDetail, type AgentTab } from './agents/AgentDetail';
+import { Catalog } from './agents/CatalogView';
 import { ChannelsPanel } from './agents/ChannelsPanel';
 import { btn, EmptyState, ScreenHeader, Tabs } from './ui';
 
@@ -17,14 +18,15 @@ interface Props {
   version: number;
   selected?: { id: string; tab?: AgentTab } | null;
   onNew: () => void;
-  onOpenConversation: (id: string) => void;
+  /** `first`: a message already written for the user, who sends it or not. */
+  onOpenConversation: (id: string, first?: string) => void;
 }
 
 export const AgentsView: React.FC<Props> = ({ models, projects, skills, version, selected, onNew, onOpenConversation }) => {
   const onComputer = getCredentials().kind === 'app';
   const [agents, setAgents] = useState<Agent[] | null>(null);
   const [current, setCurrent] = useState<string | null>(selected?.id || null);
-  const [part, setPart] = useState<'agents' | 'channels'>('agents');
+  const [part, setPart] = useState<'agents' | 'catalog' | 'channels'>('agents');
 
   useEffect(() => {
     api
@@ -81,6 +83,7 @@ export const AgentsView: React.FC<Props> = ({ models, projects, skills, version,
           <Tabs
             tabs={[
               { id: 'agents', label: 'Agents' },
+              { id: 'catalog', label: tx('Catalogue', 'Catalogue') },
               { id: 'channels', label: tx('Canaux', 'Channels') },
             ]}
             value={part}
@@ -88,7 +91,9 @@ export const AgentsView: React.FC<Props> = ({ models, projects, skills, version,
             label="Agents"
           />
         )}
-        {part === 'channels' ? (
+        {part === 'catalog' ? (
+          <Catalog agents={agents} models={models} onAdded={onOpenConversation} onOpen={onOpenConversation} />
+        ) : part === 'channels' ? (
           <ChannelsPanel agents={agents.filter((a) => a.status !== 'archived')} />
         ) : agents.length === 0 ? (
           <EmptyState
@@ -96,9 +101,14 @@ export const AgentsView: React.FC<Props> = ({ models, projects, skills, version,
             title={tx('Aucun agent pour le moment', 'No agent yet')}
             action={
               onComputer && (
-                <button onClick={onNew} className={btn.primary}>
-                  {tx('Créer le premier', 'Create the first one')}
-                </button>
+                <>
+                  <button onClick={() => setPart('catalog')} className={btn.primary} data-testid="open-catalog">
+                    {tx('Voir le catalogue', 'See the catalogue')}
+                  </button>
+                  <button onClick={onNew} className={btn.secondary}>
+                    {tx('Créer le premier', 'Create the first one')}
+                  </button>
+                </>
               )
             }
           >

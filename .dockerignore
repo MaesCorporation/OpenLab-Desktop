@@ -1,0 +1,12 @@
+# Only what the server image is built from. Everything else stays out: builds, data, notes, captures.
+*
+!package.json
+!package-lock.json
+!index.html
+!vite.config.mts
+!tsconfig.json
+!openlab.config.json
+!vendor.lock.json
+!scripts/vendor.mjs
+!src
+!server

@@ -7,11 +7,19 @@ import type {
   AgentRun,
   AgentRunStep,
   AppSettings,
+  Artifact,
   ChannelsData,
   GrantRequest,
+  ImportChoice,
+  ImportPreview,
+  ImportRecord,
   InboxItem,
   LocalModelsState,
   MemoryData,
+  Project,
+  ProjectDetail,
+  ProjectDocument,
+  ProjectPreview,
   SearchesData,
   SkillChoice,
   SkillFile,
@@ -19,6 +27,7 @@ import type {
   SkillPreviewData,
   SkillSource,
   SourcesData,
+  Study,
   TelegramStatus,
   ToolApproval,
   ToolGrant,
@@ -226,6 +235,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return res.json();
 }
 
+const post = <T>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });
+
 export const api = {
   /** Exchange a 6-digit pairing code for a personal device token (remote devices only). */
   async pair(code: string, deviceName: string): Promise<void> {
@@ -288,8 +299,6 @@ export const api = {
       }
     ),
   getModels: () => request<{ models: any[]; providers: any[]; defaults?: { any: string; local: string; cloud: string } }>('/api/models'),
-  importConversations: (conversations: object[]) =>
-    request<{ imported: number; skipped: number }>('/api/import', { method: 'POST', body: JSON.stringify({ conversations }) }),
   saveOriginal: (id: string, file: Blob, signal?: AbortSignal) =>
     request<{ ok: boolean }>(`/api/attachments/original/${id}`, { method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' }, signal }),
   original: async (id: string): Promise<Blob | null> => {
@@ -331,6 +340,39 @@ export const api = {
   saveArtifact: (art: any) => request<{ artifact: any }>('/api/artifacts', { method: 'POST', body: JSON.stringify(art) }),
 
   saveProject: (proj: any) => request<{ project: any; projects: any[] }>('/api/projects', { method: 'POST', body: JSON.stringify(proj) }),
+  deleteArtifact: (id: string) => request<{ artifacts: any[] }>(`/api/artifacts/${id}`, { method: 'DELETE' }),
+  listProjects: () => request<{ projects: Project[] }>('/api/projects'),
+  project: (id: string) => request<ProjectDetail>(`/api/projects/${id}`),
+  attachToProject: (id: string, what: { kind: 'conversation' | 'artifact' | 'agent'; ref: string; on?: boolean }) => post<ProjectDetail>(`/api/projects/${id}/attach`, what),
+  saveNote: (id: string, note: { id?: string; title: string; content: string; audio_id?: string }) => post<ProjectDetail>(`/api/projects/${id}/notes`, note),
+  addDecision: (id: string, text: string) => post<ProjectDetail>(`/api/projects/${id}/decisions`, { text }),
+  addProjectArtifact: (id: string, art: { title: string; type: string; content: string }) => post<{ artifact: Artifact }>(`/api/projects/${id}/artifacts`, art),
+  document: (id: string) => request<{ document: ProjectDocument & { content: string } }>(`/api/documents/${id}`),
+  shareDocument: (id: string, in_context: boolean) => post<ProjectDetail>(`/api/documents/${id}`, { in_context }),
+  exportProject: (id: string) => request<{ filename: string; data: unknown }>(`/api/projects/${id}/export`),
+  previewProject: (file: string) => post<ProjectPreview>('/api/projects/preview', { file }),
+  importProject: (p: { token: string; name: string; parts: string[] }) => post<{ id: string; projects: Project[] }>('/api/projects/import', p),
+  /** The file goes to the backend of this computer, and nowhere else. */
+  readExport: async (file: File): Promise<ImportPreview> => {
+    const res = await fetch('/api/imports/read', { method: 'POST', headers: { ...authHeaders(), 'X-Filename': encodeURIComponent(file.name) }, body: file });
+    const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  },
+  forgetExport: (token: string) => request(`/api/imports/read/${token}`, { method: 'DELETE' }),
+  runImport: (p: ImportChoice) => post<{ id: string; counts: ImportRecord['counts'] }>('/api/imports', p),
+  imports: () => request<{ imports: ImportRecord[] }>('/api/imports'),
+  undoImport: (id: string) => request<{ imports: ImportRecord[] }>(`/api/imports/${id}`, { method: 'DELETE' }),
+  apiTokens: () => request<{ tokens: any[]; journal: any[]; url: string }>('/api/api-tokens'),
+  createApiToken: (t: { name: string; scopes: string[]; days: number }) => post<{ token: string; item: any }>('/api/api-tokens', t),
+  revokeApiToken: (id: string) => request<{ tokens: any[] }>(`/api/api-tokens/${id}`, { method: 'DELETE' }),
+  prepareMcp: () => post<{ file: string; url: string }>('/api/api-tokens/mcp', {}),
+  study: (id: string) => request<{ study: Study }>(`/api/studies/${id}`),
+  saveStudy: (projectId: string, s: Partial<Study>) => post<{ study: Study }>(s.id ? `/api/studies/${s.id}` : `/api/projects/${projectId}/studies`, s),
+  studyAction: (id: string, action: 'start' | 'stop' | 'duplicate') => post<{ study: Study }>(`/api/studies/${id}/${action}`, {}),
+  rateAnswer: (id: string, result: string, rating: string) => post<{ study: Study }>(`/api/studies/${id}/rate`, { result, rating }),
+  studyReport: (id: string) => request<{ filename: string; markdown: string; data: unknown }>(`/api/studies/${id}/report`),
+  deleteStudy: (id: string) => request<{ ok: boolean }>(`/api/studies/${id}`, { method: 'DELETE' }),
   deleteProject: (id: string) => request<{ projects: any[] }>(`/api/projects/${id}`, { method: 'DELETE' }),
   uploadProjectDoc: (projectId: string, doc: any) =>
     request<{ projects: any[] }>(`/api/projects/${projectId}/documents`, { method: 'POST', body: JSON.stringify(doc) }),

@@ -1,5 +1,5 @@
 import { keepOriginals } from './lib/attachments';
-import { Bot, Brain, Clock, FolderKanban, Inbox, Layers, MessageCircleDashed, MessageSquare, Palette, PanelLeft, Pause, Play, Plug, Plus, Settings } from 'lucide-react';
+import { Bot, Brain, Clock, FolderKanban, Inbox, Layers, MessageCircleDashed, MessageSquare, Palette, PanelLeft, Pause, Play, Plug, Plus, Settings, Upload } from 'lucide-react';
 import { isAutoRead, speak, stopSpeaking } from './lib/speech';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { applyAppearance } from './theme/theme';
@@ -34,7 +34,12 @@ import { WelcomeView } from './components/WelcomeView';
 import { ChatView } from './components/ChatView';
 import { ArtifactPanel } from './components/ArtifactPanel';
 import { CodeModeView } from './components/CodeModeView';
-import { ProjectsView } from './components/ProjectsView';
+import { ProjectsView } from './components/projects/ProjectsView';
+import { interrupt, voiceDelta, voiceDone, voiceFailed, voiceOn, wireVoice } from './lib/voiceChat';
+import { addFromCatalog } from './components/agents/CatalogView';
+import { catalog } from './components/agents/catalog';
+import { ImportChats } from './components/ImportChats';
+import { ProjectIcon } from './components/projects/shared';
 import { ArtifactsView } from './components/ArtifactsView';
 import { TasksView } from './components/TasksView';
 import { ActivityView } from './components/proactive/ActivityView';
@@ -103,6 +108,10 @@ export function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [activeArtifact, setActiveArtifact] = useState<Artifact | null>(null);
+  // Another conversation opened: an artifact of the previous one does not stay beside it, as if it were its own.
+  useEffect(() => {
+    if (activeConvId) setActiveArtifact((a) => (a && a.conversation_id && a.conversation_id !== activeConvId ? null : a));
+  }, [activeConvId]);
   const [artifactFullscreen, setArtifactFullscreen] = useState(false);
   const [mcpServers, setMcpServers] = useState<MCPServer[]>([]);
   const [connectors, setConnectors] = useState<Connector[]>([]);
@@ -169,6 +178,12 @@ export function App() {
   const [reasoningEffort, setReasoningEffort] = useState<'Faible' | 'Moyen' | 'Élevé'>('Moyen');
   const [executionMode, setExecutionMode] = useState<'Auto' | 'Demander' | 'Plan'>('Auto');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  /** The project on the screen of the projects, or null for their list. */
+  /** Where the chat on the screen comes from, when it was imported. */
+  const [importedFrom, setImportedFrom] = useState<{ source: string; at: string } | null>(null);
+  const [openProjectId, setOpenProjectId] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [projectsVersion, setProjectsVersion] = useState(0);
 
   // One live answer per conversation: a slow model in one conversation never blocks
   // another. `view` identifies the chat screen a stream was started from, so a stream
@@ -296,6 +311,38 @@ export function App() {
     return () => window.removeEventListener('openlab:open-local-models', open);
   }, []);
 
+  // "Import from ChatGPT or Claude": from the settings, the projects, the palette or the welcome.
+  useEffect(() => {
+    const open = () => {
+      setSettingsModal((s) => ({ ...s, open: false }));
+      setImportOpen(true);
+    };
+    window.addEventListener('openlab:import-chats', open);
+    return () => window.removeEventListener('openlab:import-chats', open);
+  }, []);
+
+  // A task made from something else: its form opens already filled.
+  useEffect(() => {
+    const onTask = (e: Event) => {
+      if (!(e as CustomEvent).detail || (e as CustomEvent).detail.ready) return;
+      setTasksTab('tasks');
+      setActiveView('tasks');
+      setTimeout(() => window.dispatchEvent(new CustomEvent('openlab:new-task', { detail: { ...(e as CustomEvent).detail, ready: true } })), 60);
+    };
+    window.addEventListener('openlab:new-task', onTask);
+    return () => window.removeEventListener('openlab:new-task', onTask);
+  }, []);
+
+  // The shortcut to speak, from anywhere in the system.
+  useEffect(
+    () =>
+      (window as any).electronAPI?.onTalk?.(() => {
+        setActiveView('chat');
+        setTimeout(() => window.dispatchEvent(new Event('openlab:talk')), 60);
+      }),
+    []
+  );
+
   // The user clicked a system notification.
   useEffect(() => (window as any).electronAPI?.onOpenNotification?.(() => setActiveView('activity')), []);
   useEffect(() => appStore.set({ setConnectors, openPlugins: (tab) => (setPluginsTab((p) => ({ tab, n: p.n + 1 })), setWizard(false), setActiveView('plugins')) }), []);
@@ -326,6 +373,24 @@ export function App() {
               return merged.length === prev.length && merged.every((a, i) => a === prev[i]) ? prev : merged;
             })
           )
+          .catch(() => {});
+      } else if (msg.type === 'api_updated') {
+        window.dispatchEvent(new Event('openlab:api'));
+      } else if (msg.type === 'import_progress') {
+        window.dispatchEvent(new CustomEvent('openlab:import-progress', { detail: msg }));
+      } else if (msg.type === 'projects_updated') {
+        setProjectsVersion((v) => v + 1);
+        api
+          .listProjects()
+          .then((r) => setProjects(r.projects))
+          .catch(() => {});
+        api
+          .listArtifacts()
+          .then((r) => {
+            setArtifacts(r.artifacts);
+            // The one on the screen changed, or was deleted.
+            setActiveArtifact((a) => a && (r.artifacts.find((x: Artifact) => x.id === a.id) || null));
+          })
           .catch(() => {});
       } else if (msg.type === 'mcp_updated') {
         setMcpServers(msg.servers);
@@ -477,6 +542,7 @@ export function App() {
   agentsRef.current = agents;
   const openConversation = async (id: string | null, pushHistory = true) => {
     setActiveView('chat');
+    if (voiceOn()) interrupt();
     stopSpeaking();
     if (temporaryRef.current) {
       activeStream?.controller.abort();
@@ -486,6 +552,7 @@ export function App() {
     activeConvIdRef.current = id;
     const thisView = ++viewRef.current;
     setView(thisView);
+    setImportedFrom(null);
     if (!id) {
       if (!keepsHistory()) setTemporary(true);
       setMessages([]);
@@ -494,6 +561,7 @@ export function App() {
       // The user may have opened something else while this was loading.
       if (viewRef.current !== thisView) return;
       setMessages(res.conversation.messages || []);
+      setImportedFrom(res.conversation.imported || null);
       if (res.conversation.mode) setMode(res.conversation.mode);
       if (res.conversation.project_id !== undefined) setSelectedProjectId(res.conversation.project_id);
       const own = res.conversation.agent_id && agentsRef.current.find((a) => a.id === res.conversation.agent_id);
@@ -516,7 +584,8 @@ export function App() {
     if (Object.values(streams).some((s) => (targetConvId ? s.convId === targetConvId : s.view === viewRef.current))) return;
     setActiveView('chat');
 
-    stopSpeaking();
+    // In a voice conversation, what reads the answer is already waiting for it.
+    if (!voiceOn()) stopSpeaking();
     const isTemporary = temporaryRef.current && convIdOverride === undefined;
     const before = messages;
     const kept = replace ? before.slice(0, before.indexOf(replace)) : before;
@@ -562,6 +631,7 @@ export function App() {
       created_at: new Date().toISOString(),
     });
 
+    let said = '';
     try {
       // A temporary chat leaves nothing on the disk.
       const files = isTemporary ? attachments : await keepOriginals(attachments, controller.signal);
@@ -597,6 +667,8 @@ export function App() {
               .catch(() => {});
           } else if (ev.type === 'delta') {
             patch((s) => ({ text: s.text + ev.content }));
+            said += ev.content;
+            if (isViewing(live)) voiceDelta(said);
           } else if (ev.type === 'thinking') {
             // Reasoning models (Qwen, DeepSeek…) think before answering: show it live,
             // otherwise the answer looks stuck. Only the last 20 000 characters are kept.
@@ -607,7 +679,8 @@ export function App() {
             patch((s) => ({ tools: s.tools.map((t) => (t.id === ev.id ? { ...t, output: ev.output, isError: ev.isError } : t)) }));
           } else if (ev.type === 'done') {
             addIfViewing(ev.message);
-            if (isAutoRead() && isViewing(live)) speak(ev.message.id, ev.message.content).catch((e) => notify(e.message, 'error'));
+            if (voiceOn() && isViewing(live)) voiceDone(ev.message.content);
+            else if (isAutoRead() && isViewing(live)) speak(ev.message.id, ev.message.content).catch((e) => notify(e.message, 'error'));
             notify(tx('Réponse prête.', 'Answer ready.'), 'done', true);
             if (ev.artifacts?.length > 0) {
               // A new version of an existing artifact replaces it in the list.
@@ -621,6 +694,7 @@ export function App() {
             });
           } else if (ev.type === 'error') {
             restore();
+            if (isViewing(live)) voiceFailed(ev.error);
             if (isViewing(live)) addIfViewing(errorMessage(tx(`⚠️ **Erreur :** ${ev.error}`, `⚠️ **Error:** ${ev.error}`)));
             else notify(tx(`Erreur dans une autre discussion : ${ev.error}`, `Error in another chat: ${ev.error}`), 'error');
           }
@@ -743,15 +817,31 @@ export function App() {
       ? undefined
       : () => void api.setPaused({ paused: !paused }).catch((e) => setNotices((n) => [...n, { id: `pause-${Date.now()}`, level: 'error', message: e.message }]));
   togglePauseRef.current = togglePause || (() => {});
+  wireVoice({ send: (text) => void handleSend(text, [], []), stop: () => activeStream?.controller.abort() });
   const currentModel = models.find((m) => m.fullId === selectedModel);
   const keys = getShortcuts();
   const actions = tx('Actions', 'Actions');
+  const openProject = (id: string | null) => {
+    setOpenProjectId(id);
+    setActiveView('projects');
+  };
+  /** A chat with a message already written: the user sends it, changes it or erases it. */
+  const openFirst = async (id: string, first?: string) => {
+    await openConversation(id);
+    if (first) setTimeout(() => window.dispatchEvent(new CustomEvent('openlab:insert-text', { detail: first })), 80);
+  };
+  const newProject = () => {
+    openProject(null);
+    setTimeout(() => window.dispatchEvent(new Event('openlab:new-project')), 50);
+  };
   const toView = (id: NavView, label: string, icon: React.ReactNode, combo?: string): Command => ({ id: `go-${id}`, label, icon, combo, group: tx('Aller à', 'Go to'), run: () => setActiveView(id) });
   const commands: Command[] = [
     { id: 'new-chat', label: tx('Nouvelle conversation', 'New chat'), icon: <Plus className="w-4 h-4" />, combo: keys.newChat, group: tx('Créer', 'Create'), run: () => openConversation(null) },
     ...(getCredentials().kind === 'app' ? [{ id: 'new-agent', label: tx('Nouvel agent', 'New agent'), icon: <Bot className="w-4 h-4" />, group: tx('Créer', 'Create'), run: () => setWizard(true) }] : []),
     { id: 'new-task', label: tx('Nouvelle tâche', 'New task'), icon: <Clock className="w-4 h-4" />, group: tx('Créer', 'Create'), run: () => (setTasksTab('tasks'), setActiveView('tasks'), setTimeout(() => window.dispatchEvent(new Event('openlab:new-task')), 50)) },
-    { id: 'new-project', label: tx('Nouveau projet', 'New project'), icon: <FolderKanban className="w-4 h-4" />, group: tx('Créer', 'Create'), run: () => (setActiveView('projects'), setTimeout(() => window.dispatchEvent(new Event('openlab:new-project')), 50)) },
+    { id: 'new-project', label: tx('Nouveau projet', 'New project'), icon: <FolderKanban className="w-4 h-4" />, group: tx('Créer', 'Create'), run: newProject },
+    ...(getCredentials().kind === 'app' ? [{ id: 'import-chats', label: tx('Importer depuis ChatGPT ou Claude', 'Import from ChatGPT or Claude'), words: 'import export migration', icon: <Upload className="w-4 h-4" />, group: tx('Créer', 'Create'), run: () => setImportOpen(true) }] : []),
+    ...projects.map((p): Command => ({ id: `project-${p.id}`, label: p.name, words: `projet project ${p.goal}`, icon: <ProjectIcon color={p.color} />, group: tx('Vos projets', 'Your projects'), run: () => openProject(p.id) })),
     ...agents.map((a): Command => ({ id: `agent-${a.id}`, label: a.name, words: 'agent', icon: <AgentAvatar agent={a} size={16} dot={false} />, group: tx('Vos agents', 'Your agents'), run: () => openConversation(a.conversation_id) })),
     toView('agents', 'Agents', <Bot className="w-4 h-4" />, keys.agents),
     toView('activity', tx('Activité', 'Activity'), <Inbox className="w-4 h-4" />, keys.activity),
@@ -786,7 +876,11 @@ export function App() {
       <Sidebar
         open={sidebarOpen}
         activeView={activeView}
-        onSelectView={(v) => setActiveView(v)}
+        onSelectView={(v) => (v === 'projects' ? openProject(null) : setActiveView(v))}
+        projects={projects}
+        openProjectId={activeView === 'projects' ? openProjectId : null}
+        onOpenProject={openProject}
+        onNewProject={newProject}
         onNewAgent={() => setWizard(true)}
         engine={{ connected: wsConnected, paused, running, model: currentModel?.name || '', isLocal: currentModel?.isLocal !== false, localOnly: settings?.privacy?.localOnlyMode === true }}
         onTogglePause={togglePause}
@@ -905,6 +999,11 @@ export function App() {
                   </button>
                 </div>
               )}
+              {importedFrom && (
+                <p data-testid="imported-from" className="shrink-0 px-5 py-1.5 text-center text-xs text-[var(--text-secondary)] border-b border-[var(--border-subtle)]">
+                  {tx(`Importée de ${importedFrom.source === 'claude' ? 'Claude' : 'ChatGPT'} le ${new Date(importedFrom.at).toLocaleDateString('fr-FR')}`, `Imported from ${importedFrom.source === 'claude' ? 'Claude' : 'ChatGPT'} on ${new Date(importedFrom.at).toLocaleDateString('en-US')}`)}
+                </p>
+              )}
               {activeAgent && <AgentChatHeader agent={activeAgent} open={agentPanel} onToggle={() => setAgentPanel(!agentPanel)} />}
               <div className="flex-1 flex min-h-0 min-w-0">
                 {messages.length === 0 && !isStreaming && !activeAgent ? (
@@ -950,7 +1049,11 @@ export function App() {
                     onChangeExecutionMode={setExecutionMode}
                     projects={projects}
                     selectedProjectId={selectedProjectId}
-                    onSelectProject={setSelectedProjectId}
+                    onSelectProject={(pid) => {
+                      setSelectedProjectId(pid);
+                      // A chat that exists moves at once, with its messages and its artifacts.
+                      if (activeConvId && !activeAgent) api.updateConversation(activeConvId, { project_id: pid }).catch((e) => setNotices((n) => [...n, { id: `move-${Date.now()}`, level: 'error', message: e.message }]));
+                    }}
                     skills={skills}
                   />
                 )}
@@ -984,23 +1087,31 @@ export function App() {
               version={agentsVersion + runsVersion + memoryVersion + sourcesVersion}
               selected={agentsAt}
               onNew={() => setWizard(true)}
-              onOpenConversation={(id) => openConversation(id)}
+              onOpenConversation={openFirst}
             />
           )}
 
           {activeView === 'projects' && (
             <ProjectsView
+              openId={openProjectId}
+              onOpen={setOpenProjectId}
               projects={projects}
               models={models}
               agents={agents}
               conversations={conversations}
+              artifacts={artifacts}
               tasks={tasks}
+              version={projectsVersion + runsVersion}
+              onOpenArtifact={setActiveArtifact}
               onOpenConversation={(id) => openConversation(id)}
               onOpenTasks={() => setActiveView('tasks')}
               onRefresh={setProjects}
-              onStartProjectChat={(pid) => {
+              onStartChat={(pid, text) => {
                 setSelectedProjectId(pid);
+                const own = projects.find((p) => p.id === pid)?.default_model;
+                if (own && models.some((m) => m.fullId === own)) setSelectedModel(own);
                 openConversation(null);
+                if (text) setTimeout(() => window.dispatchEvent(new CustomEvent('openlab:insert-text', { detail: text })), 60);
               }}
             />
           )}
@@ -1013,6 +1124,7 @@ export function App() {
               onOpenArtifact={(art) => {
                 setActiveArtifact(art);
               }}
+              onDelete={async (art) => setArtifacts((await api.deleteArtifact(art.id)).artifacts)}
             />
           )}
 
@@ -1100,8 +1212,15 @@ export function App() {
               }}
               fullscreen={artifactFullscreen}
               onToggleFullscreen={() => setArtifactFullscreen((f) => !f)}
-              onFix={(art, error) => {
-                if (activeConvId !== art.conversation_id) openConversation(art.conversation_id);
+              onSave={async (art, content) => {
+                const { artifact } = await api.saveArtifact({ id: art.id, content });
+                setArtifacts((prev) => [artifact, ...prev.filter((a) => a.id !== artifact.id)]);
+                setActiveArtifact(artifact);
+              }}
+              onFix={async (art, error) => {
+                // Its chat may be gone: a new one, in the same project, can still change it.
+                if (!art.conversation_id) setSelectedProjectId(art.project_id || null);
+                if (!art.conversation_id || activeConvId !== art.conversation_id) await openConversation(art.conversation_id || null);
                 handleSend(
                   tx(
                     `L'artéfact « ${art.title} » (id="${art.id}") affiche cette erreur au rendu :\n\n${error}\n\nCorrige-le et renvoie le bloc complet avec le même titre et id="${art.id}".`,
@@ -1109,7 +1228,7 @@ export function App() {
                   ),
                   [],
                   [],
-                  art.conversation_id
+                  art.conversation_id || null
                 );
               }}
             />
@@ -1117,6 +1236,7 @@ export function App() {
         </div>
       </div>
 
+      <ImportChats open={importOpen} onClose={() => setImportOpen(false)} onOpenMemory={() => setActiveView('goals')} />
       <ToolApprovals approvals={approvals.filter((a) => !a.runId)} onResolved={(id) => setApprovals((prev) => prev.filter((a) => a.id !== id))} />
 
       {/* Plugins run only in the desktop window, never on a paired device. */}
@@ -1158,11 +1278,19 @@ export function App() {
             if (choices) {
               await api.saveSetting('proactivity', proactivity);
               if (choices.monthlyCapUsd > 0) await api.saveSetting('budget', budget);
-              if (choices.createAgent) setWizard(true);
             }
             if (model) await api.saveSetting('assistant', assistant);
             await api.saveSetting('onboarding', onboarding);
-            loadModels();
+            await loadModels();
+            const a = choices?.assistant;
+            if (!a) return;
+            try {
+              const star = catalog()[0];
+              const { conversationId } = await addFromCatalog(star, { name: a.name, personality: a.personality, task: a.morning, proactivity: { level: a.level } as Agent['proactivity'] });
+              await openFirst(conversationId, star.first);
+            } catch (e: any) {
+              setNotices((n) => [...n, { id: `assistant-${Date.now()}`, level: 'error', message: e.message || String(e) }]);
+            }
           }}
         />
       )}

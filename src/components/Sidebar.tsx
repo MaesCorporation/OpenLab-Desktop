@@ -26,15 +26,18 @@ import {
 import { tx, useT } from '../i18n';
 import { formatCombo, resolveShortcuts, useShortcutOverrides } from '../shortcuts';
 import { ProfileMenu } from './ProfileMenu';
-import type { Conversation, NavView, AppSettings, AppMode } from '../types';
+import type { Conversation, NavView, AppSettings, AppMode, Project } from '../types';
 import { OpenLabLogo } from './OpenLabLogo';
 import { AgentAvatar } from './agents/shared';
+import { ProjectIcon } from './projects/shared';
 import { btn, CountBadge } from './ui';
 
 const MIN = 220;
 const MAX = 400;
 const SIZE_KEY = 'openlab_sidebar_width';
 const RECENT = 14;
+const PROJECTS = 5;
+const PROJECTS_KEY = 'openlab_sidebar_projects';
 
 interface SidebarProps {
   /** false: only the icons (nothing at all on a narrow screen). */
@@ -42,6 +45,10 @@ interface SidebarProps {
   activeView: NavView;
   onSelectView: (view: NavView) => void;
   onNewAgent: () => void;
+  projects: Project[];
+  openProjectId: string | null;
+  onOpenProject: (id: string | null) => void;
+  onNewProject: () => void;
   conversations: Conversation[];
   /** Requests and messages waiting for the user. */
   activityCount?: number;
@@ -84,6 +91,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeView,
   onSelectView,
   onNewAgent,
+  projects,
+  openProjectId,
+  onOpenProject,
+  onNewProject,
   conversations,
   activityCount = 0,
   activeConversationId,
@@ -103,6 +114,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onTogglePause,
 }) => {
   const [showAll, setShowAll] = useState(false);
+  const [showProjects, setShowProjects] = useState(() => localStorage.getItem(PROJECTS_KEY) !== 'closed');
   const [width, setWidth] = useState(() => clampWidth(Number(localStorage.getItem(SIZE_KEY)) || 260));
   const widthRef = useRef(width);
   widthRef.current = width;
@@ -265,7 +277,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       <nav data-ol-slot="sidebar.nav" aria-label={tx('Navigation principale', 'Main navigation')} className="shrink-0 px-2.5 mt-3 space-y-px">
-        {navItems.map((item) => {
+        {navItems.filter((item) => item.id !== 'projects').map((item) => {
           const isActive = activeView === item.id;
           return (
             <div key={item.id} className={`flex items-center ${row} ${isActive ? selected : idle}`}>
@@ -291,6 +303,44 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           );
         })}
+        <section data-testid="sidebar-projects" data-ol-slot="sidebar.projects" className="pt-3">
+          <div className={`flex items-center ${row} ${activeView === 'projects' && !openProjectId ? selected : idle}`}>
+            <button onClick={() => onSelectView('projects')} aria-current={activeView === 'projects' && !openProjectId ? 'page' : undefined} className="flex-1 min-w-0 px-2.5 py-1 rounded-[var(--radius-control)] text-left text-[11px] font-medium">
+              {t('sidebar.projects')}
+            </button>
+            {projects.length > 0 && (
+              <button
+                onClick={() => {
+                  localStorage.setItem(PROJECTS_KEY, showProjects ? 'closed' : 'open');
+                  setShowProjects(!showProjects);
+                }}
+                aria-expanded={showProjects}
+                aria-label={showProjects ? tx('Replier les projets', 'Collapse the projects') : tx('Déplier les projets', 'Expand the projects')}
+                title={showProjects ? tx('Replier', 'Collapse') : tx('Déplier', 'Expand')}
+                className={btn.icon}
+              >
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showProjects ? '' : '-rotate-90'}`} aria-hidden="true" />
+              </button>
+            )}
+            <button onClick={onNewProject} title={tx('Nouveau projet', 'New project')} aria-label={tx('Nouveau projet', 'New project')} data-testid="sidebar-new-project" className={`${btn.icon} mr-0.5`}>
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+          {showProjects && projects.length > 0 && (
+            <ul className="space-y-px">
+              {projects
+                .filter((p, i) => p.id === openProjectId || (p.status !== 'done' && i < PROJECTS))
+                .map((p) => (
+                  <li key={p.id}>
+                    <button onClick={() => onOpenProject(p.id)} aria-current={openProjectId === p.id ? 'page' : undefined} title={p.goal || p.name} data-testid="sidebar-project" className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 text-left ${row} ${openProjectId === p.id ? selected : idle}`}>
+                      <ProjectIcon color={p.color} />
+                      <span className="truncate">{p.name}</span>
+                    </button>
+                  </li>
+                ))}
+            </ul>
+          )}
+        </section>
       </nav>
 
       <Slot id="sidebar.sections" className="mt-3 px-2.5" />
