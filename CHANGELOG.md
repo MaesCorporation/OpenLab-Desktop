@@ -20,10 +20,12 @@ The database is updated at the first start, after a copy (`pre-v23`). An older O
 - An artifact can be changed by hand: what you write becomes a new version.
 - A personal assistant, offered at the first start: its name, its tone, how often it may speak, and a morning brief. It
   remembers what matters by asking first, follows your deadlines and reminds you the day before.
-- A catalogue of 23 agents for everyday life, work, money and paperwork, learning and small businesses. Each sheet says
-  what the agent does, what it needs, what it cannot do yet, what it never does without you, and what it costs.
-  Agents about money, health, law, paperwork or people have stronger rules: they explain and prepare, and stop before
-  the act.
+- A catalogue of agents, one for each domain of life, after the personal assistant: family and home, work and office,
+  money and paperwork, learning and creating, small business and freelancers. Each one knows several things (the work
+  agent: e-mail, meetings, research, writing, spreadsheets) and its tools stop at its domain; only the personal
+  assistant covers them all. Each sheet says what the agent does, what it needs, what it cannot do yet, what it never
+  does without you, and what it costs. Money, health, law, paperwork and people have stronger rules: the agent explains
+  and prepares, and stops before the act.
 - Models know the date, and the days to come, so that “on Friday at six” is understood.
 - An API for other programs, and OpenLab as an MCP server for Claude Code and the other tools (`docs/api.md`). A token
   is made in Settings › API and MCP for one use: it does only what was ticked, ends, is journaled, refused once revoked,

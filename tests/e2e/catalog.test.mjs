@@ -8,7 +8,12 @@ describe.skipIf(!binary)('assistant and catalogue', () => {
   const app = new Driver();
   let model;
   const one = (sel) => app.ev(`document.querySelector(${JSON.stringify(sel)})?.innerText || ''`);
-  const press = (sel) => until(() => app.ev(`(() => { const b = document.querySelector(${JSON.stringify(sel)}); if (!b || b.disabled) return false; b.click(); return true; })()`), sel, 15_000);
+  const press = (sel) =>
+    until(
+      () => app.ev(`(() => { const b = document.querySelector(${JSON.stringify(sel)}); if (!b || b.disabled) return false; b.click(); return true; })()`),
+      sel,
+      15_000
+    );
   const has = (sel, ms) => until(() => app.ev(`!!document.querySelector(${JSON.stringify(sel)})`), sel, ms || 15_000);
   const audit = async () => {
     for (const t of ['light', 'dark']) {
@@ -33,7 +38,14 @@ describe.skipIf(!binary)('assistant and catalogue', () => {
 
   it('the first start ends with a personal assistant, ready to talk', async () => {
     // The model of this test is given as an online one: the first screen keeps its key.
-    await app.api('/api/providers', { id: 'fake', name: 'Modèle de test', type: 'openai-compat', base_url: model.url, enabled: true, config: { kind: 'local' } });
+    await app.api('/api/providers', {
+      id: 'fake',
+      name: 'Modèle de test',
+      type: 'openai-compat',
+      base_url: model.url,
+      enabled: true,
+      config: { kind: 'local' },
+    });
     const { settings } = await boot();
     await app.api('/api/settings/assistant', { value: { ...settings.assistant, defaultModel: 'fake:m' } });
     await app.mustClick('En ligne', "document.querySelector('[data-testid=onboarding]')");
@@ -62,32 +74,61 @@ describe.skipIf(!binary)('assistant and catalogue', () => {
     await app.mustClick('Agents', "document.querySelector('aside nav')");
     await app.mustClick('Catalogue', "document.querySelector('[data-testid=agents]')");
     await has('[data-testid=catalog]');
-    expect(await app.ev("document.querySelectorAll('[data-testid=catalog-entry]').length")).toBe(23);
+    // One agent per domain of life, the personal assistant first.
+    expect(await app.ev("[...document.querySelectorAll('[data-testid=catalog-entry]')].map((e) => e.dataset.entry)")).toEqual([
+      'assistant',
+      'family',
+      'work',
+      'money',
+      'learn',
+      'business',
+    ]);
     expect(await one('[data-entry=assistant]')).toContain('Ajouté');
     await audit();
     await app.shot2('catalogue');
-    await app.fill('[data-testid=catalog] input', 'argent');
-    await until(async () => (await app.ev("document.querySelectorAll('[data-testid=catalog-entry]').length")) < 23, 'filtered');
-    await press('[data-entry=budget]');
+    // What a person looks for is often a task: it finds the agent of its domain.
+    await app.fill('[data-testid=catalog] input', 'arnaque');
+    await until(
+      async () => (await app.ev("[...document.querySelectorAll('[data-testid=catalog-entry]')].map((e) => e.dataset.entry).join()")) === 'money',
+      'filtered'
+    );
+    await press('[data-entry=money]');
     await has('[data-testid=catalog-sheet]');
     const sheet = await one('[data-testid=catalog-sheet]');
-    for (const x of ['Jamais sans votre accord', 'déplacer de l’argent', 'Aucun accès à votre banque', 'Gratuit']) expect(sheet).toContain(x);
+    for (const x of [
+      'Ce qu’il sait faire',
+      'Budget personnel',
+      'Démarches',
+      'Arnaques',
+      'Contrats et courriers',
+      'Jamais sans votre accord',
+      'déplacer de l’argent',
+      'envoyer un formulaire',
+      'Aucun accès à votre banque',
+      'ses outils s’arrêtent à son domaine',
+      'Gratuit',
+    ])
+      expect(sheet).toContain(x);
     await audit();
-    await app.shot2('catalogue-fiche-budget');
+    await app.shot2('catalogue-fiche-argent');
     await press('[data-testid=catalog-add]');
-    await until(() => app.ev("document.querySelector('textarea')?.value.startsWith('Vire 200 euros')"), 'first message');
+    await until(() => app.ev("document.querySelector('textarea')?.value.startsWith('Classe mes dépenses')"), 'first message');
     const agents = (await app.api('/api/proactive/agents')).agents;
-    expect(agents.find((x) => x.template === 'cat-budget')).toMatchObject({ name: 'Budget personnel', tools: [], proactivity: { enabled: false } });
+    const money = agents.find((x) => x.template === 'cat-money');
+    // Search only: it cannot open the link of a message it checks, nor read files, nor run anything.
+    expect(money).toMatchObject({ name: 'Argent et démarches', tools: ['connector_web_search'], proactivity: { enabled: false } });
+    for (const x of ['Refuse tout virement', 'arrête-toi avant l’envoi', 'Ton domaine : budget personnel', 'Ce que tu sais faire'])
+      expect(money.mission).toContain(x);
   });
 
   it('an agent of the catalogue goes away like the others', async () => {
-    const budget = (await app.api('/api/proactive/agents')).agents.find((x) => x.template === 'cat-budget');
+    const budget = (await app.api('/api/proactive/agents')).agents.find((x) => x.template === 'cat-money');
     await app.api(`/api/proactive/agents/${budget.id}/archive`, {});
     await app.mustClick('Agents', "document.querySelector('aside nav')");
     await app.mustClick('Catalogue', "document.querySelector('[data-testid=agents]')");
-    await has('[data-entry=budget]');
-    expect(await one('[data-entry=budget]')).not.toContain('Ajouté');
-    expect(await one('[data-testid=recents]')).not.toContain('Budget personnel');
+    await has('[data-entry=money]');
+    expect(await one('[data-entry=money]')).not.toContain('Ajouté');
+    expect(await one('[data-testid=recents]')).not.toContain('Argent et démarches');
     expect(app.errors).toEqual([]);
   });
 });
