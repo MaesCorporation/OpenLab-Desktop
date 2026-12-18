@@ -130,10 +130,17 @@ export const same = (a, b) => {
   return x.length > 0 && x.length === y.length && crypto.timingSafeEqual(x, y);
 };
 
+/** Markup taken out of a text that is read as plain text: tags, then any angle bracket left. */
+export const plainText = (s) => {
+  let t = String(s || '');
+  for (let prev = ''; prev !== t;) [prev, t] = [t, t.replace(/<[^<>]*>/g, '')];
+  return t.replace(/[<>]/g, '');
+};
+
 /** A file, on a channel that only carries text: its text when it is text, else its name only. */
 export const fileText = (file) => {
   if (!file) return '';
-  if (/^text\/|json|xml|markdown|csv/.test(String(file.mime || '')))
+  if (/^(?:text\/|.*(?:json|xml|markdown|csv))/.test(String(file.mime || '')))
     return `\n\n${file.name}\n${Buffer.from(file.data || '')
       .toString('utf-8')
       .slice(0, 6000)}`;

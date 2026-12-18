@@ -10,7 +10,7 @@ import { tr } from '../i18n.mjs';
 import { httpError } from './base.mjs';
 import { linkedText } from './discord.mjs';
 import { KeySet, verifyJwt } from './jwt.mjs';
-import { callJson, fileText, Seen, TextChannel } from './poll.mjs';
+import { callJson, fileText, plainText, Seen, TextChannel } from './poll.mjs';
 
 const SERVICE_HOSTS = /(^|\.)(botframework\.com|trafficmanager\.net|teams\.microsoft\.com|botframework\.azure\.us|teams\.microsoft\.us)$/;
 
@@ -128,10 +128,7 @@ export class TeamsChannel extends TextChannel {
     if (keys.length > 200) delete services[keys[0]];
     this._save({ services, botName: c.botName || String(a.recipient?.name || '') });
     const from = String(a.from?.aadObjectId || a.from?.id || '');
-    const text = String(a.text || '')
-      .replace(/<at>[^<]*<\/at>/g, '')
-      .replace(/<[^>]+>/g, '')
-      .trim();
+    const text = plainText(String(a.text || '').replace(/<at>[^<]*<\/at>/g, '')).trim();
     if (a.conversation.conversationType === 'personal') {
       if (!this.isOwner(from)) {
         if (this.tryLink({ userId: from, chatId, name: a.from?.name || from, text })) return this.deliver({ chatId }, { text: linkedText(this.prefix) });

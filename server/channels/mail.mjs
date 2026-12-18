@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { tr } from '../i18n.mjs';
 import { httpError } from './base.mjs';
 import { linkedText } from './discord.mjs';
-import { fileText, PollingChannel } from './poll.mjs';
+import { fileText, plainText, PollingChannel } from './poll.mjs';
 
 // --- A socket read line by line, and by counted bytes (IMAP literals) ---
 
@@ -229,20 +229,19 @@ function textOf(raw) {
         : Buffer.from(body, 'latin1');
   let text = decodeText(bytes, param(type, 'charset') || 'utf-8');
   if (/^text\/html/i.test(type))
-    text = text
-      .replace(/<(br|\/p|\/div)[^>]*>/gi, '\n')
-      .replace(/<[^>]+>/g, '')
+    // Read as plain text, never shown as a page; &amp; last, so that "&amp;lt;" stays "&lt;".
+    text = plainText(text.replace(/<(br|\/p|\/div)[^>]*>/gi, '\n'))
       .replace(/&nbsp;/g, ' ')
-      .replace(/&amp;/g, '&')
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>');
+      .replace(/&lt;/g, '‹')
+      .replace(/&gt;/g, '›')
+      .replace(/&amp;/g, '&');
   return text;
 }
 /** Sender, subject, text without the quoted earlier messages, and whether the receiving server vouches for the sender. */
 export function readMail(raw) {
   const { headers } = split(raw);
   const from = /<([^>]+)>/.exec(headers.from || '')?.[1] || String(headers.from || '').trim();
-  const name = decodeWords(String(headers.from || '').replace(/<[^>]+>/, ''))
+  const name = decodeWords(plainText(headers.from))
     .replace(/"/g, '')
     .trim();
   const lines = textOf(raw).replace(/\r/g, '').split('\n');
