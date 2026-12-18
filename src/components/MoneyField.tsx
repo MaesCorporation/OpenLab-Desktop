@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { tx } from '../i18n';
 import { useAppStore } from '../store/appStore';
 import { field } from './ui';
@@ -11,8 +11,14 @@ export const MoneyField: React.FC<{ usd: number; onChange: (usd: number) => void
   const display = useAppStore((s) => s.usageDisplay);
   const eur = display.currency === 'EUR';
   const rate = eur ? display.eurPerUsd || 0.92 : 1;
-  const [text, setText] = useState(() => (usd > 0 ? String(Number((usd * rate).toFixed(digits))).replace('.', tx(',', '.')) : ''));
-  const save = (v: string) => onChange(Math.max(0, Number(v.replace(',', '.')) || 0) / rate);
+  const shown = (u: number) => (u > 0 ? String(Number((u * rate).toFixed(digits))).replace('.', tx(',', '.')) : '');
+  const [text, setText] = useState(() => shown(usd));
+  const toUsd = (v: string) => Math.max(0, Number(v.replace(',', '.')) || 0) / rate;
+  const save = (v: string) => onChange(toUsd(v));
+  // The amount changed from outside (another starting point chosen): the field shows it, never an old one.
+  useEffect(() => {
+    if (Math.abs(toUsd(text) - usd) > 1e-6) setText(shown(usd));
+  }, [usd]);
   return (
     <span className="inline-flex items-center gap-1.5">
       <input
