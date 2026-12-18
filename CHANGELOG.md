@@ -3,7 +3,7 @@
 All notable changes are listed here. Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.2.0] — 2026-12-18
 
 The database is updated at the first start, after a copy (`pre-v23`). An older OpenLab cannot open it afterwards.
 
@@ -18,14 +18,16 @@ The database is updated at the first start, after a copy (`pre-v23`). An older O
     a mark. Your own opinion is kept apart. The report and the raw answers can be exported.
   - Export to a single file without keys or paths, and import after a preview.
 - An artifact can be changed by hand: what you write becomes a new version.
-- A personal assistant, offered at the first start: its name, its tone, how often it may speak, and a morning brief. It
-  remembers what matters by asking first, follows your deadlines and reminds you the day before.
+- OpenNova, your personal assistant, offered first at the start with its small companion: its tone, how often it may
+  speak, and a morning brief. It keeps at once a goal, a preference or a deadline you tell it, says so, and you see,
+  correct or erase it in Memory; anything sensitive stays a proposal. It follows your deadlines, prepares before them,
+  and says why it speaks.
 - A catalogue of agents, one for each domain of life, after the personal assistant: family and home, work and office,
   money and paperwork, learning and creating, small business and freelancers. Each one knows several things (the work
   agent: e-mail, meetings, research, writing, spreadsheets) and its tools stop at its domain; only the personal
   assistant covers them all. Each sheet says what the agent does, what it needs, what it cannot do yet, what it never
   does without you, and what it costs. Money, health, law, paperwork and people have stronger rules: the agent explains
-  and prepares, and stops before the act.
+  and prepares, and a payment or a transfer happens only after your consent to that exact operation, asked each time.
 - Models know the date, and the days to come, so that “on Friday at six” is understood.
 - An API for other programs, and OpenLab as an MCP server for Claude Code and the other tools (`docs/api.md`). A token
   is made in Settings › API and MCP for one use: it does only what was ticked, ends, is journaled, refused once revoked,
@@ -52,14 +54,16 @@ The database is updated at the first start, after a copy (`pre-v23`). An older O
   - A damaged archive is explained, and what can still be read is kept.
 - Agents can browse with OpenLab's browser, which you can watch in a window with tabs, and take over at any time
   (`docs/browser.md`). They read pages through their structure first, and take a picture when a page says too little.
-  Sending a form, booking, signing up, publishing, deleting or downloading is asked of you each time; paying and typing
-  a password, never: you do it yourself in the window. Sites can be forbidden to all agents, a run has a cap of
+  Sending a form, booking, signing up, publishing, deleting, downloading or paying is asked of you each time, with no
+  lasting permission for a payment; typing a password, a card number or a code, never: you do it yourself. Sites can be forbidden to all agents, a run has a cap of
   actions, and a journal keeps every page and action, with a picture of each act you agreed to. Logins you choose to
   save are encrypted, and filled in on your click only. The profile can be erased in one gesture.
 - OpenLab's own browser searches the web, without any key: the Chromium of the app opens the result page of the
   engine you choose (DuckDuckGo, Bing, Google or Startpage) and reads it, in a profile apart from your personal browser.
   It is the engine by default, in place of DuckDuckGo's instant answers. A site that asks for a check (“I am not a
-  robot”) stops the search: OpenLab never gets around it, and says so. Tavily, Brave and SearXNG stay as options.
+  robot”) is shown to you: you do it, give control back, and the search goes on. OpenLab does not solve it for you, and
+  never changes the engine by itself. The engine you chose is the one used, and an agent cannot open another engine's
+  result page. Tavily, Brave and SearXNG stay as options.
 - Web search that can be trusted:
   - A query already sent in the same answer is not sent again. Two searches in a row without a result, or a refused key,
     end the searches. Each agent has its own limit (5 by default). The model is told why, and always ends with an answer.
@@ -74,10 +78,30 @@ The database is updated at the first start, after a copy (`pre-v23`). An older O
   AgentSkills format, without changing them. Everything is shown first: the files, what the skill asks for, where it comes
   from, and the signs worth a look. A skill is given to agents one by one, gets no tool by itself, and its scripts ask for
   your consent. An update shows its differences before it is applied.
+- The Library, in place of the Artifacts screen: what you and your agents made (pages, components, pictures, diagrams
+  and the results of tasks), with a search and filters by type, agent and project, the date and where each came from.
+- Code mode: the Code switch opens the code screen, with the open folder, its Git branch, the changes to accept or refuse,
+  and a button that runs the tests found in the folder.
+- Catalogues in Plug-ins: skills of ClawHub, opened in the usual preview, and servers of the official MCP registry,
+  added in one click and stopped, their keys in the encrypted store. Adding by hand stays under Advanced options. Nothing
+  is called safe.
+- Scheduled tasks in four fields: a name, when in plain words, the agent and the instruction. The rest is under Advanced
+  options. The cron expression is no longer shown.
+- One bot per agent on every channel: the bot of an agent answers as that agent only, in its own conversations, with its
+  own key. The main bot of each channel still serves all agents.
+- New channels, each with a guided setup and the same rules (a code links you, strangers are ignored, groups only when
+  allowed and mentioned, keys in the encrypted store):
+  - Signal, through the signal-cli-rest-api service on your computer;
+  - Matrix, through your homeserver (unencrypted rooms);
+  - Microsoft Teams and Google Chat, through an address Microsoft or Google must reach; each message must be signed by
+    them for your bot;
+  - e-mail (IMAP and SMTP), where only your own mail is read, and only when the receiving server vouches for you.
 - An agent says when it is not ready: search without a key or failing, a mission that needs the web without the tool, a
   model that is not there, a skill that lacks something.
 
 ### Changed
+- Two starting points only at the start, OpenNova and the project agent; the whole catalogue stays in Agents.
+- The Channels screen says how bots, tokens and agents go together.
 - A deadline is reminded the day before at nine, or two hours before, instead of at the very moment it falls.
 - The former import of chats, without a preview, is replaced by the new one. Chats it brought are recognised and not doubled.
 - Deleting a chat no longer erases its artifacts. They stay in their project, or among all the artifacts, and only you can
@@ -89,11 +113,17 @@ The database is updated at the first start, after a copy (`pre-v23`). An older O
   address you already used is kept, and asked about the first time. Redirections are not followed.
 - After eight turns of tools the model gives its answer, instead of stopping without a word.
 
+### Removed
+- The Design screen and its starting templates. Artifacts are still made in a chat and found in the Library.
+
 ### Fixed
+- The agent could not take a picture of a page while the browser window was closed.
+- A money field could show an amount that was no longer kept.
 - The key of one search engine is no longer sent to another one when the engine is changed.
 - The test of the web search went out even in local-only mode.
 
 ### Security
+- A public address that leads to the local network through its name (DNS) is refused, like a private address.
 - No skill can be installed without its preview any more: the old route that took a `SKILL.md` directly is removed, and the
   one that saves a skill you write no longer accepts commands.
 
