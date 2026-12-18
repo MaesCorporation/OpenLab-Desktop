@@ -237,13 +237,7 @@ function ask(method, p, body) {
     );
     // Our own words, not the raw error of the socket.
     req.on('error', (err) =>
-      reject(
-        new Error(
-          ['ENOENT', 'ECONNREFUSED'].includes(err.code)
-            ? 'OpenLab ne tourne pas, ou attend sa phrase secrète.'
-            : `Le serveur ne répond pas (${String(err.code).replace(/[^A-Z_]/g, '')}).`
-        )
-      )
+      reject(new Error(['ENOENT', 'ECONNREFUSED'].includes(err.code) ? 'OpenLab ne tourne pas, ou attend sa phrase secrète.' : 'Le serveur ne répond pas.'))
     );
     req.end(data);
   });
@@ -251,6 +245,14 @@ function ask(method, p, body) {
 
 const [command, arg] = process.argv.slice(2);
 // Read by the tests too: it only acts when it is the program that was started.
+/** What a system error means, in fixed words. */
+const SYSTEM = {
+  ENOENT: 'Fichier ou dossier introuvable.',
+  EACCES: 'Accès refusé à ce fichier ou ce dossier.',
+  EPERM: 'Opération refusée par le système.',
+  ENOSPC: 'Plus de place sur le disque.',
+  EEXIST: 'Ce fichier existe déjà.',
+};
 const main = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (main)
   try {
@@ -277,9 +279,7 @@ if (main)
       console.log('Données copiées. Les clés de l’ordinateur ne passent pas : elles étaient protégées par son système, ressaisissez-les ici.');
     } else throw new Error('Commande inconnue. Les commandes : pair, backup, restore <sauvegarde>, import <dossier>.');
   } catch (err) {
-    // A system error names the path that was typed: only its code is said.
-    console.error(
-      `[OpenLab serveur] ${err.code ? `Erreur du système (${String(err.code).replace(/[^A-Z_]/g, '')}).` : String(err.message).replace(/\n|\r/g, '')}`
-    );
+    // A system error names the path that was typed: it is said in fixed words only.
+    console.error(`[OpenLab serveur] ${err.code ? SYSTEM[err.code] || 'Erreur du système.' : String(err.message).replace(/\n|\r/g, '')}`);
     process.exit(1);
   }
