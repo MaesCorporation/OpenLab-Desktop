@@ -266,9 +266,11 @@ if (main)
       for (const name of ['openlab.sqlite', 'openlab.sqlite-wal', 'OpenLabWorkspace', 'skills', 'attachments'])
         if (fs.existsSync(path.join(from, name))) fs.cpSync(path.join(from, name), path.join(to, name), { recursive: true });
       console.log('Données copiées. Les clés de l’ordinateur ne passent pas : elles étaient protégées par son système, ressaisissez-les ici.');
-    } else throw new Error(`Commande inconnue : ${command}`);
+    } else throw new Error('Commande inconnue. Les commandes : pair, backup, restore <sauvegarde>, import <dossier>.');
   } catch (err) {
-    // One line: the message may carry a word typed on the command line.
-    console.error(`[OpenLab serveur] ${String(err.message).replace(/[\r\n]+/g, ' ')}`);
+    // A system error names the path that was typed: only its code is said.
+    console.error(
+      `[OpenLab serveur] ${err.code ? `Erreur du système (${String(err.code).replace(/[^A-Z_]/g, '')}).` : String(err.message).replace(/[\r\n]+/g, ' ')}`
+    );
     process.exit(1);
   }
