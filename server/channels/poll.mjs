@@ -132,9 +132,15 @@ export const same = (a, b) => {
 
 /** Markup taken out of a text that is read as plain text: tags, then any angle bracket left. */
 export const plainText = (s) => {
-  let t = String(s || '');
-  for (let prev = ''; prev !== t;) [prev, t] = [t, t.replace(/<[^<>]*>/g, '')];
-  return t.replace(/[<>]/g, '');
+  // A scan, not a pattern: what is between angle brackets goes, nested or not, and no bracket is left.
+  let out = '';
+  let depth = 0;
+  for (const ch of String(s || '')) {
+    if (ch === '<') depth++;
+    else if (ch === '>') depth = Math.max(0, depth - 1);
+    else if (!depth) out += ch;
+  }
+  return out;
 };
 
 /** A file, on a channel that only carries text: its text when it is text, else its name only. */
