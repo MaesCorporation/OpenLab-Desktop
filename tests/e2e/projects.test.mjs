@@ -99,7 +99,9 @@ describe.skipIf(!binary)('projects', () => {
     await app.fill('[data-testid=artifact-editor]', '<main><h1>Tarifs 2027</h1></main>');
     await press('[data-testid=artifact-save]');
     await until(async () => (await boot()).artifacts[0].current_version === 2, 'version 2');
-    await app.mustClick('Fermer le panneau');
+    // Another conversation opened: the artifact of this one does not stay beside it.
+    await until(() => app.ev("(() => { const b = [...document.querySelectorAll('[data-testid=recents] button')].find((x) => x.innerText.trim() && !x.innerText.includes('Fais une fiche')); if (!b) return false; b.click(); return true; })()"), 'another chat');
+    await until(() => app.ev("!document.querySelector('[data-testid=artifact-panel]')"), 'panel closed');
     const { conversations } = await boot();
     const chat = conversations.find((c) => c.title === 'Fais une fiche');
     await app.api(`/api/conversations/${chat.id}`, undefined, 'DELETE');

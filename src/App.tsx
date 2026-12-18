@@ -108,6 +108,10 @@ export function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [activeArtifact, setActiveArtifact] = useState<Artifact | null>(null);
+  // Another conversation opened: an artifact of the previous one does not stay beside it, as if it were its own.
+  useEffect(() => {
+    if (activeConvId) setActiveArtifact((a) => (a && a.conversation_id && a.conversation_id !== activeConvId ? null : a));
+  }, [activeConvId]);
   const [artifactFullscreen, setArtifactFullscreen] = useState(false);
   const [mcpServers, setMcpServers] = useState<MCPServer[]>([]);
   const [connectors, setConnectors] = useState<Connector[]>([]);
