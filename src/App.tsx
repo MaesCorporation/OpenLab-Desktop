@@ -74,6 +74,11 @@ export function App() {
   const setSidebarOpen = useCallback((next: boolean | ((v: boolean) => boolean)) => setSidebarOpenState(next), []);
   useEffect(() => localStorage.setItem('openlab_sidebar', sidebarOpen ? 'open' : 'rail'), [sidebarOpen]);
   const [activeView, setActiveView] = useState<NavView>('chat');
+  /** Chat or Code: the switch always leads to the conversation screen, where the code tools are. */
+  const changeMode = (m: typeof mode) => {
+    setMode(m);
+    if (m === 'code') setActiveView('chat');
+  };
   const [mode, setMode] = useState<AppMode>('chat');
 
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -908,7 +913,7 @@ export function App() {
         }}
         onLock={accountStatus?.enabled ? () => api.lockNow().then(() => setGate('locked')) : undefined}
         mode={mode}
-        onChangeMode={setMode}
+        onChangeMode={changeMode}
         profile={
           settings?.profile || {
             fullName: '',
@@ -943,7 +948,7 @@ export function App() {
             }
           }}
           mode={mode}
-          onChangeMode={setMode}
+          onChangeMode={changeMode}
           activeTitle={activeView === 'chat' ? activeConv?.title : undefined}
           isConnected={wsConnected}
           remoteActive={remoteInfo.enabled}

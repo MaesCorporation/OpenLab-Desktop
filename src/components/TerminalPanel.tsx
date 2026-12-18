@@ -39,6 +39,13 @@ export const TerminalPanel: React.FC<{ folder: string }> = ({ folder }) => {
   }, [lines]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
+  // "Run the tests", clicked in the code view: the command shows here, with its output, as if typed.
+  const runRef = useRef<(given?: string) => void>(() => {});
+  useEffect(() => {
+    const on = (e: Event) => runRef.current(String((e as CustomEvent).detail || ''));
+    window.addEventListener('openlab:run-command', on);
+    return () => window.removeEventListener('openlab:run-command', on);
+  }, []);
 
   const push = (kind: Line['kind'], text: string) =>
     setLines((prev) => {
@@ -50,8 +57,8 @@ export const TerminalPanel: React.FC<{ folder: string }> = ({ folder }) => {
       return next.length > MAX_LINES ? next.slice(-MAX_LINES) : next;
     });
 
-  const run = async () => {
-    const command = input.trim();
+  const run = async (given?: string) => {
+    const command = (given ?? input).trim();
     if (!command || busy) return;
     if (command === 'clear' || command === 'cls') {
       setLines([]);
@@ -84,6 +91,7 @@ export const TerminalPanel: React.FC<{ folder: string }> = ({ folder }) => {
       setRunningId(null);
     }
   };
+  runRef.current = run;
 
   const stop = async () => {
     if (runningId) await api.killTerminal(runningId).catch(() => {});
