@@ -36,6 +36,8 @@ describe('catalogue', () => {
     // Money opens no page: the link of a doubtful message stays closed. It cannot move money: no tool does.
     expect(by.money).toEqual(['connector_web_search']);
     expect(by.learn).toEqual([]);
+    // The browser: for the domains that read the web for you, never for money (a doubtful link stays closed).
+    expect(Object.entries(by).filter(([, t]) => t.includes('browser_')).map(([id]) => id)).toEqual(['assistant', 'family', 'work', 'business']);
   });
 
   it('the guards of a domain are in its instructions, and every agent asks before it acts', () => {

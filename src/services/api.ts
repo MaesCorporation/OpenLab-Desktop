@@ -215,6 +215,29 @@ export interface Customization {
   errors: { source: string; message: string }[];
 }
 
+/** One step of an agent in OpenLab's browser. */
+export interface BrowserLogEntry {
+  id: number;
+  at: string;
+  agent_id: string;
+  conversation_id: string;
+  run_id: string;
+  tool: string;
+  tab: number;
+  url: string;
+  target: string;
+  outcome: string;
+  consent: string;
+  detail: string;
+  shot: string;
+}
+export interface BrowserSettings {
+  enabled: boolean;
+  blockedSites: string[];
+  maxActions: number;
+  keepProofs: boolean;
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -387,6 +410,23 @@ export const api = {
   importMCP: (json: any) => request<{ servers: any[] }>('/api/mcp/import', { method: 'POST', body: JSON.stringify(json) }),
 
   updateConnector: (id: string, patch: any) => request<{ connectors: any[] }>(`/api/connectors/${id}`, { method: 'POST', body: JSON.stringify(patch) }),
+  /** Shows OpenLab's browser, to watch it or take over. false: no window (a server, or a test). */
+  showBrowser: (tab = 0) => request<{ shown: boolean }>('/api/browser/show', { method: 'POST', body: JSON.stringify({ tab }) }),
+  browserLog: () => request<{ entries: BrowserLogEntry[]; available: boolean; settings: BrowserSettings }>('/api/browser/log'),
+  eraseBrowserLog: () => request<{ entries: BrowserLogEntry[] }>('/api/browser/log', { method: 'DELETE' }),
+  browserLogins: () => request<{ logins: { host: string; username: string }[] }>('/api/browser/logins'),
+  saveBrowserLogin: (site: string, username: string, password: string) =>
+    request<{ logins: { host: string; username: string }[] }>('/api/browser/logins', { method: 'POST', body: JSON.stringify({ site, username, password }) }),
+  removeBrowserLogin: (site: string) => request<{ logins: { host: string; username: string }[] }>(`/api/browser/logins?site=${encodeURIComponent(site)}`, { method: 'DELETE' }),
+  clearBrowserProfile: () => request<{ cleared: boolean }>('/api/browser/clear', { method: 'POST' }),
+  browserShot: async (path: string): Promise<Blob | null> => {
+    const res = await fetch(path, { headers: authHeaders() });
+    return res.ok ? res.blob() : null;
+  },
+  browserExport: async (): Promise<Blob | null> => {
+    const res = await fetch('/api/browser/log?format=json', { headers: authHeaders() });
+    return res.ok ? res.blob() : null;
+  },
   testConnector: (id: string) => request<{ ok: boolean; message: string; results?: number; latencyMs?: number; connectors: any[] }>(`/api/connectors/${id}/test`, { method: 'POST' }),
 
   saveSkill: (skill: any) => request<{ skills: any[] }>('/api/skills', { method: 'POST', body: JSON.stringify(skill) }),

@@ -250,8 +250,29 @@ Une conversation temporaire n'écrit rien. Les vidéos ne sont ni chiffrées, ni
 | R3 | L'adresse SearXNG sert à atteindre autre chose (SSRF) | En mode local uniquement : cet ordinateur, ou une adresse privée confirmée par l'utilisateur, à reconfirmer si elle change ; une adresse enregistrée par une version précédente n'est pas tenue pour confirmée ; adresse résolue vérifiée à la connexion ; redirections jamais suivies | `trust › local-only mode` | ✅ |
 | R4 | Clé envoyée à un autre service, ou écrite dans un journal | Une clé par moteur, chiffrée, masquée partout | `rag-scheduler-search`, `guard › criterion d…` | ✅ |
 | R5 | Historique des recherches indiscret | Local, effaçable, effacé après 90 jours ; rien n'est gardé d'une conversation temporaire ; un appareil appairé peut le lire mais pas l'effacer | `trust › the journal can be erased…` | 🟡 en clair dans la base, comme les conversations |
+| R6 | Le navigateur d'OpenLab sert à atteindre l'application, l'ordinateur ou le réseau local, ou mélange ses cookies avec ceux de l'utilisateur | Profil séparé (`persist:openlab-browser`) ; aucune requête vers cet ordinateur ni une adresse privée ; ni permission (caméra, micro, position, notifications), ni téléchargement ; contenu lu dans un monde isolé, adresses des résultats décodées et filtrées par le code (http et https seulement, ni publicité ni moteur) ; un site qui demande une vérification arrête la recherche, jamais contournée ; bloqué en mode local uniquement ; pas sur un serveur | `browser › what the browser reads`, `browser › in the app`, `e2e/search-skills` | 🟡 une adresse publique qui pointe vers le réseau local (DNS) n'est pas encore refusée |
 
 La requête écrite par le modèle quitte l'ordinateur, sauf vers une instance SearXNG locale. Elle peut contenir une information de la conversation.
+
+### 5.12 Navigateur d'OpenLab (agents aux commandes)
+
+Le navigateur est le Chromium de l'application, dans un profil à part (`persist:openlab-browser`). Code : `electron/browser.cjs` (fenêtre, onglets, pilotage), `server/browser/` (règles, journal, identifiants).
+
+| ID | Menace | Protection | Test | Statut |
+|---|---|---|---|---|
+| B1 | Une page dicte ses consignes à l'agent (injection) | Le contenu des pages est encadré comme donnée non fiable ; un texte qui s'adresse à un agent est signalé au modèle et noté au journal ; les actes restent soumis à l'accord | `browser-tools › reads a page…` | 🟡 un modèle peut encore se laisser influencer : seuls les actes sont bloqués |
+| B2 | L'agent envoie, réserve, s'inscrit, publie ou supprime sans vous | L'élément visé est lu par le navigateur avant l'accord (`risk.mjs`) ; ces actes demandent votre accord à chaque fois, même si l'outil est « toujours autorisé » ; ce que le modèle écrit dans `_risk` est jeté | `browser-tools › a link is free…`, `browser-tools › what needs consent` | ✅ (les mots des boutons sont reconnus en français et en anglais ; un bouton sans mot clair passe pour une lecture, sauf un formulaire POST) |
+| B3 | L'agent paie, ou tape un mot de passe | Payer et taper un mot de passe sont refusés quoi qu'il demande ; l'utilisateur paie et se connecte lui-même dans la fenêtre | idem | ✅ |
+| B4 | Un site sensible est visité par un agent | Sites interdits à tous les agents (et leurs sous-domaines), y compris par un lien suivi ; un agent n'a le navigateur que si ses outils le permettent | `browser-tools › a site forbidden…` | ✅ |
+| B5 | L'agent boucle sans fin | Plafond d'actions par réponse et par travail (30 par défaut, réglable) | `browser-tools › browsing on and on…` | ✅ |
+| B6 | Un site impose une vérification (CAPTCHA, anti-robot) | Détectée : l'agent s'arrête, le dit, et propose à l'utilisateur de prendre la main ; jamais contournée | essai réel (Google), `browser › search` | ✅ |
+| B7 | Fichier téléchargé et lancé à votre insu | Aucun téléchargement sans votre accord dans OpenLab ; dossier dédié ; rien n'est jamais ouvert ; un programme est signalé | `browser-tools › a download waits…` | ✅ |
+| B8 | Identifiants enregistrés qui fuient | Chiffrés comme les clés ; jamais envoyés à un client, un modèle, un journal ou une capture ; remplis par le processus principal sur votre clic, sur le site exact seulement | `browser-tools › a saved login…` | ✅ (la page elle-même voit ce qui est rempli : c'est le but) |
+| B9 | Sessions connectées détournées | Profil séparé du navigateur personnel ; effaçable en un geste ; un agent agit avec vos sessions dans ce profil, d'où les accords des actes | `e2e/browser` | 🟡 un agent connecté à un site peut lire ce que vous y voyez |
+| B10 | Ce que l'agent a fait est invisible | Journal de chaque page et action, avec la capture des actes acceptés ; rejouable étape par étape, exportable, effaçable ; fenêtre visible en un clic, « Prendre la main » met l'agent en attente | `e2e/browser` | ✅ |
+| B11 | Le modèle dit avoir fait ce qu'il n'a pas fait | Sous chaque réponse, OpenLab écrit à partir des outils ce qui a été fait avec accord, refusé ou jamais fait ; un élément illisible avant l'accord est traité comme une action à demander | `browser-tools › what the browser really did…`, `browser-tools › an element OpenLab could not read…`, essai réel 3 | ✅ |
+
+Ce que le navigateur ne garantit pas : qu'un site est honnête, qu'un résultat de recherche est juste, ni qu'un modèle comprend une page. Il garantit que les actes importants passent par vous.
 
 ## 6. Risques ouverts à ce jour
 

@@ -27,6 +27,8 @@ import { LocalEngine } from './engine/engine.mjs';
 import { MCPManager } from './mcp/manager.mjs';
 import { ConnectorRegistry } from './connectors/registry.mjs';
 import { SearchLog } from './connectors/searchlog.mjs';
+import { BrowserTools } from './browser/tools.mjs';
+import { BrowserLogins } from './browser/logins.mjs';
 import { engineName } from './connectors/websearch.mjs';
 import { SEARCH_TOOL } from './ai/toolguard.mjs';
 import { SkillsManager } from './skills/manager.mjs';
@@ -101,8 +103,9 @@ const APP_ONLY_ROUTES = [
   /^\/api\/plugins/,
   /^\/api\/local-models/,
   /^\/api\/import$/,
-  /^\/api\/settings\/(remote|toolPermissions|codeWorkspace|backups|modelPrices|pricing|budget|privacy|capabilities|proactivity)$/,
+  /^\/api\/settings\/(remote|browser|toolPermissions|codeWorkspace|backups|modelPrices|pricing|budget|privacy|capabilities|proactivity)$/,
   /^\/api\/backups/,
+  /^\/api\/browser\//,
   /^\/api\/auth\/(setup|skip-setup|disable|reset-forgotten|change-password|recovery-code|settings)$/,
 ];
 
@@ -146,6 +149,7 @@ const SETTINGS_KEYS = new Set([
   'rag',
   'onboarding',
   'shortcuts',
+  'browser',
 ]);
 
 /**
@@ -328,6 +332,8 @@ export async function startServer({
   onNotification = null,
   /** Opens a folder in the file manager (Electron). */
   onOpenFolder = null,
+  /** OpenLab's browser, in the desktop app: `ask(op, args)`. null on a server, or without Electron. */
+  browser = null,
   /**
    * On a server (server/host.mjs): `{ publicHost, listenHost }`. Reached through a proxy with HTTPS, every
    * client is a paired device that logs in; scripts and the terminal are off.
@@ -483,6 +489,7 @@ export async function startServer({
   const searchLog = new SearchLog({ db, secrets: () => secretValues(), onChange: () => broadcast({ type: 'searches_updated' }) });
   const connectors = new ConnectorRegistry(db, {
     fetchImpl: searchFetch,
+    browser,
     searchLog,
     onChange: connectorsChanged,
     onQuota: ({ engine, used, limit }) => {
@@ -499,6 +506,12 @@ export async function startServer({
       });
     },
   });
+  // OpenLab's browser, driven by the agents (server/browser/tools.mjs). Only in the desktop app.
+  const browserTools = new BrowserTools({ db, browser, agentOf: (conversationId) => agents.ofConversation(conversationId), dataDir: db.dataDir });
+  connectors.browserTools = browserTools;
+  const browserLogins = new BrowserLogins(db);
+  // The browser window asks for a login the user saved, when the user clicks to fill it in: for that site only.
+  if (browser) browser.serve = async (op, args) => (op === 'login' ? browserLogins.forHost(args?.host) : null);
   const skillsChanged = () => broadcast({ type: 'skills_updated', skills: skills.listSkills() });
   const skills = new SkillsManager(db, { ...(skillFetch ? { fetchImpl: skillFetch } : {}), secrets: () => secretValues(), revoke: (tool) => approvals.revokeTool(tool), onChange: () => broadcast({ type: 'skill_log_updated' }) });
   const rag = new LocalRAGStore(db);
@@ -543,6 +556,11 @@ export async function startServer({
     if (name === DELEGATE_TOOL && opts.run?.delegate) return opts.run.delegate(args, opts);
     if (MEMORY_TOOLS.has(name)) return memory.executeTool(name, args, { ...opts, agentId: agent?.id || '', agentName: agent?.name || '', shared: agent?.shared_memory ?? true, projectId: agent?.project_ids[0] || null });
     if (name.startsWith('connector_')) return connectors.executeTool(name, args, { ...opts, agentId: agent?.id || '', runId: opts.run?.runId || '' });
+    if (name.startsWith('browser_'))
+      return browserTools.execute(name, args, {
+        conversationId: opts.conversationId,
+        run: opts.run ? { ...opts.run, agentId: agent?.id || '' } : agent ? { agentId: agent.id } : null,
+      });
     if (name === 'skill_read') return skills.packages.read(args);
     if (name.startsWith('skill_exec_')) return skills.executeSkillTool(name, args, { ...opts, agentId: agent?.id || '', runId: opts.run?.runId || '' });
     if (name.startsWith('code_')) {
@@ -553,7 +571,7 @@ export async function startServer({
   };
 
   /** Values that must never be written in clear: journal, notifications, requests for consent. */
-  const secretValues = () => [...db.listProviders().map((p) => p.api_key), ...mcpManager.secretValues(), ...connectors.searchKeys(), ...db.secretValues()].filter(Boolean);
+  const secretValues = () => [...db.listProviders().map((p) => p.api_key), ...mcpManager.secretValues(), ...connectors.searchKeys(), ...db.secretValues(), ...browserLogins.secretValues()].filter(Boolean);
   const approvals = new ApprovalStore({ db, broadcast, secrets: secretValues });
 
   /** Searches the guard answered by itself: written down like the others, as not sent. */
@@ -563,7 +581,12 @@ export async function startServer({
     searchLog.add({ agentId, conversationId, runId: run?.runId || '', engine: connectors._webSearchConfig().engine, query: args.query, status: kind });
   };
 
-  const prepareArgs = (name, args, { conversationId, run }) => (name.startsWith('skill_exec_') ? skills.packages.prepare(name, args, { agentId: run?.agentId || agents.ofConversation(conversationId)?.id || '' }) : args);
+  const prepareArgs = (name, args, { conversationId, run }) =>
+    name.startsWith('skill_exec_')
+      ? skills.packages.prepare(name, args, { agentId: run?.agentId || agents.ofConversation(conversationId)?.id || '' })
+      : name.startsWith('browser_')
+        ? browserTools.prepare(name, args)
+        : args;
 
   const pricing = new PricingService(db);
   const localEngine = new LocalEngine(db.dataDir, { ...engineOptions, onChange: (what) => broadcast({ type: 'local_models_updated', ...what }) });
@@ -654,6 +677,61 @@ export async function startServer({
     },
   });
   const importRoutes = createImportRoutes(imports);
+
+  // A page of OpenLab's browser wants to download a file: nothing is saved before the user agrees, in OpenLab.
+  // Agreed to, it goes in the browser's own folder, and is never opened.
+  const downloads = new Map();
+  browser?.on?.((event) => {
+    const host = (() => {
+      try {
+        return new URL(event.url).hostname;
+      } catch {
+        return '';
+      }
+    })();
+    if (event.type === 'download') {
+      const mb = Number(event.size) > 0 ? ` (${(Number(event.size) / 1e6).toFixed(1)} Mo)` : '';
+      const program = /\.(exe|msi|bat|cmd|ps1|vbs|js|jar|scr|com|dmg|pkg|app|sh|apk|appimage|deb|rpm)$/i.test(String(event.filename));
+      const row = approvals.ask({
+        runId: 'browser:download',
+        callKey: crypto.randomUUID(),
+        tool: 'browser_download',
+        args: { url: String(event.url).slice(0, 2000), filename: String(event.filename).slice(0, 200), size: Number(event.size) || 0 },
+        toolClass: 'write',
+        reason: tr(
+          `Le navigateur d’OpenLab veut télécharger « ${event.filename} »${mb} depuis ${host}. Il sera rangé dans le dossier de téléchargements du navigateur, et jamais ouvert par OpenLab.${program ? ' C’est un programme : ne l’ouvrez que si vous lui faites confiance.' : ''}`,
+          `OpenLab’s browser wants to download “${event.filename}”${mb} from ${host}. It will be put in the browser’s download folder, and never opened by OpenLab.${program ? ' It is a program: only open it if you trust it.' : ''}`
+        ),
+      });
+      if (row.approvalId) downloads.set(row.approvalId, event);
+      browserTools._log({ tool: 'browser_download', url: event.url, target: event.filename, outcome: 'asked' });
+    }
+    if (event.type === 'downloaded') browserTools._log({ tool: 'browser_download', url: event.url, target: event.path, outcome: event.state === 'completed' ? 'ok' : 'error', consent: 'accordé', detail: `${Number(event.size) || 0} octets` });
+  });
+  const decided = approvals.onDecided;
+  approvals.onDecided = (row) => {
+    // An act in a page that the user refused: written in the browser's journal too.
+    if (String(row.tool_name).startsWith('browser_') && row.tool_name !== 'browser_download' && row.status !== 'approved')
+      browserTools._log({
+        tool: row.tool_name,
+        conversationId: row.conversation_id || '',
+        runId: row.run_id || '',
+        target: (() => {
+          try {
+            return JSON.parse(row.args_json_redacted || '{}')?._risk?.what || '';
+          } catch {
+            return '';
+          }
+        })(),
+        outcome: 'refused',
+        consent: row.status === 'expired' ? 'sans réponse' : 'refusé',
+      });
+    const d = downloads.get(row.id);
+    if (!d) return decided(row);
+    downloads.delete(row.id);
+    if (row.status === 'approved') browser.ask('download', { url: d.url }).catch((err) => browserTools._log({ tool: 'browser_download', url: d.url, outcome: 'error', detail: err.message }));
+    else browserTools._log({ tool: 'browser_download', url: d.url, target: d.filename, outcome: 'refused' });
+  };
   const apiTokens = new ApiTokens({ db, onChange: () => broadcast({ type: 'api_updated' }) });
   const apiRoutes = createApiRoutes({ db, agents, queue: proactive.queue, scheduler: proactive.scheduler, approvals, memory, rag, secrets: secretValues });
 
@@ -1172,6 +1250,27 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               ...(prev.tailscaleTarget ? { tailscaleTarget: prev.tailscaleTarget } : {}),
             };
           }
+          if (key === 'browser') {
+            // Only what is known, cleaned: sites as bare domains, a cap between 5 and 200 actions.
+            const v = value || {};
+            const sites = (Array.isArray(v.blockedSites) ? v.blockedSites : [])
+              .map((d) =>
+                String(d || '')
+                  .trim()
+                  .toLowerCase()
+                  .replace(/^https?:\/\//, '')
+                  .replace(/[/?#].*$/, '')
+                  .replace(/^www\./, '')
+              )
+              .filter((d) => /^[a-z0-9.-]+\.[a-z]{2,}$/.test(d));
+            value = {
+              enabled: v.enabled !== false,
+              blockedSites: [...new Set(sites)].slice(0, 200),
+              maxActions: Math.min(200, Math.max(5, Math.round(Number(v.maxActions) || 30))),
+              keepProofs: v.keepProofs !== false,
+            };
+            connectorsChanged();
+          }
           db.setSetting(key, value);
           if (key === 'capabilities' || key === 'privacy') {
             connectorsChanged(); // whether the models can search depends on it
@@ -1582,6 +1681,52 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           connectors.updateConnector(pathname.split('/')[3], body);
           connectorsChanged();
           return sendJson(res, 200, { connectors: connectors.listConnectors() });
+        }
+        // OpenLab's browser, shown on this computer: to watch it, or to take over.
+        if (pathname === '/api/browser/show' && req.method === 'POST') {
+          const body = await readJsonBody(req).catch(() => ({}));
+          return sendJson(res, 200, { shown: browser ? Boolean(await browser.ask('show', { tab: Number(body?.tab) || 0 })) : false });
+        }
+        // Its journal: every page and action of the agents, with the pictures of the acts the user agreed to.
+        if (pathname === '/api/browser/log' && req.method === 'GET') {
+          const entries = browserTools.list({ runId: urlObj.searchParams.get('run') || '' });
+          if (urlObj.searchParams.get('format') === 'json') {
+            res.writeHead(200, {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Content-Disposition': 'attachment; filename="openlab-journal-navigateur.json"',
+              'X-Content-Type-Options': 'nosniff',
+            });
+            return res.end(
+              JSON.stringify({ exportedAt: new Date().toISOString(), entries: entries.map(({ shot, ...e }) => ({ ...e, picture: Boolean(shot) })) }, null, 2)
+            );
+          }
+          return sendJson(res, 200, { entries, available: browserTools.available(), settings: browserTools.settings() });
+        }
+        if (pathname === '/api/browser/log' && req.method === 'DELETE') {
+          browserTools.erase();
+          return sendJson(res, 200, { entries: [] });
+        }
+        const shotMatch = pathname.match(/^\/api\/browser\/log\/(\d+)\/shot$/);
+        if (shotMatch && req.method === 'GET') {
+          const file = browserTools.shotPath(shotMatch[1]);
+          if (!file) return sendJson(res, 404, { error: tr('Capture introuvable.', 'Picture not found.') });
+          res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+          return res.end(fs.readFileSync(file));
+        }
+        // Logins the user saved for the browser: the site and the user name are shown, the password never.
+        if (pathname === '/api/browser/logins' && req.method === 'GET') return sendJson(res, 200, { logins: browserLogins.list() });
+        if (pathname === '/api/browser/logins' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          return sendJson(res, 200, { logins: browserLogins.save({ site: body.site, username: body.username, password: body.password }) });
+        }
+        if (pathname === '/api/browser/logins' && req.method === 'DELETE') {
+          return sendJson(res, 200, { logins: browserLogins.remove(urlObj.searchParams.get('site') || '') });
+        }
+        // Everything the browser's profile kept (cookies, sessions, history, cache) is erased in one gesture.
+        if (pathname === '/api/browser/clear' && req.method === 'POST') {
+          if (!browser) return sendJson(res, 409, { error: tr('Pas de navigateur ici.', 'No browser here.') });
+          await browser.ask('clear', {});
+          return sendJson(res, 200, { cleared: true });
         }
         if (pathname.match(/^\/api\/connectors\/[^/]+\/test$/) && req.method === 'POST') {
           const result = await connectors.testConnector(pathname.split('/')[3]);

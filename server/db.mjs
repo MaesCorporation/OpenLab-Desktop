@@ -11,6 +11,7 @@ import { PROACTIVE_MIGRATIONS } from './proactive/schema.mjs';
 import { PROJECT_MIGRATIONS } from './projects/schema.mjs';
 import { IMPORT_MIGRATIONS } from './imports/schema.mjs';
 import { API_MIGRATIONS } from './api/schema.mjs';
+import { BROWSER_MIGRATIONS } from './browser/schema.mjs';
 
 /** Standalone/dev default. The desktop app always passes its own folder (userData/openlab). */
 const DEFAULT_DATA_DIR = env('DATA_DIR') || path.join(os.homedir(), `.${APP.id}-dev`);
@@ -224,7 +225,7 @@ MIGRATIONS.push({
   },
 });
 
-MIGRATIONS.push(...PROACTIVE_MIGRATIONS, ...PROJECT_MIGRATIONS, ...IMPORT_MIGRATIONS, ...API_MIGRATIONS);
+MIGRATIONS.push(...PROACTIVE_MIGRATIONS, ...PROJECT_MIGRATIONS, ...IMPORT_MIGRATIONS, ...API_MIGRATIONS, ...BROWSER_MIGRATIONS);
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
 

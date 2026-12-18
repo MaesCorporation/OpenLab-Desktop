@@ -79,7 +79,11 @@ describe.skipIf(!binary)('search and skills', () => {
   it('the connector says what each engine does, and its test is a real search', async () => {
     await plugins('Connecteurs');
     expect(await one('[data-engine=duckduckgo]')).toContain('réponses instantanées uniquement');
-    expect(await one('[data-engine=tavily]')).toContain('Recommandé pour démarrer');
+    // OpenLab's own browser is the engine by default: no key, the search engine the user chooses.
+    expect(await app.ev("document.querySelector('[data-engine=browser] input').checked")).toBe(true);
+    expect(await one('[data-engine=browser]')).toContain('Recommandé : sans clé');
+    expect(await app.ev("[...document.querySelectorAll('[data-testid=browser-engine] option')].map((o) => o.textContent).join()")).toBe('DuckDuckGo,Bing,Google,Startpage');
+    expect(await one('[data-testid=web-search-config]')).toContain('OpenLab ne la contourne jamais');
     await press('[data-engine=searxng] input');
     await has('#searxng-url');
     expect(await one('[data-testid=search-state]')).toContain('son adresse manque');

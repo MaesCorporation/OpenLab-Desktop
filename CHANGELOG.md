@@ -50,6 +50,16 @@ The database is updated at the first start, after a copy (`pre-v23`). An older O
   - Memories wait for your consent, one by one. No model reads them before.
   - A newer export only adds what is new. An import can be taken away in one gesture.
   - A damaged archive is explained, and what can still be read is kept.
+- Agents can browse with OpenLab's browser, which you can watch in a window with tabs, and take over at any time
+  (`docs/browser.md`). They read pages through their structure first, and take a picture when a page says too little.
+  Sending a form, booking, signing up, publishing, deleting or downloading is asked of you each time; paying and typing
+  a password, never: you do it yourself in the window. Sites can be forbidden to all agents, a run has a cap of
+  actions, and a journal keeps every page and action, with a picture of each act you agreed to. Logins you choose to
+  save are encrypted, and filled in on your click only. The profile can be erased in one gesture.
+- OpenLab's own browser searches the web, without any key: the Chromium of the app opens the result page of the
+  engine you choose (DuckDuckGo, Bing, Google or Startpage) and reads it, in a profile apart from your personal browser.
+  It is the engine by default, in place of DuckDuckGo's instant answers. A site that asks for a check (“I am not a
+  robot”) stops the search: OpenLab never gets around it, and says so. Tavily, Brave and SearXNG stay as options.
 - Web search that can be trusted:
   - A query already sent in the same answer is not sent again. Two searches in a row without a result, or a refused key,
     end the searches. Each agent has its own limit (5 by default). The model is told why, and always ends with an answer.

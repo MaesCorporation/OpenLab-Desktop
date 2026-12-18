@@ -34,6 +34,9 @@ const SELF_GATED_TOOLS = new Set(['code_propose_edit', 'memory_propose', 'tracke
  */
 export function classifyTool(name, args = {}, meta = {}) {
   if (READ_ONLY_TOOLS.has(name)) return 'read';
+  // OpenLab's browser: reading and moving around are free; an act in a page (send, book, delete…) is looked at on the
+  // element itself before (server/browser/risk.mjs), and only then needs the user's consent.
+  if (name.startsWith('browser_')) return args?._risk?.consent === 'ask' ? 'write' : 'read';
   if (SELF_GATED_TOOLS.has(name)) return 'gated';
   if (name === 'connector_http_fetch') {
     return String(args?.method || 'GET').toUpperCase() === 'GET' ? 'read' : 'write';

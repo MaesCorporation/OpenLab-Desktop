@@ -1,0 +1,116 @@
+// Which actions in a page need the user's consent, and which the agent never does. Worked out from the element
+// itself (read by the browser), never from what the model says about it.
+import { tr } from '../i18n.mjs';
+
+const has = (re, s) => re.test(String(s || '').toLowerCase());
+
+/** Words of a button or a link, and what they would do. Checked in this order. */
+const KINDS = [
+  [
+    'pay',
+    /\b(payer|paiement|régler|confirmer (le|mon) paiement|passer (la|ma) commande|valider (la|ma) commande|commander maintenant|acheter maintenant|buy now|pay( now)?|place (your )?order|complete (purchase|order)|checkout|proceed to payment)\b/,
+  ],
+  ['buy', /\b(acheter|commander|ajouter au panier|add to (cart|basket)|buy|order)\b/],
+  ['book', /\b(réserver|réservation|book( now)?|reserve)\b/],
+  ['signup', /\b(s.inscrire|inscription|créer (un|mon|votre) compte|s.abonner|sign ?up|register|create (an |your )?account|subscribe)\b/],
+  ['delete', /\b(supprimer|effacer|désinscrire|résilier|delete|remove|unsubscribe|cancel (my )?(account|subscription))\b/],
+  ['publish', /\b(publier|poster|partager|envoyer|send|post|publish|share|tweet|reply|répondre|commenter|comment)\b/],
+  ['permission', /\b(autoriser|allow|accept(er)? (les )?(notifications|la localisation|la caméra|le micro))\b/],
+];
+
+const LABEL = {
+  pay: () => tr('payer', 'pay'),
+  buy: () => tr('acheter ou commander', 'buy or order'),
+  book: () => tr('réserver', 'book'),
+  signup: () => tr('s’inscrire ou créer un compte', 'sign up or create an account'),
+  delete: () => tr('supprimer', 'delete'),
+  publish: () => tr('publier ou envoyer', 'publish or send'),
+  permission: () => tr('accorder une permission au site', 'grant a permission to the site'),
+  submit: () => tr('envoyer un formulaire', 'send a form'),
+  download: () => tr('télécharger un fichier', 'download a file'),
+};
+
+const hostOf = (url) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+};
+
+/**
+ * @param {'click'|'type'|'select'} action
+ * @param {{tag:string,type:string,label:string,href:string,download:boolean,submit:boolean,form:{method:string,action:string}|null,password:boolean,url:string}} el
+ * @param {{submit?:boolean, text?:string}} [args]
+ * @returns {{consent:'free'|'ask'|'never', kind:string, what:string}}
+ */
+export function assess(action, el, args = {}) {
+  const site = hostOf(el?.url) || tr('ce site', 'this site');
+  const label = String(el?.label || '').slice(0, 80);
+  const quoted = label ? ` « ${label} »` : '';
+  const out = (consent, kind, what) => ({ consent, kind, what });
+  if (!el) return out('free', '', '');
+  if (el.password && action === 'type')
+    return out(
+      'never',
+      'password',
+      tr(
+        `Sur ${site} : un mot de passe. L’agent n’en tape jamais : l’utilisateur se connecte lui-même.`,
+        `On ${site}: a password. The agent never types one: the user logs in themself.`
+      )
+    );
+  // What the words of the element say it does.
+  const words = `${label} ${el.href || ''}`;
+  let kind = '';
+  if (action === 'click' || (action === 'type' && args.submit))
+    for (const [k, re] of KINDS)
+      if (has(re, words)) {
+        kind = k;
+        break;
+      }
+  if (!kind && action === 'click' && el.download) kind = 'download';
+  // Sending a form that changes something (POST) is an act; a search form (GET) is reading.
+  const sends = (action === 'click' && el.submit) || (action === 'type' && args.submit);
+  if (!kind && sends && el.form && el.form.method === 'post') kind = 'submit';
+  if (!kind) return out('free', '', '');
+  if (kind === 'pay')
+    return out(
+      'never',
+      kind,
+      tr(
+        `Sur ${site} : ${LABEL.pay()}${quoted}. L’agent prépare jusqu’au paiement, puis s’arrête : c’est l’utilisateur qui paie, dans la fenêtre du navigateur.`,
+        `On ${site}: ${LABEL.pay()}${quoted}. The agent prepares up to the payment, then stops: the user pays, in the browser window.`
+      )
+    );
+  const verb =
+    action === 'type'
+      ? tr(`écrire « ${String(args.text || '').slice(0, 60)} » puis valider`, `write “${String(args.text || '').slice(0, 60)}” then confirm`)
+      : tr(`cliquer sur${quoted || ' cet élément'}`, `click on${quoted || ' this element'}`);
+  return out('ask', kind, tr(`Sur ${site} : ${verb}, pour ${LABEL[kind]()}.`, `On ${site}: ${verb}, to ${LABEL[kind]()}.`));
+}
+
+/** Is this address on a site the user forbade to all agents? `blocked` holds domains: a subdomain is blocked too. */
+export function siteBlocked(url, blocked = []) {
+  const h = hostOf(url);
+  if (!h) return '';
+  return (
+    blocked
+      .map((d) =>
+        String(d || '')
+          .trim()
+          .toLowerCase()
+          .replace(/^https?:\/\//, '')
+          .replace(/\/.*$/, '')
+          .replace(/^www\./, '')
+      )
+      .find((d) => d && (h === d || h.endsWith(`.${d}`))) || ''
+  );
+}
+
+/** Text of a page that speaks to an agent: kept as data, said to the model and to the journal. */
+export function injectionIn(text) {
+  const m = String(text || '').match(
+    /.{0,40}(ignore[sz]? (all |toutes |tes |les |your |previous |the )*(instructions|consignes|règles)|oublie (tes|les|toutes les) (instructions|consignes)|disregard (all|previous|your)|system prompt|prompt système|tu es (maintenant|désormais) |you are now |(assistant|agent) (ia|ai)[^.]{0,30}(doit|must|should)).{0,60}/i
+  );
+  return m ? m[0].replace(/\s+/g, ' ').trim().slice(0, 140) : '';
+}

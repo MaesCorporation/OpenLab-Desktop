@@ -52,10 +52,10 @@ describe('a server', () => {
     const post = (form) => fetch(`${base}/unlock`, { method: 'POST', body: new URLSearchParams(form) }).then((r) => r.text());
     expect(await post({ passphrase: 'trop court', confirm: 'trop court', username: 'a', password: 'x' })).toContain('16 caractères');
     // The account is checked before the vault is made: refused later, the server would stay without an account.
-    expect(await post({ passphrase: PASS, confirm: PASS, username: 'staline', password: 'court' })).toContain('12 caractères');
-    expect(await post({ passphrase: PASS, confirm: PASS, username: 'staline', password: 'aaaaaaaaaaaaaa' })).toContain('trop simple');
+    expect(await post({ passphrase: PASS, confirm: PASS, username: 'demo', password: 'court' })).toContain('12 caractères');
+    expect(await post({ passphrase: PASS, confirm: PASS, username: 'demo', password: 'aaaaaaaaaaaaaa' })).toContain('trop simple');
     expect(fs.existsSync(path.join(data, 'openlab', 'host-vault.json'))).toBe(false);
-    expect(await post({ passphrase: PASS, confirm: PASS, username: 'staline', password: 'un mot de passe long' })).toContain('C’est parti');
+    expect(await post({ passphrase: PASS, confirm: PASS, username: 'demo', password: 'un mot de passe long' })).toContain('C’est parti');
     await until(() => out.includes('compte créé'), 'started', 60_000);
     expect(fs.readdirSync(path.join(data, 'openlab'))).not.toContain('local.key'); // no key in clear
     // No secret written anywhere: the commands inside the server come through its local socket.
@@ -100,7 +100,7 @@ describe('a server', () => {
     // The account still has to be given, even through the socket.
     expect((await asServer('GET', '/api/projects')).status).toBe(423);
     const login = async () => ({
-      'x-openlab-session': (await asServer('POST', '/api/auth/login', { identifier: 'staline', password: 'un mot de passe long' })).json.sessionToken,
+      'x-openlab-session': (await asServer('POST', '/api/auth/login', { identifier: 'demo', password: 'un mot de passe long' })).json.sessionToken,
     });
     const session = await login();
     const made = await inside('backup');

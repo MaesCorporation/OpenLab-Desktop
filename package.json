@@ -8,6 +8,7 @@
     "vendor": "node scripts/vendor.mjs",
     "icons": "electron scripts/render-icon.cjs",
     "build": "npm run vendor && tsc --noEmit && vite build",
+    "build:essai": "node scripts/build-essai.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint src server electron scripts tests && node scripts/check-tokens.mjs",
     "format": "prettier --write src/extensions src/theme src/i18n src/components/AppearancePanel.tsx src/components/CustomizationPanel.tsx src/components/ProfileMenu.tsx src/components/DesignWorkspace.tsx server/customization",

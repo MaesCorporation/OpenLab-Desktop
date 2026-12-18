@@ -87,8 +87,27 @@ function checkReading(name, args, executed) {
  * @param {{name:string, args:object, executed:object[], maxSearches?:number}} p
  * @returns {{kind:'duplicate'|'stopped'|'limit', output:object}|null} `output`: what the model reads instead
  */
-export function guardCall({ name, args = {}, executed, maxSearches = DEFAULT_SEARCHES }) {
+export function guardCall({ name, args = {}, executed, maxSearches = DEFAULT_SEARCHES, maxBrowser = DEFAULT_BROWSER }) {
+  if (name.startsWith('browser_')) return checkBrowser(executed, Math.max(1, maxBrowser));
   return name === SEARCH_TOOL ? checkSearch(args, executed, Math.max(1, maxSearches)) : checkReading(name, args, executed);
+}
+
+export const DEFAULT_BROWSER = 30;
+
+/** A model that browses on and on: stopped at the cap, and told to conclude. */
+function checkBrowser(executed, max) {
+  const done = executed.filter((t) => t.name.startsWith('browser_') && !t.guard).length;
+  if (done < max) return null;
+  return {
+    kind: 'limit',
+    output: {
+      status: 'limit',
+      message: tr(
+        `Limite de ${max} actions dans le navigateur atteinte pour cette réponse. Arrête de naviguer et réponds avec ce que tu as, en disant ce qui reste à faire. N’invente rien.`,
+        `Limit of ${max} browser actions reached for this answer. Stop browsing and answer with what you have, saying what is left to do. Invent nothing.`
+      ),
+    },
+  };
 }
 
 /** Added to the instructions of the last turn, where no tool can be called any more. */

@@ -9,18 +9,25 @@ import { fmtDate } from './proactive/RunCard';
 import { btn, field } from './ui';
 
 const ADVICE: Record<string, () => string> = {
-  tavily: () => tx('Recommandé pour démarrer', 'Recommended to start'),
-  searxng: () => tx('Recommandé pour rester en local', 'Recommended to stay local'),
+  browser: () => tx('Recommandé : sans clé ni service en plus', 'Recommended: no key, no extra service'),
+  searxng: () => tx('Pour une instance à vous', 'For an instance of your own'),
 };
 const KEY_HELP: Record<string, { url: string; text: () => string }> = {
-  tavily: { url: 'https://app.tavily.com', text: () => tx('Créez une clé gratuite sur app.tavily.com, puis collez-la ici.', 'Create a free key at app.tavily.com, then paste it here.') },
-  brave: { url: 'https://api-dashboard.search.brave.com', text: () => tx('Créez une clé sur api-dashboard.search.brave.com, puis collez-la ici.', 'Create a key at api-dashboard.search.brave.com, then paste it here.') },
+  tavily: {
+    url: 'https://app.tavily.com',
+    text: () => tx('Créez une clé gratuite sur app.tavily.com, puis collez-la ici.', 'Create a free key at app.tavily.com, then paste it here.'),
+  },
+  brave: {
+    url: 'https://api-dashboard.search.brave.com',
+    text: () =>
+      tx('Créez une clé sur api-dashboard.search.brave.com, puis collez-la ici.', 'Create a key at api-dashboard.search.brave.com, then paste it here.'),
+  },
 };
 
 export const WebSearchConfig: React.FC<{ connector: Connector; onUpdate: (c: Connector[]) => void }> = ({ connector, onUpdate }) => {
   const cfg = connector.config as Record<string, any>;
   const engines = connector.engines || [];
-  const engine = engines.find((e) => e.id === (cfg.engine || 'duckduckgo'));
+  const engine = engines.find((e) => e.id === (cfg.engine || 'browser'));
   const [url, setUrl] = useState(String(cfg.searxngUrl || ''));
   const [key, setKey] = useState('');
   const [error, setError] = useState('');
@@ -63,7 +70,10 @@ export const WebSearchConfig: React.FC<{ connector: Connector; onUpdate: (c: Con
       : state && !state.ready
         ? state.message
         : health?.ok
-          ? tx(`Dernière recherche réussie : ${health.results} résultat(s) en ${health.latencyMs} ms, ${fmtDate(health.at)}.`, `Last search worked: ${health.results} result(s) in ${health.latencyMs} ms, ${fmtDate(health.at)}.`)
+          ? tx(
+              `Dernière recherche réussie : ${health.results} résultat(s) en ${health.latencyMs} ms, ${fmtDate(health.at)}.`,
+              `Last search worked: ${health.results} result(s) in ${health.latencyMs} ms, ${fmtDate(health.at)}.`
+            )
           : tx('Pas encore testé.', 'Not tested yet.');
   const wrong = Boolean(error) || (result ? !result.ok : state?.ready === false);
 
@@ -77,7 +87,14 @@ export const WebSearchConfig: React.FC<{ connector: Connector; onUpdate: (c: Con
             data-engine={e.id}
             className={`flex items-start gap-2.5 px-3 py-2 rounded-[var(--radius-control)] border cursor-pointer ${engine.id === e.id ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)] hover:bg-[var(--bg-surface)]'}`}
           >
-            <input type="radio" name="search-engine" value={e.id} checked={engine.id === e.id} onChange={() => save({ engine: e.id })} className="mt-1 accent-[var(--accent)]" />
+            <input
+              type="radio"
+              name="search-engine"
+              value={e.id}
+              checked={engine.id === e.id}
+              onChange={() => save({ engine: e.id })}
+              className="mt-1 accent-[var(--accent)]"
+            />
             <span className="min-w-0 text-[13px] text-[var(--text-primary)]">
               {e.label}
               {ADVICE[e.id] && <span className="ml-2 text-xs text-[var(--accent)]">{ADVICE[e.id]()}</span>}
@@ -88,6 +105,51 @@ export const WebSearchConfig: React.FC<{ connector: Connector; onUpdate: (c: Con
           </label>
         ))}
       </fieldset>
+
+      {engine.needsBrowser &&
+        (connector.browserAvailable ? (
+          <div className="space-y-1.5">
+            <label htmlFor="browser-engine" className="block text-[13px] font-medium text-[var(--text-primary)]">
+              {tx('Moteur ouvert par le navigateur', 'Engine opened by the browser')}
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <select
+                id="browser-engine"
+                data-testid="browser-engine"
+                value={String(cfg.browserEngine || 'duckduckgo')}
+                onChange={(e) => save({ browserEngine: e.target.value })}
+                className={`${field} !w-auto min-w-52`}
+              >
+                {(connector.browserEngines || []).map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                data-testid="show-browser"
+                onClick={() => api.showBrowser().catch((e) => setError(e.message || String(e)))}
+                className={btn.secondary}
+              >
+                {tx('Voir le navigateur', 'Show the browser')}
+              </button>
+            </div>
+            <p className="text-xs text-[var(--text-secondary)]">
+              {tx(
+                'Un site qui demande une vérification (« je ne suis pas un robot ») arrête la recherche : OpenLab ne la contourne jamais. Vous pouvez la faire vous-même dans le navigateur, ou changer de moteur.',
+                'A site that asks for a check (“I am not a robot”) stops the search: OpenLab never gets around it. You can do it yourself in the browser, or change engine.'
+              )}
+            </p>
+          </div>
+        ) : (
+          <p className="text-xs text-[var(--warning)]">
+            {tx(
+              'Le navigateur d’OpenLab n’existe que dans l’application de bureau. Sur un serveur, choisissez un autre moteur.',
+              'OpenLab’s browser only exists in the desktop app. On a server, choose another engine.'
+            )}
+          </p>
+        ))}
 
       {engine.needsUrl && (
         <form
@@ -101,7 +163,13 @@ export const WebSearchConfig: React.FC<{ connector: Connector; onUpdate: (c: Con
             {tx('Adresse de votre instance', 'Address of your instance')}
           </label>
           <div className="flex flex-wrap gap-2">
-            <input id="searxng-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://127.0.0.1:8888" className={`${field} flex-1 !w-auto min-w-52 font-mono-code`} />
+            <input
+              id="searxng-url"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="http://127.0.0.1:8888"
+              className={`${field} flex-1 !w-auto min-w-52 font-mono-code`}
+            />
             <button type="submit" disabled={url.trim() === (cfg.searxngUrl || '')} className={btn.secondary}>
               {tx('Enregistrer', 'Save')}
             </button>
@@ -109,7 +177,10 @@ export const WebSearchConfig: React.FC<{ connector: Connector; onUpdate: (c: Con
           {cfg.searxngTrust === 'unconfirmed' && (
             <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
               <span className="flex-1 min-w-52">
-                {tx('Cette adresse est sur votre réseau, pas sur cet ordinateur. En mode local uniquement, elle n’est utilisée que si vous confirmez que c’est votre instance.', 'This address is on your network, not on this computer. In local-only mode, it is only used if you confirm that it is your instance.')}
+                {tx(
+                  'Cette adresse est sur votre réseau, pas sur cet ordinateur. En mode local uniquement, elle n’est utilisée que si vous confirmez que c’est votre instance.',
+                  'This address is on your network, not on this computer. In local-only mode, it is only used if you confirm that it is your instance.'
+                )}
               </span>
               <button type="button" data-testid="confirm-instance" onClick={() => save({ confirmInstance: true })} className={btn.secondary}>
                 {tx('C’est mon instance', 'It is my instance')}
@@ -117,7 +188,12 @@ export const WebSearchConfig: React.FC<{ connector: Connector; onUpdate: (c: Con
             </div>
           )}
           {cfg.searxngTrust === 'confirmed' && (
-            <p className="text-xs text-[var(--text-secondary)]">{tx('Confirmée comme votre instance. Si vous changez l’adresse, il faudra la confirmer de nouveau.', 'Confirmed as your instance. If you change the address, you will have to confirm it again.')}</p>
+            <p className="text-xs text-[var(--text-secondary)]">
+              {tx(
+                'Confirmée comme votre instance. Si vous changez l’adresse, il faudra la confirmer de nouveau.',
+                'Confirmed as your instance. If you change the address, you will have to confirm it again.'
+              )}
+            </p>
           )}
         </form>
       )}
@@ -140,7 +216,11 @@ export const WebSearchConfig: React.FC<{ connector: Connector; onUpdate: (c: Con
               autoComplete="off"
               value={key}
               onChange={(e) => setKey(e.target.value)}
-              placeholder={cfg.hasApiKey ? tx('Clé enregistrée. Saisissez-en une autre pour la remplacer.', 'Key saved. Type another one to replace it.') : tx('Clé API', 'API key')}
+              placeholder={
+                cfg.hasApiKey
+                  ? tx('Clé enregistrée. Saisissez-en une autre pour la remplacer.', 'Key saved. Type another one to replace it.')
+                  : tx('Clé API', 'API key')
+              }
               className={`${field} flex-1 !w-auto min-w-52 font-mono-code`}
             />
             <button type="submit" disabled={!key.trim()} className={btn.secondary}>
@@ -166,9 +246,20 @@ export const WebSearchConfig: React.FC<{ connector: Connector; onUpdate: (c: Con
           <label htmlFor="search-price" className="block text-[13px] font-medium text-[var(--text-primary)] mb-1.5">
             {tx('Prix d’une recherche', 'Price of a search')}
           </label>
-          <MoneyField key={engine.id} id="search-price" testId="search-price" digits={4} onlyOnBlur usd={price} onChange={(usd) => Math.abs(usd - price) > 1e-6 && save({ prices: { [engine.id]: usd } })} />
+          <MoneyField
+            key={engine.id}
+            id="search-price"
+            testId="search-price"
+            digits={4}
+            onlyOnBlur
+            usd={price}
+            onChange={(usd) => Math.abs(usd - price) > 1e-6 && save({ prices: { [engine.id]: usd } })}
+          />
           <p className="mt-1.5 text-xs text-[var(--text-secondary)]">
-            {tx('Facultatif, selon votre forfait. S’il est renseigné, chaque recherche compte dans les budgets. Sinon, Activité ne montre que leur nombre.', 'Optional, depending on your plan. When set, each search counts in the budgets. Otherwise, Activity only shows how many there were.')}
+            {tx(
+              'Facultatif, selon votre forfait. S’il est renseigné, chaque recherche compte dans les budgets. Sinon, Activité ne montre que leur nombre.',
+              'Optional, depending on your plan. When set, each search counts in the budgets. Otherwise, Activity only shows how many there were.'
+            )}
           </p>
         </div>
       )}
@@ -183,7 +274,10 @@ export const WebSearchConfig: React.FC<{ connector: Connector; onUpdate: (c: Con
         </p>
       </div>
       <p className="text-xs text-[var(--text-secondary)]">
-        {tx('Seule la requête écrite par le modèle est envoyée. OpenLab n’y ajoute ni votre mémoire ni vos documents. Chaque recherche est notée dans Activité › Historique, sur cet ordinateur.', 'Only the query written by the model is sent. OpenLab adds neither your memory nor your documents to it. Each search is written down in Activity › History, on this computer.')}
+        {tx(
+          'Seule la requête écrite par le modèle est envoyée. OpenLab n’y ajoute ni votre mémoire ni vos documents. Chaque recherche est notée dans Activité › Historique, sur cet ordinateur.',
+          'Only the query written by the model is sent. OpenLab adds neither your memory nor your documents to it. Each search is written down in Activity › History, on this computer.'
+        )}
       </p>
     </div>
   );

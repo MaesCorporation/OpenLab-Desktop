@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file:; style-src file:; img-src data:" />
+    <title>OpenLab — Navigateur</title>
+    <link rel="stylesheet" href="browser-ui.css" />
+  </head>
+  <body>
+    <div class="strip" role="tablist" aria-label="Onglets" id="tabs"></div>
+    <div class="bar">
+      <button type="button" id="back" aria-label="Page précédente" title="Page précédente">‹</button>
+      <button type="button" id="forward" aria-label="Page suivante" title="Page suivante">›</button>
+      <button type="button" id="reload" aria-label="Recharger" title="Recharger">↻</button>
+      <form id="go"><input id="address" aria-label="Adresse ou recherche" autocomplete="off" spellcheck="false" /></form>
+      <button type="button" id="fill" title="Remplir l’identifiant que vous avez enregistré pour ce site">Remplir mon identifiant</button>
+      <span id="who" role="status"></span>
+      <button type="button" id="control" class="main"></button>
+    </div>
+    <div class="banner" id="banner" role="alert" hidden>
+      <span id="notice"></span>
+      <button type="button" id="dismiss" aria-label="Fermer ce message">×</button>
+    </div>
+    <script src="browser-ui.js"></script>
+  </body>
+</html>

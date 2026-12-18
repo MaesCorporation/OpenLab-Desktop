@@ -223,7 +223,8 @@ export class ApprovalStore extends ApprovalBroker {
   ask({ runId, callKey, conversationId, tool, args, toolClass, executionMode, reason, scope = {} }) {
     let row = this.sql.prepare('SELECT * FROM approvals WHERE run_id = ? AND call_key = ?').get(runId, callKey);
     if (!row) {
-      if (executionMode !== 'Demander' && this.useGrant({ tool, args, scope })) return { allowed: true };
+      // An act in a web page is asked each time: a lasting permission does not answer for it.
+      if (executionMode !== 'Demander' && args?._risk?.consent !== 'ask' && this.useGrant({ tool, args, scope })) return { allowed: true };
       const hours = Math.max(1, Number(proactivity(this.store).approvalHours) || 24);
       row = this._insert({ runId, callKey, conversationId, tool, args, toolClass, executionMode, reason, expiresAt: iso(Date.now() + hours * 3600_000) });
       this.onAsked(row);

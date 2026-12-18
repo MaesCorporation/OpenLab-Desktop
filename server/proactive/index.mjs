@@ -78,7 +78,9 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
           toolClass: call.toolClass,
           scope: { projectId: run.project_id, taskId: run.source_id, goalId: run.input.goalId, agentId: run.agent_id },
           executionMode: call.executionMode,
-          reason: host
+          reason: call.args?._risk?.what
+            ? `${call.args._risk.what} ${agent ? tr(`Demandé par l’agent « ${agent.name} ».`, `Asked by the agent “${agent.name}”.`) : ''}`.trim()
+            : host
             ? tr(`« ${run.title} » connaît vos données et veut lire ${host}.`, `“${run.title}” knows your data and wants to read ${host}.`)
             : agent
               ? tr(`Demandé par l’agent « ${agent.name} » pour « ${run.title} ».`, `Asked by the agent “${agent.name}” for “${run.title}”.`)
