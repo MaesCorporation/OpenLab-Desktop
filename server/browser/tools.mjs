@@ -108,8 +108,8 @@ export class BrowserTools {
       def(
         'browser_click',
         tr(
-          'Cliquer sur un élément. Envoyer un formulaire, réserver, s’inscrire, publier ou supprimer demande l’accord de l’utilisateur ; payer, jamais : c’est lui qui paie. Ne dis jamais qu’une action est faite si cet outil ne l’a pas faite.',
-          'Click on an element. Sending a form, booking, signing up, publishing or deleting asks for the user’s consent; paying, never: the user pays. Never say an action is done if this tool did not do it.'
+          'Cliquer sur un élément. Envoyer un formulaire, réserver, s’inscrire, publier, supprimer ou payer demande l’accord de l’utilisateur pour cette action précise, à chaque fois. Ne dis jamais qu’une action est faite si cet outil ne l’a pas faite.',
+          'Click on an element. Sending a form, booking, signing up, publishing, deleting or paying asks for the user’s consent to that exact action, each time. Never say an action is done if this tool did not do it.'
         ),
         { ref, tab },
         ['ref']

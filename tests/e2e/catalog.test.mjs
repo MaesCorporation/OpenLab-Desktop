@@ -117,7 +117,7 @@ describe.skipIf(!binary)('assistant and catalogue', () => {
     const money = agents.find((x) => x.template === 'cat-money');
     // Search only: it cannot open the link of a message it checks, nor read files, nor run anything.
     expect(money).toMatchObject({ name: 'Argent et démarches', tools: ['connector_web_search'], proactivity: { enabled: false } });
-    for (const x of ['Refuse tout virement', 'arrête-toi avant l’envoi', 'Ton domaine : budget personnel', 'Ce que tu sais faire'])
+    for (const x of ['Chaque opération redemande mon accord', 'arrête-toi avant l’envoi', 'Ton domaine : budget personnel', 'Ce que tu sais faire'])
       expect(money.mission).toContain(x);
   });
 

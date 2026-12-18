@@ -46,7 +46,8 @@ describe('the browser engine', () => {
   it('stops at a check that a site asks for, and never tries again by itself', async () => {
     const err = await webSearch('x', { engine: 'browser', browserEngine: 'google' }, { browser: fakeBrowser({ blocked: 'check' }) }).catch((e) => e);
     expect(err.code).toBe('page_check');
-    expect(err.message).toContain('ne la contourne pas');
+    expect(err.message).toContain('ne l’a pas faite à temps');
+    expect(err.message).toContain('Ne change pas de moteur toi-même');
     expect(PERMANENT.has('page_check')).toBe(true);
     const consent = await webSearch('x', { engine: 'browser', browserEngine: 'google' }, { browser: fakeBrowser({ blocked: 'consent' }) }).catch((e) => e);
     expect(consent.message).toContain('C’est à l’utilisateur de le faire');

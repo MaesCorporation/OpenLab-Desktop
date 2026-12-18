@@ -73,13 +73,14 @@ export function assess(action, el, args = {}) {
   const sends = (action === 'click' && el.submit) || (action === 'type' && args.submit);
   if (!kind && sends && el.form && el.form.method === 'post') kind = 'submit';
   if (!kind) return out('free', '', '');
+  // Paying: possible, with the consent to this payment alone, asked each time; the amount and payee are on the page shown.
   if (kind === 'pay')
     return out(
-      'never',
+      'ask',
       kind,
       tr(
-        `Sur ${site} : ${LABEL.pay()}${quoted}. L’agent prépare jusqu’au paiement, puis s’arrête : c’est l’utilisateur qui paie, dans la fenêtre du navigateur.`,
-        `On ${site}: ${LABEL.pay()}${quoted}. The agent prepares up to the payment, then stops: the user pays, in the browser window.`
+        `Sur ${site} : cliquer sur${quoted || ' ce bouton'}, pour PAYER. Vérifiez le montant et le destinataire dans la page avant d’accepter : seul ce paiement est autorisé, le suivant sera redemandé.`,
+        `On ${site}: click on${quoted || ' this button'}, to PAY. Check the amount and the payee in the page before accepting: only this payment is allowed, the next one will be asked again.`
       )
     );
   const verb =

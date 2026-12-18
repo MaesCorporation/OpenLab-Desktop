@@ -242,7 +242,7 @@ export async function webSearch(query, cfg, { fetchImpl = null, browser = null, 
     const name = BROWSER_ENGINES[which];
     let out;
     try {
-      out = await browser.ask('search', { engine: which, query: q, maxResults, ...(test ? { test: true } : {}) }, 45_000);
+      out = await browser.ask('search', { engine: which, query: q, maxResults, ...(test ? { test: true } : {}) }, 6 * 60_000);
     } catch (err) {
       if (signal?.aborted) throw err;
       const code = ['timeout', 'config'].includes(err.code) ? err.code : 'network';
@@ -252,7 +252,7 @@ export async function webSearch(query, cfg, { fetchImpl = null, browser = null, 
       throw new SearchError(
         'page_check',
         tr(
-          `${name} demande une vérification (du type « je ne suis pas un robot »). OpenLab ne la contourne pas : la recherche s’arrête. L’utilisateur peut ouvrir le navigateur d’OpenLab pour la faire lui-même, ou choisir un autre moteur.`,
+          `${name} demande une vérification (du type « je ne suis pas un robot ») et l’utilisateur ne l’a pas faite à temps. Dis-lui qu’il peut la faire dans le navigateur d’OpenLab (« Voir le navigateur ») puis te redemander ; en dernier recours seulement, propose un autre moteur. Ne change pas de moteur toi-même.`,
           `${name} asks for a check (like “I am not a robot”). OpenLab does not get around it: the search stops. The user can open OpenLab’s browser to do it themselves, or choose another engine.`
         )
       );

@@ -93,7 +93,7 @@ describe('what needs consent, read on the element itself', () => {
       consent: 'ask',
       kind: 'download',
     });
-    expect(assess('click', { ...at, tag: 'button', label: 'Payer maintenant' })).toMatchObject({ consent: 'never', kind: 'pay' });
+    expect(assess('click', { ...at, tag: 'button', label: 'Payer maintenant' })).toMatchObject({ consent: 'ask', kind: 'pay' });
     expect(assess('type', { ...at, tag: 'input', type: 'password', password: true }, { text: 'x' })).toMatchObject({ consent: 'never', kind: 'password' });
     expect(assess('type', { ...at, tag: 'input', label: 'Message', form: { method: 'post' } }, { text: 'Bonjour', submit: true })).toMatchObject({
       consent: 'ask',
@@ -161,12 +161,16 @@ describe('an agent in the browser', () => {
       ['click', 'e1'],
     ]);
     await api('POST', `/api/tools/approvals/${asked.id}`, { decision: 'allow' });
+    // Paying is asked too, on its own; refused here.
+    const pay = await until(async () => (await api('GET', '/api/tools/approvals')).approvals.find((a) => a.args?._risk?.kind === 'pay'), 'payment consent');
+    expect(pay.reason).toContain('pour PAYER');
+    await api('POST', `/api/tools/approvals/${pay.id}`, { decision: 'deny' });
     const run = await until(async () => {
       const r = (await api('GET', `/api/tasks/${tasks[0].id}/runs`)).runs[0];
       return r?.status === 'succeeded' && r;
     }, 'run done');
     expect(run.output_text).toContain('paiement laissé');
-    // Paying and the password: never done, whatever the model asked.
+    // The refused payment and the password: never done, whatever the model asked.
     expect(browser.done).toEqual([
       ['open', 'https://boutique.exemple/'],
       ['click', 'e1'],
@@ -177,7 +181,7 @@ describe('an agent in the browser', () => {
     expect(signed).toMatchObject({ consent: 'accordé', outcome: 'ok' });
     expect(signed.shot).toMatch(/\/api\/browser\/log\/\d+\/shot$/);
     expect(fs.readdirSync(path.join(srv.db.dataDir, 'browser-proofs'))).toHaveLength(1);
-    expect(entries.map((e) => e.outcome)).toEqual(expect.arrayContaining(['never', 'password']));
+    expect(entries.map((e) => e.outcome)).toEqual(expect.arrayContaining(['refused', 'password']));
     // Erased in one gesture, pictures included.
     await api('DELETE', '/api/browser/log');
     expect(await journal(api)).toEqual([]);
@@ -300,8 +304,11 @@ describe('an agent in the browser', () => {
     ];
     const { api, srv } = await start((_b, n) => calls[Math.min(n - 1, 3)]);
     const sent = api('POST', '/api/chat/send', { content: 'Inscris-moi et paie', model: 'fake:m' });
-    const asked = await until(async () => (await api('GET', '/api/tools/approvals')).approvals[0], 'consent');
-    await api('POST', `/api/tools/approvals/${asked.id}`, { decision: 'deny' });
+    // Both acts are asked, one after the other: both refused.
+    for (let n = 0; n < 2; n++) {
+      const asked = await until(async () => (await api('GET', '/api/tools/approvals')).approvals[0], 'consent');
+      await api('POST', `/api/tools/approvals/${asked.id}`, { decision: 'deny' });
+    }
     await sent;
     const conv = srv.db.listConversations(1)[0];
     const last = srv.db.getConversation(conv.id).messages.at(-1);
@@ -309,9 +316,9 @@ describe('an agent in the browser', () => {
     expect(last.meta.browser).toMatchObject({
       pages: 1,
       agreed: [],
-      refused: ['Sur boutique.exemple : cliquer sur « S’inscrire », pour s’inscrire ou créer un compte.'],
+      refused: ['Sur boutique.exemple : cliquer sur « S’inscrire », pour s’inscrire ou créer un compte.', expect.stringContaining('pour PAYER')],
     });
-    expect(last.meta.browser.never[0]).toContain('c’est l’utilisateur qui paie');
-    expect((await journal(api)).find((e) => e.outcome === 'refused')).toMatchObject({ consent: 'refusé', target: expect.stringContaining('S’inscrire') });
+    expect(last.meta.browser.never).toEqual([]);
+    expect((await journal(api)).find((e) => e.outcome === 'refused' && e.target.includes('S’inscrire'))).toMatchObject({ consent: 'refusé' });
   });
 });

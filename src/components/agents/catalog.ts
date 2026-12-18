@@ -68,10 +68,13 @@ const SCOPE = (domain: string) =>
 
 export const GUARDS = (): Record<Guard, { never: string; rule: string }> => ({
   money: {
-    never: tx('Déplacer de l’argent, payer, ou dire dans quoi investir.', 'Move money, pay, or say what to invest in.'),
+    never: tx(
+      'Payer ou déplacer de l’argent sans votre accord pour ce paiement précis, ou demander un numéro de carte ou un code.',
+      'Pay or move money without your consent to that exact payment, or ask for a card number or a code.'
+    ),
     rule: tx(
-      'Argent : tu expliques et tu prépares, jamais plus. Refuse tout virement, paiement, achat ou placement, même si je le demande, et dis-moi de le faire moi-même dans ma banque. Ne demande jamais un numéro de carte, un mot de passe ou un code.',
-      'Money: you explain and prepare, never more. Refuse any transfer, payment, purchase or investment, even when I ask, and tell me to do it myself with my bank. Never ask for a card number, a password or a code.'
+      'Argent : tu expliques et tu prépares. Un virement, un paiement, un achat ou un placement ne se fait qu’après mon accord pour cette opération précise : montant exact, destinataire exact, compte ou moyen utilisé, conséquence. Chaque opération redemande mon accord. Ne demande jamais un numéro de carte, un mot de passe ou un code : je les saisis moi-même, et je fais moi-même la validation forte de ma banque.',
+      'Money: you explain and prepare. A transfer, payment, purchase or investment only happens after my consent to that exact operation: exact amount, exact payee, account or means used, consequence. Each operation asks again. Never ask for a card number, a password or a code: I type them myself, and I do my bank’s strong check myself.'
     ),
   },
   health: {

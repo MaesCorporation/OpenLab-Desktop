@@ -335,6 +335,22 @@ function show(id) {
 
 // --- Searching ---------------------------------------------------------------------------------------------
 
+/**
+ * Shows a tab to the user, gives them control, and waits until they give it back (5 minutes at most).
+ * @returns {Promise<boolean>} true when the user gave control back in time
+ */
+async function waitForUser(id, text) {
+  control = 'user';
+  show(id);
+  say(text);
+  const end = Date.now() + 5 * 60_000;
+  while (control === 'user' && Date.now() < end) await sleep(500);
+  const back = control === 'agent';
+  control = 'agent';
+  if (!back) say('');
+  return back;
+}
+
 async function search({ engine = 'duckduckgo', query, maxResults = 6, test = false } = {}) {
   const rule = ENGINES[engine];
   if (!rule) throw fail('config', 'Moteur de recherche inconnu pour le navigateur.');
@@ -367,7 +383,25 @@ async function search({ engine = 'duckduckgo', query, maxResults = 6, test = fal
     results.push({ title: r.title, url, snippet: r.snippet });
     if (results.length >= maxResults) break;
   }
-  const blocked = results.length ? '' : page.blocked;
+  let blocked = results.length ? '' : page.blocked;
+  // A check asked by the engine: the user is shown the page and does it, the search waits for them, then goes on.
+  if (blocked === 'check' && !headless && !test) {
+    const again = await waitForUser(
+      searchTab,
+      `${rule.label} demande une vérification. Faites-la dans cet onglet, puis cliquez « Rendre la main » : la recherche reprendra.`
+    );
+    if (again) {
+      const out = await wc.executeJavaScriptInIsolatedWorld(1001, [{ code: `(${readPage})(${JSON.stringify(rule)}, ${Number(maxResults) * 2})` }]);
+      for (const r of out?.results || []) {
+        const url = realUrl(r.href);
+        if (!url || seen.has(url)) continue;
+        seen.add(url);
+        results.push({ title: r.title, url, snippet: r.snippet });
+        if (results.length >= maxResults) break;
+      }
+      blocked = results.length ? '' : out?.blocked || 'check';
+    }
+  }
   // The check of the connector leaves nothing behind: its tab closes.
   if (test && !blocked) closeTab(searchTab);
   if (blocked) say(`${rule.label} demande une vérification. OpenLab ne la fait pas à votre place : vous pouvez la faire ici, ou changer de moteur.`);
