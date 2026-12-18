@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createVault, openVault, weakPassphrase } from '../../server/host.mjs';
+import { controlPath, createVault, openVault, weakPassphrase } from '../../server/host.mjs';
 import { listenOnFreePort } from '../../server/security/ports.mjs';
 import { rawRequest, tempDir } from '../security/helpers.mjs';
 import { fakeModel, startWithModel, toolsOf, until } from '../proactive/helpers.mjs';
@@ -58,7 +58,20 @@ describe('a server', () => {
     expect(await post({ passphrase: PASS, confirm: PASS, username: 'staline', password: 'un mot de passe long' })).toContain('C’est parti');
     await until(() => out.includes('compte créé'), 'started', 60_000);
     expect(fs.readdirSync(path.join(data, 'openlab'))).not.toContain('local.key'); // no key in clear
-    const secret = fs.readFileSync(path.join(run, 'openlab-run', 'app-secret'), 'utf-8');
+    // No secret written anywhere: the commands inside the server come through its local socket.
+    expect(fs.readdirSync(path.join(run, 'openlab-run')).filter((f) => f !== 'ctl')).toEqual([]);
+    const ctl = controlPath(data, path.join(run, 'openlab-run'));
+    if (process.platform !== 'win32') expect(fs.statSync(ctl).mode & 0o777).toBe(0o600);
+    const asServer = (method, p, body, headers = {}) =>
+      new Promise((resolve, reject) => {
+        const req = http.request({ socketPath: ctl, path: p, method, headers: { 'content-type': 'application/json', ...headers } }, (res) => {
+          let raw = '';
+          res.on('data', (d) => (raw += d));
+          res.on('end', () => resolve({ status: res.statusCode, json: raw ? JSON.parse(raw) : null }));
+        });
+        req.on('error', reject);
+        req.end(body ? JSON.stringify(body) : undefined);
+      });
     expect(fs.existsSync(path.join(data, 'openlab', 'host-vault.json'))).toBe(true);
 
     // A pairing code, from inside only; a device then has to log in.
@@ -82,34 +95,19 @@ describe('a server', () => {
     expect((await rawRequest(base, { path: '/api/bootstrap', headers: { authorization: `Bearer ${token}` } })).status).toBe(423);
     // A request for another name than the one of the server is refused.
     expect((await rawRequest(base, { path: '/api/health', headers: { host: 'evil.example' } })).status).toBe(403);
-    expect(secret).toMatch(/^\d+\n/);
 
     // A backup, then a project made after it: putting the backup back takes the project away.
-    const login = async (appSecret) => {
-      const h = { 'x-openlab-app': appSecret, 'content-type': 'application/json' };
-      const { json } = await rawRequest(base, {
-        method: 'POST',
-        path: '/api/auth/login',
-        headers: h,
-        body: { identifier: 'staline', password: 'un mot de passe long' },
-      });
-      return { ...h, 'x-openlab-session': json.sessionToken };
-    };
-    const app = await login(secret.split('\n')[1]);
+    // The account still has to be given, even through the socket.
+    expect((await asServer('GET', '/api/projects')).status).toBe(423);
+    const login = async () => ({
+      'x-openlab-session': (await asServer('POST', '/api/auth/login', { identifier: 'staline', password: 'un mot de passe long' })).json.sessionToken,
+    });
+    const session = await login();
     const made = await inside('backup');
     const name = /Sauvegarde faite : (\S+)/.exec(made)?.[1];
     expect(name).toMatch(/\.sqlite$/);
     expect(made).toContain(`restore ${name}`);
-    expect(
-      (
-        await rawRequest(base, {
-          method: 'POST',
-          path: '/api/projects',
-          headers: { ...app, 'content-type': 'application/json' },
-          body: { name: 'Après la sauvegarde' },
-        })
-      ).status
-    ).toBe(200);
+    expect((await asServer('POST', '/api/projects', { name: 'Après la sauvegarde' }, session)).status).toBe(200);
     expect(await inside('restore', 'pas-une-sauvegarde')).toContain('introuvable');
     expect(await inside('restore', name)).toContain('prochain démarrage');
 
@@ -129,8 +127,7 @@ describe('a server', () => {
     await new Promise((r) => setTimeout(r, 2100));
     expect(await post({ passphrase: PASS })).toContain('Déverrouillé');
     await until(() => out2.includes('démarré'), 'started again', 60_000);
-    const secret2 = fs.readFileSync(path.join(run, 'openlab-run', 'app-secret'), 'utf-8').split('\n')[1];
-    const { status, json } = await rawRequest(base, { path: '/api/projects', headers: await login(secret2) });
+    const { status, json } = await asServer('GET', '/api/projects', undefined, await login());
     expect(status).toBe(200);
     expect(JSON.stringify(json)).not.toContain('Après la sauvegarde');
   }, 150_000);

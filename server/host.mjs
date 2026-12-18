@@ -21,8 +21,17 @@ import { checkPasswordStrength } from './security/account.mjs';
 const DATA = path.resolve(env('DATA_DIR') || '/data');
 const PORT = Number(env('PORT') || 3847);
 const HOST = String(env('PUBLIC_HOST') || '').toLowerCase();
-const RUN = fs.existsSync('/run') ? '/run/openlab' : path.join(os.tmpdir(), 'openlab-run');
-const SECRET_FILE = path.join(RUN, 'app-secret');
+// In Docker, /run/openlab is a folder in memory that only the server's user can open.
+const RUN = env('RUN_DIR') || (fs.existsSync('/run/openlab') ? '/run/openlab' : path.join(os.tmpdir(), 'openlab-run'));
+
+/**
+ * Where the commands run inside the server (pair, backup) reach it: a local socket, in a folder only the server's
+ * user can open (a named pipe on Windows). No secret is written anywhere: what comes through it acts as the server.
+ */
+export const controlPath = (data = DATA, run = RUN) =>
+  process.platform === 'win32'
+    ? `\\\\.\\pipe\\openlab-${crypto.createHash('sha256').update(path.resolve(data)).digest('hex').slice(0, 16)}`
+    : path.join(run, 'ctl');
 const KDF = { N: 2 ** 17, r: 8, p: 1, maxmem: 512 * 1024 * 1024 };
 const log = (...a) => console.log(`[OpenLab serveur] ${a.join(' ')}`);
 
@@ -173,9 +182,18 @@ async function start() {
     keyProtection: 'passphrase',
     hosted: { publicHost: HOST, listenHost: '0.0.0.0' },
   });
-  // For the commands run inside the server (pair, backup): in memory only, gone at the next start.
+  // For the commands run inside the server (pair, backup): they come through the local socket, as the server itself.
   fs.mkdirSync(RUN, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(SECRET_FILE, `${instance.port}\n${appSecret}`, { mode: 0o600 });
+  const ctl = controlPath();
+  if (process.platform !== 'win32') fs.rmSync(ctl, { force: true }); // left by a server that was killed
+  const control = http.createServer((req, res) => {
+    req.headers['x-openlab-app'] = appSecret;
+    req.headers.host = `127.0.0.1:${instance.port}`;
+    delete req.headers.origin;
+    instance.server.emit('request', req, res);
+  });
+  await new Promise((resolve, reject) => control.once('error', reject).listen(ctl, resolve));
+  if (process.platform !== 'win32') fs.chmodSync(ctl, 0o600);
   if (unlocked.account && instance.account.isEnabled()) log('les données importées ont déjà un compte : c’est lui qui sert, pas celui du formulaire');
   else if (unlocked.account) {
     await instance.account.setup(unlocked.account);
@@ -183,7 +201,7 @@ async function start() {
   }
   log(`démarré${HOST ? ` pour https://${HOST}` : ''}. Pour relier un navigateur ou un téléphone : node server/host.mjs pair`);
   const stop = async () => {
-    fs.rmSync(SECRET_FILE, { force: true });
+    control.close();
     await instance.close();
     process.exit(0);
   };
@@ -191,18 +209,35 @@ async function start() {
   process.on('SIGTERM', stop);
 }
 
-/** A command run inside the server, with the secret of the running process. */
-async function ask(method, p, body) {
-  if (!fs.existsSync(SECRET_FILE)) throw new Error('OpenLab ne tourne pas, ou attend sa phrase secrète.');
-  const [port, secret] = fs.readFileSync(SECRET_FILE, 'utf-8').split('\n');
-  const res = await fetch(`http://127.0.0.1:${port}${p}`, {
-    method,
-    headers: { 'X-OpenLab-App': secret, 'Content-Type': 'application/json' },
-    body: body && JSON.stringify(body),
+/** A command run inside the server: through its local socket, which only the server's user can open. */
+function ask(method, p, body) {
+  const data = body === undefined ? null : JSON.stringify(body);
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        socketPath: controlPath(),
+        path: p,
+        method,
+        headers: { 'Content-Type': 'application/json', ...(data ? { 'Content-Length': Buffer.byteLength(data) } : {}) },
+      },
+      (res) => {
+        let raw = '';
+        res.on('data', (d) => (raw += d));
+        res.on('end', () => {
+          let out = {};
+          try {
+            out = JSON.parse(raw);
+          } catch {
+            // not JSON
+          }
+          if (res.statusCode >= 400) reject(new Error(out.error || `HTTP ${res.statusCode}`));
+          else resolve(out);
+        });
+      }
+    );
+    req.on('error', (err) => reject(['ENOENT', 'ECONNREFUSED'].includes(err.code) ? new Error('OpenLab ne tourne pas, ou attend sa phrase secrète.') : err));
+    req.end(data);
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-  return data;
 }
 
 const [command, arg] = process.argv.slice(2);
