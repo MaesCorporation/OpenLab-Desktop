@@ -3,7 +3,7 @@ export const fr = {
   'sidebar.new': 'Nouvelle conversation',
   'sidebar.search': 'Rechercher',
   'sidebar.projects': 'Projets',
-  'sidebar.artifacts': 'Artéfacts',
+  'sidebar.artifacts': 'Bibliothèque',
   'sidebar.activity': 'Activité',
   'sidebar.agents': 'Agents',
   'sidebar.newAgent': 'Nouvel agent',

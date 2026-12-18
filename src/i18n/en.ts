@@ -4,7 +4,7 @@ export const en: Partial<Record<keyof typeof fr, string>> = {
   'sidebar.new': 'New chat',
   'sidebar.search': 'Search',
   'sidebar.projects': 'Projects',
-  'sidebar.artifacts': 'Artifacts',
+  'sidebar.artifacts': 'Library',
   'sidebar.activity': 'Activity',
   'sidebar.agents': 'Agents',
   'sidebar.newAgent': 'New agent',

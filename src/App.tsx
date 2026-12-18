@@ -852,7 +852,7 @@ export function App() {
     toView('activity', tx('Activité', 'Activity'), <Inbox className="w-4 h-4" />, keys.activity),
     toView('projects', tx('Projets', 'Projects'), <FolderKanban className="w-4 h-4" />),
     toView('tasks', tx('Tâches', 'Tasks'), <Clock className="w-4 h-4" />),
-    toView('artifacts', tx('Artéfacts', 'Artifacts'), <Layers className="w-4 h-4" />),
+    toView('artifacts', tx('Bibliothèque', 'Library'), <Layers className="w-4 h-4" />),
     toView('goals', tx('Mémoire', 'Memory'), <Brain className="w-4 h-4" />, keys.memory),
     toView('plugins', 'Plug-ins', <Plug className="w-4 h-4" />),
     toView('chat', tx('Conversation en cours', 'Current chat'), <MessageSquare className="w-4 h-4" />),
@@ -1124,6 +1124,8 @@ export function App() {
             <ArtifactsView
               artifacts={artifacts}
               conversations={conversations}
+              agents={agents}
+              projects={projects}
               onOpenConversation={(id) => openConversation(id)}
               onOpenArtifact={(art) => {
                 setActiveArtifact(art);
