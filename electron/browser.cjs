@@ -508,20 +508,31 @@ async function click({ tab, ref } = {}) {
   const before = t.view.webContents.getURL();
   const { id, objectId } = await nodeOf(t, ref);
   await cdp(t, 'Runtime.callFunctionOn', { objectId, functionDeclaration: 'function () { this.scrollIntoView({ block: "center", inline: "center" }); }' });
+  // A link is followed by the element itself: the same everywhere, even when the page is drawn off screen.
+  const { result: isLink } = await cdp(t, 'Runtime.callFunctionOn', {
+    objectId,
+    returnByValue: true,
+    functionDeclaration: 'function () { return Boolean(this.closest && this.closest("a[href]")); }',
+  });
   let done = false;
-  try {
-    const { model } = await cdp(t, 'DOM.getBoxModel', { backendNodeId: id });
-    const q = model.content;
-    const x = (q[0] + q[2] + q[4] + q[6]) / 4;
-    const y = (q[1] + q[3] + q[5] + q[7]) / 4;
-    if (model.width > 0 && model.height > 0) {
-      for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased'])
-        await cdp(t, 'Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
-      done = true;
-    }
-  } catch {
-    // no box: an element out of the layout
+  if (isLink.value) {
+    await cdp(t, 'Runtime.callFunctionOn', { objectId, functionDeclaration: 'function () { (this.closest("a[href]") || this).click(); }' });
+    done = true;
   }
+  if (!done)
+    try {
+      const { model } = await cdp(t, 'DOM.getBoxModel', { backendNodeId: id });
+      const q = model.content;
+      const x = (q[0] + q[2] + q[4] + q[6]) / 4;
+      const y = (q[1] + q[3] + q[5] + q[7]) / 4;
+      if (model.width > 0 && model.height > 0) {
+        for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased'])
+          await cdp(t, 'Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+        done = true;
+      }
+    } catch {
+      // no box: an element out of the layout
+    }
   if (!done) await cdp(t, 'Runtime.callFunctionOn', { objectId, functionDeclaration: 'function () { this.click(); }' });
   const moved = await settle(t, before, { grace: 1500 });
   return { tab: t.id, moved, url: t.view.webContents.getURL() };

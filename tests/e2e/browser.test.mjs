@@ -72,7 +72,7 @@ describe.skipIf(!binary)('OpenLab’s browser', () => {
     expect(opened).toContain('https://example.com/');
     expect(opened).toMatch(/\[e\d+\] lien « [^»]+ »/);
     expect(opened).toContain('Example Domain');
-    expect(clicked).toContain('La page a changé.');
+    expect(clicked, clicked).toContain('La page a changé.');
     expect(picture).toContain('Capture jointe');
     expect(JSON.stringify(model.seen.at(-1).messages)).toContain('data:image/jpeg;base64,');
     const { entries } = await app.api('/api/browser/log');
