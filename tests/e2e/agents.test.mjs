@@ -262,7 +262,7 @@ describe.skipIf(!binary)('agents', () => {
     await app.mustClick('Canaux', "document.querySelector('[data-testid=agents]')");
     await until(() => app.ev("!!document.querySelector('[data-testid=channels]')"), 'channels');
     const { channels } = await app.api('/api/proactive/channels');
-    expect(channels.map((c) => [c.id, c.enabled, c.configured])).toEqual(['telegram', 'discord', 'slack', 'whatsapp'].map((id) => [id, false, false]));
+    expect(channels.map((c) => [c.id, c.enabled, c.configured])).toEqual(['telegram', 'discord', 'slack', 'whatsapp', 'signal', 'matrix', 'teams', 'googlechat', 'email'].map((id) => [id, false, false]));
     for (const c of channels) {
       await app.mustClick('Configurer', `document.querySelector('[data-testid=channel-${c.id}]')`);
       expect(await app.ev(`document.querySelectorAll('[data-testid=channel-${c.id}] input').length`)).toBeGreaterThan(0);
