@@ -17,6 +17,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { resolveDataDir } = require('./data-dir.cjs');
 const desktop = require('./desktop.cjs');
+const browser = require('./browser.cjs');
 
 /** Product identity: openlab.config.json is the single source of truth. */
 const APP = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'openlab.config.json'), 'utf-8'));
@@ -164,6 +165,20 @@ async function startBackend() {
         desktop.refreshTray();
       }
       if (msg.type === 'notification') showNotification(msg.notification);
+      // The engine asks OpenLab's browser for something: a search, a page. The answer goes back with its number.
+      if (msg.type === 'browser') {
+        const reply = (out) => {
+          try {
+            backend?.postMessage({ type: 'browser-result', id: msg.id, ...out });
+          } catch {
+            // the engine stopped meanwhile
+          }
+        };
+        browser.handle(String(msg.op), msg.args || {}).then(
+          (value) => reply({ ok: true, value }),
+          (err) => reply({ ok: false, error: err.message, code: err.code || 'error' })
+        );
+      }
       // Only a folder: a file would be run by its program.
       if (msg.type === 'open-folder' && fs.existsSync(msg.folder) && fs.statSync(msg.folder).isDirectory()) shell.openPath(msg.folder);
       if (settled) return;
@@ -337,6 +352,9 @@ function createWindow() {
 }
 
 app.on('web-contents-created', (_event, contents) => {
+  // OpenLab's browser has its own profile and its own rules (electron/browser.cjs): it browses the web, and never
+  // reaches the app nor the local network.
+  if (browser.isBrowserContents(contents)) return;
   contents.on('will-navigate', (event, url) => {
     if (!isAppUrl(url)) event.preventDefault();
   });
@@ -379,6 +397,7 @@ if (!gotLock) {
   // Not in a test profile: Electron then points the Start menu shortcut of the user at the copy under test.
   if (process.platform === 'win32' && !isolatedProfile) app.setAppUserModelId(APP.appId);
   app.whenReady().then(async () => {
+    browser.setup({ headless });
     try {
       backendPort = await startBackend();
     } catch (err) {

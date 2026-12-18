@@ -16,15 +16,37 @@ const parentPort = process.parentPort;
 
 if (parentPort) {
   let instance = null;
+  // OpenLab's browser lives in the main process of the app: asked by message, answered by number.
+  const waiting = new Map();
+  let next = 0;
+  const ask = (op, args, ms = 60_000) =>
+    new Promise((resolve, reject) => {
+      const id = ++next;
+      const timer = setTimeout(() => {
+        waiting.delete(id);
+        reject(Object.assign(new Error('Le navigateur d’OpenLab n’a pas répondu à temps.'), { code: 'timeout' }));
+      }, ms);
+      waiting.set(id, (out) => {
+        clearTimeout(timer);
+        if (out.ok) resolve(out.value);
+        else reject(Object.assign(new Error(out.error), { code: out.code }));
+      });
+      parentPort.postMessage({ type: 'browser', id, op, args });
+    });
+  const browser = { ask };
   parentPort.on('message', async (e) => {
     const msg = e.data || {};
-    if (msg.type === 'init') {
+    if (msg.type === 'browser-result') {
+      waiting.get(msg.id)?.(msg);
+      waiting.delete(msg.id);
+    } else if (msg.type === 'init') {
       try {
         instance = await startServer({
           ...(msg.options || {}),
           onProactiveState: (state) => parentPort.postMessage({ type: 'proactive', state }),
           onNotification: (notification) => parentPort.postMessage({ type: 'notification', notification }),
           onOpenFolder: (folder) => parentPort.postMessage({ type: 'open-folder', folder }),
+          browser,
         });
         parentPort.postMessage({ type: 'ready', port: instance.port });
       } catch (err) {

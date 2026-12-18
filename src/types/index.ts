@@ -461,7 +461,10 @@ export interface Connector {
   updated_at: string;
   /** Web search only: can the models really search now? */
   search?: { ready: boolean; code: string; message: string; engine: string; limited: boolean };
-  engines?: { id: string; label: string; about: string; privacy: string; needsKey: boolean; needsUrl: boolean; limited: boolean }[];
+  engines?: { id: string; label: string; about: string; privacy: string; needsKey: boolean; needsUrl: boolean; needsBrowser?: boolean; limited: boolean }[];
+  /** The engines OpenLab's browser can open, and whether this app has the browser (not on a server). */
+  browserEngines?: { id: string; label: string }[];
+  browserAvailable?: boolean;
 }
 
 /** What the searches of an answer gave. Made by the backend from what the tools returned. */

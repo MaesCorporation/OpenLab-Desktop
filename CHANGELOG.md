@@ -50,6 +50,10 @@ The database is updated at the first start, after a copy (`pre-v23`). An older O
   - Memories wait for your consent, one by one. No model reads them before.
   - A newer export only adds what is new. An import can be taken away in one gesture.
   - A damaged archive is explained, and what can still be read is kept.
+- OpenLab's own browser searches the web, without any key: the Chromium of the app opens the result page of the
+  engine you choose (DuckDuckGo, Bing, Google or Startpage) and reads it, in a profile apart from your personal browser.
+  It is the engine by default, in place of DuckDuckGo's instant answers. A site that asks for a check (“I am not a
+  robot”) stops the search: OpenLab never gets around it, and says so. Tavily, Brave and SearXNG stay as options.
 - Web search that can be trusted:
   - A query already sent in the same answer is not sent again. Two searches in a row without a result, or a refused key,
     end the searches. Each agent has its own limit (5 by default). The model is told why, and always ends with an answer.

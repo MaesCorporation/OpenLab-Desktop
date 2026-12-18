@@ -8,15 +8,45 @@ import { tr } from '../i18n.mjs';
 //   Tavily   POST https://api.tavily.com/search {query, max_results}  header Authorization: Bearer
 //            401 key, 429 too fast, 432 plan limit, 433 pay-as-you-go limit; GET /usage for the credits
 //   DuckDuckGo instant answers: encyclopedic answers only, NOT a full search engine.
+//   OpenLab's browser: the Chromium of the desktop app opens the result page of the engine the user chose,
+//   and reads it (electron/browser.cjs). No key, no search service in between.
+
+/** The engines OpenLab's browser can open. Their pages are read in electron/browser.cjs. */
+export const BROWSER_ENGINES = { duckduckgo: 'DuckDuckGo', bing: 'Bing', google: 'Google', startpage: 'Startpage' };
+export const browserEngineOf = (cfg = {}) => (Object.hasOwn(BROWSER_ENGINES, cfg.browserEngine || '') ? cfg.browserEngine : 'duckduckgo');
 
 export const ENGINES = {
+  browser: {
+    get label() {
+      return tr('Navigateur d’OpenLab (Chromium sur cet ordinateur)', 'OpenLab’s browser (Chromium on this computer)');
+    },
+    needsKey: false,
+    needsUrl: false,
+    needsBrowser: true,
+    leaves: true,
+    get about() {
+      return tr(
+        'Vraie recherche sur le web : le navigateur d’OpenLab ouvre la page de résultats du moteur que vous choisissez, et la lit. Profil séparé de votre navigateur personnel. Vous pouvez le regarder faire.',
+        'Real web search: OpenLab’s browser opens the result page of the engine you choose, and reads it. Its profile is apart from your personal browser. You can watch it.'
+      );
+    },
+    get privacy() {
+      return tr(
+        'Chaque requête part de votre ordinateur vers le moteur choisi, comme si vous cherchiez vous-même.',
+        'Each query goes from your computer to the chosen engine, as if you searched yourself.'
+      );
+    },
+  },
   tavily: {
     label: 'Tavily',
     needsKey: true,
     needsUrl: false,
     leaves: true,
     get about() {
-      return tr('Vraie recherche sur le web, faite pour les agents. 1 000 recherches gratuites par mois, sans carte bancaire.', 'Real web search, made for agents. 1,000 free searches a month, without a bank card.');
+      return tr(
+        'Vraie recherche sur le web, faite pour les agents. 1 000 recherches gratuites par mois, sans carte bancaire.',
+        'Real web search, made for agents. 1,000 free searches a month, without a bank card.'
+      );
     },
     get privacy() {
       return tr('Chaque requête part chez Tavily.', 'Each query is sent to Tavily.');
@@ -30,10 +60,16 @@ export const ENGINES = {
     needsUrl: true,
     leaves: true,
     get about() {
-      return tr('Vraie recherche sur le web avec un moteur libre que vous hébergez. Le format « json » doit être activé (search.formats dans settings.yml).', 'Real web search with a free engine you host yourself. The “json” format must be enabled (search.formats in settings.yml).');
+      return tr(
+        'Vraie recherche sur le web avec un moteur libre que vous hébergez. Le format « json » doit être activé (search.formats dans settings.yml).',
+        'Real web search with a free engine you host yourself. The “json” format must be enabled (search.formats in settings.yml).'
+      );
     },
     get privacy() {
-      return tr('OpenLab ne parle qu’à votre instance. C’est elle qui interroge ensuite les moteurs que vous y avez choisis.', 'OpenLab only talks to your instance. The instance then asks the engines you chose in it.');
+      return tr(
+        'OpenLab ne parle qu’à votre instance. C’est elle qui interroge ensuite les moteurs que vous y avez choisis.',
+        'OpenLab only talks to your instance. The instance then asks the engines you chose in it.'
+      );
     },
   },
   brave: {
@@ -57,7 +93,10 @@ export const ENGINES = {
     leaves: true,
     limited: true,
     get about() {
-      return tr('Définitions encyclopédiques seulement. Ce n’est pas une recherche sur le web : une question sur un produit, un prix ou l’actualité ne donne en général rien.', 'Encyclopedic definitions only. This is not a web search: a question about a product, a price or the news usually gives nothing.');
+      return tr(
+        'Définitions encyclopédiques seulement. Ce n’est pas une recherche sur le web : une question sur un produit, un prix ou l’actualité ne donne en général rien.',
+        'Encyclopedic definitions only. This is not a web search: a question about a product, a price or the news usually gives nothing.'
+      );
     },
     get privacy() {
       return tr('Chaque requête part chez DuckDuckGo.', 'Each query is sent to DuckDuckGo.');
@@ -66,7 +105,13 @@ export const ENGINES = {
 };
 
 /** Short name, for a sentence. */
-export const engineName = (id) => ({ tavily: 'Tavily', brave: 'Brave', searxng: 'SearXNG', duckduckgo: 'DuckDuckGo' })[id] || id;
+export const engineName = (id) =>
+  String(id).startsWith('browser')
+    ? tr(
+        `navigateur d’OpenLab (${BROWSER_ENGINES[String(id).split(':')[1]] || 'DuckDuckGo'})`,
+        `OpenLab’s browser (${BROWSER_ENGINES[String(id).split(':')[1]] || 'DuckDuckGo'})`
+      )
+    : { tavily: 'Tavily', brave: 'Brave', searxng: 'SearXNG', duckduckgo: 'DuckDuckGo' }[id] || id;
 
 /**
  * A search that could not be done, and why.
@@ -80,7 +125,7 @@ export class SearchError extends Error {
   }
 }
 /** Trying again in the same run changes nothing. */
-export const PERMANENT = new Set(['config', 'invalid_key', 'quota', 'refused', 'blocked', 'budget']);
+export const PERMANENT = new Set(['config', 'invalid_key', 'quota', 'refused', 'blocked', 'budget', 'page_check', 'no_browser']);
 
 const clip = (s, n = 500) =>
   String(s || '')
@@ -129,7 +174,8 @@ function httpError(engine, status) {
   if (status === 401) return new SearchError('invalid_key', `${at} ${tr('(clé invalide)', '(invalid key)')}`);
   if (status === 403) return new SearchError('refused', `${at} ${tr('(accès refusé)', '(access refused)')}`);
   if (status === 402 || status === 432 || status === 433) return new SearchError('quota', `${at} ${tr('(quota atteint)', '(quota reached)')}`);
-  if (status === 422 && engine === 'brave') return new SearchError('invalid_key', `${at} ${tr('(clé invalide ou requête refusée)', '(invalid key or refused query)')}`);
+  if (status === 422 && engine === 'brave')
+    return new SearchError('invalid_key', `${at} ${tr('(clé invalide ou requête refusée)', '(invalid key or refused query)')}`);
   if (status === 429) return new SearchError('rate_limited', `${at} ${tr('(trop de requêtes, ou quota atteint)', '(too many requests, or quota reached)')}`);
   if (status >= 500) return new SearchError('server', `${at} ${tr('(panne du moteur)', '(engine failure)')}`);
   return new SearchError('refused', at);
@@ -146,7 +192,8 @@ async function send(engine, call) {
       res = await call();
     } catch (err) {
       if (err instanceof SearchError) throw err;
-      if (isTimeout(err)) throw new SearchError('timeout', tr(`${engineName(engine)} n’a pas répondu à temps.`, `${engineName(engine)} did not answer in time.`));
+      if (isTimeout(err))
+        throw new SearchError('timeout', tr(`${engineName(engine)} n’a pas répondu à temps.`, `${engineName(engine)} did not answer in time.`));
       if (err?.code === 'EPRIVATE') throw new SearchError('blocked', err.message);
       if (attempt > 1) throw new SearchError('network', tr(`${engineName(engine)} est injoignable.`, `${engineName(engine)} cannot be reached.`));
       await pause(250);
@@ -169,19 +216,66 @@ async function readJson(engine, res) {
 }
 
 /**
- * @param {{engine:string, searxngUrl?:string, apiKey?:string}} cfg
- * @param {{fetchImpl?:typeof fetch, maxResults?:number, signal?:AbortSignal, onlyPrivate?:boolean}} [opts]
+ * @param {{engine:string, searxngUrl?:string, apiKey?:string, browserEngine?:string}} cfg
+ * @param {{fetchImpl?:typeof fetch, browser?:{ask:Function}|null, maxResults?:number, signal?:AbortSignal, onlyPrivate?:boolean}} [opts]
  *   `onlyPrivate`: local-only mode, the instance must really be on this computer or its network
  * @returns {Promise<{engine:string, results:{title:string,url:string,snippet:string}[], note?:string, quota?:{limit:number, used:number}}>}
  * @throws {SearchError}
  */
-export async function webSearch(query, cfg, { fetchImpl = null, maxResults = 6, signal, onlyPrivate = false } = {}) {
-  const q = String(query || '').trim().slice(0, 400);
+export async function webSearch(query, cfg, { fetchImpl = null, browser = null, maxResults = 6, signal, onlyPrivate = false } = {}) {
+  const q = String(query || '')
+    .trim()
+    .slice(0, 400);
   if (!q) throw new SearchError('config', tr('Requête vide.', 'Empty query.'));
-  const engine = cfg.engine || 'duckduckgo';
+  const engine = cfg.engine || 'browser';
+
+  if (engine === 'browser') {
+    if (!browser)
+      throw new SearchError(
+        'no_browser',
+        tr(
+          'Le navigateur d’OpenLab n’existe que dans l’application de bureau. Sur un serveur, choisissez un autre moteur dans le connecteur Recherche web.',
+          'OpenLab’s browser only exists in the desktop app. On a server, choose another engine in the Web search connector.'
+        )
+      );
+    const which = browserEngineOf(cfg);
+    const name = BROWSER_ENGINES[which];
+    let out;
+    try {
+      out = await browser.ask('search', { engine: which, query: q, maxResults }, 45_000);
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      const code = ['timeout', 'config'].includes(err.code) ? err.code : 'network';
+      throw new SearchError(code, `${tr('Navigateur d’OpenLab', 'OpenLab’s browser')}, ${name} : ${err.message}`);
+    }
+    if (out?.blocked === 'check')
+      throw new SearchError(
+        'page_check',
+        tr(
+          `${name} demande une vérification (du type « je ne suis pas un robot »). OpenLab ne la contourne pas : la recherche s’arrête. L’utilisateur peut ouvrir le navigateur d’OpenLab pour la faire lui-même, ou choisir un autre moteur.`,
+          `${name} asks for a check (like “I am not a robot”). OpenLab does not get around it: the search stops. The user can open OpenLab’s browser to do it themselves, or choose another engine.`
+        )
+      );
+    if (out?.blocked === 'consent')
+      throw new SearchError(
+        'page_check',
+        tr(
+          `${name} demande d’abord d’accepter ou de refuser ses conditions. C’est à l’utilisateur de le faire, dans le navigateur d’OpenLab.`,
+          `${name} first asks to accept or refuse its terms. The user has to do it, in OpenLab’s browser.`
+        )
+      );
+    return {
+      engine: `browser:${which}`,
+      results: (out?.results || [])
+        .filter((r) => /^https?:\/\//i.test(String(r?.url)))
+        .slice(0, maxResults)
+        .map((r) => ({ title: clip(r.title, 200), url: String(r.url), snippet: clip(r.snippet) })),
+    };
+  }
   const ask = fetchImpl || fetch;
   const limit = () => (signal ? AbortSignal.any([signal, AbortSignal.timeout(12_000)]) : AbortSignal.timeout(12_000));
-  const pack = (list, url, text) => (Array.isArray(list) ? list : []).slice(0, maxResults).map((r) => ({ title: clip(r.title, 200), url: r[url], snippet: clip(r[text]) }));
+  const pack = (list, url, text) =>
+    (Array.isArray(list) ? list : []).slice(0, maxResults).map((r) => ({ title: clip(r.title, 200), url: r[url], snippet: clip(r[text]) }));
 
   if (engine === 'searxng') {
     if (!cfg.searxngUrl) throw new SearchError('config', tr('URL SearXNG non configurée.', 'SearXNG URL not set.'));
@@ -190,9 +284,25 @@ export async function webSearch(query, cfg, { fetchImpl = null, maxResults = 6, 
     const u = new URL(`${base.pathname.replace(/\/$/, '')}/search`, base.origin);
     u.searchParams.set('q', q);
     u.searchParams.set('format', 'json');
-    const res = await send(engine, () => (fetchImpl ? fetchImpl(u, { signal: limit(), redirect: 'manual', headers: { Accept: 'application/json' } }) : askInstance(u, { onlyPrivate })));
-    if (res.status === 403) throw new SearchError('refused', tr('SearXNG refuse le format JSON : activez « json » dans search.formats de settings.yml.', 'SearXNG refuses the JSON format: enable “json” in search.formats in settings.yml.'));
-    if (res.status >= 300 && res.status < 400) throw new SearchError('refused', tr('Cette adresse renvoie vers une autre : indiquez l’adresse finale de votre instance.', 'This address redirects to another one: enter the final address of your instance.'));
+    const res = await send(engine, () =>
+      fetchImpl ? fetchImpl(u, { signal: limit(), redirect: 'manual', headers: { Accept: 'application/json' } }) : askInstance(u, { onlyPrivate })
+    );
+    if (res.status === 403)
+      throw new SearchError(
+        'refused',
+        tr(
+          'SearXNG refuse le format JSON : activez « json » dans search.formats de settings.yml.',
+          'SearXNG refuses the JSON format: enable “json” in search.formats in settings.yml.'
+        )
+      );
+    if (res.status >= 300 && res.status < 400)
+      throw new SearchError(
+        'refused',
+        tr(
+          'Cette adresse renvoie vers une autre : indiquez l’adresse finale de votre instance.',
+          'This address redirects to another one: enter the final address of your instance.'
+        )
+      );
     if (!res.ok) throw httpError(engine, res.status);
     return { engine, results: pack((await readJson(engine, res)).results, 'url', 'content') };
   }
@@ -248,7 +358,10 @@ export async function webSearch(query, cfg, { fetchImpl = null, maxResults = 6, 
 /** Credits used and allowed this month, when the engine says it. null when it does not. */
 export async function searchQuota(cfg, { fetchImpl = null } = {}) {
   if (cfg.engine !== 'tavily' || !cfg.apiKey) return null;
-  const res = await (fetchImpl || fetch)('https://api.tavily.com/usage', { headers: { Authorization: `Bearer ${cfg.apiKey}` }, signal: AbortSignal.timeout(12_000) });
+  const res = await (fetchImpl || fetch)('https://api.tavily.com/usage', {
+    headers: { Authorization: `Bearer ${cfg.apiKey}` },
+    signal: AbortSignal.timeout(12_000),
+  });
   if (!res.ok) return null;
   const { key = {}, account = {} } = await res.json();
   if (Number(key.limit) > 0) return { limit: Number(key.limit), used: Number(key.usage) || 0 };

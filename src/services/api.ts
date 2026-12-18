@@ -387,6 +387,8 @@ export const api = {
   importMCP: (json: any) => request<{ servers: any[] }>('/api/mcp/import', { method: 'POST', body: JSON.stringify(json) }),
 
   updateConnector: (id: string, patch: any) => request<{ connectors: any[] }>(`/api/connectors/${id}`, { method: 'POST', body: JSON.stringify(patch) }),
+  /** Shows OpenLab's browser, to watch it or take over. false: no window (a server, or a test). */
+  showBrowser: () => request<{ shown: boolean }>('/api/browser/show', { method: 'POST' }),
   testConnector: (id: string) => request<{ ok: boolean; message: string; results?: number; latencyMs?: number; connectors: any[] }>(`/api/connectors/${id}/test`, { method: 'POST' }),
 
   saveSkill: (skill: any) => request<{ skills: any[] }>('/api/skills', { method: 'POST', body: JSON.stringify(skill) }),

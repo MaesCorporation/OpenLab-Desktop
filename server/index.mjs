@@ -103,6 +103,7 @@ const APP_ONLY_ROUTES = [
   /^\/api\/import$/,
   /^\/api\/settings\/(remote|toolPermissions|codeWorkspace|backups|modelPrices|pricing|budget|privacy|capabilities|proactivity)$/,
   /^\/api\/backups/,
+  /^\/api\/browser\//,
   /^\/api\/auth\/(setup|skip-setup|disable|reset-forgotten|change-password|recovery-code|settings)$/,
 ];
 
@@ -328,6 +329,8 @@ export async function startServer({
   onNotification = null,
   /** Opens a folder in the file manager (Electron). */
   onOpenFolder = null,
+  /** OpenLab's browser, in the desktop app: `ask(op, args)`. null on a server, or without Electron. */
+  browser = null,
   /**
    * On a server (server/host.mjs): `{ publicHost, listenHost }`. Reached through a proxy with HTTPS, every
    * client is a paired device that logs in; scripts and the terminal are off.
@@ -483,6 +486,7 @@ export async function startServer({
   const searchLog = new SearchLog({ db, secrets: () => secretValues(), onChange: () => broadcast({ type: 'searches_updated' }) });
   const connectors = new ConnectorRegistry(db, {
     fetchImpl: searchFetch,
+    browser,
     searchLog,
     onChange: connectorsChanged,
     onQuota: ({ engine, used, limit }) => {
@@ -1582,6 +1586,10 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           connectors.updateConnector(pathname.split('/')[3], body);
           connectorsChanged();
           return sendJson(res, 200, { connectors: connectors.listConnectors() });
+        }
+        // OpenLab's browser, shown on this computer: to watch it, or to take over.
+        if (pathname === '/api/browser/show' && req.method === 'POST') {
+          return sendJson(res, 200, { shown: browser ? Boolean(await browser.ask('show', {})) : false });
         }
         if (pathname.match(/^\/api\/connectors\/[^/]+\/test$/) && req.method === 'POST') {
           const result = await connectors.testConnector(pathname.split('/')[3]);
