@@ -268,6 +268,7 @@ if (main)
       console.log('Données copiées. Les clés de l’ordinateur ne passent pas : elles étaient protégées par son système, ressaisissez-les ici.');
     } else throw new Error(`Commande inconnue : ${command}`);
   } catch (err) {
-    console.error(`[OpenLab serveur] ${err.message}`);
+    // One line: the message may carry a word typed on the command line.
+    console.error(`[OpenLab serveur] ${String(err.message).replace(/[\r\n]+/g, ' ')}`);
     process.exit(1);
   }
