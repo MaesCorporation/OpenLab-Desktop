@@ -4,6 +4,7 @@ import { Download, FileArchive, FolderOpen, Loader2, Plus, RefreshCw, Sparkles, 
 import type { Agent, Skill, SkillChoice, SkillFile, SkillPreviewData, SkillSource } from '../../types';
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
+import { SkillCatalog } from '../CatalogList';
 import { Check } from '../agents/AgentFields';
 import { Sure } from '../dialog';
 import { btn, EmptyState, field, panel } from '../ui';
@@ -68,6 +69,7 @@ export const SkillsTab: React.FC<Props> = ({ skills, agents, onUpdate }) => {
 
   return (
     <div className="space-y-5" data-testid="skills">
+      <SkillCatalog onPick={(ref) => read({ input: ref })} busy={Boolean(busy)} />
       <div className="flex flex-wrap gap-2">
         <button onClick={() => (setAdding(!adding), setDraft(null))} aria-expanded={adding} data-testid="skill-add" className={btn.primary}>
           <Download className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Installer un skill', 'Install a skill')}

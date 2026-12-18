@@ -1,6 +1,8 @@
 import { tx } from '../i18n';
 import type {
   Agent,
+  CatalogMcp,
+  CatalogSkill,
   AgentDecision,
   AgentDetail,
   AgentHealth,
@@ -403,6 +405,8 @@ export const api = {
   searchProjectKnowledge: (projectId: string, q: string) =>
     request<{ results: Array<{ filename: string; score: number; content: string }> }>(`/api/projects/${projectId}/search?q=${encodeURIComponent(q)}`),
 
+  catalogSkills: (q: string) => request<{ items: CatalogSkill[] }>(`/api/catalog/skills?q=${encodeURIComponent(q)}`),
+  catalogMcp: (q: string) => request<{ items: CatalogMcp[] }>(`/api/catalog/mcp?q=${encodeURIComponent(q)}`),
   saveMCP: (srv: any) => request<{ servers: any[] }>('/api/mcp', { method: 'POST', body: JSON.stringify(srv) }),
   deleteMCP: (id: string) => request<{ servers: any[] }>(`/api/mcp/${id}`, { method: 'DELETE' }),
   startMCP: (id: string) => request<{ servers: any[] }>(`/api/mcp/${id}/start`, { method: 'POST' }),

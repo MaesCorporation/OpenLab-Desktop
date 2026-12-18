@@ -10,6 +10,7 @@ import { api } from '../services/api';
 import { ConnectorConfig } from './ConnectorConfig';
 import { CodePluginsPanel } from './CodePluginsPanel';
 import { SkillsTab } from './skills/SkillsTab';
+import { McpCatalog } from './CatalogList';
 
 import { tx } from '../i18n';
 import { Sure } from './dialog';
@@ -68,7 +69,10 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
         {/* MCP SERVERS TAB */}
         {subTab === 'mcp' && (
           <div className="space-y-4">
-            <div className="flex items-center gap-2">
+            <McpCatalog onAdded={onUpdateMCP} />
+            <details data-testid="mcp-advanced">
+              <summary className="min-h-6 text-xs font-medium text-[var(--text-secondary)] cursor-pointer">{tx('Options avancées : ajouter à la main, importer mcp_config.json', 'Advanced options: add by hand, import mcp_config.json')}</summary>
+            <div className="flex items-center gap-2 mt-2">
               <button
                 onClick={() => setNewMCP({ name: '', transport: 'stdio', command: 'npx', args: [], enabled: true, auto_start: true })}
                 className={btn.primary}
@@ -82,6 +86,7 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
                 <Upload className="w-3.5 h-3.5" /> {tx('Importer mcp_config.json', 'Import mcp_config.json')}
               </button>
             </div>
+            </details>
 
             {showImportJson && (
               <div className={`${panel} p-4 space-y-3`}>

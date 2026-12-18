@@ -1092,3 +1092,28 @@ export interface AppSettings {
     requireDiffApproval: boolean;
   };
 }
+
+/** A skill of the ClawHub catalogue. `ref` is what the skill preview reads. */
+export interface CatalogSkill {
+  ref: string;
+  name: string;
+  summary: string;
+  owner: string;
+  official: boolean;
+  downloads: number;
+  url: string;
+}
+
+/** An MCP server of the official registry that OpenLab can add without a typed command. */
+export interface CatalogMcp {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  website: string;
+  kind: 'remote' | 'npm';
+  transport?: 'http' | 'sse';
+  url?: string;
+  package?: string;
+  fields: { name: string; description: string; required: boolean; secret: boolean }[];
+}

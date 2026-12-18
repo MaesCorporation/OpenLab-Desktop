@@ -35,6 +35,7 @@ import { SkillsManager } from './skills/manager.mjs';
 import { LocalRAGStore } from './rag/vectorStore.mjs';
 import { parseNaturalSchedule, previewSchedule, systemTimezone, upcoming } from './scheduler/cron.mjs';
 import { setServerLang, tr } from './i18n.mjs';
+import { searchMcp, searchSkills } from './catalog.mjs';
 import { instructionsForLang } from './builtin-labels.mjs';
 import { extractDocumentText } from './rag/extract.mjs';
 import { Originals } from './storage/originals.mjs';
@@ -1659,6 +1660,15 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         }
 
         // MCP
+        // Catalogues: reading public directories. Installing still goes through the skill preview or the MCP settings.
+        if (pathname === '/api/catalog/skills' && req.method === 'GET') {
+          if (hosted) throw httpError(403, tr('Le catalogue est désactivé sur un serveur.', 'The catalogue is turned off on a server.'));
+          return sendJson(res, 200, { items: await searchSkills(searchFetch || fetch, urlObj.searchParams.get('q') || '') });
+        }
+        if (pathname === '/api/catalog/mcp' && req.method === 'GET') {
+          if (hosted) throw httpError(403, tr('Le catalogue est désactivé sur un serveur.', 'The catalogue is turned off on a server.'));
+          return sendJson(res, 200, { items: await searchMcp(searchFetch || fetch, urlObj.searchParams.get('q') || '') });
+        }
         if (pathname === '/api/mcp' && req.method === 'POST') {
           const body = await readJsonBody(req);
           requireFields(body, {
