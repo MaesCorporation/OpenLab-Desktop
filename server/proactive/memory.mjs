@@ -373,9 +373,23 @@ export class MemoryStore {
     const written = (i) => ({ ...item(i), recorded: recorded(i) });
     if (name === 'memory_search') return this.search(args.query, 10, { cloud, agentId, projectId, shared }).map(({ id, kind, content, updated_at }) => ({ id, kind, content, updated_at }));
     if (name === 'memory_propose') {
-      const m = this.remember({ content: args.content, kind: args.kind, supersedes_id: args.supersedes_id, confidence: 0.7, source_type: 'conversation', source_id: conversationId, ...(args.supersedes_id ? {} : { agent_id: agentId }) }, { proposed: true });
+      // OpenNova keeps a goal, a preference or a deadline at once, and says so; the user sees, corrects or erases
+      // it in Memory. Anything that looks sensitive (health, codes, card or bank numbers) stays a proposal.
+      const nova = agentId && this.sql.prepare("SELECT template FROM agents WHERE id = ?").get(agentId)?.template === 'main';
+      const sensitive = /santé|maladie|médic|traitement|diagnost|mot de passe|password|code pin|\bpin\b|iban|carte bancaire|numéro de carte|\b\d{4}[ -]?\d{4}[ -]?\d{4}|sécurité sociale|religion|orientation sexuelle|politique/i.test(String(args.content || ''));
+      const direct = Boolean(nova && !sensitive);
+      const m = this.remember({ content: args.content, kind: args.kind, supersedes_id: args.supersedes_id, confidence: 0.7, source_type: 'conversation', source_id: conversationId, ...(args.supersedes_id ? {} : { agent_id: agentId }) }, { proposed: !direct });
       if (m.status === 'proposed') this.onProposed(m);
-      return { id: m.id, status: m.status, note: m.status === 'proposed' ? tr('L’utilisateur décidera dans Mémoire.', 'The user will decide in Memory.') : '' };
+      return {
+        id: m.id,
+        status: m.status,
+        note:
+          m.status === 'proposed'
+            ? tr('L’utilisateur décidera dans Mémoire.', 'The user will decide in Memory.')
+            : direct
+              ? tr('Retenu. Dis-le à l’utilisateur en une phrase : il peut le voir, le corriger ou l’effacer dans Mémoire.', 'Kept. Tell the user in one sentence: they can see, correct or erase it in Memory.')
+              : '',
+      };
     }
     if (name === 'note_add') return this.workspace.note(args.text, agentName);
     const mine = (x) => (x.agent_id || '') === agentId;

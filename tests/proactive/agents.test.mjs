@@ -131,6 +131,26 @@ describe('two agents', () => {
     expect(srv.proactive.memory.context({ query: 'mardi client', cloud: false }).text).toBe('');
   });
 
+  it('OpenNova keeps a goal at once and says so; something sensitive stays a proposal', async () => {
+    const said = ['Mon objectif : courir un semi-marathon en juin.', 'Mon code de carte bancaire est 1234.'];
+    let i = 0;
+    const { make, say, detail, api } = await start((r, n) => (n % 2 === 1 ? toolCall('memory_propose', { content: said[i++], kind: 'goal' }) : 'Noté.'));
+    const nova = await make({ name: 'OpenNova', template: 'main' });
+    await say(nova, 'Je veux courir un semi-marathon en juin.');
+    const kept = (await detail(nova.id)).memories;
+    expect(kept.map((m) => m.content)).toEqual(['Mon objectif : courir un semi-marathon en juin.']);
+    await say(nova, 'Retiens mon code.');
+    expect((await detail(nova.id)).proposed.map((m) => m.content)).toEqual(['Mon code de carte bancaire est 1234.']);
+    // Erased by the user, it is gone.
+    await api('DELETE', `/api/proactive/memory/memories/${kept[0].id}`);
+    expect((await detail(nova.id)).memories).toEqual([]);
+    // Another agent still asks first.
+    const other = await make({ name: 'Autre' });
+    i = 0;
+    await say(other, 'retiens');
+    expect((await detail(other.id)).memories).toEqual([]);
+  });
+
   it('one is paused, the other goes on', async () => {
     const { srv, api, make, idle, say } = await start();
     const one = await make({ name: 'Un', task: { prompt: 'a', cron_expr: '0 9 * * *' } });

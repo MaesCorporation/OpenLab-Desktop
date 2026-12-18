@@ -163,14 +163,47 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
                 <input value={editing.name || ''} onChange={(e) => setEditing({ ...editing, name: e.target.value })} className={field} />
               </label>
               <label className="space-y-1 text-xs text-[var(--text-secondary)]">
-                {tx('Quand ? (phrase ou cron)', 'When? (sentence or cron)')}
+                {tx('Quand ?', 'When?')}
                 <input
                   value={editing.schedule || ''}
                   onChange={(e) => setEditing({ ...editing, schedule: e.target.value })}
-                  placeholder={tx('chaque lundi à 8h30 · toutes les 15 minutes · 0 9 * * 1-5', 'every monday at 8:30 · every 15 minutes · 0 9 * * 1-5')}
+                  placeholder={tx('tous les jours à 10h', 'every day at 10am')}
                   className={field}
                 />
               </label>
+              {!embedded && agents.length > 0 && (
+                <label className="space-y-1 text-xs text-[var(--text-secondary)]">
+                  Agent
+                  <select value={editing.agent_id || ''} onChange={(e) => setEditing({ ...editing, agent_id: e.target.value })} className={field}>
+                    <option value="">{tx('Aucun', 'None')}</option>
+                    {agents.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+            <div className="text-xs" aria-live="polite">
+              {preview?.ok ? (
+                <div className="text-[var(--text-secondary)]">
+                  <span className="text-[var(--text-primary)]">{preview.label || tx('Compris.', 'Understood.')}</span>
+                  <div className="text-[var(--text-muted)] mt-1">
+                    {tx('Prochaines exécutions :', 'Next runs:')} {preview.nextRuns?.map((r) => fmtDate(r)).join(' · ')}
+                  </div>
+                </div>
+              ) : preview ? (
+                <span className="text-[var(--warning)]">{preview.error || tx('Planification non comprise.', 'Schedule not understood.')}</span>
+              ) : null}
+            </div>
+            <label className="space-y-1 text-xs text-[var(--text-muted)] block">
+              {tx('Consigne envoyée au modèle', 'Instruction sent to the model')}
+              <textarea value={editing.prompt || ''} onChange={(e) => setEditing({ ...editing, prompt: e.target.value })} rows={4} className={field} />
+            </label>
+            <details data-testid="task-advanced">
+              <summary className="min-h-6 text-xs font-medium text-[var(--text-secondary)] cursor-pointer">{tx('Options avancées', 'Advanced options')}</summary>
+              <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="space-y-1 text-xs text-[var(--text-secondary)]">
                 {tx('Fuseau horaire', 'Time zone')}
                 <select value={editing.timezone || systemTz} onChange={(e) => setEditing({ ...editing, timezone: e.target.value })} className={field}>
@@ -192,19 +225,6 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
                   ))}
                 </select>
               </label>
-              {!embedded && agents.length > 0 && (
-                <label className="space-y-1 text-xs text-[var(--text-secondary)]">
-                  Agent
-                  <select value={editing.agent_id || ''} onChange={(e) => setEditing({ ...editing, agent_id: e.target.value })} className={field}>
-                    <option value="">{tx('Aucun', 'None')}</option>
-                    {agents.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
               <label className="space-y-1 text-xs text-[var(--text-secondary)]">
                 {tx('Projet (instructions et documents)', 'Project (instructions and documents)')}
                 <select value={editing.project_id || ''} onChange={(e) => setEditing({ ...editing, project_id: e.target.value || null })} className={field}>
@@ -278,24 +298,8 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
                 />
                 {tx('Rattraper une exécution manquée au démarrage', 'Catch up on a missed run at startup')}
               </label>
-            </div>
-            <div className="text-xs" aria-live="polite">
-              {preview?.ok ? (
-                <div className="text-[var(--text-secondary)]">
-                  <span className="font-mono-code text-[var(--text-primary)]">{preview.cron}</span>
-                  {preview.label && ` — ${preview.label}`}
-                  <div className="text-[var(--text-muted)] mt-1">
-                    {tx('Prochaines exécutions :', 'Next runs:')} {preview.nextRuns?.map((r) => fmtDate(r)).join(' · ')}
-                  </div>
-                </div>
-              ) : preview ? (
-                <span className="text-[var(--warning)]">{preview.error || tx('Planification non comprise.', 'Schedule not understood.')}</span>
-              ) : null}
-            </div>
-            <label className="space-y-1 text-xs text-[var(--text-muted)] block">
-              {tx('Consigne envoyée au modèle', 'Instruction sent to the model')}
-              <textarea value={editing.prompt || ''} onChange={(e) => setEditing({ ...editing, prompt: e.target.value })} rows={4} className={field} />
-            </label>
+                          </div>
+            </details>
             <p className="text-[11px] text-[var(--text-muted)]">
               {tx(
                 'Une action qui change quelque chose attend votre accord dans Activité, puis la tâche reprend. Les plug-ins et les outils du mode Code ne sont pas disponibles dans une tâche.',
@@ -338,8 +342,8 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
                     </div>
                     <div className="text-xs text-[var(--text-secondary)] mt-0.5">
                       {!embedded && t.agent_id && `${agents.find((a) => a.id === t.agent_id)?.name || ''} · `}
-                      <span className="font-mono-code">{t.cron_expr}</span> · {t.timezone || systemTz}
-                      {t.catch_up ? tx(' · rattrapage', ' · catch-up') : ''} · {tx('prochaine :', 'next:')} {t.enabled ? fmtDate(t.next_run_at) : '—'} · {tx('dernière :', 'last:')}{' '}
+                      {t.catch_up ? tx('rattrapage · ', 'catch-up · ') : ''}
+                      {tx('prochaine :', 'next:')} {t.enabled ? fmtDate(t.next_run_at) : '—'} · {tx('dernière :', 'last:')}{' '}
                       {fmtDate(t.last_run_at)}
                     </div>
                   </div>
