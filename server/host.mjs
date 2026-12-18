@@ -235,7 +235,16 @@ function ask(method, p, body) {
         });
       }
     );
-    req.on('error', (err) => reject(['ENOENT', 'ECONNREFUSED'].includes(err.code) ? new Error('OpenLab ne tourne pas, ou attend sa phrase secrète.') : err));
+    // Our own words, not the raw error of the socket.
+    req.on('error', (err) =>
+      reject(
+        new Error(
+          ['ENOENT', 'ECONNREFUSED'].includes(err.code)
+            ? 'OpenLab ne tourne pas, ou attend sa phrase secrète.'
+            : `Le serveur ne répond pas (${String(err.code).replace(/[^A-Z_]/g, '')}).`
+        )
+      )
+    );
     req.end(data);
   });
 }
