@@ -101,7 +101,7 @@ export function searchPage(url) {
   const h = u.hostname.replace(/^www\./, '');
   const engine =
     /^(google\.[a-z.]+|bing\.com|(html\.)?duckduckgo\.com|startpage\.com|search\.brave\.com|qwant\.com|ecosia\.org|search\.yahoo\.com|yandex\.[a-z]+)$/.test(h);
-  const asks = /search|\/html\/?$/.test(u.pathname) || u.searchParams.has('q') || u.searchParams.has('query');
+  const asks = u.pathname.includes('search') || /\/html\/?$/.test(u.pathname) || u.searchParams.has('q') || u.searchParams.has('query');
   return engine && asks ? h : '';
 }
 
