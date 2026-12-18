@@ -686,6 +686,16 @@ async function screenshot({ tab } = {}) {
   if (!data)
     data =
       (await within(cdp(t, 'Page.captureScreenshot', { format: 'jpeg', quality: 55, captureBeyondViewport: false }), 15_000).catch(() => null))?.data || '';
+  // Drawn off screen (a computer without a display): the next frame the page paints is the picture.
+  if (!data && wc.isOffscreen())
+    data =
+      (await within(
+        new Promise((resolve) => {
+          wc.once('paint', (_e, _dirty, img) => resolve(img && !img.isEmpty() ? img.toJPEG(55).toString('base64') : ''));
+          wc.invalidate();
+        }),
+        8_000
+      )) || '';
   if (!data) throw fail('no_picture', 'Le navigateur n’a pas pu prendre de capture de cette page.');
   return { tab: t.id, url: wc.getURL(), mimeType: 'image/jpeg', data };
 }
