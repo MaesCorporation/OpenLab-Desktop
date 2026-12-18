@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { tr } from '../i18n.mjs';
-import { assess, injectionIn, siteBlocked } from './risk.mjs';
+import { assess, injectionIn, searchPage, siteBlocked } from './risk.mjs';
 
 export const BROWSER_TOOLS = [
   'browser_open',
@@ -313,6 +313,16 @@ export class BrowserTools {
         const url = String(args.url || '').trim();
         if (!/^https?:\/\//i.test(url))
           throw fail('config', tr('Adresse invalide : elle commence par http:// ou https://.', 'Invalid address: it starts with http:// or https://.'));
+        // A search goes through connector_web_search, with the engine the user chose: no silent switch to another.
+        if (searchPage(url))
+          throw fail(
+            'use_search',
+            tr(
+              'Pour chercher, utilise connector_web_search : il passe par le moteur que l’utilisateur a choisi. N’ouvre pas la page d’un autre moteur.',
+              'To search, use connector_web_search: it goes through the engine the user chose. Do not open the page of another engine.'
+            ),
+            { url }
+          );
         const site = forbidden(url);
         if (site)
           throw fail(

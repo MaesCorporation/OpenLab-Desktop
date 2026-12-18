@@ -107,11 +107,11 @@ export const GUARDS = (): Record<Guard, { never: string; rule: string }> => ({
 export const catalog = (): CatalogEntry[] => [
   {
     id: 'assistant',
-    name: tx('Assistant personnel', 'Personal assistant'),
-    avatar: '✦',
+    name: 'OpenNova',
+    avatar: 'opennova',
     what: tx(
-      'Vous aide dans tous les domaines, se souvient de ce qui compte, suit vos objectifs et vous relance en disant pourquoi.',
-      'Helps in every domain, remembers what matters, follows your goals, and reminds you with the reason.'
+      'Votre assistant personnel : il vous aide dans tous les domaines, se souvient de ce qui compte, suit vos objectifs et vous relance en disant pourquoi.',
+      'Your personal assistant: it helps in every domain, remembers what matters, follows your goals, and reminds you with the reason.'
     ),
     asks: tx(
       'Vos objectifs et vos échéances, dits dans la discussion. Une clé de recherche web, si vous voulez des réponses récentes.',

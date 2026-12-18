@@ -155,7 +155,8 @@ export class AgentRegistry {
       name,
       mission,
       personality,
-      avatar: keep('avatar', [...text(p.avatar, 16)].slice(0, 2).join('')) ?? '',
+      // 'opennova': the companion packed with the app. Anything else: one emoji or two letters.
+      avatar: keep('avatar', p.avatar === 'opennova' ? 'opennova' : [...text(p.avatar, 16)].slice(0, 2).join('')) ?? '',
       model: keep('model', text(p.model, 300)) ?? '',
       fallback_model: keep('fallback_model', text(p.fallback_model, 300)) ?? '',
       locality: pick(keep('locality', p.locality), LOCALITY, 'any'),

@@ -89,6 +89,21 @@ export function assess(action, el, args = {}) {
   return out('ask', kind, tr(`Sur ${site} : ${verb}, pour ${LABEL[kind]()}.`, `On ${site}: ${verb}, to ${LABEL[kind]()}.`));
 }
 
+/** A result page of a search engine: searching goes through the engine the user chose, never another one. */
+export function searchPage(url) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return '';
+  }
+  const h = u.hostname.replace(/^www\./, '');
+  const engine =
+    /^(google\.[a-z.]+|bing\.com|(html\.)?duckduckgo\.com|startpage\.com|search\.brave\.com|qwant\.com|ecosia\.org|search\.yahoo\.com|yandex\.[a-z]+)$/.test(h);
+  const asks = /search|\/html\/?$/.test(u.pathname) || u.searchParams.has('q') || u.searchParams.has('query');
+  return engine && asks ? h : '';
+}
+
 /** Is this address on a site the user forbade to all agents? `blocked` holds domains: a subdomain is blocked too. */
 export function siteBlocked(url, blocked = []) {
   const h = hostOf(url);

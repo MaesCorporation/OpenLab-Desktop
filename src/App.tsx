@@ -1,5 +1,5 @@
 import { keepOriginals } from './lib/attachments';
-import { Bot, Brain, Clock, FolderKanban, Inbox, Layers, MessageCircleDashed, MessageSquare, Palette, PanelLeft, Pause, Play, Plug, Plus, Settings, Upload } from 'lucide-react';
+import { Bot, Brain, Clock, FolderKanban, Inbox, Layers, MessageCircleDashed, MessageSquare, PanelLeft, Pause, Play, Plug, Plus, Settings, Upload } from 'lucide-react';
 import { isAutoRead, speak, stopSpeaking } from './lib/speech';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { applyAppearance } from './theme/theme';
@@ -849,7 +849,6 @@ export function App() {
     toView('tasks', tx('Tâches', 'Tasks'), <Clock className="w-4 h-4" />),
     toView('artifacts', tx('Artéfacts', 'Artifacts'), <Layers className="w-4 h-4" />),
     toView('goals', tx('Mémoire', 'Memory'), <Brain className="w-4 h-4" />, keys.memory),
-    toView('design', 'Design', <Palette className="w-4 h-4" />),
     toView('plugins', 'Plug-ins', <Plug className="w-4 h-4" />),
     toView('chat', tx('Conversation en cours', 'Current chat'), <MessageSquare className="w-4 h-4" />),
     ...(togglePause

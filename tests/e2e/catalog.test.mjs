@@ -60,14 +60,14 @@ describe.skipIf(!binary)('assistant and catalogue', () => {
     await press('[data-testid=onboarding-agent]');
     await until(() => app.ev("document.querySelector('textarea')?.value.includes('vendredi')"), 'first message written');
     const [a] = (await app.api('/api/proactive/agents')).agents;
-    expect(a).toMatchObject({ name: 'Assistant personnel', template: 'main', proactivity: { enabled: true, level: 'eager', quiet: { enabled: true } } });
+    expect(a).toMatchObject({ name: 'OpenNova', template: 'main', proactivity: { enabled: true, level: 'eager', quiet: { enabled: true } } });
     expect(a.mission).toContain('tu prépares, je décide');
     const { tasks } = await boot();
     expect(tasks).toMatchObject([{ name: 'Point du matin', agent_id: a.id }]);
     await audit();
     await app.shot2('assistant-premier-message');
     // It is the one that answers on the phone.
-    expect(await one('[data-testid=recents]')).toContain('Assistant personnel');
+    expect(await one('[data-testid=recents]')).toContain('OpenNova');
   });
 
   it('a sheet says everything before an agent is added, and one click adds it', async () => {

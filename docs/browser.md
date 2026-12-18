@@ -114,4 +114,3 @@ Dans **Paramètres › Navigateur** :
 - **Téléchargement par un lien :** un lien de téléchargement demande deux accords, celui du clic puis celui du fichier.
 
 - **Sur un serveur**, il n'y a pas de navigateur. La recherche y passe par Tavily, Brave ou SearXNG.
-- **Une adresse publique qui pointe vers le réseau local** (par le DNS) n'est pas encore refusée. Seuls les noms et adresses locaux le sont.

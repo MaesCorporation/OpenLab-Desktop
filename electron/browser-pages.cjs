@@ -110,4 +110,25 @@ function realUrl(href) {
   return u.href;
 }
 
-module.exports = { ENGINES, readPage, realUrl, isPrivateHost };
+/**
+ * Does this name lead to this computer or the local network once resolved (DNS)? An address of the web that
+ * points inside is refused like a local one. `lookup`: dns.promises.lookup, or a stand-in for the tests.
+ * Answers are kept a minute.
+ */
+const resolved = new Map();
+async function resolvesPrivate(hostname, lookup) {
+  const h = String(hostname || '').toLowerCase();
+  if (!h || /^[\d.]+$/.test(h) || h.includes(':')) return false; // an address, already checked as such
+  const known = resolved.get(h);
+  if (known && known.until > Date.now()) return known.inside;
+  let inside = false;
+  try {
+    inside = (await lookup(h, { all: true })).some((a) => isPrivateHost(a.address));
+  } catch {
+    inside = false; // not resolved: the request fails by itself
+  }
+  resolved.set(h, { inside, until: Date.now() + 60_000 });
+  return inside;
+}
+
+module.exports = { ENGINES, readPage, realUrl, isPrivateHost, resolvesPrivate };

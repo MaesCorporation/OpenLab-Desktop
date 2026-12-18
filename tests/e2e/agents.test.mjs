@@ -67,21 +67,14 @@ describe.skipIf(!binary)('agents', () => {
     expect(await read()).toMatchObject({ chosen: 'blank', name: '', initiative: 'off' });
     expect((await read()).summary).toMatch(/Outils\s+aucun/);
     expect(await pick('project')).toMatchObject({ chosen: 'project', name: 'Agent de projet', initiative: 'discreet' });
-    // From one to the other, nothing of the first one stays.
-    const jobs = await pick('jobs');
-    expect(jobs).toMatchObject({ chosen: 'jobs', name: 'Veille emploi', initiative: 'discreet' });
-    expect(jobs.mission).toContain('offres');
-    expect(jobs.summary).toContain('du lundi au vendredi à 8h30');
-    // The list of tools may still be on its way: it is never said that there is none.
-    expect(jobs.summary).toMatch(/Outils\s+(chercher sur le web|chargement)/);
-    await until(async () => (await read()).summary.includes('chercher sur le web'), 'tools');
-    expect(jobs.summary).not.toMatch(/commandes|Skills/);
-    const dev = await pick('openlab-dev');
-    expect(dev.summary).toContain('MaesCorporation/OpenLab-Desktop');
-    expect(dev.summary).toContain('Auditeur');
-    // Typing the name of another one means that one.
-    await app.fill('[data-testid=agent-name]', 'veille emploi');
-    expect(await read()).toMatchObject({ chosen: 'jobs', name: 'Veille emploi' });
+    // Two starters only, for everyone: OpenNova, then the project agent.
+    expect(await app.ev(`[...${WIZARD}.querySelectorAll('[data-template]')].map((b) => b.dataset.template).join()`)).toBe('blank,main,project');
+    const nova = await pick('main');
+    expect(nova).toMatchObject({ chosen: 'main', name: 'OpenNova', initiative: 'balanced' });
+    expect(nova.summary).toContain('tous les jours à 8h');
+    // Typing the name of another one means that one, and nothing of the first one stays.
+    await app.fill('[data-testid=agent-name]', 'agent de projet');
+    expect(await read()).toMatchObject({ chosen: 'project', name: 'Agent de projet', initiative: 'discreet' });
     await app.shot2('11-creation');
   });
 
@@ -94,7 +87,7 @@ describe.skipIf(!binary)('agents', () => {
     expect(details).not.toContain('USD');
     expect(details).not.toContain('Architecte Full-Stack'); // folded in "Avancé"
     await until(() => app.ev("document.querySelector('[data-testid=agent-tools]').textContent.includes('Lire vos fichiers')"), 'tools that unfold');
-    expect(await app.ev("[...document.querySelectorAll('[data-testid=agent-tools] input')].filter((x) => x.checked).length")).toBe(2);
+    expect(await app.ev("[...document.querySelectorAll('[data-testid=agent-tools] input')].filter((x) => x.checked).length")).toBe(1);
     await app.ev("document.querySelector('[data-testid=add-source]').click(); true");
     expect(await app.ev("[...document.querySelectorAll('[data-testid=agent-sources] select option')].map((o) => o.value)")).toEqual(['rss', 'http', 'file', 'github']);
     await app.fill('[data-testid=agent-budget]', '2,50');

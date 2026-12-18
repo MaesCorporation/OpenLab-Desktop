@@ -222,7 +222,7 @@ async function readJson(engine, res) {
  * @returns {Promise<{engine:string, results:{title:string,url:string,snippet:string}[], note?:string, quota?:{limit:number, used:number}}>}
  * @throws {SearchError}
  */
-export async function webSearch(query, cfg, { fetchImpl = null, browser = null, maxResults = 6, signal, onlyPrivate = false } = {}) {
+export async function webSearch(query, cfg, { fetchImpl = null, browser = null, maxResults = 6, signal, onlyPrivate = false, test = false } = {}) {
   const q = String(query || '')
     .trim()
     .slice(0, 400);
@@ -242,7 +242,7 @@ export async function webSearch(query, cfg, { fetchImpl = null, browser = null, 
     const name = BROWSER_ENGINES[which];
     let out;
     try {
-      out = await browser.ask('search', { engine: which, query: q, maxResults }, 45_000);
+      out = await browser.ask('search', { engine: which, query: q, maxResults, ...(test ? { test: true } : {}) }, 45_000);
     } catch (err) {
       if (signal?.aborted) throw err;
       const code = ['timeout', 'config'].includes(err.code) ? err.code : 'network';

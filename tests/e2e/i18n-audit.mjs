@@ -145,7 +145,7 @@ try {
   await clickText('button', 'Later');
   await audit('home');
 
-  for (const view of ['Agents', 'Activity', 'Projects', 'Artifacts', 'Tasks', 'Memory', 'Design', 'Plugins']) {
+  for (const view of ['Agents', 'Activity', 'Projects', 'Artifacts', 'Tasks', 'Memory', 'Plugins']) {
     await clickText('nav button', view);
     await audit(`view: ${view}`);
   }

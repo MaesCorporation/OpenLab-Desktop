@@ -7,7 +7,7 @@ import { fakeTelegram, TOKEN } from '../proactive/fake-telegram.mjs';
 import { fakeModel, startWithModel, toolCall, until } from '../proactive/helpers.mjs';
 
 const require = createRequire(import.meta.url);
-const { realUrl, isPrivateHost } = require('../../electron/browser-pages.cjs');
+const { realUrl, isPrivateHost, resolvesPrivate } = require('../../electron/browser-pages.cjs');
 
 const open = [];
 afterEach(async () => {
@@ -72,6 +72,23 @@ describe('what the browser reads', () => {
     expect(realUrl('https://www.bing.com/images/search?q=x')).toBe('');
     expect(realUrl('javascript:alert(1)')).toBe('');
     expect(realUrl('file:///C:/secret.txt')).toBe('');
+  });
+
+  it('a name of the web that resolves to this computer or the local network is refused too (DNS)', async () => {
+    const lookup = async (h) =>
+      ({
+        'piege.exemple': [{ address: '192.168.1.10' }],
+        'mixte.exemple': [{ address: '8.8.8.8' }, { address: '127.0.0.1' }],
+        'public.exemple': [{ address: '93.184.215.14' }],
+      })[h] || [];
+    expect(await resolvesPrivate('piege.exemple', lookup)).toBe(true);
+    expect(await resolvesPrivate('mixte.exemple', lookup)).toBe(true);
+    expect(await resolvesPrivate('public.exemple', lookup)).toBe(false);
+    expect(
+      await resolvesPrivate('inconnu.exemple', async () => {
+        throw new Error('ENOTFOUND');
+      })
+    ).toBe(false);
   });
 
   it('the pages of the web never reach this computer nor its network', () => {

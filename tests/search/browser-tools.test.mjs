@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { assess, injectionIn, siteBlocked } from '../../server/browser/risk.mjs';
+import { assess, injectionIn, searchPage, siteBlocked } from '../../server/browser/risk.mjs';
 import { fakeModel, startWithModel, toolCall, toolsOf, until } from '../proactive/helpers.mjs';
 
 const open = [];
@@ -102,6 +102,14 @@ describe('what needs consent, read on the element itself', () => {
     expect(assess('click', { ...at, tag: 'button', label: 'Valider', submit: true, form: { method: 'post' } }).what).toBe(
       'Sur boutique.exemple : cliquer sur « Valider », pour envoyer un formulaire.'
     );
+  });
+
+  it('a result page of a search engine is recognised: searching uses the engine the user chose', () => {
+    expect(searchPage('https://www.google.com/search?q=chips')).toBe('google.com');
+    expect(searchPage('https://html.duckduckgo.com/html/?q=x')).toBe('html.duckduckgo.com');
+    expect(searchPage('https://www.bing.com/search?q=x')).toBe('bing.com');
+    expect(searchPage('https://www.google.com/maps')).toBe('');
+    expect(searchPage('https://www.toureiffel.paris/fr')).toBe('');
   });
 
   it('a forbidden site and its subdomains; text that speaks to an agent', () => {

@@ -5,7 +5,7 @@ import { AUDIT } from './audit.mjs';
 import { binary, Driver, until } from './driver.mjs';
 
 const NAV = "document.querySelector('aside nav')";
-const VIEWS = ['Agents', 'Activité', 'Projets', 'Tâches', 'Artéfacts', 'Mémoire', 'Design', 'Plug-ins'];
+const VIEWS = ['Agents', 'Activité', 'Projets', 'Tâches', 'Artéfacts', 'Mémoire', 'Plug-ins'];
 
 describe.skipIf(!binary)('quality', () => {
   const app = new Driver();
