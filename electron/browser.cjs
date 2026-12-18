@@ -491,10 +491,12 @@ async function describe({ tab, ref } = {}) {
 }
 
 /** After an action: the page may load. Waits for it, a little, then lets it settle. */
-async function settle(t, started) {
+async function settle(t, started, { grace = 250 } = {}) {
   const wc = t.view.webContents;
+  // A click may start loading a page a moment later, on a slow computer: it is waited for, a little.
+  const until = Date.now() + grace;
+  while (Date.now() < until && !wc.isLoading() && wc.getURL() === started) await sleep(80);
   const end = Date.now() + LOAD_MS;
-  await sleep(250);
   while (wc.isLoading() && Date.now() < end) await sleep(150);
   await sleep(ACTION_PAUSE_MS);
   return wc.getURL() !== started;
@@ -521,7 +523,7 @@ async function click({ tab, ref } = {}) {
     // no box: an element out of the layout
   }
   if (!done) await cdp(t, 'Runtime.callFunctionOn', { objectId, functionDeclaration: 'function () { this.click(); }' });
-  const moved = await settle(t, before);
+  const moved = await settle(t, before, { grace: 1500 });
   return { tab: t.id, moved, url: t.view.webContents.getURL() };
 }
 
@@ -553,7 +555,7 @@ async function type({ tab, ref, text = '', submit = false } = {}) {
         ...(type === 'keyDown' ? { text: '\r' } : {}),
       });
   }
-  const moved = await settle(t, before);
+  const moved = await settle(t, before, { grace: submit ? 1500 : 250 });
   return { tab: t.id, moved, url: t.view.webContents.getURL() };
 }
 
@@ -593,7 +595,7 @@ async function navigate({ tab, url, back = false, forward = false } = {}) {
     if (back && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
     else if (forward && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
     else throw fail('config', back ? 'Pas de page précédente.' : 'Pas de page suivante.');
-    await settle(t, before);
+    await settle(t, before, { grace: 1500 });
   } else {
     if (!/^https?:\/\//i.test(String(url))) throw fail('config', 'Seules les adresses http et https s’ouvrent.');
     await load(wc, url);
