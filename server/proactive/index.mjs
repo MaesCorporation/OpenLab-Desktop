@@ -10,6 +10,11 @@ import { ChannelGateway } from '../channels/gateway.mjs';
 import { DiscordChannel } from '../channels/discord.mjs';
 import { SlackChannel } from '../channels/slack.mjs';
 import { WhatsAppChannel } from '../channels/whatsapp.mjs';
+import { SignalChannel } from '../channels/signal.mjs';
+import { MatrixChannel } from '../channels/matrix.mjs';
+import { TeamsChannel } from '../channels/teams.mjs';
+import { GoogleChatChannel } from '../channels/googlechat.mjs';
+import { MailChannel } from '../channels/mail.mjs';
 import { TelegramChannel } from './channels/telegram.mjs';
 import { EventWatcher } from './events.mjs';
 import { Heartbeat } from './heartbeat.mjs';
@@ -158,6 +163,8 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
   const discord = new DiscordChannel({ ...shared, ...options.discord });
   const slack = new SlackChannel({ ...shared, ...options.slack });
   const whatsapp = new WhatsAppChannel({ ...shared, ...options.whatsapp });
+  const MORE = { signal: SignalChannel, matrix: MatrixChannel, teams: TeamsChannel, googlechat: GoogleChatChannel, email: MailChannel };
+  const more = Object.entries(MORE).map(([kind, Kind]) => new Kind({ ...shared, ...options[kind] }));
   // An agent's message goes out through its own bot when it has one on that channel, else through the main bot.
   let gatewayRef = null;
   const via = (main) => {
@@ -174,7 +181,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
       },
     };
   };
-  const notifications = new NotificationCenter({ db, channels: { desktop, telegram: via(telegram), discord: via(discord), slack: via(slack), whatsapp: via(whatsapp) }, secrets, broadcast, ...options.notifications });
+  const notifications = new NotificationCenter({ db, channels: { desktop, telegram: via(telegram), discord: via(discord), slack: via(slack), whatsapp: via(whatsapp), ...Object.fromEntries(more.map((c) => [c.id, via(c)])) }, secrets, broadcast, ...options.notifications });
 
   const WHY = {
     schedule: (run) => tr(`Tâche « ${run.title} », à l’heure prévue`, `Task “${run.title}”, on schedule`),
@@ -294,7 +301,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     onChange: () => broadcast({ type: 'channels_updated' }, () => null),
     ...options.gateway,
   });
-  for (const c of [telegram, discord, slack, whatsapp]) gateway.add(c);
+  for (const c of [telegram, discord, slack, whatsapp, ...more]) gateway.add(c);
   gatewayRef = gateway;
   // One bot per agent: same classes, an id `kind@agent`, its own keys and settings.
   gateway.makeBot = (kind, agentId) => {
@@ -302,6 +309,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     if (kind === 'telegram') return new TelegramChannel({ ...deps, ...options.telegram, agentId });
     if (kind === 'discord') return new DiscordChannel({ ...deps, ...options.discord, agentId });
     if (kind === 'slack') return new SlackChannel({ ...deps, ...options.slack, agentId });
+    if (MORE[kind]) return new MORE[kind]({ ...deps, ...options[kind], agentId });
     return new WhatsAppChannel({ ...deps, ...options.whatsapp, agentId });
   };
   gateway.restoreBots();

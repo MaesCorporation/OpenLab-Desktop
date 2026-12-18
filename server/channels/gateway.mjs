@@ -70,7 +70,7 @@ export class ChannelGateway {
 
   /** Set by the assembly: makes the bot of one agent on a kind of channel. */
   makeBot = null;
-  static KINDS = ['telegram', 'discord', 'slack', 'whatsapp'];
+  static KINDS = ['telegram', 'discord', 'slack', 'whatsapp', 'signal', 'matrix', 'teams', 'googlechat', 'email'];
   /** The bots of single agents, kept in the settings (their keys are in the encrypted store). */
   botList() {
     return (this.store.getSetting('channelBots', []) || []).filter((b) => ChannelGateway.KINDS.includes(b.kind) && this.agents.raw(b.agentId));

@@ -904,7 +904,7 @@ export interface ChannelStatus {
   error: string;
   ignored: number;
   /** Only for the channels that need an address of their own. */
-  webhook?: { path: string; verifyToken: string };
+  webhook?: { path: string; verifyToken?: string };
 }
 export interface ChannelsData {
   channels: ChannelStatus[];

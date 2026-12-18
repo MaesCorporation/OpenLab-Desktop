@@ -59,6 +59,66 @@ const setups = (): Record<string, Setup> => ({
       'Beware: since January 2026, the WhatsApp Business terms only allow general-purpose AI assistants in some countries, and Meta charges for messages beyond 1,000 a month. Check that your use is allowed. Telegram is simpler and free.'
     ),
   },
+  signal: {
+    steps: [
+      tx('Signal n’a pas de bots : il faut un numéro dédié à l’agent et le service libre signal-cli-rest-api lancé sur cet ordinateur (par exemple avec Docker).', 'Signal has no bots: you need a number for the agent and the free signal-cli-rest-api service running on this computer (for example with Docker).'),
+      tx('Enregistrez le numéro dans ce service (mode normal ou natif), puis donnez ici son adresse locale et le numéro.', 'Register the number in that service (normal or native mode), then give here its local address and the number.'),
+    ],
+    fields: [
+      { id: 'url', label: tx('Adresse du service', 'Service address'), placeholder: 'http://localhost:8080' },
+      { id: 'number', label: tx('Numéro de l’agent', 'Number of the agent'), placeholder: '+33612345678' },
+    ],
+    note: tx('Seule une adresse de cet ordinateur est acceptée. Les choix (autoriser, refuser) se font en répondant par un numéro.', 'Only an address of this computer is accepted. Choices (allow, refuse) are made by answering with a number.'),
+  },
+  matrix: {
+    steps: [
+      tx('Créez un compte Matrix pour l’agent (sur matrix.org ou votre serveur), puis copiez son jeton d’accès (Element › Paramètres › Aide et à propos).', 'Create a Matrix account for the agent (on matrix.org or your server), then copy its access token (Element › Settings › Help & About).'),
+      tx('Donnez ici l’adresse du serveur et ce jeton. Invitez ensuite l’agent dans un salon privé avec vous.', 'Give here the server address and that token. Then invite the agent to a private room with you.'),
+    ],
+    fields: [
+      { id: 'homeserver', label: tx('Serveur Matrix', 'Matrix server'), placeholder: 'https://matrix.org' },
+      { id: 'token', label: tx('Jeton d’accès', 'Access token'), secret: true },
+    ],
+    note: tx('Aucun port ouvert. Les salons chiffrés de bout en bout ne sont pas lisibles par OpenLab : utilisez un salon non chiffré avec l’agent.', 'No port opened. End-to-end encrypted rooms are not readable by OpenLab: use an unencrypted room with the agent.'),
+  },
+  teams: {
+    steps: [
+      tx('Dans le portail Azure, créez un « Azure Bot » pour l’agent et un secret client ; activez le canal Microsoft Teams.', 'In the Azure portal, create an “Azure Bot” for the agent and a client secret; turn on the Microsoft Teams channel.'),
+      tx('Collez ici l’ID d’application, le secret, et l’ID de locataire pour un bot à locataire unique.', 'Paste here the app ID, the secret, and the tenant ID for a single-tenant bot.'),
+      tx('Microsoft doit pouvoir joindre OpenLab : donnez comme point de terminaison l’adresse HTTPS de votre relais suivie du chemin affiché ensuite.', 'Microsoft must reach OpenLab: give as messaging endpoint the HTTPS address of your relay followed by the path shown next.'),
+    ],
+    fields: [
+      { id: 'appId', label: tx('ID d’application', 'App ID'), placeholder: '00000000-0000-0000-0000-000000000000' },
+      { id: 'secret', label: tx('Secret client', 'Client secret'), secret: true },
+      { id: 'tenant', label: tx('ID de locataire (facultatif)', 'Tenant ID (optional)'), optional: true },
+    ],
+    note: tx('Chaque message doit être signé par Microsoft pour ce bot, sinon il est refusé. Les choix se font en répondant par un numéro.', 'Each message must be signed by Microsoft for this bot, otherwise it is refused. Choices are made by answering with a number.'),
+  },
+  googlechat: {
+    steps: [
+      tx('Dans Google Cloud, activez l’API Google Chat, créez un compte de service et sa clé JSON, puis configurez l’application Chat avec une URL de point de terminaison HTTP.', 'In Google Cloud, turn on the Google Chat API, create a service account and its JSON key, then set up the Chat app with an HTTP endpoint URL.'),
+      tx('Collez ici la clé JSON entière et le numéro du projet. L’URL à donner est l’adresse HTTPS de votre relais suivie du chemin affiché ensuite.', 'Paste here the whole JSON key and the project number. The URL to give is the HTTPS address of your relay followed by the path shown next.'),
+    ],
+    fields: [
+      { id: 'key', label: tx('Clé JSON du compte de service', 'Service account JSON key'), secret: true },
+      { id: 'project', label: tx('Numéro du projet', 'Project number') },
+    ],
+    note: tx('Chaque événement doit être signé par Google pour ce projet, sinon il est refusé. La clé va au coffre chiffré.', 'Each event must be signed by Google for this project, otherwise it is refused. The key goes to the encrypted vault.'),
+  },
+  email: {
+    steps: [
+      tx('Créez une boîte e-mail pour l’agent et, si votre fournisseur le propose, un mot de passe d’application.', 'Create a mailbox for the agent and, if your provider offers it, an app password.'),
+      tx('Donnez ici l’adresse, le mot de passe et les serveurs IMAP et SMTP (ports chiffrés). Envoyez ensuite le code depuis votre propre adresse, en objet.', 'Give here the address, the password and the IMAP and SMTP servers (encrypted ports). Then send the code from your own address, as the subject.'),
+    ],
+    fields: [
+      { id: 'address', label: tx('Adresse de l’agent', 'Address of the agent'), placeholder: 'agent@exemple.fr' },
+      { id: 'password', label: tx('Mot de passe', 'Password'), secret: true },
+      { id: 'imapHost', label: tx('Serveur IMAP (port 993)', 'IMAP server (port 993)'), placeholder: 'imap.exemple.fr' },
+      { id: 'smtpHost', label: tx('Serveur SMTP', 'SMTP server'), placeholder: 'smtp.exemple.fr' },
+      { id: 'smtpPort', label: tx('Port SMTP (465 ou 587)', 'SMTP port (465 or 587)'), placeholder: '465', optional: true },
+    ],
+    note: tx('Seuls vos e-mails sont lus, et seulement si le serveur de réception confirme qu’ils viennent bien de vous (DKIM, SPF ou DMARC) : une adresse se falsifie facilement. Les autres restent non lus. Vérifié chaque minute.', 'Only your e-mails are read, and only when the receiving server confirms they really come from you (DKIM, SPF or DMARC): an address is easy to forge. Others stay unread. Checked every minute.'),
+  },
 });
 
 const EVENT = txMap({
@@ -177,7 +237,7 @@ export const ChannelsPanel: React.FC<{ agents: Agent[] }> = ({ agents }) => {
 const AgentBots: React.FC<{ agents: Agent[]; bots: ChannelStatus[]; act: (p: Promise<ChannelsData>) => Promise<boolean> }> = ({ agents, bots, act }) => {
   const [agentId, setAgentId] = useState('');
   const [kind, setKind] = useState('telegram');
-  const names: Record<string, string> = { telegram: 'Telegram', discord: 'Discord', slack: 'Slack', whatsapp: 'WhatsApp' };
+  const names: Record<string, string> = { telegram: 'Telegram', discord: 'Discord', slack: 'Slack', whatsapp: 'WhatsApp', signal: 'Signal', matrix: 'Matrix', teams: 'Microsoft Teams', googlechat: 'Google Chat', email: 'E-mail' };
   return (
     <section className="space-y-3" data-testid="agent-bots">
       <div className="space-y-1">
@@ -291,7 +351,13 @@ const Channel: React.FC<{ channel: ChannelStatus; act: (p: Promise<ChannelsData>
       )}
       {c.webhook && (
         <p className="text-xs text-[var(--text-secondary)]">
-          {tx('Adresse à donner à Meta, après celle de votre relais :', 'Address to give Meta, after the one of your relay:')} <code>{c.webhook.path}</code> · {tx('jeton de vérification', 'verify token')} <code className="select-all">{c.webhook.verifyToken}</code>
+          {tx('Chemin à ajouter après l’adresse HTTPS de votre relais :', 'Path to add after the HTTPS address of your relay:')} <code className="select-all">{c.webhook.path}</code>
+          {c.webhook.verifyToken && (
+            <>
+              {' '}
+              · {tx('jeton de vérification', 'verify token')} <code className="select-all">{c.webhook.verifyToken}</code>
+            </>
+          )}
         </p>
       )}
 
