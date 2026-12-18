@@ -241,9 +241,7 @@ function textOf(raw) {
 export function readMail(raw) {
   const { headers } = split(raw);
   const from = /<([^>]+)>/.exec(headers.from || '')?.[1] || String(headers.from || '').trim();
-  const name = decodeWords(plainText(headers.from))
-    .replace(/"/g, '')
-    .trim();
+  const name = decodeWords(plainText(headers.from)).replace(/"/g, '').trim();
   const lines = textOf(raw).replace(/\r/g, '').split('\n');
   const cut = lines.findIndex((l) => /^>|^(On|Le) .+(wrote|a écrit)\s*:?\s*$|^-{2,}\s*(Original|Message d’origine|Message d'origine)/i.test(l.trim()));
   const domain = from.split('@')[1]?.toLowerCase() || '';
