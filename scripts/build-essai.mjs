@@ -24,7 +24,7 @@ const run = (cmd, args) => execFileSync(cmd, args, { cwd: root, stdio: 'inherit'
 try {
   fs.writeFileSync(file, `${JSON.stringify(trial, null, 2)}\n`);
   run('npm', ['run', 'build']);
-  run('npx', ['electron-builder', '--config', 'electron-builder.config.cjs', process.platform === 'darwin' ? '--mac' : process.platform === 'win32' ? '--win' : '--linux', `--${arch}`, '-c.directories.output=release/essai']);
+  run('npx', ['electron-builder', '--config', 'electron-builder.config.cjs', process.platform === 'darwin' ? '--mac' : process.platform === 'win32' ? '--win' : '--linux', `--${arch}`, '--publish', 'never', '-c.directories.output=release/essai']);
 } finally {
   fs.writeFileSync(file, original);
 }
