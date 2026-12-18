@@ -236,7 +236,7 @@ export class ConnectorRegistry {
     const blocked = toolBlockedReason(this.db, 'connector_web_search', {}, { connector: () => row, mcpServer: () => null });
     if (blocked) return { ok: false, message: blocked, code: 'blocked', results: 0, latencyMs: 0, engine: cfg.engine };
     try {
-      const out = await webSearch('Tour Eiffel', cfg, { fetchImpl: this.fetchImpl, browser: this.browser, onlyPrivate: isLocalOnly(this.db) });
+      const out = await webSearch('Tour Eiffel', cfg, { fetchImpl: this.fetchImpl, browser: this.browser, onlyPrivate: isLocalOnly(this.db), test: true });
       this._quota(cfg, out.quota, true);
       const n = out.results.length;
       const latencyMs = Date.now() - started;

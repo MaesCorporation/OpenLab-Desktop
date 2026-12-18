@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { Agent } from '../../types';
 import { api } from '../../services/api';
 import { tx, txMap } from '../../i18n';
+import opennova from '../../assets/opennova.webp';
 import { initialsOf } from '../Sidebar';
 
 type Face = { name: string; avatar?: string | null; status?: Agent['status'] | null };
@@ -9,6 +10,9 @@ type Face = { name: string; avatar?: string | null; status?: Agent['status'] | n
 export const AGENT_STATE = txMap({ active: ['actif', 'active'], paused: ['en pause', 'paused'], archived: ['archivé', 'archived'] });
 
 /** Its picture: one or two characters, or its initials. The dot says whether it works. */
+/** OpenNova's companion, packed with the app: the default face of the personal assistant, offline too. */
+export const OPENNOVA_AVATAR = 'opennova';
+
 export const AgentAvatar: React.FC<{ agent: Face; size?: number; dot?: boolean }> = ({ agent, size = 28, dot = true }) => (
   <span className="relative shrink-0 inline-flex" style={{ width: size, height: size }}>
     <span
@@ -16,7 +20,7 @@ export const AgentAvatar: React.FC<{ agent: Face; size?: number; dot?: boolean }
       style={{ fontSize: Math.round(size * (agent.avatar ? 0.5 : 0.38)) }}
       aria-hidden="true"
     >
-      {agent.avatar || initialsOf(agent.name)}
+      {agent.avatar === OPENNOVA_AVATAR ? <img src={opennova} alt="" className="w-full h-full rounded-full object-cover" /> : agent.avatar || initialsOf(agent.name)}
     </span>
     {dot && (
       <span

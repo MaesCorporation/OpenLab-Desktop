@@ -1,6 +1,8 @@
 import { tx } from '../i18n';
 import type {
   Agent,
+  CatalogMcp,
+  CatalogSkill,
   AgentDecision,
   AgentDetail,
   AgentHealth,
@@ -403,6 +405,8 @@ export const api = {
   searchProjectKnowledge: (projectId: string, q: string) =>
     request<{ results: Array<{ filename: string; score: number; content: string }> }>(`/api/projects/${projectId}/search?q=${encodeURIComponent(q)}`),
 
+  catalogSkills: (q: string) => request<{ items: CatalogSkill[] }>(`/api/catalog/skills?q=${encodeURIComponent(q)}`),
+  catalogMcp: (q: string) => request<{ items: CatalogMcp[] }>(`/api/catalog/mcp?q=${encodeURIComponent(q)}`),
   saveMCP: (srv: any) => request<{ servers: any[] }>('/api/mcp', { method: 'POST', body: JSON.stringify(srv) }),
   deleteMCP: (id: string) => request<{ servers: any[] }>(`/api/mcp/${id}`, { method: 'DELETE' }),
   startMCP: (id: string) => request<{ servers: any[] }>(`/api/mcp/${id}/start`, { method: 'POST' }),
@@ -523,7 +527,8 @@ export const api = {
 
   // Messaging applications
   channels: () => request<ChannelsData>('/api/proactive/channels'),
-  changeChannel: (id: string, action: '' | 'setup' | 'code' | 'forget', body: object = {}) =>
+  addChannelBot: (kind: string, agentId: string) => request<ChannelsData>('/api/proactive/channels/bot', { method: 'POST', body: JSON.stringify({ kind, agentId }) }),
+  changeChannel: (id: string, action: '' | 'setup' | 'code' | 'forget' | 'remove', body: object = {}) =>
     request<ChannelsData>(`/api/proactive/channels/${id}${action && `/${action}`}`, { method: 'POST', body: JSON.stringify(body) }),
   changeSession: (body: { id: string; allowed?: boolean; agent_id?: string; members?: 'owner' | 'all'; remove?: boolean }) =>
     request<ChannelsData>('/api/proactive/channels/session', { method: 'POST', body: JSON.stringify(body) }),
@@ -537,6 +542,7 @@ export const api = {
   resolveApproval: (id: string, decision: 'allow' | 'deny', grant?: GrantRequest) =>
     request<{ ok: boolean }>(`/api/tools/approvals/${id}`, { method: 'POST', body: JSON.stringify({ decision, grant }) }),
 
+  codeInfo: () => request<{ branch: string; testCommand: string }>('/api/code/info'),
   getCodeTree: (folder?: string) => request<{ folder: string; tree: any[] }>(`/api/code/tree${folder ? `?folder=${encodeURIComponent(folder)}` : ''}`),
   readCodeFile: (path: string) => request<{ path: string; content: string }>(`/api/code/file?path=${encodeURIComponent(path)}`),
   approveDiff: (id: string) => request(`/api/code/diff/${id}/approve`, { method: 'POST' }),

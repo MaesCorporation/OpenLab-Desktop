@@ -11,7 +11,6 @@ import {
   Inbox,
   Layers,
   MessageSquare,
-  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   Pause,
@@ -148,7 +147,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'tasks', label: t('sidebar.tasks'), icon: <Clock className="w-4 h-4" /> },
     { id: 'artifacts', label: t('sidebar.artifacts'), icon: <Layers className="w-4 h-4" /> },
     { id: 'goals', label: t('sidebar.goals'), icon: <Brain className="w-4 h-4" />, hint: keys.memory },
-    { id: 'design', label: t('sidebar.design'), icon: <Palette className="w-4 h-4" /> },
     { id: 'plugins', label: t('sidebar.plugins'), icon: <Plug className="w-4 h-4" /> },
   ];
   const tip = (label: string, combo?: string) => (combo ? `${label} (${formatCombo(combo)})` : label);

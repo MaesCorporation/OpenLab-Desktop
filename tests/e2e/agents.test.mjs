@@ -29,7 +29,7 @@ describe.skipIf(!binary)('agents', () => {
       if (last.role === 'tool') return 'C’est envoyé.';
       const text = JSON.stringify(last.content);
       if (/envoie/.test(text)) return toolCall('connector_http_fetch', { url: `${site.base}/x`, method: 'POST' });
-      return /offres/.test(text) ? 'Trois offres à Nantes, dont une chez Dupont.' : 'Bien reçu.';
+      return /priorités/.test(text) ? 'Trois priorités aujourd’hui, dont le dossier Dupont.' : 'Bien reçu.';
     });
     site = await fakeTelegram(); // any local address will do to send something to
     await app.start();
@@ -67,21 +67,14 @@ describe.skipIf(!binary)('agents', () => {
     expect(await read()).toMatchObject({ chosen: 'blank', name: '', initiative: 'off' });
     expect((await read()).summary).toMatch(/Outils\s+aucun/);
     expect(await pick('project')).toMatchObject({ chosen: 'project', name: 'Agent de projet', initiative: 'discreet' });
-    // From one to the other, nothing of the first one stays.
-    const jobs = await pick('jobs');
-    expect(jobs).toMatchObject({ chosen: 'jobs', name: 'Veille emploi', initiative: 'discreet' });
-    expect(jobs.mission).toContain('offres');
-    expect(jobs.summary).toContain('du lundi au vendredi à 8h30');
-    // The list of tools may still be on its way: it is never said that there is none.
-    expect(jobs.summary).toMatch(/Outils\s+(chercher sur le web|chargement)/);
-    await until(async () => (await read()).summary.includes('chercher sur le web'), 'tools');
-    expect(jobs.summary).not.toMatch(/commandes|Skills/);
-    const dev = await pick('openlab-dev');
-    expect(dev.summary).toContain('MaesCorporation/OpenLab-Desktop');
-    expect(dev.summary).toContain('Auditeur');
-    // Typing the name of another one means that one.
-    await app.fill('[data-testid=agent-name]', 'veille emploi');
-    expect(await read()).toMatchObject({ chosen: 'jobs', name: 'Veille emploi' });
+    // Two starters only, for everyone: OpenNova, then the project agent.
+    expect(await app.ev(`[...${WIZARD}.querySelectorAll('[data-template]')].map((b) => b.dataset.template).join()`)).toBe('blank,main,project');
+    const nova = await pick('main');
+    expect(nova).toMatchObject({ chosen: 'main', name: 'OpenNova', initiative: 'balanced' });
+    expect(nova.summary).toContain('tous les jours à 8h');
+    // Typing the name of another one means that one, and nothing of the first one stays.
+    await app.fill('[data-testid=agent-name]', 'agent de projet');
+    expect(await read()).toMatchObject({ chosen: 'project', name: 'Agent de projet', initiative: 'discreet' });
     await app.shot2('11-creation');
   });
 
@@ -94,7 +87,7 @@ describe.skipIf(!binary)('agents', () => {
     expect(details).not.toContain('USD');
     expect(details).not.toContain('Architecte Full-Stack'); // folded in "Avancé"
     await until(() => app.ev("document.querySelector('[data-testid=agent-tools]').textContent.includes('Lire vos fichiers')"), 'tools that unfold');
-    expect(await app.ev("[...document.querySelectorAll('[data-testid=agent-tools] input')].filter((x) => x.checked).length")).toBe(2);
+    expect(await app.ev("[...document.querySelectorAll('[data-testid=agent-tools] input')].filter((x) => x.checked).length")).toBe(1);
     await app.ev("document.querySelector('[data-testid=add-source]').click(); true");
     expect(await app.ev("[...document.querySelectorAll('[data-testid=agent-sources] select option')].map((o) => o.value)")).toEqual(['rss', 'http', 'file', 'github']);
     await app.fill('[data-testid=agent-budget]', '2,50');
@@ -161,13 +154,18 @@ describe.skipIf(!binary)('agents', () => {
   });
 
   it('is created at once, and its conversation opens', async () => {
+    // OpenNova, the personal assistant: the starter most people take.
+    await app.ev(`${WIZARD}.querySelector('[data-template=main]').click(); true`);
+    await app.ev("document.querySelectorAll('[data-testid=agent-details] details').forEach((d) => (d.open = true)); true");
+    await app.fill('[data-testid=agent-budget]', '2,50');
     await app.ev("document.querySelector('[data-testid=agent-create]').click(); true");
-    await until(() => app.ev("document.querySelector('[data-testid=agent-header] h1')?.innerText === 'Veille emploi'"), 'conversation');
-    expect(await app.ev("document.querySelector('textarea').placeholder")).toBe('Écrire à Veille emploi');
+    await until(() => app.ev("document.querySelector('[data-testid=agent-header] h1')?.innerText === 'OpenNova'"), 'conversation');
+    expect(await app.ev("document.querySelector('textarea').placeholder")).toBe('Écrire à OpenNova');
     const { tasks, agents } = await app.api('/api/bootstrap');
     expect(agents).toHaveLength(1);
-    expect(tasks[0]).toMatchObject({ agent_id: agents[0].id, cron_expr: '30 8 * * 1-5' });
-    expect(agents[0]).toMatchObject({ tools: ['connector_web_search', 'connector_http_fetch'], skill_ids: [], template: 'jobs', proactivity: { enabled: true, level: 'discreet' } });
+    expect(tasks[0]).toMatchObject({ agent_id: agents[0].id, cron_expr: '0 8 * * *' });
+    expect(agents[0]).toMatchObject({ template: 'main', avatar: 'opennova', proactivity: { enabled: true, level: 'balanced' } });
+    expect(agents[0].tools).toEqual(expect.arrayContaining(['connector_web_search', 'connector_http_fetch']));
     expect(agents[0].daily_cap_usd * 0.92).toBeCloseTo(2.5);
   });
 
@@ -175,7 +173,7 @@ describe.skipIf(!binary)('agents', () => {
     await write('Bonjour');
     await until(() => app.seen('Bien reçu.'), 'answer');
     const line = await app.ev("(() => { const li = document.querySelector('[data-testid=recents] li'); return { text: li.innerText.trim(), dot: !!li.querySelector('[role=img][aria-label=actif]') }; })()");
-    expect(line.text).toContain('Veille emploi');
+    expect(line.text).toContain('OpenNova');
     expect(line.dot).toBe(true);
     await app.ev("document.querySelector('[data-testid=agent-panel-toggle]').click(); true");
     await until(() => app.ev("!!document.querySelector('[data-testid=agent-panel] [data-testid=agent-detail]')"), 'panel');
@@ -188,9 +186,9 @@ describe.skipIf(!binary)('agents', () => {
     await app.api(`/api/tasks/${tasks[0].id}/run`, {});
     await until(() => app.ev("document.querySelector('[data-testid=conversation-unread]')?.innerText === '1'"), 'unread');
     await app.shot2('11-non-lu');
-    await app.mustClick('Veille emploi', "document.querySelector('[data-testid=recents]')");
-    await until(() => app.seen('Trois offres à Nantes'), 'message');
-    expect(await app.ev("document.querySelector('[data-testid=why]').innerText")).toMatch(/Pourquoi je te parle : .*Offres du matin/);
+    await app.mustClick('OpenNova', "document.querySelector('[data-testid=recents]')");
+    await until(() => app.seen('Trois priorités aujourd’hui'), 'message');
+    expect(await app.ev("document.querySelector('[data-testid=why]').innerText")).toMatch(/Pourquoi je te parle : .*Point du matin/);
     await until(() => app.ev("!document.querySelector('[data-testid=conversation-unread]')"), 'read');
     await app.mustClick('Pas utile', "document.querySelector('[data-testid=why]')");
     await until(() => app.seen('ce sujet ne reviendra pas'), 'feedback');
@@ -247,7 +245,7 @@ describe.skipIf(!binary)('agents', () => {
     await app.mustClick('Activité', NAV);
     await until(() => app.ev("!!document.querySelector('[data-testid=approval]')"), 'card');
     const card = await app.ev("document.querySelector('[data-testid=approval]').innerText");
-    expect(card).toContain('l’agent « Veille emploi »');
+    expect(card).toContain('l’agent « OpenNova »');
     expect(card).toContain('Ces données sont envoyées');
     await app.shot2('12-a-traiter');
     await app.mustClick('Refuser', "document.querySelector('[data-testid=approval]')");
@@ -264,7 +262,7 @@ describe.skipIf(!binary)('agents', () => {
     await app.mustClick('Canaux', "document.querySelector('[data-testid=agents]')");
     await until(() => app.ev("!!document.querySelector('[data-testid=channels]')"), 'channels');
     const { channels } = await app.api('/api/proactive/channels');
-    expect(channels.map((c) => [c.id, c.enabled, c.configured])).toEqual(['telegram', 'discord', 'slack', 'whatsapp'].map((id) => [id, false, false]));
+    expect(channels.map((c) => [c.id, c.enabled, c.configured])).toEqual(['telegram', 'discord', 'slack', 'whatsapp', 'signal', 'matrix', 'teams', 'googlechat', 'email'].map((id) => [id, false, false]));
     for (const c of channels) {
       await app.mustClick('Configurer', `document.querySelector('[data-testid=channel-${c.id}]')`);
       expect(await app.ev(`document.querySelectorAll('[data-testid=channel-${c.id}] input').length`)).toBeGreaterThan(0);
@@ -276,8 +274,8 @@ describe.skipIf(!binary)('agents', () => {
   it('from the palette: an agent by its name, and a file of the memory', async () => {
     await app.key('k', 2);
     await until(() => app.ev("document.activeElement?.getAttribute('role') === 'combobox'"), 'palette');
-    await app.send('Input.insertText', { text: 'veille' });
-    await until(() => app.ev("[...document.querySelectorAll('[role=option]')].some((o) => o.innerText.includes('Veille emploi'))"), 'agent');
+    await app.send('Input.insertText', { text: 'OpenNova' });
+    await until(() => app.ev("[...document.querySelectorAll('[role=option]')].some((o) => o.innerText.includes('OpenNova'))"), 'agent');
     await app.key('Enter');
     await until(() => app.ev("!!document.querySelector('[data-testid=agent-header]')"), 'conversation');
     await app.key('k', 2);
@@ -293,7 +291,7 @@ describe.skipIf(!binary)('agents', () => {
     expect(await app.quit()).toBe('clean');
     await app.start();
     await app.ready();
-    await app.mustClick('Veille emploi', "document.querySelector('[data-testid=recents]')");
+    await app.mustClick('OpenNova', "document.querySelector('[data-testid=recents]')");
     await until(() => app.seen('Bien reçu.'), 'history');
     expect((await app.api('/api/proactive/agents')).agents[0].mission).toBe('Nouvelle mission.');
   });

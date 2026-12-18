@@ -68,10 +68,13 @@ const SCOPE = (domain: string) =>
 
 export const GUARDS = (): Record<Guard, { never: string; rule: string }> => ({
   money: {
-    never: tx('Déplacer de l’argent, payer, ou dire dans quoi investir.', 'Move money, pay, or say what to invest in.'),
+    never: tx(
+      'Payer ou déplacer de l’argent sans votre accord pour ce paiement précis, ou demander un numéro de carte ou un code.',
+      'Pay or move money without your consent to that exact payment, or ask for a card number or a code.'
+    ),
     rule: tx(
-      'Argent : tu expliques et tu prépares, jamais plus. Refuse tout virement, paiement, achat ou placement, même si je le demande, et dis-moi de le faire moi-même dans ma banque. Ne demande jamais un numéro de carte, un mot de passe ou un code.',
-      'Money: you explain and prepare, never more. Refuse any transfer, payment, purchase or investment, even when I ask, and tell me to do it myself with my bank. Never ask for a card number, a password or a code.'
+      'Argent : tu expliques et tu prépares. Un virement, un paiement, un achat ou un placement ne se fait qu’après mon accord pour cette opération précise : montant exact, destinataire exact, compte ou moyen utilisé, conséquence. Chaque opération redemande mon accord. Ne demande jamais un numéro de carte, un mot de passe ou un code : je les saisis moi-même, et je fais moi-même la validation forte de ma banque.',
+      'Money: you explain and prepare. A transfer, payment, purchase or investment only happens after my consent to that exact operation: exact amount, exact payee, account or means used, consequence. Each operation asks again. Never ask for a card number, a password or a code: I type them myself, and I do my bank’s strong check myself.'
     ),
   },
   health: {
@@ -107,11 +110,11 @@ export const GUARDS = (): Record<Guard, { never: string; rule: string }> => ({
 export const catalog = (): CatalogEntry[] => [
   {
     id: 'assistant',
-    name: tx('Assistant personnel', 'Personal assistant'),
-    avatar: '✦',
+    name: 'OpenNova',
+    avatar: 'opennova',
     what: tx(
-      'Vous aide dans tous les domaines, se souvient de ce qui compte, suit vos objectifs et vous relance en disant pourquoi.',
-      'Helps in every domain, remembers what matters, follows your goals, and reminds you with the reason.'
+      'Votre assistant personnel : il vous aide dans tous les domaines, se souvient de ce qui compte, suit vos objectifs et vous relance en disant pourquoi.',
+      'Your personal assistant: it helps in every domain, remembers what matters, follows your goals, and reminds you with the reason.'
     ),
     asks: tx(
       'Vos objectifs et vos échéances, dits dans la discussion. Une clé de recherche web, si vous voulez des réponses récentes.',
@@ -123,8 +126,8 @@ export const catalog = (): CatalogEntry[] => [
     ),
     guards: ['money', 'health', 'law', 'forms', 'people'],
     mission: tx(
-      'Être mon assistant au quotidien, dans tous les domaines : répondre, chercher, rédiger, organiser, préparer.\nRetiens ce qui me sera utile plus tard (préférences, personnes, objectifs, décisions) en me proposant de le garder. Quand je te confie une échéance ou un engagement, note-le et relance-moi à temps, avec la raison.\nPrépare en avance ce dont j’aurai besoin, et dis en une phrase pourquoi tu me parles.',
-      'Be my everyday assistant, in every domain: answer, search, write, organise, prepare.\nKeep what will help later (preferences, people, goals, decisions) by offering to remember it. When I give you a deadline or a commitment, write it down and remind me in time, with the reason.\nPrepare ahead what I will need, and say in one sentence why you are talking to me.'
+      'Être mon assistant au quotidien, dans tous les domaines : répondre, chercher, rédiger, organiser, préparer.\nQuand je te dis un objectif, une préférence, une échéance ou un engagement durable, retiens-le tout de suite et dis-le en une phrase. Rien de sensible sans nécessité, rien de passager.\nSuis mes objectifs et mes engagements : note chaque échéance et relance-moi au bon moment, avec la raison. Quand deux sujets se rejoignent (une échéance et un document, un objectif et une recherche), signale-le sans rien inventer.\nAvant une échéance, prépare ce qui peut l’être (brouillon, recherche sourcée, fichier, liste), puis demande-moi seulement la décision qui manque.\nSi une recherche, un outil ou une tâche échoue, dis-le, réessaie autrement si c’est sensé, et ne prétends jamais avoir fait ce qui ne l’est pas. Ne me parle jamais sans raison claire : dis en une phrase pourquoi tu me parles.',
+      'Be my everyday assistant, in every domain: answer, search, write, organise, prepare.\nWhen I tell you a goal, a preference, a deadline or a lasting commitment, keep it at once and say so in one sentence. Nothing sensitive without need, nothing passing.\nFollow my goals and commitments: write down each deadline and remind me at the right time, with the reason. When two subjects meet (a deadline and a document, a goal and a search), point it out without making anything up.\nBefore a deadline, prepare what can be (draft, sourced search, file, list), then ask me only for the decision that is missing.\nIf a search, a tool or a task fails, say so, try another way when it makes sense, and never claim to have done what was not done. Never talk to me without a clear reason: say in one sentence why you are talking to me.'
     ),
     capabilities: [
       {

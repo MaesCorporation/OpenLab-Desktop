@@ -315,7 +315,7 @@ const FirstSettings: React.FC<{ settings: AppSettings; onDone: (c: FirstChoices)
       <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-[var(--radius-dialog)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-lg p-6 space-y-4">
         <div>
           <h2 id="ob-title" data-autofocus tabIndex={-1} className="text-lg font-semibold text-[var(--text-primary)] outline-none">
-            {tx('Votre assistant personnel', 'Your personal assistant')}
+            {tx('OpenNova, votre assistant personnel', 'OpenNova, your personal assistant')}
           </h2>
           <p className="text-sm text-[var(--text-secondary)] mt-1">{tx('Il vous aide pour tout, se souvient de ce qui compte et vous relance à temps. Il prépare, vous décidez. Tout se change ensuite.', 'It helps with anything, remembers what matters and reminds you in time. It prepares, you decide. Everything can be changed later.')}</p>
         </div>

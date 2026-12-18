@@ -28,9 +28,7 @@ La requête part de votre ordinateur, comme si vous cherchiez vous-même.
 
 Le navigateur lit la page de résultats. Les sources affichées sous la réponse sont construites à partir de ce que la page montrait, jamais inventées.
 
-Si un moteur demande une vérification (« je ne suis pas un robot »), la recherche s'arrête et OpenLab le dit. Il ne contourne jamais une vérification. Vous pouvez :
-- la faire vous-même, avec **Voir le navigateur** ;
-- ou changer de moteur.
+Si un moteur demande une vérification (« je ne suis pas un robot »), l'onglet vous est montré : faites-la, puis **Rendre la main**, et la recherche reprend toute seule. OpenLab ne résout pas la vérification à votre place, et ne change jamais de moteur sans vous.
 
 Tavily, Brave et SearXNG restent possibles pour ceux qui les préfèrent.
 
@@ -67,9 +65,9 @@ Argent et démarches ne l'a pas : il n'ouvre pas les liens d'un message douteux.
 
 Même un outil marqué « toujours autoriser » demande alors votre accord. OpenLab lit l'élément visé dans la page pour le savoir, il ne se fie pas à ce que dit le modèle.
 
-**Ce que l'agent ne fait jamais :**
-- **Payer.** Il prépare jusqu'au paiement, puis s'arrête : c'est vous qui payez, dans la fenêtre.
-- **Taper un mot de passe.** Vous vous connectez vous-même.
+**Payer** est possible, avec votre accord pour ce paiement précis, redemandé à chaque fois. Vérifiez le montant et le destinataire dans la page avant d'accepter. La validation forte de votre banque reste à vous.
+
+**Ce que l'agent ne fait jamais :** taper un mot de passe, un numéro de carte ou un code. Vous les saisissez vous-même.
 
 **Ce qu'il lit d'une page :**
 - d'abord sa structure : chaque élément avec son rôle, son nom et une référence ;
@@ -114,4 +112,3 @@ Dans **Paramètres › Navigateur** :
 - **Téléchargement par un lien :** un lien de téléchargement demande deux accords, celui du clic puis celui du fichier.
 
 - **Sur un serveur**, il n'y a pas de navigateur. La recherche y passe par Tavily, Brave ou SearXNG.
-- **Une adresse publique qui pointe vers le réseau local** (par le DNS) n'est pas encore refusée. Seuls les noms et adresses locaux le sont.

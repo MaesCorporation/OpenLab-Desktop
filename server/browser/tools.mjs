@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { tr } from '../i18n.mjs';
-import { assess, injectionIn, siteBlocked } from './risk.mjs';
+import { assess, injectionIn, searchPage, siteBlocked } from './risk.mjs';
 
 export const BROWSER_TOOLS = [
   'browser_open',
@@ -108,8 +108,8 @@ export class BrowserTools {
       def(
         'browser_click',
         tr(
-          'Cliquer sur un élément. Envoyer un formulaire, réserver, s’inscrire, publier ou supprimer demande l’accord de l’utilisateur ; payer, jamais : c’est lui qui paie. Ne dis jamais qu’une action est faite si cet outil ne l’a pas faite.',
-          'Click on an element. Sending a form, booking, signing up, publishing or deleting asks for the user’s consent; paying, never: the user pays. Never say an action is done if this tool did not do it.'
+          'Cliquer sur un élément. Envoyer un formulaire, réserver, s’inscrire, publier, supprimer ou payer demande l’accord de l’utilisateur pour cette action précise, à chaque fois. Ne dis jamais qu’une action est faite si cet outil ne l’a pas faite.',
+          'Click on an element. Sending a form, booking, signing up, publishing, deleting or paying asks for the user’s consent to that exact action, each time. Never say an action is done if this tool did not do it.'
         ),
         { ref, tab },
         ['ref']
@@ -313,6 +313,16 @@ export class BrowserTools {
         const url = String(args.url || '').trim();
         if (!/^https?:\/\//i.test(url))
           throw fail('config', tr('Adresse invalide : elle commence par http:// ou https://.', 'Invalid address: it starts with http:// or https://.'));
+        // A search goes through connector_web_search, with the engine the user chose: no silent switch to another.
+        if (searchPage(url))
+          throw fail(
+            'use_search',
+            tr(
+              'Pour chercher, utilise connector_web_search : il passe par le moteur que l’utilisateur a choisi. N’ouvre pas la page d’un autre moteur.',
+              'To search, use connector_web_search: it goes through the engine the user chose. Do not open the page of another engine.'
+            ),
+            { url }
+          );
         const site = forbidden(url);
         if (site)
           throw fail(

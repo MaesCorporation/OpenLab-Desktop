@@ -1,0 +1,60 @@
+name: Build d'essai
+
+# The latest state of a branch, installable on any computer, without a release or a tag.
+# Each push to finition or main (or a manual run) builds "OpenLab Essai" for Windows, macOS
+# and Linux: another name, data folder and port, so it installs beside a real OpenLab and
+# never reads its data. The installers are kept 30 days in the run's Artifacts.
+# They are unsigned: Windows SmartScreen and macOS Gatekeeper will warn.
+
+on:
+  push:
+    branches: [finition, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: essai-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Essai (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            arch: x64
+            name: windows
+          - os: macos-latest
+            arch: arm64
+            name: macos-apple-silicon
+          - os: ubuntu-latest
+            arch: x64
+            name: linux
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run vendor
+      - name: Build OpenLab Essai
+        run: node scripts/build-essai.mjs --arch ${{ matrix.arch }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openlab-essai-${{ matrix.name }}
+          retention-days: 30
+          if-no-files-found: error
+          path: |
+            release/essai/*.exe
+            release/essai/*.dmg
+            release/essai/*.AppImage
+            release/essai/*.deb

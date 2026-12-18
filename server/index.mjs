@@ -15,7 +15,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { WebSocketServer } from 'ws';
 
 import { LocalDB } from './db.mjs';
@@ -35,6 +35,7 @@ import { SkillsManager } from './skills/manager.mjs';
 import { LocalRAGStore } from './rag/vectorStore.mjs';
 import { parseNaturalSchedule, previewSchedule, systemTimezone, upcoming } from './scheduler/cron.mjs';
 import { setServerLang, tr } from './i18n.mjs';
+import { searchMcp, searchSkills } from './catalog.mjs';
 import { instructionsForLang } from './builtin-labels.mjs';
 import { extractDocumentText } from './rag/extract.mjs';
 import { Originals } from './storage/originals.mjs';
@@ -304,6 +305,26 @@ export function resolveStaticPath(root, pathname) {
  * @param {'os'|'weak'} [opts.keyProtection]
  * @returns {Promise<{port:number, appSecret:string, close:()=>Promise<void>, db:LocalDB}>}
  */
+/** The Git branch of a folder, and the command that runs its tests, from its own files. Nothing is run here but git. */
+export async function codeFolderInfo(folder) {
+  const has = (f) => fs.existsSync(path.join(folder, f));
+  let testCommand = '';
+  if (has('package.json')) {
+    try {
+      if (JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf-8')).scripts?.test) testCommand = 'npm test';
+    } catch {
+      // not readable: no command
+    }
+  }
+  if (!testCommand && (has('pytest.ini') || has('pyproject.toml') || has('tests/conftest.py'))) testCommand = 'python -m pytest';
+  if (!testCommand && has('Cargo.toml')) testCommand = 'cargo test';
+  if (!testCommand && has('go.mod')) testCommand = 'go test ./...';
+  const branch = await new Promise((resolve) =>
+    execFile('git', ['symbolic-ref', '--short', 'HEAD'], { cwd: folder, timeout: 3000, windowsHide: true }, (err, out) => resolve(err ? '' : String(out).trim()))
+  );
+  return { branch, testCommand };
+}
+
 export async function startServer({
   port = Number(env('PORT') || APP.defaultPort),
   allowPortFallback = false,
@@ -799,10 +820,12 @@ export async function startServer({
     const ip = forwarded || req.socket.remoteAddress || '';
 
     try {
-      // WhatsApp, when the user set it up. Every message is signed by Meta: nothing else is read.
-      if (pathname === '/webhooks/whatsapp' && ['GET', 'POST'].includes(req.method)) {
+      // WhatsApp, Teams and Google Chat, when the user set them up. Every message is signed (Meta, Microsoft, Google): nothing else is read.
+      // The bot of one agent has its own address: /webhooks/whatsapp@<agent>.
+      const hook = /^\/webhooks\/((?:whatsapp|teams|googlechat)(?:@[a-z0-9-]{1,64})?)$/.exec(pathname);
+      if (hook && proactive.gateway.adapters.has(hook[1]) && ['GET', 'POST'].includes(req.method)) {
         const raw = req.method === 'POST' ? await readRawBody(req, 1024 * 1024) : Buffer.alloc(0);
-        const out = proactive.gateway.adapters.get('whatsapp').webhook({ method: req.method, query: urlObj.searchParams, raw, signature: String(req.headers['x-hub-signature-256'] || '') });
+        const out = await proactive.gateway.adapters.get(hook[1]).webhook({ method: req.method, query: urlObj.searchParams, raw, signature: String(req.headers['x-hub-signature-256'] || ''), authorization: String(req.headers.authorization || '') });
         const status = out.status === 403 && authFailures.fail(ip) ? 429 : out.status;
         res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
         return res.end(out.body);
@@ -1639,6 +1662,15 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         }
 
         // MCP
+        // Catalogues: reading public directories. Installing still goes through the skill preview or the MCP settings.
+        if (pathname === '/api/catalog/skills' && req.method === 'GET') {
+          if (hosted) throw httpError(403, tr('Le catalogue est désactivé sur un serveur.', 'The catalogue is turned off on a server.'));
+          return sendJson(res, 200, { items: await searchSkills(searchFetch || fetch, urlObj.searchParams.get('q') || '') });
+        }
+        if (pathname === '/api/catalog/mcp' && req.method === 'GET') {
+          if (hosted) throw httpError(403, tr('Le catalogue est désactivé sur un serveur.', 'The catalogue is turned off on a server.'));
+          return sendJson(res, 200, { items: await searchMcp(searchFetch || fetch, urlObj.searchParams.get('q') || '') });
+        }
         if (pathname === '/api/mcp' && req.method === 'POST') {
           const body = await readJsonBody(req);
           requireFields(body, {
@@ -1926,6 +1958,12 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
         // Code Mode Workspace
         // Code mode: only the workspace folder the user picked can be listed or read.
+        // The open folder: its Git branch, and the command that runs its tests (read from its own files).
+        if (pathname === '/api/code/info' && req.method === 'GET') {
+          const folder = db.getSetting('codeWorkspace', {}).activeFolder;
+          if (!folder || !fs.existsSync(folder)) return sendJson(res, 200, { branch: '', testCommand: '' });
+          return sendJson(res, 200, await codeFolderInfo(folder));
+        }
         if (pathname === '/api/code/tree' && req.method === 'GET') {
           const workspace = db.getSetting('codeWorkspace', {}).activeFolder;
           if (!workspace) return sendJson(res, 200, { folder: '', tree: [] });

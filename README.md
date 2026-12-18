@@ -49,8 +49,9 @@
   like in any chat. An agent can take the first step, says why, and waits for your consent before anything that sends,
   changes or deletes. One switch pauses everything. Guide: [docs/agents-guide.md](docs/agents-guide.md) (in French).
 - **Memory you can read.** Your profile, goals and memories are Markdown files you can edit with any editor.
-- **From your phone.** Talk to your agents and answer their requests from Telegram. Discord, Slack and the official
-  WhatsApp API are there too, off by default and not yet tried with real accounts.
+- **From your phone.** Talk to your agents and answer their requests from Telegram, Discord, Slack, the official
+  WhatsApp API, Signal, Matrix, Microsoft Teams, Google Chat or e-mail, with one bot per agent if you wish. All are off by
+  default and not yet tried with real accounts.
 - **Tools, under your control.** MCP servers, file and web connectors with an approval policy
   (Auto / Ask / Plan), SSRF protection and folder confinement.
 - **Skills from elsewhere.** Install them from ClawHub, GitHub, a folder or an archive, in the open AgentSkills format.
@@ -126,7 +127,8 @@ Windows, macOS and Linux in CI. What is **not** verified yet:
 
 - providers were exercised against a local OpenAI-compatible test server and protocol unit tests, not yet against
   every real cloud API;
-- messaging (Telegram, Discord, Slack, WhatsApp) was tested against simulated services, not with real accounts;
+- messaging (Telegram, Discord, Slack, WhatsApp, Signal, Matrix, Teams, Google Chat, e-mail) was tested against simulated
+  services, not with real accounts;
 - macOS and Linux builds are tested in CI but have not been tried by hand;
 - builds are not code-signed until signing certificates are configured.
 

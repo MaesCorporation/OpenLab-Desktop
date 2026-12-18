@@ -7,7 +7,8 @@
 const { app, BaseWindow, WebContentsView, ipcMain, session } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { ENGINES, readPage, realUrl, isPrivateHost } = require('./browser-pages.cjs');
+const { ENGINES, readPage, realUrl, isPrivateHost, resolvesPrivate } = require('./browser-pages.cjs');
+const dns = require('dns');
 
 const PARTITION = 'persist:openlab-browser';
 /** A human pace: never two searches closer than this, and a pause between two actions of an agent. */
@@ -97,7 +98,12 @@ function browserSession() {
     }
     if (['data:', 'blob:', 'about:'].includes(u.protocol)) return callback({ cancel: false });
     if (!['http:', 'https:', 'ws:', 'wss:'].includes(u.protocol)) return callback({ cancel: true });
-    callback({ cancel: isPrivateHost(u.hostname) });
+    if (isPrivateHost(u.hostname)) return callback({ cancel: true });
+    // A name of the web that resolves inside (DNS) is refused too.
+    resolvesPrivate(u.hostname, dns.promises.lookup).then(
+      (inside) => callback({ cancel: inside }),
+      () => callback({ cancel: false })
+    );
   });
   return ses;
 }
@@ -319,6 +325,8 @@ async function openTab(url, { kind = 'agent', select: show = true } = {}) {
 function show(id) {
   getWindow();
   if (id) select(Number(id));
+  // Nothing open yet: a blank tab and its address bar, no search, no page chosen for the user.
+  if (!tabs.size) newTab('user');
   if (headless) return false;
   win.show();
   win.focus();
@@ -327,7 +335,23 @@ function show(id) {
 
 // --- Searching ---------------------------------------------------------------------------------------------
 
-async function search({ engine = 'duckduckgo', query, maxResults = 6 } = {}) {
+/**
+ * Shows a tab to the user, gives them control, and waits until they give it back (5 minutes at most).
+ * @returns {Promise<boolean>} true when the user gave control back in time
+ */
+async function waitForUser(id, text) {
+  control = 'user';
+  show(id);
+  say(text);
+  const end = Date.now() + 5 * 60_000;
+  while (control === 'user' && Date.now() < end) await sleep(500);
+  const back = control === 'agent';
+  control = 'agent';
+  if (!back) say('');
+  return back;
+}
+
+async function search({ engine = 'duckduckgo', query, maxResults = 6, test = false } = {}) {
   const rule = ENGINES[engine];
   if (!rule) throw fail('config', 'Moteur de recherche inconnu pour le navigateur.');
   const q = String(query || '')
@@ -359,7 +383,27 @@ async function search({ engine = 'duckduckgo', query, maxResults = 6 } = {}) {
     results.push({ title: r.title, url, snippet: r.snippet });
     if (results.length >= maxResults) break;
   }
-  const blocked = results.length ? '' : page.blocked;
+  let blocked = results.length ? '' : page.blocked;
+  // A check asked by the engine: the user is shown the page and does it, the search waits for them, then goes on.
+  if (blocked === 'check' && !headless && !test) {
+    const again = await waitForUser(
+      searchTab,
+      `${rule.label} demande une vérification. Faites-la dans cet onglet, puis cliquez « Rendre la main » : la recherche reprendra.`
+    );
+    if (again) {
+      const out = await wc.executeJavaScriptInIsolatedWorld(1001, [{ code: `(${readPage})(${JSON.stringify(rule)}, ${Number(maxResults) * 2})` }]);
+      for (const r of out?.results || []) {
+        const url = realUrl(r.href);
+        if (!url || seen.has(url)) continue;
+        seen.add(url);
+        results.push({ title: r.title, url, snippet: r.snippet });
+        if (results.length >= maxResults) break;
+      }
+      blocked = results.length ? '' : out?.blocked || 'check';
+    }
+  }
+  // The check of the connector leaves nothing behind: its tab closes.
+  if (test && !blocked) closeTab(searchTab);
   if (blocked) say(`${rule.label} demande une vérification. OpenLab ne la fait pas à votre place : vous pouvez la faire ici, ou changer de moteur.`);
   return { engine, results, blocked, page: page.url, tab: searchTab };
 }

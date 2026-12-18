@@ -349,46 +349,6 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     expect(points.restorePoints.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('design workspace: device frames, pinned comment with picked element, revision sent to the model', async () => {
-    await evaluate(`(() => { [...document.querySelectorAll('nav button')].find((b) => b.innerText.includes('Design')).click(); return true; })()`);
-    await waitFor(() => evaluate("document.querySelectorAll('[data-testid=design-card]').length > 0"));
-    await evaluate("(() => { document.querySelector('[data-testid=design-card]').click(); return true; })()");
-    await waitFor(() => evaluate('!!document.querySelector(\'[data-ol-slot="views.design"] iframe\')'));
-    // Mobile frame → iframe is 390 px wide (scaled to fit).
-    await evaluate(`(() => { [...document.querySelectorAll('[role=radio]')].find((b) => b.innerText.includes('Mobile')).click(); return true; })()`);
-    await waitFor(() => evaluate("document.querySelector('[data-ol-slot=\"views.design\"] iframe').style.width === '390px'"));
-    await new Promise((r) => setTimeout(r, 2500)); // let the artifact render
-    await evaluate(`(() => { [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Commenter').click(); return true; })()`);
-    await evaluate(`(() => {
-      const o = document.querySelector('[aria-label="Cliquez pour placer un commentaire"]');
-      const r = o.getBoundingClientRect();
-      o.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + 40 }));
-      return true;
-    })()`);
-    // The sandboxed frame answers with a description of the element under the pin.
-    const picked = await waitFor(() =>
-      evaluate(
-        "(() => { const d = document.querySelector('aside[aria-label=Commentaires] .break-words'); return d && d.innerText !== 'Élément…' ? d.innerText : ''; })()"
-      )
-    );
-    expect(picked).toMatch(/^[a-z]/);
-    await evaluate(`(async () => {
-      const ta = document.querySelector('textarea[aria-label="Texte du commentaire"]');
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, 'Agrandir ce titre');
-      ta.dispatchEvent(new Event('input', { bubbles: true }));
-      await new Promise((r) => setTimeout(r, 100));
-      [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Ajouter').click();
-      await new Promise((r) => setTimeout(r, 100));
-      [...document.querySelectorAll('button')].find((b) => b.innerText.includes('au modèle')).click();
-      return true;
-    })()`);
-    const sent = await waitFor(
-      () => evaluate("(() => { const t = document.body.innerText; return t.includes('Révise l’artéfact') && t.includes('Agrandir ce titre') ? t : ''; })()"),
-      { timeout: 20_000 }
-    );
-    expect(sent).toMatch(/Mobile 390×844/);
-  });
-
   it('C5 — an artifact cannot navigate its own frame to another site', async () => {
     await evaluate(`(() => {
       const f = document.createElement('iframe');

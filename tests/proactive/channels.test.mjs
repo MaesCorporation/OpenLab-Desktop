@@ -74,6 +74,47 @@ describe('linking', () => {
   });
 });
 
+describe('one bot per agent', () => {
+  it('answers as its agent only, in its own conversation, and can be removed', async () => {
+    const { srv, api, tg, make, model } = await start((r) => `vu : ${systemOf(r).includes('Cuisiner') ? 'Chef' : 'autre'}`, { linked: false });
+    await make({ name: 'Assistant', mission: 'Aider.', template: 'main' });
+    const chef = await make({ name: 'Chef', mission: 'Cuisiner.' });
+    const id = `telegram@${chef.id}`;
+    await api('POST', '/api/proactive/channels/bot', { kind: 'telegram', agentId: chef.id });
+    const bot = async () => (await api('GET', '/api/proactive/channels')).channels.find((c) => c.id === id);
+    expect(await bot()).toMatchObject({ kind: 'telegram', agentId: chef.id, agentName: 'Chef', configured: false });
+    await api('POST', `/api/proactive/channels/${id}/setup`, { token: TOKEN });
+    // Its token has its own key, never the one of the main bot.
+    expect(srv.db.getSecret(`${id}.token`)).toBe(TOKEN);
+    expect(srv.db.getSecret('telegram.token')).toBeFalsy();
+    tg.message(42, (await bot()).code.value.toLowerCase().replace('-', ' '));
+    await until(async () => (await bot()).linked, 'link');
+    await until(() => tg.texts().length === 1, 'welcome');
+    tg.message(42, 'bonjour');
+    await until(() => tg.texts().length === 2, 'answer');
+    expect(tg.texts().at(-1)).toContain('vu : Chef');
+    // No switching on the bot of one agent.
+    tg.message(42, '/use Assistant');
+    await until(() => tg.texts().length === 3, 'refusal');
+    expect(tg.texts().at(-1)).toContain('Ce bot est celui de Chef');
+    // What this agent has to say goes out through its own bot, though the main bot is not set up.
+    srv.proactive.notifications.notify({ agentId: chef.id, kind: 'insight', title: 'Recette prête', body: 'Le gratin.' });
+    await until(() => tg.texts().some((t) => t.includes('Recette prête')), 'notice through its bot');
+    expect(model.seen.length).toBe(1);
+    expect(srv.db.getSetting('channelBots')).toEqual([{ kind: 'telegram', agentId: chef.id }]);
+    await api('POST', `/api/proactive/channels/${id}/remove`, {});
+    expect(await bot()).toBeUndefined();
+    expect(srv.db.getSecret(`${id}.token`)).toBeFalsy();
+    expect(srv.db.getSetting('channelBots')).toEqual([]);
+  });
+
+  it('refuses an unknown channel or agent', async () => {
+    const { api } = await start(undefined, { linked: false });
+    expect(await api('POST', '/api/proactive/channels/bot', { kind: 'pigeon', agentId: 'x' })).toMatchObject({ error: 'Canal inconnu.' });
+    expect((await api('POST', '/api/proactive/channels/bot', { kind: 'telegram', agentId: 'inconnu' })).error).toBeTruthy();
+  });
+});
+
 describe('talking to an agent', () => {
   it('goes on with the same conversation as on the computer', async () => {
     const { srv, api, make, ask, model } = await start((r, n) => `réponse ${n}`);

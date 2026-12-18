@@ -887,6 +887,11 @@ export interface WorkspaceFile {
 export interface ChannelStatus {
   id: string;
   label: string;
+  /** telegram, discord, slack or whatsapp. */
+  kind?: string;
+  /** Set on the bot of one agent, which answers as that agent only. */
+  agentId?: string;
+  agentName?: string;
   enabled: boolean;
   configured: boolean;
   linked: boolean;
@@ -899,7 +904,7 @@ export interface ChannelStatus {
   error: string;
   ignored: number;
   /** Only for the channels that need an address of their own. */
-  webhook?: { path: string; verifyToken: string };
+  webhook?: { path: string; verifyToken?: string };
 }
 export interface ChannelsData {
   channels: ChannelStatus[];
@@ -1091,4 +1096,29 @@ export interface AppSettings {
     autoApproveReads: boolean;
     requireDiffApproval: boolean;
   };
+}
+
+/** A skill of the ClawHub catalogue. `ref` is what the skill preview reads. */
+export interface CatalogSkill {
+  ref: string;
+  name: string;
+  summary: string;
+  owner: string;
+  official: boolean;
+  downloads: number;
+  url: string;
+}
+
+/** An MCP server of the official registry that OpenLab can add without a typed command. */
+export interface CatalogMcp {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  website: string;
+  kind: 'remote' | 'npm';
+  transport?: 'http' | 'sse';
+  url?: string;
+  package?: string;
+  fields: { name: string; description: string; required: boolean; secret: boolean }[];
 }

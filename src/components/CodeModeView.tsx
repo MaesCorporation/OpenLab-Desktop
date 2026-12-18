@@ -64,9 +64,14 @@ export const CodeModeView: React.FC<CodeModeViewProps> = ({
     }
   };
 
+  const [info, setInfo] = useState<{ branch: string; testCommand: string }>({ branch: '', testCommand: '' });
   useEffect(() => {
     setFolderInput(activeFolder);
     loadTree(activeFolder);
+    api
+      .codeInfo()
+      .then(setInfo)
+      .catch(() => setInfo({ branch: '', testCommand: '' }));
   }, [activeFolder]);
 
   const handleSelectFolder = async () => {
@@ -100,9 +105,28 @@ export const CodeModeView: React.FC<CodeModeViewProps> = ({
             className="flex items-center gap-1 px-2 py-1 rounded-md bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] text-[11px] text-[var(--text-primary)]"
           >
             <FolderOpen className="w-3 h-3 text-[var(--accent)]" />
-            <span>{tx('Ouvrir', 'Open')}</span>
+            <span>{tx('Ouvrir un dossier', 'Open a folder')}</span>
           </button>
         </div>
+        {activeFolder && (
+          <div className="flex flex-wrap items-center gap-2 mt-2 text-[11px] text-[var(--text-secondary)]" data-testid="code-folder-info">
+            {info.branch && (
+              <span title={tx('Branche Git du dossier', 'Git branch of the folder')}>
+                {tx('Branche', 'Branch')} <span className="font-mono-code text-[var(--text-primary)]">{info.branch}</span>
+              </span>
+            )}
+            <button
+              type="button"
+              disabled={!info.testCommand}
+              title={info.testCommand ? info.testCommand : tx('Aucune commande de tests trouvée dans ce dossier', 'No test command found in this folder')}
+              onClick={() => window.dispatchEvent(new CustomEvent('openlab:run-command', { detail: info.testCommand }))}
+              className="px-2 py-1 rounded-md bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] text-[var(--text-primary)] disabled:opacity-50"
+              data-testid="code-run-tests"
+            >
+              {tx('Lancer les tests', 'Run the tests')}
+            </button>
+          </div>
+        )}
         <div className="flex gap-1">
           <input
             value={folderInput}

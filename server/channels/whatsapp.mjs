@@ -11,9 +11,6 @@ import { tr } from '../i18n.mjs';
 import { BaseChannel, httpError } from './base.mjs';
 import { download, linkedText } from './discord.mjs';
 
-const TOKEN = 'whatsapp.token';
-const SECRET = 'whatsapp.appSecret';
-const VERIFY = 'whatsapp.verify';
 const WINDOW_MS = 24 * 3600_000;
 const digits = (s) => String(s || '').replace(/\D/g, '');
 
@@ -22,13 +19,13 @@ export class WhatsAppChannel extends BaseChannel {
   maxText = 4000;
 
   constructor({ apiBase = 'https://graph.facebook.com/v27.0', fetchFile = download, ...deps }) {
-    super('whatsapp', 'WhatsApp', deps);
+    super(deps.agentId ? `whatsapp@${deps.agentId}` : 'whatsapp', 'WhatsApp', deps);
     Object.assign(this, { apiBase, fetchFile });
     this.seen = new Set();
   }
 
   configured() {
-    return Boolean(this.store.getSecret(TOKEN) && this.store.getSecret(SECRET));
+    return Boolean(this.store.getSecret(this.k('token')) && this.store.getSecret(this.k('appSecret')));
   }
   defaults() {
     // Consent given from WhatsApp is off until the user turns it on.
@@ -36,7 +33,7 @@ export class WhatsAppChannel extends BaseChannel {
   }
   status() {
     const c = this.config();
-    return { ...super.status(), botName: c.number, webhook: this.configured() ? { path: '/webhooks/whatsapp', verifyToken: this.store.getSecret(VERIFY) } : undefined };
+    return { ...super.status(), botName: c.number, webhook: this.configured() ? { path: `/webhooks/${this.id}`, verifyToken: this.store.getSecret(this.k('verify')) } : undefined };
   }
 
   async setup({ token, appSecret, phoneId, template, templateLang }) {
@@ -49,20 +46,20 @@ export class WhatsAppChannel extends BaseChannel {
     const me = await this._call('GET', `/${id}?fields=display_phone_number`, null, { token: value }).catch((err) => {
       throw httpError(400, err.permanent ? tr('Meta refuse ces informations.', 'Meta refuses this information.') : err.message);
     });
-    this.store.setSecret(TOKEN, value);
-    this.store.setSecret(SECRET, secret);
-    if (!this.store.getSecret(VERIFY)) this.store.setSecret(VERIFY, crypto.randomBytes(18).toString('base64url'));
+    this.store.setSecret(this.k('token'), value);
+    this.store.setSecret(this.k('appSecret'), secret);
+    if (!this.store.getSecret(this.k('verify'))) this.store.setSecret(this.k('verify'), crypto.randomBytes(18).toString('base64url'));
     this._save({ enabled: true, phoneId: id, number: String(me.display_phone_number || ''), template: String(template || '').trim().slice(0, 200), templateLang: String(templateLang || 'fr').trim().slice(0, 10) || 'fr', ownerId: '', ownerChat: '', ownerName: '' });
     this.newCode();
   }
   forget() {
-    for (const k of [TOKEN, SECRET, VERIFY]) this.store.setSecret(k, '');
+    for (const k of [this.k('token'), this.k('appSecret'), this.k('verify')]) this.store.setSecret(k, '');
     this.error = '';
     this.unlink();
     this._save({ enabled: false, phoneId: '', number: '', lastInAt: '' });
   }
 
-  async _call(method, path, body, { token = this.store.getSecret(TOKEN) } = {}) {
+  async _call(method, path, body, { token = this.store.getSecret(this.k('token')) } = {}) {
     this._assertOnline();
     const form = body instanceof FormData;
     let res;
@@ -93,10 +90,10 @@ export class WhatsAppChannel extends BaseChannel {
   webhook({ method, query, raw, signature }) {
     if (!this.config().enabled || !this.configured()) return { status: 404, body: '' };
     if (method === 'GET') {
-      const ok = query.get('hub.mode') === 'subscribe' && same(query.get('hub.verify_token'), this.store.getSecret(VERIFY));
+      const ok = query.get('hub.mode') === 'subscribe' && same(query.get('hub.verify_token'), this.store.getSecret(this.k('verify')));
       return ok ? { status: 200, body: String(query.get('hub.challenge') || '').slice(0, 200) } : { status: 403, body: '' };
     }
-    const expected = `sha256=${crypto.createHmac('sha256', this.store.getSecret(SECRET)).update(raw).digest('hex')}`;
+    const expected = `sha256=${crypto.createHmac('sha256', this.store.getSecret(this.k('appSecret'))).update(raw).digest('hex')}`;
     if (!same(signature, expected)) return { status: 403, body: '' };
     let json;
     try {
@@ -125,13 +122,13 @@ export class WhatsAppChannel extends BaseChannel {
     }
     this._save({ lastInAt: new Date().toISOString() });
     if (m.type === 'interactive' && m.interactive?.type === 'button_reply') {
-      const answer = await this.gateway.press({ channel: 'whatsapp', chatId: this.config().ownerChat, data: m.interactive.button_reply.id });
+      const answer = await this.gateway.press({ channel: this.id, chatId: this.config().ownerChat, data: m.interactive.button_reply.id });
       await this.deliver(this.ownerTarget(), { text: answer });
       return;
     }
     const media = ['image', 'document', 'audio', 'video'].includes(m.type) ? m[m.type] : null;
     await this.gateway.receive({
-      channel: 'whatsapp',
+      channel: this.id,
       kind: 'private',
       chatId: m.from,
       userId: m.from,
@@ -143,7 +140,7 @@ export class WhatsAppChannel extends BaseChannel {
               name: media.filename || `${m.type}.${String(media.mime_type || '').split(/[/;]/)[1] || 'bin'}`,
               mime: String(media.mime_type || '').split(';')[0],
               size: 0,
-              read: async () => this.fetchFile((await this._call('GET', `/${digits(media.id)}`)).url, { Authorization: `Bearer ${this.store.getSecret(TOKEN)}` }),
+              read: async () => this.fetchFile((await this._call('GET', `/${digits(media.id)}`)).url, { Authorization: `Bearer ${this.store.getSecret(this.k('token'))}` }),
             },
           ]
         : [],
