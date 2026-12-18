@@ -78,6 +78,13 @@ Même un outil marqué « toujours autoriser » demande alors votre accord. Open
 
 Une page qui « donne des ordres » à l'agent est signalée, et n'est pas obéie.
 
+**Ce que le navigateur a vraiment fait** est écrit par OpenLab sous la réponse, à partir des outils :
+- ce qui a été fait avec votre accord ;
+- ce que vous avez refusé, donc pas fait ;
+- ce qu'un agent ne fait jamais.
+
+Un modèle peut se tromper ou mentir sur ce qu'il a fait. Lors des essais, un modèle a écrit « j'ai cliqué » alors que l'envoi avait été refusé : l'encadré dit la vérité.
+
 ## Regarder, prendre la main
 
 **Voir le navigateur** ouvre sa fenêtre, avec ses onglets :
@@ -102,6 +109,9 @@ Dans **Paramètres › Navigateur** :
 **Téléchargements :** rien n'est enregistré sans votre accord. Le fichier va dans le dossier `browser-downloads` des données d'OpenLab, et OpenLab ne l'ouvre jamais.
 
 ## Ce qui n'existe pas encore
+
+- **Champs d'heure et de date :** l'agent n'arrive pas encore à les remplir (vu sur un formulaire de démonstration).
+- **Téléchargement par un lien :** un lien de téléchargement demande deux accords, celui du clic puis celui du fichier.
 
 - **Sur un serveur**, il n'y a pas de navigateur. La recherche y passe par Tavily, Brave ou SearXNG.
 - **Une adresse publique qui pointe vers le réseau local** (par le DNS) n'est pas encore refusée. Seuls les noms et adresses locaux le sont.

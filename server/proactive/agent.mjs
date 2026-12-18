@@ -7,6 +7,7 @@ import { extractArtifactsFromMarkdown, planArtifactWrites } from '../artifact/ex
 import { NOTHING_NEW } from './context.mjs';
 import { capability } from './policy.mjs';
 import { searchReport } from '../connectors/report.mjs';
+import { browserReport } from '../browser/report.mjs';
 import { tr } from '../i18n.mjs';
 
 /** Per-message usage record (stored in messages.usage_json, shown under the reply). */
@@ -46,8 +47,10 @@ export const answerMessage = (conversationId, result, content = result.text, sea
   cost_usd: result.cost.costUsd ?? 0,
   tool_calls: result.toolCalls,
   usage: messageUsage(result),
-  ...(search || documents.length ? { meta: { ...(search ? { search } : {}), ...(documents.length ? { documents } : {}) } } : {}),
+  ...withMeta(search, documents, browserReport(result.toolCalls)),
 });
+const withMeta = (search, documents, browser) =>
+  search || documents.length || browser ? { meta: { ...(search ? { search } : {}), ...(documents.length ? { documents } : {}), ...(browser ? { browser } : {}) } } : {};
 
 /** Artifacts of an answer: new ones are created, known ones (same id or title in this conversation) get a new version. */
 export function saveArtifacts(db, conversationId, messageId, text) {

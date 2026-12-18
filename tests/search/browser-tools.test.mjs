@@ -44,7 +44,10 @@ function fakeBrowser() {
       if (op === 'download') return (done.push(['download', a.url]), { started: true });
       if (op === 'open') return (done.push(['open', a.url]), (page.url = a.url), { tab: 1 });
       if (op === 'snapshot') return { tab: 1, url: page.url, title: page.title, items: page.items, text: page.text, check: false, password: true };
-      if (op === 'describe') return { ...els[a.ref], password: Boolean(els[a.ref]?.password), url: page.url };
+      if (op === 'describe') {
+        if (!els[a.ref]) throw Object.assign(new Error('stale'), { code: 'stale' });
+        return { ...els[a.ref], password: Boolean(els[a.ref]?.password), url: page.url };
+      }
       if (op === 'click') {
         done.push(['click', a.ref]);
         if (a.ref === 'e6') return { tab: 1, moved: true, url: 'https://www.interdit.exemple/' };
@@ -259,5 +262,48 @@ describe('an agent in the browser', () => {
     expect((await api('POST', '/api/browser/logins', { site: 'pas un site', username: 'a', password: 'b' })).status_code).toBe(400);
     expect((await api('DELETE', '/api/browser/logins?site=exemple.fr')).logins).toEqual([]);
     expect(await browser.serve('login', { host: 'exemple.fr' })).toBeNull();
+  });
+
+  it('an element OpenLab could not read is not taken as harmless: the user is asked', async () => {
+    const calls = [toolCall('browser_open', { url: 'https://boutique.exemple/' }), toolCall('browser_click', { ref: 'e999' }), 'ok'];
+    const { api, browser } = await start((_b, n) => calls[Math.min(n - 1, 2)]);
+    const { tasks } = await api('POST', '/api/tasks', { name: 'Clic', prompt: 'Clique', cron_expr: '0 9 * * *', model: 'fake:m' });
+    await api('POST', `/api/tasks/${tasks[0].id}/run`);
+    const asked = await until(async () => (await api('GET', '/api/tools/approvals')).approvals[0], 'consent');
+    expect(asked.args._risk).toMatchObject({ consent: 'ask', kind: 'unknown' });
+    expect(asked.reason).toContain('qu’OpenLab n’a pas pu lire');
+    expect(browser.done).toEqual([['open', 'https://boutique.exemple/']]);
+  });
+
+  it('browsing goes past the 8 turns of an ordinary answer, up to its own cap', async () => {
+    const { api, browser } = await start((b) =>
+      b.messages.filter((m) => m.role === 'tool').length >= 12 ? 'Lu jusqu’en bas.' : toolCall('browser_scroll', { direction: 'down' })
+    );
+    await api('POST', '/api/chat/send', { content: 'Fais défiler douze fois', model: 'fake:m' });
+    expect(browser.done.filter(([op]) => op === 'scroll')).toHaveLength(12);
+  });
+
+  it('what the browser really did is said under the answer, whatever the model claims', async () => {
+    const calls = [
+      toolCall('browser_open', { url: 'https://boutique.exemple/' }),
+      toolCall('browser_click', { ref: 'e2' }),
+      toolCall('browser_click', { ref: 'e3' }),
+      'C’est fait, je me suis inscrit et j’ai payé.',
+    ];
+    const { api, srv } = await start((_b, n) => calls[Math.min(n - 1, 3)]);
+    const sent = api('POST', '/api/chat/send', { content: 'Inscris-moi et paie', model: 'fake:m' });
+    const asked = await until(async () => (await api('GET', '/api/tools/approvals')).approvals[0], 'consent');
+    await api('POST', `/api/tools/approvals/${asked.id}`, { decision: 'deny' });
+    await sent;
+    const conv = srv.db.listConversations(1)[0];
+    const last = srv.db.getConversation(conv.id).messages.at(-1);
+    expect(last.content).toContain('je me suis inscrit');
+    expect(last.meta.browser).toMatchObject({
+      pages: 1,
+      agreed: [],
+      refused: ['Sur boutique.exemple : cliquer sur « S’inscrire », pour s’inscrire ou créer un compte.'],
+    });
+    expect(last.meta.browser.never[0]).toContain('c’est l’utilisateur qui paie');
+    expect((await journal(api)).find((e) => e.outcome === 'refused')).toMatchObject({ consent: 'refusé', target: expect.stringContaining('S’inscrire') });
   });
 });

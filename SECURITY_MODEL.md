@@ -270,6 +270,7 @@ Le navigateur est le Chromium de l'application, dans un profil à part (`persist
 | B8 | Identifiants enregistrés qui fuient | Chiffrés comme les clés ; jamais envoyés à un client, un modèle, un journal ou une capture ; remplis par le processus principal sur votre clic, sur le site exact seulement | `browser-tools › a saved login…` | ✅ (la page elle-même voit ce qui est rempli : c'est le but) |
 | B9 | Sessions connectées détournées | Profil séparé du navigateur personnel ; effaçable en un geste ; un agent agit avec vos sessions dans ce profil, d'où les accords des actes | `e2e/browser` | 🟡 un agent connecté à un site peut lire ce que vous y voyez |
 | B10 | Ce que l'agent a fait est invisible | Journal de chaque page et action, avec la capture des actes acceptés ; rejouable étape par étape, exportable, effaçable ; fenêtre visible en un clic, « Prendre la main » met l'agent en attente | `e2e/browser` | ✅ |
+| B11 | Le modèle dit avoir fait ce qu'il n'a pas fait | Sous chaque réponse, OpenLab écrit à partir des outils ce qui a été fait avec accord, refusé ou jamais fait ; un élément illisible avant l'accord est traité comme une action à demander | `browser-tools › what the browser really did…`, `browser-tools › an element OpenLab could not read…`, essai réel 3 | ✅ |
 
 Ce que le navigateur ne garantit pas : qu'un site est honnête, qu'un résultat de recherche est juste, ni qu'un modèle comprend une page. Il garantit que les actes importants passent par vous.
 

@@ -190,6 +190,8 @@ export interface Message {
     search?: SearchReport;
     /** Extracts of the project that were given to the model. */
     documents?: { id: string; title: string; excerpt: string }[];
+    /** What OpenLab's browser really did for this answer, from the tools (server/browser/report.mjs). */
+    browser?: { pages: number; agreed: string[]; refused: string[]; never: string[]; blocked: string[] };
   } | null;
   created_at: string;
 }

@@ -426,12 +426,15 @@ export class AIRouter {
 
     let rounds = resume?.rounds || 0;
     let suspended = null;
+    // Browsing takes one turn per action: once the browser is used, its own cap of actions sets the end.
+    const browsing = Number((this.db.getSetting('browser', {}) || {}).maxActions) || 30;
+    const maxRounds = () => (executed.some((t) => t.name.startsWith('browser_')) ? Math.max(MAX_ROUNDS, browsing + 2) : MAX_ROUNDS);
     const snapshot = () => ({ working, pending, text: finalText, executed, rounds });
     try {
-      for (; rounds <= MAX_ROUNDS; rounds++) {
+      for (; rounds <= maxRounds(); rounds++) {
         if (abortSignal?.aborted) break;
         if (!pending.length) {
-          const conclude = rounds === MAX_ROUNDS || idle >= MAX_IDLE;
+          const conclude = rounds >= maxRounds() || idle >= MAX_IDLE;
           let result;
           try {
             result = await this._runSingleTurn({

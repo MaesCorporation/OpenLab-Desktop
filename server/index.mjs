@@ -710,6 +710,22 @@ export async function startServer({
   });
   const decided = approvals.onDecided;
   approvals.onDecided = (row) => {
+    // An act in a page that the user refused: written in the browser's journal too.
+    if (String(row.tool_name).startsWith('browser_') && row.tool_name !== 'browser_download' && row.status !== 'approved')
+      browserTools._log({
+        tool: row.tool_name,
+        conversationId: row.conversation_id || '',
+        runId: row.run_id || '',
+        target: (() => {
+          try {
+            return JSON.parse(row.args_json_redacted || '{}')?._risk?.what || '';
+          } catch {
+            return '';
+          }
+        })(),
+        outcome: 'refused',
+        consent: row.status === 'expired' ? 'sans réponse' : 'refusé',
+      });
     const d = downloads.get(row.id);
     if (!d) return decided(row);
     downloads.delete(row.id);

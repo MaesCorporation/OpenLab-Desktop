@@ -108,8 +108,8 @@ export class BrowserTools {
       def(
         'browser_click',
         tr(
-          'Cliquer sur un élément. Envoyer un formulaire, réserver, s’inscrire, publier ou supprimer demande l’accord de l’utilisateur ; payer, jamais : c’est lui qui paie.',
-          'Click on an element. Sending a form, booking, signing up, publishing or deleting asks for the user’s consent; paying, never: the user pays.'
+          'Cliquer sur un élément. Envoyer un formulaire, réserver, s’inscrire, publier ou supprimer demande l’accord de l’utilisateur ; payer, jamais : c’est lui qui paie. Ne dis jamais qu’une action est faite si cet outil ne l’a pas faite.',
+          'Click on an element. Sending a form, booking, signing up, publishing or deleting asks for the user’s consent; paying, never: the user pays. Never say an action is done if this tool did not do it.'
         ),
         { ref, tab },
         ['ref']
@@ -162,17 +162,26 @@ export class BrowserTools {
     const clean = { ...(args || {}) };
     delete clean._risk;
     if (!BROWSER_ACTS.has(name) || !this.available() || !clean.ref) return clean;
-    if (name === 'browser_type' && !clean.submit) {
-      // Writing in a field without sending it changes nothing yet: only a password is refused.
-      const el = await this.browser.ask('describe', { tab: clean.tab, ref: clean.ref }).catch(() => null);
-      if (el?.password) clean._risk = assess('type', el, clean);
+    const el = await this.browser.ask('describe', { tab: clean.tab, ref: clean.ref }).catch(() => null);
+    // An element OpenLab could not read is not taken as harmless: the user is asked.
+    if (!el) {
+      clean._risk = {
+        consent: 'ask',
+        kind: 'unknown',
+        what: tr(
+          `Une action sur un élément de la page qu’OpenLab n’a pas pu lire (${String(clean.ref).slice(0, 20)}).`,
+          `An action on an element of the page that OpenLab could not read (${String(clean.ref).slice(0, 20)}).`
+        ),
+      };
       return clean;
     }
-    const el = await this.browser.ask('describe', { tab: clean.tab, ref: clean.ref }).catch(() => null);
-    if (el) {
-      const risk = assess(name === 'browser_click' ? 'click' : name === 'browser_type' ? 'type' : 'select', el, clean);
-      if (risk.consent !== 'free') clean._risk = risk;
+    // Writing in a field without sending it changes nothing yet: only a password is refused.
+    if (name === 'browser_type' && !clean.submit) {
+      if (el.password) clean._risk = assess('type', el, clean);
+      return clean;
     }
+    const risk = assess(name === 'browser_click' ? 'click' : name === 'browser_type' ? 'type' : 'select', el, clean);
+    if (risk.consent !== 'free') clean._risk = risk;
     return clean;
   }
 

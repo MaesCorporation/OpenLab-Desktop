@@ -1,6 +1,7 @@
 // OpenLab's browser in the packaged app: an agent opens a real page, reads it, clicks, takes a picture,
 // and everything is in the journal of Settings › Browser. It needs the Internet (example.com).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
 import { fakeModel, toolCall } from '../proactive/helpers.mjs';
 import { AUDIT, SETTLED } from './audit.mjs';
 import { binary, Driver, until } from './driver.mjs';
@@ -79,9 +80,21 @@ describe.skipIf(!binary)('OpenLab’s browser', () => {
       ['browser_click', 'ok'],
       ['browser_open', 'ok'],
     ]);
-    // A page of the web never reaches this computer: its own address is refused by the browser.
-    const tabs = await app.api('/api/browser/log');
-    expect(tabs.available).toBe(true);
+    expect((await app.api('/api/browser/log')).available).toBe(true);
+    // The tab strip of the browser window really shows: the tab the agent opened, and the way to take over.
+    const port = new URL(app.cdp.url).port;
+    const bar = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page' && t.url.startsWith('data:text/html'));
+    expect(bar).toBeTruthy();
+    const ws = new WebSocket(bar.webSocketDebuggerUrl);
+    await new Promise((r) => ws.on('open', r));
+    const shown = await new Promise((resolve) => {
+      ws.on('message', (m) => JSON.parse(m).id === 1 && resolve(JSON.parse(m).result.result.value));
+      ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: 'document.body.innerText', returnByValue: true } }));
+    });
+    ws.close();
+    expect(shown).toContain('Agent');
+    expect(shown).toContain('Example Domain');
+    expect(shown).toContain('Prendre la main');
   });
 
   it('the journal can be replayed step by step in Settings › Browser, then erased', async () => {

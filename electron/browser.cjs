@@ -132,6 +132,23 @@ const hostOf = (url) => {
   }
 };
 
+/**
+ * The tab strip and address bar, as one page built in memory: OpenLab does not load local files in its windows.
+ * Its own styles and script only; nothing from outside (default-src 'none').
+ */
+function toolbarPage() {
+  const dir = path.join(__dirname, 'browser-ui');
+  const read = (f) => fs.readFileSync(path.join(dir, f), 'utf-8');
+  const html = read('index.html')
+    .replace(
+      /<meta http-equiv="Content-Security-Policy"[^>]*>/,
+      `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:" />`
+    )
+    .replace(/<link rel="stylesheet" href="browser-ui.css" \/>/, `<style>${read('browser-ui.css')}</style>`)
+    .replace(/<script src="browser-ui.js"><\/script>/, `<script>${read('browser-ui.js').replace(/<\/script/gi, '<\\/script')}</script>`);
+  return `data:text/html;charset=utf-8;base64,${Buffer.from(html).toString('base64')}`;
+}
+
 function getWindow() {
   if (win && !win.isDestroyed()) return win;
   win = new BaseWindow({ width: 1200, height: 860, minWidth: 640, minHeight: 480, show: false, title: 'OpenLab — Navigateur', backgroundColor: '#171717' });
@@ -145,7 +162,7 @@ function getWindow() {
     },
   });
   win.contentView.addChildView(chrome);
-  chrome.webContents.loadFile(path.join(__dirname, 'browser-ui', 'index.html'));
+  chrome.webContents.loadURL(toolbarPage());
   chrome.webContents.on('did-finish-load', publish);
   win.on('resize', layout);
   // Closing the window hides it: the tabs stay, an agent may be using them.
