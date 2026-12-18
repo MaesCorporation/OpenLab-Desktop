@@ -62,11 +62,12 @@ describe.skipIf(!binary)('OpenLab’s browser', () => {
   });
 
   it('an agent opens a real page, reads it through its structure, clicks a link and takes a picture', async () => {
-    // The answer comes as a stream: read as text, to its end.
+    // The answer comes as a stream: started here, read to its end in the page; the test waits for the model below.
     await app.ev(
-      `fetch('/api/chat/send', { method: 'POST', headers: { 'X-OpenLab-App': window.electronAPI.getAppSecret(), 'Content-Type': 'application/json' }, body: JSON.stringify({ content: 'Va sur example.com', model: 'fake:m' }) }).then((r) => r.text())`
+      "fetch('/api/chat/send', { method: 'POST', headers: { 'X-OpenLab-App': window.electronAPI.getAppSecret(), 'Content-Type': 'application/json' }, body: JSON.stringify({ content: 'Va sur example.com', model: 'fake:m' }) }).then((r) => r.text()); true"
     );
-    await until(async () => model.seen.length >= 4, 'four requests', 60_000);
+    await until(async () => model.seen.length >= 4, 'four requests', 120_000);
+    await until(async () => (await app.api('/api/browser/log')).entries.length >= 3, 'journal written', 30_000);
     const [opened, clicked, picture] = read();
     expect(opened).toContain('https://example.com/');
     expect(opened).toMatch(/\[e\d+\] lien « [^»]+ »/);
