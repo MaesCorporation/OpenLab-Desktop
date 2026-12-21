@@ -57,7 +57,7 @@ const fileName = (title: string) => title.replace(/[^\p{L}\p{N}_-]+/gu, '-').sli
 /** The words of a member, with its sources as links. */
 const Words: React.FC<{ body: string; study: ResearchStudy }> = ({ body, study }) => {
   const by = new Map(study.sources.map((s) => [s.n, s]));
-  const linked = body.replace(/\[\s*S?\s*\d+(?:\s*[,;]\s*S?\s*\d+)*\s*\]/gi, (c) =>
+  const linked = body.replace(/\[\s*(?:S\s*)?\d+(?:\s*[,;]\s*(?:S\s*)?\d+)*\s*\]/gi, (c) =>
     [...c.matchAll(/\d+/g)]
       .map((d) => by.get(Number(d[0])))
       .filter(Boolean)
