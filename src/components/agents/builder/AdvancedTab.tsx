@@ -30,6 +30,13 @@ import { ago, useToolGroups } from '../shared';
 import { useSkillGate } from './SettingsTab';
 import { Card, download, KIND_ICON, kindLabel, Switch, type TabProps } from './shared';
 
+/** A text without its hidden notes, read once from start to end: what is left holds no opening mark. */
+const withoutComments = (t: string) =>
+  t
+    .split('<!--')
+    .map((part, k) => (k ? part.split('-->').slice(1).join('-->') : part))
+    .join('');
+
 const chip =
   'px-2 py-0.5 rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs text-[var(--text-secondary)] whitespace-nowrap';
 const row = 'flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 border-b border-[var(--border-subtle)] last:border-0';
@@ -337,7 +344,7 @@ const MemoryCard: React.FC<TabProps & { agentId: string }> = ({ spec, set, agent
   };
   const value = agentId ? text : spec.memories;
   // Without its comments, and its titles smaller than those of this page.
-  const seen = value.replace(/<!--[\s\S]*?-->/g, '').replace(/^#{1,2} /gm, '### ');
+  const seen = withoutComments(value).replace(/^#{1,2} /gm, '### ');
   return (
     <Card
       icon={BookOpen}
