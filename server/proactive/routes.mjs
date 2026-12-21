@@ -10,8 +10,8 @@ const httpError = (status, message) => Object.assign(new Error(message), { statu
  * @returns {(req:{method:string, path:string, caller:{kind:'app'|'device'}, body:()=>Promise<object>, query:URLSearchParams}) => Promise<object|null>}
  *   the JSON answer, or null when no route matches
  */
-export function createProactiveRoutes({ db, queue, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused, workspace, agents, scheduler, setAgentStatus, gateway, searchLog = null, skillJournal = () => [] }) {
-  const agentRoutes = createAgentRoutes({ db, queue, approvals, memory, events, agents, scheduler, setAgentStatus, channelsOf: (id) => gateway.channelsOf(id), heartbeat });
+export function createProactiveRoutes({ builder = () => null, db, queue, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused, workspace, agents, scheduler, setAgentStatus, gateway, searchLog = null, skillJournal = () => [] }) {
+  const agentRoutes = createAgentRoutes({ builder, db, queue, approvals, memory, events, agents, scheduler, setAgentStatus, channelsOf: (id) => gateway.channelsOf(id), heartbeat });
   return async function handle({ method, path, caller, body, query }) {
     const [, section, id, action] = path.split('/');
     const desktopOnly = () => {

@@ -1,6 +1,6 @@
 // Everything about one agent, by theme. Shown in the agents screen, and beside its conversation.
 import React, { useCallback, useEffect, useState } from 'react';
-import { MessageSquare, MoreHorizontal, Pause, Play } from 'lucide-react';
+import { MessageSquare, MoreHorizontal, Pause, Play, Pencil } from 'lucide-react';
 import type { Agent, AgentDecision, AgentDetail as Detail, AIModel, MemoryData, Project, ScheduledTask, Skill, WorkspaceStatus } from '../../types';
 import { api, getCredentials } from '../../services/api';
 import { formatMoney } from '../../lib/format';
@@ -68,9 +68,11 @@ interface Props {
   onOpenConversation: (id: string) => void;
   onOpenChannels?: () => void;
   onSelect?: (id: string) => void;
+  /** Opens it in the builder. */
+  onBuild?: () => void;
 }
 
-export const AgentDetail: React.FC<Props> = ({ id, agents, models, projects, skills, version, initialTab = 'overview', beside = false, onOpenConversation, onOpenChannels, onSelect }) => {
+export const AgentDetail: React.FC<Props> = ({ id, agents, models, projects, skills, version, initialTab = 'overview', beside = false, onOpenConversation, onOpenChannels, onSelect, onBuild }) => {
   const onComputer = getCredentials().kind === 'app';
   const display = useAppStore((s) => s.usageDisplay);
   const providers = useAppStore((s) => s.providerStatus);
@@ -154,6 +156,11 @@ export const AgentDetail: React.FC<Props> = ({ id, agents, models, projects, ski
           <p className={`text-xs ${state.tone}`}>{state.text}</p>
         </div>
         <div className="flex items-center gap-2">
+          {onBuild && !beside && a.status !== 'archived' && (
+            <button onClick={onBuild} data-testid="agent-build" className={btn.secondary}>
+              <Pencil className="w-4 h-4" aria-hidden="true" /> {tx('Modifier', 'Change')}
+            </button>
+          )}
           {!beside && a.status !== 'archived' && (
             <button onClick={() => onOpenConversation(a.conversation_id)} data-testid="agent-talk" className={btn.primary}>
               <MessageSquare className="w-4 h-4" aria-hidden="true" /> {tx('Discuter', 'Talk')}
@@ -181,7 +188,7 @@ export const AgentDetail: React.FC<Props> = ({ id, agents, models, projects, ski
               </button>
               {menu && (
                 <div role="menu" className="absolute right-0 top-full mt-1 w-44 p-1 z-20 rounded-[var(--radius-panel)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] shadow-lg">
-                  <button role="menuitem" onClick={() => (setTab('settings'), setMenu(false))} className={`${btn.ghost} w-full !justify-start`}>
+                  <button role="menuitem" onClick={() => (onBuild ? onBuild() : setTab('settings'), setMenu(false))} className={`${btn.ghost} w-full !justify-start`}>
                     {tx('Modifier', 'Edit')}
                   </button>
                   <button

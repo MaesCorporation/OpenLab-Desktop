@@ -1,5 +1,7 @@
 // Assembles the proactive agent: what starts runs, what executes them, what they may do.
 import { parseModelId } from '../ai/router.mjs';
+import { runFlow, toolsOf } from '../agents/flow.mjs';
+import { kindName } from '../agents/spec.mjs';
 import { createDelegate, delegateTool } from './delegate.mjs';
 import { healthReport, prune } from './health.mjs';
 import { ModelRouter } from './routing.mjs';
@@ -96,9 +98,10 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
       },
       delegate: (args, opts) => delegate(run, args, opts),
     };
+    const helpers = agent?.helpers.filter((h) => h.on) || [];
     const model = step({ type: 'model', name: run.model });
     try {
-      const out = await runAgent({
+      const settings = {
         prompt: run.input.prompt,
         title: run.kind === 'scheduled_task' ? tr(`[Tâche] ${run.title}`, `[Task] ${run.title}`) : run.title,
         model: run.model,
@@ -113,7 +116,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
         resume: state,
         onCheckpoint: checkpoint,
         maxCostUsd,
-        extraTools: proactivity(db).delegation.enabled && audience === 'private' ? [delegateTool()] : [],
+        extraTools: (proactivity(db).delegation.enabled || helpers.length) && audience === 'private' ? [delegateTool(helpers)] : [],
         abortSignal: signal,
         run: runContext,
         onStart: (s) => {
@@ -130,7 +133,9 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
             openTools.delete(ev.id);
           }
         },
-      });
+      };
+      // Its blocks one by one, when it works by itself. In a conversation they only guide it.
+      const out = agent?.flow.length && ['scheduled_task', 'manual', 'event'].includes(run.kind) ? await blocks({ run, agent, helpers, settings, runContext, step, patch }) : await runAgent(settings);
       model(out.suspended ? 'suspended' : 'succeeded');
       if (out.suspended) out.suspended.decided = () => approvals.get(out.suspended.approvalId)?.status !== 'pending';
       return out;
@@ -139,6 +144,63 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
       if (!signal.aborted) model('failed', { error: err.message });
       throw err;
     }
+  };
+
+  const blocks = async ({ run, agent, helpers, settings, runContext, step, patch }) => {
+    let { conversationId } = settings;
+    if (!conversationId || !db.getConversation(conversationId)) {
+      const conv = db.createConversation({ title: settings.title, project_id: settings.projectId, model: run.model, execution_mode: settings.executionMode, icon_type: 'task', agent_id: agent.id, hidden: true });
+      db.addMessage({ conversation_id: conv.id, role: 'user', content: settings.prompt });
+      conversationId = conv.id;
+      patch({ conversation_id: conv.id });
+    }
+    const out = await runFlow({
+      flow: agent.flow,
+      helpers,
+      prompt: settings.prompt,
+      previous: settings.previous,
+      state: settings.resume,
+      onCheckpoint: settings.onCheckpoint,
+      call: async ({ block, n, prompt, helper, alone, resume, onCheckpoint, spent }) => {
+        const used = block.model || helper?.model || run.model;
+        agents.assertModel(agent, used);
+        const title = `${n} · ${kindName(block.kind)}${helper ? ` (${helper.name})` : ''}`;
+        const close = step({ type: 'block', name: title, input: { text: block.text, model: used } });
+        try {
+          const r = await runAgent({
+            ...settings,
+            prompt,
+            model: used,
+            conversationId,
+            previous: [],
+            resume,
+            onCheckpoint,
+            extraTools: block.kind === 'act' ? settings.extraTools : [],
+            agent: { ...agent, inFlow: true, helper },
+            maxCostUsd: settings.maxCostUsd > 0 ? Math.max(0.0001, settings.maxCostUsd - (spent || 0)) : 0,
+            // Two blocks at once cannot both wait for the user.
+            run: alone
+              ? // Two blocks can get the same call number from the model: a consent is for one of them only.
+                { ...runContext, ask: (c) => runContext.ask({ ...c, callId: `${block.id}:${c.callId}` }) }
+              : { ...runContext, ask: () => ({ allowed: false, reason: tr('Cette étape se fait en même temps qu’une autre : elle ne peut pas demander d’accord.', 'This step runs at the same time as another one: it cannot ask for consent.') }) },
+            block: { title, temperature: block.temperature, tools: (tools) => toolsOf(block.kind, tools) },
+          });
+          close(r.suspended ? 'suspended' : 'succeeded', { output: r.text });
+          return r;
+        } catch (err) {
+          close('failed', { error: err.message });
+          throw err;
+        }
+      },
+      ask: (block, before) => {
+        const n = agent.flow.indexOf(block) + 1;
+        // Asked each time: a lasting consent does not answer for a block that exists to ask.
+        const res = runContext.ask({ callId: `block-${n}-${block.id}`, name: 'agent_block', args: { question: block.text, before, _risk: { consent: 'ask', what: block.text } }, toolClass: 'write', executionMode: 'Demander' });
+        if (res.allowed && res.approvalId) approvals.executed(res.approvalId, true, tr('Le travail continue.', 'The work goes on.'));
+        return res;
+      },
+    });
+    return { ...out, conversationId, model: run.model };
   };
 
   const desktop = {
@@ -332,6 +394,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
   const health = () => healthReport({ db, queue, scheduler, models, notifications, heartbeat, events, memory, channels: gateway, mcp: context.mcp, startedAt });
   let pruned = '';
 
+  let builder = null;
   let chores = null;
 
   /** Pause, start again or archive one agent: the others go on. */
@@ -360,6 +423,8 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
   };
 
   return {
+    /** The builder needs parts that are made after this one. */
+    setBuilder: (b) => (builder = b),
     queue,
     approvals,
     scheduler,
@@ -370,7 +435,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     events,
     models,
     setPaused,
-    routes: createProactiveRoutes({ queue, db, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused, workspace, agents, scheduler, setAgentStatus, gateway, searchLog, skillJournal }),
+    routes: createProactiveRoutes({ builder: () => builder, queue, db, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused, workspace, agents, scheduler, setAgentStatus, gateway, searchLog, skillJournal }),
     gateway,
     agents,
     setAgentStatus,

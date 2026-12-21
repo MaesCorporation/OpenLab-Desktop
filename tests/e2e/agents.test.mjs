@@ -9,7 +9,8 @@ import { AUDIT } from './audit.mjs';
 import { binary, Driver, until } from './driver.mjs';
 
 const NAV = "document.querySelector('aside nav')";
-const WIZARD = "document.querySelector('[data-testid=agent-wizard]')";
+const BUILDER = "document.querySelector('[data-testid=agent-builder]')";
+const tab = (name) => `[...${BUILDER}.querySelectorAll('[role=tab]')].find((b) => b.innerText === '${name}').click(); true`;
 
 describe.skipIf(!binary)('agents', () => {
   const app = new Driver();
@@ -56,38 +57,29 @@ describe.skipIf(!binary)('agents', () => {
     await llamaServer?.close();
   });
 
-  it('is created from the sidebar on one page, and everything goes with the starting point', async () => {
+  it('is created from the sidebar, in the page: a sentence, or a starting point that fills everything', async () => {
     await app.mustClick('Agents', NAV);
     await app.shot2('11-agents-vide');
     await app.ev("document.querySelector('[data-testid=new-agent]').click(); true");
-    await until(() => app.ev(`!!${WIZARD}`), 'wizard');
-    const read = () =>
-      app.ev(`(() => { const w = ${WIZARD}; return { chosen: w.querySelector('[data-template][aria-pressed=true]').dataset.template, name: w.querySelector('[data-testid=agent-name]').value, mission: w.querySelector('[data-testid=agent-mission]').value, initiative: w.querySelector('[data-testid=agent-initiative] input:checked').value, summary: w.querySelector('[data-testid=agent-summary]').innerText }; })()`);
-    const pick = (id) => app.ev(`${WIZARD}.querySelector('[data-template=${id}]').click(); true`).then(read);
-    expect(await read()).toMatchObject({ chosen: 'blank', name: '', initiative: 'off' });
-    expect((await read()).summary).toMatch(/Outils\s+aucun/);
-    expect(await pick('project')).toMatchObject({ chosen: 'project', name: 'Agent de projet', initiative: 'discreet' });
+    await until(() => app.ev(`!!${BUILDER}`), 'builder');
+    expect(await app.ev(`[...${BUILDER}.querySelectorAll('[role=tab]')].map((b) => b.innerText)`)).toEqual(['Simple', 'Réglages', 'Blocs', 'Avancé']);
     // Two starters only, for everyone: OpenNova, then the project agent.
-    expect(await app.ev(`[...${WIZARD}.querySelectorAll('[data-template]')].map((b) => b.dataset.template).join()`)).toBe('blank,main,project');
-    const nova = await pick('main');
-    expect(nova).toMatchObject({ chosen: 'main', name: 'OpenNova', initiative: 'balanced' });
-    expect(nova.summary).toContain('tous les jours à 8h');
-    // Typing the name of another one means that one, and nothing of the first one stays.
-    await app.fill('[data-testid=agent-name]', 'agent de projet');
-    expect(await read()).toMatchObject({ chosen: 'project', name: 'Agent de projet', initiative: 'discreet' });
+    expect(await app.ev(`[...${BUILDER}.querySelectorAll('[data-template]')].map((b) => b.dataset.template).join()`)).toBe('main,project');
+    await app.ev(`${BUILDER}.querySelector('[data-template=main]').click(); true`);
+    await until(() => app.ev("!!document.querySelector('[data-testid=builder-card]')"), 'card');
+    const card = await app.ev("document.querySelector('[data-testid=builder-card]').innerText");
+    for (const t of ['OpenNova', 'Prêt à être activé', 'Tous les jours à 8h', 'Pourra', 'Ne pourra pas', 'Payer', 'Tester', 'Activer']) expect(card).toContain(t);
     await app.shot2('11-creation');
   });
 
-  it('the details are there without being in the way, in euros, with the skills that fit', async () => {
-    await app.ev("document.querySelector('[data-testid=agent-more]').click(); true");
-    await app.ev("document.querySelectorAll('[data-testid=agent-details] > details').forEach((d) => (d.open = true)); true");
-    await app.ev("document.querySelectorAll('[data-testid=agent-tools] details, [data-testid=agent-skills] details').forEach((d) => (d.open = false)); true");
-    const details = await app.ev("document.querySelector('[data-testid=agent-details]').innerText");
+  it('the settings are all there, in euros, with the skills that fit', async () => {
+    await app.ev(tab('Réglages'));
+    const details = await app.ev("document.querySelector('[data-testid=builder-settings]').innerText");
     for (const t of ['Sources à surveiller', 'Vérifier toutes les', 'Heures actives', 'Heures de silence', 'Budget par jour', '€']) expect(details).toContain(t);
     expect(details).not.toContain('USD');
     expect(details).not.toContain('Architecte Full-Stack'); // folded in "Avancé"
+    expect(await app.ev("document.querySelector('[data-testid=agent-initiative] input:checked').value")).toBe('balanced');
     await until(() => app.ev("document.querySelector('[data-testid=agent-tools]').textContent.includes('Lire vos fichiers')"), 'tools that unfold');
-    expect(await app.ev("[...document.querySelectorAll('[data-testid=agent-tools] input')].filter((x) => x.checked).length")).toBe(1);
     await app.ev("document.querySelector('[data-testid=add-source]').click(); true");
     expect(await app.ev("[...document.querySelectorAll('[data-testid=agent-sources] select option')].map((o) => o.value)")).toEqual(['rss', 'http', 'file', 'github']);
     await app.fill('[data-testid=agent-budget]', '2,50');
@@ -129,7 +121,7 @@ describe.skipIf(!binary)('agents', () => {
     await app.ev("document.querySelector('[data-testid=agent-fallback] button').click(); true");
     expect(await list()).not.toContain('En ligne');
     await app.key('Escape');
-    expect(await app.ev(`!!${WIZARD}`)).toBe(true); // Escape closed the list, not the window
+    expect(await app.ev(`!!${BUILDER}`)).toBe(true); // Escape closed the list, not the builder
     // The default one is said by its real name.
     await app.ev("document.querySelector('[data-testid=agent-local-only]').click(); true");
     await app.ev("document.querySelector('[data-testid=agent-model] button').click(); true");
@@ -147,18 +139,15 @@ describe.skipIf(!binary)('agents', () => {
     await byDefault('llamacpp:absent.gguf');
     await until(() => app.ev("document.querySelector('[data-testid=agent-model-value]').innerText.includes('introuvable')"), 'missing');
     await create();
-    await until(() => app.ev(`${WIZARD}.querySelector('footer').innerText.includes('n’est pas installé')`), 'refusal');
+    await until(() => app.ev(`document.querySelector('[data-testid=builder-note]')?.innerText.includes('n’est pas installé')`), 'refusal');
     expect((await app.api('/api/bootstrap')).agents).toEqual([]);
     await byDefault('fake:m');
     await until(() => app.ev("document.querySelector('[data-testid=agent-model-value]').innerText.includes('Modèle de test')"), 'back');
   });
 
   it('is created at once, and its conversation opens', async () => {
-    // OpenNova, the personal assistant: the starter most people take.
-    await app.ev(`${WIZARD}.querySelector('[data-template=main]').click(); true`);
-    await app.ev("document.querySelectorAll('[data-testid=agent-details] details').forEach((d) => (d.open = true)); true");
-    await app.fill('[data-testid=agent-budget]', '2,50');
-    await app.ev("document.querySelector('[data-testid=agent-create]').click(); true");
+    await app.ev(tab('Simple'));
+    await app.ev("document.querySelector('[data-testid=builder-activate]').click(); true");
     await until(() => app.ev("document.querySelector('[data-testid=agent-header] h1')?.innerText === 'OpenNova'"), 'conversation');
     expect(await app.ev("document.querySelector('textarea').placeholder")).toBe('Écrire à OpenNova');
     const { tasks, agents } = await app.api('/api/bootstrap');

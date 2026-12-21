@@ -32,6 +32,10 @@ export type AgentDraft = Pick<
   | 'max_searches'
   | 'proactivity'
   | 'template'
+  | 'system'
+  | 'flow'
+  | 'helpers'
+  | 'perms'
 >;
 
 export const emptyDraft = (): AgentDraft => ({
@@ -54,6 +58,10 @@ export const emptyDraft = (): AgentDraft => ({
   max_searches: 5,
   proactivity: { enabled: false, level: 'balanced', mode: 'observe', intervalMinutes: 60, from: '08:00', to: '21:00', quiet: { enabled: false, from: '22:00', to: '08:00' } },
   template: '',
+  system: '',
+  flow: [],
+  helpers: [],
+  perms: {},
 });
 
 interface Props {
@@ -187,7 +195,7 @@ function fits(s: Skill, draft: AgentDraft, suggested: string[]) {
   return [s.name, ...s.triggers].some((w) => w.trim().length > 3 && said.includes(w.trim().toLowerCase().replace(/^\//, '')));
 }
 
-const SkillFields: React.FC<Pick<Props, 'draft' | 'set' | 'skills'> & { suggested: string[] }> = ({ draft, set, skills, suggested }) => {
+export const SkillFields: React.FC<Pick<Props, 'draft' | 'set' | 'skills'> & { suggested: string[] }> = ({ draft, set, skills, suggested }) => {
   const usable = skills.filter((s) => s.enabled);
   if (!usable.length) return null;
   const near = usable.filter((s) => fits(s, draft, suggested));

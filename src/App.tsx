@@ -48,7 +48,6 @@ import { ActivityView } from './components/proactive/ActivityView';
 import { MemoryView } from './components/memory/MemoryView';
 import { AgentsView } from './components/AgentsView';
 import { AgentChatHeader, AgentSidePanel } from './components/agents/AgentChat';
-import { AgentWizard } from './components/agents/AgentWizard';
 import { AgentAvatar } from './components/agents/shared';
 import { WatchPanel } from './components/proactive/WatchPanel';
 import { Screen, Tabs } from './components/ui';
@@ -143,7 +142,9 @@ export function App() {
   const [proposed, setProposed] = useState(0);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [agentsVersion, setAgentsVersion] = useState(0);
-  const [wizard, setWizard] = useState(false);
+  /** The builder, in the agents screen: {} for a new agent. */
+  const [building, setBuilding] = useState<{ agentId?: string; draftId?: string } | null>(null);
+  const newAgent = () => (setBuilding({}), setActiveView('agents'));
   const [agentPanel, setAgentPanel] = useState(false);
   const [agentsAt, setAgentsAt] = useState<{ id: string } | null>(null);
   const [memoryFile, setMemoryFile] = useState('');
@@ -368,7 +369,11 @@ export function App() {
 
   // The user clicked a system notification.
   useEffect(() => (window as any).electronAPI?.onOpenNotification?.(() => setActiveView('activity')), []);
-  useEffect(() => appStore.set({ setConnectors, openPlugins: (tab) => (setPluginsTab((p) => ({ tab, n: p.n + 1 })), setWizard(false), setActiveView('plugins')) }), []);
+  // Another screen: the builder is closed, and what was being written is a draft.
+  useEffect(() => {
+    if (activeView !== 'agents') setBuilding(null);
+  }, [activeView]);
+  useEffect(() => appStore.set({ setConnectors, openPlugins: (tab) => (setPluginsTab((p) => ({ tab, n: p.n + 1 })), setBuilding(null), setActiveView('plugins')) }), []);
 
   // WebSocket Real-time Sync (authenticated like the REST API), with reconnection.
   useEffect(() => {
@@ -866,7 +871,7 @@ export function App() {
   const toView = (id: NavView, label: string, icon: React.ReactNode, combo?: string): Command => ({ id: `go-${id}`, label, icon, combo, group: tx('Aller à', 'Go to'), run: () => setActiveView(id) });
   const commands: Command[] = [
     { id: 'new-chat', label: tx('Nouvelle conversation', 'New chat'), icon: <Plus className="w-4 h-4" />, combo: keys.newChat, group: tx('Créer', 'Create'), run: () => openConversation(null) },
-    ...(getCredentials().kind === 'app' ? [{ id: 'new-agent', label: tx('Nouvel agent', 'New agent'), icon: <Bot className="w-4 h-4" />, group: tx('Créer', 'Create'), run: () => setWizard(true) }] : []),
+    ...(getCredentials().kind === 'app' ? [{ id: 'new-agent', label: tx('Nouvel agent', 'New agent'), icon: <Bot className="w-4 h-4" />, group: tx('Créer', 'Create'), run: newAgent }] : []),
     { id: 'new-task', label: tx('Nouvelle tâche', 'New task'), icon: <Clock className="w-4 h-4" />, group: tx('Créer', 'Create'), run: () => (setTasksTab('tasks'), setActiveView('tasks'), setTimeout(() => window.dispatchEvent(new Event('openlab:new-task')), 50)) },
     { id: 'new-project', label: tx('Nouveau projet', 'New project'), icon: <FolderKanban className="w-4 h-4" />, group: tx('Créer', 'Create'), run: newProject },
     ...(getCredentials().kind === 'app' ? [{ id: 'import-chats', label: tx('Importer depuis ChatGPT ou Claude', 'Import from ChatGPT or Claude'), words: 'import export migration', icon: <Upload className="w-4 h-4" />, group: tx('Créer', 'Create'), run: () => setImportOpen(true) }] : []),
@@ -910,7 +915,7 @@ export function App() {
         openProjectId={activeView === 'projects' ? openProjectId : null}
         onOpenProject={openProject}
         onNewProject={newProject}
-        onNewAgent={() => setWizard(true)}
+        onNewAgent={newAgent}
         engine={{ connected: wsConnected, paused, running, model: currentModel?.name || '', isLocal: currentModel?.isLocal !== false, localOnly: settings?.privacy?.localOnlyMode === true }}
         onTogglePause={togglePause}
         conversations={conversations}
@@ -1115,7 +1120,17 @@ export function App() {
               skills={skills}
               version={agentsVersion + runsVersion + memoryVersion + sourcesVersion}
               selected={agentsAt}
-              onNew={() => setWizard(true)}
+              building={building}
+              onBuild={setBuilding}
+              onCreated={async (conversationId) => {
+                setBuilding(null);
+                const [a, c] = await Promise.all([api.agents(), api.listConversations()]);
+                setAgents(a.agents.filter((x) => x.status !== 'archived'));
+                agentsRef.current = a.agents;
+                setConversations(c.conversations);
+                openConversation(conversationId);
+              }}
+              onOpenSkills={() => appStore.get().openPlugins('skills')}
               onOpenConversation={openFirst}
             />
           )}
@@ -1219,7 +1234,7 @@ export function App() {
               memoryVersion={memoryVersion}
               searchesVersion={searchesVersion}
               agents={agents}
-              onNewAgent={() => setWizard(true)}
+              onNewAgent={newAgent}
               onOpenConversation={(id) => openConversation(id)}
             />
           )}
@@ -1295,23 +1310,6 @@ export function App() {
       {/* Instant Search Modal */}
       <SearchModal open={searchOpen} onClose={() => setSearchOpen(false)} onSelectConversation={(id) => openConversation(id)} commands={commands} onOpenFile={(path) => (setMemoryFile(path), setActiveView('goals'))} />
 
-      {wizard && (
-        <AgentWizard
-          models={models}
-          projects={projects}
-          skills={skills}
-          onClose={() => setWizard(false)}
-          onCreated={async (conversationId) => {
-            setWizard(false);
-            const [a, c] = await Promise.all([api.agents(), api.listConversations()]);
-            setAgents(a.agents.filter((x) => x.status !== 'archived'));
-            agentsRef.current = a.agents;
-            setConversations(c.conversations);
-            openConversation(conversationId);
-          }}
-        />
-      )}
-
       {/* First launch: pick a local model or add a cloud key (skipped for existing users). */}
       {settings && !settings.onboarding?.done && conversations.length === 0 && getCredentials().kind === 'app' && (
         <OnboardingWizard
@@ -1356,7 +1354,7 @@ export function App() {
           }}
           onNewAgent={() => {
             guideSeen();
-            setWizard(true);
+            newAgent();
           }}
         />
       )}

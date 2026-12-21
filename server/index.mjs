@@ -60,6 +60,7 @@ import { APP, env } from './config.mjs';
 import { artifactFrameCsp, artifactFrameHtml } from './artifact/frame.mjs';
 import { ContextBuilder } from './proactive/context.mjs';
 import { DELEGATE_TOOL } from './proactive/delegate.mjs';
+import { Builder } from './agents/builder.mjs';
 import { AgentRegistry } from './agents/registry.mjs';
 import { GROUP_TOOLS } from './proactive/context.mjs';
 import { Workspace } from './workspace/workspace.mjs';
@@ -563,7 +564,7 @@ export async function startServer({
     offServer(name) ||
     toolBlockedReason(db, name, args, { connector: (id) => connectors._getConfig(id), mcpServer: (tool) => mcpManager.serverOfTool(tool) }) || (name.startsWith('skill_exec_') ? skills.packages.blockedReason(name) : '');
   const executeUnifiedTool = async (name, args, opts = {}) => {
-    const agent = opts.run?.agentId ? agents.raw(opts.run.agentId) : agents.ofConversation(opts.conversationId);
+    const agent = opts.run?.agent || (opts.run?.agentId ? agents.raw(opts.run.agentId) : agents.ofConversation(opts.conversationId));
     const reason = blockedReason(name, args) || agents.blockedReason(agent, name, args);
     if (reason && name === SEARCH_TOOL) {
       searchLog.add({ agentId: agent?.id, conversationId: opts.conversationId, runId: opts.run?.runId, engine: connectors._webSearchConfig().engine, query: args.query, status: 'blocked', detail: reason });
@@ -685,6 +686,10 @@ export async function startServer({
   proactive.gateway.transcribe = { ready: () => capability(db, 'voiceEnabled') && localEngine.voiceReady(), run: (wav) => localEngine.transcribe(wav) };
   // A paid search follows the same limits as a paid model: those of the runs, and the month.
   connectors.overBudget = (amount, { agentId, run }) => (run ? proactive.models.overBudget(amount, agents.raw(agentId)) : proactive.models.overMonth(amount));
+
+  aiRouter.agentPermission = (name, toolClass, { conversationId, run }) =>
+    agents.permission(run?.agent || (run?.agentId ? agents.raw(run.agentId) : agents.ofConversation(conversationId)), name, toolClass);
+  proactive.setBuilder(new Builder({ db, router: aiRouter, context: contextBuilder, agents, secrets: secretValues, isLocal: (id) => isLocalModel(db, id), mcpServer: (tool) => mcpManager.serverOfTool(tool), afterUsage }));
 
   const projectChanged = (projectId) => broadcast({ type: 'projects_updated', projectId });
   const studies = new Studies({ db, router: aiRouter, rag, secrets: secretValues, onChange: projectChanged, afterUsage });

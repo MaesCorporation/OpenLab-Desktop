@@ -115,6 +115,8 @@ export function createAgent({ db, router, context, afterUsage }) {
     agent = null,
     history = false,
     audience = 'private',
+    /** One block of an agent (server/agents/flow.mjs): its tools, its temperature, its title in the conversation. */
+    block = null,
   }) {
     let conv = conversationId ? db.getConversation(conversationId) : null;
     if (!conv) {
@@ -133,12 +135,12 @@ export function createAgent({ db, router, context, afterUsage }) {
         messages: history ? withAttachments(conv.messages.slice(-40)).filter((m, i, all) => all.slice(0, i + 1).some((x) => x.role === 'user')) : [{ role: 'user', content: prompt }],
         systemPrompt: ctx.systemPrompt,
         fullModelId: model,
-        temperature: assistant.temperature ?? 0.7,
+        temperature: block?.temperature ?? assistant.temperature ?? 0.7,
         maxTokens: assistant.maxTokens ?? 0,
         reasoningEffort: agent?.reasoning || '',
         executionMode,
         interactive: false,
-        tools: ctx.tools,
+        tools: block ? block.tools(ctx.tools) : ctx.tools,
         source,
         onEvent,
         run,
@@ -165,9 +167,9 @@ export function createAgent({ db, router, context, afterUsage }) {
     const nothingNew = result.text.trimStart().startsWith(NOTHING_NEW);
     const text = nothingNew ? result.text.trimStart().slice(NOTHING_NEW.length).trim() : result.text;
     const search = searchOf(result, ctx.searchBlocked);
-    const saved = db.addMessage(answerMessage(conv.id, result, text, search, ctx.documents));
+    const saved = db.addMessage(answerMessage(conv.id, result, block ? `**${block.title}**\n\n${text}` : text, search, ctx.documents));
     db.attachUsageToMessage(result.usageLogId, saved.id);
     if (capability(db, 'artifactsEnabled')) saveArtifacts(db, conv.id, saved.id, text);
-    return { ...done, text, nothingNew, search };
+    return { ...done, text, nothingNew, search, executed: result.toolCalls };
   };
 }

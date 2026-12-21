@@ -5,9 +5,22 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
-The database is updated at the first start, after a copy (`pre-v26`). An older OpenLab cannot open it afterwards.
+The database is updated at the first start, after a copy (`pre-v27`). An older OpenLab cannot open it afterwards.
 
 ### Added
+- Agents are made in the page, from one sentence, and the same agent opens at four levels.
+  - Simple: say what it must do; OpenLab writes its name, mission, tools, schedule and limit, and shows what it will and
+    will not be able to do before it is activated. Without a model that answers, a simple agent is proposed and it is said.
+  - Settings: everything of the page of an agent, in two columns. A skill from elsewhere shows its scripts and what it asks
+    for before it is given to an agent.
+  - Blocks: read, search, decide, ask, act, tell. When the agent works by itself, OpenLab runs them one by one, gives each
+    one only the tools of its kind, stops at a “no”, and waits for your answer where you asked for it.
+  - Advanced: instructions, a model and a temperature for each step, a stricter permission for each tool, its memory file,
+    sub-agents that only read, the graph, an evaluation on frozen questions compared by the code, versions and going back,
+    and an export without secrets, checked before it leaves.
+- Trying an agent before activating it: it reads and searches for real, and anything that would send, change or delete is
+  refused and listed.
+- Drafts of agents, kept when you leave the page, and importing an agent from a file, always as a draft.
 - Studies, right under Agents: a team of experts for one subject, and a sourced report at the end.
   - Three screens to create one: the subject and your documents, the team, the launch. Five basic roles and a simple
     orchestrator are proposed; a specialist is added from a list, in one sentence, or from your agents. A slow computer
@@ -35,6 +48,7 @@ The database is updated at the first start, after a copy (`pre-v26`). An older O
   OpenLab give their own levels, from none to maximum, or an on/off switch, or a number of tokens. Each level says what it
   really changes. It is kept for each model and can be set for each agent. A level that a model does not know is not
   shown and not sent; a model without one says so. The parameter really sent is written under the answer.
+- The “New agent” window is gone: the page above replaces it, with the same starters, fields and checks.
 - A download asks first: its size, and what will be left on the disk.
 
 ## [1.2.0] — 2026-12-18

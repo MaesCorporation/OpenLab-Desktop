@@ -6,7 +6,7 @@ import { tr } from '../i18n.mjs';
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 
-export function createAgentRoutes({ db, queue, approvals, memory, events, agents, scheduler, setAgentStatus, channelsOf = () => [], heartbeat = null }) {
+export function createAgentRoutes({ builder = () => null, db, queue, approvals, memory, events, agents, scheduler, setAgentStatus, channelsOf = () => [], heartbeat = null }) {
   const sql = db.db;
 
   /** Its runs, and what it answered in its conversations. An answer given by a run is counted once. */
@@ -52,7 +52,7 @@ export function createAgentRoutes({ db, queue, approvals, memory, events, agents
 
   /** Everything is checked first: an agent is created with what goes with it, or not at all. */
   const create = (b) => {
-    const { goal, task, source, sources = source ? [source] : [], ...fields } = b;
+    const { goal, task, source, sources = source ? [source] : [], draft, memories = [], ...fields } = b;
     if (!Array.isArray(sources) || sources.length > 10) throw httpError(400, tr('Dix sources au plus.', 'Ten sources at most.'));
     if (task) {
       if (!String(task.prompt || '').trim()) throw httpError(400, tr('Consigne de la tâche requise.', 'Instruction of the task required.'));
@@ -64,10 +64,61 @@ export function createAgentRoutes({ db, queue, approvals, memory, events, agents
     if (goal?.title?.trim()) memory.saveGoal({ title: goal.title, description: goal.description, agent_id: a.id });
     if (task) scheduler.saveTask({ name: task.name || a.name, prompt: task.prompt, cron_expr: task.cron_expr, timezone: task.timezone, notify_policy: task.notify_policy, agent_id: a.id });
     for (const s of sources) events.saveSource({ ...s, id: undefined, agent_id: a.id });
+    for (const m of (Array.isArray(memories) ? memories : []).slice(0, 50)) if (String(m).trim()) memory.remember({ content: String(m).slice(0, 1000), agent_id: a.id, source_type: 'user', source_id: '' });
+    if (draft) builder()?.removeDraft(draft);
     return detail(a.id);
   };
 
+  /** Trials going on, so that the user can stop them. */
+  const trials = new Map();
+  const trial = async (key, work) => {
+    const c = new AbortController();
+    trials.get(key)?.abort();
+    trials.set(key, c);
+    try {
+      return await work(c.signal);
+    } finally {
+      if (trials.get(key) === c) trials.delete(key);
+    }
+  };
+  const building = async ({ method, id, action, body }) => {
+    const b = builder();
+    if (!b) return null;
+    if (method === 'GET') {
+      if (id === 'drafts') return { drafts: b.drafts() };
+      if (action === 'builder') return { versions: agents.versions(agents.need(id).id), evaluation: b.evaluation(id) };
+      if (action === 'export') return b.export(id, { task: scheduler.listTasks().find((t) => t.agent_id === id) || null });
+      return null;
+    }
+    if (id === 'describe') return b.describe(await body());
+    if (id === 'preview') return b.preview(await body());
+    if (id === 'drafts') {
+      const p = await body();
+      return p.remove ? b.removeDraft(p.remove) : b.saveDraft(p);
+    }
+    if (id === 'import') return b.import((await body()).content);
+    if (id === 'stop') {
+      trials.get(String((await body()).key))?.abort();
+      return { ok: true };
+    }
+    if (id === 'test') {
+      const p = await body();
+      return trial(String(p.key || 'test'), (signal) => b.test(p.spec || {}, { prompt: p.prompt, signal }));
+    }
+    if (action === 'rollback') {
+      agents.restore(id, (await body()).n);
+      return detail(id);
+    }
+    if (action === 'freeze') return { evaluation: b.freeze(id, await body()) };
+    if (action === 'evaluate') return { evaluation: await trial(id, (signal) => b.evaluate(id, { signal })) };
+    return null;
+  };
+
   return async function handle({ method, id, action, body, desktopOnly }) {
+    if (['drafts', 'describe', 'preview', 'import', 'stop', 'test'].includes(id) || ['builder', 'export', 'rollback', 'freeze', 'evaluate'].includes(action)) {
+      desktopOnly();
+      return building({ method, id, action, body });
+    }
     if (method === 'GET') return id ? detail(id) : { agents: agents.list({ archived: true }).map(summary) };
     if (method !== 'POST') return null;
     if (id && action === 'pause') {

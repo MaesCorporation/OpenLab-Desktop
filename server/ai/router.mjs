@@ -284,7 +284,11 @@ export class AIRouter {
     const permissions = this.db.getSetting('toolPermissions', {}) || {};
     // An act in a web page that the user must agree to (send, book, delete…): asked each time, whatever was set.
     const eachTime = args?._risk?.consent === 'ask';
-    let decision = decide({ mode: executionMode, toolClass, permission: eachTime && permissions[name] === 'always' ? undefined : permissions[name] });
+    // An agent can be held tighter than OpenLab, never looser.
+    const own = this.agentPermission?.(name, toolClass, { conversationId, run });
+    if (own === 'deny') return { allowed: false, reason: tr('Cet agent n’a cet outil qu’en lecture.', 'This agent has this tool for reading only.') };
+    const saved = own === 'ask' && permissions[name] !== 'deny' ? 'ask' : permissions[name];
+    let decision = decide({ mode: executionMode, toolClass, permission: eachTime && saved === 'always' ? undefined : saved });
     // Reading tools can carry data out (an address, a query): see policy.mjs.
     const leaves = decision === 'allow' && Boolean(run?.egress?.({ name, args, toolClass }));
     if (leaves) decision = 'ask';
