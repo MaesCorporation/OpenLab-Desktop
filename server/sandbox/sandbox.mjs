@@ -1,0 +1,489 @@
+// The boxes of OpenLab: one for each conversation, study or background run. Prepared, closed, run, corrected and run
+// again in the same place, delivered, then destroyed. Everything that happened is written down, without any secret.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { redactText } from '../proactive/policy.mjs';
+import { which } from '../skills/packages.mjs';
+import { tr } from '../i18n.mjs';
+import { folderSize, forgetContainer, LIMITS, runBoxed, tryBox } from './platform.mjs';
+import { cleanHost, looksPrivate } from './proxy.mjs';
+
+export const SANDBOX_TOOL = 'sandbox_run';
+/** Where Python and JavaScript fetch their packages. Turned on by the user in the settings. */
+export const REGISTRIES = ['pypi.org', 'files.pythonhosted.org', 'registry.npmjs.org'];
+export const KEPT_DAYS = 7;
+const MAX_CODE = 200_000;
+const MAX_FILE = 100 * 1024 * 1024;
+const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+const iso = (d = Date.now()) => new Date(d).toISOString();
+
+/** A name inside the folder of the box, or null. */
+export function insideName(name) {
+  const n = String(name || '')
+    .replace(/\\/g, '/')
+    .replace(/^\.\//, '');
+  return n && n.length < 200 && !path.posix.isAbsolute(n) && !/(^|\/)\.\.?(\/|$)|[\u0000-\u001f:*?"<>|]/.test(n) ? n : null;
+}
+
+const LANGUAGES = {
+  python: { ext: 'py', label: 'Python', bins: ['python3', 'python'] },
+  javascript: { ext: 'mjs', label: 'JavaScript', bins: [] }, // the engine of OpenLab itself: always there
+  shell: process.platform === 'win32' ? { ext: 'ps1', label: 'PowerShell', bins: ['powershell'] } : { ext: 'sh', label: 'Shell', bins: ['bash', 'sh'] },
+};
+
+export const STOP_REASONS = () => ({
+  time: tr('Arrêté : temps dépassé.', 'Stopped: too long.'),
+  memory: tr('Arrêté : trop de mémoire demandée.', 'Stopped: too much memory asked for.'),
+  processes: tr('Arrêté : trop de programmes lancés en même temps.', 'Stopped: too many programs started at once.'),
+  disk: tr('Arrêté : trop de place prise sur le disque.', 'Stopped: too much disk space used.'),
+  output: tr('Arrêté : beaucoup trop de texte affiché.', 'Stopped: far too much text printed.'),
+  user: tr('Arrêté à votre demande.', 'Stopped at your request.'),
+  closed: tr('OpenLab a été fermé pendant l’exécution. Rien n’a été relancé.', 'OpenLab was closed during the run. Nothing was started again.'),
+});
+
+export class Sandbox {
+  /**
+   * @param {object} p
+   * @param {(owner:{conversationId?:string, studyId?:string}) => {name:string, data:Buffer|string}[]} [p.inputs]  files the user joined
+   */
+  constructor({ db, secrets = () => [], broadcast = () => {}, hosted = false, localOnly = () => false, inputs = () => [], probe = tryBox, lookup }) {
+    Object.assign(this, { store: db, sql: db.db, secrets, broadcast, hosted, localOnly, inputs, probe, lookup });
+    this.root = path.join(db.dataDir, 'sandbox');
+    this.door = path.join(this.root, 'bin');
+    this.live = new Map(); // run id -> { stop, output }
+    this.agreed = new Map(); // box id -> hosts the user agreed to for this box
+    this.queue = new Map(); // box id -> the run in progress: one at a time in a box
+    this.sql.prepare("UPDATE sandbox_runs SET status = 'stopped', reason = 'closed', finished_at = ? WHERE status = 'running'").run(iso());
+  }
+
+  // --- What this computer can do, and what the user set ----------------------------------------------------
+
+  /** Tried for real the first time, then remembered until OpenLab is closed or the user asks again. */
+  check(again = false) {
+    if (again) this.checked = null;
+    return (this.checked ??= this.probe(this.root).then((r) => (this.state = { ...r, at: iso() })));
+  }
+
+  settings() {
+    const s = this.store.getSetting('sandbox', {}) || {};
+    const num = (v, d, min, max) => (Number(v) >= min && Number(v) <= max ? Math.round(Number(v)) : d);
+    return {
+      enabled: s.enabled !== false,
+      registries: s.registries === true,
+      hosts: [...new Set((Array.isArray(s.hosts) ? s.hosts : []).map(cleanHost).filter((h) => h && !looksPrivate(h)))].slice(0, 100),
+      limits: {
+        seconds: num(s.limits?.seconds, LIMITS.seconds, 5, 1800),
+        memoryMb: num(s.limits?.memoryMb, LIMITS.memoryMb, 256, 16384),
+        processes: num(s.limits?.processes, LIMITS.processes, 4, 256),
+        cpu: num(s.limits?.cpu, LIMITS.cpu, 10, 100),
+        diskMb: num(s.limits?.diskMb, LIMITS.diskMb, 50, 10240),
+      },
+    };
+  }
+
+  available() {
+    return this.settings().enabled && !(this.hosted && this.state && !this.state.ok);
+  }
+
+  definitions() {
+    if (!this.available()) return [];
+    return [
+      {
+        name: SANDBOX_TOOL,
+        source: 'sandbox',
+        description: tr(
+          `Écrire et exécuter un programme dans une boîte fermée : calculs, analyse de CSV ou d’Excel, création de fichiers (CSV, Excel, PDF, image, site…), tests. Le programme travaille dans son dossier courant ; les fichiers joints par l’utilisateur sont dans « entrees/ ». Les fichiers créés sont montrés à l’utilisateur, qui choisit ceux qu’il garde. La même boîte sert à toute la conversation : corrige et relance si besoin. Pas de réseau, sauf les hôtes demandés dans « hosts » et acceptés. N’annonce un résultat qu’après l’avoir lu ici.`,
+          `Write and run a program in a closed box: calculations, CSV or Excel analysis, making files (CSV, Excel, PDF, picture, site…), tests. The program works in its current folder; the files the user joined are in “entrees/”. The files it makes are shown to the user, who chooses which to keep. The same box serves the whole conversation: correct and run again if needed. No network, except the hosts asked for in “hosts” and agreed to. Announce a result only after reading it here.`
+        ),
+        inputSchema: {
+          type: 'object',
+          properties: {
+            language: {
+              type: 'string',
+              enum: Object.keys(LANGUAGES),
+              description: tr(`« shell » : ${LANGUAGES.shell.label}`, `“shell”: ${LANGUAGES.shell.label}`),
+            },
+            code: { type: 'string', description: tr('Le programme entier', 'The whole program') },
+            why: { type: 'string', description: tr('En une phrase simple, ce que fait ce programme', 'In one plain sentence, what this program does') },
+            hosts: {
+              type: 'array',
+              items: { type: 'string' },
+              description: tr(
+                'Hôtes à joindre, seulement s’il en faut (pour pip : pypi.org et files.pythonhosted.org)',
+                'Hosts to reach, only when needed (for pip: pypi.org and files.pythonhosted.org)'
+              ),
+            },
+          },
+          required: ['language', 'code'],
+        },
+      },
+    ];
+  }
+
+  // --- Boxes -----------------------------------------------------------------------------------------------
+
+  _dir(id) {
+    return path.join(this.root, 'boxes', id);
+  }
+  box(owner) {
+    const now = iso();
+    const id = crypto.createHash('sha256').update(owner).digest('hex').slice(0, 20);
+    this.sql
+      .prepare('INSERT INTO sandbox_boxes (id, owner, created_at, used_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET used_at = excluded.used_at')
+      .run(id, owner, now, now);
+    fs.mkdirSync(path.join(this._dir(id), 'work'), { recursive: true });
+    return id;
+  }
+
+  /** Every file of a box the user can see. Links are left out: they could lead elsewhere. */
+  files(id) {
+    const root = path.join(this._dir(id), 'work');
+    const out = [];
+    const walk = (rel) => {
+      let entries = [];
+      try {
+        entries = fs.readdirSync(path.join(root, rel), { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const e of entries) {
+        if (out.length >= 300 || (!rel && (e.name.startsWith('.') || e.name === 'entrees')) || ['__pycache__', 'node_modules'].includes(e.name)) continue;
+        const name = rel ? `${rel}/${e.name}` : e.name;
+        if (e.isDirectory()) walk(name);
+        else if (e.isFile()) {
+          const st = fs.lstatSync(path.join(root, name));
+          out.push({ name, size: st.size, at: st.mtimeMs });
+        }
+      }
+    };
+    walk('');
+    return out;
+  }
+
+  /** Path of one file of a box, checked: never a link, never outside. */
+  file(boxId, name) {
+    const n = insideName(name);
+    const root = path.join(this._dir(String(boxId).replace(/[^0-9a-f]/g, '')), 'work');
+    const p = n && path.join(root, ...n.split('/'));
+    let ok = false;
+    try {
+      ok = Boolean(p) && fs.lstatSync(p).isFile() && fs.realpathSync(p).startsWith(fs.realpathSync(root) + path.sep);
+    } catch {
+      // not there
+    }
+    if (!ok) throw fail(tr('Ce fichier n’est plus dans la boîte.', 'This file is no longer in the box.'), 404);
+    if (fs.statSync(p).size > MAX_FILE) throw fail(tr('Ce fichier dépasse 100 Mo.', 'This file is over 100 MB.'), 413);
+    return p;
+  }
+
+  /** Nothing stays: neither a program, nor a file, nor the container of Windows. The journal does. */
+  async destroy(id) {
+    for (const [runId, l] of this.live) if (l.box === id) (l.stop.abort(), await l.done.catch(() => {}), this.live.delete(runId));
+    this.agreed.delete(id);
+    await fs.promises.rm(this._dir(id), { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
+    if (this.sql.prepare('DELETE FROM sandbox_boxes WHERE id = ?').run(id).changes) await forgetContainer(this.door, this._container(id));
+    this.changed();
+  }
+  destroyOwner(owner) {
+    const b = this.sql.prepare('SELECT id FROM sandbox_boxes WHERE owner = ?').get(owner);
+    return b ? this.destroy(b.id) : Promise.resolve();
+  }
+  /** Boxes nobody used for a week, and folders left without a box. */
+  async sweep(now = Date.now()) {
+    for (const b of this.sql.prepare('SELECT id FROM sandbox_boxes WHERE used_at < ?').all(iso(now - KEPT_DAYS * 86_400_000))) await this.destroy(b.id);
+    const known = new Set(
+      this.sql
+        .prepare('SELECT id FROM sandbox_boxes')
+        .all()
+        .map((b) => b.id)
+    );
+    const dir = path.join(this.root, 'boxes');
+    if (fs.existsSync(dir))
+      for (const d of fs.readdirSync(dir))
+        if (!known.has(d)) await fs.promises.rm(path.join(dir, d), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+  _container(id) {
+    return `OpenLab.Box.${id}`;
+  }
+
+  // --- Consent ---------------------------------------------------------------------------------------------
+
+  static owner({ conversationId, run, studyId }) {
+    return studyId ? `study:${studyId}` : conversationId ? `chat:${conversationId}` : `run:${run?.runId || 'none'}`;
+  }
+
+  /**
+   * What the call will really do, before anybody is asked. In the box, a program is free; a new host, or no box at
+   * all on this system, asks for this very call and leaves no lasting permission.
+   */
+  async prepare(args, where) {
+    const s = this.settings();
+    const lang = LANGUAGES[args?.language]
+      ? args.language
+      : /^(js|node|typescript)$/i.test(args?.language || '')
+        ? 'javascript'
+        : /^(bash|sh|powershell|ps1|cmd)$/i.test(args?.language || '')
+          ? 'shell'
+          : 'python';
+    const asked = (Array.isArray(args?.hosts) ? args.hosts : typeof args?.hosts === 'string' ? args.hosts.split(/[\s,]+/) : []).slice(0, 20);
+    const hosts = [...new Set(asked.map(cleanHost).filter(Boolean))];
+    const state = await this.check();
+    const id = crypto.createHash('sha256').update(Sandbox.owner(where)).digest('hex').slice(0, 20);
+    const known = new Set([...s.hosts, ...(s.registries ? REGISTRIES : []), ...(this.agreed.get(id) || [])]);
+    const more = hosts.filter((h) => !known.has(h));
+    const near = more.filter(looksPrivate);
+    const parts = [
+      !state.ok &&
+        tr(
+          `exécuter ce programme SANS bac à sable, avec vos droits sur cet ordinateur (${state.why || 'isolation indisponible'})`,
+          `run this program WITHOUT a sandbox, with your rights on this computer (${state.why || 'no isolation available'})`
+        ),
+      more.length > near.length &&
+        tr(
+          `laisser cette boîte joindre ${more.filter((h) => !near.includes(h)).join(', ')}`,
+          `let this box reach ${more.filter((h) => !near.includes(h)).join(', ')}`
+        ),
+      near.length &&
+        tr(`laisser ce programme joindre votre réseau privé : ${near.join(', ')}`, `let this program reach your private network: ${near.join(', ')}`),
+    ].filter(Boolean);
+    return {
+      language: lang,
+      code: String(args?.code ?? '').slice(0, MAX_CODE),
+      ...(args?.why ? { why: String(args.why).slice(0, 300) } : {}),
+      ...(hosts.length ? { hosts } : {}),
+      _box: {
+        isolation: state.ok ? state.kind : 'none',
+        limits: s.limits,
+        folder: tr('un dossier vide, réservé à cette conversation', 'an empty folder, only for this conversation'),
+      },
+      ...(parts.length ? { _risk: { consent: 'ask', what: parts.join(tr(' et ', ' and ')) } } : {}),
+    };
+  }
+
+  // --- Running ---------------------------------------------------------------------------------------------
+
+  changed(run) {
+    this.broadcast({ type: 'sandbox_updated', ...(run ? { runId: run } : {}) });
+  }
+  _clean(t) {
+    return redactText(String(t || ''), this.secrets());
+  }
+
+  /** @param {object} args what prepare() gave back, and the user agreed to when it asked */
+  async run(args, { conversationId = '', studyId = '', run, agentId = '', author = '', model = '', signal } = {}) {
+    if (!this.settings().enabled)
+      throw fail(tr('Le bac à sable est désactivé dans Paramètres › Bac à sable.', 'The sandbox is turned off in Settings › Sandbox.'), 403);
+    if (!String(args.code || '').trim()) throw fail(tr('Le programme est vide.', 'The program is empty.'));
+    const state = await this.check();
+    if (!state.ok && this.hosted)
+      throw fail(
+        tr(`Bac à sable indisponible sur ce serveur : rien n’est exécuté. ${state.why || ''}`, `No sandbox on this server: nothing is run. ${state.why || ''}`),
+        403
+      );
+    if (!state.ok && args._risk?.consent !== 'ask')
+      throw fail(tr('Sans bac à sable, chaque programme demande votre accord.', 'Without a sandbox, each program needs your agreement.'), 403);
+    const owner = Sandbox.owner({ conversationId, run, studyId });
+    const box = this.box(owner);
+    const before = this.queue.get(box) || Promise.resolve();
+    const mine = before.catch(() => {}).then(() => this._run(box, owner, args, state, { conversationId, run, agentId, author, model, signal }));
+    this.queue.set(box, mine);
+    try {
+      return await mine;
+    } finally {
+      if (this.queue.get(box) === mine) this.queue.delete(box);
+    }
+  }
+
+  async _run(box, owner, args, state, { conversationId, run, agentId, author, model, signal }) {
+    const s = this.settings();
+    const lang = LANGUAGES[args.language];
+    const program = args.language === 'javascript' ? process.execPath : lang.bins.map(which).find(Boolean);
+    if (!program)
+      throw fail(
+        tr(
+          `${lang.label} n’est pas installé sur cet ordinateur. Écris le programme en JavaScript, toujours disponible.`,
+          `${lang.label} is not installed on this computer. Write the program in JavaScript, always available.`
+        ),
+        409
+      );
+    const id = crypto.randomUUID();
+    const work = path.join(this._dir(box), 'work');
+    this._bringInputs(work, { conversationId, studyId: owner.startsWith('study:') ? owner.slice(6) : '' });
+    const count = this.sql.prepare('SELECT count(*) AS n FROM sandbox_runs WHERE box_id = ?').get(box).n + 1;
+    const script = `programme-${count}.${lang.ext}`;
+    // Windows PowerShell reads a file without a mark as the old encoding of the system.
+    fs.writeFileSync(path.join(work, script), (lang.ext === 'ps1' ? '\ufeff' : '') + args.code);
+    const agreed = args.hosts || [];
+    const lasting = this.agreed.get(box) || new Set();
+    // Private hosts are agreed to for this program only, the others for this box.
+    for (const h of agreed) if (!looksPrivate(h)) lasting.add(h);
+    this.agreed.set(box, lasting);
+    const allowed = () =>
+      this.localOnly() ? agreed.filter(looksPrivate) : [...new Set([...s.hosts, ...(s.registries ? REGISTRIES : []), ...lasting, ...agreed])];
+    const requests = [];
+    const started = Date.now();
+    this.sql
+      .prepare(
+        `INSERT INTO sandbox_runs (id, box_id, owner, conversation_id, agent_id, run_id, author, model, why, language, code, isolation, limits_json, hosts_json, status, started_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?)`
+      )
+      .run(
+        id,
+        box,
+        owner,
+        conversationId,
+        agentId,
+        run?.runId || '',
+        author,
+        model,
+        this._clean(args.why),
+        args.language,
+        this._clean(args.code),
+        state.ok ? state.kind : 'none',
+        JSON.stringify(s.limits),
+        JSON.stringify(allowed()),
+        iso(started)
+      );
+    const stop = new AbortController();
+    const live = { box, stop, output: '', done: null };
+    this.live.set(id, live);
+    this.changed(id);
+    const old = new Map(this.files(box).map((f) => [f.name, `${f.size}:${f.at}`]));
+    // Shown while it runs: whole lines only, so that a secret is never cut in two.
+    let held = '';
+    let timer = null;
+    const flush = () => {
+      timer = null;
+      this.broadcast({ type: 'sandbox_output', runId: id, output: live.output.slice(-8000) });
+    };
+    let out;
+    let error = '';
+    const first = args.language === 'shell' && lang.ext === 'ps1' ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File'] : [];
+    live.done = runBoxed({
+      dir: this._dir(box),
+      door: this.door,
+      container: this._container(box),
+      program,
+      args: [...first, first.length ? path.join(fs.realpathSync.native(work), script) : script],
+      limits: s.limits,
+      allowed,
+      lookup: this.lookup,
+      open: !state.ok,
+      signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal,
+      onRequest: (r) => requests.length < 200 && requests.push({ ...r, at: iso() }),
+      onOutput: (t) => {
+        held += t;
+        const cut = held.lastIndexOf('\n') + 1;
+        if (!cut) return;
+        live.output = (live.output + this._clean(held.slice(0, cut))).slice(-60_000);
+        held = held.slice(cut);
+        timer ??= setTimeout(flush, 200);
+      },
+    });
+    try {
+      out = await live.done;
+    } catch (err) {
+      error = this._clean(err.message || err);
+    }
+    clearTimeout(timer);
+    this.live.delete(id);
+    const files = this.files(box)
+      .filter((f) => f.name !== script && old.get(f.name) !== `${f.size}:${f.at}`)
+      .map(({ name, size }) => ({ name, size }));
+    const status = error ? 'failed' : out.stopped ? 'stopped' : out.exitCode === 0 ? 'succeeded' : 'failed';
+    const output = this._clean(out?.output || error).slice(0, 60_000);
+    const heard = [...new Map(requests.map((r) => [`${r.host}:${r.port}:${r.ok}`, r])).values()];
+    this.sql
+      .prepare(
+        'UPDATE sandbox_runs SET status = ?, reason = ?, exit_code = ?, ms = ?, peak_memory = ?, output = ?, files_json = ?, requests_json = ?, finished_at = ? WHERE id = ?'
+      )
+      .run(
+        status,
+        out?.stopped || (error ? 'isolation' : ''),
+        out?.exitCode ?? null,
+        Date.now() - started,
+        out?.peakMemory || 0,
+        output,
+        JSON.stringify(files),
+        JSON.stringify(requests),
+        iso(),
+        id
+      );
+    this.changed(id);
+    const refused = heard.filter((r) => !r.ok).map((r) => r.host);
+    return {
+      run_id: id,
+      status,
+      ...(out ? { exit_code: out.exitCode } : {}),
+      ...(out?.stopped
+        ? { message: STOP_REASONS()[out.stopped] }
+        : error
+          ? { message: tr(`La boîte n’a pas pu s’ouvrir : ${error}`, `The box could not be opened: ${error}`) }
+          : {}),
+      output: output.length > 12_000 ? `${output.slice(0, 5000)}\n[…]\n${output.slice(-7000)}` : output,
+      ...(files.length ? { files: files.slice(0, 50) } : {}),
+      ...(refused.length
+        ? {
+            refused_hosts: refused,
+            note: tr(
+              'Hôtes non autorisés. Demande-les dans « hosts » si l’utilisateur en a besoin.',
+              'Hosts not allowed. Ask for them in “hosts” if the user needs them.'
+            ),
+          }
+        : {}),
+    };
+  }
+
+  /** Copies of what the user joined, never the originals. */
+  _bringInputs(work, where) {
+    for (const f of this.inputs(where) || []) {
+      const name = insideName(path.basename(String(f.name || '').replace(/[:*?"<>|\\/]/g, '_')));
+      if (!name) continue;
+      const to = path.join(work, 'entrees', name);
+      if (fs.existsSync(to)) continue;
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.writeFileSync(to, f.data);
+    }
+  }
+
+  stop(id) {
+    const l = this.live.get(id);
+    if (!l) throw fail(tr('Ce programme est déjà terminé.', 'This program is already over.'), 409);
+    l.stop.abort();
+  }
+
+  // --- Journal ---------------------------------------------------------------------------------------------
+
+  _public(r) {
+    const { limits_json, hosts_json, requests_json, files_json, ...rest } = r;
+    const live = this.live.get(r.id);
+    const kept = Boolean(this.sql.prepare('SELECT 1 FROM sandbox_boxes WHERE id = ?').get(r.box_id));
+    return {
+      ...rest,
+      limits: JSON.parse(limits_json),
+      hosts: JSON.parse(hosts_json),
+      requests: JSON.parse(requests_json),
+      files: JSON.parse(files_json).map((f) => ({ ...f, there: kept })),
+      ...(live ? { output: live.output, ms: Date.now() - Date.parse(r.started_at) } : {}),
+      message: STOP_REASONS()[r.reason] || '',
+    };
+  }
+  get(id) {
+    const r = this.sql.prepare('SELECT * FROM sandbox_runs WHERE id = ?').get(String(id));
+    if (!r) throw fail(tr('Exécution introuvable.', 'Run not found.'), 404);
+    return this._public(r);
+  }
+  list({ owner = '', limit = 50 } = {}) {
+    const rows = owner
+      ? this.sql.prepare('SELECT * FROM sandbox_runs WHERE owner = ? ORDER BY started_at DESC LIMIT ?').all(owner, limit)
+      : this.sql.prepare('SELECT * FROM sandbox_runs ORDER BY started_at DESC LIMIT ?').all(limit);
+    return rows.map((r) => this._public(r));
+  }
+  boxes() {
+    return this.sql
+      .prepare('SELECT id, owner, created_at, used_at FROM sandbox_boxes ORDER BY used_at DESC')
+      .all()
+      .map((b) => ({ ...b, size: folderSize(this._dir(b.id)).bytes, files: this.files(b.id).length }));
+  }
+}

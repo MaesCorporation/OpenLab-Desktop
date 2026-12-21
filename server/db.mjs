@@ -13,6 +13,7 @@ import { IMPORT_MIGRATIONS } from './imports/schema.mjs';
 import { API_MIGRATIONS } from './api/schema.mjs';
 import { BROWSER_MIGRATIONS } from './browser/schema.mjs';
 import { AGENT_MIGRATIONS } from './agents/schema.mjs';
+import { SANDBOX_MIGRATIONS } from './sandbox/schema.mjs';
 import { RESEARCH_MIGRATIONS } from './research/schema.mjs';
 import { ACCOUNT_MIGRATIONS } from './security/schema.mjs';
 
@@ -228,7 +229,7 @@ MIGRATIONS.push({
   },
 });
 
-MIGRATIONS.push(...PROACTIVE_MIGRATIONS, ...PROJECT_MIGRATIONS, ...IMPORT_MIGRATIONS, ...API_MIGRATIONS, ...BROWSER_MIGRATIONS, ...AGENT_MIGRATIONS, ...ACCOUNT_MIGRATIONS, ...RESEARCH_MIGRATIONS);
+MIGRATIONS.push(...PROACTIVE_MIGRATIONS, ...PROJECT_MIGRATIONS, ...IMPORT_MIGRATIONS, ...API_MIGRATIONS, ...BROWSER_MIGRATIONS, ...AGENT_MIGRATIONS, ...ACCOUNT_MIGRATIONS, ...RESEARCH_MIGRATIONS, ...SANDBOX_MIGRATIONS);
 
 // Each part of OpenLab brings its own: they run in the order of their numbers, not of this list.
 MIGRATIONS.sort((a, b) => a.version - b.version);
