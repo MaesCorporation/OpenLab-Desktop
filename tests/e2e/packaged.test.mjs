@@ -168,6 +168,7 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
       'openArtifactWindow',
       'platform',
       'relaunch',
+      'savePdf',
       'selectFolder',
       'setDesktopSettings',
     ]);

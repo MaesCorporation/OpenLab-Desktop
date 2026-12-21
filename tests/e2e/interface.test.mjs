@@ -17,7 +17,7 @@ describe.skipIf(!binary)('interface', () => {
   afterAll(() => app.dispose());
 
   it('every destination of the sidebar opens its screen', async () => {
-    const places = { Agents: 'Agents', Activité: 'Activité', Tâches: 'Tâches', Bibliothèque: 'Bibliothèque', Mémoire: 'Mémoire', 'Plug-ins': 'Plug-ins', Projets: 'Projets' };
+    const places = { Agents: 'Agents', Études: 'Études', Activité: 'Activité', Tâches: 'Tâches', Bibliothèque: 'Bibliothèque', Mémoire: 'Mémoire', 'Plug-ins': 'Plug-ins', Projets: 'Projets' };
     const nav = "document.querySelector('aside nav')";
     const shown = await app.ev(`[...${nav}.querySelectorAll('button')].map((b) => b.innerText.trim()).filter(Boolean)`);
     expect(shown).toEqual(Object.keys(places));
@@ -91,7 +91,7 @@ describe.skipIf(!binary)('interface', () => {
   it('nothing overflows at 900, 1280 and 1600 pixels, in both themes', async () => {
     for (const width of [900, 1280, 1600]) {
       await app.size(width);
-      for (const label of ['Agents', 'Activité', 'Projets', 'Tâches', 'Bibliothèque', 'Mémoire', 'Plug-ins']) {
+      for (const label of ['Agents', 'Études', 'Activité', 'Projets', 'Tâches', 'Bibliothèque', 'Mémoire', 'Plug-ins']) {
         await app.mustClick(label, "document.querySelector('aside nav')");
         expect(await app.ev('document.documentElement.scrollWidth - innerWidth'), `${label} ${width}`).toBe(0);
       }

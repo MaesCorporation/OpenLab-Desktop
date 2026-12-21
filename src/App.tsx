@@ -1,10 +1,11 @@
 import { keepOriginals } from './lib/attachments';
-import { Bot, Brain, Clock, FolderKanban, Inbox, Layers, MessageCircleDashed, MessageSquare, PanelLeft, Pause, Play, Plug, Plus, Settings, Upload } from 'lucide-react';
+import { ChartNoAxesColumn, Bot, Brain, Clock, FolderKanban, Inbox, Layers, MessageCircleDashed, MessageSquare, PanelLeft, Pause, Play, Plug, Plus, Settings, Upload } from 'lucide-react';
 import { isAutoRead, speak, stopSpeaking } from './lib/speech';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { applyAppearance } from './theme/theme';
 import { getLang, setLang, tx, useTx } from './i18n';
 import { levelOf } from './lib/reasoning';
+import { StudiesView, type StudyPlace } from './components/studies/StudiesView';
 import { CustomizationStyles, registerContribution, reloadCustomization, useCustomization } from './extensions/registry';
 import { api, AuthError, clearDeviceToken, getCredentials, hasCredentials, onLocked, type AccountStatus } from './services/api';
 import type {
@@ -180,6 +181,10 @@ export function App() {
     };
   }, [needsPairing, authVersion]);
   const [pendingDiffs, setPendingDiffs] = useState<CodeDiffProposal[]>([]);
+
+  /** The screen of the studies, and a conclusion that becomes a task. */
+  const [studyPlace, setStudyPlace] = useState<StudyPlace>({ id: '' });
+  const [taskDraft, setTaskDraft] = useState<{ name: string; prompt: string } | null>(null);
 
   const [selectedModel, setSelectedModel] = useState('ollama:llama3.2');
   useTx(); // re-render the whole tree when the language changes
@@ -396,6 +401,8 @@ export function App() {
         window.dispatchEvent(new Event('openlab:api'));
       } else if (msg.type === 'import_progress') {
         window.dispatchEvent(new CustomEvent('openlab:import-progress', { detail: msg }));
+      } else if (msg.type === 'research_updated') {
+        window.dispatchEvent(new CustomEvent('openlab:research', { detail: msg.id }));
       } else if (msg.type === 'projects_updated') {
         setProjectsVersion((v) => v + 1);
         api
@@ -866,6 +873,7 @@ export function App() {
     ...projects.map((p): Command => ({ id: `project-${p.id}`, label: p.name, words: `projet project ${p.goal}`, icon: <ProjectIcon color={p.color} />, group: tx('Vos projets', 'Your projects'), run: () => openProject(p.id) })),
     ...agents.map((a): Command => ({ id: `agent-${a.id}`, label: a.name, words: 'agent', icon: <AgentAvatar agent={a} size={16} dot={false} />, group: tx('Vos agents', 'Your agents'), run: () => openConversation(a.conversation_id) })),
     toView('agents', 'Agents', <Bot className="w-4 h-4" />, keys.agents),
+    toView('studies', tx('Études', 'Studies'), <ChartNoAxesColumn className="w-4 h-4" />),
     toView('activity', tx('Activité', 'Activity'), <Inbox className="w-4 h-4" />, keys.activity),
     toView('projects', tx('Projets', 'Projects'), <FolderKanban className="w-4 h-4" />),
     toView('tasks', tx('Tâches', 'Tasks'), <Clock className="w-4 h-4" />),
@@ -1126,6 +1134,10 @@ export function App() {
               onOpenArtifact={setActiveArtifact}
               onOpenConversation={(id) => openConversation(id)}
               onOpenTasks={() => setActiveView('tasks')}
+              onOpenStudy={(place) => {
+                setStudyPlace(place);
+                setActiveView('studies');
+              }}
               onRefresh={setProjects}
               onStartChat={(pid, text) => {
                 setSelectedProjectId(pid);
@@ -1151,6 +1163,21 @@ export function App() {
             />
           )}
 
+          {activeView === 'studies' && (
+            <StudiesView
+              place={studyPlace}
+              onPlace={setStudyPlace}
+              agents={agents}
+              models={models}
+              projects={projects}
+              onTask={(d) => {
+                setTasksTab('tasks');
+                setTaskDraft(d);
+                setActiveView('tasks');
+              }}
+            />
+          )}
+
           {activeView === 'tasks' && (
             <Screen title={tx('Tâches', 'Tasks')} width="max-w-5xl" testId="tasks">
               <Tabs
@@ -1163,7 +1190,7 @@ export function App() {
                 ]}
               />
               {tasksTab === 'tasks' ? (
-                <TasksView tasks={tasks} agents={agents} projects={projects} models={models} skills={skills} proactivity={settings?.proactivity} locks={Boolean(accountStatus?.enabled)} onRefresh={setTasks} onOpenConversation={(id) => openConversation(id)} />
+                <TasksView draft={taskDraft} onDraft={() => setTaskDraft(null)} tasks={tasks} agents={agents} projects={projects} models={models} skills={skills} proactivity={settings?.proactivity} locks={Boolean(accountStatus?.enabled)} onRefresh={setTasks} onOpenConversation={(id) => openConversation(id)} />
               ) : (
                 <WatchPanel projects={projects} version={sourcesVersion} />
               )}

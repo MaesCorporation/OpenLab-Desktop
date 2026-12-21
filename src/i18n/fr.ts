@@ -6,6 +6,7 @@ export const fr = {
   'sidebar.artifacts': 'Bibliothèque',
   'sidebar.activity': 'Activité',
   'sidebar.agents': 'Agents',
+  'sidebar.studies': 'Études',
   'sidebar.newAgent': 'Nouvel agent',
   'sidebar.goals': 'Mémoire',
   'sidebar.tasks': 'Tâches',

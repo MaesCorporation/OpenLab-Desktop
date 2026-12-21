@@ -7,6 +7,7 @@ export const en: Partial<Record<keyof typeof fr, string>> = {
   'sidebar.artifacts': 'Library',
   'sidebar.activity': 'Activity',
   'sidebar.agents': 'Agents',
+  'sidebar.studies': 'Studies',
   'sidebar.newAgent': 'New agent',
   'sidebar.goals': 'Memory',
   'sidebar.tasks': 'Tasks',

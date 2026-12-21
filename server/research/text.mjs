@@ -1,0 +1,341 @@
+// Everything OpenLab checks or builds by itself in a study: reading a page, finding who speaks to whom, comparing
+// a sentence with its source, writing the page of the report. No model decides anything here.
+import { numbersIn } from '../projects/studies.mjs';
+
+// --- A web page as text: a scan of its tags, never shown as a page ---
+
+const SKIP = new Set(['script', 'style', 'noscript', 'svg', 'template', 'nav', 'footer', 'form', 'iframe', 'button', 'select']);
+const BLOCK = new Set([
+  'p',
+  'div',
+  'br',
+  'li',
+  'ul',
+  'ol',
+  'tr',
+  'table',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'section',
+  'article',
+  'header',
+  'main',
+  'aside',
+  'dt',
+  'dd',
+  'blockquote',
+  'pre',
+  'title',
+]);
+const ENTITY = {
+  nbsp: ' ',
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  euro: '€',
+  eacute: 'é',
+  egrave: 'è',
+  agrave: 'à',
+  ecirc: 'ê',
+  ccedil: 'ç',
+  ugrave: 'ù',
+  ocirc: 'ô',
+  icirc: 'î',
+  acirc: 'â',
+  rsquo: '’',
+  lsquo: '‘',
+  laquo: '«',
+  raquo: '»',
+  hellip: '…',
+  ndash: '–',
+  mdash: '—',
+  deg: '°',
+  middot: '·',
+};
+const decode = (s) =>
+  s.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/gi, (all, e) => {
+    if (e[0] !== '#') return ENTITY[e.toLowerCase()] ?? all;
+    const code = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : Number(e.slice(1));
+    return code > 31 && code < 0x110000 ? String.fromCodePoint(code) : ' ';
+  });
+
+export function pageText(html) {
+  const s = String(html || '');
+  let out = '';
+  let title = '';
+  let inTitle = false;
+  let i = 0;
+  while (i < s.length) {
+    const lt = s.indexOf('<', i);
+    const piece = lt < 0 ? s.slice(i) : s.slice(i, lt);
+    if (inTitle) title += piece;
+    else out += piece;
+    if (lt < 0) break;
+    if (s.startsWith('<!--', lt)) {
+      const end = s.indexOf('-->', lt + 4);
+      i = end < 0 ? s.length : end + 3;
+      continue;
+    }
+    const gt = s.indexOf('>', lt);
+    if (gt < 0) break;
+    const closing = s[lt + 1] === '/';
+    const name = /^[a-z][a-z0-9]*/i.exec(s.slice(lt + (closing ? 2 : 1), lt + 14))?.[0].toLowerCase() || '';
+    i = gt + 1;
+    if (name === 'title') inTitle = !closing;
+    if (BLOCK.has(name)) out += '\n';
+    if (!closing && SKIP.has(name) && s[gt - 1] !== '/') {
+      const end = s.toLowerCase().indexOf(`</${name}`, i);
+      i = end < 0 ? s.length : s.indexOf('>', end) + 1 || s.length;
+    }
+  }
+  const tidy = (t) =>
+    decode(t)
+      .replace(/[^\S\n]+/g, ' ')
+      .replace(/ ?\n ?/g, '\n')
+      .replace(/\n{2,}/g, '\n')
+      .trim();
+  return { title: tidy(title).slice(0, 200), text: tidy(out) };
+}
+
+// --- What a member of the team wrote ---
+
+/** Without the thinking some models leave in their answer. */
+export const spoken = (s) => {
+  const t = String(s || '');
+  const end = t.lastIndexOf('</think>');
+  return (end >= 0 ? t.slice(end + 8) : t).trim();
+};
+
+const fold = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+
+/**
+ * Lines addressed to someone: "@Analyste : …" asks, "DÉSACCORD @Analyste : …" contradicts.
+ * @param {{key:string, name:string}[]} team
+ */
+export function addressed(body, team) {
+  const names = [...team].sort((a, b) => b.name.length - a.name.length);
+  const out = { asks: [], disagreements: [], rest: [] };
+  for (const line of String(body || '').split('\n')) {
+    const bare = line.replace(/^[\s>*\-•\d.)]+/, '').replace(/\*\*/g, '');
+    const m = /^(D[ÉE]SACCORD|DISAGREEMENT)?\s*:?\s*@\s*(.+)$/i.exec(bare);
+    const who = m && names.find((n) => fold(m[2]).startsWith(fold(n.name)));
+    if (!who) {
+      out.rest.push(line);
+      continue;
+    }
+    const said = m[2]
+      .slice(who.name.length)
+      .replace(/^[\s:,\-–—]+/, '')
+      .trim();
+    if (said.length < 6) continue;
+    (m[1] ? out.disagreements : out.asks).push({ to: who.key, text: said.slice(0, 900) });
+  }
+  return { ...out, rest: out.rest.join('\n').trim() };
+}
+
+/** Files written in an answer: ```csv fichier=prix.csv … ```. They are kept as text, never run. */
+export function filesOf(body) {
+  const files = [];
+  const rest = String(body || '').replace(/```[\w+-]*[ \t]+(?:fichier|file)=([\w.-]{1,80})[ \t]*\n([\s\S]*?)```/g, (_all, name, content) => {
+    if (/^\.|\.(exe|bat|cmd|ps1|msi|scr|com|vbs)$/i.test(name) || !content.trim()) return '';
+    files.push({ name, content: content.slice(0, 400_000) });
+    return `(${name})`;
+  });
+  return { files, rest };
+}
+
+// --- Sentences and their sources ---
+
+const CITE = /\[\s*S?\s*\d+(?:\s*[,;]\s*S?\s*\d+)*\s*\]/gi;
+export const citations = (s) => [...new Set([...String(s).matchAll(CITE)].flatMap((m) => [...m[0].matchAll(/\d+/g)].map((d) => Number(d[0]))))];
+const sentences = (s) =>
+  String(s)
+    .split(/(?<=[.!?…](?:\s*\[[^\]]*\])*)\s+(?=[\p{Lu}«"(\d*-])|\n+/u)
+    .map((x) => x.trim())
+    .filter(Boolean);
+
+/** Figures worth a source: a share, a price, a count. Not a year, a rank, a week of a plan or a size of company. */
+const figures = (s) => {
+  const t = String(s)
+    .replace(CITE, ' ')
+    .replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '')
+    .replace(/(?:[≤≥<>]\s*|\b(?:semaines?|weeks?|jours?|days?|étapes?|steps?)\s+)\d+(?:\s*[-–‑]\s*\d+)?/gi, ' ')
+    .replace(/\d+\s*[-–‑]\s*\d+\s*(?:salariés|employees|jours|days|semaines|weeks|mois|months)/gi, ' ');
+  const strong = new Set([...t.matchAll(/([-−]?\d[\d\s.,]*)\s*(?:%|€|\$|euros?|dollars?|millions?|milliards?|billions?)/gi)].flatMap((m) => numbersIn(m[1])));
+  return numbersIn(t).filter((n) => strong.has(n) || !Number.isInteger(n) || (Math.abs(n) > 12 && !(n >= 1900 && n <= 2100)));
+};
+
+/** The ways models write a source, all turned into [S3]. */
+export const tidyCites = (s) =>
+  String(s)
+    .replace(/【\s*(S?\d+(?:\s*[,;]\s*S?\d+)*)[^】]*】/gi, '[$1]')
+    .replace(/(^|[^[\w,;]\s?)\(?\bS(\d{1,3})\b\)?(?![\]\w])/g, '$1[S$2]');
+
+/** Claims that carry a source, those with figures first. */
+export function claimsOf(notes, max) {
+  const seen = new Set();
+  const all = [];
+  for (const n of notes)
+    for (const s of sentences(n.body)) {
+      const cites = citations(s);
+      const text = s
+        .replace(CITE, '')
+        .replace(/\s+/g, ' ')
+        .replace(/^[-*•\s]+/, '')
+        .trim();
+      const key = fold(text);
+      if (!cites.length || text.length < 20 || seen.has(key)) continue;
+      seen.add(key);
+      all.push({ text: text.slice(0, 500), cites, by: n.author, figures: figures(s) });
+    }
+  return all.sort((a, b) => Number(b.figures.length > 0) - Number(a.figures.length > 0)).slice(0, max);
+}
+
+/** The part of a source that speaks of a claim: around its figures, else around its rarest words. */
+export function excerptFor(claim, source, size = 700) {
+  const text = source.content || source.snippet || '';
+  if (text.length <= size) return text;
+  const low = fold(text);
+  let best = { at: 0, score: -1 };
+  const words = fold(claim.text)
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 3);
+  for (let at = 0; at < text.length; at += Math.floor(size / 2)) {
+    const w = low.slice(at, at + size);
+    const near = new Set(numbersIn(text.slice(at, at + size)));
+    const score = words.filter((x) => w.includes(x)).length + claim.figures.filter((f) => near.has(f)).length * 4;
+    if (score > best.score) best = { at, score };
+  }
+  return text.slice(best.at, best.at + size);
+}
+
+/** Every figure of the claim is in the text that was read. null when no text was read. */
+export function figuresIn(claimFigures, sources) {
+  if (!claimFigures.length) return true;
+  const read = sources.filter((s) => s.content || s.snippet);
+  if (!read.length) return null;
+  const there = new Set(read.flatMap((s) => numbersIn(`${s.content} ${s.snippet}`)));
+  return claimFigures.every((f) => there.has(f));
+}
+
+/**
+ * Last check of a text of the report, by the code: a source that does not exist is taken out, and a sentence with a
+ * figure that no cited source contains is marked as not verified.
+ */
+export function seal(md, sources, mark) {
+  const by = new Map(sources.map((s) => [s.n, s]));
+  let fence = false;
+  return String(md)
+    .split('\n')
+    .map((line) => {
+      if (/^\s*```/.test(line)) fence = !fence;
+      if (fence || /^\s*(#|\||```)/.test(line) || !line.trim()) return line.replace(CITE, (c) => link(c, by));
+      const lead = /^\s*(?:[-*•]|\d+[.)])?\s*/.exec(line)[0];
+      return (
+        lead +
+        sentences(line.slice(lead.length))
+          .map((s) => {
+            const cited = citations(s)
+              .map((n) => by.get(n))
+              .filter(Boolean);
+            const f = figures(s);
+            const bad = f.length > 0 && (!cited.length || figuresIn(f, cited) === false);
+            return `${s.replace(CITE, (c) => link(c, by)).replace(/ +([.,])(?=\s|$)/g, '$1')}${bad && !s.includes(mark) ? ` *(${mark})*` : ''}`;
+          })
+          .join(' ')
+      );
+    })
+    .join('\n');
+}
+const link = (cite, by) =>
+  [...cite.matchAll(/\d+/g)]
+    .map((d) => by.get(Number(d[0])))
+    .filter(Boolean)
+    .map((s) => (s.url ? `[[${s.n}]](${s.url})` : `[${s.n}]`))
+    .join(' ');
+
+// --- The report as a page ---
+
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const inline = (s) => {
+  const kept = [];
+  const keep = (h) => `\uE000${kept.push(h) - 1}\uE001`;
+  const t = String(s)
+    .replace(/`([^`]+)`/g, (_m, c) => keep(`<code>${esc(c)}</code>`))
+    .replace(/\[((?:\[[^\]]*\]|[^\]])+)\]\((https?:\/\/[^\s)]+)\)/g, (_m, text, url) => keep(`<a href="${esc(url)}" rel="noreferrer">${esc(text)}</a>`));
+  return esc(t)
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')
+    .replace(/\uE000(\d+)\uE001/g, (_m, n) => kept[Number(n)]);
+};
+
+export function toHtml(md) {
+  const out = [];
+  const lines = String(md).split('\n');
+  let list = '';
+  const close = () => {
+    if (list) out.push(`</${list}>`);
+    list = '';
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (/^\s*```/.test(l)) {
+      close();
+      const code = [];
+      while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
+      out.push(`<pre><code>${esc(code.join('\n'))}</code></pre>`);
+      continue;
+    }
+    const h = /^(#{1,4})\s+(.*)$/.exec(l);
+    const item = /^\s*([-*•]|\d+[.)])\s+(.*)$/.exec(l);
+    if (h) {
+      close();
+      out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`);
+    } else if (/^\s*\|.*\|\s*$/.test(l)) {
+      close();
+      const rows = [];
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]))
+        rows.push(
+          lines[i++]
+            .trim()
+            .slice(1, -1)
+            .split('|')
+            .map((c) => c.trim())
+        );
+      i--;
+      const head = rows[1]?.every((c) => /^:?-+:?$/.test(c));
+      out.push(
+        `<table>${rows
+          .filter((_r, k) => !(head && k === 1))
+          .map((r, k) => `<tr>${r.map((c) => (head && k === 0 ? `<th>${inline(c)}</th>` : `<td>${inline(c)}</td>`)).join('')}</tr>`)
+          .join('')}</table>`
+      );
+    } else if (item) {
+      const kind = /\d/.test(item[1]) ? 'ol' : 'ul';
+      if (list !== kind) {
+        close();
+        out.push(`<${(list = kind)}>`);
+      }
+      out.push(`<li>${inline(item[2])}</li>`);
+    } else if (l.trim()) {
+      close();
+      out.push(`<p>${inline(l)}</p>`);
+    } else close();
+  }
+  close();
+  return out.join('\n');
+}
+
+export const page = (title, md, lang) => `<!doctype html>
+<html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>
+<style>body{font:16px/1.6 system-ui,sans-serif;color:#1a1a1a;background:#fff;max-width:44rem;margin:0 auto;padding:2.5rem 1.25rem;text-align:left}h1{font-size:1.7rem;line-height:1.25}h2{font-size:1.2rem;margin-top:2rem}h3{font-size:1rem}a{color:#5b21b6}table{border-collapse:collapse;width:100%;font-size:.92rem}td,th{border:1px solid #ddd;padding:.4rem .6rem;text-align:left}pre{background:#f6f6f6;padding:.8rem;overflow-x:auto}em{color:#555}@media print{body{padding:0}}</style></head>
+<body>
+${toHtml(md)}
+</body></html>
+`;

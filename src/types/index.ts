@@ -1,5 +1,5 @@
 export type AppMode = 'chat' | 'code';
-export type NavView = 'chat' | 'agents' | 'projects' | 'artifacts' | 'activity' | 'goals' | 'tasks' | 'design' | 'plugins';
+export type NavView = 'chat' | 'agents' | 'studies' | 'projects' | 'artifacts' | 'activity' | 'goals' | 'tasks' | 'design' | 'plugins';
 
 export interface ProviderConfig {
   id: string;
@@ -1152,4 +1152,97 @@ export interface CatalogMcp {
   url?: string;
   package?: string;
   fields: { name: string; description: string; required: boolean; secret: boolean }[];
+}
+
+// --- Studies led by a team ---
+
+export type ResearchLevel = 'quick' | 'balanced' | 'deep';
+export interface ResearchRole {
+  role: string;
+  name: string;
+  does: string;
+  mission: string;
+}
+export interface ResearchDraftMember extends ResearchRole {
+  agent_id?: string;
+  model?: string;
+  reasoning?: string;
+}
+export interface ResearchMember extends ResearchRole {
+  key: string;
+  agent_id?: string;
+  model: string;
+  reasoning: string;
+}
+export interface ResearchCatalog {
+  base: ResearchRole[];
+  experts: ResearchRole[];
+  teams: { id: string; name: string; team: ResearchDraftMember[] }[];
+}
+export interface ResearchStep {
+  id: string;
+  kind: 'search' | 'work' | 'answer' | 'critique' | 'reply' | 'verify' | 'section';
+  member: string;
+  state: 'waiting' | 'running' | 'done' | 'skipped' | 'failed';
+  error?: string;
+}
+export interface ResearchEvent {
+  id: number;
+  at: string;
+  kind: 'plan' | 'status' | 'note' | 'search' | 'source' | 'instruction' | 'answer' | 'disagreement' | 'check' | 'user' | 'file' | 'error' | 'report';
+  author: string;
+  target: string;
+  body: string;
+  data: { sources?: number[]; event?: number; status?: 'open' | 'settled'; by?: string; decision?: string; results?: number; error?: string; claims?: ResearchClaim[] };
+}
+export interface ResearchClaim {
+  text: string;
+  cites: number[];
+  by: string;
+  status: 'verified' | 'contradicted' | 'unverified';
+  why: string;
+}
+export interface ResearchSource {
+  n: number;
+  kind: 'web' | 'document';
+  title: string;
+  url: string;
+  snippet: string;
+  was_read: boolean;
+  found_by: string;
+  status: 'added' | 'checked' | 'doubtful';
+  at: string;
+}
+export interface ResearchSummary {
+  id: string;
+  project_id: string;
+  title: string;
+  status: 'draft' | 'running' | 'paused' | 'stopped' | 'done';
+  awaiting: '' | 'plan';
+  level: ResearchLevel;
+  spent_usd: number;
+  cost_unknown: boolean;
+  cap_usd: number;
+  elapsed_ms: number;
+  created_at: string;
+  finished_at: string;
+  updated_at: string;
+  team: string[];
+}
+export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
+  question: string;
+  parent_id: string;
+  orchestrator: 'rules' | 'model';
+  max_minutes: number;
+  note: string;
+  artifact_id: string;
+  started_at: string;
+  team: ResearchMember[];
+  use: { web: boolean; project: boolean };
+  steps: ResearchStep[];
+  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string }[]; claims?: ResearchClaim[] };
+  events: ResearchEvent[];
+  sources: ResearchSource[];
+  files: { name: string; author: string; size: number; at: string }[];
+  markdown: string;
 }
