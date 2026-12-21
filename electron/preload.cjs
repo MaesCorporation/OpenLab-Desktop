@@ -4,6 +4,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('electronAPI', {
   platform: process.platform,
+  /** Language of the system, offered at the first start; the user chooses. */
+  locale: (process.argv.find((a) => a.startsWith('--openlab-locale=')) || '').slice(17),
   /** Per-launch secret that authenticates this window to the local backend. */
   getAppSecret: () => ipcRenderer.sendSync('openlab:get-app-secret'),
   minimize: () => ipcRenderer.send('window:minimize'),

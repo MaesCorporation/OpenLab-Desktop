@@ -1,13 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Download, Loader2, Mic, Search, Trash2, X } from 'lucide-react';
+import { Check, Download, Loader2, Mic, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { api } from '../services/api';
-import type { LocalModelJob, LocalModelsState } from '../types';
+import type { LocalModelJob, LocalModelsState, ModelFit } from '../types';
 import { useTx, tx } from '../i18n';
+import { hardwareNote, hardwareText, PARTIAL, sizeText, speedText, TOO_BIG } from '../lib/hardware';
+import { ModelsHelp } from './ModelsExplained';
 
-const size = (bytes: number) => {
-  const gb = bytes >= 1e9;
-  return `${(bytes / (gb ? 1e9 : 1e6)).toLocaleString(tx('fr-FR', 'en-US'), { maximumFractionDigits: gb ? 1 : 0 })} ${gb ? tx('Go', 'GB') : tx('Mo', 'MB')}`;
-};
+const size = sizeText;
 
 const PRIMARY = 'px-3 py-1.5 rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] text-xs font-medium disabled:opacity-40 flex items-center gap-1.5 shrink-0';
 const SECONDARY =
@@ -19,6 +18,42 @@ interface Props {
   /** First launch: suggestions only, no Hugging Face search. */
   compact?: boolean;
 }
+
+/** A download never starts at the first click: its size and what will be left on the disk come first. */
+const Install: React.FC<{ id: string; name: string; bytes: number; free: number; busy: boolean; onConfirm: () => void; quiet?: boolean }> = ({ id, name, bytes, free, busy, onConfirm, quiet }) => {
+  const tx = useTx();
+  const [asked, setAsked] = useState(false);
+  if (asked)
+    return (
+      <span className="flex flex-wrap items-center justify-end gap-1.5" data-testid={`confirm-${id}`}>
+        <span className="text-xs text-[var(--text-secondary)]">{tx(`${size(bytes)} à télécharger, il restera ${size(Math.max(0, free - bytes))}.`, `${size(bytes)} to download, ${size(Math.max(0, free - bytes))} will be left.`)}</span>
+        <button type="button" className={SECONDARY} onClick={() => setAsked(false)}>
+          {tx('Annuler', 'Cancel')}
+        </button>
+        <button type="button" className={PRIMARY} autoFocus onClick={onConfirm} data-testid={`install-${id}-yes`}>
+          {tx('Confirmer', 'Confirm')}
+        </button>
+      </span>
+    );
+  return (
+    <button type="button" className={quiet ? SECONDARY : PRIMARY} disabled={busy} onClick={() => setAsked(true)} data-testid={`install-${id}`} aria-label={`${tx('Télécharger', 'Download')} ${name}`}>
+      {busy ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />} {tx('Télécharger', 'Download')}
+    </button>
+  );
+};
+
+/** Does it fit here: said for every model, without forbidding any. */
+const Fit: React.FC<{ fit: ModelFit | null | undefined; badge?: boolean }> = ({ fit, badge = true }) => {
+  const tx = useTx();
+  if (!fit) return null;
+  if (fit.verdict === 'too-big') return <div className="text-xs text-[var(--warning)]">{TOO_BIG()}</div>;
+  if (fit.verdict === 'partial') return <div className="text-xs text-[var(--text-secondary)]">{PARTIAL()}</div>;
+  return badge ? (
+    <span className="inline-block px-1.5 py-0.5 rounded text-[11px] border border-[var(--border-strong)] text-[var(--text-primary)]" data-testid="fits-here">
+      {tx('Adapté à votre ordinateur', 'Fits your computer')}
+    </span>
+  ) : null;
+};
 
 /** Download, use and delete models run by OpenLab itself (no Ollama needed). */
 export const LocalModelsPanel: React.FC<Props> = ({ onUse, compact = false }) => {
@@ -32,6 +67,8 @@ export const LocalModelsPanel: React.FC<Props> = ({ onUse, compact = false }) =>
   const [repo, setRepo] = useState('');
   const [files, setFiles] = useState<{ name: string; repo: string; file: string; size: number }[] | null>(null);
   const openRepo = useRef('');
+  /** First launch: the whole catalogue, when the three proposals are not enough. */
+  const [all, setAll] = useState(false);
 
   const fail = (e: any) => setError(e?.message || String(e));
   const refresh = useCallback(() => {
@@ -128,8 +165,18 @@ export const LocalModelsPanel: React.FC<Props> = ({ onUse, compact = false }) =>
 
   const installedIds = new Set(state.installed.map((m) => m.id));
   const jobIds = new Set(state.jobs.map((j) => j.id));
-  const suggestions = state.catalog.filter((m) => !m.installed && !jobIds.has(m.id));
-  const shown = compact ? suggestions.filter((m) => m.size < state.totalRam * 0.6).slice(0, 4) : suggestions;
+  const hw = state.hardware;
+  const model = (id: string | null) => state.catalog.find((m) => m.id === id);
+  const PICKS = [
+    ['recommended', tx('Recommandé pour votre ordinateur', 'Recommended for your computer')],
+    ['light', tx('Plus léger et rapide', 'Lighter and faster')],
+    ['powerful', tx('Plus puissant', 'More powerful')],
+  ] as const;
+  const picks = PICKS.map(([key, title]) => ({ key, title, m: model(state.picks[key]) })).filter((p) => p.m && !jobIds.has(p.m.id) && !p.m.installed);
+  const picked = new Set(picks.map((p) => p.m!.id));
+  const shown = state.catalog.filter((m) => !m.installed && !jobIds.has(m.id) && (!compact || all || !hw) && !picked.has(m.id));
+  const details = (m: LocalModelsState['catalog'][number]) =>
+    [size(m.size), m.vision ? tx('texte et images', 'text and pictures') : tx('texte seul', 'text only'), m.tools ? tx('sait utiliser des outils', 'can use tools') : tx('sans outils', 'no tools'), speedText(m.fit)].filter(Boolean).join(' · ');
 
   return (
     <div className="space-y-4" data-testid="local-models">
@@ -137,9 +184,21 @@ export const LocalModelsPanel: React.FC<Props> = ({ onUse, compact = false }) =>
         {tx(
           'Téléchargez un modèle et discutez : rien d’autre à installer, et vos messages restent sur cet ordinateur.',
           'Download a model and chat: nothing else to install, and your messages stay on this computer.'
-        )}{' '}
-        {tx(`Espace libre : ${size(state.freeBytes)}.`, `Free space: ${size(state.freeBytes)}.`)}
+        )}
       </p>
+      <div className="text-xs text-[var(--text-secondary)] space-y-1" data-testid="hardware">
+        <p>
+          <span className="text-[var(--text-primary)]">{hw ? hardwareText(hw, state.freeBytes) : tx(`Votre ordinateur n’a pas pu être lu : voici tout le catalogue. Espace libre : ${size(state.freeBytes)}.`, `Your computer could not be read: here is the whole catalogue. Free space: ${size(state.freeBytes)}.`)}</span>{' '}
+          {hw && hardwareNote(hw)}
+        </p>
+        <p className="flex flex-wrap items-center gap-x-3">
+          <span>{tx('Lu sur cet ordinateur, jamais envoyé.', 'Read on this computer, never sent.')}</span>
+          <button type="button" className="inline-flex items-center gap-1 min-h-6 underline underline-offset-2 hover:text-[var(--text-primary)]" disabled={busy === 'hardware'} onClick={() => run('hardware', async () => setState(await api.localModels(true)))} data-testid="hardware-refresh">
+            <RefreshCw size={12} className={busy === 'hardware' ? 'animate-spin' : ''} /> {tx('Vérifier à nouveau', 'Check again')}
+          </button>
+          {!compact && <ModelsHelp />}
+        </p>
+      </div>
 
       {error && (
         <p role="alert" className="text-xs text-[var(--danger)]">
@@ -158,7 +217,8 @@ export const LocalModelsPanel: React.FC<Props> = ({ onUse, compact = false }) =>
                 <Check size={14} className="text-[var(--success)] shrink-0" />
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium text-[var(--text-primary)] truncate">{m.name}</div>
-                  <div className="text-xs text-[var(--text-secondary)]">{size(m.size)}</div>
+                  <div className="text-xs text-[var(--text-secondary)]">{[size(m.size), speedText(m.fit)].filter(Boolean).join(' · ')}</div>
+                  <Fit fit={m.fit} />
                 </div>
                 {state.engineInstalled && (
                   <button className={PRIMARY} onClick={() => onUse(`openlab:${m.id}`)}>
@@ -172,37 +232,50 @@ export const LocalModelsPanel: React.FC<Props> = ({ onUse, compact = false }) =>
         </section>
       )}
 
+      {picks.length > 0 && (
+        <section className="space-y-2" data-testid="model-picks">
+          <h3 className="text-xs font-medium text-[var(--text-secondary)]">{tx('Choisis pour votre ordinateur', 'Chosen for your computer')}</h3>
+          <ul className="space-y-2">
+            {picks.map(({ key, title, m }) => (
+              <li key={key} data-testid={`pick-${key}`} data-model={m!.id} className={`p-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border ${key === 'recommended' ? 'border-[var(--border-strong)]' : 'border-[var(--border-subtle)]'} space-y-1`}>
+                <div className="text-xs font-medium text-[var(--text-primary)]">{title}</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="min-w-0 flex-1 basis-56">
+                    <div className="text-sm font-medium text-[var(--text-primary)]">{m!.name}</div>
+                    <div className="text-xs text-[var(--text-secondary)]">{m!.use}</div>
+                    <div className="text-xs text-[var(--text-secondary)]">{details(m!)}</div>
+                    <Fit fit={m!.fit} badge={false} />
+                  </div>
+                  <Install id={m!.id} name={m!.name} bytes={m!.size} free={state.freeBytes} busy={busy === m!.id} quiet={key !== 'recommended'} onConfirm={() => act('download', { id: m!.id })} />
+                </div>
+              </li>
+            ))}
+          </ul>
+          {hw && !state.picks.powerful && <p className="text-xs text-[var(--text-secondary)]">{tx('Aucun modèle plus puissant du catalogue ne tient vraiment sur cet ordinateur.', 'No more powerful model of the catalogue really fits on this computer.')}</p>}
+        </section>
+      )}
+
+      {compact && hw && (
+        <button type="button" onClick={() => setAll(!all)} aria-expanded={all} data-testid="whole-catalogue" className="min-h-6 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-2">
+          {all ? tx('Masquer le reste du catalogue', 'Hide the rest of the catalogue') : tx('Voir tout le catalogue', 'See the whole catalogue')}
+        </button>
+      )}
+
       {shown.length > 0 && (
-        <section className="space-y-2">
-          <h3 className="text-xs font-medium text-[var(--text-secondary)]">{tx('Suggestions', 'Suggestions')}</h3>
+        <section className="space-y-2" data-testid="model-catalogue">
+          <h3 className="text-xs font-medium text-[var(--text-secondary)]">{tx('Téléchargeables', 'To download')}</h3>
           <ul className="space-y-2">
             {shown.map((m) => (
-              <li key={m.id} className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center gap-2">
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-medium text-[var(--text-primary)] flex items-center gap-2 flex-wrap">
-                    {m.name}
-                    {m.id === state.recommended && (
-                      <span className="px-1.5 py-0.5 rounded text-[11px] font-normal border border-[var(--border-strong)] text-[var(--text-primary)]">
-                        {tx('Conseillé pour cet ordinateur', 'Recommended for this computer')}
-                      </span>
-                    )}
-                  </div>
+              <li key={m.id} className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex flex-wrap items-center gap-2">
+                <div className="min-w-0 flex-1 basis-56">
+                  <div className="text-sm font-medium text-[var(--text-primary)]">{m.name}</div>
+                  <div className="text-xs text-[var(--text-secondary)]">{m.use}</div>
                   <div className="text-xs text-[var(--text-secondary)]">
-                    {m.use} · {size(m.size)} · {m.license}
+                    {details(m)} · {m.license}
                   </div>
-                  {m.size > state.totalRam * 0.6 && (
-                    <div className="text-xs text-[var(--warning)]">{tx('Risque d’être trop lourd pour cet ordinateur.', 'May be too heavy for this computer.')}</div>
-                  )}
+                  <Fit fit={m.fit} />
                 </div>
-                <button
-                  className={PRIMARY}
-                  disabled={busy === m.id}
-                  onClick={() => act('download', { id: m.id })}
-                  data-testid={`install-${m.id}`}
-                  aria-label={`${tx('Installer', 'Install')} ${m.name}`}
-                >
-                  {busy === m.id ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />} {tx('Installer', 'Install')}
-                </button>
+                <Install id={m.id} name={m.name} bytes={m.size} free={state.freeBytes} busy={busy === m.id} quiet onConfirm={() => act('download', { id: m.id })} />
               </li>
             ))}
           </ul>
@@ -223,15 +296,7 @@ export const LocalModelsPanel: React.FC<Props> = ({ onUse, compact = false }) =>
             {state.voice.installed ? (
               deleteButton(state.voice)
             ) : (
-              <button
-                className={PRIMARY}
-                disabled={busy === state.voice.id}
-                onClick={() => act('download', { id: state.voice.id })}
-                data-testid="install-voice"
-                aria-label={`${tx('Installer', 'Install')} ${state.voice.name}`}
-              >
-                <Download size={13} /> {tx('Installer', 'Install')}
-              </button>
+              <Install id="voice" name={state.voice.name} bytes={state.voice.size} free={state.freeBytes} busy={busy === state.voice.id} onConfirm={() => act('download', { id: state.voice.id })} />
             )}
           </div>
         </section>
@@ -290,14 +355,7 @@ export const LocalModelsPanel: React.FC<Props> = ({ onUse, compact = false }) =>
                       <li key={f.file} className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
                         <span className="flex-1 min-w-0 truncate">{f.name}</span>
                         <span>{size(f.size)}</span>
-                        <button
-                          className={SECONDARY}
-                          disabled={busy === f.file || installedIds.has(f.name) || jobIds.has(f.name)}
-                          onClick={() => act('download', { repo: f.repo, file: f.file })}
-                          aria-label={`${tx('Installer', 'Install')} ${f.name}`}
-                        >
-                          <Download size={13} /> {tx('Installer', 'Install')}
-                        </button>
+                        <Install id={f.name} name={f.name} bytes={f.size} free={state.freeBytes} busy={busy === f.file || installedIds.has(f.name) || jobIds.has(f.name)} quiet onConfirm={() => act('download', { repo: f.repo, file: f.file })} />
                       </li>
                     ))}
                   </ul>

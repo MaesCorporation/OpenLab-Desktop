@@ -3,6 +3,7 @@
 // come from each provider's own listing endpoint; prices from pricing.mjs.
 import { isLocalProvider } from './router.mjs';
 import { fromOpenRouterModel } from './pricing.mjs';
+import { fromAnthropic, fromGemini, fromOllama, fromOpenAI } from './reasoning.mjs';
 import { isPrivateHostUrl } from '../security/netguard.mjs';
 
 async function fetchJson(url, options = {}, timeoutMs = 2500) {
@@ -41,7 +42,8 @@ async function listOllama(p) {
       sizeBytes: m.size || 0,
       supportsTools: caps.includes('tools'),
       supportsVision: caps.includes('vision'),
-      supportsReasoning: caps.includes('thinking'),
+      supportsReasoning: caps.includes('thinking') || Boolean(fromOllama(details[i])),
+      reasoning: fromOllama(details[i]),
     };
   });
 }
@@ -71,7 +73,8 @@ async function listAnthropic(p) {
     context: m.max_input_tokens || null,
     supportsTools: true,
     supportsVision: true,
-    supportsReasoning: null,
+    supportsReasoning: m.capabilities ? Boolean(fromAnthropic(m)) : null,
+    reasoning: fromAnthropic(m),
   }));
 }
 
@@ -85,7 +88,8 @@ async function listGemini(p) {
       context: m.inputTokenLimit || null,
       supportsTools: true,
       supportsVision: null,
-      supportsReasoning: m.thinking === true ? true : null,
+      supportsReasoning: typeof m.thinking === 'boolean' ? m.thinking : null,
+      thinks: m.thinking,
     }));
 }
 
@@ -127,6 +131,7 @@ export async function discoverModels(providers, pricing, { localOnly = false, se
         return raw.map((m) => {
           const priced = local ? { price: { in: 0, out: 0 }, source: 'local' } : pricing ? pricing.peek(p, m.id) : { price: null, source: 'unknown' };
           const ref = priced.meta;
+          const same = local ? null : pricing?.reference(p, m.id)?.reasoning || null;
           return {
             fullId: `${p.id}:${m.id}`,
             id: m.id,
@@ -142,6 +147,8 @@ export async function discoverModels(providers, pricing, { localOnly = false, se
             supportsTools: m.supportsTools ?? ref?.supportsTools ?? null,
             supportsVision: m.supportsVision ?? ref?.supportsVision ?? null,
             supportsReasoning: m.supportsReasoning ?? ref?.supportsReasoning ?? null,
+            // The levels the model really has; null when it has none or does not say.
+            reasoning: m.reasoning ?? (p.type === 'gemini' ? fromGemini(m.id, m.thinks, same) : p.type === 'openai' ? fromOpenAI(same) : null),
             sizeBytes: m.sizeBytes || 0,
             hasKey: local || Boolean(p.api_key),
           };
@@ -181,10 +188,34 @@ export async function detectLocalProviders(providers) {
     local.map(async (p) => {
       try {
         const raw = p.type === 'ollama' ? await listOllama(p) : await listOpenAICompat(p);
-        return { id: p.id, name: p.name, type: p.type, base_url: p.base_url, enabled: Boolean(p.enabled), online: true, models: raw.map((m) => m.id).slice(0, 50) };
+        return { id: p.id, name: p.name, type: p.type, base_url: p.base_url, enabled: Boolean(p.enabled), online: true, models: raw.map((m) => m.id).slice(0, 50), details: raw.slice(0, 50).map((m) => ({ id: m.id, sizeBytes: m.sizeBytes || 0, tools: m.supportsTools ?? null, vision: m.supportsVision ?? null })) };
       } catch {
-        return { id: p.id, name: p.name, type: p.type, base_url: p.base_url, enabled: Boolean(p.enabled), online: false, models: [] };
+        return { id: p.id, name: p.name, type: p.type, base_url: p.base_url, enabled: Boolean(p.enabled), online: false, models: [], details: [] };
       }
     })
   );
+}
+
+/**
+ * The thinking levels of one model, asked when a request is about to be sent: a level the model does not have is
+ * never sent. Kept for ten minutes. null when the model has none, or when nobody can say.
+ */
+export function reasoningLookup(pricing) {
+  const kept = new Map();
+  const ask = async (p, id) => {
+    if (p.type === 'ollama') return fromOllama(await fetchJson(`${base(p)}/api/show`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: id }) }, 2500));
+    if (p.type === 'anthropic') return fromAnthropic(await fetchJson(`${base(p)}/models/${encodeURIComponent(id)}`, { headers: { 'x-api-key': p.api_key, 'anthropic-version': '2023-06-01' } }, 5000));
+    if (!['openrouter', 'openai', 'gemini'].includes(p.type) || !pricing) return null;
+    await pricing.openRouterCatalog();
+    const same = pricing.reference(p, id)?.reasoning || null;
+    return p.type === 'openrouter' ? same : p.type === 'openai' ? fromOpenAI(same) : fromGemini(id, undefined, same);
+  };
+  return async (p, id) => {
+    const key = `${p.id}:${id}`;
+    const old = kept.get(key);
+    if (old && Date.now() - old.at < 600_000) return old.value;
+    const value = await ask(p, id).catch(() => null);
+    kept.set(key, { at: Date.now(), value });
+    return value;
+  };
 }

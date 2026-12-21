@@ -7,8 +7,10 @@
 // Local providers are free ('local').
 
 import { isLocalOnly } from '../proactive/policy.mjs';
+import { fromOpenRouter } from './reasoning.mjs';
 
 const OPENROUTER_MODELS = 'https://openrouter.ai/api/v1/models';
+
 const TTL_MS = 6 * 3600_000;
 
 /** Provider type → OpenRouter vendor prefix, for reference prices. */
@@ -34,6 +36,7 @@ export function fromOpenRouterModel(m) {
     price: pin !== null && pout !== null ? { in: pin, out: pout, cacheRead: perMillion(pr.input_cache_read), cacheWrite: perMillion(pr.input_cache_write) } : null,
     supportsTools: params.includes('tools'),
     supportsReasoning: params.includes('reasoning') || params.includes('include_reasoning'),
+    reasoning: fromOpenRouter(m.reasoning),
     supportsVision: (m.architecture?.input_modalities || []).includes('image'),
   };
 }
@@ -138,6 +141,13 @@ export class PricingService {
     } catch {
       return null;
     }
+  }
+
+  /** The same model at OpenRouter, for what a direct provider does not say about it. */
+  reference(provider, modelId) {
+    if (provider.type === 'openrouter') return this.cache.byId.get(modelId) || null;
+    for (const id of referenceIds(provider.type, modelId)) if (this.cache.byId.has(id)) return this.cache.byId.get(id);
+    return null;
   }
 
   /** Synchronous lookup used while listing models (catalog already loaded). */

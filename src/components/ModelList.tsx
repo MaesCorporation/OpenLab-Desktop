@@ -8,6 +8,8 @@ import { formatContext, formatPerM, PRICE_SOURCE_LABEL } from '../lib/format';
 import { groupModels, providerLabel, providerState, startHint, type ModelGroup } from '../lib/models';
 import { api, getCredentials } from '../services/api';
 import { useAppStore } from '../store/appStore';
+import { TOO_BIG } from '../lib/hardware';
+import { ModelsHelp } from './ModelsExplained';
 
 interface ModelListProps {
   models: AIModel[];
@@ -83,6 +85,9 @@ export const ModelList: React.FC<ModelListProps> = ({ models, selectedModel, fil
             {providerLabel(p.name, p.id)} <span className="text-[var(--warning)]">· {providerState(p)}</span>
           </p>
         ))}
+      <p className="px-2 py-1">
+        <ModelsHelp />
+      </p>
     </div>
   );
 };
@@ -150,11 +155,13 @@ const Row: React.FC<{ model: AIModel; selected: boolean; onSelect: () => void }>
           <span>{providerLabel(m.providerName, m.providerId)}</span>
           <span>· {m.isLocal ? 'local' : tx('en ligne', 'online')}</span>
           <span className={ready ? 'text-[var(--success)]' : 'text-[var(--warning)]'}>· {ready ? tx('disponible', 'available') : tx('clé API manquante', 'API key missing')}</span>
+          {m.fit?.verdict === 'fits' && <span>· {tx('adapté à votre ordinateur', 'fits your computer')}</span>}
           {m.context ? <span>· {formatContext(m.context)}</span> : null}
           {m.supportsTools && <Wrench className="w-3 h-3" aria-label={tx('Outils', 'Tools')} />}
           {m.supportsVision && <Eye className="w-3 h-3" aria-label="Vision" />}
           {m.supportsReasoning && <Brain className="w-3 h-3" aria-label={tx('Raisonnement', 'Reasoning')} />}
         </span>
+        {m.fit?.verdict === 'too-big' && <span className="block text-[11px] text-[var(--warning)]">{TOO_BIG()}</span>}
       </span>
       <span className="text-[11px] text-right shrink-0 text-[var(--text-secondary)]" title={`${PRICE_SOURCE_LABEL[m.priceSource] || m.priceSource} — ${tx('prix par million de tokens (entrée / sortie)', 'price per million tokens (input / output)')}`}>
         {m.isLocal ? (

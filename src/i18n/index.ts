@@ -16,7 +16,10 @@ const CACHE_KEY = 'openlab_lang';
 let lang: Lang = (() => {
   try {
     const v = localStorage.getItem(CACHE_KEY);
-    return v === 'en' ? 'en' : 'fr';
+    if (v === 'en' || v === 'fr') return v;
+    // First start: the language of the system, which the first screen lets the user change.
+    const system = (window as any).electronAPI?.locale || navigator.language || 'fr';
+    return /^fr\b/i.test(system) ? 'fr' : 'en';
   } catch {
     return 'fr';
   }

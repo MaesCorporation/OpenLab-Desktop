@@ -2,9 +2,12 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Cpu, Cloud, RefreshCw, Check, ExternalLink } from 'lucide-react';
 import { api } from '../services/api';
 import { LocalModelsPanel } from './LocalModelsPanel';
-import type { AppSettings, ProviderConfig, WorkspaceStatus } from '../types';
+import type { AppSettings, ModelFit, ProviderConfig, WorkspaceStatus } from '../types';
 
-import { tx } from '../i18n';
+import { getLang, tx, useTx, type Lang } from '../i18n';
+import { LanguageChoice } from './LanguageChoice';
+import { ModelsHelp, ModelsText } from './ModelsExplained';
+import { speedText, sizeText } from '../lib/hardware';
 import { catalog } from './agents/catalog';
 import { SwitchRow, useDialog } from './dialog';
 import { MoneyField } from './MoneyField';
@@ -26,6 +29,7 @@ interface Detected {
   enabled: boolean;
   online: boolean;
   models: string[];
+  details: { id: string; sizeBytes: number; tools: boolean | null; vision: boolean | null; fit: ModelFit | null }[];
 }
 
 interface Props {
@@ -33,6 +37,7 @@ interface Props {
   /** Called with the chosen model id ("provider:model"), or null when skipped. */
   onDone: (defaultModel: string | null, providers?: ProviderConfig[], choices?: FirstChoices) => void;
   settings: AppSettings;
+  onLanguage: (lang: Lang) => void;
 }
 
 /**
@@ -40,7 +45,10 @@ interface Props {
  * LM Studio, llama.cpp…) and lets the user pick a model, or add a cloud key.
  * Nothing is enabled without a click; everything can be changed later in Settings.
  */
-export const OnboardingWizard: React.FC<Props> = ({ providers, settings, onDone }) => {
+export const OnboardingWizard: React.FC<Props> = ({ providers, settings, onDone, onLanguage }) => {
+  useTx(); // the screen follows the language as soon as it is chosen
+  /** Before the choice of a model: the language, and what a model is. */
+  const [explained, setExplained] = useState(false);
   /** The model is chosen: what is left is optional. */
   const [chosen, setChosen] = useState<{ model: string | null; list?: ProviderConfig[] } | null>(null);
   const dialog = useDialog(true, () => (chosen ? onDone(chosen.model, chosen.list) : onDone(null)));
@@ -71,16 +79,16 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, settings, onDone 
     detect();
   }, [detect]);
 
-  const useLocal = async () => {
-    if (!choice) return;
+  const takeLocal = async (id = choice) => {
+    if (!id) return;
     setBusy(true);
     setError('');
     try {
-      const [pid] = choice.split(':');
+      const [pid] = id.split(':');
       const d = detected?.find((x) => x.id === pid);
       let list: ProviderConfig[] | undefined;
       if (d && !d.enabled) list = (await api.saveProvider({ id: d.id, name: d.name, type: d.type, base_url: d.base_url, enabled: true })).providers;
-      setChosen({ model: choice, list });
+      setChosen({ model: id, list });
     } catch (e: any) {
       setError(e?.message || String(e));
     } finally {
@@ -106,6 +114,32 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, settings, onDone 
   if (chosen) return <FirstSettings settings={settings} onDone={(choices) => onDone(chosen.model, chosen.list, choices)} />;
 
   const online = (detected || []).filter((d) => d.online);
+  /** The best model already here that runs well: nothing to download. */
+  const ready = online
+    .flatMap((d) => (d.details || []).map((m) => ({ ...m, provider: d.name, full: `${d.id}:${m.id}` })))
+    .filter((m) => m.fit?.verdict === 'fits' && m.fit.speed !== 'slow' && m.tools !== false)
+    .sort((a, b) => b.sizeBytes - a.sizeBytes)[0];
+
+  if (!explained)
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="ob-title" data-testid="onboarding">
+        <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-[var(--radius-dialog)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-lg p-6 space-y-4" data-testid="onboarding-explained">
+          <LanguageChoice onChange={onLanguage} />
+          <h2 id="ob-title" className="text-lg font-semibold text-[var(--text-primary)]" lang={getLang()}>
+            {tx('Bienvenue dans OpenLab', 'Welcome to OpenLab')}
+          </h2>
+          <ModelsText />
+          <div className="flex justify-between items-center pt-1">
+            <button type="button" onClick={() => setExplained(true)} className={btn.ghost} data-testid="onboarding-pass">
+              {tx('Passer', 'Skip')}
+            </button>
+            <button type="button" onClick={() => setExplained(true)} className={btn.primary} data-testid="onboarding-next">
+              {tx('Choisir mon modèle', 'Choose my model')}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
 
   return (
     <div
@@ -125,7 +159,8 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, settings, onDone 
             {tx(
               'OpenLab fonctionne avec un modèle sur votre ordinateur (rien ne sort de la machine) ou avec un service en ligne, avec votre propre clé.',
               'OpenLab works with a model on your computer (nothing leaves the machine) or with an online service, using your own key.'
-            )}
+            )}{' '}
+            <ModelsHelp />
           </p>
         </div>
 
@@ -152,6 +187,21 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, settings, onDone 
 
         {tab === 'local' && (
           <div className="space-y-3 max-h-[60vh] overflow-y-auto">
+            {ready && (
+              <div className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-strong)] flex flex-wrap items-center gap-2" data-testid="onboarding-ready">
+                <Check size={14} className="text-[var(--success)] shrink-0" />
+                <div className="min-w-0 flex-1 basis-56">
+                  <div className="text-xs font-medium text-[var(--text-primary)]">{tx('Déjà sur votre ordinateur, et adapté', 'Already on your computer, and it fits')}</div>
+                  <div className="text-sm font-medium text-[var(--text-primary)] break-all">{ready.id}</div>
+                  <div className="text-xs text-[var(--text-secondary)]">
+                    {[ready.provider, sizeText(ready.sizeBytes), speedText(ready.fit), tx('rien à télécharger', 'nothing to download')].filter(Boolean).join(' · ')}
+                  </div>
+                </div>
+                <button type="button" disabled={busy} onClick={() => takeLocal(ready.full)} className={btn.primary}>
+                  {tx('Utiliser', 'Use')}
+                </button>
+              </div>
+            )}
             <LocalModelsPanel compact onUse={(id) => setChosen({ model: id })} />
             {detected === null ? (
               <p className="text-sm text-[var(--text-secondary)]" aria-busy="true">
@@ -264,7 +314,7 @@ export const OnboardingWizard: React.FC<Props> = ({ providers, settings, onDone 
           {tab === 'local' ? (
             <button
               disabled={!choice || busy}
-              onClick={useLocal}
+              onClick={() => takeLocal()}
               className={btn.primary}
             >
               {tx('Utiliser ce modèle', 'Use this model')}

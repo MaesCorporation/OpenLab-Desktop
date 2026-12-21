@@ -1,3 +1,4 @@
+import { levelLabel } from '../lib/reasoning';
 import React from 'react';
 import type { Message } from '../types';
 import { useAppStore } from '../store/appStore';
@@ -23,6 +24,7 @@ export const MessageUsageLine: React.FC<{ message: Message }> = ({ message }) =>
       : u.costKnown
         ? formatMoney(u.costUsd, display, { estimated: est || u.priceSource === 'openrouter-reference' })
         : tx('prix inconnu', 'unknown price');
+  const thought = message.meta?.reasoning;
   const details = [
     tx(
       `Entrée : ${inTotal} tokens (dont cache lu ${u.cacheRead}, cache écrit ${u.cacheWrite})`,
@@ -37,6 +39,12 @@ export const MessageUsageLine: React.FC<{ message: Message }> = ({ message }) =>
     u.costSource === 'reported' ? tx('Coût : montant facturé par le fournisseur', 'Cost: amount billed by the provider') : '',
     est ? tx('Comptage estimé : le serveur n’a pas renvoyé l’usage', 'Estimated count: the server did not return usage') : '',
     u.firstTokenMs !== null ? tx(`Premier token : ${(u.firstTokenMs / 1000).toFixed(2)} s`, `First token: ${(u.firstTokenMs / 1000).toFixed(2)} s`) : '',
+    thought
+      ? tx(
+          `Réflexion : ${levelLabel(thought.level)}. Envoyé au modèle : ${JSON.stringify(thought.sent)}`,
+          `Thinking: ${levelLabel(thought.level)}. Sent to the model: ${JSON.stringify(thought.sent)}`
+        )
+      : '',
     u.toolsDisabled ? tx('Outils désactivés : non pris en charge par ce modèle', 'Tools off: not supported by this model') : '',
   ]
     .filter(Boolean)
@@ -60,6 +68,14 @@ export const MessageUsageLine: React.FC<{ message: Message }> = ({ message }) =>
           <span>{u.tokensPerSec} tok/s</span>
         </>
       ) : null}
+      {thought && (
+        <>
+          <span aria-hidden="true">·</span>
+          <span data-testid="message-reasoning">
+            {tx(`réflexion : ${levelLabel(thought.level).toLowerCase()}`, `thinking: ${levelLabel(thought.level).toLowerCase()}`)}
+          </span>
+        </>
+      )}
     </span>
   );
 };

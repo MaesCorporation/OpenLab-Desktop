@@ -91,7 +91,7 @@ function childrenOf(pid) {
     const { port } = holder.address();
     await new Promise((r) => holder.close(r));
     proc = spawn(binary, [`--remote-debugging-port=${port}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', ...MOCK_KEYCHAIN], {
-      env: { ...process.env, [`${APP.envPrefix}USER_DATA_DIR`]: profile },
+      env: { [`${APP.envPrefix}LOCALE`]: 'fr-FR', ...process.env, [`${APP.envPrefix}USER_DATA_DIR`]: profile },
       stdio: 'ignore',
     });
     const page = await waitFor(async () => (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page' && t.url.startsWith('http://127.0.0.1:')), 'window');
@@ -132,6 +132,8 @@ function childrenOf(pid) {
     });
     await start();
     await click('Continuer sans mot de passe');
+    await waitFor(() => evaluate("!!document.querySelector('[data-testid=onboarding-pass]')"), 'first screen');
+    await evaluate("document.querySelector('[data-testid=onboarding-pass]').click()");
     await waitFor(() => evaluate("!!document.querySelector('[data-testid=onboarding-skip]')"), 'wizard');
     await evaluate("document.querySelector('[data-testid=onboarding-skip]').click()");
     await waitFor(() => evaluate("!!document.querySelector('textarea')"), 'chat');

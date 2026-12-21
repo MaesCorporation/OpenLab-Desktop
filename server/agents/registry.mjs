@@ -4,6 +4,7 @@
 // there. What they may do is in the database: a text file never gives a permission.
 import crypto from 'node:crypto';
 import { DEFAULT_SEARCHES } from '../ai/toolguard.mjs';
+import { levelOf } from '../ai/reasoning.mjs';
 import { isAllowedByRoots } from '../security/paths.mjs';
 import { redactText } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
@@ -159,6 +160,7 @@ export class AgentRegistry {
       avatar: keep('avatar', p.avatar === 'opennova' ? 'opennova' : [...text(p.avatar, 16)].slice(0, 2).join('')) ?? '',
       model: keep('model', text(p.model, 300)) ?? '',
       fallback_model: keep('fallback_model', text(p.fallback_model, 300)) ?? '',
+      reasoning: levelOf(keep('reasoning', p.reasoning)),
       locality: pick(keep('locality', p.locality), LOCALITY, 'any'),
       project_ids_json: JSON.stringify((keep('project_ids', strings(p.project_ids)) || []).filter((x) => known.has(x))),
       folders_json: JSON.stringify(keep('folders', p.folders === null ? null : strings(p.folders)) ?? null),

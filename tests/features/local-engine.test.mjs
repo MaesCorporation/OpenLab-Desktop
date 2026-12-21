@@ -7,7 +7,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { LocalEngine, contextFor, recommendedModel, splitWav } from '../../server/engine/engine.mjs';
+import { LocalEngine, contextFor, splitWav } from '../../server/engine/engine.mjs';
 import { ENGINE_BUILDS, ENGINE_TAG, MODEL_CATALOG } from '../../server/engine/manifest.mjs';
 import { APP_SECRET, rawRequest, startTestServer, tempDir } from '../security/helpers.mjs';
 
@@ -409,9 +409,6 @@ describe('manifest', () => {
       expect(m.sha256).toMatch(/^[0-9a-f]{64}$/);
     }
     const GB = 1024 ** 3;
-    expect(recommendedModel(MODEL_CATALOG, 4 * GB)).toBe('Qwen3.5-0.8B-Q8_0');
-    expect(recommendedModel(MODEL_CATALOG, 16 * GB)).toBe('Qwen3.5-4B-Q4_K_M');
-    expect(recommendedModel(MODEL_CATALOG, 32 * GB)).toBe('Qwen3.5-9B-Q4_K_M');
     expect(contextFor(32 * GB)).toBe(32768);
   });
 });

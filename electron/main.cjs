@@ -331,6 +331,7 @@ function createWindow() {
     title: APP.name,
     show: false,
     webPreferences: {
+      additionalArguments: [`--openlab-locale=${(isolatedProfile && process.env[`${APP.envPrefix}LOCALE`]) || app.getLocale()}`],
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,

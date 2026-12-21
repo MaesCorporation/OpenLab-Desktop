@@ -3,6 +3,7 @@ import { Lock, ShieldCheck, Loader2, KeyRound, Copy, Check } from 'lucide-react'
 import { api } from '../services/api';
 import { OpenLabLogo } from './OpenLabLogo';
 import { useTx } from '../i18n';
+import { LanguageChoice } from './LanguageChoice';
 
 const input =
   'w-full px-3 py-2 rounded-[var(--radius-control)] bg-[var(--bg-main)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]';
@@ -143,6 +144,7 @@ export const AccountSetupScreen: React.FC<{ onDone: () => void }> = ({ onDone })
   }
   return (
     <Shell title={tx('Protéger OpenLab', 'Protect OpenLab')} icon={<Lock className="w-4 h-4" />}>
+      <LanguageChoice />
       <p className="text-sm text-[var(--text-secondary)]">
         {tx(
           'Créez un compte local pour verrouiller OpenLab par un mot de passe. Vos clés API seront chiffrées avec ce mot de passe. Rien n’est envoyé sur Internet. Vous pourrez l’activer ou le désactiver plus tard dans Paramètres › Compte.',

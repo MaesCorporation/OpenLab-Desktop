@@ -29,6 +29,8 @@ describe.skipIf(!binary)('assistant and catalogue', () => {
     await app.start();
     await until(() => app.click('Continuer sans mot de passe'), 'account');
     await has('[data-testid=onboarding]');
+    await press('[data-testid=onboarding-next]');
+    await has('[data-testid=onboarding-skip]');
     await app.size(1280, 900);
   }, 120_000);
   afterAll(async () => {

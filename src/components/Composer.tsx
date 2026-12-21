@@ -1,8 +1,10 @@
-import { useT, tx, txMap } from '../i18n';
+import { useT, tx } from '../i18n';
 import { Slot } from '../extensions/registry';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUp, AudioLines, ChevronDown, Cpu, Folder, Headphones, Loader2, Mic, MicOff, Paperclip, Plus, Sparkles, Square, X, Zap } from 'lucide-react';
 import { ModelList } from './ModelList';
+import { ReasoningPicker } from './ReasoningPicker';
+import { adjustable, levelLabel } from '../lib/reasoning';
 import { api, getCredentials } from '../services/api';
 import { startRecording, type Recording } from '../lib/recorder';
 import { setAutoRead, stopSpeaking, useSpeech } from '../lib/speech';
@@ -19,8 +21,8 @@ interface ComposerProps {
   models: AIModel[];
   selectedModel: string;
   onSelectModel: (fullId: string) => void;
-  reasoningEffort: 'Faible' | 'Moyen' | 'Élevé';
-  onChangeEffort: (e: 'Faible' | 'Moyen' | 'Élevé') => void;
+  reasoningEffort: string;
+  onChangeEffort: (level: string) => void;
   executionMode: 'Auto' | 'Demander' | 'Plan';
   onChangeExecutionMode: (m: 'Auto' | 'Demander' | 'Plan') => void;
   projects: Project[];
@@ -30,9 +32,6 @@ interface ComposerProps {
   compact?: boolean;
   agent?: Agent | null;
 }
-
-// Effort values are stored as-is (Faible/Moyen/Élevé); only the label is translated.
-const EFFORT_LABEL = txMap({ Faible: ['Faible', 'Low'], Moyen: ['Moyen', 'Medium'], Élevé: ['Élevé', 'High'] });
 
 export const Composer: React.FC<ComposerProps> = ({
   onSend,
@@ -479,6 +478,7 @@ ${t}`
           {/* Model & Reasoning Effort Selector */}
           <div className="relative">
             <button
+              data-testid="composer-model"
               onClick={() => {
                 setShowModelMenu(!showModelMenu);
                 setShowProjectMenu(false);
@@ -488,7 +488,7 @@ ${t}`
             >
               <Cpu className="w-3.5 h-3.5 text-[var(--accent)]" />
               <span className="text-[var(--text-primary)] font-medium max-w-[160px] truncate">{activeModelObj.name}</span>
-              <span className="text-[var(--text-muted)]">/ {EFFORT_LABEL[reasoningEffort] ?? reasoningEffort}</span>
+              {adjustable(activeModelObj as AIModel) && <span className="text-[var(--text-muted)]">/ {levelLabel((activeModelObj as AIModel).reasoning!.levels.includes(reasoningEffort) ? reasoningEffort : '')}</span>}
               <ChevronDown className="w-3 h-3" />
             </button>
 
@@ -497,27 +497,13 @@ ${t}`
                 <input
                   type="text"
                   value={modelFilter}
+                  aria-label={tx('Rechercher un modèle', 'Search a model')}
                   onChange={(e) => setModelFilter(e.target.value)}
                   placeholder={tx('Rechercher un modèle ou un fournisseur…', 'Search a model or a provider…')}
                   className="w-full px-2.5 py-1.5 mb-2 text-xs bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
                 />
-                <div className="flex items-center justify-between px-1 pb-2 mb-1.5 border-b border-[var(--bg-surface-hover)]">
-                  <span className="text-[11px] text-[var(--text-muted)]">{tx('Effort de réflexion :', 'Reasoning effort:')}</span>
-                  <div className="flex gap-1">
-                    {(['Faible', 'Moyen', 'Élevé'] as const).map((eff) => (
-                      <button
-                        key={eff}
-                        onClick={() => onChangeEffort(eff)}
-                        className={`px-2 py-0.5 rounded text-[11px] ${
-                          reasoningEffort === eff
-                            ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-                            : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                        }`}
-                      >
-                        {EFFORT_LABEL[eff]}
-                      </button>
-                    ))}
-                  </div>
+                <div className="px-1 pb-2 mb-1.5 border-b border-[var(--bg-surface-hover)]">
+                  <ReasoningPicker model={models.find((m) => m.fullId === selectedModel)} value={reasoningEffort} onChange={onChangeEffort} />
                 </div>
                 <ModelList
                   models={models}
