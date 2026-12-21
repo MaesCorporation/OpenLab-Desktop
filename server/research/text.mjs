@@ -152,7 +152,7 @@ export function filesOf(body) {
 
 // --- Sentences and their sources ---
 
-const CITE = /\[\s*S?\s*\d+(?:\s*[,;]\s*S?\s*\d+)*\s*\]/gi;
+const CITE = /\[\s*(?:S\s*)?\d+(?:\s*[,;]\s*(?:S\s*)?\d+)*\s*\]/gi;
 export const citations = (s) => [...new Set([...String(s).matchAll(CITE)].flatMap((m) => [...m[0].matchAll(/\d+/g)].map((d) => Number(d[0]))))];
 const sentences = (s) =>
   String(s)
@@ -268,7 +268,7 @@ const inline = (s) => {
   const keep = (h) => `\uE000${kept.push(h) - 1}\uE001`;
   const t = String(s)
     .replace(/`([^`]+)`/g, (_m, c) => keep(`<code>${esc(c)}</code>`))
-    .replace(/\[((?:\[[^\]]*\]|[^\]])+)\]\((https?:\/\/[^\s)]+)\)/g, (_m, text, url) => keep(`<a href="${esc(url)}" rel="noreferrer">${esc(text)}</a>`));
+    .replace(/\[((?:\[[^[\]]*\]|[^[\]])+)\]\((https?:\/\/[^\s)]+)\)/g, (_m, text, url) => keep(`<a href="${esc(url)}" rel="noreferrer">${esc(text)}</a>`));
   return esc(t)
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')

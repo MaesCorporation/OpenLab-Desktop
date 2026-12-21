@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeModel, startWithModel, until } from '../proactive/helpers.mjs';
 import { tempDir } from '../security/helpers.mjs';
-import { claimsOf, pageText, seal, tidyCites, toHtml } from '../../server/research/text.mjs';
+import { citations, claimsOf, pageText, seal, tidyCites, toHtml } from '../../server/research/text.mjs';
 
 const open = [];
 afterEach(async () => {
@@ -335,6 +335,14 @@ describe('the orchestrator and the team', () => {
 
 describe('what the code checks by itself', () => {
   const sources = [{ n: 1, url: 'https://a.exemple/', title: 'A', content: 'Il y a 17 522 entreprises.', snippet: '' }];
+  it('a page or a model cannot freeze it with brackets that never close', () => {
+    const start = Date.now();
+    citations('[9' + ', 9'.repeat(50_000));
+    toHtml('[' + '[[]'.repeat(2_000));
+    expect(citations('Vu [S1, 2] puis [ s3 ; 4 ].')).toEqual([1, 2, 3, 4]);
+    expect(Date.now() - start).toBeLessThan(2000);
+  });
+
   it('reads the citations as models write them', () => {
     expect(tidyCites('Un fait【S18†L3】, un autre [S2], un dernier S3.')).toBe('Un fait[S18], un autre [S2], un dernier [S3].');
   });
