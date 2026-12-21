@@ -23,6 +23,7 @@ export function insideName(name) {
   const n = String(name || '')
     .replace(/\\/g, '/')
     .replace(/^\.\//, '');
+  // eslint-disable-next-line no-control-regex
   return n && n.length < 200 && !path.posix.isAbsolute(n) && !/(^|\/)\.\.?(\/|$)|[\u0000-\u001f:*?"<>|]/.test(n) ? n : null;
 }
 
@@ -179,7 +180,12 @@ export class Sandbox {
 
   /** Nothing stays: neither a program, nor a file, nor the container of Windows. The journal does. */
   async destroy(id) {
-    for (const [runId, l] of this.live) if (l.box === id) (l.stop.abort(), await l.done.catch(() => {}), this.live.delete(runId));
+    for (const [runId, l] of this.live) {
+      if (l.box !== id) continue;
+      l.stop.abort();
+      await l.done.catch(() => {});
+      this.live.delete(runId);
+    }
     this.agreed.delete(id);
     await fs.promises.rm(this._dir(id), { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
     if (this.sql.prepare('DELETE FROM sandbox_boxes WHERE id = ?').run(id).changes) await forgetContainer(this.door, this._container(id));
