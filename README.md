@@ -5,8 +5,8 @@
 <h1 align="center">OpenLab</h1>
 
 <p align="center">
-  A local-first desktop studio for any AI model — chat, artifacts, projects, scheduled tasks and design reviews,<br>
-  with your data on your computer.
+  A local-first desktop studio for any AI model — OpenNova, your personal assistant, agents, projects, a browser,
+  a library and code mode, with your data on your computer.
 </p>
 
 <p align="center">
@@ -20,14 +20,21 @@
 
 ## What it does
 
+- **OpenNova, your personal assistant.** Offered first, with its companion. It keeps a goal, a preference or a
+  deadline at once and says so; you can see, correct or erase it in Memory. It follows up, prepares before a
+  deadline, and says why it speaks.
+
 - **Any model, local or remote.** Ollama, LM Studio, vLLM and llama.cpp on your machine; OpenAI, Google Gemini,
   Groq, Mistral, DeepSeek, OpenRouter and any OpenAI-compatible API in the cloud. Local by default: nothing leaves
   your computer unless you add a cloud provider.
 - **Artifacts.** React (TSX), HTML, SVG and Mermaid render offline in a sandboxed frame (no network, no access to
   the app). Preview, code, side by side, version diff, full screen, own window, gallery with live thumbnails. The
   model can update an existing artifact; you can ask it to fix a rendering error.
-- **Design workspace.** Review HTML/React artifacts in Desktop, Tablet and Mobile frames, browse versions, pin
-  comments on the preview and send them to the model as one revision request. Export TSX/HTML or PNG.
+- **Library.** Everything you and your agents made — artifacts, documents, notes and task results — with filters
+  by type, agent and project.
+- **Code mode.** The open folder, its Git branch, the changes to accept or refuse, and a button that runs the tests.
+- **Plug-ins.** A ClawHub skill catalogue and the official MCP registry catalogue, each with a security preview
+  before installing.
 - **Real usage and costs.** Tokens (input, cache, output, reasoning) as reported by each provider; prices from your
   own overrides or OpenRouter's catalogue, marked as estimates — never invented. Monthly budget with alerts.
 - **Projects.** Chats, agents, artifacts, documents (PDF, DOCX, text, notes) and tasks about one subject, on one page.
@@ -57,8 +64,11 @@
 - **Skills from elsewhere.** Install them from ClawHub, GitHub, a folder or an archive, in the open AgentSkills format.
   You see everything first, you choose which agents get them, and each script asks for your consent.
   See [docs/skills.md](docs/skills.md) (in French).
-- **An honest web search.** Tavily, Brave or your own SearXNG. The sources come from the search, not from the model, and
-  a search that found nothing says so.
+- **Web search without a key.** Through OpenLab's own Chromium, with the engine you choose. No account, no API
+  key. A robot check is shown to you, and the search resumes after you do it. Sources come from the real results,
+  not from the model.
+- **The browser for agents, under your eyes.** Sending, booking, publishing, deleting and paying are asked each
+  time. A password or a card number is never typed by the agent.
 - **Lock and remote.** Optional local account (password + recovery code) that also seals your API keys; optional
   pairing of a phone, encrypted through [Tailscale](https://tailscale.com) (recommended; without it the local
   network connection is not encrypted).
@@ -71,8 +81,8 @@
 
 | | |
 |---|---|
-| ![Design workspace](docs/screenshots/12-design-tablet.png) | ![Light theme, artifact gallery](docs/screenshots/11-light-theme.png) |
-| ![Mermaid diagram](docs/screenshots/05-mermaid-artifact.png) | ![Customization](docs/screenshots/10-customization.png) |
+| ![Light theme, artifact gallery](docs/screenshots/11-light-theme.png) | ![Customization](docs/screenshots/10-customization.png) |
+| ![Mermaid diagram](docs/screenshots/05-mermaid-artifact.png) | ![OpenLab conversation](docs/screenshots/03-react-artifact.png) |
 
 ## Install
 
@@ -84,6 +94,10 @@ Download the installer for your system from the
 | Windows 10/11 (x64, ARM64) | `OpenLab-Setup-<version>-<arch>.exe` | Until builds are code-signed, SmartScreen shows a warning: *More info → Run anyway*. |
 | macOS 12+ (Apple Silicon, Intel) | `OpenLab-<version>-<arch>.dmg` | Unsigned builds: right-click the app → *Open* the first time. |
 | Linux (x64) | `.AppImage` or `.deb` | AppImage: `chmod +x OpenLab-*.AppImage` then run it. |
+
+The installers are not code-signed yet. Windows and macOS therefore show a warning on first launch: it is not a
+virus detection, it is the missing signature. Never turn off your antivirus or SmartScreen. Download only from
+this page, and check the published SHA-256 checksum if you wish.
 
 Each release lists SHA-256 checksums. OpenLab checks GitHub Releases for updates (can be turned off in
 *Settings › Application de bureau*).
@@ -122,15 +136,20 @@ written atomically with backups. Threats, protections, tests and open risks are 
 
 ## Status
 
-Version 1.1 is tested automatically (unit, security, integrity and end-to-end tests on the packaged binary) on
-Windows, macOS and Linux in CI. What is **not** verified yet:
+Version 1.2.0 is tested automatically on Windows, macOS and Linux in CI: unit and security tests, end-to-end
+tests on the packaged app, CodeQL and secret scanning. With a real local model (Gemma 4 through Ollama) on
+Windows, an agent searched the web through the local Chromium, read pages and clicked. The ClawHub and MCP
+catalogues were queried for real.
 
-- providers were exercised against a local OpenAI-compatible test server and protocol unit tests, not yet against
-  every real cloud API;
-- messaging (Telegram, Discord, Slack, WhatsApp, Signal, Matrix, Teams, Google Chat, e-mail) was tested against simulated
-  services, not with real accounts;
-- macOS and Linux builds are tested in CI but have not been tried by hand;
-- builds are not code-signed until signing certificates are configured.
+What is **not** verified yet:
+
+- each new channel with a real account and a real phone (Telegram had been proven with a real account in 1.1.0);
+- Teams, Google Chat and WhatsApp need an HTTPS address reachable by the service (relay or tunnel);
+- Code mode on a real repository, import with a real export, voice with a real microphone;
+- macOS and Linux installers tried by hand;
+- installers are not code-signed until signing certificates are configured.
+
+Not in this version: a script sandbox for skills, an online hosted server, voice replies on Telegram.
 
 Feedback and bug reports are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
