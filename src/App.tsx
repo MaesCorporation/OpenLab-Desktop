@@ -272,7 +272,7 @@ export function App() {
       setTasks(data.tasks || []);
       setDevices(data.devices || []);
       setUsage(data.usage);
-      appStore.set({ usage: data.usage, usageDisplay: usageDisplayOf(data.settings?.usageDisplay, data.settings?.appearance?.language || 'fr') });
+      appStore.set({ usage: data.usage, usageDisplay: usageDisplayOf(data.settings?.usageDisplay, data.settings?.appearance?.language || 'fr'), traces: data.settings?.appearance?.traces || 'summary' });
       setRemoteInfo(data.remoteInfo || EMPTY_REMOTE);
       setApprovals(data.pendingApprovals || []);
       setAttention(data.inboxAttention || 0);
@@ -709,7 +709,7 @@ export function App() {
           } else if (ev.type === 'tool_start') {
             patch((s) => ({ tools: [...s.tools, { id: ev.id, name: ev.name, args: ev.args, output: '' }] }));
           } else if (ev.type === 'tool_result') {
-            patch((s) => ({ tools: s.tools.map((t) => (t.id === ev.id ? { ...t, output: ev.output, isError: ev.isError } : t)) }));
+            patch((s) => ({ tools: s.tools.map((t) => (t.id === ev.id ? { ...t, output: ev.output, isError: ev.isError, ms: ev.ms, asked: ev.asked, retry: ev.retry, guard: ev.guard } : t)) }));
           } else if (ev.type === 'done') {
             addIfViewing(ev.message);
             if (voiceOn() && isViewing(live)) voiceDone(ev.message.content);
@@ -771,7 +771,7 @@ export function App() {
     setSettings({ ...settings, [key]: value });
     if (key === 'usageDisplay' || key === 'appearance') {
       const next = { ...settings, [key]: value } as AppSettings;
-      appStore.set({ usageDisplay: usageDisplayOf(next.usageDisplay, next.appearance?.language || 'fr') });
+      appStore.set({ usageDisplay: usageDisplayOf(next.usageDisplay, next.appearance?.language || 'fr'), traces: next.appearance?.traces || 'summary' });
     }
     await api.saveSetting(key, value);
     if (['modelPrices', 'pricing', 'assistant', 'proactivity', 'privacy'].includes(key)) loadModels();

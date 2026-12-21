@@ -10,6 +10,8 @@ import { adviceFor, MessageSources } from './MessageSources';
 import { WhyLine } from './agents/AgentChat';
 import { AgentAvatar } from './agents/shared';
 import { MessageUsageLine } from './MessageUsageLine';
+import { TraceBlock, TruthBox } from './TraceBlock';
+import { useAppStore } from '../store/appStore';
 import { ConversationUsageBar } from './ConversationUsageBar';
 
 import { tx } from '../i18n';
@@ -47,70 +49,6 @@ interface ChatViewProps {
   agent?: Agent | null;
 }
 
-const ToolCallCard: React.FC<{ tc: ToolCallRecord }> = ({ tc }) => {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="my-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] overflow-hidden text-xs">
-      <button
-        onClick={() => setOpen(!open)}
-        className="w-full flex items-center justify-between px-3 py-2 hover:bg-[var(--bg-surface)] transition-colors"
-      >
-        <span className="flex items-center gap-2 text-[var(--text-secondary)]">
-          <Wrench className="w-3.5 h-3.5 text-[var(--accent)]" />
-          <span className="font-mono-code font-medium">{tc.name}</span>
-          {tc.isError && <AlertCircle className="w-3.5 h-3.5 text-[var(--danger)]" />}
-        </span>
-        {open ? <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)]" /> : <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)]" />}
-      </button>
-      {open && (
-        <div className="px-3 pb-2.5 pt-1 border-t border-[var(--bg-surface-hover)] space-y-2 font-mono-code text-[11px]">
-          <div>
-            <div className="text-[var(--text-muted)] mb-0.5">{tx('Arguments :', 'Arguments:')}</div>
-            <pre className="bg-[var(--bg-sidebar)] p-2 rounded-lg overflow-x-auto text-[var(--text-secondary)]">
-              {JSON.stringify(tc.args, null, 2)}
-            </pre>
-          </div>
-          {tc.output && (
-            <div>
-              <div className="text-[var(--text-muted)] mb-0.5">{tx('Résultat :', 'Result:')}</div>
-              <pre className="bg-[var(--bg-sidebar)] p-2 rounded-lg overflow-x-auto text-[var(--text-primary)] max-h-48">
-                {tc.output}
-              </pre>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-};
-
-/** The model's reasoning while it streams: the latest lines live, the whole text on demand. */
-const ThinkingBlock: React.FC<{ text: string; answering: boolean }> = ({ text, answering }) => {
-  const [open, setOpen] = useState(false);
-  const words = text.trim().split(/\s+/).length;
-  return (
-    <div className="mb-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-xs" data-testid="thinking-block">
-      <button
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-        className="w-full flex items-center gap-2 px-3 py-2 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-      >
-        {!answering && <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" aria-hidden="true" />}
-        <span className="font-medium">{answering ? tx('Réflexion terminée', 'Thinking done') : tx('Le modèle réfléchit…', 'The model is thinking…')}</span>
-        <span className="text-[var(--text-muted)]">({words} mots)</span>
-        {open ? <ChevronDown className="w-3.5 h-3.5 ml-auto" aria-hidden="true" /> : <ChevronRight className="w-3.5 h-3.5 ml-auto" aria-hidden="true" />}
-      </button>
-      {(open || !answering) && (
-        <div
-          className={`px-3 pb-2.5 whitespace-pre-wrap text-[var(--text-muted)] leading-relaxed ${open ? 'max-h-80 overflow-y-auto' : 'max-h-24 overflow-hidden flex flex-col justify-end'}`}
-        >
-          {open ? text : text.slice(-600)}
-        </div>
-      )}
-    </div>
-  );
-};
-
 export const ChatView: React.FC<ChatViewProps> = ({
   messages,
   streamingText,
@@ -141,6 +79,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [speechError, setSpeechError] = useState<{ id: string; text: string } | null>(null);
+  const traces = useAppStore((s) => s.traces);
   const { speakingId } = useSpeech();
   const lastUser = messages.filter((m) => m.role === 'user').at(-1);
   const adviceId = adviceFor(messages);
@@ -243,18 +182,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     </div>
                   ) : (
                     <div className="group">
-                      {m.tool_calls && m.tool_calls.length > 0 && (
-                        <div className="mb-2">
-                          {m.tool_calls.map((tc) => (
-                            <ToolCallCard key={tc.id} tc={tc} />
-                          ))}
-                        </div>
-                      )}
+                      <TraceBlock trace={m.meta?.trace} tools={m.tool_calls} />
 
                       <div className="prose-chat">
                         <MessageMarkdown content={m.content} artifacts={msgArtifacts} onOpenArtifact={onOpenArtifact} />
                       </div>
 
+                      <TruthBox claims={m.meta?.unconfirmed} />
                       <MessageSources message={m} advice={adviceId === m.id} />
                       <WhyLine message={m} />
 
@@ -315,17 +249,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   </div>
                 )}
 
-                {streamingThinking && <ThinkingBlock text={streamingThinking} answering={Boolean(streamingText)} />}
-
-                {streamingTools.map((tc) => (
-                  <ToolCallCard key={tc.id} tc={tc} />
-                ))}
+                <TraceBlock
+                  trace={streamingThinking.trim() ? { ms: 0, thinking: { ms: 0, text: streamingThinking } } : null}
+                  tools={streamingTools}
+                  live={{ answering: Boolean(streamingText) }}
+                />
 
                 {streamingText ? (
                   <div className="prose-chat">
                     <MessageMarkdown content={streamingText} streaming />
                   </div>
-                ) : streamingThinking ? null : (
+                ) : (streamingThinking || streamingTools.length > 0) && traces !== 'hidden' ? null : (
                   <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] py-2">
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />
                     <span>{tx('Réflexion en cours…', 'Thinking…')}</span>

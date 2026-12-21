@@ -88,6 +88,29 @@ export const AppearancePanel: React.FC<Props> = ({ settings, onUpdateSetting }) 
         <input type="checkbox" checked={cur.compact} onChange={(e) => set({ compactMode: e.target.checked })} className="accent-[var(--accent)] w-4 h-4" />
       </label>
 
+      <section data-testid="traces-setting">
+        <h3 className="text-sm font-medium text-[var(--text-primary)] mb-2">{tx('Réflexion et actions, au-dessus des réponses', 'Thinking and actions, above the answers')}</h3>
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={tx('Réflexion et actions', 'Thinking and actions')}>
+          {(
+            [
+              ['hidden', tx('Masquées', 'Hidden')],
+              ['summary', tx('Résumées', 'Summary')],
+              ['detailed', tx('Détaillées', 'Detailed')],
+            ] as const
+          ).map(([id, label]) => (
+            <button key={id} type="button" role="radio" aria-checked={(settings.appearance.traces || 'summary') === id} className={chip((settings.appearance.traces || 'summary') === id)} onClick={() => set({ traces: id })}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="mt-2 text-xs text-[var(--text-muted)]">
+          {tx(
+            'Résumées : la réflexion du modèle et les actions d’OpenLab en une ligne. Détaillées : aussi ce que chaque outil a reçu et rendu, revu pas à pas. Les secrets sont toujours masqués.',
+            'Summary: the model’s thinking and OpenLab’s actions in one line each. Detailed: also what each tool received and gave, step by step. Secrets are always hidden.'
+          )}
+        </p>
+      </section>
+
       <section>
         <h3 className="text-sm font-medium text-[var(--text-primary)] mb-2">{t('appearance.language')}</h3>
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('appearance.language')}>

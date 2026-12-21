@@ -1,6 +1,7 @@
 // Runs one request to its end without a user: same context, same tools, same history as the chat.
 import { withAttachments } from '../ai/attachments.mjs';
 import { totalInput } from '../ai/usage.mjs';
+import { unconfirmed } from '../ai/trace.mjs';
 import { isLocalProvider, parseModelId } from '../ai/router.mjs';
 import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
 import { extractArtifactsFromMarkdown, planArtifactWrites } from '../artifact/extract.mjs';
@@ -47,13 +48,13 @@ export const answerMessage = (conversationId, result, content = result.text, sea
   cost_usd: result.cost.costUsd ?? 0,
   tool_calls: result.toolCalls,
   usage: messageUsage(result),
-  ...withMeta(search, documents, browserReport(result.toolCalls), result.reasoning),
+  ...withMeta(search, documents, browserReport(result.toolCalls), result.reasoning, result.trace, unconfirmed(content, result.toolCalls)),
 });
-const withMeta = (search, documents, browser, reasoning) => {
+const withMeta = (search, documents, browser, reasoning, trace, claims = []) => {
   // The thinking level is written down only with the parameter that was really sent.
   const thought = reasoning?.sent ? reasoning : null;
-  return search || documents.length || browser || thought
-    ? { meta: { ...(search ? { search } : {}), ...(documents.length ? { documents } : {}), ...(browser ? { browser } : {}), ...(thought ? { reasoning: thought } : {}) } }
+  return search || documents.length || browser || thought || trace
+    ? { meta: { ...(search ? { search } : {}), ...(documents.length ? { documents } : {}), ...(browser ? { browser } : {}), ...(thought ? { reasoning: thought } : {}), ...(trace ? { trace } : {}), ...(claims.length ? { unconfirmed: claims } : {}) } }
     : {};
 };
 

@@ -1,0 +1,172 @@
+// What is shown above an answer: the thinking the model gave, word for word, and what OpenLab really did.
+// The two are never mixed. Secrets are hidden here, before anything is shown or saved.
+import { redact, redactText } from '../proactive/policy.mjs';
+
+/** Enough for hours of thinking; past it, the block says that the end is missing. */
+export const MAX_THINKING = 60_000;
+const OPEN = '<think>';
+const CLOSE = '</think>';
+
+export class Trace {
+  /** @param {{secrets?:string[], onEvent?:(ev:object)=>void, now?:()=>number}} [p] */
+  constructor({ secrets = [], onEvent = () => {}, now = Date.now, resume = null } = {}) {
+    this.secrets = secrets;
+    this.onEvent = onEvent;
+    this.now = now;
+    this.started = now();
+    this.text = resume?.text || '';
+    this.held = '';
+    this.ms = resume?.ms || 0;
+    this.since = null;
+    this.round();
+  }
+
+  /** A new call to the model: its text can start with its thinking, between tags. */
+  round() {
+    this.start = '';
+    this.inTags = false;
+    this.settled = false;
+  }
+
+  /** Every event of the run goes through here. */
+  event(ev) {
+    if (ev.type === 'thinking') return this._think(ev.content);
+    if (ev.type === 'delta') return this._delta(ev);
+    this._pause();
+    if ('args' in ev || 'output' in ev)
+      return this.onEvent({
+        ...ev,
+        ...('args' in ev ? { args: redact(ev.args, this.secrets) } : {}),
+        ...('output' in ev ? { output: redactText(ev.output, this.secrets) } : {}),
+      });
+    this.onEvent(ev);
+  }
+
+  /** Some servers leave the thinking in the text: it is taken out while it arrives. */
+  _delta(ev) {
+    if (this.settled) {
+      this._pause();
+      return this.onEvent(ev);
+    }
+    this.start += ev.content;
+    if (!this.inTags) {
+      const seen = this.start.trimStart();
+      if (!seen || (seen.length < OPEN.length && OPEN.startsWith(seen))) return;
+      if (!seen.startsWith(OPEN)) {
+        this.settled = true;
+        this._pause();
+        return this.onEvent({ ...ev, content: this.start });
+      }
+      this.inTags = true;
+      this.start = seen.slice(OPEN.length);
+    }
+    const end = this.start.indexOf(CLOSE);
+    if (end < 0) {
+      // The end tag can arrive in pieces.
+      const keep = Math.max(0, this.start.length - CLOSE.length);
+      if (keep) this._think(this.start.slice(0, keep));
+      this.start = this.start.slice(keep);
+      return;
+    }
+    if (end) this._think(this.start.slice(0, end));
+    this._pause();
+    this.settled = true;
+    const rest = this.start.slice(end + CLOSE.length).trimStart();
+    if (rest) this.onEvent({ ...ev, content: rest });
+  }
+
+  _think(content) {
+    this.since ??= this.now();
+    this.last = this.now();
+    this.held += content;
+    // A secret can be cut between two pieces: only whole sentences leave, and never half a key.
+    if (/-----BEGIN(?![\s\S]*-----END [^-]*-----)/.test(this.held)) return;
+    let cut = Math.max(this.held.lastIndexOf('\n'), this.held.lastIndexOf('. '), this.held.lastIndexOf('。'));
+    if (cut < 0 && this.held.length > 600) cut = this.held.lastIndexOf(' ', this.held.length - 200);
+    if (cut >= 0) this._release(cut + 1);
+  }
+
+  _release(n) {
+    const clean = redactText(this.held.slice(0, n), this.secrets);
+    this.held = this.held.slice(n);
+    if (!clean) return;
+    this.text += clean;
+    this.onEvent({ type: 'thinking', content: clean });
+  }
+
+  /** The model stopped thinking: to answer, to use a tool, or because it is over. */
+  _pause() {
+    if (this.since === null) return;
+    this.ms += this.last - this.since;
+    this.since = null;
+    this._release(this.held.length);
+    if (this.text && !this.text.endsWith('\n\n')) {
+      this.text += '\n\n';
+      this.onEvent({ type: 'thinking', content: '\n\n' });
+    }
+  }
+
+  /** What is saved with the answer. `thinking` is null when the model gave none: it is said, not made up. */
+  done() {
+    // A text that ended before it could be told apart from a tag.
+    if (!this.settled && !this.inTags && this.start) this.onEvent({ type: 'delta', content: this.start });
+    if (this.inTags && !this.settled && this.start) this._think(this.start);
+    this.settled = true;
+    this._pause();
+    const text = redactText(this.text, this.secrets).trim();
+    return {
+      ms: this.now() - this.started,
+      thinking: text ? { text: text.slice(0, MAX_THINKING), ms: this.ms, ...(text.length > MAX_THINKING ? { cut: true } : {}) } : null,
+    };
+  }
+
+  calls(executed) {
+    return executed.map((t) => ({ ...t, args: redact(t.args, this.secrets), output: redactText(t.output, this.secrets) }));
+  }
+}
+
+/** The text of an answer, without the thinking a server left in it. */
+export const withoutThinking = (text) => String(text || '').replace(/^\s*<think>[\s\S]*?(<\/think>\s*|$)/, '');
+
+// --- What the model says it did, and nothing shows it --------------------------------------------------------
+
+const CLAIMS = [
+  {
+    kind: 'search',
+    re: /\b(?:j[’']ai (?:bien |donc )?(?:recherché|cherché|fait (?:une|des|plusieurs) recherches?|effectué (?:une|des|plusieurs) recherches?|lancé (?:une|des) recherches?|vérifié)[^.!?\n]{0,60}(?:web|internet|en ligne)|(?:I|I[’']ve|I have) (?:just )?(?:searched|looked up|checked|browsed)[^.!?\n]{0,60}(?:web|internet|online))/i,
+    did: (n) => /web_search|http_fetch|^browser_|^mcp__|^delegate_task$/.test(n),
+  },
+  {
+    kind: 'file',
+    re: /\b(?:j[’']ai (?:bien |donc )?(?:enregistré|sauvegardé|supprimé|renommé|déplacé)[^.!?\n]{0,50}(?:fichier|dossier|disque|bureau|ordinateur)|(?:I|I[’']ve|I have) (?:just )?(?:saved|deleted|renamed|moved)[^.!?\n]{0,50}(?:file|folder|disk|desktop|computer))/i,
+    did: (n) => /fs_|shell_|^skill_exec_|^mcp__|^sandbox_|^delegate_task$/.test(n),
+  },
+  {
+    kind: 'run',
+    re: /\b(?:j[’']ai (?:bien |donc )?(?:exécuté|lancé|testé)[^.!?\n]{0,50}(?:code|script|commande|programme|tests)|(?:I|I[’']ve|I have) (?:just )?(?:run|ran|executed|tested)[^.!?\n]{0,50}(?:code|script|command|program|tests))/i,
+    did: (n) => /shell_|^skill_exec_|^mcp__|^sandbox_|^delegate_task$/.test(n),
+  },
+  {
+    kind: 'send',
+    re: /\b(?:j[’']ai (?:bien |donc )?envoyé[^.!?\n]{0,50}(?:message|mail|e-mail|courriel|notification)|(?:I|I[’']ve|I have) (?:just )?sent[^.!?\n]{0,50}(?:message|mail|e-mail|email|notification))/i,
+    did: (n) => /^mcp__|^browser_|message|notif|mail|http_fetch|^delegate_task$/.test(n),
+  },
+];
+
+/**
+ * What the answer says was done while no successful action shows it. Only plain first-person sentences are read,
+ * outside of quotes, code and letters written for the user: a doubt says nothing.
+ */
+export function unconfirmed(text, toolCalls = []) {
+  const plain = String(text || '')
+    .replace(/```[\s\S]*?(```|$)/g, ' ')
+    .replace(/`[^`\n]*`/g, ' ')
+    .replace(/^\s*>.*$/gm, ' ')
+    .replace(/«[^»]*»|“[^”]*”|"[^"\n]*"/g, ' ');
+  if (/^\W*(?:objet|subject)\s*:/im.test(plain) || /^\s*(?:cher|chère|dear|bonjour (?:madame|monsieur))\b/im.test(plain)) return [];
+  const done = toolCalls.filter((t) => !t.isError && !t.guard).map((t) => String(t.name));
+  return CLAIMS.flatMap(({ kind, re, did }) => {
+    const m = re.exec(plain);
+    return m && !done.some(did) ? [{ kind, quote: m[0].replace(/[*_#]/g, '').trim().slice(0, 160) }] : [];
+  });
+}

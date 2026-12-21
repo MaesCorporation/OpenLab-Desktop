@@ -605,6 +605,7 @@ export class LocalDB {
         editorialFont: 'Newsreader',
         fontSize: 'medium',
         compactMode: false,
+        traces: 'summary', // 'hidden' | 'summary' | 'detailed'
       },
       assistant: {
         globalInstructions:

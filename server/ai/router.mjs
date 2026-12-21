@@ -16,6 +16,7 @@ import { tokensNeeded, withoutImages } from './attachments.mjs';
 import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
 import { nothingSaid } from '../connectors/report.mjs';
 import { CONCLUDE, guardCall } from './toolguard.mjs';
+import { Trace, withoutThinking } from './trace.mjs';
 import {
   addUsage,
   computeCost,
@@ -266,6 +267,8 @@ export class AIRouter {
     this.onGuarded = opts.onGuarded || (() => {});
     /** Writes out what a call will really do, before the user is asked about it. */
     this.prepareArgs = opts.prepareArgs || ((_name, args) => args);
+    /** Hidden from what is shown and saved about an answer (trace.mjs). */
+    this.secrets = opts.secrets || (() => []);
   }
 
   /**
@@ -325,7 +328,8 @@ export class AIRouter {
       }
       const answer = await this.approvals.request({ conversationId, tool: name, args, toolClass, executionMode }, abortSignal);
       decision = answer === 'allow' ? 'allow' : 'deny';
-      if (decision === 'deny') return { allowed: false, reason: tr("L'utilisateur a refusé cet appel d'outil.", 'The user denied this tool call.') };
+      if (decision === 'deny') return { allowed: false, asked: true, reason: tr("L'utilisateur a refusé cet appel d'outil.", 'The user denied this tool call.') };
+      return { allowed: true, asked: true };
     }
 
     if (decision === 'deny') {
@@ -429,8 +433,9 @@ export class AIRouter {
     const executed = resume?.executed || [];
     const wrappedEvent = (ev) => {
       if (firstTokenMs === null && (ev.type === 'delta' || ev.type === 'thinking')) firstTokenMs = Date.now() - startMs;
-      onEvent(ev);
+      trace.event(ev);
     };
+    const trace = new Trace({ secrets: this.secrets(), onEvent, resume: resume?.trace });
 
     /** Records what was used so far, whether the answer is complete or not. */
     const settle = () => {
@@ -458,13 +463,14 @@ export class AIRouter {
     // Browsing takes one turn per action: once the browser is used, its own cap of actions sets the end.
     const browsing = Number((this.db.getSetting('browser', {}) || {}).maxActions) || 30;
     const maxRounds = () => (executed.some((t) => t.name.startsWith('browser_')) ? Math.max(MAX_ROUNDS, browsing + 2) : MAX_ROUNDS);
-    const snapshot = () => ({ working, pending, text: finalText, executed, rounds });
+    const snapshot = () => ({ working, pending, text: finalText, executed, rounds, trace: { text: trace.text, ms: trace.ms } });
     try {
       for (; rounds <= maxRounds(); rounds++) {
         if (abortSignal?.aborted) break;
         if (!pending.length) {
           const conclude = rounds >= maxRounds() || idle >= MAX_IDLE;
           let result;
+          trace.round();
           try {
             result = await this._runSingleTurn({
               provider,
@@ -496,7 +502,8 @@ export class AIRouter {
           const roundUsage = result.usage || estimateUsage(JSON.stringify(working.map(({ images: _pictures, ...m }) => m)) + (systemPrompt || ''), result.text);
           if (result.usage?.evalDurationMs) evalMs += result.usage.evalDurationMs;
           usage = addUsage(usage, roundUsage);
-          finalText += result.text || '';
+          result.text = withoutThinking(result.text);
+          finalText += result.text;
           truncated = Boolean(result.truncated);
 
           if (conclude || !result.toolCalls?.length) break;
@@ -514,7 +521,8 @@ export class AIRouter {
           const tc = pending[0];
           const fnName = tc.function.name;
           const parsedArgs = await this.prepareArgs(fnName, safeJson(tc.function.arguments), { conversationId, run });
-          onEvent({ type: 'tool_start', id: tc.id, name: fnName, args: parsedArgs });
+          trace.event({ type: 'tool_start', id: tc.id, name: fnName, args: parsedArgs });
+          let calledAt = Date.now();
           let output;
           let isError = false;
           const toolDef = tools.find((t) => t.name === fnName);
@@ -553,7 +561,8 @@ export class AIRouter {
             output = { error: auth.reason, denied: true };
           } else {
             sent++;
-            onEvent({ type: 'tool_run', id: tc.id, name: fnName, args: parsedArgs, toolClass: auth.toolClass, approvalId: auth.approvalId });
+            calledAt = Date.now(); // the time taken to agree is not the tool's
+            trace.event({ type: 'tool_run', id: tc.id, name: fnName, args: parsedArgs, toolClass: auth.toolClass, approvalId: auth.approvalId });
             try {
               output = await this.toolExecutor(fnName, parsedArgs, { signal: abortSignal, conversationId, cloud: !isLocal, run, spentUsd: toolUsd, onCost: (usd) => (toolUsd += usd) });
             } catch (err) {
@@ -569,8 +578,14 @@ export class AIRouter {
             delete output.__image;
           }
           const outputStr = typeof output === 'string' ? output : JSON.stringify(output, null, 2);
-          onEvent({ type: 'tool_result', id: tc.id, name: fnName, output: outputStr, isError });
-          executed.push({ id: tc.id, name: fnName, args: parsedArgs, output: outputStr, isError, ...(guard ? { guard: guard.kind } : {}) });
+          const facts = {
+            ms: Date.now() - calledAt,
+            ...(guard ? { guard: guard.kind } : {}),
+            ...(auth.asked || auth.approvalId ? { asked: true } : {}),
+            ...(executed.some((x) => x.isError && x.name === fnName) ? { retry: true } : {}),
+          };
+          trace.event({ type: 'tool_result', id: tc.id, name: fnName, output: outputStr, isError, ...facts });
+          executed.push({ id: tc.id, name: fnName, args: parsedArgs, output: outputStr, isError, ...facts });
           working.push({ role: 'tool', tool_call_id: tc.id, name: fnName, content: wrapToolOutput(fnName, outputStr) });
           if (picture)
             working.push({
@@ -601,6 +616,7 @@ export class AIRouter {
       throw err;
     }
 
+    const told = trace.done();
     const { latencyMs, cost, usageLogId } = settle();
     const genMs = evalMs || (firstTokenMs !== null ? latencyMs - firstTokenMs : 0);
     const tokensPerSec = usage.output > 0 && genMs > 0 ? Math.round((usage.output / genMs) * 1000 * 10) / 10 : null;
@@ -609,7 +625,9 @@ export class AIRouter {
       suspended,
       checkpoint: suspended ? snapshot() : null,
       text: finalText,
-      toolCalls: executed,
+      toolCalls: trace.calls(executed),
+      /** The thinking the model gave, or null, and how long all of it took. */
+      trace: told,
       usage,
       cost,
       price,

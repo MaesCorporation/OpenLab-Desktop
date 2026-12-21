@@ -36,7 +36,10 @@ const reply = async (r) => {
     if (hold) await hold;
     return /te contredit/.test(asked)
       ? 'D’accord : une présence n’est pas un résultat mesuré [S1].'
-      : 'La présence en ligne progresse, mais moins d’un commerce sur deux publie régulièrement [S1].';
+      : {
+          reasoning_content: 'Je compare les deux sources avant de conclure.',
+          content: 'La présence en ligne progresse, mais moins d’un commerce sur deux publie régulièrement [S1].',
+        };
   }
   if (who === 'Critique') return 'DÉSACCORD @Analyste : publier chaque semaine ne prouve pas que les ventes augmentent [S1].';
   if (who === 'Vérificateur')
@@ -185,6 +188,11 @@ describe('studies', () => {
     const journal = await text('[data-testid=journal]');
     expect(journal).toContain('Désaccord');
     expect(journal).toContain('À trancher');
+    // The thinking of a specialist, under its name, read when it is opened.
+    expect(await text('[data-testid=journal] [data-testid=thinking-block]')).toMatch(/^Réflexion pendant/);
+    await press('[data-testid=journal] [data-testid=thinking-block] button');
+    await until(async () => (await text('[data-testid=trace-thinking]')).includes('Je compare les deux sources avant de conclure.'), 'thinking');
+    await app.shot2('d2-etude-reflexion');
     await press('[data-testid=settle]');
     await until(async () => (await text('[data-testid=journal]')).includes('Tranché'), 'settled');
     await app.shot('b7-etude-terminee');

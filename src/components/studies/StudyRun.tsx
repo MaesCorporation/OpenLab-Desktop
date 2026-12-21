@@ -29,6 +29,7 @@ import { tx } from '../../i18n';
 import { Sure, useDialog } from '../dialog';
 import { MessageMarkdown } from '../MessageMarkdown';
 import { ModelPicker } from '../ModelPicker';
+import { TraceBlock } from '../TraceBlock';
 import { btn, field, panel } from '../ui';
 import { AddSpecialist } from './AddSpecialist';
 import { filesToDocuments } from './NewStudy';
@@ -287,6 +288,9 @@ export const StudyRun: React.FC<{
   const open = study.events.filter((e) => e.kind === 'disagreement' && e.data.status !== 'settled').length;
   const who = study.team.find((m) => m.key === member);
 
+  /** What this member thought and did for these words, read when it is opened. */
+  const told = (e: ResearchEvent) => e.data.trace && <TraceBlock trace={e.data.trace} load={() => api.researchTrace(study.id, e.id).then((r) => r.trace)} />;
+
   const entry = (e: ResearchEvent) => {
     const name = nameOf(study.team, e.author || 'orchestrator');
     const target = e.target && e.kind !== 'status' ? nameOf(study.team, e.target) : '';
@@ -309,10 +313,12 @@ export const StudyRun: React.FC<{
           <div className="text-xs font-medium text-[var(--text-primary)]">
             {name} → {target}
           </div>
+          {told(e)}
           <Words body={e.body} study={study} />
           {reply && (
             <>
               <div className="text-xs font-medium text-[var(--text-primary)]">{nameOf(study.team, reply.author)}</div>
+              {told(reply)}
               <Words body={reply.body} study={study} />
             </>
           )}
@@ -358,6 +364,7 @@ export const StudyRun: React.FC<{
             {title && <span className="text-xs text-[var(--text-secondary)]">{title}</span>}
             <time className="ml-auto text-xs text-[var(--text-secondary)]">{time(e.at)}</time>
           </div>
+          {told(e)}
           {e.kind === 'search' ? (
             <p className="text-[13px] text-[var(--text-secondary)]">
               {e.body

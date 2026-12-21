@@ -57,6 +57,8 @@ export class Research {
     afterUsage = () => {},
   }) {
     Object.assign(this, { store: db, sql: db.db, router, rag, context, agents, search, read, extract, defaultModel, isLocal, secrets, onChange, afterUsage });
+    /** What a member thought and did, until it writes something down. */
+    this.traces = new Map();
     this.running = new Map();
     // Closed in the middle of a study: it waits for the user, it does not start again by itself.
     for (const { id } of this.sql.prepare("SELECT id FROM research WHERE status = 'running'").all()) {
@@ -95,11 +97,23 @@ export class Research {
       .map(({ team_json, ...r }) => ({ ...r, cost_unknown: Boolean(r.cost_unknown), team: JSON.parse(team_json).map((m) => m.name) }));
   }
 
+  /** The whole thinking and the calls behind an event: read only when someone opens them. */
+  trace(id, eventId) {
+    const e = this.sql.prepare('SELECT data_json FROM research_events WHERE study_id = ? AND id = ?').get(id, Number(eventId));
+    const t = e && JSON.parse(e.data_json || '{}').trace;
+    if (!t) throw fail(tr('Trace introuvable.', 'Trace not found.'), 404);
+    return t;
+  }
+
   events(id) {
     return this.sql
       .prepare('SELECT id, at, kind, author, target, body, data_json FROM research_events WHERE study_id = ? ORDER BY id')
       .all(id)
-      .map(({ data_json, ...e }) => ({ ...e, data: JSON.parse(data_json || '{}') }));
+      .map(({ data_json, ...e }) => {
+        const data = JSON.parse(data_json || '{}');
+        if (data.trace) data.trace = { ms: data.trace.ms, model: data.trace.model, thinking: data.trace.thinking && { ms: data.trace.thinking.ms }, actions: data.trace.tools.length };
+        return { ...e, data };
+      });
   }
 
   sources(id, { withText = false } = {}) {
@@ -140,6 +154,11 @@ export class Research {
   }
   _event(id, kind, { author = '', target = '', body = '', data = {} } = {}) {
     const clean = redactText(String(body), this.secrets()).slice(0, 20_000);
+    const told = `${id}:${author}`;
+    if (this.traces.has(told) && !['file', 'source'].includes(kind)) {
+      data = { ...data, trace: this.traces.get(told) };
+      this.traces.delete(told);
+    }
     const { lastInsertRowid } = this.sql
       .prepare('INSERT INTO research_events (study_id, at, kind, author, target, body, data_json) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(id, iso(), kind, author, target, clean, JSON.stringify(data));
@@ -728,6 +747,8 @@ export class Research {
         : {}),
     });
     signal.throwIfAborted();
+    // Shown with the next thing this member writes down.
+    if (out.trace) this.traces.set(`${id}:${member.key}`, { ...out.trace, model, tools: out.toolCalls || [] });
     const cost = out.cost?.costUsd;
     this.sql
       .prepare('UPDATE research SET spent_usd = spent_usd + ?, cost_unknown = MAX(cost_unknown, ?) WHERE id = ?')
@@ -1348,6 +1369,7 @@ export function createResearchRoutes(research) {
       if (!action) return { study: research.get(id) };
       if (action === 'report') return { markdown: research.markdown(research._row(id)), html: research.html(id) };
       if (action === 'files' && extra) return research.file(id, extra);
+      if (action === 'trace' && extra) return { trace: research.trace(id, extra) };
       return null;
     }
     if (method === 'DELETE' && !action) return (await research.remove(id), { ok: true });

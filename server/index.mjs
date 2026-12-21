@@ -625,7 +625,7 @@ export async function startServer({
 
   const pricing = new PricingService(db);
   const localEngine = new LocalEngine(db.dataDir, { ...engineOptions, onChange: (what) => broadcast({ type: 'local_models_updated', ...what }) });
-  const aiRouter = new AIRouter(db, executeUnifiedTool, approvals, { localEngine, reasoningOf: reasoningLookup(pricing), resolvePrice: (p, m) => pricing.resolve(p, m), resolveMaxOutput: (p, m) => pricing.maxOutput(p, m), onGuarded, prepareArgs });
+  const aiRouter = new AIRouter(db, executeUnifiedTool, approvals, { localEngine, secrets: () => secretValues(), reasoningOf: reasoningLookup(pricing), resolvePrice: (p, m) => pricing.resolve(p, m), resolveMaxOutput: (p, m) => pricing.maxOutput(p, m), onGuarded, prepareArgs });
 
   /** After each response: push fresh totals to every client and raise budget alerts (80 % / 100 %). */
   const afterUsage = () => {

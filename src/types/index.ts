@@ -169,7 +169,30 @@ export interface ToolCallRecord {
   args: Record<string, unknown>;
   output: string;
   isError?: boolean;
+  /** How long it took, not counting the time to agree. */
+  ms?: number;
+  /** The user was asked first. */
+  asked?: boolean;
+  retry?: boolean;
+  /** Answered by OpenLab instead of being sent: repeated, or too many. */
+  guard?: string;
 }
+
+/** What is told above an answer. `thinking` is null when the model gave none. */
+export interface AnswerTrace {
+  ms: number;
+  thinking: { ms: number; text?: string; cut?: boolean } | null;
+  model?: string;
+  tools?: ToolCallRecord[];
+  /** Studies: how many, before the whole is read. */
+  actions?: number;
+}
+/** Said by the model as done, while nothing recorded shows it. */
+export interface Unconfirmed {
+  kind: 'search' | 'file' | 'run' | 'send';
+  quote: string;
+}
+export type TraceLevel = 'hidden' | 'summary' | 'detailed';
 
 export interface Attachment {
   id: string;
@@ -213,6 +236,8 @@ export interface Message {
     actions?: { title: string; prompt: string }[];
     channel?: string;
     search?: SearchReport;
+    trace?: AnswerTrace;
+    unconfirmed?: Unconfirmed[];
     /** The thinking level of this answer, and the parameter that was really sent. */
     reasoning?: { level: string; sent: Record<string, unknown> };
     /** Extracts of the project that were given to the model. */
@@ -1126,6 +1151,8 @@ export interface AppSettings {
     editorialFont: string;
     fontSize: 'small' | 'medium' | 'large' | 'xlarge';
     compactMode: boolean;
+    /** The thinking and the actions above the answers. */
+    traces?: TraceLevel;
     highContrast?: boolean;
     reduceMotion?: boolean;
     language?: 'fr' | 'en';
@@ -1251,7 +1278,7 @@ export interface ResearchEvent {
   author: string;
   target: string;
   body: string;
-  data: { sources?: number[]; event?: number; status?: 'open' | 'settled'; by?: string; decision?: string; results?: number; error?: string; claims?: ResearchClaim[] };
+  data: { sources?: number[]; event?: number; status?: 'open' | 'settled'; by?: string; decision?: string; results?: number; error?: string; claims?: ResearchClaim[]; trace?: AnswerTrace };
 }
 export interface ResearchClaim {
   text: string;
