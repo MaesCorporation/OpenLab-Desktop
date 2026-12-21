@@ -271,6 +271,25 @@ describe('Gemini protocol', () => {
 });
 
 describe('Ollama protocol', () => {
+  it('gives long results of tools the room they need, instead of letting Ollama drop the call before them', async () => {
+    const say = (message) => ({ type: 'application/x-ndjson', body: ndjson([{ message, done: false }, { message: { role: 'assistant', content: '' }, done: true }]) });
+    const json = (body) => ({ type: 'application/json', body: JSON.stringify(body) });
+    mock = await mockServer([
+      say({ role: 'assistant', content: '', tool_calls: [{ function: { name: 'connector_fs_read', arguments: { filePath: '/x' } } }] }),
+      json({ model_info: { 'llama.context_length': 8192 } }),
+      json({ models: [{ model: 'llama-test', context_length: 4096 }] }),
+      say({ role: 'assistant', content: 'ok' }),
+    ]);
+    db.upsertProvider({ id: 'ollama', name: 'Ollama', type: 'ollama', base_url: mock.url, enabled: true, config: { kind: 'local' } });
+    const reads = new AIRouter(db, async () => 'a'.repeat(120_000), null, { resolvePrice: async () => ({ price: PRICE, source: 'override' }) });
+    await reads.streamChat({ conversationId: 'c', messages: [{ role: 'user', content: 'x' }], fullModelId: 'ollama:llama-test', tools: readTool });
+    const { options, messages } = mock.requests.at(-1).body;
+    expect(options.num_ctx).toBe(8192);
+    expect(messages.at(-2).tool_calls).toHaveLength(1);
+    expect(messages.at(-1).content.length).toBeLessThan(13_000);
+    expect(messages.at(-1).content).toContain('coupé');
+  });
+
   it('keeps the assistant tool_calls and the tool result in history; tokens/s from eval_duration', async () => {
     mock = await mockServer([
       {

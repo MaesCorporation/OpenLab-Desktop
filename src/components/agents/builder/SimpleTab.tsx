@@ -72,6 +72,12 @@ export const Trial: React.FC<{ trial: AgentTrial }> = ({ trial }) => (
         {[...new Set(trial.refused.map((r) => toolLabel(r.tool)))].join(', ')}
       </p>
     )}
+    {trial.stray.length > 0 && (
+      <p className="text-xs text-[var(--warning)]" data-testid="trial-stray">
+        {tx('Chiffres absents de ce qu’il a lu, donc calculés ou inventés : ', 'Figures that are in nothing it read, so worked out or made up: ')}
+        {trial.stray.map((n) => n.toLocaleString(tx('fr-FR', 'en-US'))).join(' ; ')}
+      </p>
+    )}
     <details>
       <summary className="py-1 text-xs text-[var(--text-secondary)] cursor-pointer">{tx('Voir ce qu’il a fait', 'See what it did')}</summary>
       <ol className="space-y-1.5 text-xs text-[var(--text-secondary)]">

@@ -1,5 +1,8 @@
 // Making an agent in the packaged app: one sentence, a trial, the blocks, everything by hand, and back.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { fakeModel, toolCall } from '../proactive/helpers.mjs';
 import { AUDIT } from './audit.mjs';
 import { binary, Driver, until } from './driver.mjs';
@@ -10,6 +13,7 @@ const click = (id) => `document.querySelector('[data-testid=${id}]').click(); tr
 describe.skipIf(!binary)('the agent builder', () => {
   const app = new Driver();
   let model;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openlab-builder-'));
   const text = (sel) => app.ev(`document.querySelector('${sel}')?.innerText || ''`);
 
   beforeAll(async () => {
@@ -38,12 +42,22 @@ describe.skipIf(!binary)('the agent builder', () => {
     const { settings } = await app.api('/api/bootstrap');
     await app.api('/api/settings/assistant', { value: { ...settings.assistant, defaultModel: 'fake:m' } });
     await app.api('/api/settings/appearance', { value: { ...settings.appearance, accentColor: 'violet', theme: 'light' } });
+    // A skill from elsewhere, with a script: already installed, given to nobody.
+    fs.mkdirSync(path.join(dir, 'scripts'));
+    fs.writeFileSync(
+      path.join(dir, 'SKILL.md'),
+      '---\nname: compteur-de-mots\ndescription: Compte les mots d’un texte\nversion: 1.0.0\n---\nLance scripts/compte.mjs avec le texte.'
+    );
+    fs.writeFileSync(path.join(dir, 'scripts', 'compte.mjs'), 'console.log(process.argv[2].split(" ").length);');
+    const seen = await app.api('/api/skills/preview', { source: { type: 'folder', path: dir } });
+    await app.api('/api/skills/install', { token: seen.token });
     await app.send('Page.reload');
     await app.ready();
   }, 120_000);
   afterAll(async () => {
     await app.dispose();
     await model?.close();
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   it('one sentence gives a whole agent, in plain words, and nothing exists yet', async () => {
@@ -75,6 +89,7 @@ describe.skipIf(!binary)('the agent builder', () => {
     await until(() => app.ev("!!document.querySelector('[data-testid=agent-trial]')"), 'trial');
     expect(await text('[data-testid=agent-trial]')).toContain('Le train pour Lyon est à 29 euros.');
     expect(await text('[data-testid=trial-refused]')).toContain('lire une adresse web');
+    expect(await text('[data-testid=trial-stray]')).toMatch(/calculés ou inventés : 29$/); // it had read nothing with this price
     expect(await app.ev(AUDIT)).toEqual([]);
     await app.shot2('c2-simple-essai');
   });
@@ -107,6 +122,13 @@ describe.skipIf(!binary)('the agent builder', () => {
     await app.ev(
       "(() => { const s = document.querySelector('[data-tool=connector_http_fetch] select'); s.value = 'read'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()"
     );
+    // The skill shows what it holds before it is given.
+    await app.ev("document.querySelector('[data-testid=adv-tools] [data-skill] [role=switch]').click(); true");
+    await until(async () => /scripts\/compte\.mjs/.test(await text('[data-testid=skill-gate]')), 'gate');
+    expect(await text('[data-testid=skill-gate]')).toContain('Il ne garantit pas');
+    expect(await app.ev(AUDIT)).toEqual([]);
+    await app.shot2('c5-skill-apercu-securite');
+    await app.ev(click('skill-gate-give'));
     await app.ev(click('add-helper'));
     await until(() => app.ev("!!document.querySelector('[role=dialog]')"), 'dialog');
     await app.mustClick('Finance', "document.querySelector('[role=dialog]')");
@@ -138,6 +160,7 @@ describe.skipIf(!binary)('the agent builder', () => {
       perms: { connector_http_fetch: 'read' },
       helpers: [{ name: 'Finance', on: true }],
     });
+    expect(agents[0].skill_ids.filter((x) => x.startsWith('ext-'))).toHaveLength(1);
     expect(agents[0].flow.map((b) => b.kind)).toEqual(['search', 'decide', 'ask', 'tell']);
     expect(tasks[0]).toMatchObject({ agent_id: agents[0].id, cron_expr: '0 8 * * *' });
     const d = await app.api(`/api/proactive/agents/${agents[0].id}`);

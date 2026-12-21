@@ -916,6 +916,8 @@ export interface AgentTrial {
   nothingNew: boolean;
   steps: { n: number; kind: BlockKind | ''; name: string; model: string; tools: string[]; text: string }[];
   refused: { tool: string; args: string }[];
+  /** Figures of the answer that are in nothing it read. */
+  stray: number[];
   costUsd: number | null;
   model: string;
   ms: number;

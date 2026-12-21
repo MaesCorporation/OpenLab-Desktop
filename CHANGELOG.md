@@ -19,7 +19,7 @@ The database is updated at the first start, after a copy (`pre-v27`). An older O
     sub-agents that only read, the graph, an evaluation on frozen questions compared by the code, versions and going back,
     and an export without secrets, checked before it leaves.
 - Trying an agent before activating it: it reads and searches for real, and anything that would send, change or delete is
-  refused and listed.
+  refused and listed. Figures of its answer that are in nothing it read are named.
 - Drafts of agents, kept when you leave the page, and importing an agent from a file, always as a draft.
 - Studies, right under Agents: a team of experts for one subject, and a sourced report at the end.
   - Three screens to create one: the subject and your documents, the team, the launch. Five basic roles and a simple
@@ -50,6 +50,10 @@ The database is updated at the first start, after a copy (`pre-v27`). An older O
   shown and not sent; a model without one says so. The parameter really sent is written under the answer.
 - The “New agent” window is gone: the page above replaces it, with the same starters, fields and checks.
 - A download asks first: its size, and what will be left on the disk.
+
+### Fixed
+- Ollama: long results of tools get the room they need, and are cut in the middle, said to the model, when it is not
+  enough. Before, Ollama dropped the oldest messages without a word, and some models answered with an error.
 
 ## [1.2.0] — 2026-12-18
 

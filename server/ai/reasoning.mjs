@@ -79,6 +79,8 @@ export function fromTemplate(template) {
 
 /** The level that will be sent: the one asked when the model knows it, else '' (nothing is sent). */
 export function fitLevel(asked, r) {
+  // What OpenLab asks for itself, for a few lines to fill in: the smallest one this model has.
+  if (asked === 'least') return ['none', 'minimal', 'low'].find((l) => r?.levels.includes(l)) || '';
   const level = levelOf(asked);
   if (!level || !r) return '';
   if (r.levels.includes(level)) return level;

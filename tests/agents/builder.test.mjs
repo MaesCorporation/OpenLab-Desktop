@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { readCard, plainAgent } from '../../server/agents/builder.mjs';
 import { verdict } from '../../server/agents/flow.mjs';
+import { shorterTools } from '../../server/ai/router.mjs';
 import { cleanFlow, cleanHelpers, cleanPerms, groupsOf, permOf } from '../../server/agents/spec.mjs';
 import { fakeModel, startWithModel, systemOf, toolCall, toolsOf, until } from '../proactive/helpers.mjs';
 
@@ -30,6 +31,49 @@ async function start(reply = () => 'ok') {
 const block = (kind, text, more = {}) => ({ kind, text, ...more });
 
 describe('what is kept of a form, a file or a model', () => {
+  it('a real small model: the moment alone, no consent before a mere message, a search before reading', () => {
+    const plain = plainAgent('Chaque matin à 8h, cherche les nouvelles du vélo et préviens-moi des baisses.');
+    expect(plain.when.length).toBeLessThan(30);
+    const answer =
+      'NOM : Vélo\nMISSION : Suivre le vélo.\nOUTILS : web\nÉTAPES :\nLire : ouvrir les sites\nChercher : les nouvelles\nDécider : une baisse ?\nDemander accord : je vous préviens ?\nPrévenir : dire la baisse';
+    expect(readCard(answer, plain).flow.map((b) => b.kind)).toEqual(['search', 'read', 'decide', 'tell']);
+    expect(readCard(answer, plainAgent('Cherche une baisse, puis demande-moi mon accord avant de me l’écrire.')).flow.map((b) => b.kind)).toContain('ask');
+    expect(
+      readCard('NOM : A\nÉTAPES :\nDemander accord : j’envoie ?\nAgir : envoyer\nPrévenir : fini', plainAgent('Envoie le rapport.')).flow.map((b) => b.kind)
+    ).toEqual(['ask', 'act', 'tell']);
+  });
+
+  it('a model that forgets the colons, adds an action, a browser or a moment nobody asked for', () => {
+    const plain = plainAgent('Lis mes factures et dis-moi celles qui arrivent à échéance cette semaine.');
+    const card = readCard(
+      'NOM : Factures\nMISSION : Suivre les échéances.\nOUTILS : fichiers, navigateur\nQUAND : tous les jours à 8h\nÉTAPES :\n1. Lire les factures du dossier\nDécider si une échéance est proche\nAgir en payant la facture',
+      plain
+    );
+    expect(card.flow.map((b) => [b.kind, b.text])).toEqual([
+      ['read', 'les factures du dossier'],
+      ['decide', 'si une échéance est proche'],
+      ['tell', 'vous dire le résultat'],
+    ]);
+    expect(card.tools).toEqual(['connector_fs_']);
+    expect(card.when).toBe('');
+    expect(plainAgent('Chaque matin à 8h, cherche les nouvelles du vélo.').name).toBe('Cherche les nouvelles du vélo');
+  });
+
+  it('long results of tools are cut in the middle, said to the model, and no message is lost', () => {
+    const messages = [
+      { role: 'user', content: 'x' },
+      { role: 'assistant', tool_calls: [{}] },
+      { role: 'tool', content: 'a'.repeat(90_000) },
+      { role: 'tool', content: 'court' },
+    ];
+    const cut = shorterTools(messages, 20_000);
+    expect(cut).toHaveLength(4);
+    expect(cut[2].content.length).toBeLessThan(30_200);
+    expect(cut[2].content).toContain('coupé');
+    expect(cut[3].content).toBe('court');
+    expect(shorterTools(messages, -5)).toBe(messages);
+  });
+
   it('drops unknown blocks, unknown specialists, and pairs only two readings', () => {
     const helpers = cleanHelpers([{ id: 'h1', name: 'Relecteur', mission: 'relit' }, { name: 'sans mission' }, { name: 'relecteur', mission: 'double' }]);
     expect(helpers.map((h) => h.name)).toEqual(['Relecteur']);
@@ -76,7 +120,7 @@ describe('from one sentence', () => {
       () =>
         'NOM : Veille trains\nMISSION : Suivre les prix des trains.\nOUTILS : web\nQUAND : chaque lundi à 9h\nÉTAPES :\nChercher : les prix\nPrévenir : dire le prix'
     );
-    const r = await post('/describe', { text: 'Regarde les prix des trains et dis-les-moi' });
+    const r = await post('/describe', { text: 'Surveille les prix des trains et dis-les-moi' });
     expect(r).toMatchObject({ by: 'model', agent: { name: 'Veille trains', task: { on: true, schedule: 'chaque lundi à 9h' } } });
     expect(r.agent.flow).toHaveLength(2);
     expect((await api('GET', '/api/proactive/agents')).agents.filter((a) => a.name === 'Veille trains')).toEqual([]);
@@ -192,6 +236,11 @@ describe('a trial', () => {
     expect(r.text).toBe('Je l’aurais envoyé.');
     expect((await api('GET', '/api/proactive/agents')).agents.some((a) => a.name === 'Essai')).toBe(false);
     expect((await api('GET', '/api/bootstrap')).conversations.some((c) => /Essai/.test(c.title))).toBe(false);
+  });
+  it('names the figures that are in nothing it read', async () => {
+    const { post } = await start(() => 'Le plafond est de 500 euros, et l’aide de 240 euros en 2026 (https://a.exemple/777).');
+    const r = await post('/test', { spec: { name: 'E', mission: 'dire l’aide, sous le plafond de 500 euros' } });
+    expect(r.stray).toEqual([240]);
   });
   it('goes through its blocks and says where it would have asked', async () => {
     const { post } = await start((r) => (/Étape 1/.test(asked(r)) ? 'lu' : 'fini'));

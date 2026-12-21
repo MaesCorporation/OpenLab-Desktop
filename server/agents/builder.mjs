@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import { egressHost, readsPrivateData, redactText } from '../proactive/policy.mjs';
 import { checkAnswer } from '../projects/studies.mjs';
-import { spoken } from '../research/text.mjs';
+import { spoken, strayFigures } from '../research/text.mjs';
 import { parseNaturalSchedule } from '../scheduler/cron.mjs';
 import { classifyTool } from '../security/policy.mjs';
 import { tr } from '../i18n.mjs';
@@ -31,6 +31,9 @@ const ASKS = {
   browser: /\b(navigateur|formulaire|réserv|browser|form\b|book)/i,
 };
 const REPEATS = /surveill|veille|chaque|tous les|toutes les|quotidien|hebdo|every|daily|weekly|watch|monitor/i;
+/** Words that ask for more than reading, searching and telling. */
+const ACTS =
+  /\b(envo|écri|ecri|répon|repon|cré[eé]|cree|publi|supprim|effac|range|class|déplac|renomm|prépar|prepar|rempli|ajout|modifi|réserv|command|achet|enregistr|send|writ|repl|creat|publish|delet|remov|sort|move|renam|prepar|fill|add\b|chang|edit|book|order|buy|sav)/i;
 const KIND_WORDS = {
   read: /^(lire|lis|read)/i,
   search: /^(cherch|search|recherch)/i,
@@ -44,18 +47,38 @@ const KIND_WORDS = {
 export function plainAgent(wish) {
   const w = text(wish, 2000).replace(/\s+/g, ' ');
   const tools = Object.keys(TOOLS).filter((k) => ASKS[k].test(w));
-  const words = w
+  // "Every morning at 8, ...": a moment is not a name.
+  const [first, ...rest] = w.split(/,\s*/);
+  const words = (rest.length && parseNaturalSchedule(first) ? rest.join(', ') : w)
     .replace(/[.,;:!?].*$/, '')
     .split(' ')
     .slice(0, 5)
     .join(' ');
+  // The moment alone, not the whole sentence, when saying it gives the same one.
+  const moment = parseNaturalSchedule(w);
+  const said = moment && parseNaturalSchedule(moment.label)?.cron === moment.cron ? moment.label : w;
   return {
     name: text(words ? words[0].toUpperCase() + words.slice(1) : tr('Mon agent', 'My agent'), 60),
     mission: w,
     tools: [...new Set(tools.flatMap((k) => TOOLS[k]))],
-    when: parseNaturalSchedule(w) ? w : REPEATS.test(w) ? tr('tous les jours à 8h', 'every day at 8am') : '',
+    when: moment ? said : REPEATS.test(w) ? tr('tous les jours à 8h', 'every day at 8am') : '',
     flow: [],
   };
+}
+
+/** "Search: the news", or "Search the news" when the model forgets the colon. */
+function stepOf(line) {
+  const l = line.replace(/^[\s\-*•\d.)]+/, '').trim();
+  const at = l.indexOf(':');
+  const find = (k) => Object.keys(KIND_WORDS).find((x) => KIND_WORDS[x].test(k));
+  if (at > 1 && at < 25) {
+    const kind = find(l.slice(0, at).trim());
+    const text = l.slice(at + 1).trim();
+    if (kind && text) return { kind, text };
+  }
+  const words = l.split(/\s+/);
+  const kind = words.length > 2 && find(words[0]);
+  return kind ? { kind, text: words.slice(kind === 'ask' && /^(accord|for)$/i.test(words[1]) ? 2 : 1).join(' ') } : null;
 }
 
 /** What a model wrote, line by line. A line that is missing or strange keeps the plain value. */
@@ -68,22 +91,35 @@ export function readCard(answer, plain) {
   const mission = line(/^\W*MISSION\s*:\s*(.+)$/im).slice(0, 1200);
   const said = line(/^\W*(?:OUTILS|TOOLS)\s*:\s*(.+)$/im).toLowerCase();
   const tools = said
-    ? [...(/web/.test(said) ? TOOLS.web : []), ...(/fichier|file/.test(said) ? TOOLS.files : []), ...(/navigateur|browser/.test(said) ? TOOLS.browser : [])]
+    ? [
+        ...(/web/.test(said) ? TOOLS.web : []),
+        ...(/fichier|file/.test(said) ? TOOLS.files : []),
+        ...(/navigateur|browser/.test(said) && ASKS.browser.test(plain.mission) ? TOOLS.browser : []),
+      ]
     : plain.tools;
   const when = line(/^\W*(?:QUAND|WHEN)\s*:\s*(.+)$/im);
   const steps = (/^\W*(?:[ÉE]TAPES|STEPS)\s*:\s*([\s\S]+)$/im.exec(t)?.[1] || '')
     .split('\n')
-    .map((l) => /^[\s\-*•\d.)]*([\p{L}' ]{2,24}?)\s*:\s*(.+)$/u.exec(l))
+    .map(stepOf)
     .filter(Boolean)
-    .map(([, k, words]) => ({ kind: Object.keys(KIND_WORDS).find((x) => KIND_WORDS[x].test(k.trim())), text: words }))
-    .filter((b) => b.kind);
+    // An action nobody asked for is not one of its steps.
+    .filter((b) => b.kind !== 'act' || ACTS.test(plain.mission))
+    // Told is not done: a consent is asked before an action, or because the user wants to be asked.
+    .filter((b, i, all) => b.kind !== 'ask' || all[i + 1]?.kind === 'act' || /accord|demande|valid|avant de|\bask\b|approv|confirm/i.test(plain.mission));
+  // Reading the web before having searched: the model would have to invent the addresses.
+  const read = steps.findIndex((b) => b.kind === 'read');
+  if (read >= 0 && steps[read + 1]?.kind === 'search' && !/https?:|www\.|fichier|dossier|document|file|folder/i.test(plain.mission))
+    steps.splice(read, 2, steps[read + 1], steps[read]);
   return {
     name: name || plain.name,
     mission: mission || plain.mission,
     tools,
-    // Only a moment OpenLab understands. The sentence of the user wins over the model.
-    when: plain.when && parseNaturalSchedule(plain.mission) ? plain.when : parseNaturalSchedule(when) ? when : plain.when,
-    flow: cleanFlow(steps),
+    // Only a moment OpenLab understands. The sentence of the user wins, and nothing repeats when it does not say so.
+    when: plain.when && !parseNaturalSchedule(plain.mission) && parseNaturalSchedule(when) ? when : plain.when,
+    flow: cleanFlow(
+      steps.length && steps.at(-1).kind !== 'tell' ? [...steps, { kind: 'tell', text: tr('vous dire le résultat', 'tell you the result') }] : steps
+    ),
+    understood: Boolean(name && mission),
   };
 }
 
@@ -139,14 +175,15 @@ Decide asks a question answered by yes or no. Act only if the sentence asks for 
           ),
           fullModelId: used,
           temperature: 0.2,
-          maxTokens: 1500,
-          reasoningEffort: 'none',
+          // Some models cannot stop thinking: enough for that, then for these few lines.
+          maxTokens: 4000,
+          reasoningEffort: 'least',
           interactive: false,
           source: 'agent',
           abortSignal: AbortSignal.timeout(90_000),
         });
         card = readCard(out.text, plain);
-        if (card.flow.length) by = 'model';
+        if (card.understood) by = 'model';
       } catch {
         // The model did not answer: the plain agent, that the user can change.
       } finally {
@@ -154,7 +191,7 @@ Decide asks a question answered by yes or no. Act only if the sentence asks for 
       }
     }
     const names = (id) => this.context.tools({ interactive: true }).tools.some((t) => t.name === id || (id.endsWith('_') && t.name.startsWith(id)));
-    const { when, ...fields } = card;
+    const { when, understood: _, ...fields } = card;
     return {
       by,
       agent: {
@@ -217,6 +254,8 @@ Decide asks a question answered by yes or no. Act only if the sentence asks for 
     if (!asked) throw fail(tr('Dites d’abord ce qu’il doit faire.', 'Say what it must do first.'));
     const steps = [];
     const refused = [];
+    /** What it had before its eyes: its figures are compared with that. */
+    const seen = [asked, agent.mission, agent.system];
     const started = Date.now();
     let sensitive = false;
 
@@ -268,6 +307,7 @@ Decide asks a question answered by yes or no. Act only if the sentence asks for 
           },
         },
         onEvent: (ev) => {
+          if (ev.type === 'tool_result' && !ev.isError) seen.push(ev.output);
           if (ev.type !== 'tool_run') return;
           step.tools.push(ev.name);
           if (readsPrivateData(ev.name)) sensitive = true;
@@ -302,6 +342,7 @@ Decide asks a question answered by yes or no. Act only if the sentence asks for 
         nothingNew: out.nothingNew,
         steps: steps.sort((a, b) => a.n - b.n),
         refused,
+        stray: strayFigures(out.text, seen).slice(0, 8),
         costUsd: out.costUsd,
         model,
         ms: Date.now() - started,
