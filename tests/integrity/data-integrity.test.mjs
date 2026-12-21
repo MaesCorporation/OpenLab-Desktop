@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
-import { LocalDB, MIGRATIONS } from '../../server/db.mjs';
+import { LocalDB, MIGRATIONS, SCHEMA_VERSION } from '../../server/db.mjs';
 import { createBackup, listBackups, quickCheck, scheduleRestore, writeFileAtomic } from '../../server/storage/backups.mjs';
 import { tempDir } from '../security/helpers.mjs';
 
@@ -22,6 +22,14 @@ const countFts = (db) => db.db.prepare('SELECT count(*) AS n FROM messages_fts')
 function sqliteCode(err) {
   return `${err?.errcode ?? ''} ${err?.errstr ?? ''} ${err?.message ?? ''}`;
 }
+
+describe('the order of the migrations', () => {
+  it('follows their numbers, whatever part of OpenLab brings them', () => {
+    const order = MIGRATIONS.map((m) => m.version);
+    expect(order).toEqual([...new Set(order)].sort((a, b) => a - b));
+    expect(SCHEMA_VERSION).toBe(Math.max(...order));
+  });
+});
 
 describe('crash safety (SIGKILL during writes)', () => {
   it('never loses a committed message and never corrupts the database', async () => {
