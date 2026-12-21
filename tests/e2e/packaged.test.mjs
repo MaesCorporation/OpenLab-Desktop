@@ -108,10 +108,14 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
 
   it('first launch shows the model wizard once', async () => {
     expect(onboardingShown).toBe(true);
-    const s = await evaluate(`(async () => {
+    // Written down just after the screen is gone.
+    const s = await waitFor(async () => {
+      const o = await evaluate(`(async () => {
       const h = { 'X-OpenLab-App': window.electronAPI.getAppSecret() };
       return (await fetch('/api/bootstrap', { headers: h }).then((r) => r.json())).settings.onboarding;
     })()`);
+      return o?.done && o;
+    });
     expect(s.done).toBe(true);
   });
 
