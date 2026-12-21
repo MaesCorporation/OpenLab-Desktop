@@ -62,7 +62,27 @@ export interface AccountStatus {
   autoLockMinutes: number;
   unlocked: boolean;
   vaultOpen: boolean;
+  /** Not asked again on this computer, until the delay is over. */
+  stayOpen: boolean;
+  lockOnSleep: boolean;
+  /** Fingerprint, face or PIN instead of the password. */
+  systemUnlock: boolean;
+  /** What this computer can do. */
+  canStay: boolean;
+  canCheck: boolean;
+  canResume: boolean;
 }
+export interface LockEntry {
+  at: string;
+  event: 'created' | 'unlocked' | 'locked' | 'refused' | 'confirmed' | 'settings' | 'password' | 'recovery';
+  by: string;
+}
+
+/** Shown when the server wants to know who is there before a sensitive action. Answers false when the user gives up. */
+let confirmIdentity: (() => Promise<boolean>) | null = null;
+export const onConfirmIdentity = (fn: typeof confirmIdentity) => {
+  confirmIdentity = fn;
+};
 
 const DEVICE_TOKEN_KEY = 'openlab_device_token';
 const DEV_SECRET_KEY = 'openlab_dev_app_secret';
@@ -263,6 +283,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
       lockListener?.();
       throw new LockedError(err.error);
     }
+    if (res.status === 403 && err.code === 'confirm' && confirmIdentity && (await confirmIdentity())) return request<T>(path, options);
     throw new Error(err.error || `HTTP ${res.status}`);
   }
   return res.json();
@@ -284,15 +305,29 @@ export const api = {
   },
 
   // Local account (app lock)
-  authStatus: () => request<AccountStatus>('/api/auth/status'),
+  async authStatus(): Promise<AccountStatus> {
+    const s = await request<AccountStatus>('/api/auth/status');
+    if (!s.enabled || s.unlocked || !s.canResume || getCredentials().kind !== 'app') return s;
+    try {
+      setSessionToken((await post<{ sessionToken: string }>('/api/auth/resume', {})).sessionToken);
+      return await request<AccountStatus>('/api/auth/status');
+    } catch {
+      return s; // the password, then
+    }
+  },
+  async unlockWithSystem() {
+    setSessionToken((await post<{ sessionToken: string }>('/api/auth/system', {})).sessionToken);
+  },
+  confirmIdentity: (p: { password?: string; system?: boolean }) => post<{ ok: boolean }>('/api/auth/confirm', p),
+  lockJournal: () => request<{ entries: LockEntry[] }>('/api/auth/journal'),
   async setupAccount(data: { username: string; email?: string; password: string }) {
     const r = await request<{ recoveryCode: string; sessionToken: string }>('/api/auth/setup', { method: 'POST', body: JSON.stringify(data) });
     setSessionToken(r.sessionToken);
     return r;
   },
   skipAccountSetup: () => request<AccountStatus>('/api/auth/skip-setup', { method: 'POST' }),
-  async login(identifier: string, password: string) {
-    const r = await request<{ sessionToken: string }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ identifier, password }) });
+  async login(identifier: string, password: string, stay?: { stay: boolean; autoLockMinutes?: number }) {
+    const r = await request<{ sessionToken: string }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ identifier, password, ...stay }) });
     setSessionToken(r.sessionToken);
   },
   async recoverAccount(identifier: string, recoveryCode: string, newPassword: string) {
@@ -311,8 +346,7 @@ export const api = {
   changePassword: (currentPassword: string, newPassword: string) =>
     request('/api/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }),
   newRecoveryCode: (password: string) => request<{ recoveryCode: string }>('/api/auth/recovery-code', { method: 'POST', body: JSON.stringify({ password }) }),
-  setAutoLock: (autoLockMinutes: number) =>
-    request<{ autoLockMinutes: number }>('/api/auth/settings', { method: 'POST', body: JSON.stringify({ autoLockMinutes }) }),
+  setLock: (p: { autoLockMinutes?: number; stayOpen?: boolean; lockOnSleep?: boolean; systemUnlock?: boolean }) => post<AccountStatus>('/api/auth/settings', p),
   disableAccount: (password: string) => request('/api/auth/disable', { method: 'POST', body: JSON.stringify({ password }) }),
 
   bootstrap: () => request<any>('/api/bootstrap'),

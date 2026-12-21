@@ -59,6 +59,7 @@ import { PairingScreen } from './components/PairingScreen';
 import { ToolApprovals } from './components/ToolApprovals';
 import { Notices, type Notice } from './components/Notices';
 import { AccountSetupScreen, LockScreen } from './components/AccountGate';
+import { ConfirmIdentity } from './components/ConfirmIdentity';
 import { WhatsNew } from './components/WhatsNew';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { TerminalPanel } from './components/TerminalPanel';
@@ -825,7 +826,7 @@ export function App() {
     return <AccountSetupScreen onDone={recheckGate} />;
   }
   if (!needsPairing && gate === 'locked') {
-    return <LockScreen onUnlocked={recheckGate} canRecover={getCredentials().kind === 'app'} username={accountStatus?.username || ''} />;
+    return <LockScreen onUnlocked={recheckGate} canRecover={getCredentials().kind === 'app'} username={accountStatus?.username || ''} status={accountStatus} />;
   }
   if (!needsPairing && gate === 'checking') {
     return <div className="h-screen w-screen bg-[var(--bg-main)]" aria-busy="true" />;
@@ -1359,6 +1360,7 @@ export function App() {
         />
       )}
 
+      <ConfirmIdentity />
       {/* 2-Column Settings Modal */}
       {settings && (
         <SettingsModal

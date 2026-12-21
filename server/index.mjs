@@ -366,6 +366,7 @@ export async function startServer({
    * client is a paired device that logs in; scripts and the terminal are off.
    */
   hosted = null,
+  verifyUser = null,
 } = {}) {
   const secretBox = dataKeyHex ? SecretBox.fromHex(dataKeyHex, keyProtection) : null;
   const db = new LocalDB(dataDir, secretBox ? { secretBox } : {});
@@ -404,7 +405,8 @@ export async function startServer({
     console.warn('[OpenLab Backend] Nettoyage des vidéos impossible :', err.message);
   }
 
-  const account = new AccountManager(db);
+  const account = new AccountManager(db, { verifyUser: hosted ? null : verifyUser });
+  account.wake();
 
   /** Close the sockets of sessions that were locked or expired. */
   const closeSessionSockets = (tokens) => {
@@ -424,10 +426,16 @@ export async function startServer({
   const sessionSweep = setInterval(() => closeSessionSockets(account.sweep()), 30_000);
   sessionSweep.unref?.();
 
+  /** Who can reach OpenLab, how it locks, what replaces its data. */
+  const NEEDS_CONFIRM = new Set(['/api/auth/settings', '/api/settings/remote', '/api/remote/pairing', '/api/remote/tunnel', '/api/backups/restore']);
+  const systemLocked = () => closeSessionSockets(account.systemLocked());
+
   /** Routes reachable while OpenLab is locked (still need the app secret or a device token). */
   const UNLOCKED_ROUTES = new Set([
     '/api/auth/status',
     '/api/auth/login',
+    '/api/auth/resume',
+    '/api/auth/system',
     '/api/auth/recover',
     '/api/auth/setup',
     '/api/auth/skip-setup',
@@ -961,6 +969,10 @@ export async function startServer({
           return sendJson(res, 423, { error: tr('OpenLab est verrouillé.', 'OpenLab is locked.'), locked: true });
         }
 
+        // Asked again before what matters most, even while OpenLab is unlocked.
+        if (account.isEnabled() && !fromInside && req.method === 'POST' && NEEDS_CONFIRM.has(pathname) && !account.isFresh(sessionToken))
+          return sendJson(res, 403, { error: tr('Confirmez que c’est vous.', 'Confirm that it is you.'), code: 'confirm' });
+
         if (pathname === '/api/auth/status' && req.method === 'GET') {
           return sendJson(res, 200, account.status(sessionToken));
         }
@@ -983,6 +995,18 @@ export async function startServer({
           proactive.unlocked();
           return sendJson(res, 200, out);
         }
+        if (['/api/auth/resume', '/api/auth/system'].includes(pathname) && req.method === 'POST') {
+          if (caller.kind !== 'app' || hosted) return sendJson(res, 403, { error: tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.') });
+          const out = pathname.endsWith('resume') ? account.resume() : await account.systemUnlock();
+          proactive.unlocked();
+          return sendJson(res, 200, out);
+        }
+        if (pathname === '/api/auth/confirm' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          requireFields(body, { password: 'string?', system: 'boolean?' });
+          return sendJson(res, 200, await account.confirm(sessionToken, { password: body.password, system: Boolean(body.system) && caller.kind === 'app' }));
+        }
+        if (pathname === '/api/auth/journal' && req.method === 'GET') return sendJson(res, 200, { entries: account.journal() });
         if (pathname === '/api/auth/recover' && req.method === 'POST') {
           if (caller.kind !== 'app')
             return sendJson(res, 403, { error: tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.') });
@@ -1016,8 +1040,9 @@ export async function startServer({
         }
         if (pathname === '/api/auth/settings' && req.method === 'POST') {
           const body = await readJsonBody(req);
-          requireFields(body, { autoLockMinutes: 'number' });
-          return sendJson(res, 200, { autoLockMinutes: account.setAutoLock(body.autoLockMinutes) });
+          requireFields(body, { autoLockMinutes: 'number?', stayOpen: 'boolean?', lockOnSleep: 'boolean?', systemUnlock: 'boolean?' });
+          account.setLock(body);
+          return sendJson(res, 200, account.status(sessionToken));
         }
         if (pathname === '/api/auth/disable' && req.method === 'POST') {
           const body = await readJsonBody(req);
@@ -1362,6 +1387,10 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         if (pathname === '/api/providers' && req.method === 'POST') {
           const body = await readJsonBody(req);
           requireFields(body, { id: 'string', name: 'string', type: 'string', base_url: 'string', api_key: 'string?', config: 'object?' });
+          // A saved key sent to another address would leave with it.
+          const known = db.db.prepare('SELECT api_key, base_url FROM providers WHERE id = ?').get(body.id);
+          if (known?.api_key && !body.api_key && known.base_url !== body.base_url && !account.isFresh(sessionToken))
+            return sendJson(res, 403, { error: tr('Confirmez que c’est vous.', 'Confirm that it is you.'), code: 'confirm' });
           db.upsertProvider(body);
           return sendJson(res, 200, { providers: db.listProvidersPublic() });
         }
@@ -2329,5 +2358,5 @@ Demande : ${body.prompt.slice(0, 2000)}`,
     await closeServer(server);
   };
 
-  return { server, db, mcpManager, cronScheduler, proactive, research, ready, port: boundPort, appSecret, account, close };
+  return { server, db, mcpManager, cronScheduler, proactive, research, ready, port: boundPort, appSecret, account, systemLocked, close };
 }

@@ -158,13 +158,22 @@ export class Driver {
     this.cdp.close();
     return how;
   }
-  async dispose() {
+  /** Closed like a user does, then started again on the same data. */
+  async restart() {
+    if ((await this.quit()) !== 'clean') this._kill();
+    await sleep(500);
+    await this.start();
+  }
+  _kill() {
     try {
       if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(this.proc.pid), '/T', '/F'], { stdio: 'ignore' });
       else this.proc.kill('SIGKILL');
     } catch {
       // already gone
     }
+  }
+  async dispose() {
+    this._kill();
     await sleep(1000);
     fs.rmSync(this.profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 300 });
   }
