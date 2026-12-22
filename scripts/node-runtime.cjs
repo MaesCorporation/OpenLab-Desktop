@@ -33,6 +33,7 @@ async function fetchNode(platform, arch) {
 
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'openlab-node-'));
   try {
+    // CodeQL js/http-to-file-access, accepted by the owner (.github/codeql/accepted.json): the hash is checked just above.
     fs.writeFileSync(path.join(work, entry.file), data);
     const name = entry.file.replace(/\.(zip|tar\.gz)$/, '');
     const bin = platform === 'win32' ? 'node.exe' : 'bin/node';
