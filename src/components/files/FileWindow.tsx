@@ -28,6 +28,7 @@ import { FilePreview, page } from '../FilePreview';
 import { KeepFile } from '../KeepFile';
 import { SandboxCard } from '../SandboxCard';
 import { btn, field } from '../ui';
+import { Compared } from './Compared';
 import { DeckEdit } from './DeckEdit';
 import { DocEdit } from './DocEdit';
 import { TextView } from './TextView';
@@ -209,19 +210,16 @@ const Versions: React.FC<{ about: FileAbout; onOpen: (id: string) => void; onRes
                 )}
               </span>
               {diff?.id === v.id && (
-                <div tabIndex={0} className="max-h-72 overflow-auto rounded-md p-2 text-xs font-mono-code bg-[var(--bg-main)]" data-testid="diff-lines">
-                  {!diff.lines && !diff.cells && <p>{tx('Trop de texte pour comparer.', 'Too much text to compare.')}</p>}
-                  {(diff.cells ? !diff.cells.length : diff.lines && !diff.lines.some((l) => l.t === '+' || l.t === '-')) && (
+                <div
+                  tabIndex={0}
+                  className={`max-h-[60vh] overflow-auto rounded-md p-2 text-xs bg-[var(--bg-main)] ${diff.table ? '' : 'font-mono-code'}`}
+                  data-testid="diff-lines"
+                >
+                  {!diff.lines && !diff.table && <p>{tx('Trop de texte pour comparer.', 'Too much text to compare.')}</p>}
+                  {(diff.table ? !diff.table.changes.length : diff.lines && !diff.lines.some((l) => l.t === '+' || l.t === '-')) && (
                     <p>{tx('Les mots sont les mêmes.', 'The words are the same.')}</p>
                   )}
-                  {diff.cells?.map((c) => (
-                    <p key={c.where} className="break-words">
-                      <span className="text-[var(--text-secondary)]">{c.where} </span>
-                      <del className="text-[var(--danger)]">{c.before || tx('vide', 'empty')}</del>
-                      {' → '}
-                      <ins className="text-[var(--success)] no-underline">{c.after || tx('vide', 'empty')}</ins>
-                    </p>
-                  ))}
+                  {diff.table && diff.table.changes.length > 0 && <Compared table={diff.table} />}
                   {diff.lines?.map((l, k) => (
                     <div
                       key={k}

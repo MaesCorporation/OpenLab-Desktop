@@ -55,6 +55,7 @@ import type {
   WorkspaceFile,
   WorkspaceStatus,
   UpcomingRun,
+  TableChanges,
 } from '../types';
 // REST + WebSocket client. The UI is always served from the backend's own origin
 // (packaged app, remote web UI) or through the Vite dev proxy, so every call is
@@ -638,7 +639,7 @@ export const api = {
   filePreview: (id: string, entry = '') => request<{ preview: FilePreviewData }>(`/api/files/${id}/preview${entry && `?entry=${encodeURIComponent(entry)}`}`),
   fileAbout: (id: string) => request<{ file: FileAbout }>(`/api/files/${id}/about`),
   fileModel: (id: string) => request<{ model: FileModel | null }>(`/api/files/${id}/model`),
-  fileDiff: (id: string, from: string) => request<{ cells: { where: string; before: string; after: string }[] | null; lines: { t: '+' | '-' | ' ' | '…'; text: string }[] | null }>(`/api/files/${id}/diff?from=${from}`),
+  fileDiff: (id: string, from: string) => request<{ table: TableChanges | null; lines: { t: '+' | '-' | ' ' | '…'; text: string }[] | null }>(`/api/files/${id}/diff?from=${from}`),
   tryFile: (id: string, ops: FileOp[]) => post<{ name: string; preview: FilePreviewData; model: FileModel | null }>(`/api/files/${id}/try`, { ops }),
   editFile: (id: string, ops: FileOp[]) => post<{ file: LibraryFile }>(`/api/files/${id}/edit`, { ops }),
   restoreFile: (id: string) => post<{ file: LibraryFile }>(`/api/files/${id}/restore`, {}),

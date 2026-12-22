@@ -30,7 +30,7 @@ export function numberOf(v: unknown): number {
   else if (comma >= 0) s = s.split(',').length > 2 ? s.replace(/,/g, '') : s.replace(',', '.');
   return Number(s);
 }
-const show = (v: string | number | undefined) =>
+export const show = (v: string | number | undefined) =>
   typeof v === 'number' ? v.toLocaleString(tx('fr-FR', 'en-US'), { maximumFractionDigits: 10, useGrouping: false }) : (v ?? '');
 /** What the user finds in the cell when changing it. */
 const written = (s: FileSheet, r: number, c: number) => s.f?.[`${r},${c}`] || show(s.rows[r]?.[c]);

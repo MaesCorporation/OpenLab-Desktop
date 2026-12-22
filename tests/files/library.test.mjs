@@ -151,20 +151,19 @@ describe('the files of OpenLab', () => {
     ]);
   });
 
-  it('two versions of a table are compared cell by cell; with a line put in the middle, line by line', async () => {
+  it('two versions of a table are compared cell by cell; a line put in the middle is one line, not all those below', async () => {
     const srv = await start();
     const { ids } = await send(srv, 'Voici', [['prix.csv', Buffer.from('Produit;Prix\nPain;1\nTarte;14\n'), 'x']]);
     const { file } = await srv.api('POST', `/api/files/${ids[0]}/edit`, { ops: [{ op: 'cell', sheet: 0, r: 2, c: 1, v: '15' }] });
     expect(await srv.api('GET', `/api/files/${file.id}/diff?from=${ids[0]}`)).toMatchObject({
-      cells: [{ where: 'B3', before: '14', after: '15' }],
+      table: { changes: [{ kind: 'cell', where: 'B3', row: 'Tarte', column: 'Prix', before: '14', after: '15' }], more: 0, cut: false },
       lines: null,
     });
     const long = ['Produit;Prix', ...Array.from({ length: 30 }, (_, i) => `Produit ${i};${i}`)];
     const { ids: big } = await send(srv, 'Voici', [['long.csv', Buffer.from(long.join('\n')), 'x']]);
     const { file: next } = await srv.api('POST', `/api/files/${big[0]}/edit`, { ops: [{ op: 'addRow', sheet: 0, at: 1 }] });
-    const { cells, lines } = await srv.api('GET', `/api/files/${next.id}/diff?from=${big[0]}`);
-    expect(cells).toBeNull();
-    expect(lines.some((l) => l.text.includes('|'))).toBe(false);
+    const { table } = await srv.api('GET', `/api/files/${next.id}/diff?from=${big[0]}`);
+    expect(table.changes).toEqual([{ kind: 'row+', sheet: '', where: '2', values: [] }]);
   });
 
   it('gives its text, what changed between two versions, and runs a program only in the box', async () => {

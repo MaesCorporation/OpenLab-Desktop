@@ -300,8 +300,19 @@ function signs(text) {
 }
 const width = (list, bold) => list.reduce((n, [, w]) => n + (w > 126 ? w : (W[bold ? 1 : 0][w - 32] ?? w)), 0) / 1000;
 
-export function writePdf(blocks, title = '') {
-  const [PW, PH, M] = [595, 842, 56];
+/** @param {number} most the most pages the user wants: the text is made a little smaller, never too small to be read */
+export function writePdf(blocks, title = '', most = 0) {
+  if (most)
+    for (const scale of [1, 0.93, 0.86, 0.79]) {
+      const made = pdfAt(blocks, title, scale);
+      if (made.pages <= most) return made;
+    }
+  return pdfAt(blocks, title);
+}
+
+function pdfAt(blocks, title, scale = 1) {
+  // A smaller text is a larger sheet, drawn smaller.
+  const [PW, PH, M] = [595 / scale, 842 / scale, (scale < 1 ? 45 : 56) / scale];
   const pages = [];
   let y = 0;
   const fresh = () => {
@@ -433,9 +444,9 @@ export function writePdf(blocks, title = '') {
   for (const f of fonts) add(`<< /Type /Font /Subtype /Type1 /BaseFont /${f} /Encoding /WinAnsiEncoding >>`);
   for (const [i, p] of pages.entries()) {
     const foot = pages.length > 1 ? `\nBT /F1 8 Tf ${PW - M - 20} ${M / 2} Td (${i + 1} / ${pages.length}) Tj ET` : '';
-    const data = zlib.deflateSync(Buffer.from(p.join('\n') + foot, 'latin1'));
+    const data = zlib.deflateSync(Buffer.from(`${scale === 1 ? '' : `${scale} 0 0 ${scale} 0 0 cm\n`}${p.join('\n')}${foot}`, 'latin1'));
     add(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >> >> /Contents ${8 + i * 2} 0 R >>`
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >> >> /Contents ${8 + i * 2} 0 R >>`
     );
     add(Buffer.concat([Buffer.from(`<< /Length ${data.length} /Filter /FlateDecode >>\nstream\n`), data, Buffer.from('\nendstream')]));
   }
@@ -476,9 +487,10 @@ export const thinText = (text) => String(text).replace(/[^\p{L}\p{N}]+/gu, '').l
 /**
  * @param {string} name its ending says what it becomes: .xlsx, .docx, .pptx, .pdf, .csv, or a text as it is
  * @param {string} content Markdown, or CSV for a table
+ * @param {{pages?:number}} [asked] the most pages the user wants
  * @returns {Promise<{data:Buffer, about:object}>} `about`: what the file really holds, read by code
  */
-export async function makeFile(name, content) {
+export async function makeFile(name, content, { pages: most = 0 } = {}) {
   const ext = extOf(name);
   const text = typeof content === 'string' ? content : JSON.stringify(content ?? '', null, 2);
   if (!text.trim())
@@ -546,7 +558,7 @@ export async function makeFile(name, content) {
   }
   if (ext === 'pdf') {
     const blocks = blocksOf(text);
-    const { data, pages } = writePdf(blocks, blocks.find((b) => b.kind === 'title')?.text || '');
+    const { data, pages } = writePdf(blocks, blocks.find((b) => b.kind === 'title')?.text || '', most);
     return { data, thin: thinText(text), about: { pages } };
   }
   if (PLAIN.test(ext)) return { data: Buffer.from(text), about: { characters: text.length } };

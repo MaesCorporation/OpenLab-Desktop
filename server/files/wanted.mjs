@@ -1,6 +1,7 @@
 // The files the user asks for in plain words. When a model answers without making them, OpenLab asks it once more:
 // small models often write the content, or a program to run oneself, in place of the file.
 import { tr } from '../i18n.mjs';
+import { countAsked } from './size.mjs';
 
 const word = (list) => `(?<![\\p{L}\\p{N}])(?:${list})(?![\\p{L}\\p{N}])`;
 const MAKE = new RegExp(
@@ -16,15 +17,17 @@ const KINDS = [
   ['csv', 'csv'],
   ['pdf', 'pdf'],
   ['docx', 'word|docx'],
+  ['pptx', 'power\\s?point|pptx'],
 ];
 const ARTICLE =
   'un|une|des|deux|trois|en|vers|a|an|as|into|to|in|two|three|\\d+|et|and|ou|or|,|format|fichiers?|files?|tableaux?|tableurs?|documents?|rapports?|report|table|classeur|sheet|spreadsheet';
-const NAME = /[\p{L}\p{N}][\p{L}\p{N}_.-]*\.(xlsx|csv|pdf|docx)(?![\p{L}\p{N}])/giu;
+const NAME = /[\p{L}\p{N}][\p{L}\p{N}_.-]*\.(xlsx|csv|pdf|docx|pptx)(?![\p{L}\p{N}])/giu;
 
 /**
  * @param {string} asked the user's own words
  * @param {string[]} known files already joined: they are read, not made
- * @returns {{name:string, ext:string}[]} `name` is empty when only the kind was said
+ * @returns {{name:string, ext:string, count?:number}[]} `name` is empty when only the kind was said; `count`: its slides, or
+ *   the most pages it can take
  */
 export function wantedFiles(asked, known = []) {
   const text = String(asked || '').slice(0, 4000);
@@ -39,7 +42,11 @@ export function wantedFiles(asked, known = []) {
       !known.some((n) => n.toLowerCase().endsWith(`.${ext}`)) &&
       new RegExp(`(?:${word(ARTICLE)}|,)\\s*(?:${w})(?![\\p{L}\\p{N}]|\\.\\p{L})`, 'iu').test(rest.replace(NAME, ' '))
   ).map(([ext]) => ({ name: '', ext }));
-  return [...named, ...said].slice(0, 10);
+  // The length said is the one of a file that is made: with one of this kind already joined, it could be about that one.
+  return [...named, ...said].slice(0, 10).map((f) => {
+    const count = known.some((n) => n.toLowerCase().endsWith(`.${f.ext}`)) ? 0 : countAsked(text, f.ext);
+    return count ? { ...f, count } : f;
+  });
 }
 
 /** What each tool that can make files said of them. */

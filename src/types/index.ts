@@ -1476,6 +1476,24 @@ export interface FileSheet {
   shown?: Record<string, string>;
   charts?: FileChart[];
 }
+/** What differs between two versions of a table (server/files/compare.mjs). */
+export interface TableChange {
+  kind: 'cell' | 'row+' | 'row-' | 'column+' | 'column-' | 'sheet+' | 'sheet-';
+  sheet: string;
+  where: string;
+  row?: string;
+  column?: string;
+  before?: string | number;
+  after?: string | number;
+  /** Its formula gave something else: nobody wrote it. */
+  computed?: boolean;
+  values?: (string | number)[];
+}
+export interface TableChanges {
+  changes: TableChange[];
+  more: number;
+  cut: boolean;
+}
 /** `edit`: the format it is saved in when it is changed here; nothing: it cannot be changed. */
 export type FilePreviewData = { edit?: string } & (
   | { kind: 'table'; sheets: FileSheet[]; macros: boolean }

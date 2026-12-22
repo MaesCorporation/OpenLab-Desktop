@@ -6,6 +6,7 @@
 //   { role: 'assistant', content, tool_calls: [{ id, function: { name, arguments: string } }], gemini_parts? }
 //   { role: 'tool', tool_call_id, name, content: string }
 // Each provider adapter converts to and from its own wire format.
+import { askSize, stillWrong } from '../files/size.mjs';
 import { askAgain, calledInWords, failedProgram, filesMade, filesReady, madeHere, neverMade, nowThere, owedFiles, programForUser, unreadable } from '../files/wanted.mjs';
 import { alreadyRight, askProgram, askTotal, byHand, cellsOf, madeByTool, madeUp, notFrom, noTotal, tableCut } from '../files/total.mjs';
 import { applyReasoning, fitLevel } from './reasoning.mjs';
@@ -489,6 +490,10 @@ export class AIRouter {
     // Files OpenLab made itself, in place of a model that could not.
     const given = { names: [], exts: [], from: '' };
     const startedAt = new Date().toISOString();
+    /** “Four slides”, “one page”: counted in the files, and asked again once. */
+    const sizes = Object.fromEntries(wanted.filter((f) => f.count).map((f) => [f.ext, f.count]));
+    let resized = false;
+    const offSize = async () => (Object.keys(sizes).length && (await this.wrongSizes?.({ sizes, since: startedAt, conversationId, run }))) || [];
     const owes = () => owedFiles(wanted, executed).filter((f) => !given.exts.includes(f.ext));
     const complete = async (owed) => {
       const made = (await this.completeFiles?.({ owed, text: finalText, since: startedAt, conversationId, run, model: fullModelId })) || [];
@@ -601,11 +606,13 @@ export class AIRouter {
             const owed = reminded ? [] : owes();
             const bare = owed.length ? { none: [], wrong: [] } : await totalMissing();
             const untold = (reminded ? 0 : bare.none.length) + bare.wrong.length;
-            if (owed.length || untold) {
+            const off = owed.length || untold || resized ? [] : await offSize();
+            if (owed.length || untold || off.length) {
               reminded++;
-              working.push({ role: 'assistant', content: result.text || '…' }, { role: 'user', content: owed.length ? askAgain(owed) : askTotal(bare) });
+              resized ||= off.length > 0;
+              working.push({ role: 'assistant', content: result.text || '…' }, { role: 'user', content: owed.length ? askAgain(owed) : off.length ? askSize(off) : askTotal(bare) });
               // A program to run oneself, or a total said to be there: this first try is replaced, and kept with the thinking.
-              if (untold ? result.text.length < 600 : programForUser(asked, result.text)) {
+              if (untold || off.length ? result.text.length < 600 : programForUser(asked, result.text)) {
                 finalText = finalText.slice(0, finalText.length - result.text.length);
                 onEvent({ type: 'rewind', text: finalText });
                 wrappedEvent({ type: 'thinking', content: `${tr('Premier essai de réponse, remplacé :', 'First try of an answer, replaced:')}\n${result.text}\n` });
@@ -689,7 +696,7 @@ export class AIRouter {
             calledAt = Date.now(); // the time taken to agree is not the tool's
             trace.event({ type: 'tool_run', id: tc.id, name: fnName, args: parsedArgs, toolClass: auth.toolClass, approvalId: auth.approvalId });
             try {
-              output = await this.toolExecutor(fnName, parsedArgs, { signal: abortSignal, conversationId, model: fullModelId, cloud: !isLocal, run, since: startedAt, spentUsd: toolUsd, onCost: (usd) => (toolUsd += usd) });
+              output = await this.toolExecutor(fnName, parsedArgs, { signal: abortSignal, conversationId, model: fullModelId, cloud: !isLocal, run, sizes, since: startedAt, spentUsd: toolUsd, onCost: (usd) => (toolUsd += usd) });
             } catch (err) {
               isError = true;
               output = err.toolOutput || { error: err.message || String(err) };
@@ -776,7 +783,7 @@ export class AIRouter {
       }
       const unsaid = given.names.filter((n) => !finalText.includes(n) || mended.some((f) => f.name === n));
       const never = suspended || abortSignal?.aborted || !tools.some((t) => t.name === 'sandbox_file') ? [] : owes();
-      const more = [never.length && neverMade(never), unsaid.length && madeHere(unsaid, given.from), noTotal(bare), cut.length > 0 && tableCut(), !suspended && guessed.size > 0 && byHand([...guessed]), !suspended && notDone(executed)].filter(Boolean).join('\n\n');
+      const more = [never.length && neverMade(never), unsaid.length && madeHere(unsaid, given.from), !suspended && !abortSignal?.aborted && stillWrong(await offSize()), noTotal(bare), cut.length > 0 && tableCut(), !suspended && guessed.size > 0 && byHand([...guessed]), !suspended && notDone(executed)].filter(Boolean).join('\n\n');
       if (more) {
         const words = `\n\n${more}`;
         finalText += words;

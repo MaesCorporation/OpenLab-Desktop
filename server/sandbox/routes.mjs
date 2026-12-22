@@ -74,10 +74,10 @@ export function createSandboxRoutes({ sandbox, kept, library, db, readText, inge
       if (action === 'about') return { file: library.about(id) };
       if (action === 'text') return { text: await library.text(id) };
       if (action === 'diff') {
-        const cells = await library.cells(id, query.get('from')).catch(() => null);
+        const table = await library.changes(id, query.get('from')).catch(() => null);
         // A table is text with bars for a model; for the user, the bars go.
         const words = async (which) => (await library.text(which)).replace(/^\|[-:| ]+\|\n/gm, '').replace(/^\| (.*) \|$/gm, (_, l) => l.replaceAll(' | ', ' · '));
-        return { cells, lines: cells ? null : diffLines(await words(query.get('from')), await words(id)) };
+        return { table, lines: table ? null : diffLines(await words(query.get('from')), await words(id)) };
       }
       if (action === 'model') return { model: await library.model(id) };
       if (action === 'entry') return sendBytes(res, { data: await library.entry(id, query.get('name')), name: query.get('name') });
