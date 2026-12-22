@@ -70,11 +70,18 @@ const NOT_DONE = () => ({
   silent: tr('Partie non traitée : ce spécialiste n’a pas répondu.', 'Part not covered: this specialist did not answer.'),
   ended: tr('Partie non traitée : l’étude s’est arrêtée avant ce travail.', 'Part not covered: the study ended before this work.'),
   unwritten: tr('Partie non rédigée : l’étude s’est arrêtée avant.', 'Part not written: the study ended before.'),
+  paused: tr('Partie non traitée pour l’instant : l’étude est en pause.', 'Part not covered for now: the study is paused.'),
 });
 /** Of the time left once the reserve is reached: checking must leave some to the summary, the summary to the rest. */
 const SHARES = { verify: 0.35, brief: 0.6 };
 /** No research goes further than this part of the time, however slow the models are. */
 const WORK_UNTIL = 0.82;
+/** Said once this part of a limit the user chose is gone, while there is still time to move it. */
+const WARN = 0.5;
+/** No limit is ever set by OpenLab: past this time, or twice what was announced, the user is only told. */
+const LONG = 60 * 60_000;
+/** A model that says nothing for so long is stuck: it is asked again, for less. A slow computer reads before it speaks. */
+const SILENCE = { local: 15 * 60_000, online: 5 * 60_000 };
 
 const isTable = (l) => /^\s*\|.*\|\s*$/.test(l);
 
@@ -102,6 +109,8 @@ export class Research {
     secrets = () => [],
     onChange = () => {},
     afterUsage = () => {},
+    tell = () => {},
+    silence = SILENCE,
     approvals = null,
     egressHost = () => '',
   }) {
@@ -120,6 +129,8 @@ export class Research {
       secrets,
       onChange,
       afterUsage,
+      tell,
+      silence,
       approvals,
       egressHost,
     });
@@ -158,10 +169,10 @@ export class Research {
   list({ projectId } = {}) {
     return this.sql
       .prepare(
-        `SELECT id, project_id, title, status, awaiting, level, spent_usd, cost_unknown, cap_usd, elapsed_ms, created_at, finished_at, updated_at, team_json FROM research ${projectId ? 'WHERE project_id = ?' : ''} ORDER BY updated_at DESC LIMIT 200`
+        `SELECT id, project_id, title, status, awaiting, level, spent_usd, cost_unknown, cap_usd, elapsed_ms, created_at, finished_at, updated_at, team_json, steps_json LIKE '%"state":"skipped"%' OR steps_json LIKE '%"state":"failed"%' AS undone FROM research ${projectId ? 'WHERE project_id = ?' : ''} ORDER BY updated_at DESC LIMIT 200`
       )
       .all(...(projectId ? [projectId] : []))
-      .map(({ team_json, ...r }) => ({ ...r, cost_unknown: Boolean(r.cost_unknown), team: JSON.parse(team_json).map((m) => m.name) }));
+      .map(({ team_json, ...r }) => ({ ...r, cost_unknown: Boolean(r.cost_unknown), undone: Boolean(r.undone), team: JSON.parse(team_json).map((m) => m.name) }));
   }
 
   /** The whole thinking and the calls behind an event: read only when someone opens them. */
@@ -304,7 +315,23 @@ export class Research {
   }
   catalog() {
     const list = (o) => Object.entries(o).map(([role, r]) => ({ role, ...r }));
-    return { base: list(roles()), experts: list(experts()), teams: this.teams() };
+    return { base: list(roles()), experts: list(experts()), teams: this.teams(), pace: this.pace() };
+  }
+  /** How long a step really takes with each model on this computer, in seconds: from the last studies, not a guess. */
+  pace() {
+    const by = {};
+    for (const { steps_json } of this.sql.prepare('SELECT steps_json FROM research ORDER BY created_at DESC LIMIT 20').all())
+      for (const x of JSON.parse(steps_json))
+        if (x.state === 'done' && x.ms && x.model) {
+          const p = (by[x.model] ??= { n: 0, ms: 0 });
+          p.n++;
+          p.ms += x.ms;
+        }
+    return Object.fromEntries(
+      Object.entries(by)
+        .filter(([, p]) => p.n >= 5)
+        .map(([k, p]) => [k, Math.round(p.ms / p.n / 1000)])
+    );
   }
   teams() {
     return this.sql
@@ -395,7 +422,7 @@ export class Research {
     const id = crypto.randomUUID();
     const now = iso();
     const given = (Array.isArray(p.documents) && p.documents.length > 0) || Boolean(project);
-    const use = { web: p.use?.web !== false && !(given && ONLY_MINE.test(String(p.question))), project: Boolean(project) && p.use?.project !== false };
+    const use = { web: p.use?.web !== false && !(given && ONLY_MINE.test(String(p.question))), project: Boolean(project) && p.use?.project !== false, about: Math.round(clamp(p.about_minutes, 0, 6000, 0)) };
     this.sql
       .prepare(
         `INSERT INTO research (id, project_id, parent_id, title, question, level, orchestrator, orchestrator_model, team_json, use_json, freedom_json, cap_usd, max_minutes, created_at, updated_at)
@@ -414,7 +441,7 @@ export class Research {
         JSON.stringify(use),
         JSON.stringify(cleanFreedom(p.freedom)),
         clamp(p.cap_usd, 0, 1000, 0),
-        Math.round(clamp(p.max_minutes, 1, 600, 30)),
+        Math.round(clamp(p.max_minutes, 0, 6000, 0)), // 0: no limit, the study goes to its end
         now,
         now
       );
@@ -483,7 +510,7 @@ export class Research {
     ];
   }
 
-  start(id) {
+  start(id, said = '') {
     const s = this._row(id);
     if (this.running.has(id)) return;
     if (s.status === 'done' || s.status === 'stopped')
@@ -505,9 +532,9 @@ export class Research {
         report_json: JSON.stringify({ sections: this._sections(s).map((x) => ({ ...x, state: 'waiting', body: '' })) }),
       });
       this._event(id, 'plan', { author: 'orchestrator', body: this._planText(s, steps) });
-    } else this._event(id, 'status', { author: 'user', body: tr('L’étude reprend.', 'The study goes on.') });
+    } else this._event(id, 'status', { author: 'user', body: said || tr('L’étude reprend.', 'The study goes on.') });
     this._set(id, { status: 'running', awaiting: '', note: '' });
-    const live = { controller: new AbortController(), since: Date.now() };
+    const live = { controller: new AbortController(), since: Date.now(), clocks: new Set(), steps: new Map() };
     this.running.set(id, live);
     live.done = this._drive(id, live, fresh)
       .catch((err) => this._end(id, 'paused', redactText(err.message || String(err), this.secrets())))
@@ -543,11 +570,14 @@ export class Research {
     await live?.done;
     const s = this._row(id);
     if (['done', 'stopped'].includes(s.status)) return;
-    this._finish(
-      id,
-      'stopped',
-      tr('Étude arrêtée par vous : le rapport ne contient que ce qui était fait.', 'Study stopped by you: the report only has what was done.')
-    );
+    const note = tr('Étude arrêtée par vous : le rapport ne contient que ce qui était fait.', 'Study stopped by you: the report only has what was done.');
+    // As at a limit: what is done is given in Word and PDF too. OpenLab makes them, no model is asked.
+    if (s.steps.some((x) => x.state === 'done')) {
+      this._set(id, { status: 'stopped' });
+      this._close(id, note);
+      await this._deliver(id, AbortSignal.timeout(60_000), false).catch(() => {});
+    }
+    this._finish(id, 'stopped', note);
   }
   async close() {
     const all = [...this.running.values()];
@@ -562,6 +592,111 @@ export class Research {
     this.sql.prepare('DELETE FROM research WHERE id = ?').run(id);
     this.onRemoved?.(id);
     this.onChange(id);
+  }
+
+  /** What could not be done waits again, before the checking and the writing that must then be done again too. */
+  _again(s, { late = true } = {}) {
+    const left = (x) => ['skipped', 'failed'].includes(x.state) && (late || !LATE.includes(x.kind));
+    const again = (x) => left(x) || (x.state === 'done' && (x.kind === 'verify' || ['facts', 'unknown', 'brief'].includes(x.section)));
+    const rank = (x) => (x.section === 'brief' ? 3 : x.kind === 'section' ? 2 : x.kind === 'verify' ? 1 : 0);
+    const redone = new Set(s.steps.filter((x) => x.kind === 'section' && again(x)).map((x) => x.section));
+    return {
+      names: s.team.filter((m) => s.steps.some((x) => left(x) && x.kind !== 'section' && x.member === m.key)).map((m) => m.name),
+      steps: s.steps.map((x) => (again(x) ? { ...x, state: 'waiting', tries: 0, error: '' } : x)).sort((a, b) => rank(a) - rank(b)),
+      sections: (s.report.sections || []).map((x) => (redone.has(x.key) ? { ...x, state: 'waiting', body: '', missing: false, assembled: false } : x)),
+    };
+  }
+
+  /**
+   * After the end: those who could not work have their turn, and a new version of the report is written with what they
+   * bring. What is done stays as it is. `minutes`: 0 for no limit; `usd`: for what is left, 0 for no limit; `model`: for
+   * those who work again only.
+   */
+  goOn(id, { minutes = 0, usd, model = '' } = {}) {
+    const s = this._row(id);
+    if (!['done', 'stopped'].includes(s.status)) throw fail(tr('Cette étude n’est pas terminée.', 'This study is not finished.'), 409);
+    if (!s.steps.some((x) => ['skipped', 'failed'].includes(x.state)))
+      throw fail(tr('Toute l’équipe a travaillé : il ne reste rien à finir.', 'The whole team has worked: nothing is left to finish.'), 409);
+    const given = usd === undefined || usd === null || usd === '' ? null : clamp(usd, 0, 1000, 0);
+    const cap = given === null ? s.cap_usd : given && s.spent_usd + given;
+    if (cap && s.spent_usd >= cap * 0.95)
+      throw fail(tr('Le budget est dépensé : ajoutez un montant pour continuer.', 'The budget is spent: add an amount to go on.'), 409);
+    const more = Math.round(clamp(minutes, 0, 6000, 0));
+    const { names, steps, sections } = this._again(s);
+    const turns = new Set(steps.filter((x) => x.state === 'waiting').map((x) => x.member));
+    const other = text(model, 300);
+    this._set(id, {
+      status: 'paused',
+      finished_at: '',
+      cap_usd: cap,
+      max_minutes: more && Math.ceil(s.elapsed_ms / 60_000) + more,
+      steps_json: JSON.stringify(steps),
+      ...(other ? { team_json: JSON.stringify(s.team.map((m) => (turns.has(m.key) ? { ...m, model: other } : m))) } : {}),
+      report_json: JSON.stringify({ ...s.report, from: { ms: s.elapsed_ms, usd: s.spent_usd }, told: [], sections }),
+    });
+    const time = more ? tr(`${more} min au plus`, `${more} min at most`) : tr('sans limite de temps', 'with no time limit');
+    this.start(
+      id,
+      names.length
+        ? tr(`L’étude continue, ${time}. Ont leur tour : ${names.join(', ')}.`, `The study goes on, ${time}. Their turn: ${names.join(', ')}.`)
+        : tr(`L’étude continue, ${time}, pour finir le rapport.`, `The study goes on, ${time}, to finish the report.`)
+    );
+  }
+
+  /** A limit the user chose is moved, or taken away, while the study runs: those it had left out have their turn again. */
+  extend(id, { minutes, usd, none } = {}) {
+    const s = this._row(id);
+    if (['done', 'stopped'].includes(s.status)) throw fail(tr('Cette étude est terminée.', 'This study is finished.'), 409);
+    const live = this.running.get(id);
+    const spent = s.elapsed_ms + (live ? Date.now() - live.since : 0);
+    const more = Math.round(clamp(minutes, 0, 6000, 0));
+    const money = clamp(usd, 0, 1000, 0);
+    const patch = {};
+    const said = [];
+    if (none === 'time') {
+      patch.max_minutes = 0;
+      said.push(tr('Limite de temps retirée.', 'Time limit removed.'));
+    } else if (more) {
+      patch.max_minutes = Math.max(s.max_minutes, Math.ceil(spent / 60_000)) + more;
+      said.push(tr(`${more} min de plus.`, `${more} more min.`));
+    }
+    if (none === 'budget') {
+      patch.cap_usd = 0;
+      said.push(tr('Limite de budget retirée.', 'Budget limit removed.'));
+    } else if (money) {
+      patch.cap_usd = Math.max(s.cap_usd, s.spent_usd) + money;
+      said.push(tr('Budget augmenté.', 'Budget raised.'));
+    }
+    if (!said.length) throw fail(tr('Rien à prolonger.', 'Nothing to extend.'));
+    patch.report_json = JSON.stringify({ ...s.report, told: (s.report.told || []).filter((x) => x === 'long') });
+    this._set(id, patch);
+    if (s.steps.some((x) => ['skipped', 'failed'].includes(x.state) && !LATE.includes(x.kind))) {
+      // Being checked or written without them: that is done after them.
+      for (const x of s.steps) if (x.state === 'running' && LATE.includes(x.kind)) live?.steps.get(x.id)?.abort('later');
+      const now = this._row(id);
+      const { names, steps, sections } = this._again(now, { late: false });
+      this._set(id, { steps_json: JSON.stringify(steps), report_json: JSON.stringify({ ...now.report, sections }) });
+      if (names.length) said.push(tr(`Retrouvent leur tour : ${names.join(', ')}.`, `Have their turn again: ${names.join(', ')}.`));
+    }
+    this._event(id, 'status', { author: 'user', body: said.join(' ') });
+    for (const set of live?.clocks || []) set();
+  }
+
+  /** Too slow, or stuck: this member starts again what it is doing, for less, with the model it now has. */
+  retry(id, { member, model }) {
+    const s = this._row(id);
+    const who = s.team.find((m) => m.key === member);
+    if (!who) throw fail(tr('Membre introuvable.', 'Member not found.'), 404);
+    if (model !== undefined) this.setModel(id, { member, model });
+    const step = s.steps.find((x) => x.member === member && x.state === 'running');
+    if (!step) return;
+    this._step(id, step.id, { short: true });
+    this._event(id, 'status', {
+      author: 'user',
+      target: member,
+      body: tr(`${who.name} reprend son travail, avec une consigne plus courte.`, `${who.name} starts its work again, with a shorter instruction.`),
+    });
+    this.running.get(id)?.steps.get(step.id)?.abort('again');
   }
 
   /** The same question to the same team, later: the report says what changed. */
@@ -588,12 +723,17 @@ export class Research {
   /** After the end, one more question: only the answer and the report's short part are done again. */
   _reopen(id) {
     this._steps(id, (all) => all.map((x) => (x.kind === 'section' && ['facts', 'brief'].includes(x.section) ? { ...x, state: 'waiting' } : x)));
-    this._set(id, { status: 'paused', finished_at: '' });
+    const s = this._row(id);
+    if (s.cap_usd > 0 && s.spent_usd >= s.cap_usd)
+      throw fail(tr('Le budget de cette étude est dépensé.', 'The budget of this study is spent.'), 409);
+    // The time chosen for the study was for the study: a question after it has its own.
+    const max_minutes = s.max_minutes && Math.max(s.max_minutes, Math.ceil(s.elapsed_ms / 60_000) + 15);
+    this._set(id, { status: 'paused', finished_at: '', max_minutes, report_json: JSON.stringify({ ...s.report, from: { ms: s.elapsed_ms, usd: s.spent_usd } }) });
   }
   /** Before what is left to do. */
-  _insert(id, step) {
+  _insert(id, step, first = () => true) {
     this._steps(id, (all) => {
-      const at = all.findIndex((x) => x.state === 'waiting');
+      const at = all.findIndex((x) => x.state === 'waiting' && first(x));
       const next = { id: crypto.randomBytes(4).toString('hex'), state: 'waiting', ...step };
       return at < 0 ? [...all, next] : [...all.slice(0, at), next, ...all.slice(at)];
     });
@@ -695,17 +835,30 @@ export class Research {
       if (signal.aborted) return this._aborted(id, live);
       s = this._row(id);
       const used = s.elapsed_ms + Date.now() - live.since;
-      const limit = s.max_minutes * 60_000;
-      const money = s.cap_usd > 0 ? s.spent_usd / s.cap_usd : 0;
+      const limit = s.max_minutes > 0 ? s.max_minutes * 60_000 : Infinity;
+      // A study that goes on after its end has its own time and money: what was used before is not counted again.
+      const from = s.report.from || { ms: 0, usd: 0 };
+      const until = (part) => from.ms + (limit - from.ms) * part;
+      const money = s.cap_usd > 0 ? (s.spent_usd - from.usd) / (s.cap_usd - from.usd) : 0;
       const next = s.steps.filter((x) => x.state === 'waiting');
       if (!next.length) {
         await this._deliver(id, signal, used < limit && money < 1);
         if (signal.aborted) return this._aborted(id, live);
         return this._finish(id, 'done');
       }
+      if (used >= Math.max(LONG, 2 * (s.use.about || 0) * 60_000))
+        this._tell(
+          id,
+          'long',
+          tr(`L’étude dure depuis ${Math.round(used / 60_000)} min.`, `The study has been running for ${Math.round(used / 60_000)} min.`),
+          tr(
+            'Elle continue jusqu’au bout, rien n’est coupé. Vous pouvez la mettre en pause, changer un modèle ou l’arrêter : le travail fait est gardé.',
+            'It goes on to its end, nothing is cut. You can pause it, change a model or stop it: the work done is kept.'
+          )
+        );
       // Time or money almost gone: what is left goes to checking and writing.
       const why =
-        used >= limit * RESERVE
+        used >= until(RESERVE)
           ? tr('La durée maximum approche', 'The maximum time is close')
           : money >= RESERVE
             ? tr('Le budget maximum approche', 'The maximum budget is close')
@@ -747,20 +900,67 @@ export class Research {
           )
         );
       const group = first.kind === 'work' && online(first) ? next.slice(0, next.findIndex((x) => x.kind !== 'work' || !online(x)) >>> 0).slice(0, 3) : [first];
-      const timer = setTimeout(() => live.controller.abort('time'), Math.max(1000, limit - used));
-      const share = LATE.includes(first.kind)
-        ? used >= limit * RESERVE && (limit - used) * (SHARES[first.section] || SHARES[first.kind] || 0)
-        : limit * WORK_UNTIL - used;
+      // Only the limits the user chose. They can be moved at any time: each clock then counts again.
+      const clock = () => {
+        const now = this._row(id);
+        const spent = now.elapsed_ms + Date.now() - live.since;
+        const end = now.max_minutes > 0 ? now.max_minutes * 60_000 : Infinity;
+        return { spent, end, at: (part) => from.ms + (end - from.ms) * part - spent };
+      };
+      const late = used >= until(RESERVE) && (SHARES[first.section] || SHARES[first.kind] || 0);
+      const share = LATE.includes(first.kind) ? late && (() => (clock().end - clock().spent) * late) : () => clock().at(WORK_UNTIL);
+      const stops = [
+        this._clock(live, () => clock().at(1), () => live.controller.abort('time')),
+        this._clock(live, () => clock().at(WARN), () => this._warn(id)),
+      ];
+      if (money >= WARN) this._warn(id);
       try {
-        await Promise.all(group.map((x) => this._do(id, x, signal, share && Math.max(1000, share))));
+        await Promise.all(group.map((x) => this._do(id, x, signal, share)));
       } finally {
-        clearTimeout(timer);
+        for (const stop of stops) stop();
       }
       if (signal.reason === 'time') {
         live.controller = new AbortController();
         return this._drive(id, live, false);
       }
     }
+  }
+
+  /** Rings once when `left()` ms are gone; set again each time the user moves a limit. No limit: it never rings. */
+  _clock(live, left, ring) {
+    let timer;
+    const set = () => {
+      clearTimeout(timer);
+      const ms = left();
+      if (Number.isFinite(ms)) timer = setTimeout(ring, Math.max(1000, ms));
+    };
+    live.clocks.add(set);
+    set();
+    return () => (clearTimeout(timer), live.clocks.delete(set));
+  }
+  /** Before a limit the user chose, while someone still has to work: said in the journal, and on the desktop. */
+  _warn(id) {
+    const s = this._row(id);
+    const names = s.team.filter((m) => s.steps.some((x) => x.member === m.key && !LATE.includes(x.kind) && ['waiting', 'running'].includes(x.state))).map((m) => m.name);
+    if (!names.length) return;
+    this._tell(
+      id,
+      'limit',
+      tr('La limite que vous avez choisie approche.', 'The limit you chose is getting close.'),
+      tr(
+        `Doivent encore travailler : ${names.join(', ')}. Prolongez l’étude pour leur laisser leur tour ; sinon, elle passera au rapport, et vous pourrez la continuer ensuite.`,
+        `Still have to work: ${names.join(', ')}. Extend the study to give them their turn; otherwise it moves to the report, and you can go on with it later.`
+      )
+    );
+  }
+  /** Once by study and by subject: a notice is not repeated. */
+  _tell(id, about, title, body) {
+    const s = this._row(id);
+    const told = s.report.told || [];
+    if (told.includes(about)) return;
+    this._set(id, { report_json: JSON.stringify({ ...s.report, told: [...told, about] }) });
+    this._event(id, 'status', { author: 'orchestrator', body: `${title} ${body}` });
+    this.tell({ id, about, title, body: `${s.title}. ${body}` });
   }
 
   _aborted(id, live) {
@@ -786,10 +986,15 @@ export class Research {
     if (live) live.since = Date.now();
   }
 
-  /** @param {number} share how long it may take, in ms: 0 for as long as the study */
-  async _do(id, step, whole, share = 0) {
+  /** @param {false | (() => number)} share how long it may still take, in ms; false for as long as the study */
+  async _do(id, step, whole, share = false) {
+    const live = this.running.get(id);
+    const mine = new AbortController();
+    live.steps.set(step.id, mine);
     this._step(id, step.id, { state: 'running', at: iso() });
-    const signal = share ? AbortSignal.any([whole, AbortSignal.timeout(Math.round(share))]) : whole;
+    const stop = share ? this._clock(live, share, () => mine.abort('share')) : () => {};
+    const signal = AbortSignal.any([whole, mine.signal]);
+    const began = Date.now();
     try {
       const act = {
         search: this._search,
@@ -802,12 +1007,14 @@ export class Research {
         section: this._writeSection,
       }[step.kind];
       await act.call(this, id, step, signal);
-      this._step(id, step.id, { state: 'done' });
+      const row = this._row(id);
+      const member = row.team.find((m) => m.key === step.member);
+      this._step(id, step.id, { state: 'done', draft: undefined, short: undefined, ...(member ? { ms: Date.now() - began, model: this._model(row, member) } : {}) });
     } catch (err) {
-      if (whole.aborted) return this._step(id, step.id, { state: 'waiting' });
+      if (whole.aborted || ['again', 'later'].includes(mine.signal.reason)) return this._step(id, step.id, { state: 'waiting' });
       const s = this._row(id);
       const who = s.team.find((m) => m.key === step.member)?.name || 'OpenLab';
-      if (signal.aborted) {
+      if (mine.signal.reason === 'share') {
         // Too slow for the time that is left: what OpenLab can do by itself is done, and the next step has its turn.
         if (step.kind === 'verify') await this._verify(id, { ...step, member: 'openlab' }, whole);
         if (step.kind === 'section') this._section(id, step.section, { state: 'done', body: this._assembled(id, step.section), assembled: true });
@@ -817,17 +1024,22 @@ export class Research {
           body: tr(`${who} n’a pas fini dans le temps restant : l’équipe passe à la suite.`, `${who} did not finish in the time left: the team moves on.`),
         });
       }
-      const message = redactText(err.message || String(err), this.secrets()).slice(0, 400);
+      const message =
+        mine.signal.reason === 'stuck'
+          ? tr('plus aucun mot depuis longtemps', 'not a word for a long time')
+          : redactText(err.message || String(err), this.secrets()).slice(0, 400);
       // Twice the same failure: the team goes on without this piece, and the report says so.
       if ((step.tries || 0) < 1) {
-        this._step(id, step.id, { state: 'waiting', tries: 1 });
+        this._step(id, step.id, { state: 'waiting', tries: 1, short: true });
         this._event(id, 'error', {
           author: step.member,
-          body: tr(`${who} n’a pas pu répondre (${message}). Nouvel essai.`, `${who} could not answer (${message}). Trying again.`),
+          body: tr(`${who} n’a pas pu répondre (${message}). Nouvel essai, avec une consigne plus courte.`, `${who} could not answer (${message}). Trying again, with a shorter instruction.`),
         });
       } else {
         this._step(id, step.id, { state: 'failed', error: message });
         if (step.kind === 'section') this._section(id, step.section, { state: 'done', body: this._assembled(id, step.section) });
+        // Nobody checked: OpenLab compares by itself what it can.
+        if (step.kind === 'verify' && step.member !== 'openlab') await this._verify(id, { ...step, member: 'openlab' }, whole);
         this._event(id, 'error', {
           author: step.member,
           body: tr(
@@ -836,15 +1048,60 @@ export class Research {
           ),
         });
       }
+    } finally {
+      stop();
+      live.steps.delete(step.id);
     }
   }
 
+  /** Follows a model while it works: the time since its last word, and its words themselves. */
+  _listen(id, step, { local, keep, draft }) {
+    const mine = step && this.running.get(id)?.steps.get(step.id);
+    if (!mine) return { heard: () => {}, stop: () => {} };
+    let timer;
+    let words = '';
+    let saved = Date.now();
+    // A tool can be long, and can wait for the user's consent: that is not silence.
+    const wait = (ms) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => mine.abort('stuck'), ms);
+    };
+    const quiet = this.silence[local ? 'local' : 'online'];
+    const save = () => {
+      saved = Date.now();
+      const text = redactText(spoken(words), this.secrets()).trim();
+      // Written without telling the screen: a line every five seconds would have it read everything again.
+      if (text.length > draft.length)
+        this.sql
+          .prepare('UPDATE research SET steps_json = ? WHERE id = ?')
+          .run(JSON.stringify(this._row(id).steps.map((x) => (x.id === step.id ? { ...x, draft: text.slice(0, 20_000) } : x))), id);
+    };
+    wait(quiet);
+    return {
+      heard: (e) => {
+        wait(/^tool_(start|run|use)$/.test(e.type) ? 60 * 60_000 : quiet);
+        if (!keep) return;
+        if (e.type === 'rewind') words = e.text || '';
+        else if (e.type === 'delta') words += e.content;
+        if (Date.now() - saved > 5000) save();
+      },
+      stop: () => {
+        clearTimeout(timer);
+        if (keep && words) save();
+      },
+    };
+  }
+
   /** One member speaks. Counts the money, keeps the files it wrote, and gives back its words. */
-  async _ask(id, member, task, signal, { sources = true, notes = true, maxTokens = 4000, box = false, wanted = [], figures = true, again = false } = {}) {
+  async _ask(id, member, task, signal, { sources = true, notes = true, maxTokens = 4000, box = false, wanted = [], figures = true, again = false, keep = false } = {}) {
     const s = this._row(id);
     const model = this._model(s, member);
     const local = this.isLocal(model);
     const room = local ? { source: 700, sources: 10, notes: 6000, own: 6000 } : { source: 1500, sources: 20, notes: 24_000, own: 24_000 };
+    // Asked again after it was stuck or too slow: less to read, less to write.
+    const short = Boolean(member.step?.short);
+    if (short) Object.assign(room, { sources: Math.ceil(room.sources / 2), notes: room.notes / 2, own: room.own / 2 });
+    const draft = keep ? String(member.step?.draft || '') : '';
     const agent = member.agent_id ? this.agents.raw(member.agent_id) : null;
     const team = s.team.map((m) => `- ${m.name} : ${m.does}`).join('\n');
     let system = [
@@ -909,13 +1166,18 @@ export class Research {
       said && `# ${tr('Travail de l’équipe', 'Work of the team')}\n${said}`,
       table &&
         `# ${tr('Chiffres calculés par un programme (ils font foi : reprends-les tels quels, ne les recalcule pas, ne recopie pas le tableau, il est déjà dans le rapport)', 'Figures worked out by a program (they are the reference: use them as they are, do not compute them again, do not copy the table, it is already in the report)')}\n${csvOf(table)}`,
-      `# ${tr('Ce qu’on te demande', 'What you are asked')}\n${task}`,
+      draft &&
+        `# ${tr('Ce que tu avais déjà écrit avant l’interruption (garde ce qui est juste, ne recommence pas)', 'What you had already written before the interruption (keep what is right, do not start again)')}\n${draft}`,
+      `# ${tr('Ce qu’on te demande', 'What you are asked')}\n${task}${short ? tr('\nVa droit au but : l’essentiel seulement, sans introduction.', '\nGo straight to the point: the essential only, no introduction.') : ''}`,
     ]
       .filter(Boolean)
       .join('\n\n');
     const left = s.cap_usd > 0 ? Math.max(0.000001, s.cap_usd - s.spent_usd) : 0;
     const since = iso();
+    // A model that says nothing any more is stopped; what it writes is kept as it goes, for a pause or a crash.
+    const { heard, stop } = this._listen(id, member.step, { local, keep, draft });
     const out = await this.router.streamChat({
+      onEvent: heard,
       conversationId: '',
       messages: [{ role: 'user', content }],
       systemPrompt: system,
@@ -923,7 +1185,7 @@ export class Research {
       temperature: 0.3,
       maxTokens,
       // A model can spend all its room thinking and say nothing: the second time it thinks less.
-      reasoningEffort: again ? 'low' : member.reasoning || agent?.reasoning || LEVELS[s.level].think,
+      reasoningEffort: again || short ? 'low' : member.reasoning || agent?.reasoning || LEVELS[s.level].think,
       tools,
       interactive: false,
       source: 'study',
@@ -962,7 +1224,7 @@ export class Research {
             },
           }
         : {}),
-    });
+    }).finally(stop);
     signal.throwIfAborted();
     for (const c of out.toolCalls || []) {
       if (!String(c.name).startsWith('sandbox_') && classifyTool(c.name, c.args || c.input || {}, {}) !== 'read')
@@ -1060,7 +1322,8 @@ export class Research {
       this._event(id, 'instruction', { author: member.key, target: a.to, body: a.text });
       const step = { kind: 'answer', member: a.to, from: member.key, ask: a.text, search: a.to === 'researcher' };
       all.push(step);
-      this._insert(id, step);
+      // Each specialist does its own work before anyone answers a colleague: if the time ends, nobody is left out.
+      this._insert(id, step, (x) => x.kind !== 'work' || BASE.includes(x.member));
     }
   }
 
@@ -1188,7 +1451,8 @@ export class Research {
   }
 
   _memberOf(id, step) {
-    return this._row(id).team.find((m) => m.key === step.member) || { key: 'openlab', name: 'OpenLab' };
+    const m = this._row(id).team.find((x) => x.key === step.member);
+    return m ? { ...m, step } : { key: 'openlab', name: 'OpenLab' };
   }
 
   async _search(id, step, signal) {
@@ -1241,7 +1505,7 @@ export class Research {
         .filter(Boolean)
         .join('\n'),
       signal,
-      { box: true }
+      { box: true, keep: true }
     );
     this._note(id, who, body);
   }
@@ -1433,7 +1697,7 @@ export class Research {
         `${from} asks you: ${step.ask}\nAnswer precisely, with the sources. If the file does not allow an answer, say so.`
       ),
       signal,
-      { box: true }
+      { box: true, keep: true }
     );
     this._note(id, who, body, 'answer', { target: step.from, canAsk: false });
   }
@@ -1816,10 +2080,13 @@ export class Research {
   }
 
   /** Why a member gave nothing, or ''. Not reached, or no answer, is not "nothing to report". */
+  _onPause(id) {
+    return this._row(id).status === 'paused' && !this.running.has(id);
+  }
   _undone(id, member) {
     const x = this._row(id).steps.find((x) => x.kind === 'work' && x.member === member && x.state !== 'done');
     if (!x || this._said(id, member)) return '';
-    return x.state === 'failed' ? NOT_DONE().silent : NOT_DONE().ended;
+    return x.state === 'failed' ? NOT_DONE().silent : this._onPause(id) ? NOT_DONE().paused : NOT_DONE().ended;
   }
 
   /** A part of the report without a model: what is in the file, as it is. */
@@ -1834,7 +2101,9 @@ export class Research {
     const list = (l) => l.map((c) => `- ${c.text} ${c.cites.map((n) => `[S${n}]`).join('')}${c.why ? ` (${c.why})` : ''}`).join('\n');
     // Only a part somebody had the time to write can say that there is nothing.
     const nothing = s.steps.some((x) => x.kind === 'section' && x.section === key && x.member !== 'openlab' && x.state !== 'done')
-      ? NOT_DONE().unwritten
+      ? this._onPause(id)
+        ? NOT_DONE().paused
+        : NOT_DONE().unwritten
       : tr('Rien à signaler dans le dossier.', 'Nothing to report in the file.');
     const undone = (member) => this._undone(id, member);
     const said = (member) => this._said(id, member);
@@ -1843,7 +2112,9 @@ export class Research {
         list(claims.filter((c) => c.status === 'verified')) ||
         (s.report.claims
           ? tr('Aucune affirmation n’a pu être confirmée par sa source.', 'No claim could be confirmed by its source.')
-          : tr('Vérification non faite : l’étude s’est arrêtée avant.', 'Not checked: the study ended before.'))
+          : this._onPause(id)
+            ? tr('Vérification pas encore faite : l’étude est en pause.', 'Not checked yet: the study is paused.')
+            : tr('Vérification non faite : l’étude s’est arrêtée avant.', 'Not checked: the study ended before.'))
       );
     if (key === 'unknown') return list(claims.filter((c) => c.status !== 'verified')) || nothing;
     if (key === 'brief') {
@@ -1858,10 +2129,15 @@ export class Research {
           .map((x) => x.title)
           .join(', ');
       return [
-        tr(
-          'Résumé assemblé par OpenLab à partir du dossier : le temps ou le budget s’est terminé avant sa rédaction par un modèle.',
-          'Summary put together by OpenLab from the file: the time or the budget ended before a model could write it.'
-        ),
+        this._onPause(id)
+          ? tr(
+              'Résumé provisoire, assemblé par OpenLab à partir du dossier : l’étude est en pause.',
+              'Provisional summary, put together by OpenLab from the file: the study is paused.'
+            )
+          : tr(
+              'Résumé assemblé par OpenLab à partir du dossier : l’étude s’est arrêtée avant sa rédaction par un modèle.',
+              'Summary put together by OpenLab from the file: the study ended before a model could write it.'
+            ),
         sure.length && `${tr('Ce que les sources confirment :', 'What the sources confirm:')}\n\n${list(sure)}`,
         heard.length && `${tr('Relevé par l’équipe, pas encore vérifié :', 'Found by the team, not checked yet:')}\n\n${list(heard)}`,
         names(true) && tr(`Parties traitées : ${names(true)}.`, `Parts covered: ${names(true)}.`),
@@ -1886,7 +2162,9 @@ export class Research {
 
   /** Written by the code around what the team wrote: sources, disagreements and limits are never left out. */
   markdown(s) {
-    const parts = s.report.sections || [];
+    // On pause, or stopped by the user: what is there is read as it is, and what is missing says so.
+    const waits = s.status === 'paused' && s.awaiting !== 'plan' && s.steps.some((x) => x.state === 'done');
+    const parts = (s.report.sections || []).map((x) => (waits && !x.body ? { ...x, body: this._assembled(s.id, x.key) } : x));
     if (!parts.some((x) => x.body)) return '';
     const sources = this.sources(s.id, { withText: true });
     const events = this.events(s.id);
@@ -1946,8 +2224,16 @@ export class Research {
       .filter((m) => s.steps.some((x) => x.member === m.key) && !s.steps.some((x) => x.member === m.key && !['skipped', 'failed'].includes(x.state)))
       .map((m) => m.name);
     const failed = events.filter((e) => e.kind === 'search' && e.data.error);
+    const left = waits ? s.steps.filter((x) => x.state === 'waiting') : [];
+    const later = s.team.filter((m) => left.some((x) => x.member === m.key) && !s.steps.some((x) => x.member === m.key && x.state === 'done')).map((m) => m.name);
     const limits = [
       s.note,
+      left.length &&
+        tr(
+          `L’étude est en pause : ce rapport est provisoire, ${left.length} étape(s) restent à faire.`,
+          `The study is paused: this report is provisional, ${left.length} step(s) are left to do.`
+        ),
+      later.length && tr(`N’ont pas encore travaillé : ${later.join(', ')}.`, `Have not worked yet: ${later.join(', ')}.`),
       s.report.silent &&
         tr(
           `${s.report.silent} n’a pas répondu à tout, même relancé autrement : ce qui n’a pas été contrôlé est marqué « non vérifié ».`,
@@ -1982,10 +2268,12 @@ export class Research {
   _finish(id, status, note = '') {
     const live = this.running.get(id);
     let s = this._row(id);
+    this._set(id, { status }); // over: what is missing is said to be missing, not on pause
     this._close(id, note);
-    this._set(id, { status, awaiting: '', finished_at: iso(), elapsed_ms: s.elapsed_ms + (live ? Date.now() - live.since : 0) });
+    this._set(id, { awaiting: '', finished_at: iso(), elapsed_ms: s.elapsed_ms + (live ? Date.now() - live.since : 0) });
     if (live) live.since = Date.now();
     s = this._row(id);
+    let version = 1;
     if (this.markdown(s)) {
       const art = this.store.upsertArtifact({
         id: s.artifact_id || crypto.randomUUID(),
@@ -1995,6 +2283,7 @@ export class Research {
         type: 'html',
         content: this.html(id),
       });
+      version = art.current_version || 1;
       this._set(id, { artifact_id: art.id });
     }
     // Its last message: the short answer of the report, with every file of the study under it.
@@ -2017,7 +2306,12 @@ export class Research {
       author: 'orchestrator',
       body: [
         said,
-        status === 'done'
+        status === 'done' && version > 1
+          ? tr(
+              `Le rapport est prêt, version ${version}. Les versions d’avant restent dans la Bibliothèque.`,
+              `The report is ready, version ${version}. The earlier ones stay in the Library.`
+            )
+          : status === 'done'
           ? tr('Le rapport est prêt. Il est aussi dans la Bibliothèque.', 'The report is ready. It is also in the Library.')
           : tr('Étude arrêtée. Le rapport partiel est dans la Bibliothèque.', 'Study stopped. The partial report is in the Library.'),
       ]
@@ -2067,6 +2361,9 @@ export function createResearchRoutes(research, { journal = () => ({ spent: 0, ac
     if (action === 'relaunch') return { study: research.get(await research.relaunch(id)) };
     const p = await body(40 * 1024 * 1024);
     if (action === 'start') research.start(id);
+    else if (action === 'continue') research.goOn(id, p);
+    else if (action === 'extend') research.extend(id, p);
+    else if (action === 'retry') research.retry(id, p);
     else if (action === 'pause') research.pause(id);
     else if (action === 'stop') await research.stop(id);
     else if (action === 'say') {

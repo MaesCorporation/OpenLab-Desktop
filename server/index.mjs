@@ -862,6 +862,7 @@ export async function startServer({
     secrets: secretValues,
     onChange: (id) => broadcast({ type: 'research_updated', id }),
     afterUsage,
+    tell: ({ id, about, title, body }) => proactive.notifications.notify({ kind: 'system', title, body, dedupeKey: `study:${id}:${about}` }),
     approvals,
     egressHost: (name, args) => egressHost(db, name, args, (tool) => mcpManager.serverOfTool(tool)),
     ...researchOptions,

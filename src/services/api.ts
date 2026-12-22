@@ -635,7 +635,7 @@ export const api = {
   getResearch: (id: string) => request<{ study: ResearchStudy }>(`/api/research/${id}`),
   researchRoles: () => request<ResearchCatalog>('/api/research/roles'),
   createResearch: (body: object) => post<{ study: ResearchStudy }>('/api/research', body),
-  changeResearch: (id: string, action: 'start' | 'pause' | 'stop' | 'relaunch' | 'say' | 'member' | 'model' | 'freedom' | 'project' | 'document' | 'settle', body: object = {}) => post<{ study: ResearchStudy }>(`/api/research/${id}/${action}`, body),
+  changeResearch: (id: string, action: 'start' | 'continue' | 'extend' | 'retry' | 'pause' | 'stop' | 'relaunch' | 'say' | 'member' | 'model' | 'freedom' | 'project' | 'document' | 'settle', body: object = {}) => post<{ study: ResearchStudy }>(`/api/research/${id}/${action}`, body),
   deleteResearch: (id: string) => request<{ ok: boolean }>(`/api/research/${id}`, { method: 'DELETE' }),
   researchReport: (id: string) => request<{ markdown: string; html: string }>(`/api/research/${id}/report`),
   researchTrace: (id: string, event: number) => request<{ trace: AnswerTrace }>(`/api/research/${id}/trace/${event}`),

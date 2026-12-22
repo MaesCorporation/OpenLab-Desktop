@@ -1313,6 +1313,8 @@ export interface ResearchCatalog {
   base: ResearchRole[];
   experts: ResearchRole[];
   teams: { id: string; name: string; team: ResearchDraftMember[] }[];
+  /** Seconds a step really takes with a model on this computer, from the last studies. */
+  pace?: Record<string, number>;
 }
 export interface ResearchStep {
   id: string;
@@ -1320,6 +1322,9 @@ export interface ResearchStep {
   member: string;
   state: 'waiting' | 'running' | 'done' | 'skipped' | 'failed';
   error?: string;
+  /** When it began, and how long it took. */
+  at?: string;
+  ms?: number;
 }
 export interface ResearchEvent {
   id: number;
@@ -1363,6 +1368,8 @@ export interface ResearchSummary {
   finished_at: string;
   updated_at: string;
   team: string[];
+  /** Over, and someone could not work. */
+  undone?: boolean;
 }
 export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   freedom: Freedom;
@@ -1374,9 +1381,9 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   artifact_id: string;
   started_at: string;
   team: ResearchMember[];
-  use: { web: boolean; project: boolean };
+  use: { web: boolean; project: boolean; about?: number };
   steps: ResearchStep[];
-  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean }[]; claims?: ResearchClaim[] };
+  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean }[]; claims?: ResearchClaim[]; from?: { ms: number; usd: number } };
   events: ResearchEvent[];
   sources: ResearchSource[];
   files: { name: string; author: string; size: number; at: string }[];

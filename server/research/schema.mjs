@@ -23,7 +23,7 @@ export const RESEARCH_MIGRATIONS = [
           report_json TEXT NOT NULL DEFAULT '{}',
           artifact_id TEXT DEFAULT '',
           cap_usd REAL DEFAULT 0,
-          max_minutes INTEGER DEFAULT 30,
+          max_minutes INTEGER DEFAULT 0,
           spent_usd REAL DEFAULT 0,
           cost_unknown INTEGER DEFAULT 0,
           elapsed_ms INTEGER DEFAULT 0,

@@ -65,8 +65,16 @@ The database is updated at the first start, after a copy (`pre-v32`). An older O
 - A study delivers the files its question asks for, and its report in Word and PDF. Its figures are worked out by
   programs, twice, in one table: the report, the CSV, the Excel, the Word and the PDF show the same ones.
   Its last message is its short answer, with its files under it.
-- A study that reaches its time limit names the specialists who could not work and the parts not covered. They are never
-  shown as finished, nor as having nothing to report.
+- A study has no limit of its own: it goes to its end, in the background. A maximum time or budget is yours to set, or
+  not. Its length and cost are announced before, from the model, the team, the subject and your earlier studies; when it
+  would be very long, a smaller team or a faster model is offered in one click. You are told when it becomes very long.
+  - Before a limit you chose, a notice says who still has to work, and one click gives more time or money.
+  - At the limit, on pause or stopped, the report can be read, in Word and PDF at the end. A specialist who could not work
+    is “Not covered”, never “Finished” nor “nothing to report”, and the summary comes first.
+  - “Go on with the study”: only those who could not work have their turn, with the time, budget and model you choose. What
+    is done is not done again; the checking and the summary are, in a new version of the report. The old one is kept.
+  - The words of a specialist are kept as they are written: a pause or a crash does not lose them. A model that says
+    nothing any more is asked again with a shorter instruction, and you can start one again or change its model.
 - Under an answer, what has no proof is said: a file that does not exist, a link that was in nothing read, a figure that
   was neither read nor worked out.
 - How far an agent, a specialist or a study goes alone, chosen by you and changed at any time: read only; read freely and
