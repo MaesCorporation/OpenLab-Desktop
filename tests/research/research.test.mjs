@@ -332,6 +332,39 @@ describe('limits', () => {
     expect(s.note || s.events.map((e) => e.body).join()).toMatch(/durée maximum/i);
   }, 30_000);
 
+  // A loaded computer: eight seconds are left, and some members need thirty.
+  const loaded = async (slow, team = [...TEAM, { role: 'finance' }]) => {
+    const late = () => new Promise((r) => setTimeout(() => r('Trop tard [S1].'), 30_000));
+    const { srv, make, get, done } = await boot(script(Object.fromEntries(['Finance', 'Analyste', ...slow].map((n) => [n, late]))));
+    const id = await make({ team });
+    await until(async () => (await get(id)).steps.some((x) => x.kind === 'work' && x.state === 'running'), 'slow member');
+    await srv.api('POST', `/api/research/${id}/pause`, {});
+    await done(id, 'paused');
+    srv.db.db.prepare('UPDATE research SET elapsed_ms = 592000, max_minutes = 10 WHERE id = ?').run(id);
+    await srv.api('POST', `/api/research/${id}/start`, {});
+    return done(id);
+  };
+
+  it('on a loaded computer, a slow check never takes the time of the summary', async () => {
+    const s = await loaded(['Vérificateur']);
+    expect(s.elapsed_ms).toBeLessThan(603_000);
+    const brief = s.markdown.split('## En bref')[1].split('\n## ')[0];
+    expect(brief).not.toMatch(/assemblé par OpenLab|Trop tard/);
+    expect(s.events.map((e) => e.body).join('\n')).toContain('Vérificateur n’a pas fini dans le temps restant');
+    expect(s.markdown).toContain('Partie non traitée : l’étude s’est arrêtée avant ce travail.');
+  }, 40_000);
+
+  it('when even the summary is too slow, OpenLab puts together a real one: what was found, and what was not covered', async () => {
+    const s = await loaded(['Vérificateur', 'Rédacteur']);
+    const brief = s.markdown.split('## En bref')[1].split('\n## ')[0];
+    expect(brief).toContain('Résumé assemblé par OpenLab');
+    expect(brief).toMatch(/Ce que les sources confirment|Relevé par l’équipe/);
+    expect(brief).toContain('Parties non traitées : Finance, Estimations et avis.');
+    expect(s.markdown).toContain('## Finance\n\nPartie non traitée : l’étude s’est arrêtée avant ce travail.');
+    expect(s.markdown).not.toContain('Rien à signaler');
+    expect(s.elapsed_ms).toBeLessThan(603_000);
+  }, 40_000);
+
   it('goes on without a member that does not answer, and says it', async () => {
     const { make, done } = await boot(script({ Critique: () => '' }));
     const s = await done(await make());

@@ -64,6 +64,10 @@ export const LEVELS = {
 const RESERVE = 0.7;
 const MAX_TEAM = 14;
 const LATE = ['section', 'verify', 'changes'];
+/** Of the time left once the reserve is reached: checking must leave some to the summary, the summary to the rest. */
+const SHARES = { verify: 0.35, brief: 0.6 };
+/** No research goes further than this part of the time, however slow the models are. */
+const WORK_UNTIL = 0.82;
 
 const isTable = (l) => /^\s*\|.*\|\s*$/.test(l);
 
@@ -737,8 +741,11 @@ export class Research {
         );
       const group = first.kind === 'work' && online(first) ? next.slice(0, next.findIndex((x) => x.kind !== 'work' || !online(x)) >>> 0).slice(0, 3) : [first];
       const timer = setTimeout(() => live.controller.abort('time'), Math.max(1000, limit - used));
+      const share = LATE.includes(first.kind)
+        ? used >= limit * RESERVE && (limit - used) * (SHARES[first.section] || SHARES[first.kind] || 0)
+        : limit * WORK_UNTIL - used;
       try {
-        await Promise.all(group.map((x) => this._do(id, x, signal)));
+        await Promise.all(group.map((x) => this._do(id, x, signal, share && Math.max(1000, share))));
       } finally {
         clearTimeout(timer);
       }
@@ -772,8 +779,10 @@ export class Research {
     if (live) live.since = Date.now();
   }
 
-  async _do(id, step, signal) {
+  /** @param {number} share how long it may take, in ms: 0 for as long as the study */
+  async _do(id, step, whole, share = 0) {
     this._step(id, step.id, { state: 'running', at: iso() });
+    const signal = share ? AbortSignal.any([whole, AbortSignal.timeout(Math.round(share))]) : whole;
     try {
       const act = {
         search: this._search,
@@ -788,9 +797,19 @@ export class Research {
       await act.call(this, id, step, signal);
       this._step(id, step.id, { state: 'done' });
     } catch (err) {
-      if (signal.aborted) return this._step(id, step.id, { state: 'waiting' });
+      if (whole.aborted) return this._step(id, step.id, { state: 'waiting' });
       const s = this._row(id);
       const who = s.team.find((m) => m.key === step.member)?.name || 'OpenLab';
+      if (signal.aborted) {
+        // Too slow for the time that is left: what OpenLab can do by itself is done, and the next step has its turn.
+        if (step.kind === 'verify') await this._verify(id, { ...step, member: 'openlab' }, whole);
+        if (step.kind === 'section') this._section(id, step.section, { state: 'done', body: this._assembled(id, step.section), assembled: true });
+        this._step(id, step.id, { state: 'skipped' });
+        return this._event(id, 'status', {
+          author: 'orchestrator',
+          body: tr(`${who} n’a pas fini dans le temps restant : l’équipe passe à la suite.`, `${who} did not finish in the time left: the team moves on.`),
+        });
+      }
       const message = redactText(err.message || String(err), this.secrets()).slice(0, 400);
       // Twice the same failure: the team goes on without this piece, and the report says so.
       if ((step.tries || 0) < 1) {
@@ -1632,7 +1651,9 @@ export class Research {
 
   async _writeSection(id, step, signal) {
     this._section(id, step.section, { state: 'writing' });
-    const who = this._memberOf(id, step);
+    // A specialist who had no time to work: nobody writes in their name.
+    const absent = step.section.startsWith('by-') && this._undone(id, step.section.slice(3));
+    const who = absent ? { key: 'openlab', name: 'OpenLab' } : this._memberOf(id, step);
     const body =
       who.key === 'openlab'
         ? this._assembled(id, step.section)
@@ -1768,6 +1789,21 @@ export class Research {
     ];
   }
 
+  _said(id, member) {
+    return this.events(id)
+      .filter((e) => e.author === member && ['note', 'answer'].includes(e.kind))
+      .at(-1)?.body;
+  }
+
+  /** Why a member gave nothing, or ''. Not reached, or no answer, is not "nothing to report". */
+  _undone(id, member) {
+    const x = this._row(id).steps.find((x) => x.kind === 'work' && x.member === member && x.state !== 'done');
+    if (!x || this._said(id, member)) return '';
+    return x.state === 'failed'
+      ? tr('Partie non traitée : ce spécialiste n’a pas répondu.', 'Part not covered: this specialist did not answer.')
+      : tr('Partie non traitée : l’étude s’est arrêtée avant ce travail.', 'Part not covered: the study ended before this work.');
+  }
+
   /** A part of the report without a model: what is in the file, as it is. */
   _assembled(id, key) {
     const s = this._row(id);
@@ -1778,28 +1814,46 @@ export class Research {
         12
       ).map((c) => ({ ...c, status: 'unverified' }));
     const list = (l) => l.map((c) => `- ${c.text} ${c.cites.map((n) => `[S${n}]`).join('')}${c.why ? ` (${c.why})` : ''}`).join('\n');
-    const nothing = tr('Rien à signaler dans le dossier.', 'Nothing to report in the file.');
+    // Only a part somebody had the time to write can say that there is nothing.
+    const nothing = s.steps.some((x) => x.kind === 'section' && x.section === key && x.member !== 'openlab' && x.state !== 'done')
+      ? tr('Partie non rédigée : l’étude s’est arrêtée avant.', 'Part not written: the study ended before.')
+      : tr('Rien à signaler dans le dossier.', 'Nothing to report in the file.');
+    const undone = (member) => this._undone(id, member);
+    const said = (member) => this._said(id, member);
     if (key === 'facts')
       return (
         list(claims.filter((c) => c.status === 'verified')) ||
-        tr('Aucune affirmation n’a pu être confirmée par sa source.', 'No claim could be confirmed by its source.')
+        (s.report.claims
+          ? tr('Aucune affirmation n’a pu être confirmée par sa source.', 'No claim could be confirmed by its source.')
+          : tr('Vérification non faite : l’étude s’est arrêtée avant.', 'Not checked: the study ended before.'))
       );
     if (key === 'unknown') return list(claims.filter((c) => c.status !== 'verified')) || nothing;
-    if (key === 'brief')
-      return tr(
-        'Le rapport n’a pas été rédigé jusqu’au bout. Les parties ci-dessous reprennent le dossier tel quel.',
-        'The report was not written to the end. The parts below give the file as it is.'
-      );
+    if (key === 'brief') {
+      const sure = claims.filter((c) => c.status === 'verified').slice(0, 5);
+      const heard = sure.length ? [] : claims.filter((c) => c.status === 'unverified').slice(0, 4);
+      const parts = s.report.sections
+        .filter((x) => x.key.startsWith('by-') || (x.key === 'estimates' && undone('analyst')))
+        .map((x) => ({ title: x.title, done: x.key !== 'estimates' && Boolean(said(x.key.slice(3))) }));
+      const names = (done) =>
+        parts
+          .filter((x) => x.done === done)
+          .map((x) => x.title)
+          .join(', ');
+      return [
+        tr(
+          'Résumé assemblé par OpenLab à partir du dossier : le temps ou le budget s’est terminé avant sa rédaction par un modèle.',
+          'Summary put together by OpenLab from the file: the time or the budget ended before a model could write it.'
+        ),
+        sure.length && `${tr('Ce que les sources confirment :', 'What the sources confirm:')}\n\n${list(sure)}`,
+        heard.length && `${tr('Relevé par l’équipe, pas encore vérifié :', 'Found by the team, not checked yet:')}\n\n${list(heard)}`,
+        names(true) && tr(`Parties traitées : ${names(true)}.`, `Parts covered: ${names(true)}.`),
+        names(false) && tr(`Parties non traitées : ${names(false)}.`, `Parts not covered: ${names(false)}.`),
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+    }
     const by = key.startsWith('by-') ? key.slice(3) : 'analyst';
-    const said = this.events(id)
-      .filter((e) => e.author === by && ['note', 'answer'].includes(e.kind))
-      .at(-1)?.body;
-    if (said) return said;
-    // Not reached is not "nothing to report".
-    const skipped = key.startsWith('by-') && s.steps.some((x) => x.kind === 'work' && x.member === by && x.state !== 'done');
-    return skipped
-      ? tr('Partie non traitée : l’étude s’est arrêtée avant ce travail.', 'Part not covered: the study ended before this work.')
-      : nothing;
+    return said(by) || undone(by) || nothing;
   }
 
   _previous(id) {
