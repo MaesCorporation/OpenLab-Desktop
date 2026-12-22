@@ -299,9 +299,17 @@ export class MediaReader {
     const ready = withAttachments(messages, { notes: inNotes && Boolean(reader || now.every((a) => a.seen)), again, failed });
     if (todo.length > 1 || (inNotes && now.length > 1)) {
       const said = ready.findLast((m) => m.role === 'user');
+      // Told exactly: a small model takes "photo_2, photo_4" for a missing photo_3.
+      const lost = now.filter((a) => failed.has(a.id)).map((a) => a.name);
+      const all = lost.length
+        ? tr(`N’ont pas pu être regardés : ${lost.join(', ')}. Dis-le.`, `Could not be looked at: ${lost.join(', ')}. Say so.`)
+        : tr(
+            'Tous ont été regardés : il n’en manque aucun, même si leurs numéros ne se suivent pas.',
+            'All were looked at: none is missing, even if their numbers do not follow each other.'
+          );
       said.content += `\n\n[${tr(
-        `Les ${now.length} médias joints ont été regardés un par un ; ce qui précède est tout ce qui en a été vu et entendu. Réponds à partir de ces notes : parle de chaque média par son nom, garde les heures des vidéos, dis ce qui est incertain, et nomme ceux qui n’ont pas pu être regardés.`,
-        `The ${now.length} joined media were looked at one by one; what precedes is all that was seen and heard in them. Answer from these notes: speak of each one by its name, keep the times of the videos, say what is unsure, and name those that could not be looked at.`
+        `Les ${now.length} médias joints ont été regardés un par un ; ce qui précède est tout ce qui en a été vu et entendu. Réponds à partir de ces notes : parle de chaque média par son nom, garde les heures des vidéos, et dis ce qui est incertain. ${all}`,
+        `The ${now.length} joined media were looked at one by one; what precedes is all that was seen and heard in them. Answer from these notes: speak of each one by its name, keep the times of the videos, and say what is unsure. ${all}`
       )}]`;
     }
     return {

@@ -222,6 +222,7 @@ describe('many at once', () => {
     expect(answer.content).toBe('Fait.');
     expect(media.filter((e) => e.error).map((e) => e.name)).toEqual(['casse.mp4']);
     expect(textOf(srv.model.seen.at(-1))).toMatch(/casse\.mp4[^\]]*(n’a pas pu être regardé|could not be looked at)/);
+    expect(textOf(srv.model.seen.at(-1))).toMatch(/(N’ont pas pu être regardés|Could not be looked at) : casse\.mp4\./);
     expect(textOf(srv.model.seen.at(-1))).toContain('Résumé de c.mp4');
   });
   it('a server that takes few pictures gets fewer, and nothing already seen is lost', async () => {
