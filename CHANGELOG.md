@@ -8,6 +8,24 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 The database is updated at the first start, after a copy (`pre-v32`). An older OpenLab cannot open it afterwards.
 
 ### Added
+- Every file opens in OpenLab, the ones you send as the ones that are made, in the same window everywhere: chat, study,
+  agent, Library, project. Its kind, size, origin, agent, model and date are shown.
+  - Excel, OpenDocument and CSV: sheets, amounts with their currency, charts, search, sort, filters, figures of a column.
+    Cells, rows, columns and sheets can be changed, formulas are worked out again, a chart added. Macros never run.
+  - Word, OpenDocument, RTF and PowerPoint: read as laid out, changed, searched. PDF: pages, thumbnails, zoom, search; a
+    scanned one says so. Web pages: seen without scripts or network. Archives: looked into without being unpacked.
+  - Pictures: size, zoom, hidden data (such as the place) said, never sent. Sound and video: player, written down on this
+    computer. An unknown file says what it seems to be and shows its readable words. Nothing in a file is ever run.
+  - Each change is a new version: what differs is shown, and an old one can come back. Files are exported to PDF, CSV,
+    Excel, Markdown or text, and a model can be asked to change one. A program runs in the closed box, on your click.
+- The Library holds all of them: search by name or by the words inside, by kind, origin, agent, project and date.
+- Up to 20 photos, videos and documents at once, with none forgotten. When they are too many for the model, it looks at
+  them one by one, then answers on all; progress is shown, and it can be stopped and taken up again. A file that fails is
+  named, and the others are treated.
+  - What is said in a video is written down on this computer, with its times. The pictures of a video are taken when it
+    changes. Old formats (AVI, MKV, WMV, HEVC...) are converted on this computer, in the closed box.
+  - A model that cannot see pictures: another one describes them, on this computer if possible, or you switch to it.
+- The file made by a scheduled task is under what the agent says in its conversation.
 - The files an answer makes are joined to it, in chats, studies and agents, whether a program, a skill or an MCP server
   made them: name, kind, size, preview inside OpenLab (Excel, CSV, Word, PDF, slides, pictures, sound, text, archives,
   nothing in them ever run), download, keep in the Library or in a project. A file made again is a new version joined to
@@ -32,7 +50,7 @@ The database is updated at the first start, after a copy (`pre-v32`). An older O
 - OpenLab makes the Excel, Word, PDF, CSV and text files itself from what the model writes. It needs no Python and no
   library, so a small model can do it. Totals are worked out by the code; a wrong formula is given back to the model. A
   file you asked for and that was forgotten is asked for once more, then made from the table already worked out.
-- Python comes with OpenLab, with 46 libraries for programs written by models: Word, Excel, PowerPoint, PDF, tables,
+- Python comes with OpenLab, with 47 libraries for programs written by models: Word, Excel, PowerPoint, PDF, tables,
   charts, statistics, pictures. Nothing to install, no network needed. Your own Python is still used for a library that
   only you have.
 - A study delivers the files its question asks for, and its report in Word and PDF. Its figures are worked out by

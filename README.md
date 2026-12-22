@@ -160,4 +160,5 @@ libraries (React, Babel, Tailwind CSS, Lucide, Mermaid) keep their own licenses 
 [vendor.lock.json](vendor.lock.json), as is the [Node.js](https://nodejs.org) program shipped for the closed boxes, with
 its own license next to it. The [Python](https://www.python.org) of the closed boxes
 ([python-build-standalone](https://github.com/astral-sh/python-build-standalone)) and its libraries are pinned with
-checksums in [python.lock.json](python.lock.json), each with its own license in its folder.
+checksums in [python.lock.json](python.lock.json), each with its own license in its folder. One of them, PyAV, carries
+[FFmpeg](https://ffmpeg.org) (LGPL) with x264 and x265 (GPL), as separate files, to read videos.
