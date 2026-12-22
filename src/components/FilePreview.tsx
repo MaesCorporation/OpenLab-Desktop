@@ -90,6 +90,7 @@ const Pdf: React.FC<{ blob: Blob }> = ({ blob }) => {
   const [pages, setPages] = useState({ done: 0, all: 0, error: '' });
   useEffect(() => {
     let gone = false;
+    const urls: string[] = [];
     (async () => {
       const { getDocumentProxy } = await import('unpdf');
       const pdf = await getDocumentProxy(new Uint8Array(await blob.arrayBuffer()), { disableFontFace: false, useSystemFonts: true });
@@ -100,13 +101,17 @@ const Pdf: React.FC<{ blob: Blob }> = ({ blob }) => {
         const canvas = document.createElement('canvas');
         canvas.width = view.width;
         canvas.height = view.height;
-        canvas.className = 'w-full max-w-3xl mx-auto mb-3 rounded-lg';
-        canvas.setAttribute('role', 'img');
         const words = await p.getTextContent();
-        canvas.setAttribute('aria-label', `${tx('Page', 'Page')} ${n}. ${words.items.map((x) => ('str' in x ? x.str : '')).join(' ')}`.slice(0, 5000));
+        const label = `${tx('Page', 'Page')} ${n}. ${words.items.map((x) => ('str' in x ? x.str : '')).join(' ')}`.slice(0, 5000);
         await p.render({ canvas, canvasContext: canvas.getContext('2d')!, viewport: view }).promise;
-        if (gone) return;
-        box.current?.append(canvas);
+        const picture = await new Promise<Blob | null>((ok) => canvas.toBlob(ok));
+        if (gone || !picture) return;
+        const img = new Image();
+        img.src = URL.createObjectURL(picture);
+        urls.push(img.src);
+        img.alt = label;
+        img.className = 'block w-full max-w-3xl mx-auto mb-3 rounded-lg';
+        box.current?.append(img);
         setPages({ done: n, all: pdf.numPages, error: '' });
       }
     })().catch(
@@ -120,6 +125,7 @@ const Pdf: React.FC<{ blob: Blob }> = ({ blob }) => {
     const el = box.current;
     return () => {
       gone = true;
+      urls.forEach((u) => URL.revokeObjectURL(u));
       el?.replaceChildren();
     };
   }, [blob]);

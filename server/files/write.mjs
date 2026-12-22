@@ -469,6 +469,30 @@ export async function makeFile(name, content) {
   if (ext === 'xlsx' || ext === 'csv' || ext === 'tsv') {
     const sheets = sheetsOf(text).map((s) => ({ name: s.name, rows: s.rows.map((r) => r.map(cellOf)) }));
     if (!sheets.length) throw fail(tr('Aucun tableau dans « content » : écris des lignes de CSV.', 'No table in “content”: write lines of CSV.'));
+    // A formula that would not work is given back to the model, with how to write it.
+    const wrong = sheets.flatMap((s) =>
+      calculate(s.rows).flatMap((row, r) =>
+        row.flatMap((v, c) =>
+          typeof v === 'string' && /^=[\p{L}(]/u.test(v)
+            ? [[r, c, v]]
+            : v && typeof v === 'object' && String(v.value).startsWith('#')
+              ? [[r, c, `=${v.formula} → ${v.value}`]]
+              : []
+        )
+      )
+    );
+    if (wrong.length) {
+      const list = wrong
+        .slice(0, 5)
+        .map(([r, c, f]) => `${columnName(c)}${r + 1} : ${f}`)
+        .join(' ; ');
+      throw fail(
+        tr(
+          `Fichier non créé, formule incorrecte. ${list}. Une formule nomme des cellules (colonne et ligne, la ligne 1 étant les titres) : =SUM(B2:B5). Fonctions possibles : SUM, AVERAGE, MIN, MAX, COUNT, ROUND, ABS, IF.`,
+          `File not made, wrong formula. ${list}. A formula names cells (column and row, row 1 being the headings): =SUM(B2:B5). Possible functions: SUM, AVERAGE, MIN, MAX, COUNT, ROUND, ABS, IF.`
+        )
+      );
+    }
     if (ext === 'xlsx') {
       const results = sheets.flatMap((s) =>
         calculate(s.rows).flatMap((row, r) => row.flatMap((v, c) => (v && typeof v === 'object' ? [`${columnName(c)}${r + 1} = ${v.value}`] : [])))

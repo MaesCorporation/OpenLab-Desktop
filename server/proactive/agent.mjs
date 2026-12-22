@@ -3,6 +3,7 @@ import { withAttachments } from '../ai/attachments.mjs';
 import { totalInput } from '../ai/usage.mjs';
 import { unconfirmed } from '../ai/trace.mjs';
 import { Sandbox } from '../sandbox/sandbox.mjs';
+import { wantedFiles } from '../files/wanted.mjs';
 import { isLocalProvider, parseModelId } from '../ai/router.mjs';
 import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
 import { extractArtifactsFromMarkdown, planArtifactWrites } from '../artifact/extract.mjs';
@@ -157,6 +158,7 @@ export function createAgent({ db, router, context, afterUsage, made = null }) {
         maxCostUsd,
         maxSearches: agent?.max_searches,
         unavailable: ctx.unavailable,
+        wanted: block ? [] : wantedFiles(history ? conv.messages.findLast((m) => m.role === 'user')?.content : prompt, attachedNames(conv.messages)),
       });
     } finally {
       afterUsage();

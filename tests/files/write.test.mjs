@@ -4,6 +4,7 @@ import { extractText, getDocumentProxy } from 'unpdf';
 import { describe, expect, it } from 'vitest';
 import { calculate, cleanFormula, evaluate } from '../../server/files/formulas.mjs';
 import { readXlsx } from '../../server/files/preview.mjs';
+import { owedFiles, wantedFiles } from '../../server/files/wanted.mjs';
 import { cellOf, makeFile } from '../../server/files/write.mjs';
 
 const REPORT = `# Ventes 2026
@@ -103,5 +104,31 @@ describe('Word, PDF, CSV', () => {
   });
   it('a CSV opens in Excel with its accents and its quotes', async () => {
     expect((await makeFile('c.csv', 'a,b\n"x;1",é')).data.toString()).toBe('\ufeffa;b\r\n"x;1";é\r\n');
+  });
+});
+
+describe('what the user asked for', () => {
+  const said = (t, known) => wantedFiles(t, known).map((f) => f.name || f.ext);
+  it('is read from their words, never from what they only want read', () => {
+    expect(said('Fais-moi ventes.csv, ventes.xlsx avec un total')).toEqual(['ventes.csv', 'ventes.xlsx']);
+    expect(said('Make a PDF and an Excel file of my sales')).toEqual(['xlsx', 'pdf']);
+    expect(said('Prépare un tableau Excel des dépenses')).toEqual(['xlsx']);
+    for (const t of ['Résume ce pdf', 'Fais un résumé du PDF', 'What is in sales.xlsx?', 'Comment ouvrir un fichier Excel ?', 'Fais une liste de mots'])
+      expect(said(t), t).toEqual([]);
+    expect(said('Fais un résumé de contrat.pdf', ['contrat.pdf'])).toEqual([]);
+  });
+  it('is owed until a tool made it', () => {
+    const w = wantedFiles('Fais a.csv et a.pdf');
+    expect(owedFiles(w, []).length).toBe(2);
+    expect(
+      owedFiles(w, [
+        { name: 'sandbox_run', output: '{"status":"failed","output":"a.pdf"}' },
+        { name: 'sandbox_file', output: '{"file":"a.csv"}' },
+      ])
+    ).toEqual([{ name: 'a.pdf', ext: 'pdf' }]);
+  });
+  it('a wrong formula is given back with how to write it', async () => {
+    await expect(makeFile('v.xlsx', 'Mois;Ventes\nJanvier;1\nTotal;=SUM(Janvier:Mars)')).rejects.toThrow(/B3 .*=SUM\(B2:B5\)/);
+    await expect(makeFile('v.xlsx', 'Mois;Ventes\nJanvier;1\nTotal;=B1+B2')).rejects.toThrow(/#VALUE!/);
   });
 });

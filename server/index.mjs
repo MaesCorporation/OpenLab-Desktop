@@ -37,6 +37,7 @@ import { boxInputs } from './sandbox/inputs.mjs';
 import { KeptFiles } from './storage/kept.mjs';
 import { MadeFiles } from './storage/made.mjs';
 import { makeFile } from './files/write.mjs';
+import { wantedFiles } from './files/wanted.mjs';
 import { BrowserLogins } from './browser/logins.mjs';
 import { engineName } from './connectors/websearch.mjs';
 import { SEARCH_TOOL } from './ai/toolguard.mjs';
@@ -1673,6 +1674,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               abortSignal: controller.signal,
               maxSearches: agent?.max_searches,
               unavailable,
+              wanted: wantedFiles(userMsg.content, attachedNames([...conv.messages, userMsg])),
             });
 
             // Cut by the output limit: say so instead of saving a silent (or empty) answer.

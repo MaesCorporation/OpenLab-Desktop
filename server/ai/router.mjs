@@ -6,6 +6,7 @@
 //   { role: 'assistant', content, tool_calls: [{ id, function: { name, arguments: string } }], gemini_parts? }
 //   { role: 'tool', tool_call_id, name, content: string }
 // Each provider adapter converts to and from its own wire format.
+import { askAgain, owedFiles } from '../files/wanted.mjs';
 import { applyReasoning, fitLevel } from './reasoning.mjs';
 import { money } from './money.mjs';
 import { askedEachTime, classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, wrapToolOutput } from '../security/policy.mjs';
@@ -391,6 +392,8 @@ export class AIRouter {
     maxSearches = undefined,
     /** Tools that exist but cannot be used now, with the reason: said to a model that calls one anyway. */
     unavailable = [],
+    /** Files the user asked for (files/wanted.mjs): asked again once when the model ends without them. */
+    wanted = [],
   }) {
     const startMs = Date.now();
     const mode = ['Auto', 'Demander', 'Plan'].includes(executionMode) ? executionMode : 'Auto';
@@ -475,6 +478,7 @@ export class AIRouter {
 
     let rounds = resume?.rounds || 0;
     let suspended = null;
+    let reminded = false;
     // Browsing takes one turn per action: once the browser is used, its own cap of actions sets the end.
     const browsing = Number((this.db.getSetting('browser', {}) || {}).maxActions) || 30;
     const maxRounds = () => (executed.some((t) => t.name.startsWith('browser_')) ? Math.max(MAX_ROUNDS, browsing + 2) : MAX_ROUNDS);
@@ -521,6 +525,18 @@ export class AIRouter {
           finalText += result.text;
           truncated = Boolean(result.truncated);
 
+          if (!conclude && !result.toolCalls?.length && !reminded && !toolsDisabled && !truncated && tools.some((t) => t.name === 'sandbox_file')) {
+            const owed = owedFiles(wanted, executed);
+            if (owed.length) {
+              reminded = true;
+              working.push({ role: 'assistant', content: result.text || '…' }, { role: 'user', content: askAgain(owed) });
+              if (finalText.trim()) {
+                finalText += '\n\n';
+                wrappedEvent({ type: 'delta', content: '\n\n' });
+              }
+              continue;
+            }
+          }
           if (conclude || !result.toolCalls?.length) break;
           if (maxCostUsd > 0 && (computeCost(usage, price, { isLocal }).costUsd || 0) + toolUsd >= maxCostUsd)
             throw Object.assign(new Error(tr('Plafond de coût de cette exécution atteint.', 'Cost limit of this run reached.')), { status: 402, code: 'budget' });

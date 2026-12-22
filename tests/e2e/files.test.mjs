@@ -91,9 +91,11 @@ describe.skipIf(!binary)('files joined to an answer', () => {
     await app.key('ArrowRight', 0, 'ArrowRight');
     await until(() => app.ev("document.querySelector('[data-testid=preview-pdf]')?.dataset.pages === '1'"), 'PDF page', 20_000);
     const ink = await app.ev(
-      "(() => { const c = document.querySelector('[data-testid=preview-pdf] canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 0 && d[i] < 100) n++; return n; })()"
+      "(() => { const i = document.querySelector('[data-testid=preview-pdf] img'); const c = Object.assign(document.createElement('canvas'), { width: i.naturalWidth, height: i.naturalHeight }); c.getContext('2d').drawImage(i, 0, 0); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0, white = 0; for (let k = 0; k < d.length; k += 4) { if (d[k + 3] > 200 && d[k] < 100) n++; if (d[k + 3] > 200 && d[k] > 240) white++; } return { n, white: white / (d.length / 4) }; })()"
     );
-    expect(ink).toBeGreaterThan(1500);
+    // Dark words on a white page, whatever the theme.
+    expect(ink.n).toBeGreaterThan(1500);
+    expect(ink.white).toBeGreaterThan(0.8);
     await app.shot('fichier-pdf');
     await close();
   }, 60_000);
