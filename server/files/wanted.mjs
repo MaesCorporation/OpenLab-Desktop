@@ -42,19 +42,27 @@ export function wantedFiles(asked, known = []) {
   return [...named, ...said].slice(0, 10);
 }
 
-/** Those no tool made. */
-export function owedFiles(wanted, executed) {
-  const out = executed
+/** What each tool that can make files said of them. */
+const toldBy = (executed) =>
+  executed
     .filter((t) => !t.isError && /^(sandbox_|skill_exec_|mcp__|connector_fs_write)/.test(t.name))
     .map((t) => {
       try {
         const r = JSON.parse(t.output);
-        return [r.file, ...(r.files || []).map((f) => f.name), t.args?.path].filter(Boolean).join('\n');
+        return { names: [r.file, ...(r.files || []).map((f) => f.name)].filter((n) => typeof n === 'string'), words: `${t.args?.path || ''}` };
       } catch {
-        return `${t.output}`;
+        return { names: [], words: `${t.output}` };
       }
     });
-  const made = out.join('\n').toLowerCase();
+/** The names of the files made so far. */
+export const filesMade = (executed) => [...new Set(toldBy(executed).flatMap((t) => t.names))];
+
+/** Those no tool made. */
+export function owedFiles(wanted, executed) {
+  const made = toldBy(executed)
+    .flatMap((t) => [...t.names, t.words])
+    .join('\n')
+    .toLowerCase();
   return wanted.filter((f) => !made.includes(`.${f.ext}`));
 }
 
@@ -66,6 +74,18 @@ export const nowThere = (names, from) =>
     `[OpenLab] ${names.join(', ')} : créé${names.length > 1 ? 's' : ''} par OpenLab${from ? `, à partir de ${from}` : ''}. N’écris plus de programme pour cela. Termine ta réponse en une ou deux phrases, en nommant les fichiers.`,
     `[OpenLab] ${names.join(', ')}: made by OpenLab${from ? `, from ${from}` : ''}. Write no more program for that. End your answer in one or two sentences, naming the files.`
   );
+/** A program given to the user to run, in place of the files: not an answer, once the files are there. */
+export const programForUser = (asked, text) => /```(?:python|py|js|javascript|bash|sh|shell|powershell)\b/i.test(text) && !/\b(?:scripts?|programmes?|programs?|code)\b/i.test(asked);
+export const unreadable = () =>
+  tr(
+    '[OpenLab] Ta dernière réponse n’a pas pu être lue. Recommence : écris ta réponse à l’utilisateur, ou appelle un seul outil.',
+    '[OpenLab] Your last answer could not be read. Start again: write your answer to the user, or call one tool only.'
+  );
+/** The model said nothing at the end, but its files are there. */
+export const filesReady = (names, unfinished) =>
+  unfinished
+    ? tr(`Le modèle n’a pas pu finir sa réponse. Voici ce qui a été créé : ${names.join(', ')}.`, `The model could not finish its answer. Here is what was made: ${names.join(', ')}.`)
+    : tr(`Voici vos fichiers : ${names.join(', ')}.`, `Here are your files: ${names.join(', ')}.`);
 /** Said to the user, when the answer does not name them. */
 export const madeHere = (names, from) =>
   tr(

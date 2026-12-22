@@ -706,6 +706,10 @@ export function App() {
             patch((s) => ({ text: s.text + ev.content }));
             said += ev.content;
             if (isViewing(live)) voiceDelta(said);
+          } else if (ev.type === 'rewind') {
+            // A first try that OpenLab had done again: the answer goes on from what is kept.
+            patch(() => ({ text: ev.text }));
+            said = ev.text;
           } else if (ev.type === 'thinking') {
             // Reasoning models (Qwen, DeepSeek…) think before answering: show it live,
             // otherwise the answer looks stuck. Only the last 20 000 characters are kept.

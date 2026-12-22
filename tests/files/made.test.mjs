@@ -129,6 +129,27 @@ describe.skipIf(!box)('drafts', () => {
     await talk(never.api, never, 'Bonjour').catch(() => {});
     expect(asked).toBe(3);
   }, 60_000);
+  it('a program to run oneself is not the answer once the files are there; it stays with the thinking', async () => {
+    const steps = [
+      'Voici un script à lancer :\n```python\nprint(1)\n```',
+      toolCall('sandbox_file', { name: 'ventes.csv', content: 'Mois;Ventes\nJanvier;12' }),
+      'Voici ventes.csv.',
+    ];
+    const srv = await start((_b, n) => steps[Math.min(n - 1, 2)]);
+    const m = (await talk(srv.api, srv, 'Crée ventes.csv')).messages.at(-1);
+    expect(m.content).toBe('Voici ventes.csv.');
+    expect(m.meta.trace.thinking.text).toContain('print(1)');
+    // Asked for, the program is the answer.
+    const both = await start((_b, n) => steps[Math.min(n - 1, 2)]);
+    expect((await talk(both.api, both, 'Crée ventes.csv et montre le script')).messages.at(-1).content).toContain('print(1)');
+  }, 60_000);
+  it('a model that breaks down after its files does not take them away', async () => {
+    const unread = { status: 500, body: '{"error":"The model produced output that does not match the expected peg-native format"}' };
+    const srv = await start((_b, n) => (n === 1 ? toolCall('sandbox_file', { name: 'ventes.csv', content: 'Mois;Ventes\nJanvier;12' }) : unread));
+    const m = (await talk(srv.api, srv, 'Crée ventes.csv')).messages.at(-1);
+    expect(m.content).toBe('Le modèle n’a pas pu finir sa réponse. Voici ce qui a été créé : ventes.csv.');
+    expect(m.meta.files.map((f) => f.name)).toEqual(['ventes.csv']);
+  }, 60_000);
   it('a total asked for and not in the table is seen, asked for once, then said', async () => {
     const months = Array.from({ length: 12 }, (_, i) => [i + 1, (300 * 1.05 ** i).toFixed(2)]);
     const csv = (more = '') => Buffer.from(`Mois,Montant\n${months.map((r) => r.join(',')).join('\n')}\n${more}`);

@@ -6,7 +6,7 @@
 //   { role: 'assistant', content, tool_calls: [{ id, function: { name, arguments: string } }], gemini_parts? }
 //   { role: 'tool', tool_call_id, name, content: string }
 // Each provider adapter converts to and from its own wire format.
-import { askAgain, failedProgram, madeHere, nowThere, owedFiles } from '../files/wanted.mjs';
+import { askAgain, failedProgram, filesMade, filesReady, madeHere, nowThere, owedFiles, programForUser, unreadable } from '../files/wanted.mjs';
 import { askTotal, noTotal } from '../files/total.mjs';
 import { applyReasoning, fitLevel } from './reasoning.mjs';
 import { money } from './money.mjs';
@@ -481,6 +481,7 @@ export class AIRouter {
     let suspended = null;
     let reminded = false;
     let garbled = 0; // answers that the server of the model could not read
+    let unfinished = false;
     let redirected = false;
     // Files OpenLab made itself, in place of a model that could not.
     const given = { names: [], exts: [], from: '' };
@@ -493,7 +494,8 @@ export class AIRouter {
       given.from ||= made[0]?.from || '';
       return made.map((f) => f.name);
     };
-    const totalMissing = async () => (wanted.length && (await this.withoutTotal?.({ text: finalText, since: startedAt, conversationId, run, messages }))) || [];
+    const asked = String(messages.findLast((m) => m.role === 'user')?.content || '');
+    const totalMissing = async () => (wanted.length && (await this.withoutTotal?.({ asked, text: finalText, since: startedAt, conversationId, run }))) || [];
     // Browsing takes one turn per action: once the browser is used, its own cap of actions sets the end.
     const browsing = Number((this.db.getSetting('browser', {}) || {}).maxActions) || 30;
     const maxRounds = () => (executed.some((t) => t.name.startsWith('browser_')) ? Math.max(MAX_ROUNDS, browsing + 2) : MAX_ROUNDS);
@@ -522,10 +524,17 @@ export class AIRouter {
             });
           } catch (err) {
             // The model wrote a call that its own server could not read (Ollama answers 500 before a word is shown): asked again.
-            if (err.providerStatus === 500 && /does not match the expected|failed to parse|error parsing tool call|invalid character/i.test(err.providerBody || '') && garbled < 2) {
-              garbled++;
-              rounds--;
-              continue;
+            // The same words would give the same answer: it is told so. What it already made is never lost.
+            if (err.providerStatus === 500 && /does not match the expected|failed to parse|error parsing tool call|invalid character/i.test(err.providerBody || '')) {
+              if (garbled++ < 2) {
+                if (garbled === 1) working.push({ role: 'user', content: unreadable() });
+                rounds--;
+                continue;
+              }
+              if (filesMade(executed).length) {
+                unfinished = true;
+                break;
+              }
             }
             // Model without tool support: retry once without tools instead of failing.
             if (!toolsDisabled && tools.length && err.providerStatus === 400 && /tool|function/i.test(err.providerBody || '')) {
@@ -552,7 +561,12 @@ export class AIRouter {
             if (owed.length || bare.length) {
               reminded = true;
               working.push({ role: 'assistant', content: result.text || '…' }, { role: 'user', content: owed.length ? askAgain(owed) : askTotal(bare) });
-              if (finalText.trim()) {
+              // A program to run oneself, or a total said to be there: this first try is replaced, and kept with the thinking.
+              if (bare.length ? result.text.length < 600 : programForUser(asked, result.text)) {
+                finalText = finalText.slice(0, finalText.length - result.text.length);
+                onEvent({ type: 'rewind', text: finalText });
+                wrappedEvent({ type: 'thinking', content: `${tr('Premier essai de réponse, remplacé :', 'First try of an answer, replaced:')}\n${result.text}\n` });
+              } else if (finalText.trim()) {
                 finalText += '\n\n';
                 wrappedEvent({ type: 'delta', content: '\n\n' });
               }
@@ -673,7 +687,8 @@ export class AIRouter {
       if (!suspended && !abortSignal?.aborted && owes().length && tools.some((t) => t.name === 'sandbox_file')) await complete(owes());
       // Tools were used, and the model ends without a word: the user still gets an honest answer.
       if (!suspended && !abortSignal?.aborted && !finalText.trim() && executed.length && !truncated) {
-        finalText = given.names.length ? madeHere(given.names, given.from) : nothingSaid(executed);
+        const there = filesMade(executed);
+        finalText = given.names.length ? madeHere(given.names, given.from) : there.length ? filesReady(there, unfinished) : nothingSaid(executed);
         wrappedEvent({ type: 'delta', content: finalText });
       }
       const unsaid = given.names.filter((n) => !finalText.includes(n));

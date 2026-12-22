@@ -56,12 +56,12 @@ const CodeBlock: React.FC<{ lang: string; code: string }> = ({ lang, code }) => 
   return (
     <div className="my-3 rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] overflow-hidden not-prose">
       <div className="flex items-center justify-between px-3 py-1 border-b border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
-        <span className="font-mono-code">{lang || 'texte'}</span>
+        <span className="font-mono-code">{lang || tx('texte', 'text')}</span>
         <div className="flex items-center gap-1">
           {long && (
             <button className={btn} onClick={() => setOpen(!open)} aria-expanded={open}>
               {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-              {open ? 'Replier' : `Afficher ${lines} lignes`}
+              {open ? tx('Replier', 'Fold') : tx(`Afficher ${lines} lignes`, `Show ${lines} lines`)}
             </button>
           )}
           <CopyButton text={code} />
