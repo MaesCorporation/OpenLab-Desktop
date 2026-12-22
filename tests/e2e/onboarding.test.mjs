@@ -93,7 +93,7 @@ describe('first start, on a computer in French', () => {
     await app.ready();
     expect(await lang()).toBe('fr');
     await app.api('/api/settings/appearance', { value: { ...settings.appearance, language: 'en' } });
-    await app.ev('location.reload(); true').catch(() => {});
+    await app.send('Page.reload');
     await app.ready();
     await until(async () => (await lang()) === 'en', 'English');
     const nav = await app.ev("document.querySelector('nav').innerText");

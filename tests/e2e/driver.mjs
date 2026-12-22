@@ -73,11 +73,13 @@ export class Driver {
     await this.ev("document.querySelector('[data-testid=onboarding-skip]').click()");
     await this.ready();
   }
+  /** After a reload, the page that is going away is not the one waited for: what is typed in it would be lost. */
   ready() {
-    return until(() => this.ev("document.readyState === 'complete' && !!document.querySelector('textarea')"), 'chat');
+    return until(() => this.ev("!window.leaving && document.readyState === 'complete' && !!document.querySelector('textarea')"), 'chat');
   }
 
-  send(method, params = {}) {
+  async send(method, params = {}) {
+    if (method === 'Page.reload') await this.ev('window.leaving = true');
     return new Promise((resolve, reject) => {
       const id = ++this.seq;
       const t = setTimeout(() => reject(new Error(`cdp ${method}`)), 30_000);

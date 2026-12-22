@@ -86,7 +86,7 @@ describe('studies', () => {
     await app.api('/api/settings/appearance', { value: { ...settings.appearance, accentColor: 'violet', theme: 'light' } });
     await app.api('/api/projects', { name: 'Commerce local' });
     await app.api('/api/proactive/agents', { name: 'Jardinier', mission: 'Connaître mon jardin.' });
-    await app.ev('location.reload(); true').catch(() => {});
+    await app.send('Page.reload');
     await app.ready();
     await app.size(1920, 1200);
   }, 120_000);
@@ -153,7 +153,11 @@ describe('studies', () => {
     await app.fill('#spec-wish', 'Quelqu’un qui connaît les aides aux entreprises');
     await press('[data-testid=spec-create]');
     await until(async () => (await text('[data-testid=spec-card]')).includes('Cherche les aides publiques'), 'card');
-    expect(await text('[data-testid=spec-card]')).toContain('Il ne peut rien envoyer, modifier ni supprimer.');
+    // Its freedom is the one of the study, unless another is chosen; what it means is written under it.
+    expect(await app.ev("document.querySelector('[data-testid=spec-level]').selectedOptions[0].text")).toMatch(/^Celle de l’étude : /);
+    expect(await text('[data-testid=spec-card]')).toContain('vous demande avant chaque action au-dehors');
+    await app.ev("(() => { const s = document.querySelector('[data-testid=spec-level]'); s.value = 'read'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await until(async () => (await text('[data-testid=spec-card]')).includes('Il ne change, n’envoie et ne lance rien.'), 'reading only', 5000);
     await app.shot('b4-specialiste-phrase');
     await press('[data-way=agents]');
     expect(await text('[data-testid=add-specialist]')).toContain('Jardinier');

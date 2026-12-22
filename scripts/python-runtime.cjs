@@ -29,7 +29,11 @@ const SYSTEMS = {
 /** Never used by a program in a box: its own tests, its windows, its headers. */
 const LEFT_OUT = /^(tests?|idlelib|tkinter|turtledemo|include|libs|tcl|tcl\d.*|tk\d.*|itcl.*|thread\d.*|man|pkgconfig)$/;
 
+/** Python itself, and its libraries: nothing is taken from anywhere else. */
+const OFFICIAL = /^https:\/\/(github\.com\/astral-sh\/python-build-standalone|files\.pythonhosted\.org)\//;
+
 async function download(url, sha256) {
+  if (!OFFICIAL.test(url)) throw new Error(`[python-runtime] ${url}: not an official address, refused`);
   for (let turn = 1; ; turn++) {
     try {
       const res = await fetch(url);

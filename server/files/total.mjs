@@ -53,4 +53,7 @@ export const askTotal = (names) =>
     `[Check by OpenLab] The total asked for is not in ${names.join(', ')}. Make these files again under the same name with a last line “Total”, and put it in the other files asked for too. Then answer in one or two sentences.`
   );
 export const noTotal = (names) =>
-  tr(`**Vérifié par OpenLab :** le total demandé n’est pas dans ${names.join(', ')}.`, `**Checked by OpenLab:** the total asked for is not in ${names.join(', ')}.`);
+  tr(
+    `**Vérifié par OpenLab :** le total demandé n’est pas dans ${names.join(', ')}.`,
+    `**Checked by OpenLab:** the total asked for is not in ${names.join(', ')}.`
+  );

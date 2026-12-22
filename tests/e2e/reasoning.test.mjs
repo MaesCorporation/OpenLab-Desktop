@@ -48,7 +48,7 @@ describe('thinking level', () => {
     const { settings } = await app.api('/api/bootstrap');
     await app.api('/api/settings/assistant', { value: { ...settings.assistant, defaultModel: 'ollama:interrupteur:4b' } });
     await app.api('/api/settings/appearance', { value: { ...settings.appearance, accentColor: 'violet' } });
-    await app.ev('location.reload(); true').catch(() => {});
+    await app.send('Page.reload');
     await app.ready();
     await app.size(1280, 900);
   }, 120_000);

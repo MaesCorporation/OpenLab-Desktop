@@ -488,6 +488,8 @@ const HelpersCard: React.FC<TabProps & { agents: Agent[]; models: AIModel[] }> =
           models={models}
           model={spec.model || defaults[spec.locality]}
           level="balanced"
+          freedom={spec.freedom.level}
+          ofAgent
           taken={spec.helpers.map((h) => h.name)}
           onClose={() => setAdding(false)}
           onAdd={(m) => {

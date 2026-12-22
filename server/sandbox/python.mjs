@@ -37,6 +37,13 @@ export function importsOf(code) {
   return [...out];
 }
 
+/** Everything it imports is shipped, and it installs nothing: it has no need of the site of the libraries. */
+export function selfSufficient(code) {
+  const ours = look();
+  const names = importsOf(code);
+  return Boolean(ours && names.length) && names.every((n) => ours.modules.has(n)) && !/\bpip\b|\bensurepip\b/.test(String(code));
+}
+
 const has = new Map(); // program and names -> yes or no
 const holds = (program, names) => {
   const key = `${program}\0${names.join()}`;

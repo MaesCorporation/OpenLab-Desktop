@@ -12,10 +12,19 @@ The database is updated at the first start, after a copy (`pre-v32`). An older O
   made them: name, kind, size, preview inside OpenLab (Excel, CSV, Word, PDF, slides, pictures, sound, text, archives,
   nothing in them ever run), download, keep in the Library or in a project. A file made again is a new version joined to
   the new message; the old one stays with the old message.
+  - Each family of files has its own logo and colour, with its ending written on it. A picture is seen in the message.
+  - Slides are drawn as slides, with their texts, tables and pictures; programs are coloured; `.zip`, `.tar` and `.gz`
+    archives show their list. The card of the closed box only names the files: they are with the answer.
+  - A total you asked for that is not in the table is asked for once more; when it still is not there, OpenLab says so.
 - OpenLab makes the Excel, Word, PDF, CSV and text files itself from what the model writes. It needs no Python and no
   library, so a small model can do it. Totals are worked out by the code; a wrong formula is given back to the model. A
-  file you asked for and that was forgotten is asked for once more.
-- A study delivers the files its question asks for, and its report in Word and PDF.
+  file you asked for and that was forgotten is asked for once more, then made from the table already worked out.
+- Python comes with OpenLab, with 46 libraries for programs written by models: Word, Excel, PowerPoint, PDF, tables,
+  charts, statistics, pictures. Nothing to install, no network needed. Your own Python is still used for a library that
+  only you have.
+- A study delivers the files its question asks for, and its report in Word and PDF. Its figures are worked out by
+  programs, twice, in one table: the report, the CSV, the Excel, the Word and the PDF show the same ones.
+  Its last message is its short answer, with its files under it.
 - Under an answer, what has no proof is said: a file that does not exist, a link that was in nothing read, a figure that
   was neither read nor worked out.
 - How far an agent, a specialist or a study goes alone, chosen by you and changed at any time: read only; read freely and
@@ -24,6 +33,9 @@ The database is updated at the first start, after a copy (`pre-v32`). An older O
   - A payment alone is possible only under a cap you set and to the payees you named. Otherwise you are asked, with the
     exact amount and payee. There is no lasting consent for money without a cap.
   - Everything done alone is written in a journal you can read again, without any key.
+  - Under an answer, OpenLab says itself which payment or message did not happen, and whether an act was done with your
+    consent, alone as you allowed, or refused by your settings.
+  - An agent can write to a channel as soon as you link it, without waiting for a first message from you.
 - Two questions at most when an agent is made from a sentence, and OpenLab chooses its tools by rules, whatever the
   model. The model that makes it is shown and can be changed.
 - Programs run in a closed box, in chats, studies, agents and skills (Settings › Sandbox).
@@ -32,7 +44,8 @@ The database is updated at the first start, after a copy (`pre-v32`). An older O
   - OpenLab tries the box for real on your computer and says when it does not hold. Leaving the box is asked every time.
   - The script of a skill is tried in the box with the agent, before it is activated: without a key, without a site.
   - The files it makes can be kept in a project or in the Library, and a run can be started again.
-  - Windows, Linux (needs `bubblewrap`) and macOS. A Node.js program is shipped for it: the installer grows by about 35 MB.
+  - Windows, Linux (needs `bubblewrap`) and macOS. Node.js and Python are shipped for it: the installer grows by about
+    140 MB, and the installed application by about 430 MB.
 - What the model thought and did is gathered above its answer, folded, with the time it took. A setting shows more or less.
 - The lock screen is easier to live with: see the password, stay signed in for a time you choose, and unlock with the
   computer where the system allows it.

@@ -8,7 +8,7 @@ import { which } from '../skills/packages.mjs';
 import { tr } from '../i18n.mjs';
 import { folderSize, forgetContainer, LIMITS, nodePath, runBoxed, tryBox } from './platform.mjs';
 import { cleanHost, looksPrivate } from './proxy.mjs';
-import { LIBRARIES, ownPython, pythonFor } from './python.mjs';
+import { LIBRARIES, ownPython, pythonFor, selfSufficient } from './python.mjs';
 
 export const SANDBOX_TOOL = 'sandbox_run';
 /** Makes a file from a text, without running anything (server/files/write.mjs). */
@@ -160,8 +160,8 @@ export class Sandbox {
               type: 'array',
               items: { type: 'string' },
               description: tr(
-                'Hôtes à joindre, seulement s’il en faut (pour pip : pypi.org et files.pythonhosted.org)',
-                'Hosts to reach, only when needed (for pip: pypi.org and files.pythonhosted.org)'
+                'Hôtes à joindre, seulement s’il en faut. Aucun pour une bibliothèque déjà là (pour pip : pypi.org et files.pythonhosted.org)',
+                'Hosts to reach, only when needed. None for a library that is already there (for pip: pypi.org and files.pythonhosted.org)'
               ),
             },
           },
@@ -281,7 +281,9 @@ export class Sandbox {
           ? 'shell'
           : 'python';
     const asked = (Array.isArray(args?.hosts) ? args.hosts : typeof args?.hosts === 'string' ? args.hosts.split(/[\s,]+/) : []).slice(0, 20);
-    const hosts = [...new Set(asked.map(cleanHost).filter(Boolean))];
+    // Models often ask for the site of the libraries out of habit: nobody is asked for nothing.
+    const needless = lang === 'python' && selfSufficient(args?.code) ? REGISTRIES : [];
+    const hosts = [...new Set(asked.map(cleanHost).filter((h) => h && !needless.includes(h)))];
     const state = await this.check();
     const id = crypto.createHash('sha256').update(Sandbox.owner(where)).digest('hex').slice(0, 20);
     const known = new Set([...s.hosts, ...(s.registries ? REGISTRIES : []), ...(this.agreed.get(id) || [])]);

@@ -32,6 +32,7 @@ describe('the Python of the boxes', () => {
   it('a file with another hash is refused; a file that wants out of its folder too', async () => {
     vi.stubGlobal('fetch', async () => new Response('something else'));
     await expect(download('https://files.pythonhosted.org/x.whl', 'a'.repeat(64))).rejects.toThrow(/unexpected hash/);
+    await expect(download('https://files.pythonhosted.org.example.com/x.whl', 'a'.repeat(64))).rejects.toThrow(/not an official address, refused/);
     vi.unstubAllGlobals();
     const JSZip = require('jszip');
     const site = path.join(tempDir(), 'site-packages');
@@ -81,6 +82,15 @@ describe('its libraries, in a closed box and without any network', () => {
     db.db.close();
   }, 60_000);
   const real = (name, fn) => it(name, async (ctx) => (own && ready.ok ? fn() : ctx.skip()), 180_000);
+
+  real('nobody is asked to reach the site of the libraries for one that is already there', async () => {
+    const asks = async (code, hosts = ['pypi.org', 'files.pythonhosted.org']) => (await box.prepare({ language: 'python', code, hosts }, where))._risk?.what || '';
+    expect(await asks('import docx, pandas as pd')).toBe('');
+    expect(await asks('import a_library_of_nobody')).toContain('pypi.org');
+    expect(await asks("import subprocess, sys\nsubprocess.run([sys.executable, '-m', 'pip', 'install', 'x'])")).toContain('pypi.org');
+    // Any other site is still asked for.
+    expect(await asks('import docx', ['pypi.org', 'api.example.com'])).toMatch(/api\.example\.com/);
+  });
 
   real('every one of them opens', async () => {
     const r = await py(

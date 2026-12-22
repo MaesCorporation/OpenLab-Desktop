@@ -1692,7 +1692,8 @@ export class Research {
     };
     // The table of the report, and no other: the files hold the same figures.
     const figures = s.report.figures;
-    if (figures) for (const ext of /\bcsv\b/i.test(s.question) ? ['xlsx', 'csv'] : ['xlsx']) await give(named(ext, tr('chiffres', 'figures')), csvOf(figures));
+    const tables = /\bcsv\b/i.test(s.question) ? ['xlsx', 'csv'] : ['xlsx'];
+    if (figures) for (const ext of tables) await give(named(ext, tr('chiffres', 'figures')), csvOf(figures));
     // The report is itself the Word and the PDF of the study.
     const covered = new Set(['docx', 'pdf', ...(figures ? ['xlsx', 'csv'] : [])]);
     const owed = asked.filter((f) => !covered.has(f.ext) && !there().some((n) => n.endsWith(`.${f.ext}`)));

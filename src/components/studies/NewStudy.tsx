@@ -530,6 +530,7 @@ export const NewStudy: React.FC<{
           models={models}
           model={main}
           level={level}
+          freedom={freedom.level}
           taken={team.flatMap((m) => [m.role, m.agent_id || '']).filter((k) => k && !['custom', 'agent'].includes(k))}
           onClose={() => setAdding(false)}
           onAdd={(m) => {

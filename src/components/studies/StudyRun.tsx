@@ -936,6 +936,7 @@ export const StudyRun: React.FC<{
           models={models}
           model=""
           level={study.level}
+          freedom={study.freedom.level}
           taken={study.team.flatMap((m) => (BASE.includes(m.role) ? [] : [m.role === 'agent' ? m.agent_id! : m.role])).filter((k) => k !== 'custom')}
           onClose={() => setAdding(false)}
           onAdd={async (m) => {
