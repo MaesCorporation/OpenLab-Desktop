@@ -634,8 +634,8 @@ export async function startServer({
     if (name === FILE_TOOL) {
       const file = insideName(String(args.name || '').split(/[\\/]/).pop().replace(/[:*?"<>|]/g, ' ').trim());
       if (!file) throw new Error(tr('Donne un nom au fichier, avec sa fin : ventes.xlsx.', 'Give the file a name, with its ending: sales.xlsx.'));
-      const { data, about } = await makeFile(file, args.content);
-      made.note(Sandbox.owner({ conversationId: opts.conversationId, run: opts.run }), { name: file, data, author: opts.run?.author || agent?.name || '', model: opts.model || '' });
+      const { data, about, thin } = await makeFile(file, args.content);
+      made.note(Sandbox.owner({ conversationId: opts.conversationId, run: opts.run }), { name: file, data, thin, author: opts.run?.author || agent?.name || '', model: opts.model || '' });
       return { file, size: data.length, ...about, note: tr('Fichier créé et joint à ta réponse. Donne seulement son nom, sans lien.', 'File made and joined to your answer. Only give its name, no link.') };
     }
     if (name === SANDBOX_TOOL)

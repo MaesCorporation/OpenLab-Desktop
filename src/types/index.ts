@@ -1303,7 +1303,7 @@ export interface ResearchCatalog {
 }
 export interface ResearchStep {
   id: string;
-  kind: 'search' | 'work' | 'answer' | 'critique' | 'reply' | 'verify' | 'section';
+  kind: 'search' | 'work' | 'answer' | 'calc' | 'critique' | 'reply' | 'verify' | 'section';
   member: string;
   state: 'waiting' | 'running' | 'done' | 'skipped' | 'failed';
   error?: string;
@@ -1422,6 +1422,8 @@ export interface MadeFile {
   version: number;
   /** Made on the way, and not named in the answer. */
   draft?: boolean;
+  /** Next to nothing in it. */
+  thin?: boolean;
 }
 export type FilePreviewData =
   | { kind: 'table'; sheets: { name: string; rows: (string | number)[][]; cut: boolean; formulas: number }[]; macros: boolean }

@@ -51,6 +51,14 @@ export const MadeFiles: React.FC<{ files?: MadeFile[]; label?: string }> = ({ fi
             <span className="block text-xs text-[var(--text-secondary)]">
               {[typeName(f.name), sizeOf(f.size), f.version > 1 && tx(`version ${f.version}`, `version ${f.version}`)].filter(Boolean).join(' · ')}
             </span>
+            {f.thin && (
+              <span className="block text-xs text-[var(--warning)]" data-testid="made-thin">
+                {tx(
+                  'Presque vide : ce modèle n’y a pas mis de contenu. Essayez un modèle plus fort.',
+                  'Almost empty: this model put no content in it. Try a stronger model.'
+                )}
+              </span>
+            )}
           </span>
         </button>
         <span className="flex flex-wrap items-center">{tools(f)}</span>

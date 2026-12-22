@@ -5,7 +5,9 @@ import { tr } from '../i18n.mjs';
 const word = (list) => `(?<![\\p{L}\\p{N}])(?:${list})(?![\\p{L}\\p{N}])`;
 const MAKE = new RegExp(
   word(
-    'fais(?:-moi)?|fait(?:es)?|cr[ée]e[rsz]?|g[ée]n[èeé]re[rsz]?|produi(?:s|re|sez)|pr[ée]pare[rsz]?|exporte[rsz]?|enregistre[rsz]?|convertis|mets|make|create|generate|produce|prepare|export|save|convert|build|put'
+    'fais(?:-moi)?|fait(?:es)?|cr[ée]e[rsz]?|g[ée]n[èeé]re[rsz]?|produi(?:s|re|sez)|pr[ée]pare[rsz]?|exporte[rsz]?|enregistre[rsz]?|convertis|mets|make|create|generate|produce|prepare|export|save|convert|build|put' +
+      // To give is to make only when a file follows: "give me a summary" asks for none.
+      '|(?:donne[rsz]?|rends?|livre[rsz]?|give|deliver|return)(?:[- ]moi|\\s+me)?\\s+(?:un|une|a|an)\\s+(?:fichier|file|tableur|classeur|spreadsheet|excel|csv|pdf|word)|(?:donne[rsz]?|rends?|livre[rsz]?)[- ](?:l[ea]s?|moi)(?=\\s+(?:en|au format)\\s)'
   ),
   'iu'
 );
@@ -35,7 +37,7 @@ export function wantedFiles(asked, known = []) {
     ([ext, w]) =>
       !named.some((f) => f.ext === ext) &&
       !known.some((n) => n.toLowerCase().endsWith(`.${ext}`)) &&
-      new RegExp(`(?:${word(ARTICLE)}|,)\\s*(?:${w})(?![\\p{L}\\p{N}.])`, 'iu').test(rest.replace(NAME, ' '))
+      new RegExp(`(?:${word(ARTICLE)}|,)\\s*(?:${w})(?![\\p{L}\\p{N}]|\\.\\p{L})`, 'iu').test(rest.replace(NAME, ' '))
   ).map(([ext]) => ({ name: '', ext }));
   return [...named, ...said].slice(0, 10);
 }

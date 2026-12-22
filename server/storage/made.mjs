@@ -3,12 +3,14 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { hollow } from '../files/write.mjs';
 import { tr } from '../i18n.mjs';
 
 const MAX_FILES = 20;
 const MAX_BYTES = 100 * 1024 * 1024;
 const PICTURES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/svg+xml': 'svg' };
-const shown = ({ id, name, size, version }) => ({ id, name, size, version });
+const shown = ({ id, name, size, version, thin }) => ({ id, name, size, version, ...(thin ? { thin } : {}) });
+const WORDS = /\.(txt|md|csv|tsv|json|html?)$/i;
 
 export class MadeFiles {
   /** @param {{db:object, originals:object, sandbox:object}} p */
@@ -93,8 +95,10 @@ export class MadeFiles {
     const out = [];
     for (const [name, f] of [...found].slice(0, MAX_FILES)) {
       try {
+        // Words in place of a content, written by a program: this is not the file that was asked for.
+        if (WORDS.test(name) && hollow((f.data || (await fs.promises.readFile(f.file))).subarray(0, 8000).toString('utf8'))) continue;
         const made = await this._copy(name, f, { owner, messageId, author: f.author || author, model: f.model || model, before: before.get(name) });
-        out.push(made);
+        out.push(f.thin ? { ...made, thin: true } : made);
       } catch (err) {
         console.warn('[Fichiers]', name, err.message);
       }

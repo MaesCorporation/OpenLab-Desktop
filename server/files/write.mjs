@@ -453,6 +453,20 @@ export function writePdf(blocks, title = '') {
   return { data: Buffer.concat(chunks), pages: pages.length };
 }
 
+// --- A file that only pretends ---
+
+const HOLLOW =
+  /\b(?:place ?holders?|lorem ipsum[\w ,.]*|dummy (?:text|content|data)|(?:insert|put|add|your|the) (?:real |actual )?(?:content|text|data)[\w ]* here|(?:content|data) (?:goes|to go) here|contenu (?:factice|fictif|à venir|a venir|ici)|(?:texte|donn[ée]es?) factices?|à remplacer par[^\n]{0,60})/gi;
+/** Words put there in place of the content: "S17 content placeholder" is no file. A long text that speaks of one is. */
+export const hollow = (text) => {
+  const t = String(text).slice(0, 4000);
+  const rest = t.replace(HOLLOW, ' ');
+  return rest !== t && rest.replace(/[^\p{L}\p{N}]+/gu, '').length < 40;
+};
+/** Next to nothing in it: a table with its headings only, a document of a few letters. Said beside the file. */
+const thinTable = (rows) => !rows.slice(1).some((r) => r.slice(1).some((c) => String(c && typeof c === 'object' ? 1 : (c ?? '')).trim()));
+export const thinText = (text) => String(text).replace(/[^\p{L}\p{N}]+/gu, '').length < 30;
+
 // --- One call ------------------------------------------------------------------------------------------------------
 
 /**
@@ -465,6 +479,13 @@ export async function makeFile(name, content) {
   const text = typeof content === 'string' ? content : JSON.stringify(content ?? '', null, 2);
   if (!text.trim())
     throw fail(tr('Ce fichier serait vide : écris son contenu dans « content ».', 'This file would be empty: write what it holds in “content”.'));
+  if (hollow(text))
+    throw fail(
+      tr(
+        'Fichier non créé : ce n’est qu’un texte provisoire. Écris le vrai contenu dans « content », ou ne crée pas ce fichier.',
+        'File not made: this is only a placeholder. Write the real content in “content”, or do not make this file.'
+      )
+    );
   if (text.length > MAX_TEXT) throw fail(tr('Ce texte est trop long pour un seul fichier.', 'This text is too long for one file.'));
   if (ext === 'xlsx' || ext === 'csv' || ext === 'tsv') {
     const sheets = sheetsOf(text).map((s) => ({ name: s.name, rows: s.rows.map((r) => r.map(cellOf)) }));
@@ -499,6 +520,7 @@ export async function makeFile(name, content) {
       );
       return {
         data: await writeXlsx(sheets),
+        thin: sheets.every((s) => thinTable(s.rows)),
         about: { sheets: sheets.map((s) => ({ name: s.name, rows: s.rows.length })), ...(results.length ? { formulas: results.slice(0, 40) } : {}) },
       };
     }
@@ -506,13 +528,17 @@ export async function makeFile(name, content) {
     const quote = (v) => (/["\n\r]/.test(v) || v.includes(sep) ? `"${v.replaceAll('"', '""')}"` : v);
     const rows = sheetsOf(text)[0].rows;
     // A program or Excel opens it with its accents.
-    return { data: Buffer.from(`\ufeff${rows.map((r) => r.map((v) => quote(String(v))).join(sep)).join('\r\n')}\r\n`), about: { rows: rows.length } };
+    return {
+      data: Buffer.from(`\ufeff${rows.map((r) => r.map((v) => quote(String(v))).join(sep)).join('\r\n')}\r\n`),
+      thin: thinTable(rows),
+      about: { rows: rows.length },
+    };
   }
-  if (ext === 'docx') return { data: await writeDocx(blocksOf(text)), about: { blocks: blocksOf(text).length } };
+  if (ext === 'docx') return { data: await writeDocx(blocksOf(text)), thin: thinText(text), about: { blocks: blocksOf(text).length } };
   if (ext === 'pdf') {
     const blocks = blocksOf(text);
     const { data, pages } = writePdf(blocks, blocks.find((b) => b.kind === 'title')?.text || '');
-    return { data, about: { pages } };
+    return { data, thin: thinText(text), about: { pages } };
   }
   if (PLAIN.test(ext)) return { data: Buffer.from(text), about: { characters: text.length } };
   throw fail(

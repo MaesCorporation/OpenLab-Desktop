@@ -6,6 +6,7 @@ import JSZip from 'jszip';
 import { afterEach, describe, expect, it } from 'vitest';
 import { unconfirmed } from '../../server/ai/trace.mjs';
 import { LocalDB } from '../../server/db.mjs';
+import { makeFile } from '../../server/files/write.mjs';
 import { oldWords, Sandbox } from '../../server/sandbox/sandbox.mjs';
 import { preview, readCsv, readXlsx } from '../../server/files/preview.mjs';
 import { appHeaders, rawRequest } from '../security/helpers.mjs';
@@ -72,6 +73,46 @@ describe.skipIf(!box)('joined to the answer', () => {
       read: true,
       file: { name: 'ventes.csv', project_id: project.id },
     });
+  }, 60_000);
+});
+
+describe('what is not the file', () => {
+  it('a placeholder is refused, a text that speaks of one is not', async () => {
+    for (const t of ['S17 content placeholder', 'Lorem ipsum dolor sit amet', 'Contenu à venir', 'Insert your data here'])
+      await expect(makeFile('notes.txt', t), t).rejects.toThrow(/provisoire|placeholder/);
+    expect(
+      (await makeFile('notes.md', '# Formulaires\n\nUn placeholder est le texte gris affiché dans un champ vide avant la saisie.')).data.length
+    ).toBeGreaterThan(40);
+  });
+  it('a file with next to nothing in it says so', async () => {
+    expect((await makeFile('a.csv', 'mois;total')).thin).toBe(true);
+    expect((await makeFile('a.xlsx', 'mois;total\njanvier;40')).thin).toBe(false);
+    expect((await makeFile('a.docx', '# Titre')).thin).toBe(true);
+  });
+});
+
+describe.skipIf(!box)('drafts', () => {
+  it('the files the answer names come first, those made on the way are set apart, and placeholders are left out', async () => {
+    const steps = [
+      program(
+        "const fs = require('fs'); fs.writeFileSync('essai.csv', 'a;b\\n1;2\\n'); fs.writeFileSync('ventes.csv', 'mois;total\\njanvier;40\\n'); fs.writeFileSync('S17.txt', 'S17 content placeholder')"
+      ),
+      'Voici ventes.csv.',
+    ];
+    const srv = await start((_b, n) => steps[Math.min(n - 1, 1)]);
+    const files = (await talk(srv.api, srv, 'Fais un CSV')).messages.at(-1).meta.files;
+    expect(files.map((f) => [f.name, Boolean(f.draft)])).toEqual([
+      ['ventes.csv', false],
+      ['essai.csv', true],
+    ]);
+    // Set apart, never lost: it opens like the others.
+    expect((await srv.api('GET', `/api/files/${files[1].id}/preview`)).preview.kind).toBe('table');
+  }, 60_000);
+  it('an answer that names none keeps them all in sight', async () => {
+    const steps = [program("const fs = require('fs'); fs.writeFileSync('a.csv', 'a;b\\n1;2\\n'); fs.writeFileSync('b.csv', 'a;b\\n3;4\\n')"), 'C’est fait.'];
+    const srv = await start((_b, n) => steps[Math.min(n - 1, 1)]);
+    const files = (await talk(srv.api, srv, 'Fais deux CSV')).messages.at(-1).meta.files;
+    expect(files.map((f) => Boolean(f.draft))).toEqual([false, false]);
   }, 60_000);
 });
 
