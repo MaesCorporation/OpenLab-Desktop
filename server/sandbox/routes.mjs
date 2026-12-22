@@ -9,16 +9,17 @@ const fail = (message, status) => Object.assign(new Error(message), { status });
 
 /** Never shown as a page by the browser: the window reads the bytes, or saves them. */
 export function sendFile(res, file, name) {
+  const fd = fs.openSync(file, 'r');
   res.writeHead(200, {
     'Content-Type': 'application/octet-stream',
     'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(name))}`,
-    'Content-Length': fs.statSync(file).size,
+    'Content-Length': fs.fstatSync(fd).size,
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
   });
   return new Promise((done) =>
     fs
-      .createReadStream(file)
+      .createReadStream('', { fd })
       .on('error', () => res.destroy())
       .pipe(res)
       .on('close', done)

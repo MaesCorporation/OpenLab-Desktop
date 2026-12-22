@@ -116,6 +116,7 @@ describe('e-mail', () => {
     const read = new Set();
     const sent = [];
     const imap = net.createServer((s) => {
+      s.on('error', () => {}); // the client may hang up at once
       let buf = '';
       s.write('* OK fake IMAP\r\n');
       s.on('data', (d) => {
@@ -146,6 +147,7 @@ describe('e-mail', () => {
       });
     });
     const smtp = net.createServer((s) => {
+      s.on('error', () => {});
       let buf = '';
       let data = null;
       s.write('220 fake SMTP\r\n');

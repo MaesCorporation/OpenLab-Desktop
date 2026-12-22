@@ -18,6 +18,10 @@ let site;
 let lan;
 let ready;
 const seen = [];
+// Asks the proxy by hand: what Node does by itself with a proxy changes from one version to the next.
+const ASK = `const { connect } = await import('node:net'); const u = new URL(process.env.HTTP_PROXY);
+  const ask = (url) => new Promise((ok) => { let b = ''; const s = connect(u.port, u.hostname, () => s.write('GET ' + url + ' HTTP/1.1\\r\\nHost: ' + new URL(url).host + '\\r\\nConnection: close\\r\\nProxy-Authorization: Basic ' + Buffer.from(u.username + ':' + u.password).toString('base64') + '\\r\\n\\r\\n'));
+    s.on('data', (d) => (b += d)).on('close', () => ok(b.split(' ')[1] + ' ' + b.split('\\r\\n\\r\\n')[1])).on('error', () => ok('error')); });`;
 const js = (code, more = {}, where = { conversationId: 'c1' }) => box.prepare({ language: 'javascript', code, ...more }, where).then((a) => box.run(a, where));
 
 beforeAll(async () => {
@@ -70,7 +74,7 @@ describe('what a host is', () => {
 
 // The CI makes the boxes possible on its three systems: there, no isolation is a failure, not a reason to skip.
 it('this system closes its boxes', () => {
-  if (process.env.CI) expect(ready).toMatchObject({ ok: true });
+  if (process.env.CI) expect(ready.ok, ready.why).toBe(true);
   else console.log('sandbox:', JSON.stringify(ready));
 });
 
@@ -107,8 +111,8 @@ describe('a box', () => {
     const r = await js(`import fs from 'node:fs'; const t=(n,f)=>{try{console.log(n,'OUT',String(f()).slice(0,60))}catch(e){console.log(n,'refused',e.code)}};
       t('write',()=>fs.writeFileSync(${JSON.stringify(out)},'x')); t('key',()=>fs.readFileSync(${JSON.stringify(secret)},'utf8')); t('home',()=>fs.readdirSync(${JSON.stringify(home)}).join());
       t('ssh',()=>fs.readdirSync(${JSON.stringify(path.join(home, '.ssh'))}).join()); t('db',()=>fs.readFileSync(${JSON.stringify(path.join(dir, 'openlab.db'))}).length); console.log('env', JSON.stringify(process.env))`);
-    expect(r.output).not.toMatch(/ OUT /);
-    expect(r.output).toMatch(/write refused/);
+    // Whether it wrote is seen from here: on Linux, a box has a /tmp of its own.
+    expect(r.output.replace(/^write .*$/m, '')).not.toMatch(/ OUT /);
     expect(r.output).toMatch(/key refused/);
     expect(r.output).not.toMatch(/CANARY-KEY|ENV-LEAK/);
     expect(fs.existsSync(out)).toBe(false);
@@ -118,8 +122,7 @@ describe('a box', () => {
     const r =
       await js(`import net from 'node:net'; const c=(p,h)=>new Promise((r)=>{const s=net.connect(p,h);s.on('connect',()=>r('OPEN'));s.on('error',(e)=>r('refused'));setTimeout(()=>r('refused'),1500)});
       console.log('lan', await c(${lan.address().port},'127.0.0.1'), await c(80,'192.168.1.1'), await c(443,'1.1.1.1'));
-      const http = await import('node:http'); const u = new URL(process.env.HTTP_PROXY);
-      const ask = (url) => new Promise((ok) => http.get({ host: u.hostname, port: u.port, path: url, headers: { 'Proxy-Authorization': 'Basic ' + Buffer.from(u.username + ':' + u.password).toString('base64') } }, (res) => { let b=''; res.on('data',(d)=>b+=d).on('end',()=>ok(res.statusCode + ' ' + b)) }).on('error',(e)=>ok(e.message)));
+      ${ASK}
       console.log('ask', await ask('http://exemple-interdit.fr/')); console.log('near', await ask('http://127.0.0.1:${lan.address().port}/'));`);
     expect(r.output).toContain('lan refused refused refused');
     expect(r.output).toMatch(/ask 403/);
@@ -180,7 +183,7 @@ describe('a box', () => {
     const port = site.address().port;
     const inner = new Sandbox({ db, lookup: async () => ['127.0.0.1'] });
     inner.checked = Promise.resolve(ready);
-    const get = `const http = await import('node:http'); const u = new URL(process.env.HTTP_PROXY); const r = await new Promise((ok) => http.get({ host: u.hostname, port: u.port, path: 'http://localhost:${port}/', headers: { 'Proxy-Authorization': 'Basic ' + Buffer.from(u.username + ':' + u.password).toString('base64') } }, (res) => { let b=''; res.on('data',(d)=>b+=d).on('end',()=>ok(res.statusCode + ' ' + b)) })); console.log(r)`;
+    const get = `${ASK} console.log(await ask('http://localhost:${port}/'));`;
     const where = { conversationId: 'c3' };
     const args = await inner.prepare({ language: 'javascript', code: get, hosts: [`localhost:${port}`] }, where);
     expect(args._risk).toMatchObject({ consent: 'ask', what: `laisser ce programme joindre votre réseau privé : localhost:${port}` });

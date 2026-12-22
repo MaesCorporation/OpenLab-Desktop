@@ -511,9 +511,12 @@ export class Sandbox {
       const name = insideName(path.basename(String(f.name || '').replace(/[:*?"<>|\\/]/g, '_')));
       if (!name) continue;
       const to = path.join(work, 'entrees', name);
-      if (fs.existsSync(to)) continue;
       fs.mkdirSync(path.dirname(to), { recursive: true });
-      fs.writeFileSync(to, f.data);
+      try {
+        fs.writeFileSync(to, f.data, { flag: 'wx' });
+      } catch (err) {
+        if (err.code !== 'EEXIST') throw err; // there since an earlier program, which may have changed it
+      }
     }
   }
 

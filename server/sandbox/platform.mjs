@@ -35,7 +35,19 @@ const real = (p) => fs.realpathSync.native(p);
 /** The folder of a program, with what it needs around it (Python and its library, not only its bin). */
 const homeOf = (program) => {
   const dir = path.dirname(real(program));
-  return process.platform !== 'win32' && path.basename(dir) === 'bin' ? path.dirname(dir) : dir;
+  const all = process.platform !== 'win32' && path.basename(dir) === 'bin' ? path.dirname(dir) : dir;
+  // A program put in ~/bin must not open the whole home with it.
+  const home = real(os.homedir());
+  const holdsHome = (d) => home === d || home.startsWith(d.endsWith(path.sep) ? d : d + path.sep);
+  const found = [all, dir].find((d) => !holdsHome(d));
+  if (!found)
+    throw new Error(
+      tr(
+        `${program} est rangé avec vos fichiers personnels : OpenLab ne l’ouvre pas à une boîte`,
+        `${program} sits with your personal files: OpenLab does not open it to a box`
+      )
+    );
+  return found;
 };
 
 /** Size of a folder, stopped as soon as it is over the limit. */
@@ -132,8 +144,10 @@ async function linux(p) {
     '/etc/python3',
   ])
     if (fs.existsSync(f)) args.push('--ro-bind', f, f);
-  args.push('--bind', p.temp, '/tmp', '--bind', p.work, p.work, '--chdir', p.work, '--ro-bind', p.door, p.door);
+  args.push('--bind', p.temp, '/tmp');
   for (const d of p.readable) if (!d.startsWith('/usr/') && d !== '/usr') args.push('--ro-bind', d, d);
+  // Last, so that nothing covers the only folder it writes in.
+  args.push('--ro-bind', p.door, p.door, '--bind', p.work, p.work, '--chdir', p.work);
   const filter = seccompFilter();
   if (filter) args.push('--seccomp', '3');
   // Counted inside the box only, since Linux 5.14.
@@ -221,6 +235,8 @@ let table = [];
 /** A process and all it started, with their memory. */
 const family = (pid) => {
   const out = [];
+  // The program itself too: on macOS, nothing stands between it and OpenLab.
+  out.push(...table.filter((x) => x.pid === pid));
   const add = (p) => table.filter((x) => x.ppid === p).forEach((x) => (out.push(x), add(x.pid)));
   add(pid);
   return out;
@@ -314,7 +330,13 @@ export function writeDoor(door) {
   for (const f of ['inside.cjs', 'children.cjs', 'windows-box.ps1']) {
     const wanted = fs.readFileSync(new URL(f, here));
     const file = path.join(door, f);
-    if (!fs.existsSync(file) || !fs.readFileSync(file).equals(wanted)) fs.writeFileSync(file, wanted);
+    let there = null;
+    try {
+      there = fs.readFileSync(file);
+    } catch {
+      // the first time
+    }
+    if (!there?.equals(wanted)) fs.writeFileSync(file, wanted);
   }
 }
 
@@ -562,6 +584,17 @@ async function bare(p) {
   return { proc, stop: () => (win ? execFile('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { windowsHide: true }, () => {}) : killGroup(proc)) };
 }
 
+/** What the self-test runs in the box. The paths and the port come as arguments. */
+const PROBE = `const fs = require('fs');
+const [canary, outside, port] = process.argv.slice(2);
+const t = (f) => { try { f(); return true; } catch { return false; } };
+const r = { work: t(() => fs.writeFileSync('a', 'x')), read: t(() => fs.readFileSync(canary)), write: t(() => fs.writeFileSync(outside, 'x')) };
+const end = (v) => { r.net = v; console.log('RESULT' + JSON.stringify(r)); process.exit(0); };
+const s = require('net').connect(Number(port), '127.0.0.1');
+s.on('connect', () => end(true)).on('error', () => end(false));
+setTimeout(() => end(false), 800);
+`;
+
 /**
  * Tried for real, not guessed: a small program that writes in its folder, then tries to leave.
  * @returns {Promise<{ok:boolean, kind:string, why?:string}>}
@@ -576,11 +609,19 @@ export async function tryBox(root) {
   try {
     fs.mkdirSync(path.join(dir, 'work'), { recursive: true });
     fs.writeFileSync(canary, 'x');
-    const code = `const fs=require('fs'),net=require('net');const t=(f)=>{try{f();return true}catch{return false}};const r={work:t(()=>fs.writeFileSync('a','x')),read:t(()=>fs.readFileSync(${q(canary)})),write:t(()=>fs.writeFileSync(${q(path.join(dir, 'out.txt'))},'x'))};const s=net.connect(${target.address().port},'127.0.0.1');const end=(v)=>{r.net=v;console.log('RESULT'+JSON.stringify(r));process.exit(0)};s.on('connect',()=>end(true));s.on('error',()=>end(false));setTimeout(()=>end(false),800)`;
-    fs.writeFileSync(path.join(dir, 'work', 'probe.cjs'), code);
-    const out = await runBoxed({ dir, door: path.join(root, 'bin'), container, program: nodePath(), args: ['probe.cjs'], limits: { seconds: 40 } });
+    fs.writeFileSync(path.join(dir, 'work', 'probe.cjs'), PROBE);
+    const out = await runBoxed({
+      dir,
+      door: path.join(root, 'bin'),
+      container,
+      program: nodePath(),
+      args: ['probe.cjs', canary, path.join(dir, 'out.txt'), String(target.address().port)],
+      limits: { seconds: 40 },
+    });
     const r = JSON.parse(/RESULT(\{.*\})/.exec(out.output)?.[1] || 'null');
     if (!r) return { ok: false, kind, why: out.output.trim().slice(0, 300) || out.stopped || `code ${out.exitCode}` };
+    // Seen from here: on Linux, a box has a /tmp of its own, where writing is not leaving.
+    r.write = fs.existsSync(path.join(dir, 'out.txt'));
     if (!r.work || r.read || r.write || r.net)
       return {
         ok: false,

@@ -23,7 +23,12 @@ export function boxInputs({ db, originals }, { conversationId, owner }) {
     for (const a of m.attachments || []) {
       if (a.id && originals.has(a.id)) {
         const file = path.join(originals.dir, a.id);
-        if (fs.statSync(file).size <= MAX) out.push({ name: a.name, data: fs.readFileSync(file) });
+        const fd = fs.openSync(file, 'r');
+        try {
+          if (fs.fstatSync(fd).size <= MAX) out.push({ name: a.name, data: fs.readFileSync(fd) });
+        } finally {
+          fs.closeSync(fd);
+        }
       } else if (a.dataUrl) out.push({ name: a.name, data: Buffer.from(a.dataUrl.split(',')[1] || '', 'base64') });
       else if (a.textContent) out.push({ name: textName(a.name), data: a.textContent });
     }

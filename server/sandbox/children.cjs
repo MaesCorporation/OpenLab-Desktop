@@ -8,6 +8,13 @@ const { Readable, Writable } = require('node:stream');
 
 let count = 0;
 const temp = () => path.join(os.tmpdir(), `io-${process.pid}-${++count}`);
+// Some versions of Windows do not open the empty device to a box: an empty file does the same.
+const nothing = (i) => {
+  const file = temp();
+  if (i) return fs.openSync(file, 'w');
+  fs.writeFileSync(file, '');
+  return fs.openSync(file, 'r');
+};
 const isPipe = (v) => v === undefined || v === null || v === 'pipe' || v === 'overlapped';
 const refuse = (what) => Object.assign(new Error(`OpenLab: ${what} is not available in a box on Windows.`), { code: 'ERR_OPENLAB_BOX' });
 
@@ -46,9 +53,12 @@ cp.ChildProcess.prototype.spawn = function (options) {
   while (given.length < 3) given.push(undefined);
   if (given.includes('ipc')) throw refuse('a channel between Node programs (fork)');
   const files = [];
+  const spare = [];
+  const empty = (i) => (spare.push(nothing(i)), spare.at(-1));
   const stdio = given.map((v, i) => {
+    if (v === 'ignore') return empty(i);
     if (!isPipe(v)) return v;
-    if (i === 0) return 'ignore';
+    if (i === 0) return empty(0);
     if (i > 2) throw refuse('an extra pipe');
     files[i] = temp();
     return fs.openSync(files[i], 'w');
@@ -58,6 +68,7 @@ cp.ChildProcess.prototype.spawn = function (options) {
     code = start.call(this, { ...options, stdio });
   } finally {
     files.forEach((f, i) => f && fs.closeSync(stdio[i]));
+    spare.forEach((fd) => fs.closeSync(fd));
   }
   const streams = [null, null, null];
   files.forEach((f, i) => f && (streams[i] = follow(f)));
@@ -87,14 +98,18 @@ cp.spawnSync = (file, args, options) => {
   const input = options.input;
   delete options.input;
   const files = [];
+  const spare = [];
+  const empty = (i) => (spare.push(nothing(i)), spare.at(-1));
   const stdio = [0, 1, 2].map((i) => {
+    if (given[i] === 'ignore') return empty(i);
     if (!isPipe(given[i])) return given[i];
-    if (i === 0 && input === undefined) return 'ignore';
+    if (i === 0 && input === undefined) return empty(0);
     files[i] = temp();
     if (i === 0) fs.writeFileSync(files[i], input);
     return fs.openSync(files[i], i ? 'w' : 'r');
   });
   const r = sync(file, args, { ...options, stdio });
+  spare.forEach((fd) => fs.closeSync(fd));
   const read = files.map((f, i) => {
     if (!f) return null;
     fs.closeSync(stdio[i]);
