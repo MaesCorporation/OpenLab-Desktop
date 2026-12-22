@@ -14,7 +14,7 @@ import { askedEachTime, classifyTool, decide, filterToolsForMode, PLAN_MODE_INST
 import { isPrivateAddress } from '../security/netguard.mjs';
 import { assertModelAllowed } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
-import { tokensNeeded, withoutImages } from './attachments.mjs';
+import { partlyRead, shorterFiles, tokensNeeded, withoutImages } from './attachments.mjs';
 import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
 import { nothingSaid, notDone } from '../connectors/report.mjs';
 import { toCompute } from '../research/calc.mjs';
@@ -258,6 +258,7 @@ export class AIRouter {
   constructor(db, toolExecutor, approvals = null, opts = {}) {
     this.db = db;
     this.toolExecutor = toolExecutor;
+    this.partly = new WeakSet(); // messages whose documents were said to be read in part
     this.approvals = approvals;
     this.resolvePrice = opts.resolvePrice || (async () => ({ price: null, source: 'unknown' }));
     // Model's own output maximum (OpenRouter top_provider.max_completion_tokens, Anthropic models API max_tokens).
@@ -481,6 +482,7 @@ export class AIRouter {
     let rounds = resume?.rounds || 0;
     let suspended = null;
     let reminded = 0;
+    let shortened = 0; // joined documents cut for a model that refused them whole
     let garbled = 0; // answers that the server of the model could not read
     let unfinished = false;
     let redirected = false;
@@ -559,6 +561,17 @@ export class AIRouter {
               onEvent({ type: 'notice', message: tr('Ce modèle ne prend pas en charge les outils : ils ont été désactivés pour cette réponse.', 'This model does not support tools: they were turned off for this answer.') });
               rounds--;
               continue;
+            }
+            // A joined document too long for this model: read in part, and said, rather than no answer at all.
+            const tooLong = err.providerStatus >= 400 && ![401, 403, 429].includes(err.providerStatus) && /context|too long|too many tokens|maximum.{0,40}token|n_ctx/i.test(err.providerBody || '');
+            if (tooLong && shortened < 4 && !working.some((m) => m.images?.length)) {
+              const { messages: less, names } = shorterFiles(working, Math.ceil(tokensNeeded(working, systemPrompt, toolsDisabled ? [] : tools) / 2));
+              if (names.length) {
+                if (!shortened++) onEvent({ type: 'notice', message: partlyRead(names) });
+                working.splice(0, working.length, ...less);
+                rounds--;
+                continue;
+              }
             }
             // Too many pictures at once, or too heavy: the caller has them looked at one by one (media/look.mjs).
             if (working.some((m) => m.images?.length) && (err.providerStatus === 413 || (err.providerStatus >= 400 && err.providerStatus !== 401 && err.providerStatus !== 429 && /image|vision|multimodal|mmproj|too large|too long|context|token|payload|memory|runner|failed to process/i.test(err.providerBody || ''))))
@@ -843,7 +856,7 @@ export class AIRouter {
    * memory, docs.ollama.com/context-length): what does not fit is cut without a word.
    * @returns {Promise<{messages:object[], numCtx?:number}>}
    */
-  async _ollamaFiles({ provider, modelId, systemPrompt, messages, tools, abortSignal }) {
+  async _ollamaFiles({ provider, modelId, systemPrompt, messages, tools, onEvent = () => {}, abortSignal }) {
     const ask = async (path, body) => {
       const res = await fetch(`${provider.base_url.replace(/\/$/, '')}${path}`, {
         ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
@@ -861,14 +874,25 @@ export class AIRouter {
     const key = Object.keys(show?.model_info || {}).find((k) => k.endsWith('.context_length'));
     const size = [8192, 16384, 32768].find((n) => n >= need) || 32768;
     const numCtx = Math.max(current, Math.min(size, Number(show?.model_info?.[key]) || size));
-    return { messages: shorterTools(messages, need - numCtx), numCtx };
+    // The long documents first, then what the tools brought back, then the documents again.
+    const over = (list) => tokensNeeded(list, systemPrompt, tools) - numCtx;
+    const file = messages.findLast((m) => m.files);
+    const first = shorterFiles(messages, over(messages), 12_000);
+    const less = shorterTools(first.messages, over(first.messages));
+    const end = shorterFiles(less, over(less));
+    const names = [...new Set([...first.names, ...end.names])];
+    if (names.length && !this.partly.has(file)) {
+      this.partly.add(file); // once for an answer, not at each of its steps
+      onEvent({ type: 'notice', message: partlyRead(names) });
+    }
+    return { messages: end.messages, numCtx };
   }
 
   async _streamOllama({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false }) {
     let numCtx = 0;
     // Without the room, Ollama drops the oldest messages: a result is left without its call, and some models fail.
     const tight = () => messages.some((m) => m.role === 'tool') && tokensNeeded(messages, systemPrompt, tools) > 4096 + 2048;
-    if (messages.some((m) => m.files) || tight()) ({ messages, numCtx = 0 } = await this._ollamaFiles({ provider, modelId, systemPrompt, messages, tools, abortSignal }));
+    if (messages.some((m) => m.files) || tight()) ({ messages, numCtx = 0 } = await this._ollamaFiles({ provider, modelId, systemPrompt, messages, tools, onEvent, abortSignal }));
     const body = {
       model: modelId,
       messages: toOllamaMessages(messages, systemPrompt),

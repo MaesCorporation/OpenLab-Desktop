@@ -155,6 +155,40 @@ export function withAttachments(messages, { notes = false, again = new Set(), fa
   return out.reverse();
 }
 
+const JOINED = /^\[(?:Fichier joint|Attached file): (.+?)(?:\. |\]\n)/;
+/**
+ * The texts of the joined files, cut from the longest until about `tokens` fewer are needed: the start and the end stay.
+ * The cut is said to the model; `names` is for the user.
+ * @param {number} [least] characters that each file keeps
+ */
+export function shorterFiles(messages, tokens, least = 2000) {
+  let left = tokens * 3;
+  if (left <= 0) return { messages, names: [] };
+  const split = messages.map((m) => (m.files && typeof m.content === 'string' ? m.content.split(/\n\n(?=\[(?:Fichier joint|Attached file): )/).map((text) => ({ text, name: JOINED.exec(text)?.[1], kept: text.length })) : null));
+  const all = split.flat().filter((p) => p?.name);
+  const cut = new Set();
+  for (let i = 0; i < 80 && left > 0; i++) {
+    const p = all.reduce((best, x) => (!best || x.kept > best.kept ? x : best), null);
+    if (!p || p.kept <= least + 500) break;
+    const kept = Math.max(least, p.kept - left - 200, Math.floor(p.kept / 2));
+    left -= p.kept - kept - (cut.has(p) ? 0 : 200);
+    p.kept = kept;
+    cut.add(p);
+  }
+  if (!cut.size) return { messages, names: [] };
+  const shown = (p) => {
+    if (!cut.has(p)) return p.text;
+    const head = Math.floor((p.kept * 2) / 3);
+    const gone = (p.text.length - p.kept).toLocaleString(tr('fr-FR', 'en-US'));
+    return `${p.text.slice(0, head)}\n[${tr(`${gone} caractères retirés ici : le fichier est trop long pour toi. Dis-le si la question en dépend.`, `${gone} characters taken out here: the file is too long for you. Say so if the question depends on them.`)}]\n${p.text.slice(head - p.kept)}`;
+  };
+  return { messages: messages.map((m, i) => (split[i]?.some((p) => cut.has(p)) ? { ...m, content: split[i].map(shown).join('\n\n') } : m)), names: [...cut].map((p) => p.name) };
+}
+
+/** Said to the user when a file was only read in part. */
+export const partlyRead = (names) =>
+  tr(`${names.join(', ')} : trop long pour ce modèle. Il n’en lit que le début et la fin. Un modèle avec un plus grand contexte lirait tout.`, `${names.join(', ')}: too long for this model. It only reads the start and the end. A model with a larger context would read it all.`);
+
 /** What the user changed by hand in the files of the chat since the last answer. */
 export function withChanges(messages, files) {
   if (!files.length || !messages.length) return messages;
