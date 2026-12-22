@@ -16,7 +16,6 @@ const WANTED = [
   'python-docx openpyxl XlsxWriter xlrd python-pptx pypdf fpdf2 reportlab', // documents
   'numpy pandas matplotlib seaborn scipy scikit-learn sympy tabulate', // figures
   'pillow qrcode lxml beautifulsoup4 requests PyYAML Markdown Jinja2', // pictures, pages, texts
-  'av', // sounds and videos the window cannot read by itself
 ]
   .join(' ')
   .split(' ');

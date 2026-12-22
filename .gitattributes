@@ -3,5 +3,8 @@
 *.ico binary
 *.icns binary
 *.woff2 binary
+*.wasm binary
+*.zip binary
+vendor/video/* linguist-generated
 # Left out of the "Source code" archives GitHub generates.
 /tests export-ignore

@@ -69,5 +69,19 @@
         "sha256": "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc"
       }
     }
+  },
+  "video": {
+    "$comment": "Reads the films and sounds a window cannot: FFmpeg, its LGPL parts only, with libvpx, Opus and dav1d (BSD), as one WebAssembly file for every system. Built by scripts/video/build.sh, where the exact sources and their SHA-256 are written; tests/files/video.test.mjs checks the licence, these hashes and every format.",
+    "license": "LGPL-2.1-or-later",
+    "files": [
+      {
+        "out": "video/video.cjs",
+        "sha256": "7cdcb7b4f79b508ec0d1b82795690169211641ac5d8b2b411af13753795c4329"
+      },
+      {
+        "out": "video/video.wasm",
+        "sha256": "1731cfe0a09c9f1aa967b2bccae05fa3333ffe80c155a6867cfe0e3b81cb7a3b"
+      }
+    ]
   }
 }

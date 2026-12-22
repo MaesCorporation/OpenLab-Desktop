@@ -1,6 +1,5 @@
 // The Python that comes with OpenLab: every file is pinned, the libraries open in a closed box without any network, and
 // they really make a Word, an Excel, a PowerPoint, a PDF and a chart.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -8,8 +7,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { LocalDB } from '../../server/db.mjs';
 import { importsOf, LIBRARIES, ownPython, pythonFor } from '../../server/sandbox/python.mjs';
 import { Sandbox } from '../../server/sandbox/sandbox.mjs';
-import { convertMedia, framesOf } from '../../server/media/convert.mjs';
-import { Originals } from '../../server/storage/originals.mjs';
 import { tempDir } from './helpers.mjs';
 
 const require = createRequire(import.meta.url);
@@ -115,29 +112,6 @@ describe('its libraries, in a closed box and without any network', () => {
     expect(await asks("import subprocess, sys\nsubprocess.run([sys.executable, '-m', 'pip', 'install', 'x'])")).toContain('pypi.org');
     // Any other site is still asked for.
     expect(await asks('import docx', ['pypi.org', 'api.example.com'])).toMatch(/api\.example\.com/);
-  });
-
-  real('a film the window cannot read becomes one it can; its moments are found again; nothing of it stays behind', async () => {
-    const originals = new Originals(db.dataDir);
-    fs.mkdirSync(originals.dir, { recursive: true });
-    const put = (data) => {
-      const id = crypto.randomUUID();
-      fs.writeFileSync(path.join(originals.dir, id), data);
-      return id;
-    };
-    const film = fs.readFileSync(new URL('../files/fixtures/film.avi', import.meta.url));
-    const before = box.boxes().length;
-    const made = await convertMedia({ sandbox: box, originals, id: put(film), name: 'vacances.avi' });
-    expect(made).toMatchObject({ name: 'vacances.webm', damaged: 0 });
-    const bytes = fs.readFileSync(path.join(originals.dir, made.id));
-    expect(bytes.subarray(0, 4).toString('hex')).toBe('1a45dfa3'); // WebM
-    const seen = await framesOf({ sandbox: box, originals, id: made.id, name: made.name, from: 0, to: 3, count: 4 });
-    expect(seen.map((f) => Math.round(f.time))).toEqual([0, 1, 2, 3]);
-    expect(seen[0].dataUrl).toMatch(/^data:image\/jpeg;base64,\/9j/);
-    // Not a film: said, with the name of the file, and what to do.
-    await expect(convertMedia({ sandbox: box, originals, id: put(Buffer.from('not a film at all'.repeat(50))), name: 'casse.avi' })).rejects.toThrow(/casse\.avi.*MP4/s);
-    expect(fs.readdirSync(box.root).filter((n) => n.startsWith('media-'))).toEqual([]);
-    expect(box.boxes()).toHaveLength(before);
   });
 
   real('every one of them opens', async () => {

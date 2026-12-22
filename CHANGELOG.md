@@ -23,7 +23,8 @@ The database is updated at the first start, after a copy (`pre-v32`). An older O
   them one by one, then answers on all; progress is shown, and it can be stopped and taken up again. A file that fails is
   named, and the others are treated.
   - What is said in a video is written down on this computer, with its times. The pictures of a video are taken when it
-    changes. Old formats (AVI, MKV, WMV, HEVC...) are converted on this computer, in the closed box.
+    changes. Old formats (AVI, MKV, WMV, HEVC...) are converted on this computer, in the closed box, by an LGPL build of
+    FFmpeg without x264 nor x265; a film made by a telephone held upright stays upright.
   - A model that cannot see pictures: another one describes them, on this computer if possible, or you switch to it.
 - The file made by a scheduled task is under what the agent says in its conversation.
 - The files an answer makes are joined to it, in chats, studies and agents, whether a program, a skill or an MCP server
@@ -50,7 +51,7 @@ The database is updated at the first start, after a copy (`pre-v32`). An older O
 - OpenLab makes the Excel, Word, PDF, CSV and text files itself from what the model writes. It needs no Python and no
   library, so a small model can do it. Totals are worked out by the code; a wrong formula is given back to the model. A
   file you asked for and that was forgotten is asked for once more, then made from the table already worked out.
-- Python comes with OpenLab, with 47 libraries for programs written by models: Word, Excel, PowerPoint, PDF, tables,
+- Python comes with OpenLab, with 46 libraries for programs written by models: Word, Excel, PowerPoint, PDF, tables,
   charts, statistics, pictures. Nothing to install, no network needed. Your own Python is still used for a library that
   only you have.
 - A study delivers the files its question asks for, and its report in Word and PDF. Its figures are worked out by

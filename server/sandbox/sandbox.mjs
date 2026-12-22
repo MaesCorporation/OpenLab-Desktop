@@ -480,18 +480,18 @@ export class Sandbox {
   }
 
   /** A program of OpenLab itself on a file of unknown origin: the same walls, no network, no box kept. */
-  async tool({ name, folder, program, args, language, code, why, limits, signal }) {
+  async tool({ name, folder, program, args, language, code, why, limits, signal, heard }) {
     const state = await this.check();
     if (!state.ok) throw fail(tr('Bac à sable indisponible.', 'No sandbox.'), 409);
     const box = crypto.createHash('sha256').update(`tool:${folder}`).digest('hex').slice(0, 20);
     try {
-      return await this._launch({ box, owner: 'tool:openlab', folder, state, program, args, allowed: () => [], more: limits, signal, row: { author: name, why, language, code } });
+      return await this._launch({ box, owner: 'tool:openlab', folder, state, program, args, allowed: () => [], more: limits, signal, heard, row: { author: name, why, language, code } });
     } finally {
       await forgetContainer(this.door, this._container(box));
     }
   }
 
-  async _launch({ box, owner, folder, state, program, args, reads, vars, allowed, hide = [], more, signal, row }) {
+  async _launch({ box, owner, folder, state, program, args, reads, vars, allowed, hide = [], more, signal, heard: listener, row }) {
     const { conversationId = '', run, agentId = '', author = '', model = '', why = '', language, code } = row;
     const limits = { ...this.settings().limits, ...more };
     const id = crypto.randomUUID();
@@ -553,6 +553,7 @@ export class Sandbox {
         const cut = held.lastIndexOf('\n') + 1;
         if (!cut) return;
         live.output = (live.output + this._clean(held.slice(0, cut))).slice(-60_000);
+        listener?.(held.slice(0, cut));
         held = held.slice(cut);
         timer ??= setTimeout(flush, 200);
       },

@@ -217,7 +217,12 @@ async function converted(id: string, file: File, step: Step, signal?: AbortSigna
   if (file.size > MAX_KEPT_BYTES) throw undecodable();
   step(tx('conversion…', 'converting…'));
   await api.saveOriginal(id, file, signal);
-  const { id: made, name } = await api.convertMedia(id, file.name, signal);
+  const heard = (e: Event) => {
+    const { id: which, part } = (e as CustomEvent<{ id: string; part: number }>).detail;
+    if (which === id && !signal?.aborted) step(tx(`conversion ${part} %…`, `converting ${part}%…`));
+  };
+  window.addEventListener('openlab:media-convert', heard);
+  const { id: made, name } = await api.convertMedia(id, file.name, signal).finally(() => window.removeEventListener('openlab:media-convert', heard));
   const out = await api.original(made);
   if (!out) throw undecodable();
   return { id: made, own: new File([out], name, { type: name.endsWith('.webm') ? 'video/webm' : name.endsWith('.ogg') ? 'audio/ogg' : 'video/mp4' }) };

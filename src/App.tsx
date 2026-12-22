@@ -414,6 +414,8 @@ export function App() {
         window.dispatchEvent(new CustomEvent('openlab:import-progress', { detail: msg }));
       } else if (msg.type === 'sandbox_updated' || msg.type === 'sandbox_output') {
         window.dispatchEvent(new CustomEvent('openlab:sandbox', { detail: msg }));
+      } else if (msg.type === 'media_convert') {
+        window.dispatchEvent(new CustomEvent('openlab:media-convert', { detail: msg }));
       } else if (msg.type === 'files_updated') {
         window.dispatchEvent(new Event('openlab:files'));
         // A file of this chat was changed or deleted: its message says so.

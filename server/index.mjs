@@ -1665,7 +1665,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           requireFields(body, { id: 'string', name: 'string' });
           const gone = new AbortController();
           res.on('close', () => res.writableEnded || gone.abort());
-          const made = await convertMedia({ sandbox, originals, id: body.id, name: path.basename(body.name), signal: gone.signal }).finally(() => originals.remove([body.id], originalUsed));
+          const made = await convertMedia({ sandbox, originals, id: body.id, name: path.basename(body.name), signal: gone.signal, onPart: (part) => broadcast({ type: 'media_convert', id: body.id, part }) }).finally(() => originals.remove([body.id], originalUsed));
           return sendJson(res, 200, made);
         }
 

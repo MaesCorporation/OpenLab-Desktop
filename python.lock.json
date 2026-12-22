@@ -28,46 +28,6 @@
   },
   "wheels": [
     {
-      "name": "av",
-      "version": "19.1.0",
-      "license": "BSD-3-Clause",
-      "url": "https://files.pythonhosted.org/packages/2e/34/b13c48f65a1003dfd95d7578861bd32205775f8ef63a4f152d103bcccc73/av-19.1.0-cp312-abi3-macosx_14_0_arm64.whl",
-      "sha256": "13cc54108dbbc010a15d94692319dd4184ec21cba46616f0517bf589dbdf8143",
-      "on": ["darwin-arm64"]
-    },
-    {
-      "name": "av",
-      "version": "19.1.0",
-      "license": "BSD-3-Clause",
-      "url": "https://files.pythonhosted.org/packages/6b/d0/e684dc38aa450adc3734d3fd757d331728a90cb3e14812199ab874b7ed5d/av-19.1.0-cp312-abi3-win_amd64.whl",
-      "sha256": "08f65c244f6101d295d0562d7fccec842322c6835559054408d5a07a47b85bd7",
-      "on": ["win32-x64"]
-    },
-    {
-      "name": "av",
-      "version": "19.1.0",
-      "license": "BSD-3-Clause",
-      "url": "https://files.pythonhosted.org/packages/b4/0d/f4a415192aa27192659a546a09b756fd6e2bcc2c6231e416441aafadee95/av-19.1.0-cp312-abi3-win_arm64.whl",
-      "sha256": "021cf07707dc46d9ca5ad5827b9aaecb790e7ed700ac7d93e5bf29940569605c",
-      "on": ["win32-arm64"]
-    },
-    {
-      "name": "av",
-      "version": "19.1.0",
-      "license": "BSD-3-Clause",
-      "url": "https://files.pythonhosted.org/packages/ce/11/93c598ed5b6add25853444c65f0a7a74186d4f919d272ec20f27f28a9af4/av-19.1.0-cp312-abi3-manylinux_2_28_x86_64.whl",
-      "sha256": "11b038fd6a842030fb7d2bc9bb43c1fe3fe57009f98fe7c9ac9a5c26e1c4c190",
-      "on": ["linux-x64"]
-    },
-    {
-      "name": "av",
-      "version": "19.1.0",
-      "license": "BSD-3-Clause",
-      "url": "https://files.pythonhosted.org/packages/da/04/63c5a86045eab856c882a8875e7c195343049887de6e85c4cc7d91043bac/av-19.1.0-cp312-abi3-macosx_11_0_x86_64.whl",
-      "sha256": "e4fb20a760c25339253716d4b5e726bbd5a6d0738116a97cc944378f42086940",
-      "on": ["darwin-x64"]
-    },
-    {
       "name": "beautifulsoup4",
       "version": "4.15.0",
       "license": "MIT License",

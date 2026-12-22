@@ -160,5 +160,7 @@ libraries (React, Babel, Tailwind CSS, Lucide, Mermaid) keep their own licenses 
 [vendor.lock.json](vendor.lock.json), as is the [Node.js](https://nodejs.org) program shipped for the closed boxes, with
 its own license next to it. The [Python](https://www.python.org) of the closed boxes
 ([python-build-standalone](https://github.com/astral-sh/python-build-standalone)) and its libraries are pinned with
-checksums in [python.lock.json](python.lock.json), each with its own license in its folder. One of them, PyAV, carries
-[FFmpeg](https://ffmpeg.org) (LGPL) with x264 and x265 (GPL), as separate files, to read videos.
+checksums in [python.lock.json](python.lock.json), each with its own license in its folder. Old films and sounds (AVI,
+WMV, MPEG, FLV, MKV...) are read by [vendor/video](vendor/video), the LGPL 2.1 parts of [FFmpeg](https://ffmpeg.org) with
+libvpx, Opus and dav1d (BSD), built from their official sources by [scripts/video](scripts/video). It holds no x264, no
+x265 and nothing under the GPL, and it can be replaced by your own build.
