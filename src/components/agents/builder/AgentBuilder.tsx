@@ -6,6 +6,8 @@ import { api } from '../../../services/api';
 import { tx } from '../../../i18n';
 import { startRecording, type Recording } from '../../../lib/recorder';
 import { useAppStore } from '../../../store/appStore';
+import { isSmall, makerFor, modelLabel } from '../../../lib/models';
+import { ModelPicker } from '../../ModelPicker';
 import { btn, field, panel, Tabs } from '../../ui';
 import { AgentWarnings } from '../AgentWarnings';
 import { sourceValue } from '../AgentFields';
@@ -51,6 +53,10 @@ export const AgentBuilder: React.FC<{
   const [mic, setMic] = useState<'idle' | 'recording' | 'working'>('idle');
   const recording = useRef<Recording | null>(null);
   const [writing, setWriting] = useState(false);
+  /** What the sentence leaves open, and what the user says about it. */
+  const [open, setOpen] = useState<{ id: string; text: string; choices: string[]; answer: string }[] | null>(null);
+  const [chosen, setChosen] = useState('');
+  const [choosing, setChoosing] = useState(false);
   const [trial, setTrial] = useState<AgentTrial | null>(null);
   const [testing, setTesting] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -63,6 +69,10 @@ export const AgentBuilder: React.FC<{
   const picker = useRef<HTMLInputElement>(null);
   const defaults = useAppStore((s) => s.modelDefaults);
   const providers = useAppStore((s) => s.providerStatus);
+
+  const advised = makerFor(models, defaults.any);
+  const maker = chosen || advised;
+  const making = models.find((m) => m.fullId === maker);
 
   const load = async (id: string) => {
     const d = await api.agent(id);
@@ -111,13 +121,16 @@ export const AgentBuilder: React.FC<{
     setTrial(null);
   };
 
-  const describe = async () => {
+  /** `answers` null: what the sentence leaves open is asked first; {}: the user has nothing to add. */
+  const describe = async (answers: Record<string, string> | null = null) => {
     if (wish.trim().length < 8) return setError(tx('Dites en une phrase ce que l’agent doit faire.', 'Say in one sentence what the agent must do.'));
     setWriting(true);
     setError('');
     setNote('');
     try {
-      const { by, agent } = await api.describeAgent({ text: wish, file });
+      const { by, agent, questions } = await api.describeAgent({ text: wish, file, model: maker, ask: true, answers });
+      if (questions) return setOpen(questions.map((q) => ({ ...q, answer: '' })));
+      setOpen(null);
       const { task, missing, ...fields } = agent;
       const online = models.find((m) => m.fullId === defaults.any)?.isLocal === false;
       const base = emptySpec();
@@ -128,8 +141,10 @@ export const AgentBuilder: React.FC<{
       setNote(
         [
           by === 'rules'
-            ? tx('Aucun modèle n’a répondu : voici un agent simple, à compléter.', 'No model answered: here is a simple agent, to be completed.')
-            : '',
+            ? tx('Aucun modèle n’a répondu : OpenLab a fait cet agent avec votre phrase. Vérifiez-le.', 'No model answered: OpenLab made this agent from your sentence. Check it.')
+            : by === 'mixed'
+              ? tx('Le modèle n’a pas tout rempli : OpenLab a complété avec votre phrase. Relisez la carte.', 'The model did not fill in everything: OpenLab completed it from your sentence. Read the card again.')
+              : '',
           missing?.length ? tx('Un outil utile à cet agent n’est pas activé dans Plug-ins.', 'A tool useful to this agent is not turned on in Plug-ins.') : '',
         ]
           .filter(Boolean)
@@ -332,7 +347,7 @@ export const AgentBuilder: React.FC<{
               maxLength={2000}
               autoFocus={!made}
               value={wish}
-              onChange={(e) => setWish(e.target.value)}
+              onChange={(e) => (setWish(e.target.value), setOpen(null))}
               onKeyDown={(e) => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && void describe()}
               placeholder={examples[0]}
               className={`${field} mt-3`}
@@ -371,7 +386,7 @@ export const AgentBuilder: React.FC<{
               )}
               <button
                 type="button"
-                onClick={describe}
+                onClick={() => void describe()}
                 disabled={writing}
                 className={`${made ? btn.secondary : btn.primary} ml-auto`}
                 data-testid="builder-describe"
@@ -388,6 +403,70 @@ export const AgentBuilder: React.FC<{
                 )}
               </button>
             </div>
+            <div className="mt-2 text-xs text-[var(--text-secondary)]" data-testid="builder-maker">
+              {choosing ? (
+                <ModelPicker
+                  label={tx('Modèle qui fabrique l’agent', 'Model that makes the agent')}
+                  models={models}
+                  value={maker}
+                  onChange={(v) => (setChosen(v), setChoosing(false))}
+                  empty="default"
+                />
+              ) : (
+                <p>
+                  {tx('Fabriqué par', 'Made by')} <span className="text-[var(--text-primary)]">{making ? modelLabel(making) : tx('OpenLab, sans modèle', 'OpenLab, without a model')}</span>
+                  {making && maker === advised && making.isLocal && tx(' · conseillé pour cet ordinateur', ' · advised for this computer')}{' '}
+                  <button type="button" onClick={() => setChoosing(true)} className="underline text-[var(--text-primary)]">
+                    {tx('Changer', 'Change')}
+                  </button>
+                </p>
+              )}
+              {isSmall(making) && (
+                <p>
+                  {tx(
+                    'Petit modèle : il remplit un agent simple, OpenLab construit le reste. Pour un agent long et précis, un modèle plus grand aide.',
+                    'Small model: it fills in a simple agent, OpenLab builds the rest. For a long and precise agent, a larger model helps.'
+                  )}
+                </p>
+              )}
+            </div>
+            {open && (
+              <form
+                data-testid="builder-questions"
+                className="mt-4 pt-4 border-t border-[var(--border-subtle)] space-y-4"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void describe(Object.fromEntries(open.map((q) => [q.id, q.answer])));
+                }}
+              >
+                {open.map((q, i) => {
+                  const answer = (v: string) => setOpen(open.map((x, k) => (k === i ? { ...x, answer: v } : x)));
+                  return (
+                    <div key={q.id} className="space-y-1.5">
+                      <label htmlFor={`ask-${q.id}`} className="block text-[13px] font-medium text-[var(--text-primary)]">
+                        {q.text}
+                      </label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {q.choices.map((c) => (
+                          <button key={c} type="button" aria-pressed={q.answer === c} onClick={() => answer(c)} className={`${btn.secondary} ${q.answer === c ? '!border-[var(--accent)]' : ''}`}>
+                            {c}
+                          </button>
+                        ))}
+                      </div>
+                      <input id={`ask-${q.id}`} value={q.answer} onChange={(e) => answer(e.target.value)} placeholder={tx('Ou avec vos mots', 'Or in your own words')} maxLength={200} className={field} />
+                    </div>
+                  );
+                })}
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button type="button" onClick={() => void describe({})} className={btn.ghost} disabled={writing}>
+                    {tx('Passer', 'Skip')}
+                  </button>
+                  <button type="submit" className={btn.primary} disabled={writing || open.some((q) => !q.answer.trim())}>
+                    {tx('Continuer', 'Continue')} <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </form>
+            )}
           </section>
         )}
 

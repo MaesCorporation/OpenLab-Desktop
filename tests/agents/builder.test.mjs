@@ -1,4 +1,5 @@
 // The builder: one agent seen at four levels, its blocks run by the code, a trial without effect, versions, a frozen set.
+import { checkCard, objectIn, questionsFor, toolsFor } from '../../server/agents/forge.mjs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readCard, plainAgent } from '../../server/agents/builder.mjs';
 import { toolsOf as toolsOfBlock, verdict } from '../../server/agents/flow.mjs';
@@ -143,6 +144,72 @@ describe('from one sentence', () => {
     const { post } = await start(() => ({ status: 500 }));
     expect(await post('/describe', { text: 'Surveille les offres d’emploi à Nantes' })).toMatchObject({ by: 'rules', agent: { task: { on: true } } });
     expect((await post('/describe', { text: 'Connecte-toi avec sk-ant-api03-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' })).status_code).toBe(400);
+  });
+});
+
+describe('whatever the model', () => {
+  it('the tools come from the sentence, never from the model', () => {
+    const of = (t) => toolsFor(t);
+    for (const t of ['Écris un script Python qui trie des notes', 'Fais un tableau Excel de mes heures', 'Crée un PDF', 'Make a Word document', 'Export it as CSV'])
+      expect(of(t), t).toContain('sandbox_');
+    expect(of('Range les factures du dossier Factures')).toContain('connector_fs_');
+    expect(of('Crée un PDF de deux pages')).not.toContain('connector_fs_');
+    expect(of('Résume ce PDF')).toContain('connector_fs_');
+    expect(of('Surveille les prix des trains')).toContain('connector_web_search');
+    expect(of('Réserve une table pour deux')).toEqual(['browser_']);
+    expect(of('Envoie un message sur Telegram à Paul')).toContain('channel_send');
+    expect(of('Les paysages de ce pays')).not.toContain('browser_');
+    expect(of('Traduis en anglais ce que je te donne')).toEqual([]);
+  });
+  it('asks two short questions at most, and only about what is missing', () => {
+    const ids = (t) => questionsFor(t).map((q) => q.id);
+    expect(ids('Surveille les prix des trains pour Lyon')).toEqual(['when']);
+    expect(ids('Tous les jours à 8h, cherche les prix des trains')).toEqual([]);
+    expect(ids('Envoie le bilan chaque semaine')).toEqual(['to', 'when']);
+    expect(ids('Envoie-moi un résumé des nouvelles tous les jours à 7h')).toEqual([]);
+    expect(ids('Calcule mes heures et fais un tableau')).toEqual(['format']);
+    expect(ids('Aide ma boutique')).toEqual(['result']);
+    expect(plainAgent('Réserve une table vendredi soir').when).toBe('');
+  });
+  it('refuses a shape that is not the one asked for, field by field', () => {
+    expect(checkCard({ name: 'Agent', mission: '…', steps: [{ kind: 'hack', text: 'tout effacer' }] }).wrong).toEqual(['name', 'mission', 'steps']);
+    expect(checkCard(objectIn('Voici : {"name": "Suivi", "mission": "Suivre les prix des trains.", "steps": [{"kind":"search","text":"les prix"},{"kind":"tell","text":"le prix"}],}')).wrong).toEqual([]);
+  });
+  it('asks a small model again for what it missed, then completes it, and says so', async () => {
+    const seen = [];
+    const { post } = await start((b, n) => {
+      seen.push(b);
+      return n === 1 ? '{"name": "Suivi des trains"}' : '{"mission": "Suivre les prix des trains pour Lyon."}';
+    });
+    const r = await post('/describe', { text: 'Tous les jours à 8h, surveille les prix des trains pour Lyon' });
+    expect(seen[1].messages.at(-1).content).toContain('mission, steps');
+    expect(r).toMatchObject({ by: 'mixed', agent: { name: 'Suivi des trains', tools: ['connector_web_search', 'connector_http_fetch'], task: { on: true } } });
+    expect(r.agent.flow.map((b) => b.kind)).toEqual(['search', 'tell']);
+  });
+  it('puts steps right: no search without the web, no work announced as done, nothing lost from the sentence', async () => {
+    const { post } = await start(() =>
+      JSON.stringify({
+        name: 'Heures',
+        mission: 'Additionner les heures travaillées.',
+        steps: [
+          { kind: 'search', text: 'Chercher les heures travaillées' },
+          { kind: 'act', text: 'The table is ready and the file is saved' },
+          { kind: 'tell', text: 'Le fichier CSV a été généré.' },
+        ],
+      })
+    );
+    const { agent } = await post('/describe', { text: 'Additionne mes 35 heures et fais un CSV' });
+    expect(agent.mission).toContain('35');
+    expect(agent.flow.map((b) => b.kind)).toEqual(['act', 'tell']);
+    expect(JSON.stringify(agent.flow)).not.toMatch(/a été généré|is ready/);
+  });
+  it('questions come before any model is asked, and the answers are kept', async () => {
+    let n = 0;
+    const { post } = await start(() => (n++, '{}'));
+    expect((await post('/describe', { text: 'Surveille les prix des trains', ask: true })).questions).toHaveLength(1);
+    expect(n).toBe(0);
+    expect(await post('/describe', { text: 'Surveille les prix des trains', ask: true, answers: { when: 'chaque lundi à 9h' } })).toMatchObject({ by: 'rules', agent: { task: { schedule: 'chaque lundi à 9h' } } });
+    expect((await post('/describe', { text: 'Surveille les prix des trains', ask: true, answers: { when: 'Quand je le lui demande' } })).agent.task).toBeNull();
   });
 });
 

@@ -76,3 +76,14 @@ export function groupModels(models: AIModel[], providers: ProviderStatus[], quer
   }
   return [...map.values()].sort((a, b) => Number(b.isLocal) - Number(a.isLocal) || rank(a.id) - rank(b.id) || a.name.localeCompare(b.name));
 }
+
+/** A few gigabytes at most: it fills in a simple card well, and gets lost in long plans. */
+export const isSmall = (m?: AIModel | null) => Boolean(m?.isLocal && ((m.sizeBytes || 0) > 0 ? m.sizeBytes! < 4e9 : /(?:^|[^\d.])[0-4](?:\.\d+)?b\b/i.test(m.id)));
+
+/** The model that makes agents: on this computer first, the largest one that fits in it whole; else the usual one. */
+export function makerFor(models: AIModel[], usual: string): string {
+  const here = models
+    .filter((m) => m.isLocal && m.fit?.verdict === 'fits' && m.supportsTools !== false && !/embed|rerank|whisper|tts/i.test(m.id))
+    .sort((a, b) => (b.sizeBytes || 0) - (a.sizeBytes || 0));
+  return here[0]?.fullId || usual;
+}

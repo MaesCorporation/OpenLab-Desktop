@@ -558,7 +558,8 @@ export const api = {
   agent: (id: string) => request<AgentDetail>(`/api/proactive/agents/${id}`),
   saveAgent: (agent: object) => request<AgentDetail>('/api/proactive/agents', { method: 'POST', body: JSON.stringify(agent) }),
   /** An agent from one sentence. Nothing is created. */
-  describeAgent: (body: { text: string; file?: { name: string; text: string } | null }) => post<{ by: 'model' | 'rules'; agent: any }>('/api/proactive/agents/describe', body),
+  describeAgent: (body: { text: string; file?: { name: string; text: string } | null; model?: string; ask?: boolean; answers?: Record<string, string> | null }) =>
+    post<{ by?: 'model' | 'mixed' | 'rules'; agent?: any; questions?: { id: string; text: string; choices: string[] }[] }>('/api/proactive/agents/describe', body),
   previewAgent: (spec: object) => post<{ text: string }>('/api/proactive/agents/preview', spec),
   testAgent: (body: { key: string; spec: object; prompt?: string }) => post<AgentTrial>('/api/proactive/agents/test', body),
   stopTrial: (key: string) => post<{ ok: boolean }>('/api/proactive/agents/stop', { key }),
