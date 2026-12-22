@@ -420,6 +420,12 @@ describe('a model that forgets the file', () => {
     expect(await one({ text: 'Voici :\n```python\nprint(300)\n```' })).toEqual([['litres.py', 'print(300)\n']]);
     expect(await one({ text: `Le script litres.py calcule les litres. ${'Il est joint. '.repeat(40)}` })).toEqual([]);
   });
+  it('what comes before the lone end of a thinking is thinking, not an answer', async () => {
+    const { api, db } = await start(() => 'Je relis les notes.</think>La facture est la 8265.');
+    const said = (await talk(api, { db }, 'Quel numéro ?')).messages.at(-1);
+    expect(said.content).toBe('La facture est la 8265.');
+    expect(JSON.stringify(said)).toContain('Je relis les notes.');
+  });
   it('the marks put around what a tool gave are never shown, even copied by the model', async () => {
     const { api, db } = await start((b) =>
       b.messages.at(-1).role === 'tool'

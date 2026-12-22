@@ -86,6 +86,18 @@ export function askedAgain(question, media) {
 /** A text, whatever a model put in its place: a list, or an object of its own. */
 const words = (v) => (v && typeof v === 'object' ? Object.values(v).map(words).filter(Boolean).join(' ') : String(v ?? '').trim());
 
+/** Described in its own words, out of any program it added: kept, unless it is only the start of a broken form. */
+const prose = (text) => {
+  const said = String(text || '');
+  const form = /"(?:pictures|summary|what)"\s*:/.test(said) || said.trim().startsWith('{');
+  return form
+    ? ''
+    : said
+        .replace(/```[\s\S]*?(?:```|$)/g, '')
+        .trim()
+        .slice(0, 4000);
+};
+
 /** What a model wrote, read as well as it can be: small ones forget the end of their JSON. */
 export function readSeen(text) {
   const raw = String(text || '')
@@ -111,8 +123,7 @@ export function readSeen(text) {
       n: Number(m[1]),
       what: m[2].replace(/\\"/g, '"'),
     }));
-    const summary =
-      /"summary"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(raw)?.[1]?.replace(/\\"/g, '"') || (pictures.length || raw.includes('{') ? '' : raw.trim().slice(0, 4000));
+    const summary = /"summary"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(raw)?.[1]?.replace(/\\"/g, '"') || (pictures.length ? '' : prose(text));
     return pictures.length || summary ? { pictures, summary, people: [], objects: [], text_read: [], unsure: [] } : null;
   }
 }

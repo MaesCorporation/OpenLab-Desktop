@@ -21,7 +21,7 @@ import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
 import { nothingSaid, notDone } from '../connectors/report.mjs';
 import { toCompute } from '../research/calc.mjs';
 import { CONCLUDE, guardCall } from './toolguard.mjs';
-import { Trace, withoutThinking } from './trace.mjs';
+import { loneThinking, Trace, withoutThinking } from './trace.mjs';
 import {
   addUsage,
   computeCost,
@@ -601,7 +601,9 @@ export class AIRouter {
           usage = addUsage(usage, roundUsage);
           result.text = withoutThinking(result.text);
           const shown = result.text;
-          result.text = withoutMarks(shown);
+          const lone = loneThinking(shown);
+          if (lone) wrappedEvent({ type: 'thinking', content: lone.thinking });
+          result.text = withoutMarks(lone ? lone.text : shown);
           finalText += result.text;
           if (result.text !== shown) onEvent({ type: 'rewind', text: finalText });
           truncated = Boolean(result.truncated);
