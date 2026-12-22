@@ -856,7 +856,7 @@ export class AIRouter {
       // Reserved for this turn only: waiting for a tool approval does not block other models.
       const { release, ...address } = await this.localEngine.acquire(args.modelId, args.abortSignal);
       try {
-        return await this._streamOpenAICompat({ ...args, messages: forTextOnly(args.messages, args.modelId), provider: { ...args.provider, ...address } });
+        return await this._streamOpenAICompat({ ...args, messages: this.localEngine.sees(args.modelId) ? args.messages : forTextOnly(args.messages, args.modelId), provider: { ...args.provider, ...address } });
       } finally {
         release();
       }

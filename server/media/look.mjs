@@ -250,7 +250,8 @@ export class MediaReader {
     const pictures = now.flatMap(picturesOf);
     const fits = pictures.length <= MAX_IMAGES && pictures.reduce((n, p) => n + p.tokens, 0) <= room;
     // Many files at once: a model of this computer forgets some of them, without a word. One by one, it does not.
-    const crowded = info.local && now.length > 2 && pictures.length > BATCH;
+    // A video next to a photo: its pictures and the photo are taken for one another.
+    const crowded = info.local && ((now.length > 2 && pictures.length > BATCH) || (now.length > 1 && now.some(isVideo)));
     const inNotes = blind || apart || !fits || crowded;
     const todo = !inNotes || !reader ? [] : (blind ? media : now).filter((a) => !a.seen);
     const failed = new Map();

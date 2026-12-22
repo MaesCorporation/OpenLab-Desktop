@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanAttachments, withAttachments } from '../../server/ai/attachments.mjs';
 import { askedAgain, lightest, MediaReader, notesOf, readSeen } from '../../server/media/look.mjs';
-import { lightest as proposed } from '../../src/lib/eyes.ts';
+import { lightest as proposed, sightToInstall } from '../../src/lib/eyes.ts';
 import { chooseMoments, looksAt, MAX_FRAMES } from '../../src/lib/frames.ts';
 import { cutsOf, wavOf } from '../../src/lib/sound.ts';
 import { fakeModel, startWithModel, toolCall, toolsOf } from '../proactive/helpers.mjs';
@@ -199,20 +199,31 @@ describe('many at once', () => {
     expect(srv.model.seen).toHaveLength(before + 1);
     expect(picturesIn(srv.model.seen.at(-1))).toBe(12);
   });
-  it('a few are given all at once, as before', async () => {
+  it('a few photos, or one video, are given all at once, as before', async () => {
     const srv = await start(() => 'Vu.');
-    const { media } = await srv.send({ content: 'Alors ?', attachments: [film('a.mp4', 8), photo('b.png')] });
+    const { media } = await srv.send({ content: 'Alors ?', attachments: ['a.png', 'b.png', 'c.png'].map(photo) });
     expect(media).toEqual([]);
     expect(srv.model.seen).toHaveLength(1);
-    expect(picturesIn(srv.model.seen[0])).toBe(9);
+    expect(picturesIn(srv.model.seen[0])).toBe(3);
+    expect((await srv.send({ content: 'Et ici ?', attachments: [film('a.mp4', 8)] })).media).toEqual([]);
+    expect(srv.model.seen).toHaveLength(2);
+    expect(picturesIn(srv.model.seen[1])).toBe(8);
+  });
+  it('a video next to a photo is looked at on its own: its pictures are never taken for the photo', async () => {
+    const srv = await start((r) => (looking(r) ? seer(r) : 'Fait.'));
+    const { media } = await srv.send({ content: 'Alors ?', attachments: [film('a.mp4', 3), photo('b.png')] });
+    expect(media.at(-1)).toMatchObject({ done: 2, total: 2 });
+    const last = srv.model.seen.at(-1);
+    expect(picturesIn(last)).toBe(0);
+    for (const name of ['a.mp4', 'b.png']) expect(textOf(last)).toContain(`Résumé de ${name}`);
   });
   it('each picture is said to be of its file; more than two files with many pictures are looked at one by one', async () => {
     const srv = await start((r) => (r.messages.length && looking(r) && /Décris|Describe/.test(textOf(r)) ? 'Vu.' : looking(r) ? seer(r) : 'Vu.'));
-    await srv.send({ content: 'Alors ?', attachments: [film('a.mp4', 3), photo('b.png'), photo('c.png')] });
-    const said = textOf(srv.model.seen[0]);
-    expect(said).toMatch(/a\.mp4.*images 1 à 3 de ce message/);
-    expect(said).toMatch(/b\.png\..*image 4 de ce message/);
-    expect(said).toMatch(/c\.png\..*image 5 de ce message/);
+    await srv.send({ content: 'Alors ?', attachments: [film('a.mp4', 3)] });
+    expect(textOf(srv.model.seen[0])).toMatch(/a\.mp4.*images 1 à 3 de ce message/);
+    await srv.send({ content: 'Alors ?', attachments: [photo('b.png'), photo('c.png')] });
+    expect(textOf(srv.model.seen[1])).toMatch(/b\.png\..*image 1 de ce message/);
+    expect(textOf(srv.model.seen[1])).toMatch(/c\.png\..*image 2 de ce message/);
     const { media } = await srv.send({ content: 'Et là ?', attachments: [film('d.mp4', 6), photo('e.png'), film('f.mp4', 4)] });
     expect(media.at(-1)).toMatchObject({ done: 3, total: 3 });
   });
@@ -304,6 +315,30 @@ it('the model proposed to describe is a light one that reads well, the same in t
   }
 });
 
+it('when nothing here sees, what to install is named: the sight of the model chosen first, else a light model that fits', () => {
+  const c = (id, size, more) => ({ id, name: id, size, vision: true, installed: false, fit: { verdict: 'fits' }, ...more });
+  const state = (installed, more) => ({
+    supported: true,
+    freeBytes: 50e9,
+    installed,
+    catalog: [c('0.8b', 0.9e9), c('4b', 3.4e9), c('9b', 6.6e9), c('text', 12e9, { vision: false })],
+    ...more,
+  });
+  const here = (id, size, sight) => ({ id, name: id, size, vision: false, sight });
+  expect(sightToInstall(state([here('9b', 5.6e9, 0.9e9), here('4b', 2.7e9, 0.6e9)]), 'openlab:9b')).toEqual({
+    name: '9b',
+    bytes: 0.9e9,
+    own: true,
+    added: true,
+  });
+  expect(sightToInstall(state([here('9b', 5.6e9, 0.9e9)]), 'ollama:texte')).toEqual({ name: '9b', bytes: 0.9e9, own: false, added: true });
+  expect(sightToInstall(state([here('text', 12e9, 0)]), 'openlab:text')).toEqual({ name: '4b', bytes: 3.4e9, own: false, added: false });
+  // Neither what does not fit in the memory, nor what does not fit on the disk, nor anything where the engine does not exist.
+  expect(sightToInstall(state([], { catalog: [c('0.8b', 0.9e9), c('4b', 3.4e9, { fit: { verdict: 'too-big' } })] }), 'ollama:texte').name).toBe('0.8b');
+  expect(sightToInstall(state([], { freeBytes: 1e9 }), 'ollama:texte')).toBeUndefined();
+  expect(sightToInstall(state([], { supported: false }), 'ollama:texte')).toBeUndefined();
+});
+
 describe('looking again', () => {
   it('the model opens one file again with its own question', async () => {
     let turn = 0;
@@ -315,7 +350,7 @@ describe('looking again', () => {
     });
     const { answer } = await srv.send({ content: 'La voiture ?', attachments: [film('plage.mp4', 8), photo('b.png')] });
     expect(answer.content).toContain('rouge');
-    expect(toolsOf(srv.model.seen[0])).toContain('media_look');
+    expect(toolsOf(srv.model.seen.find((r) => !looking(r)))).toContain('media_look');
     const closer = srv.model.seen.find((r) => looking(r) && /De quelle couleur/.test(textOf(r)));
     expect(picturesIn(closer)).toBe(3); // 0:04, 0:06, 0:08
     expect(answer.tool_calls[0].output).toContain('La voiture est rouge');

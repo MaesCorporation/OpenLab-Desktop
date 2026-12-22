@@ -27,10 +27,13 @@ The database is updated at the first start, after a copy (`pre-v32`). An older O
 - Up to 20 photos, videos and documents at once, with none forgotten. When they are too many for the model, it looks at
   them one by one, then answers on all; progress is shown, and it can be stopped and taken up again. A file that fails is
   named, and the others are treated.
+  - The models of the built-in engine see pictures: their sight is a second file, checked like the first one, and it can
+    be added to a model already installed. Where the memory has no room for it, the model is installed without it.
   - What is said in a video is written down on this computer, with its times. The pictures of a video are taken when it
     changes. Old formats (AVI, MKV, WMV, HEVC...) are converted on this computer, in the closed box, by an LGPL build of
     FFmpeg without x264 nor x265; a film made by a telephone held upright stays upright.
-  - A model that cannot see pictures: another one describes them, on this computer if possible, or you switch to it.
+  - A model that cannot see pictures: another one describes them, on this computer if possible, or you switch to it. When
+    nothing here sees, a light model that does is offered, with its size.
 - The file made by a scheduled task is under what the agent says in its conversation.
 - The files an answer makes are joined to it, in chats, studies and agents, whether a program, a skill or an MCP server
   made them: name, kind, size, preview inside OpenLab (Excel, CSV, Word, PDF, slides, pictures, sound, text, archives,

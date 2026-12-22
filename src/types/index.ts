@@ -51,7 +51,8 @@ export interface LocalModelsState {
   totalRam: number;
   recommended: string;
   catalog: { id: string; name: string; repo: string; size: number; license: string; use: string; tools: boolean; vision: boolean; fit: ModelFit | null; installed: boolean }[];
-  installed: { id: string; name: string; repo: string; size: number; fit: ModelFit | null }[];
+  /** `vision`: it sees pictures; `sight`: bytes to download for it to see them, 0 when it already does or never will. */
+  installed: { id: string; name: string; repo: string; size: number; vision: boolean; sight: number; fit: ModelFit | null }[];
   /** Speech-to-text model used by dictation. */
   voice: { id: string; name: string; size: number; license: string; installed: boolean };
   jobs: LocalModelJob[];

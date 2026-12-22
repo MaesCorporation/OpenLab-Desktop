@@ -11,9 +11,10 @@ import { setAutoRead, stopSpeaking, useSpeech } from '../lib/speech';
 import { openVoice, talk, useVoiceChat, voiceOn } from '../lib/voiceChat';
 import { VoiceBar } from './VoiceBar';
 import { MAX_FILES, prepareFile, previewOf } from '../lib/attachments';
-import { lightest } from '../lib/eyes';
+import { lightest, sightToInstall } from '../lib/eyes';
+import { sizeText } from '../lib/hardware';
 import { FileWindow } from './files/FileWindow';
-import type { Agent, AIModel, Attachment, Project, Skill } from '../types';
+import type { Agent, AIModel, Attachment, LocalModelsState, Project, Skill } from '../types';
 import { FileLogo } from './FileLogo';
 
 interface ComposerProps {
@@ -96,6 +97,20 @@ export const Composer: React.FC<ComposerProps> = ({
   const seers = blind ? models.filter((m) => m.supportsVision === true) : [];
   const near = [(m: AIModel) => m.fullId.split(':')[0] === selectedModel.split(':')[0], (m: AIModel) => Boolean(m.isLocal), () => true].map((f) => seers.filter(f)).find((l) => l.length);
   const seer = lightest(near || []);
+  const [localModels, setLocalModels] = useState<LocalModelsState | null>(null);
+  useEffect(() => {
+    if (blind) api.localModels().then(setLocalModels, () => {});
+  }, [blind, models]);
+  const sight = blind && localModels ? sightToInstall(localModels, selectedModel) : undefined;
+  const install = sight && (sight.own || !seer) && (
+    <button type="button" onClick={() => window.dispatchEvent(new Event('openlab:open-local-models'))} className="underline underline-offset-2" data-testid="add-sight">
+      {sight.own
+        ? tx(`lui ajouter la vision (${sizeText(sight.bytes)})`, `give it its sight (${sizeText(sight.bytes)})`)
+        : sight.added
+          ? tx(`Ajouter la vision à ${sight.name} (${sizeText(sight.bytes)})`, `Give ${sight.name} its sight (${sizeText(sight.bytes)})`)
+          : tx(`Installer ${sight.name}, léger, qui les voit (${sizeText(sight.bytes)})`, `Install ${sight.name}, a light one that sees them (${sizeText(sight.bytes)})`)}
+    </button>
+  );
   const canSend = (text.trim() !== '' || attachments.length > 0) && !reading.length && (!blind || Boolean(describer));
 
   const nameOf = (id: string) => models.find((m) => m.fullId === id)?.name || id;
@@ -289,12 +304,15 @@ export const Composer: React.FC<ComposerProps> = ({
                     <button type="button" onClick={() => onSelectModel(seer.fullId)} className="underline underline-offset-2" data-testid="use-seer">
                       {tx(`Passer à ${seer.name}`, `Switch to ${seer.name}`)}
                     </button>
-                    {tx(' ou ', ' or ')}
+                    {install ? ', ' : tx(' ou ', ' or ')}
                     <button type="button" onClick={() => setDescriber(seer.fullId)} className="underline underline-offset-2" data-testid="use-describer">
                       {tx(`les faire décrire par ${seer.name}`, `have ${seer.name} describe them`)}
                     </button>
-                    {!seer.isLocal && activeModelObj.isLocal && tx(' (en ligne : les images quittent l’ordinateur)', ' (online: the pictures leave the computer)')}.
+                    {!seer.isLocal && activeModelObj.isLocal && tx(' (en ligne : les images quittent l’ordinateur)', ' (online: the pictures leave the computer)')}
+                    {install && <>{tx(' ou ', ' or ')}{install}</>}.
                   </>
+                ) : install ? (
+                  <>{sight.own ? tx('Vous pouvez ', 'You can ') : ''}{install}.</>
                 ) : (
                   tx('Aucun modèle installé ne les voit : ajoutez-en un dans Paramètres › Modèles locaux.', 'No installed model sees them: add one in Settings › Local models.')
                 )}

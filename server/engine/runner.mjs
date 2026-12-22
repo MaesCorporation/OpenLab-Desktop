@@ -28,7 +28,7 @@ function engineEnv(exeDir, key) {
 
 export class ModelRunner {
   /**
-   * @param {{exe:()=>string|null, runFile:string, extraArgs:(id:string)=>string[], command:(exe:string, args:string[])=>[string, string[]]}} opts
+   * @param {{exe:()=>string|null, runFile:string, extraArgs:(id:string)=>string[]|Promise<string[]>, command:(exe:string, args:string[])=>[string, string[]]}} opts
    */
   constructor({ exe, runFile, extraArgs, command }) {
     this.exe = exe;
@@ -49,14 +49,17 @@ export class ModelRunner {
   async acquire(id, file, signal) {
     if (!fs.existsSync(file)) throw bad(400, tr('Ce modèle n’est plus installé.', 'This model is no longer installed.'));
     await this.cleanup;
+    // Loaded otherwise than asked now (its sight was added since): it is loaded again.
+    const extra = await this.extraArgs(id);
+    const same = (run) => run?.id === id && run.extra.join() === extra.join();
     for (;;) {
       signal?.throwIfAborted();
       if (this.closed) throw bad(503, tr('OpenLab se ferme.', 'OpenLab is closing.'));
-      if (this.current?.id === id && !this.current.exited && !this.current.stopping) break;
+      if (same(this.current) && !this.current.exited && !this.current.stopping) break;
       if (!this.current || this.current.exited || (!this.current.users && !this.current.stopping)) {
         const previous = this.current;
         // Set synchronously: another request arriving now waits for this one.
-        this.current = { id, users: 0, exited: false, stopping: false };
+        this.current = { id, extra, users: 0, exited: false, stopping: false };
         this.current.ready = this._start(this.current, file, previous);
         this.current.ready.catch(() => {});
         break;
@@ -110,7 +113,7 @@ export class ModelRunner {
       const [cmd, args] = this.command(exe, [
         '--model', file, '--alias', run.id,
         '--host', '127.0.0.1', '--port', String(run.port), '--cors-origins', 'localhost',
-        '--parallel', '1', ...this.extraArgs(run.id),
+        '--parallel', '1', ...run.extra,
         // Gives the memory back after 10 idle minutes; the next message reloads the model.
         '--sleep-idle-seconds', '600', '--offline', '--no-ui',
       ]);
