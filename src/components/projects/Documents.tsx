@@ -204,11 +204,15 @@ export const Documents: React.FC<{ project: Project; onRefresh: (projects: Proje
     setState({ busy: false, message: notes.join('\n'), error: failed });
   };
 
+  const fileOf = (d: ProjectDocument) => (d.mime_type === NOTE ? undefined : files.find((f) => f.name === d.filename));
+  // A document opens its file: listed once, not again below.
+  const listed = new Set(p.documents.map((d) => fileOf(d)?.id));
+  const others = files.filter((f) => !listed.has(f.id));
   const show = (d: ProjectDocument) =>
     attempt(async () => {
       if (open?.id === d.id) return setOpen(null);
-      const file = files.find((f) => f.name === d.filename);
-      if (file && d.mime_type !== NOTE) return setShowing(file);
+      const file = fileOf(d);
+      if (file) return setShowing(file);
       const { document } = await api.document(d.id);
       if (d.mime_type === NOTE) setNote({ id: d.id, title: document.filename, content: document.content, audio_id: document.audio_id });
       else setOpen({ id: d.id, content: document.content });
@@ -293,10 +297,10 @@ export const Documents: React.FC<{ project: Project; onRefresh: (projects: Proje
           <ProjectKnowledgeSearch projectId={p.id} />
         </>
       )}
-      {files.length > 0 && (
-        <section aria-label={tx('Fichiers du projet', 'Files of the project')} data-testid="project-files" className="pt-2">
-          <h3 className="mb-1 text-sm font-semibold text-[var(--text-primary)]">{tx(`Fichiers du projet (${files.length})`, `Files of the project (${files.length})`)}</h3>
-          <FileList files={files} inProject />
+      {others.length > 0 && (
+        <section aria-label={tx('Autres fichiers du projet', 'Other files of the project')} data-testid="project-files" className="pt-2">
+          <h3 className="mb-1 text-sm font-semibold text-[var(--text-primary)]">{tx(`Autres fichiers du projet (${others.length})`, `Other files of the project (${others.length})`)}</h3>
+          <FileList files={others} inProject />
         </section>
       )}
       {showing && <FileWindow files={[{ id: showing.id, name: showing.name }]} index={0} onMove={() => {}} onClose={() => setShowing(null)} />}

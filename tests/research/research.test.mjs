@@ -396,6 +396,9 @@ describe('what the code checks by itself', () => {
 
   it('reads the citations as models write them', () => {
     expect(tidyCites('Un fait【S18†L3】, un autre [S2], un dernier S3.')).toBe('Un fait[S18], un autre [S2], un dernier [S3].');
+    // A list stays a list, a link the model made up goes, and a name with an S is not a source.
+    expect(tidyCites('Des faits [S1, S2, S3], deux [S1; S2 et S4], un [S1](https://x.org).')).toBe('Des faits [S1, S2, S3], deux [S1, S2, S4], un [S1].');
+    expect(tidyCites('Le Galaxy S24 (S2) et S3', 5)).toBe('Le Galaxy S24 [S2] et [S3]');
   });
   it('marks a figure that its source does not have, and leaves plans, ranks and sizes alone', () => {
     const mark = (t) => seal(t, sources, 'non vérifié').includes('non vérifié');

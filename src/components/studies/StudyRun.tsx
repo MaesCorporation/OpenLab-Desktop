@@ -132,7 +132,7 @@ const Report: React.FC<{ study: ResearchStudy; onClose: () => void; onTask: (d: 
             {error}
           </p>
         )}
-        <div className="flex-1 overflow-y-auto p-6 text-sm text-[var(--text-primary)]" tabIndex={0}>
+        <div className="prose-chat prose-doc flex-1 overflow-y-auto p-6" tabIndex={0}>
           <MessageMarkdown content={study.markdown.replace(/\[\[(\d+)\]\]/g, '[\\[$1\\]]')} />
           <MadeFiles files={madeIn(study)} label={tx('Fichiers de l’étude', 'Files of the study')} />
         </div>

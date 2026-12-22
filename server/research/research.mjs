@@ -954,7 +954,7 @@ export class Research {
       .prepare('UPDATE research SET spent_usd = spent_usd + ?, cost_unknown = MAX(cost_unknown, ?) WHERE id = ?')
       .run(cost || 0, cost === null || cost === undefined ? 1 : 0, id);
     for (const x of searchReport(out.toolCalls)?.sources || []) this._source(id, { title: x.title, url: x.url }, member.key);
-    const { files, rest } = filesOf(tidyCites(redactText(spoken(out.text), this.secrets())));
+    const { files, rest } = filesOf(tidyCites(redactText(spoken(out.text), this.secrets()), this.sources(id).length));
     for (const f of files)
       this.sql
         .prepare(
@@ -1829,11 +1829,12 @@ export class Research {
         `## ${tr('Désaccords dans l’équipe', 'Disagreements in the team')}\n\n${fights
           .map((e) => {
             const reply = events.find((a) => a.data.event === e.id)?.body;
+            const decided = seal(String(e.data.decision || ''), sources, mark, known);
             const end =
               e.data.status === 'settled'
-                ? tr(`Tranché par ${name(e.data.by)} : ${e.data.decision}`, `Settled by ${name(e.data.by)}: ${e.data.decision}`)
+                ? tr(`Tranché par ${name(e.data.by)} : ${decided}`, `Settled by ${name(e.data.by)}: ${decided}`)
                 : tr('Non tranché : à vous de juger.', 'Not settled: yours to judge.');
-            return `- **${name(e.author)}** ${tr('contredit', 'contradicts')} **${name(e.target)}** : ${seal(e.body, sources, mark, known)}${reply ? ` ${tr('Réponse :', 'Answer:')} ${seal(reply, sources, mark, known).replace(/\s*\n+\s*/g, ' ')}` : ''} *${end}*`;
+            return `- **${name(e.author)}** ${tr('contredit', 'contradicts')} **${name(e.target)}**${tr(' :', ':')} ${seal(e.body, sources, mark, known)}${reply ? ` ${tr('Réponse :', 'Answer:')} ${seal(reply, sources, mark, known).replace(/\s*\n+\s*/g, ' ')}` : ''} *${end}*`;
           })
           .join('\n')}`
       );

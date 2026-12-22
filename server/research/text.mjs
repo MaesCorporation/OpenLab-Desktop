@@ -173,10 +173,16 @@ const figures = (s) => {
 };
 
 /** The ways models write a source, all turned into [S3]. */
-export const tidyCites = (s) =>
+export const tidyCites = (s, max = 999) =>
   String(s)
     .replace(/【\s*(S?\d+(?:\s*[,;]\s*S?\d+)*)[^】]*】/gi, '[$1]')
-    .replace(/(^|[^[\w,;]\s?)\(?\bS(\d{1,3})\b\)?(?![\]\w])/g, '$1[S$2]');
+    // A list between brackets stays one list, however its commas are written; a bare “S3” gets its brackets.
+    .replace(/\[[^[\]\n]{1,200}\]|\(S(\d{1,3})\)|(?<![\w[])S(\d{1,3})\b(?!\])/g, (all, a, b) => {
+      if (a || b) return Number(a || b) > max ? all : `[S${a || b}]`;
+      if (!/S\s?\d/i.test(all) || all.slice(1, -1).replace(/S?\s?\d{1,3}|\b(?:et|and)\b|[\s,;&]/gi, '')) return all;
+      return `[${[...all.matchAll(/\d+/g)].map((d) => `S${d[0]}`).join(', ')}]`;
+    })
+    .replace(/(\[S\d+\])\(https?:[^)\s]*\)/g, '$1');
 
 /** Claims that carry a source, those with figures first. */
 export function claimsOf(notes, max) {
@@ -187,6 +193,7 @@ export function claimsOf(notes, max) {
       const cites = citations(s);
       const text = s
         .replace(CITE, '')
+        .replace(/\*\*/g, '')
         .replace(/\s+/g, ' ')
         .replace(/^[-*•\s]+/, '')
         .trim();

@@ -58,6 +58,13 @@ export class Library {
     return { id: key, name: joined.name, size: joined.size, file, from: 'joined', row: joined };
   }
 
+  /** The mark of a joined file, worked out once: its bytes never change. */
+  async _sum(id) {
+    this.sums ??= new Map();
+    if (!this.sums.has(id)) this.sums.set(id, await hashOf(path.join(this.originals.dir, id)));
+    return this.sums.get(id);
+  }
+
   /** The files the user joined to a message, when they were kept. */
   _joined(having = '"stored":true') {
     return this.sql
@@ -163,12 +170,18 @@ export class Library {
         .all()
         .map((r) => r.id)
     );
+    // The same for a joined file. Its bytes are only read when a copy of that size came from the same chat.
+    const sizes = new Set(kept.map((k) => `${k.size} ${k.origin_id}`));
+    const joined = [];
+    for (const a of this._joined()) {
+      const chat = a.owner.slice(a.owner.indexOf(':') + 1);
+      if (changed.has(a.id) || (sizes.has(`${a.size} ${chat}`) && copies.has(`${await this._sum(a.id)} ${chat}`))) continue;
+      joined.push(a);
+    }
     const all = [
       ...kept.map((row) => ({ id: row.id, name: row.name, size: row.size, from: 'kept', row })),
       ...made.map((row) => ({ id: row.id, name: path.posix.basename(row.name), size: row.size, from: 'made', row })),
-      ...this._joined()
-        .filter((a) => !changed.has(a.id))
-        .map((row) => ({ id: row.id, name: row.name, size: row.size, from: 'joined', row })),
+      ...joined.map((row) => ({ id: row.id, name: row.name, size: row.size, from: 'joined', row })),
     ];
     const seen = new Set();
     let out = all

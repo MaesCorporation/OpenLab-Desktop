@@ -136,6 +136,21 @@ describe('the files of OpenLab', () => {
     for (const id of [file.id, ids[0]]) expect((await fetch(`${srv.base}/api/files/${id}`, { headers: appHeaders })).status).toBe(404);
   });
 
+  it('a joined file kept in a project is one line of the Library, another of the same size stays', async () => {
+    const srv = await start();
+    const { projects } = await srv.api('POST', '/api/projects', { name: 'Atelier' });
+    const { ids } = await send(srv, 'Voici', [
+      ['un.txt', Buffer.from('abc'), 'abc'],
+      ['deux.txt', Buffer.from('xyz'), 'xyz'],
+    ]);
+    await srv.api('POST', `/api/files/${ids[0]}/keep`, { projectId: projects[0].id });
+    const { files } = await srv.api('GET', '/api/files');
+    expect(files.map((f) => [f.name, f.from]).sort()).toEqual([
+      ['deux.txt', 'joined'],
+      ['un.txt', 'kept'],
+    ]);
+  });
+
   it('two versions of a table are compared cell by cell; with a line put in the middle, line by line', async () => {
     const srv = await start();
     const { ids } = await send(srv, 'Voici', [['prix.csv', Buffer.from('Produit;Prix\nPain;1\nTarte;14\n'), 'x']]);
