@@ -483,7 +483,12 @@ describe('the budget of the month and the follow-up', () => {
   it('the emergency stop pauses it, stops its work and takes its freedom back', async () => {
     let sent = 0;
     const { srv, post, api } = await start((_b, _n, _res) => void sent++);
-    const { agent } = await post('', { name: 'P', mission: 'm', model: 'fake:m', freedom: { level: 'free', hosts: ['a.example'], pay: { cap: 5, payees: ['a.example'] } } });
+    const { agent } = await post('', {
+      name: 'P',
+      mission: 'm',
+      model: 'fake:m',
+      freedom: { level: 'free', hosts: ['a.example'], pay: { cap: 5, payees: ['a.example'] } },
+    });
     await api('POST', '/api/tasks', { name: 't', prompt: 'va', cron: '0 8 * * *', agent_id: agent.id });
     const { tasks } = await api('GET', `/api/proactive/agents/${agent.id}`);
     await api('POST', `/api/tasks/${tasks[0].id}/run`);
@@ -607,7 +612,14 @@ describe('what leaves the computer', () => {
       tools: ['connector_fs_'],
       folders: ['C:\\prive'],
       perms: { connector_shell_exec: 'deny' },
-      freedom: { level: 'free', auto: true, minutes: 45, hosts: ['banque.example'], recipients: ['moi@a.example'], pay: { cap: 20, payees: ['dupont.example'] } },
+      freedom: {
+        level: 'free',
+        auto: true,
+        minutes: 45,
+        hosts: ['banque.example'],
+        recipients: ['moi@a.example'],
+        pay: { cap: 20, payees: ['dupont.example'] },
+      },
       tool_notes: 'Prudence.',
       helpers: [{ name: 'R', mission: 'Relire.', tools: ['connector_web_search'] }],
       options: {

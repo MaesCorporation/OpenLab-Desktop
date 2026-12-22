@@ -103,7 +103,7 @@ export function createAgentRoutes({ builder = () => null, tracking = null, journ
     if (id === 'preview') return b.preview(await body());
     if (id === 'files') {
       const p = await body();
-      return p.key ? b.readFile(p.spec || {}, p.key, p.text) : b.files(p.spec || {}, p.texts || {});
+      return p.key ? b.readFile(p.spec || {}, p.key, p.text) : b.files(p.spec || {}, p.texts || {}, p.versions || null);
     }
     if (id === 'knobs') {
       const p = await body();

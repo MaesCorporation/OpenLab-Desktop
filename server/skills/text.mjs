@@ -4,6 +4,7 @@ import { redactText } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
 import { diffLines } from './diff.mjs';
 import { parseSkill } from './format.mjs';
+import { lookInto } from './packages.mjs';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const KEPT = 40;
@@ -76,6 +77,18 @@ export class SkillText {
                 'This skill comes from elsewhere: it stays as you read it. Changing it makes a local copy of your own.'
               ),
       versions: this._versions(id),
+      about: this._about(s, text),
+    };
+  }
+
+  _about(s, text) {
+    if (s.external) return this.skills.packages.about(s.id);
+    return {
+      ...lookInto(new Map([['SKILL.md', Buffer.from(text)]]), parseSkill(text)),
+      author: s.is_builtin ? 'OpenLab' : tr('vous', 'you'),
+      origin: null,
+      version: '',
+      scan: null,
     };
   }
 

@@ -1,10 +1,11 @@
 // Every setting of the agent in plain words, one subject after the other.
 import React, { useEffect, useState } from 'react';
 import { MessageSquare, Puzzle } from 'lucide-react';
-import type { AIModel, Project, Skill, SkillFile } from '../../../types';
+import type { AgentTrial, AIModel, Project, Skill, SkillAbout, SkillFile } from '../../../types';
 import { api } from '../../../services/api';
 import { tx } from '../../../i18n';
 import { useDialog } from '../../dialog';
+import { SkillFacts } from '../../skills/SkillFacts';
 import { FileList, originText } from '../../skills/SkillPreview';
 import { btn, field, panel } from '../../ui';
 import {
@@ -20,17 +21,70 @@ import {
   SourceFields,
 } from '../AgentFields';
 import type { Spec, TabProps } from './shared';
+import { Trial } from './SimpleTab';
+
+/** One request with this skill, in the closed box: no network, no key, and what it writes is erased. */
+export const SkillTrial: React.FC<{ onTry: (prompt: string) => Promise<AgentTrial> }> = ({ onTry }) => {
+  const [prompt, setPrompt] = useState('');
+  const [trial, setTrial] = useState<AgentTrial | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const run = async () => {
+    setBusy(true);
+    setError('');
+    setTrial(null);
+    try {
+      setTrial(await onTry(prompt.trim()));
+    } catch (e: any) {
+      setError(e.message || String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className={`${panel} p-3 space-y-2`} data-testid="skill-trial">
+      <h3 className="text-[13px] font-medium text-[var(--text-primary)]">{tx('Essayer en bac à sable', 'Try it in the sandbox')}</h3>
+      <p className="text-xs text-[var(--text-secondary)]">
+        {tx('Sans réseau pour ses scripts, sans vos clés, et rien n’est gardé.', 'No network for its scripts, none of your keys, and nothing is kept.')}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <input
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          aria-label={tx('Demande pour l’essai', 'Request for the trial')}
+          placeholder={tx('Une demande où ce skill sert', 'A request where this skill is useful')}
+          className={`${field} flex-1 !w-auto min-w-52`}
+        />
+        <button type="button" onClick={run} disabled={busy || !prompt.trim()} className={btn.secondary} data-testid="skill-try">
+          {busy ? tx('Essai en cours…', 'Trying…') : tx('Essayer', 'Try')}
+        </button>
+      </div>
+      {error && <p className="text-xs text-[var(--danger)]">{error}</p>}
+      {trial && <Trial trial={trial} />}
+    </section>
+  );
+};
 
 /** Before a skill from elsewhere is given: where it comes from, what it holds. Never said to be safe. */
-export const SkillGate: React.FC<{ skill: Skill; onGive: () => void; onClose: () => void }> = ({ skill, onGive, onClose }) => {
+export const SkillGate: React.FC<{ skill: Skill; onGive: () => void; onClose: () => void; onTry?: (id: string, prompt: string) => Promise<AgentTrial> }> = ({
+  skill,
+  onGive,
+  onClose,
+  onTry,
+}) => {
   const dialog = useDialog(true, onClose);
   const [files, setFiles] = useState<SkillFile[] | null>(null);
+  const [about, setAbout] = useState<SkillAbout | null>(null);
   const [error, setError] = useState('');
   const e = skill.external!;
   useEffect(() => {
     api
       .skillContent(skill.id)
       .then((r) => setFiles(r.files))
+      .catch((x) => setError(x.message));
+    api
+      .skillText(skill.id)
+      .then((r) => setAbout(r.about))
       .catch((x) => setError(x.message));
   }, [skill.id]);
   const level = {
@@ -67,12 +121,8 @@ export const SkillGate: React.FC<{ skill: Skill; onGive: () => void; onClose: ()
               )}
             </p>
           )}
-          <p className="text-xs text-[var(--text-secondary)]">
-            {tx(
-              'OpenLab montre ce que ce skill contient. Il ne garantit pas qu’il est sans danger.',
-              'OpenLab shows what this skill holds. It does not guarantee that it is harmless.'
-            )}
-          </p>
+          {about && <SkillFacts about={about} />}
+          {onTry && <SkillTrial onTry={(prompt) => onTry(skill.id, prompt)} />}
           {error && <p className="text-[var(--danger)]">{error}</p>}
           {files && <FileList files={files} openFirst />}
         </div>
@@ -90,7 +140,7 @@ export const SkillGate: React.FC<{ skill: Skill; onGive: () => void; onClose: ()
 };
 
 /** Skills of the user's own go through; those from elsewhere are shown first. */
-export function useSkillGate(skills: Skill[], spec: Spec, set: TabProps['set']) {
+export function useSkillGate(skills: Skill[], spec: Spec, set: TabProps['set'], onTry?: (id: string, prompt: string) => Promise<AgentTrial>) {
   const [asked, setAsked] = useState<Skill | null>(null);
   const change = (patch: Partial<Spec>) => {
     const added = patch.skill_ids?.find((id) => !spec.skill_ids.includes(id));
@@ -99,7 +149,7 @@ export function useSkillGate(skills: Skill[], spec: Spec, set: TabProps['set']) 
     else set(patch);
   };
   const gate = asked && (
-    <SkillGate skill={asked} onClose={() => setAsked(null)} onGive={() => (set({ skill_ids: [...spec.skill_ids, asked.id] }), setAsked(null))} />
+    <SkillGate skill={asked} onTry={onTry} onClose={() => setAsked(null)} onGive={() => (set({ skill_ids: [...spec.skill_ids, asked.id] }), setAsked(null))} />
   );
   return { change, gate };
 }

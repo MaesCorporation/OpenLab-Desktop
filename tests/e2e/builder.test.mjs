@@ -3,11 +3,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { entries } from '../../src/components/agents/builder/advanced/find.ts';
 import { fakeModel, toolCall } from '../proactive/helpers.mjs';
 import { AUDIT } from './audit.mjs';
 import { binary, Driver, until } from './driver.mjs';
 
 const tab = (name) => `[...document.querySelectorAll('[data-testid=agent-builder] [role=tab]')].find((b) => b.innerText === '${name}').click(); true`;
+/** One section of the Advanced page: only one is open at a time. */
+const section = (id) => `document.querySelector('[data-section=${id}]').click(); true`;
 const click = (id) => `document.querySelector('[data-testid=${id}]').click(); true`;
 
 describe.skipIf(!binary)('the agent builder', () => {
@@ -97,7 +100,7 @@ describe.skipIf(!binary)('the agent builder', () => {
       'Prêt à être activé',
       'Chercher sur le web',
       'Tous les jours à 8h',
-      'Lire librement, agir avec mon accord',
+      'Demander avant d’agir',
       'Payer sans votre accord',
       'Envoyer, publier ou supprimer sans votre accord',
     ])
@@ -137,22 +140,54 @@ describe.skipIf(!binary)('the agent builder', () => {
     await app.shot2('c4-reglages');
     expect(await app.ev(AUDIT)).toEqual([]);
     await app.ev(tab('Avancé'));
-    for (const id of ['adv-system', 'adv-models', 'adv-tools', 'adv-memory', 'adv-helpers', 'adv-graph', 'adv-eval', 'adv-versions', 'adv-export'])
-      expect(await app.ev(`!!document.querySelector('[data-testid=${id}]')`), id).toBe(true);
+    const open = async (id) => {
+      await app.ev(section(id));
+      await until(() => app.ev(`!!document.querySelector('[data-testid=adv-${id}]')`), id);
+    };
+    const parts = {
+      mission: ['adv-system'],
+      model: ['adv-models'],
+      freedom: ['adv-folders'],
+      tools: ['adv-tools-list'],
+      skills: ['adv-skills'],
+      memory: ['agent-memory'],
+      when: ['agent-task-on'],
+      helpers: ['adv-graph'],
+      quality: ['adv-test', 'add-scenario'],
+      tracking: ['adv-tracking'],
+      versions: ['adv-import'],
+    };
+    expect(await app.ev("[...document.querySelectorAll('[data-section]')].map((b) => b.dataset.section)")).toEqual(Object.keys(parts));
+    for (const [id, held] of Object.entries(parts)) {
+      await open(id);
+      for (const t of held) expect(await app.ev(`!!document.querySelector('[data-testid=${t}]')`), t).toBe(true);
+      // One at a time: the others are not under it.
+      expect(await app.ev("document.querySelectorAll('[data-testid=builder-advanced] [aria-current=true]').length")).toBe(1);
+      expect(await app.ev(AUDIT), id).toEqual([]);
+    }
+    await open('mission');
     await app.fill('[data-testid=agent-system]', 'Cite toujours la source du prix.');
+    await app.ev("(() => { [...document.querySelectorAll('[data-testid=adv-system] button')].at(-1).click(); return true; })()");
+    await until(() => app.ev("(document.querySelector('[data-testid=system-preview]')?.innerText || '').includes('Cite toujours la source')"), 'preview');
+    await app.shot2('c5-avance');
+    await open('memory');
     await app.fill('[data-testid=agent-memory]', '- Préfère partir le matin');
+    await open('model');
     await app.ev(click('models-default'));
     expect(await app.ev("document.querySelectorAll('[data-testid=step-model] input[type=range]').length")).toBe(3); // asking needs no model
+    await open('tools');
     await app.ev(
       "(() => { const s = document.querySelector('[data-tool=connector_http_fetch] select'); s.value = 'deny'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()"
     );
     // The skill shows what it holds before it is given.
-    await app.ev("document.querySelector('[data-testid=adv-tools] [data-skill] [role=switch]').click(); true");
-    await until(async () => /scripts\/compte\.mjs/.test(await text('[data-testid=skill-gate]')), 'gate');
-    expect(await text('[data-testid=skill-gate]')).toContain('Il ne garantit pas');
+    await open('skills');
+    await app.ev("document.querySelector('[data-testid=adv-skills] [data-skill] [role=switch]').click(); true");
+    await until(async () => /Il ne garantit pas/.test(await text('[data-testid=skill-gate]')), 'gate');
+    expect(await text('[data-testid=skill-gate]')).toMatch(/Empreinte[^]*sha256[^]*scripts\/compte\.mjs/);
     expect(await app.ev(AUDIT)).toEqual([]);
     await app.shot2('c5-skill-apercu-securite');
     await app.ev(click('skill-gate-give'));
+    await open('helpers');
     await app.ev(click('add-helper'));
     await until(() => app.ev("!!document.querySelector('[role=dialog]')"), 'dialog');
     await app.mustClick('Finance', "document.querySelector('[role=dialog]')");
@@ -161,10 +196,8 @@ describe.skipIf(!binary)('the agent builder', () => {
     await app.ev(click('graph-check'));
     expect(await text('[data-testid=graph-notes]')).toContain('Rien à signaler');
     expect(await app.ev("document.querySelectorAll('[data-testid=graph-node]').length")).toBe(4);
-    await app.ev("(async () => { document.querySelector('[data-testid=adv-system] footer button:last-child').click(); return true; })()");
-    await until(() => app.ev("(document.querySelector('[data-testid=system-preview]')?.innerText || '').includes('Cite toujours la source')"), 'preview');
     expect(await app.ev(AUDIT)).toEqual([]);
-    await app.shot2('c5-avance');
+    await app.shot2('c5-avance-sous-agents');
   });
 
   it('waits as a draft when another screen is opened', async () => {
@@ -200,9 +233,12 @@ describe.skipIf(!binary)('the agent builder', () => {
     await app.ev(click('agent-build'));
     await until(() => app.ev("!!document.querySelector('[data-testid=builder-card]')"), 'builder');
     await app.ev(tab('Avancé'));
-    await until(() => app.ev("!!document.querySelector('[data-testid=eval-freeze]')"), 'evaluation');
-    await app.fill('[data-testid=adv-eval] input[aria-label="Question 1"]', 'Quelle est la capitale de la France ?');
-    await app.fill('[data-testid=adv-eval] input[aria-label="Réponse attendue"]', 'Paris');
+    await app.ev(section('quality'));
+    await until(() => app.ev("!!document.querySelector('[data-testid=adv-eval]')"), 'evaluation');
+    await app.ev(click('add-scenario'));
+    await app.fill('[data-testid=adv-quality] input[aria-label="Question 1"]', 'Quelle est la capitale de la France ?');
+    await app.fill('[data-testid=adv-quality] input[aria-label="Réponse attendue 1"]', 'Paris');
+    await until(() => app.ev("!!document.querySelector('[data-testid=eval-freeze]')"), 'ready');
     await app.ev(click('eval-freeze'));
     await until(() => app.ev("!!document.querySelector('[data-testid=eval-run]')"), 'frozen');
     await app.ev(click('eval-run'));
@@ -210,16 +246,100 @@ describe.skipIf(!binary)('the agent builder', () => {
     await app.shot2('c6-avance-agent-existant');
     expect(await app.ev(AUDIT)).toEqual([]);
 
+    await app.ev(section('mission'));
     await app.fill('[data-testid=agent-system]', 'Autre consigne.');
     await app.ev(click('agent-create'));
-    await until(() => app.ev("!document.querySelector('[data-testid=agent-builder]')"), 'saved');
-    const [a] = (await app.api('/api/bootstrap')).agents;
-    expect(a.system).toBe('Autre consigne.');
-    await app.ev(click('agent-build'));
-    await until(() => app.ev("!!document.querySelector('[data-testid=builder-card]')"), 'builder');
-    await app.ev(tab('Avancé'));
+    // The page stays: one setting follows another.
+    await until(async () => (await app.api('/api/bootstrap')).agents[0].system === 'Autre consigne.', 'saved');
+    await until(async () => /Enregistré/.test(await text('[data-testid=agent-builder]')), 'said');
+    expect(await app.ev("!!document.querySelector('[data-testid=builder-advanced]')")).toBe(true);
+    await app.ev(section('versions'));
     await until(async () => /v2/.test(await text('[data-testid=adv-versions]')), 'versions');
     await app.mustClick('Restaurer', "document.querySelector('[data-testid=adv-versions]')");
-    await until(() => app.ev("document.querySelector('[data-testid=agent-system]').value === 'Cite toujours la source du prix.'"), 'restored');
+    await until(async () => (await app.api('/api/bootstrap')).agents[0].system === 'Cite toujours la source du prix.', 'restored');
+    await app.ev(section('mission'));
+    await until(() => app.ev("document.querySelector('[data-testid=agent-system]')?.value === 'Cite toujours la source du prix.'"), 'shown');
   });
+
+  it('a word finds a setting in a closed section, opens it and shows it', async () => {
+    const look = async (word) => {
+      await app.fill('[data-testid=adv-search]', word);
+      await app.ev("document.querySelector('[data-testid=adv-search]').focus(); true");
+      await until(() => app.ev("!!document.querySelector('[data-testid=adv-found]')"), word);
+    };
+    for (const [word, where, id] of [
+      ['température', 'model', 'temperature'],
+      ['budget par mois', 'freedom', 'month_cap'],
+      ['MCP', 'skills', 'mcp'],
+      ['fuseau', 'when', 'zone'],
+      ['TOOLS.md', 'tools', 'file:TOOLS'],
+    ]) {
+      await look(word);
+      await app.ev("document.querySelector('[data-testid=adv-found] [role=option]').click(); true");
+      await until(() => app.ev(`document.querySelector('[data-section=${where}]')?.getAttribute('aria-current') === 'true'`), `${word}: section`);
+      await until(() => app.ev(`document.querySelector('[data-found]')?.dataset.setting === '${id}'`), `${word}: setting`);
+      expect(await app.ev("(() => { const r = document.querySelector('[data-found]').getBoundingClientRect(); return r.height > 0 && r.top < innerHeight && r.bottom > 0; })()"), word).toBe(true);
+    }
+    await look('zzzz');
+    expect(await text('[data-testid=adv-found]')).toContain('Aucun réglage');
+  });
+
+  it('every setting the search names is really in its section', async () => {
+    const all = entries();
+    for (const id of new Set(all.map((e) => e.section))) {
+      await app.ev(section(id));
+      for (const e of all.filter((x) => x.section === id))
+        await until(() => app.ev(`!!document.querySelector('[data-testid=adv-${id}] [data-setting="${e.id}"]')`), `${id}: ${e.id}`, 5000);
+    }
+  }, 60_000);
+
+  it('a field changes its file, the file changes the fields, and two versions are never mixed', async () => {
+    const file = (key) => app.ev(`document.querySelector('[data-file="${key}"] [data-testid="file-preview"]')?.innerText || ''`);
+    const view = (key, v) => `document.querySelector('[data-file="${key}"] [data-view=${v}]').click(); true`;
+    const [a] = (await app.api('/api/bootstrap')).agents;
+    await app.ev(section('mission'));
+    await app.ev("document.querySelectorAll('[data-testid=adv-mission] details').forEach((d) => { d.open = true; }); true");
+
+    // From the field to the file, before anything is saved.
+    await app.fill('[data-testid=opt-tone]', 'Chaleureux');
+    await until(async () => /Chaleureux/.test(await file('SOUL')), 'field to file');
+
+    // From the file to the field.
+    await app.ev(view('AGENT', 'edit'));
+    const before = await app.ev("document.querySelector('[data-testid=file-text-AGENT]').value");
+    expect(before).toContain('Cite toujours la source du prix.');
+    await app.fill('[data-testid=file-text-AGENT]', before.replace('Cite toujours la source du prix.', 'Compare toujours deux trains.'));
+    await until(() => app.ev("document.querySelector('[data-testid=agent-system]').value === 'Compare toujours deux trains.'"), 'file to field');
+
+    // Saved at once after the last word: that word is saved too.
+    await app.fill('[data-testid=file-text-AGENT]', before.replace('Cite toujours la source du prix.', 'Compare toujours trois trains.'));
+    await app.ev(click('agent-create'));
+    await until(async () => (await app.api('/api/bootstrap')).agents[0].system === 'Compare toujours trois trains.', 'saved');
+    expect((await app.api('/api/bootstrap')).agents[0].options.tone).toBe('Chaleureux');
+
+    // Changed in the folder with nothing changed here: the fields follow.
+    const { path: root } = await app.api('/api/proactive/workspace');
+    const { files } = await app.api('/api/proactive/agents/files', { spec: { ...a, ...(await app.api(`/api/proactive/agents/${a.id}`)).agent } });
+    const soul = path.join(root, files.find((f) => f.key === 'SOUL').path);
+    const written = fs.readFileSync(soul, 'utf8');
+    expect(written).toContain('Chaleureux');
+    fs.writeFileSync(soul, written.replace('Chaleureux', 'Posé'));
+    await until(() => app.ev("document.querySelector('[data-testid=opt-tone]').value === 'Posé'"), 'folder to field', 20_000);
+
+    // Changed on both sides: both are shown, and nothing is written until one is chosen.
+    await app.fill('[data-testid=opt-tone]', 'Enjoué');
+    fs.writeFileSync(soul, written.replace('Chaleureux', 'Solennel'));
+    await until(() => app.ev("!!document.querySelector('[data-testid=file-conflict]')"), 'conflict', 20_000);
+    const both = await text('[data-testid=file-conflict]');
+    expect(both).toContain('Enjoué');
+    expect(both).toContain('Solennel');
+    expect(fs.readFileSync(soul, 'utf8')).toContain('Solennel');
+    expect(await app.ev("document.querySelector('[data-testid=opt-tone]').value")).toBe('Enjoué');
+    expect(await app.ev(AUDIT)).toEqual([]);
+    await app.shot2('c7-conflit');
+    await app.ev(click('keep-mine'));
+    await until(() => app.ev("!document.querySelector('[data-testid=file-conflict]')"), 'settled');
+    await app.ev(click('agent-create'));
+    await until(() => /Enjoué/.test(fs.readFileSync(soul, 'utf8')), 'kept');
+  }, 90_000);
 });

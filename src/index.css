@@ -375,3 +375,10 @@ body,
   border-color: var(--border-subtle);
   margin: 0.8em 0;
 }
+
+/* The setting a search has just led to. */
+[data-setting][data-found] {
+  outline: 2px solid var(--accent);
+  outline-offset: 6px;
+  border-radius: var(--radius-control);
+}

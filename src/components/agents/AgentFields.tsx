@@ -1,7 +1,7 @@
 // The settings of an agent, by theme. The same fields make the steps of the creation and the edit screen.
 import React from 'react';
 import { FolderPlus, Plus, X } from 'lucide-react';
-import type { AIModel, Agent, Project, Skill } from '../../types';
+import type { AIModel, Agent, AgentOptions, Project, Skill } from '../../types';
 import { tx } from '../../i18n';
 import { missingModel } from '../../lib/models';
 import { useAppStore } from '../../store/appStore';
@@ -38,7 +38,39 @@ export type AgentDraft = Pick<
   | 'helpers'
   | 'perms'
   | 'freedom'
+  | 'tool_notes'
+  | 'options'
 >;
+
+/** Nothing is set: each one keeps the usual way of OpenLab. The same as cleanOptions({}) on the server. */
+export const emptyOptions = (): AgentOptions => ({
+  language: '',
+  tone: '',
+  limits: [],
+  format: '',
+  variables: [],
+  examples: [],
+  never: [],
+  model_note: '',
+  watch: '',
+  temperature: null,
+  max_tokens: 0,
+  seed: null,
+  auto: '',
+  month_cap_usd: 0,
+  alert_pct: 0,
+  blocked_sites: [],
+  read_only: [],
+  confirm: false,
+  tool_seconds: 0,
+  tries: 1,
+  together: false,
+  keep_days: 0,
+  cite: false,
+  zone: '',
+  delegations: 0,
+  scenarios: [],
+});
 
 export const emptyDraft = (): AgentDraft => ({
   name: '',
@@ -65,6 +97,8 @@ export const emptyDraft = (): AgentDraft => ({
   helpers: [],
   perms: {},
   freedom: noFreedom(),
+  tool_notes: '',
+  options: emptyOptions(),
 });
 
 interface Props {
@@ -75,8 +109,8 @@ interface Props {
   skills: Skill[];
 }
 
-export const Label: React.FC<{ label: string; help?: string; children: React.ReactNode }> = ({ label, help, children }) => (
-  <label className="block space-y-1.5">
+export const Label: React.FC<{ label: string; help?: string; setting?: string; children: React.ReactNode }> = ({ label, help, setting, children }) => (
+  <label className="block space-y-1.5" data-setting={setting}>
     <span className="block text-[13px] font-medium text-[var(--text-primary)]">{label}</span>
     {children}
     {help && <span className="block text-xs text-[var(--text-secondary)]">{help}</span>}
@@ -118,14 +152,14 @@ export { Check };
 export const MissionFields: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft, set }) => (
   <div className="space-y-4">
     <div className="grid grid-cols-[1fr_6rem] gap-3">
-      <Label label={tx('Nom', 'Name')}>
+      <Label setting="name" label={tx('Nom', 'Name')}>
         <input data-testid="agent-name" value={draft.name} maxLength={80} onChange={(e) => set({ name: e.target.value })} placeholder={tx('Nom de l’agent', 'Name of the agent')} className={field} />
       </Label>
       <Label label={tx('Image', 'Picture')}>
         <input value={draft.avatar} maxLength={4} onChange={(e) => set({ avatar: e.target.value })} placeholder="VE" title={tx('Un emoji ou deux lettres', 'One emoji or two letters')} className={`${field} text-center`} />
       </Label>
     </div>
-    <Label label={tx('Mission', 'Mission')} help={tx('Ce qu’il fait pour vous, et ce qu’il ne doit pas faire.', 'What it does for you, and what it must not do.')}>
+    <Label setting="mission" label={tx('Mission', 'Mission')} help={tx('Ce qu’il fait pour vous, et ce qu’il ne doit pas faire.', 'What it does for you, and what it must not do.')}>
       <textarea
         data-testid="agent-mission"
         rows={4}
@@ -166,21 +200,32 @@ export const ModelFields: React.FC<Pick<Props, 'draft' | 'set' | 'models'>> = ({
   );
 };
 
-export const FallbackFields: React.FC<Pick<Props, 'draft' | 'set' | 'models'>> = ({ draft, set, models }) => (
+/** The other way round of « on this computer only ». */
+export const OnlineOnly: React.FC<Pick<Props, 'draft' | 'set' | 'models'>> = ({ draft, set, models }) =>
+  draft.locality === 'local' ? null : (
+    <Check
+      checked={draft.locality === 'cloud'}
+      onChange={(on) => set({ locality: on ? 'cloud' : 'any', ...(on && models.find((m) => m.fullId === draft.model)?.isLocal ? { model: '' } : {}), ...(on && models.find((m) => m.fullId === draft.fallback_model)?.isLocal ? { fallback_model: '' } : {}) })}
+      label={tx('En ligne seulement', 'Online only')}
+      help={tx('Il n’utilise jamais un modèle de cet ordinateur. Payant selon le modèle.', 'It never uses a model of this computer. Paid, depending on the model.')}
+    />
+  );
+
+export const SpareFields: React.FC<Pick<Props, 'draft' | 'set' | 'models'>> = ({ draft, set, models }) => (
+  <ModelPicker testId="agent-fallback" label={tx('Si ce modèle ne répond pas', 'If this model does not answer')} models={models} value={draft.fallback_model} onChange={(fallback_model) => set({ fallback_model })} where={draft.locality} empty={{ label: tx('Attendre et réessayer', 'Wait and try again') }} />
+);
+
+export const FallbackFields: React.FC<Pick<Props, 'draft' | 'set' | 'models'>> = (props) => (
   <div className="space-y-4">
-    {draft.locality !== 'local' && (
-      <Check
-        checked={draft.locality === 'cloud'}
-        onChange={(on) => set({ locality: on ? 'cloud' : 'any', ...(on && models.find((m) => m.fullId === draft.model)?.isLocal ? { model: '' } : {}), ...(on && models.find((m) => m.fullId === draft.fallback_model)?.isLocal ? { fallback_model: '' } : {}) })}
-        label={tx('En ligne seulement', 'Online only')}
-        help={tx('Il n’utilise jamais un modèle de cet ordinateur. Payant selon le modèle.', 'It never uses a model of this computer. Paid, depending on the model.')}
-      />
-    )}
-    <ModelPicker testId="agent-fallback" label={tx('Si ce modèle ne répond pas', 'If this model does not answer')} models={models} value={draft.fallback_model} onChange={(fallback_model) => set({ fallback_model })} where={draft.locality} empty={{ label: tx('Attendre et réessayer', 'Wait and try again') }} />
-    <Label label={tx('Personnalité', 'Personality')} help={tx('Son ton, sa façon de répondre, ses limites.', 'Its tone, its way of answering, its limits.')}>
+    <SpareFields {...props} />
+    <PersonalityField draft={props.draft} set={props.set} />
+  </div>
+);
+
+export const PersonalityField: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft, set }) => (
+    <Label setting="personality" label={tx('Personnalité', 'Personality')} help={tx('Son ton, sa façon de répondre, ses limites.', 'Its tone, its way of answering, its limits.')}>
       <textarea rows={3} maxLength={4000} value={draft.personality} onChange={(e) => set({ personality: e.target.value })} placeholder={tx('Direct et concis. Dit quand il n’est pas sûr.', 'Direct and brief. Says when it is not sure.')} className={field} />
     </Label>
-  </div>
 );
 
 export const BrainFields: React.FC<Pick<Props, 'draft' | 'set' | 'models'>> = (props) => (
@@ -294,7 +339,7 @@ export const InitiativeChoice: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft
   const names = LEVEL_NAMES();
   const value = p.enabled ? p.level : 'off';
   return (
-    <fieldset data-testid="agent-initiative">
+    <fieldset data-testid="agent-initiative" data-setting="initiative">
       <legend className="text-[13px] font-medium text-[var(--text-primary)] mb-1.5">{tx('Initiative', 'Initiative')}</legend>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
         {(Object.keys(names) as (keyof typeof names)[]).map((id) => (
@@ -326,7 +371,30 @@ const Hours: React.FC<{ legend: string; help?: string; from: string; to: string;
   </fieldset>
 );
 
-export const ProactivityFields: React.FC<Pick<Props, 'draft' | 'set'> & { details?: boolean }> = ({ draft, set, details = false }) => {
+/** When it works without a sound. Counts for all it sends by itself, with or without an initiative. */
+export const QuietFields: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft, set }) => {
+  const p = draft.proactivity;
+  const change = (patch: Partial<typeof p>) => set({ proactivity: { ...p, ...patch } });
+  return (
+    <div className="space-y-4" data-setting="quiet">
+      <Check
+        checked={p.quiet.enabled}
+        testId="agent-quiet"
+        onChange={(enabled) => change({ quiet: { ...p.quiet, enabled } })}
+        label={tx('Heures de silence', 'Quiet hours')}
+        help={tx('Il travaille, mais ne sonne pas : ses messages attendent dans sa discussion. Une urgence sonne quand même.', 'It works, but does not ring: its messages wait in its chat. An emergency still rings.')}
+      />
+      {p.quiet.enabled && (
+        <div className="pl-6">
+          <Hours legend={tx('Silence', 'Silence')} from={p.quiet.from} to={p.quiet.to} onChange={(h) => change({ quiet: { ...p.quiet, ...h } })} />
+        </div>
+      )}
+    </div>
+  );
+};
+
+/** @param quiet false when the quiet hours are set apart */
+export const ProactivityFields: React.FC<Pick<Props, 'draft' | 'set'> & { details?: boolean; quiet?: boolean }> = ({ draft, set, details = false, quiet = true }) => {
   const p = draft.proactivity;
   const change = (patch: Partial<typeof p>) => set({ proactivity: { ...p, ...patch } });
   return (
@@ -347,18 +415,7 @@ export const ProactivityFields: React.FC<Pick<Props, 'draft' | 'set'> & { detail
             </select>
           </Label>
           <Hours legend={tx('Heures actives', 'Active hours')} help={tx('Il ne vérifie rien en dehors.', 'It checks nothing outside them.')} from={p.from} to={p.to} onChange={(h) => change(h)} />
-          <Check
-            checked={p.quiet.enabled}
-            testId="agent-quiet"
-            onChange={(enabled) => change({ quiet: { ...p.quiet, enabled } })}
-            label={tx('Heures de silence', 'Quiet hours')}
-            help={tx('Il travaille, mais ne sonne pas : ses messages attendent dans sa discussion. Une urgence sonne quand même.', 'It works, but does not ring: its messages wait in its chat. An emergency still rings.')}
-          />
-          {p.quiet.enabled && (
-            <div className="pl-6">
-              <Hours legend={tx('Silence', 'Silence')} from={p.quiet.from} to={p.quiet.to} onChange={(h) => change({ quiet: { ...p.quiet, ...h } })} />
-            </div>
-          )}
+          {quiet && <QuietFields draft={draft} set={set} />}
           <Choice
             legend={tx('Quand il a une idée de travail utile', 'When it has an idea of useful work')}
             value={p.mode}

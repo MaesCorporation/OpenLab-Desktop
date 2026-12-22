@@ -2165,6 +2165,11 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             if (out.id) skillsChanged();
             return sendJson(res, 200, { ...out, ...(out.id ? { skills: skills.listSkills() } : {}) });
           }
+          const f = /^\/api\/skills\/([\w-]+)\/folder$/.exec(pathname);
+          if (f && req.method === 'POST') {
+            onOpenFolder?.(skills.packages.folderOf(f[1]));
+            return sendJson(res, 200, { ok: Boolean(onOpenFolder) });
+          }
         }
 
         // Skills

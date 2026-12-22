@@ -288,7 +288,7 @@ export class Workspace {
 
   /** Earlier versions of a file, to compare and to go back. The notes of the day only grow: they are left out. */
   _remember(rel, content, author) {
-    if (/^memory\//.test(rel)) return;
+    if (rel.startsWith('memory/')) return;
     const last = this.sql.prepare('SELECT * FROM workspace_history WHERE path = ? ORDER BY n DESC LIMIT 1').get(rel);
     const add = (n, at, who, words) => this.sql.prepare('INSERT INTO workspace_history (path, n, at, author, content) VALUES (?, ?, ?, ?, ?)').run(rel, n, at, who, words);
     // A file older than its history: how it was is its first version.

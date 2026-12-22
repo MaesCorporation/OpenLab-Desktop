@@ -1,7 +1,7 @@
 // Making an agent, or changing one: a sentence is enough, and the same agent can be opened at four levels.
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ChevronRight, Loader2, Mic, Paperclip, Save, Sparkles, Square, X } from 'lucide-react';
-import type { Agent, AgentTrial, AIModel, Project, Skill } from '../../../types';
+import type { Agent, AgentTrial, AIModel, MCPServer, Project, Skill } from '../../../types';
 import { api } from '../../../services/api';
 import { tx } from '../../../i18n';
 import { startRecording, type Recording } from '../../../lib/recorder';
@@ -10,9 +10,11 @@ import { isSmall, makerFor, modelLabel } from '../../../lib/models';
 import { ModelPicker } from '../../ModelPicker';
 import { btn, field, panel, Tabs } from '../../ui';
 import { AgentWarnings } from '../AgentWarnings';
-import { sourceValue } from '../AgentFields';
+import { emptyOptions, sourceValue } from '../AgentFields';
 import { templates } from '../templates';
-import { AdvancedTab } from './AdvancedTab';
+import { AdvancedPage } from './advanced/AdvancedPage';
+import { sectionOf, type Hold } from './advanced/files';
+import type { SectionId } from './advanced/find';
 import { BlocksTab } from './BlocksTab';
 import { SettingsTab } from './SettingsTab';
 import { SimpleTab } from './SimpleTab';
@@ -41,8 +43,37 @@ export const AgentBuilder: React.FC<{
   onDone: (conversationId: string) => void;
   onOpenSkills: () => void;
   onOpenChannels: () => void;
-}> = ({ models, projects, skills, agents, agentId: given = '', draftId: opened = '', onClose, onDone, onOpenSkills, onOpenChannels }) => {
+  /** An imported agent waits as a draft: it opens like any draft. */
+  onOpenDraft: (id: string) => void;
+  servers: MCPServer[];
+  onUpdateServers: (s: MCPServer[]) => void;
+  onUpdateSkills: (s: Skill[]) => void;
+  /** Moves when something about the agents changes elsewhere. */
+  stamp: number;
+}> = ({
+  models,
+  projects,
+  skills,
+  agents,
+  agentId: given = '',
+  draftId: opened = '',
+  onClose,
+  onDone,
+  onOpenSkills,
+  onOpenChannels,
+  onOpenDraft,
+  servers,
+  onUpdateServers,
+  onUpdateSkills,
+  stamp,
+}) => {
   const [spec, setSpec] = useState<Spec>(emptySpec);
+  /** The same, readable at once by what comes back later. */
+  const now = useRef(spec);
+  const put = (s: Spec) => {
+    now.current = s;
+    setSpec(s);
+  };
   const [agentId, setAgentId] = useState(given);
   const [draftId, setDraftId] = useState(opened);
   const [level, setLevel] = useState<Level>('simple');
@@ -65,6 +96,12 @@ export const AgentBuilder: React.FC<{
   const unsaved = useRef<{ id: string; spec: object } | null>(null);
   const [dirty, setDirty] = useState(false);
   const version = useRef('');
+  /** Words of a Markdown file still being typed: read before anything is saved. */
+  const typing = useRef(new Map<string, () => Promise<void>>());
+  const hold: Hold = (key, read) => void (read ? typing.current.set(key, read) : typing.current.delete(key));
+  const flush = () => Promise.all([...typing.current.values()].map((read) => read()));
+  const [first, setFirst] = useState<SectionId>();
+  const [again, setAgain] = useState(0);
   const [key] = useState(() => `trial-${Math.random().toString(36).slice(2)}`);
   const picker = useRef<HTMLInputElement>(null);
   const defaults = useAppStore((s) => s.modelDefaults);
@@ -77,7 +114,9 @@ export const AgentBuilder: React.FC<{
   const load = async (id: string) => {
     const d = await api.agent(id);
     version.current = d.agent.version;
-    setSpec(fromAgent(d));
+    put(fromAgent(d));
+    setDirty(false);
+    unsaved.current = null;
   };
   useEffect(() => {
     let alive = true;
@@ -87,11 +126,14 @@ export const AgentBuilder: React.FC<{
           const d = (await api.agentDrafts()).drafts.find((x) => x.id === opened);
           if (d && alive) {
             const { agentId: of = '', ...s } = d.spec;
+            let versions = s.versions || {};
             if (of) {
-              version.current = (await api.agent(of)).agent.version;
+              const { agent } = await api.agent(of);
+              version.current = agent.version;
+              versions = s.versions || agent.versions;
               setAgentId(of);
             }
-            setSpec({ ...emptySpec(), ...s });
+            put({ ...emptySpec(), ...s, versions, options: { ...emptyOptions(), ...s.options } });
           }
         } else if (given) await load(given);
         if (alive) setReady(true);
@@ -114,12 +156,14 @@ export const AgentBuilder: React.FC<{
 
   const set = (patch: Partial<Spec>) => {
     setDirty(true);
-    setSpec((s) => ({ ...s, ...patch }));
+    put({ ...now.current, ...patch });
     setMade(true);
     setNote('');
     // Tried before this change: it says nothing about it any more.
     setTrial(null);
   };
+  /** What was changed elsewhere: followed, and nothing to save. */
+  const follow = (patch: Partial<Spec>) => put({ ...now.current, ...patch });
 
   /** `answers` null: what the sentence leaves open is asked first; {}: the user has nothing to add. */
   const describe = async (answers: Record<string, string> | null = null) => {
@@ -134,7 +178,13 @@ export const AgentBuilder: React.FC<{
       const { task, missing, ...fields } = agent;
       const online = models.find((m) => m.fullId === defaults.any)?.isLocal === false;
       const base = emptySpec();
-      setSpec({ ...base, ...fields, task: task ? { ...base.task, ...task } : base.task, daily_cap_usd: online ? FIRST_CAP : 0 });
+      put({
+        ...base,
+        ...fields,
+        options: { ...base.options, ...fields.options },
+        task: task ? { ...base.task, ...task } : base.task,
+        daily_cap_usd: online ? FIRST_CAP : 0,
+      });
       setMade(true);
       setDirty(true);
       setTrial(null);
@@ -200,12 +250,14 @@ export const AgentBuilder: React.FC<{
     }
   };
 
-  const test = async () => {
+  const test = async (prompt?: string) => {
+    await flush();
+    const spec = now.current;
     setTesting(true);
     setError('');
     setTrial(null);
     try {
-      setTrial(await api.testAgent({ key: key, spec: { ...spec, id: agentId || undefined }, prompt: spec.task.prompt || spec.mission }));
+      setTrial(await api.testAgent({ key: key, spec: { ...spec, id: agentId || undefined }, prompt: prompt || spec.task.prompt || spec.mission }));
     } catch (e: any) {
       if (!/abort/i.test(e.message || '')) setError(e.message || String(e));
     } finally {
@@ -214,7 +266,8 @@ export const AgentBuilder: React.FC<{
   };
 
   const keepDraft = async () => {
-    const r = await api.saveAgentDraft(draftId, { ...spec, ...(agentId ? { agentId } : {}) });
+    await flush();
+    const r = await api.saveAgentDraft(draftId, { ...now.current, ...(agentId ? { agentId } : {}) });
     setDraftId(r.id);
     setDirty(false);
     unsaved.current = null;
@@ -241,6 +294,8 @@ export const AgentBuilder: React.FC<{
 
   const save = async () => {
     setError('');
+    await flush();
+    const spec = now.current;
     const stop = (message: string, where: Level = 'settings') => (setLevel(where), setError(message));
     if (!spec.name.trim()) return stop(tx('Donnez-lui un nom.', 'Give it a name.'));
     const id = spec.model || defaults[spec.locality];
@@ -257,7 +312,7 @@ export const AgentBuilder: React.FC<{
       const { goal, task, sources, memories, ...fields } = spec;
       let planned;
       if (task.on && task.prompt.trim()) {
-        const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        const timezone = spec.options.zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
         const p = await api.previewSchedule(task.schedule, timezone);
         if (!p.ok) return stop(p.error || tx('Planification non comprise : utilisez une phrase simple.', 'Schedule not understood: use a simple sentence.'));
         planned = { name: task.name.trim() || spec.name, prompt: task.prompt, cron_expr: p.cron, timezone };
@@ -267,7 +322,11 @@ export const AgentBuilder: React.FC<{
         if (planned || task.id) await api.saveTask({ ...(task.id ? { id: task.id } : {}), agent_id: agentId, ...(planned || {}), enabled: Boolean(planned) });
         if (draftId) await api.removeAgentDraft(draftId);
         unsaved.current = null;
-        onDone('');
+        if (level !== 'advanced') return onDone('');
+        // There, one setting follows another: the page stays, and shows what was saved.
+        setDraftId('');
+        await load(agentId);
+        setNote(tx('Enregistré : une nouvelle version est gardée.', 'Saved: a new version is kept.'));
       } else {
         // With an initiative, the agent sorts what is new. Without one, each news is told.
         const action = spec.proactivity.enabled ? 'inbox' : 'notify';
@@ -286,6 +345,12 @@ export const AgentBuilder: React.FC<{
         onDone(r.agent.conversation_id);
       }
     } catch (e: any) {
+      // A file was changed on the disk about the same thing: both versions are shown, nothing is written.
+      if (e.data?.conflicts?.length) {
+        setLevel('advanced');
+        setFirst(sectionOf(e.data.conflicts[0].key));
+        setAgain((n) => n + 1);
+      }
       setError(e.message || String(e));
     } finally {
       setBusy(false);
@@ -328,14 +393,22 @@ export const AgentBuilder: React.FC<{
           </div>
           {level !== 'simple' && (
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => ((unsaved.current = null), onClose())} className={btn.secondary}>
+              <button type="button" onClick={() => ((unsaved.current = null), onClose())} className={level === 'advanced' ? btn.ghost : btn.secondary}>
                 {tx('Annuler', 'Cancel')}
               </button>
-              <button type="button" onClick={saveDraft} className={btn.secondary} data-testid="builder-draft">
-                <Save className="w-4 h-4" aria-hidden="true" /> {tx('Enregistrer le brouillon', 'Save the draft')}
-              </button>
+              {(level !== 'advanced' || dirty) && (
+                <button type="button" onClick={saveDraft} className={level === 'advanced' ? btn.ghost : btn.secondary} data-testid="builder-draft">
+                  <Save className="w-4 h-4" aria-hidden="true" /> {tx('Enregistrer le brouillon', 'Save the draft')}
+                </button>
+              )}
               <button type="button" onClick={save} disabled={busy} className={btn.primary} data-testid="agent-create">
-                {agentId ? tx('Enregistrer', 'Save') : tx('Créer l’agent', 'Create the agent')} <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                {agentId ? (
+                  tx('Enregistrer', 'Save')
+                ) : (
+                  <>
+                    {tx('Créer l’agent', 'Create the agent')} <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </>
+                )}
               </button>
             </div>
           )}
@@ -530,7 +603,7 @@ export const AgentBuilder: React.FC<{
               trial={trial}
               testing={testing}
               busy={busy}
-              onTest={test}
+              onTest={() => void test()}
               onStop={() => void api.stopTrial(key)}
               onActivate={save}
               onLevel={setLevel}
@@ -561,16 +634,45 @@ export const AgentBuilder: React.FC<{
         ) : level === 'blocks' ? (
           <BlocksTab spec={spec} set={set} />
         ) : (
-          <AdvancedTab
+          <AdvancedPage
             spec={spec}
             set={set}
+            now={now}
+            follow={follow}
+            hold={hold}
+            flush={flush}
+            first={first}
             agentId={agentId}
+            agent={agents.find((a) => a.id === agentId)}
             agents={agents}
             models={models}
+            projects={projects}
             skills={skills}
+            servers={servers}
+            stamp={stamp + again}
+            dirty={dirty}
+            trial={trial}
+            testing={testing}
+            onTest={(prompt) => void test(prompt)}
+            onStop={() => void api.stopTrial(key)}
+            onTrySkill={(id, prompt) =>
+              api.testAgent({
+                key: `${key}-skill`,
+                spec: { ...now.current, id: agentId || undefined, skill_ids: [...new Set([...now.current.skill_ids, id])] },
+                prompt,
+              })
+            }
+            onTaken={({ agent: a }) => {
+              version.current = a.version;
+              follow({ freedom: a.freedom, perms: a.perms, execution_mode: a.execution_mode });
+            }}
             onRestored={() => void load(agentId)}
             onOpenBlocks={() => setLevel('blocks')}
             onOpenSkills={() => void leave(onOpenSkills)}
+            onOpenChannels={() => void leave(onOpenChannels)}
+            onUpdateSkills={onUpdateSkills}
+            onUpdateServers={onUpdateServers}
+            onImported={onOpenDraft}
           />
         )}
         {made && level !== 'advanced' && <AgentWarnings agent={spec} />}

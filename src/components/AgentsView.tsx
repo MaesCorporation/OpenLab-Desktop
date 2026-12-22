@@ -1,7 +1,7 @@
 // Managing the agents. Talking to one is done in its conversation: this screen only leads there.
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Bot, Plus, Upload, X } from 'lucide-react';
-import type { Agent, AgentStoredDraft, AIModel, Project, Skill } from '../types';
+import type { Agent, AgentStoredDraft, AIModel, MCPServer, Project, Skill } from '../types';
 import { api, getCredentials } from '../services/api';
 import { tx } from '../i18n';
 import { AgentAvatar, agentState, ago } from './agents/shared';
@@ -23,11 +23,14 @@ interface Props {
   onBuild: (what: { agentId?: string; draftId?: string } | null) => void;
   onCreated: (conversationId: string) => void;
   onOpenSkills: () => void;
+  servers: MCPServer[];
+  onUpdateServers: (s: MCPServer[]) => void;
+  onUpdateSkills: (s: Skill[]) => void;
   /** `first`: a message already written for the user, who sends it or not. */
   onOpenConversation: (id: string, first?: string) => void;
 }
 
-export const AgentsView: React.FC<Props> = ({ models, projects, skills, version, selected, building, onBuild, onCreated, onOpenSkills, onOpenConversation }) => {
+export const AgentsView: React.FC<Props> = ({ models, projects, skills, version, selected, building, onBuild, onCreated, onOpenSkills, servers, onUpdateServers, onUpdateSkills, onOpenConversation }) => {
   const onNew = () => onBuild({});
   const onComputer = getCredentials().kind === 'app';
   const [agents, setAgents] = useState<Agent[] | null>(null);
@@ -65,6 +68,11 @@ export const AgentsView: React.FC<Props> = ({ models, projects, skills, version,
         onDone={(conversationId) => (conversationId ? onCreated(conversationId) : onBuild(null))}
         onOpenSkills={onOpenSkills}
         onOpenChannels={() => (onBuild(null), setPart('channels'))}
+        onOpenDraft={(draftId) => onBuild({ draftId })}
+        servers={servers}
+        onUpdateServers={onUpdateServers}
+        onUpdateSkills={onUpdateSkills}
+        stamp={version}
       />
     );
   const readFile = async (f?: File) => {

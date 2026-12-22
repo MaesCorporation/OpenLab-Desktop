@@ -466,9 +466,25 @@ export class Builder {
   }
 
   /** What each file says with these fields. `texts`: what the user has under their eyes, kept word for word where it already says it. */
-  files(spec, texts = {}) {
-    return { files: this.agents.docs(this._written(spec), texts), versions: spec.id ? this.agents.need(spec.id).versions : {}, conflicts: spec.id ? this.agents.need(spec.id).conflicts : [] };
+  files(spec, texts = {}, opened = null) {
+    const mine = this._written(spec);
+    if (!spec.id) return { files: this.agents.docs(mine, texts), versions: {}, conflicts: [], followed: [] };
+    const now = this.agents.need(spec.id);
+    const { next, conflicts, followed } = opened ? this.agents.merge({ ...mine, versions: opened, files: texts }, now) : { next: mine, conflicts: [], followed: [] };
+    const kept = Object.fromEntries(Object.entries(texts).filter(([k]) => !followed.includes(k)));
+    return {
+      files: this.agents.docs({ ...next, id: spec.id }, kept),
+      // A file in two versions keeps the one the form was opened on, until its user chooses.
+      versions: { ...now.versions, ...Object.fromEntries(conflicts.map((c) => [c.key, opened[c.key]])) },
+      latest: now.versions,
+      // Those that were already there: a field and its file changed while the folder was away.
+      conflicts: [...conflicts, ...now.conflicts.map((c) => ({ ...c, waiting: true }))],
+      followed,
+      ...(followed.length ? { spec: this._fields(next) } : {}),
+    };
   }
+
+  _fields = ({ name, mission, personality, system, tool_notes, options, helpers }) => ({ name, mission, personality, system, tool_notes, options, helpers });
 
   /** The fields a text stands for: nothing is saved. */
   readFile(spec, key, words) {
@@ -480,8 +496,7 @@ export class Builder {
       problems.unshift(tr('Une ligne ressemble à un mot de passe ou à une clé. Retirez-la : ce fichier n’est pas chiffré, il ne sera pas enregistré ainsi.', 'A line looks like a password or a key. Remove it: this file is not encrypted, it will not be saved like this.'));
     if (FORMS[doc.kind].head && !fields[FORMS[doc.kind].head]) problems.unshift(tr('Le nom manque : c’est la première ligne, après « # ».', 'The name is missing: it is the first line, after “#”.'));
     if (doc.helper && !fields.mission) problems.unshift(tr('Un sous-agent a besoin d’une mission.', 'A sub-agent needs a mission.'));
-    const { name, mission, personality, system, tool_notes, options, helpers } = withFields(a, doc, fields);
-    return { spec: { name, mission, personality, system, tool_notes, options, helpers }, problems };
+    return { spec: this._fields(withFields(a, doc, fields)), problems };
   }
 
   /** What the model of this agent really takes, its steps and its spare included: said before anything is sent. */

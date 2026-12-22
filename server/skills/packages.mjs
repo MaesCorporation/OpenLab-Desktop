@@ -29,7 +29,7 @@ const SHOWN = 200_000;
 const DANGEROUS_ENV = /^(PATH|PATHEXT|COMSPEC|SYSTEMROOT|WINDIR|HOME|USERPROFILE|TEMP|TMP|NODE_OPTIONS|NODE_PATH|PYTHONPATH|PYTHONSTARTUP|PYTHONHOME|PERL5OPT|PERL5LIB|RUBYOPT|BASH_ENV|ENV|LD_.*|DYLD_.*)$/i;
 
 /** One hash for the whole skill: same files, same hash. */
-const hashOf = (files) => {
+export const hashOf = (files) => {
   const h = crypto.createHash('sha256');
   for (const name of [...files.keys()].sort()) h.update(`${name}\0${sha256(files.get(name))}\n`);
   return h.digest('hex');
@@ -240,6 +240,19 @@ export class SkillPackages {
     const before = copies.find((s) => s.origin.n === n);
     const rev = (before?.origin.rev || 0) + 1;
     return { files, origin: { type: 'copy', of: root, n, rev, name: own ? from.origin.name : from.name, from: own ? from.origin.from : originLabel(from.origin), sha: own ? from.origin.sha : from.hash, version: tr(`copie, version ${rev}`, `copy, version ${rev}`) } };
+  }
+
+  /** Where the files of an installed skill are. */
+  folderOf(id) {
+    return path.join(this.dir, this.need(id).id);
+  }
+
+  /** What a skill holds and could do, read again from its files: the same panel before and after it is installed. */
+  about(id) {
+    const s = this.need(id);
+    const files = this._readInstalled(id, s);
+    const skill = parseSkill(files.get('SKILL.md')?.toString('utf-8') || '');
+    return { ...lookInto(files, skill), author: authorOf(s.origin, skill), origin: s.origin, version: s.version, scan: s.scan || null };
   }
 
   /** Reads the source of an installed skill again. Nothing changes until the user accepts what they see. */
@@ -578,8 +591,13 @@ export class SkillPackages {
 export const toolOf = (id) => `skill_exec_${id.replace(/[^a-zA-Z0-9_]/g, '_')}`;
 export const originLabel = (o) => (o.type === 'clawhub' ? `ClawHub @${o.owner}/${o.slug}` : o.type === 'github' ? `GitHub ${o.repo}${o.dir ? `/${o.dir}` : ''}` : o.type === 'folder' ? o.path : o.type === 'copy' ? tr(`Copie de « ${o.name} » (${o.from})`, `Copy of “${o.name}” (${o.from})`) : o.file || 'zip');
 
+export const lookInto = (files, skill) => {
+  const { scripts, hosts, folders, can, level, label, items } = analyse(files, skill);
+  return { hash: hashOf(files), scripts, hosts, folders, can, level, label, signs: items.map((i) => ({ kind: i.kind, level: i.level, text: i.text })), tools: skill.tools, license: skill.license };
+};
+
 /** Who wrote it, as far as its source says. A name in a file is only what the file says. */
-const authorOf = (o, skill) => (o.type === 'copy' ? tr(`vous, d’après ${o.from}`, `you, from ${o.from}`) : o.owner ? `@${o.owner}` : o.repo ? `@${o.repo.split('/')[0]}` : skill.author ? tr(`${skill.author}, selon le fichier`, `${skill.author}, says the file`) : '');
+export const authorOf = (o, skill) => (o.type === 'copy' ? tr(`vous, d’après ${o.from}`, `you, from ${o.from}`) : o.owner ? `@${o.owner}` : o.repo ? `@${o.repo.split('/')[0]}` : skill.author ? tr(`${skill.author}, selon le fichier`, `${skill.author}, says the file`) : '');
 
 const describeFiles = (files) =>
   [...files]

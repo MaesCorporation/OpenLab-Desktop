@@ -1,6 +1,6 @@
 // How far an agent, a specialist or a study goes alone: the level, its limits, the rule of each tool, and what it did.
 import React, { useEffect, useState } from 'react';
-import { Ban, Hand, Download } from 'lucide-react';
+import { Ban, Hand, Download, X } from 'lucide-react';
 import type { Freedom, FreedomJournal, FreedomLevel, ToolRule } from '../../types';
 import { api } from '../../services/api';
 import { download } from '../projects/shared';
@@ -16,10 +16,10 @@ export const levelText = (l: FreedomLevel) =>
       tx('Il cherche et lit. Il ne change, n’envoie et ne lance rien.', 'It searches and reads. It changes, sends and runs nothing.'),
     ],
     ask: [
-      tx('Lire librement, agir avec mon accord', 'Read freely, act with my consent'),
+      tx('Demander avant d’agir', 'Ask before acting'),
       tx(
-        'Il travaille dans sa boîte fermée, et vous demande avant chaque action au-dehors.',
-        'It works in its closed box, and asks you before each action outside.'
+        'Il lit librement, travaille dans sa boîte fermée, et vous demande avant chaque action au-dehors.',
+        'It reads freely, works in its closed box, and asks you before each action outside.'
       ),
     ],
     free: [
@@ -33,15 +33,16 @@ export const levelText = (l: FreedomLevel) =>
 
 const euros = (n: number) => n.toLocaleString(tx('fr-FR', 'en-US'), { style: 'currency', currency: 'EUR' });
 
-export const LevelChoice: React.FC<{ value: FreedomLevel; onChange: (l: FreedomLevel) => void; name: string; legend?: string }> = ({
+export const LevelChoice: React.FC<{ value: FreedomLevel; onChange: (l: FreedomLevel) => void; name: string; legend?: string; wide?: boolean }> = ({
   value,
   onChange,
   name,
   legend,
+  wide,
 }) => (
   <fieldset data-testid="freedom-level">
-    <legend className="mb-1.5 text-[13px] font-medium text-[var(--text-primary)]">{legend || tx('Sa liberté', 'Its freedom')}</legend>
-    <div className="grid grid-cols-1 gap-2">
+    <legend className={wide ? 'sr-only' : 'mb-1.5 text-[13px] font-medium text-[var(--text-primary)]'}>{legend || tx('Sa liberté', 'Its freedom')}</legend>
+    <div className={`grid grid-cols-1 gap-2 ${wide ? 'lg:grid-cols-3' : ''}`}>
       {(['read', 'ask', 'free'] as const).map((l) => {
         const [label, help] = levelText(l);
         return (
@@ -59,19 +60,20 @@ export const LevelChoice: React.FC<{ value: FreedomLevel; onChange: (l: FreedomL
 );
 
 /** One per line or separated by commas: kept as typed until the field is left. */
-const ListField: React.FC<{ id: string; label: string; help: string; value: string[]; onChange: (v: string[]) => void; placeholder?: string }> = ({
-  id,
-  label,
-  help,
-  value,
-  onChange,
-  placeholder,
-}) => {
+export const ListField: React.FC<{
+  setting?: string;
+  id: string;
+  label: string;
+  help: string;
+  value: string[];
+  onChange: (v: string[]) => void;
+  placeholder?: string;
+}> = ({ id, label, help, value, onChange, placeholder, setting }) => {
   const [text, setText] = useState(value.join(', '));
   const joined = value.join(', ');
   useEffect(() => setText(joined), [joined]);
   return (
-    <div>
+    <div data-setting={setting}>
       <label htmlFor={id} className="mb-1.5 block text-[13px] font-medium text-[var(--text-primary)]">
         {label}
       </label>
@@ -120,7 +122,7 @@ export const LimitFields: React.FC<{ value: Freedom; onChange: (f: Freedom) => v
   return (
     <div className="space-y-4" data-testid="freedom-limits">
       {time && (
-        <div>
+        <div data-setting="minutes">
           <label htmlFor={`${id}-minutes`} className="mb-1.5 block text-[13px] font-medium text-[var(--text-primary)]">
             {tx('Durée d’un travail, au plus', 'Longest work')}
           </label>
@@ -140,6 +142,7 @@ export const LimitFields: React.FC<{ value: Freedom; onChange: (f: Freedom) => v
         </div>
       )}
       <ListField
+        setting="hosts"
         id={`${id}-hosts`}
         label={tx('Sites où il peut agir seul', 'Sites where it may act alone')}
         value={value.hosts}
@@ -150,7 +153,7 @@ export const LimitFields: React.FC<{ value: Freedom; onChange: (f: Freedom) => v
           'Empty: all public sites. Otherwise the others are asked of you. Your private network is asked, unless it is written here.'
         )}
       />
-      <div>
+      <div data-setting="recipients">
         {contacts.length > 0 && (
           <fieldset className="mb-2">
             <legend className="mb-1 text-[13px] font-medium text-[var(--text-primary)]">
@@ -180,7 +183,7 @@ export const LimitFields: React.FC<{ value: Freedom; onChange: (f: Freedom) => v
           help={tx('Une adresse e-mail, par exemple. Rien de choisi : tous.', 'An e-mail address, for example. Nothing chosen: everyone.')}
         />
       </div>
-      <fieldset className={`${panel} p-3 space-y-3`}>
+      <fieldset data-setting="pay" className={`${panel} p-3 space-y-3`}>
         <legend className="px-1 text-[13px] font-medium text-[var(--text-primary)]">{tx('Achats et paiements', 'Purchases and payments')}</legend>
         <div className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--text-secondary)]">
           <label htmlFor={`${id}-cap`} className="text-[var(--text-primary)]">
@@ -218,13 +221,15 @@ export const LimitFields: React.FC<{ value: Freedom; onChange: (f: Freedom) => v
 const wordOf = (r: ToolRule | undefined) => (typeof r === 'string' ? r : r?.rule || '');
 
 /** Forbidden, asked, or always allowed for it, with the reach and the end of that permission. */
-export const RuleSelect: React.FC<{ value: ToolRule | undefined; onChange: (r: ToolRule | '') => void; label: string; level: FreedomLevel }> = ({
-  value,
-  onChange,
-  label,
-  level,
-}) => {
+export const RuleSelect: React.FC<{
+  value: ToolRule | undefined;
+  onChange: (r: ToolRule | '') => void;
+  label: string;
+  level: FreedomLevel;
+  files?: boolean;
+}> = ({ value, onChange, label, level, files }) => {
   const word = wordOf(value);
+  const bridge = (window as any).electronAPI;
   const always = typeof value === 'object' ? value : null;
   const [now] = useState(Date.now);
   const days = always?.until ? Math.max(1, Math.ceil((Date.parse(always.until) - now) / 86400_000)) : 0;
@@ -239,7 +244,7 @@ export const RuleSelect: React.FC<{ value: ToolRule | undefined; onChange: (r: T
         value={word}
         onChange={(e) => onChange(e.target.value === 'always' ? { rule: 'always', hosts: [], folders: [], until: '' } : (e.target.value as ToolRule | ''))}
         aria-label={`${tx('Permission', 'Permission')} : ${label}`}
-        className={`${field} !w-56`}
+        className={`${field} !w-64`}
       >
         <option value="">{usual}</option>
         <option value="deny">{tx('Interdit', 'Forbidden')}</option>
@@ -251,21 +256,51 @@ export const RuleSelect: React.FC<{ value: ToolRule | undefined; onChange: (r: T
       </select>
       {always && (
         <span className="flex flex-wrap items-center justify-end gap-1.5 text-xs text-[var(--text-secondary)]" data-testid="rule-reach">
-          <input
-            defaultValue={always.hosts.join(', ')}
-            onBlur={(e) =>
-              onChange({
-                ...always,
-                hosts: e.target.value
-                  .split(/[\s,;]+/)
-                  .map((x) => x.trim())
-                  .filter(Boolean),
-              })
-            }
-            placeholder={tx('tous les sites', 'all sites')}
-            aria-label={`${tx('Sites', 'Sites')} : ${label}`}
-            className={`${field} !w-36 !py-1 !text-xs`}
-          />
+          {files && (
+            <>
+              {always.folders.map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  title={f}
+                  onClick={() => onChange({ ...always, folders: always.folders.filter((x) => x !== f) })}
+                  aria-label={`${tx('Retirer', 'Remove')} ${f}`}
+                  className={btn.ghost}
+                >
+                  {f.split(/[\\/]/).at(-1)} <X className="w-3 h-3" aria-hidden="true" />
+                </button>
+              ))}
+              {bridge?.selectFolder && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const f = await bridge.selectFolder();
+                    if (f && !always.folders.includes(f)) onChange({ ...always, folders: [...always.folders, f] });
+                  }}
+                  className={btn.ghost}
+                >
+                  {always.folders.length ? tx('Autre dossier', 'Another folder') : tx('Tous ses dossiers · choisir', 'All its folders · choose')}
+                </button>
+              )}
+            </>
+          )}
+          {!files && (
+            <input
+              defaultValue={always.hosts.join(', ')}
+              onBlur={(e) =>
+                onChange({
+                  ...always,
+                  hosts: e.target.value
+                    .split(/[\s,;]+/)
+                    .map((x) => x.trim())
+                    .filter(Boolean),
+                })
+              }
+              placeholder={tx('tous les sites', 'all sites')}
+              aria-label={`${tx('Sites', 'Sites')} : ${label}`}
+              className={`${field} !w-36 !py-1 !text-xs`}
+            />
+          )}
           <select
             value={days ? String([1, 7, 30].find((d) => days <= d) || 30) : ''}
             onChange={(e) => onChange({ ...always, until: e.target.value ? new Date(Date.now() + Number(e.target.value) * 86400_000).toISOString() : '' })}
@@ -321,9 +356,16 @@ export const JournalPanel: React.FC<{ kind: 'agent' | 'study'; id: string; freed
   };
   const word = { allow: tx('fait seul', 'done alone'), ask: tx('demandé', 'asked'), deny: tx('refusé', 'refused') };
   return (
-    <div className="space-y-3 text-[13px]" data-testid="freedom-journal">
+    <div className="space-y-3 text-[13px]" data-testid="freedom-journal" data-setting="journal">
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={back} disabled={freedom.level !== 'free' && !rules && !freedom.pay.cap} className={btn.danger} data-testid="take-back">
+        <button
+          type="button"
+          data-setting="take-back"
+          onClick={back}
+          disabled={freedom.level !== 'free' && !rules && !freedom.pay.cap}
+          className={btn.danger}
+          data-testid="take-back"
+        >
           <Hand className="w-4 h-4" aria-hidden="true" /> {tx('Reprendre la main', 'Take back control')}
         </button>
         <button

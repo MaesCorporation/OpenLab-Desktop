@@ -13,6 +13,10 @@ export interface Spec extends AgentDraft {
   sources: SourceDraft[];
   /** One memory for each line, given when it is created. */
   memories: string;
+  /** The words of its Markdown files as they were typed, by file. The fields say the same thing. */
+  files: Record<string, string>;
+  /** The files as they were when the page opened: a change made elsewhere meanwhile is seen. */
+  versions: Record<string, string>;
 }
 export type Level = 'simple' | 'settings' | 'blocks' | 'advanced';
 export interface TabProps {
@@ -21,7 +25,7 @@ export interface TabProps {
 }
 
 export const noTask = (): TaskDraft => ({ on: false, name: '', prompt: '', schedule: tx('tous les jours à 8h', 'every day at 8am') });
-export const emptySpec = (): Spec => ({ ...emptyDraft(), goal: '', task: noTask(), sources: [], memories: '' });
+export const emptySpec = (): Spec => ({ ...emptyDraft(), goal: '', task: noTask(), sources: [], memories: '', files: {}, versions: {} });
 
 export const fromTemplate = (t: Template): Partial<Spec> => ({
   name: t.name,
@@ -43,6 +47,7 @@ export function fromAgent(d: AgentDetail): Spec {
   return {
     ...emptySpec(),
     ...(Object.fromEntries(known.map((k) => [k, d.agent[k]])) as unknown as AgentDraft),
+    versions: d.agent.versions,
     task: t ? { id: t.id, on: Boolean(t.enabled), name: t.name, prompt: t.prompt, schedule: t.cron_expr } : noTask(),
   };
 }

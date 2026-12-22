@@ -12,6 +12,7 @@ import { cleanFlow, cleanHelpers, cleanPerms, flowGuide, withoutAlways } from '.
 import { cleanFreedom, neverMore, ruleOf, siteOf, withinSites } from './freedom.mjs';
 import { docsOf, FORMS, fieldsOf, holderOf, readDoc, withFields, writeDoc } from './files.mjs';
 import { cleanOptions, fill, optionsGuide, tighter } from './options.mjs';
+import { diffLines } from '../skills/diff.mjs';
 import { hashOf } from '../workspace/workspace.mjs';
 
 const httpError = (status, message, extra = {}) => Object.assign(new Error(message), { status, ...extra });
@@ -182,7 +183,8 @@ export class AgentRegistry {
     return docsOf(spec).map((doc) => {
       const there = spec.id && this.workspace?.ready() ? this.workspace.readText(doc.path) : null;
       const fields = fieldsOf(doc.kind, holderOf(spec, doc));
-      return { key: doc.key, path: doc.path, helper: doc.helper, exists: there !== null, text: writeDoc(doc.kind, fields, texts[doc.key] ?? there ?? ''), saved: there };
+      const now = writeDoc(doc.kind, fields, texts[doc.key] ?? there ?? '');
+      return { key: doc.key, path: doc.path, helper: doc.helper, exists: there !== null, text: now, saved: there, changes: there !== null && there !== now ? diffLines(there, now) : null };
     });
   }
 
@@ -395,26 +397,7 @@ export class AgentRegistry {
 
   /** A form opened before a file changed. What the form did not touch follows the file; the rest is for the user to say. */
   _withFiles(p, before) {
-    const wanted = { ...before, ...p, options: cleanOptions({ ...before.options, ...(p.options || {}) }), helpers: p.helpers === undefined ? before.helpers : cleanHelpers(p.helpers) };
-    let next = wanted;
-    const conflicts = [];
-    for (const doc of docsOf(wanted)) {
-      const opened = p.versions[doc.key];
-      const now = before.versions[doc.key];
-      if (!opened || !now || opened === now) continue;
-      const mine = this._mark(wanted, doc);
-      if (mine === now) continue;
-      const theirs = fieldsOf(doc.kind, holderOf(before, doc));
-      if (mine === opened) next = withFields(next, doc, theirs);
-      else
-        conflicts.push({
-          key: doc.key,
-          path: doc.path,
-          mine: writeDoc(doc.kind, fieldsOf(doc.kind, holderOf(wanted, doc)), p.files?.[doc.key] || ''),
-          theirs: this.workspace?.readText(doc.path) ?? writeDoc(doc.kind, theirs),
-          fields: theirs,
-        });
-    }
+    const { next, conflicts } = this.merge(p, before);
     if (conflicts.length)
       throw httpError(
         409,
@@ -423,6 +406,37 @@ export class AgentRegistry {
       );
     const { name, mission, personality, system, tool_notes, options, helpers } = next;
     return { ...p, name, mission, personality, system, tool_notes, options, helpers, version: undefined };
+  }
+
+  /**
+   * A form opened on some versions of the files, and the files as they are now. What only the folder changed is
+   * followed; what both changed is given back in two versions.
+   */
+  merge(p, before) {
+    const wanted = { ...before, ...p, options: cleanOptions({ ...before.options, ...(p.options || {}) }), helpers: p.helpers === undefined ? before.helpers : cleanHelpers(p.helpers) };
+    let next = wanted;
+    const conflicts = [];
+    const followed = [];
+    for (const doc of docsOf(wanted)) {
+      const opened = p.versions[doc.key];
+      const now = before.versions[doc.key];
+      if (!opened || !now || opened === now) continue;
+      const mine = this._mark(wanted, doc);
+      if (mine === now) continue;
+      const theirs = fieldsOf(doc.kind, holderOf(before, doc));
+      if (mine === opened) {
+        next = withFields(next, doc, theirs);
+        followed.push(doc.key);
+      } else
+        conflicts.push({
+          key: doc.key,
+          path: doc.path,
+          mine: writeDoc(doc.kind, fieldsOf(doc.kind, holderOf(wanted, doc)), p.files?.[doc.key] || ''),
+          theirs: this.workspace?.readText(doc.path) ?? writeDoc(doc.kind, theirs),
+          fields: theirs,
+        });
+    }
+    return { next, conflicts, followed };
   }
 
   setStatus(id, status) {
