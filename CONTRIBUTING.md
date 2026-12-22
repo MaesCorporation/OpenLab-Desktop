@@ -32,6 +32,22 @@ npm run dist:dir && npm run test:e2e   # end-to-end on the packaged app (UI or E
 - Don't use third-party brand names, logos or visuals in the app or docs beyond plain, factual references to
   supported providers.
 
+## Checks on GitHub
+
+Each push of a pull request is checked on Windows and Linux: code, packaged app, tests of the packaged app. CodeQL and the
+search for secrets run at each push too. A new push cancels the check it replaces.
+
+Macs are scarce on GitHub, so one is asked only when the work is ready:
+
+- **Actions > CI > Run workflow**: choose the branch, leave “Include Mac” ticked. Or `gh workflow run ci.yml --ref <branch> -f mac=true`.
+- Or put the label `macos-ci` on the pull request. While it is there, each push asks for a Mac again.
+- The main branch and releases always have it.
+
+Before merging, the version that is merged must be green on Windows, Linux and Mac, packaged app included. For pull
+requests stacked on each other, one final check with Mac on the last branch is enough to decide, as it holds all the
+others. Each merge is then checked again on the main branch, on the three systems. Until the Mac is green, the
+description of the pull request says that it has not been checked.
+
 ## Project layout
 
 | Path | What |

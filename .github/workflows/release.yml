@@ -1,7 +1,7 @@
 name: Release
 
-# Push a tag such as v1.0.0 → installers for Windows, macOS and Linux are built,
-# tested and uploaded to a DRAFT GitHub release. Review it, then click "Publish":
+# Push a tag such as v1.0.0 → this version is checked on Windows, macOS and Linux (check.yml), then
+# the installers are built and uploaded to a DRAFT GitHub release. Review it, then click "Publish":
 # published releases are what OpenLab's auto-updater sees.
 #
 # Code signing is optional. Without the secrets below the builds are unsigned
@@ -18,8 +18,22 @@ permissions:
   contents: write
 
 jobs:
+  # Nothing is built for a release before this very version is green on the three systems, packaged app included.
+  check:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/check.yml
+    with:
+      os: ${{ matrix.os }}
+
   release:
     name: Build and upload (${{ matrix.os }})
+    needs: check
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -48,11 +62,8 @@ jobs:
             exit 1
           fi
 
-      - name: Tests (unit, security, integrity)
-        run: |
-          npm run vendor
-          npm run typecheck
-          npm test
+      - name: Fetch pinned artifact libraries (hash-checked)
+        run: npm run vendor
 
       - name: Optional signing secrets
         shell: bash
