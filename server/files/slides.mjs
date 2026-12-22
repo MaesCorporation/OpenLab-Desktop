@@ -11,7 +11,7 @@ const XMLNS = `xmlns:a="${NS}/drawingml/2006/main" xmlns:r="${NS}/officeDocument
 const [W, H] = [12192000, 6858000];
 const LINES = 14;
 /** Up to 8 lines at the size of the model of slides; more, a little smaller, so that a slide asked stays one slide. */
-const sizeFor = (lines) => (lines <= 8 ? null : lines <= 11 ? { sz: 2000, gap: 600 } : { sz: 1600, gap: 400 });
+const sizeFor = (lines) => (lines <= 8 ? null : lines <= 11 ? { sz: 2000, gap: 600 } : lines <= LINES ? { sz: 1600, gap: 400 } : { sz: 1200, gap: 200 });
 
 /** A line without its marks of title or bold. */
 const bare = (l) =>
@@ -67,20 +67,20 @@ export function slideText(text) {
 }
 
 /** @returns {{title:string, lines:{text:string, item?:boolean, depth?:number}[], table?:string[][]}[]} */
-export function slidesOf(blocks) {
+export function slidesOf(blocks, most = LINES) {
   const out = [];
   const open = (title) => out.push({ title, lines: [] });
   const room = (n) => {
     if (!out.length) open('');
     const s = out.at(-1);
-    if (s.table || s.lines.length + n > LINES) open(s.title ? `${s.title.replace(/ \((suite|continued)\)$/, '')} ${tr('(suite)', '(continued)')}` : '');
+    if (s.table || s.lines.length + n > most) open(s.title ? `${s.title.replace(/ \((suite|continued)\)$/, '')} ${tr('(suite)', '(continued)')}` : '');
     return out.at(-1);
   };
   for (const b of blocks) {
     if (b.kind === 'title' && b.level <= 2) open(b.text);
     else if (b.kind === 'table') {
       for (let i = 1; i < Math.max(2, b.rows.length); i += 10) {
-        if (!out.length || out.at(-1).lines.length || out.at(-1).table) room(LINES + 1);
+        if (!out.length || out.at(-1).lines.length || out.at(-1).table) room(most + 1);
         out.at(-1).table = [b.rows[0], ...b.rows.slice(i, i + 10)];
       }
     } else {
@@ -90,8 +90,8 @@ export function slidesOf(blocks) {
           : [{ text: b.text, ...(b.kind === 'item' ? { item: true, depth: b.depth } : {}), ...(b.kind === 'title' ? { bold: true } : {}) }];
       for (const l of lines) {
         const n = Math.max(1, Math.ceil(l.text.length / 90));
-        const s = room(Math.min(n, LINES));
-        s.lines.push(l, ...Array.from({ length: Math.min(n, LINES) - 1 }, () => null));
+        const s = room(Math.min(n, most));
+        s.lines.push(l, ...Array.from({ length: Math.min(n, most) - 1 }, () => null));
       }
     }
   }
@@ -161,8 +161,23 @@ const COVER = layout(
 const CONTENT = layout('obj', 'Title and Content', holder(2, 'Title', 'type="title"', '') + holder(3, 'Content', 'idx="1"', ''));
 
 /** @param {object[]} blocks see blocksOf in write.mjs @returns {Promise<{data:Buffer, slides:number}>} */
-export async function writePptx(blocks) {
-  const slides = slidesOf(blocks);
+/** As many slides as the user asked for, when its content can hold in them: a smaller text, and no slide for a title alone. */
+function fitted(blocks, count) {
+  for (const most of [LINES, 20]) {
+    const slides = slidesOf(blocks, most);
+    if (slides.length === count) return slides;
+    const [cover, next, ...others] = slides;
+    if (slides.length === count + 1 && next && !cover.table && !cover.lines.length && !next.table && next.lines.length < most) {
+      const lines = [{ text: next.title, bold: true }, ...next.lines];
+      return [{ title: cover.title, lines, size: sizeFor(Math.max(lines.length, next.size ? 9 : 0)) }, ...others];
+    }
+  }
+  return slidesOf(blocks);
+}
+
+/** @param {number} [count] the number of slides the user wants */
+export async function writePptx(blocks, count = 0) {
+  const slides = count ? fitted(blocks, count) : slidesOf(blocks);
   if (!slides.length) slides.push({ title: '', lines: [] });
   const type = (name, kind) => `<Override PartName="/${name}" ContentType="application/vnd.openxmlformats-officedocument.${kind}+xml"/>`;
   const cover = (s, i) => i === 0 && !s.table && s.lines.length < 3;

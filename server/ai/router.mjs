@@ -6,7 +6,7 @@
 //   { role: 'assistant', content, tool_calls: [{ id, function: { name, arguments: string } }], gemini_parts? }
 //   { role: 'tool', tool_call_id, name, content: string }
 // Each provider adapter converts to and from its own wire format.
-import { askSize, stillWrong } from '../files/size.mjs';
+import { askSize, sizeHint, stillWrong } from '../files/size.mjs';
 import { unitFacts } from './units.mjs';
 import { askAgain, calledInWords, failedProgram, filesMade, filesReady, madeHere, neverMade, nowThere, owedFiles, programForUser, unreadable } from '../files/wanted.mjs';
 import { alreadyRight, askProgram, askTotal, byHand, cellsOf, madeByTool, madeUp, notFrom, noTotal, tableCut } from '../files/total.mjs';
@@ -403,8 +403,8 @@ export class AIRouter {
     const startMs = Date.now();
     const mode = ['Auto', 'Demander', 'Plan'].includes(executionMode) ? executionMode : 'Auto';
     tools = filterToolsForMode(tools, mode);
-    const units = unitFacts(messages.findLast((m) => m.role === 'user')?.content);
-    if (units) systemPrompt = [systemPrompt, units].filter(Boolean).join('\n\n');
+    const facts = [unitFacts(messages.findLast((m) => m.role === 'user')?.content), sizeHint(wanted)].filter(Boolean);
+    if (facts.length) systemPrompt = [systemPrompt, ...facts].filter(Boolean).join('\n\n');
     if (mode === 'Plan') systemPrompt = [systemPrompt, PLAN_MODE_INSTRUCTIONS].filter(Boolean).join('\n\n');
     if (tools?.length) systemPrompt = [systemPrompt, TOOL_DATA_INSTRUCTIONS].filter(Boolean).join('\n\n');
     const { providerId, modelId } = parseModelId(fullModelId);
@@ -494,9 +494,8 @@ export class AIRouter {
     const given = { names: [], exts: [], from: '' };
     const startedAt = new Date().toISOString();
     /** “Four slides”, “one page”: counted in the files, and asked again once. */
-    const sizes = Object.fromEntries(wanted.filter((f) => f.count).map((f) => [f.ext, f.count]));
     let resized = false;
-    const offSize = async () => (Object.keys(sizes).length && (await this.wrongSizes?.({ sizes, since: startedAt, conversationId, run }))) || [];
+    const offSize = async () => (wanted.some((f) => f.count) && (await this.wrongSizes?.({ wanted, since: startedAt, conversationId, run }))) || [];
     const owes = () => owedFiles(wanted, executed).filter((f) => !given.exts.includes(f.ext));
     const complete = async (owed) => {
       const made = (await this.completeFiles?.({ owed, text: finalText, since: startedAt, conversationId, run, model: fullModelId })) || [];
@@ -615,7 +614,7 @@ export class AIRouter {
               resized ||= off.length > 0;
               working.push({ role: 'assistant', content: result.text || '…' }, { role: 'user', content: owed.length ? askAgain(owed) : off.length ? askSize(off) : askTotal(bare) });
               // A program to run oneself, or a total said to be there: this first try is replaced, and kept with the thinking.
-              if (untold || off.length ? result.text.length < 600 : programForUser(asked, result.text)) {
+              if (off.length || (untold ? result.text.length < 600 : programForUser(asked, result.text))) {
                 finalText = finalText.slice(0, finalText.length - result.text.length);
                 onEvent({ type: 'rewind', text: finalText });
                 wrappedEvent({ type: 'thinking', content: `${tr('Premier essai de réponse, remplacé :', 'First try of an answer, replaced:')}\n${result.text}\n` });
@@ -699,7 +698,7 @@ export class AIRouter {
             calledAt = Date.now(); // the time taken to agree is not the tool's
             trace.event({ type: 'tool_run', id: tc.id, name: fnName, args: parsedArgs, toolClass: auth.toolClass, approvalId: auth.approvalId });
             try {
-              output = await this.toolExecutor(fnName, parsedArgs, { signal: abortSignal, conversationId, model: fullModelId, cloud: !isLocal, run, sizes, since: startedAt, spentUsd: toolUsd, onCost: (usd) => (toolUsd += usd) });
+              output = await this.toolExecutor(fnName, parsedArgs, { signal: abortSignal, conversationId, model: fullModelId, cloud: !isLocal, run, wanted, since: startedAt, spentUsd: toolUsd, onCost: (usd) => (toolUsd += usd) });
             } catch (err) {
               isError = true;
               output = err.toolOutput || { error: err.message || String(err) };

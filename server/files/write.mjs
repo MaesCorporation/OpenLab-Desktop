@@ -487,10 +487,10 @@ export const thinText = (text) => String(text).replace(/[^\p{L}\p{N}]+/gu, '').l
 /**
  * @param {string} name its ending says what it becomes: .xlsx, .docx, .pptx, .pdf, .csv, or a text as it is
  * @param {string} content Markdown, or CSV for a table
- * @param {{pages?:number}} [asked] the most pages the user wants
+ * @param {{pages?:number, slides?:number}} [asked] the most pages, or the number of slides, that the user wants
  * @returns {Promise<{data:Buffer, about:object}>} `about`: what the file really holds, read by code
  */
-export async function makeFile(name, content, { pages: most = 0 } = {}) {
+export async function makeFile(name, content, { pages: most = 0, slides: count = 0 } = {}) {
   const ext = extOf(name);
   const text = typeof content === 'string' ? content : JSON.stringify(content ?? '', null, 2);
   if (!text.trim())
@@ -553,7 +553,7 @@ export async function makeFile(name, content, { pages: most = 0 } = {}) {
   if (ext === 'docx') return { data: await writeDocx(blocksOf(text)), thin: thinText(text), about: { blocks: blocksOf(text).length } };
   if (ext === 'pptx') {
     const { slideText, writePptx } = await import('./slides.mjs');
-    const { data, slides } = await writePptx(blocksOf(slideText(text)));
+    const { data, slides } = await writePptx(blocksOf(slideText(text)), count);
     return { data, thin: thinText(text), about: { slides } };
   }
   if (ext === 'pdf') {

@@ -38,7 +38,7 @@ import { KeptFiles } from './storage/kept.mjs';
 import { Library } from './storage/library.mjs';
 import { MadeFiles } from './storage/made.mjs';
 import { makeFile } from './files/write.mjs';
-import { wrongSizes } from './files/size.mjs';
+import { limitsOf, refusedSize, wrongSizes } from './files/size.mjs';
 import { wantedFiles } from './files/wanted.mjs';
 import { BrowserLogins } from './browser/logins.mjs';
 import { engineName } from './connectors/websearch.mjs';
@@ -668,8 +668,12 @@ export async function startServer({
     if (name === FILE_TOOL) {
       const file = insideName(String(args.name || '').split(/[\\/]/).pop().replace(/[:*?"<>|]/g, ' ').trim());
       if (!file) throw new Error(tr('Donne un nom au fichier, avec sa fin : ventes.xlsx.', 'Give the file a name, with its ending: sales.xlsx.'));
-      const { data, about, thin } = await makeFile(file, args.content, { pages: opts.sizes?.pdf });
-      made.note(Sandbox.owner({ conversationId: opts.conversationId, run: opts.run }), { name: file, data, thin, author: opts.run?.author || agent?.name || '', model: opts.model || '' });
+      const owner = Sandbox.owner({ conversationId: opts.conversationId, run: opts.run });
+      const wanted = opts.wanted || [];
+      const { data, about, thin } = await makeFile(file, args.content, limitsOf(wanted, file));
+      const wrong = wanted.some((f) => f.count) && (await refusedSize({ wanted, name: file, is: about.pages || about.slides, content: args.content, files: await made.sofar(owner, opts.since || new Date().toISOString()) }));
+      if (wrong) throw new Error(wrong);
+      made.note(owner, { name: file, data, thin, author: opts.run?.author || agent?.name || '', model: opts.model || '' });
       return { file, size: data.length, ...about, note: tr('Fichier créé et joint à ta réponse. Donne seulement son nom, sans lien.', 'File made and joined to your answer. Only give its name, no link.') };
     }
     if (name === SANDBOX_TOOL)
@@ -813,7 +817,7 @@ export async function startServer({
   };
   aiRouter.withoutTotal = async ({ asked, text, since, conversationId, run }) =>
     withoutTotal({ asked, text, files: await made.sofar(Sandbox.owner({ conversationId, run }), since) });
-  aiRouter.wrongSizes = async ({ sizes, since, conversationId, run }) => wrongSizes({ sizes, files: await made.sofar(Sandbox.owner({ conversationId, run }), since) });
+  aiRouter.wrongSizes = async ({ wanted, since, conversationId, run }) => wrongSizes({ wanted, files: await made.sofar(Sandbox.owner({ conversationId, run }), since) });
   aiRouter.withoutGuesses = async ({ text, texts, since, conversationId, run }) =>
     withoutGuesses({ text, texts, files: await made.sofar(Sandbox.owner({ conversationId, run }), since) });
   aiRouter.freedom = ({ name, args, toolClass, conversationId, run }) =>
