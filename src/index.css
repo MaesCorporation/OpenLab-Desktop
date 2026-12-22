@@ -358,17 +358,20 @@ body,
   overflow-x: auto;
   margin: 0.75em 0;
 }
-.prose-chat table {
+:is(.prose-chat, .prose-note) table {
   border-collapse: collapse;
   width: 100%;
   margin: 0.8em 0;
 }
-.prose-chat th,
-.prose-chat td {
+:is(.prose-chat, .prose-note) :is(th, td) {
   border: 1px solid var(--border-subtle);
   padding: 0.45rem 0.7rem;
   text-align: left;
 }
-.prose-chat th {
+:is(.prose-chat, .prose-note) th {
   background: var(--bg-elevated);
+}
+:is(.prose-chat, .prose-note) hr {
+  border-color: var(--border-subtle);
+  margin: 0.8em 0;
 }

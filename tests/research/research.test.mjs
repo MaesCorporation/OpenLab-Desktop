@@ -370,12 +370,31 @@ describe('limits', () => {
     expect(s.markdown).toContain('Partie non traitée : l’étude s’est arrêtée avant ce travail.');
   }, 40_000);
 
+  it('a part put together by OpenLab holds all the work of its specialist, not its last answer only', async () => {
+    const { srv, make, done } = await boot(script());
+    const s = await done(await make());
+    const { research } = srv;
+    research._event(s.id, 'note', { author: 'analyst', body: 'Le seuil est de 10 000 € [S1].' });
+    research._event(s.id, 'answer', { author: 'analyst', target: 'critic', body: 'Je maintiens mon chiffre.', data: { event: 1 } });
+    research._event(s.id, 'answer', { author: 'analyst', target: 'finance', body: 'L’entretien coûte 900 € par an [S1].' });
+    const text = research._assembled(s.id, 'estimates');
+    expect(text).toMatch(/Le seuil est de 10 000 €[^]*---[^]*L’entretien coûte 900 €/);
+    expect(text).not.toContain('Je maintiens');
+  });
+
   it('when even the summary is too slow, OpenLab puts together a real one: what was found, and what was not covered', async () => {
     const s = await loaded(['Vérificateur', 'Rédacteur']);
     const brief = s.markdown.split('## En bref')[1].split('\n## ')[0];
     expect(brief).toContain('Résumé assemblé par OpenLab');
     expect(brief).toMatch(/Ce que les sources confirment|Relevé par l’équipe/);
     expect(brief).toContain('Parties non traitées : Finance, Estimations et avis.');
+    // The Word and the PDF of the report are there too.
+    expect(
+      s.events
+        .at(-1)
+        .data.files.map((f) => f.name)
+        .sort()
+    ).toEqual(['rapport.docx', 'rapport.pdf']);
     expect(s.markdown).toContain('## Finance\n\nPartie non traitée : l’étude s’est arrêtée avant ce travail.');
     expect(s.markdown).not.toContain('Rien à signaler');
     // Neither the part nor its specialist is said to be finished, and those who had no time are named.

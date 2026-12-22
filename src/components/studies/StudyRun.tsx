@@ -75,7 +75,7 @@ const Words: React.FC<{ body: string; study: ResearchStudy }> = ({ body, study }
       .join(' ')
   );
   return (
-    <div className="text-[13px] leading-relaxed text-[var(--text-secondary)] [&_p]:my-1 [&_ul]:my-1 break-words">
+    <div className="prose-note text-[13px] leading-relaxed text-[var(--text-secondary)] [&_p]:my-1 [&_ul]:my-1 break-words">
       <MessageMarkdown content={linked} />
     </div>
   );

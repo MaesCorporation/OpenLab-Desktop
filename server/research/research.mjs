@@ -726,15 +726,15 @@ export class Research {
       }
       if (used >= limit || money >= 1) {
         const over = used >= limit ? tr('Durée maximum atteinte', 'Maximum time reached') : tr('Budget maximum atteint', 'Maximum budget reached');
-        this._steps(id, (all) => all.map((x) => (x.state === 'waiting' ? { ...x, state: 'skipped' } : x)));
-        return this._finish(
-          id,
-          'done',
-          tr(
-            `${over} : la fin du rapport a été assemblée par OpenLab, sans modèle.`,
-            `${over}: the end of the report was put together by OpenLab, without a model.`
-          )
+        const note = tr(
+          `${over} : la fin du rapport a été assemblée par OpenLab, sans modèle.`,
+          `${over}: the end of the report was put together by OpenLab, without a model.`
         );
+        // The Word and the PDF of the report are given all the same: OpenLab makes them, no model is needed.
+        this._close(id, note);
+        await this._deliver(id, signal, false);
+        if (signal.aborted) return this._aborted(id, live);
+        return this._finish(id, 'done', note);
       }
       // Online models can work side by side; those of this computer take turns, they do not fit together in memory.
       const first = next[0];
@@ -1807,6 +1807,14 @@ export class Research {
       .at(-1)?.body;
   }
 
+  /** All the work of a member, in its order: what it answers later to a colleague never takes the place of its first work. */
+  _allSaid(id, member) {
+    const all = this.events(id)
+      .filter((e) => e.author === member && (e.kind === 'note' || (e.kind === 'answer' && !e.data?.event)) && e.body?.trim())
+      .map((e) => e.body.trim());
+    return all.filter((b, i) => all.indexOf(b) === i).join('\n\n---\n\n') || this._said(id, member);
+  }
+
   /** Why a member gave nothing, or ''. Not reached, or no answer, is not "nothing to report". */
   _undone(id, member) {
     const x = this._row(id).steps.find((x) => x.kind === 'work' && x.member === member && x.state !== 'done');
@@ -1863,7 +1871,7 @@ export class Research {
         .join('\n\n');
     }
     const by = key.startsWith('by-') ? key.slice(3) : 'analyst';
-    return said(by) || undone(by) || nothing;
+    return this._allSaid(id, by) || undone(by) || nothing;
   }
 
   _previous(id) {
@@ -1963,12 +1971,18 @@ export class Research {
     return page(s.title, this.markdown(s), getServerLang());
   }
 
-  _finish(id, status, note = '') {
-    const live = this.running.get(id);
-    let s = this._row(id);
+  /** Nothing more is asked from a model: the parts of the report that are left are put together from the file. */
+  _close(id, note) {
+    const s = this._row(id);
     this._set(id, { steps_json: JSON.stringify(s.steps.map((x) => (['waiting', 'running'].includes(x.state) ? { ...x, state: 'skipped' } : x))), note });
     for (const x of s.report.sections || [])
       if (x.state !== 'done') this._section(id, x.key, { state: 'done', body: this._assembled(id, x.key), assembled: true });
+  }
+
+  _finish(id, status, note = '') {
+    const live = this.running.get(id);
+    let s = this._row(id);
+    this._close(id, note);
     this._set(id, { status, awaiting: '', finished_at: iso(), elapsed_ms: s.elapsed_ms + (live ? Date.now() - live.since : 0) });
     if (live) live.since = Date.now();
     s = this._row(id);
