@@ -71,6 +71,8 @@ export class Driver {
     await this.ev("document.querySelector('[data-testid=onboarding-pass]').click()");
     await until(() => this.ev("!!document.querySelector('[data-testid=onboarding-skip]')"), 'wizard');
     await this.ev("document.querySelector('[data-testid=onboarding-skip]').click()");
+    // It is a window too: still closing on a slow computer, it would be taken for the next one.
+    await until(() => this.ev("!document.querySelector('[data-testid=onboarding],[data-testid=onboarding-skip]')"), 'wizard closed');
     await this.ready();
   }
   /** After a reload, the page that is going away is not the one waited for: what is typed in it would be lost. */

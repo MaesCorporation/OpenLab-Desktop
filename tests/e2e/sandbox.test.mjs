@@ -80,7 +80,7 @@ describe.skipIf(!binary)('sandbox', () => {
   it('a program runs without a question, cannot write outside, and its file is kept', async () => {
     await send('Fais le total des ventes');
     await says('Le total est 42');
-    expect(await last('[data-testid=sandbox-status]')).toMatch(/^Terminé · .+ · Boîte fermée par /);
+    await until(async () => /^Terminé · .+ · Boîte fermée par /.test(await last('[data-testid=sandbox-status]')), 'the card of the program', 20_000);
     // The file is with the answer, in the conversation; the card only names it.
     await until(async () => /ventes\.csv[\s\S]*octets/.test(await last('[data-testid=made-file]')), 'the file of the program', 15_000);
     await until(async () => (await last('[data-testid=sandbox-joined]')) === 'Joints à la réponse : ventes.csv', 'its name on the card', 5000);
@@ -102,9 +102,16 @@ describe.skipIf(!binary)('sandbox', () => {
   it('Python and the Word library come with the application: nothing to install, no network', async () => {
     await send('Écris un document Word');
     await says('Le document est prêt.');
+    // The card of this answer loads its run after the text is there: until then, the last one is the card before.
+    await until(
+      async () => {
+        await app.ev(`[...document.querySelectorAll('${CARD} details')].forEach((d) => (d.open = true)); true`);
+        return /^4 775,14 € · python de l’application$/m.test(await last(CARD));
+      },
+      'the card of this answer',
+      20_000
+    );
     expect(await last('[data-testid=sandbox-status]')).toMatch(/^Terminé · /);
-    await app.ev(`[...document.querySelectorAll('${CARD} details')].forEach((d) => (d.open = true)); true`);
-    expect(await last(CARD)).toMatch(/^4 775,14 € · python de l’application$/m);
     await app.shot2('d3-python-word-dans-la-boite');
   }, 180_000);
 
