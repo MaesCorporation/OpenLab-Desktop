@@ -7,18 +7,23 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
+const { node } = require('../vendor.lock.json');
+
 const root = path.join(__dirname, '..');
 const OS = { win32: 'win', darwin: 'darwin', linux: 'linux' };
 const FOLDER = { win32: 'win', darwin: 'mac', linux: 'linux' }; // the names electron-builder gives to ${os}
 
 async function fetchNode(platform, arch) {
-  const { node } = JSON.parse(fs.readFileSync(path.join(root, 'vendor.lock.json'), 'utf-8'));
   const entry = node.archives[`${OS[platform]}-${arch}`];
   if (!entry) throw new Error(`[node-runtime] no pinned Node for ${platform} ${arch}`);
   const to = path.join(root, 'runtime', `${FOLDER[platform]}-${arch}`);
   const stamp = path.join(to, 'VERSION');
   const mark = `${node.version} ${entry.sha256}\n`;
-  if (fs.existsSync(stamp) && fs.readFileSync(stamp, 'utf-8') === mark) return to;
+  try {
+    if (fs.readFileSync(stamp, 'utf-8') === mark) return to;
+  } catch {
+    // not fetched yet
+  }
 
   const res = await fetch(node.from + entry.file);
   if (!res.ok) throw new Error(`[node-runtime] ${entry.file}: HTTP ${res.status}`);

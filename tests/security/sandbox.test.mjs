@@ -152,6 +152,7 @@ describe('a box', () => {
       const mem = await js('const a=[]; for(;;) { a.push(Buffer.alloc(20e6, 1)); await new Promise((r) => setTimeout(r, 10)); }');
       expect(mem.status).not.toBe('succeeded');
       expect(mem.message || mem.output).toMatch(/mémoire|memory|alloc/i);
+      db.setSetting('sandbox', { limits: { seconds: 30, memoryMb: 4096, processes: 24, diskMb: 60 } });
       const bomb = await js(
         "import { spawn } from 'node:child_process'; for (let i = 0; i < 200; i++) spawn(process.execPath, ['-e', 'setTimeout(()=>{},30000)'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }).on('error', () => {}); setTimeout(() => {}, 20000)"
       );

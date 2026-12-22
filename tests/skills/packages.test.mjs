@@ -43,6 +43,9 @@ async function start(reply = () => 'ok', extra = {}) {
 const answersWith = (call, end = 'Fini.') => (b) => (b.messages.some((m) => m.role === 'tool') ? end : call(b));
 const execTool = (b) => toolsOf(b).find((t) => t.startsWith('skill_exec_'));
 
+// Each server tries its box before the first program, which is slow on a cold Windows.
+vi.setConfig({ testTimeout: 90_000 });
+
 describe('reading before installing', () => {
   it('shows everything, and writes nothing until the user accepts', async () => {
     const { api, srv } = await start();
@@ -129,7 +132,7 @@ describe('given to an agent', () => {
     const [ask] = await until(async () => {
       const l = (await t.api('GET', '/api/tools/approvals')).approvals;
       return l.length && l;
-    }, 'consent');
+    }, 'consent', 60_000);
     // What is accepted is written out: this script, these arguments, this folder, this version.
     expect(ask.args).toMatchObject({ skill: 'compteur', script: 'scripts/compte.mjs', args: ['un deux trois'], cwd: path.join(t.srv.dataDir, 'skills-work', id, agent.id), sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
     await t.api('POST', `/api/tools/approvals/${ask.id}`, { decision: 'allow' });
@@ -188,7 +191,7 @@ describe('running a script', () => {
   const run = async (t, id, args, allow = 'allow') => {
     const agent = await t.make({ name: `A${Math.random()}`, tools: ['skill_exec_'], skill_ids: [id] });
     const chat = t.api('POST', '/api/chat/send', { conversationId: agent.conversation_id, content: 'go' });
-    const ask = await until(async () => (await t.api('GET', '/api/tools/approvals')).approvals[0], 'consent');
+    const ask = await until(async () => (await t.api('GET', '/api/tools/approvals')).approvals[0], 'consent', 60_000);
     await t.api('POST', `/api/tools/approvals/${ask.id}`, { decision: allow });
     await chat;
     const call = t.said(agent.conversation_id).tool_calls[0];
@@ -263,7 +266,7 @@ describe('running a script', () => {
     await t.api('POST', '/api/tasks', { name: 'T', prompt: 'Compte', agent_id: agent.id, cron_expr: '0 8 * * *' });
     const task = (await t.api('GET', '/api/bootstrap')).tasks.find((x) => x.name === 'T');
     await t.api('POST', `/api/tasks/${task.id}/run`);
-    const ask = await until(async () => (await t.api('GET', '/api/tools/approvals')).approvals[0], 'consent');
+    const ask = await until(async () => (await t.api('GET', '/api/tools/approvals')).approvals[0], 'consent', 60_000);
     await t.api('POST', `/api/tools/approvals/${ask.id}`, { decision: 'allow', grant: { breadth: 'similar', scope: 'agent', days: 30 } });
     const done = await until(async () => (await t.api('GET', '/api/proactive/runs')).runs.find((r) => r.status === 'succeeded'), 'run');
     expect(done.output_text).toBe('Compté.');

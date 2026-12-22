@@ -7,7 +7,8 @@ const path = require('node:path');
 const { Readable, Writable } = require('node:stream');
 
 let count = 0;
-const temp = () => path.join(os.tmpdir(), `io-${process.pid}-${++count}`);
+let folder = null; // of this program only
+const temp = () => path.join((folder ??= fs.mkdtempSync(path.join(os.tmpdir(), 'io-'))), String(++count));
 // Some versions of Windows do not open the empty device to a box: an empty file does the same.
 const nothing = (i) => {
   const file = temp();

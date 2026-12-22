@@ -114,7 +114,14 @@ let scope = null;
 const hasScope = () =>
   (scope ??= new Promise((resolve) => {
     if (!which('systemd-run')) return resolve(false);
-    execFile('systemd-run', ['--user', '--scope', '-q', '-p', 'MemoryMax=64M', 'true'], { timeout: 5000 }, (err) => resolve(!err));
+    // Since systemd 254, a « $ » in the command would be read as a variable unless told otherwise.
+    const attempt = (flags) =>
+      new Promise((ok) =>
+        execFile('systemd-run', ['--user', '--scope', '-q', ...flags, '-p', 'MemoryMax=64M', 'true'], { timeout: 5000 }, (err) => ok(!err && flags))
+      );
+    attempt(['--expand-environment=no'])
+      .then((found) => found || attempt([]))
+      .then(resolve);
   }));
 
 async function linux(p) {
@@ -150,11 +157,14 @@ async function linux(p) {
   args.push('--ro-bind', p.door, p.door, '--bind', p.work, p.work, '--chdir', p.work);
   const filter = seccompFilter();
   if (filter) args.push('--seccomp', '3');
+  // Linux counts threads here, and one Node has a dozen: the number of programs itself is watched below.
+  const tasks = p.limits.processes * 16 + 64;
   // Counted inside the box only, since Linux 5.14.
   const [major, minor] = os.release().split('.').map(Number);
-  const cap = major > 5 || (major === 5 && minor >= 14) ? `ulimit -u ${p.limits.processes} 2>/dev/null; ` : '';
+  const cap = major > 5 || (major === 5 && minor >= 14) ? `{ ulimit -u ${tasks} || ulimit -p ${tasks}; } 2>/dev/null; ` : '';
   args.push('--', '/bin/sh', '-c', `${cap}exec "$@"`, 'sh', ...p.command);
-  const [program, before] = (await hasScope())
+  const scoped = await hasScope();
+  const [program, before] = scoped
     ? [
         'systemd-run',
         [
@@ -162,12 +172,13 @@ async function linux(p) {
           '--scope',
           '-q',
           '--collect',
+          ...scoped,
           '-p',
           `MemoryMax=${p.limits.memoryMb}M`,
           '-p',
           'MemorySwapMax=0',
           '-p',
-          `TasksMax=${p.limits.processes + 40}`,
+          `TasksMax=${tasks}`,
           '-p',
           `CPUQuota=${Math.max(10, Math.round(p.limits.cpu * os.cpus().length))}%`,
           bwrap,
@@ -638,7 +649,7 @@ export async function tryBox(root) {
       };
     return { ok: true, kind };
   } catch (err) {
-    return { ok: false, kind, why: String(err.message || err).slice(0, 300) };
+    return { ok: false, kind, why: String(err?.message || '').slice(0, 300) || kind };
   } finally {
     target.close();
     await forgetContainer(path.join(root, 'bin'), container);
