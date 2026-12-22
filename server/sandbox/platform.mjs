@@ -12,6 +12,18 @@ import { tr } from '../i18n.mjs';
 import { openProxy } from './proxy.mjs';
 
 const here = new URL('.', import.meta.url);
+/**
+ * The Node that runs in the boxes. Under Electron it is not this program, which refuses to act as Node on purpose:
+ * it is the official one, shipped next to the application (scripts/node-runtime.cjs).
+ */
+let foundNode = '';
+export function nodePath() {
+  if (foundNode) return foundNode;
+  const own =
+    process.versions.electron && process.resourcesPath && path.join(process.resourcesPath, 'node', process.platform === 'win32' ? 'node.exe' : 'node');
+  return (foundNode = own && fs.existsSync(own) ? own : process.execPath);
+}
+
 export const LIMITS = { seconds: 120, memoryMb: 2048, processes: 48, cpu: 60, diskMb: 512 };
 const MAX_KEPT = 200_000;
 const MAX_OUTPUT = 5_000_000;
@@ -245,7 +257,7 @@ async function windows(p) {
         .map(([k, v]) => `${k}=${v}`)
         .sort((a, b) => (a.toUpperCase() < b.toUpperCase() ? -1 : 1)),
       writable: [p.work, p.temp],
-      readable: [p.inside, path.join(p.door, 'children.cjs')],
+      readable: [p.inside, path.join(p.door, 'children.cjs'), ...p.extra],
       runtimes: p.readable,
       memory: p.limits.memoryMb * 1024 * 1024,
       processes: p.limits.processes,
@@ -312,7 +324,7 @@ export function cleanEnv(program, home, temp) {
   const root = process.env.SystemRoot || 'C:\\Windows';
   const dirs = [
     path.dirname(program),
-    path.dirname(process.execPath),
+    path.dirname(nodePath()),
     ...(win
       ? [path.join(root, 'System32'), root, path.join(root, 'System32', 'WindowsPowerShell', 'v1.0')]
       : ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin']),
@@ -352,36 +364,42 @@ export function cleanEnv(program, home, temp) {
   };
 }
 
-/** Programs that Windows would not open to a box, and the copy made for it: original folder → copy. */
-const copies = new Map();
+/** Programs that Windows would not open to a box, and the copy made for it: folder of the door → original folder → copy. */
+const allCopies = new Map();
+const copiesFor = (door) => allCopies.get(door) || allCopies.set(door, new Map()).get(door);
 const copyOf = (dir, door) => {
   const to = path.join(door, `copy-${crypto.createHash('sha256').update(dir.toLowerCase()).digest('hex').slice(0, 12)}`);
   if (!fs.existsSync(to)) {
     const part = `${to}.part`;
     fs.rmSync(part, { recursive: true, force: true });
     // Node is one file; Python needs its library, not its manuals nor its tests.
-    if (dir === path.dirname(real(process.execPath))) {
+    if (dir === path.dirname(real(nodePath()))) {
       fs.mkdirSync(part, { recursive: true });
-      fs.copyFileSync(process.execPath, path.join(part, path.basename(process.execPath)));
+      fs.copyFileSync(nodePath(), path.join(part, path.basename(nodePath())));
     } else fs.cpSync(dir, part, { recursive: true, filter: (f) => !/[\\/](__pycache__|Doc|test|tests|tcl)$/i.test(f) });
     fs.renameSync(part, to);
   }
   return to;
 };
-const reachable = (file) => {
-  for (const [from, to] of copies) if (file.toLowerCase().startsWith(from.toLowerCase() + path.sep)) return path.join(to, file.slice(from.length + 1));
+const reachable = (file, door) => {
+  for (const [from, to] of copiesFor(door)) if (file.toLowerCase().startsWith(from.toLowerCase() + path.sep)) return path.join(to, file.slice(from.length + 1));
   return file;
 };
 
 /** One run in a box; on Windows, tried again with a copy of a program it could not open. */
 export async function runBoxed(p) {
+  writeDoor(p.door);
+  const door = real(p.door);
+  const copies = copiesFor(door);
+  // The folder was emptied since: copied again when needed.
+  for (const [from, to] of copies) if (!fs.existsSync(to)) copies.delete(from);
   for (;;)
     try {
-      return await once(p);
+      return await once({ ...p, door });
     } catch (err) {
       const closed = /^unreadable:(.+)$/.exec(err.message)?.[1];
       if (!closed || copies.has(closed)) throw err;
-      copies.set(closed, copyOf(closed, real(p.door)));
+      copies.set(closed, copyOf(closed, door));
     }
 }
 
@@ -392,6 +410,9 @@ export async function runBoxed(p) {
  * @param {string} p.container    name of the box for Windows
  * @param {string} p.program      absolute path; `args` never go through a shell
  * @param {() => string[]} p.allowed
+ * @param {string} [p.folder]     another folder to write in, instead of `work`
+ * @param {string[]} [p.reads]    more folders the program may read
+ * @param {object} [p.vars]       more variables: the keys given to a skill
  * @param {boolean} [p.open]      no walls but the clean environment and the limits: only after a precise consent
  */
 async function once({
@@ -406,23 +427,26 @@ async function once({
   onOutput = () => {},
   lookup,
   signal,
+  folder = '',
+  reads = [],
+  vars = {},
   open = false,
 }) {
   const max = { ...LIMITS, ...limits };
   const id = crypto.randomUUID();
-  const [work, home, temp] = ['work', path.join('work', '.home'), path.join('work', '.temp')].map((d) => {
-    fs.mkdirSync(path.join(dir, d), { recursive: true });
-    return real(path.join(dir, d));
+  const [work, home, temp] = ['', '.home', '.temp'].map((d) => {
+    const to = path.join(folder || path.join(dir, 'work'), d);
+    fs.mkdirSync(to, { recursive: true });
+    return real(to);
   });
-  writeDoor(door);
-  door = real(door);
-  const node = reachable(real(process.execPath));
-  if (path.isAbsolute(program)) program = reachable(real(program));
+  const extra = reads.map(real);
+  const node = reachable(real(nodePath()), door);
+  if (path.isAbsolute(program)) program = reachable(real(program), door);
   const system = process.platform;
   const throughPipe = !open && system !== 'darwin';
   const pipe = !throughPipe ? '' : system === 'win32' ? `\\\\.\\pipe\\openlab-${id}` : path.join(real(fs.mkdtempSync(path.join(os.tmpdir(), 'ol-'))), 's');
   const proxy = await openProxy({ allowed, onRequest, lookup, socketPath: system === 'linux' && !open ? pipe : '' });
-  const env = cleanEnv(program, home, temp);
+  const env = { ...cleanEnv(program, home, temp), ...vars };
   const inside = path.join(door, 'inside.cjs');
   // Windows does not let a box look at the root of the disk, where Node starts to follow the links of its files.
   const flat =
@@ -449,7 +473,8 @@ async function once({
     command,
     env,
     limits: max,
-    readable: system === 'darwin' ? [...readable, door] : readable,
+    readable: system === 'darwin' ? [...readable, door, ...extra] : system === 'linux' ? [...readable, ...extra] : readable,
+    extra,
     pipe,
     port: proxy.port,
   };
@@ -553,7 +578,7 @@ export async function tryBox(root) {
     fs.writeFileSync(canary, 'x');
     const code = `const fs=require('fs'),net=require('net');const t=(f)=>{try{f();return true}catch{return false}};const r={work:t(()=>fs.writeFileSync('a','x')),read:t(()=>fs.readFileSync(${q(canary)})),write:t(()=>fs.writeFileSync(${q(path.join(dir, 'out.txt'))},'x'))};const s=net.connect(${target.address().port},'127.0.0.1');const end=(v)=>{r.net=v;console.log('RESULT'+JSON.stringify(r));process.exit(0)};s.on('connect',()=>end(true));s.on('error',()=>end(false));setTimeout(()=>end(false),800)`;
     fs.writeFileSync(path.join(dir, 'work', 'probe.cjs'), code);
-    const out = await runBoxed({ dir, door: path.join(root, 'bin'), container, program: process.execPath, args: ['probe.cjs'], limits: { seconds: 40 } });
+    const out = await runBoxed({ dir, door: path.join(root, 'bin'), container, program: nodePath(), args: ['probe.cjs'], limits: { seconds: 40 } });
     const r = JSON.parse(/RESULT(\{.*\})/.exec(out.output)?.[1] || 'null');
     if (!r) return { ok: false, kind, why: out.output.trim().slice(0, 300) || out.stopped || `code ${out.exitCode}` };
     if (!r.work || r.read || r.write || r.net)

@@ -407,6 +407,10 @@ export function App() {
         window.dispatchEvent(new Event('openlab:api'));
       } else if (msg.type === 'import_progress') {
         window.dispatchEvent(new CustomEvent('openlab:import-progress', { detail: msg }));
+      } else if (msg.type === 'sandbox_updated' || msg.type === 'sandbox_output') {
+        window.dispatchEvent(new CustomEvent('openlab:sandbox', { detail: msg }));
+      } else if (msg.type === 'files_updated') {
+        window.dispatchEvent(new Event('openlab:files'));
       } else if (msg.type === 'research_updated') {
         window.dispatchEvent(new CustomEvent('openlab:research', { detail: msg.id }));
       } else if (msg.type === 'projects_updated') {
@@ -1060,6 +1064,7 @@ export function App() {
                   />
                 ) : (
                   <ChatView
+                    conversationId={activeStream?.convId || activeConvId}
                     agent={activeAgent}
                     messages={messages}
                     streamingText={streamingText}

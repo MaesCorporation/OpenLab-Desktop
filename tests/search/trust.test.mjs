@@ -91,7 +91,7 @@ describe('local-only mode', () => {
     expect(srv.db.getConversation(srv.db.listConversations(1)[0].id).messages.at(-1).meta.search).toMatchObject({ status: 'blocked', message: expect.stringMatching(/Mode local uniquement/) });
     // A question that does not need the web says nothing about it.
     await api('POST', '/api/chat/send', { content: 'Bonjour', model: 'fake:m' });
-    expect(srv.db.getConversation(srv.db.listConversations(1)[0].id).messages.at(-1).meta).toBeNull();
+    expect(srv.db.getConversation(srv.db.listConversations(1)[0].id).messages.at(-1).meta).not.toHaveProperty('search');
     expect(await api('POST', '/api/connectors/web_search/test')).toMatchObject({ ok: false, code: 'blocked' });
     expect(sent).toBe(0);
   });

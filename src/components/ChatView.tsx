@@ -11,6 +11,8 @@ import { WhyLine } from './agents/AgentChat';
 import { AgentAvatar } from './agents/shared';
 import { MessageUsageLine } from './MessageUsageLine';
 import { TraceBlock, TruthBox } from './TraceBlock';
+import { LiveSandbox, SandboxCard } from './SandboxCard';
+import { runsOf } from '../lib/sandbox';
 import { useAppStore } from '../store/appStore';
 import { ConversationUsageBar } from './ConversationUsageBar';
 
@@ -22,6 +24,7 @@ const ACTIONS =
 const ACTION = 'flex items-center gap-1 hover:text-[var(--text-primary)]';
 
 interface ChatViewProps {
+  conversationId?: string | null;
   messages: Message[];
   streamingText: string;
   streamingThinking?: string;
@@ -50,6 +53,7 @@ interface ChatViewProps {
 }
 
 export const ChatView: React.FC<ChatViewProps> = ({
+  conversationId = null,
   messages,
   streamingText,
   streamingThinking = '',
@@ -183,6 +187,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   ) : (
                     <div className="group">
                       <TraceBlock trace={m.meta?.trace} tools={m.tool_calls} />
+                      {runsOf(m.tool_calls).map((id) => (
+                        <SandboxCard key={id} runId={id} />
+                      ))}
 
                       <div className="prose-chat">
                         <MessageMarkdown content={m.content} artifacts={msgArtifacts} onOpenArtifact={onOpenArtifact} />
@@ -254,6 +261,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   tools={streamingTools}
                   live={{ answering: Boolean(streamingText) }}
                 />
+                {streamingTools.some((t) => t.name === 'sandbox_run' && !t.output) && conversationId && <LiveSandbox owner={`chat:${conversationId}`} />}
+                {runsOf(streamingTools).map((id) => (
+                  <SandboxCard key={id} runId={id} />
+                ))}
 
                 {streamingText ? (
                   <div className="prose-chat">

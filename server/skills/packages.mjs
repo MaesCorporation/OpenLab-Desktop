@@ -489,10 +489,44 @@ export class SkillPackages {
     const before = new Set(fs.readdirSync(cwd));
     const first = /powershell|pwsh/i.test(path.basename(program)) ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File'] : [];
     const started = Date.now();
-    const out = await launch(program, [...first, path.join(this.dir, s.id, ...f.path.split('/')), ...args.args], { cwd, env: this._env(s, args.env || [], cwd), signal });
+    const home = path.join(this.dir, s.id);
+    const file = path.join(home, ...f.path.split('/'));
+    const out = this.sandbox
+      ? await this._boxed({ s, f, home, file, program, args: [...first, file, ...args.args], cwd, vars: this._keys(s, args.env || []), signal, conversationId, agentId, runId })
+      : await launch(program, [...first, file, ...args.args], { cwd, env: this._env(s, args.env || [], cwd), signal });
     this.log({ skillId: s.id, name: s.name, event: 'script', agentId, conversationId, runId, detail: `${f.path} · ${out.timedOut ? tr('arrêté, trop long', 'stopped, too long') : tr(`code ${out.exitCode}`, `code ${out.exitCode}`)} · ${Date.now() - started} ms` });
-    const created = fs.readdirSync(cwd).filter((n) => !before.has(n)).slice(0, 30);
+    const created = fs.readdirSync(cwd).filter((n) => !before.has(n) && !['.home', '.temp'].includes(n)).slice(0, 30);
     return { ...out, cwd, ...(created.length ? { created } : {}) };
+  }
+
+  /** In a closed box: this skill's files to read, its folder to write in, the hosts it declared, the keys it was given. */
+  async _boxed({ s, f, home, file, program, args, cwd, vars, signal, conversationId, agentId, runId }) {
+    const r = await this.sandbox.skill({
+      id: s.id,
+      name: s.name,
+      folder: cwd,
+      reads: [home],
+      program,
+      args,
+      vars,
+      hosts: s.hosts || [],
+      script: f.path,
+      code: fs.readFileSync(file, 'utf-8'),
+      signal,
+      conversationId,
+      agentId,
+      runId,
+    });
+    return { exitCode: r.exit_code ?? 1, stdout: r.output, stderr: r.message || '', timedOut: r.stopped === 'time', ...(r.refused_hosts ? { refused_hosts: r.refused_hosts } : {}), run_id: r.run_id };
+  }
+
+  _keys(s, names) {
+    const out = {};
+    for (const n of names) {
+      const v = [...s.requires.env, ...s.optionalEnv].includes(n) && !DANGEROUS_ENV.test(n) && this.store.getSecret(`skill:${s.id}:${n}`);
+      if (v) out[n] = v;
+    }
+    return out;
   }
 
   /** What a program needs to start, and the keys given to this skill. Nothing of the environment of OpenLab. */
@@ -500,11 +534,7 @@ export class SkillPackages {
     const base = {};
     for (const k of ['PATH', 'Path', 'PATHEXT', 'SystemRoot', 'windir', 'COMSPEC', 'LANG', 'LC_ALL', 'TZ']) if (process.env[k]) base[k] = process.env[k];
     Object.assign(base, { HOME: cwd, USERPROFILE: cwd, TEMP: cwd, TMP: cwd, TMPDIR: cwd, PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' });
-    for (const n of names) {
-      const v = [...s.requires.env, ...s.optionalEnv].includes(n) && !DANGEROUS_ENV.test(n) && this.store.getSecret(`skill:${s.id}:${n}`);
-      if (v) base[n] = v;
-    }
-    return base;
+    return Object.assign(base, this._keys(s, names));
   }
 }
 

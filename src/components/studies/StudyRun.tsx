@@ -29,6 +29,7 @@ import { tx } from '../../i18n';
 import { Sure, useDialog } from '../dialog';
 import { MessageMarkdown } from '../MessageMarkdown';
 import { ModelPicker } from '../ModelPicker';
+import { SandboxCard } from '../SandboxCard';
 import { TraceBlock } from '../TraceBlock';
 import { btn, field, panel } from '../ui';
 import { AddSpecialist } from './AddSpecialist';
@@ -351,7 +352,9 @@ export const StudyRun: React.FC<{
           ? tx('Recherches', 'Searches')
           : e.kind === 'check'
             ? tx('Vérification', 'Check')
-            : '';
+            : e.kind === 'run'
+              ? tx('Programme', 'Program')
+              : '';
     return (
       <li key={e.id} data-kind={e.kind} className="flex gap-2.5">
         <Face name={name} size={28} />
@@ -365,6 +368,7 @@ export const StudyRun: React.FC<{
             <time className="ml-auto text-xs text-[var(--text-secondary)]">{time(e.at)}</time>
           </div>
           {told(e)}
+          {e.kind === 'run' && e.data.run_id && <SandboxCard runId={e.data.run_id} />}
           {e.kind === 'search' ? (
             <p className="text-[13px] text-[var(--text-secondary)]">
               {e.body

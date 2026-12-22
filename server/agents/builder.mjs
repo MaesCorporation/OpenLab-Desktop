@@ -24,10 +24,12 @@ const TOOLS = {
   web: ['connector_web_search', 'connector_http_fetch'],
   files: ['connector_fs_'],
   browser: ['browser_'],
+  code: ['sandbox_'],
 };
 const ASKS = {
   web: /\b(web|internet|cherch|surveill|veille|actualit|prix|offre|site|news|search|watch|monitor|price|find)/i,
   files: /\b(fichier|dossier|document|facture|pdf|file|folder|invoice)/i,
+  code: /\b(calcul|analys|tableur|excel|csv|graphi|statisti|script|programme|python|code|spreadsheet|chart|comput|program)/i,
   browser: /\b(navigateur|formulaire|réserv|browser|form\b|book)/i,
 };
 const REPEATS = /surveill|veille|chaque|tous les|toutes les|quotidien|hebdo|every|daily|weekly|watch|monitor/i;
@@ -252,6 +254,7 @@ Decide asks a question answered by yes or no. Act only if the sentence asks for 
     this.agents.assertModel(agent, model);
     const asked = text(prompt, 8000) || text(spec.task?.prompt, 8000) || agent.mission;
     if (!asked) throw fail(tr('Dites d’abord ce qu’il doit faire.', 'Say what it must do first.'));
+    const trial = crypto.randomUUID();
     const steps = [];
     const refused = [];
     /** What it had before its eyes: its figures are compared with that. */
@@ -293,6 +296,7 @@ Decide asks a question answered by yes or no. Act only if the sentence asks for 
         run: {
           agent,
           agentId: agent.id,
+          box: `trial:${trial}`,
           egress: ({ name, args }) => sensitive && Boolean(egressHost(this.store, name, args, this.mcpServer)),
           ask: ({ name, args, toolClass }) => {
             if (toolClass === 'read') return { allowed: true };

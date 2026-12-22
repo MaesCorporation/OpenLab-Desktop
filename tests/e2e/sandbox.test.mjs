@@ -1,0 +1,128 @@
+// The closed box in the real application: a program in a chat, its files, a site asked for, a stop, the settings.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { fakeModel, toolCall } from '../proactive/helpers.mjs';
+import { AUDIT, SETTLED } from './audit.mjs';
+import { binary, Driver, sleep, until } from './driver.mjs';
+
+const REPORT = `import fs from 'node:fs';
+fs.writeFileSync('ventes.csv', 'mois;total\\njanvier;40\\nfévrier;2\\n');
+try { fs.writeFileSync('../../../../dehors.txt', 'x'); console.log('DEHORS'); } catch (e) { console.log('écriture dehors refusée'); }
+console.log('Total : 42');`;
+
+describe.skipIf(!binary)('sandbox', () => {
+  const app = new Driver();
+  let model;
+  let state;
+  const CARD = '[data-testid=sandbox-card]';
+  const last = (sel) => app.ev(`[...document.querySelectorAll(${JSON.stringify(sel)})].at(-1)?.innerText || ''`);
+  const click = (sel) => app.ev(`[...document.querySelectorAll(${JSON.stringify(sel)})].at(-1).click(); true`);
+  const send = async (text) => {
+    await app.fill('textarea', text);
+    await app.ev("document.querySelector('textarea').focus(); true");
+    await app.key('Enter');
+  };
+  const says = (t) => until(() => app.ev(`document.body.innerText.includes(${JSON.stringify(t)})`), t, 60_000);
+  const audit = async ({ busy = false } = {}) => {
+    // While a question waits, the small wheel keeps turning.
+    if (busy) await sleep(600);
+    else await until(() => app.ev(SETTLED), 'colours settled', 10_000);
+    expect((await app.ev(AUDIT)).filter((l) => !l.startsWith('0 main headings'))).toEqual([]);
+  };
+  const program = (code, more) => toolCall('sandbox_run', { language: 'javascript', code, ...more });
+
+  beforeAll(async () => {
+    model = await fakeModel((b) => {
+      const asked = String(b.messages.filter((m) => m.role === 'user').at(-1).content);
+      if (b.messages.at(-1).role === 'tool')
+        return /site/.test(asked) ? 'Je n’ai pas pu lire ce site.' : /longtemps/.test(asked) ? 'Le calcul a été arrêté.' : 'Le total est 42, dans ventes.csv.';
+      if (/longtemps/.test(asked)) return program("console.log('je compte'); setInterval(() => console.log('encore'), 300);", { why: 'Compte sans fin' });
+      if (/site/.test(asked)) return program('console.log(1)', { why: 'Lit un site', hosts: ['api.exemple.fr'] });
+      return program(REPORT, { why: 'Additionne les ventes de l’année' });
+    });
+    await app.start();
+    await app.welcome();
+    await app.size(1910, 1075);
+    await app.api('/api/providers', {
+      id: 'fake',
+      name: 'Modèle de test',
+      type: 'openai-compat',
+      base_url: model.url,
+      enabled: true,
+      config: { kind: 'local' },
+    });
+    const { settings } = await app.api('/api/bootstrap');
+    await app.api('/api/settings/assistant', { value: { ...settings.assistant, defaultModel: 'fake:m' } });
+    await app.api('/api/projects', { name: 'Boutique' });
+    await app.send('Page.reload');
+    await app.ready();
+    state = await app.api('/api/sandbox');
+  }, 180_000);
+  afterAll(async () => {
+    await app.dispose();
+    await model?.close();
+  });
+
+  it('the packaged application closes its boxes on this system', () => {
+    expect(state).toMatchObject({ ok: true });
+  });
+
+  it('a program runs without a question, cannot write outside, and its file is kept', async () => {
+    await send('Fais le total des ventes');
+    await says('Le total est 42');
+    expect(await last('[data-testid=sandbox-status]')).toMatch(/^Terminé · .+ · Boîte fermée par /);
+    expect(await last('[data-testid=sandbox-file]')).toMatch(/ventes\.csv[\s\S]*octets/);
+    await app.ev(`[...document.querySelectorAll('${CARD} details')].forEach((d) => (d.open = true)); true`);
+    const card = await last(CARD);
+    expect(card).toContain('écriture dehors refusée');
+    expect(card).not.toContain('DEHORS\n');
+    await audit();
+    await app.shot2('d3-programme-dans-la-boite');
+    await click('[data-testid=sandbox-keep]');
+    await until(() => app.ev("!!document.querySelector('[data-testid=sandbox-keep-library]')"), 'where to keep');
+    await click('[data-testid=sandbox-keep-library]');
+    await says('Gardé dans la Bibliothèque.');
+    expect((await app.api('/api/files')).files).toMatchObject([{ name: 'ventes.csv', origin: 'chat' }]);
+  }, 120_000);
+
+  it('a site is asked for by name, and can be refused', async () => {
+    await send('Lis ce site');
+    await says('Laisser cette boîte joindre api.exemple.fr');
+    expect(await app.ev('document.body.innerText')).toContain('Le programme reste dans sa boîte');
+    expect(await last('[data-testid=sandbox-limits]')).toContain('120 secondes');
+    expect(await app.ev('document.body.innerText')).not.toContain('Autoriser aussi la suite');
+    await audit({ busy: true });
+    await app.shot2('d3-accord-site');
+    await app.mustClick('Refuser');
+    await says('Je n’ai pas pu lire ce site.');
+    expect((await app.api('/api/sandbox/runs')).runs).toHaveLength(1);
+  }, 120_000);
+
+  it('is seen while it runs, and stopped by the user', async () => {
+    await send('Calcule longtemps');
+    await until(
+      () => app.ev(`!!document.querySelector('${CARD}[data-status=running]') && [...document.querySelectorAll('${CARD}')].at(-1).innerText.includes('encore')`),
+      'live output',
+      60_000
+    );
+    await app.shot2('d3-en-direct');
+    await click('[data-testid=sandbox-stop]');
+    await says('Le calcul a été arrêté.');
+    expect(await last('[data-testid=sandbox-status]')).toContain('Arrêté à votre demande.');
+  }, 120_000);
+
+  it('settings: the honest state, a site always allowed, the journal; the Library shows the kept file', async () => {
+    await click('[data-testid=profile-menu]');
+    await app.mustClick('Paramètres');
+    await app.mustClick('Bac à sable');
+    await until(() => app.ev("document.querySelector('[data-testid=sandbox-state]')?.dataset.ok === 'true'"), 'state', 60_000);
+    expect(await app.ev("document.querySelectorAll('[data-testid=sandbox-run]').length")).toBe(2);
+    await audit();
+    await app.shot2('d3-reglages');
+    await app.key('Escape');
+    await app.mustClick('Bibliothèque');
+    await until(() => app.ev("!!document.querySelector('[data-testid=library-files]')"), 'kept files');
+    expect(await last('[data-testid=library-files]')).toContain('ventes.csv');
+    await audit();
+    await app.shot2('d3-bibliotheque');
+  }, 120_000);
+});

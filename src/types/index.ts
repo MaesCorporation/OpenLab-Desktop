@@ -1274,11 +1274,11 @@ export interface ResearchStep {
 export interface ResearchEvent {
   id: number;
   at: string;
-  kind: 'plan' | 'status' | 'note' | 'search' | 'source' | 'instruction' | 'answer' | 'disagreement' | 'check' | 'user' | 'file' | 'error' | 'report';
+  kind: 'plan' | 'status' | 'note' | 'search' | 'source' | 'instruction' | 'answer' | 'disagreement' | 'check' | 'user' | 'file' | 'run' | 'error' | 'report';
   author: string;
   target: string;
   body: string;
-  data: { sources?: number[]; event?: number; status?: 'open' | 'settled'; by?: string; decision?: string; results?: number; error?: string; claims?: ResearchClaim[]; trace?: AnswerTrace };
+  data: { sources?: number[]; event?: number; status?: 'open' | 'settled'; by?: string; decision?: string; results?: number; error?: string; claims?: ResearchClaim[]; run_id?: string; trace?: AnswerTrace };
 }
 export interface ResearchClaim {
   text: string;
@@ -1330,4 +1330,59 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   sources: ResearchSource[];
   files: { name: string; author: string; size: number; at: string }[];
   markdown: string;
+}
+
+// --- Sandbox (server/sandbox) ---
+export interface SandboxRun {
+  id: string;
+  box_id: string;
+  owner: string;
+  author: string;
+  model: string;
+  why: string;
+  language: string;
+  code: string;
+  isolation: string;
+  limits: Record<string, number>;
+  hosts: string[];
+  requests: { host: string; port: number; ok: boolean; at: string }[];
+  files: { name: string; size: number; there: boolean }[];
+  status: 'running' | 'succeeded' | 'failed' | 'stopped';
+  message: string;
+  exit_code: number | null;
+  ms: number;
+  output: string;
+  started_at: string;
+}
+export interface SandboxBox {
+  id: string;
+  owner: string;
+  used_at: string;
+  size: number;
+  files: number;
+}
+export interface SandboxState {
+  ok: boolean;
+  kind: string;
+  why?: string;
+  system: string;
+  hosted: boolean;
+  registries: string[];
+  settings: {
+    enabled: boolean;
+    registries: boolean;
+    hosts: string[];
+    limits: { seconds: number; memoryMb: number; processes: number; cpu: number; diskMb: number };
+  };
+}
+/** A file the user kept from a box. */
+export interface KeptFile {
+  id: string;
+  name: string;
+  size: number;
+  project_id: string;
+  origin: string;
+  origin_id: string;
+  model: string;
+  created_at: string;
 }

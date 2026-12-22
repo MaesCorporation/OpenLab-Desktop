@@ -1,4 +1,5 @@
 // What OpenLab really did, in plain words, from the calls it recorded: never from what the model says.
+import { languageName } from './sandbox';
 import type { ToolCallRecord } from '../types';
 import { tx } from '../i18n';
 
@@ -67,6 +68,8 @@ function what(tc: ToolCallRecord, out: any): string {
       return tx(`Dossier consulté : ${short(a.path || a.dir || '')}`, `Folder read: ${short(a.path || a.dir || '')}`);
     case 'connector_shell_exec':
       return tx(`Commande : ${short(a.command)}`, `Command: ${short(a.command)}`);
+    case 'sandbox_run':
+      return tx(`Programme exécuté dans la boîte : ${short(a.why) || languageName(a.language)}`, `Program run in the box: ${short(a.why) || languageName(a.language)}`);
     case 'connector_sqlite_query':
       return tx(`Base de données interrogée : ${short(a.sql || a.query)}`, `Database read: ${short(a.sql || a.query)}`);
     case 'browser_open':
@@ -103,14 +106,16 @@ function what(tc: ToolCallRecord, out: any): string {
 
 export function describeAction(tc: ToolCallRecord): ActionLine {
   const out = parse(tc.output || '');
-  const state = tc.guard ? 'stopped' : tc.isError ? (out?.denied ? 'refused' : 'failed') : 'ok';
+  // A program that ended badly did not succeed because it was started.
+  const ended = tc.name === 'sandbox_run' && out?.status && out.status !== 'succeeded';
+  const state = tc.guard ? 'stopped' : tc.isError ? (out?.denied ? 'refused' : 'failed') : ended ? 'failed' : 'ok';
   const found = tc.name === 'connector_web_search' && Array.isArray(out?.results) ? out.results : [];
   const own = !tc.isError && !tc.guard && tc.args?.url ? [{ title: hostOf(String(tc.args.url)), url: tc.args.url }] : [];
   const links = [...found, ...own]
     .map((r: any) => ({ title: short(r.title, 90) || hostOf(String(r.url)), url: webLink(r.url) }))
     .filter((l, i, all) => l.url && all.findIndex((x) => x.url === l.url) === i)
     .slice(0, 8);
-  const why = short(out?.error?.message || out?.error || out?.message, 220);
+  const why = short(out?.error?.message || out?.error || out?.message || (ended ? tx('le programme s’est terminé avec une erreur', 'the program ended with an error') : ''), 220);
   const notes = [
     state === 'refused' && (tc.asked ? tx('Vous avez refusé.', 'You refused.') : tx(`Refusé : ${why}`, `Refused: ${why}`)),
     state === 'failed' && tx(`Échec : ${why || 'sans explication'}`, `Failed: ${why || 'no explanation'}`),

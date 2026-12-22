@@ -8,7 +8,7 @@
 // Each provider adapter converts to and from its own wire format.
 import { applyReasoning, fitLevel } from './reasoning.mjs';
 import { money } from './money.mjs';
-import { classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, wrapToolOutput } from '../security/policy.mjs';
+import { askedEachTime, classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, wrapToolOutput } from '../security/policy.mjs';
 import { isPrivateAddress } from '../security/netguard.mjs';
 import { assertModelAllowed } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
@@ -302,8 +302,8 @@ export class AIRouter {
 
   async _decideToolCall({ callId, name, args, toolClass, executionMode, interactive, conversationId, abortSignal, run }) {
     const permissions = this.db.getSetting('toolPermissions', {}) || {};
-    // An act in a web page that the user must agree to (send, book, delete…): asked each time, whatever was set.
-    const eachTime = args?._risk?.consent === 'ask';
+    // An act in a web page, a command, a program without a box: asked each time, whatever was set.
+    const eachTime = askedEachTime(name, args);
     // An agent can be held tighter than OpenLab, never looser.
     const own = this.agentPermission?.(name, toolClass, { conversationId, run });
     if (own === 'deny') return { allowed: false, reason: tr('Cet agent n’a cet outil qu’en lecture.', 'This agent has this tool for reading only.') };
@@ -564,7 +564,7 @@ export class AIRouter {
             calledAt = Date.now(); // the time taken to agree is not the tool's
             trace.event({ type: 'tool_run', id: tc.id, name: fnName, args: parsedArgs, toolClass: auth.toolClass, approvalId: auth.approvalId });
             try {
-              output = await this.toolExecutor(fnName, parsedArgs, { signal: abortSignal, conversationId, cloud: !isLocal, run, spentUsd: toolUsd, onCost: (usd) => (toolUsd += usd) });
+              output = await this.toolExecutor(fnName, parsedArgs, { signal: abortSignal, conversationId, model: fullModelId, cloud: !isLocal, run, spentUsd: toolUsd, onCost: (usd) => (toolUsd += usd) });
             } catch (err) {
               isError = true;
               output = err.toolOutput || { error: err.message || String(err) };

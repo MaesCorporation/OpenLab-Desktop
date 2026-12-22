@@ -1,7 +1,11 @@
 import { tx } from '../i18n';
 import type {
   ResearchCatalog,
+  KeptFile,
   ResearchDraftMember,
+  SandboxBox,
+  SandboxRun,
+  SandboxState,
   ResearchStudy,
   ResearchSummary,
   Agent,
@@ -288,6 +292,12 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     throw new Error(err.error || `HTTP ${res.status}`);
   }
   return res.json();
+}
+
+async function blob(path: string): Promise<Blob> {
+  const res = await fetch(path, { headers: authHeaders() });
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `HTTP ${res.status}`);
+  return res.blob();
 }
 
 const post = <T>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });
@@ -595,6 +605,21 @@ export const api = {
   describeSpecialist: (text: string, model: string) => post<{ specialist: ResearchDraftMember }>('/api/research/specialist', { text, model }),
   saveResearchTeam: (name: string, team: ResearchDraftMember[]) => post<{ teams: ResearchCatalog['teams'] }>('/api/research/teams', { name, team }),
   deleteResearchTeam: (id: string) => request<{ teams: ResearchCatalog['teams'] }>(`/api/research/teams/${id}`, { method: 'DELETE' }),
+  // Closed boxes for programs, and the files kept from them
+  sandbox: () => request<SandboxState>('/api/sandbox'),
+  checkSandbox: () => post<SandboxState>('/api/sandbox/check', {}),
+  saveSandbox: (settings: SandboxState['settings']) => post<SandboxState>('/api/sandbox/settings', settings),
+  sandboxRuns: (owner = '') => request<{ runs: SandboxRun[] }>(`/api/sandbox/runs?owner=${encodeURIComponent(owner)}`),
+  sandboxRun: (id: string) => request<{ run: SandboxRun }>(`/api/sandbox/runs/${id}`),
+  sandboxStop: (id: string) => post<{ ok: boolean }>(`/api/sandbox/runs/${id}/stop`, {}),
+  sandboxAgain: (id: string, agreed: boolean) => post<{ run?: SandboxRun; ask?: string }>(`/api/sandbox/runs/${id}/again`, { agreed }),
+  sandboxFile: (id: string, name: string) => blob(`/api/sandbox/runs/${id}/file?name=${encodeURIComponent(name)}`),
+  keepSandboxFile: (id: string, name: string, projectId: string) => post<{ file: KeptFile; read: boolean }>(`/api/sandbox/runs/${id}/keep`, { name, projectId }),
+  sandboxBoxes: () => request<{ boxes: SandboxBox[] }>('/api/sandbox/boxes'),
+  emptySandbox: (id: string) => request<{ boxes: SandboxBox[] }>(`/api/sandbox/boxes/${id}`, { method: 'DELETE' }),
+  keptFiles: () => request<{ files: KeptFile[] }>('/api/files'),
+  keptFile: (id: string) => blob(`/api/files/${id}`),
+  deleteKeptFile: (id: string) => request<{ files: KeptFile[] }>(`/api/files/${id}`, { method: 'DELETE' }),
   // Messaging applications
   channels: () => request<ChannelsData>('/api/proactive/channels'),
   addChannelBot: (kind: string, agentId: string) => request<ChannelsData>('/api/proactive/channels/bot', { method: 'POST', body: JSON.stringify({ kind, agentId }) }),

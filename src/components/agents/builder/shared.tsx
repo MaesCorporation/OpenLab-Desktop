@@ -96,6 +96,7 @@ export function abilities(s: Spec): { can: string[]; cannot: [string, string][] 
     has(s, 'connector_web_search') && tx('Chercher sur le web', 'Search the web'),
     has(s, 'connector_http_fetch') && tx('Lire des pages web', 'Read web pages'),
     has(s, 'connector_fs_') && tx('Lire vos fichiers, dans les dossiers autorisés', 'Read your files, in the allowed folders'),
+    has(s, 'sandbox_') && tx('Calculer et créer des fichiers dans une boîte fermée', 'Compute and make files in a closed box'),
     has(s, 'browser_') && tx('Naviguer dans le navigateur d’OpenLab', 'Browse in OpenLab’s browser'),
     (s.tools === null || s.tools.some((t) => t.startsWith('mcp__'))) && tx('Se servir de vos serveurs MCP', 'Use your MCP servers'),
     s.task.on && tx('Travailler seul à l’heure prévue', 'Work by itself at the set time'),

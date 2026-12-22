@@ -121,6 +121,8 @@ export function toolBlockedReason(db, name, args, { connector, mcpServer }) {
  * @returns {string} the host to ask about, or ''
  */
 export function egressHost(db, name, args, mcpServer) {
+  // A program that can reach a host can also send there what it read.
+  if (name === 'sandbox_run') return args?._box?.reach?.[0] || '';
   const url = name === 'connector_http_fetch' ? args?.url : name.startsWith('mcp__') ? mcpServer(name)?.url : '';
   if (!url || isPrivateHostUrl(url)) return '';
   let host;

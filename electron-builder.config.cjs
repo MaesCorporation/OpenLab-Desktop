@@ -20,6 +20,9 @@ module.exports = {
     '!**/*.test.*',
   ],
   asar: true,
+  // A Node program of its own for the closed boxes: the application never acts as one (fuses below).
+  beforePack: './scripts/node-runtime.cjs',
+  extraResources: [{ from: 'runtime/${os}-${arch}', to: 'node' }],
   // Auto-update source. Only the release workflow sets OPENLAB_PUBLISH=1: local and CI
   // test builds carry no app-update.yml, so their updater reports "unavailable".
   // Releases are created as drafts; electron-updater only sees them once published.

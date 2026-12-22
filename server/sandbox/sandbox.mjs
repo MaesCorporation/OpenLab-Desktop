@@ -3,10 +3,10 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { redactText } from '../proactive/policy.mjs';
+import { HIDDEN, redactText } from '../proactive/policy.mjs';
 import { which } from '../skills/packages.mjs';
 import { tr } from '../i18n.mjs';
-import { folderSize, forgetContainer, LIMITS, runBoxed, tryBox } from './platform.mjs';
+import { folderSize, forgetContainer, LIMITS, nodePath, runBoxed, tryBox } from './platform.mjs';
 import { cleanHost, looksPrivate } from './proxy.mjs';
 
 export const SANDBOX_TOOL = 'sandbox_run';
@@ -138,8 +138,7 @@ export class Sandbox {
   }
 
   /** Every file of a box the user can see. Links are left out: they could lead elsewhere. */
-  files(id) {
-    const root = path.join(this._dir(id), 'work');
+  files(id, root = path.join(this._dir(id), 'work')) {
     const out = [];
     const walk = (rel) => {
       let entries = [];
@@ -215,8 +214,8 @@ export class Sandbox {
 
   // --- Consent ---------------------------------------------------------------------------------------------
 
-  static owner({ conversationId, run, studyId }) {
-    return studyId ? `study:${studyId}` : conversationId ? `chat:${conversationId}` : `run:${run?.runId || 'none'}`;
+  static owner({ conversationId, run }) {
+    return run?.box || (conversationId ? `chat:${conversationId}` : `run:${run?.runId || 'none'}`);
   }
 
   /**
@@ -260,6 +259,7 @@ export class Sandbox {
       ...(hosts.length ? { hosts } : {}),
       _box: {
         isolation: state.ok ? state.kind : 'none',
+        reach: this._reach(s, [...(this.agreed.get(id) || []), ...hosts]),
         limits: s.limits,
         folder: tr('un dossier vide, réservé à cette conversation', 'an empty folder, only for this conversation'),
       },
@@ -267,7 +267,22 @@ export class Sandbox {
     };
   }
 
+  /** What a skill's script runs in, said before the question is asked. */
+  async around(name) {
+    const state = await this.check();
+    const what = tr(
+      `lancer un script du skill « ${name} » SANS bac à sable, avec vos droits sur cet ordinateur (${state.why || 'isolation indisponible'})`,
+      `run a script of the skill “${name}” WITHOUT a sandbox, with your rights on this computer (${state.why || 'no isolation available'})`
+    );
+    return { _box: { isolation: state.ok ? state.kind : 'none' }, ...(state.ok ? {} : { _risk: { consent: 'ask', what } }) };
+  }
+
   // --- Running ---------------------------------------------------------------------------------------------
+
+  /** Hosts a program can reach. In local-only mode, the private ones the user agreed to, and nothing else. */
+  _reach(s, agreed) {
+    return this.localOnly() ? agreed.filter(looksPrivate) : [...new Set([...s.hosts, ...(s.registries ? REGISTRIES : []), ...agreed])];
+  }
 
   changed(run) {
     this.broadcast({ type: 'sandbox_updated', ...(run ? { runId: run } : {}) });
@@ -277,7 +292,7 @@ export class Sandbox {
   }
 
   /** @param {object} args what prepare() gave back, and the user agreed to when it asked */
-  async run(args, { conversationId = '', studyId = '', run, agentId = '', author = '', model = '', signal } = {}) {
+  async run(args, { conversationId = '', run, agentId = '', author = '', model = '', signal } = {}) {
     if (!this.settings().enabled)
       throw fail(tr('Le bac à sable est désactivé dans Paramètres › Bac à sable.', 'The sandbox is turned off in Settings › Sandbox.'), 403);
     if (!String(args.code || '').trim()) throw fail(tr('Le programme est vide.', 'The program is empty.'));
@@ -289,7 +304,7 @@ export class Sandbox {
       );
     if (!state.ok && args._risk?.consent !== 'ask')
       throw fail(tr('Sans bac à sable, chaque programme demande votre accord.', 'Without a sandbox, each program needs your agreement.'), 403);
-    const owner = Sandbox.owner({ conversationId, run, studyId });
+    const owner = Sandbox.owner({ conversationId, run });
     const box = this.box(owner);
     const before = this.queue.get(box) || Promise.resolve();
     const mine = before.catch(() => {}).then(() => this._run(box, owner, args, state, { conversationId, run, agentId, author, model, signal }));
@@ -304,7 +319,7 @@ export class Sandbox {
   async _run(box, owner, args, state, { conversationId, run, agentId, author, model, signal }) {
     const s = this.settings();
     const lang = LANGUAGES[args.language];
-    const program = args.language === 'javascript' ? process.execPath : lang.bins.map(which).find(Boolean);
+    const program = args.language === 'javascript' ? nodePath() : lang.bins.map(which).find(Boolean);
     if (!program)
       throw fail(
         tr(
@@ -313,9 +328,8 @@ export class Sandbox {
         ),
         409
       );
-    const id = crypto.randomUUID();
     const work = path.join(this._dir(box), 'work');
-    this._bringInputs(work, { conversationId, studyId: owner.startsWith('study:') ? owner.slice(6) : '' });
+    this._bringInputs(work, { conversationId, owner });
     const count = this.sql.prepare('SELECT count(*) AS n FROM sandbox_runs WHERE box_id = ?').get(box).n + 1;
     const script = `programme-${count}.${lang.ext}`;
     // Windows PowerShell reads a file without a mark as the old encoding of the system.
@@ -325,8 +339,54 @@ export class Sandbox {
     // Private hosts are agreed to for this program only, the others for this box.
     for (const h of agreed) if (!looksPrivate(h)) lasting.add(h);
     this.agreed.set(box, lasting);
-    const allowed = () =>
-      this.localOnly() ? agreed.filter(looksPrivate) : [...new Set([...s.hosts, ...(s.registries ? REGISTRIES : []), ...lasting, ...agreed])];
+    const first = args.language === 'shell' && lang.ext === 'ps1' ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File'] : [];
+    return this._launch({
+      box,
+      owner,
+      folder: work,
+      state,
+      program,
+      args: [...first, first.length ? path.join(fs.realpathSync.native(work), script) : script],
+      allowed: () => this._reach(s, [...lasting, ...agreed]),
+      hide: [script],
+      signal,
+      row: { conversationId, run, agentId, author, model, why: args.why, language: args.language, code: args.code },
+    });
+  }
+
+  /**
+   * The script of a skill, in its own folder: it reads its own files, reaches the hosts it declared, holds the keys
+   * it was given, and nothing else.
+   */
+  async skill({ id, name, folder, reads, program, args, vars, hosts, script, code, signal, conversationId, agentId, runId }) {
+    const state = await this.check();
+    if (!state.ok && this.hosted)
+      throw fail(tr('Bac à sable indisponible sur ce serveur : rien n’est exécuté.', 'No sandbox on this server: nothing is run.'), 403);
+    const key = crypto.createHash('sha256').update(`skill:${folder}`).digest('hex').slice(0, 20);
+    const s = this.settings();
+    try {
+      return await this._launch({
+        box: key,
+        owner: `skill:${id}`,
+        folder,
+        state,
+        program,
+        args,
+        reads,
+        vars,
+        allowed: () => this._reach(s, hosts.map(cleanHost).filter(Boolean)),
+        signal,
+        row: { conversationId, run: { runId }, agentId, author: name, language: script, code },
+      });
+    } finally {
+      if (state.ok) await forgetContainer(this.door, this._container(key));
+    }
+  }
+
+  async _launch({ box, owner, folder, state, program, args, reads, vars, allowed, hide = [], signal, row }) {
+    const { conversationId = '', run, agentId = '', author = '', model = '', why = '', language, code } = row;
+    const { limits } = this.settings();
+    const id = crypto.randomUUID();
     const requests = [];
     const started = Date.now();
     this.sql
@@ -343,11 +403,11 @@ export class Sandbox {
         run?.runId || '',
         author,
         model,
-        this._clean(args.why),
-        args.language,
-        this._clean(args.code),
+        this._clean(why),
+        language,
+        this._clean(code),
         state.ok ? state.kind : 'none',
-        JSON.stringify(s.limits),
+        JSON.stringify(limits),
         JSON.stringify(allowed()),
         iso(started)
       );
@@ -355,7 +415,7 @@ export class Sandbox {
     const live = { box, stop, output: '', done: null };
     this.live.set(id, live);
     this.changed(id);
-    const old = new Map(this.files(box).map((f) => [f.name, `${f.size}:${f.at}`]));
+    const old = new Map(this.files(box, folder).map((f) => [f.name, `${f.size}:${f.at}`]));
     // Shown while it runs: whole lines only, so that a secret is never cut in two.
     let held = '';
     let timer = null;
@@ -365,14 +425,16 @@ export class Sandbox {
     };
     let out;
     let error = '';
-    const first = args.language === 'shell' && lang.ext === 'ps1' ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File'] : [];
     live.done = runBoxed({
       dir: this._dir(box),
       door: this.door,
       container: this._container(box),
       program,
-      args: [...first, first.length ? path.join(fs.realpathSync.native(work), script) : script],
-      limits: s.limits,
+      args,
+      folder,
+      reads,
+      vars,
+      limits,
       allowed,
       lookup: this.lookup,
       open: !state.ok,
@@ -394,9 +456,10 @@ export class Sandbox {
     }
     clearTimeout(timer);
     this.live.delete(id);
-    const files = this.files(box)
-      .filter((f) => f.name !== script && old.get(f.name) !== `${f.size}:${f.at}`)
+    const files = this.files(box, folder)
+      .filter((f) => !hide.includes(f.name) && old.get(f.name) !== `${f.size}:${f.at}`)
       .map(({ name, size }) => ({ name, size }));
+    if (out?.stopped === 'user' && stop.signal.reason === 'closed') out.stopped = 'closed';
     const status = error ? 'failed' : out.stopped ? 'stopped' : out.exitCode === 0 ? 'succeeded' : 'failed';
     const output = this._clean(out?.output || error).slice(0, 60_000);
     const heard = [...new Map(requests.map((r) => [`${r.host}:${r.port}:${r.ok}`, r])).values()];
@@ -421,6 +484,7 @@ export class Sandbox {
     return {
       run_id: id,
       status,
+      ...(out?.stopped ? { stopped: out.stopped } : {}),
       ...(out ? { exit_code: out.exitCode } : {}),
       ...(out?.stopped
         ? { message: STOP_REASONS()[out.stopped] }
@@ -451,6 +515,34 @@ export class Sandbox {
       fs.mkdirSync(path.dirname(to), { recursive: true });
       fs.writeFileSync(to, f.data);
     }
+  }
+
+  /**
+   * The same program once more, at the user's request, in the same box. What needed a yes needs it again: the
+   * question is given back, and the program starts only when the window answers it.
+   */
+  async again(id, { agreed = false } = {}) {
+    const r = this.sql.prepare('SELECT * FROM sandbox_runs WHERE id = ?').get(String(id));
+    if (!r || !LANGUAGES[r.language]) throw fail(tr('Ce programme ne peut pas être relancé d’ici.', 'This program cannot be run again from here.'), 409);
+    const where = { conversationId: r.conversation_id, run: { box: r.owner } };
+    if (r.code.includes(HIDDEN))
+      throw fail(
+        tr(
+          'Ce programme contenait un secret, qui n’a pas été gardé. Demandez au modèle de le relancer.',
+          'This program held a secret, which was not kept. Ask the model to run it again.'
+        ),
+        409
+      );
+    const args = await this.prepare({ language: r.language, code: r.code, why: r.why }, where);
+    if (args._risk && !agreed) return { ask: args._risk.what };
+    return this.run(args, { ...where, agentId: r.agent_id, author: r.author, model: r.model });
+  }
+
+  /** OpenLab closes: every program stops with it. */
+  async close() {
+    const all = [...this.live.values()];
+    for (const l of all) l.stop.abort('closed');
+    await Promise.allSettled(all.map((l) => l.done));
   }
 
   stop(id) {

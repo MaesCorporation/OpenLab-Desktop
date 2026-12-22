@@ -83,7 +83,8 @@ export function useToolGroups(): ToolGroup[] | null {
       label: tx('Naviguer avec le navigateur d’OpenLab', 'Browse with OpenLab’s browser'),
       help: tx('envoyer, réserver ou supprimer vous est demandé ; payer, jamais', 'sending, booking or deleting is asked of you; paying, never'),
     },
-    { id: 'connector_shell_exec', label: tx('Lancer des commandes', 'Run commands'), help: tx('demande votre accord', 'asks for your consent') },
+    { id: 'sandbox_', label: tx('Exécuter des programmes dans une boîte fermée', 'Run programs in a closed box'), help: tx('sans accès à vos fichiers ; un nouveau site vous est demandé', 'no access to your files; a new site is asked for') },
+    { id: 'connector_shell_exec', label: tx('Lancer des commandes', 'Run commands'), help: tx('votre accord à chaque fois', 'your consent each time') },
     { id: 'skill_exec_', label: tx('Scripts des skills', 'Skill scripts'), help: tx('demande votre accord', 'asks for your consent') },
   ];
   const servers = [...new Set(names.filter((n) => n.startsWith('mcp__')).map((n) => n.split('__')[1]))];

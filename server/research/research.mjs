@@ -457,6 +457,7 @@ export class Research {
     this._row(id);
     // The report kept in the Library is the user's: it stays there.
     this.sql.prepare('DELETE FROM research WHERE id = ?').run(id);
+    this.onRemoved?.(id);
     this.onChange(id);
   }
 
@@ -678,7 +679,7 @@ export class Research {
   }
 
   /** One member speaks. Counts the money, keeps the files it wrote, and gives back its words. */
-  async _ask(id, member, task, signal, { sources = true, notes = true, maxTokens = 4000 } = {}) {
+  async _ask(id, member, task, signal, { sources = true, notes = true, maxTokens = 4000, box = false } = {}) {
     const s = this._row(id);
     const model = this._model(s, member);
     const local = this.isLocal(model);
@@ -708,6 +709,15 @@ export class Research {
       system = `${ctx.systemPrompt}\n\n${system}`;
       tools = ctx.tools.filter((t) => classifyTool(t.name, {}, t) === 'read' && t.name !== 'delegate_task');
     }
+    // The work of the team can be computed: in the box of the study, and never outside.
+    const boxed = box ? this.context?.tools?.({ interactive: false })?.tools?.find((t) => t.name === 'sandbox_run') : null;
+    if (boxed) {
+      tools = [...tools.filter((t) => t.name !== 'sandbox_run'), boxed];
+      system += tr(
+        '\n\nTu as une boîte fermée, partagée par toute l’équipe : l’outil sandbox_run y exécute un programme. Sers-t’en quand un calcul, un tableau (CSV, Excel), un graphique ou un PDF aide vraiment. Les fichiers créés sont remis à l’utilisateur. Ne donne un chiffre calculé qu’après l’avoir lu dans le résultat.',
+        '\n\nYou have a closed box, shared by the whole team: the sandbox_run tool runs a program in it. Use it when a calculation, a table (CSV, Excel), a chart or a PDF really helps. The files it makes are handed to the user. Give a computed figure only after reading it in the result.'
+      );
+    }
     const list = this.sources(id, { withText: true });
     const shown = sources ? list.slice(-room.sources) : [];
     const said = notes ? this._notes(id, member.key, room.notes) : '';
@@ -735,18 +745,33 @@ export class Research {
       source: 'study',
       abortSignal: signal,
       maxCostUsd: left,
-      ...(agent
+      ...(agent ? { maxSearches: agent.max_searches } : {}),
+      ...(agent || boxed
         ? {
-            maxSearches: agent.max_searches,
             run: {
-              agentId: agent.id,
+              ...(agent ? { agentId: agent.id } : {}),
+              box: `study:${id}`,
+              author: member.name,
               egress: () => false,
-              ask: () => ({ allowed: false, reason: tr('Dans une étude, tu ne peux que lire.', 'In a study, you can only read.') }),
+              ask: ({ name }) => ({
+                allowed: false,
+                reason:
+                  name === 'sandbox_run'
+                    ? tr(
+                        'Dans une étude, un programme reste dans sa boîte et ne joint que les hôtes autorisés dans Paramètres › Bac à sable.',
+                        'In a study, a program stays in its box and reaches only the hosts allowed in Settings › Sandbox.'
+                      )
+                    : tr('Dans une étude, tu ne peux que lire.', 'In a study, you can only read.'),
+              }),
             },
           }
         : {}),
     });
     signal.throwIfAborted();
+    for (const c of out.toolCalls || []) {
+      const ran = c.name === 'sandbox_run' && (/"run_id":\s*"([0-9a-f-]{36})"/.exec(typeof c.output === 'string' ? c.output : JSON.stringify(c.output || ''))?.[1] || '');
+      if (ran) this._event(id, 'run', { author: member.key, data: { run_id: ran } });
+    }
     // Shown with the next thing this member writes down.
     if (out.trace) this.traces.set(`${id}:${member.key}`, { ...out.trace, model, tools: out.toolCalls || [] });
     const cost = out.cost?.costUsd;
@@ -980,7 +1005,8 @@ export class Research {
       ]
         .filter(Boolean)
         .join('\n'),
-      signal
+      signal,
+      { box: true }
     );
     this._note(id, who, body);
   }
@@ -997,7 +1023,8 @@ export class Research {
         `${from} te demande : ${step.ask}\nRéponds précisément, avec les sources. Si le dossier ne permet pas de répondre, dis-le.`,
         `${from} asks you: ${step.ask}\nAnswer precisely, with the sources. If the file does not allow an answer, say so.`
       ),
-      signal
+      signal,
+      { box: true }
     );
     this._note(id, who, body, 'answer', { target: step.from, canAsk: false });
   }
