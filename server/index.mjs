@@ -81,7 +81,7 @@ import { Studies } from './projects/studies.mjs';
 import { answerMessage, attachedNames, isLocalModel, saveArtifacts, searchOf } from './proactive/agent.mjs';
 import { Freedom } from './agents/freedom.mjs';
 import { completeFiles } from './files/complete.mjs';
-import { withoutTotal } from './files/total.mjs';
+import { withoutGuesses, withoutTotal } from './files/total.mjs';
 import { Hands, SEND_TOOL, WRITE_TOOL } from './agents/hands.mjs';
 import { capability, egressHost, isLocalOnly, proactivity, toolBlockedReason } from './proactive/policy.mjs';
 import { listBackups, scheduleRestore, createBackup, rotateBackups } from './storage/backups.mjs';
@@ -763,6 +763,8 @@ export async function startServer({
   };
   aiRouter.withoutTotal = async ({ asked, text, since, conversationId, run }) =>
     withoutTotal({ asked, text, files: await made.sofar(Sandbox.owner({ conversationId, run }), since) });
+  aiRouter.withoutGuesses = async ({ text, texts, since, conversationId, run }) =>
+    withoutGuesses({ text, texts, files: await made.sofar(Sandbox.owner({ conversationId, run }), since) });
   aiRouter.freedom = ({ name, args, toolClass, conversationId, run }) =>
     freedom.judge({ agent: run?.agent || (run?.agentId ? agents.raw(run.agentId) : agents.ofConversation(conversationId)), studyId: run?.studyId, member: run?.member, name, args, toolClass, conversationId, runId: run?.runId, others: run?.others });
   proactive.journal = (kind, id) => freedom.journal(kind, id);

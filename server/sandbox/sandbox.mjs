@@ -340,7 +340,9 @@ export class Sandbox {
     this.broadcast({ type: 'sandbox_updated', ...(run ? { runId: run } : {}) });
   }
   _clean(t) {
-    return redactText(String(t || ''), this.secrets());
+    // What Python says of its own folder when a box hides the ones above it: nothing the program wrote.
+    const own = String(t || '').replace(/^Failed to find real location of [^\r\n]*python\.exe\r?\n/m, '');
+    return redactText(own, this.secrets());
   }
 
   /** @param {object} args what prepare() gave back, and the user agreed to when it asked */

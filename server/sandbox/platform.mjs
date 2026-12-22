@@ -216,7 +216,7 @@ export function seatbeltProfile({ work, temp, readable, writes = [], port }) {
 (allow ipc-posix-shm*)
 (allow ipc-posix-sem*)
 (allow file-read-metadata)
-(allow file-read* (literal "/") (literal "/private") (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/System") (subpath "/Library") (subpath "/opt/homebrew") (subpath "/dev") (subpath "/private/etc/ssl") (literal "/private/etc/localtime") (subpath "/private/var/db/timezone") (subpath "/private/var/db/dyld") (subpath "/Applications/Xcode.app"))
+(allow file-read* (literal "/") (literal "/private") (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/System") (subpath "/Library") (subpath "/opt/homebrew") (subpath "/dev") (subpath "/private/etc/ssl") (literal "/private/etc/localtime") (literal "/private/etc/apache2/mime.types") (subpath "/private/var/db/timezone") (subpath "/private/var/db/dyld") (subpath "/Applications/Xcode.app"))
 (deny file-read* (subpath "/Library/Keychains") (subpath "/System/Volumes/Data/Users"))
 (allow file-read* ${[work, temp, ...readable, ...writes].map((d) => `(subpath ${q(d)})`).join(' ')})
 (allow file-write* ${[work, temp, ...writes].map((d) => `(subpath ${q(d)})`).join(' ')} (literal "/dev/null") (literal "/dev/tty") (literal "/dev/stdout") (literal "/dev/stderr"))
@@ -381,6 +381,8 @@ export function cleanEnv(program, home, temp) {
     PYTHONIOENCODING: 'utf-8',
     PYTHONUNBUFFERED: '1',
     PYTHONDONTWRITEBYTECODE: '1',
+    // Pages of advice to the authors of libraries, where a model has to find its own mistake.
+    PYTHONWARNINGS: 'ignore::DeprecationWarning',
     PYTHONUSERBASE: path.join(home, 'python'),
     PIP_USER: '1',
     PIP_BREAK_SYSTEM_PACKAGES: '1',
@@ -505,7 +507,7 @@ async function once({
   // Windows does not let a box look at the root of the disk, where Node starts to follow the links of its files.
   const flat =
     system === 'win32' && !open ? ['--preserve-symlinks', '--preserve-symlinks-main', '--require', path.join(door, 'children.cjs').replaceAll('\\', '/')] : [];
-  if (flat.length) env.PYTHONPATH = path.join(door, 'python');
+  if (!open) env.PYTHONPATH = path.join(door, 'python');
   if (flat.length) env.NODE_OPTIONS = flat.map((f) => (/\s/.test(f) ? JSON.stringify(f) : f)).join(' ');
   let command = [program, ...(program === node || (path.isAbsolute(program) && real(program) === node) ? flat : []), ...args];
   if (throughPipe) {

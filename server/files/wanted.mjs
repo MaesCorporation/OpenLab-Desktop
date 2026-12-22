@@ -7,7 +7,7 @@ const MAKE = new RegExp(
   word(
     'fais(?:-moi)?|fait(?:es)?|cr[ée]e[rsz]?|g[ée]n[èeé]re[rsz]?|produi(?:s|re|sez)|pr[ée]pare[rsz]?|exporte[rsz]?|enregistre[rsz]?|convertis|mets|make|create|generate|produce|prepare|export|save|convert|build|put' +
       // To give is to make only when a file follows: "give me a summary" asks for none.
-      '|(?:donne[rsz]?|rends?|livre[rsz]?|give|deliver|return)(?:[- ]moi|\\s+me)?\\s+(?:un|une|a|an)\\s+(?:fichier|file|tableur|classeur|spreadsheet|excel|csv|pdf|word)|(?:donne[rsz]?|rends?|livre[rsz]?)[- ](?:l[ea]s?|moi)(?=\\s+(?:en|au format)\\s)'
+      '|(?:donne[rsz]?|rends?|livre[rsz]?|give|deliver|return)(?:[- ]moi|\\s+me)?\\s+(?:(?:un|une|a|an)\\s+(?:fichier|file|tableur|classeur|spreadsheet|excel|csv|pdf|word)|(?:l[ea]s?|the|des|some|\\d+|deux|trois|quatre|cinq|six|two|three|four|five)\\s+(?:fichiers?|files?)|[\\p{L}\\p{N}][\\p{L}\\p{N}_.-]*\\.(?:xlsx|csv|pdf|docx))|(?:donne[rsz]?|rends?|livre[rsz]?)[- ](?:l[ea]s?|moi)(?=\\s+(?:en|au format)\\s)'
   ),
   'iu'
 );
@@ -75,7 +75,8 @@ export const nowThere = (names, from) =>
     `[OpenLab] ${names.join(', ')}: made by OpenLab${from ? `, from ${from}` : ''}. Write no more program for that. End your answer in one or two sentences, naming the files.`
   );
 /** A program given to the user to run, in place of the files: not an answer, once the files are there. */
-export const programForUser = (asked, text) => /```(?:python|py|js|javascript|bash|sh|shell|powershell)\b/i.test(text) && !/\b(?:scripts?|programmes?|programs?|code)\b/i.test(asked);
+export const programForUser = (asked, text) =>
+  /```(?:python|py|js|javascript|bash|sh|shell|powershell)\b/i.test(text) && !/\b(?:scripts?|programmes?|programs?|code)\b/i.test(asked);
 export const unreadable = () =>
   tr(
     '[OpenLab] Ta dernière réponse n’a pas pu être lue. Recommence : écris ta réponse à l’utilisateur, ou appelle un seul outil.',
@@ -84,7 +85,10 @@ export const unreadable = () =>
 /** The model said nothing at the end, but its files are there. */
 export const filesReady = (names, unfinished) =>
   unfinished
-    ? tr(`Le modèle n’a pas pu finir sa réponse. Voici ce qui a été créé : ${names.join(', ')}.`, `The model could not finish its answer. Here is what was made: ${names.join(', ')}.`)
+    ? tr(
+        `Le modèle n’a pas pu finir sa réponse. Voici ce qui a été créé : ${names.join(', ')}.`,
+        `The model could not finish its answer. Here is what was made: ${names.join(', ')}.`
+      )
     : tr(`Voici vos fichiers : ${names.join(', ')}.`, `Here are your files: ${names.join(', ')}.`);
 /** Said to the user, when the answer does not name them. */
 export const madeHere = (names, from) =>

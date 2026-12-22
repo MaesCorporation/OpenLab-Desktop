@@ -53,23 +53,38 @@ export class MadeFiles {
     }));
   }
 
-  /** Everything this answer made up to now, in its order: programs first, then the tools. */
+  /** Everything this answer made up to now, in its order. */
   async sofar(owner, since) {
     const out = [];
-    for (const run of this.sql.prepare('SELECT box_id, files_json FROM sandbox_runs WHERE owner = ? AND started_at >= ? ORDER BY started_at').all(owner, since))
-      for (const f of JSON.parse(run.files_json || '[]'))
-        try {
-          out.push({ name: f.name, data: await fs.promises.readFile(this.sandbox.file(run.box_id, f.name)) });
-        } catch {
-          // deleted since
-        }
-    return [...out, ...(this.waiting.get(owner) || []).filter((f) => f.data)];
+    for (const f of this._made(owner, since))
+      try {
+        out.push({ name: f.name, data: f.data || (await fs.promises.readFile(f.file)) });
+      } catch {
+        // deleted since
+      }
+    return out;
+  }
+
+  /** Everything the programs and the other tools made since then, in the order it was made: of one name, the last is the good one. */
+  _made(owner, since, by = '') {
+    const out = (this.waiting.get(owner) || []).filter((f) => !by || f.author === by);
+    for (const run of this.sql
+      .prepare('SELECT id, box_id, files_json, author, model, started_at FROM sandbox_runs WHERE owner = ? AND started_at >= ? ORDER BY started_at')
+      .all(owner, since))
+      if (!by || run.author === by)
+        for (const f of JSON.parse(run.files_json || '[]'))
+          try {
+            out.push({ name: f.name, file: this.sandbox.file(run.box_id, f.name), runId: run.id, author: run.author, model: run.model, at: run.started_at });
+          } catch {
+            // deleted by a later program, or too large: its card says it
+          }
+    return out.sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : 0));
   }
 
   /** What a tool outside the box of the program gave: a file on the disk, or its bytes. */
   note(owner, file) {
     const list = this.waiting.get(owner) || [];
-    if (list.length < MAX_FILES) list.push(file);
+    if (list.length < MAX_FILES) list.push({ ...file, at: new Date().toISOString() });
     this.waiting.set(owner, list);
   }
   /** The pictures and documents in the answer of an MCP tool. */
@@ -92,19 +107,8 @@ export class MadeFiles {
    *   `text`: the answer; a file made before that it names again is joined again, as it was.
    */
   async collect({ owner, since, messageId = '', by = '', author = '', model = '', text = '' }) {
-    const found = new Map(); // name → where it is
-    for (const run of this.sql
-      .prepare('SELECT id, box_id, files_json, author, model FROM sandbox_runs WHERE owner = ? AND started_at >= ? ORDER BY started_at')
-      .all(owner, since))
-      if (!by || run.author === by)
-        for (const f of JSON.parse(run.files_json || '[]'))
-          try {
-            found.set(f.name, { file: this.sandbox.file(run.box_id, f.name), runId: run.id, author: run.author, model: run.model });
-          } catch {
-            // deleted by a later program, or too large: its card says it
-          }
+    const found = new Map(this._made(owner, since, by).map((f) => [f.name, f]));
     const waiting = this.waiting.get(owner) || [];
-    for (const f of waiting) if (!by || f.author === by) found.set(f.name, f);
     this.waiting.set(owner, by ? waiting.filter((f) => f.author !== by) : []);
     const before = new Map(this.last(owner).map((f) => [f.name, f]));
     const out = [];

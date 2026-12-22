@@ -21,8 +21,9 @@ export function useSandboxEvents(on: (msg: { type: string; runId?: string; outpu
   }, [on]);
 }
 
-/** `joined`: this file is with the answer, in the conversation. The card only names it: it proves that the program ran. */
-export const SandboxCard: React.FC<{ runId: string; joined?: (name: string) => boolean }> = ({ runId, joined }) => {
+/** `joined`: this file is with the answer, in the conversation. The card only names it: it proves that the program ran.
+ * `redone`: another program came after it: its errors are folded. */
+export const SandboxCard: React.FC<{ runId: string; joined?: (name: string) => boolean; redone?: boolean }> = ({ runId, joined, redone }) => {
   const [id, setId] = useState(runId);
   const [run, setRun] = useState<SandboxRun | null>(null);
   const [said, setSaid] = useState('');
@@ -175,7 +176,7 @@ export const SandboxCard: React.FC<{ runId: string; joined?: (name: string) => b
         </p>
       )}
       {(running || run.output) && (
-        <details className="px-3 pb-2" open={running || run.status !== 'succeeded'}>
+        <details className="px-3 pb-2" open={running || (run.status !== 'succeeded' && !redone)}>
           <summary className="cursor-pointer min-h-6 text-xs text-[var(--text-secondary)]">{tx('Ce qu’il a affiché', 'What it printed')}</summary>
           <pre
             className="max-h-56 overflow-auto p-2 rounded-[var(--radius-control)] bg-[var(--bg-surface)] text-xs font-mono-code text-[var(--text-primary)] whitespace-pre-wrap break-words"

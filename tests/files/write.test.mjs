@@ -3,6 +3,7 @@ import mammoth from 'mammoth';
 import { extractText, getDocumentProxy } from 'unpdf';
 import { describe, expect, it } from 'vitest';
 import { calculate, cleanFormula, evaluate } from '../../server/files/formulas.mjs';
+import JSZip from 'jszip';
 import { readXlsx } from '../../server/files/preview.mjs';
 import { owedFiles, wantedFiles } from '../../server/files/wanted.mjs';
 import { cellOf, makeFile } from '../../server/files/write.mjs';
@@ -113,7 +114,23 @@ describe('what the user asked for', () => {
     expect(said('Fais-moi ventes.csv, ventes.xlsx avec un total')).toEqual(['ventes.csv', 'ventes.xlsx']);
     expect(said('Make a PDF and an Excel file of my sales')).toEqual(['xlsx', 'pdf']);
     expect(said('Prépare un tableau Excel des dépenses')).toEqual(['xlsx']);
-    for (const t of ['Résume ce pdf', 'Fais un résumé du PDF', 'What is in sales.xlsx?', 'Comment ouvrir un fichier Excel ?', 'Fais une liste de mots'])
+    expect(said('Calcule un budget. Donne-moi quatre fichiers : budget.csv, budget.xlsx, budget.docx et budget.pdf.')).toEqual([
+      'budget.csv',
+      'budget.xlsx',
+      'budget.docx',
+      'budget.pdf',
+    ]);
+    expect(said('Give me two files: a.csv and b.pdf')).toEqual(['a.csv', 'b.pdf']);
+    expect(said('Fais mon budget et donne-moi budget.xlsx')).toEqual(['budget.xlsx']);
+    for (const t of [
+      'Donne-moi les informations de contrat.pdf',
+      'Give me the point of sales.xlsx',
+      'Résume ce pdf',
+      'Fais un résumé du PDF',
+      'What is in sales.xlsx?',
+      'Comment ouvrir un fichier Excel ?',
+      'Fais une liste de mots',
+    ])
       expect(said(t), t).toEqual([]);
     expect(said('Fais un résumé de contrat.pdf', ['contrat.pdf'])).toEqual([]);
   });
@@ -126,6 +143,32 @@ describe('what the user asked for', () => {
         { name: 'sandbox_file', output: '{"file":"a.csv"}' },
       ])
     ).toEqual([{ name: 'a.pdf', ext: 'pdf' }]);
+  });
+  it('an Excel file written by a program shows its results, never a wrong one', async () => {
+    const zip = new JSZip();
+    const cell = (r, v) =>
+      typeof v === 'number'
+        ? `<c r="${r}"><v>${v}</v></c>`
+        : v[0] === '='
+          ? `<c r="${r}"><f>${v.slice(1)}</f><v></v></c>`.replace('<v></v>', '')
+          : `<c r="${r}" t="inlineStr"><is><t>${v}</t></is></c>`;
+    const rows = [
+      ['Mois', 'Montant', 'Autre'],
+      [1, 300, 2],
+      [2, '=B2*1.05', '=Feuil2!A1'],
+      ['Total', '=SUM(B2:B3)', '=SUM(C2:C3)'],
+    ];
+    zip.file('xl/workbook.xml', '<workbook><sheets><sheet name="Budget" sheetId="1" r:id="r1"/></sheets></workbook>');
+    zip.file('xl/_rels/workbook.xml.rels', '<Relationships><Relationship Id="r1" Target="worksheets/sheet1.xml"/></Relationships>');
+    zip.file(
+      'xl/worksheets/sheet1.xml',
+      `<worksheet><sheetData>${rows.map((r, i) => `<row r="${i + 1}">${r.map((v, c) => cell('ABC'[c] + (i + 1), v)).join('')}</row>`).join('')}</sheetData></worksheet>`
+    );
+    const { sheets } = await readXlsx(await zip.generateAsync({ type: 'nodebuffer' }));
+    expect(sheets[0].rows.slice(2)).toEqual([
+      [2, 315, '=Feuil2!A1'],
+      ['Total', 615, '=SUM(C2:C3)'],
+    ]);
   });
   it('a wrong formula is given back with how to write it', async () => {
     await expect(makeFile('v.xlsx', 'Mois;Ventes\nJanvier;1\nTotal;=SUM(Janvier:Mars)')).rejects.toThrow(/B3 .*=SUM\(B2:B5\)/);

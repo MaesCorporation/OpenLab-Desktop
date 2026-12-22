@@ -41,6 +41,8 @@ describe.skipIf(!binary)('sandbox', () => {
   beforeAll(async () => {
     model = await fakeModel((b) => {
       const asked = String(b.messages.filter((m) => m.role === 'user').at(-1).content);
+      if (/rate/.test(asked) && b.messages.filter((m) => m.role === 'tool').length < 5 && !/repris/.test(b.messages.at(-1).content))
+        return program(b.messages.at(-1).role === 'tool' ? "console.log('repris')" : "throw new Error('première erreur')", { why: 'Se corrige' });
       if (b.messages.at(-1).role === 'tool')
         return /Word/.test(asked) ? 'Le document est prêt.' : /site/.test(asked) ? 'Je n’ai pas pu lire ce site.' : /longtemps/.test(asked) ? 'Le calcul a été arrêté.' : 'Le total est 42, dans ventes.csv.';
       if (/longtemps/.test(asked)) return program("console.log('je compte'); setInterval(() => console.log('encore'), 300);", { why: 'Compte sans fin' });
@@ -132,12 +134,21 @@ describe.skipIf(!binary)('sandbox', () => {
     expect(await last('[data-testid=sandbox-status]')).toContain('Arrêté à votre demande.');
   }, 120_000);
 
+  it('the error of a program that was corrected is folded, never hidden', async () => {
+    await send('Un programme qui rate');
+    await until(async () => (await app.ev(`[...document.querySelectorAll('${CARD}')].slice(-2).map((c) => c.dataset.status).join()`)) === 'failed,succeeded', 'two programs', 30_000);
+    const cards = `[...document.querySelectorAll('${CARD}')].slice(-2)`;
+    await until(() => app.ev(`!${cards}[0].querySelector('details').open`), 'folded', 5000);
+    expect(await app.ev(`${cards}[0].querySelector('[data-testid=sandbox-status]').innerText`)).toMatch(/^Terminé avec une erreur/);
+    expect(await app.ev(`${cards}[0].textContent`)).toContain('première erreur');
+  }, 90_000);
+
   it('settings: the honest state, a site always allowed, the journal; the Library shows the kept file', async () => {
     await click('[data-testid=profile-menu]');
     await app.mustClick('Paramètres');
     await app.mustClick('Bac à sable');
     await until(() => app.ev("document.querySelector('[data-testid=sandbox-state]')?.dataset.ok === 'true'"), 'state', 60_000);
-    expect(await app.ev("document.querySelectorAll('[data-testid=sandbox-run]').length")).toBe(3);
+    expect(await app.ev("document.querySelectorAll('[data-testid=sandbox-run]').length")).toBe(5);
     // In the journal there is no answer beside the card: it gives the file itself.
     const opened = await app.ev("(() => { const r = [...document.querySelectorAll('[data-testid=sandbox-run]')].at(-1); r.click(); return r.innerText; })()");
     expect(opened).toContain('·');

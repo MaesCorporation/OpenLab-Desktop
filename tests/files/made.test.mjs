@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { unconfirmed } from '../../server/ai/trace.mjs';
 import { LocalDB } from '../../server/db.mjs';
 import { completeFiles, tableIn } from '../../server/files/complete.mjs';
-import { withoutTotal } from '../../server/files/total.mjs';
+import { askTotal, madeUp, withoutTotal } from '../../server/files/total.mjs';
 import { makeFile } from '../../server/files/write.mjs';
 import { oldWords, Sandbox } from '../../server/sandbox/sandbox.mjs';
 import { preview, readCsv, readXlsx } from '../../server/files/preview.mjs';
@@ -112,13 +112,20 @@ describe.skipIf(!box)('drafts', () => {
   }, 60_000);
   it('a document or a picture that the answer forgot to name stays in sight', async () => {
     const steps = [
-      program("const fs = require('fs'); for (const n of ['b.csv', 'essai.csv', 'courbe.png', 'bilan.pdf', 'trace.log', 'calcul.py']) fs.writeFileSync(n, 'contenu de ' + n)"),
+      program(
+        "const fs = require('fs'); for (const n of ['b.csv', 'essai.csv', 'courbe.png', 'bilan.pdf', 'trace.log', 'calcul.py']) fs.writeFileSync(n, 'contenu de ' + n)"
+      ),
       'Voici b.csv.',
     ];
     const srv = await start((_b, n) => steps[Math.min(n - 1, 1)]);
     const files = (await talk(srv.api, srv, 'Fais un CSV')).messages.at(-1).meta.files;
     expect(files.filter((f) => !f.draft).map((f) => f.name)).toEqual(['b.csv', 'bilan.pdf', 'courbe.png']);
-    expect(files.filter((f) => f.draft).map((f) => f.name).sort()).toEqual(['calcul.py', 'essai.csv', 'trace.log']);
+    expect(
+      files
+        .filter((f) => f.draft)
+        .map((f) => f.name)
+        .sort()
+    ).toEqual(['calcul.py', 'essai.csv', 'trace.log']);
   }, 60_000);
   it('a call that the server of the model could not read is asked again, twice at most', async () => {
     const unread = { status: 500, body: '{"error":"The model produced output that does not match the expected peg-native format"}' };
@@ -150,14 +157,106 @@ describe.skipIf(!box)('drafts', () => {
     expect(m.content).toBe('Le modèle n’a pas pu finir sa réponse. Voici ce qui a été créé : ventes.csv.');
     expect(m.meta.files.map((f) => f.name)).toEqual(['ventes.csv']);
   }, 60_000);
+  it('amounts worked out in the head of a model are sent back to a program, then said', async () => {
+    const wish = 'Calcule un budget de 300 € augmenté de 5 % par mois et donne-moi budget.csv';
+    const byHead = 'Mois;Montant\n1;300\n2;315\n3;330.75\n4;347.29\n5;364.65\n6;382.93\n7;402.13';
+    expect(madeUp(byHead, [wish])).toBeGreaterThan(3);
+    expect(madeUp(byHead, [wish, '{"output":"315.0 330.75 347.2875 364.651875 382.93 402.13"}'])).toBe(0);
+    expect(madeUp('Mois;Montant\n1;300\n2;=B2*1.05\n3;=B3*1.05\n4;=B4*1.05\n5;=B5*1.05', [wish])).toBe(0);
+    const hand = toolCall('sandbox_file', { name: 'budget.csv', content: byHead });
+    const right = [hand, program("require('fs').writeFileSync('budget.csv', 'Mois,Montant\\n1,300\\n2,315\\n3,330.75')"), 'Voici budget.csv.'];
+    const good = await start((_b, n) => right[Math.min(n - 1, 2)]);
+    const m = (await talk(good.api, good, wish)).messages.at(-1);
+    expect(JSON.parse(m.tool_calls[0].output).error).toContain('calculés de tête');
+    expect(m.content).toBe('Voici budget.csv.');
+    // A comma may part two cells: "3,330.75" is the line 3 and its amount.
+    expect(madeUp('Mois,Montant\n1,300\n2,315\n3,330.75\n4,347.29', [wish, '{"output":"1 300\\n2 315.0\\n3 330.75\\n4 347.2875"}'])).toBe(0);
+    expect(madeUp('Mois,Montant\n1,300\n2,315\n3,330.75\n4,347.29', [wish])).toBe(3);
+    // A program that only copies such amounts is no calculation.
+    expect(madeUp('v = [300,315,330.75,347.2875,364.652875,382.93571875]', [wish], { code: true })).toBe(4);
+    expect(
+      madeUp(
+        'for i in range(12): a = 300 * 1.05 ** i; w = 72.5; c.drawString(50,700,t); c.drawString(120,680,t); c.drawString(250,665,t); c.drawString(350,650,t)',
+        [wish],
+        { code: true }
+      )
+    ).toBe(0);
+    const copied = program("require('fs').writeFileSync('budget.csv', 'Mois,Montant\\n4,347.29\\n5,364.65\\n6,382.93\\n7,402.13')");
+    const list = [copied, right[1], 'Voici budget.csv.'];
+    const code = await start((_b, n) => list[Math.min(n - 1, 2)]);
+    const c = (await talk(code.api, code, wish)).messages.at(-1);
+    expect(JSON.parse(c.tool_calls[0].output).error).toContain('calculés de tête');
+    // Nor does one replace what a program worked out.
+    const over = [right[1], hand, 'Voici budget.csv.'];
+    const kept = await start((_b, n) => over[Math.min(n - 1, 2)]);
+    const k = (await talk(kept.api, kept, wish)).messages.at(-1);
+    expect(JSON.parse(k.tool_calls[1].output).error).toContain('a déjà calculé budget.csv');
+    expect([k.content, k.meta.files.length]).toEqual(['Voici budget.csv.', 1]);
+    // It does it again: the file is there, and what it is worth is said.
+    const wrong = [hand, hand, 'Voici budget.csv.'];
+    const bad = await start((_b, n) => wrong[Math.min(n - 1, 2)]);
+    const w = (await talk(bad.api, bad, wish)).messages.at(-1);
+    expect(w.content).toMatch(/Vérifié par OpenLab :\*\* les montants de budget\.csv viennent du modèle lui-même/);
+    expect(w.meta.files).toHaveLength(1);
+  }, 90_000);
+  it('a table of the answer that is not the one of the files goes, and it is said; a right one stays', async () => {
+    const calc = program("require('fs').writeFileSync('b.csv', 'Mois,Montant\\n1,300\\n2,315\\n3,330.75\\n4,347.29\\n5,364.65')");
+    const wish = 'Calcule un budget de 300 € plus 5 % par mois et donne-moi b.csv';
+    const answer = (rows) => `Voici b.csv.\n\n| Mois | Montant |\n| --- | --- |\n${rows.map((r) => `| ${r.join(' | ')} |`).join('\n')}`;
+    const said = async (rows) => {
+      const srv = await start((_b, n) => (n === 1 ? calc : answer(rows)));
+      return (await talk(srv.api, srv, wish)).messages.at(-1).content;
+    };
+    const right = await said([
+      [1, '300 €'],
+      [2, '315 €'],
+      [3, '330,75 €'],
+      [4, '347,29 €'],
+      [5, '364,65 €'],
+    ]);
+    expect(right).toContain('| 364,65 € |'.slice(2));
+    expect(right).not.toContain('Vérifié par OpenLab');
+    const wrong = await said([
+      [1, '300 €'],
+      [2, '315 €'],
+      [3, '346,99 €'],
+      [4, '363,74 €'],
+      [5, '380,98 €'],
+    ]);
+    expect(wrong).toMatch(/^Voici b\.csv\.\n\n\*\*Vérifié par OpenLab :\*\* un tableau de cette réponse a été retiré/);
+  }, 90_000);
+  it('made twice in one answer, by two tools: the last one is joined, whatever the tool', async () => {
+    const byFile = toolCall('sandbox_file', { name: 'liste.csv', content: 'nom\nancien' });
+    const byProgram = program("require('fs').writeFileSync('liste.csv', 'nom\\nnouveau')");
+    for (const [order, last] of [
+      [[byFile, byProgram, 'Voici liste.csv.'], 'nouveau'],
+      [[byProgram, byFile, 'Voici liste.csv.'], 'ancien'],
+    ]) {
+      const srv = await start((_b, n) => order[Math.min(n - 1, 2)]);
+      const m = (await talk(srv.api, srv, 'Crée liste.csv')).messages.at(-1);
+      expect(m.meta.files).toHaveLength(1);
+      expect(String(await bytes(srv, m.meta.files[0].id))).toContain(last);
+    }
+  }, 90_000);
   it('a total asked for and not in the table is seen, asked for once, then said', async () => {
     const months = Array.from({ length: 12 }, (_, i) => [i + 1, (300 * 1.05 ** i).toFixed(2)]);
     const csv = (more = '') => Buffer.from(`Mois,Montant\n${months.map((r) => r.join(',')).join('\n')}\n${more}`);
-    const look = (asked, text, data) => withoutTotal({ asked, text, files: [{ name: 'budget.csv', data }] });
+    const both = (asked, text, data) => withoutTotal({ asked, text, files: [{ name: 'budget.csv', data }] });
+    const look = async (...a) => (await both(...a)).none;
     expect(await look('Un budget avec le total', 'Le total est dans le fichier.', csv())).toEqual(['budget.csv']);
     expect(await look('Un budget avec le total', 'Le total est de 4 775,14 €.', csv())).toEqual([]);
     expect(await look('Un budget avec le total', 'Voilà.', csv('Total,4775.14'))).toEqual([]);
     expect(await look('Un budget sur 12 mois', 'Voilà.', csv())).toEqual([]);
+    // A line "Total" that holds the sum of the running total, or a sum worked out in the head, is no total.
+    let run = 0;
+    const running = (last) =>
+      Buffer.from(`Mois,Montant,Cumul\n${months.map(([i, a]) => `${i},${a},${(run = (i === 1 ? 0 : run) + Number(a)).toFixed(2)}`).join('\n')}\n${last}`);
+    const [bad1, bad2] = [await both('le total', '', running('Total,,28260.30')), await both('le total', '', running('Total,4780.00,'))];
+    expect([bad1.none, bad1.wrong[0].name, bad1.wrong[0].sums.map((n) => n.toFixed(2))]).toEqual([[], 'budget.csv', ['4775.14']]);
+    expect(bad2.wrong).toHaveLength(1);
+    expect(askTotal(bad1)).toContain('la somme de ses montants est 4775.14');
+    for (const ok of ['Total,4775.14,', 'Total,,4775.14', 'Total,4775.13,4775.13', 'Total,,'])
+      expect((await both('le total', '', running(ok))).wrong, ok).toEqual([]);
     const wish = 'Crée budget.csv avec le total';
     const bare = "require('fs').writeFileSync('budget.csv', 'Mois,Montant\\n1,300\\n2,315\\n3,330.75\\n4,347.29')";
     const full = "require('fs').writeFileSync('budget.csv', 'Mois,Montant\\n1,300\\n2,315\\n3,330.75\\n4,347.29\\nTotal,1293.04')";
@@ -309,7 +408,7 @@ describe('previews, without running anything', () => {
     for (const [n, v] of Object.entries(parts)) zip.file(n, v);
     return zip.generateAsync({ type: 'nodebuffer' });
   };
-  it('reads the sheets of an Excel file: words, dates, percents, and a formula without its result', async () => {
+  it('reads the sheets of an Excel file: words, dates, percents, and a formula without its result, worked out', async () => {
     const data = await xlsx({
       'xl/workbook.xml': '<workbook><sheets><sheet name="Ventes &amp; stock" sheetId="1" r:id="rId1"/></sheets></workbook>',
       'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
@@ -321,9 +420,7 @@ describe('previews, without running anything', () => {
     });
     const r = await readXlsx(data);
     expect(r.macros).toBe(true);
-    expect(r.sheets).toEqual([
-      { name: 'Ventes & stock', cut: false, formulas: 2, rows: [['Mois', '', 'Fin'], [], ['Janvier', '2025-01-01', '20 %', '=SUM(A1:A2)', 2]] },
-    ]);
+    expect(r.sheets).toEqual([{ name: 'Ventes & stock', cut: false, formulas: 2, rows: [['Mois', '', 'Fin'], [], ['Janvier', '2025-01-01', '20 %', 0, 2]] }]);
     expect((await file('macro.xlsm', data)).kind).toBe('table');
   });
   it('says what it cannot open, and never fails', async () => {

@@ -5,7 +5,7 @@ const FUNCTIONS = {
   AVERAGE: (v) => (nums(v).length ? FUNCTIONS.SUM(v) / nums(v).length : NaN),
   MIN: (v) => (nums(v).length ? nums(v).reduce((a, b) => Math.min(a, b)) : 0),
   MAX: (v) => (nums(v).length ? nums(v).reduce((a, b) => Math.max(a, b)) : 0),
-  COUNT: (v) => nums(v).length,
+  COUNT: (v) => v.flat().filter((x) => typeof x === 'number').length,
   COUNTA: (v) => v.flat().filter((x) => x !== '' && x !== undefined).length,
   ABS: ([x]) => Math.abs(one(x)),
   ROUND: ([x, n = 0]) => {
@@ -14,7 +14,11 @@ const FUNCTIONS = {
   },
   IF: ([c, a, b = false]) => (one(c) ? one(a) : one(b)),
 };
-const nums = (v) => v.flat().filter((x) => typeof x === 'number');
+const nums = (v) =>
+  v.flat().filter((x) => {
+    if (/^#(REF|VALUE|DIV|ERROR|NAME|NUM|N\/A)/.test(x)) throw new Error(x); // a sum with a hole in it is no sum
+    return typeof x === 'number';
+  });
 const one = (v) => (Array.isArray(v) ? v[0] : v);
 
 export const columnName = (n) => (n < 26 ? '' : columnName(Math.floor(n / 26) - 1)) + String.fromCharCode(65 + (n % 26));

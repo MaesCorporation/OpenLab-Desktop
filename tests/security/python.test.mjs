@@ -83,6 +83,10 @@ describe('its libraries, in a closed box and without any network', () => {
   }, 60_000);
   const real = (name, fn) => it(name, async (ctx) => (own && ready.ok ? fn() : ctx.skip()), 180_000);
 
+  it('what Python says of its own folder is not taken for the words of the program', () => {
+    expect(box._clean('Failed to find real location of D:\\a\\runtime-python\\win-x64\\python.exe\r\n42')).toBe('42');
+    expect(box._clean('Failed to find real location of the shop\n')).toBe('Failed to find real location of the shop\n');
+  });
   real('nobody is asked to reach the site of the libraries for one that is already there', async () => {
     const asks = async (code, hosts = ['pypi.org', 'files.pythonhosted.org']) => (await box.prepare({ language: 'python', code, hosts }, where))._risk?.what || '';
     expect(await asks('import docx, pandas as pd')).toBe('');
@@ -124,6 +128,21 @@ plt.plot([1, 2, 3], [300, 315, 330.75]); plt.savefig('courbe.png')
     for (const f of r.files) expect(f.size, f.name).toBeGreaterThan(500);
   });
 
+  real('a PDF knows the euro sign and the other alphabets, in every style', async () => {
+    const r = await py(
+      [
+        'from fpdf import FPDF',
+        'from pypdf import PdfReader',
+        'p = FPDF(); p.add_page()',
+        "for font, style in (('Arial', 'B'), ('helvetica', ''), ('Times', 'I'), ('Courier', 'BI'), ('Arial', 'BU')):",
+        '    p.set_font(font, style, 12)',
+        "    p.cell(0, 10, f'{font} 4 775,14 € Ελλάδα Привет', 0, 1)",
+        "p.output('a.pdf')",
+        "print(PdfReader('a.pdf').pages[0].extract_text().count('4 775,14 € Ελλάδα Привет'))",
+      ].join('\n')
+    );
+    expect(r.output.trim()).toBe('5');
+  });
   real('they cannot be changed from a box', async () => {
     const r = await py("import docx, os\ntry:\n    open(docx.__file__, 'a').write('#')\n    print('OUT')\nexcept OSError:\n    print('refused')");
     expect(r.output.trim()).toBe('refused');

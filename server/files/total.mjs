@@ -1,3 +1,4 @@
+// The figures of the files a model makes, checked by the code.
 // The user asked for a total, and the table the model made has none, whatever the answer says of it: seen by adding the
 // figures up. Asked for once; when it is still not there, OpenLab says so.
 import { tr } from '../i18n.mjs';
@@ -8,38 +9,68 @@ const TOTAL = /(?<!\p{L})(?:totaux|totals?|sommes?|sum)(?!\p{L})/iu;
 /** A cell that holds one amount, and nothing else. */
 const numberOf = (c) => (/^[\s€$£%\d.,+−-]+$/.test(String(c ?? '')) ? (numbersIn(c)[0] ?? NaN) : NaN);
 
-/** The sums of the columns of amounts: the numbers of the lines (1, 2, 3…) are not amounts. */
-function sumsOf([head, ...rows]) {
-  const out = [];
-  head.forEach((_, c) => {
-    const all = rows.map((r) => numberOf(r[c])).filter(Number.isFinite);
-    if (all.length < 3 || all.length < rows.length * 0.8 || all.every((n, i) => n === all[0] + i)) return;
-    out.push(all.reduce((a, b) => a + b, 0));
-  });
-  return out;
+/** The columns of amounts: the numbers of the lines (1, 2, 3…) are not amounts. `running`: it adds up another column. */
+function columnsOf(rows) {
+  const width = Math.max(0, ...rows.map((r) => r.length));
+  const all = Array.from({ length: width }, (_, c) => rows.map((r) => numberOf(r[c])));
+  return all
+    .map((col) => ({ col, some: col.filter(Number.isFinite) }))
+    .filter(({ some }) => some.length >= 3 && some.length >= (rows.length - 1) * 0.8 && !some.every((n, i) => n === some[0] + i))
+    .map(({ col, some }) => ({
+      sum: some.reduce((x, y) => x + y, 0),
+      running: all.some((o) => {
+        if (o === col) return false;
+        const steps = col.map((n, i) => n - col[i - 1] - o[i]).filter(Number.isFinite);
+        return steps.length >= 2 && steps.length >= some.length - 1 && steps.every((d) => Math.abs(d) <= 0.02);
+      }),
+    }));
+}
+/** Sheet by sheet. */
+async function tablesOf({ name, data }) {
+  const ext = extOf(name);
+  if (ext === 'csv' || ext === 'tsv') return [readCsv(data.toString('utf8').replace(/^\ufeff/, '')).rows];
+  return ext === 'xlsx' ? (await readXlsx(data)).sheets.map((s) => s.rows) : [];
+}
+// A cent for each line: amounts are often rounded one by one.
+const same = (a, b, rows) => Math.abs(a - b) <= 0.01 * Math.max(1, rows.length);
+/** The sums of a table whose line "Total" holds something else, such as the sum of its running total; null when it is right. */
+function wrongIn(rows) {
+  const isTotal = (r) => r.some((c) => typeof c === 'string' && Number.isNaN(numberOf(c)) && TOTAL.test(c));
+  const lines = rows
+    .slice(1)
+    .filter(isTotal)
+    .flatMap((r) => r.map(numberOf).filter(Number.isFinite));
+  const body = [rows[0], ...rows.slice(1).filter((r) => !isTotal(r))];
+  const columns = columnsOf(body);
+  const sums = columns.filter((c) => !c.running).map((c) => c.sum);
+  if (!lines.length || !sums.length) return null;
+  const runs = columns.filter((c) => c.running).map((c) => c.sum);
+  const right = lines.some((n) => sums.some((s) => same(n, s, body))) && !lines.some((n) => runs.some((s) => same(n, s, body)));
+  return right ? null : sums;
 }
 
 /**
  * @param {{asked:string, text:string, files:{name:string, data:Buffer}[]}} p `files`: made during this answer, the latest last
- * @returns {Promise<string[]>} the tables without the total that was asked for
+ * @returns {Promise<{none:string[], wrong:{name:string, sums:number[]}[]}>} the tables without the total that was asked for, and
+ *   those where it is not the sum of the amounts
  */
 export async function withoutTotal({ asked, text, files }) {
-  if (!TOTAL.test(asked)) return [];
+  const out = { none: [], wrong: [] };
+  if (!TOTAL.test(asked)) return out;
   const said = numbersIn(text);
-  const out = [];
   for (const f of new Map(files.map((x) => [x.name, x])).values()) {
     try {
-      const ext = extOf(f.name);
-      const rows =
-        ext === 'csv' || ext === 'tsv'
-          ? readCsv(f.data.toString('utf8').replace(/^\ufeff/, '')).rows
-          : ext === 'xlsx'
-            ? (await readXlsx(f.data)).sheets.flatMap((s) => s.rows)
-            : [];
-      if (rows.length < 4 || rows.flat().some((c) => TOTAL.test(String(c ?? '')))) continue;
-      // A cent for each line: amounts are often rounded one by one. In the answer itself, it is given too.
-      const sums = sumsOf(rows);
-      if (sums.length && !sums.some((s) => said.some((n) => Math.abs(n - s) <= 0.01 * rows.length))) out.push(f.name);
+      const tables = await tablesOf(f);
+      const rows = tables.flat();
+      if (rows.length < 4) continue;
+      if (rows.flat().some((c) => TOTAL.test(String(c ?? '')))) {
+        const sums = tables.map(wrongIn).find(Boolean);
+        if (sums) out.wrong.push({ name: f.name, sums });
+        continue;
+      }
+      // In the answer itself, it is given too.
+      const sums = columnsOf(rows).map((c) => c.sum);
+      if (sums.length && !sums.some((s) => said.some((n) => same(n, s, rows)))) out.none.push(f.name);
     } catch {
       // damaged or not a table: nothing is said of it
     }
@@ -47,13 +78,124 @@ export async function withoutTotal({ asked, text, files }) {
   return out;
 }
 
-export const askTotal = (names) =>
+const plain = (n) => String(Math.round(n * 100) / 100);
+export const askTotal = ({ none, wrong }) =>
+  [
+    tr('[Vérification d’OpenLab]', '[Check by OpenLab]'),
+    none.length && tr(`Le total demandé n’est pas dans ${none.join(', ')}.`, `The total asked for is not in ${none.join(', ')}.`),
+    ...wrong.map(({ name, sums }) =>
+      tr(
+        `Le total de ${name} est faux : la somme de ses montants est ${sums.map(plain).join(' ou ')}. N’additionne jamais une colonne de cumul.`,
+        `The total of ${name} is wrong: the sum of its amounts is ${sums.map(plain).join(' or ')}. Never add up a running total.`
+      )
+    ),
+    tr(
+      'Refais ces fichiers sous le même nom avec une dernière ligne « Total », et mets-le aussi dans les autres fichiers demandés. Puis réponds en une ou deux phrases.',
+      'Make these files again under the same name with a last line “Total”, and put it in the other files asked for too. Then answer in one or two sentences.'
+    ),
+  ]
+    .filter(Boolean)
+    .join(' ');
+export const noTotal = ({ none, wrong }) =>
+  [
+    none.length &&
+      tr(
+        `**Vérifié par OpenLab :** le total demandé n’est pas dans ${none.join(', ')}.`,
+        `**Checked by OpenLab:** the total asked for is not in ${none.join(', ')}.`
+      ),
+    wrong.length &&
+      tr(
+        `**Vérifié par OpenLab :** le total écrit dans ${wrong.map((w) => w.name).join(', ')} n’est pas la somme des montants.`,
+        `**Checked by OpenLab:** the total written in ${wrong.map((w) => w.name).join(', ')} is not the sum of the amounts.`
+      ),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+const lines = (t) => String(t).replace(/\\[nrt]/g, '\n');
+/**
+ * Amounts that come from nothing: neither the request, nor what was read, nor a program.
+ * @param {string} content a table, a document or, with `code`, a program that would only copy them
+ * @param {string[]} texts what they may come from
+ */
+export function madeUp(content, texts, { code = false } = {}) {
+  // "3,330.75" and "2 315" are one amount, or a line and its amount: both are looked for.
+  const there = texts
+    .map((t) => lines(t).slice(0, 200_000))
+    .flatMap((t) => [...numbersIn(t), ...numbersIn(t.replace(/[,\s]/g, ' ; '))])
+    .sort((a, b) => a - b);
+  const near = (n) => {
+    const gap = Number.isInteger(n) ? 0.51 : Number.isInteger(Math.round(n * 1e4) / 1e3) ? 0.051 : 0.0051;
+    let [lo, hi] = [0, there.length];
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (there[mid] < n - gap) lo = mid + 1;
+      else hi = mid;
+    }
+    return there[lo] <= n + gap;
+  };
+  // The numbers of the lines and the years are not amounts; nor are the sizes, colours and rates of a program.
+  const aside = (n) => (code ? Math.abs(n) < 10 || Number.isInteger(n * 2) : Number.isInteger(n) && (Math.abs(n) <= 100 || (n >= 1900 && n <= 2100)));
+  const known = (n) => aside(n) || near(n);
+  const out = new Set();
+  // A formula is worked out by OpenLab. In a program, a comma always parts two values: 50,700 is a place on a page.
+  const text = code ? lines(content).replaceAll(',', ' , ') : lines(content).replace(/=[^;\n|]*/g, ' ');
+  for (const [token] of text.matchAll(/(?<![\p{L}\p{N}.,])[-−]?\d+(?:[ \u202f\u00a0]\d{3}(?!\d))*(?:[.,]\d+)*/gu)) {
+    const whole = numbersIn(token)[0];
+    const parts = token.split(',').flatMap((p) => numbersIn(p));
+    if (known(whole) || (parts.length > 1 && known(parts[0]) && parts.slice(1).every(near))) continue;
+    for (const n of parts.length > 2 || (parts.length > 1 && token.includes('.')) ? parts : [whole]) if (!known(n)) out.add(n);
+  }
+  return out.size;
+}
+/**
+ * A table written in the answer whose amounts are not those of the files under it: the files are right, it goes.
+ * @param {{text:string, texts:string[], files:{name:string, data:Buffer}[]}} p `texts`: what its amounts may come from too
+ * @returns {Promise<{text:string, cut:string[]}>}
+ */
+export async function withoutGuesses({ text, texts, files }) {
+  const cells = [];
+  for (const f of files)
+    try {
+      cells.push(...(await tablesOf(f)).flat(2));
+    } catch {
+      // damaged: it says nothing
+    }
+  if (cells.filter((c) => Number.isFinite(numberOf(c))).length < 3) return { text, cut: [] };
+  const from = [...texts, cells.join('\n')];
+  const cut = [];
+  const left = text.replace(/```[^\n]*\n[\s\S]*?(?:```|$)|(?:^[ \t]*\|.*\|[ \t]*(?:\n|$)){3,}/gm, (block) => {
+    if (madeUp(block.replaceAll('|', ' | '), from) < 3) return block;
+    cut.push(block);
+    return '';
+  });
+  return {
+    text: cut.length
+      ? left
+          .replace(/<\/?files>/g, '')
+          .replace(/\n{3,}/g, '\n\n')
+          .trim()
+      : text,
+    cut,
+  };
+}
+export const tableCut = () =>
   tr(
-    `[Vérification d’OpenLab] Le total demandé n’est pas dans ${names.join(', ')}. Refais ces fichiers sous le même nom avec une dernière ligne « Total », et mets-le aussi dans les autres fichiers demandés. Puis réponds en une ou deux phrases.`,
-    `[Check by OpenLab] The total asked for is not in ${names.join(', ')}. Make these files again under the same name with a last line “Total”, and put it in the other files asked for too. Then answer in one or two sentences.`
+    '**Vérifié par OpenLab :** un tableau de cette réponse a été retiré, ses montants n’étaient pas ceux des fichiers. Les fichiers font foi.',
+    '**Checked by OpenLab:** a table was taken out of this answer, its amounts were not those of the files. The files are the reference.'
   );
-export const noTotal = (names) =>
+export const askProgram = () =>
   tr(
-    `**Vérifié par OpenLab :** le total demandé n’est pas dans ${names.join(', ')}.`,
-    `**Checked by OpenLab:** the total asked for is not in ${names.join(', ')}.`
+    'Refusé : plusieurs de ces montants ont été calculés de tête. Ne calcule jamais de tête. Écris un programme (sandbox_run) qui part des nombres de la demande et calcule chaque montant, par exemple montant = 300 * 1.05 ** i, puis crée lui-même les fichiers. Dans un tableau, tu peux aussi écrire des formules, comme =B2*1.05 et =SUM(B2:B13).',
+    'Refused: several of these amounts were worked out in your head. Never do that. Write a program (sandbox_run) that starts from the numbers of the request and works out each amount, for example amount = 300 * 1.05 ** i, then makes the files itself. In a table, you can also write formulas, such as =B2*1.05 and =SUM(B2:B13).'
+  );
+export const alreadyRight = (names) =>
+  tr(
+    `Refusé : ces montants ont été calculés de tête, et ton programme a déjà calculé ${names.join(', ')}. Garde ces fichiers : ils sont joints à ta réponse. S’il manque un total, corrige le programme et relance-le. Sinon, réponds en une ou deux phrases.`,
+    `Refused: these amounts were worked out in your head, and your program has already worked out ${names.join(', ')}. Keep these files: they are joined to your answer. If a total is missing, correct the program and run it again. Otherwise, answer in one or two sentences.`
+  );
+export const byHand = (names) =>
+  tr(
+    `**Vérifié par OpenLab :** les montants de ${names.join(', ')} viennent du modèle lui-même, sans programme ni source. Vérifiez-les avant de vous en servir.`,
+    `**Checked by OpenLab:** the amounts of ${names.join(', ')} come from the model itself, with no program and no source. Check them before you use them.`
   );

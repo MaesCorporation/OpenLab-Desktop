@@ -188,8 +188,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   ) : (
                     <div className="group">
                       <TraceBlock trace={m.meta?.trace} tools={m.tool_calls} />
-                      {runsOf(m.tool_calls).map((id) => (
-                        <SandboxCard key={id} runId={id} joined={(name) => Boolean(m.meta?.files?.some((f) => f.name === name))} />
+                      {runsOf(m.tool_calls).map((id, i, all) => (
+                        <SandboxCard key={id} runId={id} redone={i < all.length - 1} joined={(name) => Boolean(m.meta?.files?.some((f) => f.name === name))} />
                       ))}
 
                       <div className="prose-chat">
@@ -264,8 +264,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   live={{ answering: Boolean(streamingText) }}
                 />
                 {streamingTools.some((t) => t.name === 'sandbox_run' && !t.output) && conversationId && <LiveSandbox owner={`chat:${conversationId}`} />}
-                {runsOf(streamingTools).map((id) => (
-                  <SandboxCard key={id} runId={id} joined={() => true} />
+                {runsOf(streamingTools).map((id, i, all) => (
+                  <SandboxCard key={id} runId={id} redone={i < all.length - 1} joined={() => true} />
                 ))}
 
                 {streamingText ? (

@@ -6,6 +6,7 @@ import zlib from 'node:zlib';
 import JSZip from 'jszip';
 import { tr } from '../i18n.mjs';
 import { readDeck } from './deck.mjs';
+import { calculate, cleanFormula } from './formulas.mjs';
 
 const MAX_ROWS = 1000;
 const MAX_COLS = 60;
@@ -117,12 +118,16 @@ export async function readXlsx(buffer, max = MAX_ROWS) {
     const code = (formats[id] || '').replace(/"[^"]*"|\[[^\]]*\]|\\./g, '');
     return DATES.has(id) || /[ymdh]/i.test(code) ? 'date' : [9, 10].includes(id) || code.includes('%') ? 'percent' : '';
   });
+  const shown = (n, look) => (look === 'date' ? dateOf(n) : look === 'percent' ? `${Number((n * 100).toFixed(2))} %` : n);
   const sheets = [];
   for (const [tag] of [...book.matchAll(/<sheet\s[^>]*>/g)].slice(0, 30)) {
     const xml = await partOf(zip, `xl/${links[attr(tag, 'r:id')] || ''}`);
     const rows = [];
     let cut = false;
     let formulas = 0;
+    // A file written by a program: its formulas have no result until a spreadsheet opens it. Worked out here.
+    const unsolved = [];
+    const exact = [];
     for (const [, head, body = ''] of xml.matchAll(/<row(\s[^>]*?)?(?:\/>|>([\s\S]*?)<\/row>)/g)) {
       const at = Number(attr(head || '', 'r')) - 1;
       const n = at >= 0 ? at : rows.length;
@@ -148,13 +153,26 @@ export async function readXlsx(buffer, max = MAX_ROWS) {
         else if (type === 'str' || type === 'e') value = unescape(v);
         else if (type === 'b') value = v === '1' ? tr('VRAI', 'TRUE') : tr('FAUX', 'FALSE');
         else {
-          const look = looks[Number(attr(a, 's'))] || '';
-          const num = Number(v);
-          value = look === 'date' ? dateOf(num) : look === 'percent' ? `${Number((num * 100).toFixed(2))} %` : num;
+          const look = looks[Number(attr(a, 's'))];
+          value = shown(Number(v), look);
+          if (look) exact.push([n, c, Number(v)]);
         }
         const row = rows[n];
         while (row.length < c) row.push('');
         row[c] = value;
+        if (f && v === undefined) unsolved.push([n, c, cleanFormula(unescape(f)) || '1/0', looks[Number(attr(a, 's'))]]);
+      }
+    }
+    if (unsolved.length && !cut) {
+      const known = rows.map((r) => [...r]);
+      for (const [r, c, n] of exact) known[r][c] = n;
+      for (const [r, c, formula] of unsolved) known[r][c] = { formula };
+      const solved = calculate(known);
+      // One it cannot work out stays written as it is, and so do those that need it.
+      for (const [r, c, , look] of unsolved) {
+        const { value } = solved[r][c];
+        if (typeof value === 'number') rows[r][c] = shown(Number(value.toPrecision(12)), look);
+        else if (!String(value).startsWith('#')) rows[r][c] = value;
       }
     }
     sheets.push({ name: attr(tag, 'name'), rows, cut, formulas });
@@ -173,9 +191,13 @@ async function readTar(data, name) {
     });
   if (!/\.(tar|tgz|tar\.gz)$/i.test(name)) return { files: [{ name: name.replace(/\.gz$/i, ''), size: bytes.length }], cut: false };
   const files = [];
-  const word = (from, length) => bytes.subarray(from, from + length).toString('utf8').replace(/\0[\s\S]*$/, '');
+  const word = (from, length) =>
+    bytes
+      .subarray(from, from + length)
+      .toString('utf8')
+      .replace(/\0[\s\S]*$/, '');
   let long = '';
-  for (let at = 0; at + 512 <= bytes.length && bytes[at]; ) {
+  for (let at = 0; at + 512 <= bytes.length && bytes[at];) {
     const size = parseInt(word(at + 124, 12).trim(), 8) || 0;
     const type = word(at + 156, 1) || '0';
     if (type === 'L') long = word(at + 512, size);

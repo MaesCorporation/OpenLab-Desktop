@@ -15,7 +15,11 @@ The database is updated at the first start, after a copy (`pre-v32`). An older O
   - Each family of files has its own logo and colour, with its ending written on it. A picture is seen in the message.
   - Slides are drawn as slides, with their texts, tables and pictures; programs are coloured; `.zip`, `.tar` and `.gz`
     archives show their list. The card of the closed box only names the files: they are with the answer.
-  - A total you asked for that is not in the table is asked for once more; when it still is not there, OpenLab says so.
+  - The figures of these files are checked. A total that is missing, or that is not the sum of its amounts, is asked for
+    once more; when it is still not right, OpenLab says so. Amounts a model worked out in its head are sent back to a
+    program, and never replace those a program worked out. A table of the answer that differs from the files is removed.
+  - An Excel file written by a program shows its results, not its formulas. A PDF made with fpdf knows the euro sign, the
+    accents and the other alphabets.
 - OpenLab makes the Excel, Word, PDF, CSV and text files itself from what the model writes. It needs no Python and no
   library, so a small model can do it. Totals are worked out by the code; a wrong formula is given back to the model. A
   file you asked for and that was forgotten is asked for once more, then made from the table already worked out.
