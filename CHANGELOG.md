@@ -5,9 +5,18 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
-The database is updated at the first start, after a copy (`pre-v27`). An older OpenLab cannot open it afterwards.
+The database is updated at the first start, after a copy (`pre-v29`). An older OpenLab cannot open it afterwards.
 
 ### Added
+- Programs run in a closed box, in chats, studies, agents and skills (Settings › Sandbox).
+  - A program sees its own folder only: no file of yours, no key, no network except the sites you agree to, never the
+    local network without asking. Time, memory, number of programs and disk are limited. You see it live and can stop it.
+  - OpenLab tries the box for real on your computer and says when it does not hold. Leaving the box is asked every time.
+  - The files it makes can be kept in a project or in the Library, and a run can be started again.
+  - Windows, Linux (needs `bubblewrap`) and macOS. A Node.js program is shipped for it: the installer grows by about 35 MB.
+- What the model thought and did is gathered above its answer, folded, with the time it took. A setting shows more or less.
+- The lock screen is easier to live with: see the password, stay signed in for a time you choose, and unlock with the
+  computer where the system allows it.
 - Agents are made in the page, from one sentence, and the same agent opens at four levels.
   - Simple: say what it must do; OpenLab writes its name, mission, tools, schedule and limit, and shows what it will and
     will not be able to do before it is activated. Without a model that answers, a simple agent is proposed and it is said.
@@ -32,7 +41,7 @@ The database is updated at the first start, after a copy (`pre-v27`). An older O
   - The code compares each figure with the text of its source and marks what is not verified, whatever a model says.
     Disagreements, unknowns and limits are always in the report. It goes to the Library and to the project, as a page, a
     PDF or Markdown; it can be run again later to see what changed, and a conclusion can become a task.
-  - Files written by the team (tables, scripts) are kept as text and never run.
+  - A member can compute in the closed box of the study. Files written in an answer are kept as text and never run.
 - Models chosen for your computer. OpenLab reads its memory, graphics card and free disk space, on the computer and
   without sending anything, and proposes three models at most: the recommended one, a lighter one, and a more powerful
   one only when it really fits. A graphics memory that cannot be read reliably is said to be unknown, never guessed. The
@@ -44,6 +53,9 @@ The database is updated at the first start, after a copy (`pre-v27`). An older O
 - “Fits your computer” in the lists of models, and a warning, without forbidding, for a model larger than its memory.
 
 ### Changed
+- Scripts of skills run in the closed box: they see their own folder, no longer your files. What they print is cleaned of
+  their keys.
+- A command in the terminal of an agent is asked every time: the lasting permission is gone for it.
 - The thinking level is the real one of each model: OpenRouter, Anthropic, Gemini, OpenAI, Ollama and the models run by
   OpenLab give their own levels, from none to maximum, or an on/off switch, or a number of tokens. Each level says what it
   really changes. It is kept for each model and can be set for each agent. A level that a model does not know is not

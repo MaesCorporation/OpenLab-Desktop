@@ -149,7 +149,7 @@ What is **not** verified yet:
 - macOS and Linux installers tried by hand;
 - installers are not code-signed until signing certificates are configured.
 
-Not in this version: a script sandbox for skills, an online hosted server, voice replies on Telegram.
+Not in this version: an online hosted server, voice replies on Telegram.
 
 Feedback and bug reports are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -157,4 +157,5 @@ Feedback and bug reports are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 [MIT](LICENSE). Bundled fonts (Inter, Newsreader, JetBrains Mono) are under the SIL Open Font License. Artifact
 libraries (React, Babel, Tailwind CSS, Lucide, Mermaid) keep their own licenses and are pinned with checksums in
-[vendor.lock.json](vendor.lock.json).
+[vendor.lock.json](vendor.lock.json), as is the [Node.js](https://nodejs.org) program shipped for the closed boxes, with
+its own license next to it.
