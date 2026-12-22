@@ -36,11 +36,11 @@ async function start(reply = () => 'ok') {
     const later = new Date(Date.now() + 5000);
     fs.utimesSync(f, later, later);
   };
-  const run = async (agent, prompt) => {
+  const run = async (agent, prompt, ends = ['succeeded', 'failed']) => {
     const { task } = await srv.api('POST', '/api/tasks', { name: 't', prompt, cron: '0 8 * * *', agent_id: agent.id }).then((r) => ({ task: r.tasks.at(-1) }));
     const mine = (await srv.api('GET', `/api/proactive/agents/${agent.id}`)).tasks.at(-1) || task;
     await srv.api('POST', `/api/tasks/${mine.id}/run`);
-    return until(() => srv.proactive.queue.list({ agentId: agent.id }).find((r) => ['succeeded', 'failed'].includes(r.status)), 'run');
+    return until(() => srv.proactive.queue.list({ agentId: agent.id }).find((r) => ends.includes(r.status)), 'run');
   };
   return { srv, model, post, get, read, edit, file, run, api: srv.api };
 }
@@ -154,6 +154,9 @@ describe('limits on tools', () => {
     expect(cannotUndo('connector_fs_write', {})).toBe(false);
     expect(cannotUndo('connector_http_fetch', { method: 'POST' })).toBe(true);
     expect(cannotUndo('connector_http_fetch', { method: 'GET' })).toBe(false);
+    // Computing in the closed box undoes itself; without a box it is a command.
+    expect(cannotUndo('sandbox_run', { _box: { isolation: 'appcontainer', more: ['a.example'] }, _risk: { consent: 'ask' } })).toBe(false);
+    expect(cannotUndo('sandbox_run', { _box: { isolation: 'none' } })).toBe(true);
   });
 
   it('forbids a site and writing in a folder, whatever its freedom', async () => {
@@ -512,6 +515,26 @@ describe('what a model really takes', () => {
     expect(models['an:some-model'].why.seed).toMatch(/Anthropic/);
     // A server that says nothing: neither yes nor no.
     expect(models['fake:m'].seed).toBe(null);
+  });
+
+  it('a reading looked at ahead, to run beside others, is written once in the journal', async () => {
+    const fetch = (i) => ({
+      index: i,
+      id: `c${i}`,
+      function: { name: 'connector_http_fetch', arguments: JSON.stringify({ url: `https://other${i}.example/` }) },
+    });
+    const { post, get, run } = await start((b) => (b.messages.some((m) => m.role === 'tool') ? 'fini' : { tool_calls: [fetch(0), fetch(1)] }));
+    const { agent } = await post('', {
+      name: 'J',
+      mission: 'm',
+      model: 'fake:m',
+      tools: null,
+      freedom: { level: 'free', hosts: ['mine.example'] },
+      options: { together: true },
+    });
+    await run(agent, 'lis', ['waiting_approval']);
+    const { actions } = await get(`/${agent.id}/journal`);
+    expect(actions.map((x) => x.decision)).toEqual(['ask']);
   });
 
   it('reads several things at once when its user says so, and one after the other otherwise', async () => {

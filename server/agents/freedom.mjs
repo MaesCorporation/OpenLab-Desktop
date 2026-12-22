@@ -78,6 +78,8 @@ export const euros = (n) => `${Number(n).toLocaleString(tr('fr-FR', 'en-US'), { 
 const UNDO_NAME = /(^|[_\-. ])(send|delete|remove|drop|erase|purge|publish|post|submit|book|cancel|reply|forward|envoy\w*|suppr\w*|efface\w*|publi\w*)([_\-. ]|$)/i;
 /** What stays done: written to somebody, paid, published, sent to a site, a command. A new file in a folder can be taken out again. */
 export function cannotUndo(name, args) {
+  // The box changes nothing outside; without a box, it is a command like any other.
+  if (name === 'sandbox_run') return args?._box?.isolation === 'none';
   if (args?._risk) return args._risk.kind !== 'login';
   if (name === 'channel_send' || name === 'connector_shell_exec' || movesMoney(name)) return true;
   if (name === 'connector_http_fetch') return !['', 'GET', 'HEAD'].includes(String(args?.method || '').toUpperCase());
@@ -114,7 +116,7 @@ export class Freedom {
     const { name, args, toolClass } = c;
     const rule = ruleOf(s.perms, name);
     const say = (decision, reason, extra = {}) => {
-      if (!c.quiet && decision !== 'allow' || !['read', 'gated'].includes(toolClass)) this._write({ ...c, s, decision, reason, ...extra });
+      if ((!c.quiet && decision !== 'allow') || !['read', 'gated'].includes(toolClass)) this._write({ ...c, s, decision, reason, ...extra });
       return { decision, reason };
     };
     if (rule.rule === 'deny') return say('deny', tr('Outil interdit pour lui par l’utilisateur.', 'Tool forbidden to it by the user.'));

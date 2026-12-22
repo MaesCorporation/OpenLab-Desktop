@@ -831,8 +831,8 @@ export async function startServer({
   aiRouter.wrongSizes = async ({ wanted, since, conversationId, run }) => wrongSizes({ wanted, files: await made.sofar(Sandbox.owner({ conversationId, run }), since) });
   aiRouter.withoutGuesses = async ({ text, texts, since, conversationId, run }) =>
     withoutGuesses({ text, texts, files: await made.sofar(Sandbox.owner({ conversationId, run }), since) });
-  aiRouter.freedom = ({ name, args, toolClass, conversationId, run }) =>
-    freedom.judge({ agent: run?.agent || (run?.agentId ? agents.raw(run.agentId) : agents.ofConversation(conversationId)), studyId: run?.studyId, member: run?.member, name, args, toolClass, conversationId, runId: run?.runId, others: run?.others });
+  aiRouter.freedom = ({ name, args, toolClass, conversationId, run, quiet }) =>
+    freedom.judge({ agent: run?.agent || (run?.agentId ? agents.raw(run.agentId) : agents.ofConversation(conversationId)), studyId: run?.studyId, member: run?.member, name, args, toolClass, conversationId, runId: run?.runId, others: run?.others, quiet });
   proactive.journal = (kind, id) => freedom.journal(kind, id);
   // What a box was allowed under that freedom is asked again too.
   proactive.onTakenBack = () => sandbox.agreed.clear();
