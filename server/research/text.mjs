@@ -249,9 +249,11 @@ export function supports(sentence, source) {
   return words.filter((w) => at.includes(w.slice(0, Math.max(5, w.length - 2)))).length >= words.length / 2;
 }
 
-/** A formula as some models write it, for a page that has no such language: "\\frac{a}{b}" is a / b. */
-export const plainMath = (s) =>
-  String(s)
+/** A formula as some models write it, for a page that has no such language: "\\frac{a}{b}" is a / b. Code is left alone. */
+const formula = (s) =>
+  s
+    // “$N(t)=N_0(1+r)^t$”; a price has no such sign between its dollars.
+    .replace(/(\${1,2})(?=[^$\n]*[\\^_=])([^\s$](?:[^$\n]{0,300}?[^\s$])?)\1(?!\w)/g, '$2')
     .replace(/\\(?:text|mathrm|mathbf|operatorname)\{([^{}]*)\}/g, '$1')
     .replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, '($1) / ($2)')
     .replace(/\\times/g, '×')
@@ -261,6 +263,11 @@ export const plainMath = (s) =>
     .replace(/([\^_])\{\s*([^{}]*?)\s*\}/g, (_m, sign, x) => (x.length > 1 ? `${sign}(${x})` : `${sign}${x}`))
     .replace(/^[ \t]*\\[[\]][ \t]*\n?/gm, '')
     .replace(/\\[[\]()]/g, '');
+export const plainMath = (s) =>
+  String(s)
+    .split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/)
+    .map((part, i) => (i % 2 ? part : formula(part)))
+    .join('');
 
 /** A mark taken out leaves no hole in a sentence that leans on it: « décrite dans [3] ». */
 const LEANS = /(?<!\p{L})(?:dans|par|selon|de|avec|sur|voir|d’après|d'après|in|by|from|per|see|to|on)\s*$/iu;

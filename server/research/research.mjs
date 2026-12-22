@@ -1251,7 +1251,7 @@ export class Research {
       .prepare('UPDATE research SET spent_usd = spent_usd + ?, cost_unknown = MAX(cost_unknown, ?) WHERE id = ?')
       .run(cost || 0, cost === null || cost === undefined ? 1 : 0, id);
     for (const x of searchReport(out.toolCalls)?.sources || []) this._source(id, { title: x.title, url: x.url }, member.key);
-    const { files, rest } = filesOf(tidyCites(redactText(spoken(out.text), this.secrets()), this.sources(id).length));
+    const { files, rest } = filesOf(tidyCites(plainMath(redactText(spoken(out.text), this.secrets())), this.sources(id).length));
     for (const f of files)
       this.sql
         .prepare(

@@ -4,7 +4,7 @@ import { memberState } from '../../src/components/studies/shared.tsx';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeModel, startWithModel, until } from '../proactive/helpers.mjs';
 import { tempDir } from '../security/helpers.mjs';
-import { citations, claimsOf, pageText, seal, tidyCites, toHtml, tidyPart } from '../../server/research/text.mjs';
+import { citations, claimsOf, pageText, plainMath, seal, tidyCites, toHtml, tidyPart } from '../../server/research/text.mjs';
 
 const open = [];
 afterEach(async () => {
@@ -530,6 +530,15 @@ describe('what the code checks by itself', () => {
     toHtml('[' + '[[]'.repeat(2_000));
     expect(citations('Vu [S1, 2] puis [ s3 ; 4 ].')).toEqual([1, 2, 3, 4]);
     expect(Date.now() - start).toBeLessThan(2000);
+  });
+
+  it('a formula is written as people write it; prices and code are left alone', () => {
+    expect(plainMath('La formule $N(t)=N_0(1+r)^t$, base $N_0$, puis $x^2 \\times \\frac{a}{b}$.')).toBe(
+      'La formule N(t)=N_0(1+r)^t, base N_0, puis x^2 × (a) / (b).'
+    );
+    expect(plainMath('soit $300 × 1,05^{11}$ par mois')).toBe('soit 300 × 1,05^(11) par mois');
+    for (const same of ['Between $75,000 and $150,000.', 'From $15,000–$48,500 (a = b).', '`$a=$b`', '```sh\nA=$x_1; echo $y=$z\n```'])
+      expect(plainMath(same)).toBe(same);
   });
 
   it('reads the citations as models write them', () => {

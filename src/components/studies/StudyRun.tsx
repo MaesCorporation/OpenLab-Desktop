@@ -488,9 +488,7 @@ export const StudyRun: React.FC<{
             </>
           )}
           {settled ? (
-            <p className="text-xs text-[var(--text-primary)]">
-              {tx('Décision', 'Decision')} ({nameOf(study.team, e.data.by || '')}){tx(' : ', ': ')}{e.data.decision}
-            </p>
+            <Words body={`**${tx('Décision', 'Decision')} (${nameOf(study.team, e.data.by || '')})${tx(' : ', ': ')}** ${e.data.decision || ''}`} study={study} />
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <span className="text-xs text-[var(--text-secondary)]">
