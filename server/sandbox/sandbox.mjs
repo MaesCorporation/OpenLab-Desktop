@@ -453,7 +453,7 @@ export class Sandbox {
     try {
       out = await live.done;
     } catch (err) {
-      error = this._clean(err.message || err);
+      error = this._clean(err?.message) || tr('La boîte n’a pas pu démarrer.', 'The box could not start.');
     }
     clearTimeout(timer);
     this.live.delete(id);

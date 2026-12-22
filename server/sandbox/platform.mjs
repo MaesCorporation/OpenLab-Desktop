@@ -573,6 +573,8 @@ async function once({
       stopped = verdict.hit || '';
     }
     peak = Math.max(peak, verdict?.peakMemory || 0);
+    // Linux itself ends a program that asks for too much, faster than it is watched here, and without a word.
+    if (system === 'linux' && !open && !stopped && code === 137) stopped = 'memory';
     const size = folderSize(work, max.diskMb * 1024 * 1024);
     if (!stopped && size.bytes > max.diskMb * 1024 * 1024) stopped = 'disk';
     return {
