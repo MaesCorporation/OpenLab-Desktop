@@ -42,15 +42,17 @@ export const EXPERT_ICON: Record<string, LucideIcon> = {
   agent: UserRound,
 };
 
-export type MemberState = 'running' | 'done' | 'waiting' | 'failed';
+export type MemberState = 'running' | 'done' | 'waiting' | 'failed' | 'untreated';
 export const stateLabel = (s: MemberState) =>
-  ({ running: tx('En cours', 'Working'), done: tx('Terminé', 'Finished'), waiting: tx('En attente', 'Waiting'), failed: tx('Sans réponse', 'No answer') })[s];
+  ({ running: tx('En cours', 'Working'), done: tx('Terminé', 'Finished'), waiting: tx('En attente', 'Waiting'), failed: tx('Sans réponse', 'No answer'), untreated: tx('Non traité', 'Not covered') })[s];
 
 export function memberState(study: ResearchStudy, key: string): MemberState {
   const mine = study.steps.filter((x) => x.member === key);
   if (mine.some((x) => x.state === 'running')) return study.status === 'running' ? 'running' : 'waiting';
   if (mine.some((x) => x.state === 'waiting')) return 'waiting';
   if (mine.length && mine.every((x) => x.state === 'failed')) return 'failed';
+  // The study ended before their turn: never said to be finished.
+  if (mine.length && !mine.some((x) => x.state === 'done')) return 'untreated';
   return mine.length ? 'done' : 'waiting';
 }
 

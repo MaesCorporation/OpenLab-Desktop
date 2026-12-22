@@ -1,9 +1,10 @@
 // A study led by a team: real sources only, messages between members through the journal, disagreements shown,
 // budget and time kept, and a report whose sentences are checked by the code.
+import { memberState } from '../../src/components/studies/shared.tsx';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeModel, startWithModel, until } from '../proactive/helpers.mjs';
 import { tempDir } from '../security/helpers.mjs';
-import { citations, claimsOf, pageText, seal, tidyCites, toHtml } from '../../server/research/text.mjs';
+import { citations, claimsOf, pageText, seal, tidyCites, toHtml, tidyPart } from '../../server/research/text.mjs';
 
 const open = [];
 afterEach(async () => {
@@ -84,6 +85,21 @@ async function boot(reply = script(), options = {}, extra = {}) {
   };
   return { srv, api: srv.api, model, make, get, done };
 }
+
+it('a part of the report: its title once, its own titles under it, none left with nothing', () => {
+  expect(tidyPart('En bref\nOui, c’est possible.', 'En bref')).toBe('Oui, c’est possible.');
+  expect(tidyPart('**En bref :**\n\nOui.', 'En bref')).toBe('Oui.');
+  expect(tidyPart('Oui.', 'Oui')).toBe('Oui.');
+  const facts = '**Marché**\n148 adresses [S1].\n\n**Budget**\n\n**Technique** :\n\n';
+  expect(tidyPart(facts, 'Ce qui est établi')).toBe('**Marché**\n148 adresses [S1].');
+  expect(tidyPart('# Partie Marketing : public\n\n## Le public\nDes lecteurs.\n\n## Vide\n\n# Fin\nVoilà.', 'Marketing')).toBe(
+    '### Partie Marketing : public\n\n#### Le public\nDes lecteurs.\n\n### Fin\nVoilà.'
+  );
+  // What is in a program is never a title.
+  const code = 'Voir :\n```csv\n# Nom,Coût\n```';
+  expect(tidyPart(code, 'Finance')).toBe(code);
+  expect(tidyPart('', 'Finance')).toBe('');
+});
 
 describe('a whole study', () => {
   it('searches, lets the members speak to each other, checks, and gives a sourced report', async () => {
@@ -362,6 +378,11 @@ describe('limits', () => {
     expect(brief).toContain('Parties non traitées : Finance, Estimations et avis.');
     expect(s.markdown).toContain('## Finance\n\nPartie non traitée : l’étude s’est arrêtée avant ce travail.');
     expect(s.markdown).not.toContain('Rien à signaler');
+    // Neither the part nor its specialist is said to be finished, and those who had no time are named.
+    expect(s.report.sections.filter((x) => x.missing).map((x) => x.title)).toEqual(['Finance', 'Estimations et avis', 'Ce qu’on ne sait pas']);
+    const state = (name) => memberState(s, s.team.find((m) => m.name === name).key);
+    expect(['Finance', 'Analyste', 'Chercheur'].map(state)).toEqual(['untreated', 'untreated', 'done']);
+    expect(s.markdown).toMatch(/N’ont pas pu travailler : [^\n]*Analyste[^\n]*Finance/);
     expect(s.elapsed_ms).toBeLessThan(603_000);
   }, 40_000);
 

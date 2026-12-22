@@ -39,7 +39,7 @@ import { useToolGroups } from '../agents/shared';
 import { toolLabel } from '../proactive/ApprovalCard';
 import { AddSpecialist } from './AddSpecialist';
 import { filesToDocuments } from './NewStudy';
-import { BASE, duration, Face, memberState, money, nameOf, stateLabel, statusLabel } from './shared';
+import { BASE, duration, Face, memberState, money, nameOf, stateLabel, statusLabel, type MemberState } from './shared';
 
 type Filter = 'all' | 'exchanges' | 'disagreements' | 'checks';
 /** The last version of each file the team made. */
@@ -408,7 +408,7 @@ export const StudyRun: React.FC<{
   const elapsed = study.elapsed_ms + (running ? Math.max(0, clock.now - clock.read) : 0);
   const used = study.cap_usd > 0 ? Math.min(100, Math.round((study.spent_usd / study.cap_usd) * 100)) : 0;
   const sections = study.report.sections || [];
-  const written = sections.filter((s) => s.state === 'done').length;
+  const written = sections.filter((s) => s.state === 'done' && !s.missing).length;
   const made = madeIn(study);
   // Studies made before the files were joined to the journal.
   const oldFiles = study.files.filter((f) => !made.some((m) => m.name === f.name));
@@ -583,7 +583,9 @@ export const StudyRun: React.FC<{
       <ul className="space-y-2">
         {sections.map((s) => (
           <li key={s.key} className="flex items-center gap-2 text-[13px]">
-            {s.state === 'done' ? (
+            {s.missing ? (
+              <AlertTriangle className="w-4 h-4 text-[var(--warning)] shrink-0" aria-hidden="true" />
+            ) : s.state === 'done' ? (
               <CheckCircle2 className="w-4 h-4 text-[var(--success)] shrink-0" aria-hidden="true" />
             ) : s.state === 'writing' ? (
               <Pencil className="w-4 h-4 text-[var(--accent)] shrink-0" aria-hidden="true" />
@@ -592,7 +594,7 @@ export const StudyRun: React.FC<{
             )}
             <span className="flex-1 text-[var(--text-primary)]">{s.title}</span>
             <span className="text-xs text-[var(--text-secondary)]">
-              {s.state === 'done' ? tx('Terminé', 'Finished') : s.state === 'writing' ? tx('En rédaction', 'Being written') : tx('À venir', 'To come')}
+              {s.missing ? tx('Non traitée', 'Not covered') : s.state === 'done' ? tx('Terminé', 'Finished') : s.state === 'writing' ? tx('En rédaction', 'Being written') : tx('À venir', 'To come')}
             </span>
           </li>
         ))}
@@ -1010,12 +1012,14 @@ const hostOf = (url: string) => {
     return '';
   }
 };
-const State: React.FC<{ state: 'running' | 'done' | 'waiting' | 'failed' }> = ({ state }) => (
+const State: React.FC<{ state: MemberState }> = ({ state }) => (
   <span
-    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--bg-surface)] text-xs ${state === 'failed' ? 'text-[var(--danger)]' : 'text-[var(--text-secondary)]'}`}
+    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--bg-surface)] text-xs ${state === 'failed' ? 'text-[var(--danger)]' : state === 'untreated' ? 'text-[var(--warning)]' : 'text-[var(--text-secondary)]'}`}
   >
     {state === 'running' ? (
       <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)]" aria-hidden="true" />
+    ) : state === 'untreated' ? (
+      <AlertTriangle className="w-3 h-3" aria-hidden="true" />
     ) : state === 'done' ? (
       <Check className="w-3 h-3" aria-hidden="true" />
     ) : (

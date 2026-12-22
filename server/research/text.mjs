@@ -286,6 +286,40 @@ export function strayFigures(answer, texts) {
 }
 
 /**
+ * A part of the report as it was written: its own title is not said twice, its titles stay under that of the part, and
+ * a title left with nothing under it goes away.
+ */
+export function tidyPart(md, title) {
+  const plain = (s) =>
+    fold(s)
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+  const lines = String(md ?? '').split('\n');
+  const heads = []; // [line, level], out of the code; a whole line in bold counts as the lowest title
+  let fence = false;
+  lines.forEach((l, i) => {
+    if (/^\s*```/.test(l)) fence = !fence;
+    else if (!fence && /^#{1,6}\s+\S/.test(l)) heads.push([i, /^#+/.exec(l)[0].length]);
+    else if (!fence && /^\s*\*\*[^*]+\*\*\s*:?\s*$/.test(l)) heads.push([i, 9]);
+  });
+  const first = lines.findIndex((l) => l.trim());
+  const gone = new Set(first >= 0 && lines.length > 1 && plain(lines[first]) === plain(title) ? [first] : []);
+  const top = Math.min(...heads.filter(([i, n]) => n < 9 && !gone.has(i)).map(([, n]) => n));
+  for (let h = heads.length - 1; h >= 0; h--) {
+    const [i, level] = heads[h];
+    if (gone.has(i)) continue;
+    const next = heads.slice(h + 1).find(([j, n]) => n <= level && !gone.has(j))?.[0] ?? lines.length;
+    if (!lines.slice(i + 1, next).some((l, k) => l.trim() && !gone.has(i + 1 + k))) gone.add(i);
+    else if (level < 9 && top < 3) lines[i] = lines[i].replace(/^#+/, '#'.repeat(Math.min(6, level + 3 - top)));
+  }
+  return lines
+    .filter((_l, i) => !gone.has(i))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
  * Last check of a text of the report, by the code: a source that does not exist is taken out, and a sentence with a
  * figure that no cited source contains is marked as not verified.
  * @param {Set<number>} [known]  figures of the subject, or worked out by a program: they need no source

@@ -30,6 +30,7 @@ import {
   supports,
   tidyCites,
   withoutDisputed,
+  tidyPart,
 } from './text.mjs';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -64,6 +65,12 @@ export const LEVELS = {
 const RESERVE = 0.7;
 const MAX_TEAM = 14;
 const LATE = ['section', 'verify', 'changes'];
+/** What stands in the place of a part nobody could do. Never "nothing to report". */
+const NOT_DONE = () => ({
+  silent: tr('Partie non traitée : ce spécialiste n’a pas répondu.', 'Part not covered: this specialist did not answer.'),
+  ended: tr('Partie non traitée : l’étude s’est arrêtée avant ce travail.', 'Part not covered: the study ended before this work.'),
+  unwritten: tr('Partie non rédigée : l’étude s’est arrêtée avant.', 'Part not written: the study ended before.'),
+});
 /** Of the time left once the reserve is reached: checking must leave some to the summary, the summary to the rest. */
 const SHARES = { verify: 0.35, brief: 0.6 };
 /** No research goes further than this part of the time, however slow the models are. */
@@ -1602,7 +1609,12 @@ export class Research {
 
   _section(id, key, patch) {
     const r = this._row(id).report;
-    this._set(id, { report_json: JSON.stringify({ ...r, sections: r.sections.map((x) => (x.key === key ? { ...x, ...patch } : x)) }) });
+    const written = (x) => {
+      if (typeof patch.body !== 'string') return patch;
+      const body = tidyPart(patch.body, x.title);
+      return { ...patch, body, missing: Object.values(NOT_DONE()).includes(body) };
+    };
+    this._set(id, { report_json: JSON.stringify({ ...r, sections: r.sections.map((x) => (x.key === key ? { ...x, ...written(x) } : x)) }) });
   }
 
   async _sectionText(id, step, signal) {
@@ -1799,9 +1811,7 @@ export class Research {
   _undone(id, member) {
     const x = this._row(id).steps.find((x) => x.kind === 'work' && x.member === member && x.state !== 'done');
     if (!x || this._said(id, member)) return '';
-    return x.state === 'failed'
-      ? tr('Partie non traitée : ce spécialiste n’a pas répondu.', 'Part not covered: this specialist did not answer.')
-      : tr('Partie non traitée : l’étude s’est arrêtée avant ce travail.', 'Part not covered: the study ended before this work.');
+    return x.state === 'failed' ? NOT_DONE().silent : NOT_DONE().ended;
   }
 
   /** A part of the report without a model: what is in the file, as it is. */
@@ -1816,7 +1826,7 @@ export class Research {
     const list = (l) => l.map((c) => `- ${c.text} ${c.cites.map((n) => `[S${n}]`).join('')}${c.why ? ` (${c.why})` : ''}`).join('\n');
     // Only a part somebody had the time to write can say that there is nothing.
     const nothing = s.steps.some((x) => x.kind === 'section' && x.section === key && x.member !== 'openlab' && x.state !== 'done')
-      ? tr('Partie non rédigée : l’étude s’est arrêtée avant.', 'Part not written: the study ended before.')
+      ? NOT_DONE().unwritten
       : tr('Rien à signaler dans le dossier.', 'Nothing to report in the file.');
     const undone = (member) => this._undone(id, member);
     const said = (member) => this._said(id, member);
@@ -1924,6 +1934,9 @@ export class Research {
           .join('\n')}`
       );
     const skipped = s.steps.filter((x) => ['skipped', 'failed'].includes(x.state));
+    const idle = s.team
+      .filter((m) => s.steps.some((x) => x.member === m.key) && !s.steps.some((x) => x.member === m.key && !['skipped', 'failed'].includes(x.state)))
+      .map((m) => m.name);
     const failed = events.filter((e) => e.kind === 'search' && e.data.error);
     const limits = [
       s.note,
@@ -1933,6 +1946,8 @@ export class Research {
           `${s.report.silent} did not answer everything, even when asked another way: what was not checked is marked “not verified”.`
         ),
       skipped.length && tr(`${skipped.length} étape(s) prévue(s) n’ont pas été faites.`, `${skipped.length} planned step(s) were not done.`),
+      // By name: a critic who had no time means that nobody looked for the weak points.
+      idle.length && tr(`N’ont pas pu travailler : ${idle.join(', ')}.`, `Could not work: ${idle.join(', ')}.`),
       failed.length && tr(`${failed.length} recherche(s) ont échoué : ${failed[0].data.error}`, `${failed.length} search(es) failed: ${failed[0].data.error}`),
       !sources.length && tr('Aucune source : ce rapport n’est que l’avis des modèles.', 'No source: this report is only the opinion of the models.'),
       tr(

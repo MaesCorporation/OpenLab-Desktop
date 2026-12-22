@@ -1376,7 +1376,7 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   team: ResearchMember[];
   use: { web: boolean; project: boolean };
   steps: ResearchStep[];
-  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string }[]; claims?: ResearchClaim[] };
+  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean }[]; claims?: ResearchClaim[] };
   events: ResearchEvent[];
   sources: ResearchSource[];
   files: { name: string; author: string; size: number; at: string }[];
