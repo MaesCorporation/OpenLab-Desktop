@@ -266,6 +266,7 @@ export class AIRouter {
     /** Told about the calls answered by the guard instead of being sent (toolguard.mjs). */
     this.onGuarded = opts.onGuarded || (() => {});
     /** Writes out what a call will really do, before the user is asked about it. */
+    this.refused = new WeakMap(); // one answer → what the user said no to
     this.prepareArgs = opts.prepareArgs || ((_name, args) => args);
     /** Hidden from what is shown and saved about an answer (trace.mjs). */
     this.secrets = opts.secrets || (() => []);
@@ -326,8 +327,21 @@ export class AIRouter {
             ),
         };
       }
+      // Refused once, a thing asked each time is not asked again in the same answer, however the program is rewritten.
+      const what = (eachTime && args?._risk?.what) || '';
+      const refused = what && abortSignal ? this.refused.get(abortSignal) || new Set() : null;
+      if (refused) this.refused.set(abortSignal, refused);
+      if (refused && refused.has(`${name} ${what}`))
+        return {
+          allowed: false,
+          reason: tr(
+            'L’utilisateur a déjà refusé cela. Ne redemande pas : fais sans, ou dis ce qui manque.',
+            'The user already refused this. Do not ask again: do without it, or say what is missing.'
+          ),
+        };
       const answer = await this.approvals.request({ conversationId, tool: name, args, toolClass, executionMode }, abortSignal);
       decision = answer === 'allow' ? 'allow' : 'deny';
+      if (decision === 'deny') refused?.add(`${name} ${what}`);
       if (decision === 'deny') return { allowed: false, asked: true, reason: tr("L'utilisateur a refusé cet appel d'outil.", 'The user denied this tool call.') };
       return { allowed: true, asked: true };
     }

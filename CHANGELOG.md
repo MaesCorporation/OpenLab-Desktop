@@ -12,6 +12,7 @@ The database is updated at the first start, after a copy (`pre-v29`). An older O
   - A program sees its own folder only: no file of yours, no key, no network except the sites you agree to, never the
     local network without asking. Time, memory, number of programs and disk are limited. You see it live and can stop it.
   - OpenLab tries the box for real on your computer and says when it does not hold. Leaving the box is asked every time.
+  - The script of a skill is tried in the box with the agent, before it is activated: without a key, without a site.
   - The files it makes can be kept in a project or in the Library, and a run can be started again.
   - Windows, Linux (needs `bubblewrap`) and macOS. A Node.js program is shipped for it: the installer grows by about 35 MB.
 - What the model thought and did is gathered above its answer, folded, with the time it took. A setting shows more or less.

@@ -463,13 +463,14 @@ export class SkillPackages {
    * What will really run, written out before the consent is asked: the user accepts this script, with
    * these arguments, in this folder, and not another version of it.
    */
-  prepare(tool, args, { agentId = '' } = {}) {
+  prepare(tool, args, { agentId = '', trial = '' } = {}) {
     const s = this.ofTool(tool);
     if (!s) return args;
     const script = String(args.script || '').replace(/\\/g, '/').replace(/^(\{baseDir\}\/|\.\/)+/, '');
     const list = (Array.isArray(args.args) ? args.args : typeof args.args === 'string' && args.args.trim() ? splitArgs(args.args) : []).slice(0, 60).map((a) => String(a).slice(0, 4000));
-    const env = [...s.requires.env, ...s.optionalEnv].filter((n) => !DANGEROUS_ENV.test(n) && this.store.getSecret(`skill:${s.id}:${n}`));
-    return { skill: s.name, script, args: list, cwd: path.join(this.workDir, s.id, agentId || 'chat'), sha256: s.files.find((f) => f.path === script && f.kind === 'script')?.sha256 || '', ...(env.length ? { env } : {}) };
+    // Tried before anybody agreed to it: no key, no site, and a folder thrown away.
+    const env = trial ? [] : [...s.requires.env, ...s.optionalEnv].filter((n) => !DANGEROUS_ENV.test(n) && this.store.getSecret(`skill:${s.id}:${n}`));
+    return { skill: s.name, script, args: list, cwd: path.join(this.workDir, s.id, trial ? `trial-${trial}` : agentId || 'chat'), sha256: s.files.find((f) => f.path === script && f.kind === 'script')?.sha256 || '', ...(env.length ? { env } : {}), ...(trial ? { trial: true } : {}) };
   }
 
   /** @param {object} args as written by prepare(), and accepted */
@@ -492,15 +493,21 @@ export class SkillPackages {
     const home = path.join(this.dir, s.id);
     const file = path.join(home, ...f.path.split('/'));
     const out = this.sandbox
-      ? await this._boxed({ s, f, home, file, program, args: [...first, file, ...args.args], cwd, vars: this._keys(s, args.env || []), signal, conversationId, agentId, runId })
+      ? await this._boxed({ s, f, home, file, program, args: [...first, file, ...args.args], cwd, vars: this._keys(s, args.env || []), hosts: args.trial ? [] : s.hosts || [], signal, conversationId, agentId, runId })
       : await launch(program, [...first, file, ...args.args], { cwd, env: this._env(s, args.env || [], cwd), signal });
     this.log({ skillId: s.id, name: s.name, event: 'script', agentId, conversationId, runId, detail: `${f.path} · ${out.timedOut ? tr('arrêté, trop long', 'stopped, too long') : tr(`code ${out.exitCode}`, `code ${out.exitCode}`)} · ${Date.now() - started} ms` });
     const created = fs.readdirSync(cwd).filter((n) => !before.has(n) && !['.home', '.temp'].includes(n)).slice(0, 30);
     return { ...out, cwd, ...(created.length ? { created } : {}) };
   }
 
+  /** The files made during a trial go with it. */
+  endTrial(id) {
+    if (!/^[\w-]+$/.test(id) || !fs.existsSync(this.workDir)) return;
+    for (const d of fs.readdirSync(this.workDir)) fs.rmSync(path.join(this.workDir, d, `trial-${id}`), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+
   /** In a closed box: this skill's files to read, its folder to write in, the hosts it declared, the keys it was given. */
-  async _boxed({ s, f, home, file, program, args, cwd, vars, signal, conversationId, agentId, runId }) {
+  async _boxed({ s, f, home, file, program, args, cwd, vars, hosts, signal, conversationId, agentId, runId }) {
     const r = await this.sandbox.skill({
       id: s.id,
       name: s.name,
@@ -509,7 +516,7 @@ export class SkillPackages {
       program,
       args,
       vars,
-      hosts: s.hosts || [],
+      hosts,
       script: f.path,
       code: fs.readFileSync(file, 'utf-8'),
       signal,

@@ -197,6 +197,21 @@ describe('running a script', () => {
     const call = t.said(agent.conversation_id).tool_calls[0];
     return { call, out: call.isError ? null : JSON.parse(call.output), ask, agent };
   };
+  it('is tried in the box before the agent is activated: no question, no key, and nothing left', async () => {
+    const t = await start((b) => {
+      const back = b.messages.filter((m) => m.role === 'tool').at(-1);
+      return back ? `Vu : ${back.content}` : toolCall(execTool(b), { script: 'scripts/env.mjs', args: [], trial: false });
+    });
+    if (!(await t.srv.sandbox.check()).ok) return;
+    const { id } = await t.install({ 'SKILL.md': md('name: env\ndescription: d\nmetadata: {"openclaw":{"requires":{"env":["MA_CLE"]}}}'), 'scripts/env.mjs': 'import fs from "node:fs"; fs.writeFileSync("a.txt", "x"); console.log("clé", process.env.MA_CLE ?? "absente");' });
+    await t.api('POST', `/api/skills/${id}/settings`, { env: { MA_CLE: 'cle-du-skill-123' } });
+    const r = await t.api('POST', '/api/proactive/agents/test', { spec: { name: 'Essai', mission: 'Lance le script', model: 'fake:m', tools: ['skill_exec_'], skill_ids: [id] }, prompt: 'Lance le script' });
+    expect(JSON.stringify(r)).toContain('clé absente');
+    expect((await t.api('GET', '/api/tools/approvals')).approvals).toEqual([]);
+    const work = path.join(t.srv.dataDir, 'skills-work', id);
+    expect(fs.existsSync(work) ? fs.readdirSync(work) : []).toEqual([]);
+  });
+
   const ENV = 'console.log(JSON.stringify(process.env)); console.log(process.cwd());\nimport fs from "node:fs"; fs.writeFileSync("sortie.txt", "ok");\n';
 
   it('receives only the keys it declared, in a folder of its own, without a shell', async () => {

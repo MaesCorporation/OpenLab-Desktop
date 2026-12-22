@@ -14,9 +14,9 @@ try {
 const [, , pipe, token, program, ...args] = process.argv;
 const door = net.createServer((c) => {
   const out = net.connect(pipe);
-  const end = () => (c.destroy(), out.destroy());
-  c.on('error', end);
-  out.on('error', end);
+  c.on('error', () => out.destroy());
+  // end, not destroy: what the proxy answered just before closing must still arrive.
+  out.on('error', () => c.end());
   c.pipe(out).pipe(c);
 });
 const start = (port) => {

@@ -546,7 +546,8 @@ export class Sandbox {
   async close() {
     const all = [...this.live.values()];
     for (const l of all) l.stop.abort('closed');
-    await Promise.allSettled(all.map((l) => l.done));
+    // The try of the box too: its programs still hold files of the data folder.
+    await Promise.allSettled([this.checked, ...all.map((l) => l.done)]);
   }
 
   stop(id) {

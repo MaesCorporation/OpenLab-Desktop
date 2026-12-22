@@ -139,8 +139,8 @@ export function readCard(answer, plain) {
 }
 
 export class Builder {
-  constructor({ db, router, context, agents, secrets = () => [], isLocal = () => true, mcpServer = () => null, afterUsage = () => {} }) {
-    Object.assign(this, { store: db, sql: db.db, router, context, agents, secrets, isLocal, mcpServer, afterUsage });
+  constructor({ db, router, context, agents, secrets = () => [], isLocal = () => true, mcpServer = () => null, afterUsage = () => {}, afterTrial = () => {} }) {
+    Object.assign(this, { store: db, sql: db.db, router, context, agents, secrets, isLocal, mcpServer, afterUsage, afterTrial });
   }
 
   // --- From one sentence ----------------------------------------------------------------------
@@ -312,7 +312,9 @@ Decide asks a question answered by yes or no. Act only if the sentence asks for 
           box: `trial:${trial}`,
           egress: ({ name, args }) => sensitive && Boolean(egressHost(this.store, name, args, this.mcpServer)),
           ask: ({ name, args, toolClass }) => {
-            if (toolClass === 'read') return { allowed: true };
+            // The script of a skill too, when the box holds: it is there to be tried before the agent is activated.
+            const boxed = name.startsWith('skill_exec_') && args?.trial && args._box?.isolation !== 'none' && !args._risk;
+            if (toolClass === 'read' || boxed) return { allowed: true };
             refused.push({ tool: name, args: redactText(JSON.stringify(args || {}), this.secrets()).slice(0, 300) });
             return {
               allowed: false,
@@ -366,6 +368,7 @@ Decide asks a question answered by yes or no. Act only if the sentence asks for 
       };
     } finally {
       this.afterUsage();
+      this.afterTrial(trial);
     }
   }
 

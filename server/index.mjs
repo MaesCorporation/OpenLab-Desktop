@@ -647,7 +647,8 @@ export async function startServer({
     if (name.startsWith('browser_')) return browserTools.prepare(name, args);
     if (!name.startsWith('skill_exec_')) return args;
     const { _risk, _box, ...asked } = args; // never from the model
-    const ready = skills.packages.prepare(name, asked, { agentId: run?.agentId || agents.ofConversation(conversationId)?.id || '' });
+    const trial = run?.box?.startsWith('trial:') ? run.box.slice('trial:'.length) : '';
+    const ready = skills.packages.prepare(name, asked, { agentId: run?.agentId || agents.ofConversation(conversationId)?.id || '', trial });
     return { ...ready, ...(await sandbox.around(ready.skill)) };
   };
 
@@ -725,7 +726,7 @@ export async function startServer({
 
   aiRouter.agentPermission = (name, toolClass, { conversationId, run }) =>
     agents.permission(run?.agent || (run?.agentId ? agents.raw(run.agentId) : agents.ofConversation(conversationId)), name, toolClass);
-  proactive.setBuilder(new Builder({ db, router: aiRouter, context: contextBuilder, agents, secrets: secretValues, isLocal: (id) => isLocalModel(db, id), mcpServer: (tool) => mcpManager.serverOfTool(tool), afterUsage }));
+  proactive.setBuilder(new Builder({ db, router: aiRouter, context: contextBuilder, agents, secrets: secretValues, isLocal: (id) => isLocalModel(db, id), mcpServer: (tool) => mcpManager.serverOfTool(tool), afterUsage, afterTrial: (id) => skills.packages.endTrial(id) }));
 
   const projectChanged = (projectId) => broadcast({ type: 'projects_updated', projectId });
   const studies = new Studies({ db, router: aiRouter, rag, secrets: secretValues, onChange: projectChanged, afterUsage });
