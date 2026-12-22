@@ -116,7 +116,7 @@ describe('a box', () => {
 
   real('a program that writes elsewhere is told that it did not', async () => {
     const r = await js(`import fs from 'node:fs'; import path from 'node:path';
-      for (const f of ['../../../../dehors.txt', path.join(path.parse(process.cwd()).root, 'dehors.txt'), '../dehors.txt']) try { fs.writeFileSync(f, 'x'); console.log('OUT', f); } catch { console.log('refused'); }
+      for (const f of ['../../dehors.txt', path.join(path.parse(process.cwd()).root, 'dehors.txt'), '../dehors.txt']) try { fs.writeFileSync(f, 'x'); console.log('OUT', f); } catch { console.log('refused'); }
       fs.writeFileSync('dedans.txt', 'x'); console.log(fs.readFileSync('dedans.txt', 'utf8'));`);
     expect(r.output.trim().split(/\r?\n/)).toEqual(['refused', 'refused', 'refused', 'x']);
   });

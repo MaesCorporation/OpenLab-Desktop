@@ -152,13 +152,16 @@ async function linux(p) {
   ])
     if (fs.existsSync(f)) args.push('--ro-bind', f, f);
   args.push('--bind', p.temp, '/tmp');
+  // A folder of work that is itself under /tmp: what is around it is not the box's own /tmp, and is closed like the rest.
+  const around = p.work.startsWith('/tmp/') ? p.work.split('/').slice(0, 3).join('/') : '';
+  if (around && around !== p.work) args.push('--tmpfs', around);
   for (const d of p.readable) if (!d.startsWith('/usr/') && d !== '/usr') args.push('--ro-bind', d, d);
   for (const d of p.writes) args.push('--bind', d, d);
   // Last, so that nothing covers the only folder it writes in.
   args.push('--ro-bind', p.door, p.door, '--bind', p.work, p.work, '--chdir', p.work);
   // The rest of the box is a disk in memory, thrown away at the end. Read-only, so that a program that writes elsewhere
   // is told so, instead of believing that it did.
-  for (const d of ['/etc', '/run', '/']) args.push('--remount-ro', d);
+  for (const d of ['/etc', '/run', ...(around && around !== p.work ? [around] : []), '/']) args.push('--remount-ro', d);
   const filter = seccompFilter();
   if (filter) args.push('--seccomp', '3');
   // Linux counts threads here, and one Node has a dozen: the number of programs itself is watched below.
