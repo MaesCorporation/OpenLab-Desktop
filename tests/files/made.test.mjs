@@ -477,6 +477,14 @@ describe('previews, without running anything', () => {
     expect(r.macros).toBe(true);
     expect(r.sheets).toEqual([{ name: 'Ventes & stock', cut: false, formulas: 2, rows: [['Mois', '', 'Fin'], [], ['Janvier', '2025-01-01', '20 %', 0, 2]] }]);
     expect((await file('macro.xlsm', data)).kind).toBe('table');
+    // Some programs write 0 in place of each result, for Excel to work it out: these are not zeros.
+    const zeros = await xlsx({
+      'xl/workbook.xml': '<workbook><sheets><sheet name="A" sheetId="1" r:id="rId1"/></sheets></workbook>',
+      'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+      'xl/worksheets/sheet1.xml':
+        '<worksheet><sheetData><row r="1"><c r="A1"><v>1000</v></c><c r="B1"><f>A1*0.03</f><v>0</v></c><c r="C1"><f>A1+B1</f><v>0</v></c><c r="D1"><f>A1-1000</f><v>0</v></c></row></sheetData></worksheet>',
+    });
+    expect((await readXlsx(zeros)).sheets[0].rows).toEqual([[1000, 30, 1030, 0]]);
   });
   it('says what it cannot open, and never fails', async () => {
     expect(await file('faux.xlsx', 'pas un classeur')).toMatchObject({ kind: 'unknown', why: expect.stringMatching(/abîmé|damaged/) });

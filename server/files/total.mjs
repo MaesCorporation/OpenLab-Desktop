@@ -147,6 +147,42 @@ export async function figuresOf(files) {
     }
   return out;
 }
+/**
+ * What a file made by a tool holds, for the model to speak of it without making it up. An online model only gets its
+ * headings and its size.
+ */
+export async function glimpse(f, { whole = true } = {}) {
+  const ext = extOf(f.name);
+  const about = { name: f.name, size: f.data.length };
+  try {
+    if (['csv', 'tsv', 'xlsx'].includes(ext)) {
+      const rows = (await tablesOf(f))[0] || [];
+      return {
+        ...about,
+        lines: rows.length,
+        ...(whole
+          ? {
+              beginning: rows
+                .slice(0, 30)
+                .map((r) => r.join(' ; '))
+                .join('\n')
+                .slice(0, 2000),
+            }
+          : { columns: (rows[0] || []).join(' ; ').slice(0, 300) }),
+      };
+    }
+    if (whole && ['txt', 'md', 'json', 'html', 'xml', 'log'].includes(ext)) return { ...about, beginning: f.data.subarray(0, 2000).toString('utf8') };
+  } catch {
+    // damaged, or of another kind: its name and its size say enough
+  }
+  return about;
+}
+export const joinedNote = () =>
+  tr(
+    'Ces fichiers existent déjà et sont joints à ta réponse. Ne les refais pas. Donne leur nom, sans lien.',
+    'These files already exist and are joined to your answer. Do not make them again. Give their names, no link.'
+  );
+
 /** Those whose total is there and right, to make again the ones where it is not. */
 export async function rightTables(files) {
   const out = [];
@@ -167,6 +203,18 @@ export async function rightTables(files) {
       // damaged
     }
   return out;
+}
+
+/** A table that a model writes over the one of a tool: more than a third of its cells were never read anywhere. */
+export function notFrom(cells, texts) {
+  const read = texts.map(lines).join('\n').toLowerCase();
+  const numbers = new Set(numbersIn(read));
+  const all = String(cells)
+    .split('\n')
+    .map((c) => c.trim().toLowerCase())
+    .filter(Boolean);
+  const unread = all.filter((c) => (Number.isFinite(numberOf(c)) ? !numbers.has(numberOf(c)) : !read.includes(c)));
+  return unread.length > all.length / 3;
 }
 
 const lines = (t) => String(t).replace(/\\[nrt]/g, '\n');
@@ -257,6 +305,12 @@ export const alreadyRight = (names) =>
   tr(
     `Refusé : ces montants ont été calculés de tête, et ton programme a déjà calculé ${names.join(', ')}. Garde ces fichiers : ils sont joints à ta réponse. S’il manque un total, corrige le programme et relance-le. Sinon, réponds en une ou deux phrases.`,
     `Refused: these amounts were worked out in your head, and your program has already worked out ${names.join(', ')}. Keep these files: they are joined to your answer. If a total is missing, correct the program and run it again. Otherwise, answer in one or two sentences.`
+  );
+/** The same file by a tool, before: words of the model do not take its place. */
+export const madeByTool = (name) =>
+  tr(
+    `Refusé : ${name} existe déjà. Un outil l’a fait, il est joint à ta réponse, et ce contenu-ci ne vient pas de lui. S’il faut vraiment le changer, écris un programme (sandbox_run) qui ouvre ce fichier, dans ton dossier ou dans entrees/. Sinon, garde-le et réponds en une ou deux phrases, en donnant son nom.`,
+    `Refused: ${name} already exists. A tool made it, it is joined to your answer, and this content does not come from it. If it really has to change, write a program (sandbox_run) that opens this file, in your folder or in entrees/. Otherwise keep it, and answer in one or two sentences, giving its name.`
   );
 export const byHand = (names) =>
   tr(

@@ -7,7 +7,7 @@
 //   { role: 'tool', tool_call_id, name, content: string }
 // Each provider adapter converts to and from its own wire format.
 import { askAgain, calledInWords, failedProgram, filesMade, filesReady, madeHere, neverMade, nowThere, owedFiles, programForUser, unreadable } from '../files/wanted.mjs';
-import { alreadyRight, askProgram, askTotal, byHand, cellsOf, madeUp, noTotal, tableCut } from '../files/total.mjs';
+import { alreadyRight, askProgram, askTotal, byHand, cellsOf, madeByTool, madeUp, notFrom, noTotal, tableCut } from '../files/total.mjs';
 import { applyReasoning, fitLevel } from './reasoning.mjs';
 import { money } from './money.mjs';
 import { askedEachTime, classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, wrapToolOutput } from '../security/policy.mjs';
@@ -501,6 +501,8 @@ export class AIRouter {
     let corrected = false;
     const guessed = new Set();
     const reckoned = new Set(); // the files a program worked out
+    const byTool = new Set(); // those of a server, a skill or a specialist
+    const kept = new Set();
     const doubtful = new Set(); // what the calls that held such amounts gave back: it proves nothing
     const sources = () => [
       String(systemPrompt || ''),
@@ -628,12 +630,19 @@ export class AIRouter {
                 maxBrowser: Number((this.db.getSetting('browser', {}) || {}).maxActions) || undefined,
               })
             : null;
-          const head = !guard && toolDef && reckon && ['sandbox_file', 'sandbox_run'].includes(fnName) && guesses(fnName, parsedArgs);
+          const theirs = fnName === 'sandbox_file' && byTool.has(String(parsedArgs.name || ''));
+          const head = !guard && toolDef && ((theirs && notFrom(cellsOf(parsedArgs.name, parsedArgs.content), sources().slice(1))) || (reckon && ['sandbox_file', 'sandbox_run'].includes(fnName) && guesses(fnName, parsedArgs)));
           // Told once; and never over a file that a program has worked out.
           const over = head && fnName === 'sandbox_file' && reckoned.has(String(parsedArgs.name || ''));
-          if (head && (!corrected || over)) {
+          if (head && (!corrected || over || theirs)) {
             corrected = true;
-            guard = { kind: 'reckoned', output: { error: over ? alreadyRight([...reckoned]) : askProgram() } };
+            guard = { kind: 'reckoned', output: { error: theirs ? madeByTool(parsedArgs.name) : over ? alreadyRight([...reckoned]) : askProgram() } };
+          }
+          // A specialist, a skill or a server has just made it: a program that makes it all again is asked why, once.
+          const again = !guard && fnName === 'sandbox_run' && [...byTool].find((n) => String(parsedArgs.code || '').includes(n) && !kept.has(n));
+          if (again) {
+            kept.add(again);
+            guard = { kind: 'reckoned', output: { error: madeByTool(again) } };
           }
           const doubt = Boolean(head && !guard);
           // A model can make up a tool, or call one that was withheld from it here.
@@ -664,7 +673,7 @@ export class AIRouter {
             calledAt = Date.now(); // the time taken to agree is not the tool's
             trace.event({ type: 'tool_run', id: tc.id, name: fnName, args: parsedArgs, toolClass: auth.toolClass, approvalId: auth.approvalId });
             try {
-              output = await this.toolExecutor(fnName, parsedArgs, { signal: abortSignal, conversationId, model: fullModelId, cloud: !isLocal, run, spentUsd: toolUsd, onCost: (usd) => (toolUsd += usd) });
+              output = await this.toolExecutor(fnName, parsedArgs, { signal: abortSignal, conversationId, model: fullModelId, cloud: !isLocal, run, since: startedAt, spentUsd: toolUsd, onCost: (usd) => (toolUsd += usd) });
             } catch (err) {
               isError = true;
               output = err.toolOutput || { error: err.message || String(err) };
@@ -692,6 +701,7 @@ export class AIRouter {
           for (const f of filesMade(executed.slice(-1))) {
             guessed[doubt ? 'add' : 'delete'](f);
             reckoned[fnName === 'sandbox_run' && !doubt ? 'add' : 'delete'](f);
+            byTool[/^(?:mcp__|skill_exec_|delegate_task$)/.test(fnName) ? 'add' : 'delete'](f);
           }
           working.push({ role: 'tool', tool_call_id: tc.id, name: fnName, content: wrapToolOutput(fnName, outputStr) });
           if (doubt) doubtful.add(working.at(-1));

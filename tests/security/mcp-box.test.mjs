@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LocalDB } from '../../server/db.mjs';
 import { checkFolder, commandHash, plainEnv, plan } from '../../server/mcp/boxed.mjs';
 import { MCPManager } from '../../server/mcp/manager.mjs';
+import { forgetContainer, nodePath, runBoxed } from '../../server/sandbox/platform.mjs';
 import { Sandbox } from '../../server/sandbox/sandbox.mjs';
 
 const SERVER = `
@@ -149,6 +150,31 @@ describe.skipIf(!state.ok)('in a closed box', () => {
     expect(await call('read', { path: path.join(open, 'a.txt') })).toMatch(/^no:/);
   }, 60_000);
 
+  // A folder of Windows itself is closed to the box: it starts again from a copy, and only that one is spoken to.
+  const windows = path.join(process.env.ProgramFiles || '', 'ModifiableWindowsApps');
+  it.skipIf(process.platform !== 'win32' || !fs.existsSync(windows))(
+    'is spoken to once it has begun, even when the box had to start twice',
+    async () => {
+      const dir = fs.mkdtempSync(path.join(root, 'twice-'));
+      fs.mkdirSync(path.join(dir, 'work'));
+      let begun = 0;
+      const r = await runBoxed({
+        dir,
+        door: path.join(dir, 'bin'),
+        container: 'OpenLab.Box.twice',
+        program: nodePath(),
+        args: ['-e', "process.stdin.once('data', (d) => { process.stdout.write('heard ' + d); process.exit(0); })"],
+        runtimes: [windows],
+        serve: ({ proc }) => {
+          begun++;
+          proc.stdin.write('hello\n');
+        },
+      });
+      await forgetContainer(path.join(dir, 'bin'), 'OpenLab.Box.twice');
+      expect([begun, r.output.trim()]).toEqual([1, 'heard hello']);
+    },
+    60_000
+  );
   it('dies with the server list', async () => {
     const rt = manager.processes.get(id);
     manager.stopServer(id);

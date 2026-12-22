@@ -279,10 +279,12 @@ async function windows(p) {
   const script = path.join(p.door, 'windows-box.ps1');
   const job = path.join(p.door, `${p.id}.json`);
   const status = path.join(p.door, `${p.id}.status.json`);
+  const begun = path.join(p.door, `${p.id}.begun`);
   fs.writeFileSync(
     job,
     JSON.stringify({
       status,
+      begun,
       name: p.container,
       app: p.command[0],
       commandLine: p.command.map(quote).join(' '),
@@ -309,6 +311,14 @@ async function windows(p) {
   return {
     proc,
     stop: () => proc.kill(),
+    // Not before: a folder closed to the box makes it start again from a copy, and the first one hears nothing.
+    begun: async () => {
+      while (!fs.existsSync(begun)) {
+        if (proc.exitCode !== null || proc.signalCode) return false;
+        await new Promise((r) => setTimeout(r, 40));
+      }
+      return true;
+    },
     verdict: () => {
       try {
         return JSON.parse(fs.readFileSync(status, 'utf-8'));
@@ -317,6 +327,7 @@ async function windows(p) {
       } finally {
         fs.rmSync(job, { force: true });
         fs.rmSync(status, { force: true });
+        fs.rmSync(begun, { force: true });
       }
     },
   };
@@ -584,10 +595,12 @@ async function once({
       }
       looking = false;
     }, serve ? 3000 : 250);
-    serve?.({ proc, stop: () => stop('user') });
+    if (serve) (run.begun?.() || Promise.resolve(true)).then((ok) => ok && serve({ proc, stop: () => stop('user') }));
     const code = await new Promise((resolve, reject) => {
       proc.on('error', reject);
       proc.on('close', (c) => resolve(c ?? 137));
+      // Stopped, and something still holds its output: it is over all the same.
+      proc.on('exit', (c) => stopped && setTimeout(() => resolve(c ?? 137), 3000));
     }).finally(() => {
       clearTimeout(timer);
       clearInterval(watch);

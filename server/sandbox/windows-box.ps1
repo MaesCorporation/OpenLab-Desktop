@@ -114,7 +114,7 @@ public static class Box {
     t.IsBackground = true; t.Start();
   }
 
-  public static Hashtable Run(string name, string app, string commandLine, string cwd, string[] env, string[] writable, string[] readable, string[] runtimes, long memory, int processes, int cpu, string pipe, int port, bool input) {
+  public static Hashtable Run(string begun, string name, string app, string commandLine, string cwd, string[] env, string[] writable, string[] readable, string[] runtimes, long memory, int processes, int cpu, string pipe, int port, bool input) {
     var result = new Hashtable();
     var sid = Sid(name);
     foreach (var p in writable) Grant(p, sid, FileSystemRights.Modify | FileSystemRights.DeleteSubdirectoriesAndFiles);
@@ -174,6 +174,7 @@ public static class Box {
     if (!CreateProcessW(app, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true, 0x4 | 0x400 | 0x80000 | 0x8000000, block, cwd, ref si, out pi)) throw Fail("start");
     if (!AssignProcessToJobObject(job, pi.process)) { TerminateProcess(pi.process, 1); throw Fail("assign"); }
     ResumeThread(pi.thread);
+    if (input) File.WriteAllText(begun, ""); // it can be spoken to
     string hit = "";
     while (WaitForSingleObject(pi.process, 0) != 0) {
       uint msg; IntPtr k, ov;
@@ -194,7 +195,7 @@ public static class Box {
 }
 '@
   if ($job.remove) { [Box]::Remove($job.name, [string[]]@($job.folders)); Write-Status @{ ok = $true }; exit 0 }
-  $r = [Box]::Run($job.name, $job.app, $job.commandLine, $job.cwd, [string[]]@($job.env), [string[]]@($job.writable), [string[]]@($job.readable), [string[]]@($job.runtimes), [long]$job.memory, [int]$job.processes, [int]$job.cpu, [string]$job.pipe, [int]$job.port, [bool]$job.input)
+  $r = [Box]::Run([string]$job.begun, $job.name, $job.app, $job.commandLine, $job.cwd, [string[]]@($job.env), [string[]]@($job.writable), [string[]]@($job.readable), [string[]]@($job.runtimes), [long]$job.memory, [int]$job.processes, [int]$job.cpu, [string]$job.pipe, [int]$job.port, [bool]$job.input)
   $r['ok'] = $true
   Write-Status $r
   exit 0

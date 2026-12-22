@@ -175,7 +175,8 @@ export async function readXlsx(buffer, max = MAX_ROWS) {
         const row = rows[n];
         while (row.length < c) row.push('');
         row[c] = value;
-        if (f && v === undefined) unsolved.push([n, c, cleanFormula(unescape(f)) || '1/0', looks[Number(attr(a, 's'))]]);
+        // Some programs write 0 everywhere, for Excel to work it out when it opens the file.
+        if (f && (v === undefined || (v === '0' && !type))) unsolved.push([n, c, cleanFormula(unescape(f)) || '1/0', looks[Number(attr(a, 's'))]]);
       }
     }
     if (unsolved.length && !cut) {

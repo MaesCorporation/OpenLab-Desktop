@@ -45,7 +45,13 @@ export class MadeFiles {
 
   /** Those no program made: a program of the same place finds them with the files the user joined. */
   written(owner) {
-    const now = (this.waiting.get(owner) || []).filter((f) => f.data);
+    const now = (this.waiting.get(owner) || []).flatMap((f) => {
+      try {
+        return [{ name: f.name, data: f.data || fs.readFileSync(f.file) }];
+      } catch {
+        return []; // deleted since
+      }
+    });
     const names = new Set(now.map((f) => f.name));
     const before = this.last(owner).filter((f) => !f.run_id && !names.has(f.name));
     return [...now, ...before.map((f) => ({ name: f.name, data: fs.readFileSync(path.join(this.originals.dir, f.id)) }))].map(({ name, data }) => ({
@@ -102,6 +108,7 @@ export class MadeFiles {
   }
   /** The pictures and documents in the answer of an MCP tool. */
   noteResult(owner, result, by) {
+    const out = [];
     (Array.isArray(result?.content) ? result.content : []).forEach((c, i) => {
       const r = c?.type === 'resource' ? c.resource : c;
       const data = c?.type === 'image' ? c.data : r?.blob;
@@ -109,8 +116,10 @@ export class MadeFiles {
       const given = path.basename(String(r?.uri || '').split(/[?#]/)[0]);
       const ext = PICTURES[r?.mimeType];
       const name = /\.\w{1,5}$/.test(given) ? decodeURIComponent(given) : ext ? `image-${i + 1}.${ext}` : '';
-      if (name) this.note(owner, { name, data: Buffer.from(data, 'base64'), author: by });
+      if (name) out.push({ name, data: Buffer.from(data, 'base64') });
     });
+    out.forEach((f) => this.note(owner, { ...f, author: by }));
+    return out;
   }
 
   /**

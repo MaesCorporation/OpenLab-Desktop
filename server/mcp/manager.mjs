@@ -6,6 +6,7 @@ import { writeFileAtomic } from '../storage/backups.mjs';
 import { tr } from '../i18n.mjs';
 import { capability, HIDDEN, isLocalOnly } from '../proactive/policy.mjs';
 import { isPrivateHostUrl } from '../security/netguard.mjs';
+import { filesIn, freshIn } from '../files/folder.mjs';
 import { forgetContainer, runBoxed } from '../sandbox/platform.mjs';
 import { cleanHost, looksPrivate } from '../sandbox/proxy.mjs';
 import { checkFolder, commandHash, plainEnv, plan, readBox, wantedFolders } from './boxed.mjs';
@@ -59,27 +60,6 @@ export function sanitizeImportedEnv(env) {
     else kept[k] = v;
   }
   return { env: kept, dropped };
-}
-
-/** What a server wrote in its folder; not its packages nor its hidden files. */
-function filesIn(dir, prefix = '', out = new Map()) {
-  if (!dir || out.size > 2000) return out;
-  let list = [];
-  try {
-    list = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return out;
-  }
-  for (const e of list) {
-    if (e.name.startsWith('.') || (!prefix && e.name === 'uv') || e.name === 'node_modules') continue;
-    const file = path.join(dir, e.name);
-    if (e.isDirectory()) filesIn(file, `${prefix}${e.name}/`, out);
-    else if (e.isFile()) {
-      const s = fs.statSync(file);
-      out.set(prefix + e.name, { file, mark: `${s.size}:${s.mtimeMs}` });
-    }
-  }
-  return out;
 }
 
 export class MCPManager {
@@ -647,7 +627,7 @@ export class MCPManager {
         const work = rt.proc?.over && this.sandbox ? path.join(this.sandbox.root, 'mcp', rt.id, 'work') : '';
         const before = filesIn(work);
         const out = await this._rpc(rt, 'tools/call', { name: rawName, arguments: args }, CALL_TIMEOUT_MS);
-        for (const [name, f] of filesIn(work)) if (before.get(name)?.mark !== f.mark) onFile({ name, file: f.file });
+        for (const f of freshIn(work, before)) onFile(f);
         return out;
       }
     }

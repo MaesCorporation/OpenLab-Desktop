@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { isLocalOnly } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
+import { filesIn, freshIn } from '../files/folder.mjs';
 import { ownPython, pythonFor } from '../sandbox/python.mjs';
 import { diffFiles } from './diff.mjs';
 import { OS_NAMES, parseSkill } from './format.mjs';
@@ -475,7 +476,7 @@ export class SkillPackages {
   }
 
   /** @param {object} args as written by prepare(), and accepted */
-  async run(tool, args, { signal, conversationId = '', agentId = '', runId = '' } = {}) {
+  async run(tool, args, { signal, conversationId = '', agentId = '', runId = '', onFile = () => {} } = {}) {
     const s = this.ofTool(tool);
     if (!s) throw fail(tr('Skill introuvable.', 'Skill not found.'), 404);
     if (!this.usable(s)) throw fail(tr(`Le skill « ${s.name} » est désactivé ou à configurer.`, `The skill “${s.name}” is turned off or needs to be set up.`));
@@ -488,7 +489,7 @@ export class SkillPackages {
     const cwd = path.resolve(args.cwd);
     if (!cwd.startsWith(path.join(this.workDir, s.id) + path.sep)) throw fail(tr('Dossier de travail refusé.', 'Working folder refused.'));
     fs.mkdirSync(cwd, { recursive: true });
-    const before = new Set(fs.readdirSync(cwd));
+    const before = filesIn(cwd);
     const first = /powershell|pwsh/i.test(path.basename(program)) ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File'] : [];
     const started = Date.now();
     const home = path.join(this.dir, s.id);
@@ -498,8 +499,10 @@ export class SkillPackages {
       ? await this._boxed({ s, f, home, file, program, args: [...first, file, ...args.args], cwd, vars: this._keys(s, args.env || []), hosts: args.trial ? [] : s.hosts || [], signal, conversationId, agentId, runId })
       : await launch(program, [...first, file, ...args.args], { cwd, env: this._env(s, args.env || [], cwd), signal });
     this.log({ skillId: s.id, name: s.name, event: 'script', agentId, conversationId, runId, detail: `${f.path} · ${out.timedOut ? tr('arrêté, trop long', 'stopped, too long') : tr(`code ${out.exitCode}`, `code ${out.exitCode}`)} · ${Date.now() - started} ms` });
-    const created = fs.readdirSync(cwd).filter((n) => !before.has(n) && !['.home', '.temp'].includes(n)).slice(0, 30);
-    return { ...out, cwd, ...(created.length ? { created } : {}) };
+    // The folder stays from one time to the next: a file written again is one of this answer too.
+    const created = freshIn(cwd, before).filter((x) => !out.not_real_files?.includes(x.name)).slice(0, 30);
+    if (!args.trial) created.forEach((x) => onFile(x));
+    return { ...out, cwd, ...(created.length ? { created: created.map((x) => x.name) } : {}) };
   }
 
   /** The files made during a trial go with it. */
@@ -526,7 +529,7 @@ export class SkillPackages {
       agentId,
       runId,
     });
-    return { exitCode: r.exit_code ?? 1, stdout: r.output, stderr: r.message || '', timedOut: r.stopped === 'time', ...(r.refused_hosts ? { refused_hosts: r.refused_hosts } : {}), run_id: r.run_id };
+    return { exitCode: r.exit_code ?? 1, stdout: r.output, stderr: r.message || '', timedOut: r.stopped === 'time', ...(r.refused_hosts ? { refused_hosts: r.refused_hosts } : {}), ...(r.not_real_files ? { not_real_files: r.not_real_files } : {}), run_id: r.run_id };
   }
 
   _keys(s, names) {

@@ -45,11 +45,11 @@ export function wantedFiles(asked, known = []) {
 /** What each tool that can make files said of them. */
 const toldBy = (executed) =>
   executed
-    .filter((t) => !t.isError && /^(sandbox_|skill_exec_|mcp__|connector_fs_write)/.test(t.name))
+    .filter((t) => !t.isError && /^(sandbox_|skill_exec_|mcp__|connector_fs_write|delegate_task$)/.test(t.name))
     .map((t) => {
       try {
         const r = JSON.parse(t.output);
-        return { names: [r.file, ...(r.files || []).map((f) => f.name)].filter((n) => typeof n === 'string'), words: `${t.args?.path || ''}` };
+        return { names: [r.file, ...[...(r.files || []), ...(r.joined_files || [])].map((f) => f.name)].filter((n) => typeof n === 'string'), words: `${t.args?.path || ''}` };
       } catch {
         return { names: [], words: `${t.output}` };
       }

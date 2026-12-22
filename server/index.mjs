@@ -66,7 +66,7 @@ import { SecretBox } from './security/secretbox.mjs';
 import { APP, env } from './config.mjs';
 import { artifactFrameCsp, artifactFrameHtml } from './artifact/frame.mjs';
 import { ContextBuilder } from './proactive/context.mjs';
-import { DELEGATE_TOOL } from './proactive/delegate.mjs';
+import { DELEGATE_TOOL, delegateTool } from './proactive/delegate.mjs';
 import { Builder } from './agents/builder.mjs';
 import { AgentRegistry } from './agents/registry.mjs';
 import { GROUP_TOOLS } from './proactive/context.mjs';
@@ -81,7 +81,7 @@ import { Studies } from './projects/studies.mjs';
 import { answerMessage, attachedNames, isLocalModel, saveArtifacts, searchOf } from './proactive/agent.mjs';
 import { Freedom } from './agents/freedom.mjs';
 import { completeFiles } from './files/complete.mjs';
-import { rightTables, withoutGuesses, withoutTotal } from './files/total.mjs';
+import { glimpse, joinedNote, rightTables, withoutGuesses, withoutTotal } from './files/total.mjs';
 import { Hands, SEND_TOOL, WRITE_TOOL } from './agents/hands.mjs';
 import { capability, egressHost, isLocalOnly, proactivity, toolBlockedReason } from './proactive/policy.mjs';
 import { listBackups, scheduleRestore, createBackup, rotateBackups } from './storage/backups.mjs';
@@ -601,6 +601,25 @@ export async function startServer({
   const blockedReason = (name, args = {}) =>
     offServer(name) ||
     toolBlockedReason(db, name, args, { connector: (id) => connectors._getConfig(id), mcpServer: (tool) => mcpManager.serverOfTool(tool) }) || (name.startsWith('skill_exec_') ? skills.packages.blockedReason(name) : '');
+  /** The files of a tool: kept for the answer, and told to the model, which would otherwise make them up. */
+  const noting = (owner, author) => {
+    const files = [];
+    return {
+      known: (f) => files.push(f),
+      add: (f) => {
+        made.note(owner, { ...f, author });
+        files.push(f);
+      },
+      told: async ({ cloud }) => {
+        const out = [];
+        for (const f of files.slice(0, 10)) {
+          const data = f.data || (await fs.promises.readFile(f.file).catch(() => null));
+          if (data) out.push(await glimpse({ name: f.name, data }, { whole: !cloud }));
+        }
+        return out.length ? { joined_files: out, note: joinedNote() } : {};
+      },
+    };
+  };
   const executeUnifiedTool = async (name, args, opts = {}) => {
     const agent = opts.run?.agent || (opts.run?.agentId ? agents.raw(opts.run.agentId) : agents.ofConversation(opts.conversationId));
     const reason = blockedReason(name, args) || agents.blockedReason(agent, name, args);
@@ -614,9 +633,10 @@ export async function startServer({
     if (name.startsWith('mcp__')) {
       const owner = Sandbox.owner({ conversationId: opts.conversationId, run: opts.run });
       const by = mcpManager.serverOfTool(name)?.name || 'MCP';
-      const result = await mcpManager.callTool(name, args, (f) => made.note(owner, { ...f, author: by }));
-      made.noteResult(owner, result, by);
-      return result;
+      const files = noting(owner, by);
+      const result = await mcpManager.callTool(name, args, files.add);
+      made.noteResult(owner, result, by).forEach(files.known);
+      return { ...result, ...(await files.told(opts)) };
     }
     if (name.startsWith('plugin__')) {
       const [, pluginId, tool] = name.split('__');
@@ -625,6 +645,9 @@ export async function startServer({
       return pluginBridge.call(pluginId, tool, args);
     }
     if (name === DELEGATE_TOOL && opts.run?.delegate) return opts.run.delegate(args, opts);
+    // Asked in its conversation: the specialists of an agent work there too.
+    if (name === DELEGATE_TOOL && agent?.helpers?.some((h) => h.on))
+      return proactive.delegate({ id: `chat:${opts.conversationId}`, agent_id: agent.id, agent, model: opts.model, project_id: opts.projectId || null }, args, opts);
     if (MEMORY_TOOLS.has(name)) return memory.executeTool(name, args, { ...opts, agentId: agent?.id || '', agentName: agent?.name || '', shared: agent?.shared_memory ?? true, projectId: agent?.project_ids[0] || null });
     if (name === SEND_TOOL || name === WRITE_TOOL) return contextBuilder.hands.execute(name, args, { conversationId: opts.conversationId, run: opts.run });
     if (name.startsWith('connector_')) return connectors.executeTool(name, args, { ...opts, agentId: agent?.id || '', runId: opts.run?.runId || '' });
@@ -650,7 +673,11 @@ export async function startServer({
         signal: opts.signal,
       });
     if (name === 'skill_read') return skills.packages.read(args);
-    if (name.startsWith('skill_exec_')) return skills.executeSkillTool(name, args, { ...opts, agentId: agent?.id || '', runId: opts.run?.runId || '' });
+    if (name.startsWith('skill_exec_')) {
+      const files = noting(Sandbox.owner({ conversationId: opts.conversationId, run: opts.run }), String(args.skill || agent?.name || 'Skill'));
+      const result = await skills.executeSkillTool(name, args, { ...opts, agentId: agent?.id || '', runId: opts.run?.runId || '', onFile: files.add });
+      return { ...result, ...(await files.told(opts)) };
+    }
     if (name.startsWith('code_')) {
       const codeCfg = db.getSetting('codeWorkspace', {});
       return executeCodeModeTool(name, args, codeCfg.activeFolder, pendingDiffs, broadcast);
@@ -1645,6 +1672,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             remember: !temporary,
             cloud: !isLocalModel(db, chosenModel),
             agent,
+            extraTools: agent?.helpers.some((h) => h.on) && !temporary ? [delegateTool(agent.helpers.filter((h) => h.on))] : [],
             onSkill: (s) => skills.log({ skillId: s.id, name: s.name, event: 'loaded', agentId: agent?.id, conversationId: conv.id }),
           });
 

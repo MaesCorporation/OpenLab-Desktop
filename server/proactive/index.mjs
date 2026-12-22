@@ -440,6 +440,7 @@ export function createProactive({ db, router, context, made = null, broadcast, a
     events,
     models,
     setPaused,
+    delegate,
     routes: createProactiveRoutes({ builder: () => builder, journal: (...a) => api.journal(...a), onTakenBack: () => api.onTakenBack(), queue, db, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused, workspace, agents, scheduler, setAgentStatus, gateway, searchLog, skillJournal }),
     gateway,
     agents,
