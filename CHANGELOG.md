@@ -137,6 +137,8 @@ The database is updated at the first start, after a copy (`pre-v32`). An older O
 - A download asks first: its size, and what will be left on the disk.
 
 ### Fixed
+- First start on a slow computer: the welcome opened again after “Later”, and a message sent at once went to a model
+  that is not there. It now waits for the model of the user.
 - Ollama: long results of tools get the room they need, and are cut in the middle, said to the model, when it is not
   enough. Before, Ollama dropped the oldest messages without a word, and some models answered with an error.
 
