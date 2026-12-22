@@ -368,7 +368,8 @@ describe('versions, drafts, frozen set, file', () => {
     const file = await api('GET', `/api/proactive/agents/${agent.id}/export`);
     expect(file.content).not.toMatch(/prive|souvenir|api_key/);
     const { drafts } = await post('/import', { content: file.content });
-    expect(drafts[0].spec).toMatchObject({ name: 'Partage', tools: [], perms: { connector_fs_: 'read' }, imported: true });
+    // Its rules stay here: whoever opens the file sets their own.
+    expect(drafts[0].spec).toMatchObject({ name: 'Partage', tools: [], perms: {}, freedom: { level: 'ask' }, imported: true });
     expect(drafts[0].spec.flow[0].model).toBe('');
     expect((await post('/import', { content: '{"a":1}' })).status_code).toBe(400);
   });

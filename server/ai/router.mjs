@@ -11,6 +11,7 @@ import { unitFacts } from './units.mjs';
 import { askAgain, calledInWords, failedProgram, filesMade, filesReady, madeHere, neverMade, nowThere, owedFiles, programForUser, ranWell, unreadable } from '../files/wanted.mjs';
 import { alreadyRight, amountsIn, askProgram, askTotal, byHand, cellsOf, madeByTool, madeUp, notFrom, noTotal, tableCut } from '../files/total.mjs';
 import { applyReasoning, fitLevel } from './reasoning.mjs';
+import { withLimits } from './toollimits.mjs';
 import { money } from './money.mjs';
 import { askedEachTime, classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, withoutMarks, withoutOrders, wrapToolOutput } from '../security/policy.mjs';
 import { isPrivateAddress } from '../security/netguard.mjs';
@@ -267,6 +268,8 @@ export class AIRouter {
     this.resolveMaxOutput = opts.resolveMaxOutput || (async () => null);
     /** The thinking levels of a model (reasoning.mjs), null when it has none. */
     this.reasoningOf = opts.reasoningOf || (async () => null);
+    /** What OpenRouter says a model takes, or null. */
+    this.paramsOf = opts.paramsOf || (() => null);
     /** Built-in engine (server/engine): its models need no configured provider. */
     this.localEngine = opts.localEngine || null;
     /** Told about the calls answered by the guard instead of being sent (toolguard.mjs). */
@@ -366,6 +369,61 @@ export class AIRouter {
   }
 
   /**
+   * Several readings asked in one breath start at the same time. Only those that need nobody's consent, and that nothing
+   * would stop: the others wait for their turn, and every rule is still checked there.
+   * @returns {Promise<Map<string, {done:Promise<object>}>>} by the id of the call
+   */
+  async _startReadings(pending, { tools, executed, maxSearches, mode, conversationId, run, exec }) {
+    const out = new Map();
+    const started = [];
+    const permissions = this.db.getSetting('toolPermissions', {}) || {};
+    for (const tc of pending) {
+      const name = tc.function.name;
+      const def = tools.find((t) => t.name === name);
+      if (!def || /^(browser_|delegate_task$|media_look$)/.test(name)) break;
+      const args = await this.prepareArgs(name, safeJson(tc.function.arguments), { conversationId, run });
+      const toolClass = classifyTool(name, args, def);
+      if (toolClass !== 'read' || askedEachTime(name, args) || run?.egress?.({ name, args, toolClass })) break;
+      const own = this.freedom?.({ name, args, toolClass, conversationId, run, quiet: true });
+      if ((own && own.decision !== 'allow') || decide({ mode, toolClass, permission: permissions[name] }) !== 'allow') break;
+      if (started.some((s) => s.name === name && JSON.stringify(s.args) === JSON.stringify(args))) continue;
+      if (guardCall({ name, args, executed: [...executed, ...started], maxSearches })) continue;
+      started.push({ name, args, output: '', isError: false });
+      out.set(tc.id, { done: exec(name, args, def) });
+    }
+    return out;
+  }
+
+  /**
+   * What of its settings a model really takes, worked out from what would be sent to it.
+   * @returns {{temperature:boolean|null, seed:boolean|null, length:boolean, reasoning:boolean, why:{temperature?:string, seed?:string}}} null: its server does not say
+   */
+  async knobs(fullModelId, level = '') {
+    const { providerId, modelId } = parseModelId(fullModelId);
+    const engine = providerId === ENGINE_PROVIDER_ID;
+    const provider = engine ? { id: providerId, type: 'engine', name: 'OpenLab' } : this.db.listProviders().find((p) => p.id === providerId);
+    if (!provider) return { temperature: null, seed: null, length: true, reasoning: false, why: {} };
+    const info = engine ? this.localEngine?.reasoningOf?.(modelId) || null : await this.reasoningOf(provider, modelId);
+    const body = { temperature: 0.5, max_tokens: 4096 };
+    applyReasoning(body, { type: provider.type, engine }, fitLevel(level, info), info);
+    const params = provider.type === 'openrouter' ? this.paramsOf(modelId) : null;
+    const surely = engine || provider.type === 'ollama';
+    const takes = (name) => (surely || ['gemini', 'openai'].includes(provider.type) ? true : provider.type === 'anthropic' ? name !== 'seed' : params ? params.includes(name) : null);
+    const temperature = body.temperature === undefined ? false : takes('temperature');
+    const seed = takes('seed');
+    return {
+      temperature,
+      seed,
+      length: true,
+      reasoning: Boolean(info),
+      why: {
+        ...(temperature === false ? { temperature: body.temperature === undefined ? tr('Ce modèle réfléchit : son fournisseur n’accepte que la température d’origine.', 'This model reasons: its provider only takes the original temperature.') : tr('Son fournisseur dit que ce modèle ne prend pas ce réglage.', 'Its provider says this model does not take this setting.') } : {}),
+        ...(seed === false ? { seed: provider.type === 'anthropic' ? tr('Anthropic ne propose pas de graine.', 'Anthropic offers no seed.') : tr('Son fournisseur dit que ce modèle ne prend pas de graine.', 'Its provider says this model takes no seed.') } : {}),
+      },
+    };
+  }
+
+  /**
    * @returns {Promise<{text:string, toolCalls:object[], usage:object, cost:{costUsd:number|null,known:boolean,source:string},
    *   price:object|null, priceSource:string, latencyMs:number, firstTokenMs:number|null, tokensPerSec:number|null,
    *   rounds:number, provider:string, model:string, isLocal:boolean, toolsDisabled?:boolean}>}
@@ -399,6 +457,10 @@ export class AIRouter {
     unavailable = [],
     /** Files the user asked for (files/wanted.mjs): asked again once when the model ends without them. */
     wanted = [],
+    /** The same seed gives the same answer, on the servers that take one. */
+    seed = null,
+    /** How an agent uses its tools: `{ seconds, tries, together }` (toollimits.mjs). */
+    toolLimits = null,
   }) {
     const startMs = Date.now();
     const mode = ['Auto', 'Demander', 'Plan'].includes(executionMode) ? executionMode : 'Auto';
@@ -532,6 +594,19 @@ export class AIRouter {
     // Browsing takes one turn per action: once the browser is used, its own cap of actions sets the end.
     const browsing = Number((this.db.getSetting('browser', {}) || {}).maxActions) || 30;
     const maxRounds = () => (executed.some((t) => t.name.startsWith('browser_')) ? Math.max(MAX_ROUNDS, browsing + 2) : MAX_ROUNDS);
+    /** One call, within the limits of the agent. Never throws: what went wrong comes back with the time it took. */
+    const execute = async (name, args, def) => {
+      const from = Date.now();
+      let tries = 1;
+      const reads = classifyTool(name, args, def) === 'read';
+      const go = (signal) => this.toolExecutor(name, args, { signal, conversationId, model: fullModelId, cloud: !isLocal, run, wanted, since: startedAt, spentUsd: toolUsd, onCost: (usd) => (toolUsd += usd) });
+      try {
+        const output = await (toolLimits ? withLimits(go, { ...toolLimits, reads, signal: abortSignal, onTry: (n) => (tries = n) }) : go(abortSignal));
+        return { output, tries, ms: Date.now() - from };
+      } catch (err) {
+        return { err, tries, ms: Date.now() - from };
+      }
+    };
     const snapshot = () => ({ working, pending, text: finalText, executed, rounds, trace: { text: trace.text, ms: trace.ms } });
     try {
       for (; rounds <= maxRounds(); rounds++) {
@@ -549,6 +624,7 @@ export class AIRouter {
               conclude,
               messages: working,
               temperature,
+              seed,
               maxTokens,
               reasoning,
               tools: toolsDisabled ? [] : tools,
@@ -569,6 +645,21 @@ export class AIRouter {
                 unfinished = true;
                 break;
               }
+            }
+            // A setting this model does not take: left out and said, rather than no answer.
+            const refused = err.providerStatus === 400 && [seed !== null && /\bseed\b/i, temperature !== null && /temperature/i].find((x) => x && x.test(err.providerBody || ''));
+            if (refused) {
+              const isSeed = refused.source.includes('seed');
+              if (isSeed) seed = null;
+              else temperature = null;
+              onEvent({
+                type: 'notice',
+                message: isSeed
+                  ? tr('Ce modèle n’accepte pas de graine : la réponse est faite sans.', 'This model takes no seed: the answer is made without one.')
+                  : tr('Ce modèle n’accepte pas cette température : il garde la sienne.', 'This model does not take this temperature: it keeps its own.'),
+              });
+              rounds--;
+              continue;
             }
             // Model without tool support: retry once without tools instead of failing.
             if (!toolsDisabled && tools.length && err.providerStatus === 400 && /tool|function/i.test(err.providerBody || '')) {
@@ -648,6 +739,7 @@ export class AIRouter {
         }
 
         let sent = 0;
+        const ahead = toolLimits?.together && pending.length > 1 ? await this._startReadings(pending, { tools, executed, maxSearches, mode, conversationId, run, abortSignal, unavailable, exec: (name, args, def) => execute(name, args, def) }) : new Map();
         while (pending.length) {
           if (abortSignal?.aborted) break;
           const tc = pending[0];
@@ -656,6 +748,7 @@ export class AIRouter {
           trace.event({ type: 'tool_start', id: tc.id, name: fnName, args: parsedArgs });
           let calledAt = Date.now();
           let output;
+          let extra = null;
           let isError = false;
           const toolDef = tools.find((t) => t.name === fnName);
           const why = !toolDef && unavailable.find((u) => u.name === fnName)?.reason;
@@ -711,7 +804,12 @@ export class AIRouter {
             calledAt = Date.now(); // the time taken to agree is not the tool's
             trace.event({ type: 'tool_run', id: tc.id, name: fnName, args: parsedArgs, toolClass: auth.toolClass, approvalId: auth.approvalId });
             try {
-              output = await this.toolExecutor(fnName, parsedArgs, { signal: abortSignal, conversationId, model: fullModelId, cloud: !isLocal, run, wanted, since: startedAt, spentUsd: toolUsd, onCost: (usd) => (toolUsd += usd) });
+              const early = ahead.get(tc.id);
+              const done = await (early?.done || execute(fnName, parsedArgs, toolDef));
+              if (early) calledAt = Date.now() - done.ms;
+              if (early || done.tries > 1) extra = { ...(early ? { together: true } : {}), ...(done.tries > 1 ? { tries: done.tries } : {}) };
+              if (done.err) throw done.err;
+              output = done.output;
             } catch (err) {
               isError = true;
               output = err.toolOutput || { error: err.message || String(err) };
@@ -731,6 +829,7 @@ export class AIRouter {
             ...(auth.ruled ? { ruled: true } : {}),
             ms: Date.now() - calledAt,
             ...(guard ? { guard: guard.kind } : {}),
+            ...extra,
             ...(auth.asked || auth.approvalId ? { asked: true } : {}),
             ...(executed.some((x) => x.isError && x.name === fnName) ? { retry: true } : {}),
           };
@@ -910,7 +1009,7 @@ export class AIRouter {
     return { messages: end.messages, numCtx };
   }
 
-  async _streamOllama({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false }) {
+  async _streamOllama({ provider, modelId, systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false }) {
     let numCtx = 0;
     // Without the room, Ollama drops the oldest messages: a result is left without its call, and some models fail.
     const tight = () => messages.some((m) => m.role === 'tool') && tokensNeeded(messages, systemPrompt, tools) > 4096 + 2048;
@@ -919,7 +1018,7 @@ export class AIRouter {
       model: modelId,
       messages: toOllamaMessages(messages, systemPrompt),
       stream: true,
-      options: { temperature, ...(maxTokens > 0 ? { num_predict: maxTokens } : {}), ...(numCtx ? { num_ctx: numCtx } : {}) },
+      options: { ...(temperature === null ? {} : { temperature }), ...(seed === null ? {} : { seed }), ...(maxTokens > 0 ? { num_predict: maxTokens } : {}), ...(numCtx ? { num_ctx: numCtx } : {}) },
       // docs.ollama.com/api/chat: `format` takes a JSON schema, `think: false` asks for the answer alone
       // (a small model can spend its whole limit thinking).
       ...(schema ? { format: schema, think: false } : {}),
@@ -966,14 +1065,15 @@ export class AIRouter {
     return { text, toolCalls, usage, truncated };
   }
 
-  async _streamOpenAICompat({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false }) {
+  async _streamOpenAICompat({ provider, modelId, systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false }) {
     const body = {
       model: modelId,
       messages: toOpenAIMessages(messages, systemPrompt),
       stream: true,
       // Final chunk with token usage (OpenAI and most compatible servers; ignored by OpenRouter, which always sends it).
       stream_options: { include_usage: true },
-      temperature,
+      ...(temperature === null ? {} : { temperature }),
+      ...(seed === null ? {} : { seed }),
       ...(maxTokens > 0 ? { max_tokens: maxTokens } : {}),
       // Only the built-in engine is known to hold it: elsewhere the caller reads what comes.
       ...(schema && provider.id === ENGINE_PROVIDER_ID ? { response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema } } } : {}),
@@ -1047,7 +1147,8 @@ export class AIRouter {
     const body = {
       model: modelId,
       max_tokens: maxTokens,
-      temperature,
+      // Its scale ends at 1.
+      ...(temperature === null ? {} : { temperature: Math.min(1, temperature) }),
       stream: true,
       messages: toAnthropicMessages(messages),
     };
@@ -1110,10 +1211,10 @@ export class AIRouter {
     return { text, toolCalls, usage: fromAnthropicUsage(startUsage, deltaUsage), thinkingBlocks: [...thoughts.values()], truncated };
   }
 
-  async _streamGemini({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoning, tools, onEvent, abortSignal, conclude = false }) {
+  async _streamGemini({ provider, modelId, systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, conclude = false }) {
     const body = {
       contents: toGeminiContents(messages),
-      generationConfig: { temperature, ...(maxTokens > 0 ? { maxOutputTokens: maxTokens } : {}) },
+      generationConfig: { ...(temperature === null ? {} : { temperature }), ...(seed === null ? {} : { seed }), ...(maxTokens > 0 ? { maxOutputTokens: maxTokens } : {}) },
     };
     if (systemPrompt) body.systemInstruction = { parts: [{ text: systemPrompt }] };
     if (tools.length) {

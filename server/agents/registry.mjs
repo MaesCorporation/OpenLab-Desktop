@@ -9,9 +9,10 @@ import { isAllowedByRoots } from '../security/paths.mjs';
 import { redactText } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
 import { cleanFlow, cleanHelpers, cleanPerms, flowGuide, withoutAlways } from './spec.mjs';
-import { cleanFreedom, neverMore, ruleOf } from './freedom.mjs';
+import { cleanFreedom, neverMore, ruleOf, siteOf, withinSites } from './freedom.mjs';
+import { docsOf, FORMS, fieldsOf, holderOf, readDoc, withFields, writeDoc } from './files.mjs';
+import { cleanOptions, fill, optionsGuide, tighter } from './options.mjs';
 import { hashOf } from '../workspace/workspace.mjs';
-import { visible } from '../workspace/markdown.mjs';
 
 const httpError = (status, message, extra = {}) => Object.assign(new Error(message), { status, ...extra });
 const iso = () => new Date().toISOString();
@@ -50,7 +51,7 @@ export class AgentRegistry {
 
   _row(r) {
     if (!r) return null;
-    const { project_ids_json, folders_json, tools_json, skill_ids_json, proactivity_json, state_json, flow_json, helpers_json, perms_json, freedom_json, ...a } = r;
+    const { project_ids_json, folders_json, tools_json, skill_ids_json, proactivity_json, state_json, flow_json, helpers_json, perms_json, freedom_json, options_json, files_json, ...a } = r;
     return {
       ...a,
       project_ids: JSON.parse(project_ids_json || '[]'),
@@ -65,6 +66,8 @@ export class AgentRegistry {
       // Older agents: what their mode said.
       freedom: cleanFreedom(JSON.parse(freedom_json || 'null') || { level: a.execution_mode === 'Plan' ? 'read' : 'ask' }),
       proactivity: { ...PROACTIVITY, ...JSON.parse(proactivity_json || '{}') },
+      options: cleanOptions(JSON.parse(options_json || '{}')),
+      seen: JSON.parse(files_json || '{}'),
     };
   }
 
@@ -113,50 +116,125 @@ export class AgentRegistry {
     return `agents/${id}/${name}.md`;
   }
 
-  /** Name, mission, personality and notes about the tools, from the files when they are there. */
+  /**
+   * Its files and its fields, brought together. A file changed by hand gives its fields; a field changed while the
+   * folder was away goes to the file; both changed: nothing is written, the two versions are kept for the user to choose.
+   */
   _identity(a) {
     const ready = this.workspace?.ready();
-    const file = ready ? this.workspace.readText(this._file(a.id, 'AGENT')) : null;
-    if (file !== null) {
-      const body = visible(file);
-      const title = /^#\s+(.+)$/m.exec(body)?.[1].trim();
-      const name = text(title || a.name, 80);
-      const mission = text(body.replace(/^#\s+.+$/m, ''), 4000);
-      if (name !== a.name || mission !== a.mission) {
-        const clean = (v) => redactText(v, this.secrets());
-        this.sql.prepare('UPDATE agents SET name = ?, mission = ? WHERE id = ?').run(clean(name), clean(mission), a.id);
-        Object.assign(a, { name: clean(name), mission: clean(mission) });
+    let now = a;
+    const seen = { ...a.seen };
+    const conflicts = [];
+    const learnt = [];
+    if (ready)
+      for (const doc of docsOf(a)) {
+        const text = this.workspace.readText(doc.path);
+        if (text === null) continue;
+        const hash = hashOf(text);
+        const mine = fieldsOf(doc.kind, holderOf(now, doc));
+        const read = readDoc(doc.kind, redactText(text, this.secrets()));
+        const theirs = read.fields;
+        const settled = () => (seen[doc.key] = hash);
+        if (JSON.stringify(mine) === JSON.stringify(theirs)) settled();
+        else if (!seen[doc.key]) {
+          // Written before the files held every field: what is not in it was not taken out of it.
+          const kept = Object.fromEntries(Object.entries(theirs).filter(([k]) => k === FORMS[doc.kind].head || k === FORMS[doc.kind].body || read.given.includes(k)));
+          now = withFields(now, doc, kept);
+          if (JSON.stringify(mine) !== JSON.stringify(fieldsOf(doc.kind, holderOf(now, doc)))) learnt.push(FORMS[doc.kind].file);
+        } else if (!a.seen.away) {
+          now = withFields(now, doc, theirs);
+          learnt.push(FORMS[doc.kind].file);
+          settled();
+        } else if (seen[doc.key] === hash) {
+          this.workspace._write(doc.path, writeDoc(doc.kind, mine, text));
+          seen[doc.key] = hashOf(this.workspace.readText(doc.path) ?? '');
+        } else conflicts.push({ key: doc.key, path: doc.path, mine: writeDoc(doc.kind, mine), theirs: text });
       }
+    if (ready && seen.away && !conflicts.length) delete seen.away;
+    if (JSON.stringify(seen) !== JSON.stringify(a.seen)) this.sql.prepare('UPDATE agents SET files_json = ? WHERE id = ?').run(JSON.stringify(seen), a.id);
+    now = { ...now, seen };
+    if (learnt.length) {
+      // `ask`, not `null`: a specialist without a mission is not one.
+      now.helpers = cleanHelpers(now.helpers);
+      now.options = cleanOptions(now.options);
+      this._store(a.id, now);
+      if (Object.keys(a.seen).length)
+        this._keepVersion(a.id, a, tr(`${[...new Set(learnt)].join(', ')} modifié à la main`, `${[...new Set(learnt)].join(', ')} changed by hand`));
     }
-    const read = (n) => (ready ? this.workspace.readText(this._file(a.id, n)) : null);
-    const personality = read('SOUL');
+    const versions = Object.fromEntries(docsOf(now).map((d) => [d.key, this._mark(now, d)]));
     return {
-      ...a,
-      personality: personality === null ? a.personality : text(visible(personality).replace(/^#\s+.+$/m, ''), 4000),
-      tool_notes: text(visible(read('TOOLS') || '').replace(/^#\s+.+$/m, ''), 4000),
+      ...now,
       /** What it answers with: its own model, else the default one. '' when none fits. */
-      effective_model: a.model || this.defaultFor(a),
-      /** Version of what the form shows: see save(). */
-      version: hashOf(`${file ?? a.mission}\n---\n${personality ?? a.personality}`).slice(0, 16),
+      effective_model: now.model || this.defaultFor(now),
+      /** Version of what the form shows: see save(). One for each file, and one for all. */
+      versions,
+      version: hashOf(JSON.stringify([versions.AGENT, versions.SOUL])).slice(0, 16),
+      conflicts,
     };
+  }
+
+  _mark(a, doc) {
+    return hashOf(JSON.stringify(fieldsOf(doc.kind, holderOf(a, doc)))).slice(0, 12);
+  }
+
+  /** The files of an agent as they would be with these fields, saved or not. `texts`: what its user is writing. */
+  docs(spec, texts = {}) {
+    return docsOf(spec).map((doc) => {
+      const there = spec.id && this.workspace?.ready() ? this.workspace.readText(doc.path) : null;
+      const fields = fieldsOf(doc.kind, holderOf(spec, doc));
+      return { key: doc.key, path: doc.path, helper: doc.helper, exists: there !== null, text: writeDoc(doc.kind, fields, texts[doc.key] ?? there ?? ''), saved: there };
+    });
+  }
+
+  /** Two versions of a file, one from the fields and one from the folder: the user chose. */
+  settle(id, key, keep) {
+    const a = this.need(id);
+    const doc = docsOf(a).find((d) => d.key === key);
+    const text = doc && this.workspace.readText(doc.path);
+    if (!doc || text === null || !a.conflicts.some((c) => c.key === key)) return a;
+    if (keep === 'mine') {
+      this.workspace._write(doc.path, writeDoc(doc.kind, fieldsOf(doc.kind, holderOf(a, doc))));
+      const hash = hashOf(this.workspace.readText(doc.path));
+      this.sql.prepare('UPDATE agents SET files_json = ? WHERE id = ?').run(JSON.stringify({ ...a.seen, [key]: hash }), id);
+    } else {
+      const next = withFields(a, doc, readDoc(doc.kind, text).fields);
+      this.sql.prepare('UPDATE agents SET files_json = ? WHERE id = ?').run(JSON.stringify({ ...a.seen, [key]: hashOf(text) }), id);
+      this._store(id, next);
+      this._keepVersion(id, a, tr(`${FORMS[doc.kind].file} : version du fichier gardée`, `${FORMS[doc.kind].file}: version of the file kept`));
+    }
+    this.onChange();
+    return this.need(id);
+  }
+
+  /** The fields that its files hold, and only those. */
+  _store(id, a) {
+    this.sql
+      .prepare('UPDATE agents SET name = ?, mission = ?, personality = ?, system = ?, tool_notes = ?, helpers_json = ?, options_json = ? WHERE id = ?')
+      .run(a.name, a.mission, a.personality, a.system, a.tool_notes, JSON.stringify(cleanHelpers(a.helpers)), JSON.stringify(cleanOptions(a.options)), id);
   }
 
   // --- Writing ------------------------------------------------------------------------------
 
   /**
    * Creates an agent, or changes the fields given.
-   * @param {object} p `version`: what the form showed. When the files changed since, nothing is written.
+   * @param {object} p `version`, `versions`: what the form showed. When a file changed since and the form changes it too,
+   *   nothing is written: both versions go back to the user. `files`: the texts as they were written, comments included.
    */
   save(p) {
     const before = p.id ? this.need(p.id) : null;
+    if (before && p.versions) p = this._withFiles(p, before);
     const name = p.name === undefined ? before?.name : text(p.name, 80).replace(/\s+/g, ' ');
     if (!name) throw httpError(400, tr('Nom requis.', 'Name required.'));
     const mission = p.mission === undefined ? before?.mission || '' : text(p.mission, 4000);
     const personality = p.personality === undefined ? before?.personality || '' : text(p.personality, 4000);
     const system = p.system === undefined ? before?.system || '' : text(p.system, 8000);
+    const tool_notes = p.tool_notes === undefined ? before?.tool_notes || '' : text(p.tool_notes, 4000);
+    const options = cleanOptions({ ...(before?.options || {}), ...(p.options || {}) });
     const helpers = p.helpers === undefined ? before?.helpers || [] : cleanHelpers(p.helpers);
     const flow = cleanFlow(p.flow === undefined ? before?.flow || [] : p.flow, helpers);
-    this.workspace?.assertNoSecret([name, mission, personality, system, ...flow.map((b) => b.text), ...helpers.map((h) => h.mission)].join('\n'));
+    this.workspace?.assertNoSecret(
+      [name, mission, personality, system, tool_notes, ...flow.map((b) => b.text), ...helpers.flatMap((h) => [h.mission, h.personality, h.when, h.does]), JSON.stringify(options, null, 1), ...Object.values(p.files || {})].join('\n')
+    );
     const said = name !== before?.name || mission !== before?.mission || personality !== before?.personality;
     if (before && said && p.version && p.version !== before.version)
       throw httpError(409, tr('Les fichiers de cet agent ont changé entre-temps. Rouvrez-le avant de modifier son nom, sa mission ou sa personnalité.', 'The files of this agent changed meanwhile. Open it again before changing its name, mission or personality.'));
@@ -205,6 +283,8 @@ export class AgentRegistry {
       flow_json: JSON.stringify(flow),
       helpers_json: JSON.stringify(helpers),
       perms_json: JSON.stringify(p.perms === undefined ? before?.perms || {} : cleanPerms(p.perms)),
+      tool_notes,
+      options_json: JSON.stringify(options),
       updated_at: iso(),
     };
     const model = row.model && { id: row.model, what: tr('Le modèle choisi', 'The chosen model') };
@@ -226,7 +306,7 @@ export class AgentRegistry {
     const cols = Object.keys(row);
     if (before) this.sql.prepare(`UPDATE agents SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`).run(...Object.values(row), id);
     else this.sql.prepare(`INSERT INTO agents (id, status, created_at, ${cols.join(', ')}) VALUES (?, 'active', ?, ${cols.map(() => '?').join(', ')})`).run(id, iso(), ...Object.values(row));
-    if (said) this._writeIdentity(id, { name, mission, personality }, before);
+    this._writeFiles(id, p.files);
     // Its own conversation follows the level: one started when it only read must not hold it back, nor the reverse.
     if (before && before.execution_mode !== row.execution_mode) this.sql.prepare('UPDATE conversations SET execution_mode = ? WHERE agent_id = ?').run(row.execution_mode, id);
     this._keepVersion(id, before, p.note);
@@ -240,7 +320,7 @@ export class AgentRegistry {
 
   /** What a version keeps: everything the form sets. Its memory, goals and tasks live on their own. */
   _spec(a) {
-    const { id, version, status, created_at, updated_at, archived_at, conversation_id, effective_model, tool_notes, sort_order, ...spec } = a;
+    const { id, version, versions, conflicts, seen, status, created_at, updated_at, archived_at, conversation_id, effective_model, sort_order, ...spec } = a;
     return spec;
   }
 
@@ -261,25 +341,88 @@ export class AgentRegistry {
   }
 
   /** Going back makes a new version: nothing is lost. */
-  restore(id, n) {
+  restore(id, n, key = '') {
     const row = this.sql.prepare('SELECT spec_json FROM agent_versions WHERE agent_id = ? AND n = ?').get(id, Number(n));
     if (!row) throw httpError(404, tr('Version introuvable.', 'Version not found.'));
     // How it was, never freer than it is now: a freedom taken back does not return with an old version.
     const now = this.need(id);
     const old = JSON.parse(row.spec_json);
+    if (key) {
+      // One file of that version, on what it is today.
+      const doc = docsOf(now).find((d) => d.key === key);
+      const from = doc && holderOf({ ...old, id }, doc);
+      if (!from) throw httpError(404, tr('Ce fichier n’existait pas dans cette version.', 'This file did not exist in that version.'));
+      const { name, mission, personality, system, tool_notes, options, helpers } = withFields(now, doc, fieldsOf(doc.kind, from));
+      return this.save({ id, name, mission, personality, system, tool_notes, options, helpers, note: tr(`${FORMS[doc.kind].file} de la version ${n}`, `${FORMS[doc.kind].file} of version ${n}`) });
+    }
     const perms = Object.fromEntries(Object.entries(old.perms || {}).filter(([k, v]) => v?.rule !== 'always' || now.perms[k]?.rule === 'always'));
     const { execution_mode: _mode, ...rest } = old;
-    return this.save({ ...rest, perms, freedom: neverMore(old.freedom || { level: _mode === 'Plan' ? 'read' : 'ask' }, now.freedom), id, note: tr(`Retour à la version ${n}`, `Back to version ${n}`) });
+    // A limit set since stays, and a version older than the finer settings had none of them.
+    const options = tighter(old.options, now.options);
+    return this.save({ ...rest, options, perms, freedom: neverMore(old.freedom || { level: _mode === 'Plan' ? 'read' : 'ask' }, now.freedom), id, note: tr(`Retour à la version ${n}`, `Back to version ${n}`) });
   }
 
-  _writeIdentity(id, { name, mission, personality }, before) {
+  /** First start with the files that hold every field: what was only in the database is written in them. */
+  adoptFiles() {
     if (!this.workspace?.ready()) return;
+    for (const { id } of this.sql.prepare("SELECT id FROM agents WHERE COALESCE(files_json, '{}') = '{}'").all()) {
+      this.get(id);
+      this._writeFiles(id);
+    }
+  }
+
+  /** Every file that does not say the same as the fields. The others are left as their user wrote them. */
+  _writeFiles(id, texts = {}) {
+    const a = this.raw(id);
     const ws = this.workspace;
-    ws._write(this._file(id, 'AGENT'), `# ${name}\n\n${mission ? `${mission}\n` : `<!-- ${tr('Sa mission : ce qu’il doit faire, et ce qu’il ne doit pas faire.', 'Its mission: what it must do, and what it must not do.')} -->\n`}`);
-    if (!before || personality !== before.personality)
-      ws._write(this._file(id, 'SOUL'), `# ${tr('Personnalité', 'Personality')}\n\n${personality ? `${personality}\n` : `<!-- ${tr('Son ton, sa façon de répondre, ses limites.', 'Its tone, its way of answering, its limits.')} -->\n`}`);
-    ws.ensure(this._file(id, 'TOOLS'), `# ${tr('Outils', 'Tools')}\n\n<!-- ${tr('Comment il doit se servir de ses outils. Ce texte ne donne aucune autorisation : elles se règlent dans OpenLab.', 'How it should use its tools. This text gives no permission: those are set in OpenLab.')} -->\n`);
-    ws.ensure(this._file(id, 'MEMORY'), `# ${tr(`Mémoire de ${name}`, `Memory of ${name}`)}\n\n<!-- ${tr('Une ligne par souvenir. Les autres agents ne la lisent pas.', 'One line for each memory. The other agents do not read it.')} -->\n`);
+    if (!ws?.ready()) {
+      // Its files are out of reach: said to them when they come back.
+      if (ws?.config().enabled) this.sql.prepare('UPDATE agents SET files_json = ? WHERE id = ?').run(JSON.stringify({ ...a.seen, away: true }), id);
+      return;
+    }
+    const seen = { ...a.seen };
+    for (const doc of docsOf(a)) {
+      const there = ws.readText(doc.path);
+      const fields = fieldsOf(doc.kind, holderOf(a, doc));
+      if (doc.kind === 'TESTS' && there === null && !fields.scenarios.length) continue;
+      const next = writeDoc(doc.kind, fields, texts?.[doc.key] ?? there ?? '');
+      if (next !== there) ws._write(doc.path, next, 'you');
+      seen[doc.key] = hashOf(next);
+    }
+    this.sql.prepare('UPDATE agents SET files_json = ? WHERE id = ?').run(JSON.stringify(seen), id);
+    ws.ensure(this._file(id, 'MEMORY'), `# ${tr(`Mémoire de ${a.name}`, `Memory of ${a.name}`)}\n\n<!-- ${tr('Une ligne par souvenir. Les autres agents ne la lisent pas.', 'One line for each memory. The other agents do not read it.')} -->\n`);
+  }
+
+  /** A form opened before a file changed. What the form did not touch follows the file; the rest is for the user to say. */
+  _withFiles(p, before) {
+    const wanted = { ...before, ...p, options: cleanOptions({ ...before.options, ...(p.options || {}) }), helpers: p.helpers === undefined ? before.helpers : cleanHelpers(p.helpers) };
+    let next = wanted;
+    const conflicts = [];
+    for (const doc of docsOf(wanted)) {
+      const opened = p.versions[doc.key];
+      const now = before.versions[doc.key];
+      if (!opened || !now || opened === now) continue;
+      const mine = this._mark(wanted, doc);
+      if (mine === now) continue;
+      const theirs = fieldsOf(doc.kind, holderOf(before, doc));
+      if (mine === opened) next = withFields(next, doc, theirs);
+      else
+        conflicts.push({
+          key: doc.key,
+          path: doc.path,
+          mine: writeDoc(doc.kind, fieldsOf(doc.kind, holderOf(wanted, doc)), p.files?.[doc.key] || ''),
+          theirs: this.workspace?.readText(doc.path) ?? writeDoc(doc.kind, theirs),
+          fields: theirs,
+        });
+    }
+    if (conflicts.length)
+      throw httpError(
+        409,
+        tr('Un fichier de cet agent a changé pendant que vous écriviez. Choisissez la version à garder.', 'A file of this agent changed while you were writing. Choose the version to keep.'),
+        { data: { conflict: true, conflicts, versions: before.versions } }
+      );
+    const { name, mission, personality, system, tool_notes, options, helpers } = next;
+    return { ...p, name, mission, personality, system, tool_notes, options, helpers, version: undefined };
   }
 
   setStatus(id, status) {
@@ -294,7 +437,7 @@ export class AgentRegistry {
 
   /** Same settings and same identity, with its own memory, goals and conversation. */
   duplicate(id) {
-    const { id: _id, version: _v, ...a } = this.need(id);
+    const { id: _id, version: _v, versions: _w, ...a } = this.need(id);
     return this.save({ ...a, name: tr(`${a.name} (copie)`, `${a.name} (copy)`).slice(0, 80), proactivity: { ...a.proactivity, enabled: false } });
   }
 
@@ -321,11 +464,15 @@ export class AgentRegistry {
     if (agent.status === 'archived') return tr('Cet agent est archivé.', 'This agent is archived.');
     if (ALWAYS.test(name)) return '';
     if (ruleOf(agent.perms, name).rule === 'deny') return tr('Cet outil est interdit à cet agent.', 'This tool is forbidden to this agent.');
+    const site = agent.options?.blocked_sites?.length && args.url ? siteOf(args.url).replace(/:\d+$/, '') : '';
+    if (site && withinSites(site, agent.options.blocked_sites)) return tr(`${site} est un site interdit à cet agent.`, `${site} is a site forbidden to this agent.`);
     if (agent.tools && !agent.tools.some((t) => name === t || (/[_]$/.test(t) && name.startsWith(t)))) return tr('Cet outil n’est pas autorisé pour cet agent.', 'This tool is not allowed for this agent.');
     if (agent.folders && name.startsWith('connector_fs_')) {
       const target = args.filePath || args.dirPath;
       if (!agent.folders.length || (target && !isAllowedByRoots(agent.folders, String(target)))) return tr('Ce dossier n’est pas autorisé pour cet agent.', 'This folder is not allowed for this agent.');
     }
+    if (name === 'connector_fs_write' && agent.options?.read_only?.length && isAllowedByRoots(agent.options.read_only, String(args.filePath || '')))
+      return tr('Ce dossier est en lecture seule pour cet agent.', 'This folder is read only for this agent.');
     return '';
   }
 
@@ -353,10 +500,17 @@ export class AgentRegistry {
   instructions(agent) {
     // Tried before it exists: nothing about it is written anywhere yet.
     const a = agent.unsaved ? agent : this.get(agent.id);
-    const clean = (v) => redactText(v, this.secrets());
+    const clean = (v) => redactText(fill(v, a), this.secrets());
     const h = agent.helper;
     if (h)
-      return `${tr(`[Tu es « ${h.name} », un spécialiste qui aide l'agent « ${a.name} » d'OpenLab.]`, `[You are “${h.name}”, a specialist who helps the agent “${a.name}” of OpenLab.]`)}\n\n${clean(h.mission)}`;
+      return [
+        tr(`[Tu es « ${h.name} », un spécialiste qui aide l'agent « ${a.name} » d'OpenLab.]`, `[You are “${h.name}”, a specialist who helps the agent “${a.name}” of OpenLab.]`),
+        clean(h.mission),
+        h.personality && `${tr('Ta personnalité :', 'Your personality:')}\n${clean(h.personality)}`,
+        clean(optionsGuide(a.options, { helper: true })),
+      ]
+        .filter(Boolean)
+        .join('\n\n');
     return [
       tr(`[Tu es « ${a.name} », un agent d'OpenLab.]`, `[You are “${a.name}”, an agent of OpenLab.]`),
       a.mission && `${tr('Ta mission :', 'Your mission:')}\n${clean(a.mission)}`,
@@ -364,6 +518,7 @@ export class AgentRegistry {
       a.system && `${tr('Tes consignes :', 'Your instructions:')}\n${clean(a.system)}`,
       !agent.inFlow && clean(flowGuide(a.flow)),
       a.tool_notes && `${tr('Tes outils :', 'Your tools:')}\n${clean(a.tool_notes)}`,
+      clean(optionsGuide(a.options)),
     ]
       .filter(Boolean)
       .join('\n\n');

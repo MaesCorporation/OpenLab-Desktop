@@ -44,6 +44,7 @@ import { BrowserLogins } from './browser/logins.mjs';
 import { engineName } from './connectors/websearch.mjs';
 import { SEARCH_TOOL } from './ai/toolguard.mjs';
 import { SkillsManager } from './skills/manager.mjs';
+import { SkillText } from './skills/text.mjs';
 import { LocalRAGStore } from './rag/vectorStore.mjs';
 import { parseNaturalSchedule, previewSchedule, systemTimezone, upcoming } from './scheduler/cron.mjs';
 import { setServerLang, tr } from './i18n.mjs';
@@ -74,6 +75,7 @@ import { ContextBuilder } from './proactive/context.mjs';
 import { DELEGATE_TOOL, delegateTool } from './proactive/delegate.mjs';
 import { Builder } from './agents/builder.mjs';
 import { AgentRegistry } from './agents/registry.mjs';
+import { callOptions, missingSources } from './agents/options.mjs';
 import { GROUP_TOOLS } from './proactive/context.mjs';
 import { Workspace } from './workspace/workspace.mjs';
 import { MEMORY_TOOLS, MemoryStore } from './proactive/memory.mjs';
@@ -582,6 +584,7 @@ export async function startServer({
   const skillsChanged = () => broadcast({ type: 'skills_updated', skills: skills.listSkills() });
   const skills = new SkillsManager(db, { ...(skillFetch ? { fetchImpl: skillFetch } : {}), secrets: () => secretValues(), revoke: (tool) => approvals.revokeTool(tool), onChange: () => broadcast({ type: 'skill_log_updated' }) });
   skills.packages.sandbox = sandbox;
+  const skillText = new SkillText({ db, skills, secrets: () => secretValues() });
   const rag = new LocalRAGStore(db);
   // Plugins (API v2): code runs in sandboxed frames of the desktop window, never here.
   const plugins = new PluginStore(db.dataDir, { safeMode, ...(pluginFetch ? { fetchImpl: pluginFetch } : {}) });
@@ -632,7 +635,7 @@ export async function startServer({
       searchLog.add({ agentId: agent?.id, conversationId: opts.conversationId, runId: opts.run?.runId, engine: connectors._webSearchConfig().engine, query: args.query, status: 'blocked', detail: reason });
       throw Object.assign(new Error(reason), { toolOutput: { status: 'error', code: 'blocked', query: args.query, message: `${reason} ${tr('Dis-le à l’utilisateur, et n’invente rien.', 'Tell the user, and invent nothing.')}` } });
     }
-    if (reason) throw new Error(reason);
+    if (reason) throw Object.assign(new Error(reason), { code: 'blocked' });
     // Others than the user are there: whatever the model was offered, nothing private is read.
     if (opts.run?.audience === 'group' && !GROUP_TOOLS.has(name)) throw new Error(tr('Outil indisponible dans un groupe.', 'Tool unavailable in a group.'));
     if (name.startsWith('mcp__')) {
@@ -723,7 +726,7 @@ export async function startServer({
 
   const pricing = new PricingService(db);
   const localEngine = new LocalEngine(db.dataDir, { ...engineOptions, onChange: (what) => broadcast({ type: 'local_models_updated', ...what }) });
-  const aiRouter = new AIRouter(db, executeUnifiedTool, approvals, { localEngine, secrets: () => secretValues(), reasoningOf: reasoningLookup(pricing), resolvePrice: (p, m) => pricing.resolve(p, m), resolveMaxOutput: (p, m) => pricing.maxOutput(p, m), onGuarded, prepareArgs });
+  const aiRouter = new AIRouter(db, executeUnifiedTool, approvals, { localEngine, secrets: () => secretValues(), reasoningOf: reasoningLookup(pricing), paramsOf: (m) => pricing.cache.byId.get(m)?.params || null, resolvePrice: (p, m) => pricing.resolve(p, m), resolveMaxOutput: (p, m) => pricing.maxOutput(p, m), onGuarded, prepareArgs });
 
   const media = new MediaReader({
     router: aiRouter,
@@ -733,6 +736,7 @@ export async function startServer({
 
   /** After each response: push fresh totals to every client and raise budget alerts (80 % / 100 %). */
   const afterUsage = () => {
+    proactive?.tracking.alerts();
     const stats = db.getUsageStats({ period: '30d' });
     broadcast({ type: 'usage_updated', usage: stats });
     const budget = db.getSetting('budget', {}) || {};
@@ -766,6 +770,7 @@ export async function startServer({
     notices.push(localized({ id: 'workspace-error', level: 'warning', message: `Fichiers de mémoire inaccessibles : ${err.message}`, en: `Memory files not available: ${err.message}` }));
   }
   const agents = new AgentRegistry({ db, workspace, secrets: secretValues, onChange: () => (broadcast({ type: 'agents_updated' }), broadcast({ type: 'conversations_updated' })) });
+  agents.adoptFiles();
   agents.isLocal = (model) => isLocalModel(db, model);
   agents.onSaid = (conversationId, message) => {
     broadcast({ type: 'agent_message', conversationId, message });
@@ -785,7 +790,12 @@ export async function startServer({
     memory,
     workspace,
     agents,
-    listModels: async () => [...localEngine.models(), ...(await discoverModels(db.listProviders(), pricing, { localOnly: isLocalOnly(db) })).models],
+    listModels: async () =>
+      Promise.all(
+        [...localEngine.models(), ...(await discoverModels(db.listProviders(), pricing, { localOnly: isLocalOnly(db) })).models].map(async (m) =>
+          m.isLocal && !m.fit ? { ...m, fit: await localEngine.fit(m.sizeBytes) } : m
+        )
+      ),
     connector: (id) => connectors._getConfig(id),
     mcpServer: (tool) => mcpManager.serverOfTool(tool),
     onState: onProactiveState,
@@ -833,7 +843,7 @@ export async function startServer({
     folders: () => (connectors._getConfig('filesystem')?.enabled ? connectors._getConfig('filesystem').config?.allowedPaths || [] : []),
   });
   contextBuilder.hands = hands;
-  proactive.setBuilder(new Builder({ db, router: aiRouter, context: contextBuilder, agents, secrets: secretValues, isLocal: (id) => isLocalModel(db, id), mcpServer: (tool) => mcpManager.serverOfTool(tool), afterUsage, afterTrial: (id) => skills.packages.endTrial(id) }));
+  proactive.setBuilder(new Builder({ db, router: aiRouter, context: contextBuilder, agents, secrets: secretValues, isLocal: (id) => isLocalModel(db, id), mcpServer: (tool) => mcpManager.serverOfTool(tool), afterUsage, afterTrial: (id) => skills.packages.endTrial(id), auto: proactive.models.auto }));
 
   const projectChanged = (projectId) => broadcast({ type: 'projects_updated', projectId });
   const studies = new Studies({ db, router: aiRouter, rag, secrets: secretValues, onChange: projectChanged, afterUsage });
@@ -1713,8 +1723,11 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
           const agent = conv.agent_id ? agents.raw(conv.agent_id) : null;
           if (agent?.status === 'archived') throw httpError(409, tr('Cet agent est archivé. Restaurez-le pour lui parler.', 'This agent is archived. Restore it to talk to it.'));
+          if (!model && !agent?.model && agent?.options.auto) await proactive.models.auto.refresh();
           const chosenModel = model || agent?.model || (agent && agents.defaultFor(agent)) || conv.model || db.getSetting('assistant', {})?.defaultModel;
           agents.assertModel(agent, chosenModel);
+          const over = agent && !isLocalModel(db, chosenModel) && proactive.tracking.overMonth(agent);
+          if (over) throw httpError(402, tr(`Pas de réponse : ${over}. Un modèle local reste possible.`, `No answer: ${over}. A local model is still possible.`));
 
           const userMsg = { id: crypto.randomUUID(), conversation_id: conv.id, role: 'user', content, attachments };
           if (!temporary && !replaceFrom) broadcast({ type: 'message_added', conversationId: conv.id, message: db.addMessage(userMsg) });
@@ -1789,6 +1802,8 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               fullModelId: chosenModel,
               temperature: assistantCfg.temperature ?? 0.7,
               maxTokens: assistantCfg.maxTokens ?? 0,
+              // Those of the agent, when it has its own.
+              ...(agent ? callOptions(agent.options) : {}),
               reasoningEffort: levelOf(reasoningEffort ?? conv.reasoning_effort),
               tools,
               executionMode: effectiveMode,
@@ -1841,6 +1856,12 @@ Demande : ${body.prompt.slice(0, 2000)}`,
                 ? `${content}\n\n> ⚠️ **${tr('Réponse coupée.', 'Answer cut off.')}** ${note} ${fix}`
                 : `⚠️ **${tr('Aucune réponse.', 'No answer.')}** ${note} ${fix}`;
               sendSSE({ type: 'delta', content: content.slice(result.text.length) });
+            }
+            // Its user wants sources: they are there, or their absence is said.
+            const sources = agent?.options.cite ? missingSources(content, { search: searchOf(result, searchBlocked), documents }) : '';
+            if (sources) {
+              content += sources;
+              sendSSE({ type: 'delta', content: sources });
             }
             if (replaceFrom) db.replaceMessages(replaced, userMsg);
             const answerId = crypto.randomUUID();
@@ -2105,6 +2126,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         }
         if (pathname === '/api/skills/install' && req.method === 'POST') {
           const { id } = skills.packages.install((await readJsonBody(req)).token);
+          skillText.installed(id);
           skillsChanged();
           return sendJson(res, 200, { id, skills: skills.listSkills() });
         }
@@ -2134,6 +2156,17 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           }
         }
 
+        // The SKILL.md of any skill: read, compared, changed where it may be, copied where it may not.
+        {
+          const m = /^\/api\/skills\/([\w-]+)\/markdown$/.exec(pathname);
+          if (m && req.method === 'GET') return sendJson(res, 200, urlObj.searchParams.get('n') ? skillText.version(m[1], urlObj.searchParams.get('n')) : skillText.open(m[1]));
+          if (m && req.method === 'POST') {
+            const out = await skillText.save(m[1], (await readJsonBody(req)).text);
+            if (out.id) skillsChanged();
+            return sendJson(res, 200, { ...out, ...(out.id ? { skills: skills.listSkills() } : {}) });
+          }
+        }
+
         // Skills
         if (pathname === '/api/skills' && req.method === 'POST') {
           const body = await readJsonBody(req);
@@ -2143,6 +2176,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         }
         if (pathname.match(/^\/api\/skills\/[^/]+$/) && req.method === 'DELETE') {
           const out = skills.deleteSkill(pathname.split('/')[3]);
+          skillText.forget(pathname.split('/')[3]);
           if (out) broadcast({ type: 'agents_updated' });
           skillsChanged();
           return sendJson(res, 200, { skills: skills.listSkills(), kept: out?.kept || '' });

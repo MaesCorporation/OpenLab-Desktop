@@ -6,6 +6,7 @@ import { joinedNote } from '../files/total.mjs';
 import { filesMade, wantedFiles } from '../files/wanted.mjs';
 import { Sandbox } from '../sandbox/sandbox.mjs';
 import { tr } from '../i18n.mjs';
+import { callOptions } from '../agents/options.mjs';
 import { isLocalModel } from './agent.mjs';
 import { proactivity } from './policy.mjs';
 
@@ -23,16 +24,21 @@ export const delegateTool = (helpers = []) => ({
   inputSchema: {
     type: 'object',
     properties: {
-      ...(helpers.length ? { to: { type: 'string', enum: helpers.map((h) => h.name), description: `${tr('À qui', 'To whom')} : ${helpers.map((h) => `${h.name} (${h.does || h.name})`).join(' ; ')}` } } : {}),
+      ...(helpers.length ? { to: { type: 'string', enum: helpers.map((h) => h.name), description: `${tr('À qui', 'To whom')} : ${helpers.map((h) => `${h.name} (${[h.does || h.name, h.when].filter(Boolean).join(' ; ')})`).join(' ; ')}` } } : {}),
       task: { type: 'string', description: tr('Consigne complète, avec tout ce qu’il faut savoir', 'Full instruction, with everything there is to know') } },
     required: helpers.length ? ['to', 'task'] : ['task'],
   },
 });
 
+/** Only the tools its user left this specialist, among those of the agent. */
+export const helperOnly = (helper, tools) => (helper?.tools ? tools.filter((t) => helper.tools.some((k) => t.name === k || (k.endsWith('_') && t.name.startsWith(k)))) : tools);
+/** What a specialist may use when work is handed to it: it reads, and works in the box. */
+export const helperTools = (helper, tools) => helperOnly(helper, tools).filter((t) => ['read', 'sandbox'].includes(classifyTool(t.name, {}, t)));
+
 /** Said to an agent that has specialists, wherever it can call them. */
 export const delegateGuide = (helpers = []) =>
   helpers.length
-    ? `\n\n${tr('[Tes spécialistes]', '[Your specialists]')}\n${helpers.map((h) => `- ${h.name} : ${h.does || h.name}`).join('\n')}\n${tr(
+    ? `\n\n${tr('[Tes spécialistes]', '[Your specialists]')}\n${helpers.map((h) => `- ${h.name} : ${h.does || h.name}${h.when ? `. ${tr('À appeler', 'Call it')} : ${h.when}` : ''}`).join('\n')}\n${tr(
         'Quand une demande touche au travail de l’un d’eux, confie-la-lui d’abord avec delegate_task, en lui donnant tout ce qu’il doit savoir. Ne fais pas son travail à sa place. Puis réponds avec ce qu’il rend.',
         'When a request touches the work of one of them, hand it to them first with delegate_task, giving everything they need to know. Do not do their work yourself. Then answer with what they return.'
       )}`
@@ -57,7 +63,8 @@ export function createDelegate({ db, router, context, queue, egress, media = nul
     const model = helper?.model || parent.model;
     if (boss) context.agents.assertModel(boss, model);
     const used = queue.children(parent.id).filter((r) => r.created_at >= since);
-    if (used.length >= cfg.maxPerRun) throw new Error(tr(`Limite de ${cfg.maxPerRun} délégations atteinte.`, `Limit of ${cfg.maxPerRun} delegations reached.`));
+    const most = boss?.options?.delegations || cfg.maxPerRun;
+    if (used.length >= most) throw new Error(tr(`Limite de ${most} délégations atteinte.`, `Limit of ${most} delegations reached.`));
     const left = cfg.maxCostUsd - used.reduce((a, r) => a + (r.cost_usd || 0), 0);
     if (cfg.maxCostUsd > 0 && left <= 0) throw new Error(tr('Budget des délégations atteint.', 'Delegation budget reached.'));
 
@@ -66,13 +73,14 @@ export function createDelegate({ db, router, context, queue, egress, media = nul
       const chat = conversationId || /^chat:(.+)$/.exec(run?.box || '')?.[1];
       const looks = (chat && media?.tools(db.getConversation(chat)?.messages || [])) || [];
       const ctx = await context.build({ query: task, extraTools: looks, projectId: parent.project_id, interactive: false, agent: boss && { ...boss, helper }, cloud: !isLocalModel(db, model) });
-      const tools = ctx.tools.filter((t) => ['read', 'sandbox'].includes(classifyTool(t.name, {}, t)));
+      const tools = helperTools(helper, ctx.tools);
       const open = new Map();
       const res = await router.streamChat({
         conversationId: '',
         messages: [{ role: 'user', content: task }],
         systemPrompt: ctx.systemPrompt,
         fullModelId: model,
+        ...callOptions(boss?.options),
         tools,
         interactive: false,
         source: 'delegated',

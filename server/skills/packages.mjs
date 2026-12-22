@@ -100,6 +100,7 @@ export class SkillPackages {
       return out.choices ? { choices: out.choices.map((d) => ({ label: d || '/', dir: d })) } : { ...out, origin: { type: 'zip', file: String(s.name || 'archive.zip').replace(/^.*[\\/]/, '').slice(0, 120) } };
     }
     if (s.type === 'folder') return readFolder(s.path);
+    if (s.type === 'copy') return this._copy(s);
     if (['clawhub', 'github'].includes(s.type) && isLocalOnly(this.store))
       throw fail(tr('Mode local uniquement : OpenLab ne télécharge pas de skill. Installez-le depuis un dossier ou une archive zip.', 'Local-only mode: OpenLab does not download skills. Install it from a folder or a zip archive.'), 403);
     if (s.type === 'clawhub') return readClawHub(this.fetch, s);
@@ -120,7 +121,8 @@ export class SkillPackages {
     const skill = parseSkill(files.get('SKILL.md').toString('utf-8'));
     const risk = analyse(files, skill);
     const key = originKey(origin, skill.name);
-    const id = `ext-${slug(skill.name)}-${sha256(key).slice(0, 6)}`;
+    // A copy keeps its place when its user gives it another name.
+    const id = `ext-${slug(origin.type === 'copy' ? origin.name : skill.name)}-${sha256(key).slice(0, 6)}`;
     const hash = hashOf(files);
     const before = this.get(id);
     let update = null;
@@ -138,6 +140,7 @@ export class SkillPackages {
       name: skill.name,
       description: skill.description,
       version,
+      author: authorOf(origin, skill),
       license: skill.license,
       compatibility: skill.compatibility,
       homepage: skill.homepage,
@@ -218,10 +221,32 @@ export class SkillPackages {
     return this.get(id);
   }
 
+  /**
+   * A skill the user wants to change. What was downloaded stays as it was: the change goes to a copy of their own,
+   * numbered at each version, read and compared like any other before it is installed.
+   * @param {{of:string, text:string}} p  id of an installed skill or of a copy, and its new SKILL.md
+   */
+  _copy({ of, text }) {
+    const from = this.need(String(of || ''));
+    const own = from.origin.type === 'copy';
+    const files = new Map(this._readInstalled(from.id, from));
+    const words = String(text ?? '').replace(/\r\n?/g, '\n');
+    if (!words.trim() || words.length > SHOWN) throw fail(tr('Ce SKILL.md est vide ou trop long.', 'This SKILL.md is empty or too long.'));
+    files.set('SKILL.md', Buffer.from(words, 'utf-8'));
+    const root = own ? from.origin.of : from.id;
+    // One copy of each skill: changed again, it is the same copy, one version later.
+    const copies = this.list().filter((s) => s.origin.type === 'copy' && s.origin.of === root);
+    const n = own ? from.origin.n : copies.length ? copies[0].origin.n : 1;
+    const before = copies.find((s) => s.origin.n === n);
+    const rev = (before?.origin.rev || 0) + 1;
+    return { files, origin: { type: 'copy', of: root, n, rev, name: own ? from.origin.name : from.name, from: own ? from.origin.from : originLabel(from.origin), sha: own ? from.origin.sha : from.hash, version: tr(`copie, version ${rev}`, `copy, version ${rev}`) } };
+  }
+
   /** Reads the source of an installed skill again. Nothing changes until the user accepts what they see. */
   async check(id) {
     const { origin } = this.need(id);
     if (origin.type === 'zip') throw fail(tr('Installé depuis une archive : choisissez la nouvelle archive pour le mettre à jour.', 'Installed from an archive: choose the new archive to update it.'));
+    if (origin.type === 'copy') throw fail(tr('C’est votre copie : elle ne suit plus sa source. Modifiez son SKILL.md pour en faire une nouvelle version.', 'This is your copy: it no longer follows its source. Change its SKILL.md to make a new version.'), 409);
     if (origin.type === 'folder') return this.preview({ type: 'folder', path: origin.path });
     if (origin.type === 'github') {
       const [owner, repo] = origin.repo.split('/');
@@ -551,7 +576,10 @@ export class SkillPackages {
 }
 
 export const toolOf = (id) => `skill_exec_${id.replace(/[^a-zA-Z0-9_]/g, '_')}`;
-export const originLabel = (o) => (o.type === 'clawhub' ? `ClawHub @${o.owner}/${o.slug}` : o.type === 'github' ? `GitHub ${o.repo}${o.dir ? `/${o.dir}` : ''}` : o.type === 'folder' ? o.path : o.file || 'zip');
+export const originLabel = (o) => (o.type === 'clawhub' ? `ClawHub @${o.owner}/${o.slug}` : o.type === 'github' ? `GitHub ${o.repo}${o.dir ? `/${o.dir}` : ''}` : o.type === 'folder' ? o.path : o.type === 'copy' ? tr(`Copie de « ${o.name} » (${o.from})`, `Copy of “${o.name}” (${o.from})`) : o.file || 'zip');
+
+/** Who wrote it, as far as its source says. A name in a file is only what the file says. */
+const authorOf = (o, skill) => (o.type === 'copy' ? tr(`vous, d’après ${o.from}`, `you, from ${o.from}`) : o.owner ? `@${o.owner}` : o.repo ? `@${o.repo.split('/')[0]}` : skill.author ? tr(`${skill.author}, selon le fichier`, `${skill.author}, says the file`) : '');
 
 const describeFiles = (files) =>
   [...files]

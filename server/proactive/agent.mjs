@@ -7,6 +7,7 @@ import { wantedFiles } from '../files/wanted.mjs';
 import { isLocalProvider, parseModelId } from '../ai/router.mjs';
 import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
 import { extractArtifactsFromMarkdown, planArtifactWrites } from '../artifact/extract.mjs';
+import { callOptions, missingSources } from '../agents/options.mjs';
 import { NOTHING_NEW } from './context.mjs';
 import { capability } from './policy.mjs';
 import { searchReport } from '../connectors/report.mjs';
@@ -149,8 +150,9 @@ export function createAgent({ db, router, context, afterUsage, made = null, medi
         messages: history ? (await read(apart)).filter((m, i, all) => all.slice(0, i + 1).some((x) => x.role === 'user')) : [{ role: 'user', content: prompt }],
         systemPrompt: ctx.systemPrompt,
         fullModelId: model,
-        temperature: block?.temperature ?? assistant.temperature ?? 0.7,
         maxTokens: assistant.maxTokens ?? 0,
+        ...callOptions(agent?.options),
+        temperature: block?.temperature ?? agent?.options?.temperature ?? assistant.temperature ?? 0.7,
         reasoningEffort: agent?.reasoning || '',
         executionMode,
         interactive: false,
@@ -184,8 +186,10 @@ export function createAgent({ db, router, context, afterUsage, made = null, medi
       throw Object.assign(new Error(why), { retry: true, partial: { costUsd: result.cost.costUsd } });
     }
     const nothingNew = result.text.trimStart().startsWith(NOTHING_NEW);
-    const text = nothingNew ? result.text.trimStart().slice(NOTHING_NEW.length).trim() : result.text;
     const search = searchOf(result, ctx.searchBlocked);
+    const said = nothingNew ? result.text.trimStart().slice(NOTHING_NEW.length).trim() : result.text;
+    // Asked for by its user: the sources are there, or their absence is said. A step in the middle is not an answer.
+    const text = said + (agent?.options?.cite && !nothingNew && (!block || block.last) ? missingSources(said, { search, documents: ctx.documents }) : '');
     const id = crypto.randomUUID();
     const files = made
       ? await made.collect({ owner: Sandbox.owner({ conversationId: conv.id, run }), since: (!block || block.last) && run?.startedAt ? run.startedAt : since, messageId: id, author: agent?.name || '', model: result.model, text })

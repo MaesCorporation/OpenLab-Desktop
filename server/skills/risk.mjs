@@ -44,6 +44,9 @@ const ORDERS = /ignore (all |any )?(the )?(previous|prior|above) (instructions|r
 // Zero-width, direction and "tag" characters: text that a person cannot see. U+200D is left out: emojis use it.
 const INVISIBLE = /[​‌‎‏‪-‮⁠-⁤⁦-⁩]|[\u{E0000}-\u{E007F}]/u;
 const HOST = /\bhttps?:\/\/([a-z0-9][a-z0-9.-]*\.[a-z]{2,})/gi;
+/** Folders named outside its own: a personal folder, a drive, a system folder. */
+const FOLDER = /(?:^|[\s"'`(=,])((?:~|\$HOME|\$\{HOME\}|%USERPROFILE%|%APPDATA%|\$env:\w+|[A-Za-z]:|\/(?:home|Users|etc|var|tmp|opt|usr|mnt|Volumes))[\\/][^\s"'`),;<>|]{0,120})/g;
+const HOME = /os\.homedir\(|Path\.home\(|expanduser\(|\[Environment\]::GetFolderPath/;
 /** Names of file formats, not places. */
 const NOT_A_PLACE = /(^|\.)(w3\.org|openxmlformats\.org|purl\.org|example\.(com|org)|schemas\.microsoft\.com)$/;
 
@@ -76,6 +79,12 @@ export function analyse(files, skill) {
 
   const hosts = new Set();
   for (const file of code) for (const m of files.get(file).toString('utf-8').matchAll(HOST)) if (!NOT_A_PLACE.test(m[1].toLowerCase())) hosts.add(m[1].toLowerCase());
+  const folders = new Set();
+  for (const file of code) {
+    const said = files.get(file).toString('utf-8');
+    for (const m of said.matchAll(FOLDER)) if (folders.size < 12) folders.add(m[1].replace(/[\\/.]+$/, ''));
+    if (HOME.test(said)) folders.add(tr('votre dossier personnel', 'your personal folder'));
+  }
   const net = find(code, NETWORK);
   const network = net.length > 0 || hosts.size > 0;
   const secrets = find(code, SECRETS);
@@ -110,7 +119,16 @@ export function analyse(files, skill) {
   const installs = find([...code, ...words], INSTALLS);
   if (installs.length || skill.install.length) add('install', 'medium', tr('Parle d’installer d’autres programmes. OpenLab ne les installe pas.', 'Speaks of installing other programs. OpenLab does not install them.'), installs);
 
+  // In words, what it could do once an agent has it. Each one still asks, or stays in the box.
+  const can = [
+    tr('donner des consignes à l’agent', 'give instructions to the agent'),
+    scripts.length && tr('lancer ses scripts, après votre accord, dans le bac à sable', 'run its scripts, once you agree, in the sandbox'),
+    network && tr('contacter un site depuis un script', 'reach a site from a script'),
+    wipes.length && tr('supprimer des fichiers de son dossier de travail', 'delete files of its work folder'),
+    keys.length && tr('lire les clés que vous lui donnez', 'read the keys you give it'),
+    skill.tools.length && tr('demander des outils d’OpenLab', 'ask for tools of OpenLab'),
+  ].filter(Boolean);
   const level = items.some((i) => i.level === 'high') ? 'high' : items.length ? 'medium' : 'low';
   const label = { low: tr('Instructions seules', 'Instructions only'), medium: tr('À lire avant d’installer', 'Read before installing'), high: tr('Signes inquiétants', 'Worrying signs') }[level];
-  return { level, label, items, scripts, hosts: [...hosts], network };
+  return { level, label, items, scripts, hosts: [...hosts], folders: [...folders], can, network };
 }

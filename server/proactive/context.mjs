@@ -3,6 +3,7 @@
 import { artifactInstructions } from '../artifact/extract.mjs';
 import { getCodeModeTools } from '../code/workspace.mjs';
 import { wrapToolOutput } from '../security/policy.mjs';
+import { zoned } from './notifications.mjs';
 import { toolOf } from '../skills/packages.mjs';
 import { DELEGATE_TOOL, delegateGuide } from './delegate.mjs';
 import { capability } from './policy.mjs';
@@ -36,10 +37,11 @@ const clip = (text, max) => (text.length > max ? `${text.slice(0, max)}…` : te
  * The day, for « Friday at six » and for deadlines. To the hour only: a text that changes at every minute
  * would make the models read the whole conversation again each time.
  */
-export function today(now = new Date()) {
+export function today(at = new Date(), wanted = '') {
   const lang = getServerLang() === 'en' ? 'en-GB' : 'fr-FR';
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const offset = -now.getTimezoneOffset();
+  const zone = wanted || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const now = wanted ? zoned(at, wanted) : at;
+  const offset = -at.getTimezoneOffset() + (wanted ? Math.round((now - at) / 60_000) : 0);
   const iso = `${offset < 0 ? '-' : '+'}${String(Math.floor(Math.abs(offset) / 60)).padStart(2, '0')}:${String(Math.abs(offset) % 60).padStart(2, '0')}`;
   const day = now.toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   // A small model counts the days badly: they are written for it. Each name of a day once, or it picks the wrong one.
@@ -189,7 +191,7 @@ export class ContextBuilder {
       parts.push(`\n[Mode Code Actif] Dossier de travail: ${folder || 'Non défini'}. Utilise code_read_file et code_propose_edit pour inspecter et modifier les fichiers.`);
     }
 
-    parts.push(`\n${today()}`);
+    parts.push(`\n${today(new Date(), agent?.options?.zone)}`);
 
     // The model must not answer from memory as if it had searched.
     const noSearch = unavailable.find((u) => u.name === 'connector_web_search')?.reason || '';
