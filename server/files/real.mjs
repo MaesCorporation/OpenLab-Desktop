@@ -32,20 +32,25 @@ function plainText(data) {
 /** @returns {Promise<'real'|'remade'|'false'>} `remade`: the file on the disk is now what its name says */
 export async function genuine(file, name) {
   const head = Buffer.alloc(1024);
-  const fd = await fs.promises.open(file, 'r');
+  // The same open file from the look to the writing: what is written over is what was read.
+  const fd = await fs.promises.open(file, 'r+').catch(() => fs.promises.open(file, 'r'));
   try {
     await fd.read(head, 0, 1024, 0);
-  } finally {
-    await fd.close();
-  }
-  if (isReal(name, head)) return 'real';
-  const text = ['xlsx', 'docx', 'pdf'].includes(extOf(name)) ? plainText(await fs.promises.readFile(file)) : '';
-  if (!text.trim()) return 'false';
-  try {
+    if (isReal(name, head)) return 'real';
+    if (!['xlsx', 'docx', 'pdf'].includes(extOf(name))) return 'false';
+    const { size } = await fd.stat();
+    if (size > 1_000_000) return 'false';
+    const all = Buffer.alloc(size);
+    await fd.read(all, 0, size, 0);
+    const text = plainText(all);
+    if (!text.trim()) return 'false';
     const { data } = await makeFile(name, text);
-    await fs.promises.writeFile(file, data);
+    await fd.truncate(0);
+    await fd.write(data, 0, data.length, 0);
     return 'remade';
   } catch {
     return 'false'; // a wrong formula, a placeholder: the model writes it again
+  } finally {
+    await fd.close();
   }
 }

@@ -1475,8 +1475,8 @@ export class Research {
       const aboutFights =
         fights &&
         tr(
-          `Pour chaque désaccord, tranche avec les sources si elles le permettent. Une ligne chacun : « D1 : TRANCHÉ, ta décision [S…] » ou « D1 : OUVERT, raison ».\n\n${fights}`,
-          `For each disagreement, settle it with the sources if they allow it. One line each: “D1: SETTLED, your decision [S…]” or “D1: OPEN, reason”.\n\n${fights}`
+          `Pour chaque désaccord, tranche avec les sources si elles le permettent. Une ligne chacun : « D1 : TRANCHÉ, <la réponse juste et pourquoi> [S…] » ou « D1 : OUVERT, raison ».\n\n${fights}`,
+          `For each disagreement, settle it with the sources if they allow it. One line each: “D1: SETTLED, <the right answer and why> [S…]” or “D1: OPEN, reason”.\n\n${fights}`
         );
       const asked = (task, sources) => this._ask(id, who, task, signal, { sources, notes: false });
       let body = '';
@@ -1507,8 +1507,10 @@ export class Research {
         const v = /^[\s>*\-•]*(\d{1,2})\**\s*[:.)\-–]\s*\**\s*(OUI|YES|NON|NO|ABSENT|MISSING)\b\**[\s,:.\-–]*(.*)$/i.exec(l);
         if (v)
           verdicts.set(Number(v[1]), { said: /^(oui|yes)$/i.test(v[2]) ? 'yes' : /^(non|no)$/i.test(v[2]) ? 'no' : 'missing', why: v[3].trim().slice(0, 300) });
-        const d = /^[\s>*\-•]*D\s*(\d{1,2})\**\s*[:.)\-–]\s*\**\s*(TRANCH[ÉE]|SETTLED|OUVERT|OPEN)\b\**[\s,:.\-–]*(.*)$/i.exec(l);
-        if (d && /^(tranch|settled)/i.test(d[2]) && d[3].trim().length > 5) settled.set(Number(d[1]), d[3].trim().slice(0, 500));
+        const d = /^[\s>*\-•]*D\s*(\d{1,2})\**\s*[:.)\-–]\s*\**\s*(TRANCH[ÉE]|SETTLED|OUVERT|OPEN)(?![a-zà-ÿ])\**[\s,:.\-–]*(.*)$/i.exec(l);
+        // The words of the example copied as they are decide nothing.
+        const said = d?.[3].replace(/\[[^\]]*\]|<[^>]*>|(?:ta|votre|your) d[ée]cision|la réponse juste et pourquoi|the right answer and why/gi, '').trim();
+        if (d && /^(tranch|settled)/i.test(d[2]) && said.length > 5) settled.set(Number(d[1]), d[3].trim().slice(0, 500));
       }
     }
     const checked = claims.map((c) => {

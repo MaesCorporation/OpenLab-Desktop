@@ -225,6 +225,18 @@ describe('the user leads', () => {
     expect(srv.db.db.prepare("SELECT COUNT(*) AS n FROM conversations WHERE title LIKE '%petites entreprises%'").get().n).toBe(0);
   });
 
+  it('a disagreement is settled by a reason, not by the words of the example copied by a small model', async () => {
+    for (const [said, status] of [
+      ['votre décision [S1]', 'open'],
+      ['le chiffre vaut pour la région seulement [S1]', 'settled'],
+    ]) {
+      const verdict = (asked) => (/désaccord/i.test(asked) ? `D1 : TRANCHÉ, ${said}` : undefined);
+      const { make, done } = await boot(script({ Vérificateur: verdict }));
+      const s = await done(await make());
+      expect(s.events.find((e) => e.kind === 'disagreement').data.status || 'open').toBe(status);
+    }
+  });
+
   it('stops cleanly with what is done, and runs again later to see what changed', async () => {
     let n = 0;
     const { api, make, get, done } = await boot(script({ Analyste: async () => (n++, await new Promise((r) => setTimeout(r, 400)), 'Analyse [S1].') }));

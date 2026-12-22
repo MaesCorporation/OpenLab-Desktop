@@ -425,7 +425,7 @@ export const StudyRun: React.FC<{
           )}
           {settled ? (
             <p className="text-xs text-[var(--text-primary)]">
-              {tx('Décision', 'Decision')} ({nameOf(study.team, e.data.by || '')}) : {e.data.decision}
+              {tx('Décision', 'Decision')} ({nameOf(study.team, e.data.by || '')}){tx(' : ', ': ')}{e.data.decision}
             </p>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
