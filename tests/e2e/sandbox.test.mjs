@@ -9,6 +9,14 @@ fs.writeFileSync('ventes.csv', 'mois;total\\njanvier;40\\nfévrier;2\\n');
 try { fs.writeFileSync('../../../../dehors.txt', 'x'); console.log('DEHORS'); } catch (e) { console.log('écriture dehors refusée'); }
 console.log('Total : 42');`;
 
+const WORD = `import os, sys, numpy, pandas, matplotlib.pyplot
+from docx import Document
+d = Document()
+d.add_paragraph('4 775,14 €')
+d.save('budget.docx')
+where = os.path.dirname(sys.base_prefix if os.name == 'nt' else os.path.realpath(sys.base_prefix)).lower()
+print(Document('budget.docx').paragraphs[0].text, '·', 'python de l’application' if 'resources' in where or 'copy-' in sys.base_prefix else sys.base_prefix)`;
+
 describe.skipIf(!binary)('sandbox', () => {
   const app = new Driver();
   let model;
@@ -34,9 +42,10 @@ describe.skipIf(!binary)('sandbox', () => {
     model = await fakeModel((b) => {
       const asked = String(b.messages.filter((m) => m.role === 'user').at(-1).content);
       if (b.messages.at(-1).role === 'tool')
-        return /site/.test(asked) ? 'Je n’ai pas pu lire ce site.' : /longtemps/.test(asked) ? 'Le calcul a été arrêté.' : 'Le total est 42, dans ventes.csv.';
+        return /Word/.test(asked) ? 'Le document est prêt.' : /site/.test(asked) ? 'Je n’ai pas pu lire ce site.' : /longtemps/.test(asked) ? 'Le calcul a été arrêté.' : 'Le total est 42, dans ventes.csv.';
       if (/longtemps/.test(asked)) return program("console.log('je compte'); setInterval(() => console.log('encore'), 300);", { why: 'Compte sans fin' });
       if (/site/.test(asked)) return program('console.log(1)', { why: 'Lit un site', hosts: ['api.exemple.fr'] });
+      if (/Word/.test(asked)) return toolCall('sandbox_run', { language: 'python', code: WORD, why: 'Écrit un document Word' });
       return program(REPORT, { why: 'Additionne les ventes de l’année' });
     });
     await app.start();
@@ -70,7 +79,8 @@ describe.skipIf(!binary)('sandbox', () => {
     await send('Fais le total des ventes');
     await says('Le total est 42');
     expect(await last('[data-testid=sandbox-status]')).toMatch(/^Terminé · .+ · Boîte fermée par /);
-    expect(await last('[data-testid=sandbox-file]')).toMatch(/ventes\.csv[\s\S]*octets/);
+    // The files are looked at once the program is over: they can come a moment after the answer.
+    await until(async () => /ventes\.csv[\s\S]*octets/.test(await last('[data-testid=sandbox-file]')), 'the file of the program', 15_000);
     await app.ev(`[...document.querySelectorAll('${CARD} details')].forEach((d) => (d.open = true)); true`);
     const card = await last(CARD);
     // The card shows the program too: only what it printed counts.
@@ -85,6 +95,15 @@ describe.skipIf(!binary)('sandbox', () => {
     expect((await app.api('/api/files')).files).toMatchObject([{ name: 'ventes.csv', origin: 'chat' }]);
   }, 120_000);
 
+  it('Python and the Word library come with the application: nothing to install, no network', async () => {
+    await send('Écris un document Word');
+    await says('Le document est prêt.');
+    expect(await last('[data-testid=sandbox-status]')).toMatch(/^Terminé · /);
+    await app.ev(`[...document.querySelectorAll('${CARD} details')].forEach((d) => (d.open = true)); true`);
+    expect(await last(CARD)).toMatch(/^4 775,14 € · python de l’application$/m);
+    await app.shot2('d3-python-word-dans-la-boite');
+  }, 180_000);
+
   it('a site is asked for by name, and can be refused', async () => {
     await send('Lis ce site');
     await says('Laisser cette boîte joindre api.exemple.fr');
@@ -95,7 +114,7 @@ describe.skipIf(!binary)('sandbox', () => {
     await app.shot2('d3-accord-site');
     await app.mustClick('Refuser');
     await says('Je n’ai pas pu lire ce site.');
-    expect((await app.api('/api/sandbox/runs')).runs).toHaveLength(1);
+    expect((await app.api('/api/sandbox/runs')).runs).toHaveLength(2);
   }, 120_000);
 
   it('is seen while it runs, and stopped by the user', async () => {
@@ -116,7 +135,7 @@ describe.skipIf(!binary)('sandbox', () => {
     await app.mustClick('Paramètres');
     await app.mustClick('Bac à sable');
     await until(() => app.ev("document.querySelector('[data-testid=sandbox-state]')?.dataset.ok === 'true'"), 'state', 60_000);
-    expect(await app.ev("document.querySelectorAll('[data-testid=sandbox-run]').length")).toBe(2);
+    expect(await app.ev("document.querySelectorAll('[data-testid=sandbox-run]').length")).toBe(3);
     await audit();
     await app.shot2('d3-reglages');
     await app.key('Escape');

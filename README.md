@@ -158,4 +158,6 @@ Feedback and bug reports are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 [MIT](LICENSE). Bundled fonts (Inter, Newsreader, JetBrains Mono) are under the SIL Open Font License. Artifact
 libraries (React, Babel, Tailwind CSS, Lucide, Mermaid) keep their own licenses and are pinned with checksums in
 [vendor.lock.json](vendor.lock.json), as is the [Node.js](https://nodejs.org) program shipped for the closed boxes, with
-its own license next to it.
+its own license next to it. The [Python](https://www.python.org) of the closed boxes
+([python-build-standalone](https://github.com/astral-sh/python-build-standalone)) and its libraries are pinned with
+checksums in [python.lock.json](python.lock.json), each with its own license in its folder.

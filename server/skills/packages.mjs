@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { isLocalOnly } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
+import { ownPython, pythonFor } from '../sandbox/python.mjs';
 import { diffFiles } from './diff.mjs';
 import { OS_NAMES, parseSkill } from './format.mjs';
 import { analyse, kindOf, RUNNERS } from './risk.mjs';
@@ -62,7 +63,7 @@ export function which(name) {
       }
     }
   // Windows offers a fake "python" that only opens its store: a real one is preferred.
-  const at = hits.find((f) => !/\\WindowsApps\\/i.test(f)) || (/^python3?$/.test(name) ? '' : hits[0]) || '';
+  const at = hits.find((f) => !/\\WindowsApps\\/i.test(f)) || (/^python3?$/.test(name) ? ownPython() : hits[0]) || '';
   found.set(name, { at: Date.now(), path: at });
   return at;
 }
@@ -482,7 +483,7 @@ export class SkillPackages {
     if (!f) throw fail(tr(`Ce script n’est pas dans le skill. Scripts : ${s.scripts.join(', ')}`, `This script is not in the skill. Scripts: ${s.scripts.join(', ')}`));
     if (f.sha256 !== args.sha256) throw fail(tr('Ce script n’est pas celui qui a été accepté.', 'This script is not the one that was accepted.'));
     this.verify(s);
-    const program = programFor(f.path);
+    let program = programFor(f.path);
     if (!program) throw fail(tr(`${runnerOf(f.path).label} est introuvable sur cet ordinateur.`, `${runnerOf(f.path).label} was not found on this computer.`));
     const cwd = path.resolve(args.cwd);
     if (!cwd.startsWith(path.join(this.workDir, s.id) + path.sep)) throw fail(tr('Dossier de travail refusé.', 'Working folder refused.'));
@@ -492,6 +493,7 @@ export class SkillPackages {
     const started = Date.now();
     const home = path.join(this.dir, s.id);
     const file = path.join(home, ...f.path.split('/'));
+    if (/\.py$/i.test(f.path)) program = await pythonFor(fs.readFileSync(file, 'utf-8'), program, path.dirname(file));
     const out = this.sandbox
       ? await this._boxed({ s, f, home, file, program, args: [...first, file, ...args.args], cwd, vars: this._keys(s, args.env || []), hosts: args.trial ? [] : s.hosts || [], signal, conversationId, agentId, runId })
       : await launch(program, [...first, file, ...args.args], { cwd, env: this._env(s, args.env || [], cwd), signal });

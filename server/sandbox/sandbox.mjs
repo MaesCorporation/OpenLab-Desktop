@@ -8,6 +8,7 @@ import { which } from '../skills/packages.mjs';
 import { tr } from '../i18n.mjs';
 import { folderSize, forgetContainer, LIMITS, nodePath, runBoxed, tryBox } from './platform.mjs';
 import { cleanHost, looksPrivate } from './proxy.mjs';
+import { LIBRARIES, ownPython, pythonFor } from './python.mjs';
 
 export const SANDBOX_TOOL = 'sandbox_run';
 /** Makes a file from a text, without running anything (server/files/write.mjs). */
@@ -40,12 +41,12 @@ export const oldWords = (code) => {
   return add.length ? `${add.join(' ')} ` : '';
 };
 
-const PACKAGES = { docx: 'python-docx', PIL: 'pillow', yaml: 'pyyaml', cv2: 'opencv-python-headless', sklearn: 'scikit-learn', bs4: 'beautifulsoup4', fitz: 'pymupdf', pptx: 'python-pptx', dateutil: 'python-dateutil' };
+const PACKAGES = { docx: 'python-docx', PIL: 'pillow', yaml: 'pyyaml', cv2: 'opencv-python-headless', sklearn: 'scikit-learn', bs4: 'beautifulsoup4', fitz: 'pymupdf', pptx: 'python-pptx', dateutil: 'python-dateutil', odf: 'odfpy' };
 /** A library is not there: how to get it, or how to do without. */
 function missingLibrary(output, language, registries) {
   const name = language === 'python' ? /No module named ['"]([\w-]+)/.exec(output)?.[1] : /Cannot find (?:package|module) ['"](@?[\w-]+(?:\/[\w-]+)?)['"]/.exec(output)?.[1];
   if (!name) return '';
-  const without = tr('Pour un Excel, un Word, un PDF ou un CSV, utilise sandbox_file : il n’a besoin de rien.', 'For an Excel, Word, PDF or CSV file, use sandbox_file: it needs nothing.');
+  const without = tr('Pour un Excel, un Word, un PDF ou un CSV, utilise sandbox_file : il n’a besoin de rien.', 'For an Excel, Word, PDF or CSV file, use sandbox_file: it needs nothing.') + (language !== 'python' && ownPython() ? ` ${tr('Ou écris-le en Python, qui a déjà', 'Or write it in Python, which already has')} ${LIBRARIES}.` : '');
   if (!registries) return `${tr(`« ${name} » n’est pas installé, et l’installation est désactivée ici.`, `“${name}” is not installed, and installing is off here.`)} ${without}`;
   const line = language === 'python' ? `import subprocess, sys; subprocess.check_call([sys.executable, '-m', 'pip', 'install', '${PACKAGES[name] || name}'])` : `(await import('node:child_process')).execSync('npm install ${name}', { stdio: 'inherit' });`;
   return `${tr(`« ${name} » n’est pas installé. Commence le programme par :`, `“${name}” is not installed. Begin the program with:`)} ${line} ${without}`;
@@ -142,8 +143,8 @@ export class Sandbox {
         name: SANDBOX_TOOL,
         source: 'sandbox',
         description: tr(
-          `Écrire et exécuter un programme dans une boîte fermée : calculs, analyse de CSV ou d’Excel, graphiques, images, sites, tests. Pour un simple tableau ou document, prends plutôt sandbox_file. Le programme travaille dans son dossier courant ; les fichiers joints par l’utilisateur sont dans « entrees/ ». Les fichiers créés sont montrés à l’utilisateur, qui choisit ceux qu’il garde. La même boîte sert à toute la conversation : corrige et relance si besoin. ${pip ? 'pip et npm peuvent y installer des bibliothèques. Pas d’autre réseau' : 'Pas de réseau'}, sauf les hôtes demandés dans « hosts » et acceptés. N’annonce un résultat qu’après l’avoir lu ici.`,
-          `Write and run a program in a closed box: calculations, CSV or Excel analysis, charts, pictures, sites, tests. For a plain table or document, use sandbox_file instead. The program works in its current folder; the files the user joined are in “entrees/”. The files it makes are shown to the user, who chooses which to keep. The same box serves the whole conversation: correct and run again if needed. ${pip ? 'pip and npm can install libraries in it. No other network' : 'No network'}, except the hosts asked for in “hosts” and agreed to. Announce a result only after reading it here.`
+          `Écrire et exécuter un programme dans une boîte fermée : calculs, analyse de CSV ou d’Excel, graphiques, images, sites, tests. Pour un simple tableau ou document, prends plutôt sandbox_file. Le programme travaille dans son dossier courant ; les fichiers joints par l’utilisateur sont dans « entrees/ ». Les fichiers créés sont montrés à l’utilisateur, qui choisit ceux qu’il garde. La même boîte sert à toute la conversation : corrige et relance si besoin. ${pip ? 'pip et npm peuvent y installer des bibliothèques. Pas d’autre réseau' : 'Pas de réseau'}, sauf les hôtes demandés dans « hosts » et acceptés.${ownPython() ? ` Python a déjà : ${LIBRARIES}.` : ''} N’annonce un résultat qu’après l’avoir lu ici.`,
+          `Write and run a program in a closed box: calculations, CSV or Excel analysis, charts, pictures, sites, tests. For a plain table or document, use sandbox_file instead. The program works in its current folder; the files the user joined are in “entrees/”. The files it makes are shown to the user, who chooses which to keep. The same box serves the whole conversation: correct and run again if needed. ${pip ? 'pip and npm can install libraries in it. No other network' : 'No network'}, except the hosts asked for in “hosts” and agreed to.${ownPython() ? ` Python already has: ${LIBRARIES}.` : ''} Announce a result only after reading it here.`
         ),
         inputSchema: {
           type: 'object',
@@ -368,7 +369,9 @@ export class Sandbox {
   async _run(box, owner, args, state, { conversationId, run, agentId, author, model, signal }) {
     const s = this.settings();
     const lang = LANGUAGES[args.language];
-    const program = args.language === 'javascript' ? nodePath() : lang.bins.map(which).find(Boolean);
+    const found = lang.bins.map(which).find(Boolean) || '';
+    const program =
+      args.language === 'javascript' ? nodePath() : args.language === 'python' ? await pythonFor(args.code, found, path.join(this._dir(box), 'work')) : found;
     if (!program)
       throw fail(
         tr(
