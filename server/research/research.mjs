@@ -1509,8 +1509,9 @@ export class Research {
           verdicts.set(Number(v[1]), { said: /^(oui|yes)$/i.test(v[2]) ? 'yes' : /^(non|no)$/i.test(v[2]) ? 'no' : 'missing', why: v[3].trim().slice(0, 300) });
         const d = /^[\s>*\-•]*D\s*(\d{1,2})\**\s*[:.)\-–]\s*\**\s*(TRANCH[ÉE]|SETTLED|OUVERT|OPEN)(?![a-zà-ÿ])\**[\s,:.\-–]*(.*)$/i.exec(l);
         // The words of the example copied as they are decide nothing.
-        const said = d?.[3].replace(/\[[^\]]*\]|<[^>]*>|(?:ta|votre|your) d[ée]cision|la réponse juste et pourquoi|the right answer and why/gi, '').trim();
-        if (d && /^(tranch|settled)/i.test(d[2]) && said.length > 5) settled.set(Number(d[1]), d[3].trim().slice(0, 500));
+        const said = (d?.[3] || '').replace(/\[[^\]]*\]/g, '').replace(/[<>]/g, '').trim();
+        const copied = /^(?:(?:ta|votre|your) d[ée]cision|la réponse juste et pourquoi|the right answer and why)/i.test(said);
+        if (d && !copied && /^(tranch|settled)/i.test(d[2]) && said.length > 5) settled.set(Number(d[1]), d[3].trim().slice(0, 500));
       }
     }
     const checked = claims.map((c) => {
