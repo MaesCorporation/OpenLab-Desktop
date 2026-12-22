@@ -1,6 +1,6 @@
 // A program that ran, or is running, in the closed box: what it does, what it printed, the files it made.
 import React, { useCallback, useEffect, useState } from 'react';
-import { Box, Download, FileText, RotateCw, Square } from 'lucide-react';
+import { Box, Download, RotateCw, Square } from 'lucide-react';
 import type { SandboxRun } from '../types';
 import { api } from '../services/api';
 import { tx } from '../i18n';
@@ -8,6 +8,7 @@ import { spell } from '../lib/actions';
 import { languageName, saveBlob, sizeOf, statusName, wallsName } from '../lib/sandbox';
 import { KeepFile } from './KeepFile';
 import { btn, panel } from './ui';
+import { FileLogo } from './FileLogo';
 
 const small = `${btn.ghost} text-xs`;
 
@@ -123,7 +124,7 @@ export const SandboxCard: React.FC<{ runId: string }> = ({ runId }) => {
         <ul className="px-3 pb-1" aria-label={tx('Fichiers créés', 'Files made')}>
           {run.files.map((f) => (
             <li key={f.name} className="flex flex-wrap items-center gap-x-2 border-t border-[var(--border-subtle)] py-1" data-testid="sandbox-file">
-              <FileText className="w-3.5 h-3.5 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+              <FileLogo name={f.name} small />
               <span className="min-w-0 break-all text-[var(--text-primary)]">{f.name}</span>
               <span className="text-xs text-[var(--text-secondary)]">{sizeOf(f.size)}</span>
               {f.there ? (

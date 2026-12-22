@@ -347,6 +347,14 @@ export const StudyRun: React.FC<{
   useEffect(() => {
     if (running) end.current?.scrollIntoView({ block: 'nearest' });
   }, [last]);
+  // Over: its answer, with its files, is what is read first.
+  const answered = !running && events.at(-1)?.kind === 'report' ? last : 0;
+  useEffect(() => {
+    const list = end.current?.parentElement;
+    const box = list?.closest<HTMLElement>('.overflow-y-auto');
+    const answer = list?.querySelector<HTMLElement>('[data-kind=report]:last-of-type');
+    if (answered && box && answer) box.scrollTop += answer.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
+  }, [answered]);
 
   if (!study)
     return (
@@ -446,6 +454,8 @@ export const StudyRun: React.FC<{
             ? tx('Vérification', 'Check')
             : e.kind === 'run'
               ? tx('Programme', 'Program')
+              : e.kind === 'report'
+              ? tx('Réponse de l’étude', 'Answer of the study')
               : e.kind === 'action'
                 ? toolLabel(e.data.tool || '')
               : '';
@@ -477,7 +487,12 @@ export const StudyRun: React.FC<{
           ) : (
             e.body && <Words body={e.body} study={study} />
           )}
-          {e.kind === 'file' && <MadeFiles files={e.data.files} />}
+          {(e.kind === 'file' || e.kind === 'report') && <MadeFiles files={e.data.files} />}
+          {e.kind === 'report' && study.markdown && (
+            <button type="button" onClick={() => setReport(true)} className={`${btn.secondary} mt-2`} data-testid="open-report-here">
+              <ExternalLink className="w-4 h-4" aria-hidden="true" /> {tx('Ouvrir le rapport', 'Open the report')}
+            </button>
+          )}
           {(e.kind === 'source' ? sources : []).length > 0 && (
             <div className="flex flex-wrap gap-1.5 pt-1">
               {sources.map((s) => (

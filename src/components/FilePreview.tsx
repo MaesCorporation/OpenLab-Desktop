@@ -3,8 +3,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { FilePreviewData } from '../types';
 import { api } from '../services/api';
 import { tx } from '../i18n';
-import { extOf, sizeOf } from '../lib/sandbox';
+import { extOf, familyOf, sizeOf } from '../lib/sandbox';
+import { FileLogo } from './FileLogo';
 import { MessageMarkdown } from './MessageMarkdown';
+import { SlidesPreview } from './SlidesPreview';
 import { btn } from './ui';
 
 const TYPES: Record<string, string> = {
@@ -159,6 +161,39 @@ const Paper: React.FC<{ html: string }> = ({ html }) => {
   );
 };
 
+const LANGUAGE: Record<string, string> = { mjs: 'js', cjs: 'js', jsx: 'js', tsx: 'ts', htm: 'xml', html: 'xml', vue: 'xml', ps1: 'shell', bat: 'shell', cmd: 'shell', toml: 'ini', cfg: 'ini', conf: 'ini', env: 'ini', jsonl: 'json', ipynb: 'json' };
+/** A program, read with its colours. Only words and colours are taken from the colouring: nothing of it is a page. */
+const Code: React.FC<{ text: string; ext: string }> = ({ text, ext }) => {
+  const [shown, setShown] = useState<React.ReactNode>(text);
+  useEffect(() => {
+    let gone = false;
+    import('highlight.js/lib/common')
+      .then(({ default: hljs }) => {
+        const language = LANGUAGE[ext] || ext;
+        if (gone || text.length > 200_000 || !hljs.getLanguage(language)) return;
+        const tree = new DOMParser().parseFromString(hljs.highlight(text, { language, ignoreIllegals: true }).value, 'text/html').body;
+        const read = (n: Node, i: number): React.ReactNode =>
+          n instanceof HTMLElement ? (
+            <span key={i} className={n.className}>
+              {[...n.childNodes].map(read)}
+            </span>
+          ) : (
+            n.textContent
+          );
+        setShown([...tree.childNodes].map(read));
+      })
+      .catch(() => {}); // without colours, it can still be read
+    return () => {
+      gone = true;
+    };
+  }, [text, ext]);
+  return (
+    <pre className="code-preview m-0 text-[13px] leading-relaxed font-mono-code whitespace-pre-wrap break-words" data-testid="preview-code">
+      <code className="hljs">{shown}</code>
+    </pre>
+  );
+};
+
 export const FilePreview: React.FC<{ file: { id: string; name: string } }> = ({ file }) => {
   const [data, setData] = useState<FilePreviewData | null>(null);
   const [media, setMedia] = useState<{ blob: Blob; url: string } | null>(null);
@@ -204,6 +239,7 @@ export const FilePreview: React.FC<{ file: { id: string; name: string } }> = ({ 
   if (data.kind === 'image') return <img src={media!.url} alt={file.name} className="max-h-full max-w-full rounded-lg" data-testid="preview-image" />;
   if (data.kind === 'sound') return <audio src={media!.url} controls data-testid="preview-sound" />;
   if (data.kind === 'film') return <video src={media!.url} controls className="max-h-full max-w-full rounded-lg" data-testid="preview-film" />;
+  if (data.kind === 'slides' && data.deck?.slides.length) return <SlidesPreview deck={data.deck} className={page} />;
   if (data.kind === 'slides')
     return (
       <ol className={`${page} space-y-3`} tabIndex={0} data-testid="preview-slides">
@@ -226,7 +262,9 @@ export const FilePreview: React.FC<{ file: { id: string; name: string } }> = ({ 
       <ul className={page} tabIndex={0} data-testid="preview-list">
         {data.files.map((f) => (
           <li key={f.name} className="flex justify-between gap-4 py-1 text-sm border-b border-[var(--border-subtle)]">
-            <span className="break-all">{f.name}</span>
+            <span className="flex items-center gap-2 break-all">
+              <FileLogo name={f.name} small /> {f.name}
+            </span>
             <span className="shrink-0 text-xs text-[var(--text-secondary)]">{sizeOf(f.size)}</span>
           </li>
         ))}
@@ -237,6 +275,8 @@ export const FilePreview: React.FC<{ file: { id: string; name: string } }> = ({ 
       <div className={page} tabIndex={0} data-testid="preview-text">
         {/^(md|markdown)$/.test(extOf(file.name)) ? (
           <MessageMarkdown content={data.text} />
+        ) : data.text && ['code', 'web', 'data', 'base'].includes(familyOf(file.name)) ? (
+          <Code text={data.text} ext={extOf(file.name)} />
         ) : (
           <pre className="text-[13px] font-mono-code whitespace-pre-wrap break-words">{data.text || tx('Ce fichier est vide.', 'This file is empty.')}</pre>
         )}

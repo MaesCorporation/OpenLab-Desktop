@@ -6,6 +6,7 @@ import JSZip from 'jszip';
 import { afterEach, describe, expect, it } from 'vitest';
 import { unconfirmed } from '../../server/ai/trace.mjs';
 import { LocalDB } from '../../server/db.mjs';
+import { completeFiles, tableIn } from '../../server/files/complete.mjs';
 import { makeFile } from '../../server/files/write.mjs';
 import { oldWords, Sandbox } from '../../server/sandbox/sandbox.mjs';
 import { preview, readCsv, readXlsx } from '../../server/files/preview.mjs';
@@ -108,6 +109,16 @@ describe.skipIf(!box)('drafts', () => {
     // Set apart, never lost: it opens like the others.
     expect((await srv.api('GET', `/api/files/${files[1].id}/preview`)).preview.kind).toBe('table');
   }, 60_000);
+  it('a document or a picture that the answer forgot to name stays in sight', async () => {
+    const steps = [
+      program("const fs = require('fs'); for (const n of ['b.csv', 'essai.csv', 'courbe.png', 'bilan.pdf', 'trace.log', 'calcul.py']) fs.writeFileSync(n, 'contenu de ' + n)"),
+      'Voici b.csv.',
+    ];
+    const srv = await start((_b, n) => steps[Math.min(n - 1, 1)]);
+    const files = (await talk(srv.api, srv, 'Fais un CSV')).messages.at(-1).meta.files;
+    expect(files.filter((f) => !f.draft).map((f) => f.name)).toEqual(['b.csv', 'bilan.pdf', 'courbe.png']);
+    expect(files.filter((f) => f.draft).map((f) => f.name).sort()).toEqual(['calcul.py', 'essai.csv', 'trace.log']);
+  }, 60_000);
   it('an answer that names none keeps them all in sight', async () => {
     const steps = [program("const fs = require('fs'); fs.writeFileSync('a.csv', 'a;b\\n1;2\\n'); fs.writeFileSync('b.csv', 'a;b\\n3;4\\n')"), 'C’est fait.'];
     const srv = await start((_b, n) => steps[Math.min(n - 1, 1)]);
@@ -151,6 +162,66 @@ describe('a model that forgets the file', () => {
     },
     60_000
   );
+});
+
+describe('files a model cannot make', () => {
+  const last = (b) => String(b.messages.at(-1).content);
+  it('are made from the table it worked out, and nothing else', async () => {
+    const files = [{ name: 'budget.csv', data: Buffer.from('Mois;Montant\n3;330.75\n12;513.10\n') }];
+    const out = await completeFiles({
+      owed: [
+        { name: 'budget.docx', ext: 'docx' },
+        { name: '', ext: 'xlsx' },
+        { name: 'budget.pdf', ext: 'pdf' },
+      ],
+      files,
+      text: '',
+    });
+    expect(out.map((f) => [f.name, f.from])).toEqual([
+      ['budget.docx', 'budget.csv'],
+      ['budget.xlsx', 'budget.csv'],
+      ['budget.pdf', 'budget.csv'],
+    ]);
+    expect((await readXlsx(out[1].data)).sheets[0].rows[2]).toEqual([12, 513.1]);
+    expect(tableIn('Voici\n| a | b |\n|---|---|\n| 1 | **2** |\nfin')).toEqual([
+      ['a', 'b'],
+      ['1', '2'],
+    ]);
+    // Nothing worked out: nothing is made up.
+    expect(
+      await completeFiles({
+        owed: [
+          { name: '', ext: 'xlsx' },
+          { name: '', ext: 'pdf' },
+        ],
+        files: [],
+        text: 'Je n’y arrive pas.',
+      })
+    ).toEqual([]);
+  });
+  it.skipIf(!box)(
+    'after two failed programs they are there, and the answer says who made them',
+    async () => {
+      const seen = [];
+      const { api, db } = await start((b) => {
+        seen.push(last(b));
+        return last(b).startsWith('[OpenLab]')
+          ? 'C’est prêt.'
+          : program("require('fs').writeFileSync('budget.csv', 'Mois;Montant\\n3;330.75\\n12;513.10\\n'); require('docx');");
+      });
+      const m = (await talk(api, { db }, 'Crée budget.csv, budget.docx et budget.pdf')).messages.at(-1);
+      expect(seen.length).toBe(3);
+      expect(m.meta.files.map((f) => f.name).sort()).toEqual(['budget.csv', 'budget.docx', 'budget.pdf']);
+      expect(m.content).toContain('OpenLab a créé lui-même budget.docx, budget.pdf, avec le contenu de budget.csv.');
+    },
+    60_000
+  );
+  it('a model that never uses the tool still gives the file of its own table', async () => {
+    const { api, db } = await start(() => 'Voici :\n\n| Mois | Montant |\n|---|---|\n| 3 | 330,75 |\n| 12 | 513,10 |');
+    const m = (await talk(api, { db }, 'Crée ventes.xlsx')).messages.at(-1);
+    expect(m.meta.files).toMatchObject([{ name: 'ventes.xlsx' }]);
+    expect(m.meta.files[0].thin).toBeUndefined();
+  });
 });
 
 describe('JavaScript as models write it', () => {

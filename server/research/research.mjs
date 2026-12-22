@@ -1894,12 +1894,26 @@ export class Research {
       });
       this._set(id, { artifact_id: art.id });
     }
+    // Its last message: the short answer of the report, with every file of the study under it.
+    const brief = (s.report.sections || []).find((x) => x.key === 'brief' && x.body);
+    const said =
+      brief &&
+      seal(
+        withoutDisputed(brief.body, this.sources(id, { withText: true }), s.report.disputed || []),
+        this.sources(id, { withText: true }),
+        tr('non vérifié', 'not verified'),
+        this._known(s)
+      ).replace(/\[\[(\d+)\]\]/g, '[$1]');
     this._event(id, 'report', {
       author: 'orchestrator',
-      body:
+      body: [
+        said,
         status === 'done'
           ? tr('Le rapport est prêt. Il est aussi dans la Bibliothèque.', 'The report is ready. It is also in the Library.')
           : tr('Étude arrêtée. Le rapport partiel est dans la Bibliothèque.', 'Study stopped. The partial report is in the Library.'),
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
       data: { files: this._files(id) },
     });
   }

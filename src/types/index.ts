@@ -245,7 +245,7 @@ export interface Message {
     /** Extracts of the project that were given to the model. */
     documents?: { id: string; title: string; excerpt: string }[];
     /** What OpenLab's browser really did for this answer, from the tools (server/browser/report.mjs). */
-    browser?: { pages: number; agreed: string[]; refused: string[]; never: string[]; blocked: string[] };
+    browser?: { pages: number; agreed: string[]; alone?: string[]; refused: string[]; ruled?: string[]; never: string[]; blocked: string[] };
   } | null;
   created_at: string;
 }
@@ -1370,6 +1370,28 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   markdown: string;
 }
 
+/** One paragraph of a slide: sizes in points, colours as the file gives them. */
+export interface DeckLine {
+  align: 'left' | 'center' | 'right' | 'justify';
+  level?: number;
+  bullet?: boolean;
+  words: { t: string; pt?: number; c?: string; b?: boolean; i?: boolean }[];
+}
+/** Placed in hundredths of the slide. */
+export interface DeckShape {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  lines?: DeckLine[];
+  rows?: DeckLine[][][];
+  picture?: string;
+  alt?: string;
+  note?: string;
+  fill?: string;
+  round?: 'ellipse' | 'roundRect';
+  anchor?: 'ctr' | 'b';
+}
 // --- Sandbox (server/sandbox) ---
 export interface SandboxRun {
   id: string;
@@ -1429,7 +1451,7 @@ export type FilePreviewData =
   | { kind: 'table'; sheets: { name: string; rows: (string | number)[][]; cut: boolean; formulas: number }[]; macros: boolean }
   | { kind: 'text'; text: string; cut: boolean }
   | { kind: 'html'; html: string }
-  | { kind: 'slides'; slides: string[][] }
+  | { kind: 'slides'; slides: string[][]; deck?: { width: number; height: number; slides: { ground: string; ink: string; shapes: DeckShape[] }[] } }
   | { kind: 'list'; files: { name: string; size: number }[]; cut: boolean }
   | { kind: 'image' | 'pdf' | 'sound' | 'film' }
   | { kind: 'unknown'; why?: string };

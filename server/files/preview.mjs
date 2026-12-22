@@ -1,8 +1,11 @@
 // What a file looks like, read here without ever running it: no macro, no script, no link followed.
 import fs from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
+import zlib from 'node:zlib';
 import JSZip from 'jszip';
 import { tr } from '../i18n.mjs';
+import { readDeck } from './deck.mjs';
 
 const MAX_ROWS = 1000;
 const MAX_COLS = 60;
@@ -159,6 +162,33 @@ export async function readXlsx(buffer, max = MAX_ROWS) {
   return { sheets, macros: Boolean(zip.file('xl/vbaProject.bin')) };
 }
 
+const gunzip = promisify(zlib.gunzip);
+/** What a .tar, .tar.gz or .gz file holds: names and sizes, nothing is unpacked on the disk. */
+async function readTar(data, name) {
+  let bytes = data;
+  if (data[0] === 0x1f && data[1] === 0x8b)
+    bytes = await gunzip(data, { maxOutputLength: MAX_PART }).catch((err) => {
+      if (err.code !== 'ERR_BUFFER_TOO_LARGE') throw err;
+      throw Object.assign(new Error(tr('Cette archive est trop grande pour un aperçu.', 'This archive is too large for a preview.')), { status: 413 });
+    });
+  if (!/\.(tar|tgz|tar\.gz)$/i.test(name)) return { files: [{ name: name.replace(/\.gz$/i, ''), size: bytes.length }], cut: false };
+  const files = [];
+  const word = (from, length) => bytes.subarray(from, from + length).toString('utf8').replace(/\0[\s\S]*$/, '');
+  let long = '';
+  for (let at = 0; at + 512 <= bytes.length && bytes[at]; ) {
+    const size = parseInt(word(at + 124, 12).trim(), 8) || 0;
+    const type = word(at + 156, 1) || '0';
+    if (type === 'L') long = word(at + 512, size);
+    else {
+      const prefix = word(at + 257, 5) === 'ustar' ? word(at + 345, 155) : '';
+      if (type === '0') files.push({ name: long || (prefix ? `${prefix}/` : '') + word(at, 100), size });
+      if (type !== 'x' && type !== 'g') long = '';
+    }
+    at += 512 + Math.ceil(size / 512) * 512;
+  }
+  return { files: files.slice(0, 500), cut: files.length > 500 };
+}
+
 /** The words of each slide, in their order. */
 export async function readSlides(buffer) {
   const zip = await JSZip.loadAsync(buffer);
@@ -203,7 +233,8 @@ export async function preview(file, name) {
       const { value } = await mammoth.convertToHtml({ buffer: data });
       return { kind: 'html', html: value.slice(0, 5_000_000) };
     }
-    if (ext === 'pptx') return { kind: 'slides', slides: await readSlides(data) };
+    if (ext === 'pptx') return { kind: 'slides', slides: await readSlides(data), deck: await readDeck({ zip: await JSZip.loadAsync(data), partOf, unescape }) };
+    if (/^(tar|tgz|gz)$/.test(ext)) return { kind: 'list', ...(await readTar(data, path.basename(String(name)))) };
     if (ext === 'zip') {
       const zip = await JSZip.loadAsync(data);
       const all = Object.values(zip.files).filter((f) => !f.dir);

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Download, FileText, LayoutGrid, Layers, List, Search, Trash2 } from 'lucide-react';
+import { Download, LayoutGrid, Layers, List, Search, Trash2 } from 'lucide-react';
 import { Viewer } from './AttachmentViewer';
 import { FilePreview } from './FilePreview';
 import type { Agent, AgentRun, Artifact, Conversation, KeptFile, Project } from '../types';
@@ -9,6 +9,7 @@ import { ArtifactFrame } from './ArtifactFrame';
 import { saveBlob, sizeOf } from '../lib/sandbox';
 import { Sure } from './dialog';
 import { btn, EmptyState, field, Screen } from './ui';
+import { FileLogo } from './FileLogo';
 
 interface ArtifactsViewProps {
   artifacts: Artifact[];
@@ -188,7 +189,7 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
           <ul>
             {keptShown.slice(0, type === 'files' ? 500 : 8).map((f) => (
               <li key={f.id} className="flex flex-wrap items-center gap-x-3 py-1.5 border-b border-[var(--border-subtle)] last:border-0">
-                <FileText className="w-4 h-4 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+                <FileLogo name={f.name} small />
                 <span className="flex-1 basis-56 min-w-0">
                   <button
                     onClick={() => setShowing(f)}

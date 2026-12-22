@@ -8,9 +8,50 @@ const DOC = '# Bilan des ventes\n\nMars est le **meilleur** mois.\n\n| Mois | Ve
 const file = (name, content) => toolCall('sandbox_file', { name, content }).tool_calls[0];
 const all = (...calls) => ({ tool_calls: calls.map((c, index) => ({ ...c, index })) });
 
+/** One program, with the libraries of OpenLab, makes a real file of each kind; `film` is a video recorded by the page. */
+const KINDS = (film) => `
+import base64, json, math, struct, tarfile, wave, zipfile
+from pptx import Presentation
+from pptx.util import Inches
+from docx import Document
+from openpyxl import Workbook
+from fpdf import FPDF
+from PIL import Image, ImageDraw
+i = Image.new('RGB', (640, 300), 'white'); d = ImageDraw.Draw(i); d.line([(40, 260), (220, 200), (420, 130), (600, 40)], fill=(31, 111, 84), width=8); i.save('courbe.png')
+p = Presentation()
+s = p.slides.add_slide(p.slide_layouts[0]); s.shapes.title.text = 'Budget de la boulangerie'; s.placeholders[1].text = '12 mois'
+s = p.slides.add_slide(p.slide_layouts[1]); s.shapes.title.text = 'À retenir'; s.placeholders[1].text = 'Total : 4 775,14 €'
+s = p.slides.add_slide(p.slide_layouts[5]); s.shapes.title.text = 'Courbe'; s.shapes.add_picture('courbe.png', Inches(1), Inches(2), width=Inches(7))
+p.save('diaporama.pptx')
+w = Document(); w.add_heading('Bilan', 0); w.add_paragraph('Total : 4 775,14 €'); w.save('bilan.docx')
+b = Workbook(); b.active.append(['Mois', 'Budget']); b.active.append([1, 300]); b.save('budget.xlsx')
+f = FPDF(); f.add_page(); f.set_font('Helvetica', size=16); f.cell(0, 10, 'Total 4775.14'); f.output('bilan.pdf')
+open('budget.csv', 'w').write('mois;budget\\n1;300\\n2;315\\n')
+open('calcul.py', 'w').write('def total(n):\\n    return sum(300 * 1.05 ** i for i in range(n))  # euros\\n')
+json.dump({'total': 4775.14}, open('donnees.json', 'w'))
+open('page.html', 'w').write('<h1>Bonjour</h1><script>document.title = "RUN"</script>')
+open('notes.md', 'w').write('# Notes\\n\\n- une\\n')
+a = wave.open('bip.wav', 'w'); a.setparams((1, 2, 8000, 0, 'NONE', '')); a.writeframes(b''.join(struct.pack('<h', int(9000 * math.sin(k / 3))) for k in range(8000))); a.close()
+open('film.webm', 'wb').write(base64.b64decode('${film}'))
+z = zipfile.ZipFile('dossier.zip', 'w'); z.write('calcul.py'); z.write('courbe.png'); z.close()
+t = tarfile.open('sauvegarde.tar.gz', 'w:gz'); t.add('calcul.py', 'archive/calcul.py'); t.close()
+open('inconnu.xyz', 'wb').write(bytes(range(256)) * 4)
+`;
+/** Half a second of video, drawn and recorded in the page. */
+const RECORD = `new Promise((done, failed) => {
+  const c = Object.assign(document.createElement('canvas'), { width: 320, height: 180 }); const x = c.getContext('2d'); let n = 0;
+  const stream = c.captureStream(0); const track = stream.getVideoTracks()[0];
+  const draw = setInterval(() => { x.fillStyle = 'white'; x.fillRect(0, 0, 320, 180); x.fillStyle = 'green'; x.fillRect((n += 12) % 320, 70, 40, 40); track.requestFrame(); }, 40);
+  const r = new MediaRecorder(stream, { mimeType: 'video/webm' }); const parts = [];
+  r.ondataavailable = (e) => parts.push(e.data);
+  r.onstop = async () => { clearInterval(draw); const b = new Uint8Array(await new Blob(parts).arrayBuffer()); let s = ''; for (const v of b) s += String.fromCharCode(v); done(btoa(s)); };
+  r.onerror = failed; r.start(); setTimeout(() => r.stop(), 900);
+})`;
+
 describe.skipIf(!binary)('files joined to an answer', () => {
   const app = new Driver();
   let model;
+  let film = '';
   const rows = () =>
     app.ev(
       "[...[...document.querySelectorAll('[data-testid=made-files]')].at(-1).querySelectorAll('[data-testid=made-file]')].map((x) => x.innerText.replace(/\\s+/g, ' '))"
@@ -36,7 +77,10 @@ describe.skipIf(!binary)('files joined to an answer', () => {
           ? 'Voici bilan.pptx, prêt à télécharger.'
           : /Corrige/.test(asked)
             ? 'C’est corrigé dans ventes.xlsx.'
-            : 'Voici vos quatre fichiers.';
+            : /chaque sorte/.test(asked)
+              ? 'Tout est là, joint à ce message.'
+              : 'Voici vos quatre fichiers.';
+      if (/chaque sorte/.test(asked)) return toolCall('sandbox_run', { language: 'python', code: KINDS(film), why: 'Crée un fichier de chaque sorte' });
       if (/faux/.test(asked)) return 'Voici le diaporama : [bilan.pptx](sandbox:/mnt/data/bilan.pptx)';
       if (/Corrige/.test(asked)) return all(file('ventes.xlsx', 'Mois;Ventes\nJanvier;1200\nMars;1500\nTotal;=SOMME(B2:B3)'));
       return all(
@@ -121,4 +165,63 @@ describe.skipIf(!binary)('files joined to an answer', () => {
     await send('Fais un faux diaporama');
     await until(() => app.ev("document.querySelector('[data-testid=truth-box]')?.innerText.includes('n’existe pas dans OpenLab')"), 'warning', 30_000);
   }, 90_000);
+
+  it('every kind of file has its own logo in the message, and opens here without ever being run', async () => {
+    film = await app.ev(RECORD);
+    expect(film.length).toBeGreaterThan(500);
+    const before = await app.ev("document.querySelectorAll('[data-testid=made-files]').length");
+    await send('Fais un fichier de chaque sorte');
+    await until(() => app.ev(`document.querySelectorAll('[data-testid=made-files]').length === ${before + 1}`), 'the files', 90_000);
+    const logos = await app.ev(
+      "Object.fromEntries([...[...document.querySelectorAll('[data-testid=made-files]')].at(-1).querySelectorAll('[data-testid=made-file]')].map((x) => [x.querySelector('.truncate').innerText, x.querySelector('[data-testid=file-logo]').dataset.family]))"
+    );
+    expect(logos).toEqual({
+      'courbe.png': 'image',
+      'diaporama.pptx': 'slides',
+      'bilan.docx': 'word',
+      'budget.xlsx': 'sheet',
+      'bilan.pdf': 'pdf',
+      'budget.csv': 'sheet',
+      'calcul.py': 'code',
+      'donnees.json': 'data',
+      'page.html': 'web',
+      'notes.md': 'text',
+      'bip.wav': 'sound',
+      'film.webm': 'film',
+      'dossier.zip': 'archive',
+      'sauvegarde.tar.gz': 'archive',
+      'inconnu.xyz': 'other',
+    });
+    // The picture is in the message itself.
+    await until(() => app.ev("[...document.querySelectorAll('[data-testid=made-files]')].at(-1).querySelector('[data-testid=made-picture] img')?.naturalWidth === 640"), 'picture', 10_000);
+    for (const t of ['light', 'dark']) {
+      await app.ev(`document.documentElement.dataset.theme = '${t}'; true`);
+      await until(() => app.ev(SETTLED), 'colours settled', 10_000);
+      expect((await app.ev(AUDIT)).filter((l) => !l.startsWith('0 main headings'))).toEqual([]);
+    }
+    await app.ev("[...document.querySelectorAll('[data-testid=made-files]')].at(-1).scrollIntoView({ block: 'end' }); true");
+    await app.shot2('fichiers-toutes-sortes');
+    const seen = async (name, what, sure) => {
+      await openFile(Object.keys(logos).indexOf(name));
+      await until(() => app.ev(`(() => { const p = document.querySelector('dialog[open] [data-testid=${what}]'); return Boolean(p) && (${sure}); })()`), `${name} open`, 20_000);
+      await app.shot(`fichier-ouvert-${name.split('.').pop()}`);
+      await close();
+    };
+    await seen('diaporama.pptx', 'preview-slides', "p.dataset.slides === '3' && p.innerText.includes('4 775,14 €') && p.querySelector('img').naturalWidth === 640");
+    await seen('bilan.docx', 'preview-html', "p.srcdoc.includes('Bilan')");
+    await seen('budget.xlsx', 'preview-table', "p.innerText.includes('300')");
+    await seen('budget.csv', 'preview-table', "p.innerText.includes('315')");
+    await seen('bilan.pdf', 'preview-pdf', "p.dataset.pages === '1'");
+    await seen('calcul.py', 'preview-code', "p.querySelector('.hljs-keyword')?.innerText === 'def'");
+    await seen('donnees.json', 'preview-code', "Boolean(p.querySelector('.hljs-number'))");
+    // Its words are shown, its script never runs.
+    await seen('page.html', 'preview-code', "p.innerText.includes('<script>') && !p.querySelector('script') && document.title !== 'RUN'");
+    await seen('notes.md', 'preview-text', "p.querySelector('h1')?.innerText === 'Notes'");
+    await seen('courbe.png', 'preview-image', 'p.naturalWidth === 640');
+    await seen('bip.wav', 'preview-sound', 'p.duration === 1');
+    await seen('film.webm', 'preview-film', 'p.videoWidth === 320 && p.readyState >= 2');
+    await seen('dossier.zip', 'preview-list', "p.innerText.includes('courbe.png')");
+    await seen('sauvegarde.tar.gz', 'preview-list', "p.innerText.includes('archive/calcul.py')");
+    await seen('inconnu.xyz', 'preview-none', "p.innerText.includes('Téléchargez-le')");
+  }, 240_000);
 });

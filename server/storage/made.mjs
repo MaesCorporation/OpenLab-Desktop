@@ -10,6 +10,8 @@ const MAX_FILES = 20;
 const MAX_BYTES = 100 * 1024 * 1024;
 const PICTURES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/svg+xml': 'svg' };
 const shown = ({ id, name, size, version, thin }) => ({ id, name, size, version, ...(thin ? { thin } : {}) });
+/** What a program writes on its way: never the document somebody asked for, unless the answer names it. */
+const WORK = /\.(txt|json|jsonl|log|py|js|mjs|cjs|ts|css|html?|sh|ps1|tmp|bak)$/i;
 const WORDS = /\.(txt|md|csv|tsv|json|html?)$/i;
 
 export class MadeFiles {
@@ -49,6 +51,19 @@ export class MadeFiles {
       name,
       data,
     }));
+  }
+
+  /** Everything this answer made up to now, in its order: programs first, then the tools. */
+  async sofar(owner, since) {
+    const out = [];
+    for (const run of this.sql.prepare('SELECT box_id, files_json FROM sandbox_runs WHERE owner = ? AND started_at >= ? ORDER BY started_at').all(owner, since))
+      for (const f of JSON.parse(run.files_json || '[]'))
+        try {
+          out.push({ name: f.name, data: await fs.promises.readFile(this.sandbox.file(run.box_id, f.name)) });
+        } catch {
+          // deleted since
+        }
+    return [...out, ...(this.waiting.get(owner) || []).filter((f) => f.data)];
   }
 
   /** What a tool outside the box of the program gave: a file on the disk, or its bytes. */
@@ -104,11 +119,13 @@ export class MadeFiles {
       }
     }
     for (const [name, f] of before) if (!found.has(name) && out.length < MAX_FILES && text.includes(path.posix.basename(name))) out.push(f);
-    // The answer names some of them: the others are its drafts, shown apart.
+    // The answer names some of them: another try of the same kind, or a piece of its work, is a draft, shown apart. A
+    // picture or a document that it forgot to name is not: it stays in sight.
+    const ext = (f) => path.extname(f.name).toLowerCase();
     const named = out.filter((f) => text.includes(path.posix.basename(f.name)));
-    return named.length && named.length < out.length
-      ? [...named.map(shown), ...out.filter((f) => !named.includes(f)).map((f) => ({ ...shown(f), draft: true }))]
-      : out.map(shown);
+    const kinds = new Set(named.map(ext));
+    const draft = (f) => named.length > 0 && !named.includes(f) && (kinds.has(ext(f)) || WORK.test(f.name) || !ext(f));
+    return [...named, ...out.filter((f) => !named.includes(f) && !draft(f)), ...out.filter(draft)].map((f) => ({ ...shown(f), ...(draft(f) ? { draft: true } : {}) }));
   }
 
   async _copy(name, f, { owner, messageId, author, model, before }) {

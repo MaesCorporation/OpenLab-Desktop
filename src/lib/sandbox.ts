@@ -16,6 +16,25 @@ export const sizeOf = (n: number) =>
 
 export const extOf = (name: string) => (/\.([^./\\]+)$/.exec(name)?.[1] || '').toLowerCase();
 
+export type FileFamily = 'sheet' | 'word' | 'pdf' | 'slides' | 'image' | 'sound' | 'film' | 'archive' | 'code' | 'web' | 'data' | 'base' | 'text' | 'other';
+const FAMILIES: [FileFamily, RegExp][] = [
+  ['sheet', /^(csv|tsv|xls[xmb]?|ods|numbers)$/],
+  ['word', /^(docx?|docm|odt|rtf|pages)$/],
+  ['pdf', /^pdf$/],
+  ['slides', /^(pptx?|pptm|odp|key)$/],
+  ['image', /^(png|jpe?g|webp|gif|svg|bmp|avif|ico|tiff?|heic|psd)$/],
+  ['sound', /^(mp3|wav|ogg|m4a|flac|opus|aac|mid)$/],
+  ['film', /^(mp4|webm|mov|m4v|avi|mkv)$/],
+  ['archive', /^(zip|tar|tgz|gz|7z|rar|bz2|xz)$/],
+  ['web', /^(html?|css)$/],
+  ['data', /^(json|jsonl|ya?ml|xml|toml|ini|cfg|conf|env)$/],
+  ['base', /^(db|sqlite3?|sql|parquet)$/],
+  ['code', /^(py|ipynb|js|mjs|cjs|jsx|tsx?|rb|go|rs|java|c|h|cpp|hpp|cs|php|sh|ps1|bat|cmd|r|lua|swift|kt|vue)$/],
+  ['text', /^(txt|md|markdown|log|srt|vtt|tex|ics|vcf|epub|eml)$/],
+];
+/** The family of a file, for its sign and its colour. */
+export const familyOf = (name: string): FileFamily => FAMILIES.find(([, re]) => re.test(extOf(name)))?.[0] || 'other';
+
 /** What kind of file it is, in plain words. */
 export const typeName = (name: string) => {
   const ext = extOf(name);
@@ -27,8 +46,20 @@ export const typeName = (name: string) => {
     [/^(csv|tsv)$/, tx(`Tableau ${ext.toUpperCase()}`, `${ext.toUpperCase()} table`)],
     [/^(mp3|wav|ogg|m4a|flac|opus)$/, tx(`Son ${ext.toUpperCase()}`, `${ext.toUpperCase()} sound`)],
     [/^(mp4|webm|mov|m4v)$/, tx(`Vidéo ${ext.toUpperCase()}`, `${ext.toUpperCase()} video`)],
+    [/^(zip|tar|tgz|gz|7z|rar|bz2|xz)$/, tx(`Archive ${ext.toUpperCase()}`, `${ext.toUpperCase()} archive`)],
+    [/^html?$/, tx('Page web', 'Web page')],
+    [/^txt$/, tx('Texte', 'Text')],
+    [/^(md|markdown)$/, 'Markdown'],
+    [/^pdf$/, 'PDF'],
   ];
-  return kinds.find(([re]) => re.test(ext))?.[1] || ext.toUpperCase() || tx('Fichier', 'File');
+  const known = kinds.find(([re]) => re.test(ext))?.[1];
+  if (known || !ext) return known || tx('Fichier', 'File');
+  const family = familyOf(name);
+  return family === 'code'
+    ? tx(`Code ${ext.toUpperCase()}`, `${ext.toUpperCase()} code`)
+    : family === 'data'
+      ? tx(`Données ${ext.toUpperCase()}`, `${ext.toUpperCase()} data`)
+      : tx(`Fichier ${ext.toUpperCase()}`, `${ext.toUpperCase()} file`);
 };
 
 export const wallsName = (kind: string) =>

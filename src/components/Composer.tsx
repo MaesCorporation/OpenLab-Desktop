@@ -1,7 +1,7 @@
 import { useT, tx } from '../i18n';
 import { Slot } from '../extensions/registry';
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUp, AudioLines, ChevronDown, Cpu, Folder, Headphones, Loader2, Mic, MicOff, Paperclip, Plus, Sparkles, Square, X, Zap } from 'lucide-react';
+import { ArrowUp, AudioLines, ChevronDown, Cpu, Folder, Headphones, Loader2, Mic, MicOff, Plus, Sparkles, Square, X, Zap } from 'lucide-react';
 import { ModelList } from './ModelList';
 import { ReasoningPicker } from './ReasoningPicker';
 import { adjustable, levelLabel } from '../lib/reasoning';
@@ -13,6 +13,7 @@ import { VoiceBar } from './VoiceBar';
 import { MAX_FILES, prepareFile, previewOf } from '../lib/attachments';
 import { AttachmentViewer } from './AttachmentViewer';
 import type { Agent, AIModel, Attachment, Project, Skill } from '../types';
+import { FileLogo } from './FileLogo';
 
 interface ComposerProps {
   onSend: (text: string, attachments: Attachment[], explicitSkillIds: string[]) => void;
@@ -305,7 +306,7 @@ export const Composer: React.FC<ComposerProps> = ({
                   {previewOf(att) ? (
                     <img src={previewOf(att)} alt="" className="w-8 h-8 -ml-1 rounded object-cover" />
                   ) : (
-                    <Paperclip className="w-3 h-3 text-[var(--text-secondary)]" />
+                    <FileLogo name={att.name} small />
                   )}
                   <span className="max-w-[140px] truncate">{att.name}</span>
                 </button>
