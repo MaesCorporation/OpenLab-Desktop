@@ -101,7 +101,9 @@ export const Trial: React.FC<{ trial: AgentTrial }> = ({ trial }) => (
               {s.n}. {s.name}
             </span>
             {s.tools.length > 0 && ` · ${s.tools.map(toolLabel).join(', ')}`}
-            <span className="block max-h-20 overflow-y-auto whitespace-pre-wrap break-words">{s.text}</span>
+            <div className="prose-chat prose-small max-h-40 overflow-y-auto break-words" tabIndex={0}>
+              <MessageMarkdown content={s.text} />
+            </div>
           </li>
         ))}
       </ol>
