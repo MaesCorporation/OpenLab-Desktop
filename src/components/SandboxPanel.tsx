@@ -168,7 +168,7 @@ export const SandboxPanel: React.FC = () => {
             value={hosts}
             onChange={(e) => setHosts(e.target.value)}
             rows={3}
-            placeholder="api.exemple.fr"
+            placeholder={tx('api.exemple.fr', 'api.example.com')}
             className={field}
             data-testid="sandbox-hosts-field"
           />
