@@ -674,4 +674,17 @@ describe('no limit but the user’s', () => {
     expect(s.steps.map((x) => x.state).filter((x) => x !== 'done')).toEqual([]);
     expect(s.steps.filter((x) => x.member === key && x.ms > 0 && x.model === 'fake:m').length).toBeGreaterThan(0);
   }, 40_000);
+
+  it('a model stuck on the last file does not hold a study for ever: the report is given without it', async () => {
+    let lost = 0;
+    const { make, done } = await boot(
+      holding((who, b) => /Crée-les avec sandbox_file/.test(b.messages.at(-1).content) && Boolean(++lost)),
+      { silence: { local: 1200, online: 1200 } }
+    );
+    const s = await done(
+      await make({ question: 'Fais le point sur les sites des petites entreprises, et rends-moi une présentation bilan.pptx.', max_minutes: undefined })
+    );
+    expect(lost).toBeGreaterThan(0);
+    expect(s.markdown).toContain('## En bref');
+  }, 40_000);
 });

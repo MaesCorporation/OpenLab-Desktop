@@ -1056,15 +1056,16 @@ export class Research {
 
   /** Follows a model while it works: the time since its last word, and its words themselves. */
   _listen(id, step, { local, keep, draft }) {
+    // Its step is stopped and asked again; outside a step (the plan, the last files), the question alone is given up.
     const mine = step && this.running.get(id)?.steps.get(step.id);
-    if (!mine) return { heard: () => {}, stop: () => {} };
+    const alone = new AbortController();
     let timer;
     let words = '';
     let saved = Date.now();
     // A tool can be long, and can wait for the user's consent: that is not silence.
     const wait = (ms) => {
       clearTimeout(timer);
-      timer = setTimeout(() => mine.abort('stuck'), ms);
+      timer = setTimeout(() => (mine ? mine.abort('stuck') : alone.abort(new Error(tr('plus aucun mot depuis longtemps', 'not a word for a long time')))), ms);
     };
     const quiet = this.silence[local ? 'local' : 'online'];
     const save = () => {
@@ -1080,15 +1081,16 @@ export class Research {
     return {
       heard: (e) => {
         wait(/^tool_(start|run|use)$/.test(e.type) ? 60 * 60_000 : quiet);
-        if (!keep) return;
+        if (!keep || !mine) return;
         if (e.type === 'rewind') words = e.text || '';
         else if (e.type === 'delta') words += e.content;
         if (Date.now() - saved > 5000) save();
       },
       stop: () => {
         clearTimeout(timer);
-        if (keep && words) save();
+        if (keep && mine && words) save();
       },
+      silent: alone.signal,
     };
   }
 
@@ -1175,7 +1177,7 @@ export class Research {
     const left = s.cap_usd > 0 ? Math.max(0.000001, s.cap_usd - s.spent_usd) : 0;
     const since = iso();
     // A model that says nothing any more is stopped; what it writes is kept as it goes, for a pause or a crash.
-    const { heard, stop } = this._listen(id, member.step, { local, keep, draft });
+    const { heard, stop, silent } = this._listen(id, member.step, { local, keep, draft });
     const out = await this.router.streamChat({
       onEvent: heard,
       conversationId: '',
@@ -1190,7 +1192,7 @@ export class Research {
       interactive: false,
       source: 'study',
       wanted,
-      abortSignal: signal,
+      abortSignal: AbortSignal.any([signal, silent]),
       maxCostUsd: left,
       ...(agent ? { maxSearches: agent.max_searches } : {}),
       ...(agent || tools.length
@@ -1226,6 +1228,7 @@ export class Research {
         : {}),
     }).finally(stop);
     signal.throwIfAborted();
+    silent.throwIfAborted();
     for (const c of out.toolCalls || []) {
       if (!String(c.name).startsWith('sandbox_') && classifyTool(c.name, c.args || c.input || {}, {}) !== 'read')
         this._event(id, 'action', {
