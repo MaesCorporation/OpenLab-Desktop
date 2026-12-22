@@ -324,7 +324,7 @@ export const Composer: React.FC<ComposerProps> = ({
       )}
       {voice.on && <VoiceBar />}
       {/* Main Rounded Input Box */}
-      <div hidden={voice.on} onDrop={handleDrop} onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()} className="relative bg-[var(--bg-surface)] border border-[var(--border-subtle)] focus-within:border-[var(--border-strong)] rounded-2xl shadow-lg transition-colors">
+      <div hidden={voice.on} onDrop={handleDrop} onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()} className="writing-box relative bg-[var(--bg-surface)] border border-[var(--border-subtle)] focus-within:border-[var(--border-strong)] rounded-2xl shadow-lg transition-colors">
         {/* Slash Command Skills Popover */}
         {showSlashMenu && matchingSkills.length > 0 && (
           <div className="absolute bottom-full left-0 mb-2 w-80 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl shadow-2xl p-1.5 z-40">
