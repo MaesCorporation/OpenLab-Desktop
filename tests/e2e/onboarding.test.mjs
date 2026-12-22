@@ -67,7 +67,9 @@ describe('first start, on a computer in French', () => {
     if (state.picks.recommended) {
       expect(picks[0]).toMatchObject({ key: 'pick-recommended', model: state.picks.recommended });
       expect(picks[0].text).toContain('Recommandé pour votre ordinateur');
-      expect(picks[0].text).toMatch(/Go · texte seul · sait utiliser des outils · vitesse estimée : (rapide|correcte)/);
+      expect(picks[0].text).toMatch(/Go · texte( seul| et images) · sait utiliser des outils · vitesse estimée : (rapide|correcte)/);
+      // What is said of its sight is true: the model proposed depends on the computer.
+      expect(picks[0].text.includes('texte et images')).toBe(state.catalog.find((m) => m.id === state.picks.recommended).vision);
       // Nothing starts at the first click: the size first.
       await press('[data-testid=pick-recommended] [data-testid^=install-]');
       await until(async () => (await text('[data-testid=pick-recommended]')).includes('à télécharger, il restera'), 'size asked');
