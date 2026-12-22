@@ -464,6 +464,7 @@ export const api = {
   saveMCP: (srv: any) => request<{ servers: any[] }>('/api/mcp', { method: 'POST', body: JSON.stringify(srv) }),
   deleteMCP: (id: string) => request<{ servers: any[] }>(`/api/mcp/${id}`, { method: 'DELETE' }),
   startMCP: (id: string) => request<{ servers: any[] }>(`/api/mcp/${id}/start`, { method: 'POST' }),
+  setMcpBox: (id: string, patch: object) => post<{ servers: any[] }>(`/api/mcp/${id}/box`, patch),
   stopMCP: (id: string) => request<{ servers: any[] }>(`/api/mcp/${id}/stop`, { method: 'POST' }),
   importMCP: (json: any) => request<{ servers: any[] }>('/api/mcp/import', { method: 'POST', body: JSON.stringify(json) }),
 

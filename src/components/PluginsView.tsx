@@ -11,6 +11,7 @@ import { ConnectorConfig } from './ConnectorConfig';
 import { CodePluginsPanel } from './CodePluginsPanel';
 import { SkillsTab } from './skills/SkillsTab';
 import { McpCatalog } from './CatalogList';
+import { ServerBox } from './ServerBox';
 
 import { tx } from '../i18n';
 import { Sure } from './dialog';
@@ -316,6 +317,8 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ mcpServers, connectors
                         ))}
                       </div>
                     )}
+
+                    <ServerBox server={s} onChange={onUpdateMCP} />
 
                     {logsServerId === s.id && (
                       <pre className="mt-2 p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-sidebar)] border border-[var(--bg-surface-hover)] text-[11px] font-mono-code text-[var(--text-secondary)] max-h-40 overflow-y-auto">

@@ -239,7 +239,6 @@ const MemberDialog: React.FC<{
 const FreedomDialog: React.FC<{ study: ResearchStudy; onChange: (p: Promise<{ study: ResearchStudy }>) => void; onReload: () => void; onClose: () => void }> = ({ study, onChange, onReload, onClose }) => {
   const ref = useDialog(true, onClose);
   const [f, setF] = useState(study.freedom);
-  useEffect(() => setF(study.freedom), [JSON.stringify(study.freedom)]);
   const over = ['done', 'stopped'].includes(study.status);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -915,7 +914,7 @@ export const StudyRun: React.FC<{
           }}
         />
       )}
-      {steering && <FreedomDialog study={study} onChange={act} onReload={() => void act(api.getResearch(id))} onClose={() => setSteering(false)} />}
+      {steering && <FreedomDialog key={JSON.stringify(study.freedom)} study={study} onChange={act} onReload={() => void act(api.getResearch(id))} onClose={() => setSteering(false)} />}
       {who && <MemberDialog study={study} member={who} models={models} onChange={act} onClose={() => setMember('')} />}
       {report && <Report study={study} onClose={() => setReport(false)} onTask={onTask} />}
     </div>

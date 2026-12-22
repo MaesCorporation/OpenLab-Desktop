@@ -527,7 +527,7 @@ export async function startServer({
   };
 
   // A paired device sees which servers exist, not how they are started nor what they print.
-  const mcpForDevice = (servers) => servers.map((m) => ({ ...m, command: '', args: [], env: {}, url: '', headers: {}, logs: [] }));
+  const mcpForDevice = (servers) => servers.map((m) => ({ ...m, command: '', args: [], env: {}, url: '', headers: {}, logs: [], box: null }));
   const mcpManager = new MCPManager(db, () =>
     broadcast({ type: 'mcp_updated', servers: mcpManager.listServers() }, (p) => ({ ...p, servers: mcpForDevice(p.servers) }))
   );

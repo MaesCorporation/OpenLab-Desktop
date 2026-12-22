@@ -501,6 +501,15 @@ export interface MCPServer {
   resources: Array<{ uri: string; name?: string }>;
   prompts: Array<{ name: string; description?: string }>;
   logs: Array<{ ts: string; level: string; msg: string }>;
+  /** What a local server can reach; null for one that is online. */
+  box?: {
+    closed: boolean;
+    hosts: string[];
+    folders: { path: string; write: boolean }[];
+    /** Folders its command names, still closed. */
+    wanted: string[];
+    reached: { host: string; port: number; ok: number; why: string; count: number; last_at: string }[];
+  } | null;
 }
 
 export interface Connector {
