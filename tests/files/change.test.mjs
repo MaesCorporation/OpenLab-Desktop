@@ -141,6 +141,10 @@ describe('a Word file, a presentation, a CSV, a text', () => {
       'Prix',
       'Fin',
     ]);
+    // Twelve lines stay on their slide, a little smaller; a very long list goes on with another one.
+    const lines = (n) => `# Plan\n\nBonjour\n\n# Quand arroser\n\n${Array.from({ length: n }, (_, i) => `- Conseil ${i}`).join('\n')}`;
+    expect(await titles(lines(12))).toHaveLength(2);
+    expect(await titles(lines(30))).toHaveLength(4);
     // A plain text with titles is as before.
     expect((await titles('# Plan\n\nÉquipe\n\n---\n\n## Étapes\n\n- Vendre')).map((s) => s[0])).toEqual(['Plan', 'Étapes']);
   });

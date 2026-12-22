@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { change, convert, entryOf, modelOf, targets } from '../files/change.mjs';
+import { columnName } from '../files/formulas.mjs';
 import { extOf, look, preview, SILENT } from '../files/preview.mjs';
 import { tr } from '../i18n.mjs';
 import { extractDocumentText, MAX_DOC_BYTES } from '../rag/extract.mjs';
@@ -221,6 +222,28 @@ export class Library {
         );
     this.sql.prepare('INSERT OR REPLACE INTO file_texts (id, text) VALUES (?, ?)').run(id, text);
     return text;
+  }
+
+  /**
+   * What differs between two versions of a table, cell by cell; null when it is something else, or when lines were moved.
+   * @returns {Promise<{where:string, before:string, after:string}[]|null>}
+   */
+  async cells(id, from) {
+    const [b, a] = await Promise.all([this.find(id), this.find(from)].map((f) => preview(f.file, f.name)));
+    if (!a.sheets || !b.sheets || a.sheets.length !== b.sheets.length) return null;
+    const out = [];
+    let all = 0;
+    for (const [at, s] of b.sheets.entries()) {
+      const old = a.sheets[at];
+      const said = (sheet, r, c) => String(sheet.shown?.[`${r},${c}`] ?? sheet.rows[r]?.[c] ?? '');
+      for (let r = 0; r < Math.max(s.rows.length, old.rows.length); r++)
+        for (let c = 0; c < Math.max(s.rows[r]?.length || 0, old.rows[r]?.length || 0); c++) {
+          all++;
+          const [before, after] = [said(old, r, c), said(s, r, c)];
+          if (before !== after) out.push({ where: `${b.sheets.length > 1 ? `${s.name} ` : ''}${columnName(c)}${r + 1}`, before, after });
+        }
+    }
+    return out.length > 200 || (out.length > 20 && out.length > all / 3) ? null : out;
   }
 
   async preview(id, entry = '') {

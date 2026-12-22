@@ -237,6 +237,16 @@ describe('the user leads', () => {
     }
   });
 
+  it('“from my documents only” leaves the web alone, when there are documents', async () => {
+    const { make, get } = await boot(script());
+    const documents = [{ name: 'notes.txt', content: 'Le budget est de 5200 euros.' }];
+    const web = async (p) => (await get(await make(p))).use.web;
+    expect(await web({ question: 'D’après mes documents seulement, quel est le budget ?', documents })).toBe(false);
+    expect(await web({ question: 'Use only my documents: what is the budget?', documents })).toBe(false);
+    expect(await web({ question: 'Compare mes documents avec le marché, seulement en France', documents })).toBe(true);
+    expect(await web({ question: 'D’après mes documents seulement, quel est le budget ?' })).toBe(true);
+  });
+
   it('stops cleanly with what is done, and runs again later to see what changed', async () => {
     let n = 0;
     const { api, make, get, done } = await boot(script({ Analyste: async () => (n++, await new Promise((r) => setTimeout(r, 400)), 'Analyse [S1].') }));

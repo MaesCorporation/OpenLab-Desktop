@@ -155,7 +155,7 @@ const Ask: React.FC<{ file: FileAbout; onSent: () => void }> = ({ file, onSent }
 };
 
 const Versions: React.FC<{ about: FileAbout; onOpen: (id: string) => void; onRestored: (id: string) => void }> = ({ about, onOpen, onRestored }) => {
-  const [diff, setDiff] = useState<{ id: string; lines: { t: string; text: string }[] | null } | null>(null);
+  const [diff, setDiff] = useState<({ id: string } & Awaited<ReturnType<typeof api.fileDiff>>) | null>(null);
   const [error, setError] = useState('');
   const last = about.versions.at(-1);
   return (
@@ -183,7 +183,7 @@ const Versions: React.FC<{ about: FileAbout; onOpen: (id: string) => void; onRes
                         ? setDiff(null)
                         : api
                             .fileDiff(v.id, before.id)
-                            .then((r) => setDiff({ id: v.id, lines: r.lines }))
+                            .then((r) => setDiff({ id: v.id, ...r }))
                             .catch((e) => setError(e.message))
                     }
                     aria-expanded={diff?.id === v.id}
@@ -210,8 +210,18 @@ const Versions: React.FC<{ about: FileAbout; onOpen: (id: string) => void; onRes
               </span>
               {diff?.id === v.id && (
                 <div tabIndex={0} className="max-h-72 overflow-auto rounded-md p-2 text-xs font-mono-code bg-[var(--bg-main)]" data-testid="diff-lines">
-                  {!diff.lines && <p>{tx('Trop de texte pour comparer.', 'Too much text to compare.')}</p>}
-                  {diff.lines && !diff.lines.some((l) => l.t === '+' || l.t === '-') && <p>{tx('Les mots sont les mêmes.', 'The words are the same.')}</p>}
+                  {!diff.lines && !diff.cells && <p>{tx('Trop de texte pour comparer.', 'Too much text to compare.')}</p>}
+                  {(diff.cells ? !diff.cells.length : diff.lines && !diff.lines.some((l) => l.t === '+' || l.t === '-')) && (
+                    <p>{tx('Les mots sont les mêmes.', 'The words are the same.')}</p>
+                  )}
+                  {diff.cells?.map((c) => (
+                    <p key={c.where} className="break-words">
+                      <span className="text-[var(--text-secondary)]">{c.where} </span>
+                      <del className="text-[var(--danger)]">{c.before || tx('vide', 'empty')}</del>
+                      {' → '}
+                      <ins className="text-[var(--success)] no-underline">{c.after || tx('vide', 'empty')}</ins>
+                    </p>
+                  ))}
                   {diff.lines?.map((l, k) => (
                     <div
                       key={k}

@@ -67,6 +67,10 @@ const LATE = ['section', 'verify', 'changes'];
 
 const isTable = (l) => /^\s*\|.*\|\s*$/.test(l);
 
+/** “From my documents only”: the web is then left alone. */
+const ONLY_MINE =
+  /\b(?:seulement|uniquement|exclusivement|only)\b[^.?!]{0,40}\b(?:mes|ces|nos|my|these|our) documents\b|\b(?:mes|ces|nos|my|these|our) documents[^.?!]{0,12}\b(?:seulement|uniquement|exclusivement|only)\b/i;
+
 export class Research {
   /**
    * @param {object} deps
@@ -379,7 +383,8 @@ export class Research {
     const team = this._team(p.team);
     const id = crypto.randomUUID();
     const now = iso();
-    const use = { web: p.use?.web !== false, project: Boolean(project) && p.use?.project !== false };
+    const given = (Array.isArray(p.documents) && p.documents.length > 0) || Boolean(project);
+    const use = { web: p.use?.web !== false && !(given && ONLY_MINE.test(String(p.question))), project: Boolean(project) && p.use?.project !== false };
     this.sql
       .prepare(
         `INSERT INTO research (id, project_id, parent_id, title, question, level, orchestrator, orchestrator_model, team_json, use_json, freedom_json, cap_usd, max_minutes, created_at, updated_at)

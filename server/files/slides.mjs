@@ -9,7 +9,9 @@ const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const DATE = new Date('2000-01-01T00:00:00Z');
 const XMLNS = `xmlns:a="${NS}/drawingml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships" xmlns:p="${NS}/presentationml/2006/main"`;
 const [W, H] = [12192000, 6858000];
-const LINES = 8;
+const LINES = 14;
+/** Up to 8 lines at the size of the model of slides; more, a little smaller, so that a slide asked stays one slide. */
+const sizeFor = (lines) => (lines <= 8 ? null : lines <= 11 ? { sz: 2000, gap: 600 } : { sz: 1600, gap: 400 });
 
 /** A line without its marks of title or bold. */
 const bare = (l) =>
@@ -93,14 +95,14 @@ export function slidesOf(blocks) {
       }
     }
   }
-  return out.slice(0, 200).map((s) => ({ ...s, lines: s.lines.filter(Boolean) }));
+  return out.slice(0, 200).map((s) => ({ ...s, size: sizeFor(s.lines.length), lines: s.lines.filter(Boolean) }));
 }
 
-const run = (text, look = '') =>
+const run = (text, look = '', sz = 0) =>
   runsOf(text)
     .map(
       (r) =>
-        `<a:r><a:rPr lang="${tr('fr-FR', 'en-US')}"${r.bold || look.includes('b') ? ' b="1"' : ''}${r.italic ? ' i="1"' : ''}/><a:t>${escape(r.text)}</a:t></a:r>`
+        `<a:r><a:rPr lang="${tr('fr-FR', 'en-US')}"${r.bold || look.includes('b') ? ' b="1"' : ''}${r.italic ? ' i="1"' : ''}${sz ? ` sz="${sz}"` : ''}/><a:t>${escape(r.text)}</a:t></a:r>`
     )
     .join('');
 const place = (x, y, w, h) => `<a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm>`;
@@ -129,7 +131,7 @@ function slideXml(s, first) {
   const body = s.lines
     .map(
       (l) =>
-        `<a:p><a:pPr${l.depth ? ` lvl="${l.depth}"` : ''}${l.item ? '' : ' marL="0" indent="0"'}>${l.item ? '' : '<a:buNone/>'}</a:pPr>${run(l.text, l.bold ? 'b' : '')}</a:p>`
+        `<a:p><a:pPr${l.depth ? ` lvl="${l.depth}"` : ''}${l.item ? '' : ' marL="0" indent="0"'}>${s.size ? `<a:spcBef><a:spcPts val="${s.size.gap}"/></a:spcBef>` : ''}${l.item ? '' : '<a:buNone/>'}</a:pPr>${run(l.text, l.bold ? 'b' : '', s.size?.sz)}</a:p>`
     )
     .join('');
   return tree(holder(2, 'Title', 'type="title"', title) + (s.table ? tableXml(s.table) : holder(3, 'Content', 'idx="1"', body)));
