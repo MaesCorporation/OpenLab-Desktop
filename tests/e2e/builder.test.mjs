@@ -20,8 +20,17 @@ describe.skipIf(!binary)('the agent builder', () => {
     model = await fakeModel((r) => {
       const last = r.messages.filter((m) => m.role === 'user').at(-1).content;
       const system = r.messages.find((m) => m.role === 'system')?.content || '';
-      if (/OUTILS : parmi/.test(system))
-        return 'NOM : Trains pour Lyon\nMISSION : Suivre les prix des trains pour Lyon et vous prévenir quand ils baissent.\nOUTILS : web\nQUAND : tous les jours à 8h\nÉTAPES :\nChercher : les prix du jour\nDécider : le prix a-t-il baissé depuis la dernière fois ?\nPrévenir : dire le nouveau prix, avec l’adresse';
+      // The card of the agent, in the strict form OpenLab asks for.
+      if (/"steps"/.test(JSON.stringify(r.messages) + JSON.stringify(r.response_format || '')) || /steps/.test(system))
+        return JSON.stringify({
+          name: 'Trains pour Lyon',
+          mission: 'Suivre les prix des trains pour Lyon et vous prévenir quand ils baissent.',
+          steps: [
+            { kind: 'search', text: 'les prix du jour' },
+            { kind: 'decide', text: 'le prix a-t-il baissé depuis la dernière fois ?' },
+            { kind: 'tell', text: 'dire le nouveau prix, avec l’adresse' },
+          ],
+        });
       if (/capitale/.test(last)) return 'Paris.';
       if (/Décider/.test(last)) return 'OUI\nLe prix a baissé.';
       if (/Chercher/.test(last) && !r.messages.some((m) => m.role === 'tool'))
@@ -39,6 +48,8 @@ describe.skipIf(!binary)('the agent builder', () => {
       enabled: true,
       config: { kind: 'local' },
     });
+    // The Ollama of the computer that runs the tests stays out of them.
+    await app.api('/api/providers', { id: 'ollama', name: 'Ollama (Local)', type: 'ollama', base_url: 'http://127.0.0.1:1', enabled: true });
     const { settings } = await app.api('/api/bootstrap');
     await app.api('/api/settings/assistant', { value: { ...settings.assistant, defaultModel: 'fake:m' } });
     await app.api('/api/settings/appearance', { value: { ...settings.appearance, accentColor: 'violet', theme: 'light' } });
@@ -66,15 +77,28 @@ describe.skipIf(!binary)('the agent builder', () => {
     await until(() => app.ev("!!document.querySelector('[data-testid=agent-wish]')"), 'builder');
     await app.shot2('c0-creer-agent-vide');
     await app.fill('[data-testid=agent-wish]', 'Surveille les prix des trains pour Lyon et préviens-moi si ça baisse.');
+    // A beginner sees one sentence: no level, and one way in for who wants to set everything.
+    expect(await app.ev("document.querySelectorAll('[data-testid=agent-builder] [role=tab]').length")).toBe(0);
+    expect(await text('[data-testid=builder-maker]')).toContain('Fabriqué par');
     await app.ev(click('builder-describe'));
+    // What the sentence leaves open is asked: two questions at most, in plain words, with answers ready.
+    await until(() => app.ev("!!document.querySelector('[data-testid=builder-questions]')"), 'questions');
+    const asked = () => app.ev("[...document.querySelectorAll('[data-testid=builder-questions] label')].map((l) => l.innerText)");
+    expect(await asked()).toEqual(['À quel moment ?']);
+    expect(await app.ev(AUDIT)).toEqual([]);
+    await app.shot2('c0-question');
+    await app.mustClick('tous les jours à 8h', "document.querySelector('[data-testid=builder-questions]')");
+    await app.mustClick('Continuer', "document.querySelector('[data-testid=builder-questions]')");
     await until(() => app.ev("!!document.querySelector('[data-testid=builder-card]')"), 'card');
+    expect(await app.ev("[...document.querySelectorAll('[data-testid=agent-builder] [role=tab]')].map((b) => b.innerText)")).toEqual(['Simple', 'Réglages', 'Blocs', 'Avancé']);
     const card = await text('[data-testid=builder-card]');
     for (const t of [
       'Trains pour Lyon',
       'Prêt à être activé',
       'Chercher sur le web',
       'Tous les jours à 8h',
-      'Oui, vous validez avant tout envoi',
+      'Lire librement, agir avec mon accord',
+      'Payer sans votre accord',
       'Envoyer, publier ou supprimer sans votre accord',
     ])
       expect(card).toContain(t);
@@ -120,7 +144,7 @@ describe.skipIf(!binary)('the agent builder', () => {
     await app.ev(click('models-default'));
     expect(await app.ev("document.querySelectorAll('[data-testid=step-model] input[type=range]').length")).toBe(3); // asking needs no model
     await app.ev(
-      "(() => { const s = document.querySelector('[data-tool=connector_http_fetch] select'); s.value = 'read'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()"
+      "(() => { const s = document.querySelector('[data-tool=connector_http_fetch] select'); s.value = 'deny'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()"
     );
     // The skill shows what it holds before it is given.
     await app.ev("document.querySelector('[data-testid=adv-tools] [data-skill] [role=switch]').click(); true");
@@ -157,7 +181,8 @@ describe.skipIf(!binary)('the agent builder', () => {
     const { agents, tasks } = await app.api('/api/bootstrap');
     expect(agents[0]).toMatchObject({
       system: 'Cite toujours la source du prix.',
-      perms: { connector_http_fetch: 'read' },
+      perms: { connector_http_fetch: 'deny' },
+      freedom: { level: 'ask' },
       helpers: [{ name: 'Finance', on: true }],
     });
     expect(agents[0].skill_ids.filter((x) => x.startsWith('ext-'))).toHaveLength(1);

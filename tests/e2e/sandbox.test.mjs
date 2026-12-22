@@ -73,8 +73,9 @@ describe.skipIf(!binary)('sandbox', () => {
     expect(await last('[data-testid=sandbox-file]')).toMatch(/ventes\.csv[\s\S]*octets/);
     await app.ev(`[...document.querySelectorAll('${CARD} details')].forEach((d) => (d.open = true)); true`);
     const card = await last(CARD);
-    expect(card).toContain('écriture dehors refusée');
-    expect(card).not.toContain('DEHORS\n');
+    // The card shows the program too: only what it printed counts.
+    expect(card).toMatch(/^écriture dehors refusée$/m);
+    expect(card).not.toMatch(/^DEHORS$/m);
     await audit();
     await app.shot2('d3-programme-dans-la-boite');
     await click('[data-testid=sandbox-keep]');

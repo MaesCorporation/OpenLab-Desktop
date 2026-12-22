@@ -64,7 +64,7 @@ export const kindHelp = (k: BlockKind) =>
     search: tx('Cherche sur le web.', 'Searches the web.'),
     decide: tx('Répond par oui ou non. Non : le travail s’arrête là.', 'Answers yes or no. No: the work stops there.'),
     ask: tx('S’arrête et attend votre réponse.', 'Stops and waits for your answer.'),
-    act: tx('Se sert de tous ses outils, selon sa liberté.', 'Uses all its tools. Sending or deleting is asked of you.'),
+    act: tx('Se sert de tous ses outils, selon sa liberté.', 'Uses all its tools, by its freedom.'),
     tell: tx('Vous écrit le résultat.', 'Writes you the result.'),
   })[k];
 export const kindExample = (k: BlockKind) =>

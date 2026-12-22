@@ -11,14 +11,23 @@ export const noFreedom = (): Freedom => ({ level: 'ask', minutes: 0, hosts: [], 
 
 export const levelText = (l: FreedomLevel) =>
   ({
-    read: [tx('Lire seulement', 'Read only'), tx('Il cherche et lit. Il ne change, n’envoie et ne lance rien.', 'It searches and reads. It changes, sends and runs nothing.')],
+    read: [
+      tx('Lire seulement', 'Read only'),
+      tx('Il cherche et lit. Il ne change, n’envoie et ne lance rien.', 'It searches and reads. It changes, sends and runs nothing.'),
+    ],
     ask: [
       tx('Lire librement, agir avec mon accord', 'Read freely, act with my consent'),
-      tx('Il travaille dans sa boîte fermée, et vous demande avant chaque action au-dehors.', 'It works in its closed box, and asks you before each action outside.'),
+      tx(
+        'Il travaille dans sa boîte fermée, et vous demande avant chaque action au-dehors.',
+        'It works in its closed box, and asks you before each action outside.'
+      ),
     ],
     free: [
       tx('Liberté totale et mode auto', 'Full freedom and auto mode'),
-      tx('Il fait tout seul, sans demander à chaque étape, dans les limites que vous fixez.', 'It does everything alone, without asking at each step, within the limits you set.'),
+      tx(
+        'Il fait tout seul, sans demander à chaque étape, dans les limites que vous fixez.',
+        'It does everything alone, without asking at each step, within the limits you set.'
+      ),
     ],
   })[l];
 
@@ -50,7 +59,14 @@ export const LevelChoice: React.FC<{ value: FreedomLevel; onChange: (l: FreedomL
 );
 
 /** One per line or separated by commas: kept as typed until the field is left. */
-const ListField: React.FC<{ id: string; label: string; help: string; value: string[]; onChange: (v: string[]) => void; placeholder?: string }> = ({ id, label, help, value, onChange, placeholder }) => {
+const ListField: React.FC<{ id: string; label: string; help: string; value: string[]; onChange: (v: string[]) => void; placeholder?: string }> = ({
+  id,
+  label,
+  help,
+  value,
+  onChange,
+  placeholder,
+}) => {
   const [text, setText] = useState(value.join(', '));
   const joined = value.join(', ');
   useEffect(() => setText(joined), [joined]);
@@ -86,7 +102,16 @@ export const LimitFields: React.FC<{ value: Freedom; onChange: (f: Freedom) => v
   useEffect(() => {
     api
       .channels()
-      .then((r) => setContacts(r.sessions.filter((x) => x.allowed).map((x) => ({ id: x.id, name: `${r.channels.find((c) => c.id === x.channel)?.label || x.channel} · ${x.title || tx('discussion', 'discussion')}` }))))
+      .then((r) =>
+        setContacts(
+          r.sessions
+            .filter((x) => x.allowed)
+            .map((x) => ({
+              id: x.id,
+              name: `${r.channels.find((c) => c.id === x.channel)?.label || x.channel} · ${x.title || tx('discussion', 'discussion')}`,
+            }))
+        )
+      )
       .catch(() => {});
   }, []);
   const set = (p: Partial<Freedom>) => onChange({ ...value, ...p });
@@ -128,7 +153,9 @@ export const LimitFields: React.FC<{ value: Freedom; onChange: (f: Freedom) => v
       <div>
         {contacts.length > 0 && (
           <fieldset className="mb-2">
-            <legend className="mb-1 text-[13px] font-medium text-[var(--text-primary)]">{tx('Discussions où il peut écrire seul', 'Discussions where it may write alone')}</legend>
+            <legend className="mb-1 text-[13px] font-medium text-[var(--text-primary)]">
+              {tx('Discussions où il peut écrire seul', 'Discussions where it may write alone')}
+            </legend>
             {contacts.map((c) => (
               <label key={c.id} className="flex items-center gap-2 py-0.5 text-[13px] text-[var(--text-primary)]">
                 <input
@@ -144,7 +171,9 @@ export const LimitFields: React.FC<{ value: Freedom; onChange: (f: Freedom) => v
         )}
         <ListField
           id={`${id}-recipients`}
-          label={contacts.length ? tx('Autres destinataires', 'Other recipients') : tx('Destinataires à qui il peut écrire seul', 'Recipients it may write to alone')}
+          label={
+            contacts.length ? tx('Autres destinataires', 'Other recipients') : tx('Destinataires à qui il peut écrire seul', 'Recipients it may write to alone')
+          }
           value={others}
           onChange={(v) => set({ recipients: [...value.recipients.filter((r) => known.has(r)), ...v] })}
           placeholder={value.recipients.length ? '' : tx('Tous ceux qu’il peut joindre', 'Anyone it can reach')}
@@ -189,7 +218,12 @@ export const LimitFields: React.FC<{ value: Freedom; onChange: (f: Freedom) => v
 const wordOf = (r: ToolRule | undefined) => (typeof r === 'string' ? r : r?.rule || '');
 
 /** Forbidden, asked, or always allowed for it, with the reach and the end of that permission. */
-export const RuleSelect: React.FC<{ value: ToolRule | undefined; onChange: (r: ToolRule | '') => void; label: string; level: FreedomLevel }> = ({ value, onChange, label, level }) => {
+export const RuleSelect: React.FC<{ value: ToolRule | undefined; onChange: (r: ToolRule | '') => void; label: string; level: FreedomLevel }> = ({
+  value,
+  onChange,
+  label,
+  level,
+}) => {
   const word = wordOf(value);
   const always = typeof value === 'object' ? value : null;
   const [now] = useState(Date.now);
@@ -253,7 +287,14 @@ export const RuleSelect: React.FC<{ value: ToolRule | undefined; onChange: (r: T
 };
 
 /** What it did, asked or was refused under this freedom, and one click to take it back. */
-export const JournalPanel: React.FC<{ kind: 'agent' | 'study'; id: string; freedom: Freedom; rules: number; onTakenBack: () => void; stamp?: number }> = ({ kind, id, freedom, rules, onTakenBack, stamp }) => {
+export const JournalPanel: React.FC<{ kind: 'agent' | 'study'; id: string; freedom: Freedom; rules: number; onTakenBack: () => void; stamp?: number }> = ({
+  kind,
+  id,
+  freedom,
+  rules,
+  onTakenBack,
+  stamp,
+}) => {
   const [j, setJ] = useState<FreedomJournal | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -285,7 +326,12 @@ export const JournalPanel: React.FC<{ kind: 'agent' | 'study'; id: string; freed
         <button type="button" onClick={back} disabled={freedom.level !== 'free' && !rules && !freedom.pay.cap} className={btn.danger} data-testid="take-back">
           <Hand className="w-4 h-4" aria-hidden="true" /> {tx('Reprendre la main', 'Take back control')}
         </button>
-        <button type="button" disabled={!j?.actions.length} onClick={() => download(`journal-${kind}-${id.slice(0, 20)}.json`, JSON.stringify(j, null, 2))} className={btn.secondary}>
+        <button
+          type="button"
+          disabled={!j?.actions.length}
+          onClick={() => download(`journal-${kind}-${id.slice(0, 20)}.json`, JSON.stringify(j, null, 2))}
+          className={btn.secondary}
+        >
           <Download className="w-4 h-4" aria-hidden="true" /> {tx('Exporter le journal', 'Export the journal')}
         </button>
         {freedom.pay.cap > 0 && (
@@ -298,12 +344,17 @@ export const JournalPanel: React.FC<{ kind: 'agent' | 'study'; id: string; freed
         {tx('En un clic, il redemande avant d’agir, dès sa prochaine action.', 'In one click, it asks again before acting, from its very next action.')}
       </p>
       {error && <p className="text-[var(--danger)]">{error}</p>}
-      <ul className="max-h-64 overflow-y-auto divide-y divide-[var(--border-subtle)]" tabIndex={0} aria-label={tx('Journal de ses actions', 'Journal of its actions')}>
+      <ul
+        className="max-h-64 overflow-y-auto divide-y divide-[var(--border-subtle)]"
+        tabIndex={0}
+        aria-label={tx('Journal de ses actions', 'Journal of its actions')}
+      >
         {j?.actions.map((a) => (
           <li key={a.id} className="py-2" data-decision={a.decision}>
             <span className="text-[var(--text-primary)]">{a.what || a.tool}</span>
             <span className="block text-xs text-[var(--text-secondary)]">
-              {new Date(a.at).toLocaleString(tx('fr-FR', 'en-US'))} · {a.author} · {a.decision === 'deny' && <Ban className="inline w-3 h-3 text-[var(--danger)]" aria-hidden="true" />} {word[a.decision]}
+              {new Date(a.at).toLocaleString(tx('fr-FR', 'en-US'))} · {a.author} ·{' '}
+              {a.decision === 'deny' && <Ban className="inline w-3 h-3 text-[var(--danger)]" aria-hidden="true" />} {word[a.decision]}
               {a.reason && ` · ${a.reason}`}
             </span>
           </li>

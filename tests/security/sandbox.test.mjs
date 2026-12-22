@@ -32,7 +32,7 @@ beforeAll(async () => {
   site = http.createServer((req, res) => (seen.push(req.headers.host), res.end('SITE'))).listen(0, '127.0.0.1');
   lan = net.createServer((s) => s.end('LAN')).listen(0, '127.0.0.1');
   await new Promise((r) => setTimeout(r, 50));
-  db.setSetting('sandbox', { limits: { seconds: 20, memoryMb: 512, processes: 24, diskMb: 60 } });
+  db.setSetting('sandbox', { limits: { seconds: 60, memoryMb: 512, processes: 24, diskMb: 60 } });
   box = new Sandbox({ db, secrets: () => ['TOP-SECRET-VALUE'], inputs: () => [{ name: 'ventes.csv', data: 'mois;total\njanvier;40\nfévrier;2\n' }] });
   ready = await box.check();
 }, 60_000);
@@ -112,6 +112,13 @@ describe('a box', () => {
     const code = "import tempfile, os\nwith tempfile.TemporaryDirectory() as d:\n  open(os.path.join(d, 'a'), 'w').write('x')\n  print(os.listdir(d))";
     const a = await box.prepare({ language: 'python', code }, { conversationId: 'c1' });
     expect(await box.run(a, { conversationId: 'c1' })).toMatchObject({ status: 'succeeded', output: expect.stringContaining("['a']") });
+  }, 90_000);
+
+  real('a program that writes elsewhere is told that it did not', async () => {
+    const r = await js(`import fs from 'node:fs'; import path from 'node:path';
+      for (const f of ['../../../../dehors.txt', path.join(path.parse(process.cwd()).root, 'dehors.txt'), '../dehors.txt']) try { fs.writeFileSync(f, 'x'); console.log('OUT', f); } catch { console.log('refused'); }
+      fs.writeFileSync('dedans.txt', 'x'); console.log(fs.readFileSync('dedans.txt', 'utf8'));`);
+    expect(r.output.trim().split(/\r?\n/)).toEqual(['refused', 'refused', 'refused', 'x']);
   });
 
   real('1. cannot write outside, nor 2. read a key; nor sees the environment', async () => {

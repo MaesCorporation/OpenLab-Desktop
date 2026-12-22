@@ -186,9 +186,16 @@ export async function preview(file, name) {
   if (ext === 'pdf') return { kind: 'pdf' };
   if (SOUND.test(ext)) return { kind: 'sound' };
   if (FILM.test(ext)) return { kind: 'film' };
-  if (fs.statSync(file).size > 60 * 1024 * 1024)
-    return { kind: 'unknown', why: tr('Ce fichier est trop grand pour un aperçu.', 'This file is too large for a preview.') };
-  const data = await fs.promises.readFile(file);
+  // Measured and read through the same opened file: nothing can take its place in between.
+  const opened = await fs.promises.open(file, 'r');
+  let data;
+  try {
+    if ((await opened.stat()).size > 60 * 1024 * 1024)
+      return { kind: 'unknown', why: tr('Ce fichier est trop grand pour un aperçu.', 'This file is too large for a preview.') };
+    data = await opened.readFile();
+  } finally {
+    await opened.close();
+  }
   try {
     if (/^xls[xm]$/.test(ext)) return { kind: 'table', ...(await readXlsx(data)) };
     if (ext === 'docx') {

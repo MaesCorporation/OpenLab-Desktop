@@ -156,6 +156,9 @@ async function linux(p) {
   for (const d of p.writes) args.push('--bind', d, d);
   // Last, so that nothing covers the only folder it writes in.
   args.push('--ro-bind', p.door, p.door, '--bind', p.work, p.work, '--chdir', p.work);
+  // The rest of the box is a disk in memory, thrown away at the end. Read-only, so that a program that writes elsewhere
+  // is told so, instead of believing that it did.
+  for (const d of ['/etc', '/run', '/']) args.push('--remount-ro', d);
   const filter = seccompFilter();
   if (filter) args.push('--seccomp', '3');
   // Linux counts threads here, and one Node has a dozen: the number of programs itself is watched below.

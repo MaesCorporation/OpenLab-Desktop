@@ -84,7 +84,7 @@ export function useToolGroups(): ToolGroup[] | null {
       label: tx('Naviguer avec le navigateur d’OpenLab', 'Browse with OpenLab’s browser'),
       help: tx('envoyer, réserver, supprimer ou payer : selon sa liberté', 'sending, booking, deleting or paying: by its freedom'),
     },
-    { id: 'sandbox_', label: tx('Exécuter des programmes dans une boîte fermée', 'Run programs in a closed box'), help: tx('sans accès à vos fichiers ; un nouveau site vous est demandé', 'no access to your files; a new site is asked for') },
+    { id: 'sandbox_', label: tx('Créer des fichiers et calculer, dans une boîte fermée', 'Make files and compute, in a closed box'), help: tx('sans accès à vos fichiers ; un nouveau site vous est demandé', 'no access to your files; a new site is asked for') },
     { id: 'connector_shell_exec', label: tx('Lancer des commandes', 'Run commands'), help: tx('avec vos droits, hors de la boîte : selon sa liberté', 'with your rights, outside the box: by its freedom') },
     { id: 'skill_exec_', label: tx('Scripts des skills', 'Skill scripts'), help: tx('dans la boîte, selon sa liberté', 'in the box, by its freedom') },
   ];

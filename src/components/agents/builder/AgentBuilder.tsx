@@ -141,9 +141,15 @@ export const AgentBuilder: React.FC<{
       setNote(
         [
           by === 'rules'
-            ? tx('Aucun modèle n’a répondu : OpenLab a fait cet agent avec votre phrase. Vérifiez-le.', 'No model answered: OpenLab made this agent from your sentence. Check it.')
+            ? tx(
+                'Aucun modèle n’a répondu : OpenLab a fait cet agent avec votre phrase. Vérifiez-le.',
+                'No model answered: OpenLab made this agent from your sentence. Check it.'
+              )
             : by === 'mixed'
-              ? tx('Le modèle n’a pas tout rempli : OpenLab a complété avec votre phrase. Relisez la carte.', 'The model did not fill in everything: OpenLab completed it from your sentence. Read the card again.')
+              ? tx(
+                  'Le modèle n’a pas tout rempli : OpenLab a complété avec votre phrase. Relisez la carte.',
+                  'The model did not fill in everything: OpenLab completed it from your sentence. Read the card again.'
+                )
               : '',
           missing?.length ? tx('Un outil utile à cet agent n’est pas activé dans Plug-ins.', 'A tool useful to this agent is not turned on in Plug-ins.') : '',
         ]
@@ -414,7 +420,8 @@ export const AgentBuilder: React.FC<{
                 />
               ) : (
                 <p>
-                  {tx('Fabriqué par', 'Made by')} <span className="text-[var(--text-primary)]">{making ? modelLabel(making) : tx('OpenLab, sans modèle', 'OpenLab, without a model')}</span>
+                  {tx('Fabriqué par', 'Made by')}{' '}
+                  <span className="text-[var(--text-primary)]">{making ? modelLabel(making) : tx('OpenLab, sans modèle', 'OpenLab, without a model')}</span>
                   {making && maker === advised && making.isLocal && tx(' · conseillé pour cet ordinateur', ' · advised for this computer')}{' '}
                   <button type="button" onClick={() => setChoosing(true)} className="underline text-[var(--text-primary)]">
                     {tx('Changer', 'Change')}
@@ -448,12 +455,25 @@ export const AgentBuilder: React.FC<{
                       </label>
                       <div className="flex flex-wrap gap-1.5">
                         {q.choices.map((c) => (
-                          <button key={c} type="button" aria-pressed={q.answer === c} onClick={() => answer(c)} className={`${btn.secondary} ${q.answer === c ? '!border-[var(--accent)]' : ''}`}>
+                          <button
+                            key={c}
+                            type="button"
+                            aria-pressed={q.answer === c}
+                            onClick={() => answer(c)}
+                            className={`${btn.secondary} ${q.answer === c ? '!border-[var(--accent)]' : ''}`}
+                          >
                             {c}
                           </button>
                         ))}
                       </div>
-                      <input id={`ask-${q.id}`} value={q.answer} onChange={(e) => answer(e.target.value)} placeholder={tx('Ou avec vos mots', 'Or in your own words')} maxLength={200} className={field} />
+                      <input
+                        id={`ask-${q.id}`}
+                        value={q.answer}
+                        onChange={(e) => answer(e.target.value)}
+                        placeholder={tx('Ou avec vos mots', 'Or in your own words')}
+                        maxLength={200}
+                        className={field}
+                      />
                     </div>
                   );
                 })}
@@ -486,17 +506,17 @@ export const AgentBuilder: React.FC<{
             {tx('Tout régler moi-même', 'Set everything myself')}
           </button>
         ) : (
-        <Tabs
-          tabs={[
-            { id: 'simple', label: tx('Simple', 'Simple') },
-            { id: 'settings', label: tx('Réglages', 'Settings') },
-            { id: 'blocks', label: tx('Blocs', 'Blocks') },
-            { id: 'advanced', label: tx('Avancé', 'Advanced') },
-          ]}
-          value={level}
-          onChange={setLevel}
-          label={tx('Niveaux de réglage', 'Levels of detail')}
-        />
+          <Tabs
+            tabs={[
+              { id: 'simple', label: tx('Simple', 'Simple') },
+              { id: 'settings', label: tx('Réglages', 'Settings') },
+              { id: 'blocks', label: tx('Blocs', 'Blocks') },
+              { id: 'advanced', label: tx('Avancé', 'Advanced') },
+            ]}
+            value={level}
+            onChange={setLevel}
+            label={tx('Niveaux de réglage', 'Levels of detail')}
+          />
         )}
 
         {!ready ? (

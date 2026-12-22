@@ -10,7 +10,7 @@ import { MCPManager } from '../../server/mcp/manager.mjs';
 import { Sandbox } from '../../server/sandbox/sandbox.mjs';
 
 const SERVER = `
-const fs = require('fs'), net = require('net'), http = require('http');
+const fs = require('fs'), net = require('net');
 const t = (f) => { try { return f() ?? true; } catch (e) { return 'no:' + (e.code || e.message); } };
 const tools = {
   read: (a) => t(() => fs.readFileSync(a.path, 'utf-8')),
@@ -18,9 +18,11 @@ const tools = {
   env: () => process.env,
   program: () => t(() => require('child_process').execFileSync(process.execPath, ['-e', 'console.log(6*7)'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }).toString().trim()),
   connect: (a) => new Promise((ok) => net.connect(a.port, '127.0.0.1').on('connect', () => ok(true)).on('error', (e) => ok('no:' + e.code))),
+  // Asked of the proxy by hand, byte for byte: the same whatever this Node does with HTTP_PROXY.
   site: (a) => new Promise((ok) => {
     const p = new URL(process.env.HTTP_PROXY);
-    http.request({ host: p.hostname, port: p.port, path: 'http://' + a.host + '/', headers: { host: a.host, 'proxy-authorization': 'Basic ' + Buffer.from(p.username + ':' + p.password).toString('base64') } }, (r) => ok(r.statusCode)).on('error', (e) => ok('no:' + e.code)).end();
+    const c = net.connect(p.port, p.hostname, () => c.write('GET http://' + a.host + '/ HTTP/1.1\\r\\nHost: ' + a.host + '\\r\\nProxy-Authorization: Basic ' + Buffer.from(p.username + ':' + p.password).toString('base64') + '\\r\\nConnection: close\\r\\n\\r\\n'));
+    c.on('data', (d) => ok(Number(String(d).split(' ')[1]))).on('error', (e) => ok('no:' + e.code));
   }),
 };
 let buffer = '';
@@ -132,7 +134,9 @@ describe.skipIf(!state.ok)('in a closed box', () => {
 
   it('reaches only the sites it was given, and each one is written down', async () => {
     expect(await call('site', { host: 'closed.example' })).toBe(403);
-    expect(manager.listServers().find((s) => s.id === id).box.reached).toEqual(expect.arrayContaining([expect.objectContaining({ host: 'closed.example', ok: 0 })]));
+    expect(manager.listServers().find((s) => s.id === id).box.reached).toEqual(
+      expect.arrayContaining([expect.objectContaining({ host: 'closed.example', ok: 0 })])
+    );
   }, 30_000);
 
   it('writes in a folder once it is allowed, and no more once it is taken back', async () => {
