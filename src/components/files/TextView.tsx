@@ -5,6 +5,7 @@ import { tx } from '../../i18n';
 import { extOf, familyOf } from '../../lib/sandbox';
 import { MessageMarkdown } from '../MessageMarkdown';
 import { btn, field } from '../ui';
+import { Find } from './Find';
 
 const LANGUAGE: Record<string, string> = { mjs: 'js', cjs: 'js', jsx: 'js', tsx: 'ts', htm: 'xml', html: 'xml', svg: 'xml', vue: 'xml', ps1: 'shell', bat: 'shell', cmd: 'shell', toml: 'ini', cfg: 'ini', conf: 'ini', env: 'ini', jsonl: 'json', ipynb: 'json' }; // prettier-ignore
 
@@ -16,26 +17,42 @@ const closed = (html: string) =>
 export const Paper: React.FC<{ html: string; raw?: boolean }> = ({ html, raw }) => {
   const css = getComputedStyle(document.documentElement);
   const c = (n: string) => css.getPropertyValue(n);
-  return (
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [turn, setTurn] = useState(0);
+  const paper = (
     <iframe
-      sandbox=""
+      ref={frame}
+      onLoad={() => setTurn((n) => n + 1)}
+      // A document made here from a Word file: OpenLab looks for words in it. Scripts never run, in one or the other.
+      sandbox={raw ? '' : 'allow-same-origin'}
       title={tx('Aperçu du document', 'Preview of the document')}
       data-testid={raw ? 'preview-page' : 'preview-html'}
-      className={`h-full w-full max-w-4xl rounded-xl border-0 ${raw ? 'bg-white' : 'bg-[var(--bg-elevated)]'}`}
+      className={`w-full rounded-xl border-0 ${raw ? 'h-full max-w-4xl bg-white' : 'min-h-0 flex-1 bg-[var(--bg-elevated)]'}`}
       srcDoc={closed(
         raw
           ? html
-          : `<style>body{margin:0 auto;padding:32px;max-width:46rem;font:15px/1.6 system-ui,sans-serif;color:${c('--text-primary')};background:${c('--bg-elevated')}}img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid ${c('--border-subtle')};padding:4px 8px}a{color:inherit}</style>${html}`
+          : `<style>body{margin:0 auto;padding:32px;max-width:46rem;font:15px/1.6 system-ui,sans-serif;color:${c('--text-primary')};background:${c('--bg-elevated')}}img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid ${c('--border-subtle')};padding:4px 8px}a{color:inherit}::highlight(found){background:color-mix(in srgb,${c('--warning')} 35%,transparent)}::highlight(found-here){background:color-mix(in srgb,${c('--warning')} 75%,transparent)}</style>${html}`
       )}
     />
+  );
+  if (raw) return paper;
+  return (
+    <div className="flex h-full w-full max-w-4xl flex-col rounded-xl bg-[var(--bg-elevated)]">
+      <div className="px-3 pt-3">
+        <Find root={() => frame.current?.contentDocument?.body} turn={turn} />
+      </div>
+      {paper}
+    </div>
   );
 };
 
 /** A Markdown document. Its links may lead anywhere: the address is read before it is opened. */
-const Written: React.FC<{ text: string }> = ({ text }) => {
+export const Written = React.forwardRef<HTMLDivElement, { text: string }>(({ text }, ref) => {
   const [link, setLink] = useState('');
   return (
     <div
+      ref={ref}
+      className="prose-chat prose-doc mx-auto max-w-3xl"
       onClickCapture={(e) => {
         const a = (e.target as HTMLElement).closest('a');
         if (!a || a.closest('[data-asked]')) return;
@@ -63,7 +80,7 @@ const Written: React.FC<{ text: string }> = ({ text }) => {
       <MessageMarkdown content={text} />
     </div>
   );
-};
+});
 
 /** A program with its colours. Only words and colours are taken from the colouring: nothing of it is a page. */
 const Code: React.FC<{ text: string; ext: string; query: string }> = ({ text, ext, query }) => {
@@ -128,7 +145,8 @@ export const TextView: React.FC<{ text: string; name: string; cut?: boolean; cla
   const ext = extOf(name);
   const page = /^(html?|svg)$/.test(ext);
   const markdown = /^(md|markdown)$/.test(ext);
-  const [mode, setMode] = useState<'source' | 'page'>(markdown ? 'page' : 'source');
+  const [mode, setMode] = useState<'source' | 'page'>(markdown || page ? 'page' : 'source');
+  const written = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
   const coloured = ['code', 'web', 'data', 'base'].includes(familyOf(name)) || ext === 'svg';
   const count = query.trim() ? text.toLowerCase().split(query.trim().toLowerCase()).length - 1 : 0;
@@ -141,6 +159,10 @@ export const TextView: React.FC<{ text: string; name: string; cut?: boolean; cla
     <div className={`${className} flex flex-col gap-2 !overflow-hidden`} data-testid="preview-text">
       <div className="flex flex-wrap items-center gap-1.5">
         {(page || markdown) && !onText && [tab('page', tx('Page', 'Page')), tab('source', 'Source')]}
+        {markdown && !onText && mode === 'page' && <Find root={() => written.current} turn={text} />}
+        {page && (onText || mode === 'page') && (
+          <span className="text-xs text-[var(--text-secondary)]">{tx('Aperçu sans scripts ni réseau.', 'Preview without scripts or network.')}</span>
+        )}
         {!onText && (mode === 'source' || !(page || markdown)) && (
           <>
             <span className="relative">
@@ -183,7 +205,7 @@ export const TextView: React.FC<{ text: string; name: string; cut?: boolean; cla
         </div>
       ) : mode === 'page' && markdown ? (
         <div className="min-h-0 flex-1 overflow-auto" tabIndex={0}>
-          <Written text={text} />
+          <Written ref={written} text={text} />
         </div>
       ) : mode === 'page' && page ? (
         <div className="min-h-0 flex-1 flex justify-center">

@@ -96,7 +96,7 @@ describe.skipIf(!binary)('sandbox', () => {
     await until(() => app.ev("!!document.querySelector('[data-testid=sandbox-keep-library]')"), 'where to keep');
     await click('[data-testid=sandbox-keep-library]');
     await says('Gardé dans la Bibliothèque.');
-    expect((await app.api('/api/files')).files).toMatchObject([{ name: 'ventes.csv', origin: 'chat' }]);
+    expect((await app.api('/api/files')).files).toMatchObject([{ name: 'ventes.csv', origin: { kind: 'chat' } }]);
   }, 120_000);
 
   it('Python and the Word library come with the application: nothing to install, no network', async () => {

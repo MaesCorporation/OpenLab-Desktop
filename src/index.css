@@ -288,6 +288,24 @@ body,
 .prose-chat p {
   margin: 0.6em 0;
 }
+/* A whole document, not an answer: its titles stand out. */
+.prose-doc h1 {
+  font-size: 1.6rem;
+  line-height: 1.25;
+  margin-top: 0.2em;
+}
+.prose-doc h2 {
+  font-size: 1.25rem;
+}
+.prose-doc h3 {
+  font-size: 1.05rem;
+}
+::highlight(found) {
+  background: color-mix(in srgb, var(--warning) 35%, transparent);
+}
+::highlight(found-here) {
+  background: color-mix(in srgb, var(--warning) 75%, transparent);
+}
 .prose-chat h1,
 .prose-chat h2,
 .prose-chat h3 {

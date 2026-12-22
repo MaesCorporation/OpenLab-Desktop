@@ -304,6 +304,36 @@ function shownByWindow(ext) {
   return null;
 }
 
+/* eslint-disable no-control-regex -- the first bytes of files are not letters */
+/** What the first bytes say, whatever the name says. */
+const MARKS = [
+  [/^MZ/, () => tr('un programme Windows', 'a Windows program')],
+  [/^\x7fELF/, () => tr('un programme Linux', 'a Linux program')],
+  [/^(\xcf\xfa\xed\xfe|\xca\xfe\xba\xbe)/, () => tr('un programme Mac ou Java', 'a Mac or Java program')],
+  [/^SQLite format 3/, () => tr('une base de données SQLite', 'a SQLite database')],
+  [/^7z\xbc\xaf/, () => tr('une archive 7z', 'a 7z archive')],
+  [/^Rar!/, () => tr('une archive RAR', 'a RAR archive')],
+  [/^PK\x03\x04/, () => tr('une archive ZIP', 'a ZIP archive')],
+  [/^\x1f\x8b/, () => tr('des données compressées (gzip)', 'compressed data (gzip)')],
+  [/^%PDF-/, () => tr('un PDF', 'a PDF')],
+  [/^(\x89PNG|\xff\xd8\xff|GIF8|RIFF....WEBP)/s, () => tr('une image', 'a picture')],
+  [/^(OggS|ID3|fLaC|RIFF....WAVE)/s, () => tr('un son', 'a sound')],
+  [/^(....ftyp|\x1aE\xdf\xa3)/s, () => tr('une vidéo', 'a video')],
+  [/^\xd0\xcf\x11\xe0/, () => tr('un ancien document Office', 'an old Office document')],
+];
+/* eslint-enable no-control-regex */
+/** A file nobody knows how to open: what it seems to be, and the words it holds. Nothing of it is run. */
+function inside(data) {
+  const start = data.subarray(0, 1024 * 1024).toString('latin1');
+  const seems = MARKS.find(([re]) => re.test(start))?.[1]() || '';
+  const passages = [...start.matchAll(/[\x20-\x7e\xa0-\xff]{6,}/g)]
+    .map(([s]) => s.trim())
+    .filter((s) => /[a-z]{3}/i.test(s) && (s.match(/[a-z0-9 ]/gi) || []).length > s.length * 0.7)
+    .join('\n')
+    .slice(0, 3000);
+  return { ...(seems ? { seems } : {}), ...(passages ? { passages } : {}) };
+}
+
 /** The same from the bytes. */
 export async function look(data, name) {
   const ext = extOf(name);
@@ -320,6 +350,7 @@ export async function look(data, name) {
         if (at < 0) continue;
         s.f = book.formulas(at);
         s.formulas = Object.keys(s.f).length;
+        s.shown = book.written(at, s.rows);
         const charts = await book.charts(at).catch(() => []);
         if (charts.length) s.charts = charts;
       }
@@ -329,7 +360,10 @@ export async function look(data, name) {
     if (ext === 'ods') return { kind: 'table', sheets: shownSheets(await readOds(data)), macros: false, edit };
     if (ext === 'docx') {
       const { default: mammoth } = await import('mammoth');
-      const { value } = await mammoth.convertToHtml({ buffer: data });
+      const { value } = await mammoth.convertToHtml(
+        { buffer: data },
+        { styleMap: ["p[style-name='Title'] => h1:fresh", "p[style-name='Subtitle'] => p:fresh > em"] }
+      );
       return { kind: 'html', html: value.slice(0, 5_000_000), edit };
     }
     if (ext === 'doc') return { kind: 'words', text: readDoc(data).replace(/\n/g, '\n\n').slice(0, MAX_TEXT), edit };
@@ -364,5 +398,5 @@ export async function look(data, name) {
   // eslint-disable-next-line no-control-regex
   if ((text || !data.length) && (TEXT.test(ext) || !/[\u0001-\u0008\u000e-\u001f]/.test(text.slice(0, 4000))))
     return { kind: 'text', text: text.slice(0, MAX_TEXT), cut: text.length > MAX_TEXT, ...(text.length > MAX_TEXT ? {} : { edit: ext || 'txt' }) };
-  return { kind: 'unknown' };
+  return { kind: 'unknown', ...inside(data) };
 }

@@ -1,5 +1,5 @@
 // What a file looks like, inside OpenLab: tables, Word, PDF, slides, text, pictures, sound. Nothing in it is ever run.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { FileOp, FilePreviewData } from '../types';
 import { api } from '../services/api';
 import { tx } from '../i18n';
@@ -8,7 +8,8 @@ import { FileLogo } from './FileLogo';
 import { ImageView, MediaView } from './files/MediaView';
 import { PdfView } from './files/PdfView';
 import { SheetView } from './files/SheetView';
-import { Paper, TextView } from './files/TextView';
+import { Find } from './files/Find';
+import { Paper, TextView, Written } from './files/TextView';
 import { SlidesPreview } from './SlidesPreview';
 
 const TYPES: Record<string, string> = {
@@ -22,6 +23,19 @@ const TYPES: Record<string, string> = {
 /** Where a file is shown: as large as the window lets it. */
 export const page = 'h-full w-full max-w-5xl overflow-auto rounded-xl p-4 bg-[var(--bg-elevated)] text-[var(--text-primary)]';
 const wide = page.replace('max-w-5xl', '');
+
+/** The words of an OpenDocument, RTF or old Word file, with their titles and their tables. */
+const Words: React.FC<{ text: string; className: string }> = ({ text, className }) => {
+  const words = useRef<HTMLDivElement>(null);
+  return (
+    <div className={`${className} flex flex-col gap-2 !overflow-hidden`} data-testid="preview-text">
+      <Find root={() => words.current} turn={text} />
+      <div className="min-h-0 flex-1 overflow-auto" tabIndex={0}>
+        <Written ref={words} text={text} />
+      </div>
+    </div>
+  );
+};
 
 export const FilePreview: React.FC<{
   file: { id: string; name: string };
@@ -131,7 +145,26 @@ export const FilePreview: React.FC<{
       </ul>
     );
   if (data.kind === 'text') return <TextView key={file.id + entry} text={data.text} name={name} cut={data.cut} className={wide} />;
-  if (data.kind === 'words') return <TextView key={file.id + entry} text={data.text} name="document.md" className={page} />;
+  if (data.kind === 'words') return <Words key={file.id + entry} text={data.text} className={page} />;
+  if (data.kind === 'unknown' && (data.seems || data.passages))
+    return (
+      <div className={page} data-testid="preview-none">
+        <p className="m-0 text-sm">
+          {data.why ||
+            (data.seems
+              ? tx(`D’après son contenu : ${data.seems}. Rien n’en est lancé ici.`, `Going by its content: ${data.seems}. Nothing of it is started here.`)
+              : tx('Format inconnu. Rien n’en est lancé ici.', 'Unknown format. Nothing of it is started here.'))}
+        </p>
+        {data.passages && (
+          <>
+            <p className="mb-1 mt-4 text-xs text-[var(--text-secondary)]">{tx('Les mots lisibles qu’il contient :', 'The readable words it holds:')}</p>
+            <pre className="m-0 whitespace-pre-wrap break-words text-[13px] font-mono-code" data-testid="passages">
+              {data.passages}
+            </pre>
+          </>
+        )}
+      </div>
+    );
   return (
     <p className="max-w-md p-5 text-center text-sm rounded-xl bg-[var(--bg-elevated)] text-[var(--text-primary)]" data-testid="preview-none">
       {(data.kind === 'unknown' && data.why) ||

@@ -67,7 +67,7 @@ export const FileList: React.FC<{ files: LibraryFile[]; inProject?: boolean }> =
                   title={tx('Ouvrir l’origine', 'Open where it comes from')}
                   className="max-w-64 min-h-6 truncate text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-2"
                 >
-                  {FROM[o.kind]?.()} {o.title && `« ${o.title} »`}
+                  {FROM[o.kind]?.()} {o.title && tx(`« ${o.title} »`, `“${o.title}”`)}
                 </button>
               )}
               <button

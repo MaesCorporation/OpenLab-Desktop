@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { Book } from '../../server/files/book.mjs';
 import { change, convert, modelOf, targets, toMarkdown } from '../../server/files/change.mjs';
 import { calculateAll } from '../../server/files/formulas.mjs';
+import { writtenAs } from '../../server/files/numbers.mjs';
 import { look } from '../../server/files/preview.mjs';
 import { makeFile, writeXlsx } from '../../server/files/write.mjs';
 import { extractDocumentText } from '../../server/rag/extract.mjs';
@@ -176,6 +177,41 @@ describe('what a model reads of a joined file', () => {
     expect(text).toContain('| Janvier | 100 | 10 % |');
     expect(text).toContain('Ventes B6 =SOMME(B2:B5)');
   });
+  it('a chart written by a Python library, without the prefixes of Excel, is shown and kept', async () => {
+    const { data } = await change(await makeFile('v.xlsx', 'Mois;Ventes\nMai;12\nJuin;30').then((f) => f.data), 'v.xlsx', [
+      { op: 'chart', sheet: 0, kind: 'bar', labels: 0, values: [1], from: 1, to: 2, head: 0, title: 'Ventes' },
+    ]);
+    const zip = await JSZip.loadAsync(data);
+    const name = Object.keys(zip.files).find((n) => /charts\/chart\d+\.xml$/.test(n));
+    const xml = await zip.file(name).async('string');
+    zip.file(name, xml.replaceAll('<c:', '<').replaceAll('</c:', '</').replace('xmlns:c=', 'xmlns='));
+    const bare = await zip.generateAsync({ type: 'nodebuffer' });
+    const chart = (await look(bare, 'v.xlsx')).sheets[0].charts;
+    expect(chart).toMatchObject([{ kind: 'bar', title: 'Ventes', series: [{ values: [12, 30] }] }]);
+    const next = await change(bare, 'v.xlsx', [{ op: 'cell', sheet: 0, r: 2, c: 1, v: '40' }]);
+    expect((await look(next.data, 'v.xlsx')).sheets[0].charts[0].series[0].values).toEqual([12, 40]);
+  });
+
+  it('a number is shown as its author wants it read; what is no plain number stays as it is', () => {
+    const w = (n, code) => writtenAs(n, code).replace(/[\u202f\u00a0]/g, ' ');
+    expect(w(4611, '#,##0.00 "€"')).toBe('4 611,00 €');
+    expect(w(-12.5, '#,##0.00\\ [$€-40C]')).toBe('-12,50 €');
+    expect(w(-12.5, '#,##0;[Red](#,##0)')).toBe('(13)');
+    expect(w(7, '000')).toBe('007');
+    expect(w(1250000, '0.0,,"M"')).toBe('1,3M');
+    expect(w(0, '0.00;-0.00;"néant"')).toBe('néant');
+    for (const code of ['', 'General', '0.00E+00', '# ?/?', 'dd/mm/yyyy', '@', '[>100]0;0.0']) expect(w(12.345, code)).toBe('');
+  });
+
+  it('an unknown file says what it seems to be and shows its words, whatever its name', async () => {
+    expect(await look(Buffer.from('SQLite format 3\0 the prices of the garden\0\x01\x02', 'latin1'), 'x.qqq')).toMatchObject({
+      kind: 'unknown',
+      seems: expect.stringMatching(/SQLite/),
+      passages: expect.stringContaining('prices of the garden'),
+    });
+    expect((await look(Buffer.from('MZ\x90\0\x03\0', 'latin1'), 'photo.exe')).seems).toMatch(/Windows/);
+  });
+
   it('an archive is listed, not unpacked; a scanned PDF and a damaged file say so', async () => {
     const zip = new JSZip().file('a/b.txt', 'bonjour');
     const { text } = await extractDocumentText({ filename: 'x.zip', data: await zip.generateAsync({ type: 'nodebuffer' }) });

@@ -18,6 +18,20 @@ export const escape = (s) =>
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
     .replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
+/** Some programs write a part without the prefix that Office gives it: it is added, and the part says the same. */
+export function prefixed(tree, prefix, space) {
+  const root = tree.kids.find((k) => k.name);
+  if (!root || root.name.includes(':') || attr(root, 'xmlns') !== space) return tree;
+  const walk = (n) => {
+    if (!n.name || attr(n, 'xmlns')) return;
+    if (!n.name.includes(':')) n.name = `${prefix}:${n.name}`;
+    n.kids.forEach(walk);
+  };
+  root.attrs = root.attrs.replace(/\sxmlns=/, ` xmlns:${prefix}=`);
+  walk(root);
+  return tree;
+}
+
 /** A part of the archive as text; '' when it is not there. */
 export async function partOf(zip, name) {
   const f = zip.file(name);

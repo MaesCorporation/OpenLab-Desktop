@@ -1472,6 +1472,8 @@ export interface FileSheet {
   formulas: number;
   /** "row,column" → the formula as the user writes it. */
   f?: Record<string, string>;
+  /** "row,column" → the number with its currency and its decimals. */
+  shown?: Record<string, string>;
   charts?: FileChart[];
 }
 /** `edit`: the format it is saved in when it is changed here; nothing: it cannot be changed. */
@@ -1483,7 +1485,7 @@ export type FilePreviewData = { edit?: string } & (
   | { kind: 'slides'; slides: string[][]; deck?: { width: number; height: number; slides: { ground: string; ink: string; shapes: DeckShape[] }[] } }
   | { kind: 'list'; files: { name: string; size: number }[]; cut: boolean; open?: boolean }
   | { kind: 'image' | 'pdf' | 'sound' | 'film' }
-  | { kind: 'unknown'; why?: string }
+  | { kind: 'unknown'; why?: string; seems?: string; passages?: string }
 );
 /** What the window needs to change a Word file or a presentation (server/files/words.mjs). */
 export interface DocRun {

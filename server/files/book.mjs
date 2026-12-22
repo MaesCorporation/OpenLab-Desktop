@@ -3,7 +3,8 @@
 import JSZip from 'jszip';
 import { tr } from '../i18n.mjs';
 import { cleanFormula, columnIndex, columnName, evaluate, inFrench, moved, quoted, refOf, refsIn, renamed, shifted } from './formulas.mjs';
-import { addLink, all, attr, child, childrenOf, declare, dropLink, linksOf, make, parse, partOf, setAttr, textNode, wordsIn, write } from './xml.mjs';
+import { codeOf, writtenAs } from './numbers.mjs';
+import { addLink, all, attr, child, childrenOf, declare, dropLink, linksOf, make, parse, partOf, prefixed, setAttr, textNode, wordsIn, write } from './xml.mjs';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const MAX_CELLS = 600_000;
@@ -23,7 +24,7 @@ export class Book {
     if (!child(b.book, 'workbook')) throw fail(tr('Ce fichier Excel est illisible.', 'This Excel file cannot be read.'), 422);
     const links = await linksOf(b.zip, 'xl/workbook.xml');
     b.texts = childrenOf(child(parse(await partOf(b.zip, 'xl/sharedStrings.xml')), 'sst'), 'si').map(readText);
-    b.looks = await looksOf(b.zip);
+    [b.looks, b.codes] = await looksOf(b.zip);
     b.sheets = [];
     for (const n of all(b.book, 'sheet')) {
       const path = links[attr(n, 'r:id')]?.path || '';
@@ -209,6 +210,17 @@ export class Book {
       }
     return out;
   }
+  /** "row,column" → how each number of the sheet is written, for the cells that say it. */
+  written(at, rows) {
+    const out = {};
+    for (const [r, { cells }] of this.sheet(at).rows)
+      for (const [c, n] of cells) {
+        const v = rows[r]?.[c];
+        const text = typeof v === 'number' ? writtenAs(v, this.codes[Number(attr(n, 's'))]) : '';
+        if (text) out[`${r},${c}`] = text;
+      }
+    return out;
+  }
   results(at) {
     const out = [];
     for (const [r, { cells }] of this.sheet(at).rows)
@@ -340,7 +352,7 @@ export class Book {
     for (const s of this.sheets)
       for (const d of Object.values(await linksOf(this.zip, s.path)).filter((l) => l.type === 'drawing'))
         for (const c of Object.values(await linksOf(this.zip, d.path)).filter((l) => l.type === 'chart'))
-          this.charted.push({ sheet: s, path: c.path, tree: parse(await partOf(this.zip, c.path)) });
+          this.charted.push({ sheet: s, path: c.path, tree: prefixed(parse(await partOf(this.zip, c.path)), 'c', C) });
     return this.charted;
   }
   _range(ref, own) {
@@ -352,7 +364,9 @@ export class Book {
     for (let y = r; y <= Math.min(r2, lines - 1); y++)
       for (let x = c; x <= Math.min(c2, width - 1); x++) {
         const n = s.rows.get(y)?.cells.get(x);
-        const v = n ? (this.solved?.has(n) ? this.solved.get(n) : this._saved(n)) : '';
+        let v = n ? (this.solved?.has(n) ? this.solved.get(n) : this._saved(n)) : '';
+        // Written by a program that gives the formulas without their results.
+        if (v === NEW) v = (this.live ||= this._solve((m) => this._saved(m))).get(n);
         out.push(v === NEW ? '' : typeof v === 'number' && this.looks[Number(attr(n, 's'))] === 'date' ? dateOf(v) : v);
       }
     return out;
@@ -458,15 +472,18 @@ function setValue(n, v) {
   }
 }
 
-/** 'date' or 'percent' for each style of the workbook, '' for the others. */
+/** For each style of the workbook: 'date', 'percent' or ''; and the format of its numbers. */
 async function looksOf(zip) {
   const tree = parse(await partOf(zip, 'xl/styles.xml'));
   const formats = Object.fromEntries(all(tree, 'numFmt').map((n) => [attr(n, 'numFmtId'), attr(n, 'formatCode')]));
-  return childrenOf(all(tree, 'cellXfs')[0], 'xf').map((n) => {
-    const id = Number(attr(n, 'numFmtId'));
-    const code = (formats[id] || '').replace(/"[^"]*"|\[[^\]]*\]|\\./g, '');
-    return DATES.has(id) || /[ymdh]/i.test(code) ? 'date' : [9, 10].includes(id) || code.includes('%') ? 'percent' : '';
-  });
+  const ids = childrenOf(all(tree, 'cellXfs')[0], 'xf').map((n) => Number(attr(n, 'numFmtId')));
+  return [
+    ids.map((id) => {
+      const code = (formats[id] || '').replace(/"[^"]*"|\[[^\]]*\]|\\./g, '');
+      return DATES.has(id) || /[ymdh]/i.test(code) ? 'date' : [9, 10].includes(id) || code.includes('%') ? 'percent' : '';
+    }),
+    ids.map((id) => codeOf(id, formats)),
+  ];
 }
 /** Days since 1900 as Excel counts them, written plainly. */
 export function dateOf(n) {

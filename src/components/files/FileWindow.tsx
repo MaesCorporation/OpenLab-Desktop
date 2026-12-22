@@ -245,7 +245,7 @@ const About: React.FC<{ about: FileAbout }> = ({ about }) => (
           ['Type', typeName(about.name)],
           [tx('Taille', 'Size'), sizeOf(about.size)],
           ['Version', String(about.version)],
-          [tx('Vient de', 'Comes from'), about.origin && [origin(about), about.origin.title || about.origin.project].filter(Boolean).join(' : ')],
+          [tx('Vient de', 'Comes from'), about.origin && [origin(about), about.origin.title || about.origin.project].filter(Boolean).join(tx(' : ', ': '))],
           ['Agent', about.origin?.agent],
           [tx('Fait par', 'Made by'), about.by_user ? tx('vous', 'you') : about.author],
           [tx('Modèle', 'Model'), about.model && modelName(about.model)],
@@ -498,7 +498,7 @@ const Inside: React.FC<{
               className="min-h-8 px-1 rounded-[var(--radius-control)] bg-transparent text-xs text-[var(--text-secondary)]"
               data-testid="file-export"
             >
-              <option value="">{tx('En…', 'As…')}</option>
+              <option value="">{tx('Exporter', 'Export')}</option>
               {about.targets.map((t) => (
                 <option key={t} value={t}>
                   {FORMATS[t] || t.toUpperCase()}
@@ -613,9 +613,9 @@ const Inside: React.FC<{
           typeName(entry || name),
           !entry && sizeOf(about.size),
           !entry && (about.version > 1 || old) && `version ${about.version}${old ? tx(' (ancienne)', ' (old)') : ''}`,
-          from && [origin(about), from.title || from.project].filter(Boolean).join(' : '),
+          from && [origin(about), from.title || from.project].filter(Boolean).join(tx(' : ', ': ')),
           from?.agent,
-          about.by_user ? tx('modifié par vous', 'changed by you') : about.author || (about.model && modelName(about.model)),
+          about.by_user ? about.version > 1 && tx('modifié par vous', 'changed by you') : about.author || (about.model && modelName(about.model)),
           day(about.created_at),
         ]
           .filter(Boolean)

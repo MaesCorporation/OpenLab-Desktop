@@ -221,10 +221,10 @@ export const SheetView: React.FC<{ data: Table; className?: string; onOp?: (op: 
   const widths = useMemo(
     () =>
       Array.from({ length: width }, (_, c) => {
-        const longest = rows.slice(0, 300).reduce((n, r) => Math.max(n, String(show(r[c])).length), 3);
+        const longest = rows.slice(0, 300).reduce((n, row, r) => Math.max(n, (s?.shown?.[`${r},${c}`] ?? String(show(row[c]))).length), 3);
         return Math.min(340, Math.max(72, longest * 7.6 + 20));
       }),
-    [rows, width]
+    [rows, width, s]
   );
   if (!s) return <p className={className}>{tx('Ce fichier est vide.', 'This file is empty.')}</p>;
 
@@ -476,7 +476,9 @@ export const SheetView: React.FC<{ data: Table; className?: string; onOp?: (op: 
                         title={String(v ?? '').length > 40 ? String(v) : undefined}
                         className={`relative px-2 border border-[var(--border-subtle)] whitespace-nowrap overflow-hidden text-ellipsis ${typeof v === 'number' ? 'text-right tabular-nums' : ''} ${head && r === 0 ? 'font-medium' : ''} ${on ? 'outline-2 -outline-offset-2 outline-[var(--focus)]' : ''}`}
                       >
-                        {on && draft !== null ? input('absolute inset-0 px-2 bg-[var(--bg-main)] text-[var(--text-primary)] outline-none') : show(v)}
+                        {on && draft !== null
+                          ? input('absolute inset-0 px-2 bg-[var(--bg-main)] text-[var(--text-primary)] outline-none')
+                          : (s.shown?.[`${r},${c}`] ?? show(v))}
                       </td>
                     );
                   })}
