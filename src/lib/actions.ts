@@ -68,6 +68,8 @@ function what(tc: ToolCallRecord, out: any): string {
       return tx(`Dossier consulté : ${short(a.path || a.dir || '')}`, `Folder read: ${short(a.path || a.dir || '')}`);
     case 'connector_shell_exec':
       return tx(`Commande : ${short(a.command)}`, `Command: ${short(a.command)}`);
+    case 'sandbox_file':
+      return tx(`Fichier créé : ${short(a.name)}`, `File made: ${short(a.name)}`);
     case 'sandbox_run':
       return tx(`Programme exécuté dans la boîte : ${short(a.why) || languageName(a.language)}`, `Program run in the box: ${short(a.why) || languageName(a.language)}`);
     case 'connector_sqlite_query':

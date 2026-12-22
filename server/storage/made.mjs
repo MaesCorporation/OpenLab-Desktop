@@ -38,6 +38,14 @@ export class MadeFiles {
       .filter((f) => this.originals.has(f.id));
   }
 
+  /** Those no program made: a program of the same place finds them with the files the user joined. */
+  written(owner) {
+    const now = (this.waiting.get(owner) || []).filter((f) => f.data);
+    const names = new Set(now.map((f) => f.name));
+    const before = this.last(owner).filter((f) => !f.run_id && !names.has(f.name));
+    return [...now, ...before.map((f) => ({ name: f.name, data: fs.readFileSync(path.join(this.originals.dir, f.id)) }))].map(({ name, data }) => ({ name, data }));
+  }
+
   /** What a tool outside the box of the program gave: a file on the disk, or its bytes. */
   note(owner, file) {
     const list = this.waiting.get(owner) || [];

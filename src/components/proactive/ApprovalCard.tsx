@@ -10,6 +10,8 @@ const TOOL_LABELS = txMap({
   connector_http_fetch: ['Requête HTTP', 'HTTP request'],
   connector_fs_read: ['Lire un fichier', 'Read a file'],
   connector_fs_list: ['Lister un dossier', 'List a folder'],
+  sandbox_file: ['Créer un fichier', 'Make a file'],
+  channel_send: ['Envoyer un message', 'Send a message'],
   sandbox_run: ['Exécuter un programme', 'Run a program'],
   code_propose_edit: ['Modifier un fichier', 'Edit a file'],
 });

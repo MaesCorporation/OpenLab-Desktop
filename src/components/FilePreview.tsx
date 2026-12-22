@@ -25,7 +25,7 @@ const Sheets: React.FC<{ data: Extract<FilePreviewData, { kind: 'table' }> }> = 
   if (!s) return <p className={page}>{tx('Ce fichier est vide.', 'This file is empty.')}</p>;
   const width = Math.max(1, ...s.rows.map((r) => r.length));
   return (
-    <div className={`${page} flex flex-col gap-2 !overflow-hidden !p-3`} data-testid="preview-table">
+    <div className={`${page} flex flex-col gap-2 !h-auto max-h-full !overflow-hidden !p-3`} data-testid="preview-table">
       <div className="min-h-0 flex-1 overflow-auto" tabIndex={0}>
         <table className="border-collapse text-[13px]">
           <thead>
@@ -92,7 +92,7 @@ const Pdf: React.FC<{ blob: Blob }> = ({ blob }) => {
     let gone = false;
     (async () => {
       const { getDocumentProxy } = await import('unpdf');
-      const pdf = await getDocumentProxy(new Uint8Array(await blob.arrayBuffer()));
+      const pdf = await getDocumentProxy(new Uint8Array(await blob.arrayBuffer()), { disableFontFace: false, useSystemFonts: true });
       const all = Math.min(pdf.numPages, 100);
       for (let n = 1; n <= all && !gone; n++) {
         const p = await pdf.getPage(n);

@@ -13,7 +13,7 @@ export function toolsOf(kind, tools) {
   if (kind !== 'read' && kind !== 'search') return [];
   // The closed box touches nothing outside: a block that reads may compute on what it read.
   return tools.filter(
-    (t) => t.name === 'sandbox_run' || (classifyTool(t.name, {}, t) === 'read' && (kind === 'search' ? WEB.test(t.name) : t.name !== 'connector_web_search'))
+    (t) => t.name.startsWith('sandbox_') || (classifyTool(t.name, {}, t) === 'read' && (kind === 'search' ? WEB.test(t.name) : t.name !== 'connector_web_search'))
   );
 }
 

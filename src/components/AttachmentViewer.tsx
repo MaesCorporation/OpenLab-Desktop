@@ -56,7 +56,10 @@ export const Viewer: React.FC<{ names: string[]; index: number; onMove: (index: 
 }) => {
   const ref = useRef<HTMLDialogElement>(null);
   // The native modal dialog keeps the focus inside, closes with Escape and gives the focus back.
-  useEffect(() => ref.current?.showModal(), []);
+  useEffect(() => {
+    ref.current?.showModal();
+    ref.current?.querySelector<HTMLElement>('[data-close]')?.focus();
+  }, []);
   // close() gives the focus back; its event waits for the next frame, which a covered window does not draw.
   const close = () => {
     ref.current?.close();
@@ -84,7 +87,7 @@ export const Viewer: React.FC<{ names: string[]; index: number; onMove: (index: 
             {names.length > 1 && ` (${index + 1}/${names.length})`}
           </span>
           {actions && <span className="flex flex-wrap items-center rounded-lg bg-[var(--bg-elevated)]">{actions}</span>}
-          <button autoFocus onClick={close} aria-label={tx('Fermer', 'Close')} className={`ml-auto ${round}`}>
+          <button data-close onClick={close} aria-label={tx('Fermer', 'Close')} className={`ml-auto ${round}`}>
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>

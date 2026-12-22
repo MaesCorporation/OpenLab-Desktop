@@ -198,7 +198,7 @@ function missingFiles(text, files, toolCalls) {
   const base = (n) => String(n).split(/[\\/]/).pop().toLowerCase();
   const have = new Set(files.map(base));
   // A program that names a file has not made it: what it made is in `files`.
-  const touched = toolCalls.filter((t) => !t.isError && !/^sandbox_run$|^skill_exec_/.test(t.name)).map((t) => JSON.stringify(t.args || '') + String(typeof t.output === 'string' ? t.output : JSON.stringify(t.output || ''))).join('\n').toLowerCase();
+  const touched = toolCalls.filter((t) => !t.isError && !/^sandbox_|^skill_exec_/.test(t.name)).map((t) => JSON.stringify(t.args || '') + String(typeof t.output === 'string' ? t.output : JSON.stringify(t.output || ''))).join('\n').toLowerCase();
   const out = new Set();
   // A link to a file inside a machine that nobody can open: the usual way to pretend.
   for (const [, to] of text.matchAll(/\]\(\s*((?:sandbox:|file:|attachment:|\/mnt\/|\.?\/?)[^)\s]*\.\w{2,5})\s*\)/g)) if (!have.has(base(to))) out.add(base(to));

@@ -31,11 +31,12 @@ import { MCPManager } from './mcp/manager.mjs';
 import { ConnectorRegistry } from './connectors/registry.mjs';
 import { SearchLog } from './connectors/searchlog.mjs';
 import { BrowserTools } from './browser/tools.mjs';
-import { Sandbox, SANDBOX_TOOL } from './sandbox/sandbox.mjs';
+import { FILE_TOOL, insideName, Sandbox, SANDBOX_TOOL } from './sandbox/sandbox.mjs';
 import { createSandboxRoutes } from './sandbox/routes.mjs';
 import { boxInputs } from './sandbox/inputs.mjs';
 import { KeptFiles } from './storage/kept.mjs';
 import { MadeFiles } from './storage/made.mjs';
+import { makeFile } from './files/write.mjs';
 import { BrowserLogins } from './browser/logins.mjs';
 import { engineName } from './connectors/websearch.mjs';
 import { SEARCH_TOOL } from './ai/toolguard.mjs';
@@ -562,7 +563,7 @@ export async function startServer({
   connectors.browserTools = browserTools;
   const browserLogins = new BrowserLogins(db);
   // Programs the models write, in closed boxes (server/sandbox). Tried for real on this system before the first one.
-  const sandbox = new Sandbox({ db, hosted, broadcast, secrets: () => secretValues(), localOnly: () => isLocalOnly(db), inputs: (where) => boxInputs({ db, originals }, where), ...sandboxOptions });
+  const sandbox = new Sandbox({ db, hosted, broadcast, secrets: () => secretValues(), localOnly: () => isLocalOnly(db), inputs: (where) => [...made.written(where.owner), ...boxInputs({ db, originals }, where)], ...sandboxOptions });
   connectors.sandbox = sandbox;
   mcpManager.sandbox = sandbox;
   made.sandbox = sandbox;
@@ -629,6 +630,13 @@ export async function startServer({
         conversationId: opts.conversationId,
         run: opts.run ? { ...opts.run, agentId: agent?.id || '' } : agent ? { agentId: agent.id } : null,
       });
+    if (name === FILE_TOOL) {
+      const file = insideName(String(args.name || '').split(/[\\/]/).pop().replace(/[:*?"<>|]/g, ' ').trim());
+      if (!file) throw new Error(tr('Donne un nom au fichier, avec sa fin : ventes.xlsx.', 'Give the file a name, with its ending: sales.xlsx.'));
+      const { data, about } = await makeFile(file, args.content);
+      made.note(Sandbox.owner({ conversationId: opts.conversationId, run: opts.run }), { name: file, data, author: opts.run?.author || agent?.name || '', model: opts.model || '' });
+      return { file, size: data.length, ...about, note: tr('Fichier créé et joint à ta réponse. Donne seulement son nom, sans lien.', 'File made and joined to your answer. Only give its name, no link.') };
+    }
     if (name === SANDBOX_TOOL)
       return sandbox.run(args, {
         conversationId: opts.conversationId,

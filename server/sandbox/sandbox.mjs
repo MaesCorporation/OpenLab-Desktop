@@ -10,6 +10,8 @@ import { folderSize, forgetContainer, LIMITS, nodePath, runBoxed, tryBox } from 
 import { cleanHost, looksPrivate } from './proxy.mjs';
 
 export const SANDBOX_TOOL = 'sandbox_run';
+/** Makes a file from a text, without running anything (server/files/write.mjs). */
+export const FILE_TOOL = 'sandbox_file';
 /** Where Python and JavaScript fetch their packages. Turned on by the user in the settings. */
 export const REGISTRIES = ['pypi.org', 'files.pythonhosted.org', 'registry.npmjs.org'];
 export const KEPT_DAYS = 7;
@@ -37,6 +39,17 @@ export const oldWords = (code) => {
   ].filter(Boolean);
   return add.length ? `${add.join(' ')} ` : '';
 };
+
+const PACKAGES = { docx: 'python-docx', PIL: 'pillow', yaml: 'pyyaml', cv2: 'opencv-python-headless', sklearn: 'scikit-learn', bs4: 'beautifulsoup4', fitz: 'pymupdf', pptx: 'python-pptx', dateutil: 'python-dateutil' };
+/** A library is not there: how to get it, or how to do without. */
+function missingLibrary(output, language, registries) {
+  const name = language === 'python' ? /No module named ['"]([\w-]+)/.exec(output)?.[1] : /Cannot find (?:package|module) ['"](@?[\w-]+(?:\/[\w-]+)?)['"]/.exec(output)?.[1];
+  if (!name) return '';
+  const without = tr('Pour un Excel, un Word, un PDF ou un CSV, utilise sandbox_file : il n’a besoin de rien.', 'For an Excel, Word, PDF or CSV file, use sandbox_file: it needs nothing.');
+  if (!registries) return `${tr(`« ${name} » n’est pas installé, et l’installation est désactivée ici.`, `“${name}” is not installed, and installing is off here.`)} ${without}`;
+  const line = language === 'python' ? `import subprocess, sys; subprocess.check_call([sys.executable, '-m', 'pip', 'install', '${PACKAGES[name] || name}'])` : `(await import('node:child_process')).execSync('npm install ${name}', { stdio: 'inherit' });`;
+  return `${tr(`« ${name} » n’est pas installé. Commence le programme par :`, `“${name}” is not installed. Begin the program with:`)} ${line} ${without}`;
+}
 
 const LANGUAGES = {
   python: { ext: 'py', label: 'Python', bins: ['python3', 'python'] },
@@ -99,15 +112,38 @@ export class Sandbox {
   }
 
   definitions() {
-    if (!this.available()) return [];
+    const file = {
+      name: FILE_TOOL,
+      source: 'sandbox',
+      description: tr(
+        'Créer un fichier Excel, Word, PDF, CSV, Markdown ou texte à partir de son contenu, sans programme. C’est le plus sûr pour un tableau ou un document. Le fichier est joint tout seul à ta réponse : dis son nom, n’écris jamais de lien vers lui.',
+        'Make an Excel, Word, PDF, CSV, Markdown or text file from its content, without a program. The safest way for a table or a document. The file is joined to your answer by itself: say its name, never write a link to it.'
+      ),
+      inputSchema: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: tr('Nom avec sa fin : ventes.xlsx, rapport.docx, note.pdf, liste.csv…', 'Name with its ending: sales.xlsx, report.docx, note.pdf, list.csv…') },
+          content: {
+            type: 'string',
+            description: tr(
+              'Tout le contenu. Tableau : lignes de CSV, la première pour les titres ; une cellule peut être une formule simple comme =SUM(B2:B5) ; « # Nom » sur une ligne commence une nouvelle feuille. Document : Markdown (titres, listes, tableaux, gras).',
+              'The whole content. Table: lines of CSV, the first one for the headings; a cell can be a simple formula such as =SUM(B2:B5); “# Name” on a line starts a new sheet. Document: Markdown (titles, lists, tables, bold).'
+            ),
+          },
+        },
+        required: ['name', 'content'],
+      },
+    };
+    if (!this.available()) return [file];
     const pip = this.settings().registries;
     return [
+      file,
       {
         name: SANDBOX_TOOL,
         source: 'sandbox',
         description: tr(
-          `Écrire et exécuter un programme dans une boîte fermée : calculs, analyse de CSV ou d’Excel, création de fichiers (CSV, Excel, PDF, image, site…), tests. Le programme travaille dans son dossier courant ; les fichiers joints par l’utilisateur sont dans « entrees/ ». Les fichiers créés sont montrés à l’utilisateur, qui choisit ceux qu’il garde. La même boîte sert à toute la conversation : corrige et relance si besoin. ${pip ? 'pip et npm peuvent y installer des bibliothèques. Pas d’autre réseau' : 'Pas de réseau'}, sauf les hôtes demandés dans « hosts » et acceptés. N’annonce un résultat qu’après l’avoir lu ici.`,
-          `Write and run a program in a closed box: calculations, CSV or Excel analysis, making files (CSV, Excel, PDF, picture, site…), tests. The program works in its current folder; the files the user joined are in “entrees/”. The files it makes are shown to the user, who chooses which to keep. The same box serves the whole conversation: correct and run again if needed. ${pip ? 'pip and npm can install libraries in it. No other network' : 'No network'}, except the hosts asked for in “hosts” and agreed to. Announce a result only after reading it here.`
+          `Écrire et exécuter un programme dans une boîte fermée : calculs, analyse de CSV ou d’Excel, graphiques, images, sites, tests. Pour un simple tableau ou document, prends plutôt sandbox_file. Le programme travaille dans son dossier courant ; les fichiers joints par l’utilisateur sont dans « entrees/ ». Les fichiers créés sont montrés à l’utilisateur, qui choisit ceux qu’il garde. La même boîte sert à toute la conversation : corrige et relance si besoin. ${pip ? 'pip et npm peuvent y installer des bibliothèques. Pas d’autre réseau' : 'Pas de réseau'}, sauf les hôtes demandés dans « hosts » et acceptés. N’annonce un résultat qu’après l’avoir lu ici.`,
+          `Write and run a program in a closed box: calculations, CSV or Excel analysis, charts, pictures, sites, tests. For a plain table or document, use sandbox_file instead. The program works in its current folder; the files the user joined are in “entrees/”. The files it makes are shown to the user, who chooses which to keep. The same box serves the whole conversation: correct and run again if needed. ${pip ? 'pip and npm can install libraries in it. No other network' : 'No network'}, except the hosts asked for in “hosts” and agreed to. Announce a result only after reading it here.`
         ),
         inputSchema: {
           type: 'object',
@@ -494,6 +530,7 @@ export class Sandbox {
       );
     this.changed(id);
     const refused = heard.filter((r) => !r.ok).map((r) => r.host);
+    const lib = status === 'failed' && missingLibrary(output, row?.language, this.settings().registries);
     return {
       run_id: id,
       status,
@@ -506,6 +543,7 @@ export class Sandbox {
           : {}),
       output: output.length > 12_000 ? `${output.slice(0, 5000)}\n[…]\n${output.slice(-7000)}` : output,
       ...(files.length ? { files: files.slice(0, 50) } : {}),
+      ...(lib ? { missing_library: lib } : {}),
       ...(refused.length
         ? {
             refused_hosts: refused,

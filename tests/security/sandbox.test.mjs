@@ -213,7 +213,7 @@ describe('without isolation', () => {
     expect((await none.run(args, { conversationId: 'c9' })).output).toContain('libre');
     const server = new Sandbox({ db, hosted: true, probe: async () => ({ ok: false, kind: 'none', why: 'essai' }) });
     await expect(server.run(args, { conversationId: 'c9' })).rejects.toThrow('rien n’est exécuté');
-    expect(server.definitions()).toEqual([]);
+    expect(server.definitions().map((d) => d.name)).toEqual(['sandbox_file']);
   });
 
   it('a public name that leads home is refused; a host set in the settings is never a private one', async () => {

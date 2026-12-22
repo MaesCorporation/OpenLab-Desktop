@@ -329,7 +329,7 @@ export class Research {
     const all = this.context?.tools?.({ interactive: false })?.tools || [];
     const groups = member.tools ?? (level === 'free' ? null : box ? ['sandbox_'] : []);
     const given = groups === null ? all : all.filter((t) => groups.some((g) => t.name === g || (g.endsWith('_') && t.name.startsWith(g))));
-    return given.filter((t) => !OWN_LISTS.test(t.name) && (box || t.name !== 'sandbox_run'));
+    return given.filter((t) => !OWN_LISTS.test(t.name) && (box || !t.name.startsWith('sandbox_')));
   }
 
   // --- Creating and steering ----------------------------------------------------------------------------------
@@ -778,12 +778,12 @@ export class Research {
         '\n\nYour tools are there to really get things done: never write that you did an action no tool did.'
       );
     // The work of the team can be computed: in the box of the study.
-    const boxed = box && level !== 'read' ? this.context?.tools?.({ interactive: false })?.tools?.find((t) => t.name === 'sandbox_run') : null;
-    if (boxed) {
-      tools = [...tools.filter((t) => t.name !== 'sandbox_run'), boxed];
+    const boxed = box && level !== 'read' ? this.context?.tools?.({ interactive: false })?.tools?.filter((t) => t.name.startsWith('sandbox_')) || [] : [];
+    if (boxed.length) {
+      tools = [...tools.filter((t) => !t.name.startsWith('sandbox_')), ...boxed];
       system += tr(
-        '\n\nTu as une boîte fermée, partagée par toute l’équipe : l’outil sandbox_run y exécute un programme. Sers-t’en quand un calcul, un tableau (CSV, Excel), un graphique ou un PDF aide vraiment. Les fichiers créés sont remis à l’utilisateur. Ne donne un chiffre calculé qu’après l’avoir lu dans le résultat.',
-        '\n\nYou have a closed box, shared by the whole team: the sandbox_run tool runs a program in it. Use it when a calculation, a table (CSV, Excel), a chart or a PDF really helps. The files it makes are handed to the user. Give a computed figure only after reading it in the result.'
+        '\n\nTu peux créer un vrai fichier avec sandbox_file (Excel, Word, PDF, CSV) et exécuter un programme avec sandbox_run dans une boîte fermée, partagée par toute l’équipe. Sers-t’en quand un calcul, un tableau, un graphique ou un document aide vraiment. Les fichiers créés sont remis à l’utilisateur. Ne donne un chiffre calculé qu’après l’avoir lu dans le résultat.',
+        '\n\nYou can make a real file with sandbox_file (Excel, Word, PDF, CSV) and run a program with sandbox_run in a closed box, shared by the whole team. Use them when a calculation, a table, a chart or a document really helps. The files made are handed to the user. Give a computed figure only after reading it in the result.'
       );
     }
     const list = this.sources(id, { withText: true });
@@ -844,7 +844,7 @@ export class Research {
     });
     signal.throwIfAborted();
     for (const c of out.toolCalls || []) {
-      if (c.name !== 'sandbox_run' && classifyTool(c.name, c.args || c.input || {}, {}) !== 'read')
+      if (!String(c.name).startsWith('sandbox_') && classifyTool(c.name, c.args || c.input || {}, {}) !== 'read')
         this._event(id, 'action', { author: member.key, body: c.isError ? tr('Action non faite', 'Action not done') : tr('Action faite', 'Action done'), data: { tool: c.name, ok: !c.isError, detail: redactText(String((c.args || c.input)?._risk?.what || (c.args || c.input)?._to || ''), this.secrets()).slice(0, 300) } });
       const ran =
         c.name === 'sandbox_run' && (/"run_id":\s*"([0-9a-f-]{36})"/.exec(typeof c.output === 'string' ? c.output : JSON.stringify(c.output || ''))?.[1] || '');

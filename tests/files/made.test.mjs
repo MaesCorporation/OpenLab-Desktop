@@ -18,7 +18,10 @@ afterEach(async () => {
 const start = async (reply) => {
   const model = await fakeModel(reply);
   const srv = await startWithModel(model);
-  open.push(() => srv.close(), () => model.close());
+  open.push(
+    () => srv.close(),
+    () => model.close()
+  );
   return srv;
 };
 const box = await (async () => {
@@ -52,7 +55,10 @@ describe.skipIf(!box)('joined to the answer', () => {
     expect(conv.messages.at(-1).meta.unconfirmed).toBeUndefined();
     conv = await talk(api, srv, 'Corrige', conv.id);
     const second = conv.messages.at(-1).meta.files;
-    expect(second.map((f) => [f.name, f.version])).toEqual([['notes.md', 1], ['ventes.csv', 2]]);
+    expect(second.map((f) => [f.name, f.version])).toEqual([
+      ['notes.md', 1],
+      ['ventes.csv', 2],
+    ]);
     expect(await bytes(srv, first[0].id)).toContain('40');
     expect(await bytes(srv, second[1].id)).toContain('42');
     // Named again without being made again: the same version is joined.
@@ -62,7 +68,10 @@ describe.skipIf(!box)('joined to the answer', () => {
     for (const b of (await api('GET', '/api/sandbox/boxes')).boxes) await api('DELETE', `/api/sandbox/boxes/${b.id}`);
     expect((await api('GET', `/api/files/${second[1].id}/preview`)).preview.sheets[0].rows[1]).toEqual(['janvier', '42']);
     const { project } = await api('POST', '/api/projects', { name: 'Boutique' });
-    expect(await api('POST', `/api/files/${second[1].id}/keep`, { projectId: project.id })).toMatchObject({ read: true, file: { name: 'ventes.csv', project_id: project.id } });
+    expect(await api('POST', `/api/files/${second[1].id}/keep`, { projectId: project.id })).toMatchObject({
+      read: true,
+      file: { name: 'ventes.csv', project_id: project.id },
+    });
   }, 60_000);
 });
 
@@ -83,8 +92,14 @@ describe('previews, without running anything', () => {
     return preview(path.join(dir, name), name);
   };
   it('reads a CSV whatever its separator, quotes and encoding', async () => {
-    expect(readCsv('a;b\n"x;1";"dit ""oui"""\n').rows).toEqual([['a', 'b'], ['x;1', 'dit "oui"']]);
-    expect(readCsv('a,b\r\n1,2').rows).toEqual([['a', 'b'], ['1', '2']]);
+    expect(readCsv('a;b\n"x;1";"dit ""oui"""\n').rows).toEqual([
+      ['a', 'b'],
+      ['x;1', 'dit "oui"'],
+    ]);
+    expect(readCsv('a,b\r\n1,2').rows).toEqual([
+      ['a', 'b'],
+      ['1', '2'],
+    ]);
     expect((await file('l.csv', Buffer.from('nom;prix\ncaf\xe9;2', 'latin1'))).sheets[0].rows[1]).toEqual(['café', '2']);
     expect(readCsv('a\n'.repeat(50), 10)).toMatchObject({ cut: true });
   });
@@ -105,7 +120,9 @@ describe('previews, without running anything', () => {
     });
     const r = await readXlsx(data);
     expect(r.macros).toBe(true);
-    expect(r.sheets).toEqual([{ name: 'Ventes & stock', cut: false, formulas: 2, rows: [['Mois', '', 'Fin'], [], ['Janvier', '2025-01-01', '20 %', '=SUM(A1:A2)', 2]] }]);
+    expect(r.sheets).toEqual([
+      { name: 'Ventes & stock', cut: false, formulas: 2, rows: [['Mois', '', 'Fin'], [], ['Janvier', '2025-01-01', '20 %', '=SUM(A1:A2)', 2]] },
+    ]);
     expect((await file('macro.xlsm', data)).kind).toBe('table');
   });
   it('says what it cannot open, and never fails', async () => {
@@ -124,7 +141,9 @@ describe('nothing pretended', () => {
     expect(kinds('J’ai créé rapport.pdf, prêt à télécharger.', [])).toEqual([['missing-file', 'rapport.pdf']]);
     expect(kinds('J’ai créé rapport.pdf.', ran(''), { files: ['rapport.pdf'] })).toEqual([]);
     // The program that should have made it failed: naming it in its code is no proof.
-    expect(kinds('Voici rapport.pdf.', [{ name: 'sandbox_run', args: { code: "save('rapport.pdf')" }, output: '{"status":"failed"}' }])).toEqual([['missing-file', 'rapport.pdf']]);
+    expect(kinds('Voici rapport.pdf.', [{ name: 'sandbox_run', args: { code: "save('rapport.pdf')" }, output: '{"status":"failed"}' }])).toEqual([
+      ['missing-file', 'rapport.pdf'],
+    ]);
     expect(kinds('Vous pouvez créer ventes.csv dans Excel.', [])).toEqual([]);
     expect(kinds('Enregistrez-le sous `ventes.csv`.', [])).toEqual([]);
   });
@@ -132,7 +151,10 @@ describe('nothing pretended', () => {
     const texts = ['Donne le prix'];
     const read = [{ name: 'connector_http_fetch', args: { url: 'https://a.example/prix' }, output: 'Le prix est de 1 250,50 €.' }];
     expect(kinds('Le prix est de 1 250,50 € (https://a.example/prix).', read, { texts })).toEqual([]);
-    expect(kinds('Le prix est de 1 399,90 € (https://b.example/x).', read, { texts })).toEqual([['link', 'https://b.example/x'], ['figure', expect.stringContaining('1399.9')]]);
+    expect(kinds('Le prix est de 1 399,90 € (https://b.example/x).', read, { texts })).toEqual([
+      ['link', 'https://b.example/x'],
+      ['figure', expect.stringContaining('1399.9')],
+    ]);
     expect(kinds('Environ 1 399,90 €.', [], { texts })).toEqual([]);
   });
 });
