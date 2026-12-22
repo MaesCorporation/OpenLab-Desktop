@@ -69,7 +69,7 @@ const LATE = ['section', 'verify', 'changes'];
 const NOT_DONE = () => ({
   silent: tr('Partie non traitée : ce spécialiste n’a pas répondu.', 'Part not covered: this specialist did not answer.'),
   ended: tr('Partie non traitée : l’étude s’est arrêtée avant ce travail.', 'Part not covered: the study ended before this work.'),
-  unwritten: tr('Partie non rédigée : l’étude s’est arrêtée avant.', 'Part not written: the study ended before.'),
+  unwritten: tr('Partie non traitée : l’étude s’est arrêtée avant sa rédaction.', 'Part not covered: the study ended before it was written.'),
   paused: tr('Partie non traitée pour l’instant : l’étude est en pause.', 'Part not covered for now: the study is paused.'),
 });
 /** Of the time left once the reserve is reached: checking must leave some to the summary, the summary to the rest. */
@@ -2289,6 +2289,7 @@ export class Research {
       version = art.current_version || 1;
       this._set(id, { artifact_id: art.id });
     }
+    const partial = status === 'stopped' || s.steps.some((x) => ['skipped', 'failed'].includes(x.state));
     // Its last message: the short answer of the report, with every file of the study under it.
     const brief = (s.report.sections || []).find((x) => x.key === 'brief' && x.body);
     const said =
@@ -2309,14 +2310,17 @@ export class Research {
       author: 'orchestrator',
       body: [
         said,
-        status === 'done' && version > 1
+        partial
           ? tr(
-              `Le rapport est prêt, version ${version}. Les versions d’avant restent dans la Bibliothèque.`,
-              `The report is ready, version ${version}. The earlier ones stay in the Library.`
+              'Rapport partiel : des étapes n’ont pas été faites. « Continuer l’étude » les fait, sans refaire le reste. Il est aussi dans la Bibliothèque.',
+              'Partial report: some steps were not done. “Go on with the study” does them, without doing the rest again. It is also in the Library.'
             )
-          : status === 'done'
-          ? tr('Le rapport est prêt. Il est aussi dans la Bibliothèque.', 'The report is ready. It is also in the Library.')
-          : tr('Étude arrêtée. Le rapport partiel est dans la Bibliothèque.', 'Study stopped. The partial report is in the Library.'),
+          : version > 1
+            ? tr(
+                `Le rapport est prêt, version ${version}. Les versions d’avant restent dans la Bibliothèque.`,
+                `The report is ready, version ${version}. The earlier ones stay in the Library.`
+              )
+            : tr('Le rapport est prêt. Il est aussi dans la Bibliothèque.', 'The report is ready. It is also in the Library.'),
       ]
         .filter(Boolean)
         .join('\n\n'),
