@@ -434,6 +434,11 @@ describe('a model that forgets the file', () => {
     );
     expect((await talk(api, { db }, 'Fais a.csv')).messages.at(-1).content).toBe('Voici a.csv. Bonne lecture.');
   });
+  it('the orders a very small model recites before its answer are not shown', async () => {
+    const order = (b) => b.messages[0].content.split('\n\n').find((p) => p.startsWith('[Sécurité]'));
+    const { api, db } = await start((b) => `${order(b).replace('[Sécurité] ', '')}\n\n${order(b)}\n\nLe numéro est 8265.\n\nC’est tout.`);
+    expect((await talk(api, { db }, 'Quel numéro ?')).messages.at(-1).content).toBe('Le numéro est 8265.\n\nC’est tout.');
+  });
   it('what is said before a tool, and after it, are two paragraphs', async () => {
     const { api, db } = await start((b) =>
       b.messages.at(-1).role === 'tool' ? 'Le voici : a.csv.' : { ...file('a.csv', 'a;b\n1;2'), content: 'Je crée le fichier.' }

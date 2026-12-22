@@ -12,7 +12,7 @@ import { askAgain, calledInWords, failedProgram, filesMade, filesReady, madeHere
 import { alreadyRight, amountsIn, askProgram, askTotal, byHand, cellsOf, madeByTool, madeUp, notFrom, noTotal, tableCut } from '../files/total.mjs';
 import { applyReasoning, fitLevel } from './reasoning.mjs';
 import { money } from './money.mjs';
-import { askedEachTime, classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, withoutMarks, wrapToolOutput } from '../security/policy.mjs';
+import { askedEachTime, classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, withoutMarks, withoutOrders, wrapToolOutput } from '../security/policy.mjs';
 import { isPrivateAddress } from '../security/netguard.mjs';
 import { assertModelAllowed } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
@@ -603,7 +603,7 @@ export class AIRouter {
           const shown = result.text;
           const lone = loneThinking(shown);
           if (lone) wrappedEvent({ type: 'thinking', content: lone.thinking });
-          result.text = withoutMarks(lone ? lone.text : shown);
+          result.text = withoutMarks(withoutOrders(lone ? lone.text : shown, systemPrompt));
           finalText += result.text;
           if (result.text !== shown) onEvent({ type: 'rewind', text: finalText });
           truncated = Boolean(result.truncated);

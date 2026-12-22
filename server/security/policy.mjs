@@ -101,6 +101,16 @@ export const TOOL_DATA_INSTRUCTIONS =
 /** These marks are for the model: a small one copies them in its answer, where they mean nothing. */
 export const withoutMarks = (text) => String(text || '').replace(/<\/?donnees_outil\b[^<>\n]{0,200}>/gi, '');
 
+const letters = (text) => withoutMarks(text).toLowerCase().replace(/[^\p{L}]/gu, '');
+/** A very small model recites its orders, word for word, before it answers: only the answer is kept. */
+export function withoutOrders(text, orders) {
+  const parts = String(text || '').split(/\n\s*\n/);
+  const known = letters(orders);
+  let n = 0;
+  while (n < parts.length - 1 && letters(parts[n]).length > 60 && known.includes(letters(parts[n]))) n++;
+  return n ? parts.slice(n).join('\n\n') : String(text || '');
+}
+
 /** Wraps a tool result as untrusted data. The closing marker inside the text is neutralised. */
 export function wrapToolOutput(name, text) {
   const safe = String(text).replace(/<\/?donnees_outil/gi, (m) => m.replace(/</g, '‹'));
