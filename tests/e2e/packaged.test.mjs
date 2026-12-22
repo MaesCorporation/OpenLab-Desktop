@@ -791,7 +791,8 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     // Many pictures at once on a local model: each file is looked at alone, then the answer is written from the notes.
     const said = (m) => (Array.isArray(m.content) ? m.content[0].text : String(m.content));
     const asked = () => mock.chats.map((m) => m.at(-1)).filter((m) => m.role === 'user' && said(m).includes('Que vois-tu'));
-    const sent = await waitFor(async () => asked().find((m) => said(m).includes('ligne de notes')));
+    // Ten files, one after the other: longer than usual when the graphics card is busy elsewhere.
+    const sent = await waitFor(async () => asked().find((m) => said(m).includes('ligne de notes')), { timeout: 90_000 });
     const images = asked().flatMap((m) => (Array.isArray(m.content) ? m.content.filter((p) => p.type === 'image_url') : []));
     expect(new Set(images.map((p) => p.image_url.url)).size).toBeGreaterThanOrEqual(6 + 2);
     expect(images.every((p) => p.image_url.url.startsWith('data:image/jpeg;base64,'))).toBe(true);

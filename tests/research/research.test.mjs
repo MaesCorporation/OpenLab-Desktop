@@ -290,6 +290,33 @@ describe('limits', () => {
     expect(s.markdown).toContain('assemblée par OpenLab, sans modèle');
   });
 
+  it('close to the end, writes the summary before the rest, and says which part was not covered', async () => {
+    const { srv, make, done } = await boot(script(), { isLocal: () => false });
+    const real = srv.research.router.streamChat.bind(srv.research.router);
+    const wrote = [];
+    let costly = 0.75; // the first word of Marketing takes most of the budget
+    vi.spyOn(srv.research.router, 'streamChat').mockImplementation(async (p) => {
+      const part = /Écris (?:la partie )?« ([^»]+) »/.exec(JSON.stringify(p.messages))?.[1];
+      if (part) wrote.push(part.trim());
+      const costUsd = String(p.systemPrompt).includes('Tu es Marketing,') ? costly : 0;
+      if (costUsd) costly = 0;
+      return { ...(await real(p)), cost: { costUsd, known: true } };
+    });
+    const team = [...TEAM, ...['marketing', 'finance', 'technology', 'law', 'environment'].map((role) => ({ role }))];
+    const s = await done(await make({ cap_usd: 1, team }));
+    expect(wrote[0]).toBe('En bref');
+    expect(s.markdown).not.toContain('n’a pas été rédigé jusqu’au bout');
+    expect(s.steps.filter((x) => x.state === 'skipped').length).toBeGreaterThan(0);
+  });
+
+  it('a part nobody worked on says so, instead of "nothing to report"', async () => {
+    const { srv, make, done } = await boot(script(), { isLocal: () => false });
+    const real = srv.research.router.streamChat.bind(srv.research.router);
+    vi.spyOn(srv.research.router, 'streamChat').mockImplementation(async (p) => ({ ...(await real(p)), cost: { costUsd: 0.4, known: true } }));
+    const s = await done(await make({ cap_usd: 1, team: [...TEAM, { role: 'finance' }] }));
+    expect(s.markdown).toContain('Partie non traitée');
+  });
+
   it('keeps to its time', async () => {
     const slow = script({ Analyste: () => new Promise((r) => setTimeout(() => r('Lent [S1].'), 30_000)) });
     const { srv, make, get, done } = await boot(slow);

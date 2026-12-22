@@ -700,7 +700,13 @@ export class Research {
             ? tr('Le budget maximum approche', 'The maximum budget is close')
             : '';
       if (why && next.some((x) => !LATE.includes(x.kind))) {
-        this._steps(id, (all) => all.map((x) => (x.state === 'waiting' && !LATE.includes(x.kind) ? { ...x, state: 'skipped' } : x)));
+        // The summary first: if the time ends in the middle, the most useful part is written.
+        this._steps(id, (all) => {
+          const left = all.map((x) => (x.state === 'waiting' && !LATE.includes(x.kind) ? { ...x, state: 'skipped' } : x));
+          const brief = left.find((x) => x.section === 'brief' && x.state === 'waiting');
+          const at = left.findIndex((x) => x.kind === 'section' && x.state === 'waiting');
+          return brief ? [...left.slice(0, at), brief, ...left.slice(at).filter((x) => x !== brief)] : left;
+        });
         this._event(id, 'status', {
           author: 'orchestrator',
           body: tr(`${why} : l’équipe passe à la vérification et au rapport.`, `${why}: the team moves on to checking and writing.`),
@@ -1785,11 +1791,15 @@ export class Research {
         'The report was not written to the end. The parts below give the file as it is.'
       );
     const by = key.startsWith('by-') ? key.slice(3) : 'analyst';
-    return (
-      this.events(id)
-        .filter((e) => e.author === by && ['note', 'answer'].includes(e.kind))
-        .at(-1)?.body || nothing
-    );
+    const said = this.events(id)
+      .filter((e) => e.author === by && ['note', 'answer'].includes(e.kind))
+      .at(-1)?.body;
+    if (said) return said;
+    // Not reached is not "nothing to report".
+    const skipped = key.startsWith('by-') && s.steps.some((x) => x.kind === 'work' && x.member === by && x.state !== 'done');
+    return skipped
+      ? tr('Partie non traitée : l’étude s’est arrêtée avant ce travail.', 'Part not covered: the study ended before this work.')
+      : nothing;
   }
 
   _previous(id) {
