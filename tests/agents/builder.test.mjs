@@ -1,4 +1,4 @@
-// The builder: one agent seen at four levels, its blocks run by the code, a trial without effect, versions, a frozen set.
+// The builder: one agent seen at three levels, its blocks run by the code, a trial without effect, versions, a frozen set.
 import { checkCard, objectIn, questionsFor, toolsFor } from '../../server/agents/forge.mjs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readCard, plainAgent } from '../../server/agents/builder.mjs';

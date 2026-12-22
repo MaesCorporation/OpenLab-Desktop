@@ -99,7 +99,7 @@ const Steps: React.FC<SectionProps> = ({ spec, set, models, onOpenBlocks }) => {
         {!spec.flow.length && <li className={note}>{tx('Aucun bloc : son modèle fait tout.', 'No block: its model does everything.')}</li>}
       </ol>
       <button type="button" onClick={onOpenBlocks} className={btn.ghost}>
-        {spec.flow.length ? tx('Modifier les étapes dans Blocs', 'Change the steps in Blocks') : tx('Ajouter des étapes dans Blocs', 'Add steps in Blocks')}
+        {spec.flow.length ? tx('Modifier les étapes dans Medium', 'Change the steps in Medium') : tx('Ajouter des étapes dans Medium', 'Add steps in Medium')}
       </button>
     </Group>
   );

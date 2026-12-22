@@ -246,7 +246,7 @@ const Graph: React.FC<{ spec: Spec; models: SectionProps['models']; onOpenBlocks
       )}
       <div className="flex flex-wrap gap-1">
         <button type="button" onClick={onOpenBlocks} className={btn.ghost}>
-          {tx('Changer l’ordre dans Blocs', 'Change the order in Blocks')}
+          {tx('Changer l’ordre dans Medium', 'Change the order in Medium')}
         </button>
         <button type="button" onClick={() => setChecked(!checked)} aria-pressed={checked} className={btn.ghost} data-testid="graph-check">
           {tx('Vérifier', 'Check')}
@@ -258,6 +258,38 @@ const Graph: React.FC<{ spec: Spec; models: SectionProps['models']; onOpenBlocks
         )}
       </div>
     </Group>
+  );
+};
+
+/** What a block that decides does after a no. */
+export const IfNo: React.FC<{ flow: AgentBlock[]; b: AgentBlock; onChange: (patch: Partial<AgentBlock>) => void }> = ({ flow, b, onChange }) => {
+  const i = flow.indexOf(b);
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="if-no">
+      <select
+        value={b.back || ''}
+        aria-label={tx(`Si non, au bloc ${i + 1}`, `If no, at block ${i + 1}`)}
+        onChange={(e) => onChange({ back: e.target.value, times: e.target.value ? b.times || 1 : 0 })}
+        className={`${field} !w-60`}
+      >
+        <option value="">{tx('Si non : s’arrêter', 'If no: stop')}</option>
+        {flow.slice(0, i).map((x, k) => (
+          <option key={x.id} value={x.id}>
+            {tx(`Si non : revenir au bloc ${k + 1}`, `If no: go back to block ${k + 1}`)}
+          </option>
+        ))}
+      </select>
+      {b.back && (
+        <Num
+          value={b.times || 1}
+          onChange={(v) => onChange({ times: v || 1 })}
+          min={1}
+          max={5}
+          unit={tx('fois au plus', 'times at most')}
+          label={tx(`Retours du bloc ${i + 1}, au plus`, `Returns of block ${i + 1}, at most`)}
+        />
+      )}
+    </span>
   );
 };
 
@@ -337,35 +369,13 @@ export const Helpers: React.FC<SectionProps> = (p) => {
                   <span className="flex-1 min-w-40 text-[13px] text-[var(--text-primary)]">
                     {i + 1}. {b.text || kindLabel('decide')}
                   </span>
-                  <select
-                    value={b.back || ''}
-                    aria-label={tx(`Si non, au bloc ${i + 1}`, `If no, at block ${i + 1}`)}
-                    onChange={(e) => block(b.id, { back: e.target.value, times: e.target.value ? b.times || 1 : 0 })}
-                    className={`${field} !w-60`}
-                  >
-                    <option value="">{tx('Si non : s’arrêter', 'If no: stop')}</option>
-                    {spec.flow.slice(0, i).map((x, k) => (
-                      <option key={x.id} value={x.id}>
-                        {tx(`Si non : revenir au bloc ${k + 1}`, `If no: go back to block ${k + 1}`)}
-                      </option>
-                    ))}
-                  </select>
-                  {b.back && (
-                    <Num
-                      value={b.times || 1}
-                      onChange={(v) => block(b.id, { times: v || 1 })}
-                      min={1}
-                      max={5}
-                      unit={tx('fois au plus', 'times at most')}
-                      label={tx(`Retours du bloc ${i + 1}, au plus`, `Returns of block ${i + 1}, at most`)}
-                    />
-                  )}
+                  <IfNo flow={spec.flow} b={b} onChange={(patch) => block(b.id, patch)} />
                 </li>
               );
             })}
           </ul>
         ) : (
-          <p className={note}>{tx('Aucun bloc « Décider » : ajoutez-en un dans Blocs.', 'No “Decide” block: add one in Blocks.')}</p>
+          <p className={note}>{tx('Aucun bloc « Décider » : ajoutez-en un dans Medium.', 'No “Decide” block: add one in Medium.')}</p>
         )}
       </Group>
       {adding && experts && (

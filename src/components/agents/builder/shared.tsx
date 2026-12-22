@@ -1,7 +1,7 @@
-// One agent, seen at four levels: what the builder holds, and what it says about it in plain words.
+// One agent, seen at three levels: what the builder holds, and what it says about it in plain words.
 import React from 'react';
 import { BellRing, CircleHelp, Eye, Globe, ShieldCheck, Zap, type LucideIcon } from 'lucide-react';
-import type { AgentBlock, AgentDetail, BlockKind } from '../../../types';
+import type { AgentBlock, AgentDetail, BlockKind, Skill } from '../../../types';
 import { tx } from '../../../i18n';
 import { panel } from '../../ui';
 import { emptyDraft, type AgentDraft } from '../AgentFields';
@@ -18,7 +18,12 @@ export interface Spec extends AgentDraft {
   /** The files as they were when the page opened: a change made elsewhere meanwhile is seen. */
   versions: Record<string, string>;
 }
-export type Level = 'simple' | 'settings' | 'blocks' | 'advanced';
+export type Level = 'simple' | 'medium' | 'advanced';
+/** What Medium shows on the right: the agent, its trigger or a block, and the part of it to open. */
+export interface Place {
+  id: string;
+  part?: string;
+}
 export interface TabProps {
   spec: Spec;
   set: (patch: Partial<Spec>) => void;
@@ -92,7 +97,20 @@ export const newBlock = (kind: BlockKind): AgentBlock => ({
   together: false,
 });
 
-const has = (s: Spec, id: string) => s.tools === null || s.tools.some((t) => t === id || (id.endsWith('_') && t.startsWith(id)));
+/** How it runs the scripts of its skills: never, after a yes, or alone. */
+export const scriptsBy = ({ freedom, perms }: Pick<Spec, 'freedom' | 'perms'>): 'never' | 'ask' | 'alone' => {
+  const rule = perms.skill_exec_;
+  if (freedom.level === 'read' || rule === 'deny' || rule === 'read') return 'never';
+  return typeof rule === 'object' || (freedom.level === 'free' && !rule) ? 'alone' : 'ask';
+};
+
+/** A skill given brings the tool that runs its scripts: without it, an agent with a short list of tools could only read them. */
+export const giving = (s: Pick<Spec, 'skill_ids' | 'tools'>, skill: Skill): Partial<Spec> => ({
+  skill_ids: [...new Set([...s.skill_ids, skill.id])],
+  ...(s.tools && !s.tools.includes('skill_exec_') && (skill.external?.scripts || skill.scripts || []).length ? { tools: [...s.tools, 'skill_exec_'] } : {}),
+});
+
+export const hasTool = (s: Spec, id: string) => s.tools === null || s.tools.some((t) => t === id || (id.endsWith('_') && t.startsWith(id)));
 
 const word = (s: Spec, id: string) => {
   const r = s.perms[id];
@@ -104,7 +122,7 @@ export function abilities(s: Spec): { can: string[]; cannot: [string, string][] 
   const { level, hosts, recipients, pay, minutes } = s.freedom;
   const read = level === 'read';
   const free = level === 'free';
-  const given = (id: string) => has(s, id) && word(s, id) !== 'deny';
+  const given = (id: string) => hasTool(s, id) && word(s, id) !== 'deny';
   /** Alone, for this tool: its level says so, or its rule. */
   const alone = (id: string) => given(id) && !read && (word(s, id) === 'always' || (free && word(s, id) !== 'ask'));
   const acts = ['browser_', 'connector_http_fetch', 'channel_send', 'mcp__'].some((id) => given(id));
@@ -145,7 +163,7 @@ export function abilities(s: Spec): { can: string[]; cannot: [string, string][] 
     );
   cannot.push([tx('Voir vos mots de passe et vos cartes', 'See your passwords and cards'), tx('Ils restent dans le coffre ou sur le site.', 'They stay in the vault or on the site.')]);
   if (minutes > 0) cannot.push([tx(`Travailler plus de ${minutes} min d’affilée`, `Work more than ${minutes} min in a row`), tx('Il s’arrête proprement.', 'It stops cleanly.')]);
-  if (!has(s, 'connector_fs_')) cannot.push([tx('Lire vos fichiers', 'Read your files'), tx('Aucun dossier ne lui est donné.', 'No folder is given to it.')]);
+  if (!hasTool(s, 'connector_fs_')) cannot.push([tx('Lire vos fichiers', 'Read your files'), tx('Aucun dossier ne lui est donné.', 'No folder is given to it.')]);
   if (s.locality === 'local')
     cannot.push([
       tx('Envoyer votre demande à un modèle en ligne', 'Send your request to an online model'),

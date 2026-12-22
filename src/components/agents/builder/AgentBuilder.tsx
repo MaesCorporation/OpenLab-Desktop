@@ -1,4 +1,4 @@
-// Making an agent, or changing one: a sentence is enough, and the same agent can be opened at four levels.
+// Making an agent, or changing one: a sentence is enough, and the same agent can be opened at three levels.
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ChevronRight, Loader2, Mic, Paperclip, Save, Sparkles, Square, X } from 'lucide-react';
 import type { Agent, AgentTrial, AIModel, MCPServer, Project, Skill } from '../../../types';
@@ -15,10 +15,9 @@ import { templates } from '../templates';
 import { AdvancedPage } from './advanced/AdvancedPage';
 import { sectionOf, type Hold } from './advanced/files';
 import type { SectionId } from './advanced/find';
-import { BlocksTab } from './BlocksTab';
-import { SettingsTab } from './SettingsTab';
+import { MediumTab } from './MediumTab';
 import { SimpleTab } from './SimpleTab';
-import { emptySpec, fromAgent, fromTemplate, type Level, type Spec } from './shared';
+import { emptySpec, fromAgent, fromTemplate, giving, type Level, type Place, type Spec } from './shared';
 
 const toBase64 = (f: File) =>
   new Promise<string>((resolve, reject) => {
@@ -102,6 +101,7 @@ export const AgentBuilder: React.FC<{
   const flush = () => Promise.all([...typing.current.values()].map((read) => read()));
   const [first, setFirst] = useState<SectionId>();
   const [again, setAgain] = useState(0);
+  const [place, setPlace] = useState<Place>({ id: 'agent' });
   const [key] = useState(() => `trial-${Math.random().toString(36).slice(2)}`);
   const picker = useRef<HTMLInputElement>(null);
   const defaults = useAppStore((s) => s.modelDefaults);
@@ -159,6 +159,7 @@ export const AgentBuilder: React.FC<{
     put({ ...now.current, ...patch });
     setMade(true);
     setNote('');
+    setError('');
     // Tried before this change: it says nothing about it any more.
     setTrial(null);
   };
@@ -296,17 +297,25 @@ export const AgentBuilder: React.FC<{
     setError('');
     await flush();
     const spec = now.current;
-    const stop = (message: string, where: Level = 'settings') => (setLevel(where), setError(message));
+    const stop = (message: string, id = 'agent', part?: string) => (setLevel('medium'), setPlace({ id, part }), setError(message));
     if (!spec.name.trim()) return stop(tx('Donnez-lui un nom.', 'Give it a name.'));
     const id = spec.model || defaults[spec.locality];
     if (!id)
-      return stop(spec.locality === 'local' ? tx('Choisissez un modèle local.', 'Choose a local model.') : tx('Choisissez un modèle.', 'Choose a model.'));
+      return stop(
+        spec.locality === 'local' ? tx('Choisissez un modèle local.', 'Choose a local model.') : tx('Choisissez un modèle.', 'Choose a model.'),
+        'agent',
+        'model'
+      );
     // Its server answers and does not have it: the agent could never speak. A stopped server is only a wait.
     const name = id.split(':').slice(1).join(':');
     if (!models.some((m) => m.fullId === id) && providers.find((x) => x.id === id.split(':')[0])?.status === 'online')
-      return stop(tx(`Le modèle « ${name} » n’est pas installé : choisissez-en un autre.`, `The model “${name}” is not installed: choose another one.`));
-    if (spec.flow.some((b) => !b.text.trim()))
-      return stop(tx('Un bloc est vide : écrivez ce qu’il fait, ou retirez-le.', 'A block is empty: write what it does, or remove it.'), 'blocks');
+      return stop(
+        tx(`Le modèle « ${name} » n’est pas installé : choisissez-en un autre.`, `The model “${name}” is not installed: choose another one.`),
+        'agent',
+        'model'
+      );
+    const blank = spec.flow.find((b) => !b.text.trim());
+    if (blank) return stop(tx('Un bloc est vide : écrivez ce qu’il fait, ou retirez-le.', 'A block is empty: write what it does, or remove it.'), blank.id);
     setBusy(true);
     try {
       const { goal, task, sources, memories, ...fields } = spec;
@@ -314,7 +323,8 @@ export const AgentBuilder: React.FC<{
       if (task.on && task.prompt.trim()) {
         const timezone = spec.options.zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
         const p = await api.previewSchedule(task.schedule, timezone);
-        if (!p.ok) return stop(p.error || tx('Planification non comprise : utilisez une phrase simple.', 'Schedule not understood: use a simple sentence.'));
+        if (!p.ok)
+          return stop(p.error || tx('Planification non comprise : utilisez une phrase simple.', 'Schedule not understood: use a simple sentence.'), 'trigger');
         planned = { name: task.name.trim() || spec.name, prompt: task.prompt, cron_expr: p.cron, timezone };
       }
       if (agentId) {
@@ -380,36 +390,40 @@ export const AgentBuilder: React.FC<{
             </nav>
             <h1 className="mt-2 text-xl font-semibold tracking-tight text-[var(--text-primary)]">{title}</h1>
             <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
-              {level === 'advanced'
-                ? tx(
-                    'Tout régler soi-même. Chaque changement enregistré crée une nouvelle version.',
-                    'Set everything yourself. Each saved change makes a new version.'
-                  )
-                : tx(
-                    'Décrivez ce que vous voulez faire, OpenLab s’occupe du reste. Simple et sans réglage technique.',
-                    'Describe what you want to do, OpenLab takes care of the rest. Simple, without technical settings.'
-                  )}
+              {level === 'medium'
+                ? tx('Le chemin à gauche, ses réglages à droite. Cliquez sur un bloc.', 'The path on the left, its settings on the right. Click on a block.')
+                : level === 'advanced'
+                  ? tx(
+                      'Tout régler soi-même. Chaque changement enregistré crée une nouvelle version.',
+                      'Set everything yourself. Each saved change makes a new version.'
+                    )
+                  : tx(
+                      'Décrivez ce que vous voulez faire, OpenLab s’occupe du reste. Simple et sans réglage technique.',
+                      'Describe what you want to do, OpenLab takes care of the rest. Simple, without technical settings.'
+                    )}
             </p>
           </div>
           {level !== 'simple' && (
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => ((unsaved.current = null), onClose())} className={level === 'advanced' ? btn.ghost : btn.secondary}>
+              <button type="button" onClick={() => ((unsaved.current = null), onClose())} className={btn.ghost}>
                 {tx('Annuler', 'Cancel')}
               </button>
-              {(level !== 'advanced' || dirty) && (
-                <button type="button" onClick={saveDraft} className={level === 'advanced' ? btn.ghost : btn.secondary} data-testid="builder-draft">
+              {dirty && (
+                <button type="button" onClick={saveDraft} className={btn.ghost} data-testid="builder-draft">
                   <Save className="w-4 h-4" aria-hidden="true" /> {tx('Enregistrer le brouillon', 'Save the draft')}
                 </button>
               )}
-              <button type="button" onClick={save} disabled={busy} className={btn.primary} data-testid="agent-create">
-                {agentId ? (
-                  tx('Enregistrer', 'Save')
-                ) : (
-                  <>
-                    {tx('Créer l’agent', 'Create the agent')} <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                  </>
-                )}
-              </button>
+              {level === 'advanced' && (
+                <button type="button" onClick={save} disabled={busy} className={btn.primary} data-testid="agent-create">
+                  {agentId ? (
+                    tx('Enregistrer', 'Save')
+                  ) : (
+                    <>
+                      {tx('Créer l’agent', 'Create the agent')} <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                    </>
+                  )}
+                </button>
+              )}
             </div>
           )}
         </header>
@@ -563,7 +577,19 @@ export const AgentBuilder: React.FC<{
           </section>
         )}
 
-        {(error || note) && (
+        {level !== 'simple' && !agentId && (
+          <section className={`${panel} flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5`} data-testid="builder-sentence">
+            <Sparkles className="w-4 h-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+            <p className="flex-1 min-w-48 truncate text-[13px] text-[var(--text-primary)]" title={wish}>
+              {wish.trim() || tx('Que doit faire votre agent ?', 'What must your agent do?')}
+            </p>
+            <button type="button" onClick={() => setLevel('simple')} className={btn.ghost}>
+              {wish.trim() ? tx('Changer la phrase', 'Change the sentence') : tx('L’écrire en une phrase', 'Write it in one sentence')}
+            </button>
+          </section>
+        )}
+
+        {(error || note) && level !== 'medium' && (
           <p
             role={error ? 'alert' : 'status'}
             data-testid="builder-note"
@@ -575,15 +601,14 @@ export const AgentBuilder: React.FC<{
 
         {/* Nothing to set before there is an agent: a beginner sees one sentence, and the rest when they want it. */}
         {!agentId && !made && level === 'simple' ? (
-          <button type="button" onClick={() => setLevel('settings')} className={btn.ghost} data-testid="builder-by-hand">
+          <button type="button" onClick={() => setLevel('medium')} className={btn.ghost} data-testid="builder-by-hand">
             {tx('Tout régler moi-même', 'Set everything myself')}
           </button>
         ) : (
           <Tabs
             tabs={[
               { id: 'simple', label: tx('Simple', 'Simple') },
-              { id: 'settings', label: tx('Réglages', 'Settings') },
-              { id: 'blocks', label: tx('Blocs', 'Blocks') },
+              { id: 'medium', label: 'Medium' },
               { id: 'advanced', label: tx('Avancé', 'Advanced') },
             ]}
             value={level}
@@ -606,7 +631,7 @@ export const AgentBuilder: React.FC<{
               onTest={() => void test()}
               onStop={() => void api.stopTrial(key)}
               onActivate={save}
-              onLevel={setLevel}
+              onLevel={(l, part) => (setPlace({ id: 'agent', part }), setLevel(l))}
             />
           ) : (
             <div className="py-2 text-[13px] text-[var(--text-secondary)]">
@@ -620,19 +645,35 @@ export const AgentBuilder: React.FC<{
                 ))}
             </div>
           )
-        ) : level === 'settings' ? (
-          <SettingsTab
+        ) : level === 'medium' ? (
+          <MediumTab
             spec={spec}
             set={set}
+            agent={agents.find((a) => a.id === agentId)}
             models={models}
             projects={projects}
             skills={skills}
             existing={Boolean(agentId)}
+            dirty={dirty}
+            place={place}
+            onPlace={setPlace}
+            trial={trial}
+            testing={testing}
+            busy={busy}
+            said={
+              (error || note) && (
+                <span role={error ? 'alert' : 'status'} data-testid="builder-note" className={`text-[13px] ${error ? 'text-[var(--danger)]' : ''}`}>
+                  {error || note}
+                </span>
+              )
+            }
+            onTest={() => void test()}
+            onStop={() => void api.stopTrial(key)}
+            onForget={() => setTrial(null)}
+            onActivate={save}
             onOpenChannels={() => void leave(onOpenChannels)}
             onOpenSkills={() => void leave(onOpenSkills)}
           />
-        ) : level === 'blocks' ? (
-          <BlocksTab spec={spec} set={set} />
         ) : (
           <AdvancedPage
             spec={spec}
@@ -655,19 +696,20 @@ export const AgentBuilder: React.FC<{
             testing={testing}
             onTest={(prompt) => void test(prompt)}
             onStop={() => void api.stopTrial(key)}
-            onTrySkill={(id, prompt) =>
-              api.testAgent({
+            onTrySkill={(id, prompt) => {
+              const skill = skills.find((x) => x.id === id);
+              return api.testAgent({
                 key: `${key}-skill`,
-                spec: { ...now.current, id: agentId || undefined, skill_ids: [...new Set([...now.current.skill_ids, id])] },
+                spec: { ...now.current, id: agentId || undefined, ...(skill ? giving(now.current, skill) : { skill_ids: [...now.current.skill_ids, id] }) },
                 prompt,
-              })
-            }
+              });
+            }}
             onTaken={({ agent: a }) => {
               version.current = a.version;
               follow({ freedom: a.freedom, perms: a.perms, execution_mode: a.execution_mode });
             }}
             onRestored={() => void load(agentId)}
-            onOpenBlocks={() => setLevel('blocks')}
+            onOpenBlocks={() => (setPlace({ id: now.current.flow[0]?.id || 'agent' }), setLevel('medium'))}
             onOpenSkills={() => void leave(onOpenSkills)}
             onOpenChannels={() => void leave(onOpenChannels)}
             onUpdateSkills={onUpdateSkills}

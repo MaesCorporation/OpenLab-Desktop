@@ -93,7 +93,7 @@ describe.skipIf(!binary)('the agent builder', () => {
     await app.mustClick('tous les jours à 8h', "document.querySelector('[data-testid=builder-questions]')");
     await app.mustClick('Continuer', "document.querySelector('[data-testid=builder-questions]')");
     await until(() => app.ev("!!document.querySelector('[data-testid=builder-card]')"), 'card');
-    expect(await app.ev("[...document.querySelectorAll('[data-testid=agent-builder] [role=tab]')].map((b) => b.innerText)")).toEqual(['Simple', 'Réglages', 'Blocs', 'Avancé']);
+    expect(await app.ev("[...document.querySelectorAll('[data-testid=agent-builder] [role=tab]')].map((b) => b.innerText)")).toEqual(['Simple', 'Medium', 'Avancé']);
     const card = await text('[data-testid=builder-card]');
     for (const t of [
       'Trains pour Lyon',
@@ -121,24 +121,114 @@ describe.skipIf(!binary)('the agent builder', () => {
     await app.shot2('c2-simple-essai');
   });
 
-  it('the same agent as blocks: one more, a sentence, and its place', async () => {
-    await app.ev(tab('Blocs'));
-    const kinds = () => app.ev("[...document.querySelectorAll('[data-testid=block]')].map((b) => b.dataset.kind)");
+  const kinds = () => app.ev("[...document.querySelectorAll('[data-testid=block]')].map((b) => b.dataset.kind)");
+  const nodes = (id) => `document.querySelectorAll('[data-testid=medium-path] [data-testid=${id}] > button')`;
+  const side = () => app.ev("document.querySelector('[data-testid=medium-side]').dataset.of");
+
+  it('Medium: the path on the left, the settings of what is clicked on the right, and each follows the other', async () => {
+    await app.ev(tab('Medium'));
+    // The sentence stays above the levels.
+    expect(await app.ev("!!(document.querySelector('[data-testid=builder-sentence]').compareDocumentPosition(document.querySelector('[role=tablist]')) & 4)")).toBe(true);
     expect(await kinds()).toEqual(['search', 'decide', 'tell']);
-    expect(await app.ev("[...document.querySelectorAll('[data-testid=builder-blocks] aside li')].length")).toBe(7);
-    await app.shot2('c3-blocs');
+    expect(await text('[data-testid=medium-preview]')).toMatch(/Pourra[^]*Chercher sur le web[^]*Ne pourra pas/);
+    expect(await side()).toBe('agent');
+    expect(await app.ev("document.querySelector('[data-testid=agent-name]').value")).toBe('Trains pour Lyon');
+    await app.shot2('c3-medium');
+    expect(await app.ev(AUDIT)).toEqual([]);
+    // A setting of the agent changes the path.
+    await app.fill('[data-testid=agent-name]', 'Trains de Lyon');
+    expect(await text('[data-testid=node-agent]')).toContain('Trains de Lyon');
+    await app.fill('[data-testid=agent-name]', 'Trains pour Lyon');
+    // The trigger, and its hour.
+    await app.ev(`${nodes('block-trigger')}[0].click(); true`);
+    expect(await side()).toBe('trigger');
+    await app.fill('[data-testid=agent-schedule]', 'tous les jours à 7h');
+    expect(await text('[data-testid=block-trigger]')).toContain('Tous les jours à 7h');
+    await app.fill('[data-testid=agent-schedule]', 'tous les jours à 8h');
+    // A block: what it does, what it needs, and what its settings change in the path.
+    await app.ev(`${nodes('block')}[0].click(); true`);
+    expect(await side()).toBe('search');
+    const before = await app.ev("document.querySelector('[data-testid=block-text]').value");
+    await app.fill('[data-testid=block-text]', 'Chercher le prix du matin');
+    expect(await app.ev(`${nodes('block')}[0].innerText`)).toContain('Chercher le prix du matin');
+    await app.fill('[data-testid=block-text]', before);
+    await app.ev(click('block-web'));
+    expect(await app.ev(`${nodes('block')}[0].innerText`)).toContain('La recherche web n’est pas donnée');
+    await app.ev(click('block-web'));
+    expect(await app.ev(`${nodes('block')}[0].innerText`)).not.toContain('n’est pas donnée');
+    // A condition, without code.
+    await app.ev(`${nodes('block')}[1].click(); true`);
+    await app.ev(
+      "(() => { const s = document.querySelector('[data-testid=if-no] select'); s.value = s.options[1].value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()"
+    );
+    expect(await app.ev(`${nodes('block')}[1].innerText`)).toContain('si non : revient au bloc 1, 1 fois au plus');
+    expect(await app.ev(AUDIT)).toEqual([]);
+    await app.shot2('c3-medium-condition');
+    // A block that reads says when nothing is given to read.
+    await app.ev(click('block-add'));
+    await app.ev("document.querySelector('[data-add=read]').click(); true");
+    const read = () => app.ev("document.querySelector('[data-testid=block][data-kind=read]').innerText");
+    expect(await read()).not.toContain('ne lui est donné');
+    await app.ev(click('block-connector_http_fetch'));
+    expect(await read()).toContain('Aucun fichier, projet ou page ne lui est donné.');
+    await app.ev(click('block-connector_fs_'));
+    expect(await read()).not.toContain('ne lui est donné');
+    await app.ev(click('block-connector_fs_'));
+    await app.ev(click('block-connector_http_fetch'));
+    await app.ev(click('block-remove'));
+    await app.ev(`${nodes('block')}[1].click(); true`);
+    // Moved before it, there is nothing to go back to any more: it stops.
+    await app.ev(click('block-up'));
+    expect(await kinds()).toEqual(['decide', 'search', 'tell']);
+    expect(await app.ev(`${nodes('block')}[0].innerText`)).toContain('si non : s’arrête');
+    await app.ev(click('block-down'));
+    expect(await kinds()).toEqual(['search', 'decide', 'tell']);
+    // One more: it comes before the message to the user, and its settings open.
+    await app.ev(click('block-add'));
+    expect(await app.ev("document.querySelectorAll('[data-testid=block-kinds] li').length")).toBe(6);
     await app.ev("document.querySelector('[data-add=ask]').click(); true");
-    expect(await kinds()).toEqual(['search', 'decide', 'ask', 'tell']); // the message to the user stays last
+    expect(await kinds()).toEqual(['search', 'decide', 'ask', 'tell']);
+    expect(await side()).toBe('ask');
+    // Empty, it is not saved: it is shown.
+    await app.ev(`${nodes('node-agent')}[0].click(); true`);
+    await app.ev(click('builder-activate'));
+    await until(async () => (await side()) === 'ask' && /bloc est vide/.test(await text('[data-testid=builder-note]')), 'the empty block, opened');
     await app.fill('[data-testid=block-text]', 'Voulez-vous que je note ce prix ?');
     expect(await app.ev(AUDIT)).toEqual([]);
-    await app.shot2('c3-blocs-modifier');
+  });
+
+  it('Medium holds every setting of the two levels it replaces, and loses nothing on the way', async () => {
+    await app.ev(`${nodes('node-agent')}[0].click(); true`);
+    const held = {
+      mission: ['agent-name', 'agent-mission', 'agent-goal'],
+      model: ['agent-model', 'agent-local-only', 'agent-fallback'],
+      freedom: ['agent-freedom'],
+      budget: ['agent-budget'],
+      tools: ['agent-max-searches'],
+      skills: ['agent-skills'],
+      memory: [],
+      task: ['agent-task-on', 'agent-schedule', 'agent-task', 'agent-initiative'],
+      channel: [],
+    };
+    for (const [part, ids] of Object.entries(held)) {
+      await app.ev(`document.querySelector('[data-testid=part-${part}]').open = true; true`);
+      for (const id of ids)
+        expect(await app.ev(`!!document.querySelector('[data-testid=part-${part}]').querySelector('[data-testid=${id}], [name=${id}], #${id}')`), id).toBe(true);
+    }
+    expect(await text('[data-testid=part-memory]')).toMatch(/La sienne seulement[^]*Projets qu’il connaît[^]*Dossiers qu’il peut lire/);
+    expect(await app.ev(AUDIT)).toEqual([]);
+    await app.shot2('c4-medium-agent-tout-ouvert');
+    // There and back: the same path, the same sentence.
+    await app.ev(tab('Simple'));
+    expect(await app.ev("document.querySelector('[data-testid=agent-wish]').value")).toContain('Surveille les prix');
+    await app.ev(tab('Avancé'));
+    await app.ev(section('helpers'));
+    await until(() => app.ev("document.querySelectorAll('[data-testid=graph-node]').length === 4"), 'the same four blocks');
+    await app.ev(tab('Medium'));
+    expect(await kinds()).toEqual(['search', 'decide', 'ask', 'tell']);
   });
 
   it('and with every setting: instructions, a model for each step, a permission, a specialist, the graph', async () => {
-    await app.ev(tab('Réglages'));
-    expect(await app.ev("document.querySelector('[data-testid=agent-name]').value")).toBe('Trains pour Lyon');
-    await app.shot2('c4-reglages');
-    expect(await app.ev(AUDIT)).toEqual([]);
     await app.ev(tab('Avancé'));
     const open = async (id) => {
       await app.ev(section(id));

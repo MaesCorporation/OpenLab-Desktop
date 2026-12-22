@@ -60,16 +60,26 @@ export const Trial: React.FC<{ trial: AgentTrial }> = ({ trial }) => (
     <p className="font-medium text-[var(--text-primary)]">
       {trial.nothingNew
         ? tx('Essai fini : rien à vous dire', 'Trial done: nothing to tell you')
-        : tx('Essai fini, voici sa réponse', 'Trial done, here is its answer')}
+        : trial.text
+          ? tx('Essai fini, voici sa réponse', 'Trial done, here is its answer')
+          : tx('Essai fini, sans réponse', 'Trial done, without an answer')}
       <span className="font-normal text-xs text-[var(--text-secondary)]">
         {' '}
         · {duration(trial.ms)}
         {trial.costUsd === null ? '' : ` · ${money(trial.costUsd)}`}
       </span>
     </p>
-    <div className="prose-chat prose-small max-h-96 overflow-y-auto break-words" tabIndex={0}>
-      <MessageMarkdown content={trial.text || '…'} />
-    </div>
+    {trial.text ? (
+      <div className="prose-chat prose-small max-h-96 overflow-y-auto break-words" tabIndex={0}>
+        <MessageMarkdown content={trial.text} />
+      </div>
+    ) : (
+      !trial.nothingNew && (
+        <p className="text-[var(--warning)]" data-testid="trial-empty">
+          {tx('Le modèle n’a rien écrit. Réessayez, ou choisissez un autre modèle.', 'The model wrote nothing. Try again, or choose another model.')}
+        </p>
+      )
+    )}
     {trial.refused.length > 0 && (
       <p className="text-xs text-[var(--text-secondary)]" data-testid="trial-refused">
         {tx('Bloqué pendant l’essai, et demandé en vrai : ', 'Blocked during the trial, and asked for real: ')}
@@ -109,7 +119,7 @@ export const SimpleTab: React.FC<{
   onTest: () => void;
   onStop: () => void;
   onActivate: () => void;
-  onLevel: (l: Level) => void;
+  onLevel: (l: Level, part?: string) => void;
 }> = ({ spec, models, existing, trial, testing, busy, onTest, onStop, onActivate, onLevel }) => {
   const defaults = useAppStore((s) => s.modelDefaults);
   const providers = useAppStore((s) => s.providerStatus);
@@ -119,7 +129,7 @@ export const SimpleTab: React.FC<{
   const { can, cannot } = abilities(spec);
   const tools =
     spec.tools === null ? [tx('Tous ceux d’OpenLab', 'All those of OpenLab')] : (groups || []).filter((g) => spec.tools!.includes(g.id)).map((g) => g.label);
-  const settings = () => onLevel('settings');
+  const settings = (part?: string) => () => onLevel('medium', part);
   const small = 'w-4 h-4 mt-0.5 shrink-0 text-[var(--text-secondary)]';
   const good = model?.isLocal && model.fit?.speed === 'fast';
 
@@ -135,7 +145,7 @@ export const SimpleTab: React.FC<{
               {existing ? tx('En service', 'At work') : tx('Prêt à être activé', 'Ready to be activated')}
             </p>
           </div>
-          <button type="button" onClick={settings} className={btn.ghost} data-testid="builder-change">
+          <button type="button" onClick={settings()} className={btn.ghost} data-testid="builder-change">
             <Pencil className="w-4 h-4" aria-hidden="true" /> {tx('Modifier', 'Change')}
           </button>
         </header>
@@ -152,7 +162,7 @@ export const SimpleTab: React.FC<{
                   : tx('En ligne : votre demande quitte l’ordinateur.', 'Online: your request leaves the computer.')
                 : undefined
             }
-            onClick={settings}
+            onClick={settings('model')}
           >
             {model?.name || (id && missingModel(id, providers).name) || tx('Aucun modèle : choisissez-en un', 'No model: choose one')}
             {good && (
@@ -187,7 +197,7 @@ export const SimpleTab: React.FC<{
             name={tx('Sa liberté', 'Its freedom')}
             icon={<ShieldCheck className={small} aria-hidden="true" />}
             help={levelText(spec.freedom.level)[1]}
-            onClick={settings}
+            onClick={settings('freedom')}
           >
             {levelText(spec.freedom.level)[0]}
           </Row>
@@ -199,7 +209,7 @@ export const SimpleTab: React.FC<{
                 ? tx('Un modèle local ne coûte rien.', 'A local model costs nothing.')
                 : tx('Il s’arrête quand ce montant est atteint.', 'It stops when this amount is reached.')
             }
-            onClick={settings}
+            onClick={settings('budget')}
           >
             {spec.daily_cap_usd > 0
               ? `${money(spec.daily_cap_usd)} ${tx('par jour, au plus', 'a day, at most')}`

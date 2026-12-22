@@ -9,8 +9,8 @@ import { AddSkillForm } from '../../../skills/AddSkillForm';
 import { SkillFacts } from '../../../skills/SkillFacts';
 import { SkillPreview } from '../../../skills/SkillPreview';
 import { btn, field, panel } from '../../../ui';
-import { runsAlone, SkillGate, SkillTrial, useSkillGate } from '../SettingsTab';
-import { Switch } from '../shared';
+import { SkillGate, SkillTrial, useSkillGate } from '../SkillGate';
+import { giving, scriptsBy, Switch } from '../shared';
 import { chip } from './Brain';
 import { Earlier, editor, FileFold, Seen, type View } from './files';
 import { ToolRow, useTools } from './Tools';
@@ -363,10 +363,10 @@ export const Skills: React.FC<SectionProps> = (p) => {
       {fresh && (
         <SkillGate
           skill={fresh}
-          alone={runsAlone(spec)}
+          runs={scriptsBy(spec)}
           onTry={onTrySkill}
           onClose={() => setFresh(null)}
-          onGive={() => (set({ skill_ids: [...spec.skill_ids.filter((x) => x !== fresh.id), fresh.id] }), setFresh(null))}
+          onGive={() => (set(giving(spec, fresh)), setFresh(null))}
         />
       )}
     </div>

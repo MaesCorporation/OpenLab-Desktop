@@ -54,7 +54,7 @@ const ICON: Record<SectionId, LucideIcon> = {
 };
 
 /** What it is, in one look: nothing to press here. */
-const Summary: React.FC<SectionProps> = ({ spec, agent, models, dirty }) => {
+export const Summary: React.FC<Pick<SectionProps, 'spec' | 'agent' | 'models' | 'dirty'>> = ({ spec, agent, models, dirty }) => {
   const defaults = useAppStore((s) => s.modelDefaults);
   const id = spec.model || defaults[spec.locality];
   const model = models.find((m) => m.fullId === id);
