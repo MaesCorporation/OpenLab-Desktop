@@ -52,6 +52,7 @@ import { instructionsForLang } from './builtin-labels.mjs';
 import { extractDocumentText } from './rag/extract.mjs';
 import { Originals } from './storage/originals.mjs';
 import { cleanAttachments, withChanges } from './ai/attachments.mjs';
+import { onlyAsks } from './artifact/extract.mjs';
 import { convertMedia, framesOf } from './media/convert.mjs';
 import { LOOK_TOOL, MediaReader } from './media/look.mjs';
 import { buildFileTree, getCodeModeTools, executeCodeModeTool } from './code/workspace.mjs';
@@ -1723,7 +1724,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             projectId: conv.project_id,
             skillIds: explicitSkillIds,
             mode,
-            artifactsOf: temporary ? null : conv.id,
+            artifactsOf: temporary || (onlyAsks(content, attachments) && !db.listArtifacts().some((a) => a.conversation_id === conv.id)) ? null : conv.id,
             remember: !temporary,
             cloud: !isLocalModel(db, chosenModel),
             agent,

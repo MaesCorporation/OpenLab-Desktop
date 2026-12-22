@@ -24,8 +24,8 @@ async function start(reply = () => 'ok', { linked = true, dataDir } = {}) {
   const model = await fakeModel(reply);
   const boot = (extra = {}) => startWithModel(model, { proactiveOptions: { queue: { tickMs: 20 }, choresMs: 30, telegram: { apiBase: tg.base, retryMs: 20 }, gateway: { retryMs: [20, 20, 20, 20, 20, 20, 20, 20] } }, onNotification: () => {}, ...extra });
   const srv = await boot(dataDir ? { dataDir } : {});
-  // Never the Ollama of this computer: busy with a real model, it would answer /model late.
-  await srv.api('POST', '/api/providers', { ...srv.db.listProvidersPublic().find((p) => p.id === 'ollama'), enabled: false });
+  // Never the Ollama of this computer, asked even when it is off: busy with a real model, it would answer /model late.
+  await srv.api('POST', '/api/providers', { ...srv.db.listProvidersPublic().find((p) => p.id === 'ollama'), base_url: 'http://127.0.0.1:9', enabled: false });
   open.push(
     () => srv.stop().catch(() => {}),
     () => model.close(),
