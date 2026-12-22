@@ -84,6 +84,7 @@ describe('what a model writes around it', () => {
   });
   it('a figure that was worked out needs no source, any other does', () => {
     expect(seal('Au mois 10, les ventes sont de 465,40 €.', [], 'non vérifié', known)).not.toContain('non vérifié');
+    expect(seal('La méthode décrite dans [16] et le reste.', [], 'non vérifié')).toBe('La méthode décrite dans une source introuvable et le reste.');
     expect(seal('Au mois 10, les ventes sont de 466 €.', [], 'non vérifié', known)).toContain('non vérifié');
   });
   it('a formula and a loose list of sources are made plain', () => {

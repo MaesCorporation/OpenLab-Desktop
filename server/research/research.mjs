@@ -1903,7 +1903,11 @@ export class Research {
         this.sources(id, { withText: true }),
         tr('non vérifié', 'not verified'),
         this._known(s)
-      ).replace(/\[\[(\d+)\]\]/g, '[$1]');
+      ).replace(/\[\[(\d+)\]\](?:\([^)\s]*\))?/g, '[$1]')
+        // Its own title is not said twice, and the table it announces is one of the files just below.
+        .replace(/^\s*\**(?:en bref|in short|in brief)\**\s*[:,]\s*\**\s*/i, '')
+        .replace(/\s*:\s*$/, '.')
+        .replace(/^\p{Ll}/u, (c) => c.toUpperCase());
     this._event(id, 'report', {
       author: 'orchestrator',
       body: [

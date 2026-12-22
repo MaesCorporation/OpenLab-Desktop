@@ -1,5 +1,6 @@
 // Everything OpenLab checks or builds by itself in a study: reading a page, finding who speaks to whom, comparing
 // a sentence with its source, writing the page of the report. No model decides anything here.
+import { tr } from '../i18n.mjs';
 import { numbersIn } from '../projects/studies.mjs';
 
 // --- A web page as text: a scan of its tags, never shown as a page ---
@@ -285,7 +286,7 @@ export function seal(md, sources, mark, known = new Set()) {
     .split('\n')
     .map((line) => {
       if (/^\s*```/.test(line)) fence = !fence;
-      if (fence || /^\s*(#|\||```)/.test(line) || !line.trim()) return line.replace(CITE, (c) => link(c, by));
+      if (fence || /^\s*(#|\||```)/.test(line) || !line.trim()) return cite(line, by);
       const lead = /^\s*(?:[-*•]|\d+[.)])?\s*/.exec(line)[0];
       return (
         lead +
@@ -296,15 +297,19 @@ export function seal(md, sources, mark, known = new Set()) {
               .filter(Boolean);
             const f = figures(s).filter((n) => !known.has(n));
             const bad = f.length > 0 && (!cited.length || figuresIn(f, cited) === false);
-            return `${s.replace(CITE, (c) => link(c, by)).replace(/ +([.,])(?=\s|$)/g, '$1')}${bad && !s.includes(mark) ? ` *(${mark})*` : ''}`;
+            return `${cite(s, by).replace(/ +([.,])(?=\s|$)/g, '$1')}${bad && !s.includes(mark) ? ` *(${mark})*` : ''}`;
           })
           .join(' ')
       );
     })
     .join('\n');
 }
-const link = (cite, by) =>
-  [...cite.matchAll(/\d+/g)]
+/** Each mark becomes a link. A number that no source has goes away, without a hole when the sentence leans on it. */
+const LEANS = /(?<!\p{L})(?:dans|par|selon|de|avec|sur|voir|d’après|d'après|in|by|from|per|see|to|on)\s*$/iu;
+const cite = (s, by) =>
+  s.replace(CITE, (c, at, all) => link(c, by) || (LEANS.test(all.slice(0, at)) ? tr('une source introuvable', 'a source that was not found') : ''));
+const link = (marks, by) =>
+  [...marks.matchAll(/\d+/g)]
     .map((d) => by.get(Number(d[0])))
     .filter(Boolean)
     .map((s) => (s.url ? `[[${s.n}]](${s.url})` : `[${s.n}]`))

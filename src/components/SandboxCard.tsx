@@ -21,7 +21,8 @@ export function useSandboxEvents(on: (msg: { type: string; runId?: string; outpu
   }, [on]);
 }
 
-export const SandboxCard: React.FC<{ runId: string }> = ({ runId }) => {
+/** `joined`: this file is with the answer, in the conversation. The card only names it: it proves that the program ran. */
+export const SandboxCard: React.FC<{ runId: string; joined?: (name: string) => boolean }> = ({ runId, joined }) => {
   const [id, setId] = useState(runId);
   const [run, setRun] = useState<SandboxRun | null>(null);
   const [said, setSaid] = useState('');
@@ -51,6 +52,8 @@ export const SandboxCard: React.FC<{ runId: string }> = ({ runId }) => {
   if (!run) return null;
   const running = run.status === 'running';
   const refused = [...new Set(run.requests.filter((r) => !r.ok).map((r) => r.host))];
+  const inAnswer = joined ? run.files.filter((f) => joined(f.name)) : [];
+  const here = run.files.filter((f) => !inAnswer.includes(f));
   const reached = [...new Set(run.requests.filter((r) => r.ok).map((r) => r.host))];
 
   const again = async (agreed = false) => {
@@ -120,9 +123,15 @@ export const SandboxCard: React.FC<{ runId: string }> = ({ runId }) => {
         </div>
       )}
 
-      {run.files.length > 0 && (
+      {inAnswer.length > 0 && (
+        <p className="px-3 pb-2 text-xs text-[var(--text-secondary)] break-words" data-testid="sandbox-joined">
+          {tx('Joints à la réponse : ', 'Joined to the answer: ')}
+          {inAnswer.map((f) => f.name).join(', ')}
+        </p>
+      )}
+      {here.length > 0 && (
         <ul className="px-3 pb-1" aria-label={tx('Fichiers créés', 'Files made')}>
-          {run.files.map((f) => (
+          {here.map((f) => (
             <li key={f.name} className="flex flex-wrap items-center gap-x-2 border-t border-[var(--border-subtle)] py-1" data-testid="sandbox-file">
               <FileLogo name={f.name} small />
               <span className="min-w-0 break-all text-[var(--text-primary)]">{f.name}</span>

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { unconfirmed } from '../../server/ai/trace.mjs';
 import { LocalDB } from '../../server/db.mjs';
 import { completeFiles, tableIn } from '../../server/files/complete.mjs';
+import { withoutTotal } from '../../server/files/total.mjs';
 import { makeFile } from '../../server/files/write.mjs';
 import { oldWords, Sandbox } from '../../server/sandbox/sandbox.mjs';
 import { preview, readCsv, readXlsx } from '../../server/files/preview.mjs';
@@ -119,6 +120,36 @@ describe.skipIf(!box)('drafts', () => {
     expect(files.filter((f) => !f.draft).map((f) => f.name)).toEqual(['b.csv', 'bilan.pdf', 'courbe.png']);
     expect(files.filter((f) => f.draft).map((f) => f.name).sort()).toEqual(['calcul.py', 'essai.csv', 'trace.log']);
   }, 60_000);
+  it('a call that the server of the model could not read is asked again, twice at most', async () => {
+    const unread = { status: 500, body: '{"error":"The model produced output that does not match the expected peg-native format"}' };
+    const srv = await start((_b, n) => (n < 3 ? unread : 'Bonjour.'));
+    expect((await talk(srv.api, srv, 'Bonjour')).messages.at(-1).content).toBe('Bonjour.');
+    let asked = 0;
+    const never = await start(() => (asked++, unread));
+    await talk(never.api, never, 'Bonjour').catch(() => {});
+    expect(asked).toBe(3);
+  }, 60_000);
+  it('a total asked for and not in the table is seen, asked for once, then said', async () => {
+    const months = Array.from({ length: 12 }, (_, i) => [i + 1, (300 * 1.05 ** i).toFixed(2)]);
+    const csv = (more = '') => Buffer.from(`Mois,Montant\n${months.map((r) => r.join(',')).join('\n')}\n${more}`);
+    const look = (asked, text, data) => withoutTotal({ asked, text, files: [{ name: 'budget.csv', data }] });
+    expect(await look('Un budget avec le total', 'Le total est dans le fichier.', csv())).toEqual(['budget.csv']);
+    expect(await look('Un budget avec le total', 'Le total est de 4 775,14 €.', csv())).toEqual([]);
+    expect(await look('Un budget avec le total', 'Voilà.', csv('Total,4775.14'))).toEqual([]);
+    expect(await look('Un budget sur 12 mois', 'Voilà.', csv())).toEqual([]);
+    const wish = 'Crée budget.csv avec le total';
+    const bare = "require('fs').writeFileSync('budget.csv', 'Mois,Montant\\n1,300\\n2,315\\n3,330.75\\n4,347.29')";
+    const full = "require('fs').writeFileSync('budget.csv', 'Mois,Montant\\n1,300\\n2,315\\n3,330.75\\n4,347.29\\nTotal,1293.04')";
+    const right = [program(bare), 'budget.csv contient le total.', program(full), 'budget.csv est corrigé.'];
+    const good = await start((_b, n) => right[Math.min(n - 1, 3)]);
+    const m = (await talk(good.api, good, wish)).messages.at(-1);
+    expect(m.content).toContain('est corrigé');
+    expect(m.content).not.toContain('Vérifié par OpenLab');
+    expect(m.meta.files).toHaveLength(1);
+    const wrong = [program(bare), 'budget.csv contient le total.', 'Tout y est.'];
+    const bad = await start((_b, n) => wrong[Math.min(n - 1, 2)]);
+    expect((await talk(bad.api, bad, wish)).messages.at(-1).content).toMatch(/Vérifié par OpenLab :\*\* le total demandé n’est pas dans budget\.csv/);
+  }, 90_000);
   it('an answer that names none keeps them all in sight', async () => {
     const steps = [program("const fs = require('fs'); fs.writeFileSync('a.csv', 'a;b\\n1;2\\n'); fs.writeFileSync('b.csv', 'a;b\\n3;4\\n')"), 'C’est fait.'];
     const srv = await start((_b, n) => steps[Math.min(n - 1, 1)]);

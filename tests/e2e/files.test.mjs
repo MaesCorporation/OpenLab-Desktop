@@ -37,15 +37,15 @@ z = zipfile.ZipFile('dossier.zip', 'w'); z.write('calcul.py'); z.write('courbe.p
 t = tarfile.open('sauvegarde.tar.gz', 'w:gz'); t.add('calcul.py', 'archive/calcul.py'); t.close()
 open('inconnu.xyz', 'wb').write(bytes(range(256)) * 4)
 `;
-/** Half a second of video, drawn and recorded in the page. */
+/** A short video, drawn and recorded in the page: it stops once pictures are really in it, however busy the computer is. */
 const RECORD = `new Promise((done, failed) => {
-  const c = Object.assign(document.createElement('canvas'), { width: 320, height: 180 }); const x = c.getContext('2d'); let n = 0;
+  const c = Object.assign(document.createElement('canvas'), { width: 320, height: 180 }); const x = c.getContext('2d'); let n = 0; let size = 0;
   const stream = c.captureStream(0); const track = stream.getVideoTracks()[0];
   const draw = setInterval(() => { x.fillStyle = 'white'; x.fillRect(0, 0, 320, 180); x.fillStyle = 'green'; x.fillRect((n += 12) % 320, 70, 40, 40); track.requestFrame(); }, 40);
   const r = new MediaRecorder(stream, { mimeType: 'video/webm' }); const parts = [];
-  r.ondataavailable = (e) => parts.push(e.data);
+  r.ondataavailable = (e) => { parts.push(e.data); size += e.data.size; if (size > 1500 && r.state === 'recording') r.stop(); };
   r.onstop = async () => { clearInterval(draw); const b = new Uint8Array(await new Blob(parts).arrayBuffer()); let s = ''; for (const v of b) s += String.fromCharCode(v); done(btoa(s)); };
-  r.onerror = failed; r.start(); setTimeout(() => r.stop(), 900);
+  r.onerror = failed; r.start(200); setTimeout(() => r.state === 'recording' && r.stop(), 20000);
 })`;
 
 describe.skipIf(!binary)('files joined to an answer', () => {

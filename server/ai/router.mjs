@@ -7,6 +7,7 @@
 //   { role: 'tool', tool_call_id, name, content: string }
 // Each provider adapter converts to and from its own wire format.
 import { askAgain, failedProgram, madeHere, nowThere, owedFiles } from '../files/wanted.mjs';
+import { askTotal, noTotal } from '../files/total.mjs';
 import { applyReasoning, fitLevel } from './reasoning.mjs';
 import { money } from './money.mjs';
 import { askedEachTime, classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, wrapToolOutput } from '../security/policy.mjs';
@@ -479,6 +480,7 @@ export class AIRouter {
     let rounds = resume?.rounds || 0;
     let suspended = null;
     let reminded = false;
+    let garbled = 0; // answers that the server of the model could not read
     let redirected = false;
     // Files OpenLab made itself, in place of a model that could not.
     const given = { names: [], exts: [], from: '' };
@@ -491,6 +493,7 @@ export class AIRouter {
       given.from ||= made[0]?.from || '';
       return made.map((f) => f.name);
     };
+    const totalMissing = async () => (wanted.length && (await this.withoutTotal?.({ text: finalText, since: startedAt, conversationId, run, messages }))) || [];
     // Browsing takes one turn per action: once the browser is used, its own cap of actions sets the end.
     const browsing = Number((this.db.getSetting('browser', {}) || {}).maxActions) || 30;
     const maxRounds = () => (executed.some((t) => t.name.startsWith('browser_')) ? Math.max(MAX_ROUNDS, browsing + 2) : MAX_ROUNDS);
@@ -518,6 +521,12 @@ export class AIRouter {
               schema,
             });
           } catch (err) {
+            // The model wrote a call that its own server could not read (Ollama answers 500 before a word is shown): asked again.
+            if (err.providerStatus === 500 && /does not match the expected|failed to parse|error parsing tool call|invalid character/i.test(err.providerBody || '') && garbled < 2) {
+              garbled++;
+              rounds--;
+              continue;
+            }
             // Model without tool support: retry once without tools instead of failing.
             if (!toolsDisabled && tools.length && err.providerStatus === 400 && /tool|function/i.test(err.providerBody || '')) {
               toolsDisabled = true;
@@ -539,9 +548,10 @@ export class AIRouter {
 
           if (!conclude && !result.toolCalls?.length && !reminded && !toolsDisabled && !truncated && tools.some((t) => t.name === 'sandbox_file')) {
             const owed = owes();
-            if (owed.length) {
+            const bare = owed.length ? [] : await totalMissing();
+            if (owed.length || bare.length) {
               reminded = true;
-              working.push({ role: 'assistant', content: result.text || '…' }, { role: 'user', content: askAgain(owed) });
+              working.push({ role: 'assistant', content: result.text || '…' }, { role: 'user', content: owed.length ? askAgain(owed) : askTotal(bare) });
               if (finalText.trim()) {
                 finalText += '\n\n';
                 wrappedEvent({ type: 'delta', content: '\n\n' });
@@ -667,7 +677,8 @@ export class AIRouter {
         wrappedEvent({ type: 'delta', content: finalText });
       }
       const unsaid = given.names.filter((n) => !finalText.includes(n));
-      const more = [unsaid.length && madeHere(unsaid, given.from), !suspended && notDone(executed)].filter(Boolean).join('\n\n');
+      const bare = suspended || abortSignal?.aborted ? [] : await totalMissing();
+      const more = [unsaid.length && madeHere(unsaid, given.from), bare.length && noTotal(bare), !suspended && notDone(executed)].filter(Boolean).join('\n\n');
       if (more) {
         const words = `\n\n${more}`;
         finalText += words;

@@ -79,8 +79,10 @@ describe.skipIf(!binary)('sandbox', () => {
     await send('Fais le total des ventes');
     await says('Le total est 42');
     expect(await last('[data-testid=sandbox-status]')).toMatch(/^Terminé · .+ · Boîte fermée par /);
-    // The files are looked at once the program is over: they can come a moment after the answer.
-    await until(async () => /ventes\.csv[\s\S]*octets/.test(await last('[data-testid=sandbox-file]')), 'the file of the program', 15_000);
+    // The file is with the answer, in the conversation; the card only names it.
+    await until(async () => /ventes\.csv[\s\S]*octets/.test(await last('[data-testid=made-file]')), 'the file of the program', 15_000);
+    await until(async () => (await last('[data-testid=sandbox-joined]')) === 'Joints à la réponse : ventes.csv', 'its name on the card', 5000);
+    expect(await app.ev("document.querySelectorAll('[data-testid=sandbox-file]').length")).toBe(0);
     await app.ev(`[...document.querySelectorAll('${CARD} details')].forEach((d) => (d.open = true)); true`);
     const card = await last(CARD);
     // The card shows the program too: only what it printed counts.
@@ -136,6 +138,10 @@ describe.skipIf(!binary)('sandbox', () => {
     await app.mustClick('Bac à sable');
     await until(() => app.ev("document.querySelector('[data-testid=sandbox-state]')?.dataset.ok === 'true'"), 'state', 60_000);
     expect(await app.ev("document.querySelectorAll('[data-testid=sandbox-run]').length")).toBe(3);
+    // In the journal there is no answer beside the card: it gives the file itself.
+    const opened = await app.ev("(() => { const r = [...document.querySelectorAll('[data-testid=sandbox-run]')].at(-1); r.click(); return r.innerText; })()");
+    expect(opened).toContain('·');
+    await until(async () => /ventes\.csv[\s\S]*Enregistrer/.test(await last('[data-testid=sandbox-file]')), 'the file in the journal', 10_000);
     await audit();
     await app.shot2('d3-reglages');
     await app.key('Escape');

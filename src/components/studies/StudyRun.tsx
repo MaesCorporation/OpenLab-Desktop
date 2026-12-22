@@ -472,7 +472,7 @@ export const StudyRun: React.FC<{
             <time className="ml-auto text-xs text-[var(--text-secondary)]">{time(e.at)}</time>
           </div>
           {told(e)}
-          {e.kind === 'run' && e.data.run_id && <SandboxCard runId={e.data.run_id} />}
+          {e.kind === 'run' && e.data.run_id && <SandboxCard runId={e.data.run_id} joined={(name) => events.some((x) => ['file', 'report'].includes(x.kind) && x.data.files?.some((f: { name: string }) => f.name === name))} />}
           {e.kind === 'search' ? (
             <p className="text-[13px] text-[var(--text-secondary)]">
               {e.body
