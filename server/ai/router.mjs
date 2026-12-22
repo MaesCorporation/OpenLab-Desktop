@@ -305,18 +305,19 @@ export class AIRouter {
     const permissions = this.db.getSetting('toolPermissions', {}) || {};
     // An act in a web page, a command, a program without a box: asked each time, whatever was set.
     const eachTime = askedEachTime(name, args);
-    // An agent can be held tighter than OpenLab, never looser.
-    const own = this.agentPermission?.(name, toolClass, { conversationId, run });
-    if (own === 'deny') return { allowed: false, reason: tr('Cet agent n’a cet outil qu’en lecture.', 'This agent has this tool for reading only.') };
-    const saved = own === 'ask' && permissions[name] !== 'deny' ? 'ask' : permissions[name];
+    // What the user decided for this agent or this study. A tool forbidden to all, or a conversation held tighter, still counts.
+    const own = permissions[name] === 'deny' ? undefined : this.freedom?.({ name, args, toolClass, conversationId, run });
+    if (own?.decision === 'deny') return { allowed: false, reason: own.reason };
+    if (own?.decision === 'allow' && executionMode === 'Auto') return { allowed: true, free: own.reason };
+    const saved = own?.decision === 'ask' ? 'ask' : permissions[name];
     let decision = decide({ mode: executionMode, toolClass, permission: eachTime && saved === 'always' ? undefined : saved });
     // Reading tools can carry data out (an address, a query): see policy.mjs.
     const leaves = decision === 'allow' && Boolean(run?.egress?.({ name, args, toolClass }));
     if (leaves) decision = 'ask';
     if (decision === 'ask') {
-      if (!interactive && run) return run.ask({ callId, name, args, toolClass: leaves ? 'egress' : toolClass, executionMode });
+      if (!interactive && run) return run.ask({ callId, name, args, toolClass: leaves ? 'egress' : toolClass, executionMode, why: own?.reason || '' });
       // A lasting permission avoids the question, except when the user wants every question.
-      if (!eachTime && executionMode !== 'Demander' && this.approvals?.useGrant?.({ tool: name, args, scope: { conversationId } })) return { allowed: true };
+      if (!eachTime && own?.decision !== 'ask' && executionMode !== 'Demander' && this.approvals?.useGrant?.({ tool: name, args, scope: { conversationId } })) return { allowed: true };
       if (!interactive || !this.approvals) {
         return {
           allowed: false,
@@ -339,7 +340,7 @@ export class AIRouter {
             'The user already refused this. Do not ask again: do without it, or say what is missing.'
           ),
         };
-      const answer = await this.approvals.request({ conversationId, tool: name, args, toolClass, executionMode }, abortSignal);
+      const answer = await this.approvals.request({ conversationId, tool: name, args, toolClass, executionMode, reason: own?.reason || '' }, abortSignal);
       decision = answer === 'allow' ? 'allow' : 'deny';
       if (decision === 'deny') refused?.add(`${name} ${what}`);
       if (decision === 'deny') return { allowed: false, asked: true, reason: tr("L'utilisateur a refusé cet appel d'outil.", 'The user denied this tool call.') };

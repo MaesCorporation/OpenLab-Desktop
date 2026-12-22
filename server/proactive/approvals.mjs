@@ -220,13 +220,13 @@ export class ApprovalStore extends ApprovalBroker {
    * A question already asked is answered by its own consent; a lasting permission only avoids new ones.
    * @returns {{allowed?:boolean, reason?:string, pending?:boolean, approvalId?:string}}
    */
-  ask({ runId, callKey, conversationId, tool, args, toolClass, executionMode, reason, scope = {} }) {
+  ask({ runId, callKey, conversationId, tool, args, toolClass, executionMode, reason, why = '', scope = {} }) {
     let row = this.sql.prepare('SELECT * FROM approvals WHERE run_id = ? AND call_key = ?').get(runId, callKey);
     if (!row) {
       // An act in a web page is asked each time: a lasting permission does not answer for it.
       if (executionMode !== 'Demander' && !askedEachTime(tool, args) && this.useGrant({ tool, args, scope })) return { allowed: true };
       const hours = Math.max(1, Number(proactivity(this.store).approvalHours) || 24);
-      row = this._insert({ runId, callKey, conversationId, tool, args, toolClass, executionMode, reason, expiresAt: iso(Date.now() + hours * 3600_000) });
+      row = this._insert({ runId, callKey, conversationId, tool, args, toolClass, executionMode, reason: [reason, why].filter(Boolean).join(' '), expiresAt: iso(Date.now() + hours * 3600_000) });
       this.onAsked(row);
     }
     const approvalId = row.id;
@@ -238,11 +238,11 @@ export class ApprovalStore extends ApprovalBroker {
       const { changes } = this.sql.prepare("UPDATE approvals SET status = 'executing' WHERE id = ? AND status = 'approved'").run(row.id);
       if (changes) return { allowed: true, approvalId };
     }
-    const why = {
+    const said = {
       denied: tr("L'utilisateur a refusé cette action.", 'The user denied this action.'),
       expired: tr("L'utilisateur n'a pas répondu à temps.", 'The user did not answer in time.'),
     };
-    return { allowed: false, approvalId, reason: why[row.status] || tr('Cet accord a déjà servi.', 'This consent was already used.') };
+    return { allowed: false, approvalId, reason: said[row.status] || tr('Cet accord a déjà servi.', 'This consent was already used.') };
   }
 
   /** Result of an accepted action, for the history. */

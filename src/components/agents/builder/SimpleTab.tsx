@@ -27,6 +27,7 @@ import { useAppStore } from '../../../store/appStore';
 import { btn, panel } from '../../ui';
 import { duration, money } from '../../studies/shared';
 import { AgentAvatar, useToolGroups } from '../shared';
+import { levelText } from '../Freedom';
 import { abilities, type Level, type Spec } from './shared';
 
 const Row: React.FC<{ name: string; icon?: React.ReactNode; help?: string; onClick?: () => void; children: React.ReactNode }> = ({
@@ -180,13 +181,12 @@ export const SimpleTab: React.FC<{
               : tx('Aucune : il répond quand vous lui écrivez.', 'None: it answers when you write to it.')}
           </Row>
           <Row
-            name={tx('Approbation avant envoi', 'Consent before sending')}
+            name={tx('Sa liberté', 'Its freedom')}
             icon={<ShieldCheck className={small} aria-hidden="true" />}
-            help={tx('Aucun message n’est envoyé sans votre accord.', 'No message is sent without your consent.')}
+            help={levelText(spec.freedom.level)[1]}
+            onClick={settings}
           >
-            {spec.execution_mode === 'Plan'
-              ? tx('Il lit seulement', 'It only reads')
-              : tx('Oui, vous validez avant tout envoi', 'Yes, you confirm before anything is sent')}
+            {levelText(spec.freedom.level)[0]}
           </Row>
           <Row
             name={tx('Budget', 'Budget')}
@@ -279,8 +279,8 @@ export const SimpleTab: React.FC<{
       <p className="lg:col-span-2 flex items-center gap-2 text-xs text-[var(--text-secondary)]">
         <Lock className="w-3.5 h-3.5" aria-hidden="true" />{' '}
         {tx(
-          'Votre agent ne prend aucune décision d’achat. Vous gardez toujours la main.',
-          'Your agent makes no purchase decision. You always stay in control.'
+          'Vous choisissez sa liberté, et vous la reprenez en un clic. Tout ce qu’il fait est dans son journal.',
+          'You choose its freedom, and take it back in one click. Everything it does is in its journal.'
         )}
       </p>
     </div>

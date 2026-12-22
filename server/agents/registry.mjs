@@ -8,7 +8,8 @@ import { levelOf } from '../ai/reasoning.mjs';
 import { isAllowedByRoots } from '../security/paths.mjs';
 import { redactText } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
-import { cleanFlow, cleanHelpers, cleanPerms, flowGuide, permOf } from './spec.mjs';
+import { cleanFlow, cleanHelpers, cleanPerms, flowGuide, withoutAlways } from './spec.mjs';
+import { cleanFreedom, neverMore, ruleOf } from './freedom.mjs';
 import { hashOf } from '../workspace/workspace.mjs';
 import { visible } from '../workspace/markdown.mjs';
 
@@ -49,7 +50,7 @@ export class AgentRegistry {
 
   _row(r) {
     if (!r) return null;
-    const { project_ids_json, folders_json, tools_json, skill_ids_json, proactivity_json, state_json, flow_json, helpers_json, perms_json, ...a } = r;
+    const { project_ids_json, folders_json, tools_json, skill_ids_json, proactivity_json, state_json, flow_json, helpers_json, perms_json, freedom_json, ...a } = r;
     return {
       ...a,
       project_ids: JSON.parse(project_ids_json || '[]'),
@@ -61,6 +62,8 @@ export class AgentRegistry {
       flow: JSON.parse(flow_json || '[]'),
       helpers: JSON.parse(helpers_json || '[]'),
       perms: JSON.parse(perms_json || '{}'),
+      // Older agents: what their mode said.
+      freedom: cleanFreedom(JSON.parse(freedom_json || 'null') || { level: a.execution_mode === 'Plan' ? 'read' : 'ask' }),
       proactivity: { ...PROACTIVITY, ...JSON.parse(proactivity_json || '{}') },
     };
   }
@@ -159,6 +162,14 @@ export class AgentRegistry {
       throw httpError(409, tr('Les fichiers de cet agent ont changé entre-temps. Rouvrez-le avant de modifier son nom, sa mission ou sa personnalité.', 'The files of this agent changed meanwhile. Open it again before changing its name, mission or personality.'));
     const keep = (key, value) => (p[key] === undefined ? before?.[key] : value);
     const known = new Set(this.store.listProjects().map((x) => x.id));
+    // The level decides; a form that only knows the mode still works.
+    const freedom = cleanFreedom(
+      p.freedom === undefined && p.execution_mode !== undefined && (p.execution_mode === 'Plan') !== (before?.freedom.level === 'read')
+        ? { level: p.execution_mode === 'Plan' ? 'read' : 'ask' }
+        : p.freedom,
+      before?.freedom
+    );
+    const mode = pick(keep('execution_mode', p.execution_mode), ['Auto', 'Demander', 'Plan'], 'Auto');
     const pro = { ...(before?.proactivity || PROACTIVITY), ...(p.proactivity || {}) };
     const row = {
       name,
@@ -174,7 +185,8 @@ export class AgentRegistry {
       folders_json: JSON.stringify(keep('folders', p.folders === null ? null : strings(p.folders)) ?? null),
       tools_json: JSON.stringify(keep('tools', p.tools === null ? null : strings(p.tools)) ?? null),
       skill_ids_json: JSON.stringify(keep('skill_ids', strings(p.skill_ids)) || []),
-      execution_mode: pick(keep('execution_mode', p.execution_mode), ['Auto', 'Demander', 'Plan'], 'Auto'),
+      execution_mode: { read: 'Plan', ask: mode === 'Plan' ? 'Auto' : mode, free: 'Auto' }[freedom.level],
+      freedom_json: JSON.stringify(freedom),
       shared_memory: (p.shared_memory ?? before?.shared_memory ?? true) ? 1 : 0,
       daily_cap_usd: Math.max(0, Number(keep('daily_cap_usd', p.daily_cap_usd)) || 0),
       max_searches: Math.max(1, Math.min(20, Math.round(Number(keep('max_searches', p.max_searches))) || DEFAULT_SEARCHES)),
@@ -215,6 +227,8 @@ export class AgentRegistry {
     if (before) this.sql.prepare(`UPDATE agents SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`).run(...Object.values(row), id);
     else this.sql.prepare(`INSERT INTO agents (id, status, created_at, ${cols.join(', ')}) VALUES (?, 'active', ?, ${cols.map(() => '?').join(', ')})`).run(id, iso(), ...Object.values(row));
     if (said) this._writeIdentity(id, { name, mission, personality }, before);
+    // Its own conversation follows the level: one started when it only read must not hold it back, nor the reverse.
+    if (before && before.execution_mode !== row.execution_mode) this.sql.prepare('UPDATE conversations SET execution_mode = ? WHERE agent_id = ?').run(row.execution_mode, id);
     this._keepVersion(id, before, p.note);
     this.conversation(id);
     if (before && name !== before.name) this.sql.prepare('UPDATE conversations SET title = ? WHERE agent_id = ? AND title = ?').run(name, id, before.name);
@@ -250,7 +264,12 @@ export class AgentRegistry {
   restore(id, n) {
     const row = this.sql.prepare('SELECT spec_json FROM agent_versions WHERE agent_id = ? AND n = ?').get(id, Number(n));
     if (!row) throw httpError(404, tr('Version introuvable.', 'Version not found.'));
-    return this.save({ ...JSON.parse(row.spec_json), id, note: tr(`Retour à la version ${n}`, `Back to version ${n}`) });
+    // How it was, never freer than it is now: a freedom taken back does not return with an old version.
+    const now = this.need(id);
+    const old = JSON.parse(row.spec_json);
+    const perms = Object.fromEntries(Object.entries(old.perms || {}).filter(([k, v]) => v?.rule !== 'always' || now.perms[k]?.rule === 'always'));
+    const { execution_mode: _mode, ...rest } = old;
+    return this.save({ ...rest, perms, freedom: neverMore(old.freedom || { level: _mode === 'Plan' ? 'read' : 'ask' }, now.freedom), id, note: tr(`Retour à la version ${n}`, `Back to version ${n}`) });
   }
 
   _writeIdentity(id, { name, mission, personality }, before) {
@@ -301,6 +320,7 @@ export class AgentRegistry {
     if (!agent) return '';
     if (agent.status === 'archived') return tr('Cet agent est archivé.', 'This agent is archived.');
     if (ALWAYS.test(name)) return '';
+    if (ruleOf(agent.perms, name).rule === 'deny') return tr('Cet outil est interdit à cet agent.', 'This tool is forbidden to this agent.');
     if (agent.tools && !agent.tools.some((t) => name === t || (/[_]$/.test(t) && name.startsWith(t)))) return tr('Cet outil n’est pas autorisé pour cet agent.', 'This tool is not allowed for this agent.');
     if (agent.folders && name.startsWith('connector_fs_')) {
       const target = args.filePath || args.dirPath;
@@ -309,11 +329,15 @@ export class AgentRegistry {
     return '';
   }
 
-  /** What the user set for this agent and this tool, on top of the rules of OpenLab: it can only be stricter. */
-  permission(agent, name, toolClass) {
-    const p = permOf(agent?.perms, name);
-    if (p === 'read' && toolClass !== 'read') return 'deny';
-    return p === 'ask' ? 'ask' : undefined;
+  /** One click: it asks again before acting, from its very next action. */
+  takeBack(id) {
+    const a = this.need(id);
+    return this.save({
+      id,
+      freedom: { ...a.freedom, level: a.freedom.level === 'read' ? 'read' : 'ask', pay: { ...a.freedom.pay, cap: 0 } },
+      perms: withoutAlways(a.perms),
+      note: tr('Liberté reprise', 'Freedom taken back'),
+    });
   }
 
   assertModel(agent, fullModelId) {

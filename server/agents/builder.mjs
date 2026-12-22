@@ -7,7 +7,8 @@ import { parseNaturalSchedule } from '../scheduler/cron.mjs';
 import { classifyTool } from '../security/policy.mjs';
 import { tr } from '../i18n.mjs';
 import { runFlow, toolsOf } from './flow.mjs';
-import { cleanFlow, cleanHelpers, cleanPerms, kindName } from './spec.mjs';
+import { cleanFlow, cleanHelpers, cleanPerms, withoutAlways, kindName } from './spec.mjs';
+import { cleanFreedom, neverMore } from './freedom.mjs';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const iso = () => new Date().toISOString();
@@ -248,6 +249,7 @@ Decide asks a question answered by yes or no. Act only if the sentence asks for 
       helpers,
       flow: cleanFlow(spec.flow, helpers),
       perms: cleanPerms(spec.perms),
+      freedom: cleanFreedom(spec.freedom),
     };
   }
 
@@ -493,6 +495,9 @@ Decide asks a question answered by yes or no. Act only if the sentence asks for 
       'perms',
     ];
     const agent = Object.fromEntries(pick.map((k) => [k, a[k]]));
+    // The level says how it was made to work. Sites, folders, payees, recipients and lasting rules stay here.
+    agent.freedom = { level: a.freedom.level === 'read' ? 'read' : 'ask' };
+    agent.perms = withoutAlways(a.perms);
     // A saved consent never travels, and neither does the name of a private server.
     const raw = JSON.stringify(
       { format: FORMAT, version: 1, exported_at: iso(), agent, ...(task ? { task: { name: task.name, prompt: task.prompt, cron_expr: task.cron_expr } } : {}) },
@@ -538,7 +543,9 @@ Decide asks a question answered by yes or no. Act only if the sentence asks for 
       max_searches: Math.max(1, Math.min(20, Number(a.max_searches) || 5)),
       helpers: helpers.map((h) => ({ ...h, model: '' })),
       flow: cleanFlow(a.flow, helpers).map((b) => ({ ...b, model: '' })),
-      perms: cleanPerms(a.perms),
+      // Its author's freedom is not yours: at most, it asks.
+      perms: withoutAlways(a.perms),
+      freedom: neverMore(a.freedom || { level: a.execution_mode === 'Plan' ? 'read' : 'ask' }, { level: 'ask' }),
       imported: true,
     };
     return this.saveDraft({ spec });

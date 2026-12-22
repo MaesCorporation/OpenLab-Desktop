@@ -76,7 +76,9 @@ import { createProjectRoutes, Projects } from './projects/projects.mjs';
 import { ProjectPackages } from './projects/package.mjs';
 import { Studies } from './projects/studies.mjs';
 import { answerMessage, isLocalModel, saveArtifacts, searchOf } from './proactive/agent.mjs';
-import { capability, isLocalOnly, proactivity, toolBlockedReason } from './proactive/policy.mjs';
+import { Freedom } from './agents/freedom.mjs';
+import { Hands, SEND_TOOL, WRITE_TOOL } from './agents/hands.mjs';
+import { capability, egressHost, isLocalOnly, proactivity, toolBlockedReason } from './proactive/policy.mjs';
 import { listBackups, scheduleRestore, createBackup, rotateBackups } from './storage/backups.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -607,6 +609,7 @@ export async function startServer({
     }
     if (name === DELEGATE_TOOL && opts.run?.delegate) return opts.run.delegate(args, opts);
     if (MEMORY_TOOLS.has(name)) return memory.executeTool(name, args, { ...opts, agentId: agent?.id || '', agentName: agent?.name || '', shared: agent?.shared_memory ?? true, projectId: agent?.project_ids[0] || null });
+    if (name === SEND_TOOL || name === WRITE_TOOL) return contextBuilder.hands.execute(name, args, { conversationId: opts.conversationId, run: opts.run });
     if (name.startsWith('connector_')) return connectors.executeTool(name, args, { ...opts, agentId: agent?.id || '', runId: opts.run?.runId || '' });
     if (name.startsWith('browser_'))
       return browserTools.execute(name, args, {
@@ -644,6 +647,7 @@ export async function startServer({
 
   const prepareArgs = async (name, args, { conversationId, run }) => {
     if (name === SANDBOX_TOOL) return sandbox.prepare(args, { conversationId, run });
+    if (name === SEND_TOOL || name === WRITE_TOOL) return contextBuilder.hands.prepare(name, args);
     if (name.startsWith('browser_')) return browserTools.prepare(name, args);
     if (!name.startsWith('skill_exec_')) return args;
     const { _risk, _box, ...asked } = args; // never from the model
@@ -724,8 +728,19 @@ export async function startServer({
   // A paid search follows the same limits as a paid model: those of the runs, and the month.
   connectors.overBudget = (amount, { agentId, run }) => (run ? proactive.models.overBudget(amount, agents.raw(agentId)) : proactive.models.overMonth(amount));
 
-  aiRouter.agentPermission = (name, toolClass, { conversationId, run }) =>
-    agents.permission(run?.agent || (run?.agentId ? agents.raw(run.agentId) : agents.ofConversation(conversationId)), name, toolClass);
+  const freedom = new Freedom({ db, agent: (id) => agents.raw(id), study: (id) => research.steer(id), secrets: secretValues, onChange: (kind, id) => broadcast({ type: 'freedom_used', kind, id }, () => null) });
+  aiRouter.freedom = ({ name, args, toolClass, conversationId, run }) =>
+    freedom.judge({ agent: run?.agent || (run?.agentId ? agents.raw(run.agentId) : agents.ofConversation(conversationId)), studyId: run?.studyId, member: run?.member, name, args, toolClass, conversationId, runId: run?.runId, others: run?.others });
+  proactive.journal = (kind, id) => freedom.journal(kind, id);
+  // What a box was allowed under that freedom is asked again too.
+  proactive.onTakenBack = () => sandbox.agreed.clear();
+  const hands = new Hands({
+    gateway: () => proactive.gateway,
+    boxFile: (where, name) => sandbox.file(sandbox.box(Sandbox.owner(where)), name),
+    assertFolder: (target) => connectors._assertFsAllowed(target),
+    folders: () => (connectors._getConfig('filesystem')?.enabled ? connectors._getConfig('filesystem').config?.allowedPaths || [] : []),
+  });
+  contextBuilder.hands = hands;
   proactive.setBuilder(new Builder({ db, router: aiRouter, context: contextBuilder, agents, secrets: secretValues, isLocal: (id) => isLocalModel(db, id), mcpServer: (tool) => mcpManager.serverOfTool(tool), afterUsage, afterTrial: (id) => skills.packages.endTrial(id) }));
 
   const projectChanged = (projectId) => broadcast({ type: 'projects_updated', projectId });
@@ -755,10 +770,12 @@ export async function startServer({
     secrets: secretValues,
     onChange: (id) => broadcast({ type: 'research_updated', id }),
     afterUsage,
+    approvals,
+    egressHost: (name, args) => egressHost(db, name, args, (tool) => mcpManager.serverOfTool(tool)),
     ...researchOptions,
   });
   research.onRemoved = (id) => sandbox.destroyOwner(`study:${id}`).catch(() => {});
-  const researchRoutes = createResearchRoutes(research);
+  const researchRoutes = createResearchRoutes(research, { journal: (kind, id) => freedom.journal(kind, id), onTakenBack: () => sandbox.agreed.clear() });
   const sandboxRoutes = createSandboxRoutes({
     sandbox,
     kept,

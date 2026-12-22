@@ -888,8 +888,9 @@ export interface Agent {
   system: string;
   flow: AgentBlock[];
   helpers: AgentHelper[];
-  /** Group of tools → held to reading, or asked each time. */
-  perms: Record<string, 'read' | 'ask'>;
+  /** Group of tools → its rule. */
+  perms: Record<string, ToolRule>;
+  freedom: Freedom;
   conversation_id: string;
   template: string;
   status: 'active' | 'paused' | 'archived';
@@ -899,6 +900,23 @@ export interface Agent {
   running?: number;
   failed?: boolean;
   last_activity?: string;
+}
+
+export type FreedomLevel = 'read' | 'ask' | 'free';
+/** How far it goes alone, and the limits its user set. */
+export interface Freedom {
+  level: FreedomLevel;
+  minutes: number;
+  hosts: string[];
+  recipients: string[];
+  /** Euros a month, and the sites that may be paid. */
+  pay: { cap: number; payees: string[] };
+}
+/** 'read' comes from older agents. */
+export type ToolRule = 'deny' | 'ask' | 'read' | { rule: 'always'; hosts: string[]; folders: string[]; until: string };
+export interface FreedomJournal {
+  spent: number;
+  actions: { id: string; at: string; author: string; tool: string; what: string; args: string; decision: 'allow' | 'ask' | 'deny'; reason: string; amount: number; payee: string; paid: boolean }[];
 }
 
 export type BlockKind = 'read' | 'search' | 'decide' | 'ask' | 'act' | 'tell';
@@ -1252,12 +1270,20 @@ export interface ResearchDraftMember extends ResearchRole {
   agent_id?: string;
   model?: string;
   reasoning?: string;
+  /** Its own level; none: the one of the study. */
+  level?: FreedomLevel | '';
+  /** Groups of tools given to it; none: the box. */
+  tools?: string[];
+  perms?: Record<string, ToolRule>;
 }
 export interface ResearchMember extends ResearchRole {
   key: string;
   agent_id?: string;
   model: string;
   reasoning: string;
+  level?: FreedomLevel | '';
+  tools?: string[];
+  perms?: Record<string, ToolRule>;
 }
 export interface ResearchCatalog {
   base: ResearchRole[];
@@ -1274,11 +1300,11 @@ export interface ResearchStep {
 export interface ResearchEvent {
   id: number;
   at: string;
-  kind: 'plan' | 'status' | 'note' | 'search' | 'source' | 'instruction' | 'answer' | 'disagreement' | 'check' | 'user' | 'file' | 'run' | 'error' | 'report';
+  kind: 'plan' | 'status' | 'note' | 'search' | 'source' | 'instruction' | 'answer' | 'disagreement' | 'check' | 'user' | 'file' | 'run' | 'action' | 'error' | 'report';
   author: string;
   target: string;
   body: string;
-  data: { sources?: number[]; event?: number; status?: 'open' | 'settled'; by?: string; decision?: string; results?: number; error?: string; claims?: ResearchClaim[]; run_id?: string; trace?: AnswerTrace };
+  data: { tool?: string; ok?: boolean; detail?: string; sources?: number[]; event?: number; status?: 'open' | 'settled'; by?: string; decision?: string; results?: number; error?: string; claims?: ResearchClaim[]; run_id?: string; trace?: AnswerTrace };
 }
 export interface ResearchClaim {
   text: string;
@@ -1315,6 +1341,7 @@ export interface ResearchSummary {
   team: string[];
 }
 export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
+  freedom: Freedom;
   question: string;
   parent_id: string;
   orchestrator: 'rules' | 'model';

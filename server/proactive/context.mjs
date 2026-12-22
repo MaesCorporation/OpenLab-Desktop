@@ -69,7 +69,7 @@ export class ContextBuilder {
 
   /** Tools the model may be offered, and those it cannot have here (with the reason). */
   tools({ interactive = true, code = false, extra = [], agent = null, audience = 'private', installed = [] } = {}) {
-    const all = [...this.mcp.getAllActiveTools(), ...this.connectors.getActiveTools(), ...this.skills.getActiveTools(installed), ...extra];
+    const all = [...this.mcp.getAllActiveTools(), ...this.connectors.getActiveTools(), ...this.skills.getActiveTools(installed), ...(this.hands?.tools() || []), ...extra];
     const unavailable = [];
     if (interactive) all.push(...this.plugins.tools(), ...(code ? getCodeModeTools() : []));
     else {

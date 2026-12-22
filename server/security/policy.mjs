@@ -4,6 +4,7 @@
 // `toolPermissions` setting ('always' | 'ask' | 'deny').
 
 import crypto from 'node:crypto';
+import { movesMoney } from '../agents/freedom.mjs';
 
 /** Tools that only read data and never change anything outside OpenLab. */
 const READ_ONLY_TOOLS = new Set([
@@ -51,10 +52,11 @@ export function classifyTool(name, args = {}, meta = {}) {
 }
 
 /**
- * Asked for this very call, whatever was allowed before: an act in a web page, a program that leaves the sandbox,
- * and a command, which runs on the computer with the rights of the user.
+ * Asked for this very call, whatever was allowed before in general: an act in a web page, a program that leaves the
+ * sandbox, a tool that moves money, and a command, which runs with the rights of the user. An agent or a study its
+ * user set free goes by its own limits (agents/freedom.mjs).
  */
-export const askedEachTime = (name, args) => args?._risk?.consent === 'ask' || name === 'connector_shell_exec';
+export const askedEachTime = (name, args) => args?._risk?.consent === 'ask' || name === 'connector_shell_exec' || movesMoney(name);
 
 /** Tools offered to the model. In Plan mode, nothing that changes state is offered. */
 export function filterToolsForMode(tools, mode) {

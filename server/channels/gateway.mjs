@@ -478,6 +478,14 @@ export class ChannelGateway {
     this.log(target.channel, 'out', 'answer', run.title);
   }
 
+  /** Written by an agent to a discussion the user allowed. */
+  sendTo(sessionId, text, files = []) {
+    const s = this.sql.prepare('SELECT * FROM channel_sessions WHERE id = ? AND allowed = 1').get(String(sessionId));
+    if (!s || !this.adapters.has(s.channel)) throw httpError(404, tr('Discussion introuvable.', 'Discussion not found.'));
+    this.log(s.channel, 'out', 'agent');
+    return this.say({ channel: s.channel, chatId: s.chat_id, threadId: s.thread_id }, text, { files });
+  }
+
   /** Puts a message in the outbox: sent now, or as soon as the channel is back. */
   say(target, text, { buttons = [], files = [], sources = [] } = {}) {
     const adapter = this.adapters.get(target.channel);

@@ -9,6 +9,7 @@ import { MoneyField } from '../MoneyField';
 import { ModelPicker } from '../ModelPicker';
 import { ReasoningPicker } from '../ReasoningPicker';
 import { btn, field, panel, Screen } from '../ui';
+import { LevelChoice, LimitFields, noFreedom } from '../agents/Freedom';
 import { AddSpecialist } from './AddSpecialist';
 import { BASE, costText, estimate, EXPERT_ICON, Face } from './shared';
 
@@ -47,6 +48,7 @@ export const NewStudy: React.FC<{
   const [cap, setCap] = useState(() => 2 / (display.currency === 'EUR' ? display.eurPerUsd || 0.92 : 1));
   const [minutes, setMinutes] = useState(30);
   const [level, setLevel] = useState<ResearchLevel>('balanced');
+  const [freedom, setFreedom] = useState(noFreedom);
   const [web, setWeb] = useState(true);
   const [useProject, setUseProject] = useState(true);
   const [adding, setAdding] = useState(false);
@@ -118,6 +120,7 @@ export const NewStudy: React.FC<{
         orchestrator,
         orchestrator_model: lead || model,
         level,
+        freedom,
         cap_usd: cap,
         max_minutes: minutes,
         use: { web, project: useProject },
@@ -429,6 +432,13 @@ export const NewStudy: React.FC<{
               ))}
             </div>
           </fieldset>
+          <LevelChoice name="study-freedom" legend={tx('Liberté de l’équipe', 'Freedom of the team')} value={freedom.level} onChange={(l) => setFreedom({ ...freedom, level: l })} />
+          {freedom.level === 'read' && (
+            <p className="text-xs text-[var(--warning)]">
+              {tx('L’équipe ne lancera aucun programme : pas de calcul, ni de fichier Excel ou PDF.', 'The team will run no program: no calculation, and no Excel or PDF file.')}
+            </p>
+          )}
+          {freedom.level === 'free' && <LimitFields id="study-free" time={false} value={freedom} onChange={setFreedom} />}
           <fieldset className="space-y-1">
             <legend className={label}>{tx('Sources autorisées', 'Allowed sources')}</legend>
             <label className="flex items-center gap-2 min-h-6 text-[13px] text-[var(--text-primary)]">

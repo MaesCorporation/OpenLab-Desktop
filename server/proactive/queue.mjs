@@ -36,8 +36,8 @@ export class RunQueue {
    * @param {(run:object) => boolean} [deps.held] this one waits: its agent is paused
    * @param {() => string[]} deps.secrets values removed from the steps
    */
-  constructor({ db, execute, route, paused = () => false, secrets = () => [], maxParallel = () => 2, held = () => false, onChange = () => {}, onFinished = () => {}, backoff = backoffMs, leaseMs = LEASE_MS, tickMs = 5000 }) {
-    Object.assign(this, { store: db, sql: db.db, execute, route, paused, secrets, maxParallel, held, onChange, onFinished, backoff, leaseMs, tickMs });
+  constructor({ db, execute, route, paused = () => false, secrets = () => [], maxParallel = () => 2, held = () => false, limitOf = () => 0, onChange = () => {}, onFinished = () => {}, backoff = backoffMs, leaseMs = LEASE_MS, tickMs = 5000 }) {
+    Object.assign(this, { store: db, sql: db.db, execute, route, paused, secrets, maxParallel, held, limitOf, onChange, onFinished, backoff, leaseMs, tickMs });
     this.owner = crypto.randomUUID();
     this.active = new Map(); // run id -> { controller, slot, done }
     this.timer = null;
@@ -196,6 +196,8 @@ export class RunQueue {
   async _work(run, controller, maxCostUsd = 0) {
     this.onChange(run);
     const { signal } = controller;
+    // The time its user gave to this agent, when they did.
+    run = { ...run, timeout_ms: this.limitOf(run) || run.timeout_ms };
     const timeout = setTimeout(() => controller.abort(stopped('timeout')), run.timeout_ms);
     const renew = setInterval(() => {
       const t = Date.now();

@@ -109,7 +109,7 @@ export function toolBlockedReason(db, name, args, { connector, mcpServer }) {
     if (connector('http_rest')?.permissions?.[write ? 'write' : 'read'] === false)
       return tr('Ce type de requête est désactivé pour le connecteur HTTP.', 'This kind of request is turned off for the HTTP connector.');
   }
-  const [id, need] = { connector_fs_read: ['filesystem', 'read'], connector_fs_list: ['filesystem', 'read'], connector_shell_exec: ['shell', 'write'], connector_sqlite_query: ['sqlite_inspector', 'read'] }[name] || [];
+  const [id, need] = { connector_fs_read: ['filesystem', 'read'], connector_fs_list: ['filesystem', 'read'], connector_fs_write: ['filesystem', 'write'], connector_shell_exec: ['shell', 'write'], connector_sqlite_query: ['sqlite_inspector', 'read'] }[name] || [];
   if (id && connector(id)?.permissions?.[need] === false) return tr('Permission désactivée pour ce connecteur.', 'Permission turned off for this connector.');
   return '';
 }

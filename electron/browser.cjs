@@ -524,7 +524,12 @@ const DESCRIBE = `function () {
   const link = el.closest && el.closest('a[href]');
   const label = String(el.innerText || el.value || (el.getAttribute && (el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('placeholder'))) || '').replace(/\\s+/g, ' ').trim().slice(0, 100);
   const submit = (tag === 'button' && (type === '' || type === 'submit') && Boolean(form)) || (tag === 'input' && (type === 'submit' || type === 'image'));
-  return { tag, type, label, href: link ? link.href : '', download: Boolean(link && link.hasAttribute('download')), submit, form: form ? { method: String(form.method || 'get').toLowerCase(), action: form.action || location.href } : null, password: type === 'password' || (el.getAttribute && el.getAttribute('autocomplete') === 'current-password'), url: location.href };
+  const card = (x) => /^cc-(number|csc|exp)/.test(String(x.getAttribute('autocomplete') || '')) || /card.?number|numero.?(de.?)?carte|cvc|cvv|iban/i.test((x.name || '') + ' ' + (x.id || ''));
+  const box = form || (el.closest && el.closest('[role=dialog],main,section')) || document.body;
+  const text = String(box.innerText || '').slice(0, 20000);
+  const totals = (text.match(/[^\\n]*(?:total|montant|à payer|a payer|amount due|to pay|you pay)[^\\n]*(?:\\n[^\\n]*\\d[^\\n]*)?/gi) || []).filter((l) => /\\d/.test(l) && !/sous-total|subtotal|sub-total/i.test(l));
+  const amounts = [label, totals.slice(-1)[0] || '', text.length < 1500 ? text : ''].filter((x) => /\\d/.test(x)).map((x) => x.slice(0, 1500));
+  return { tag, type, label, amounts, card: Boolean(el.getAttribute && card(el)), href: link ? link.href : '', download: Boolean(link && link.hasAttribute('download')), submit, form: form ? { method: String(form.method || 'get').toLowerCase(), action: form.action || location.href, card: Array.from(form.elements || []).some((x) => x.getAttribute && card(x)) } : null, password: type === 'password' || (el.getAttribute && el.getAttribute('autocomplete') === 'current-password'), url: location.href };
 }`;
 
 async function describe({ tab, ref } = {}) {

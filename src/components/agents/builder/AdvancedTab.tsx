@@ -12,13 +12,14 @@ import {
   Info,
   Lock,
   Plus,
+  ShieldCheck,
   Trash2,
   UserPlus,
   Users,
   Wrench,
   X,
 } from 'lucide-react';
-import type { Agent, AgentBlock, AgentEvaluation, AgentHelper, AgentVersion, AIModel, ResearchRole, Skill } from '../../../types';
+import type { Agent, AgentBlock, AgentEvaluation, AgentHelper, AgentVersion, AIModel, FreedomLevel, ResearchRole, Skill, ToolRule } from '../../../types';
 import { api } from '../../../services/api';
 import { tx } from '../../../i18n';
 import { useAppStore } from '../../../store/appStore';
@@ -27,6 +28,7 @@ import { ModelPicker } from '../../ModelPicker';
 import { AddSpecialist } from '../../studies/AddSpecialist';
 import { btn, field } from '../../ui';
 import { ago, useToolGroups } from '../shared';
+import { JournalPanel, LevelChoice, LimitFields, RuleSelect } from '../Freedom';
 import { useSkillGate } from './SettingsTab';
 import { Card, download, KIND_ICON, kindLabel, Switch, type TabProps } from './shared';
 
@@ -43,14 +45,16 @@ const row = 'flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 border-b bo
 const MAX_SYSTEM = 8000;
 
 /** What would surprise at the first run. Nothing here forbids to save. */
-export function graphNotes(flow: AgentBlock[]): string[] {
+export function graphNotes(flow: AgentBlock[], level: FreedomLevel = 'ask'): string[] {
   const out: string[] = [];
   if (!flow.length) return [tx('Aucun bloc : l’agent suit seulement sa mission.', 'No block: the agent only follows its mission.')];
   flow.forEach((b, i) => {
     if (!b.text.trim()) out.push(tx(`Le bloc ${i + 1} est vide : il ne sera pas gardé.`, `Block ${i + 1} is empty: it will not be kept.`));
     if (b.kind === 'act' && flow[i - 1]?.kind !== 'ask')
       out.push(
-        tx(
+        level === 'free'
+          ? tx(`Le bloc ${i + 1} agit seul, dans les limites que vous avez fixées.`, `Block ${i + 1} acts alone, within the limits you set.`)
+          : tx(
           `Le bloc ${i + 1} agit sans bloc « Demander accord » avant : l’accord vous sera demandé au moment de l’action.`,
           `Block ${i + 1} acts without an “Ask for consent” block before: you will be asked at the time of the action.`
         )
@@ -96,6 +100,7 @@ export const AdvancedTab: React.FC<
       )}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
         <SystemCard spec={spec} set={set} agentId={agentId} />
+        <FreedomCard spec={spec} set={set} agentId={agentId} onTakenBack={onRestored} />
         <StepsCard spec={spec} set={set} models={models} onOpenBlocks={onOpenBlocks} />
         <ToolsCard spec={spec} set={set} skills={skills} onOpenSkills={onOpenSkills} />
         <MemoryCard spec={spec} set={set} agentId={agentId} />
@@ -252,6 +257,28 @@ const StepsCard: React.FC<TabProps & { models: AIModel[]; onOpenBlocks: () => vo
   );
 };
 
+const FreedomCard: React.FC<TabProps & { agentId: string; onTakenBack: () => void }> = ({ spec, set, agentId, onTakenBack }) => {
+  const rules = Object.values(spec.perms).filter((r) => typeof r === 'object').length;
+  return (
+    <Card
+      icon={ShieldCheck}
+      testId="adv-freedom"
+      title={tx('Sa liberté', 'Its freedom')}
+      help={tx('Jusqu’où il va seul, et dans quelles limites.', 'How far it goes alone, and within which limits.')}
+    >
+      <div className="p-4 space-y-5">
+        <LevelChoice
+          name="adv-freedom"
+          value={spec.freedom.level}
+          onChange={(level) => set({ freedom: { ...spec.freedom, level }, execution_mode: level === 'read' ? 'Plan' : 'Auto' })}
+        />
+        {(spec.freedom.level === 'free' || rules > 0) && <LimitFields id="adv-free" value={spec.freedom} onChange={(freedom) => set({ freedom })} />}
+        {agentId && <JournalPanel kind="agent" id={agentId} freedom={spec.freedom} rules={rules} onTakenBack={onTakenBack} />}
+      </div>
+    </Card>
+  );
+};
+
 const ToolsCard: React.FC<TabProps & { skills: Skill[]; onOpenSkills: () => void }> = ({ spec, set, skills, onOpenSkills }) => {
   const groups = useToolGroups() || [];
   const { change, gate } = useSkillGate(skills, spec, set);
@@ -260,9 +287,9 @@ const ToolsCard: React.FC<TabProps & { skills: Skill[]; onOpenSkills: () => void
     const now = spec.tools === null ? groups.map((g) => g.id) : spec.tools;
     set({ tools: on ? [...now, id] : now.filter((x) => x !== id) });
   };
-  const rule = (id: string, v: string) => {
+  const rule = (id: string, v: ToolRule | '') => {
     const { [id]: _, ...rest } = spec.perms;
-    set({ perms: v ? { ...rest, [id]: v as 'read' | 'ask' } : rest });
+    set({ perms: v ? { ...rest, [id]: v } : rest });
   };
   const usable = skills.filter((s) => s.enabled && (!s.is_builtin || spec.skill_ids.includes(s.id)));
   return (
@@ -276,7 +303,10 @@ const ToolsCard: React.FC<TabProps & { skills: Skill[]; onOpenSkills: () => void
           {tx('Gérer', 'Manage')}
         </button>
       }
-      foot={tx('Une permission peut seulement être plus stricte que celles d’OpenLab.', 'A permission can only be stricter than those of OpenLab.')}
+      foot={tx(
+        'Une permission donnée ici vaut pour cet agent seulement, et se révoque en un clic. Un paiement suit toujours le plafond et les sites choisis dans sa liberté.',
+        'A permission given here is for this agent only, and is revoked in one click. A payment always follows the cap and the sites chosen in its freedom.'
+      )}
     >
       <ul className="max-h-72 overflow-y-auto" tabIndex={0} aria-label={tx('Outils', 'Tools')}>
         {groups.map((g) => (
@@ -285,17 +315,7 @@ const ToolsCard: React.FC<TabProps & { skills: Skill[]; onOpenSkills: () => void
               <span className="block text-[13px] text-[var(--text-primary)]">{g.label}</span>
               <span className="block text-xs text-[var(--text-secondary)]">{g.help}</span>
             </span>
-            <select
-              value={spec.perms[g.id] || ''}
-              disabled={!has(g.id)}
-              onChange={(e) => rule(g.id, e.target.value)}
-              aria-label={`${tx('Permission', 'Permission')} : ${g.label}`}
-              className={`${field} !w-44`}
-            >
-              <option value="">{tx('Règles d’OpenLab', 'Rules of OpenLab')}</option>
-              <option value="read">{tx('Lecture seule', 'Read only')}</option>
-              <option value="ask">{tx('Demander à chaque fois', 'Ask each time')}</option>
-            </select>
+            {has(g.id) && <RuleSelect value={spec.perms[g.id]} onChange={(v) => rule(g.id, v)} label={g.label} level={spec.freedom.level} />}
             <Switch on={has(g.id)} onChange={(on) => give(g.id, on)} label={g.label} />
           </li>
         ))}
@@ -497,7 +517,7 @@ const GraphCard: React.FC<{ spec: TabProps['spec']; models: AIModel[]; onOpenBlo
     const id = b.model || spec.helpers.find((h) => h.id === b.helper)?.model || spec.model || defaults[spec.locality];
     return b.kind === 'ask' ? tx('vous', 'you') : models.find((m) => m.fullId === id)?.name || id.split(':').slice(1).join(':');
   };
-  const notes = checked && graphNotes(spec.flow);
+  const notes = checked && graphNotes(spec.flow, spec.freedom.level);
   const node = (b: AgentBlock) => {
     const Icon = KIND_ICON[b.kind];
     const helper = spec.helpers.find((h) => h.id === b.helper);

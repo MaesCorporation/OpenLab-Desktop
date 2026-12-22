@@ -30,6 +30,17 @@ const LABEL = {
   download: () => tr('télécharger un fichier', 'download a file'),
 };
 
+const BASKET = /panier|\b(cart|basket)\b/;
+
+/** With its port: two programs of the same computer are not the same payee. */
+const siteAt = (url) => {
+  try {
+    return new URL(url).host.replace(/^www\./, '').toLowerCase();
+  } catch {
+    return '';
+  }
+};
+
 const hostOf = (url) => {
   try {
     return new URL(url).hostname.replace(/^www\./, '');
@@ -48,7 +59,8 @@ export function assess(action, el, args = {}) {
   const site = hostOf(el?.url) || tr('ce site', 'this site');
   const label = String(el?.label || '').slice(0, 80);
   const quoted = label ? ` « ${label} »` : '';
-  const out = (consent, kind, what) => ({ consent, kind, what });
+  const at = siteAt(el?.url);
+  const out = (consent, kind, what, more = {}) => ({ consent, kind, what, ...(consent === 'ask' ? { site: at } : {}), ...more });
   if (!el) return out('free', '', '');
   if (el.password && action === 'type')
     return out(
@@ -57,6 +69,15 @@ export function assess(action, el, args = {}) {
       tr(
         `Sur ${site} : un mot de passe. L’agent n’en tape jamais : l’utilisateur se connecte lui-même.`,
         `On ${site}: a password. The agent never types one: the user logs in themself.`
+      )
+    );
+  if (el.card && action !== 'click')
+    return out(
+      'never',
+      'card',
+      tr(
+        `Sur ${site} : un numéro de carte ou de compte. Un modèle n’en voit et n’en tape jamais : l’utilisateur le saisit lui-même, ou se sert du moyen de paiement déjà enregistré sur le site.`,
+        `On ${site}: a card or account number. A model never sees or types one: the user types it, or uses the payment method already saved on the site.`
       )
     );
   // What the words of the element say it does.
@@ -72,22 +93,55 @@ export function assess(action, el, args = {}) {
   // Sending a form that changes something (POST) is an act; a search form (GET) is reading.
   const sends = (action === 'click' && el.submit) || (action === 'type' && args.submit);
   if (!kind && sends && el.form && el.form.method === 'post') kind = 'submit';
+  // "Continue", in a form that holds a card: this is the payment. "Order" is one too; adding to a basket is not.
+  if ((kind === 'submit' && el.form?.card) || (kind === 'buy' && !BASKET.test(label.toLowerCase()))) kind = 'pay';
   if (!kind) return out('free', '', '');
-  // Paying: possible, with the consent to this payment alone, asked each time; the amount and payee are on the page shown.
-  if (kind === 'pay')
+  // Paying: the amount is read in the page, never in what the model says. What to do with it is up to the user:
+  // asked, or done alone under the cap and for the payees they set (agents/freedom.mjs).
+  if (kind === 'pay') {
+    const money = { payee: at, ...amountIn(el.amounts) };
+    const said = money.amount
+      ? tr(`PAYER ${money.shown} à ${site}`, `PAY ${money.shown} to ${site}`)
+      : tr(`PAYER ${site}. Le montant n’a pas pu être lu avec certitude : vérifiez-le dans la page`, `PAY ${site}. The amount could not be read for certain: check it in the page`);
     return out(
       'ask',
       kind,
       tr(
-        `Sur ${site} : cliquer sur${quoted || ' ce bouton'}, pour PAYER. Vérifiez le montant et le destinataire dans la page avant d’accepter : seul ce paiement est autorisé, le suivant sera redemandé.`,
-        `On ${site}: click on${quoted || ' this button'}, to PAY. Check the amount and the payee in the page before accepting: only this payment is allowed, the next one will be asked again.`
-      )
+        `${said} (clic sur${quoted || ' ce bouton'}). Votre accord vaut pour ce paiement seul.`,
+        `${said} (click on${quoted || ' this button'}). Your consent is for this payment alone.`
+      ),
+      { money }
     );
+  }
   const verb =
     action === 'type'
       ? tr(`écrire « ${String(args.text || '').slice(0, 60)} » puis valider`, `write “${String(args.text || '').slice(0, 60)}” then confirm`)
       : tr(`cliquer sur${quoted || ' cet élément'}`, `click on${quoted || ' this element'}`);
   return out('ask', kind, tr(`Sur ${site} : ${verb}, pour ${LABEL[kind]()}.`, `On ${site}: ${verb}, to ${LABEL[kind]()}.`));
+}
+
+/**
+ * The amount of a payment, from the texts the browser took out of the button and its form, the most precise first.
+ * Two different totals: none is certain.
+ * @param {string[]} [texts]
+ */
+export function amountIn(texts = []) {
+  for (const t of texts) {
+    const found = new Map();
+    const re = /(?:(€|\$|£|EUR|USD|GBP|CHF)\s*)?(\d{1,3}(?:[ \u00a0\u202f.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(€|\$|£|EUR|USD|GBP|CHF|euros?)?/gi;
+    for (const m of String(t || '').matchAll(re)) {
+      const sign = m[1] || m[3];
+      if (!sign) continue;
+      const digits = m[2].replace(/[ \u00a0\u202f]/g, '');
+      const cents = /[.,](\d{1,2})$/.exec(digits);
+      const amount = Number(`${(cents ? digits.slice(0, cents.index) : digits).replace(/[.,]/g, '')}.${cents ? cents[1] : '0'}`);
+      const currency = { '€': 'EUR', $: 'USD', '£': 'GBP', EURO: 'EUR', EUROS: 'EUR' }[sign.toUpperCase()] || sign.toUpperCase();
+      if (amount > 0) found.set(`${amount} ${currency}`, { amount, currency, shown: m[0].trim() });
+    }
+    if (found.size === 1) return [...found.values()][0];
+    if (found.size > 1) return { amount: 0, currency: '', shown: '' };
+  }
+  return { amount: 0, currency: '', shown: '' };
 }
 
 /** A result page of a search engine: searching goes through the engine the user chose, never another one. */

@@ -52,4 +52,39 @@ export const SANDBOX_MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 30,
+    name: 'freedom',
+    up(db) {
+      // `freedom_json`: how far it goes alone, and the limits its user set.
+      for (const table of ['agents', 'research']) {
+        const has = db
+          .prepare(`PRAGMA table_info(${table})`)
+          .all()
+          .some((c) => c.name === 'freedom_json');
+        if (!has) db.exec(`ALTER TABLE ${table} ADD COLUMN freedom_json TEXT DEFAULT ''`);
+      }
+      // What was done, asked or refused under that freedom, and the money spent under the cap.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS free_actions (
+          id TEXT PRIMARY KEY,
+          at TEXT NOT NULL,
+          subject_kind TEXT NOT NULL,
+          subject_id TEXT NOT NULL,
+          author TEXT DEFAULT '',
+          tool TEXT NOT NULL,
+          what TEXT DEFAULT '',
+          args TEXT DEFAULT '',
+          decision TEXT NOT NULL,
+          reason TEXT DEFAULT '',
+          conversation_id TEXT DEFAULT '',
+          run_id TEXT DEFAULT '',
+          amount REAL DEFAULT 0,
+          payee TEXT DEFAULT '',
+          paid INTEGER DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_free_actions ON free_actions(subject_kind, subject_id, at);
+      `);
+    },
+  },
 ];

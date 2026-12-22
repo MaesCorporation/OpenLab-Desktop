@@ -177,7 +177,7 @@ export class BrowserTools {
     }
     // Writing in a field without sending it changes nothing yet: only a password is refused.
     if (name === 'browser_type' && !clean.submit) {
-      if (el.password) clean._risk = assess('type', el, clean);
+      if (el.password || el.card) clean._risk = assess('type', el, clean);
       return clean;
     }
     const risk = assess(name === 'browser_click' ? 'click' : name === 'browser_type' ? 'type' : 'select', el, clean);
@@ -386,6 +386,12 @@ export class BrowserTools {
         throw fail('site_blocked', tr(`${forbidden(front.url)} est interdit à tous les agents.`, `${forbidden(front.url)} is forbidden to all agents.`), {
           url: front.url,
         });
+      // Between the consent and the click, a page can change its price: the amount is read once more.
+      if (args._risk?.money) {
+        const now = (await this.prepare(name, { ...args }))._risk?.money;
+        if (now?.amount !== args._risk.money.amount || now?.currency !== args._risk.money.currency || now?.payee !== args._risk.money.payee)
+          throw fail('changed', tr('Le montant ou le destinataire a changé depuis l’accord : rien n’a été payé.', 'The amount or the payee changed since the consent: nothing was paid.'), { target: args.ref });
+      }
       let out;
       if (name === 'browser_click') out = await this.browser.ask('click', { tab: args.tab, ref: args.ref });
       else if (name === 'browser_type')

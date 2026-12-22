@@ -64,7 +64,7 @@ export const kindHelp = (k: BlockKind) =>
     search: tx('Cherche sur le web.', 'Searches the web.'),
     decide: tx('Répond par oui ou non. Non : le travail s’arrête là.', 'Answers yes or no. No: the work stops there.'),
     ask: tx('S’arrête et attend votre réponse.', 'Stops and waits for your answer.'),
-    act: tx('Se sert de tous ses outils. Envoyer ou supprimer vous est demandé.', 'Uses all its tools. Sending or deleting is asked of you.'),
+    act: tx('Se sert de tous ses outils, selon sa liberté.', 'Uses all its tools. Sending or deleting is asked of you.'),
     tell: tx('Vous écrit le résultat.', 'Writes you the result.'),
   })[k];
 export const kindExample = (k: BlockKind) =>
@@ -89,30 +89,57 @@ export const newBlock = (kind: BlockKind): AgentBlock => ({
 
 const has = (s: Spec, id: string) => s.tools === null || s.tools.some((t) => t === id || (id.endsWith('_') && t.startsWith(id)));
 
+const word = (s: Spec, id: string) => {
+  const r = s.perms[id];
+  return typeof r === 'object' ? r.rule : r || '';
+};
+
 /** Worked out from its settings, never written by a model. */
 export function abilities(s: Spec): { can: string[]; cannot: [string, string][] } {
-  const read = s.execution_mode === 'Plan';
+  const { level, hosts, recipients, pay, minutes } = s.freedom;
+  const read = level === 'read';
+  const free = level === 'free';
+  const given = (id: string) => has(s, id) && word(s, id) !== 'deny';
+  /** Alone, for this tool: its level says so, or its rule. */
+  const alone = (id: string) => given(id) && !read && (word(s, id) === 'always' || (free && word(s, id) !== 'ask'));
+  const acts = ['browser_', 'connector_http_fetch', 'channel_send', 'mcp__'].some((id) => given(id));
+  const buys = free && given('browser_') && word(s, 'browser_') !== 'ask' && pay.cap > 0 && pay.payees.length > 0;
+  const only = hosts.length ? tx(` (${hosts.slice(0, 3).join(', ')})`, ` (${hosts.slice(0, 3).join(', ')})`) : '';
+  const euros = pay.cap.toLocaleString(tx('fr-FR', 'en-US'), { style: 'currency', currency: 'EUR' });
   const can = [
-    has(s, 'connector_web_search') && tx('Chercher sur le web', 'Search the web'),
-    has(s, 'connector_http_fetch') && tx('Lire des pages web', 'Read web pages'),
-    has(s, 'connector_fs_') && tx('Lire vos fichiers, dans les dossiers autorisés', 'Read your files, in the allowed folders'),
-    has(s, 'sandbox_') && tx('Calculer et créer des fichiers dans une boîte fermée', 'Compute and make files in a closed box'),
-    has(s, 'browser_') && tx('Naviguer dans le navigateur d’OpenLab', 'Browse in OpenLab’s browser'),
+    given('connector_web_search') && tx('Chercher sur le web', 'Search the web'),
+    given('connector_http_fetch') && tx('Lire des pages web', 'Read web pages'),
+    given('connector_fs_') && tx('Lire vos fichiers, dans les dossiers autorisés', 'Read your files, in the allowed folders'),
+    given('sandbox_') && !read && tx('Calculer et créer des fichiers dans une boîte fermée', 'Compute and make files in a closed box'),
+    given('browser_') && tx('Naviguer dans le navigateur d’OpenLab', 'Browse in OpenLab’s browser'),
     (s.tools === null || s.tools.some((t) => t.startsWith('mcp__'))) && tx('Se servir de vos serveurs MCP', 'Use your MCP servers'),
+    ['browser_', 'connector_http_fetch'].some(alone) && tx(`Envoyer, réserver ou supprimer sur le web, seul${only}`, `Send, book or delete on the web, alone${only}`),
+    alone('channel_send') &&
+      (recipients.length ? tx('Écrire seul aux destinataires choisis', 'Write alone to the chosen recipients') : tx('Écrire seul sur vos messageries', 'Write alone on your channels')),
+    alone('connector_fs_') && tx('Enregistrer seul dans les dossiers autorisés, sans rien écraser', 'Save alone in the allowed folders, without overwriting'),
+    alone('connector_shell_exec') && tx('Lancer des commandes avec vos droits sur l’ordinateur', 'Run commands with your rights on the computer'),
+    buys && tx(`Payer seul jusqu’à ${euros} par mois, à ${pay.payees.slice(0, 3).join(', ')}`, `Pay alone up to ${euros} a month, to ${pay.payees.slice(0, 3).join(', ')}`),
     s.task.on && tx('Travailler seul à l’heure prévue', 'Work by itself at the set time'),
     s.sources.length > 0 && tx('Surveiller vos sources', 'Watch your sources'),
     tx('Retenir ce qui compte pour vous', 'Remember what matters to you'),
     tx('Vous prévenir', 'Tell you'),
   ].filter(Boolean) as string[];
-  const cannot: [string, string][] = [
-    read
-      ? [tx('Envoyer, modifier ou supprimer', 'Send, change or delete'), tx('Il lit seulement.', 'It only reads.')]
-      : [
-          tx('Envoyer, publier ou supprimer sans votre accord', 'Send, publish or delete without your consent'),
-          tx('Chaque action vous est demandée.', 'Each action is asked of you.'),
-        ],
-    [tx('Payer', 'Pay'), tx('OpenLab ne paie jamais à votre place.', 'OpenLab never pays for you.')],
-  ];
+  const cannot: [string, string][] = [];
+  if (read) cannot.push([tx('Envoyer, modifier, payer ou supprimer', 'Send, change, pay or delete'), tx('Il lit seulement.', 'It only reads.')]);
+  else if (!free)
+    cannot.push([
+      tx('Envoyer, publier ou supprimer sans votre accord', 'Send, publish or delete without your consent'),
+      tx('Chaque action vous est demandée, sauf les outils que vous autorisez.', 'Each action is asked of you, except the tools you allow.'),
+    ]);
+  if (free && acts && hosts.length) cannot.push([tx('Agir sur un autre site sans votre accord', 'Act on another site without your consent'), hosts.join(', ')]);
+  if (!read)
+    cannot.push(
+      buys
+        ? [tx(`Dépasser ${euros} par mois`, `Go over ${euros} a month`), tx('Au-delà, le paiement est refusé. Un autre site vous est demandé.', 'Beyond, the payment is refused. Another site is asked of you.')]
+        : [tx('Payer sans votre accord', 'Pay without your consent'), tx('Le montant et le destinataire vous sont montrés.', 'The amount and the payee are shown to you.')]
+    );
+  cannot.push([tx('Voir vos mots de passe et vos cartes', 'See your passwords and cards'), tx('Ils restent dans le coffre ou sur le site.', 'They stay in the vault or on the site.')]);
+  if (minutes > 0) cannot.push([tx(`Travailler plus de ${minutes} min d’affilée`, `Work more than ${minutes} min in a row`), tx('Il s’arrête proprement.', 'It stops cleanly.')]);
   if (!has(s, 'connector_fs_')) cannot.push([tx('Lire vos fichiers', 'Read your files'), tx('Aucun dossier ne lui est donné.', 'No folder is given to it.')]);
   if (s.locality === 'local')
     cannot.push([

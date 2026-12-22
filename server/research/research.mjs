@@ -4,6 +4,8 @@
 // members never talk outside of the journal. OpenLab itself runs the searches, reads the pages, numbers the
 // sources and compares the sentences with them: a source is never written by a model. The members have no tool
 // (an invited agent keeps its reading tools), so nothing can be sent, changed or deleted by a study.
+import { cleanFreedom } from '../agents/freedom.mjs';
+import { cleanPerms, withoutAlways } from '../agents/spec.mjs';
 import crypto from 'node:crypto';
 import { redactText } from '../proactive/policy.mjs';
 import { classifyTool } from '../security/policy.mjs';
@@ -24,6 +26,16 @@ const short = (v, max) => {
   return t.length <= max ? t : `${t.slice(0, max).replace(/\s+\S*$/, '')}…`;
 };
 const clamp = (v, min, max, def) => (Number.isFinite(Number(v)) && v !== '' && v !== null ? Math.max(min, Math.min(max, Number(v))) : def);
+
+/** Lists of the user and memory: a study writes in its own journal. */
+const OWN_LISTS = /^(memory_propose|note_|goal_|tracked_|follow_|delegate_)/;
+
+/** What the user set for one member. */
+const reach = (m) => ({
+  ...(['read', 'ask', 'free'].includes(m?.level) ? { level: m.level } : {}),
+  ...(Array.isArray(m?.tools) ? { tools: m.tools.filter((t) => typeof t === 'string').slice(0, 60) } : {}),
+  perms: cleanPerms(m?.perms),
+});
 
 /** How far a study goes. `reserve`: share of the time and money after which only checking and writing go on. */
 export const LEVELS = {
@@ -55,8 +67,10 @@ export class Research {
     secrets = () => [],
     onChange = () => {},
     afterUsage = () => {},
+    approvals = null,
+    egressHost = () => '',
   }) {
-    Object.assign(this, { store: db, sql: db.db, router, rag, context, agents, search, read, extract, defaultModel, isLocal, secrets, onChange, afterUsage });
+    Object.assign(this, { store: db, sql: db.db, router, rag, context, agents, search, read, extract, defaultModel, isLocal, secrets, onChange, afterUsage, approvals, egressHost });
     /** What a member thought and did, until it writes something down. */
     this.traces = new Map();
     this.running = new Map();
@@ -77,11 +91,12 @@ export class Research {
   _row(id) {
     const r = this.sql.prepare('SELECT * FROM research WHERE id = ?').get(String(id || ''));
     if (!r) throw fail(tr('Étude introuvable.', 'Study not found.'), 404);
-    const { team_json, use_json, steps_json, report_json, ...rest } = r;
+    const { team_json, use_json, steps_json, report_json, freedom_json, ...rest } = r;
     return {
       ...rest,
       cost_unknown: Boolean(r.cost_unknown),
       team: JSON.parse(team_json),
+      freedom: cleanFreedom(JSON.parse(freedom_json || 'null')),
       use: JSON.parse(use_json),
       steps: JSON.parse(steps_json),
       report: JSON.parse(report_json),
@@ -105,6 +120,11 @@ export class Research {
     return t;
   }
 
+  /** What decides how far it goes, read again at each action. */
+  steer(id) {
+    const r = this.sql.prepare('SELECT title, freedom_json, team_json FROM research WHERE id = ?').get(id);
+    return r ? { title: r.title, freedom: JSON.parse(r.freedom_json || 'null'), team: JSON.parse(r.team_json) } : null;
+  }
   events(id) {
     return this.sql
       .prepare('SELECT id, at, kind, author, target, body, data_json FROM research_events WHERE study_id = ? ORDER BY id')
@@ -198,7 +218,7 @@ export class Research {
   _member(m) {
     const model = text(m?.model, 300);
     const reasoning = text(m?.reasoning, 12);
-    const base = { key: crypto.randomBytes(4).toString('hex'), model, reasoning };
+    const base = { key: crypto.randomBytes(4).toString('hex'), model, reasoning, ...reach(m) };
     if (m?.agent_id) {
       const a = this.agents.get(String(m.agent_id));
       if (!a || a.status === 'archived') throw fail(tr('Agent introuvable.', 'Agent not found.'), 404);
@@ -304,6 +324,14 @@ export class Research {
     }
   }
 
+  /** What a member holds: the box, and more when the user gave it, or set it free. */
+  _toolsOf(member, level, box) {
+    const all = this.context?.tools?.({ interactive: false })?.tools || [];
+    const groups = member.tools ?? (level === 'free' ? null : box ? ['sandbox_'] : []);
+    const given = groups === null ? all : all.filter((t) => groups.some((g) => t.name === g || (g.endsWith('_') && t.name.startsWith(g))));
+    return given.filter((t) => !OWN_LISTS.test(t.name) && (box || t.name !== 'sandbox_run'));
+  }
+
   // --- Creating and steering ----------------------------------------------------------------------------------
 
   async create(p) {
@@ -317,8 +345,8 @@ export class Research {
     const use = { web: p.use?.web !== false, project: Boolean(project) && p.use?.project !== false };
     this.sql
       .prepare(
-        `INSERT INTO research (id, project_id, parent_id, title, question, level, orchestrator, orchestrator_model, team_json, use_json, cap_usd, max_minutes, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO research (id, project_id, parent_id, title, question, level, orchestrator, orchestrator_model, team_json, use_json, freedom_json, cap_usd, max_minutes, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
@@ -331,6 +359,7 @@ export class Research {
         text(p.orchestrator_model, 300),
         JSON.stringify(team),
         JSON.stringify(use),
+        JSON.stringify(cleanFreedom(p.freedom)),
         clamp(p.cap_usd, 0, 1000, 0),
         Math.round(clamp(p.max_minutes, 1, 600, 30)),
         now,
@@ -539,6 +568,28 @@ export class Research {
       team_json: JSON.stringify(s.team.map((m) => (m.key === member ? { ...m, model: text(model, 300), reasoning: text(reasoning ?? m.reasoning, 12) } : m))),
     });
   }
+  /** Changed at any time: the very next action follows it. `member`: for one of them only. */
+  setFreedom(id, { freedom, member, level, tools, perms }) {
+    const s = this._row(id);
+    if (member) {
+      if (!s.team.some((m) => m.key === member)) throw fail(tr('Membre introuvable.', 'Member not found.'), 404);
+      this._set(id, { team_json: JSON.stringify(s.team.map((m) => (m.key === member ? { ...m, level: '', ...reach({ ...m, level, tools: tools ?? m.tools, perms: perms ?? m.perms }) } : m))) });
+    } else this._set(id, { freedom_json: JSON.stringify(cleanFreedom(freedom, s.freedom)) });
+    this.onChange(id);
+  }
+
+  /** One click: everything is asked again, for the whole team. */
+  takeBack(id) {
+    const s = this._row(id);
+    const down = (l) => (l === 'free' ? 'ask' : l);
+    this._set(id, {
+      freedom_json: JSON.stringify(cleanFreedom({ level: down(s.freedom.level), pay: { cap: 0, payees: s.freedom.pay.payees } }, s.freedom)),
+      team_json: JSON.stringify(s.team.map((m) => ({ ...m, ...(m.level ? { level: down(m.level) } : {}), perms: withoutAlways(m.perms) }))),
+    });
+    this._event(id, 'status', { author: 'user', body: tr('Liberté reprise : chaque action est de nouveau demandée.', 'Freedom taken back: each action is asked again.') });
+    this.onChange(id);
+  }
+
   setProject(id, projectId) {
     const s = this._row(id);
     if (projectId && !this.store.listProjects().some((p) => p.id === projectId)) throw fail(tr('Projet introuvable.', 'Project not found.'), 404);
@@ -713,10 +764,21 @@ export class Research {
         cloud: !local,
       });
       system = `${ctx.systemPrompt}\n\n${system}`;
-      tools = ctx.tools.filter((t) => classifyTool(t.name, {}, t) === 'read' && t.name !== 'delegate_task');
+      tools = ctx.tools.filter((t) => !OWN_LISTS.test(t.name));
     }
-    // The work of the team can be computed: in the box of the study, and never outside.
-    const boxed = box ? this.context?.tools?.({ interactive: false })?.tools?.find((t) => t.name === 'sandbox_run') : null;
+    // How far this member goes alone: its own level, else the one of the study; a guest never beyond its own.
+    const steps = ['read', 'ask', 'free'];
+    let level = member.level || s.freedom.level;
+    if (agent) level = steps[Math.min(steps.indexOf(level), steps.indexOf(agent.freedom.level))];
+    if (!agent) tools = this._toolsOf(member, level, box);
+    if (level === 'read') tools = tools.filter((t) => classifyTool(t.name, {}, t) === 'read');
+    if (tools.length && !agent)
+      system += tr(
+        '\n\nTes outils servent à avancer pour de vrai : n’écris jamais que tu as fait une action si aucun outil ne l’a faite.',
+        '\n\nYour tools are there to really get things done: never write that you did an action no tool did.'
+      );
+    // The work of the team can be computed: in the box of the study.
+    const boxed = box && level !== 'read' ? this.context?.tools?.({ interactive: false })?.tools?.find((t) => t.name === 'sandbox_run') : null;
     if (boxed) {
       tools = [...tools.filter((t) => t.name !== 'sandbox_run'), boxed];
       system += tr(
@@ -759,29 +821,30 @@ export class Research {
       abortSignal: signal,
       maxCostUsd: left,
       ...(agent ? { maxSearches: agent.max_searches } : {}),
-      ...(agent || boxed
+      ...(agent || tools.length
         ? {
             run: {
               ...(agent ? { agentId: agent.id } : {}),
               box: `study:${id}`,
               author: member.name,
-              egress: () => false,
-              ask: ({ name }) => ({
-                allowed: false,
-                reason:
-                  name === 'sandbox_run'
-                    ? tr(
-                        'Dans une étude, un programme reste dans sa boîte et ne joint que les hôtes autorisés dans Paramètres › Bac à sable.',
-                        'In a study, a program stays in its box and reaches only the hosts allowed in Settings › Sandbox.'
-                      )
-                    : tr('Dans une étude, tu ne peux que lire.', 'In a study, you can only read.'),
-              }),
+              studyId: id,
+              member: { key: member.key, name: member.name, level, perms: { ...withoutAlways(agent?.perms), ...member.perms } },
+              // An address can carry the user's documents away.
+              egress: ({ name, args }) => level !== 'free' && /^(connector_http_fetch|mcp__)/.test(name) && (s.use.project || own.length > 0) && Boolean(this.egressHost(name, args)),
+              ask: async ({ name, args, toolClass, why }) => {
+                if (!this.approvals) return { allowed: false, reason: tr('Personne ne peut donner cet accord ici.', 'Nobody can give this consent here.') };
+                const asks = tr(`${member.name}, dans l’étude « ${s.title} ».`, `${member.name}, in the study “${s.title}”.`);
+                const said = await this.approvals.request({ conversationId: '', tool: name, args, toolClass, executionMode: 'Auto', reason: [args?._risk?.what, asks, why].filter(Boolean).join(' ') }, signal);
+                return said === 'allow' ? { allowed: true } : { allowed: false, reason: tr('L’utilisateur n’a pas donné son accord. Fais sans, et dis ce qui manque.', 'The user did not consent. Do without it, and say what is missing.') };
+              },
             },
           }
         : {}),
     });
     signal.throwIfAborted();
     for (const c of out.toolCalls || []) {
+      if (c.name !== 'sandbox_run' && classifyTool(c.name, c.args || c.input || {}, {}) !== 'read')
+        this._event(id, 'action', { author: member.key, body: c.isError ? tr('Action non faite', 'Action not done') : tr('Action faite', 'Action done'), data: { tool: c.name, ok: !c.isError, detail: redactText(String((c.args || c.input)?._risk?.what || (c.args || c.input)?._to || ''), this.secrets()).slice(0, 300) } });
       const ran =
         c.name === 'sandbox_run' && (/"run_id":\s*"([0-9a-f-]{36})"/.exec(typeof c.output === 'string' ? c.output : JSON.stringify(c.output || ''))?.[1] || '');
       if (ran) this._event(id, 'run', { author: member.key, data: { run_id: ran } });
@@ -1387,7 +1450,7 @@ export class Research {
 }
 
 /** Routes under /api/research. Reading is for every client; the rest too, like a chat. */
-export function createResearchRoutes(research) {
+export function createResearchRoutes(research, { journal = () => ({ spent: 0, actions: [] }), onTakenBack = () => {} } = {}) {
   return async function handle({ method, path, body }) {
     const [, id, action, extra] = path;
     const get = method === 'GET';
@@ -1410,6 +1473,7 @@ export function createResearchRoutes(research) {
       if (!action) return { study: research.get(id) };
       if (action === 'report') return { markdown: research.markdown(research._row(id)), html: research.html(id) };
       if (action === 'files' && extra) return research.file(id, extra);
+      if (action === 'journal') return journal('study', research._row(id).id);
       if (action === 'trace' && extra) return { trace: research.trace(id, extra) };
       return null;
     }
@@ -1425,7 +1489,11 @@ export function createResearchRoutes(research) {
       if (!research.running.has(id) && research._row(id).awaiting !== 'plan') research.start(id);
     } else if (action === 'member') research.addMember(id, p);
     else if (action === 'model') research.setModel(id, p);
-    else if (action === 'project') research.setProject(id, p.project_id);
+    else if (action === 'freedom') research.setFreedom(id, p);
+    else if (action === 'take-back') {
+      research.takeBack(id);
+      onTakenBack();
+    } else if (action === 'project') research.setProject(id, p.project_id);
     else if (action === 'document') await research.addDocument(id, p);
     else if (action === 'settle') research.settle(id, p);
     else return null;

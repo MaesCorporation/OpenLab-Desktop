@@ -401,6 +401,12 @@ export const AgentBuilder: React.FC<{
           </p>
         )}
 
+        {/* Nothing to set before there is an agent: a beginner sees one sentence, and the rest when they want it. */}
+        {!agentId && !made && level === 'simple' ? (
+          <button type="button" onClick={() => setLevel('settings')} className={btn.ghost} data-testid="builder-by-hand">
+            {tx('Tout régler moi-même', 'Set everything myself')}
+          </button>
+        ) : (
         <Tabs
           tabs={[
             { id: 'simple', label: tx('Simple', 'Simple') },
@@ -412,6 +418,7 @@ export const AgentBuilder: React.FC<{
           onChange={setLevel}
           label={tx('Niveaux de réglage', 'Levels of detail')}
         />
+        )}
 
         {!ready ? (
           !error && <Loader2 className="w-5 h-5 mx-auto animate-spin text-[var(--text-secondary)]" aria-label={tx('Chargement', 'Loading')} />

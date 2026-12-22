@@ -261,6 +261,7 @@ export class Sandbox {
       _box: {
         isolation: state.ok ? state.kind : 'none',
         reach: this._reach(s, [...(this.agreed.get(id) || []), ...hosts]),
+        more,
         limits: s.limits,
         folder: tr('un dossier vide, réservé à cette conversation', 'an empty folder, only for this conversation'),
       },

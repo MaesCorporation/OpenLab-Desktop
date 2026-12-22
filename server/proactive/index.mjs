@@ -73,6 +73,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
       runId: run.id,
       agentId: run.agent_id,
       audience,
+      others: audience === 'group',
       egress: ({ name, args }) => sensitive && Boolean(egressHost(db, name, args, mcpServer)),
       ask: (call) => {
         const host = call.toolClass === 'egress' ? egressHost(db, call.name, call.args, mcpServer) : '';
@@ -92,6 +93,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
             : agent
               ? tr(`Demandé par l’agent « ${agent.name} » pour « ${run.title} ».`, `Asked by the agent “${agent.name}” for “${run.title}”.`)
               : tr(`Demandé par « ${run.title} ».`, `Asked by “${run.title}”.`),
+          why: call.why,
         });
         if (res.pending) step({ type: 'approval', name: call.name, input: call.args })('suspended');
         return res;
@@ -297,6 +299,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     execute,
     route,
     paused: () => proactivity(db).paused,
+    limitOf: (run) => (run.agent_id ? (agents.raw(run.agent_id)?.freedom.minutes || 0) * 60_000 : 0),
     held: (run) => run.kind !== 'channel_message' && agents.held(run.agent_id),
     maxParallel: () => Math.max(1, Math.min(6, Number(proactivity(db).maxParallel) || 2)),
     secrets,
@@ -422,7 +425,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     return { proactivity: value };
   };
 
-  return {
+  const api = {
     /** The builder needs parts that are made after this one. */
     setBuilder: (b) => (builder = b),
     queue,
@@ -435,7 +438,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     events,
     models,
     setPaused,
-    routes: createProactiveRoutes({ builder: () => builder, queue, db, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused, workspace, agents, scheduler, setAgentStatus, gateway, searchLog, skillJournal }),
+    routes: createProactiveRoutes({ builder: () => builder, journal: (...a) => api.journal(...a), onTakenBack: () => api.onTakenBack(), queue, db, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused, workspace, agents, scheduler, setAgentStatus, gateway, searchLog, skillJournal }),
     gateway,
     agents,
     setAgentStatus,
@@ -480,4 +483,5 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
       clearTimeout(announce);
     },
   };
+  return api;
 }

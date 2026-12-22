@@ -75,21 +75,22 @@ export function useToolGroups(): ToolGroup[] | null {
   if (!names) return null;
   const known: ToolGroup[] = [
     { id: 'connector_web_search', label: tx('Chercher sur le web', 'Search the web'), help: tx('lecture', 'reading') },
-    { id: 'connector_http_fetch', label: tx('Lire une adresse web, ou y envoyer', 'Read a web address, or send to it'), help: tx('l’envoi demande votre accord', 'sending asks for your consent') },
-    { id: 'connector_fs_', label: tx('Lire vos fichiers', 'Read your files'), help: tx('dossiers autorisés seulement', 'allowed folders only') },
+    { id: 'connector_http_fetch', label: tx('Lire une adresse web, ou y envoyer', 'Read a web address, or send to it'), help: tx('l’envoi : selon sa liberté', 'sending: by its freedom') },
+    { id: 'channel_send', label: tx('Écrire sur vos messageries', 'Write on your channels'), help: tx('aux discussions reliées, selon sa liberté', 'to the linked discussions, by its freedom') },
+    { id: 'connector_fs_', label: tx('Lire vos dossiers, et y enregistrer', 'Read your folders, and save in them'), help: tx('dossiers autorisés seulement', 'allowed folders only') },
     { id: 'connector_sqlite_query', label: tx('Lire une base SQLite', 'Read an SQLite database'), help: tx('lecture', 'reading') },
     {
       id: 'browser_',
       label: tx('Naviguer avec le navigateur d’OpenLab', 'Browse with OpenLab’s browser'),
-      help: tx('envoyer, réserver ou supprimer vous est demandé ; payer, jamais', 'sending, booking or deleting is asked of you; paying, never'),
+      help: tx('envoyer, réserver, supprimer ou payer : selon sa liberté', 'sending, booking, deleting or paying: by its freedom'),
     },
     { id: 'sandbox_', label: tx('Exécuter des programmes dans une boîte fermée', 'Run programs in a closed box'), help: tx('sans accès à vos fichiers ; un nouveau site vous est demandé', 'no access to your files; a new site is asked for') },
-    { id: 'connector_shell_exec', label: tx('Lancer des commandes', 'Run commands'), help: tx('votre accord à chaque fois', 'your consent each time') },
-    { id: 'skill_exec_', label: tx('Scripts des skills', 'Skill scripts'), help: tx('demande votre accord', 'asks for your consent') },
+    { id: 'connector_shell_exec', label: tx('Lancer des commandes', 'Run commands'), help: tx('avec vos droits, hors de la boîte : selon sa liberté', 'with your rights, outside the box: by its freedom') },
+    { id: 'skill_exec_', label: tx('Scripts des skills', 'Skill scripts'), help: tx('dans la boîte, selon sa liberté', 'in the box, by its freedom') },
   ];
   const servers = [...new Set(names.filter((n) => n.startsWith('mcp__')).map((n) => n.split('__')[1]))];
   return [
     ...known.filter((g) => names.some((n) => n === g.id || (g.id.endsWith('_') && n.startsWith(g.id)))),
-    ...servers.map((s) => ({ id: `mcp__${s}__`, label: tx(`Serveur MCP « ${s} »`, `MCP server “${s}”`), help: tx('l’écriture demande votre accord', 'writing asks for your consent') })),
+    ...servers.map((s) => ({ id: `mcp__${s}__`, label: tx(`Serveur MCP « ${s} »`, `MCP server “${s}”`), help: tx('l’écriture : selon sa liberté', 'writing: by its freedom') })),
   ];
 }
