@@ -255,12 +255,16 @@ export const plainMath = (s) =>
     .replace(/^[ \t]*\\[[\]][ \t]*\n?/gm, '')
     .replace(/\\[[\]()]/g, '');
 
+/** A mark taken out leaves no hole in a sentence that leans on it: « décrite dans [3] ». */
+const LEANS = /(?<!\p{L})(?:dans|par|selon|de|avec|sur|voir|d’après|d'après|in|by|from|per|see|to|on)\s*$/iu;
+const instead = (all, at, words) => (LEANS.test(all.slice(0, at)) ? words() : '');
+
 /** A disputed source stays beside a sentence only when its text really speaks of what the sentence says. */
 export function withoutDisputed(md, sources, disputed) {
   if (!disputed.length) return String(md);
-  const keep = (s) => (c) => {
+  const keep = (s) => (c, at, all) => {
     const kept = citations(c).filter((n) => !disputed.includes(n) || sources.some((x) => x.n === n && supports(s, x)));
-    return kept.length ? `[${kept.map((n) => `S${n}`).join(', ')}]` : '';
+    return kept.length ? `[${kept.map((n) => `S${n}`).join(', ')}]` : instead(all, at, () => tr('une source contestée', 'a disputed source'));
   };
   return String(md)
     .split('\n')
@@ -304,10 +308,8 @@ export function seal(md, sources, mark, known = new Set()) {
     })
     .join('\n');
 }
-/** Each mark becomes a link. A number that no source has goes away, without a hole when the sentence leans on it. */
-const LEANS = /(?<!\p{L})(?:dans|par|selon|de|avec|sur|voir|d’après|d'après|in|by|from|per|see|to|on)\s*$/iu;
-const cite = (s, by) =>
-  s.replace(CITE, (c, at, all) => link(c, by) || (LEANS.test(all.slice(0, at)) ? tr('une source introuvable', 'a source that was not found') : ''));
+/** Each mark becomes a link. A number that no source has goes away. */
+const cite = (s, by) => s.replace(CITE, (c, at, all) => link(c, by) || instead(all, at, () => tr('une source introuvable', 'a source that was not found')));
 const link = (marks, by) =>
   [...marks.matchAll(/\d+/g)]
     .map((d) => by.get(Number(d[0])))

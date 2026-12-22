@@ -96,6 +96,7 @@ describe('what a model writes around it', () => {
     const md = 'La boulangerie artisanale progresse chaque mois [S3]. Le crédit immobilier recule fortement ailleurs [S3].';
     expect(withoutDisputed(md, s, [3])).toBe('La boulangerie artisanale progresse chaque mois [S3]. Le crédit immobilier recule fortement ailleurs .');
     expect(withoutDisputed(md, s, [])).toBe(md);
+    expect(withoutDisputed('Le calcul repose sur [S3] et la règle.', s, [3])).toBe('Le calcul repose sur une source contestée et la règle.');
   });
 });
 

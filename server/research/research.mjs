@@ -1906,6 +1906,8 @@ export class Research {
         this._known(s)
       ).replace(/\[\[(\d+)\]\](?:\([^)\s]*\))?/g, '[$1]')
         // Its own title is not said twice, and the table it announces is one of the files just below.
+        .replace(/(?:^|\n)(?:\s*(?:\*\*[^\n*]+\*\*|#+[^\n]*)\s*\n)?\s*\*(?:Voir|See) [«“][^\n]*\*[ \t]*(?=\n|$)/g, '')
+        .trim()
         .replace(/^\s*\**(?:en bref|in short|in brief)\**\s*[:,]\s*\**\s*/i, '')
         .replace(/\s*:\s*$/, '.')
         .replace(/^\p{Ll}/u, (c) => c.toUpperCase());

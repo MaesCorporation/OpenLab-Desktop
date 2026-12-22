@@ -59,8 +59,9 @@ function trim(dir) {
   }
 }
 
+// Told by its program, not by its folder: on a Mac, “Lib” and “lib” are the same one.
 const siteOf = (dir, version) =>
-  fs.existsSync(path.join(dir, 'Lib'))
+  fs.existsSync(path.join(dir, 'python.exe'))
     ? path.join(dir, 'Lib', 'site-packages')
     : path.join(dir, 'lib', `python${version.split('.').slice(0, 2).join('.')}`, 'site-packages');
 const programOf = (dir) => [path.join(dir, 'python.exe'), path.join(dir, 'bin', 'python3')].find((f) => fs.existsSync(f));
