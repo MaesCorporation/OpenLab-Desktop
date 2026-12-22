@@ -83,6 +83,9 @@ export function askedAgain(question, media) {
   return out;
 }
 
+/** A text, whatever a model put in its place: a list, or an object of its own. */
+const words = (v) => (v && typeof v === 'object' ? Object.values(v).map(words).filter(Boolean).join(' ') : String(v ?? '').trim());
+
 /** What a model wrote, read as well as it can be: small ones forget the end of their JSON. */
 export function readSeen(text) {
   const raw = String(text || '')
@@ -90,22 +93,14 @@ export function readSeen(text) {
     .replace(/```[\s\S]*$/, '');
   const from = raw.indexOf('{');
   const body = from < 0 ? '' : raw.slice(from, raw.lastIndexOf('}') + 1);
-  const strings = (v) =>
-    [
-      ...new Set(
-        (Array.isArray(v) ? v : v ? [v] : [])
-          .map((s) => (typeof s === 'string' ? s : Object.values(s || {}).join(' ')))
-          .map((s) => s.trim())
-          .filter(Boolean)
-      ),
-    ].slice(0, 30);
+  const strings = (v) => [...new Set((Array.isArray(v) ? v : v ? [v] : []).map(words).filter(Boolean))].slice(0, 30);
   try {
     const o = JSON.parse(body);
     return {
       pictures: (Array.isArray(o.pictures) ? o.pictures : [])
-        .map((p, i) => ({ n: Number(p?.n) || i + 1, what: String(p?.what ?? p ?? '').trim() }))
+        .map((p, i) => ({ n: Number(p?.n) || i + 1, what: words(p?.what ?? (typeof p === 'object' && p ? { ...p, n: '' } : p)) }))
         .filter((p) => p.what),
-      summary: String(o.summary || '').trim(),
+      summary: words(o.summary),
       people: strings(o.people),
       objects: strings(o.objects),
       text_read: strings(o.text_read),

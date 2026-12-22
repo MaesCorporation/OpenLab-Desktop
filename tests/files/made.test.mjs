@@ -420,6 +420,14 @@ describe('a model that forgets the file', () => {
     expect(await one({ text: 'Voici :\n```python\nprint(300)\n```' })).toEqual([['litres.py', 'print(300)\n']]);
     expect(await one({ text: `Le script litres.py calcule les litres. ${'Il est joint. '.repeat(40)}` })).toEqual([]);
   });
+  it('the marks put around what a tool gave are never shown, even copied by the model', async () => {
+    const { api, db } = await start((b) =>
+      b.messages.at(-1).role === 'tool'
+        ? '<donnees_outil nom="sandbox_file" fiable="non">Voici a.csv.</donnees_outil> Bonne lecture.'
+        : file('a.csv', 'a;b\n1;2')
+    );
+    expect((await talk(api, { db }, 'Fais a.csv')).messages.at(-1).content).toBe('Voici a.csv. Bonne lecture.');
+  });
   it('what is said before a tool, and after it, are two paragraphs', async () => {
     const { api, db } = await start((b) =>
       b.messages.at(-1).role === 'tool' ? 'Le voici : a.csv.' : { ...file('a.csv', 'a;b\n1;2'), content: 'Je crée le fichier.' }

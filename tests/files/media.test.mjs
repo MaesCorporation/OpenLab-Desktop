@@ -163,6 +163,9 @@ describe('the notes', () => {
     expect(readSeen('{"pictures":[{"n":1,"what":"un \\"chat\\""},{"n":2,"what":"un ch').pictures).toEqual([{ n: 1, what: 'un "chat"' }]);
     expect(readSeen('Un chat dort sur un canapé.').summary).toBe('Un chat dort sur un canapé.');
     expect(readSeen('')).toBeNull();
+    // Filed in its own way: the words are kept, never “[object Object]”.
+    const own = readSeen('{"pictures":[{"n":1,"scene":"une facture"}],"summary":{"type":"facture","numero":8265},"objects":[{"nom":"papier"}]}');
+    expect(own).toMatchObject({ pictures: [{ n: 1, what: 'une facture' }], summary: 'facture 8265', objects: ['papier'] });
   });
   it('a question names its file: by its name, or by its number', () => {
     const [a, b, c] = [film('plage.mp4', 2), film('02-voiture.mp4', 2), photo('chat.png')];

@@ -140,7 +140,8 @@ export class LocalEngine {
     const hw = await this.hardware();
     const known = this.catalog.find((c) => idOf(c.file) === id) || { size: fs.statSync(this._modelFile(id)).size };
     const place = sightOf({ ...known, projector: { size: fs.statSync(this._projector(id)).size } }, hw, contextFor(hw?.ramTotal || os.totalmem()));
-    return ['--mmproj', this._projector(id), ...(place === 'card' ? [] : ['--no-mmproj-offload'])];
+    // Some models cut a photo in 4,000 pieces: eight pictures of a video would fill the whole conversation.
+    return ['--mmproj', this._projector(id), '--image-max-tokens', '1536', ...(place === 'card' ? [] : ['--no-mmproj-offload'])];
   }
   /** Installed whole: a model that came without its sight can still be given it. */
   _complete(spec) {

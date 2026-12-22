@@ -12,7 +12,7 @@ import { askAgain, calledInWords, failedProgram, filesMade, filesReady, madeHere
 import { alreadyRight, amountsIn, askProgram, askTotal, byHand, cellsOf, madeByTool, madeUp, notFrom, noTotal, tableCut } from '../files/total.mjs';
 import { applyReasoning, fitLevel } from './reasoning.mjs';
 import { money } from './money.mjs';
-import { askedEachTime, classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, wrapToolOutput } from '../security/policy.mjs';
+import { askedEachTime, classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, withoutMarks, wrapToolOutput } from '../security/policy.mjs';
 import { isPrivateAddress } from '../security/netguard.mjs';
 import { assertModelAllowed } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
@@ -600,7 +600,10 @@ export class AIRouter {
           if (result.usage?.evalDurationMs) evalMs += result.usage.evalDurationMs;
           usage = addUsage(usage, roundUsage);
           result.text = withoutThinking(result.text);
+          const shown = result.text;
+          result.text = withoutMarks(shown);
           finalText += result.text;
+          if (result.text !== shown) onEvent({ type: 'rewind', text: finalText });
           truncated = Boolean(result.truncated);
           const inWords = !conclude && !toolsDisabled && !result.toolCalls?.length && calledInWords(result.text);
           if (inWords && tools.some((t) => t.name === inWords.name)) {
@@ -961,7 +964,7 @@ export class AIRouter {
     return { text, toolCalls, usage, truncated };
   }
 
-  async _streamOpenAICompat({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoning, tools, onEvent, abortSignal, conclude = false }) {
+  async _streamOpenAICompat({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false }) {
     const body = {
       model: modelId,
       messages: toOpenAIMessages(messages, systemPrompt),
@@ -970,6 +973,8 @@ export class AIRouter {
       stream_options: { include_usage: true },
       temperature,
       ...(maxTokens > 0 ? { max_tokens: maxTokens } : {}),
+      // Only the built-in engine is known to hold it: elsewhere the caller reads what comes.
+      ...(schema && provider.id === ENGINE_PROVIDER_ID ? { response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema } } } : {}),
     };
     if (tools.length) {
       body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description || '', parameters: schemaOf(t) } }));

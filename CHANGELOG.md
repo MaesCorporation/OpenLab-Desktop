@@ -65,6 +65,8 @@ The database is updated at the first start, after a copy (`pre-v32`). An older O
 - A study delivers the files its question asks for, and its report in Word and PDF. Its figures are worked out by
   programs, twice, in one table: the report, the CSV, the Excel, the Word and the PDF show the same ones.
   Its last message is its short answer, with its files under it.
+- A study that reaches its time limit names the specialists who could not work and the parts not covered. They are never
+  shown as finished, nor as having nothing to report.
 - Under an answer, what has no proof is said: a file that does not exist, a link that was in nothing read, a figure that
   was neither read nor worked out.
 - How far an agent, a specialist or a study goes alone, chosen by you and changed at any time: read only; read freely and
