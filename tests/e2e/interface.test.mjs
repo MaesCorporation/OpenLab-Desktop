@@ -43,7 +43,7 @@ describe.skipIf(!binary)('interface', () => {
     expect(await app.ev("document.querySelector('[role=option][aria-selected=true]').innerText")).toBe('Tâches');
     await app.key('Enter');
     expect(await heading()).toBe('Tâches');
-    expect(await app.ev("!!document.querySelector('[role=dialog]')")).toBe(false);
+    await until(() => app.ev("!document.querySelector('[role=dialog]')"), 'the palette to close');
 
     // Tab reaches the navigation, and where the focus is can be seen.
     await app.ev("document.querySelector('aside nav button').focus(); true");
@@ -65,7 +65,7 @@ describe.skipIf(!binary)('interface', () => {
     await app.ev("document.querySelector('[data-testid=sidebar-resize]').focus(); true");
     await app.key('ArrowRight');
     await app.key('ArrowRight');
-    expect(await width()).toBe(292);
+    await until(async () => (await width()) === 292, 'the sidebar to be 292 wide');
     await sleep(300);
     await app.key('b', CTRL);
     expect(await width()).toBe(56);
