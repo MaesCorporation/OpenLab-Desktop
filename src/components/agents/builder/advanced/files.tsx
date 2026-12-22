@@ -163,9 +163,11 @@ export const Seen: React.FC<{ text: string }> = ({ text }) => {
   const seen = withoutHead(withoutComments(text))
     .replace(/^#{1,2} /gm, '#### ')
     .trim();
+  // Only titles waiting for their text.
+  const empty = !seen.replace(/^#+ .*$/gm, '').trim();
   return (
-    <div className="max-h-96 overflow-y-auto text-[13px]" tabIndex={0} data-testid="file-preview">
-      {seen ? <MessageMarkdown content={seen} /> : <p className={note}>{tx('Encore vide.', 'Still empty.')}</p>}
+    <div className="prose-chat prose-small max-h-96 overflow-y-auto" tabIndex={0} data-testid="file-preview">
+      {!empty ? <MessageMarkdown content={seen} /> : <p className={note}>{tx('Encore vide.', 'Still empty.')}</p>}
     </div>
   );
 };

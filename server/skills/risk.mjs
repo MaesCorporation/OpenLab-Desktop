@@ -106,7 +106,7 @@ export function analyse(files, skill) {
   if (programs.length) add('program', 'high', tr('Contient un programme déjà compilé : il est impossible de lire ce qu’il fait.', 'Holds a compiled program: there is no way to read what it does.'), places(programs));
 
   // --- Normal for many skills, good to know ---
-  if (scripts.length) add('scripts', 'medium', tr(`Contient ${scripts.length} script(s). Chaque lancement vous demandera votre accord.`, `Holds ${scripts.length} script(s). Each run will ask for your consent.`), places(scripts));
+  if (scripts.length) add('scripts', 'medium', tr(`Contient ${scripts.length} script(s). Chaque lancement vous demandera votre accord, sauf pour un agent à qui vous donnez la liberté totale.`, `Holds ${scripts.length} script(s). Each run will ask for your consent, except for an agent you give full freedom.`), places(scripts));
   const unknown = named('code');
   if (unknown.length) add('code', 'medium', tr('Contient du code qu’OpenLab ne sait pas lancer.', 'Holds code that OpenLab cannot run.'), places(unknown));
   if (network) add('network', 'medium', hosts.size ? tr(`Ses scripts citent ces sites : ${[...hosts].slice(0, 8).join(', ')}.`, `Its scripts mention these sites: ${[...hosts].slice(0, 8).join(', ')}.`) : tr('Ses scripts peuvent communiquer avec l’extérieur.', 'Its scripts can talk to the outside.'), net);
@@ -122,7 +122,7 @@ export function analyse(files, skill) {
   // In words, what it could do once an agent has it. Each one still asks, or stays in the box.
   const can = [
     tr('donner des consignes à l’agent', 'give instructions to the agent'),
-    scripts.length && tr('lancer ses scripts, après votre accord, dans le bac à sable', 'run its scripts, once you agree, in the sandbox'),
+    scripts.length && tr('lancer ses scripts dans le bac à sable, selon la liberté de l’agent', 'run its scripts in the sandbox, by the freedom of the agent'),
     network && tr('contacter un site depuis un script', 'reach a site from a script'),
     wipes.length && tr('supprimer des fichiers de son dossier de travail', 'delete files of its work folder'),
     keys.length && tr('lire les clés que vous lui donnez', 'read the keys you give it'),

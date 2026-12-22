@@ -235,6 +235,27 @@ describe('the Markdown converter', () => {
     }),
   };
 
+  it('a scenario is written the way one would write it: the question as a title, then what is expected', () => {
+    const read = (t) => readDoc('TESTS', t);
+    const cases = [
+      { question: 'Quel jour est-elle fermée ?', check: 'contains', expected: 'dimanche' },
+      { question: 'Total de 120, 95 et 85 ?', check: 'number', expected: '300' },
+    ];
+    const text = writeDoc('TESTS', { scenarios: cases });
+    expect(text).toContain('## Quel jour est-elle fermée ?\n\n- contient : dimanche');
+    expect(read(text)).toMatchObject({ fields: { scenarios: cases }, problems: [] });
+    // In plain words, or under a title that only counts.
+    expect(
+      read('# Tests\n\n## Quel jour est-elle fermée ?\nLa réponse contient : dimanche\n\n## Scénario 2\n\nTotal de 120, 95 et 85 ?\n\n- donne le nombre : 300')
+        .fields.scenarios
+    ).toEqual(cases);
+    // A question of several lines, or that looks like a title, comes back the same.
+    const odd = ['Lis ceci :\n## Un titre\nEt résume.', '# Dièse', 'Scénario 3', 'a <b> c'].map((question) => ({ question, check: 'contains', expected: 'x' }));
+    expect(read(writeDoc('TESTS', { scenarios: odd })).fields.scenarios).toEqual(odd);
+    // Nothing expected: it is said, with the question it is about.
+    expect(read('## Et demain ?\n').problems[0]).toContain('« Et demain ? »');
+  });
+
   it('writes every field in its file, and reads them back the same', () => {
     for (const d of docsOf(agent)) {
       const wanted = fieldsOf(d.kind, holderOf(agent, d));

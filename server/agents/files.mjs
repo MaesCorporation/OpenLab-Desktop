@@ -177,17 +177,27 @@ function headOf(raw) {
   return m ? { before: m[1], title: visible(m[2]).trim(), body: raw.slice(m[0].length) } : { before: '', title: '', body: raw };
 }
 
+/** A title that only counts, and says nothing: « Scénario 2 ». */
+const COUNTED = /^(sc[ée]narios?|questions?|tests?|cas|cases?)?\s*\d*\s*[.:]?$/i;
 function readScenarios(body, problems) {
   const out = [];
-  for (const chunk of shown(body).split(/^##\s+.*$/m)) {
+  const [before, ...rest] = shown(body).split(/^##\s+(.*)$/m);
+  const chunks = [['', before]];
+  for (let i = 0; i < rest.length; i += 2) chunks.push([rest[i].trim(), rest[i + 1]]);
+  for (const [title, chunk] of chunks) {
     const lines = chunk.trim().split('\n');
-    if (!chunk.trim()) continue;
-    const last = lines.at(-1).replace(/^\s*[-*]\s+/, '');
+    if (!chunk.trim() && COUNTED.test(title)) continue;
+    const last = lines
+      .at(-1)
+      .replace(/^\s*[-*]\s+/, '')
+      .replace(/^(la réponse|elle|the answer|it)\s+/i, '');
     const found = Object.entries(HOW)
       .flatMap(([check, names]) => names.map((n) => ({ check, n })))
       .sort((a, b) => b.n.length - a.n.length)
       .find(({ n }) => flat(last).startsWith(flat(n)) && /^\s*:/.test(last.slice(n.length)));
-    const question = unguard((found ? lines.slice(0, -1) : lines).join('\n').trim());
+    const asked = unguard((found ? lines.slice(0, -1) : lines).join('\n').trim());
+    // The question is the title, or what is under a title that only counts or names it.
+    const question = asked || (COUNTED.test(title) ? '' : title);
     if (!question) continue;
     if (!found)
       problems.push(
@@ -209,11 +219,13 @@ function readScenarios(body, problems) {
   }
   return out;
 }
+/** One short line reads as a title; a longer question goes under a counted one. */
+const asTitle = (q) => q === q.trim() && q.length <= 160 && !/[\n\\<]|^#|#$/.test(q) && !COUNTED.test(q);
 const writeScenarios = (cases) =>
   cases
     .map(
       (c, i) =>
-        `## ${tr('Scénario', 'Scenario')} ${i + 1}\n\n${c.question.replace(/^(\\*##\s)/gm, '\\$1')}\n\n- ${tr(...HOW[c.check])}${tr(' :', ':')} ${c.expected}`
+        `${asTitle(c.question) ? `## ${c.question}` : `## ${tr('Scénario', 'Scenario')} ${i + 1}\n\n${c.question.replace(/^(\\*##\s)/gm, '\\$1')}`}\n\n- ${tr(...HOW[c.check])}${tr(' :', ':')} ${c.expected}`
     )
     .join('\n\n');
 

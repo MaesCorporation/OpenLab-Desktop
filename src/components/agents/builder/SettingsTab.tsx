@@ -66,12 +66,14 @@ export const SkillTrial: React.FC<{ onTry: (prompt: string) => Promise<AgentTria
 };
 
 /** Before a skill from elsewhere is given: where it comes from, what it holds. Never said to be safe. */
-export const SkillGate: React.FC<{ skill: Skill; onGive: () => void; onClose: () => void; onTry?: (id: string, prompt: string) => Promise<AgentTrial> }> = ({
-  skill,
-  onGive,
-  onClose,
-  onTry,
-}) => {
+export const SkillGate: React.FC<{
+  skill: Skill;
+  /** Its scripts run without a question: full freedom, or a rule for them. */
+  alone: boolean;
+  onGive: () => void;
+  onClose: () => void;
+  onTry?: (id: string, prompt: string) => Promise<AgentTrial>;
+}> = ({ skill, alone, onGive, onClose, onTry }) => {
   const dialog = useDialog(true, onClose);
   const [files, setFiles] = useState<SkillFile[] | null>(null);
   const [about, setAbout] = useState<SkillAbout | null>(null);
@@ -115,10 +117,15 @@ export const SkillGate: React.FC<{ skill: Skill; onGive: () => void; onClose: ()
           <p>{skill.description}</p>
           {e.scripts.length > 0 && (
             <p>
-              {tx(
-                `Ses scripts (${e.scripts.join(', ')}) vous demandent votre accord à chaque lancement.`,
-                `Its scripts (${e.scripts.join(', ')}) ask for your consent each time they run.`
-              )}
+              {alone
+                ? tx(
+                    `Cet agent lancera seul ses scripts (${e.scripts.join(', ')}), dans le bac à sable : c’est la liberté que vous lui avez donnée.`,
+                    `This agent will run its scripts (${e.scripts.join(', ')}) alone, in the sandbox: this is the freedom you gave it.`
+                  )
+                : tx(
+                    `Ses scripts (${e.scripts.join(', ')}) vous demandent votre accord à chaque lancement.`,
+                    `Its scripts (${e.scripts.join(', ')}) ask for your consent each time they run.`
+                  )}
             </p>
           )}
           {about && <SkillFacts about={about} />}
@@ -139,6 +146,12 @@ export const SkillGate: React.FC<{ skill: Skill; onGive: () => void; onClose: ()
   );
 };
 
+/** Does it run the scripts of its skills without asking? */
+export const runsAlone = ({ freedom, perms }: Pick<Spec, 'freedom' | 'perms'>) => {
+  const rule = perms.skill_exec_;
+  return typeof rule === 'object' ? freedom.level !== 'read' : freedom.level === 'free' && !rule;
+};
+
 /** Skills of the user's own go through; those from elsewhere are shown first. */
 export function useSkillGate(skills: Skill[], spec: Spec, set: TabProps['set'], onTry?: (id: string, prompt: string) => Promise<AgentTrial>) {
   const [asked, setAsked] = useState<Skill | null>(null);
@@ -149,7 +162,13 @@ export function useSkillGate(skills: Skill[], spec: Spec, set: TabProps['set'], 
     else set(patch);
   };
   const gate = asked && (
-    <SkillGate skill={asked} onTry={onTry} onClose={() => setAsked(null)} onGive={() => (set({ skill_ids: [...spec.skill_ids, asked.id] }), setAsked(null))} />
+    <SkillGate
+      skill={asked}
+      alone={runsAlone(spec)}
+      onTry={onTry}
+      onClose={() => setAsked(null)}
+      onGive={() => (set({ skill_ids: [...spec.skill_ids, asked.id] }), setAsked(null))}
+    />
   );
   return { change, gate };
 }

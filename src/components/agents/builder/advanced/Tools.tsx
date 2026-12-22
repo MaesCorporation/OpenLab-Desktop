@@ -42,7 +42,14 @@ export const ToolRow: React.FC<{ id: string; label: string; help: string; tools:
       <span className={`block ${note}`}>{help}</span>
     </span>
     {tools.has(id) && (
-      <RuleSelect value={spec.perms[id]} onChange={(v) => tools.rule(id, v)} label={label} level={spec.freedom.level} files={id === 'connector_fs_'} />
+      <RuleSelect
+        value={spec.perms[id]}
+        onChange={(v) => tools.rule(id, v)}
+        label={label}
+        level={spec.freedom.level}
+        files={id === 'connector_fs_'}
+        reads={spec.execution_mode !== 'Demander' && ['connector_web_search', 'connector_sqlite_query'].includes(id)}
+      />
     )}
     <Switch on={tools.has(id)} onChange={(on) => tools.give(id, on)} label={label} />
   </li>

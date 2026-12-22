@@ -192,7 +192,7 @@ export function missingSources(answer, { search = null, documents = [] } = {}) {
   const papers = [...new Set(documents.map((d) => d.title))];
   if (LINK.test(words) || papers.some((t) => words.includes(t))) return '';
   if (!pages.length && !papers.length)
-    return `\n\n_${tr('Sans source : cette réponse vient de ce que le modèle sait déjà.', 'No source: this answer comes from what the model already knows.')}_`;
+    return `\n\n_${tr('Sans source citée : ni page web, ni document du projet.', 'No source cited: no web page, no document of the project.')}_`;
   const list = [...pages.slice(0, 8).map((s) => `- [${String(s.title || s.url).replace(/[[\]]/g, '')}](${s.url})`), ...papers.slice(0, 8).map((t) => `- ${t}`)];
   return `\n\n**${tr('Ce qu’il a lu', 'What it read')}**\n${list.join('\n')}`;
 }

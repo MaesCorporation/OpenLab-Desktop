@@ -227,7 +227,9 @@ export const RuleSelect: React.FC<{
   label: string;
   level: FreedomLevel;
   files?: boolean;
-}> = ({ value, onChange, label, level, files }) => {
+  /** It only reads, and reads freely when the agent asks before acting. */
+  reads?: boolean;
+}> = ({ value, onChange, label, level, files, reads }) => {
   const word = wordOf(value);
   const bridge = (window as any).electronAPI;
   const always = typeof value === 'object' ? value : null;
@@ -235,7 +237,7 @@ export const RuleSelect: React.FC<{
   const days = always?.until ? Math.max(1, Math.ceil((Date.parse(always.until) - now) / 86400_000)) : 0;
   const usual = {
     read: tx('Selon sa liberté : lire', 'By its freedom: read'),
-    ask: tx('Selon sa liberté : demander', 'By its freedom: ask'),
+    ask: reads ? tx('Selon sa liberté : lire', 'By its freedom: read') : tx('Selon sa liberté : demander', 'By its freedom: ask'),
     free: tx('Selon sa liberté : seul', 'By its freedom: alone'),
   }[level];
   return (

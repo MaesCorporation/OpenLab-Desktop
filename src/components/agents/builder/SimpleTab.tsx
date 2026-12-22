@@ -25,6 +25,7 @@ import { toolLabel } from '../../../lib/agentWarnings';
 import { speedText } from '../../../lib/hardware';
 import { useAppStore } from '../../../store/appStore';
 import { btn, panel } from '../../ui';
+import { MessageMarkdown } from '../../MessageMarkdown';
 import { duration, money } from '../../studies/shared';
 import { AgentAvatar, useToolGroups } from '../shared';
 import { levelText } from '../Freedom';
@@ -66,7 +67,9 @@ export const Trial: React.FC<{ trial: AgentTrial }> = ({ trial }) => (
         {trial.costUsd === null ? '' : ` · ${money(trial.costUsd)}`}
       </span>
     </p>
-    <p className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words text-[var(--text-primary)]">{trial.text || '…'}</p>
+    <div className="prose-chat prose-small max-h-96 overflow-y-auto break-words" tabIndex={0}>
+      <MessageMarkdown content={trial.text || '…'} />
+    </div>
     {trial.refused.length > 0 && (
       <p className="text-xs text-[var(--text-secondary)]" data-testid="trial-refused">
         {tx('Bloqué pendant l’essai, et demandé en vrai : ', 'Blocked during the trial, and asked for real: ')}

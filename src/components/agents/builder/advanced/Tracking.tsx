@@ -6,6 +6,7 @@ import { api } from '../../../../services/api';
 import { tx, txMap } from '../../../../i18n';
 import { toolLabel } from '../../../../lib/agentWarnings';
 import { Sure } from '../../../dialog';
+import { MessageMarkdown } from '../../../MessageMarkdown';
 import { duration, money } from '../../../studies/shared';
 import { btn, panel } from '../../../ui';
 import { ago } from '../../shared';
@@ -22,6 +23,26 @@ const STATE = txMap({
   waiting_approval: ['attend votre réponse', 'waits for your answer'],
 });
 const FAILED = ['failed', 'cancelled', 'interrupted'];
+
+/** What a tool was asked, without what OpenLab adds for itself. A step says what it is, then who does it. */
+const given = (input: string, type: string) => {
+  try {
+    if (type === 'block') {
+      const { text, model } = JSON.parse(input) as { text?: string; model?: string };
+      return [text, model?.split(':').slice(1).join(':')].filter(Boolean).join(' · ');
+    }
+    const all = Object.entries(JSON.parse(input) as Record<string, unknown>).filter(
+      ([k, v]) => !k.startsWith('_') && !['cwd', 'sha256'].includes(k) && v !== ''
+    );
+    return all.map(([k, v]) => `${k}${tx(' :', ':')} ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n');
+  } catch {
+    return input;
+  }
+};
+const DONE = txMap({
+  model: ['réponse du modèle', 'answer of the model'],
+  approval: ['accord demandé', 'consent asked for'],
+});
 
 const Replay: React.FC<{ agentId: string; run: string }> = ({ agentId, run }) => {
   const [r, setR] = useState<AgentReplay | null>(null);
@@ -44,14 +65,15 @@ const Replay: React.FC<{ agentId: string; run: string }> = ({ agentId, run }) =>
             {r.actions.map((a) => (
               <li key={a.seq}>
                 <span className="text-[var(--text-primary)]">
-                  {a.seq}. {toolLabel(a.name) || a.name}
+                  {a.seq}.{' '}
+                  {a.type === 'model' ? a.name.split(':').slice(1).join(':') : a.type === 'block' ? tx(`étape ${a.name}`, `step ${a.name}`) : toolLabel(a.name)}
                 </span>
                 <span className={note}>
                   {' '}
-                  · {a.acts ? tx('action', 'action') : tx('lecture', 'reading')}
+                  {a.type !== 'block' && `· ${DONE[a.type as keyof typeof DONE] || (a.acts ? tx('action', 'action') : tx('lecture', 'reading'))}`}
                   {a.ms !== null && ` · ${duration(a.ms)}`}
                 </span>
-                {a.input && <pre className={long}>{a.input}</pre>}
+                {a.input && <p className={long}>{given(a.input, a.type)}</p>}
                 {a.error && <span className="block text-[var(--danger)]">{a.error}</span>}
                 {a.output && (
                   <details>
@@ -85,7 +107,11 @@ const Replay: React.FC<{ agentId: string; run: string }> = ({ agentId, run }) =>
         <section>
           <h4 className="mb-1.5 text-[13px] font-medium text-[var(--text-primary)]">{tx('Sa réponse', 'Its answer')}</h4>
           {r.run.error && <p className="text-[var(--danger)]">{r.run.error}</p>}
-          <pre className={`${long} !max-h-56`}>{r.run.output}</pre>
+          {r.run.output && (
+            <div className="prose-chat prose-small max-h-96 overflow-y-auto break-words" tabIndex={0} data-testid="replay-answer">
+              <MessageMarkdown content={r.run.output} />
+            </div>
+          )}
         </section>
       )}
     </div>
