@@ -151,6 +151,7 @@ export class MadeFiles {
     const named = out.filter((f) => text.includes(path.posix.basename(f.name)));
     const kinds = new Set(named.map(ext));
     const draft = (f) => named.length > 0 && !named.includes(f) && (kinds.has(ext(f)) || WORK.test(f.name) || !ext(f));
+    for (const f of out) if (Boolean(f.draft) !== draft(f)) this.sql.prepare('UPDATE made_files SET draft = ? WHERE id = ?').run(Number(draft(f)), f.id);
     return [...named, ...out.filter((f) => !named.includes(f) && !draft(f)), ...out.filter(draft)].map((f) => ({ ...shown(f), ...(draft(f) ? { draft: true } : {}) }));
   }
 

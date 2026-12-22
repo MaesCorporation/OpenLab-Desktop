@@ -35,6 +35,7 @@ import { FILE_TOOL, insideName, Sandbox, SANDBOX_TOOL } from './sandbox/sandbox.
 import { createSandboxRoutes } from './sandbox/routes.mjs';
 import { boxInputs } from './sandbox/inputs.mjs';
 import { KeptFiles } from './storage/kept.mjs';
+import { Library } from './storage/library.mjs';
 import { MadeFiles } from './storage/made.mjs';
 import { makeFile } from './files/write.mjs';
 import { wantedFiles } from './files/wanted.mjs';
@@ -49,7 +50,9 @@ import { searchMcp, searchSkills } from './catalog.mjs';
 import { instructionsForLang } from './builtin-labels.mjs';
 import { extractDocumentText } from './rag/extract.mjs';
 import { Originals } from './storage/originals.mjs';
-import { cleanAttachments, withAttachments } from './ai/attachments.mjs';
+import { cleanAttachments, withChanges } from './ai/attachments.mjs';
+import { convertMedia, framesOf } from './media/convert.mjs';
+import { LOOK_TOOL, MediaReader } from './media/look.mjs';
 import { buildFileTree, getCodeModeTools, executeCodeModeTool } from './code/workspace.mjs';
 import { TerminalSessions } from './code/terminal.mjs';
 import { Tailscale } from './remote/tailscale.mjs';
@@ -644,6 +647,11 @@ export async function startServer({
         throw new Error(tr(`Outil de plugin indisponible : ${name}`, `Plugin tool unavailable: ${name}`));
       return pluginBridge.call(pluginId, tool, args);
     }
+    if (name === LOOK_TOOL) {
+      // A specialist works in the conversation of the one that asked it.
+      const id = opts.conversationId || /^chat:(.+)$/.exec(opts.run?.box || '')?.[1] || '';
+      return media.look({ messages: db.getConversation(id)?.messages || [], args, model: opts.model, signal: opts.signal, conversationId: id });
+    }
     if (name === DELEGATE_TOOL && opts.run?.delegate) return opts.run.delegate(args, opts);
     // Asked in its conversation: the specialists of an agent work there too.
     if (name === DELEGATE_TOOL && agent?.helpers?.some((h) => h.on))
@@ -711,6 +719,12 @@ export async function startServer({
   const localEngine = new LocalEngine(db.dataDir, { ...engineOptions, onChange: (what) => broadcast({ type: 'local_models_updated', ...what }) });
   const aiRouter = new AIRouter(db, executeUnifiedTool, approvals, { localEngine, secrets: () => secretValues(), reasoningOf: reasoningLookup(pricing), resolvePrice: (p, m) => pricing.resolve(p, m), resolveMaxOutput: (p, m) => pricing.maxOutput(p, m), onGuarded, prepareArgs });
 
+  const media = new MediaReader({
+    router: aiRouter,
+    listModels: async (only) => [...localEngine.models(), ...(await discoverModels(only ? db.listProviders().filter((p) => p.id === only) : db.listProviders(), pricing, { localOnly: isLocalOnly(db) })).models],
+    framesOf: (p) => framesOf({ sandbox, originals, ...p }),
+  });
+
   /** After each response: push fresh totals to every client and raise budget alerts (80 % / 100 %). */
   const afterUsage = () => {
     const stats = db.getUsageStats({ period: '30d' });
@@ -755,6 +769,7 @@ export async function startServer({
   const proactive = createProactive({
     db,
     made,
+    media,
     router: aiRouter,
     context: contextBuilder,
     broadcast,
@@ -845,14 +860,30 @@ export async function startServer({
     ...researchOptions,
   });
   research.made = made;
+  const library = new Library({
+    db,
+    kept,
+    made,
+    originals,
+    sandbox,
+    // The screens that show this file read it again.
+    onChange: (ids) => broadcast({ type: 'files_updated', ids }),
+    // The document of a project has the words of its file.
+    reindex: async ({ name, old, projectId }, text) => {
+      const doc = db.db.prepare('SELECT id FROM project_documents WHERE project_id = ? AND filename IN (?, ?) ORDER BY updated_at DESC LIMIT 1').get(projectId, old, name);
+      if (text.trim()) await rag.ingestDocument({ projectId, filename: name, content: text, ...(doc ? { replace: doc.id } : {}) });
+      projectChanged(projectId);
+    },
+  });
+  library.sweep();
   research.onRemoved = (id) => sandbox.destroyOwner(`study:${id}`).catch(() => {});
   const researchRoutes = createResearchRoutes(research, { journal: (kind, id) => freedom.journal(kind, id), onTakenBack: () => sandbox.agreed.clear() });
   const sandboxRoutes = createSandboxRoutes({
     sandbox,
     kept,
-    made,
+    library,
     db,
-    readText: async (file, filename) => (await extractDocumentText({ filename, dataBase64: fs.readFileSync(file).toString('base64') })).text,
+    readText: async (file, filename) => (await extractDocumentText({ filename, data: fs.readFileSync(file) })).text,
     ingest: async (doc) => {
       await rag.ingestDocument({ mimeType: 'text/plain', ...doc });
       projectChanged(doc.projectId);
@@ -1615,9 +1646,27 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         if (pathname === '/api/attachments/text' && req.method === 'POST') {
           const body = await readJsonBody(req, 30 * 1024 * 1024);
           requireFields(body, { filename: 'string', dataBase64: 'string', mimeType: 'string?' });
-          const { text, pages } = await extractDocumentText(body);
-          if (!text.trim()) throw httpError(422, tr('Aucun texte dans ce document.', 'No text in this document.'));
-          return sendJson(res, 200, { text, pages: pages || null });
+          // Made of pictures: the window gives its pages to a model that sees.
+          const read = await extractDocumentText(body).catch((err) => (err.code === 'scanned' ? { text: '', pages: err.pages, scanned: true } : Promise.reject(err)));
+          if (!read.scanned && !read.text.trim()) throw httpError(422, tr('Aucun texte dans ce document.', 'No text in this document.'));
+          return sendJson(res, 200, { text: read.text, pages: read.pages || null, note: read.note || '', scanned: Boolean(read.scanned) });
+        }
+        if (pathname === '/api/attachments/describe' && req.method === 'POST') {
+          const body = await readJsonBody(req, 60 * 1024 * 1024);
+          requireFields(body, { model: 'string' });
+          const [a] = cleanAttachments([body.attachment]);
+          const gone = new AbortController();
+          res.on('close', () => res.writableEnded || gone.abort());
+          const text = await media.asText(a, { model: body.model || db.getSetting('assistant', {}).defaultModel || '', signal: gone.signal }).finally(afterUsage);
+          return sendJson(res, 200, { text, model: a.seen?.model || '' });
+        }
+        if (pathname === '/api/attachments/convert' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          requireFields(body, { id: 'string', name: 'string' });
+          const gone = new AbortController();
+          res.on('close', () => res.writableEnded || gone.abort());
+          const made = await convertMedia({ sandbox, originals, id: body.id, name: path.basename(body.name), signal: gone.signal }).finally(() => originals.remove([body.id], originalUsed));
+          return sendJson(res, 200, made);
         }
 
         if (pathname === '/api/chat/send' && req.method === 'POST') {
@@ -1672,11 +1721,12 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             remember: !temporary,
             cloud: !isLocalModel(db, chosenModel),
             agent,
-            extraTools: agent?.helpers.some((h) => h.on) && !temporary ? [delegateTool(agent.helpers.filter((h) => h.on))] : [],
+            extraTools: temporary ? [] : [...(agent?.helpers.some((h) => h.on) ? [delegateTool(agent.helpers.filter((h) => h.on))] : []), ...media.tools([...conv.messages, userMsg])],
             onSkill: (s) => skills.log({ skillId: s.id, name: s.name, event: 'loaded', agentId: agent?.id, conversationId: conv.id }),
           });
 
-          const history = withAttachments([...conv.messages, userMsg]);
+          const lastAnswer = conv.messages.findLast((m) => m.role === 'assistant');
+          const changed = lastAnswer && !temporary ? await library.changedSince(conv.id, lastAnswer.created_at) : [];
 
           const effectiveMode = ['Auto', 'Demander', 'Plan'].includes(executionMode)
             ? executionMode
@@ -1706,7 +1756,25 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
           const startedAt = new Date().toISOString();
           try {
-            const result = await aiRouter.streamChat({
+            // Photos and videos: all at once when they fit, else one by one, and nothing is lost when it is stopped.
+            let lookedUsd = 0;
+            const look = async (apart) => {
+              const ready = await media.prepare({
+                conversationId: temporary ? '' : conv.id,
+                messages: [...conv.messages, userMsg],
+                model: chosenModel,
+                eyes: typeof body.eyes === 'string' ? body.eyes : '',
+                apart,
+                onEvent: sendSSE,
+                signal: controller.signal,
+                save: temporary ? undefined : (id, seen) => db.noteSeen(conv.id, id, seen),
+              });
+              lookedUsd += ready.costUsd;
+              return withChanges(ready.messages, changed);
+            };
+            let history = await look(false);
+            let shown = false;
+            const ask = () => aiRouter.streamChat({
               conversationId: conv.id,
               messages: history,
               systemPrompt,
@@ -1718,12 +1786,22 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               executionMode: effectiveMode,
               interactive: true,
               source: mode === 'code' ? 'code' : 'chat',
-              onEvent: sendSSE,
+              onEvent: (ev) => {
+                shown = true;
+                sendSSE(ev);
+              },
               abortSignal: controller.signal,
               maxSearches: agent?.max_searches,
               unavailable,
               wanted: wantedFiles(userMsg.content, attachedNames([...conv.messages, userMsg])),
             });
+            const result = await ask().catch(async (err) => {
+              if (!err.pictures || shown || controller.signal.aborted) throw err;
+              history = await look(true);
+              return ask();
+            });
+            // Already in the usage log: it only joins the cost of this answer.
+            if (lookedUsd) result.cost = { ...result.cost, costUsd: (result.cost.costUsd || 0) + lookedUsd };
 
             // Cut by the output limit: say so instead of saving a silent (or empty) answer.
             let content = result.text;
@@ -1867,8 +1945,14 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           const body = await readJsonBody(req, 30 * 1024 * 1024);
           requireFields(body, { filename: 'string', content: 'string?', dataBase64: 'string?', mimeType: 'string?', filePath: 'string?' });
           if (!db.listProjects().some((pr) => pr.id === projectId)) throw httpError(404, 'Projet introuvable.');
-          const { text, kind, pages } = await extractDocumentText(body);
-          if (!text.trim()) throw httpError(422, tr('Aucun texte à indexer dans ce document.', 'No text to index in this document.'));
+          const keep = () => kept.keep(Buffer.from(body.dataBase64, 'base64'), { name: path.basename(body.filename), origin: 'project', originId: projectId, projectId });
+          // A picture, a scan, an archive: it stays in the project and opens, but the models find nothing in it, and that is said.
+          const { text, kind, pages, why } = await extractDocumentText(body).catch((err) => (body.dataBase64 && err.status < 500 ? { text: '', why: err.message } : Promise.reject(err)));
+          if (!text.trim()) {
+            if (!body.dataBase64) throw httpError(422, tr('Aucun texte à indexer dans ce document.', 'No text to index in this document.'));
+            await keep();
+            return sendJson(res, 200, { document: null, why: why || tr('Aucun texte lisible.', 'No readable text.'), projects: db.listProjects() });
+          }
           const doc = await rag.ingestDocument({
             projectId,
             filename: body.filename,
@@ -1876,6 +1960,8 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             mimeType: body.mimeType || kind,
             content: text,
           });
+          // The file itself stays too: it opens, changes and downloads like the others.
+          if (body.dataBase64) await keep();
           return sendJson(res, 200, { document: { ...doc, kind, pages: pages || null, chars: text.length }, projects: db.listProjects() });
         }
         if (pathname.match(/^\/api\/projects\/[^/]+\/search$/) && req.method === 'GET') {
@@ -1886,8 +1972,9 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, { results: hits.map((h) => ({ filename: h.filename, score: h.score, content: h.content })) });
         }
         if (pathname.match(/^\/api\/documents\/[^/]+$/) && req.method === 'DELETE') {
-          const sound = db.db.prepare('SELECT audio_id FROM project_documents WHERE id = ?').get(pathname.split('/')[3])?.audio_id;
+          const { audio_id: sound, file_id: fileId } = db.db.prepare('SELECT audio_id, project_id, filename FROM project_documents WHERE id = ?').all(pathname.split('/')[3]).map((d) => ({ ...d, file_id: db.fileOfDocument(d) }))[0] || {};
           rag.deleteDocument(pathname.split('/')[3]);
+          if (fileId) await library.remove(fileId);
           if (sound) originals.remove([sound], originalUsed);
           return sendJson(res, 200, { projects: db.listProjects() });
         }

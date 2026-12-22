@@ -4,8 +4,8 @@ import { Play } from 'lucide-react';
 import type { Attachment } from '../types';
 import { previewOf } from '../lib/attachments';
 import { tx } from '../i18n';
-import { AttachmentViewer } from './AttachmentViewer';
 import { FileLogo } from './FileLogo';
+import { FileWindow } from './files/FileWindow';
 
 export const MessageAttachments: React.FC<{ attachments: Attachment[] }> = ({ attachments }) => {
   const [open, setOpen] = useState<number | null>(null);
@@ -34,7 +34,7 @@ export const MessageAttachments: React.FC<{ attachments: Attachment[] }> = ({ at
           </button>
         );
       })}
-      {open !== null && <AttachmentViewer items={attachments} index={open} onMove={setOpen} onClose={() => setOpen(null)} />}
+      {open !== null && <FileWindow files={attachments.map((a) => ({ id: a.id, name: a.name, attachment: a }))} index={open} onMove={setOpen} onClose={() => setOpen(null)} />}
     </div>
   );
 };

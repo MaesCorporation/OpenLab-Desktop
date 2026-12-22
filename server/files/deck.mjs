@@ -1,6 +1,7 @@
 // The slides of a PowerPoint file, as they are laid out: texts, tables and pictures where the file puts them, on its
 // own background. What is not drawn (charts, animations) is said. Nothing in the file is run, no link is followed.
 import { tr } from '../i18n.mjs';
+import { slideNames } from './words.mjs';
 
 const PT = 12700; // English metric units in a point
 const MAX_SLIDES = 200;
@@ -74,10 +75,7 @@ export async function readDeck({ zip, partOf, unescape }) {
   const styleOf = (xml, level) => new RegExp(`<a:lvl${level}pPr([^>]*)>([\\s\\S]*?)<\\/a:lvl${level}pPr>`).exec(xml || '');
 
   let pictures = 0;
-  const names = Object.keys(zip.files)
-    .filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n))
-    .sort((a, b) => Number(/\d+/.exec(a)) - Number(/\d+/.exec(b)))
-    .slice(0, MAX_SLIDES);
+  const names = (await slideNames(zip)).slice(0, MAX_SLIDES);
   const slides = [];
   for (const name of names) {
     const xml = await partOf(zip, name);

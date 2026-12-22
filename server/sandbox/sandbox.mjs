@@ -239,6 +239,24 @@ export class Sandbox {
     return p;
   }
 
+  /**
+   * A file put in the box by the user, over the one that has this name: the next program finds the changed version.
+   * @param {{make?:boolean}} [o] `make`: the box is made when there is none
+   */
+  put(owner, name, data, { make = false } = {}) {
+    const n = insideName(name);
+    if (!n || data.length > MAX_FILE) return false;
+    if (!make && !this.sql.prepare('SELECT 1 FROM sandbox_boxes WHERE owner = ?').get(owner)) return false;
+    const root = path.join(this._dir(this.box(owner)), 'work');
+    const to = path.join(root, ...n.split('/'));
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    // A program could have left a link there: what is written stays inside.
+    if (!(fs.realpathSync(path.dirname(to)) + path.sep).startsWith(fs.realpathSync(root) + path.sep)) return false;
+    fs.rmSync(to, { force: true });
+    fs.writeFileSync(to, data, { flag: 'wx' });
+    return true;
+  }
+
   async _genuine(box, name) {
     try {
       return await genuine(this.file(box, name), name);
@@ -461,9 +479,21 @@ export class Sandbox {
     }
   }
 
-  async _launch({ box, owner, folder, state, program, args, reads, vars, allowed, hide = [], signal, row }) {
+  /** A program of OpenLab itself on a file of unknown origin: the same walls, no network, no box kept. */
+  async tool({ name, folder, program, args, language, code, why, limits, signal }) {
+    const state = await this.check();
+    if (!state.ok) throw fail(tr('Bac à sable indisponible.', 'No sandbox.'), 409);
+    const box = crypto.createHash('sha256').update(`tool:${folder}`).digest('hex').slice(0, 20);
+    try {
+      return await this._launch({ box, owner: 'tool:openlab', folder, state, program, args, allowed: () => [], more: limits, signal, row: { author: name, why, language, code } });
+    } finally {
+      await forgetContainer(this.door, this._container(box));
+    }
+  }
+
+  async _launch({ box, owner, folder, state, program, args, reads, vars, allowed, hide = [], more, signal, row }) {
     const { conversationId = '', run, agentId = '', author = '', model = '', why = '', language, code } = row;
-    const { limits } = this.settings();
+    const limits = { ...this.settings().limits, ...more };
     const id = crypto.randomUUID();
     const requests = [];
     const started = Date.now();

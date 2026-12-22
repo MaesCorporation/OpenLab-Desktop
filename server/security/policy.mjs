@@ -39,6 +39,7 @@ export function classifyTool(name, args = {}, meta = {}) {
   // element itself before (server/browser/risk.mjs), and only then needs the user's consent.
   if (name.startsWith('browser_')) return args?._risk?.consent === 'ask' ? 'write' : 'read';
   // In the box, a program is free. A new host, or no box on this system, was seen by the sandbox before.
+  if (name === 'media_look') return 'read'; // a photo or a video of this very conversation
   if (name === 'sandbox_file') return 'sandbox'; // a new file, joined to the answer: nothing outside changes
   if (name === 'sandbox_run') return args?._risk?.consent === 'ask' ? 'write' : 'sandbox';
   if (SELF_GATED_TOOLS.has(name)) return 'gated';

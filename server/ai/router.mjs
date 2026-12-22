@@ -560,7 +560,10 @@ export class AIRouter {
               rounds--;
               continue;
             }
-            if (working.some((m) => m.images?.length) && err.providerStatus >= 400 && err.providerStatus < 500 && /image|vision|multimodal|mmproj/i.test(err.providerBody || ''))
+            // Too many pictures at once, or too heavy: the caller has them looked at one by one (media/look.mjs).
+            if (working.some((m) => m.images?.length) && (err.providerStatus === 413 || (err.providerStatus >= 400 && err.providerStatus !== 401 && err.providerStatus !== 429 && /image|vision|multimodal|mmproj|too large|too long|context|token|payload|memory|runner|failed to process/i.test(err.providerBody || ''))))
+              err.pictures = true;
+            if (err.pictures && err.providerStatus < 500 && /image|vision|multimodal|mmproj/i.test(err.providerBody || ''))
               err.message = `${tr('Ce modèle n’a pas accepté les images jointes. Choisissez un modèle avec l’icône œil dans la liste.', 'This model did not accept the attached pictures. Choose a model with the eye icon in the list.')} ${err.message}`;
             throw err;
           }

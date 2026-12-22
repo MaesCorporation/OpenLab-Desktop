@@ -5,7 +5,7 @@ import { tx } from '../i18n';
 
 type Deck = NonNullable<Extract<FilePreviewData, { kind: 'slides' }>['deck']>;
 
-export const SlidesPreview: React.FC<{ deck: Deck; className: string }> = ({ deck, className }) => {
+export const SlidesPreview: React.FC<{ deck: Deck; className: string; first?: number; total?: number }> = ({ deck, className, first = 0, total = deck.slides.length }) => {
   // Sizes follow the width of the slide on the screen.
   const size = (pt: number) => `${(pt / deck.width) * 100}cqw`;
   const lines = (all: DeckLine[], small = 1) =>
@@ -31,7 +31,7 @@ export const SlidesPreview: React.FC<{ deck: Deck; className: string }> = ({ dec
       {deck.slides.map((s, i) => (
         <li key={i}>
           <p className="pb-1 text-xs text-[var(--text-secondary)]">
-            {tx('Diapositive', 'Slide')} {i + 1} / {deck.slides.length}
+            {tx('Diapositive', 'Slide')} {first + i + 1} / {total}
           </p>
           <div
             className="relative w-full overflow-hidden rounded-lg border border-[var(--border-strong)]"

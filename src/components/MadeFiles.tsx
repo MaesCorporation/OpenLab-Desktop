@@ -6,9 +6,8 @@ import { api } from '../services/api';
 import { tx } from '../i18n';
 import { extOf, familyOf, saveBlob, sizeOf, typeName } from '../lib/sandbox';
 import { FileLogo } from './FileLogo';
-import { FilePreview } from './FilePreview';
 import { KeepFile } from './KeepFile';
-import { Viewer } from './AttachmentViewer';
+import { FileWindow } from './files/FileWindow';
 import { btn, panel } from './ui';
 
 /** A picture is seen in the message itself; a click opens it larger. */
@@ -18,7 +17,7 @@ const Picture: React.FC<{ file: MadeFile; onOpen: () => void }> = ({ file, onOpe
     let made = '';
     let gone = false;
     api
-      .keptFile(file.id)
+      .file(file.id)
       .then((b) => {
         if (gone) return;
         const ext = extOf(file.name);
@@ -47,7 +46,7 @@ export const MadeFiles: React.FC<{ files?: MadeFile[]; label?: string }> = ({ fi
   if (!files?.length) return null;
   const save = (f: MadeFile) =>
     api
-      .keptFile(f.id)
+      .file(f.id, 'save')
       .then((b) => saveBlob(b, f.name))
       .catch((e) => setSaid(e.message));
   const tools = (f: MadeFile) => (
@@ -60,7 +59,7 @@ export const MadeFiles: React.FC<{ files?: MadeFile[]; label?: string }> = ({ fi
       >
         <Download className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Télécharger', 'Download')}
       </button>
-      <KeepFile name={f.name} onKeep={(projectId) => api.keepMadeFile(f.id, projectId)} onKept={setSaid} />
+      <KeepFile name={f.name} onKeep={(projectId) => api.keepFile(f.id, projectId)} onKept={setSaid} />
     </>
   );
   const drafts = files.filter((f) => f.draft).length;
@@ -76,7 +75,7 @@ export const MadeFiles: React.FC<{ files?: MadeFile[]; label?: string }> = ({ fi
           <span className="min-w-0">
             <span className="block truncate font-medium text-[var(--text-primary)]">{f.name.split('/').pop()}</span>
             <span className="block text-xs text-[var(--text-secondary)]">
-              {[typeName(f.name), sizeOf(f.size), f.version > 1 && tx(`version ${f.version}`, `version ${f.version}`)].filter(Boolean).join(' · ')}
+              {[typeName(f.name), sizeOf(f.size), f.version > 1 && `version ${f.version}`, f.edited && tx('modifié par vous', 'changed by you')].filter(Boolean).join(' · ')}
             </span>
             {f.thin && (
               <span className="block text-xs text-[var(--warning)]" data-testid="made-thin">
@@ -118,9 +117,7 @@ export const MadeFiles: React.FC<{ files?: MadeFile[]; label?: string }> = ({ fi
         </p>
       )}
       {open !== null && files[open] && (
-        <Viewer names={files.map((f) => f.name)} index={open} onMove={setOpen} onClose={() => setOpen(null)} actions={tools(files[open])}>
-          <FilePreview key={files[open].id} file={files[open]} />
-        </Viewer>
+        <FileWindow files={files} index={open} onMove={setOpen} onClose={() => setOpen(null)} />
       )}
     </section>
   );

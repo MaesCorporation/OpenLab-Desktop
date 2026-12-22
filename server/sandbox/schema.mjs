@@ -135,4 +135,32 @@ export const SANDBOX_MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 33,
+    name: 'file_versions',
+    up(db) {
+      // `by_user`: changed by the user in OpenLab. `draft`: a try of an answer, shown apart and left out of the Library.
+      const add = (table, column, type) => {
+        const has = db
+          .prepare(`PRAGMA table_info(${table})`)
+          .all()
+          .some((c) => c.name === column);
+        if (!has) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+      };
+      add('kept_files', 'version', 'INTEGER DEFAULT 1');
+      add('kept_files', 'previous_id', "TEXT DEFAULT ''");
+      add('kept_files', 'author', "TEXT DEFAULT ''");
+      add('kept_files', 'by_user', 'INTEGER DEFAULT 0');
+      add('made_files', 'by_user', 'INTEGER DEFAULT 0');
+      add('made_files', 'draft', 'INTEGER DEFAULT 0');
+      // The words of a file, for the search; and who opened, changed or took it, never what it holds.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS file_texts (id TEXT PRIMARY KEY, text TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS file_journal (file_id TEXT NOT NULL, at TEXT NOT NULL, action TEXT NOT NULL, who TEXT DEFAULT '');
+        CREATE INDEX IF NOT EXISTS idx_file_journal ON file_journal(file_id);
+        CREATE INDEX IF NOT EXISTS idx_made_previous ON made_files(previous_id);
+        CREATE INDEX IF NOT EXISTS idx_kept_previous ON kept_files(previous_id);
+      `);
+    },
+  },
 ];

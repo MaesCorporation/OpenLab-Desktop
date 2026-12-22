@@ -202,7 +202,12 @@ const MemberDialog: React.FC<{
             onChange={(e) => onChange(api.changeResearch(study.id, 'freedom', { member: member.key, level: e.target.value }))}
             className={`${field} mt-1.5`}
           >
-            <option value="">{tx(`Celle de l’étude : ${levelText(study.freedom.level)[0].toLowerCase()}`, `The one of the study: ${levelText(study.freedom.level)[0].toLowerCase()}`)}</option>
+            <option value="">
+              {tx(
+                `Celle de l’étude : ${levelText(study.freedom.level)[0].toLowerCase()}`,
+                `The one of the study: ${levelText(study.freedom.level)[0].toLowerCase()}`
+              )}
+            </option>
             {(['read', 'ask', 'free'] as const).map((l) => (
               <option key={l} value={l}>
                 {levelText(l)[0]}
@@ -221,7 +226,13 @@ const MemberDialog: React.FC<{
                     className="accent-[var(--accent)]"
                     checked={held.includes(g.id)}
                     onChange={(e) =>
-                      onChange(api.changeResearch(study.id, 'freedom', { member: member.key, level: member.level, tools: e.target.checked ? [...held, g.id] : held.filter((x) => x !== g.id) }))
+                      onChange(
+                        api.changeResearch(study.id, 'freedom', {
+                          member: member.key,
+                          level: member.level,
+                          tools: e.target.checked ? [...held, g.id] : held.filter((x) => x !== g.id),
+                        })
+                      )
                     }
                   />
                   {g.label}
@@ -241,7 +252,12 @@ const MemberDialog: React.FC<{
 };
 
 /** How far the team goes alone: changed at any time, taken back in one click. */
-const FreedomDialog: React.FC<{ study: ResearchStudy; onChange: (p: Promise<{ study: ResearchStudy }>) => void; onReload: () => void; onClose: () => void }> = ({ study, onChange, onReload, onClose }) => {
+const FreedomDialog: React.FC<{
+  study: ResearchStudy;
+  onChange: (p: Promise<{ study: ResearchStudy }>) => void;
+  onReload: () => void;
+  onClose: () => void;
+}> = ({ study, onChange, onReload, onClose }) => {
   const ref = useDialog(true, onClose);
   const [f, setF] = useState(study.freedom);
   const over = ['done', 'stopped'].includes(study.status);
@@ -256,7 +272,14 @@ const FreedomDialog: React.FC<{ study: ResearchStudy; onChange: (p: Promise<{ st
         className="w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-[var(--radius-dialog)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-lg p-5 space-y-4"
       >
         <h2 className="text-base font-semibold text-[var(--text-primary)]">{tx('Liberté de l’équipe', 'Freedom of the team')}</h2>
-        {!over && <LevelChoice name="run-freedom" legend={tx('Jusqu’où elle va seule', 'How far it goes alone')} value={f.level} onChange={(level) => setF({ ...f, level })} />}
+        {!over && (
+          <LevelChoice
+            name="run-freedom"
+            legend={tx('Jusqu’où elle va seule', 'How far it goes alone')}
+            value={f.level}
+            onChange={(level) => setF({ ...f, level })}
+          />
+        )}
         {!over && f.level === 'free' && <LimitFields id="run-free" time={false} value={f} onChange={setF} />}
         <JournalPanel kind="study" id={study.id} freedom={study.freedom} rules={study.team.filter((m) => m.level === 'free').length} onTakenBack={onReload} />
         <div className="flex justify-end gap-2">
@@ -294,6 +317,8 @@ export const StudyRun: React.FC<{
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [adding, setAdding] = useState(false);
+  const [reading, setReading] = useState('');
+  const [refused, setRefused] = useState<string[]>([]);
   const [steering, setSteering] = useState(false);
   const [report, setReport] = useState(false);
   const [member, setMember] = useState('');
@@ -325,9 +350,11 @@ export const StudyRun: React.FC<{
       wait = setTimeout(load, 150);
     };
     window.addEventListener('openlab:research', on);
+    window.addEventListener('openlab:files', load);
     return () => {
       live = false;
       clearTimeout(wait);
+      window.removeEventListener('openlab:files', load);
       window.removeEventListener('openlab:research', on);
     };
   }, [id]);
@@ -455,10 +482,10 @@ export const StudyRun: React.FC<{
             : e.kind === 'run'
               ? tx('Programme', 'Program')
               : e.kind === 'report'
-              ? tx('Réponse de l’étude', 'Answer of the study')
-              : e.kind === 'action'
-                ? toolLabel(e.data.tool || '')
-              : '';
+                ? tx('Réponse de l’étude', 'Answer of the study')
+                : e.kind === 'action'
+                  ? toolLabel(e.data.tool || '')
+                  : '';
     return (
       <li key={e.id} data-kind={e.kind} className="flex gap-2.5">
         <Face name={name} size={28} />
@@ -472,7 +499,12 @@ export const StudyRun: React.FC<{
             <time className="ml-auto text-xs text-[var(--text-secondary)]">{time(e.at)}</time>
           </div>
           {told(e)}
-          {e.kind === 'run' && e.data.run_id && <SandboxCard runId={e.data.run_id} joined={(name) => events.some((x) => ['file', 'report'].includes(x.kind) && x.data.files?.some((f: { name: string }) => f.name === name))} />}
+          {e.kind === 'run' && e.data.run_id && (
+            <SandboxCard
+              runId={e.data.run_id}
+              joined={(name) => events.some((x) => ['file', 'report'].includes(x.kind) && x.data.files?.some((f: { name: string }) => f.name === name))}
+            />
+          )}
           {e.kind === 'search' ? (
             <p className="text-[13px] text-[var(--text-secondary)]">
               {e.body
@@ -684,10 +716,21 @@ export const StudyRun: React.FC<{
                   className="sr-only"
                   data-testid="study-add-doc"
                   onChange={async (e) => {
-                    for (const d of await filesToDocuments(e.target.files)) await act(api.changeResearch(id, 'document', d));
+                    const { documents, refused } = await filesToDocuments(e.target.files, study.team[0]?.model || '', setReading);
+                    for (const d of documents) await act(api.changeResearch(id, 'document', d));
+                    setRefused(refused);
                   }}
                 />
               </label>
+            )}
+            {(reading || refused.length > 0) && (
+              <span
+                role="status"
+                className={`text-xs whitespace-pre-line ${reading ? 'text-[var(--text-secondary)]' : 'text-[var(--danger)]'}`}
+                data-testid="study-reading"
+              >
+                {reading ? tx(`Lecture : ${reading}`, `Reading: ${reading}`) : refused.join('\n')}
+              </span>
             )}
             {!over && (
               <Sure
@@ -945,7 +988,15 @@ export const StudyRun: React.FC<{
           }}
         />
       )}
-      {steering && <FreedomDialog key={JSON.stringify(study.freedom)} study={study} onChange={act} onReload={() => void act(api.getResearch(id))} onClose={() => setSteering(false)} />}
+      {steering && (
+        <FreedomDialog
+          key={JSON.stringify(study.freedom)}
+          study={study}
+          onChange={act}
+          onReload={() => void act(api.getResearch(id))}
+          onClose={() => setSteering(false)}
+        />
+      )}
       {who && <MemberDialog study={study} member={who} models={models} onChange={act} onClose={() => setMember('')} />}
       {report && <Report study={study} onClose={() => setReport(false)} onTask={onTask} />}
     </div>

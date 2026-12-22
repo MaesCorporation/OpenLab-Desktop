@@ -1,7 +1,7 @@
 // Keeps a file that was made: in the Library, or attached to a project.
 import React, { useState } from 'react';
 import { FolderPlus } from 'lucide-react';
-import type { KeptFile, Project } from '../types';
+import type { Project } from '../types';
 import { api } from '../services/api';
 import { tx } from '../i18n';
 import { btn } from './ui';
@@ -10,7 +10,7 @@ const small = `${btn.ghost} text-xs`;
 
 export const KeepFile: React.FC<{
   name: string;
-  onKeep: (projectId: string) => Promise<{ file: KeptFile; read: boolean }>;
+  onKeep: (projectId: string) => Promise<{ read: boolean }>;
   onKept: (text: string) => void;
 }> = ({ name, onKeep, onKept }) => {
   const [projects, setProjects] = useState<Project[] | null>(null);

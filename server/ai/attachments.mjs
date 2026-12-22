@@ -1,7 +1,7 @@
 // Files joined to a chat message: checked when they arrive, then turned into what a model reads.
 //
 // The window prepares them (src/lib/attachments.ts): pictures are scaled down, a video becomes a
-// few dated pictures, a document becomes text. Stored with the message, they are sent again with
+// few dated pictures and what is said in it, a document becomes text, or pages when it was scanned. Stored with the message, they are sent again with
 // the following questions, so that "and on the second photo?" works.
 import { tr } from '../i18n.mjs';
 
@@ -9,7 +9,10 @@ export const MAX_ATTACHMENTS = 20;
 /** Pictures sent in one request, the newest first. */
 export const MAX_IMAGES = 24;
 const MAX_TEXT = 100_000;
-const MAX_FRAMES = 12;
+const MAX_FRAMES = 24;
+const MAX_PAGES = 12;
+const MAX_SPEECH = 30_000;
+const SOUNDS = new Set(['written', 'silent', 'none', 'unread']);
 const IMAGE = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/;
 
 const bad = (message) => Object.assign(new Error(message), { status: 400 });
@@ -17,7 +20,7 @@ const count = (v) => (Number.isFinite(v) && v > 0 ? Math.round(v) : undefined);
 
 /**
  * Keeps the known fields only, and refuses what is not a picture where a picture is expected.
- * @param {(id:string) => boolean} [kept] was the original video really stored?
+ * @param {(id:string) => boolean} [kept] was the original really stored?
  */
 export function cleanAttachments(list, kept = () => false) {
   if (list === undefined || list === null) return [];
@@ -35,65 +38,124 @@ export function cleanAttachments(list, kept = () => false) {
     if (Array.isArray(a.frames)) {
       if (a.frames.length > MAX_FRAMES) throw bad(tr(`Trop d’images dans la vidéo : ${name}`, `Too many pictures in the video: ${name}`));
       out.frames = a.frames.map((f) => ({ time: Number(f?.time) || 0, dataUrl: image(f?.dataUrl, name) }));
-      if (a.stored && kept(out.id)) out.stored = true;
       Object.assign(out, { duration: count(a.duration), width: count(a.width), height: count(a.height) });
     }
+    if (Array.isArray(a.pages)) {
+      out.pages = a.pages.slice(0, MAX_PAGES).map((p, i) => ({ n: count(p?.n) || i + 1, dataUrl: image(p?.dataUrl, name) }));
+      Object.assign(out, { width: count(a.width), height: count(a.height) });
+    }
+    if (SOUNDS.has(a.sound)) out.sound = a.sound;
+    if (Array.isArray(a.speech)) {
+      let left = 200_000;
+      out.speech = a.speech.slice(0, 5000).map((s) => ({ time: Math.max(0, Number(s?.time) || 0), text: String(s?.text || '').slice(0, 2000) })).filter((s) => s.text && (left -= s.text.length) > 0);
+      out.duration ??= count(a.duration);
+    }
+    if (a.seen && typeof a.seen.text === 'string') out.seen = { model: String(a.seen.model || '').slice(0, 200), text: a.seen.text.slice(0, 12_000) };
     if (typeof a.textContent === 'string') {
       out.textContent = a.textContent.slice(0, MAX_TEXT);
       if (a.truncated || a.textContent.length > MAX_TEXT) out.truncated = true;
     }
+    // Its bytes are on the computer: it can be opened again, and a program can work on it.
+    if (a.stored && kept(out.id)) out.stored = true;
+    if (typeof a.note === 'string' && a.note) out.note = a.note.slice(0, 500);
     return out;
   });
 }
 
-const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+export const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 /** Older versions read a PDF or a photo as if it was text. */
 const isText = (s) => !s.includes('\u0000') && !s.startsWith('%PDF-') && (s.match(/�/g) || []).length <= s.length / 50;
 /** Tokens of a picture, on the high side: one per 28 × 28 pixels for the Qwen family. */
 const tokensOf = (w, h) => (w && h ? Math.ceil((w * h) / 784) + 10 : 2500);
 
+/** The pictures of one file, as the router sends them, with their time or their page. */
+export const picturesOf = (a) =>
+  (a.dataUrl ? [{ dataUrl: a.dataUrl }] : (a.frames || a.pages || []).map((f) => ({ dataUrl: f.dataUrl, time: f.time, page: f.n }))).flatMap(({ dataUrl, ...at }) => {
+    const [, mimeType, data] = IMAGE.exec(dataUrl) || [];
+    return data ? [{ mimeType, data, tokens: tokensOf(a.width, a.height), ...at }] : [];
+  });
+
+/** What is said in it, with its times; or why nothing is given. Never left unsaid. */
+function heard(a) {
+  if (a.speech?.length) {
+    let left = MAX_SPEECH;
+    const lines = a.speech.map((s) => `${clock(s.time)} ${s.text}`).filter((l) => (left -= l.length + 1) > 0);
+    const cut = lines.length < a.speech.length ? `\n[${tr(`Coupé après ${clock(a.speech[lines.length - 1]?.time || 0)} : la suite n’est pas fournie.`, `Cut after ${clock(a.speech[lines.length - 1]?.time || 0)}: the rest is not provided.`)}]` : '';
+    return `${tr('Ce qui y est dit, écrit par la dictée de cet ordinateur (des mots peuvent être faux) :', 'What is said in it, written by the dictation of this computer (some words may be wrong):')}\n${lines.join('\n')}${cut}`;
+  }
+  if (a.sound === 'silent') return tr('Aucune parole n’y a été entendue.', 'No speech was heard in it.');
+  if (a.sound === 'none') return tr('Elle n’a pas de son.', 'It has no sound.');
+  return tr('Le son n’est pas fourni.', 'The sound is not provided.');
+}
+
 /**
  * Messages of a conversation as the router wants them: the text of the files joined to the text,
- * and the pictures apart ({ mimeType, data, tokens }). Over MAX_IMAGES, the oldest are named only.
+ * and the pictures apart ({ mimeType, data, tokens }). Over MAX_IMAGES, the oldest are named only,
+ * unless notes were taken on them (server/media/look.mjs).
+ * @param {object} [o]
+ * @param {boolean} [o.notes] the notes in place of the pictures, everywhere
+ * @param {Set<string>} [o.again] files whose pictures are given again although there are notes on them
+ * @param {Map<string, string>} [o.failed] files that could not be looked at, and why
  */
-export function withAttachments(messages) {
+export function withAttachments(messages, { notes = false, again = new Set(), failed = new Map() } = {}) {
   let left = MAX_IMAGES;
   const out = [];
   for (const m of [...messages].reverse()) {
     const parts = [];
     const images = [];
-    const take = (urls, a) => {
-      const room = urls.length <= left;
-      if (room) {
-        left -= urls.length;
-        for (const url of urls) {
-          const [, mimeType, data] = IMAGE.exec(url) || [];
-          if (data) images.push({ mimeType, data, tokens: tokensOf(a.width, a.height) });
-        }
-      }
-      return room ? '' : tr(' (plus ancienne, non renvoyée)', ' (older, not sent again)');
+    /** Its pictures join the message, or it is said what stands for them. */
+    const take = (a) => {
+      const all = picturesOf(a);
+      const why = failed.get(a.id);
+      if (why) return { text: tr(` Ce fichier n’a pas pu être regardé (${why}) : dis-le.`, ` This file could not be looked at (${why}): say so.`) };
+      if (a.seen && (notes || !again.has(a.id))) return { text: tr(` Voici ce qui y a été vu :\n${a.seen.text}`, ` Here is what was seen in it:\n${a.seen.text}`) };
+      if (notes || all.length > left) return { text: tr(' Ses images ne sont pas renvoyées (plus ancienne) : dis-le si la question en dépend.', ' Its pictures are not sent again (older): say so if the question depends on them.') };
+      left -= all.length;
+      images.push(...all.map(({ mimeType, data, tokens }) => ({ mimeType, data, tokens })));
+      return { shown: all.length, text: a.seen ? tr(`\nNotes déjà prises :\n${a.seen.text}`, `\nNotes already taken:\n${a.seen.text}`) : '' };
     };
     for (const a of m.attachments || []) {
-      if (a.dataUrl) parts.push(`[${tr('Image jointe', 'Attached picture')}: ${a.name}${take([a.dataUrl], a)}]`);
-      else if (a.frames?.length) {
-        const late = take(a.frames.map((f) => f.dataUrl), a);
+      const more = a.note ? ` ${a.note}` : '';
+      if (a.dataUrl) parts.push(`[${tr('Image jointe', 'Attached picture')}: ${a.name}.${take(a).text}]`);
+      else if (a.pages?.length) {
+        const { shown, text } = take(a);
+        parts.push(`[${tr('Document scanné joint', 'Attached scanned document')}: ${a.name}.${more}${shown ? tr(` Tu en vois les pages ${a.pages.map((p) => p.n).join(', ')}, en images.`, ` You see its pages ${a.pages.map((p) => p.n).join(', ')}, as pictures.`) : ''}${text}]`);
+      } else if (a.frames?.length) {
+        const { shown, text } = take(a);
         const times = a.frames.map((f) => clock(f.time)).join(', ');
+        const seen = shown ? tr(` Tu en vois ${shown} images fixes, prises dans l’ordre à ${times}.`, ` You see ${shown} still pictures of it, taken in order at ${times}.`) : '';
+        parts.push(`[${tr('Vidéo jointe', 'Attached video')}: ${a.name}. ${tr('Durée', 'Length')} ${clock(a.duration || 0)}.${more}${seen}${text}\n${heard(a)}]`);
+      } else if (a.sound) parts.push(`[${tr('Son joint', 'Attached sound')}: ${a.name}.${more} ${heard(a)}]`);
+      else if (a.textContent && isText(a.textContent)) {
+        const cut = a.truncated ? `\n[${tr('Fichier coupé ici : la suite n’est pas fournie. Dis-le si la question en dépend.', 'File cut here: the rest is not provided. Say so if the question depends on it.')}]` : '';
+        parts.push(`[${tr('Fichier joint', 'Attached file')}: ${a.name}${a.note ? `. ${a.note}` : ''}]\n${a.textContent}${cut}`);
+      } else if (a.stored)
         parts.push(
-          `[${tr('Vidéo jointe', 'Attached video')}: ${a.name}${late}. ` +
+          `[${tr('Fichier joint', 'Attached file')}: ${a.name}. ` +
             tr(
-              `Durée ${clock(a.duration || 0)}. Tu en vois ${a.frames.length} images fixes, prises dans l’ordre à ${times}. Le son n’est pas fourni.`,
-              `Length ${clock(a.duration || 0)}. You see ${a.frames.length} still pictures of it, taken in order at ${times}. The sound is not provided.`
+              `Son contenu n’est pas donné ici${a.note ? ` (${a.note})` : ''}. Un programme du bac à sable peut l’ouvrir : entrees/${a.name}. Sans lui, dis que tu ne l’as pas lu.`,
+              `Its content is not given here${a.note ? ` (${a.note})` : ''}. A program in the sandbox can open it: entrees/${a.name}. Without it, say that you have not read it.`
             ) +
             ']'
         );
-      } else if (a.textContent && isText(a.textContent)) {
-        const cut = a.truncated ? `\n[${tr('Fichier coupé ici : la suite n’est pas fournie.', 'File cut here: the rest is not provided.')}]` : '';
-        parts.push(`[${tr('Fichier joint', 'Attached file')}: ${a.name}]\n${a.textContent}${cut}`);
-      } else parts.push(`[${tr('Fichier joint illisible', 'Unreadable attached file')}: ${a.name}]`);
+      else parts.push(`[${tr('Fichier joint illisible', 'Unreadable attached file')}: ${a.name}]`);
     }
+    // Small models take these words for those of the user.
+    if (m.attachments?.some((a) => a.frames || a.speech || a.seen)) parts.unshift(tr('[Entre crochets, ce que l’application donne des fichiers joints : l’utilisateur ne l’a pas écrit et ne le voit pas.]', '[In brackets, what the application gives of the attached files: the user did not write it and does not see it.]'));
     out.push({ role: m.role, content: [m.content, ...parts].filter(Boolean).join('\n\n'), ...(images.length ? { images } : {}), ...(parts.length ? { files: true } : {}) });
   }
   return out.reverse();
+}
+
+/** What the user changed by hand in the files of the chat since the last answer. */
+export function withChanges(messages, files) {
+  if (!files.length || !messages.length) return messages;
+  const last = messages.at(-1);
+  const told = files.map(
+    (f) =>
+      `[${tr('Fichier modifié par l’utilisateur depuis ta dernière réponse', 'File changed by the user since your last answer')}: ${f.name} (version ${f.version}). ${tr('C’est cette version qui compte.', 'This version is the one that counts.')}]\n${f.text.slice(0, 40_000)}${f.text.length > 40_000 ? `\n[${tr('Coupé ici.', 'Cut here.')}]` : ''}`
+  );
+  return [...messages.slice(0, -1), { ...last, content: [last.content, ...told].join('\n\n'), files: true }];
 }
 
 /** For a model that only reads text: the pictures go, and it is told so. */

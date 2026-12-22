@@ -48,6 +48,13 @@
   --file-base: oklch(0.78 0.1 180);
   --file-text: oklch(0.8 0 0);
   --file-other: oklch(0.72 0 0);
+  /* Series of a chart, in this order: told apart with every kind of colour vision. */
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
 }
 
 :root[data-theme='light'] {
@@ -87,6 +94,12 @@
   --file-base: oklch(0.47 0.08 180);
   --file-text: oklch(0.42 0 0);
   --file-other: oklch(0.49 0 0);
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
 }
 
 /* Accent presets (Paramètres › Apparence). */

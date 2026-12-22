@@ -41,8 +41,8 @@ import { createProactiveRoutes } from './routes.mjs';
  * @param {() => boolean} [deps.locked] nobody is logged in: system notifications keep their text to themselves
  * @param {object} [deps.options] tests only: shorter delays
  */
-export function createProactive({ db, router, context, made = null, broadcast, afterUsage, secrets, approvals, memory, connector, mcpServer, workspace = null, agents, listModels, searchLog = null, skillJournal = () => [], onState = () => {}, onNotification = null, hasWindow = () => false, locked = () => false, options = {} }) {
-  const runAgent = createAgent({ db, router, context, afterUsage, made });
+export function createProactive({ db, router, context, made = null, media = null, broadcast, afterUsage, secrets, approvals, memory, connector, mcpServer, workspace = null, agents, listModels, searchLog = null, skillJournal = () => [], onState = () => {}, onNotification = null, hasWindow = () => false, locked = () => false, options = {} }) {
+  const runAgent = createAgent({ db, router, context, afterUsage, made, media });
 
   const models = new ModelRouter({ db, context, agentOf: (id) => agents.raw(id), ...options.routing });
   agents.defaultFor = (a) => models.defaultFor(a);
@@ -394,7 +394,7 @@ export function createProactive({ db, router, context, made = null, broadcast, a
   };
 
   // A helper is never trusted with a site its parent would have to ask about.
-  const delegate = createDelegate({ db, router, context, queue, egress: (name, args) => Boolean(egressHost(db, name, args, mcpServer)) });
+  const delegate = createDelegate({ db, router, context, queue, media, egress: (name, args) => Boolean(egressHost(db, name, args, mcpServer)) });
   const startedAt = new Date().toISOString();
   const health = () => healthReport({ db, queue, scheduler, models, notifications, heartbeat, events, memory, channels: gateway, mcp: context.mcp, startedAt });
   let pruned = '';

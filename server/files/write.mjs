@@ -3,7 +3,7 @@
 import zlib from 'node:zlib';
 import JSZip from 'jszip';
 import { tr } from '../i18n.mjs';
-import { calculate, cleanFormula, columnName } from './formulas.mjs';
+import { calculate, calculateAll, cleanFormula, columnName } from './formulas.mjs';
 import { extOf, readCsv } from './preview.mjs';
 
 const MAX_TEXT = 2_000_000;
@@ -151,12 +151,16 @@ export async function writeXlsx(sheets) {
         .slice(0, 31) || `${i + 1}`;
     for (let n = 2; used.has(name.toLowerCase()); n++) name = `${name.slice(0, 27)} ${n}`;
     used.add(name.toLowerCase());
-    return { name, rows: calculate(s.rows) };
+    return { name, rows: s.rows };
   });
+  const solved = calculateAll(named);
   const cellXml = (v, c, r) => {
-    const at = `r="${columnName(c)}${r + 1}"${r === 0 ? ' s="1"' : ''}`;
+    const style = { date: 2, percent: 3 }[v?.look] || (r === 0 ? 1 : 0);
+    const at = `r="${columnName(c)}${r + 1}"${style ? ` s="${style}"` : ''}`;
     if (v === '' || v === undefined || v === null) return '';
     if (typeof v === 'number') return `<c ${at}><v>${v}</v></c>`;
+    if (typeof v === 'boolean') return `<c ${at} t="b"><v>${Number(v)}</v></c>`;
+    if (typeof v === 'object' && !v.formula) return `<c ${at}><v>${v.v}</v></c>`;
     if (typeof v === 'object') {
       const kind = typeof v.value === 'number' ? '' : typeof v.value === 'boolean' ? ' t="b"' : String(v.value).startsWith('#') ? ' t="e"' : ' t="str"';
       return `<c ${at}${kind}><f>${xml(v.formula)}</f><v>${xml(typeof v.value === 'boolean' ? Number(v.value) : v.value)}</v></c>`;
@@ -165,7 +169,7 @@ export async function writeXlsx(sheets) {
   };
   const widths = (rows) =>
     Array.from({ length: Math.max(1, ...rows.map((r) => r.length)) }, (_, c) => {
-      const w = Math.min(60, Math.max(9, ...rows.slice(0, 500).map((r) => String(r[c]?.value ?? r[c] ?? '').length + 2)));
+      const w = Math.min(60, Math.max(9, ...rows.slice(0, 500).map((r) => (r[c]?.look === 'date' ? 12 : String(r[c]?.value ?? r[c]?.v ?? r[c] ?? '').length + 2))));
       return `<col min="${c + 1}" max="${c + 1}" width="${w}" customWidth="1"/>`;
     }).join('');
   return pack({
@@ -173,9 +177,9 @@ export async function writeXlsx(sheets) {
     '_rels/.rels': `<Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
     'xl/workbook.xml': `<workbook xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships"><sheets>${named.map((s, i) => `<sheet name="${xml(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`,
     'xl/_rels/workbook.xml.rels': `<Relationships xmlns="${NS}/package/2006/relationships">${named.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${NS}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${named.length + 1}" Type="${NS}/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
-    'xl/styles.xml': `<styleSheet xmlns="${NS}/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>`,
+    'xl/styles.xml': `<styleSheet xmlns="${NS}/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="10" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>`,
     ...Object.fromEntries(
-      named.map((s, i) => [
+      solved.map((s, i) => [
         `xl/worksheets/sheet${i + 1}.xml`,
         `<worksheet xmlns="${NS}/spreadsheetml/2006/main"><cols>${widths(s.rows)}</cols><sheetData>${s.rows.map((row, r) => `<row r="${r + 1}">${row.map((v, c) => cellXml(v, c, r)).join('')}</row>`).join('')}</sheetData></worksheet>`,
       ])
@@ -470,7 +474,7 @@ export const thinText = (text) => String(text).replace(/[^\p{L}\p{N}]+/gu, '').l
 // --- One call ------------------------------------------------------------------------------------------------------
 
 /**
- * @param {string} name its ending says what it becomes: .xlsx, .docx, .pdf, .csv, or a text as it is
+ * @param {string} name its ending says what it becomes: .xlsx, .docx, .pptx, .pdf, .csv, or a text as it is
  * @param {string} content Markdown, or CSV for a table
  * @returns {Promise<{data:Buffer, about:object}>} `about`: what the file really holds, read by code
  */
@@ -535,6 +539,11 @@ export async function makeFile(name, content) {
     };
   }
   if (ext === 'docx') return { data: await writeDocx(blocksOf(text)), thin: thinText(text), about: { blocks: blocksOf(text).length } };
+  if (ext === 'pptx') {
+    const { writePptx } = await import('./slides.mjs');
+    const { data, slides } = await writePptx(blocksOf(text));
+    return { data, thin: thinText(text), about: { slides } };
+  }
   if (ext === 'pdf') {
     const blocks = blocksOf(text);
     const { data, pages } = writePdf(blocks, blocks.find((b) => b.kind === 'title')?.text || '');
@@ -543,8 +552,8 @@ export async function makeFile(name, content) {
   if (PLAIN.test(ext)) return { data: Buffer.from(text), about: { characters: text.length } };
   throw fail(
     tr(
-      `OpenLab ne sait pas fabriquer un fichier .${ext || '?'}. Possible : .xlsx, .docx, .pdf, .csv, .md, .txt, .html, .json et le code. Pour le reste, écris un programme avec sandbox_run.`,
-      `OpenLab cannot make a .${ext || '?'} file. Possible: .xlsx, .docx, .pdf, .csv, .md, .txt, .html, .json and code. For anything else, write a program with sandbox_run.`
+      `OpenLab ne sait pas fabriquer un fichier .${ext || '?'}. Possible : .xlsx, .docx, .pptx, .pdf, .csv, .md, .txt, .html, .json et le code. Pour le reste, écris un programme avec sandbox_run.`,
+      `OpenLab cannot make a .${ext || '?'} file. Possible: .xlsx, .docx, .pptx, .pdf, .csv, .md, .txt, .html, .json and code. For anything else, write a program with sandbox_run.`
     )
   );
 }

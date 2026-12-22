@@ -1,7 +1,7 @@
 // Documents and notes of a project, and which of them the models may read.
 import React, { useEffect, useRef, useState } from 'react';
 import { FileText, Mic, NotebookPen, Square, Trash2, Upload } from 'lucide-react';
-import type { Project, ProjectDocument } from '../../types';
+import type { LibraryFile, Project, ProjectDocument } from '../../types';
 import { toBase64 } from '../../lib/attachments';
 import { startRecording, type Recording } from '../../lib/recorder';
 import { api } from '../../services/api';
@@ -11,8 +11,10 @@ import { ProjectKnowledgeSearch } from '../ProjectKnowledgeSearch';
 import { btn, EmptyState, field, panel } from '../ui';
 import { Failure, row, rowButton } from './shared';
 import { FileLogo } from '../FileLogo';
+import { FileList } from '../files/FileList';
+import { FileWindow } from '../files/FileWindow';
 
-const ACCEPT = '.pdf,.docx,.txt,.md,.markdown,.csv,.tsv,.json,.yaml,.yml,.xml,.html,.htm,.js,.ts,.tsx,.jsx,.py,.java,.go,.rs,.c,.cpp,.cs,.php,.rb,.sh,.sql,.log';
+const MAX_BYTES = 20 * 1024 * 1024;
 const NOTE = 'text/x-openlab-note';
 
 interface Note {
@@ -156,7 +158,21 @@ export const Documents: React.FC<{ project: Project; onRefresh: (projects: Proje
     }
   };
 
-  /** PDF/DOCX travel as base64 (text extracted by the backend); text files as text. */
+  // The files themselves: those added here, and those that the chats, agents and studies of the project made.
+  const [files, setFiles] = useState<LibraryFile[]>([]);
+  const [showing, setShowing] = useState<LibraryFile | null>(null);
+  useEffect(() => {
+    const load = () =>
+      api
+        .files({ project: p.id })
+        .then((r) => setFiles(r.files))
+        .catch(() => {});
+    void load();
+    window.addEventListener('openlab:files', load);
+    return () => window.removeEventListener('openlab:files', load);
+  }, [p.id, p.documents.length]);
+
+  /** The text is taken from the file by the server; the file itself stays with the project. */
   const upload = async (files: File[]) => {
     if (!files.length) return;
     setState({ busy: true, message: '', error: false });
@@ -164,12 +180,16 @@ export const Documents: React.FC<{ project: Project; onRefresh: (projects: Proje
     let failed = false;
     for (const file of files) {
       try {
-        const payload = /\.(pdf|docx)$/i.test(file.name)
-          ? { filename: file.name, mimeType: file.type, dataBase64: await toBase64(file) }
-          : { filename: file.name, mimeType: file.type || 'text/plain', content: await file.text() };
-        const res: any = await api.uploadProjectDoc(p.id, payload);
+        if (file.size > MAX_BYTES)
+          throw new Error(tx('trop lourd (20 Mo au maximum). Ajoutez plutôt les pages ou les feuilles utiles, ou joignez-le à une discussion.', 'too large (20 MB at most). Add the useful pages or sheets instead, or join it to a chat.'));
+        const res: any = await api.uploadProjectDoc(p.id, { filename: file.name, mimeType: file.type, dataBase64: await toBase64(file) });
         onRefresh(res.projects);
+        window.dispatchEvent(new Event('openlab:files'));
         const d = res.document;
+        if (!d) {
+          notes.push(tx(`${file.name} : gardé dans le projet, mais pas lu par les modèles. ${res.why}`, `${file.name}: kept in the project, but not read by the models. ${res.why}`));
+          continue;
+        }
         notes.push(
           tx(
             `${file.name} : ${d.chunksCount} passage${d.chunksCount > 1 ? 's indexés' : ' indexé'}${d.pages ? `, ${d.pages} page(s)` : ''}${d.fallback ? ' (Ollama indisponible : recherche locale simplifiée)' : ''}`,
@@ -187,6 +207,8 @@ export const Documents: React.FC<{ project: Project; onRefresh: (projects: Proje
   const show = (d: ProjectDocument) =>
     attempt(async () => {
       if (open?.id === d.id) return setOpen(null);
+      const file = files.find((f) => f.name === d.filename);
+      if (file && d.mime_type !== NOTE) return setShowing(file);
       const { document } = await api.document(d.id);
       if (d.mime_type === NOTE) setNote({ id: d.id, title: document.filename, content: document.content, audio_id: document.audio_id });
       else setOpen({ id: d.id, content: document.content });
@@ -198,7 +220,6 @@ export const Documents: React.FC<{ project: Project; onRefresh: (projects: Proje
         ref={fileRef}
         type="file"
         multiple
-        accept={ACCEPT}
         className="hidden"
         data-testid="document-file"
         onChange={async (e) => {
@@ -215,7 +236,7 @@ export const Documents: React.FC<{ project: Project; onRefresh: (projects: Proje
           <NotebookPen className="w-4 h-4" aria-hidden="true" /> {tx('Écrire une note', 'Write a note')}
         </button>
         <VoiceNote onReady={setNote} onError={setError} />
-        <p className="text-xs text-[var(--text-secondary)]">{tx('PDF, Word, texte, tableaux CSV ou code.', 'PDF, Word, text, CSV tables or code.')}</p>
+        <p className="text-xs text-[var(--text-secondary)]">{tx('PDF, Word, Excel, présentations, texte, images, code… 20 Mo au maximum par fichier.', 'PDF, Word, Excel, presentations, text, pictures, code… 20 MB at most per file.')}</p>
       </div>
       {note && <NoteForm key={note.id || note.title || 'new'} projectId={p.id} note={note} onClose={() => setNote(null)} onStartChat={onStartChat} />}
       <Failure message={error} />
@@ -272,6 +293,13 @@ export const Documents: React.FC<{ project: Project; onRefresh: (projects: Proje
           <ProjectKnowledgeSearch projectId={p.id} />
         </>
       )}
+      {files.length > 0 && (
+        <section aria-label={tx('Fichiers du projet', 'Files of the project')} data-testid="project-files" className="pt-2">
+          <h3 className="mb-1 text-sm font-semibold text-[var(--text-primary)]">{tx(`Fichiers du projet (${files.length})`, `Files of the project (${files.length})`)}</h3>
+          <FileList files={files} inProject />
+        </section>
+      )}
+      {showing && <FileWindow files={[{ id: showing.id, name: showing.name }]} index={0} onMove={() => {}} onClose={() => setShowing(null)} />}
     </div>
   );
 };

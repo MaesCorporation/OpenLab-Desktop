@@ -5,6 +5,7 @@ import type { Agent, AIModel, Project, ResearchCatalog, ResearchDraftMember, Res
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
 import { useAppStore } from '../../store/appStore';
+import { toDocument } from '../../lib/attachments';
 import { MoneyField } from '../MoneyField';
 import { ModelPicker } from '../ModelPicker';
 import { ReasoningPicker } from '../ReasoningPicker';
@@ -15,15 +16,26 @@ import { BASE, costText, estimate, EXPERT_ICON, Face } from './shared';
 import { FileLogo } from '../FileLogo';
 
 const SOFT_LIMIT = 5;
-const toBase64 = (f: File) =>
-  new Promise<string>((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result).split(',')[1] || '');
-    r.onerror = () => reject(r.error);
-    r.readAsDataURL(f);
-  });
-export const filesToDocuments = (files: FileList | null) =>
-  Promise.all([...(files || [])].slice(0, 10).map(async (f) => ({ name: f.name, dataBase64: await toBase64(f) })));
+type StudyDocument = { name: string; dataBase64?: string; content?: string };
+/** Files for a study, one by one: a photo or a video is described by a model that sees, a sound is written down. */
+export async function filesToDocuments(
+  files: FileList | null,
+  model: string,
+  onStep: (text: string) => void
+): Promise<{ documents: StudyDocument[]; refused: string[] }> {
+  const documents: StudyDocument[] = [];
+  const refused: string[] = [];
+  for (const f of [...(files || [])].slice(0, 10)) {
+    onStep(f.name);
+    try {
+      documents.push(await toDocument(f, model, (step) => onStep(`${f.name} : ${step}`)));
+    } catch (e: any) {
+      refused.push(`${f.name} : ${e?.message || e}`);
+    }
+  }
+  onStep('');
+  return { documents, refused };
+}
 
 export const NewStudy: React.FC<{
   catalog: ResearchCatalog;
@@ -38,7 +50,9 @@ export const NewStudy: React.FC<{
   const defaults = useAppStore((s) => s.modelDefaults);
   const [step, setStep] = useState(0);
   const [question, setQuestion] = useState('');
-  const [documents, setDocuments] = useState<{ name: string; dataBase64: string }[]>([]);
+  const [documents, setDocuments] = useState<StudyDocument[]>([]);
+  const [reading, setReading] = useState('');
+  const [refused, setRefused] = useState<string[]>([]);
   const [project, setProject] = useState(projectId);
   const [team, setTeam] = useState<(ResearchDraftMember & { id: string })[]>([]);
   const [model, setModel] = useState('');
@@ -194,9 +208,22 @@ export const NewStudy: React.FC<{
                 multiple
                 className="sr-only"
                 data-testid="study-files"
-                onChange={async (ev) => setDocuments([...documents, ...(await filesToDocuments(ev.target.files))].slice(0, 10))}
+                onChange={async (ev) => {
+                  const out = await filesToDocuments(ev.target.files, model || defaults?.any || '', setReading);
+                  setDocuments((all) => [...all, ...out.documents].slice(0, 10));
+                  setRefused(out.refused);
+                }}
               />
             </label>
+            {(reading || refused.length > 0) && (
+              <p
+                role="status"
+                className={`text-xs whitespace-pre-line ${reading ? 'text-[var(--text-secondary)]' : 'text-[var(--danger)]'}`}
+                data-testid="study-reading"
+              >
+                {reading ? tx(`Lecture : ${reading}`, `Reading: ${reading}`) : refused.join('\n')}
+              </p>
+            )}
             <ul className="space-y-1">
               {documents.map((d, i) => (
                 <li key={`${d.name}${i}`} className="flex items-center gap-2 text-[13px] text-[var(--text-primary)]">
@@ -433,10 +460,18 @@ export const NewStudy: React.FC<{
               ))}
             </div>
           </fieldset>
-          <LevelChoice name="study-freedom" legend={tx('Liberté de l’équipe', 'Freedom of the team')} value={freedom.level} onChange={(l) => setFreedom({ ...freedom, level: l })} />
+          <LevelChoice
+            name="study-freedom"
+            legend={tx('Liberté de l’équipe', 'Freedom of the team')}
+            value={freedom.level}
+            onChange={(l) => setFreedom({ ...freedom, level: l })}
+          />
           {freedom.level === 'read' && (
             <p className="text-xs text-[var(--warning)]">
-              {tx('L’équipe ne lancera aucun programme : pas de calcul, ni de fichier Excel ou PDF.', 'The team will run no program: no calculation, and no Excel or PDF file.')}
+              {tx(
+                'L’équipe ne lancera aucun programme : pas de calcul, ni de fichier Excel ou PDF.',
+                'The team will run no program: no calculation, and no Excel or PDF file.'
+              )}
             </p>
           )}
           {freedom.level === 'free' && <LimitFields id="study-free" time={false} value={freedom} onChange={setFreedom} />}

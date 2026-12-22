@@ -9,6 +9,7 @@ import { StudiesView, type StudyPlace } from './components/studies/StudiesView';
 import { CustomizationStyles, registerContribution, reloadCustomization, useCustomization } from './extensions/registry';
 import { api, AuthError, clearDeviceToken, getCredentials, hasCredentials, onLocked, type AccountStatus } from './services/api';
 import type {
+  FileAbout,
   Agent,
   AIModel,
   AppMode,
@@ -34,6 +35,7 @@ import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { WelcomeView } from './components/WelcomeView';
 import { ChatView } from './components/ChatView';
+import type { MediaProgress } from './components/MediaSteps';
 import { ArtifactPanel } from './components/ArtifactPanel';
 import { CodeModeView } from './components/CodeModeView';
 import { ProjectsView } from './components/projects/ProjectsView';
@@ -114,6 +116,8 @@ export function App() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
   const [projects, setProjects] = useState<Project[]>([]);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [activeArtifact, setActiveArtifact] = useState<Artifact | null>(null);
@@ -222,6 +226,7 @@ export function App() {
     thinking: string;
     tools: ToolCallRecord[];
     skills: string[];
+    media?: MediaProgress;
     controller: AbortController;
   };
   const [streams, setStreams] = useState<Record<string, LiveStream>>({});
@@ -411,6 +416,13 @@ export function App() {
         window.dispatchEvent(new CustomEvent('openlab:sandbox', { detail: msg }));
       } else if (msg.type === 'files_updated') {
         window.dispatchEvent(new Event('openlab:files'));
+        // A file of this chat was changed or deleted: its message says so.
+        const shown = activeConvIdRef.current;
+        if (shown && msg.ids?.length && messagesRef.current.some((m: Message) => [...(m.attachments || []), ...(m.meta?.files || [])].some((f) => msg.ids.includes(f.id))))
+          api
+            .getConversation(shown)
+            .then((r) => activeConvIdRef.current === shown && !streamsRef.current.has(shown) && setMessages(r.conversation.messages || []))
+            .catch(() => {});
       } else if (msg.type === 'research_updated') {
         window.dispatchEvent(new CustomEvent('openlab:research', { detail: msg.id }));
       } else if (msg.type === 'projects_updated') {
@@ -615,7 +627,7 @@ export function App() {
     }
   };
 
-  const handleSend = async (text: string, attachments: Attachment[], explicitSkillIds: string[], convIdOverride?: string | null, replace?: Message) => {
+  const handleSend = async (text: string, attachments: Attachment[], explicitSkillIds: string[], convIdOverride?: string | null, replace?: Message, eyes?: string) => {
     const targetConvId = convIdOverride !== undefined ? convIdOverride : activeConvIdRef.current;
     // Already answering in this conversation: the composer is in "stop" mode, ignore.
     if (Object.values(streams).some((s) => (targetConvId ? s.convId === targetConvId : s.view === viewRef.current))) return;
@@ -684,6 +696,7 @@ export function App() {
           mode,
           explicitSkillIds,
           attachments: files,
+          eyes,
           ...(isTemporary
             ? { temporary: true, history: kept.filter((m) => !m.id.startsWith('err_')).map(({ role, content, attachments }) => ({ role, content, attachments })) }
             : { replaceFrom: replace && !replace.id.startsWith('temp_') ? replace.id : undefined }),
@@ -691,7 +704,7 @@ export function App() {
         (ev) => {
           if (ev.type === 'init') {
             const stillHere = isViewing(live);
-            if (stillHere) setMessages((prev) => prev.map((m) => (m.id === optimisticUser.id ? { ...m, id: ev.messageId } : m)));
+            if (stillHere) setMessages((prev) => prev.map((m) => (m.id === optimisticUser.id ? { ...m, id: ev.messageId, attachments: files } : m)));
             live.convId = ev.conversationId;
             patch(() => ({ convId: ev.conversationId, skills: ev.matchedSkills || [] }));
             if (stillHere && !activeConvIdRef.current) {
@@ -702,6 +715,13 @@ export function App() {
               .listConversations()
               .then((r) => setConversations(r.conversations))
               .catch(() => {});
+          } else if (ev.type === 'media') {
+            patch((s) => ({ media: { ...ev, errors: [...(s.media?.errors || []), ...(ev.error ? [{ name: ev.name, why: ev.error }] : [])] } }));
+            // Kept with the message at once: stopped now, it goes on from there.
+            if (ev.seen && isViewing(live)) setMessages((prev) => prev.map((m) => (m.attachments?.some((a) => a.id === ev.id) ? { ...m, attachments: m.attachments.map((a) => (a.id === ev.id ? { ...a, seen: ev.seen } : a)) } : m)));
+            if (ev.error) notify(tx(`${ev.name} n’a pas pu être regardé : ${ev.error}`, `${ev.name} could not be looked at: ${ev.error}`), 'error');
+          } else if (ev.type === 'notice') {
+            notify(ev.message);
           } else if (ev.type === 'delta') {
             patch((s) => ({ text: s.text + ev.content }));
             said += ev.content;
@@ -830,6 +850,18 @@ export function App() {
     setAuthVersion((v) => v + 1);
   };
 
+  const placesRef = useRef<{ go: (kind: string, id: string) => void; ask: (file: FileAbout, text: string) => Promise<void> } | null>(null);
+  useEffect(() => {
+    const go = (e: Event) => placesRef.current?.go((e as CustomEvent).detail.kind, (e as CustomEvent).detail.id);
+    const ask = (e: Event) => void placesRef.current?.ask((e as CustomEvent).detail.file, (e as CustomEvent).detail.text);
+    window.addEventListener('openlab:go', go);
+    window.addEventListener('openlab:ask-file', ask);
+    return () => {
+      window.removeEventListener('openlab:go', go);
+      window.removeEventListener('openlab:ask-file', ask);
+    };
+  }, []);
+
   if (!needsPairing && gate === 'setup') {
     return <AccountSetupScreen onDone={recheckGate} />;
   }
@@ -872,6 +904,28 @@ export function App() {
   const openFirst = async (id: string, first?: string) => {
     await openConversation(id);
     if (first) setTimeout(() => window.dispatchEvent(new CustomEvent('openlab:insert-text', { detail: first })), 80);
+  };
+  // The window of a file leads to where it comes from, or takes it to a chat with a request.
+  placesRef.current = {
+    go: (kind, id) => {
+      if (kind === 'study') {
+        setStudyPlace({ id });
+        setActiveView('studies');
+      } else if (kind === 'project') openProject(id);
+      else void openConversation(id);
+    },
+    ask: async (file, text) => {
+      const chat = file.origin && (['chat', 'joined'].includes(file.origin.kind) ? file.origin.id : file.origin.conversation_id);
+      // There, the model already knows the file; elsewhere it is joined again.
+      if (chat && !file.origin!.hidden) return openFirst(chat, text);
+      const bytes = await api.file(file.id);
+      await openConversation(null);
+      if (file.origin?.project_id) setSelectedProjectId(file.origin.project_id);
+      setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('openlab:join', { detail: [new File([bytes], file.name)] }));
+        window.dispatchEvent(new CustomEvent('openlab:insert-text', { detail: text }));
+      }, 80);
+    },
   };
   const newProject = () => {
     openProject(null);
@@ -1052,7 +1106,7 @@ export function App() {
                 {messages.length === 0 && !isStreaming && !activeAgent ? (
                   <WelcomeView
                     nickname={settings?.profile?.nickname || ''}
-                    onSend={handleSend}
+                    onSend={(text, files, ids, eyes) => void handleSend(text, files, ids, undefined, undefined, eyes)}
                     isStreaming={isStreaming}
                     models={models}
                     selectedModel={selectedModel}
@@ -1074,10 +1128,11 @@ export function App() {
                     streamingText={streamingText}
                     streamingThinking={streamingThinking}
                     streamingTools={streamingTools}
+                    media={activeStream?.media}
                     matchedSkills={matchedSkills}
                     isStreaming={isStreaming}
                     onStop={() => activeStream?.controller.abort()}
-                    onSend={handleSend}
+                    onSend={(text, files, ids, eyes) => void handleSend(text, files, ids, undefined, undefined, eyes)}
                     onResend={(m, text) => handleSend(text, m.attachments || [], [], undefined, m)}
                     artifacts={artifacts}
                     onOpenArtifact={(art, opts) => {

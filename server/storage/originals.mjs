@@ -1,5 +1,5 @@
-// Videos joined to a chat, kept as they are so that they can be played again. The model never
-// reads these files: it sees the still pictures stored with the message (server/ai/attachments.mjs).
+// Files joined to a chat, kept as they are so that they can be opened again, and given to the programs of the
+// sandbox. The model reads what the window prepared from them (server/ai/attachments.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
 import { Transform } from 'node:stream';
@@ -30,7 +30,7 @@ export class Originals {
   /** Writes the body of a request. A file that exists is never replaced, a partial one never stays. */
   async save(id, req) {
     const dest = this._path(id);
-    const tooBig = () => httpError(413, tr('Vidéo trop lourde pour être gardée (500 Mo au maximum).', 'Video too large to be kept (500 MB at most).'));
+    const tooBig = () => httpError(413, tr('Fichier trop lourd pour être gardé (500 Mo au maximum).', 'File too large to be kept (500 MB at most).'));
     // Sent again with a retried message: the one that is there stays.
     if (this.has(id)) return void req.resume();
     if (Number(req.headers['content-length']) > this.maxBytes) throw tooBig();
@@ -55,7 +55,7 @@ export class Originals {
 
   async send(id, res) {
     const file = this._path(id);
-    if (!this.has(id)) throw httpError(404, tr('Vidéo introuvable.', 'Video not found.'));
+    if (!this.has(id)) throw httpError(404, tr('Fichier introuvable.', 'File not found.'));
     // Never shown as a page: the window reads these bytes and plays them itself.
     res.writeHead(200, {
       'Content-Type': 'application/octet-stream',
