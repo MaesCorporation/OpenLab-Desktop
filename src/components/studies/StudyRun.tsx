@@ -744,7 +744,7 @@ export const StudyRun: React.FC<{
             )}
             {study.status === 'paused' && study.awaiting !== 'plan' && (
               <button type="button" onClick={() => act(api.changeResearch(id, 'start'))} className={btn.primary} data-testid="study-resume">
-                <Play className="w-4 h-4" aria-hidden="true" /> {tx('Reprendre', 'Go on')}
+                <Play className="w-4 h-4" aria-hidden="true" /> {tx('Reprendre', 'Resume')}
               </button>
             )}
             {!over && (
@@ -879,11 +879,11 @@ export const StudyRun: React.FC<{
               {idle.length
                 ? tx(
                     `N’ont pas pu travailler : ${idle.join(', ')}. Continuez l’étude : ce qui est fait est gardé, eux seuls travaillent, puis la vérification et la synthèse sont refaites dans une nouvelle version du rapport.`,
-                    `Could not work: ${idle.join(', ')}. Go on with the study: what is done is kept, only they work, then the checking and the summary are done again in a new version of the report.`
+                    `Could not work: ${idle.join(', ')}. Continue the study: what is done is kept, only they work, then the checking and the summary are done again in a new version of the report.`
                   )
                 : tx(
                     'Il manque des étapes à cette étude. Continuez-la : ce qui est fait est gardé, seules ces étapes sont faites, puis la vérification et la synthèse sont refaites dans une nouvelle version du rapport.',
-                    'Some steps of this study are missing. Go on with it: what is done is kept, only these steps are done, then the checking and the summary are done again in a new version of the report.'
+                    'Some steps of this study are missing. Continue it: what is done is kept, only these steps are done, then the checking and the summary are done again in a new version of the report.'
                   )}
             </p>
             <div className="flex flex-wrap items-end gap-3">
@@ -912,7 +912,7 @@ export const StudyRun: React.FC<{
                 className={btn.primary}
                 data-testid="study-continue"
               >
-                <Play className="w-4 h-4" aria-hidden="true" /> {tx('Continuer l’étude', 'Go on with the study')}
+                <Play className="w-4 h-4" aria-hidden="true" /> {tx('Continuer l’étude', 'Continue the study')}
               </button>
             </div>
           </div>

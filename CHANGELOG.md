@@ -71,7 +71,7 @@ The database is updated at the first start, after a copy (`pre-v32`). An older O
   - Before a limit you chose, a notice says who still has to work, and one click gives more time or money.
   - At the limit, on pause or stopped, the report can be read, in Word and PDF at the end. A specialist who could not work
     is “Not covered”, never “Finished” nor “nothing to report”, and the summary comes first.
-  - “Go on with the study”: only those who could not work have their turn, with the time, budget and model you choose. What
+  - “Continue the study”: only those who could not work have their turn, with the time, budget and model you choose. What
     is done is not done again; the checking and the summary are, in a new version of the report. The old one is kept.
   - The words of a specialist are kept as they are written: a pause or a crash does not lose them. A model that says
     nothing any more is asked again with a shorter instruction, and you can start one again or change its model.

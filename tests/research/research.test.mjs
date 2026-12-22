@@ -401,6 +401,9 @@ describe('limits', () => {
     expect(s.report.sections.filter((x) => x.missing).map((x) => x.title)).toEqual(['Finance', 'Estimations et avis', 'Ce qu’on ne sait pas']);
     const state = (name) => memberState(s, s.team.find((m) => m.name === name).key);
     expect(['Finance', 'Analyste', 'Chercheur'].map(state)).toEqual(['untreated', 'untreated', 'done']);
+    // An answer to a colleague that had no time is something left out too: "1 step of 2" is never "Finished".
+    const answer = { ...s.steps.find((x) => x.kind === 'search'), id: 'late', kind: 'answer', state: 'skipped' };
+    expect(memberState({ ...s, steps: [...s.steps, answer] }, answer.member)).toBe('partial');
     expect(s.markdown).toMatch(/N’ont pas pu travailler : [^\n]*Analyste[^\n]*Finance/);
     expect(s.elapsed_ms).toBeLessThan(603_000);
   }, 40_000);

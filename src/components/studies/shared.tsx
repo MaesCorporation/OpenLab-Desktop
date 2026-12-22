@@ -53,8 +53,8 @@ export function memberState(study: ResearchStudy, key: string): MemberState {
   if (mine.length && mine.every((x) => x.state === 'failed')) return 'failed';
   // The study ended before their turn: never said to be finished.
   if (mine.length && !mine.some((x) => x.state === 'done')) return 'untreated';
-  // Some of its own work was left out: said too. A question between colleagues is not its own work.
-  if (mine.some((x) => ['skipped', 'failed'].includes(x.state) && !['answer', 'reply'].includes(x.kind))) return 'partial';
+  // Something was left out, an answer to a colleague included: "1 step of 2" is not finished.
+  if (mine.some((x) => ['skipped', 'failed'].includes(x.state))) return 'partial';
   return mine.length ? 'done' : 'waiting';
 }
 

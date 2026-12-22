@@ -2313,7 +2313,7 @@ export class Research {
         partial
           ? tr(
               'Rapport partiel : des étapes n’ont pas été faites. « Continuer l’étude » les fait, sans refaire le reste. Il est aussi dans la Bibliothèque.',
-              'Partial report: some steps were not done. “Go on with the study” does them, without doing the rest again. It is also in the Library.'
+              'Partial report: some steps were not done. “Continue the study” does them, without doing the rest again. It is also in the Library.'
             )
           : version > 1
             ? tr(
