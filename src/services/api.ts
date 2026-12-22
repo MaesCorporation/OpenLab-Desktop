@@ -309,6 +309,29 @@ async function blob(path: string): Promise<Blob> {
 
 const post = <T>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });
 
+// What the user has just chosen wins over a state that was asked for before: on a slow computer the welcome came back
+// after “Later”, as the state read at the start arrived after the click.
+let clock = 0;
+const chosen = new Map<string, { value: unknown; until: number }>();
+export async function readState() {
+  const from = ++clock;
+  const data = await request<any>('/api/bootstrap');
+  for (const [key, s] of chosen) if (s.until > from && data.settings) data.settings[key] = s.value;
+  return data;
+}
+export async function saveSetting(key: string, value: unknown) {
+  const mine = { value, until: Infinity };
+  chosen.set(key, mine);
+  try {
+    return await request<{ ok: boolean; remoteInfo?: any }>('/api/settings/' + key, { method: 'POST', body: JSON.stringify({ value }) });
+  } catch (e) {
+    if (chosen.get(key) === mine) chosen.delete(key);
+    throw e;
+  } finally {
+    mine.until = ++clock;
+  }
+}
+
 export const api = {
   /** Exchange a 6-digit pairing code for a personal device token (remote devices only). */
   async pair(code: string, deviceName: string): Promise<void> {
@@ -367,7 +390,7 @@ export const api = {
   setLock: (p: { autoLockMinutes?: number; stayOpen?: boolean; lockOnSleep?: boolean; systemUnlock?: boolean }) => post<AccountStatus>('/api/auth/settings', p),
   disableAccount: (password: string) => request('/api/auth/disable', { method: 'POST', body: JSON.stringify({ password }) }),
 
-  bootstrap: () => request<any>('/api/bootstrap'),
+  bootstrap: readState,
   getCustomization: () => request<Customization>('/api/customization'),
   saveCustomization: (patch: { theme?: CustomTheme | null; layout?: Customization['layout'] | null; userCss?: string | null; reason?: string }) =>
     request<Customization & { restorePoint: string }>('/api/customization', { method: 'POST', body: JSON.stringify(patch) }),
@@ -411,8 +434,7 @@ export const api = {
     request<{ local: { id: string; name: string; type: string; base_url: string; enabled: boolean; online: boolean; models: string[]; details: { id: string; sizeBytes: number; tools: boolean | null; vision: boolean | null; fit: import('../types').ModelFit | null }[] }[] }>(
       '/api/providers/detect'
     ),
-  saveSetting: (key: string, value: unknown) =>
-    request<{ ok: boolean; remoteInfo?: any }>('/api/settings/' + key, { method: 'POST', body: JSON.stringify({ value }) }),
+  saveSetting,
   /** `api_key` is only sent when the user typed a new one ('' removes it). */
   saveProvider: (provider: any) => {
     const { api_key_masked, has_key, ...rest } = provider;

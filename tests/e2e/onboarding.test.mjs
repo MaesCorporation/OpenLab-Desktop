@@ -1,5 +1,6 @@
 // The very first start of the packaged app: the language, what a model is, and three models chosen for this computer.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { fakeModel } from '../proactive/helpers.mjs';
 import { AUDIT } from './audit.mjs';
 import { Driver, until } from './driver.mjs';
 
@@ -120,4 +121,55 @@ describe('first start, on a computer in English', () => {
     expect(said).toMatch(/\d(\.\d)? GB/);
     await app.shot2('a4-suggestions-en');
   });
+});
+
+describe('first start, on a slow computer', () => {
+  const app = new Driver({ env: { OPENLAB_LOCALE: 'fr-FR' } });
+  beforeAll(() => app.start(), 120_000);
+  afterAll(() => app.dispose());
+
+  it('“Later” closes the welcome for good, even when a state read before the click arrives after it', async () => {
+    // The language of the first start is written down, then the state is read again: this second answer is held back.
+    await app.ev(`(() => {
+      const real = window.fetch;
+      let n = 0;
+      window.late = 0;
+      window.fetch = async (url, ...rest) => {
+        const res = await real(url, ...rest);
+        if (String(url).endsWith('/api/bootstrap') && n++) {
+          await new Promise((r) => setTimeout(r, 2500));
+          setTimeout(() => window.late++, 300);
+        }
+        return res;
+      };
+      return true;
+    })()`);
+    await app.welcome();
+    expect(await app.ev('window.late')).toBe(0);
+    await until(() => app.ev('window.late > 0'), 'the late answer', 10_000);
+    expect(await app.ev(`!!${dialog}`)).toBe(false);
+    expect((await app.api('/api/bootstrap')).settings.onboarding.done).toBe(true);
+  }, 60_000);
+
+  it('a message sent before the state is read goes to the model of the user, once it is', async () => {
+    const model = await fakeModel(() => 'Bien reçu.');
+    try {
+      await app.api('/api/providers', { id: 'fake', name: 'Modèle de test', type: 'openai-compat', base_url: model.url, enabled: true, config: { kind: 'local' } });
+      const { settings } = await app.api('/api/bootstrap');
+      await app.api('/api/settings/assistant', { value: { ...settings.assistant, defaultModel: 'fake:m' } });
+      await app.send('Page.enable');
+      await app.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `(() => { const real = window.fetch; window.fetch = async (url, ...rest) => { const res = await real(url, ...rest); if (/api\\/(bootstrap|models)/.test(String(url))) await new Promise((r) => setTimeout(r, 2500)); return res; }; })()`,
+      });
+      await app.send('Page.reload');
+      await app.ready();
+      await app.fill('textarea', 'Bonjour');
+      await app.ev("document.querySelector('textarea').focus(); true");
+      await app.key('Enter');
+      await until(() => app.ev("document.body.innerText.includes('Bien reçu.')"), 'the answer', 15_000);
+      expect(await app.ev("document.body.innerText.includes('Erreur')")).toBe(false);
+    } finally {
+      await model.close();
+    }
+  }, 60_000);
 });
