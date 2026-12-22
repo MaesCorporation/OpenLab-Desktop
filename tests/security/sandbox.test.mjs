@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cleanHost, hostMatches, looksPrivate } from '../../server/sandbox/proxy.mjs';
 import { seccompFilter } from '../../server/sandbox/platform.mjs';
 import { which } from '../../server/skills/packages.mjs';
-import { insideName, Sandbox } from '../../server/sandbox/sandbox.mjs';
+import { insideName, programOnly, Sandbox } from '../../server/sandbox/sandbox.mjs';
 import { LocalDB } from '../../server/db.mjs';
 import { tempDir } from './helpers.mjs';
 
@@ -57,6 +57,13 @@ describe('what a host is', () => {
     expect(hostMatches('exemple.fr', 'exemple.fr', 22)).toBe(false);
     expect(hostMatches('*.exemple.fr', 'a.exemple.fr', 443)).toBe(true);
     expect(['192.168.1.1', '10.0.0.2:80', 'box.local', 'localhost:80', 'exemple.fr'].map(looksPrivate)).toEqual([true, true, true, true, false]);
+  });
+  it('a program is freed from the terminal command a model puts around it, and from nothing else', () => {
+    for (const c of ['print(1)\nPY', 'print(1)\nEOF\n', "python - <<'PY'\nprint(1)\nPY", 'python3 <<FIN\nprint(1)\nFIN\n', '```python\nprint(1)\n```'])
+      expect(programOnly(c, 'python'), c).toBe('print(1)');
+    for (const c of ['x = 3\nprint(x)', 'def f():\n    return EOF', 'a = """\nEOF"""', 'PY = 1\nprint(PY)', 'x'])
+      expect(programOnly(c, 'python'), c).toBe(c);
+    expect(programOnly("cat <<'EOF'\na\nEOF", 'shell')).toBe("cat <<'EOF'\na\nEOF");
   });
   it('a file name stays in the box', () => {
     expect(['a.csv', './b/c.pdf'].map(insideName)).toEqual(['a.csv', 'b/c.pdf']);

@@ -20,6 +20,10 @@ The database is updated at the first start, after a copy (`pre-v32`). An older O
     program, and never replace those a program worked out. A table of the answer that differs from the files is removed.
   - An Excel file written by a program shows its results, not its formulas. A PDF made with fpdf knows the euro sign, the
     accents and the other alphabets.
+  - A file is what its name says: text saved under the name of an Excel, Word or PDF file is made into a real one, or is
+    not joined. A table with a wrong total is made again from the right one of the same answer.
+  - A small model that writes its call as text instead of making it still gives the file. When a file was never made, the
+    answer says so, whatever the model claims.
 - OpenLab makes the Excel, Word, PDF, CSV and text files itself from what the model writes. It needs no Python and no
   library, so a small model can do it. Totals are worked out by the code; a wrong formula is given back to the model. A
   file you asked for and that was forgotten is asked for once more, then made from the table already worked out.

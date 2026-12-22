@@ -4,7 +4,7 @@ import { extractText, getDocumentProxy } from 'unpdf';
 import { describe, expect, it } from 'vitest';
 import { calculate, cleanFormula, evaluate } from '../../server/files/formulas.mjs';
 import JSZip from 'jszip';
-import { readXlsx } from '../../server/files/preview.mjs';
+import { readCsv, readXlsx } from '../../server/files/preview.mjs';
 import { owedFiles, wantedFiles } from '../../server/files/wanted.mjs';
 import { cellOf, makeFile } from '../../server/files/write.mjs';
 
@@ -134,6 +134,20 @@ describe('what the user asked for', () => {
       expect(said(t), t).toEqual([]);
     expect(said('Fais un résumé de contrat.pdf', ['contrat.pdf'])).toEqual([]);
   });
+  it('a table whose amounts were cut by their own comma is put back, and nothing else is touched', () => {
+    expect(readCsv('Mois,Montant\n1,300,00\n2,315,50\n\nTotal,615,50').rows).toEqual([
+      ['Mois', 'Montant'],
+      ['1', '300.00'],
+      ['2', '315.50'],
+      [''],
+      ['Total', '615.50'],
+    ]);
+    expect(readCsv('a,b\n1,2,3').rows).toEqual([
+      ['a', 'b'],
+      ['1', '2', '3'],
+    ]);
+    expect(readCsv('a,b,c\n1,20,30').rows[1]).toEqual(['1', '20', '30']);
+  });
   it('is owed until a tool made it', () => {
     const w = wantedFiles('Fais a.csv et a.pdf');
     expect(owedFiles(w, []).length).toBe(2);
@@ -150,7 +164,7 @@ describe('what the user asked for', () => {
       typeof v === 'number'
         ? `<c r="${r}"><v>${v}</v></c>`
         : v[0] === '='
-          ? `<c r="${r}"><f>${v.slice(1)}</f><v></v></c>`.replace('<v></v>', '')
+          ? `<c r="${r}"><f>${v.slice(1)}</f><v></v></c>`
           : `<c r="${r}" t="inlineStr"><is><t>${v}</t></is></c>`;
     const rows = [
       ['Mois', 'Montant', 'Autre'],

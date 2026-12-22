@@ -81,7 +81,7 @@ import { Studies } from './projects/studies.mjs';
 import { answerMessage, attachedNames, isLocalModel, saveArtifacts, searchOf } from './proactive/agent.mjs';
 import { Freedom } from './agents/freedom.mjs';
 import { completeFiles } from './files/complete.mjs';
-import { withoutGuesses, withoutTotal } from './files/total.mjs';
+import { rightTables, withoutGuesses, withoutTotal } from './files/total.mjs';
 import { Hands, SEND_TOOL, WRITE_TOOL } from './agents/hands.mjs';
 import { capability, egressHost, isLocalOnly, proactivity, toolBlockedReason } from './proactive/policy.mjs';
 import { listBackups, scheduleRestore, createBackup, rotateBackups } from './storage/backups.mjs';
@@ -758,6 +758,13 @@ export async function startServer({
   aiRouter.completeFiles = async ({ owed, text, since, conversationId, run, model }) => {
     const owner = Sandbox.owner({ conversationId, run });
     const out = await completeFiles({ owed, text, files: await made.sofar(owner, since) });
+    for (const f of out) made.note(owner, { name: f.name, data: f.data, author: run?.author || 'OpenLab', model });
+    return out;
+  };
+  aiRouter.mendTables = async ({ names, since, conversationId, run, model }) => {
+    const owner = Sandbox.owner({ conversationId, run });
+    const files = await rightTables((await made.sofar(owner, since)).filter((f) => !names.includes(f.name)));
+    const out = files.length ? await completeFiles({ owed: names.map((name) => ({ name, ext: name.split('.').at(-1).toLowerCase() })), text: '', files }) : [];
     for (const f of out) made.note(owner, { name: f.name, data: f.data, author: run?.author || 'OpenLab', model });
     return out;
   };
@@ -1724,7 +1731,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             if (replaceFrom) db.replaceMessages(replaced, userMsg);
             const answerId = crypto.randomUUID();
             const files = await made.collect({ owner: Sandbox.owner({ conversationId: conv.id }), since: startedAt, messageId: answerId, author: agent?.name || '', model: result.model, text: content });
-            const proof = { made: files, known: attachedNames([...conv.messages, userMsg]), texts: [systemPrompt, ...history.map((m) => m.content)] };
+            const proof = { made: files, known: attachedNames([...conv.messages, userMsg]), texts: [systemPrompt, ...history.map((m) => m.content), ...(await made.figures(files))] };
             const answer = { ...answerMessage(conv.id, result, content, searchOf(result, searchBlocked), documents, proof), id: answerId };
             if (temporary) {
               sendSSE({ type: 'done', message: { ...answer, created_at: new Date().toISOString() }, artifacts: [] });

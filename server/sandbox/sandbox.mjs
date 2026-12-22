@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { genuine } from '../files/real.mjs';
 import { HIDDEN, redactText } from '../proactive/policy.mjs';
 import { which } from '../skills/packages.mjs';
 import { tr } from '../i18n.mjs';
@@ -67,6 +68,18 @@ export const STOP_REASONS = () => ({
   user: tr('Arrêté à votre demande.', 'Stopped at your request.'),
   closed: tr('OpenLab a été fermé pendant l’exécution. Rien n’a été relancé.', 'OpenLab was closed during the run. Nothing was started again.'),
 });
+
+/** Without what models put around a program out of habit, such as a terminal command: "python - <<'PY' … PY". */
+export function programOnly(code, language) {
+  let c = String(code || '');
+  c = /^\s*```[^\n]*\n([\s\S]*?)\n?```\s*$/.exec(c)?.[1] ?? c;
+  if (language === 'shell') return c;
+  const here = /^\s*(?:python3?|node)\b[^\n]*<<-?\s*(['"]?)(\w+)\1[^\n]*\n([\s\S]*)$/.exec(c);
+  if (here) c = here[3];
+  // The end of such a command, alone on the last line: the program did its work, then failed on this word.
+  const end = /(?:^|\n)[ \t]*(\w+)\s*$/.exec(c);
+  return end && (end[1] === here?.[2] || /^(PY|PYTHON|PYEOF|EOF|EOS|JS|NODE)$/.test(end[1])) ? c.slice(0, end.index).trimEnd() : c;
+}
 
 export class Sandbox {
   /**
@@ -226,6 +239,14 @@ export class Sandbox {
     return p;
   }
 
+  async _genuine(box, name) {
+    try {
+      return await genuine(this.file(box, name), name);
+    } catch {
+      return 'real'; // too large, or gone: said elsewhere
+    }
+  }
+
   /** Nothing stays: neither a program, nor a file, nor the container of Windows. The journal does. */
   async destroy(id) {
     for (const [runId, l] of this.live) {
@@ -280,9 +301,10 @@ export class Sandbox {
         : /^(bash|sh|powershell|ps1|cmd)$/i.test(args?.language || '')
           ? 'shell'
           : 'python';
+    const code = programOnly(args?.code, lang);
     const asked = (Array.isArray(args?.hosts) ? args.hosts : typeof args?.hosts === 'string' ? args.hosts.split(/[\s,]+/) : []).slice(0, 20);
     // Models often ask for the site of the libraries out of habit: nobody is asked for nothing.
-    const needless = lang === 'python' && selfSufficient(args?.code) ? REGISTRIES : [];
+    const needless = lang === 'python' && selfSufficient(code) ? REGISTRIES : [];
     const hosts = [...new Set(asked.map(cleanHost).filter((h) => h && !needless.includes(h)))];
     const state = await this.check();
     const id = crypto.createHash('sha256').update(Sandbox.owner(where)).digest('hex').slice(0, 20);
@@ -305,7 +327,7 @@ export class Sandbox {
     ].filter(Boolean);
     return {
       language: lang,
-      code: String(args?.code ?? '').slice(0, MAX_CODE),
+      code: code.slice(0, MAX_CODE),
       ...(args?.why ? { why: String(args.why).slice(0, 300) } : {}),
       ...(hosts.length ? { hosts } : {}),
       _box: {
@@ -512,9 +534,20 @@ export class Sandbox {
     }
     clearTimeout(timer);
     this.live.delete(id);
-    const files = this.files(box, folder)
+    const fresh = this.files(box, folder)
       .filter((f) => !hide.includes(f.name) && old.get(f.name) !== `${f.size}:${f.at}`)
       .map(({ name, size }) => ({ name, size }));
+    // Text under the name of an Excel, Word or PDF file: made for real, or not given.
+    const [files, remade, untrue] = [[], [], []];
+    for (const f of fresh) {
+      const is = await this._genuine(box, f.name);
+      if (is === 'false') untrue.push(f.name);
+      else files.push(f);
+      if (is === 'remade') {
+        remade.push(f.name);
+        f.size = fs.statSync(this.file(box, f.name)).size;
+      }
+    }
     if (out?.stopped === 'user' && stop.signal.reason === 'closed') out.stopped = 'closed';
     const status = error ? 'failed' : out.stopped ? 'stopped' : out.exitCode === 0 ? 'succeeded' : 'failed';
     const output = this._clean(out?.output || error).slice(0, 60_000);
@@ -550,6 +583,17 @@ export class Sandbox {
           : {}),
       output: output.length > 12_000 ? `${output.slice(0, 5000)}\n[…]\n${output.slice(-7000)}` : output,
       ...(files.length ? { files: files.slice(0, 50) } : {}),
+      ...(remade.length
+        ? { made_by_openlab: tr(`${remade.join(', ')} n’était que du texte : OpenLab en a fait un vrai fichier, avec le même contenu.`, `${remade.join(', ')} was only text: OpenLab made a real file of it, with the same content.`) }
+        : {}),
+      ...(untrue.length
+        ? {
+            not_real_files: tr(
+              `${untrue.join(', ')} : ce n’est pas un vrai fichier de ce type, il n’est donc pas joint. Fais-le avec sandbox_file, ou avec la bibliothèque prévue pour lui.`,
+              `${untrue.join(', ')}: not a real file of this type, so it is not joined. Make it with sandbox_file, or with the library meant for it.`
+            ),
+          }
+        : {}),
       ...(lib ? { missing_library: lib } : {}),
       ...(refused.length
         ? {

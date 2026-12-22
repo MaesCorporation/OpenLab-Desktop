@@ -6,8 +6,8 @@
 //   { role: 'assistant', content, tool_calls: [{ id, function: { name, arguments: string } }], gemini_parts? }
 //   { role: 'tool', tool_call_id, name, content: string }
 // Each provider adapter converts to and from its own wire format.
-import { askAgain, failedProgram, filesMade, filesReady, madeHere, nowThere, owedFiles, programForUser, unreadable } from '../files/wanted.mjs';
-import { alreadyRight, askProgram, askTotal, byHand, madeUp, noTotal, tableCut } from '../files/total.mjs';
+import { askAgain, calledInWords, failedProgram, filesMade, filesReady, madeHere, neverMade, nowThere, owedFiles, programForUser, unreadable } from '../files/wanted.mjs';
+import { alreadyRight, askProgram, askTotal, byHand, cellsOf, madeUp, noTotal, tableCut } from '../files/total.mjs';
 import { applyReasoning, fitLevel } from './reasoning.mjs';
 import { money } from './money.mjs';
 import { askedEachTime, classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, wrapToolOutput } from '../security/policy.mjs';
@@ -480,7 +480,7 @@ export class AIRouter {
 
     let rounds = resume?.rounds || 0;
     let suspended = null;
-    let reminded = false;
+    let reminded = 0;
     let garbled = 0; // answers that the server of the model could not read
     let unfinished = false;
     let redirected = false;
@@ -508,7 +508,7 @@ export class AIRouter {
     ];
     const guesses = (name, args) => {
       const code = name === 'sandbox_run';
-      return madeUp(code ? args?.code : args?.content, sources(), { code }) >= (code ? 4 : 3);
+      return madeUp(code ? args?.code : cellsOf(args?.name, args?.content), sources(), { code }) >= (code ? 4 : 3);
     };
     const totalMissing = async () => (wanted.length && (await this.withoutTotal?.({ asked, text: finalText, since: startedAt, conversationId, run }))) || { none: [], wrong: [] };
     // Browsing takes one turn per action: once the browser is used, its own cap of actions sets the end.
@@ -569,13 +569,22 @@ export class AIRouter {
           result.text = withoutThinking(result.text);
           finalText += result.text;
           truncated = Boolean(result.truncated);
+          const inWords = !conclude && !toolsDisabled && !result.toolCalls?.length && calledInWords(result.text);
+          if (inWords && tools.some((t) => t.name === inWords.name)) {
+            // What it says of a file before it is made is not kept.
+            finalText = finalText.slice(0, finalText.length - result.text.length);
+            onEvent({ type: 'rewind', text: finalText });
+            result.toolCalls = [{ id: `words_${rounds}`, type: 'function', function: { name: inWords.name, arguments: JSON.stringify(inWords.args) } }];
+            result.text = '';
+          }
 
-          if (!conclude && !result.toolCalls?.length && !reminded && !toolsDisabled && !truncated && tools.some((t) => t.name === 'sandbox_file')) {
-            const owed = owes();
+          if (!conclude && !result.toolCalls?.length && reminded < 2 && !toolsDisabled && !truncated && tools.some((t) => t.name === 'sandbox_file')) {
+            // Asked once; twice for a total that does not add up, as a small model corrects one mistake with another.
+            const owed = reminded ? [] : owes();
             const bare = owed.length ? { none: [], wrong: [] } : await totalMissing();
-            const untold = bare.none.length + bare.wrong.length;
+            const untold = (reminded ? 0 : bare.none.length) + bare.wrong.length;
             if (owed.length || untold) {
-              reminded = true;
+              reminded++;
               working.push({ role: 'assistant', content: result.text || '…' }, { role: 'user', content: owed.length ? askAgain(owed) : askTotal(bare) });
               // A program to run oneself, or a total said to be there: this first try is replaced, and kept with the thinking.
               if (untold ? result.text.length < 600 : programForUser(asked, result.text)) {
@@ -730,9 +739,18 @@ export class AIRouter {
           wrappedEvent({ type: 'thinking', content: `${tr('Tableau retiré de la réponse :', 'Table taken out of the answer:')}\n${cut.join('\n')}\n` });
         }
       }
-      const unsaid = given.names.filter((n) => !finalText.includes(n));
-      const bare = suspended || abortSignal?.aborted ? { none: [], wrong: [] } : await totalMissing();
-      const more = [unsaid.length && madeHere(unsaid, given.from), noTotal(bare), cut.length > 0 && tableCut(), !suspended && guessed.size > 0 && byHand([...guessed]), !suspended && notDone(executed)].filter(Boolean).join('\n\n');
+      let bare = suspended || abortSignal?.aborted ? { none: [], wrong: [] } : await totalMissing();
+      // Another file of this answer has the same table, and its total is right: OpenLab makes the wrong one again from it.
+      const astray = [...bare.none, ...bare.wrong.map((w) => w.name)];
+      const mended = (astray.length && (await this.mendTables?.({ names: astray, since: startedAt, conversationId, run, model: fullModelId }))) || [];
+      if (mended.length) {
+        given.names.push(...mended.map((f) => f.name));
+        given.from ||= mended[0].from;
+        bare = await totalMissing();
+      }
+      const unsaid = given.names.filter((n) => !finalText.includes(n) || mended.some((f) => f.name === n));
+      const never = suspended || abortSignal?.aborted || !tools.some((t) => t.name === 'sandbox_file') ? [] : owes();
+      const more = [never.length && neverMade(never), unsaid.length && madeHere(unsaid, given.from), noTotal(bare), cut.length > 0 && tableCut(), !suspended && guessed.size > 0 && byHand([...guessed]), !suspended && notDone(executed)].filter(Boolean).join('\n\n');
       if (more) {
         const words = `\n\n${more}`;
         finalText += words;

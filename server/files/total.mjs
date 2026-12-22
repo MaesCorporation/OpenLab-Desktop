@@ -4,6 +4,7 @@
 import { tr } from '../i18n.mjs';
 import { numbersIn } from '../projects/studies.mjs';
 import { extOf, readCsv, readXlsx } from './preview.mjs';
+import { sheetsOf } from './write.mjs';
 
 const TOTAL = /(?<!\p{L})(?:totaux|totals?|sommes?|sum)(?!\p{L})/iu;
 /** A cell that holds one amount, and nothing else. */
@@ -18,6 +19,7 @@ function columnsOf(rows) {
     .filter(({ some }) => some.length >= 3 && some.length >= (rows.length - 1) * 0.8 && !some.every((n, i) => n === some[0] + i))
     .map(({ col, some }) => ({
       sum: some.reduce((x, y) => x + y, 0),
+      zeros: some.every((n) => n === 0),
       running: all.some((o) => {
         if (o === col) return false;
         const steps = col.map((n, i) => n - col[i - 1] - o[i]).filter(Number.isFinite);
@@ -43,15 +45,17 @@ function wrongIn(rows) {
   const body = [rows[0], ...rows.slice(1).filter((r) => !isTotal(r))];
   const columns = columnsOf(body);
   const sums = columns.filter((c) => !c.running).map((c) => c.sum);
+  // Formulas that aim at the wrong cells: a whole table of zeros.
+  if (columns.length && columns.every((c) => c.zeros)) return { sums: [0], rows: body.length - 1, written: 0, zeros: true };
   if (!lines.length || !sums.length) return null;
   const runs = columns.filter((c) => c.running).map((c) => c.sum);
   const right = lines.some((n) => sums.some((s) => same(n, s, body))) && !lines.some((n) => runs.some((s) => same(n, s, body)));
-  return right ? null : sums;
+  return right ? null : { sums, rows: body.length - 1, written: lines[0] };
 }
 
 /**
  * @param {{asked:string, text:string, files:{name:string, data:Buffer}[]}} p `files`: made during this answer, the latest last
- * @returns {Promise<{none:string[], wrong:{name:string, sums:number[]}[]}>} the tables without the total that was asked for, and
+ * @returns {Promise<{none:string[], wrong:{name:string, sums:number[], rows:number, written:number}[]}>} the tables without the total that was asked for, and
  *   those where it is not the sum of the amounts
  */
 export async function withoutTotal({ asked, text, files }) {
@@ -64,8 +68,8 @@ export async function withoutTotal({ asked, text, files }) {
       const rows = tables.flat();
       if (rows.length < 4) continue;
       if (rows.flat().some((c) => TOTAL.test(String(c ?? '')))) {
-        const sums = tables.map(wrongIn).find(Boolean);
-        if (sums) out.wrong.push({ name: f.name, sums });
+        const wrong = tables.map(wrongIn).find(Boolean);
+        if (wrong) out.wrong.push({ name: f.name, ...wrong });
         continue;
       }
       // In the answer itself, it is given too.
@@ -83,11 +87,16 @@ export const askTotal = ({ none, wrong }) =>
   [
     tr('[Vérification d’OpenLab]', '[Check by OpenLab]'),
     none.length && tr(`Le total demandé n’est pas dans ${none.join(', ')}.`, `The total asked for is not in ${none.join(', ')}.`),
-    ...wrong.map(({ name, sums }) =>
-      tr(
-        `Le total de ${name} est faux : la somme de ses montants est ${sums.map(plain).join(' ou ')}. N’additionne jamais une colonne de cumul.`,
-        `The total of ${name} is wrong: the sum of its amounts is ${sums.map(plain).join(' or ')}. Never add up a running total.`
-      )
+    ...wrong.map(({ name, sums, rows, written, zeros }) =>
+      zeros
+        ? tr(
+            `Dans ${name}, tous les montants sont à 0 : ses formules visent de mauvaises cellules. La ligne 1 porte les titres, les données commencent à la ligne 2. Écris dans les cellules les montants calculés par le programme.`,
+            `In ${name}, all the amounts are 0: its formulas aim at the wrong cells. Line 1 holds the headings, the data start at line 2. Write in the cells the amounts worked out by the program.`
+          )
+        : tr(
+            `Dans ${name}, le total écrit est ${plain(written)}, mais la somme de ses ${rows} lignes est ${sums.map(plain).join(' ou ')}. Il manque une ligne, ou un montant est faux, ou tu as additionné une colonne de cumul. La ligne « Total » vient après la dernière ligne, elle n’en remplace aucune.`,
+            `In ${name}, the total written is ${plain(written)}, but the sum of its ${rows} lines is ${sums.map(plain).join(' or ')}. A line is missing, or an amount is wrong, or you added up a running total. The line “Total” comes after the last line, it replaces none.`
+          )
     ),
     tr(
       'Refais ces fichiers sous le même nom avec une dernière ligne « Total », et mets-le aussi dans les autres fichiers demandés. Puis réponds en une ou deux phrases.',
@@ -103,14 +112,62 @@ export const noTotal = ({ none, wrong }) =>
         `**Vérifié par OpenLab :** le total demandé n’est pas dans ${none.join(', ')}.`,
         `**Checked by OpenLab:** the total asked for is not in ${none.join(', ')}.`
       ),
-    wrong.length &&
-      tr(
-        `**Vérifié par OpenLab :** le total écrit dans ${wrong.map((w) => w.name).join(', ')} n’est pas la somme des montants.`,
-        `**Checked by OpenLab:** the total written in ${wrong.map((w) => w.name).join(', ')} is not the sum of the amounts.`
-      ),
+    ...[false, true].map((zeros) => {
+      const names = wrong.filter((w) => Boolean(w.zeros) === zeros).map((w) => w.name);
+      if (!names.length) return '';
+      return zeros
+        ? tr(
+            `**Vérifié par OpenLab :** tous les montants de ${names.join(', ')} sont à 0.`,
+            `**Checked by OpenLab:** all the amounts of ${names.join(', ')} are 0.`
+          )
+        : tr(
+            `**Vérifié par OpenLab :** le total écrit dans ${names.join(', ')} n’est pas la somme des montants.`,
+            `**Checked by OpenLab:** the total written in ${names.join(', ')} is not the sum of the amounts.`
+          );
+    }),
   ]
     .filter(Boolean)
     .join('\n\n');
+
+/** The cells of a table, one on each line: a comma between two of them is no decimal one. */
+export const cellsOf = (name, content) =>
+  ['csv', 'tsv', 'xlsx'].includes(extOf(name)) && typeof content === 'string'
+    ? sheetsOf(content)
+        .flatMap((s) => s.rows.flat())
+        .join('\n')
+    : content;
+/** What the tables among these files hold, as words. */
+export async function figuresOf(files) {
+  const out = [];
+  for (const f of files)
+    try {
+      out.push((await tablesOf(f)).flat(2).join('\n'));
+    } catch {
+      // damaged: nothing to read in it
+    }
+  return out;
+}
+/** Those whose total is there and right, to make again the ones where it is not. */
+export async function rightTables(files) {
+  const out = [];
+  for (const f of files)
+    try {
+      const tables = await tablesOf(f);
+      if (
+        tables.some((rows) =>
+          rows
+            .slice(1)
+            .flat()
+            .some((c) => TOTAL.test(String(c ?? '')))
+        ) &&
+        !tables.some((rows) => rows.length && wrongIn(rows))
+      )
+        out.push({ ...f, columns: tables[0][0].length });
+    } catch {
+      // damaged
+    }
+  return out;
+}
 
 const lines = (t) => String(t).replace(/\\[nrt]/g, '\n');
 /**
@@ -157,7 +214,14 @@ export async function withoutGuesses({ text, texts, files }) {
   const cells = [];
   for (const f of files)
     try {
-      cells.push(...(await tablesOf(f)).flat(2));
+      for (const rows of await tablesOf(f)) {
+        cells.push(...rows.flat());
+        // A running total of these amounts is right too, though the file does not hold it.
+        for (let c = 0; c < Math.max(0, ...rows.map((r) => r.length)); c++) {
+          let sum = 0;
+          for (const r of rows) if (Number.isFinite(numberOf(r[c]))) cells.push((sum += numberOf(r[c])).toFixed(2));
+        }
+      }
     } catch {
       // damaged: it says nothing
     }

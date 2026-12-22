@@ -7,9 +7,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { unconfirmed } from '../../server/ai/trace.mjs';
 import { LocalDB } from '../../server/db.mjs';
 import { completeFiles, tableIn } from '../../server/files/complete.mjs';
-import { askTotal, madeUp, withoutTotal } from '../../server/files/total.mjs';
+import { askTotal, madeUp, noTotal, withoutTotal } from '../../server/files/total.mjs';
 import { makeFile } from '../../server/files/write.mjs';
 import { oldWords, Sandbox } from '../../server/sandbox/sandbox.mjs';
+import { calledInWords } from '../../server/files/wanted.mjs';
 import { preview, readCsv, readXlsx } from '../../server/files/preview.mjs';
 import { appHeaders, rawRequest } from '../security/helpers.mjs';
 import { fakeModel, startWithModel, toolCall } from '../proactive/helpers.mjs';
@@ -113,7 +114,7 @@ describe.skipIf(!box)('drafts', () => {
   it('a document or a picture that the answer forgot to name stays in sight', async () => {
     const steps = [
       program(
-        "const fs = require('fs'); for (const n of ['b.csv', 'essai.csv', 'courbe.png', 'bilan.pdf', 'trace.log', 'calcul.py']) fs.writeFileSync(n, 'contenu de ' + n)"
+        "const fs = require('fs'); for (const n of ['b.csv', 'essai.csv', 'courbe.png', 'bilan.pdf', 'trace.log', 'calcul.py']) fs.writeFileSync(n, Buffer.from({ 'courbe.png': '\\x89PNG ', 'bilan.pdf': '%PDF-1.4 ' }[n] || '' + 'contenu de ' + n, 'latin1'))"
       ),
       'Voici b.csv.',
     ];
@@ -216,6 +217,14 @@ describe.skipIf(!box)('drafts', () => {
     ]);
     expect(right).toContain('| 364,65 € |'.slice(2));
     expect(right).not.toContain('Vérifié par OpenLab');
+    const running = await said([
+      [1, '300 €'],
+      [2, '615 €'],
+      [3, '945,75 €'],
+      [4, '1 293,04 €'],
+      [5, '1 657,69 €'],
+    ]);
+    expect(running).toContain('1 657,69 €');
     const wrong = await said([
       [1, '300 €'],
       [2, '315 €'],
@@ -224,6 +233,50 @@ describe.skipIf(!box)('drafts', () => {
       [5, '380,98 €'],
     ]);
     expect(wrong).toMatch(/^Voici b\.csv\.\n\n\*\*Vérifié par OpenLab :\*\* un tableau de cette réponse a été retiré/);
+  }, 90_000);
+  it('a weak model that writes its call instead of making it still gives the file; one that gives nothing is not believed', async () => {
+    const words = 'Voici :\n```json\n{\n  "action": "sandbox_file",\n  "name": "b.csv",\n  "content": "Mois;Montant\n1;300"\n}\n```\nLe b.csv contient tout.';
+    const good = await start((_b, n) => (n === 1 ? words : 'b.csv est prêt.'));
+    const g = (await talk(good.api, good, 'Crée b.csv')).messages.at(-1);
+    expect([g.content, g.meta.files.map((f) => f.name)]).toEqual(['b.csv est prêt.', ['b.csv']]);
+    const bad = await start(() => 'Le b.csv contient une table avec les montants.');
+    const b = (await talk(bad.api, bad, 'Crée b.csv')).messages.at(-1);
+    expect(b.content).toMatch(/\*\*Vérifié par OpenLab :\*\* b\.csv n’a pas été créé/);
+    expect(b.meta.files || []).toEqual([]);
+    // Words never act outside of the box.
+    for (const t of ['{"action":"connector_fs_write","path":"a","content":"x"}', '{"tool":"shell_run","code":"rm -rf /"}', '{"name":"Jean","content":"x"}'])
+      expect(calledInWords(t), t).toBe(null);
+    expect(calledInWords('{"name":"sandbox_run","arguments":{"language":"python","code":"print(1)"}}')).toEqual({
+      name: 'sandbox_run',
+      args: { language: 'python', code: 'print(1)' },
+    });
+  }, 90_000);
+  it('text under the name of an Excel file becomes a real one; what cannot is not joined', async () => {
+    const fake = (name, text) => program(`require('fs').writeFileSync(${JSON.stringify(name)}, ${JSON.stringify(text)})`);
+    const one = async (name, text) => {
+      const srv = await start((_b, n) => (n === 1 ? fake(name, text) : `Voici ${name}.`));
+      return { srv, m: (await talk(srv.api, srv, `Crée ${name}`)).messages.at(-1) };
+    };
+    const { srv, m } = await one('b.xlsx', 'Mois,Montant\n1,300\n2,=B2*1.05\nTotal,=SUM(B2:B3)');
+    expect(JSON.parse(m.tool_calls[0].output).made_by_openlab).toContain('b.xlsx n’était que du texte');
+    expect(
+      (
+        await readXlsx(Buffer.from(await (await fetch(`${srv.base}/api/files/${m.meta.files[0].id}`, { headers: appHeaders })).arrayBuffer()))
+      ).sheets[0].rows.at(-1)
+    ).toEqual(['Total', 615]);
+    const bad = await one('b.png', 'une image');
+    expect(JSON.parse(bad.m.tool_calls[0].output).not_real_files).toContain('b.png : ce n’est pas un vrai fichier');
+    expect(bad.m.meta.files || []).toEqual([]);
+  }, 90_000);
+  it('a table with a wrong total is made again by OpenLab from the right one of the same answer', async () => {
+    const both = program(
+      "const fs = require('fs'); fs.writeFileSync('calcul.csv', 'Mois;Montant\\n1;300\\n2;315\\n3;330.75\\nTotal;945.75'); fs.writeFileSync('b.csv', 'Mois;Montant\\n1;300\\n2;315\\n3;330.75\\nTotal;999')"
+    );
+    const srv = await start((_b, n) => (n === 1 ? both : 'b.csv contient le total.'));
+    const m = (await talk(srv.api, srv, 'Crée b.csv avec le total')).messages.at(-1);
+    expect(m.content).toContain('OpenLab a créé lui-même b.csv, avec le contenu de calcul.csv');
+    expect(m.content).not.toContain('n’est pas la somme');
+    expect(String(await bytes(srv, m.meta.files.find((f) => f.name === 'b.csv').id))).toContain('945.75');
   }, 90_000);
   it('made twice in one answer, by two tools: the last one is joined, whatever the tool', async () => {
     const byFile = toolCall('sandbox_file', { name: 'liste.csv', content: 'nom\nancien' });
@@ -254,9 +307,11 @@ describe.skipIf(!box)('drafts', () => {
     const [bad1, bad2] = [await both('le total', '', running('Total,,28260.30')), await both('le total', '', running('Total,4780.00,'))];
     expect([bad1.none, bad1.wrong[0].name, bad1.wrong[0].sums.map((n) => n.toFixed(2))]).toEqual([[], 'budget.csv', ['4775.14']]);
     expect(bad2.wrong).toHaveLength(1);
-    expect(askTotal(bad1)).toContain('la somme de ses montants est 4775.14');
+    expect(askTotal(bad1)).toContain('le total écrit est 28260.3, mais la somme de ses 12 lignes est 4775.14');
     for (const ok of ['Total,4775.14,', 'Total,,4775.14', 'Total,4775.13,4775.13', 'Total,,'])
       expect((await both('le total', '', running(ok))).wrong, ok).toEqual([]);
+    const zeros = await both('le total', '', Buffer.from('Mois,Montant\n1,0\n2,0\n3,0\n4,0\nTotal,0'));
+    expect([askTotal(zeros), noTotal(zeros)].map((t) => /tous les montants (?:de budget\.csv )?sont à 0/.test(t))).toEqual([true, true]);
     const wish = 'Crée budget.csv avec le total';
     const bare = "require('fs').writeFileSync('budget.csv', 'Mois,Montant\\n1,300\\n2,315\\n3,330.75\\n4,347.29')";
     const full = "require('fs').writeFileSync('budget.csv', 'Mois,Montant\\n1,300\\n2,315\\n3,330.75\\n4,347.29\\nTotal,1293.04')";

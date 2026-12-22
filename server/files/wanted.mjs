@@ -97,6 +97,48 @@ export const madeHere = (names, from) =>
     `OpenLab made ${names.join(', ')} itself${from ? `, with the content of ${from}` : ''}.`
   );
 
+/**
+ * A call written in the answer instead of being made, as small models do: {"action": "sandbox_file", "name": …}.
+ * Only for the tools of the closed box, which reach nothing outside of it: words never send, delete or pay.
+ * @returns {{name:string, args:object}|null}
+ */
+export function calledInWords(text) {
+  const t = String(text || '');
+  const blocks = [
+    ...t.matchAll(/```(?:json|tool_call|tool_code)?\s*(\{[\s\S]*?\})\s*```/g),
+    ...t.matchAll(/<tool_call>\s*(\{[\s\S]*?\})\s*<\/tool_call>/g),
+  ].map((m) => m[1]);
+  if (/^\s*\{[\s\S]*\}\s*$/.test(t)) blocks.push(t);
+  for (const b of blocks) {
+    const r = parsed(b);
+    const name = [r?.action, r?.tool, r?.tool_name, r?.function?.name, r?.function, r?.name].find((n) => /^sandbox_(file|run)$/.test(n));
+    if (!name) continue;
+    const { action, tool, tool_name, function: fn, ...rest } = r;
+    const inside = r.arguments ?? r.parameters ?? r.args ?? r.input ?? r.action_input ?? fn?.arguments ?? rest;
+    const args = typeof inside === 'string' ? parsed(inside) : inside;
+    if (args && typeof args === 'object' && (args.content || args.code)) return { name, args };
+  }
+  return null;
+}
+const parsed = (s) => {
+  // Lines written as such inside a text: not JSON, and easy to read.
+  for (const x of [s, s.replace(/"(?:[^"\\]|\\.)*"/g, (q) => q.replace(/\r?\n/g, '\\n').replace(/\t/g, '\\t'))])
+    try {
+      return JSON.parse(x);
+    } catch {
+      // the other way
+    }
+  return null;
+};
+/** Said to the user when all was tried. */
+export const neverMade = (owed) => {
+  const list = owed.map((f) => f.name || `.${f.ext}`).join(', ');
+  return tr(
+    `**Vérifié par OpenLab :** ${list} n’a pas été créé, quoi qu’en dise cette réponse. Demandez-le de nouveau, ou choisissez un modèle plus capable.`,
+    `**Checked by OpenLab:** ${list} was not made, whatever this answer says. Ask for it again, or choose a more capable model.`
+  );
+};
+
 export const askAgain = (owed) => {
   const list = owed.map((f) => f.name || `.${f.ext}`).join(', ');
   return tr(

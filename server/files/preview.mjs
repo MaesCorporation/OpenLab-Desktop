@@ -34,6 +34,21 @@ export function decode(buffer) {
 }
 
 /** The rows of a CSV or TSV, whatever its separator. */
+/** "3,330,75" under two headings: the amount 330,75 was cut by its own comma. Put back only when every line agrees. */
+function decimalCommas(rows) {
+  const width = rows[0]?.length || 0;
+  if (width < 2 || !rows.slice(1).some((r) => r.length > width)) return rows;
+  const out = [rows[0]];
+  for (const row of rows.slice(1)) {
+    const r = [...row];
+    for (let i = r.length - 1; i > 0 && r.length > width; i--)
+      if (/^\s*\d{2}\s*[€$£]?\s*$/.test(r[i]) && /^\s*[-+]?\d+$/.test(r[i - 1])) r.splice(--i, 2, `${r[i].trim()}.${r[i + 1].trim()}`);
+    if (r.length > width) return rows;
+    out.push(r);
+  }
+  return out;
+}
+
 export function readCsv(text, max = MAX_ROWS) {
   const first = text
     .slice(0, 5000)
@@ -69,7 +84,7 @@ export function readCsv(text, max = MAX_ROWS) {
     end();
     rows.push(row);
   }
-  return { rows, cut: i < text.length };
+  return { rows: sep === ',' ? decimalCommas(rows) : rows, cut: i < text.length };
 }
 
 const unescape = (s) =>
@@ -144,7 +159,7 @@ export async function readXlsx(buffer, max = MAX_ROWS) {
         }
         const type = attr(a, 't');
         const f = /<f(?:\s[^>]*)?>([\s\S]*?)<\/f>/.exec(inside)?.[1];
-        const v = /<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/.exec(inside)?.[1];
+        const v = /<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/.exec(inside)?.[1] || undefined; // "<v></v>": no result yet, not zero
         if (f) formulas++;
         let value = '';
         if (type === 's') value = texts[Number(v)] ?? '';

@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { figuresOf } from '../files/total.mjs';
 import { hollow } from '../files/write.mjs';
 import { tr } from '../i18n.mjs';
 
@@ -63,6 +64,18 @@ export class MadeFiles {
         // deleted since
       }
     return out;
+  }
+
+  /** What the tables of an answer hold, to know its figures again in its words. */
+  async figures(files) {
+    const out = [];
+    for (const f of files.filter((x) => /\.(csv|tsv|xlsx)$/i.test(x.name) && x.size < 2_000_000).slice(0, 10))
+      try {
+        out.push({ name: f.name, data: await fs.promises.readFile(this.path(f.id)) });
+      } catch {
+        // deleted since
+      }
+    return figuresOf(out);
   }
 
   /** Everything the programs and the other tools made since then, in the order it was made: of one name, the last is the good one. */

@@ -180,7 +180,7 @@ export function createAgent({ db, router, context, afterUsage, made = null }) {
     const files = made
       ? await made.collect({ owner: Sandbox.owner({ conversationId: conv.id, run }), since: (!block || block.last) && run?.startedAt ? run.startedAt : since, messageId: id, author: agent?.name || '', model: result.model, text })
       : [];
-    const proof = { made: files, known: attachedNames(conv.messages), texts: [ctx.systemPrompt, prompt, ...conv.messages.map((m) => m.content)] };
+    const proof = { made: files, known: attachedNames(conv.messages), texts: [ctx.systemPrompt, prompt, ...conv.messages.map((m) => m.content), ...(made ? await made.figures(files) : [])] };
     const saved = db.addMessage({ ...answerMessage(conv.id, result, block ? `**${block.title}**\n\n${text}` : text, search, ctx.documents, proof), id });
     db.attachUsageToMessage(result.usageLogId, saved.id);
     if (capability(db, 'artifactsEnabled')) saveArtifacts(db, conv.id, saved.id, text);
