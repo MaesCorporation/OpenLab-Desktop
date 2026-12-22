@@ -517,6 +517,7 @@ export class AIRouter {
     let evalMs = 0;
     let toolsDisabled = false;
     let truncated = false;
+    let hushed = false;
     const executed = resume?.executed || [];
     let parted = false;
     const wrappedEvent = (ev) => {
@@ -698,6 +699,17 @@ export class AIRouter {
           finalText += result.text;
           if (result.text !== shown) onEvent({ type: 'rewind', text: finalText });
           truncated = Boolean(result.truncated);
+          // The whole length went into its thinking: asked once more to answer with as little thinking as it can.
+          if (truncated && !hushed && !result.text.trim() && !result.toolCalls?.length) {
+            const least = fitLevel('least', reasoning.info);
+            if (least && least !== reasoning.level) {
+              hushed = true;
+              reasoning.level = least;
+              onEvent({ type: 'notice', message: tr('Sa réflexion a pris toute la longueur permise : il répond maintenant sans réfléchir autant.', 'Its thinking took the whole length allowed: it now answers with less thinking.') });
+              rounds--;
+              continue;
+            }
+          }
           const inWords = !conclude && !toolsDisabled && !result.toolCalls?.length && calledInWords(result.text);
           if (inWords && tools.some((t) => t.name === inWords.name)) {
             // What it says of a file before it is made is not kept.
