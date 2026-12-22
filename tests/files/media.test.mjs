@@ -3,7 +3,8 @@
 import crypto from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanAttachments, withAttachments } from '../../server/ai/attachments.mjs';
-import { askedAgain, MediaReader, notesOf, readSeen } from '../../server/media/look.mjs';
+import { askedAgain, lightest, MediaReader, notesOf, readSeen } from '../../server/media/look.mjs';
+import { lightest as proposed } from '../../src/lib/eyes.ts';
 import { chooseMoments, looksAt, MAX_FRAMES } from '../../src/lib/frames.ts';
 import { cutsOf, wavOf } from '../../src/lib/sound.ts';
 import { fakeModel, startWithModel, toolCall, toolsOf } from '../proactive/helpers.mjs';
@@ -205,6 +206,16 @@ describe('many at once', () => {
     expect(srv.model.seen).toHaveLength(1);
     expect(picturesIn(srv.model.seen[0])).toBe(9);
   });
+  it('each picture is said to be of its file; more than two files with many pictures are looked at one by one', async () => {
+    const srv = await start((r) => (r.messages.length && looking(r) && /Décris|Describe/.test(textOf(r)) ? 'Vu.' : looking(r) ? seer(r) : 'Vu.'));
+    await srv.send({ content: 'Alors ?', attachments: [film('a.mp4', 3), photo('b.png'), photo('c.png')] });
+    const said = textOf(srv.model.seen[0]);
+    expect(said).toMatch(/a\.mp4.*images 1 à 3 de ce message/);
+    expect(said).toMatch(/b\.png\..*image 4 de ce message/);
+    expect(said).toMatch(/c\.png\..*image 5 de ce message/);
+    const { media } = await srv.send({ content: 'Et là ?', attachments: [film('d.mp4', 6), photo('e.png'), film('f.mp4', 4)] });
+    expect(media.at(-1)).toMatchObject({ done: 3, total: 3 });
+  });
   it('one that fails is named, the others are treated', async () => {
     const srv = await start((r) => (looking(r) ? (asked(r) === 'casse.mp4' ? { status: 500, body: '{"error":"boom"}' } : seer(r)) : 'Fait.'));
     const { media, answer } = await srv.send({ content: 'Résume', attachments: [film('a.mp4', 12), film('casse.mp4', 12), film('c.mp4', 12)] });
@@ -280,6 +291,16 @@ describe('a model that only reads', () => {
     expect(await reader.eyesFor('other:texte')).toBe('other:œil');
     expect(await reader.eyesFor('fourth:texte')).toBe('ollama:œil');
   });
+});
+
+it('the model proposed to describe is a light one that reads well, the same in the window and on the server', () => {
+  const m = (id, sizeBytes) => ({ id, sizeBytes });
+  for (const pick of [lightest, proposed]) {
+    expect(pick([m('26b', 16e9), m('2b', 1.5e9), m('4b', 3.3e9), m('9b', 8e9)]).id).toBe('4b');
+    expect(pick([m('1b', 0.9e9), m('2b', 2.4e9)]).id).toBe('2b');
+    expect(pick([m('online', 0), m('other', 0)]).id).toBe('online');
+    expect(pick([])).toBeUndefined();
+  }
 });
 
 describe('looking again', () => {

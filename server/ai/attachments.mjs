@@ -103,6 +103,11 @@ export function withAttachments(messages, { notes = false, again = new Set(), fa
   for (const m of [...messages].reverse()) {
     const parts = [];
     const images = [];
+    /** Which of the pictures of the message are its own: without it, a small model loses count. */
+    const own = (n) => {
+      const from = images.length - n + 1;
+      return n > 1 ? tr(`images ${from} à ${images.length} de ce message`, `pictures ${from} to ${images.length} of this message`) : tr(`image ${from} de ce message`, `picture ${from} of this message`);
+    };
     /** Its pictures join the message, or it is said what stands for them. */
     const take = (a) => {
       const all = picturesOf(a);
@@ -112,18 +117,21 @@ export function withAttachments(messages, { notes = false, again = new Set(), fa
       if (notes || all.length > left) return { text: tr(' Ses images ne sont pas renvoyées (plus ancienne) : dis-le si la question en dépend.', ' Its pictures are not sent again (older): say so if the question depends on them.') };
       left -= all.length;
       images.push(...all.map(({ mimeType, data, tokens }) => ({ mimeType, data, tokens })));
-      return { shown: all.length, text: a.seen ? tr(`\nNotes déjà prises :\n${a.seen.text}`, `\nNotes already taken:\n${a.seen.text}`) : '' };
+      return { shown: all.length, own: own(all.length), text: a.seen ? tr(`\nNotes déjà prises :\n${a.seen.text}`, `\nNotes already taken:\n${a.seen.text}`) : '' };
     };
     for (const a of m.attachments || []) {
       const more = a.note ? ` ${a.note}` : '';
-      if (a.dataUrl) parts.push(`[${tr('Image jointe', 'Attached picture')}: ${a.name}.${take(a).text}]`);
+      if (a.dataUrl) {
+        const { shown, own: which, text } = take(a);
+        parts.push(`[${tr('Image jointe', 'Attached picture')}: ${a.name}.${shown ? tr(` Tu la vois : ${which}.`, ` You see it: ${which}.`) : ''}${text}]`);
+      }
       else if (a.pages?.length) {
-        const { shown, text } = take(a);
-        parts.push(`[${tr('Document scanné joint', 'Attached scanned document')}: ${a.name}.${more}${shown ? tr(` Tu en vois les pages ${a.pages.map((p) => p.n).join(', ')}, en images.`, ` You see its pages ${a.pages.map((p) => p.n).join(', ')}, as pictures.`) : ''}${text}]`);
+        const { shown, own: which, text } = take(a);
+        parts.push(`[${tr('Document scanné joint', 'Attached scanned document')}: ${a.name}.${more}${shown ? tr(` Tu en vois les pages ${a.pages.map((p) => p.n).join(', ')}, en images (${which}).`, ` You see its pages ${a.pages.map((p) => p.n).join(', ')}, as pictures (${which}).`) : ''}${text}]`);
       } else if (a.frames?.length) {
-        const { shown, text } = take(a);
+        const { shown, own: which, text } = take(a);
         const times = a.frames.map((f) => clock(f.time)).join(', ');
-        const seen = shown ? tr(` Tu en vois ${shown} images fixes, prises dans l’ordre à ${times}.`, ` You see ${shown} still pictures of it, taken in order at ${times}.`) : '';
+        const seen = shown ? tr(` Tu en vois ${shown} images fixes (${which}), prises dans l’ordre à ${times}.`, ` You see ${shown} still pictures of it (${which}), taken in order at ${times}.`) : '';
         parts.push(`[${tr('Vidéo jointe', 'Attached video')}: ${a.name}. ${tr('Durée', 'Length')} ${clock(a.duration || 0)}.${more}${seen}${text}\n${heard(a)}]`);
       } else if (a.sound) parts.push(`[${tr('Son joint', 'Attached sound')}: ${a.name}.${more} ${heard(a)}]`);
       else if (a.textContent && isText(a.textContent)) {
@@ -141,7 +149,7 @@ export function withAttachments(messages, { notes = false, again = new Set(), fa
       else parts.push(`[${tr('Fichier joint illisible', 'Unreadable attached file')}: ${a.name}]`);
     }
     // Small models take these words for those of the user.
-    if (m.attachments?.some((a) => a.frames || a.speech || a.seen)) parts.unshift(tr('[Entre crochets, ce que l’application donne des fichiers joints : l’utilisateur ne l’a pas écrit et ne le voit pas.]', '[In brackets, what the application gives of the attached files: the user did not write it and does not see it.]'));
+    if (m.attachments?.some((a) => a.frames || a.speech || a.seen)) parts.unshift(tr('[Entre crochets, ce que l’application donne des fichiers joints : ce ne sont pas les mots de l’utilisateur.]', '[In brackets, what the application gives of the attached files: these are not the words of the user.]'));
     out.push({ role: m.role, content: [m.content, ...parts].filter(Boolean).join('\n\n'), ...(images.length ? { images } : {}), ...(parts.length ? { files: true } : {}) });
   }
   return out.reverse();

@@ -164,6 +164,15 @@ export function notesOf(a, parts) {
 /** The provider would answer the same to every file: a wrong key, no credit, an unknown model. */
 const hopeless = (err) => [401, 402, 403, 404].includes(err.providerStatus) || err.name === 'AbortError';
 
+/**
+ * To describe pictures one after the other: the smallest model that reads them well, not the first of the list, which
+ * can take minutes to load. Under 3 GB they miss words: the biggest of those then. Same choice in src/lib/eyes.ts.
+ */
+export function lightest(list) {
+  const sized = list.filter((m) => m.sizeBytes > 0).sort((a, b) => a.sizeBytes - b.sizeBytes);
+  return sized.find((m) => m.sizeBytes >= 3e9) || sized.at(-1) || list[0];
+}
+
 export class MediaReader {
   /**
    * @param {{router:object, listModels:() => Promise<object[]>, framesOf:(p:object) => Promise<{time:number, dataUrl:string}[]>, allowed?:(model:string) => boolean}} deps
@@ -193,7 +202,8 @@ export class MediaReader {
   async eyesFor(model) {
     const provider = String(model).split(':')[0];
     const list = (await this.models()).filter((m) => m.supportsVision === true && this.allowed(m.fullId));
-    return (list.find((m) => m.fullId.split(':')[0] === provider) || list.find((m) => m.isLocal))?.fullId || '';
+    const near = list.filter((m) => m.fullId.split(':')[0] === provider);
+    return lightest(near.length ? near : list.filter((m) => m.isLocal))?.fullId || '';
   }
 
   /** The tool to look again, when there is something to look at. */
@@ -239,7 +249,9 @@ export class MediaReader {
     const room = info.local ? Math.min(info.context || 32_768, 32_768) / 2 : 60_000;
     const pictures = now.flatMap(picturesOf);
     const fits = pictures.length <= MAX_IMAGES && pictures.reduce((n, p) => n + p.tokens, 0) <= room;
-    const inNotes = blind || apart || !fits;
+    // Many files at once: a model of this computer forgets some of them, without a word. One by one, it does not.
+    const crowded = info.local && now.length > 2 && pictures.length > BATCH;
+    const inNotes = blind || apart || !fits || crowded;
     const todo = !inNotes || !reader ? [] : (blind ? media : now).filter((a) => !a.seen);
     const failed = new Map();
     let costUsd = 0;

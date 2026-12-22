@@ -11,6 +11,7 @@ import { setAutoRead, stopSpeaking, useSpeech } from '../lib/speech';
 import { openVoice, talk, useVoiceChat, voiceOn } from '../lib/voiceChat';
 import { VoiceBar } from './VoiceBar';
 import { MAX_FILES, prepareFile, previewOf } from '../lib/attachments';
+import { lightest } from '../lib/eyes';
 import { FileWindow } from './files/FileWindow';
 import type { Agent, AIModel, Attachment, Project, Skill } from '../types';
 import { FileLogo } from './FileLogo';
@@ -93,7 +94,8 @@ export const Composer: React.FC<ComposerProps> = ({
   const [describer, setDescriber] = useState('');
   // The closest one that sees: same provider, else on this computer, else online.
   const seers = blind ? models.filter((m) => m.supportsVision === true) : [];
-  const seer = seers.find((m) => m.fullId.split(':')[0] === selectedModel.split(':')[0]) || seers.find((m) => m.isLocal) || seers[0];
+  const near = [(m: AIModel) => m.fullId.split(':')[0] === selectedModel.split(':')[0], (m: AIModel) => Boolean(m.isLocal), () => true].map((f) => seers.filter(f)).find((l) => l.length);
+  const seer = lightest(near || []);
   const canSend = (text.trim() !== '' || attachments.length > 0) && !reading.length && (!blind || Boolean(describer));
 
   const nameOf = (id: string) => models.find((m) => m.fullId === id)?.name || id;
