@@ -432,6 +432,7 @@ if (!gotLock) {
   app.whenReady().then(async () => {
     browser.setup({
       headless,
+      testPage: (headless && process.env[`${APP.envPrefix}TEST_PAGE`]) || '',
       askEngine,
       downloads: path.join(getDataDir(), 'browser-downloads'),
       // What happens in the browser outside an agent's calls (a download asked for) goes to the engine.

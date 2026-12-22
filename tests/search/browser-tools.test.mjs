@@ -1,4 +1,5 @@
 // An agent drives OpenLab's browser: what it reads, what needs the user's consent, what it never does, and the journal.
+import { browserReport } from '../../server/browser/report.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -293,6 +294,20 @@ describe('an agent in the browser', () => {
     );
     await api('POST', '/api/chat/send', { content: 'Fais défiler douze fois', model: 'fake:m' });
     expect(browser.done.filter(([op]) => op === 'scroll')).toHaveLength(12);
+  });
+
+  it('what was done or refused by the freedom of the agent is not said to come from a click of the user', () => {
+    const what = 'PAYER 12,50 € à boutique.fr (clic sur « Payer »). Votre accord vaut pour ce paiement seul.';
+    const args = { ref: 'e1', _risk: { consent: 'ask', kind: 'pay', what } };
+    const said = 'PAYER 12,50 € à boutique.fr (clic sur « Payer »).';
+    const denied = JSON.stringify({ error: 'plafond', denied: true });
+    expect(
+      browserReport([
+        { name: 'browser_click', args, output: 'ok', isError: false, free: true },
+        { name: 'browser_click', args, output: denied, isError: true, ruled: true },
+      ])
+    ).toMatchObject({ agreed: [], alone: [said], refused: [], ruled: [said] });
+    expect(browserReport([{ name: 'browser_click', args, output: denied, isError: true }])).toMatchObject({ refused: [said], ruled: [] });
   });
 
   it('what the browser really did is said under the answer, whatever the model claims', async () => {

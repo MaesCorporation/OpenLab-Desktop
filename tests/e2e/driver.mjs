@@ -162,7 +162,8 @@ export class Driver {
         const open = () => this.ev("!!document.querySelector('[role=dialog]')");
         if (await open()) return true;
         await this.key(key, mods, code);
-        await sleep(400);
+        // A slow window is waited for: pressed again too soon, the shortcut could close it.
+        for (let i = 0; i < 12 && !(await open()); i++) await sleep(250);
         return open();
       },
       `the window of ${key}`

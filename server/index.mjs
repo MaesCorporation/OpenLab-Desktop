@@ -80,6 +80,7 @@ import { ProjectPackages } from './projects/package.mjs';
 import { Studies } from './projects/studies.mjs';
 import { answerMessage, attachedNames, isLocalModel, saveArtifacts, searchOf } from './proactive/agent.mjs';
 import { Freedom } from './agents/freedom.mjs';
+import { completeFiles } from './files/complete.mjs';
 import { Hands, SEND_TOOL, WRITE_TOOL } from './agents/hands.mjs';
 import { capability, egressHost, isLocalOnly, proactivity, toolBlockedReason } from './proactive/policy.mjs';
 import { listBackups, scheduleRestore, createBackup, rotateBackups } from './storage/backups.mjs';
@@ -752,6 +753,13 @@ export async function startServer({
   connectors.overBudget = (amount, { agentId, run }) => (run ? proactive.models.overBudget(amount, agents.raw(agentId)) : proactive.models.overMonth(amount));
 
   const freedom = new Freedom({ db, agent: (id) => agents.raw(id), study: (id) => research.steer(id), secrets: secretValues, onChange: (kind, id) => broadcast({ type: 'freedom_used', kind, id }, () => null) });
+  // What a model could not finish is made from what it already worked out, in the box of the same answer.
+  aiRouter.completeFiles = async ({ owed, text, since, conversationId, run, model }) => {
+    const owner = Sandbox.owner({ conversationId, run });
+    const out = await completeFiles({ owed, text, files: await made.sofar(owner, since) });
+    for (const f of out) made.note(owner, { name: f.name, data: f.data, author: run?.author || 'OpenLab', model });
+    return out;
+  };
   aiRouter.freedom = ({ name, args, toolClass, conversationId, run }) =>
     freedom.judge({ agent: run?.agent || (run?.agentId ? agents.raw(run.agentId) : agents.ofConversation(conversationId)), studyId: run?.studyId, member: run?.member, name, args, toolClass, conversationId, runId: run?.runId, others: run?.others });
   proactive.journal = (kind, id) => freedom.journal(kind, id);

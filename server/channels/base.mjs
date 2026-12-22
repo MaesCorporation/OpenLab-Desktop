@@ -151,7 +151,7 @@ export class BaseChannel {
     const said = /^(?:[/!](?:start|lier|link)\s+)?([A-Za-z0-9]{4}[- ]?[A-Za-z0-9]{4})\s*$/.exec(String(text || '').trim());
     if (!said || !this.linkCode.open || !this.linkCode.accept(said[1])) return false;
     this._link({ id: String(userId), chat: String(chatId), name: String(name || '').slice(0, 80) });
-    this.gateway?.log(this.id, 'in', 'linked', this.config().ownerName);
+    this.gateway?.linked(this, this.config().ownerName);
     return true;
   }
   _link({ id, chat, name }) {

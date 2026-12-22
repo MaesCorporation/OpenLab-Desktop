@@ -137,6 +137,11 @@ export class ChannelGateway {
     this.onChange();
     return this._session(m);
   }
+  /** Linked by its user: an agent can write to them at once, without waiting for a first message. */
+  linked(adapter, name) {
+    this.log(adapter.id, 'in', 'linked', name);
+    this._open({ channel: adapter.id, chatId: adapter.ownerTarget().chatId, kind: 'private', title: name }, { allowed: true });
+  }
   _setSession(id, fields) {
     const row = { ...fields, updated_at: iso() };
     const cols = Object.keys(row);

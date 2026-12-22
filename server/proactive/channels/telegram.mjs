@@ -238,7 +238,7 @@ export class TelegramChannel extends BaseChannel {
     if (byLink) {
       this._link({ id: m.chat.id, name });
       this.linkCode.clear();
-      this.gateway?.log(this.id, 'in', 'linked', name);
+      this.gateway?.linked(this, name);
     } else if (!this.tryLink({ userId: m.chat.id, chatId: m.chat.id, name, text: m.text })) return false;
     this.link = null;
     this.deliver(this.ownerTarget(), { text: tr('Relié à OpenLab. Écrivez à votre agent ici, et recevez ses messages et ses demandes d’accord. /help montre les commandes.', 'Linked to OpenLab. Write to your agent here, and get its messages and requests for consent. /help shows the commands.') })

@@ -103,6 +103,8 @@ describe('Signal', () => {
       queue.push({ envelope: { sourceNumber: source, sourceName: 'Moi', timestamp: Date.now() + Math.random(), dataMessage: { message, ...extra } } });
     msg('+33611111111', await code());
     await until(async () => (await status()).linked, 'linked');
+    // An agent can write to them at once: nobody has to write first.
+    expect((await api('GET', '/api/proactive/channels')).sessions).toMatchObject([{ channel: 'signal', kind: 'private', title: 'Moi', allowed: true }]);
     msg('+33611111111', 'Bonjour');
     await until(() => sent.some((s) => s.message.includes('réponse du modèle') && s.recipients[0] === '+33611111111'), 'answer');
     msg('+33622222222', 'Je suis un inconnu');

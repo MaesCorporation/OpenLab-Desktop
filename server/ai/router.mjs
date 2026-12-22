@@ -6,7 +6,7 @@
 //   { role: 'assistant', content, tool_calls: [{ id, function: { name, arguments: string } }], gemini_parts? }
 //   { role: 'tool', tool_call_id, name, content: string }
 // Each provider adapter converts to and from its own wire format.
-import { askAgain, failedProgram, owedFiles } from '../files/wanted.mjs';
+import { askAgain, failedProgram, madeHere, nowThere, owedFiles } from '../files/wanted.mjs';
 import { applyReasoning, fitLevel } from './reasoning.mjs';
 import { money } from './money.mjs';
 import { askedEachTime, classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, wrapToolOutput } from '../security/policy.mjs';
@@ -15,7 +15,7 @@ import { assertModelAllowed } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
 import { tokensNeeded, withoutImages } from './attachments.mjs';
 import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
-import { nothingSaid } from '../connectors/report.mjs';
+import { nothingSaid, notDone } from '../connectors/report.mjs';
 import { CONCLUDE, guardCall } from './toolguard.mjs';
 import { Trace, withoutThinking } from './trace.mjs';
 import {
@@ -308,7 +308,7 @@ export class AIRouter {
     const eachTime = askedEachTime(name, args);
     // What the user decided for this agent or this study. A tool forbidden to all, or a conversation held tighter, still counts.
     const own = permissions[name] === 'deny' ? undefined : this.freedom?.({ name, args, toolClass, conversationId, run });
-    if (own?.decision === 'deny') return { allowed: false, reason: own.reason };
+    if (own?.decision === 'deny') return { allowed: false, ruled: true, reason: own.reason };
     if (own?.decision === 'allow' && executionMode === 'Auto') return { allowed: true, free: own.reason };
     const saved = own?.decision === 'ask' ? 'ask' : permissions[name];
     let decision = decide({ mode: executionMode, toolClass, permission: eachTime && saved === 'always' ? undefined : saved });
@@ -480,6 +480,17 @@ export class AIRouter {
     let suspended = null;
     let reminded = false;
     let redirected = false;
+    // Files OpenLab made itself, in place of a model that could not.
+    const given = { names: [], exts: [], from: '' };
+    const startedAt = new Date().toISOString();
+    const owes = () => owedFiles(wanted, executed).filter((f) => !given.exts.includes(f.ext));
+    const complete = async (owed) => {
+      const made = (await this.completeFiles?.({ owed, text: finalText, since: startedAt, conversationId, run, model: fullModelId })) || [];
+      given.names.push(...made.map((f) => f.name));
+      given.exts.push(...made.map((f) => f.name.split('.').at(-1).toLowerCase()));
+      given.from ||= made[0]?.from || '';
+      return made.map((f) => f.name);
+    };
     // Browsing takes one turn per action: once the browser is used, its own cap of actions sets the end.
     const browsing = Number((this.db.getSetting('browser', {}) || {}).maxActions) || 30;
     const maxRounds = () => (executed.some((t) => t.name.startsWith('browser_')) ? Math.max(MAX_ROUNDS, browsing + 2) : MAX_ROUNDS);
@@ -527,7 +538,7 @@ export class AIRouter {
           truncated = Boolean(result.truncated);
 
           if (!conclude && !result.toolCalls?.length && !reminded && !toolsDisabled && !truncated && tools.some((t) => t.name === 'sandbox_file')) {
-            const owed = owedFiles(wanted, executed);
+            const owed = owes();
             if (owed.length) {
               reminded = true;
               working.push({ role: 'assistant', content: result.text || '…' }, { role: 'user', content: askAgain(owed) });
@@ -611,6 +622,9 @@ export class AIRouter {
           }
           const outputStr = typeof output === 'string' ? output : JSON.stringify(output, null, 2);
           const facts = {
+            // Done alone or refused by what the user set, not by a click of theirs.
+            ...(auth.free ? { free: true } : {}),
+            ...(auth.ruled ? { ruled: true } : {}),
             ms: Date.now() - calledAt,
             ...(guard ? { guard: guard.kind } : {}),
             ...(auth.asked || auth.approvalId ? { asked: true } : {}),
@@ -635,17 +649,29 @@ export class AIRouter {
         idle = sent ? 0 : idle + 1;
         // Two programs failed on a plain document: the safe way is said once, before all the turns are spent.
         if (!redirected && executed.filter(failedProgram).length >= 2 && tools.some((t) => t.name === 'sandbox_file')) {
-          const owed = owedFiles(wanted, executed);
+          const owed = owes();
           if (owed.length) {
             redirected = true;
-            working.push({ role: 'user', content: askAgain(owed) });
+            // What its programs already worked out is enough: the missing files are made from it at once.
+            const names = await complete(owed);
+            const left = owes();
+            working.push({ role: 'user', content: [names.length && nowThere(names, given.from), left.length && askAgain(left)].filter(Boolean).join('\n\n') });
           }
         }
       }
+      // Asked once more, and still not there.
+      if (!suspended && !abortSignal?.aborted && owes().length && tools.some((t) => t.name === 'sandbox_file')) await complete(owes());
       // Tools were used, and the model ends without a word: the user still gets an honest answer.
       if (!suspended && !abortSignal?.aborted && !finalText.trim() && executed.length && !truncated) {
-        finalText = nothingSaid(executed);
+        finalText = given.names.length ? madeHere(given.names, given.from) : nothingSaid(executed);
         wrappedEvent({ type: 'delta', content: finalText });
+      }
+      const unsaid = given.names.filter((n) => !finalText.includes(n));
+      const more = [unsaid.length && madeHere(unsaid, given.from), !suspended && notDone(executed)].filter(Boolean).join('\n\n');
+      if (more) {
+        const words = `\n\n${more}`;
+        finalText += words;
+        wrappedEvent({ type: 'delta', content: words });
       }
     } catch (err) {
       // The rounds already answered were paid for: they are counted even though the answer failed.

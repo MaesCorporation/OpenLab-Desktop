@@ -24,6 +24,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let configured = false;
 let headless = false;
+/** One page on this computer, for the end-to-end tests alone: without a window and on a profile of their own (electron/main.cjs). */
+let testOrigin = '';
 let win = null;
 let chrome = null;
 /** @type {Map<number, {id:number, view:any, kind:'search'|'agent'|'user', cdp:boolean}>} */
@@ -98,6 +100,7 @@ function browserSession() {
     }
     if (['data:', 'blob:', 'about:'].includes(u.protocol)) return callback({ cancel: false });
     if (!['http:', 'https:', 'ws:', 'wss:'].includes(u.protocol)) return callback({ cancel: true });
+    if (testOrigin && u.origin === testOrigin) return callback({ cancel: false });
     if (isPrivateHost(u.hostname)) return callback({ cancel: true });
     // A name of the web that resolves inside (DNS) is refused too.
     resolvesPrivate(u.hostname, dns.promises.lookup).then(
@@ -839,8 +842,9 @@ async function fillLogin() {
   say(`Identifiants de ${host} remplis. À vous de valider la connexion.`);
 }
 
-function setup({ headless: h = false, onEvent = () => {}, askEngine: ask = async () => null, downloads = '' } = {}) {
+function setup({ headless: h = false, testPage = '', onEvent = () => {}, askEngine: ask = async () => null, downloads = '' } = {}) {
   headless = h;
+  testOrigin = h ? testPage : '';
   tell = onEvent;
   askEngine = ask;
   downloadDir = downloads;

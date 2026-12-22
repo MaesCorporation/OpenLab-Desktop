@@ -1,7 +1,7 @@
 // A model that goes round in circles is stopped by the backend, and told why.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { guardCall, queryKey, searchOutcome } from '../../server/ai/toolguard.mjs';
-import { nothingSaid, searchReport } from '../../server/connectors/report.mjs';
+import { nothingSaid, notDone, searchReport } from '../../server/connectors/report.mjs';
 import { webSearch } from '../../server/connectors/websearch.mjs';
 import { fakeModel, startWithModel, systemOf, toolCall, toolsOf } from '../proactive/helpers.mjs';
 
@@ -27,6 +27,16 @@ describe('two queries that ask the same thing', () => {
 });
 
 describe('the rules', () => {
+  it('a call refused twice for the same thing is not made a third time; another one, or a server’s, is', () => {
+    const open = (url, isError = true, name = 'browser_open') => ({ name, args: { url }, output: '{"error":"refused"}', isError });
+    const next = (url, executed, name = 'browser_open') => guardCall({ name, args: { url }, executed });
+    const twice = [open('http://a.fr'), { name: 'note_add', args: {}, output: 'ok' }, open('http://a.fr')];
+    expect(next('http://a.fr', twice)).toMatchObject({ kind: 'stopped', output: { message: expect.stringContaining('Déjà essayé deux fois') } });
+    expect(next('http://b.fr', twice)).toBeNull();
+    expect(next('http://a.fr', twice.slice(1))).toBeNull();
+    expect(next('http://a.fr', [open('http://a.fr'), open('http://a.fr', false)])).toBeNull();
+    expect(next('http://a.fr', [1, 2].map(() => open('http://a.fr', true, 'mcp__x__get')), 'mcp__x__get')).toBeNull();
+  });
   it('lets a first search and a real change of words go', () => {
     expect(ask('chips paprika', [])).toBeNull();
     expect(ask('snack épicé supermarché', [empty('chips paprika')])).toBeNull();
@@ -232,5 +242,18 @@ describe('in a real answer', () => {
     const log = await srv.api('GET', `/api/proactive/searches?agent=${agent.id}`);
     expect(log.searches.map((s) => s.status)).toContain('limit');
     expect(log.today.find((t) => t.agent_id === agent.id)).toMatchObject({ engine: 'tavily', searches: 2, found: 2 });
+  });
+});
+
+describe('what did not happen is said by OpenLab, whatever the model says', () => {
+  const pay = (amount, isError, payee = 'boutique.fr') => ({ name: 'browser_click', isError, args: { ref: 'e1', _risk: { money: { payee, amount, shown: `${amount} €` } } }, output: '' });
+  it('a refused payment, a message that was not sent', () => {
+    expect(notDone([pay(12.5, false), pay(90, true), pay(90, true)])).toBe('**Vérifié par OpenLab :** Aucun paiement de 90 € n’a été fait à boutique.fr.');
+    expect(notDone([{ name: 'channel_send', isError: true, args: { to: '1', _to: 'Signal · Ana' }, output: '' }])).toContain('Le message à Signal · Ana n’est pas parti.');
+  });
+  it('nothing when it was done, at once or in the end, nor for another tool', () => {
+    expect(notDone([pay(12.5, false)])).toBe('');
+    expect(notDone([pay(90, true), pay(90, false)])).toBe('');
+    expect(notDone([{ name: 'browser_open', isError: true, args: { url: 'http://a.fr' }, output: '' }])).toBe('');
   });
 });

@@ -58,3 +58,22 @@ export const nothingSaid = (toolCalls) => {
   if (r?.status === 'failed') return tr('La recherche sur le web n’a pas marché, et je préfère ne rien inventer.', 'The web search did not work, and I would rather not invent anything.');
   return tr('J’ai utilisé mes outils, mais je n’ai pas réussi à en tirer une réponse.', 'I used my tools, but could not draw an answer from them.');
 };
+
+/**
+ * What was asked of the outside world and did not happen: a payment, a message. Said by OpenLab itself: a small model
+ * sometimes announces as done what was refused to it.
+ */
+export function notDone(toolCalls) {
+  const out = [];
+  const add = (line) => out.includes(line) || out.push(line);
+  toolCalls.forEach((t, i) => {
+    const money = t.args?._risk?.money;
+    if (!t.isError || t.guard || (!money && t.name !== 'channel_send')) return;
+    const later = toolCalls.slice(i + 1).some((x) => x.name === t.name && !x.isError && !x.guard && (money ? x.args?._risk?.money?.payee === money.payee && x.args._risk.money.amount === money.amount : x.args?.to === t.args?.to));
+    if (later) return;
+    if (!money) return add(tr(`Le message à ${t.args?._to || 'ce destinataire'} n’est pas parti.`, `The message to ${t.args?._to || 'this recipient'} was not sent.`));
+    const what = money.amount ? tr(`Aucun paiement de ${money.shown} n’a été fait à ${money.payee}.`, `No payment of ${money.shown} was made to ${money.payee}.`) : tr(`Aucun paiement n’a été fait à ${money.payee}.`, `No payment was made to ${money.payee}.`);
+    add(what);
+  });
+  return out.length ? tr(`**Vérifié par OpenLab :** ${out.join(' ')}`, `**Checked by OpenLab:** ${out.join(' ')}`) : '';
+}

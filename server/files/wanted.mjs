@@ -60,6 +60,19 @@ export function owedFiles(wanted, executed) {
 
 export const failedProgram = (t) => t.name === 'sandbox_run' && (t.isError || /"status":\s*"(failed|stopped)"/.test(t.output));
 
+/** Said to the model once OpenLab made them itself. */
+export const nowThere = (names, from) =>
+  tr(
+    `[OpenLab] ${names.join(', ')} : créé${names.length > 1 ? 's' : ''} par OpenLab${from ? `, à partir de ${from}` : ''}. N’écris plus de programme pour cela. Termine ta réponse en une ou deux phrases, en nommant les fichiers.`,
+    `[OpenLab] ${names.join(', ')}: made by OpenLab${from ? `, from ${from}` : ''}. Write no more program for that. End your answer in one or two sentences, naming the files.`
+  );
+/** Said to the user, when the answer does not name them. */
+export const madeHere = (names, from) =>
+  tr(
+    `OpenLab a créé lui-même ${names.join(', ')}${from ? `, avec le contenu de ${from}` : ''}.`,
+    `OpenLab made ${names.join(', ')} itself${from ? `, with the content of ${from}` : ''}.`
+  );
+
 export const askAgain = (owed) => {
   const list = owed.map((f) => f.name || `.${f.ext}`).join(', ');
   return tr(
