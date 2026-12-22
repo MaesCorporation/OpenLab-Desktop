@@ -19,7 +19,7 @@ const summary = (all: TableChange[]) => {
   const computed = cells.filter((c) => c.computed).length;
   return [
     count(cells.length - computed, tx('case modifiée', 'cell changed'), tx('cases modifiées', 'cells changed')),
-    count(computed, tx('résultat recalculé', 'result worked out again'), tx('résultats recalculés', 'results worked out again')),
+    count(computed, tx('résultat recalculé', 'result recalculated'), tx('résultats recalculés', 'results recalculated')),
     count(of('row+').length, tx('ligne ajoutée', 'line added'), tx('lignes ajoutées', 'lines added')),
     count(of('row-').length, tx('ligne retirée', 'line removed'), tx('lignes retirées', 'lines removed')),
     count(of('column+').length, tx('colonne ajoutée', 'column added'), tx('colonnes ajoutées', 'columns added')),
@@ -94,7 +94,7 @@ export const Compared: React.FC<{ table: TableChanges }> = ({ table: { changes, 
                       <ins className="block font-medium no-underline text-[var(--success)]">{said(c.after)}</ins>
                       {(gap(c) || c.computed) && (
                         <span className="block text-xs text-[var(--text-secondary)]">
-                          {[gap(c), c.computed && tx('recalculé', 'worked out')].filter(Boolean).join(' · ')}
+                          {[gap(c), c.computed && tx('recalculé', 'recalculated')].filter(Boolean).join(' · ')}
                         </span>
                       )}
                     </td>
