@@ -11,7 +11,7 @@ import { tempDir } from './helpers.mjs';
 
 const require = createRequire(import.meta.url);
 const lock = require('../../python.lock.json');
-const { download, unpackWheel } = require('../../scripts/python-runtime.cjs');
+const { checked, download, unpackWheel } = require('../../scripts/python-runtime.cjs');
 const own = ownPython();
 
 describe('the Python of the boxes', () => {
@@ -43,6 +43,24 @@ describe('the Python of the boxes', () => {
     const bad = { files: { x: { name: '../../out.py', dir: false, async: async () => Buffer.from('x') } } };
     vi.spyOn(JSZip, 'loadAsync').mockResolvedValueOnce(bad);
     await expect(unpackWheel(Buffer.from(''), site)).rejects.toThrow(/outside, refused/);
+  });
+
+  it('its list of files is refused as a whole when one is not official or has no hash', () => {
+    const python = { ...lock.python };
+    expect(() => checked(python, lock.wheels)).not.toThrow();
+    const [w] = lock.wheels;
+    expect(() => checked(python, [{ ...w, url: 'https://files.pythonhosted.org.example.com/x.whl' }])).toThrow(/not an official address/);
+    expect(() => checked(python, [{ ...w, url: w.url.replace('https:', 'http:') }])).toThrow(/not an official address/);
+    expect(() => checked(python, [{ ...w, sha256: '' }])).toThrow(/no SHA-256/);
+    expect(() => checked({ ...python, from: 'https://github.com/someone/else/' }, [])).toThrow(/not an official address/);
+  });
+
+  it('the script is only for the build: not shipped, and no secret in it', () => {
+    const { files } = require('../../electron-builder.config.cjs');
+    expect(files.filter((f) => !f.startsWith('!')).some((f) => /^(scripts|\*\*)/.test(f))).toBe(false);
+    const code = fs.readFileSync(new URL('../../scripts/python-runtime.cjs', import.meta.url), 'utf-8');
+    expect([...code.matchAll(/process\.env\.(\w+)/g)].map((m) => m[1])).toEqual(['SystemRoot']);
+    expect(code).not.toMatch(/authorization|token|api[_-]?key|headers:/i);
   });
 
   it('knows what a program imports at its first level', () => {
