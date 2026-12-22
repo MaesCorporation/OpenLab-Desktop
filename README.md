@@ -68,7 +68,7 @@
   key. A robot check is shown to you, and the search resumes after you do it. Sources come from the real results,
   not from the model.
 - **The browser for agents, under your eyes.** Sending, booking, publishing, deleting and paying are asked each
-  time. A password or a card number is never typed by the agent.
+  time, except of an agent you set free, within the money, time, sites and recipients you chose. A password or a card number is never typed by the agent.
 - **Lock and remote.** Optional local account (password + recovery code) that also seals your API keys; optional
   pairing of a phone, encrypted through [Tailscale](https://tailscale.com) (recommended; without it the local
   network connection is not encrypted).

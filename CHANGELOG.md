@@ -5,9 +5,27 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
-The database is updated at the first start, after a copy (`pre-v29`). An older OpenLab cannot open it afterwards.
+The database is updated at the first start, after a copy (`pre-v32`). An older OpenLab cannot open it afterwards.
 
 ### Added
+- The files an answer makes are joined to it, in chats, studies and agents, whether a program, a skill or an MCP server
+  made them: name, kind, size, preview inside OpenLab (Excel, CSV, Word, PDF, slides, pictures, sound, text, archives,
+  nothing in them ever run), download, keep in the Library or in a project. A file made again is a new version joined to
+  the new message; the old one stays with the old message.
+- OpenLab makes the Excel, Word, PDF, CSV and text files itself from what the model writes. It needs no Python and no
+  library, so a small model can do it. Totals are worked out by the code; a wrong formula is given back to the model. A
+  file you asked for and that was forgotten is asked for once more.
+- A study delivers the files its question asks for, and its report in Word and PDF.
+- Under an answer, what has no proof is said: a file that does not exist, a link that was in nothing read, a figure that
+  was neither read nor worked out.
+- How far an agent, a specialist or a study goes alone, chosen by you and changed at any time: read only; read freely and
+  act with your consent (the default); or full freedom within your limits (money, time, folders, sites, channels,
+  recipients). Each tool can also be forbidden, asked, or always allowed for that agent, and taken back in one click.
+  - A payment alone is possible only under a cap you set and to the payees you named. Otherwise you are asked, with the
+    exact amount and payee. There is no lasting consent for money without a cap.
+  - Everything done alone is written in a journal you can read again, without any key.
+- Two questions at most when an agent is made from a sentence, and OpenLab chooses its tools by rules, whatever the
+  model. The model that makes it is shown and can be changed.
 - Programs run in a closed box, in chats, studies, agents and skills (Settings › Sandbox).
   - A program sees its own folder only: no file of yours, no key, no network except the sites you agree to, never the
     local network without asking. Time, memory, number of programs and disk are limited. You see it live and can stop it.
@@ -25,7 +43,7 @@ The database is updated at the first start, after a copy (`pre-v29`). An older O
     for before it is given to an agent.
   - Blocks: read, search, decide, ask, act, tell. When the agent works by itself, OpenLab runs them one by one, gives each
     one only the tools of its kind, stops at a “no”, and waits for your answer where you asked for it.
-  - Advanced: instructions, a model and a temperature for each step, a stricter permission for each tool, its memory file,
+  - Advanced: instructions, a model and a temperature for each step, a permission for each tool, its memory file,
     sub-agents that only read, the graph, an evaluation on frozen questions compared by the code, versions and going back,
     and an export without secrets, checked before it leaves.
 - Trying an agent before activating it: it reads and searches for real, and anything that would send, change or delete is
@@ -36,7 +54,7 @@ The database is updated at the first start, after a copy (`pre-v29`). An older O
     orchestrator are proposed; a specialist is added from a list, in one sentence, or from your agents. A slow computer
     gets a smaller team. The budget and the time are always shown, with an estimate.
   - OpenLab runs the searches and reads the pages by itself, and numbers the sources: a model never writes one. The
-    members have no tool, so a study can send, change or delete nothing.
+    members only hold the closed box, unless you give them more.
   - The members speak to each other through a shared journal you can read live: requests, answers, disagreements. You can
     pause, ask a question, add a document or a specialist, change a model, settle a disagreement, or stop.
   - The code compares each figure with the text of its source and marks what is not verified, whatever a model says.
@@ -54,6 +72,10 @@ The database is updated at the first start, after a copy (`pre-v29`). An older O
 - “Fits your computer” in the lists of models, and a warning, without forbidding, for a model larger than its memory.
 
 ### Changed
+- **Local MCP servers run in the closed box, those you already have too.** They see their own folder, no key and no
+  network until you give them folders and sites, one by one, on their card in Plug-ins. A server that worked before may
+  therefore need a folder or a site; letting it out of the box is asked, for that exact command.
+- Programs written with `require` run in the box as well as those written with `import`.
 - Scripts of skills run in the closed box: they see their own folder, no longer your files. What they print is cleaned of
   their keys.
 - A command in the terminal of an agent is asked every time: the lasting permission is gone for it.
