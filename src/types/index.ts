@@ -189,7 +189,7 @@ export interface AnswerTrace {
 }
 /** Said by the model as done, while nothing recorded shows it. */
 export interface Unconfirmed {
-  kind: 'search' | 'file' | 'run' | 'send';
+  kind: 'search' | 'file' | 'run' | 'send' | 'missing-file' | 'link' | 'figure';
   quote: string;
 }
 export type TraceLevel = 'hidden' | 'summary' | 'detailed';
@@ -238,6 +238,8 @@ export interface Message {
     search?: SearchReport;
     trace?: AnswerTrace;
     unconfirmed?: Unconfirmed[];
+    /** The files this answer made, or names again. */
+    files?: MadeFile[];
     /** The thinking level of this answer, and the parameter that was really sent. */
     reasoning?: { level: string; sent: Record<string, unknown> };
     /** Extracts of the project that were given to the model. */
@@ -1313,7 +1315,7 @@ export interface ResearchEvent {
   author: string;
   target: string;
   body: string;
-  data: { tool?: string; ok?: boolean; detail?: string; sources?: number[]; event?: number; status?: 'open' | 'settled'; by?: string; decision?: string; results?: number; error?: string; claims?: ResearchClaim[]; run_id?: string; trace?: AnswerTrace };
+  data: { tool?: string; ok?: boolean; detail?: string; sources?: number[]; event?: number; status?: 'open' | 'settled'; by?: string; decision?: string; results?: number; error?: string; claims?: ResearchClaim[]; run_id?: string; trace?: AnswerTrace; files?: MadeFile[] };
 }
 export interface ResearchClaim {
   text: string;
@@ -1412,6 +1414,21 @@ export interface SandboxState {
   };
 }
 /** A file the user kept from a box. */
+/** A file joined to an answer: each new version is another one, the old one stays with its message. */
+export interface MadeFile {
+  id: string;
+  name: string;
+  size: number;
+  version: number;
+}
+export type FilePreviewData =
+  | { kind: 'table'; sheets: { name: string; rows: (string | number)[][]; cut: boolean; formulas: number }[]; macros: boolean }
+  | { kind: 'text'; text: string; cut: boolean }
+  | { kind: 'html'; html: string }
+  | { kind: 'slides'; slides: string[][] }
+  | { kind: 'list'; files: { name: string; size: number }[]; cut: boolean }
+  | { kind: 'image' | 'pdf' | 'sound' | 'film' }
+  | { kind: 'unknown'; why?: string };
 export interface KeptFile {
   id: string;
   name: string;

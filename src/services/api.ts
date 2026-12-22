@@ -1,6 +1,7 @@
 import { tx } from '../i18n';
 import type {
   ResearchCatalog,
+  FilePreviewData,
   KeptFile,
   ResearchDraftMember,
   SandboxBox,
@@ -624,6 +625,8 @@ export const api = {
   emptySandbox: (id: string) => request<{ boxes: SandboxBox[] }>(`/api/sandbox/boxes/${id}`, { method: 'DELETE' }),
   keptFiles: () => request<{ files: KeptFile[] }>('/api/files'),
   keptFile: (id: string) => blob(`/api/files/${id}`),
+  filePreview: (id: string) => request<{ preview: FilePreviewData }>(`/api/files/${id}/preview`),
+  keepMadeFile: (id: string, projectId: string) => post<{ file: KeptFile; read: boolean }>(`/api/files/${id}/keep`, { projectId }),
   deleteKeptFile: (id: string) => request<{ files: KeptFile[] }>(`/api/files/${id}`, { method: 'DELETE' }),
   // Messaging applications
   channels: () => request<ChannelsData>('/api/proactive/channels'),

@@ -163,7 +163,7 @@ describe('an agent in the browser', () => {
     await api('POST', `/api/tools/approvals/${asked.id}`, { decision: 'allow' });
     // Paying is asked too, on its own; refused here.
     const pay = await until(async () => (await api('GET', '/api/tools/approvals')).approvals.find((a) => a.args?._risk?.kind === 'pay'), 'payment consent');
-    expect(pay.reason).toContain('pour PAYER');
+    expect(pay.reason).toContain('PAYER boutique.exemple');
     await api('POST', `/api/tools/approvals/${pay.id}`, { decision: 'deny' });
     const run = await until(async () => {
       const r = (await api('GET', `/api/tasks/${tasks[0].id}/runs`)).runs[0];
@@ -316,7 +316,7 @@ describe('an agent in the browser', () => {
     expect(last.meta.browser).toMatchObject({
       pages: 1,
       agreed: [],
-      refused: ['Sur boutique.exemple : cliquer sur « S’inscrire », pour s’inscrire ou créer un compte.', expect.stringContaining('pour PAYER')],
+      refused: ['Sur boutique.exemple : cliquer sur « S’inscrire », pour s’inscrire ou créer un compte.', expect.stringContaining('PAYER boutique.exemple')],
     });
     expect(last.meta.browser.never).toEqual([]);
     expect((await journal(api)).find((e) => e.outcome === 'refused' && e.target.includes('S’inscrire'))).toMatchObject({ consent: 'refusé' });

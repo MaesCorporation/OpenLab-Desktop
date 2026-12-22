@@ -14,6 +14,23 @@ export const sizeOf = (n: number) =>
       ? `${Math.round(n / 1e3)} ${tx('Ko', 'KB')}`
       : `${(n / 1e6).toLocaleString(tx('fr-FR', 'en-US'), { maximumFractionDigits: 1 })} ${tx('Mo', 'MB')}`;
 
+export const extOf = (name: string) => (/\.([^./\\]+)$/.exec(name)?.[1] || '').toLowerCase();
+
+/** What kind of file it is, in plain words. */
+export const typeName = (name: string) => {
+  const ext = extOf(name);
+  const kinds: [RegExp, string][] = [
+    [/^xls[xm]?$/, 'Excel'],
+    [/^docx?$/, 'Word'],
+    [/^pptx?$/, 'PowerPoint'],
+    [/^(png|jpe?g|webp|gif|svg|bmp|avif)$/, `${tx('Image', 'Picture')} ${ext.toUpperCase()}`],
+    [/^(csv|tsv)$/, `${tx('Tableau', 'Table')} ${ext.toUpperCase()}`],
+    [/^(mp3|wav|ogg|m4a|flac|opus)$/, `${tx('Son', 'Sound')} ${ext.toUpperCase()}`],
+    [/^(mp4|webm|mov|m4v)$/, `${tx('Vidéo', 'Video')} ${ext.toUpperCase()}`],
+  ];
+  return kinds.find(([re]) => re.test(ext))?.[1] || ext.toUpperCase() || tx('Fichier', 'File');
+};
+
 export const wallsName = (kind: string) =>
   ({
     appcontainer: tx('Boîte fermée par Windows (AppContainer)', 'Box closed by Windows (AppContainer)'),

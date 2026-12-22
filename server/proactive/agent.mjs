@@ -2,6 +2,7 @@
 import { withAttachments } from '../ai/attachments.mjs';
 import { totalInput } from '../ai/usage.mjs';
 import { unconfirmed } from '../ai/trace.mjs';
+import { Sandbox } from '../sandbox/sandbox.mjs';
 import { isLocalProvider, parseModelId } from '../ai/router.mjs';
 import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
 import { extractArtifactsFromMarkdown, planArtifactWrites } from '../artifact/extract.mjs';
@@ -36,8 +37,12 @@ export function messageUsage(result) {
 /** What the searches of an answer gave. `blocked`: why it could not search at all. */
 export const searchOf = (result, blocked = '') => searchReport(result.toolCalls) || (blocked ? { status: 'blocked', engine: '', searches: 0, message: blocked, sources: [] } : null);
 
+/** Files the user joined to a conversation: naming them is not pretending. */
+export const attachedNames = (messages) => messages.flatMap((m) => (m.attachments || []).map((a) => a.name || '')).filter(Boolean);
+
 /** The `messages` row of an answer. */
-export const answerMessage = (conversationId, result, content = result.text, search = searchOf(result), documents = []) => ({
+/** `made`: the files it made. `texts`: what the model was given to read, to tell a figure or a link it made up. */
+export const answerMessage = (conversationId, result, content = result.text, search = searchOf(result), documents = [], { made = [], known = [], texts = null } = {}) => ({
   conversation_id: conversationId,
   role: 'assistant',
   content,
@@ -48,13 +53,13 @@ export const answerMessage = (conversationId, result, content = result.text, sea
   cost_usd: result.cost.costUsd ?? 0,
   tool_calls: result.toolCalls,
   usage: messageUsage(result),
-  ...withMeta(search, documents, browserReport(result.toolCalls), result.reasoning, result.trace, unconfirmed(content, result.toolCalls)),
+  ...withMeta(search, documents, browserReport(result.toolCalls), result.reasoning, result.trace, unconfirmed(content, result.toolCalls, { files: [...made.map((f) => f.name), ...known], texts }), made),
 });
-const withMeta = (search, documents, browser, reasoning, trace, claims = []) => {
+const withMeta = (search, documents, browser, reasoning, trace, claims = [], files = []) => {
   // The thinking level is written down only with the parameter that was really sent.
   const thought = reasoning?.sent ? reasoning : null;
-  return search || documents.length || browser || thought || trace
-    ? { meta: { ...(search ? { search } : {}), ...(documents.length ? { documents } : {}), ...(browser ? { browser } : {}), ...(thought ? { reasoning: thought } : {}), ...(trace ? { trace } : {}), ...(claims.length ? { unconfirmed: claims } : {}) } }
+  return search || documents.length || browser || thought || trace || claims.length || files.length
+    ? { meta: { ...(search ? { search } : {}), ...(documents.length ? { documents } : {}), ...(browser ? { browser } : {}), ...(thought ? { reasoning: thought } : {}), ...(trace ? { trace } : {}), ...(claims.length ? { unconfirmed: claims } : {}), ...(files.length ? { files } : {}) } }
     : {};
 };
 
@@ -81,7 +86,7 @@ export function isLocalModel(db, fullModelId) {
 /**
  * @param {{db:object, router:object, context:import('./context.mjs').ContextBuilder, afterUsage:()=>void}} deps
  */
-export function createAgent({ db, router, context, afterUsage }) {
+export function createAgent({ db, router, context, afterUsage, made = null }) {
   /**
    * @param {object} p
    * @param {string} p.prompt
@@ -128,6 +133,7 @@ export function createAgent({ db, router, context, afterUsage }) {
     onStart({ conversationId: conv.id, sensitive: ctx.sensitive, unavailable: ctx.unavailable });
 
     const assistant = db.getSetting('assistant', {}) || {};
+    const since = new Date().toISOString();
     let result;
     try {
       result = await router.streamChat({
@@ -168,7 +174,12 @@ export function createAgent({ db, router, context, afterUsage }) {
     const nothingNew = result.text.trimStart().startsWith(NOTHING_NEW);
     const text = nothingNew ? result.text.trimStart().slice(NOTHING_NEW.length).trim() : result.text;
     const search = searchOf(result, ctx.searchBlocked);
-    const saved = db.addMessage(answerMessage(conv.id, result, block ? `**${block.title}**\n\n${text}` : text, search, ctx.documents));
+    const id = crypto.randomUUID();
+    const files = made
+      ? await made.collect({ owner: Sandbox.owner({ conversationId: conv.id, run }), since: (!block || block.last) && run?.startedAt ? run.startedAt : since, messageId: id, author: agent?.name || '', model: result.model, text })
+      : [];
+    const proof = { made: files, known: attachedNames(conv.messages), texts: [ctx.systemPrompt, prompt, ...conv.messages.map((m) => m.content)] };
+    const saved = db.addMessage({ ...answerMessage(conv.id, result, block ? `**${block.title}**\n\n${text}` : text, search, ctx.documents, proof), id });
     db.attachUsageToMessage(result.usageLogId, saved.id);
     if (capability(db, 'artifactsEnabled')) saveArtifacts(db, conv.id, saved.id, text);
     return { ...done, text, nothingNew, search, executed: result.toolCalls };

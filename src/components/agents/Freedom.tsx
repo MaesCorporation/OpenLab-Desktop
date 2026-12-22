@@ -192,7 +192,8 @@ const wordOf = (r: ToolRule | undefined) => (typeof r === 'string' ? r : r?.rule
 export const RuleSelect: React.FC<{ value: ToolRule | undefined; onChange: (r: ToolRule | '') => void; label: string; level: FreedomLevel }> = ({ value, onChange, label, level }) => {
   const word = wordOf(value);
   const always = typeof value === 'object' ? value : null;
-  const days = always?.until ? Math.max(1, Math.ceil((Date.parse(always.until) - Date.now()) / 86400_000)) : 0;
+  const [now] = useState(Date.now);
+  const days = always?.until ? Math.max(1, Math.ceil((Date.parse(always.until) - now) / 86400_000)) : 0;
   const usual = {
     read: tx('Selon sa liberté : lire', 'By its freedom: read'),
     ask: tx('Selon sa liberté : demander', 'By its freedom: ask'),

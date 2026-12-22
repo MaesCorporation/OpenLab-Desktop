@@ -27,6 +27,17 @@ export function insideName(name) {
   return n && n.length < 200 && !path.posix.isAbsolute(n) && !/(^|\/)\.\.?(\/|$)|[\u0000-\u001f:*?"<>|]/.test(n) ? n : null;
 }
 
+/** Models write JavaScript in the old way (require) or the new one (import): both work. On the first line, so that the numbers in an error stay right. */
+export const oldWords = (code) => {
+  const uses = (w) => new RegExp(`(?<![\\w$.])${w}\\b`).test(code) && !new RegExp(`\\b(?:const|let|var|function)\\s+(?:\\{[^}]*\\b)?${w}\\b`).test(code);
+  const add = [
+    uses('require') && "const require = (await import('node:module')).createRequire(import.meta.url);",
+    uses('__dirname') && 'const __dirname = process.cwd();',
+    uses('module') && /\bmodule\.exports\b|\brequire\.main\b/.test(code) && 'const module = { exports: {} };',
+  ].filter(Boolean);
+  return add.length ? `${add.join(' ')} ` : '';
+};
+
 const LANGUAGES = {
   python: { ext: 'py', label: 'Python', bins: ['python3', 'python'] },
   javascript: { ext: 'mjs', label: 'JavaScript', bins: [] }, // the engine of OpenLab itself: always there
@@ -335,7 +346,7 @@ export class Sandbox {
     const count = this.sql.prepare('SELECT count(*) AS n FROM sandbox_runs WHERE box_id = ?').get(box).n + 1;
     const script = `programme-${count}.${lang.ext}`;
     // Windows PowerShell reads a file without a mark as the old encoding of the system.
-    fs.writeFileSync(path.join(work, script), (lang.ext === 'ps1' ? '\ufeff' : '') + args.code);
+    fs.writeFileSync(path.join(work, script), (lang.ext === 'ps1' ? '\ufeff' : lang.ext === 'mjs' ? oldWords(args.code) : '') + args.code);
     const agreed = args.hosts || [];
     const lasting = this.agreed.get(box) || new Set();
     // Private hosts are agreed to for this program only, the others for this box.

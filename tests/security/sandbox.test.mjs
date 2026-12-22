@@ -88,7 +88,9 @@ describe('a box', () => {
     );
     expect(r).toMatchObject({ status: 'succeeded', exit_code: 0, files: [{ name: 'sortie/total.csv', size: 8 }] });
     expect(r.output).toContain('é ok');
-    const bad = await js("console.log(require('fs')); ");
+    // The old way of writing JavaScript works too: small models use it most.
+    expect(await js("console.log(typeof require('fs').readFileSync)")).toMatchObject({ status: 'succeeded', output: expect.stringContaining('function') });
+    const bad = await js('console.log(absent);');
     expect(bad).toMatchObject({ status: 'failed', exit_code: 1 });
     expect((await js("import fs from 'node:fs'; console.log(fs.readFileSync('sortie/total.csv','utf8'))")).output).toContain('total;42');
     expect(fs.readFileSync(box.file(box.boxes()[0].id, 'sortie/total.csv'), 'utf-8')).toBe('total;42');

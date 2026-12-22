@@ -807,6 +807,7 @@ export class Research {
       .filter(Boolean)
       .join('\n\n');
     const left = s.cap_usd > 0 ? Math.max(0.000001, s.cap_usd - s.spent_usd) : 0;
+    const since = iso();
     const out = await this.router.streamChat({
       conversationId: '',
       messages: [{ role: 'user', content }],
@@ -863,10 +864,15 @@ export class Research {
           'INSERT INTO research_files (study_id, name, author, content, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(study_id, name) DO UPDATE SET content = excluded.content, author = excluded.author, at = excluded.at'
         )
         .run(id, f.name, member.key, f.content, iso());
-    if (files.length)
+    // Everything it made, with its programs, its tools or its words, joined to its own line of the journal.
+    for (const f of files) this.made?.note(`study:${id}`, { name: f.name, data: Buffer.from(f.content), author: member.name });
+    const given = (await this.made?.collect({ owner: `study:${id}`, since, messageId: id, by: member.name, author: member.name, model: out.model || '' })) || [];
+    const written = files.map((f) => f.name).join(', ');
+    if (given.length || files.length)
       this._event(id, 'file', {
         author: member.key,
-        body: tr(`Fichier écrit, non exécuté : ${files.map((f) => f.name).join(', ')}`, `File written, not run: ${files.map((f) => f.name).join(', ')}`),
+        body: files.length ? tr(`Fichier écrit, non exécuté : ${written}`, `File written, not run: ${written}`) : tr('Fichiers produits', 'Files made'),
+        data: { files: given },
       });
     if (!rest.trim()) throw new Error(tr('réponse vide', 'empty answer'));
     return rest.trim();
@@ -1439,6 +1445,7 @@ export class Research {
         status === 'done'
           ? tr('Le rapport est prêt. Il est aussi dans la Bibliothèque.', 'The report is ready. It is also in the Library.')
           : tr('Étude arrêtée. Le rapport partiel est dans la Bibliothèque.', 'Study stopped. The partial report is in the Library.'),
+      data: { files: (this.made?.last(`study:${id}`) || []).map(({ id: fid, name, size, version }) => ({ id: fid, name, size, version })) },
     });
   }
 

@@ -1,6 +1,7 @@
 // Routes under /api/sandbox and /api/files. Seeing and stopping is for every client; the settings, for the computer.
 import fs from 'node:fs';
 import path from 'node:path';
+import { preview } from '../files/preview.mjs';
 import { REGISTRIES } from './sandbox.mjs';
 import { LIMITS } from './platform.mjs';
 import { tr } from '../i18n.mjs';
@@ -27,7 +28,7 @@ export function sendFile(res, file, name) {
 }
 
 /** @returns {Promise<object|null|true>} the answer, null when there is no such route, true when it was already sent */
-export function createSandboxRoutes({ sandbox, kept, db, readText, ingest, desktopOnly }) {
+export function createSandboxRoutes({ sandbox, kept, made, db, readText, ingest, desktopOnly }) {
   const status = async (again) => ({
     ...(await sandbox.check(again)),
     system: process.platform,
@@ -37,12 +38,36 @@ export function createSandboxRoutes({ sandbox, kept, db, readText, ingest, deskt
     registries: REGISTRIES,
   });
 
+  /** Kept in the Library, or in a project where its text also joins the documents the models read. */
+  const keep = async (file, { name, projectId, ...from }) => {
+    if (projectId && !db.listProjects().some((x) => x.id === projectId)) throw fail(tr('Projet introuvable.', 'Project not found.'), 404);
+    const copy = await kept.keep(file, { name, projectId, ...from });
+    let read = false;
+    if (projectId) {
+      const text = await readText(file, name).catch(() => '');
+      // A picture has none: it is only kept.
+      if (text.trim()) {
+        await ingest({ projectId, filename: name, content: text });
+        read = true;
+      }
+    }
+    return { file: copy, read };
+  };
+  /** A file of the Library, or one joined to an answer. */
+  const found = (id) => (kept.has(id) ? { ...kept.get(id), file: path.join(kept.originals.dir, kept.get(id).id) } : { ...made.get(id), file: made.path(id) });
+
   return async function handle({ method, path: parts, query, body, res, caller }) {
     const [base, kind, id, action] = parts;
     const get = method === 'GET';
     if (base === 'files') {
       if (get && !kind) return { files: kept.list() };
-      if (get) return (await sendFile(res, path.join(kept.originals.dir, kept.get(kind).id), kept.get(kind).name), true);
+      if (get && id === 'preview') return { preview: await preview(found(kind).file, found(kind).name) };
+      if (get) return (await sendFile(res, found(kind).file, found(kind).name), true);
+      if (method === 'POST' && id === 'keep') {
+        const f = made.get(kind);
+        const [origin, ...originId] = f.owner.split(':');
+        return keep(made.path(kind), { name: path.posix.basename(f.name), origin, originId: originId.join(':'), projectId: String((await body()).projectId || ''), model: f.model });
+      }
       if (method === 'DELETE' && kind) return (kept.remove(kind), { files: kept.list() });
       return null;
     }
@@ -77,27 +102,13 @@ export function createSandboxRoutes({ sandbox, kept, db, readText, ingest, deskt
     }
     if (action === 'keep') {
       const p = await body();
-      const projectId = String(p.projectId || '');
-      if (projectId && !db.listProjects().some((x) => x.id === projectId)) throw fail(tr('Projet introuvable.', 'Project not found.'), 404);
-      const file = sandbox.file(run.box_id, p.name);
-      const name = path.basename(String(p.name));
-      const made = await kept.keep(file, {
-        name,
+      return keep(sandbox.file(run.box_id, p.name), {
+        name: path.basename(String(p.name)),
         origin: run.owner.split(':')[0],
         originId: run.owner.split(':').slice(1).join(':'),
-        projectId,
+        projectId: String(p.projectId || ''),
         model: run.model,
       });
-      // In a project, its text also joins the documents the models read. A picture has none: it is only kept.
-      let read = false;
-      if (projectId) {
-        const text = await readText(file, name).catch(() => '');
-        if (text.trim()) {
-          await ingest({ projectId, filename: name, content: text });
-          read = true;
-        }
-      }
-      return { file: made, read };
     }
     return null;
   };

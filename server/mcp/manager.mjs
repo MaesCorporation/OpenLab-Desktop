@@ -61,6 +61,27 @@ export function sanitizeImportedEnv(env) {
   return { env: kept, dropped };
 }
 
+/** What a server wrote in its folder; not its packages nor its hidden files. */
+function filesIn(dir, prefix = '', out = new Map()) {
+  if (!dir || out.size > 2000) return out;
+  let list = [];
+  try {
+    list = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const e of list) {
+    if (e.name.startsWith('.') || (!prefix && e.name === 'uv') || e.name === 'node_modules') continue;
+    const file = path.join(dir, e.name);
+    if (e.isDirectory()) filesIn(file, `${prefix}${e.name}/`, out);
+    else if (e.isFile()) {
+      const s = fs.statSync(file);
+      out.set(prefix + e.name, { file, mark: `${s.size}:${s.mtimeMs}` });
+    }
+  }
+  return out;
+}
+
 export class MCPManager {
   constructor(db, onUpdate = () => {}, { restartDelaysMs = RESTART_DELAYS_MS, pingEveryMs = PING_EVERY_MS } = {}) {
     this.db = db;
@@ -615,14 +636,19 @@ export class MCPManager {
     return tools;
   }
 
-  async callTool(fullToolName, args) {
+  /** @param {(f:{name:string, file:string}) => void} [onFile] each file the server wrote in its box meanwhile */
+  async callTool(fullToolName, args, onFile = () => {}) {
     for (const [, rt] of this.processes) {
       if (rt.status !== 'running') continue;
       const prefix = `mcp__${rt.server.name.replace(/[^a-zA-Z0-9_]/g, '_')}__`;
       if (fullToolName.startsWith(prefix)) {
         const rawName = fullToolName.slice(prefix.length);
         this._appendLog(rt.id, 'info', `Appel outil: ${rawName}`);
-        return this._rpc(rt, 'tools/call', { name: rawName, arguments: args }, CALL_TIMEOUT_MS);
+        const work = rt.proc?.over && this.sandbox ? path.join(this.sandbox.root, 'mcp', rt.id, 'work') : '';
+        const before = filesIn(work);
+        const out = await this._rpc(rt, 'tools/call', { name: rawName, arguments: args }, CALL_TIMEOUT_MS);
+        for (const [name, f] of filesIn(work)) if (before.get(name)?.mark !== f.mark) onFile({ name, file: f.file });
+        return out;
       }
     }
     throw new Error(`Outil MCP introuvable: ${fullToolName}`);

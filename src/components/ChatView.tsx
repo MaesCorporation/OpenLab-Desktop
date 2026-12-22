@@ -11,6 +11,7 @@ import { WhyLine } from './agents/AgentChat';
 import { AgentAvatar } from './agents/shared';
 import { MessageUsageLine } from './MessageUsageLine';
 import { TraceBlock, TruthBox } from './TraceBlock';
+import { MadeFiles } from './MadeFiles';
 import { LiveSandbox, SandboxCard } from './SandboxCard';
 import { runsOf } from '../lib/sandbox';
 import { useAppStore } from '../store/appStore';
@@ -195,6 +196,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         <MessageMarkdown content={m.content} artifacts={msgArtifacts} onOpenArtifact={onOpenArtifact} />
                       </div>
 
+                      <MadeFiles files={m.meta?.files} />
                       <TruthBox claims={m.meta?.unconfirmed} />
                       <MessageSources message={m} advice={adviceId === m.id} />
                       <WhyLine message={m} />

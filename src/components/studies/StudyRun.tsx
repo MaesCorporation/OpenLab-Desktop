@@ -31,6 +31,7 @@ import { Sure, useDialog } from '../dialog';
 import { MessageMarkdown } from '../MessageMarkdown';
 import { ModelPicker } from '../ModelPicker';
 import { SandboxCard } from '../SandboxCard';
+import { MadeFiles } from '../MadeFiles';
 import { TraceBlock } from '../TraceBlock';
 import { btn, field, panel } from '../ui';
 import { JournalPanel, LevelChoice, levelText, LimitFields } from '../agents/Freedom';
@@ -41,6 +42,9 @@ import { filesToDocuments } from './NewStudy';
 import { BASE, duration, Face, memberState, money, nameOf, stateLabel, statusLabel } from './shared';
 
 type Filter = 'all' | 'exchanges' | 'disagreements' | 'checks';
+/** The last version of each file the team made. */
+const madeIn = (study: ResearchStudy) => [...new Map(study.events.flatMap((e) => e.data.files || []).map((f) => [f.name, f])).values()];
+
 const IN: Record<Filter, ResearchEvent['kind'][] | null> = {
   all: null,
   exchanges: ['instruction', 'answer', 'user'],
@@ -130,6 +134,7 @@ const Report: React.FC<{ study: ResearchStudy; onClose: () => void; onTask: (d: 
         )}
         <div className="flex-1 overflow-y-auto p-6 text-sm text-[var(--text-primary)]" tabIndex={0}>
           <MessageMarkdown content={study.markdown.replace(/\[\[(\d+)\]\]/g, '[\\[$1\\]]')} />
+          <MadeFiles files={madeIn(study)} label={tx('Fichiers de l’étude', 'Files of the study')} />
         </div>
         <footer className="flex flex-wrap items-center justify-between gap-2 p-4 border-t border-[var(--border-subtle)]">
           <span className="text-xs text-[var(--text-secondary)]">
@@ -369,6 +374,9 @@ export const StudyRun: React.FC<{
   const used = study.cap_usd > 0 ? Math.min(100, Math.round((study.spent_usd / study.cap_usd) * 100)) : 0;
   const sections = study.report.sections || [];
   const written = sections.filter((s) => s.state === 'done').length;
+  const made = madeIn(study);
+  // Studies made before the files were joined to the journal.
+  const oldFiles = study.files.filter((f) => !made.some((m) => m.name === f.name));
   const lead = running ? 'running' : over ? 'done' : 'waiting';
   const open = study.events.filter((e) => e.kind === 'disagreement' && e.data.status !== 'settled').length;
   const who = study.team.find((m) => m.key === member);
@@ -469,6 +477,7 @@ export const StudyRun: React.FC<{
           ) : (
             e.body && <Words body={e.body} study={study} />
           )}
+          {e.kind === 'file' && <MadeFiles files={e.data.files} />}
           {(e.kind === 'source' ? sources : []).length > 0 && (
             <div className="flex flex-wrap gap-1.5 pt-1">
               {sources.map((s) => (
@@ -561,12 +570,18 @@ export const StudyRun: React.FC<{
           {tx('Le brouillon s’ouvrira dès la première partie écrite.', 'The draft opens as soon as the first part is written.')}
         </p>
       )}
-      {study.files.length > 0 && (
+      {made.length > 0 && (
+        <div className="pt-1 border-t border-[var(--border-subtle)]">
+          <h3 className="text-xs font-medium text-[var(--text-secondary)] pt-2">{tx('Fichiers de l’étude', 'Files of the study')}</h3>
+          <MadeFiles files={made} label={tx('Fichiers de l’étude', 'Files of the study')} />
+        </div>
+      )}
+      {oldFiles.length > 0 && (
         <div className="space-y-1 pt-1 border-t border-[var(--border-subtle)]">
           <h3 className="text-xs font-medium text-[var(--text-secondary)] pt-2">
             {tx('Fichiers écrits par l’équipe, non exécutés', 'Files written by the team, not run')}
           </h3>
-          {study.files.map((f) => (
+          {oldFiles.map((f) => (
             <button
               key={f.name}
               type="button"

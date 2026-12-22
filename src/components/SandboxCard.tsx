@@ -1,11 +1,12 @@
 // A program that ran, or is running, in the closed box: what it does, what it printed, the files it made.
 import React, { useCallback, useEffect, useState } from 'react';
-import { Box, Download, FileText, FolderPlus, RotateCw, Square } from 'lucide-react';
-import type { Project, SandboxRun } from '../types';
+import { Box, Download, FileText, RotateCw, Square } from 'lucide-react';
+import type { SandboxRun } from '../types';
 import { api } from '../services/api';
 import { tx } from '../i18n';
 import { spell } from '../lib/actions';
 import { languageName, saveBlob, sizeOf, statusName, wallsName } from '../lib/sandbox';
+import { KeepFile } from './KeepFile';
 import { btn, panel } from './ui';
 
 const small = `${btn.ghost} text-xs`;
@@ -18,71 +19,6 @@ export function useSandboxEvents(on: (msg: { type: string; runId?: string; outpu
     return () => window.removeEventListener('openlab:sandbox', f);
   }, [on]);
 }
-
-const Keep: React.FC<{ run: SandboxRun; name: string; onKept: (text: string) => void }> = ({ run, name, onKept }) => {
-  const [projects, setProjects] = useState<Project[] | null>(null);
-  const [error, setError] = useState('');
-  const keep = (projectId: string, where: string) =>
-    api
-      .keepSandboxFile(run.id, name, projectId)
-      .then((r) => {
-        setProjects(null);
-        onKept(
-          projectId && r.read
-            ? tx(`Gardé dans ${where}, et lisible par ses conversations.`, `Kept in ${where}, and readable by its chats.`)
-            : tx(`Gardé dans ${where}.`, `Kept in ${where}.`)
-        );
-      })
-      .catch((e) => setError(e.message));
-  if (!projects)
-    return (
-      <button
-        onClick={() =>
-          api
-            .listProjects()
-            .then((r) => setProjects(r.projects))
-            .catch(() => setProjects([]))
-        }
-        className={small}
-        data-testid="sandbox-keep"
-        aria-label={tx(`Garder ${name}`, `Keep ${name}`)}
-      >
-        <FolderPlus className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Garder', 'Keep')}
-      </button>
-    );
-  return (
-    <span className="flex flex-wrap items-center gap-1">
-      <button onClick={() => keep('', tx('la Bibliothèque', 'the Library'))} className={small} data-testid="sandbox-keep-library">
-        {tx('Dans la Bibliothèque', 'In the Library')}
-      </button>
-      {projects.length > 0 && (
-        <select
-          aria-label={tx('Garder dans un projet', 'Keep in a project')}
-          value=""
-          onChange={(e) =>
-            keep(
-              e.target.value,
-              tx(`le projet « ${projects.find((p) => p.id === e.target.value)?.name} »`, `the project “${projects.find((p) => p.id === e.target.value)?.name}”`)
-            )
-          }
-          className="min-h-8 px-2 rounded-[var(--radius-control)] bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
-        >
-          <option value="">{tx('Dans un projet…', 'In a project…')}</option>
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-      )}
-      {error && (
-        <span role="alert" className="text-xs text-[var(--danger)]">
-          {error}
-        </span>
-      )}
-    </span>
-  );
-};
 
 export const SandboxCard: React.FC<{ runId: string }> = ({ runId }) => {
   const [id, setId] = useState(runId);
@@ -204,7 +140,7 @@ export const SandboxCard: React.FC<{ runId: string }> = ({ runId }) => {
                   >
                     <Download className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Enregistrer', 'Save')}
                   </button>
-                  <Keep run={run} name={f.name} onKept={setSaid} />
+                  <KeepFile name={f.name} onKeep={(projectId) => api.keepSandboxFile(run.id, f.name, projectId)} onKept={setSaid} />
                 </span>
               ) : (
                 <span className="ml-auto text-xs text-[var(--text-secondary)]">{tx('boîte vidée', 'box emptied')}</span>

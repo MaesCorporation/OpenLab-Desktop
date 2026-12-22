@@ -35,6 +35,7 @@ import { Sandbox, SANDBOX_TOOL } from './sandbox/sandbox.mjs';
 import { createSandboxRoutes } from './sandbox/routes.mjs';
 import { boxInputs } from './sandbox/inputs.mjs';
 import { KeptFiles } from './storage/kept.mjs';
+import { MadeFiles } from './storage/made.mjs';
 import { BrowserLogins } from './browser/logins.mjs';
 import { engineName } from './connectors/websearch.mjs';
 import { SEARCH_TOOL } from './ai/toolguard.mjs';
@@ -75,7 +76,7 @@ import { createImportRoutes, Imports } from './imports/imports.mjs';
 import { createProjectRoutes, Projects } from './projects/projects.mjs';
 import { ProjectPackages } from './projects/package.mjs';
 import { Studies } from './projects/studies.mjs';
-import { answerMessage, isLocalModel, saveArtifacts, searchOf } from './proactive/agent.mjs';
+import { answerMessage, attachedNames, isLocalModel, saveArtifacts, searchOf } from './proactive/agent.mjs';
 import { Freedom } from './agents/freedom.mjs';
 import { Hands, SEND_TOOL, WRITE_TOOL } from './agents/hands.mjs';
 import { capability, egressHost, isLocalOnly, proactivity, toolBlockedReason } from './proactive/policy.mjs';
@@ -407,8 +408,12 @@ export async function startServer({
   const originals = new Originals(db.dataDir);
   // Files the user kept from a box: listed in the Library.
   const kept = new KeptFiles({ db, originals, onChange: () => broadcast({ type: 'files_updated' }) });
+  // Those an answer made: joined to its message, with their versions.
+  const made = new MadeFiles({ db, originals, sandbox: null });
+  made.sweep();
   const originalUsed = (id) =>
     kept.has(id) ||
+    made.has(id) ||
     Boolean(db.db.prepare('SELECT 1 FROM messages WHERE instr(attachments_json, ?) > 0 LIMIT 1').get(`"id":"${id}"`) || db.db.prepare('SELECT 1 FROM project_documents WHERE audio_id = ?').get(id));
   try {
     originals.sweep(originalUsed);
@@ -560,6 +565,7 @@ export async function startServer({
   const sandbox = new Sandbox({ db, hosted, broadcast, secrets: () => secretValues(), localOnly: () => isLocalOnly(db), inputs: (where) => boxInputs({ db, originals }, where), ...sandboxOptions });
   connectors.sandbox = sandbox;
   mcpManager.sandbox = sandbox;
+  made.sandbox = sandbox;
   if (hosted) sandbox.check().then((r) => r.ok || console.warn('[OpenLab Backend] Bac à sable indisponible, aucun programme ne sera exécuté :', r.why));
   sandbox.sweep().catch((err) => console.warn('[OpenLab Backend] Nettoyage des boîtes impossible :', err.message));
   // The browser window asks for a login the user saved, when the user clicks to fill it in: for that site only.
@@ -601,7 +607,13 @@ export async function startServer({
     if (reason) throw new Error(reason);
     // Others than the user are there: whatever the model was offered, nothing private is read.
     if (opts.run?.audience === 'group' && !GROUP_TOOLS.has(name)) throw new Error(tr('Outil indisponible dans un groupe.', 'Tool unavailable in a group.'));
-    if (name.startsWith('mcp__')) return mcpManager.callTool(name, args);
+    if (name.startsWith('mcp__')) {
+      const owner = Sandbox.owner({ conversationId: opts.conversationId, run: opts.run });
+      const by = mcpManager.serverOfTool(name)?.name || 'MCP';
+      const result = await mcpManager.callTool(name, args, (f) => made.note(owner, { ...f, author: by }));
+      made.noteResult(owner, result, by);
+      return result;
+    }
     if (name.startsWith('plugin__')) {
       const [, pluginId, tool] = name.split('__');
       if (!plugins.enabled().some((x) => x.id === pluginId && x.manifest.tools.some((t) => t.name === tool)))
@@ -704,6 +716,7 @@ export async function startServer({
   const contextBuilder = new ContextBuilder({ db, rag, skills, mcp: mcpManager, connectors, plugins, blocked: blockedReason, memory, agents });
   const proactive = createProactive({
     db,
+    made,
     router: aiRouter,
     context: contextBuilder,
     broadcast,
@@ -775,11 +788,13 @@ export async function startServer({
     egressHost: (name, args) => egressHost(db, name, args, (tool) => mcpManager.serverOfTool(tool)),
     ...researchOptions,
   });
+  research.made = made;
   research.onRemoved = (id) => sandbox.destroyOwner(`study:${id}`).catch(() => {});
   const researchRoutes = createResearchRoutes(research, { journal: (kind, id) => freedom.journal(kind, id), onTakenBack: () => sandbox.agreed.clear() });
   const sandboxRoutes = createSandboxRoutes({
     sandbox,
     kept,
+    made,
     db,
     readText: async (file, filename) => (await extractDocumentText({ filename, dataBase64: fs.readFileSync(file).toString('base64') })).text,
     ingest: async (doc) => {
@@ -1632,6 +1647,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             if (!res.writableFinished) controller.abort();
           });
 
+          const startedAt = new Date().toISOString();
           try {
             const result = await aiRouter.streamChat({
               conversationId: conv.id,
@@ -1683,9 +1699,12 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               sendSSE({ type: 'delta', content: content.slice(result.text.length) });
             }
             if (replaceFrom) db.replaceMessages(replaced, userMsg);
-            const answer = answerMessage(conv.id, result, content, searchOf(result, searchBlocked), documents);
+            const answerId = crypto.randomUUID();
+            const files = await made.collect({ owner: Sandbox.owner({ conversationId: conv.id }), since: startedAt, messageId: answerId, author: agent?.name || '', model: result.model, text: content });
+            const proof = { made: files, known: attachedNames([...conv.messages, userMsg]), texts: [systemPrompt, ...history.map((m) => m.content)] };
+            const answer = { ...answerMessage(conv.id, result, content, searchOf(result, searchBlocked), documents, proof), id: answerId };
             if (temporary) {
-              sendSSE({ type: 'done', message: { ...answer, id: crypto.randomUUID(), created_at: new Date().toISOString() }, artifacts: [] });
+              sendSSE({ type: 'done', message: { ...answer, created_at: new Date().toISOString() }, artifacts: [] });
               afterUsage();
               return res.end();
             }

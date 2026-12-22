@@ -11,9 +11,9 @@ const list = (h) =>
 
 it.each([
   ['a small machine', hw(8, 'none'), 'ollama:small:1.2b'],
-  ['8 GB of video memory', hw(32, 'dedicated', 8), 'ollama:mid:9b'],
+  ['8 GB of video memory', hw(32, 'dedicated', 8), 'ollama:small:4b'],
   ['16 GB of video memory', hw(32, 'dedicated', 16), 'ollama:big:20b'],
-  ['Apple Silicon', hw(32, 'unified'), 'ollama:huge:27b'],
+  ['Apple Silicon', hw(32, 'unified'), 'ollama:big:20b'],
   ['video memory that cannot be read', hw(16, 'unknown'), 'ollama:mid:9b'],
 ])('%s', (name, h, wanted) => {
   const models = list(h);

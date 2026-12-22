@@ -111,4 +111,28 @@ export const SANDBOX_MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 32,
+    name: 'made_files',
+    up(db) {
+      // The files an answer made, joined to it. `owner` is a chat, a study or a run; `previous_id` the version before.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS made_files (
+          id TEXT PRIMARY KEY,
+          owner TEXT NOT NULL,
+          message_id TEXT DEFAULT '',
+          name TEXT NOT NULL,
+          size INTEGER NOT NULL,
+          sha256 TEXT NOT NULL,
+          version INTEGER DEFAULT 1,
+          previous_id TEXT DEFAULT '',
+          author TEXT DEFAULT '',
+          model TEXT DEFAULT '',
+          run_id TEXT DEFAULT '',
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_made_files ON made_files(owner, name, version);
+      `);
+    },
+  },
 ];

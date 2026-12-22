@@ -1,0 +1,138 @@
+// The files an answer makes: joined to it, kept with their versions, previewed without being run, and never pretended.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import JSZip from 'jszip';
+import { afterEach, describe, expect, it } from 'vitest';
+import { unconfirmed } from '../../server/ai/trace.mjs';
+import { LocalDB } from '../../server/db.mjs';
+import { oldWords, Sandbox } from '../../server/sandbox/sandbox.mjs';
+import { preview, readCsv, readXlsx } from '../../server/files/preview.mjs';
+import { appHeaders, rawRequest } from '../security/helpers.mjs';
+import { fakeModel, startWithModel, toolCall } from '../proactive/helpers.mjs';
+
+const open = [];
+afterEach(async () => {
+  for (const close of open.splice(0)) await close();
+});
+const start = async (reply) => {
+  const model = await fakeModel(reply);
+  const srv = await startWithModel(model);
+  open.push(() => srv.close(), () => model.close());
+  return srv;
+};
+const box = await (async () => {
+  const db = new LocalDB(fs.mkdtempSync(path.join(os.tmpdir(), 'olmade-')));
+  const { ok } = await new Sandbox({ db }).check();
+  db.close?.();
+  return ok;
+})();
+const program = (code) => toolCall('sandbox_run', { language: 'javascript', code });
+const bytes = async (srv, id) => (await rawRequest(srv.base, { path: `/api/files/${id}`, headers: appHeaders })).body;
+const talk = async (api, srv, content, conversationId) => {
+  await api('POST', '/api/chat/send', { content, model: 'fake:m', ...(conversationId ? { conversationId } : {}) });
+  const conv = srv.db.listConversations(1)[0];
+  return srv.db.getConversation(conv.id);
+};
+
+describe.skipIf(!box)('joined to the answer', () => {
+  it('a file, then its new version with the new message; the old one stays', async () => {
+    const steps = [
+      program("require('fs').writeFileSync('ventes.csv', 'mois;total\\njanvier;40\\n')"),
+      'Voici ventes.csv.',
+      program("const fs = require('fs'); fs.writeFileSync('ventes.csv', 'mois;total\\njanvier;42\\n'); fs.writeFileSync('notes.md', '# Notes')"),
+      'C’est corrigé.',
+      'Le fichier ventes.csv est toujours là.',
+    ];
+    const srv = await start((_b, n) => steps[Math.min(n - 1, steps.length - 1)]);
+    const { api } = srv;
+    let conv = await talk(api, srv, 'Fais un CSV');
+    const first = conv.messages.at(-1).meta.files;
+    expect(first).toEqual([{ id: expect.any(String), name: 'ventes.csv', size: 22, version: 1 }]);
+    expect(conv.messages.at(-1).meta.unconfirmed).toBeUndefined();
+    conv = await talk(api, srv, 'Corrige', conv.id);
+    const second = conv.messages.at(-1).meta.files;
+    expect(second.map((f) => [f.name, f.version])).toEqual([['notes.md', 1], ['ventes.csv', 2]]);
+    expect(await bytes(srv, first[0].id)).toContain('40');
+    expect(await bytes(srv, second[1].id)).toContain('42');
+    // Named again without being made again: the same version is joined.
+    conv = await talk(api, srv, 'Où est-il ?', conv.id);
+    expect(conv.messages.at(-1).meta.files).toEqual([second[1]]);
+    // Emptying the box changes nothing.
+    for (const b of (await api('GET', '/api/sandbox/boxes')).boxes) await api('DELETE', `/api/sandbox/boxes/${b.id}`);
+    expect((await api('GET', `/api/files/${second[1].id}/preview`)).preview.sheets[0].rows[1]).toEqual(['janvier', '42']);
+    const { project } = await api('POST', '/api/projects', { name: 'Boutique' });
+    expect(await api('POST', `/api/files/${second[1].id}/keep`, { projectId: project.id })).toMatchObject({ read: true, file: { name: 'ventes.csv', project_id: project.id } });
+  }, 60_000);
+});
+
+describe('JavaScript as models write it', () => {
+  it('require and import both work, and what the program declares itself is left alone', () => {
+    expect(oldWords("const fs = require('fs')")).toContain('createRequire');
+    expect(oldWords("import fs from 'node:fs'; fs.writeFileSync('a', '')")).toBe('');
+    expect(oldWords("import { createRequire } from 'node:module'; const require = createRequire(import.meta.url); require('fs')")).toBe('');
+    expect(oldWords('path.join(__dirname, "a")')).toBe('const __dirname = process.cwd(); ');
+    expect(oldWords("a.require('x')")).toBe('');
+  });
+});
+
+describe('previews, without running anything', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'olprev-'));
+  const file = (name, data) => {
+    fs.writeFileSync(path.join(dir, name), data);
+    return preview(path.join(dir, name), name);
+  };
+  it('reads a CSV whatever its separator, quotes and encoding', async () => {
+    expect(readCsv('a;b\n"x;1";"dit ""oui"""\n').rows).toEqual([['a', 'b'], ['x;1', 'dit "oui"']]);
+    expect(readCsv('a,b\r\n1,2').rows).toEqual([['a', 'b'], ['1', '2']]);
+    expect((await file('l.csv', Buffer.from('nom;prix\ncaf\xe9;2', 'latin1'))).sheets[0].rows[1]).toEqual(['café', '2']);
+    expect(readCsv('a\n'.repeat(50), 10)).toMatchObject({ cut: true });
+  });
+  const xlsx = async (parts) => {
+    const zip = new JSZip();
+    for (const [n, v] of Object.entries(parts)) zip.file(n, v);
+    return zip.generateAsync({ type: 'nodebuffer' });
+  };
+  it('reads the sheets of an Excel file: words, dates, percents, and a formula without its result', async () => {
+    const data = await xlsx({
+      'xl/workbook.xml': '<workbook><sheets><sheet name="Ventes &amp; stock" sheetId="1" r:id="rId1"/></sheets></workbook>',
+      'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+      'xl/sharedStrings.xml': '<sst><si><t>Mois</t></si><si><r><t>Jan</t></r><r><t>vier</t></r></si></sst>',
+      'xl/styles.xml': '<styleSheet><cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="9"/></cellXfs></styleSheet>',
+      'xl/worksheets/sheet1.xml':
+        '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1" t="inlineStr"><is><t>Fin</t></is></c></row><row r="3"><c r="A3" t="s"><v>1</v></c><c r="B3" s="1"><v>45658</v></c><c r="C3" s="2"><v>0.2</v></c><c r="D3"><f>SUM(A1:A2)</f></c><c r="E3"><f>1+1</f><v>2</v></c></row></sheetData></worksheet>',
+      'xl/vbaProject.bin': 'x',
+    });
+    const r = await readXlsx(data);
+    expect(r.macros).toBe(true);
+    expect(r.sheets).toEqual([{ name: 'Ventes & stock', cut: false, formulas: 2, rows: [['Mois', '', 'Fin'], [], ['Janvier', '2025-01-01', '20 %', '=SUM(A1:A2)', 2]] }]);
+    expect((await file('macro.xlsm', data)).kind).toBe('table');
+  });
+  it('says what it cannot open, and never fails', async () => {
+    expect(await file('faux.xlsx', 'pas un classeur')).toMatchObject({ kind: 'unknown', why: expect.stringMatching(/abîmé|damaged/) });
+    expect(await file('x.bin', Buffer.from([0, 1, 2, 3]))).toEqual({ kind: 'unknown' });
+    expect(await file('page.html', '<script>alert(1)</script>')).toMatchObject({ kind: 'text', text: '<script>alert(1)</script>' });
+    expect(await file('a.zip', await xlsx({ 'dossier/a.txt': 'x' }))).toMatchObject({ kind: 'list', files: [{ name: 'dossier/a.txt' }] });
+  });
+});
+
+describe('nothing pretended', () => {
+  const kinds = (text, calls, proof) => unconfirmed(text, calls, proof).map((c) => [c.kind, c.quote]);
+  const ran = (output) => [{ name: 'sandbox_run', args: {}, output }];
+  it('a file that is not there is said, one that is there is not', () => {
+    expect(kinds('Voici le tableau : [ventes.csv](sandbox:/mnt/data/ventes.csv)', [])).toEqual([['missing-file', 'ventes.csv']]);
+    expect(kinds('J’ai créé rapport.pdf, prêt à télécharger.', [])).toEqual([['missing-file', 'rapport.pdf']]);
+    expect(kinds('J’ai créé rapport.pdf.', ran(''), { files: ['rapport.pdf'] })).toEqual([]);
+    // The program that should have made it failed: naming it in its code is no proof.
+    expect(kinds('Voici rapport.pdf.', [{ name: 'sandbox_run', args: { code: "save('rapport.pdf')" }, output: '{"status":"failed"}' }])).toEqual([['missing-file', 'rapport.pdf']]);
+    expect(kinds('Vous pouvez créer ventes.csv dans Excel.', [])).toEqual([]);
+    expect(kinds('Enregistrez-le sous `ventes.csv`.', [])).toEqual([]);
+  });
+  it('a link or a figure that was never read is said', () => {
+    const texts = ['Donne le prix'];
+    const read = [{ name: 'connector_http_fetch', args: { url: 'https://a.example/prix' }, output: 'Le prix est de 1 250,50 €.' }];
+    expect(kinds('Le prix est de 1 250,50 € (https://a.example/prix).', read, { texts })).toEqual([]);
+    expect(kinds('Le prix est de 1 399,90 € (https://b.example/x).', read, { texts })).toEqual([['link', 'https://b.example/x'], ['figure', expect.stringContaining('1399.9')]]);
+    expect(kinds('Environ 1 399,90 €.', [], { texts })).toEqual([]);
+  });
+});

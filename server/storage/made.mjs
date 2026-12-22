@@ -1,0 +1,131 @@
+// The files an answer made: copied when it ends, so that the message keeps them whatever happens to the box. A file
+// made again under the same name is a new version, joined to the new message; the old one stays with the old message.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { tr } from '../i18n.mjs';
+
+const MAX_FILES = 20;
+const MAX_BYTES = 100 * 1024 * 1024;
+const PICTURES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/svg+xml': 'svg' };
+const shown = ({ id, name, size, version }) => ({ id, name, size, version });
+
+export class MadeFiles {
+  /** @param {{db:object, originals:object, sandbox:object}} p */
+  constructor({ db, originals, sandbox }) {
+    Object.assign(this, { sql: db.db, originals, sandbox });
+    this.waiting = new Map(); // owner → files given by a server, until the answer ends
+  }
+
+  has(id) {
+    return Boolean(this.sql.prepare('SELECT 1 FROM made_files WHERE id = ?').get(id));
+  }
+  get(id) {
+    const f = this.sql.prepare('SELECT * FROM made_files WHERE id = ?').get(String(id));
+    if (!f || !this.originals.has(f.id)) throw Object.assign(new Error(tr('Fichier introuvable.', 'File not found.')), { status: 404 });
+    return f;
+  }
+  path(id) {
+    return path.join(this.originals.dir, this.get(id).id);
+  }
+  /** The last version of each file of this place. */
+  last(owner) {
+    return this.sql
+      .prepare(
+        'SELECT * FROM made_files m WHERE owner = ? AND version = (SELECT MAX(version) FROM made_files WHERE owner = m.owner AND name = m.name) ORDER BY created_at'
+      )
+      .all(owner)
+      .filter((f) => this.originals.has(f.id));
+  }
+
+  /** What a tool outside the box of the program gave: a file on the disk, or its bytes. */
+  note(owner, file) {
+    const list = this.waiting.get(owner) || [];
+    if (list.length < MAX_FILES) list.push(file);
+    this.waiting.set(owner, list);
+  }
+  /** The pictures and documents in the answer of an MCP tool. */
+  noteResult(owner, result, by) {
+    (Array.isArray(result?.content) ? result.content : []).forEach((c, i) => {
+      const r = c?.type === 'resource' ? c.resource : c;
+      const data = c?.type === 'image' ? c.data : r?.blob;
+      if (typeof data !== 'string' || data.length > MAX_BYTES * 1.4) return;
+      const given = path.basename(String(r?.uri || '').split(/[?#]/)[0]);
+      const ext = PICTURES[r?.mimeType];
+      const name = /\.\w{1,5}$/.test(given) ? decodeURIComponent(given) : ext ? `image-${i + 1}.${ext}` : '';
+      if (name) this.note(owner, { name, data: Buffer.from(data, 'base64'), author: by });
+    });
+  }
+
+  /**
+   * At the end of an answer: every file its programs made or changed since `since`, as it is now.
+   * @param {{owner:string, since:string, messageId?:string, author?:string, model?:string, text?:string}} p
+   *   `by`: only the files of this one, when several work in the same box.
+   *   `text`: the answer; a file made before that it names again is joined again, as it was.
+   */
+  async collect({ owner, since, messageId = '', by = '', author = '', model = '', text = '' }) {
+    const found = new Map(); // name → where it is
+    for (const run of this.sql
+      .prepare('SELECT id, box_id, files_json, author, model FROM sandbox_runs WHERE owner = ? AND started_at >= ? ORDER BY started_at')
+      .all(owner, since))
+      if (!by || run.author === by)
+        for (const f of JSON.parse(run.files_json || '[]'))
+          try {
+            found.set(f.name, { file: this.sandbox.file(run.box_id, f.name), runId: run.id, author: run.author, model: run.model });
+          } catch {
+            // deleted by a later program, or too large: its card says it
+          }
+    const waiting = this.waiting.get(owner) || [];
+    for (const f of waiting) if (!by || f.author === by) found.set(f.name, f);
+    this.waiting.set(owner, by ? waiting.filter((f) => f.author !== by) : []);
+    const before = new Map(this.last(owner).map((f) => [f.name, f]));
+    const out = [];
+    for (const [name, f] of [...found].slice(0, MAX_FILES)) {
+      try {
+        const made = await this._copy(name, f, { owner, messageId, author: f.author || author, model: f.model || model, before: before.get(name) });
+        out.push(made);
+      } catch (err) {
+        console.warn('[Fichiers]', name, err.message);
+      }
+    }
+    for (const [name, f] of before) if (!found.has(name) && out.length < MAX_FILES && text.includes(path.posix.basename(name))) out.push(f);
+    return out.map(shown);
+  }
+
+  async _copy(name, f, { owner, messageId, author, model, before }) {
+    const data = f.data || (await fs.promises.readFile(f.file));
+    if (data.length > MAX_BYTES) throw new Error('too large');
+    const sha256 = crypto.createHash('sha256').update(data).digest('hex');
+    // Written again, exactly the same: it is the same version.
+    if (before?.sha256 === sha256) return before;
+    const id = crypto.randomUUID();
+    fs.mkdirSync(this.originals.dir, { recursive: true });
+    await fs.promises.writeFile(path.join(this.originals.dir, id), data, { flag: 'wx' });
+    this.sql
+      .prepare(
+        'INSERT INTO made_files (id, owner, message_id, name, size, sha256, version, previous_id, author, model, run_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      )
+      .run(
+        id,
+        owner,
+        messageId,
+        name,
+        data.length,
+        sha256,
+        (before?.version || 0) + 1,
+        before?.id || '',
+        author,
+        model,
+        f.runId || '',
+        new Date().toISOString()
+      );
+    return this.sql.prepare('SELECT * FROM made_files WHERE id = ?').get(id);
+  }
+
+  /** A deleted chat or study takes its files with it; what the user kept is a copy of its own. */
+  sweep() {
+    this.sql.exec(`DELETE FROM made_files WHERE
+      (owner LIKE 'chat:%' AND NOT EXISTS (SELECT 1 FROM messages WHERE id = made_files.message_id) AND NOT EXISTS (SELECT 1 FROM messages WHERE instr(meta_json, made_files.id) > 0))
+      OR (owner LIKE 'study:%' AND NOT EXISTS (SELECT 1 FROM research WHERE id = substr(made_files.owner, 7)))`);
+  }
+}

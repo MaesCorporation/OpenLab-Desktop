@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Download, FileText, LayoutGrid, Layers, List, Search, Trash2 } from 'lucide-react';
+import { Viewer } from './AttachmentViewer';
+import { FilePreview } from './FilePreview';
 import type { Agent, AgentRun, Artifact, Conversation, KeptFile, Project } from '../types';
 import { api } from '../services/api';
 import { tx } from '../i18n';
@@ -49,6 +51,7 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
   }, []);
   // Files kept from the boxes (server/storage/kept.mjs).
   const [files, setFiles] = useState<KeptFile[]>([]);
+  const [showing, setShowing] = useState<KeptFile | null>(null);
   const [failed, setFailed] = useState('');
   useEffect(() => {
     const load = () =>
@@ -187,7 +190,13 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
               <li key={f.id} className="flex flex-wrap items-center gap-x-3 py-1.5 border-b border-[var(--border-subtle)] last:border-0">
                 <FileText className="w-4 h-4 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
                 <span className="flex-1 basis-56 min-w-0">
-                  <span className="block text-sm font-medium text-[var(--text-primary)] truncate">{f.name}</span>
+                  <button
+                    onClick={() => setShowing(f)}
+                    className="block max-w-full min-h-6 text-sm font-medium text-left text-[var(--text-primary)] truncate hover:underline underline-offset-2"
+                    aria-label={tx(`Ouvrir ${f.name}`, `Open ${f.name}`)}
+                  >
+                    {f.name}
+                  </button>
                   <span className="block text-xs text-[var(--text-secondary)]">
                     {[
                       sizeOf(f.size),
@@ -230,6 +239,11 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
               </li>
             ))}
           </ul>
+          {showing && (
+            <Viewer names={[showing.name]} index={0} onMove={() => {}} onClose={() => setShowing(null)}>
+              <FilePreview file={showing} />
+            </Viewer>
+          )}
           {failed && (
             <p role="alert" className="text-xs text-[var(--danger)]">
               {failed}

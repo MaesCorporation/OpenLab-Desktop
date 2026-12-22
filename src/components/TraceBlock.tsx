@@ -256,6 +256,9 @@ const CLAIMED: Record<Unconfirmed['kind'], () => string> = {
   search: () => tx('OpenLab n’a trace d’aucune recherche pour cette réponse.', 'OpenLab recorded no search for this answer.'),
   file: () => tx('OpenLab n’a trace d’aucun changement de fichier pour cette réponse.', 'OpenLab recorded no change to a file for this answer.'),
   run: () => tx('OpenLab n’a rien exécuté pour cette réponse.', 'OpenLab ran nothing for this answer.'),
+  'missing-file': () => tx('Ce fichier n’existe pas dans OpenLab : rien n’a été créé sous ce nom.', 'This file does not exist in OpenLab: nothing was made under this name.'),
+  link: () => tx('OpenLab n’a trouvé ce lien dans aucune source lue : il peut être inventé.', 'OpenLab found this link in none of the sources read: it may be made up.'),
+  figure: () => tx('Ce chiffre n’est dans rien de ce qui a été lu ou calculé : à vérifier.', 'This figure is in nothing that was read or worked out: check it.'),
   send: () => tx('OpenLab n’a rien envoyé pour cette réponse.', 'OpenLab sent nothing for this answer.'),
 };
 
