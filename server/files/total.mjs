@@ -219,6 +219,17 @@ export function notFrom(cells, texts) {
 
 const lines = (t) => String(t).replace(/\\[nrt]/g, '\n');
 /**
+ * What can hold amounts that were worked out: all of a table; of a document, its tables and its prices. “Water with 2.5 cm
+ * a week” in a guide is what the model knows, not a sum it did in its head.
+ */
+export const amountsIn = (name, content) =>
+  ['csv', 'tsv', 'xlsx'].includes(extOf(name))
+    ? cellsOf(name, content)
+    : lines(content)
+        .split('\n')
+        .filter((l) => /\|.*\||[€$£]|\b(?:euros?|dollars?|EUR|USD)\b/i.test(l))
+        .join('\n');
+/**
  * Amounts that come from nothing: neither the request, nor what was read, nor a program.
  * @param {string} content a table, a document or, with `code`, a program that would only copy them
  * @param {string[]} texts what they may come from

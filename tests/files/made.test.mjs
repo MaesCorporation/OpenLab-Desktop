@@ -6,10 +6,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { unconfirmed } from '../../server/ai/trace.mjs';
 import { LocalDB } from '../../server/db.mjs';
 import { completeFiles, tableIn } from '../../server/files/complete.mjs';
-import { askTotal, madeUp, noTotal, withoutTotal } from '../../server/files/total.mjs';
+import { amountsIn, askTotal, madeUp, noTotal, withoutTotal } from '../../server/files/total.mjs';
 import { makeFile } from '../../server/files/write.mjs';
 import { oldWords, Sandbox } from '../../server/sandbox/sandbox.mjs';
-import { calledInWords } from '../../server/files/wanted.mjs';
+import { askAgain, calledInWords, wantedFiles } from '../../server/files/wanted.mjs';
 import { preview, readCsv, readXlsx } from '../../server/files/preview.mjs';
 import { appHeaders, rawRequest, tempDir } from '../security/helpers.mjs';
 import { fakeModel, startWithModel, toolCall } from '../proactive/helpers.mjs';
@@ -391,6 +391,51 @@ describe('a model that forgets the file', () => {
     },
     60_000
   );
+  it('a script asked for by its name is one of the files; one that is only read, or a library, is not', () => {
+    const names = (t, known) => wantedFiles(t, known).map((f) => f.name);
+    expect(names('Fais-moi arrosage.pptx de 4 diapositives, un guide arrosage.pdf d’une page, et un script Python litres.py qui calcule.')).toEqual([
+      'arrosage.pptx',
+      'arrosage.pdf',
+      'litres.py',
+    ]);
+    expect(names('Make a Python script litres.py that works it out')).toEqual(['litres.py']);
+    expect(names('Change litres.py, then make a script test.py', ['litres.py'])).toEqual(['test.py']);
+    for (const t of [
+      'Crée un test pour utils.py',
+      'Fais un résumé de main.py et de notes.txt',
+      'Crée une app next.js',
+      'Fais un jeu en three.js',
+      'Corrige main.py',
+    ])
+      expect(names(t), t).toEqual([]);
+    expect(askAgain([{ name: 'litres.py', ext: 'py' }])).toContain('« content » est le programme lui-même');
+  });
+  it('a script that was run and never saved is made from the program itself, never from words', async () => {
+    const owed = [{ name: 'litres.py', ext: 'py' }];
+    const one = async (p) => (await completeFiles({ owed, files: [], text: '', ...p })).map((f) => [f.name, f.data.toString()]);
+    const ran = { language: 'python', code: 'print(20 * 15)' };
+    expect(await one({ programs: [{ language: 'python', code: 'print(1)' }, ran, { language: 'javascript', code: 'x' }] })).toEqual([
+      ['litres.py', 'print(20 * 15)'],
+    ]);
+    expect(await one({ text: 'Voici :\n```python\nprint(300)\n```' })).toEqual([['litres.py', 'print(300)\n']]);
+    expect(await one({ text: `Le script litres.py calcule les litres. ${'Il est joint. '.repeat(40)}` })).toEqual([]);
+  });
+  it('a call written with tags, as the Qwen models do, is made and never shown', async () => {
+    const words =
+      'Je crée le script.<tool_call>\n<function=sandbox_file>\n<parameter=content>\nprint(20 * 15)\n</parameter>\n<parameter=name>\nlitres.py\n</parameter>\n</function>\n</tool_call>';
+    expect(calledInWords(words)).toEqual({ name: 'sandbox_file', args: { content: 'print(20 * 15)', name: 'litres.py' } });
+    expect(calledInWords(words.replace('sandbox_file', 'connector_fs_write'))).toBe(null);
+    const { api, db } = await start((b) => (b.messages.at(-1).role === 'tool' ? 'Le script est joint : litres.py.' : words));
+    const message = (await talk(api, { db }, 'Fais un script Python litres.py')).messages.at(-1);
+    expect(message.content).toBe('Le script est joint : litres.py.');
+    expect(message.meta.files.map((f) => f.name)).toEqual(['litres.py']);
+  });
+  it('what a guide says from general knowledge is not a sum done in the head; its prices and tables are looked at', () => {
+    const guide = 'Un arbre boit 30 à 150 litres.\nVersez 2,5 cm d’eau, soit 0,75 L.\n\n| Plante | Eau |\n|---|---|\n| Rosier | 12,5 |\n\nPrix : 349,90 €';
+    expect(madeUp(guide, [''])).toBeGreaterThan(3);
+    expect(madeUp(amountsIn('guide.pdf', guide), [''])).toBe(2);
+    expect(amountsIn('a.csv', 'a;b\n1;330.75')).toContain('330.75');
+  });
 });
 
 describe('files a model cannot make', () => {

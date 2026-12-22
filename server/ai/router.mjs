@@ -8,8 +8,8 @@
 // Each provider adapter converts to and from its own wire format.
 import { askSize, sizeHint, stillWrong } from '../files/size.mjs';
 import { unitFacts } from './units.mjs';
-import { askAgain, calledInWords, failedProgram, filesMade, filesReady, madeHere, neverMade, nowThere, owedFiles, programForUser, unreadable } from '../files/wanted.mjs';
-import { alreadyRight, askProgram, askTotal, byHand, cellsOf, madeByTool, madeUp, notFrom, noTotal, tableCut } from '../files/total.mjs';
+import { askAgain, calledInWords, failedProgram, filesMade, filesReady, madeHere, neverMade, nowThere, owedFiles, programForUser, ranWell, unreadable } from '../files/wanted.mjs';
+import { alreadyRight, amountsIn, askProgram, askTotal, byHand, cellsOf, madeByTool, madeUp, notFrom, noTotal, tableCut } from '../files/total.mjs';
 import { applyReasoning, fitLevel } from './reasoning.mjs';
 import { money } from './money.mjs';
 import { askedEachTime, classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, wrapToolOutput } from '../security/policy.mjs';
@@ -498,7 +498,7 @@ export class AIRouter {
     const offSize = async () => (wanted.some((f) => f.count) && (await this.wrongSizes?.({ wanted, since: startedAt, conversationId, run }))) || [];
     const owes = () => owedFiles(wanted, executed).filter((f) => !given.exts.includes(f.ext));
     const complete = async (owed) => {
-      const made = (await this.completeFiles?.({ owed, text: finalText, since: startedAt, conversationId, run, model: fullModelId })) || [];
+      const made = (await this.completeFiles?.({ owed, text: finalText, programs: ranWell(executed), since: startedAt, conversationId, run, model: fullModelId })) || [];
       given.names.push(...made.map((f) => f.name));
       given.exts.push(...made.map((f) => f.name.split('.').at(-1).toLowerCase()));
       given.from ||= made[0]?.from || '';
@@ -519,7 +519,7 @@ export class AIRouter {
     ];
     const guesses = (name, args) => {
       const code = name === 'sandbox_run';
-      return madeUp(code ? args?.code : cellsOf(args?.name, args?.content), sources(), { code }) >= (code ? 4 : 3);
+      return madeUp(code ? args?.code : amountsIn(args?.name, args?.content), sources(), { code }) >= (code ? 4 : 3);
     };
     const totalMissing = async () => (wanted.length && (await this.withoutTotal?.({ asked, text: finalText, since: startedAt, conversationId, run }))) || { none: [], wrong: [] };
     // Browsing takes one turn per action: once the browser is used, its own cap of actions sets the end.

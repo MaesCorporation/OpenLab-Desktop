@@ -802,9 +802,9 @@ export async function startServer({
 
   const freedom = new Freedom({ db, agent: (id) => agents.raw(id), study: (id) => research.steer(id), secrets: secretValues, onChange: (kind, id) => broadcast({ type: 'freedom_used', kind, id }, () => null) });
   // What a model could not finish is made from what it already worked out, in the box of the same answer.
-  aiRouter.completeFiles = async ({ owed, text, since, conversationId, run, model }) => {
+  aiRouter.completeFiles = async ({ owed, text, programs, since, conversationId, run, model }) => {
     const owner = Sandbox.owner({ conversationId, run });
-    const out = await completeFiles({ owed, text, files: await made.sofar(owner, since) });
+    const out = await completeFiles({ owed, text, programs, files: await made.sofar(owner, since) });
     for (const f of out) made.note(owner, { name: f.name, data: f.data, author: run?.author || 'OpenLab', model });
     return out;
   };
