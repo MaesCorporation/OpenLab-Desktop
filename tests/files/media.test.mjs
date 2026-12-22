@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanAttachments, withAttachments } from '../../server/ai/attachments.mjs';
 import { askedAgain, lightest, MediaReader, notesOf, readSeen } from '../../server/media/look.mjs';
-import { lightest as proposed, sightToInstall } from '../../src/lib/eyes.ts';
+import { lightest as proposed, sightToInstall, whoSees } from '../../src/lib/eyes.ts';
 import { chooseMoments, looksAt, MAX_FRAMES } from '../../src/lib/frames.ts';
 import { cutsOf, wavOf } from '../../src/lib/sound.ts';
 import { fakeModel, startWithModel, toolCall, toolsOf } from '../proactive/helpers.mjs';
@@ -313,6 +313,15 @@ it('the model proposed to describe is a light one that reads well, the same in t
     expect(pick([m('online', 0), m('other', 0)]).id).toBe('online');
     expect(pick([])).toBeUndefined();
   }
+});
+
+it('the model offered to see can be used: never one whose key is missing', () => {
+  const m = (fullId, more) => ({ fullId, id: fullId, supportsVision: true, isLocal: false, hasKey: true, ...more });
+  const online = m('openrouter:a');
+  expect(whoSees([m('openrouter:a', { hasKey: false })], 'openlab:texte')).toBeUndefined();
+  expect(whoSees([online, m('ollama:b', { isLocal: true })], 'openlab:texte').fullId).toBe('ollama:b');
+  expect(whoSees([online, m('ollama:b', { isLocal: true })], 'openrouter:texte').fullId).toBe('openrouter:a');
+  expect(whoSees([online, m('openlab:c', { supportsVision: null })], 'openlab:texte').fullId).toBe('openrouter:a');
 });
 
 it('when nothing here sees, what to install is named: the sight of the model chosen first, else a light model that fits', () => {

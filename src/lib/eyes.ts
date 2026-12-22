@@ -7,6 +7,14 @@ export function lightest<T extends Pick<AIModel, 'sizeBytes'>>(list: T[]): T | u
   return sized.find((m) => size(m) >= 3e9) || sized[sized.length - 1] || list[0];
 }
 
+/** The closest model that sees and can be used now (not one whose key is missing): same provider, else on this computer, else online. */
+export function whoSees(models: AIModel[], chosen: string): AIModel | undefined {
+  const seers = models.filter((m) => m.supportsVision === true && (m.isLocal || m.hasKey !== false));
+  const from = (id: string) => id.split(':')[0];
+  const near = [seers.filter((m) => from(m.fullId) === from(chosen)), seers.filter((m) => m.isLocal), seers].find((l) => l.length);
+  return near && lightest(near);
+}
+
 /**
  * What to install for the pictures to be seen: the sight of the model already chosen, else that of a model
  * already here, else the light one of the catalogue that fits this computer. `own`: it is the model chosen.

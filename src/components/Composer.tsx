@@ -11,7 +11,7 @@ import { setAutoRead, stopSpeaking, useSpeech } from '../lib/speech';
 import { openVoice, talk, useVoiceChat, voiceOn } from '../lib/voiceChat';
 import { VoiceBar } from './VoiceBar';
 import { MAX_FILES, prepareFile, previewOf } from '../lib/attachments';
-import { lightest, sightToInstall } from '../lib/eyes';
+import { sightToInstall, whoSees } from '../lib/eyes';
 import { sizeText } from '../lib/hardware';
 import { FileWindow } from './files/FileWindow';
 import type { Agent, AIModel, Attachment, LocalModelsState, Project, Skill } from '../types';
@@ -93,22 +93,20 @@ export const Composer: React.FC<ComposerProps> = ({
   // Unknown (null) is not "no": the model is then left to answer.
   const blind = 'supportsVision' in activeModelObj && activeModelObj.supportsVision === false && attachments.some(previewOf);
   const [describer, setDescriber] = useState('');
-  // The closest one that sees: same provider, else on this computer, else online.
-  const seers = blind ? models.filter((m) => m.supportsVision === true) : [];
-  const near = [(m: AIModel) => m.fullId.split(':')[0] === selectedModel.split(':')[0], (m: AIModel) => Boolean(m.isLocal), () => true].map((f) => seers.filter(f)).find((l) => l.length);
-  const seer = lightest(near || []);
+  const seer = blind ? whoSees(models, selectedModel) : undefined;
   const [localModels, setLocalModels] = useState<LocalModelsState | null>(null);
   useEffect(() => {
     if (blind) api.localModels().then(setLocalModels, () => {});
   }, [blind, models]);
   const sight = blind && localModels ? sightToInstall(localModels, selectedModel) : undefined;
-  const install = sight && (sight.own || !seer) && (
+  // A local model was chosen: one of this computer is offered before the pictures are sent anywhere.
+  const install = sight && (sight.own || !seer || (activeModelObj.isLocal && !seer.isLocal)) && (
     <button type="button" onClick={() => window.dispatchEvent(new Event('openlab:open-local-models'))} className="underline underline-offset-2" data-testid="add-sight">
       {sight.own
         ? tx(`lui ajouter la vision (${sizeText(sight.bytes)})`, `give it its sight (${sizeText(sight.bytes)})`)
         : sight.added
-          ? tx(`Ajouter la vision à ${sight.name} (${sizeText(sight.bytes)})`, `Give ${sight.name} its sight (${sizeText(sight.bytes)})`)
-          : tx(`Installer ${sight.name}, léger, qui les voit (${sizeText(sight.bytes)})`, `Install ${sight.name}, a light one that sees them (${sizeText(sight.bytes)})`)}
+          ? tx(`${seer ? 'ajouter' : 'Ajouter'} la vision à ${sight.name} (${sizeText(sight.bytes)})`, `${seer ? 'give' : 'Give'} ${sight.name} its sight (${sizeText(sight.bytes)})`)
+          : tx(`${seer ? 'installer' : 'Installer'} ${sight.name}, léger, qui les voit sur cet ordinateur (${sizeText(sight.bytes)})`, `${seer ? 'install' : 'Install'} ${sight.name}, a light one that sees them on this computer (${sizeText(sight.bytes)})`)}
     </button>
   );
   const canSend = (text.trim() !== '' || attachments.length > 0) && !reading.length && (!blind || Boolean(describer));
