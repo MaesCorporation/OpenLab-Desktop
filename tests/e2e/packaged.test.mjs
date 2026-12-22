@@ -166,6 +166,7 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
       'onTalk',
       'onUpdateStatus',
       'openArtifactWindow',
+      'openOutside',
       'platform',
       'relaunch',
       'savePdf',
@@ -776,8 +777,8 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
       input.dispatchEvent(new Event('change', { bubbles: true }));
       return true;
     })()`);
-    const status = await waitFor(() => evaluate("(() => { const s = document.querySelector('[data-testid=attachment-status]')?.innerText || ''; return s.includes('tableau.xlsx') && s; })()"));
-    expect(status).toContain('Exportez-le en PDF');
+    const status = await waitFor(() => evaluate("(() => { const s = document.querySelector('[data-testid=attachment-status]')?.innerText || ''; return s.includes('tableau.xlsx') && !document.querySelector('[data-testid=attachment-status] li') && s; })()"));
+    expect(status).toMatch(/tableau\.xlsx.*(abîmé|illisible|lu)/); // damaged: said, and not joined
     expect(status.trim().split('\n')).toHaveLength(1); // the other nine were accepted
     await evaluate(`(async () => {
       const ta = document.querySelector('textarea');
@@ -787,13 +788,16 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
       ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
       return true;
     })()`);
-    const sent = await waitFor(async () => mock.chats.map((m) => m.at(-1)).find((m) => Array.isArray(m.content) && m.content[0].text.includes('Que vois-tu')));
-    const images = sent.content.filter((p) => p.type === 'image_url');
-    expect(images).toHaveLength(6 + 2);
+    // Many pictures at once on a local model: each file is looked at alone, then the answer is written from the notes.
+    const said = (m) => (Array.isArray(m.content) ? m.content[0].text : String(m.content));
+    const asked = () => mock.chats.map((m) => m.at(-1)).filter((m) => m.role === 'user' && said(m).includes('Que vois-tu'));
+    const sent = await waitFor(async () => asked().find((m) => said(m).includes('ligne de notes')));
+    const images = asked().flatMap((m) => (Array.isArray(m.content) ? m.content.filter((p) => p.type === 'image_url') : []));
+    expect(new Set(images.map((p) => p.image_url.url)).size).toBeGreaterThanOrEqual(6 + 2);
     expect(images.every((p) => p.image_url.url.startsWith('data:image/jpeg;base64,'))).toBe(true);
-    expect(sent.content[0].text).toContain(pdfText);
-    expect(sent.content[0].text).toContain('ligne de notes');
-    expect(sent.content[0].text).toContain('film.webm');
+    for (const n of [0, 1, 2, 3, 4, 5]) expect(said(sent)).toContain(`photo_${n}.jpg`);
+    expect(said(sent)).toContain(pdfText);
+    expect(said(sent)).toContain('film.webm');
     const shown = await waitFor(() => evaluate(`(() => {
       const imgs = [...document.querySelectorAll('[data-testid=message-attachments] img')];
       return imgs.length === 7 && imgs.every((i) => i.naturalWidth > 0) && Math.max(...imgs.map((i) => i.naturalWidth));
@@ -802,7 +806,7 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
 
     // A click opens the file over the chat: photo, video, document.
     const open = (name) => evaluate(`(() => { document.querySelector('[data-testid=message-attachments] button[title="${name}"]').click(); return true; })()`);
-    const playing = () => waitFor(() => evaluate("(() => { const v = document.querySelector('dialog[open] [data-testid=viewer-video]'); return v && v.readyState >= 2 && v.videoWidth; })()"));
+    const playing = () => waitFor(() => evaluate("(() => { const v = document.querySelector('dialog[open] video'); return v && v.readyState >= 2 && v.videoWidth; })()"));
     const close = () => evaluate("(() => { document.querySelector('dialog[open] button[aria-label=Fermer]').click(); return true; })()");
     const shot = async (name) => {
       if (!process.env.OPENLAB_E2E_SHOTS) return;
@@ -813,7 +817,7 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
       fs.writeFileSync(path.join(process.env.OPENLAB_E2E_SHOTS, name), Buffer.from(m.result.data, 'base64'));
     };
     await open('photo_5.jpg');
-    expect(await waitFor(() => evaluate("document.querySelector('dialog[open] [data-testid=viewer-image]')?.naturalWidth"))).toBe(1536);
+    expect(await waitFor(() => evaluate("document.querySelector('dialog[open] img[data-testid=preview-image], dialog[open] [data-testid=preview-image] img')?.naturalWidth"))).toBe(3000); // the original, not the reduced one
     await shot('viewer-photo.png');
     await evaluate("(() => { document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); return true; })()");
     expect(await playing()).toBe(320);
@@ -821,13 +825,13 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     await close();
     await waitFor(() => evaluate("!document.querySelector('dialog')"));
     await open('contrat.pdf');
-    expect(await waitFor(() => evaluate("document.querySelector('dialog[open] [data-testid=viewer-text]')?.innerText"))).toContain(pdfText);
+    await waitFor(() => evaluate(`(document.querySelector('dialog[open] [data-testid=preview-pdf]')?.innerText || '').replace(/\\s+/g, ' ').includes(${JSON.stringify(pdfText)})`));
     await shot('viewer-text.png');
     await close();
 
     // After a restart of the window, the video comes from the disk; it goes with its chat.
     const folder = path.join(profile, APP.dataDirName, 'attachments');
-    expect(fs.readdirSync(folder)).toHaveLength(1);
+    expect(fs.readdirSync(folder)).toHaveLength(9); // every file as it was sent
     await waitFor(() => evaluate("!!document.querySelector('[data-testid=message-usage]')"));
     await evaluate('location.reload(); true').catch(() => true);
     await waitFor(() => evaluate("(() => { const c = [...document.querySelectorAll('aside .truncate')].find((x) => x.innerText === 'Que vois-tu ?'); c?.click(); return !!c; })()"));

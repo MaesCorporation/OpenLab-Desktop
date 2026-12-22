@@ -262,7 +262,7 @@ export function createProactive({ db, router, context, made = null, media = null
    * Same as notify(), and the agent says it in its conversation when it is worth an interruption.
    * @param {object} n  `say`: what it says. `why`: shown under the message, with the cost.
    */
-  const tell = ({ say = '', why = '', trigger = '', costUsd = null, quietly = false, search = null, ...n }) => {
+  const tell = ({ say = '', why = '', trigger = '', costUsd = null, quietly = false, search = null, files = [], ...n }) => {
     const agent = agents.raw(n.agentId);
     if (!agent || agent.status === 'archived') return notifications.notify({ ...n, agentId: agent?.id || '' });
     const conversationId = agents.conversation(agent.id);
@@ -272,7 +272,7 @@ export function createProactive({ db, router, context, made = null, media = null
     // Said in its conversation without a notification: it will be read when the user comes by.
     const note = notifications.notify({ ...n, conversationId, ...(quietly ? { push: false } : {}) });
     // The same subject again: it was already said.
-    if (say && n.push !== false && note.count === 1) agents.say(agent.id, say, { why, trigger, runId: n.runId || '', costUsd, notificationId: note.id, ...(search ? { search } : {}), actions: n.payload?.actions?.length && !n.payload.started ? n.payload.actions : undefined });
+    if (say && n.push !== false && note.count === 1) agents.say(agent.id, say, { why, trigger, runId: n.runId || '', costUsd, notificationId: note.id, ...(search ? { search } : {}), ...(files.length ? { files } : {}), actions: n.payload?.actions?.length && !n.payload.started ? n.payload.actions : undefined });
     return note;
   };
 
@@ -280,6 +280,15 @@ export function createProactive({ db, router, context, made = null, media = null
     notifications.notify({ agentId: m?.agent_id, kind: 'insight', title: tr('OpenLab propose de retenir quelque chose', 'OpenLab suggests remembering something'), body: tr('À accepter ou refuser dans Mémoire.', 'Accept or refuse it in Memory.'), dedupeKey: 'memory-proposed', push: false });
 
   /** What the end of a run is worth: silence, the inbox, or an interruption. */
+  /** What a run made, under its answers in the conversation of the task: the last one of each name. */
+  const filesOf = (run) => [
+    ...new Map(
+      (run.conversation_id && run.started_at ? db.db.prepare("SELECT meta_json FROM messages WHERE conversation_id = ? AND role = 'assistant' AND created_at >= ? ORDER BY created_at").all(run.conversation_id, run.started_at) : [])
+        .flatMap((m) => JSON.parse(m.meta_json || '{}').files || [])
+        .map((f) => [f.name, f])
+    ).values(),
+  ];
+
   const reportRun = (run) => {
     if (!['scheduled_task', 'follow_up', 'manual', 'event'].includes(run.kind) || run.status === 'cancelled') return;
     const policy = scheduler.listTasks().find((t) => t.id === run.source_id)?.notify_policy || 'changes';
@@ -292,7 +301,7 @@ export function createProactive({ db, router, context, made = null, media = null
     const wanted = policy === 'always' || (policy === 'changes' && !run.nothing_new);
     const push = wanted && (db.getSetting('notifications', {}) || {}).taskCompletion !== false;
     const title = run.nothing_new ? tr(`« ${run.title} » : rien de nouveau`, `“${run.title}”: nothing new`) : tr(`« ${run.title} » est terminée`, `“${run.title}” is done`);
-    tell({ ...about, kind: 'result', title, body: run.output_text.slice(0, 1000), push, say: run.output_text, why: WHY[run.trigger]?.(run) || run.title, trigger: run.trigger, costUsd: run.cost_usd, search: run.search, payload: run.search?.sources.length ? { sources: run.search.sources } : null });
+    tell({ ...about, kind: 'result', title, body: run.output_text.slice(0, 1000), push, say: run.output_text, why: WHY[run.trigger]?.(run) || run.title, trigger: run.trigger, costUsd: run.cost_usd, search: run.search, files: filesOf(run), payload: run.search?.sources.length ? { sources: run.search.sources } : null });
   };
 
   let announce = null;

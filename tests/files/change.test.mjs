@@ -123,6 +123,27 @@ describe('a Word file, a presentation, a CSV, a text', () => {
     expect(text).toContain('## Suite');
     expect(text).toContain('| 1 | 2 |');
   });
+  it('PowerPoint: slides that a model numbers or parts are that many slides, called by their title', async () => {
+    const titles = async (text) => {
+      const { data, about } = await makeFile('p.pptx', text);
+      const model = await modelOf(data, 'p.pptx');
+      expect(about.slides).toBe(model.slides.length);
+      return model.slides.map((s) => s.boxes.map((b) => b.text));
+    };
+    const numbered = await titles(
+      '# Diapositive 1/3\n\n## Titre : Bien arroser\n\n## Sous-titre : Guide pratique\n\n---\n\n# Diapositive 2/3\n\n## Les besoins\n\n### Sol\n\n- Argileux\n\n---\n\n**Diapositive 3 : Résumé**\n\n- Le matin'
+    );
+    expect(numbered.map((s) => s[0])).toEqual(['Bien arroser', 'Les besoins', 'Résumé']);
+    expect(numbered[0][1]).toBe('Guide pratique');
+    expect(numbered[1][1]).toMatch(/Sol[^]*Argileux/);
+    expect((await titles('# Plan\n\n## Pour qui\n\nTous\n\n---\n\n# Prix\n\n## Détail\n\n- 10\n\n---\n\n# Fin\n\nMerci')).map((s) => s[0])).toEqual([
+      'Plan',
+      'Prix',
+      'Fin',
+    ]);
+    // A plain text with titles is as before.
+    expect((await titles('# Plan\n\nÉquipe\n\n---\n\n## Étapes\n\n- Vendre')).map((s) => s[0])).toEqual(['Plan', 'Étapes']);
+  });
   it('PowerPoint: written from a text, changed, moved, with notes', async () => {
     const { data: deck, about } = await makeFile(
       'p.pptx',

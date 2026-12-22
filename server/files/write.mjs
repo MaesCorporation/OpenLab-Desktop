@@ -540,8 +540,8 @@ export async function makeFile(name, content) {
   }
   if (ext === 'docx') return { data: await writeDocx(blocksOf(text)), thin: thinText(text), about: { blocks: blocksOf(text).length } };
   if (ext === 'pptx') {
-    const { writePptx } = await import('./slides.mjs');
-    const { data, slides } = await writePptx(blocksOf(text));
+    const { slideText, writePptx } = await import('./slides.mjs');
+    const { data, slides } = await writePptx(blocksOf(slideText(text)));
     return { data, thin: thinText(text), about: { slides } };
   }
   if (ext === 'pdf') {

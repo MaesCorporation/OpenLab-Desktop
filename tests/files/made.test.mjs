@@ -151,6 +151,30 @@ describe.skipIf(!box)('drafts', () => {
     const both = await start((_b, n) => steps[Math.min(n - 1, 2)]);
     expect((await talk(both.api, both, 'Crée ventes.csv et montre le script')).messages.at(-1).content).toContain('print(1)');
   }, 60_000);
+  it('the file of a scheduled task is under what the agent says in its own conversation, and stays when the task is erased', async () => {
+    const srv = await start((_b, n) =>
+      n === 1 ? toolCall('sandbox_file', { name: 'stock.csv', content: 'Produit;Quantité\nFarine;12' }) : 'Voici stock.csv.'
+    );
+    const { api } = srv;
+    const { agent } = await api('POST', '/api/proactive/agents', { name: 'Stocks', mission: 'Suivre les stocks.', model: 'fake:m' });
+    const { tasks } = await api('POST', '/api/tasks', {
+      name: 'Matin',
+      prompt: 'Crée stock.csv',
+      cron_expr: '0 9 * * *',
+      agent_id: agent.id,
+      notify_policy: 'always',
+    });
+    await api('POST', `/api/tasks/${tasks[0].id}/run`);
+    let said;
+    for (let i = 0; i < 100 && !said; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      said = srv.db.getConversation(agent.conversation_id)?.messages.at(-1);
+    }
+    expect(said).toMatchObject({ content: 'Voici stock.csv.', meta: { proactive: true, files: [{ name: 'stock.csv', version: 1 }] } });
+    const [run] = (await api('GET', `/api/tasks/${tasks[0].id}/runs`)).runs;
+    await api('DELETE', `/api/conversations/${run.conversation_id}`);
+    expect(await bytes(srv, said.meta.files[0].id)).toContain('Farine');
+  }, 60_000);
   it('a model that breaks down after its files does not take them away', async () => {
     const unread = { status: 500, body: '{"error":"The model produced output that does not match the expected peg-native format"}' };
     const srv = await start((_b, n) => (n === 1 ? toolCall('sandbox_file', { name: 'ventes.csv', content: 'Mois;Ventes\nJanvier;12' }) : unread));

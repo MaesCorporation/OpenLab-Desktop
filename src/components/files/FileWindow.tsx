@@ -247,7 +247,7 @@ const About: React.FC<{ about: FileAbout }> = ({ about }) => (
           ['Version', String(about.version)],
           [tx('Vient de', 'Comes from'), about.origin && [origin(about), about.origin.title || about.origin.project].filter(Boolean).join(tx(' : ', ': '))],
           ['Agent', about.origin?.agent],
-          [tx('Fait par', 'Made by'), about.by_user ? tx('vous', 'you') : about.author],
+          [tx('Fait par', 'Made by'), about.by_user ? tx('vous', 'you') : about.author !== about.origin?.agent && about.author],
           [tx('Modèle', 'Model'), about.model && modelName(about.model)],
           [tx('Projet', 'Project'), about.origin?.project],
           ['Date', new Date(about.created_at).toLocaleString(tx('fr-FR', 'en-US'))],
@@ -618,7 +618,7 @@ const Inside: React.FC<{
           about.by_user ? about.version > 1 && tx('modifié par vous', 'changed by you') : about.author || (about.model && modelName(about.model)),
           day(about.created_at),
         ]
-          .filter(Boolean)
+          .filter((x, i, all) => x && all.indexOf(x) === i)
           .join(' · ')}
       </span>
       {!entry && RISKY.test(ext) && (
@@ -711,7 +711,7 @@ const Inside: React.FC<{
             {side === 'about' && <About about={about} />}
             {side === 'given' && file.attachment && <Given a={file.attachment} />}
             {side === 'ask' && <Ask file={about} onSent={onLeave} />}
-            {side === 'run' && run && <SandboxCard key={run} runId={run} />}
+            {side === 'run' && run && <SandboxCard key={run} runId={run} shown />}
           </aside>
         )}
       </div>

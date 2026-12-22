@@ -11,6 +11,59 @@ const XMLNS = `xmlns:a="${NS}/drawingml/2006/main" xmlns:r="${NS}/officeDocument
 const [W, H] = [12192000, 6858000];
 const LINES = 8;
 
+/** A line without its marks of title or bold. */
+const bare = (l) =>
+  l
+    .replace(/^[\s#*_]+/, '')
+    .replaceAll('**', '')
+    .replace(/\s+/g, ' ')
+    .trim();
+const LISTED = /^\s*[-*+]\s/;
+const NUMBER = /^(?:diapositive|diapo|slide) ?(?:n[°o] ?)?\d{1,3}(?: ?(?:\/|sur|of) ?\d{1,3})?(?: ?[:.–—-] ?(.*))?$/i;
+const NUMBERED = { exec: (l) => (LISTED.test(l) ? null : NUMBER.exec(bare(l))), test: (l) => !LISTED.test(l) && NUMBER.test(bare(l)) };
+const NAMED = /^(titre|title|sous-titre|subtitle) ?: ?(.+)$/i;
+const HEADING = /^\s{0,3}#{1,6}\s(.*)$/;
+const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
+
+/**
+ * Models often number their slides (“Slide 2/4”) or part them with ---, with several titles in one. It is then one
+ * slide for each, called by its real title: not a slide for each title.
+ */
+export function slideText(text) {
+  const lines = String(text).replace(/\r\n?/g, '\n').split('\n');
+  let fenced = false;
+  const outside = lines.map((l) => (/^\s*```/.test(l) ? ((fenced = !fenced), false) : !fenced));
+  const at = (re) => lines.flatMap((l, i) => (outside[i] && re.test(l) ? [i] : []));
+  const cut = (marks) => [...(marks[0] ? [-1] : []), ...marks].map((m, k, all) => ({ mark: m, from: m + 1, to: all[k + 1] ?? lines.length }));
+  const filled = ({ from, to }) => lines.slice(from, to).some((l) => l.trim() && !RULE.test(l));
+  let parts = cut(at(NUMBERED));
+  if (parts.filter((p) => p.mark >= 0).length < 2) {
+    parts = cut(at(RULE)).filter(filled);
+    if (parts.length < 3 || !parts.every((p) => HEADING.test(lines.slice(p.from, p.to).find((l) => l.trim())))) return text;
+  }
+  return parts
+    .filter((p) => p.mark >= 0 || filled(p))
+    .map(({ mark, from, to }) => {
+      const number = mark < 0 ? null : NUMBERED.exec(lines[mark]);
+      let title = number?.[1] || '';
+      const body = [];
+      for (let i = from; i < to; i++) {
+        const l = lines[i];
+        if (!outside[i]) body.push(l);
+        else if (!RULE.test(l)) {
+          const [, kind, words] = NAMED.exec(bare(l)) || [];
+          const head = words || HEADING.exec(l)?.[1].trim();
+          if (kind && /^s/i.test(kind)) body.push('', words, '');
+          else if (head && (!title || (kind && !number?.[1]))) title = head;
+          else if (!head) body.push(l);
+          else if (head.toLowerCase() !== title.toLowerCase()) body.push('', `### ${head}`, '');
+        }
+      }
+      return `# ${title || (number ? bare(lines[mark]) : tr('Suite', 'Continued'))}\n\n${body.join('\n')}`;
+    })
+    .join('\n\n');
+}
+
 /** @returns {{title:string, lines:{text:string, item?:boolean, depth?:number}[], table?:string[][]}[]} */
 export function slidesOf(blocks) {
   const out = [];

@@ -3,6 +3,7 @@ import { LayoutGrid, Layers, List, Search, Trash2 } from 'lucide-react';
 import type { Agent, AgentRun, Artifact, Conversation, LibraryFile, Project } from '../types';
 import { api } from '../services/api';
 import { tx } from '../i18n';
+import { plainText } from '../lib/format';
 import { ArtifactFrame } from './ArtifactFrame';
 import { Sure } from './dialog';
 import { btn, EmptyState, field, Screen } from './ui';
@@ -274,7 +275,7 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
                 <li key={r.id} className="py-2 border-b border-[var(--border-subtle)] last:border-0">
                   <button onClick={() => r.conversation_id && onOpenConversation(r.conversation_id)} disabled={!r.conversation_id} className="w-full text-left rounded-[var(--radius-control)] px-2 py-1 hover:bg-[var(--bg-surface)]">
                     <span className="block text-sm font-medium text-[var(--text-primary)] truncate">{r.title}</span>
-                    <span className="block text-xs text-[var(--text-secondary)] line-clamp-2">{r.output_text.slice(0, 300)}</span>
+                    <span className="block text-xs text-[var(--text-secondary)] line-clamp-2">{plainText(r.output_text.slice(0, 400))}</span>
                     <span className="block text-[11px] text-[var(--text-muted)]">
                       {[r.finished_at && new Date(r.finished_at).toLocaleString(tx('fr-FR', 'en-US'), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), agentName(o.agent), projectName(o.project)].filter(Boolean).join(' · ')}
                     </span>
