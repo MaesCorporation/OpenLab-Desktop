@@ -145,6 +145,29 @@ export class Driver {
       await this.shot(`${name}-${t === 'light' ? 'clair' : 'sombre'}`);
     }
   }
+  /**
+   * Waits for something that moves on the screen. A system that shows the window to nobody (macOS on GitHub) may draw no
+   * frame, and what slides then never arrives: a picture asked for makes it draw one.
+   */
+  settled(fn, what) {
+    return until(async () => {
+      await this.send('Page.captureScreenshot', { format: 'jpeg', quality: 1 });
+      return fn();
+    }, what);
+  }
+  /** A shortcut that opens a window: pressed again when the page was not listening yet. */
+  async opens(key, mods, code) {
+    await until(
+      async () => {
+        const open = () => this.ev("!!document.querySelector('[role=dialog]')");
+        if (await open()) return true;
+        await this.key(key, mods, code);
+        await sleep(400);
+        return open();
+      },
+      `the window of ${key}`
+    );
+  }
   /** Horizontal overflow of the page, in pixels. */
   overflow() {
     return this.ev('Math.max(0, document.documentElement.scrollWidth - innerWidth, ...[...document.querySelectorAll("main, [data-testid]")].filter((e) => getComputedStyle(e).overflowX === "visible").map((e) => e.scrollWidth - e.clientWidth - 2))');

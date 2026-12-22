@@ -37,7 +37,7 @@ describe.skipIf(!binary)('API and MCP', () => {
   });
 
   it('a token is made for one use, works from another program, and is refused once revoked', async () => {
-    await app.key(',', 2, 'Comma');
+    await app.opens(',', 2, 'Comma');
     await app.mustClick('API et MCP', "document.querySelector('[role=dialog]')");
     await app.fill('[data-testid=token-name]', 'Claude Code');
     await press('[data-testid=token-create]');
