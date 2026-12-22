@@ -11,7 +11,10 @@ const clip = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
 export function toolsOf(kind, tools) {
   if (kind === 'act') return tools;
   if (kind !== 'read' && kind !== 'search') return [];
-  return tools.filter((t) => classifyTool(t.name, {}, t) === 'read' && (kind === 'search' ? WEB.test(t.name) : t.name !== 'connector_web_search'));
+  // The closed box touches nothing outside: a block that reads may compute on what it read.
+  return tools.filter(
+    (t) => t.name === 'sandbox_run' || (classifyTool(t.name, {}, t) === 'read' && (kind === 'search' ? WEB.test(t.name) : t.name !== 'connector_web_search'))
+  );
 }
 
 /** @returns {boolean|null} null: the model did not say */
@@ -38,8 +41,8 @@ const RULES = () => ({
     'Do this action with your tools, once only, then say exactly what was done.'
   ),
   tell: tr(
-    'Écris le message pour l’utilisateur : court, clair, avec les adresses utiles. Seulement ce message.',
-    'Write the message for the user: short, clear, with the useful addresses. Only this message.'
+    'Écris le message pour l’utilisateur : court, clair, avec les adresses utiles. Ne donne que des chiffres et des fichiers présents dans les résultats des étapes ; ce qui manque, dis qu’il manque. Seulement ce message.',
+    'Write the message for the user: short, clear, with the useful addresses. Give only figures and files that are in the results of the steps; when something is missing, say it is missing. Only this message.'
   ),
 });
 

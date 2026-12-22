@@ -32,6 +32,8 @@ const ASKS = {
   code: /\b(calcul|analys|tableur|excel|csv|graphi|statisti|script|programme|python|code|spreadsheet|chart|comput|program)/i,
   browser: /\b(navigateur|formulaire|réserv|browser|form\b|book)/i,
 };
+/** A step done in the closed box: nothing leaves it, so nobody has to agree first. */
+const COMPUTES = /\b(calcul|comput|programme|program|script|python|csv|excel|tableau|table|graphi|chart)/i;
 const REPEATS = /surveill|veille|chaque|tous les|toutes les|quotidien|hebdo|every|daily|weekly|watch|monitor/i;
 /** Words that ask for more than reading, searching and telling. */
 const ACTS =
@@ -41,7 +43,7 @@ const KIND_WORDS = {
   search: /^(cherch|search|recherch)/i,
   decide: /^(d[ée]cid|v[ée]rifi|compar|decide|check)/i,
   ask: /^(demand|ask)/i,
-  act: /^(agi|act|faire|do\b)/i,
+  act: /^(agi|act|faire|do\b|calcul|comput|ex[ée]cut|run\b)/i,
   tell: /^(pr[ée]ven|tell|inform|notif|r[ée]dig|write)/i,
 };
 
@@ -92,11 +94,14 @@ export function readCard(answer, plain) {
     .slice(0, 60);
   const mission = line(/^\W*MISSION\s*:\s*(.+)$/im).slice(0, 1200);
   const said = line(/^\W*(?:OUTILS|TOOLS)\s*:\s*(.+)$/im).toLowerCase();
+  // Without the box, a model asked to compute makes the figures up.
+  const computes = ASKS.code.test(plain.mission);
   const tools = said
     ? [
         ...(/web/.test(said) ? TOOLS.web : []),
         ...(/fichier|file/.test(said) ? TOOLS.files : []),
         ...(/navigateur|browser/.test(said) && ASKS.browser.test(plain.mission) ? TOOLS.browser : []),
+        ...(computes || /calcul|comput/.test(said) ? TOOLS.code : []),
       ]
     : plain.tools;
   const when = line(/^\W*(?:QUAND|WHEN)\s*:\s*(.+)$/im);
@@ -105,9 +110,17 @@ export function readCard(answer, plain) {
     .map(stepOf)
     .filter(Boolean)
     // An action nobody asked for is not one of its steps.
-    .filter((b) => b.kind !== 'act' || ACTS.test(plain.mission))
+    .filter((b) => b.kind !== 'act' || ACTS.test(plain.mission) || (computes && COMPUTES.test(b.text)))
     // Told is not done: a consent is asked before an action, or because the user wants to be asked.
     .filter((b, i, all) => b.kind !== 'ask' || all[i + 1]?.kind === 'act' || /accord|demande|valid|avant de|\bask\b|approv|confirm/i.test(plain.mission));
+  // The step that computes, when the model forgot it: without it, the last step would have nothing true to say.
+  if (computes && steps.length && !steps.some((b) => b.kind === 'act')) {
+    const end = steps.at(-1).kind === 'tell' ? steps.length - 1 : steps.length;
+    steps.splice(end, 0, {
+      kind: 'act',
+      text: tr('calculer avec un programme et créer les fichiers demandés', 'compute with a program and make the files asked for'),
+    });
+  }
   // Reading the web before having searched: the model would have to invent the addresses.
   const read = steps.findIndex((b) => b.kind === 'read');
   if (read >= 0 && steps[read + 1]?.kind === 'search' && !/https?:|www\.|fichier|dossier|document|file|folder/i.test(plain.mission))
@@ -161,19 +174,19 @@ export class Builder {
             `Tu crées la fiche d'un agent à partir de la phrase de l'utilisateur. Écris exactement ces lignes, rien d'autre :
 NOM : deux à quatre mots
 MISSION : une ou deux phrases, ce qu'il fait et pour qui, sans rien promettre de plus que la phrase
-OUTILS : parmi web, fichiers, navigateur, ou aucun. Seulement ceux qui servent
+OUTILS : parmi web, fichiers, navigateur, calcul, ou aucun. Seulement ceux qui servent. calcul : écrire et lancer un programme, créer un tableau ou un fichier
 QUAND : par exemple « tous les jours à 8h » ou « chaque lundi à 9h », ou jamais si rien ne se répète
 ÉTAPES :
 trois à cinq lignes « type : une phrase simple », type parmi Lire, Chercher, Décider, Demander accord, Agir, Prévenir.
-Décider pose une question à laquelle on répond par oui ou non. Agir seulement si la phrase demande une action, et toujours après Demander accord. La dernière est Prévenir.`,
+Décider pose une question à laquelle on répond par oui ou non. Agir seulement si la phrase demande une action, et toujours après Demander accord, sauf pour calculer ou créer un fichier : Agir suffit. La dernière est Prévenir.`,
             `You write the card of an agent from the user's sentence. Write exactly these lines, nothing else:
 NAME: two to four words
 MISSION: one or two sentences, what it does and for whom, promising nothing more than the sentence
-TOOLS: among web, files, browser, or none. Only the useful ones
+TOOLS: among web, files, browser, compute, or none. Only the useful ones. compute: write and run a program, make a table or a file
 WHEN: for example “every day at 8am” or “every monday at 9am”, or never if nothing repeats
 STEPS:
 three to five lines “type: one simple sentence”, type among Read, Search, Decide, Ask, Act, Tell.
-Decide asks a question answered by yes or no. Act only if the sentence asks for an action, and always after Ask. The last one is Tell.`
+Decide asks a question answered by yes or no. Act only if the sentence asks for an action, and always after Ask, except to compute or make a file: Act is enough. The last one is Tell.`
           ),
           fullModelId: used,
           temperature: 0.2,

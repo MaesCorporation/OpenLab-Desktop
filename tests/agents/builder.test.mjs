@@ -1,7 +1,7 @@
 // The builder: one agent seen at four levels, its blocks run by the code, a trial without effect, versions, a frozen set.
 import { afterEach, describe, expect, it } from 'vitest';
 import { readCard, plainAgent } from '../../server/agents/builder.mjs';
-import { verdict } from '../../server/agents/flow.mjs';
+import { toolsOf as toolsOfBlock, verdict } from '../../server/agents/flow.mjs';
 import { shorterTools } from '../../server/ai/router.mjs';
 import { cleanFlow, cleanHelpers, cleanPerms, groupsOf, permOf } from '../../server/agents/spec.mjs';
 import { fakeModel, startWithModel, systemOf, toolCall, toolsOf, until } from '../proactive/helpers.mjs';
@@ -41,6 +41,20 @@ describe('what is kept of a form, a file or a model', () => {
     expect(
       readCard('NOM : A\nÉTAPES :\nDemander accord : j’envoie ?\nAgir : envoyer\nPrévenir : fini', plainAgent('Envoie le rapport.')).flow.map((b) => b.kind)
     ).toEqual(['ask', 'act', 'tell']);
+  });
+
+  it('a sentence that asks to compute always gets the box, whatever the model lists', () => {
+    const plain = plainAgent('Chaque lundi, calcule la mensualité d’un prêt avec un programme Python et écris un CSV.');
+    const card = readCard(
+      'NOM : Prêt\nMISSION : Calculer un prêt.\nOUTILS : web, fichiers\nÉTAPES :\nAgir : calculer la mensualité et créer le CSV\nPrévenir : dire le résultat',
+      plain
+    );
+    expect(card.tools).toContain('sandbox_');
+    expect(card.flow.map((b) => b.kind)).toEqual(['act', 'tell']);
+    const forgot = readCard('NOM : Prêt\nMISSION : Calculer.\nOUTILS : fichiers\nÉTAPES :\nLire : les paramètres\nPrévenir : dire le résultat', plain);
+    expect(forgot.flow.map((b) => b.kind)).toEqual(['read', 'act', 'tell']);
+    const has = [{ name: 'sandbox_run' }, { name: 'connector_web_search' }, { name: 'connector_fs_write' }];
+    expect(['read', 'search', 'decide', 'tell'].map((k) => toolsOfBlock(k, has).some((t) => t.name === 'sandbox_run'))).toEqual([true, true, false, false]);
   });
 
   it('a model that forgets the colons, adds an action, a browser or a moment nobody asked for', () => {
