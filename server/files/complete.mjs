@@ -37,8 +37,17 @@ export function tableIn(text) {
 }
 
 const LANGS = {
-  ...{ py: 'python|py', js: 'javascript|js', mjs: 'javascript|js', ts: 'typescript|ts', json: 'json' },
-  ...{ sql: 'sql', sh: 'bash|sh|shell', ps1: 'powershell|ps1', xml: 'xml', yml: 'ya?ml', yaml: 'ya?ml' },
+  py: 'python|py',
+  js: 'javascript|js',
+  mjs: 'javascript|js',
+  ts: 'typescript|ts',
+  json: 'json',
+  sql: 'sql',
+  sh: 'bash|sh|shell',
+  ps1: 'powershell|ps1',
+  xml: 'xml',
+  yml: 'ya?ml',
+  yaml: 'ya?ml',
 };
 /** The last block of this language in an answer, as it is written there. */
 const blockIn = (text, ext) => [...String(text).matchAll(new RegExp('```(?:' + LANGS[ext] + ')[ \\t]*\\r?\\n([\\s\\S]*?)```', 'gi'))].at(-1)?.[1] || '';
