@@ -273,7 +273,7 @@ async function windows(p) {
         .map(([k, v]) => `${k}=${v}`)
         .sort((a, b) => (a.toUpperCase() < b.toUpperCase() ? -1 : 1)),
       writable: [p.work, p.temp],
-      readable: [p.inside, path.join(p.door, 'children.cjs'), ...p.extra],
+      readable: [p.inside, path.join(p.door, 'children.cjs'), path.join(p.door, 'python'), ...p.extra],
       runtimes: p.readable,
       memory: p.limits.memoryMb * 1024 * 1024,
       processes: p.limits.processes,
@@ -326,10 +326,10 @@ export function forgetContainer(door, container) {
 
 /** The programs of OpenLab that a box needs, written next to the boxes: they can sit in an archive. */
 export function writeDoor(door) {
-  fs.mkdirSync(door, { recursive: true });
-  for (const f of ['inside.cjs', 'children.cjs', 'windows-box.ps1']) {
+  fs.mkdirSync(path.join(door, 'python'), { recursive: true });
+  for (const f of ['inside.cjs', 'children.cjs', 'sitecustomize.py', 'windows-box.ps1']) {
     const wanted = fs.readFileSync(new URL(f, here));
-    const file = path.join(door, f);
+    const file = path.join(door, ...(f.endsWith('.py') ? ['python', f] : [f]));
     let there = null;
     try {
       there = fs.readFileSync(file);
@@ -473,6 +473,7 @@ async function once({
   // Windows does not let a box look at the root of the disk, where Node starts to follow the links of its files.
   const flat =
     system === 'win32' && !open ? ['--preserve-symlinks', '--preserve-symlinks-main', '--require', path.join(door, 'children.cjs').replaceAll('\\', '/')] : [];
+  if (flat.length) env.PYTHONPATH = path.join(door, 'python');
   if (flat.length) env.NODE_OPTIONS = flat.map((f) => (/\s/.test(f) ? JSON.stringify(f) : f)).join(' ');
   let command = [program, ...(program === node || (path.isAbsolute(program) && real(program) === node) ? flat : []), ...args];
   if (throughPipe) {

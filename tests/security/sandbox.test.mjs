@@ -6,6 +6,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cleanHost, hostMatches, looksPrivate } from '../../server/sandbox/proxy.mjs';
 import { seccompFilter } from '../../server/sandbox/platform.mjs';
+import { which } from '../../server/skills/packages.mjs';
 import { insideName, Sandbox } from '../../server/sandbox/sandbox.mjs';
 import { LocalDB } from '../../server/db.mjs';
 import { tempDir } from './helpers.mjs';
@@ -102,6 +103,13 @@ describe('a box', () => {
       console.log(await new Promise((r) => execFile(process.execPath, ['-e', "console.log('quatre')"], { env }, (e, out) => r(String(out).trim()))));
       console.log(spawnSync(process.execPath, ['-e', "process.stdin.pipe(process.stdout)"], { env, input: 'cinq', encoding: 'utf8' }).stdout);`);
     expect(r.output.trim().split(/\r?\n/)).toEqual(['un+deux', 'trois', 'quatre', 'cinq']);
+  });
+
+  real('Python makes and uses a temporary folder, as pip does', async (ctx) => {
+    if (!which('python3') && !which('python')) return ctx?.skip?.();
+    const code = "import tempfile, os\nwith tempfile.TemporaryDirectory() as d:\n  open(os.path.join(d, 'a'), 'w').write('x')\n  print(os.listdir(d))";
+    const a = await box.prepare({ language: 'python', code }, { conversationId: 'c1' });
+    expect(await box.run(a, { conversationId: 'c1' })).toMatchObject({ status: 'succeeded', output: expect.stringContaining("['a']") });
   });
 
   real('1. cannot write outside, nor 2. read a key; nor sees the environment', async () => {

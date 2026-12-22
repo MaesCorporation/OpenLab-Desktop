@@ -89,13 +89,14 @@ export class Sandbox {
 
   definitions() {
     if (!this.available()) return [];
+    const pip = this.settings().registries;
     return [
       {
         name: SANDBOX_TOOL,
         source: 'sandbox',
         description: tr(
-          `Écrire et exécuter un programme dans une boîte fermée : calculs, analyse de CSV ou d’Excel, création de fichiers (CSV, Excel, PDF, image, site…), tests. Le programme travaille dans son dossier courant ; les fichiers joints par l’utilisateur sont dans « entrees/ ». Les fichiers créés sont montrés à l’utilisateur, qui choisit ceux qu’il garde. La même boîte sert à toute la conversation : corrige et relance si besoin. Pas de réseau, sauf les hôtes demandés dans « hosts » et acceptés. N’annonce un résultat qu’après l’avoir lu ici.`,
-          `Write and run a program in a closed box: calculations, CSV or Excel analysis, making files (CSV, Excel, PDF, picture, site…), tests. The program works in its current folder; the files the user joined are in “entrees/”. The files it makes are shown to the user, who chooses which to keep. The same box serves the whole conversation: correct and run again if needed. No network, except the hosts asked for in “hosts” and agreed to. Announce a result only after reading it here.`
+          `Écrire et exécuter un programme dans une boîte fermée : calculs, analyse de CSV ou d’Excel, création de fichiers (CSV, Excel, PDF, image, site…), tests. Le programme travaille dans son dossier courant ; les fichiers joints par l’utilisateur sont dans « entrees/ ». Les fichiers créés sont montrés à l’utilisateur, qui choisit ceux qu’il garde. La même boîte sert à toute la conversation : corrige et relance si besoin. ${pip ? 'pip et npm peuvent y installer des bibliothèques. Pas d’autre réseau' : 'Pas de réseau'}, sauf les hôtes demandés dans « hosts » et acceptés. N’annonce un résultat qu’après l’avoir lu ici.`,
+          `Write and run a program in a closed box: calculations, CSV or Excel analysis, making files (CSV, Excel, PDF, picture, site…), tests. The program works in its current folder; the files the user joined are in “entrees/”. The files it makes are shown to the user, who chooses which to keep. The same box serves the whole conversation: correct and run again if needed. ${pip ? 'pip and npm can install libraries in it. No other network' : 'No network'}, except the hosts asked for in “hosts” and agreed to. Announce a result only after reading it here.`
         ),
         inputSchema: {
           type: 'object',
