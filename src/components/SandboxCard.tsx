@@ -21,11 +21,14 @@ export function useSandboxEvents(on: (msg: { type: string; runId?: string; outpu
   }, [on]);
 }
 
+/** The runs already seen: when an answer is finished, its card is drawn again at once, without a hole while it loads. */
+const known = new Map<string, SandboxRun>();
+
 /** `joined`: this file is with the answer, in the conversation. The card only names it: it proves that the program ran.
  * `redone`: another program came after it: its errors are folded. */
 export const SandboxCard: React.FC<{ runId: string; joined?: (name: string) => boolean; redone?: boolean }> = ({ runId, joined, redone }) => {
   const [id, setId] = useState(runId);
-  const [run, setRun] = useState<SandboxRun | null>(null);
+  const [run, setRun] = useState<SandboxRun | null>(known.get(runId) || null);
   const [said, setSaid] = useState('');
   const [ask, setAsk] = useState('');
   const [busy, setBusy] = useState(false);
@@ -33,8 +36,15 @@ export const SandboxCard: React.FC<{ runId: string; joined?: (name: string) => b
     () =>
       api
         .sandboxRun(id)
-        .then((r) => setRun(r.run))
-        .catch(() => setRun(null)),
+        .then((r) => {
+          known.set(id, r.run);
+          if (known.size > 50) known.delete(known.keys().next().value!);
+          setRun(r.run);
+        })
+        .catch(() => {
+          known.delete(id);
+          setRun(null);
+        }),
     [id]
   );
   useEffect(() => {
