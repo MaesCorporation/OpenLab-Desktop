@@ -1,6 +1,5 @@
 // A file made by a skill, an MCP server or a specialist goes with the answer too, and the model is told what it holds.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -8,7 +7,7 @@ import { LocalDB } from '../../server/db.mjs';
 import { glimpse } from '../../server/files/total.mjs';
 import { Sandbox } from '../../server/sandbox/sandbox.mjs';
 import { fakeModel, startWithModel, toolCall } from '../proactive/helpers.mjs';
-import { appHeaders } from '../security/helpers.mjs';
+import { appHeaders, tempDir } from '../security/helpers.mjs';
 
 const open = [];
 afterEach(async () => {
@@ -24,7 +23,7 @@ const start = async (reply) => {
   return srv;
 };
 const box = await (async () => {
-  const db = new LocalDB(fs.mkdtempSync(path.join(os.tmpdir(), 'olmade-')));
+  const db = new LocalDB(tempDir('olmade-'));
   const { ok } = await new Sandbox({ db }).check();
   db.close?.();
   return ok;
@@ -65,7 +64,7 @@ process.stdin.on('data', (d) => {
 
 describe.skipIf(!box)('the files of the other tools', () => {
   it('an MCP server: joined, told to the model, and never replaced by what the model makes up', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'olmade-'));
+    const dir = tempDir('olmade-');
     const file = path.join(dir, 'server.mjs');
     fs.writeFileSync(file, SERVER);
     const seen = [];

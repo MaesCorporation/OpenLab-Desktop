@@ -1,6 +1,5 @@
 // The files an answer makes: joined to it, kept with their versions, previewed without being run, and never pretended.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -12,7 +11,7 @@ import { makeFile } from '../../server/files/write.mjs';
 import { oldWords, Sandbox } from '../../server/sandbox/sandbox.mjs';
 import { calledInWords } from '../../server/files/wanted.mjs';
 import { preview, readCsv, readXlsx } from '../../server/files/preview.mjs';
-import { appHeaders, rawRequest } from '../security/helpers.mjs';
+import { appHeaders, rawRequest, tempDir } from '../security/helpers.mjs';
 import { fakeModel, startWithModel, toolCall } from '../proactive/helpers.mjs';
 
 const open = [];
@@ -29,7 +28,7 @@ const start = async (reply) => {
   return srv;
 };
 const box = await (async () => {
-  const db = new LocalDB(fs.mkdtempSync(path.join(os.tmpdir(), 'olmade-')));
+  const db = new LocalDB(tempDir('olmade-'));
   const { ok } = await new Sandbox({ db }).check();
   db.close?.();
   return ok;
@@ -465,7 +464,7 @@ describe('JavaScript as models write it', () => {
 });
 
 describe('previews, without running anything', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'olprev-'));
+  const dir = tempDir('olprev-');
   const file = (name, data) => {
     fs.writeFileSync(path.join(dir, name), data);
     return preview(path.join(dir, name), name);
