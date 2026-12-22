@@ -75,6 +75,43 @@ describe.skipIf(!box)('joined to the answer', () => {
   }, 60_000);
 });
 
+describe('a model that forgets the file', () => {
+  const file = (name, content) => toolCall('sandbox_file', { name, content });
+  const last = (b) => String(b.messages.at(-1).content);
+  it('is asked once more, then the file is there', async () => {
+    const { api, db } = await start((b) => {
+      if (b.messages.at(-1).role === 'tool') return 'Voilà.';
+      return /Rappel d’OpenLab|Reminder from OpenLab/.test(last(b)) ? file('ventes.xlsx', 'a;b\n1;2') : 'Lancez ce programme pour obtenir ventes.xlsx.';
+    });
+    const conv = await talk(api, { db }, 'Fais ventes.xlsx');
+    expect(conv.messages.at(-1)).toMatchObject({ content: expect.stringContaining('Voilà.'), meta: { files: [{ name: 'ventes.xlsx' }] } });
+    expect(conv.messages.map((m) => m.role)).toEqual(['user', 'assistant']);
+  });
+  it('is asked once only, and a question gets no reminder', async () => {
+    let turns = 0;
+    const { api, db } = await start(() => (turns++, 'Non.'));
+    await talk(api, { db }, 'Fais ventes.xlsx');
+    expect(turns).toBe(2);
+    await talk(api, { db }, 'Comment ouvrir un fichier Excel ?');
+    expect(turns).toBe(3);
+  });
+  it.skipIf(!box)(
+    'after two failed programs, the safe way is said',
+    async () => {
+      const seen = [];
+      const { api, db } = await start((b) => {
+        seen.push(last(b));
+        if (/Rappel d’OpenLab|Reminder from OpenLab/.test(last(b))) return file('ventes.pdf', '# Ventes');
+        return b.messages.some((m) => m.role === 'tool' && /ventes.pdf/.test(m.content)) ? 'Voilà.' : program(`absent(${seen.length});`);
+      });
+      const conv = await talk(api, { db }, 'Fais ventes.pdf');
+      expect(seen.length).toBe(4);
+      expect(conv.messages.at(-1).meta.files).toMatchObject([{ name: 'ventes.pdf' }]);
+    },
+    60_000
+  );
+});
+
 describe('JavaScript as models write it', () => {
   it('require and import both work, and what the program declares itself is left alone', () => {
     expect(oldWords("const fs = require('fs')")).toContain('createRequire');

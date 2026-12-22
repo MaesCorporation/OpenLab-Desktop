@@ -1420,6 +1420,8 @@ export interface MadeFile {
   name: string;
   size: number;
   version: number;
+  /** Made on the way, and not named in the answer. */
+  draft?: boolean;
 }
 export type FilePreviewData =
   | { kind: 'table'; sheets: { name: string; rows: (string | number)[][]; cut: boolean; formulas: number }[]; macros: boolean }

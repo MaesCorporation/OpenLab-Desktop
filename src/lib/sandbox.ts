@@ -23,10 +23,10 @@ export const typeName = (name: string) => {
     [/^xls[xm]?$/, 'Excel'],
     [/^docx?$/, 'Word'],
     [/^pptx?$/, 'PowerPoint'],
-    [/^(png|jpe?g|webp|gif|svg|bmp|avif)$/, `${tx('Image', 'Picture')} ${ext.toUpperCase()}`],
-    [/^(csv|tsv)$/, `${tx('Tableau', 'Table')} ${ext.toUpperCase()}`],
-    [/^(mp3|wav|ogg|m4a|flac|opus)$/, `${tx('Son', 'Sound')} ${ext.toUpperCase()}`],
-    [/^(mp4|webm|mov|m4v)$/, `${tx('Vidéo', 'Video')} ${ext.toUpperCase()}`],
+    [/^(png|jpe?g|webp|gif|svg|bmp|avif)$/, tx(`Image ${ext.toUpperCase()}`, `${ext.toUpperCase()} picture`)],
+    [/^(csv|tsv)$/, tx(`Tableau ${ext.toUpperCase()}`, `${ext.toUpperCase()} table`)],
+    [/^(mp3|wav|ogg|m4a|flac|opus)$/, tx(`Son ${ext.toUpperCase()}`, `${ext.toUpperCase()} sound`)],
+    [/^(mp4|webm|mov|m4v)$/, tx(`Vidéo ${ext.toUpperCase()}`, `${ext.toUpperCase()} video`)],
   ];
   return kinds.find(([re]) => re.test(ext))?.[1] || ext.toUpperCase() || tx('Fichier', 'File');
 };

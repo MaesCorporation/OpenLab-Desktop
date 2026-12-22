@@ -4,6 +4,8 @@
 // members never talk outside of the journal. OpenLab itself runs the searches, reads the pages, numbers the
 // sources and compares the sentences with them: a source is never written by a model. The members have no tool
 // (an invited agent keeps its reading tools), so nothing can be sent, changed or deleted by a study.
+import { makeFile } from '../files/write.mjs';
+import { wantedFiles } from '../files/wanted.mjs';
 import { cleanFreedom } from '../agents/freedom.mjs';
 import { cleanPerms, withoutAlways } from '../agents/spec.mjs';
 import crypto from 'node:crypto';
@@ -620,7 +622,11 @@ export class Research {
       const limit = s.max_minutes * 60_000;
       const money = s.cap_usd > 0 ? s.spent_usd / s.cap_usd : 0;
       const next = s.steps.filter((x) => x.state === 'waiting');
-      if (!next.length) return this._finish(id, 'done');
+      if (!next.length) {
+        await this._deliver(id, signal, used < limit && money < 1);
+        if (signal.aborted) return this._aborted(id, live);
+        return this._finish(id, 'done');
+      }
       // Time or money almost gone: what is left goes to checking and writing.
       const why =
         used >= limit * RESERVE
@@ -736,7 +742,7 @@ export class Research {
   }
 
   /** One member speaks. Counts the money, keeps the files it wrote, and gives back its words. */
-  async _ask(id, member, task, signal, { sources = true, notes = true, maxTokens = 4000, box = false } = {}) {
+  async _ask(id, member, task, signal, { sources = true, notes = true, maxTokens = 4000, box = false, wanted = [] } = {}) {
     const s = this._row(id);
     const model = this._model(s, member);
     const local = this.isLocal(model);
@@ -819,6 +825,7 @@ export class Research {
       tools,
       interactive: false,
       source: 'study',
+      wanted,
       abortSignal: signal,
       maxCostUsd: left,
       ...(agent ? { maxSearches: agent.max_searches } : {}),
@@ -1315,6 +1322,53 @@ export class Research {
           .trim() || this._assembled(id, 'facts');
     }
     this._section(id, step.section, { state: 'done', body: clean });
+  }
+
+  /** What the user gets at the end: the files they asked for, then the report itself, in Word and PDF. */
+  async _deliver(id, signal, canAsk) {
+    if (!this.made) return;
+    const s = this._row(id);
+    const owner = `study:${id}`;
+    const own = this.sources(id).filter((x) => x.kind === 'document').map((x) => x.title);
+    const there = () => this.made.last(owner).map((f) => f.name.toLowerCase());
+    const owed = wantedFiles(s.question, own).filter((f) => !there().some((n) => n.endsWith(`.${f.ext}`)));
+    const who = s.team.find((m) => m.role === 'analyst') || s.team.find((m) => m.role === 'finance') || s.team.find((m) => m.key === 'writer') || s.team[0];
+    if (owed.length && canAsk && who && s.freedom.level !== 'read') {
+      const names = owed.map((f) => f.name || `.${f.ext}`).join(', ');
+      try {
+        const body = await this._ask(
+          id,
+          who,
+          `${tr(
+            `L’utilisateur attend ces fichiers et ils n’existent pas encore : ${names}. Crée-les avec sandbox_file, avec les vrais chiffres du dossier et du travail de l’équipe, puis dis en une phrase ce que contient chacun.`,
+            `The user expects these files and they do not exist yet: ${names}. Make them with sandbox_file, with the real figures of the file and of the team’s work, then say in one sentence what each holds.`
+          )}`,
+          signal,
+          { box: true, wanted: owed }
+        );
+        this._note(id, who, body, 'note', { canAsk: false });
+      } catch (err) {
+        if (signal.aborted) return;
+        this._event(id, 'error', { author: who.key, body: tr(`Fichiers demandés non créés : ${names} (${err.message}).`, `Files asked for not made: ${names} (${err.message}).`) });
+      }
+      const missing = owed.filter((f) => !there().some((n) => n.endsWith(`.${f.ext}`)));
+      if (missing.length && !signal.aborted)
+        this._event(id, 'error', {
+          author: 'orchestrator',
+          body: tr(`Aucun membre n’a réussi à créer : ${missing.map((f) => f.name || `.${f.ext}`).join(', ')}.`, `No member managed to make: ${missing.map((f) => f.name || `.${f.ext}`).join(', ')}.`),
+        });
+    }
+    const text = this.markdown(this._row(id)).replace(/\[\[(\d+)\]\]/g, '[$1]');
+    if (!text) return;
+    const since = iso();
+    const name = tr('rapport', 'report');
+    for (const ext of ['docx', 'pdf'])
+      try {
+        this.made.note(owner, { name: `${name}.${ext}`, data: (await makeFile(`${name}.${ext}`, text)).data, author: 'OpenLab' });
+      } catch (err) {
+        console.warn('[Étude]', name, ext, err.message); // a sign the PDF fonts lack: the Word file has it
+      }
+    await this.made.collect({ owner, since, messageId: id, by: 'OpenLab', author: 'OpenLab' });
   }
 
   /** A part of the report without a model: what is in the file, as it is. */

@@ -213,6 +213,11 @@ describe('the user leads', () => {
     // A file written by a member is kept, never run.
     expect(s.files).toEqual([expect.objectContaining({ name: 'prix.csv' })]);
     expect((await api('GET', `/api/research/${id}/files/prix.csv`)).content).toContain('vitrine;1500');
+    // At the end: what the team made, and the report itself as real files.
+    const files = s.events.at(-1).data.files;
+    expect(files.map((f) => f.name).sort()).toEqual(['prix.csv', 'rapport.docx', 'rapport.pdf']);
+    const { preview } = await api('GET', `/api/files/${files.find((f) => f.name === 'rapport.docx').id}/preview`);
+    expect(preview.html).toContain('Finance');
     // The user settles what the team left open.
     const fight = s.events.find((e) => e.kind === 'disagreement');
     const after = (await api('POST', `/api/research/${id}/settle`, { event: fight.id, decision: 'On garde le chiffre régional.' })).study;

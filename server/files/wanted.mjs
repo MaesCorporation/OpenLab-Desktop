@@ -56,6 +56,8 @@ export function owedFiles(wanted, executed) {
   return wanted.filter((f) => !made.includes(`.${f.ext}`));
 }
 
+export const failedProgram = (t) => t.name === 'sandbox_run' && (t.isError || /"status":\s*"(failed|stopped)"/.test(t.output));
+
 export const askAgain = (owed) => {
   const list = owed.map((f) => f.name || `.${f.ext}`).join(', ');
   return tr(

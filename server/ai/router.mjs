@@ -6,7 +6,7 @@
 //   { role: 'assistant', content, tool_calls: [{ id, function: { name, arguments: string } }], gemini_parts? }
 //   { role: 'tool', tool_call_id, name, content: string }
 // Each provider adapter converts to and from its own wire format.
-import { askAgain, owedFiles } from '../files/wanted.mjs';
+import { askAgain, failedProgram, owedFiles } from '../files/wanted.mjs';
 import { applyReasoning, fitLevel } from './reasoning.mjs';
 import { money } from './money.mjs';
 import { askedEachTime, classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, wrapToolOutput } from '../security/policy.mjs';
@@ -479,6 +479,7 @@ export class AIRouter {
     let rounds = resume?.rounds || 0;
     let suspended = null;
     let reminded = false;
+    let redirected = false;
     // Browsing takes one turn per action: once the browser is used, its own cap of actions sets the end.
     const browsing = Number((this.db.getSetting('browser', {}) || {}).maxActions) || 30;
     const maxRounds = () => (executed.some((t) => t.name.startsWith('browser_')) ? Math.max(MAX_ROUNDS, browsing + 2) : MAX_ROUNDS);
@@ -632,6 +633,14 @@ export class AIRouter {
         }
         if (suspended) break;
         idle = sent ? 0 : idle + 1;
+        // Two programs failed on a plain document: the safe way is said once, before all the turns are spent.
+        if (!redirected && executed.filter(failedProgram).length >= 2 && tools.some((t) => t.name === 'sandbox_file')) {
+          const owed = owedFiles(wanted, executed);
+          if (owed.length) {
+            redirected = true;
+            working.push({ role: 'user', content: askAgain(owed) });
+          }
+        }
       }
       // Tools were used, and the model ends without a word: the user still gets an honest answer.
       if (!suspended && !abortSignal?.aborted && !finalText.trim() && executed.length && !truncated) {

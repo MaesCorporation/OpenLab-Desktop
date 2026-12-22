@@ -43,7 +43,10 @@ export class MadeFiles {
     const now = (this.waiting.get(owner) || []).filter((f) => f.data);
     const names = new Set(now.map((f) => f.name));
     const before = this.last(owner).filter((f) => !f.run_id && !names.has(f.name));
-    return [...now, ...before.map((f) => ({ name: f.name, data: fs.readFileSync(path.join(this.originals.dir, f.id)) }))].map(({ name, data }) => ({ name, data }));
+    return [...now, ...before.map((f) => ({ name: f.name, data: fs.readFileSync(path.join(this.originals.dir, f.id)) }))].map(({ name, data }) => ({
+      name,
+      data,
+    }));
   }
 
   /** What a tool outside the box of the program gave: a file on the disk, or its bytes. */
@@ -97,7 +100,11 @@ export class MadeFiles {
       }
     }
     for (const [name, f] of before) if (!found.has(name) && out.length < MAX_FILES && text.includes(path.posix.basename(name))) out.push(f);
-    return out.map(shown);
+    // The answer names some of them: the others are its drafts, shown apart.
+    const named = out.filter((f) => text.includes(path.posix.basename(f.name)));
+    return named.length && named.length < out.length
+      ? [...named.map(shown), ...out.filter((f) => !named.includes(f)).map((f) => ({ ...shown(f), draft: true }))]
+      : out.map(shown);
   }
 
   async _copy(name, f, { owner, messageId, author, model, before }) {
