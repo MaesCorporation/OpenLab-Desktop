@@ -16,8 +16,11 @@ The database is updated at the first start, after a copy (`pre-v32`). An older O
     scanned one says so. Web pages: seen without scripts or network. Archives: looked into without being unpacked.
   - Pictures: size, zoom, hidden data (such as the place) said, never sent. Sound and video: player, written down on this
     computer. An unknown file says what it seems to be and shows its readable words. Nothing in a file is ever run.
-  - Each change is a new version: what differs is shown (in a table: which line, which column, before, after), and an old one can come back. Files are exported to PDF, CSV,
-    Excel, Markdown or text, and a model can be asked to change one. A program runs in the closed box, on your click.
+  - Each change is a new version: what differs is shown (in a table: which line, which column, before, after), and an
+    old one can come back. Files are exported to PDF, CSV, Excel, Markdown or text, and a model can be asked to change
+    one. A program runs in the closed box, on your click.
+- A question that mixes units (mm of water on m², km/h and m/s, Mbit and MB...) comes to the model with the exact
+  conversions, as small models get them wrong.
 - “A one-page PDF”, “four slides”: OpenLab counts them in the file, has it made again when it is wrong, and says it when it
   is still wrong.
 - The Library holds all of them: search by name or by the words inside, by kind, origin, agent, project and date.
