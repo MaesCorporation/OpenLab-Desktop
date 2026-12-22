@@ -456,8 +456,15 @@ export class AIRouter {
     let toolsDisabled = false;
     let truncated = false;
     const executed = resume?.executed || [];
+    let parted = false;
     const wrappedEvent = (ev) => {
       if (firstTokenMs === null && (ev.type === 'delta' || ev.type === 'thinking')) firstTokenMs = Date.now() - startMs;
+      // What is said after a tool is another paragraph: “I make the files.Here they are” otherwise.
+      if (parted && ev.type === 'delta' && ev.content?.trim()) {
+        parted = false;
+        finalText += '\n\n';
+        trace.event({ type: 'delta', content: '\n\n' });
+      }
       trace.event(ev);
     };
     const trace = new Trace({ secrets: this.secrets(), onEvent, resume: resume?.trace });
@@ -533,6 +540,7 @@ export class AIRouter {
           const conclude = rounds >= maxRounds() || idle >= MAX_IDLE;
           let result;
           trace.round();
+          parted = executed.length > 0 && /\S[^\n]*$/.test(finalText);
           try {
             result = await this._runSingleTurn({
               provider,

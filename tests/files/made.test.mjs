@@ -420,6 +420,13 @@ describe('a model that forgets the file', () => {
     expect(await one({ text: 'Voici :\n```python\nprint(300)\n```' })).toEqual([['litres.py', 'print(300)\n']]);
     expect(await one({ text: `Le script litres.py calcule les litres. ${'Il est joint. '.repeat(40)}` })).toEqual([]);
   });
+  it('what is said before a tool, and after it, are two paragraphs', async () => {
+    const { api, db } = await start((b) =>
+      b.messages.at(-1).role === 'tool' ? 'Le voici : a.csv.' : { ...file('a.csv', 'a;b\n1;2'), content: 'Je crée le fichier.' }
+    );
+    const message = (await talk(api, { db }, 'Fais a.csv')).messages.at(-1);
+    expect(message.content).toBe('Je crée le fichier.\n\nLe voici : a.csv.');
+  });
   it('a call written with tags, as the Qwen models do, is made and never shown', async () => {
     const words =
       'Je crée le script.<tool_call>\n<function=sandbox_file>\n<parameter=content>\nprint(20 * 15)\n</parameter>\n<parameter=name>\nlitres.py\n</parameter>\n</function>\n</tool_call>';
