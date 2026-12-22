@@ -109,7 +109,8 @@ describe('MCP servers', () => {
     const dataDir = tempDir();
     const seed = new LocalDB(dataDir);
     seed.upsertProvider({ id: 'fake', name: 'fake', type: 'openai-compat', base_url: model.url, enabled: true, config: { kind: 'local' } });
-    new MCPManager(seed).saveServer(server({ DEMO_DELAY: '700' }));
+    const m = new MCPManager(seed);
+    m.setBox(m.saveServer(server({ DEMO_DELAY: '700' })).id, { outside: true });
     const past = new Date(Date.now() - 3 * 3600_000).toISOString();
     seed.db
       .prepare("INSERT INTO scheduled_tasks (id, name, prompt, cron_expr, model, catch_up, last_run_at, next_run_at, created_at) VALUES ('t', 'T', 'p', '0 * * * *', 'fake:m', 1, ?, ?, ?)")
@@ -125,6 +126,7 @@ describe('MCP servers', () => {
   it('fails waiting calls when the process dies, then restarts it', async () => {
     const { m } = manager();
     const { id } = m.saveServer(server());
+    m.setBox(id, { outside: true });
     await m.startServer(id);
     await expect(m.callTool('mcp__demo__die', {})).rejects.toThrow(/code 3/);
     await until(() => m.listServers()[0].status === 'running', 'restart');
@@ -156,6 +158,7 @@ describe('MCP servers', () => {
   it('secrets are encrypted at rest, masked everywhere, and still reach the server', async () => {
     const { db, m } = manager();
     const { id } = m.saveServer(server({ DEMO_TOKEN: SECRET }));
+    m.setBox(id, { outside: true });
     m.saveServer({ name: 'web', transport: 'http', url: 'http://127.0.0.1:9', headers: { Authorization: `Bearer ${SECRET}` }, auto_start: false });
     // Saving what the UI shows keeps the stored value.
     m.saveServer({ ...m.listServers().find((s) => s.id === id), name: 'demo' });

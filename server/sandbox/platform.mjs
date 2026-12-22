@@ -153,6 +153,7 @@ async function linux(p) {
     if (fs.existsSync(f)) args.push('--ro-bind', f, f);
   args.push('--bind', p.temp, '/tmp');
   for (const d of p.readable) if (!d.startsWith('/usr/') && d !== '/usr') args.push('--ro-bind', d, d);
+  for (const d of p.writes) args.push('--bind', d, d);
   // Last, so that nothing covers the only folder it writes in.
   args.push('--ro-bind', p.door, p.door, '--bind', p.work, p.work, '--chdir', p.work);
   const filter = seccompFilter();
@@ -186,7 +187,7 @@ async function linux(p) {
       ]
     : [bwrap, []];
   const proc = spawn(program, [...before, ...args], {
-    stdio: ['ignore', 'pipe', 'pipe', filter ? 'pipe' : 'ignore'],
+    stdio: [p.input, 'pipe', 'pipe', filter ? 'pipe' : 'ignore'],
     detached: true,
     env: { PATH: process.env.PATH, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR || '', DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS || '' },
   });
@@ -197,7 +198,7 @@ async function linux(p) {
 // --- macOS ----------------------------------------------------------------------------------------------------
 
 const q = (s) => JSON.stringify(s);
-export function seatbeltProfile({ work, temp, readable, port }) {
+export function seatbeltProfile({ work, temp, readable, writes = [], port }) {
   return `(version 1)
 (deny default)
 (allow process-fork)
@@ -211,8 +212,8 @@ export function seatbeltProfile({ work, temp, readable, port }) {
 (allow file-read-metadata)
 (allow file-read* (literal "/") (literal "/private") (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/System") (subpath "/Library") (subpath "/opt/homebrew") (subpath "/dev") (subpath "/private/etc/ssl") (literal "/private/etc/localtime") (subpath "/private/var/db/timezone") (subpath "/private/var/db/dyld") (subpath "/Applications/Xcode.app"))
 (deny file-read* (subpath "/Library/Keychains") (subpath "/System/Volumes/Data/Users"))
-(allow file-read* ${[work, temp, ...readable].map((d) => `(subpath ${q(d)})`).join(' ')})
-(allow file-write* (subpath ${q(work)}) (subpath ${q(temp)}) (literal "/dev/null") (literal "/dev/tty") (literal "/dev/stdout") (literal "/dev/stderr"))
+(allow file-read* ${[work, temp, ...readable, ...writes].map((d) => `(subpath ${q(d)})`).join(' ')})
+(allow file-write* ${[work, temp, ...writes].map((d) => `(subpath ${q(d)})`).join(' ')} (literal "/dev/null") (literal "/dev/tty") (literal "/dev/stdout") (literal "/dev/stderr"))
 (allow file-ioctl (subpath "/dev"))
 (allow network-outbound (remote tcp "localhost:${port}"))
 `;
@@ -221,7 +222,7 @@ async function macos(p) {
   const proc = spawn('/usr/bin/sandbox-exec', ['-p', seatbeltProfile(p), ...p.command], {
     cwd: p.work,
     env: p.env,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: [p.input, 'pipe', 'pipe'],
     detached: true,
   });
   return { proc, stop: () => killGroup(proc) };
@@ -283,7 +284,8 @@ async function windows(p) {
       env: Object.entries(p.env)
         .map(([k, v]) => `${k}=${v}`)
         .sort((a, b) => (a.toUpperCase() < b.toUpperCase() ? -1 : 1)),
-      writable: [p.work, p.temp],
+      writable: [p.work, p.temp, ...p.writes],
+      input: p.input === 'pipe',
       readable: [p.inside, path.join(p.door, 'children.cjs'), path.join(p.door, 'python'), ...p.extra],
       runtimes: p.readable,
       memory: p.limits.memoryMb * 1024 * 1024,
@@ -294,7 +296,7 @@ async function windows(p) {
     })
   );
   const proc = spawn(powershell(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, job], {
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: [p.input, 'pipe', 'pipe'],
     windowsHide: true,
   });
   // The job object dies with this process, and everything in the box with it.
@@ -313,12 +315,12 @@ async function windows(p) {
     },
   };
 }
-/** Windows keeps a small folder for each container: gone with the box. */
-export function forgetContainer(door, container) {
+/** Windows keeps a small folder for each container: gone with the box, like its right to enter `folders`. */
+export function forgetContainer(door, container, folders = []) {
   if (process.platform !== 'win32') return Promise.resolve();
   const job = path.join(door, `remove-${crypto.randomUUID()}.json`);
   const status = `${job}.status`;
-  fs.writeFileSync(job, JSON.stringify({ remove: true, name: container, status }));
+  fs.writeFileSync(job, JSON.stringify({ remove: true, name: container, status, folders }));
   return new Promise((resolve) =>
     execFile(
       powershell(),
@@ -445,6 +447,9 @@ export async function runBoxed(p) {
  * @param {() => string[]} p.allowed
  * @param {string} [p.folder]     another folder to write in, instead of `work`
  * @param {string[]} [p.reads]    more folders the program may read
+ * @param {string[]} [p.runtimes] folders of programs it needs besides its own: npm, for npx
+ * @param {string[]} [p.writes]   more folders it may read and write
+ * @param {(run:{proc:object, stop:() => void}) => void} [p.serve]  a server: it is spoken to, and lives until it is stopped
  * @param {object} [p.vars]       more variables: the keys given to a skill
  * @param {boolean} [p.open]      no walls but the clean environment and the limits: only after a precise consent
  */
@@ -462,6 +467,9 @@ async function once({
   signal,
   folder = '',
   reads = [],
+  writes = [],
+  runtimes = [],
+  serve = null,
   vars = {},
   open = false,
 }) {
@@ -473,8 +481,15 @@ async function once({
     return real(to);
   });
   const extra = reads.map(real);
+  const more = writes.map(real);
   const node = reachable(real(nodePath()), door);
   if (path.isAbsolute(program)) program = reachable(real(program), door);
+  const tools = runtimes.map((d) => {
+    const own = real(d);
+    const copy = copiesFor(door).get(own) || own;
+    args = args.map((a) => (path.isAbsolute(a) && real(a).toLowerCase().startsWith(own.toLowerCase() + path.sep) ? path.join(copy, real(a).slice(own.length + 1)) : a));
+    return copy;
+  });
   const system = process.platform;
   const throughPipe = !open && system !== 'darwin';
   const pipe = !throughPipe ? '' : system === 'win32' ? `\\\\.\\pipe\\openlab-${id}` : path.join(real(fs.mkdtempSync(path.join(os.tmpdir(), 'ol-'))), 's');
@@ -496,7 +511,7 @@ async function once({
     for (const k of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy']) env[k] = url;
     env.NODE_USE_ENV_PROXY = '1';
   }
-  const readable = [...new Set([homeOf(program), path.dirname(node), ...(system === 'linux' && pipe ? [path.dirname(pipe)] : [])])];
+  const readable = [...new Set([homeOf(program), path.dirname(node), ...tools, ...(system === 'linux' && pipe ? [path.dirname(pipe)] : [])])];
   const spec = {
     id,
     work,
@@ -509,6 +524,8 @@ async function once({
     limits: max,
     readable: system === 'darwin' ? [...readable, door, ...extra] : system === 'linux' ? [...readable, ...extra] : readable,
     extra,
+    writes: more,
+    input: serve ? 'pipe' : 'ignore',
     pipe,
     port: proxy.port,
   };
@@ -533,12 +550,13 @@ async function once({
         const s = text.write(d);
         if (output.length < MAX_KEPT) output += s.slice(0, MAX_KEPT - output.length);
         onOutput(s);
-        if (seen > MAX_OUTPUT) stop('output');
+        if (seen > MAX_OUTPUT && !serve) stop('output');
       });
     };
     take(proc.stdout);
     take(proc.stderr);
-    const timer = setTimeout(() => stop('time'), max.seconds * 1000);
+    // A server has no end of its own: whoever started it stops it.
+    const timer = serve ? null : setTimeout(() => stop('time'), max.seconds * 1000);
     const abort = () => stop('user');
     if (signal?.aborted) abort();
     signal?.addEventListener('abort', abort, { once: true });
@@ -557,7 +575,8 @@ async function once({
         else if (all.length > max.processes + 5) stop('processes');
       }
       looking = false;
-    }, 250);
+    }, serve ? 3000 : 250);
+    serve?.({ proc, stop: () => stop('user') });
     const code = await new Promise((resolve, reject) => {
       proc.on('error', reject);
       proc.on('close', (c) => resolve(c ?? 137));
@@ -594,7 +613,7 @@ async function once({
 /** Without walls, after the user agreed to this very program: the caller has checked it. */
 async function bare(p) {
   const win = process.platform === 'win32';
-  const proc = spawn(p.command[0], p.command.slice(1), { cwd: p.work, env: p.env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: !win });
+  const proc = spawn(p.command[0], p.command.slice(1), { cwd: p.work, env: p.env, stdio: [p.input, 'pipe', 'pipe'], windowsHide: true, detached: !win });
   return { proc, stop: () => (win ? execFile('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { windowsHide: true }, () => {}) : killGroup(proc)) };
 }
 

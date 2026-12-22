@@ -61,7 +61,16 @@ public static class Box {
     if (hr != 0 && DeriveAppContainerSidFromAppContainerName(name, out p) != 0) throw new Exception("AppContainer " + hr.ToString("x"));
     return new SecurityIdentifier(p);
   }
-  public static void Remove(string name) { DeleteAppContainerProfile(name); }
+  public static void Remove(string name, string[] folders) {
+    var sid = Sid(name);
+    foreach (var f in folders)
+      try {
+        var acl = Directory.GetAccessControl(f, AccessControlSections.Access);
+        acl.PurgeAccessRules(sid);
+        Directory.SetAccessControl(f, acl);
+      } catch { }
+    DeleteAppContainerProfile(name);
+  }
 
   static IntPtr Capability(string name) {
     IntPtr g, s; int gc, sc;
@@ -105,7 +114,7 @@ public static class Box {
     t.IsBackground = true; t.Start();
   }
 
-  public static Hashtable Run(string name, string app, string commandLine, string cwd, string[] env, string[] writable, string[] readable, string[] runtimes, long memory, int processes, int cpu, string pipe, int port) {
+  public static Hashtable Run(string name, string app, string commandLine, string cwd, string[] env, string[] writable, string[] readable, string[] runtimes, long memory, int processes, int cpu, string pipe, int port, bool input) {
     var result = new Hashtable();
     var sid = Sid(name);
     foreach (var p in writable) Grant(p, sid, FileSystemRights.Modify | FileSystemRights.DeleteSubdirectoriesAndFiles);
@@ -145,6 +154,8 @@ public static class Box {
     var sa = new SECURITY_ATTRIBUTES { len = Marshal.SizeOf(typeof(SECURITY_ATTRIBUTES)), inherit = true };
     var nul = CreateFileW("NUL", 0x80000000, 3, ref sa, 3, 0, IntPtr.Zero);
     IntPtr o = GetStdHandle(-11), e = GetStdHandle(-12);
+    // A server is spoken to: it hears what OpenLab writes to this program.
+    if (input) { nul = GetStdHandle(-10); SetHandleInformation(nul, 1, 1); }
     SetHandleInformation(o, 1, 1); SetHandleInformation(e, 1, 1);
     var handles = Marshal.AllocHGlobal(IntPtr.Size * 3);
     Marshal.WriteIntPtr(handles, 0, nul); Marshal.WriteIntPtr(handles, IntPtr.Size, o); Marshal.WriteIntPtr(handles, IntPtr.Size * 2, e);
@@ -182,8 +193,8 @@ public static class Box {
   }
 }
 '@
-  if ($job.remove) { [Box]::Remove($job.name); Write-Status @{ ok = $true }; exit 0 }
-  $r = [Box]::Run($job.name, $job.app, $job.commandLine, $job.cwd, [string[]]@($job.env), [string[]]@($job.writable), [string[]]@($job.readable), [string[]]@($job.runtimes), [long]$job.memory, [int]$job.processes, [int]$job.cpu, [string]$job.pipe, [int]$job.port)
+  if ($job.remove) { [Box]::Remove($job.name, [string[]]@($job.folders)); Write-Status @{ ok = $true }; exit 0 }
+  $r = [Box]::Run($job.name, $job.app, $job.commandLine, $job.cwd, [string[]]@($job.env), [string[]]@($job.writable), [string[]]@($job.readable), [string[]]@($job.runtimes), [long]$job.memory, [int]$job.processes, [int]$job.cpu, [string]$job.pipe, [int]$job.port, [bool]$job.input)
   $r['ok'] = $true
   Write-Status $r
   exit 0

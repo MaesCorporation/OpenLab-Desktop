@@ -132,4 +132,44 @@ cp.execFileSync = (file, args, options) => {
   return check(cp.spawnSync(file, args, options), [file, ...args].join(' '));
 };
 cp.execSync = (command, options) => check(cp.spawnSync(command, [], { ...options, shell: options?.shell || true }), command);
+
+// Following links starts at the root of the disk, which Windows does not show to a box. Many servers ask it to know
+// whether they are the program being run, and leave without a word when it fails.
+const closed = (err) => ['EPERM', 'EACCES'].includes(err?.code);
+const plainPath = (p) => {
+  const full = path.resolve(p instanceof URL ? require('node:url').fileURLToPath(p) : String(p));
+  fs.lstatSync(full); // it must exist
+  return full;
+};
+const realSync = fs.realpathSync;
+const realNow = (p, ...rest) => {
+  try {
+    return realSync(p, ...rest);
+  } catch (err) {
+    if (!closed(err)) throw err;
+    return plainPath(p);
+  }
+};
+realNow.native = (p, ...rest) => {
+  try {
+    return realSync.native(p, ...rest);
+  } catch (err) {
+    if (!closed(err)) throw err;
+    return plainPath(p);
+  }
+};
+fs.realpathSync = realNow;
+const later = (p, options, done = options) => {
+  let found;
+  let error = null;
+  try {
+    found = realNow(p, typeof options === 'function' ? undefined : options);
+  } catch (err) {
+    error = err;
+  }
+  process.nextTick(done, error, found);
+};
+later.native = later;
+fs.realpath = later;
+fs.promises.realpath = async (p, ...rest) => realNow(p, ...rest);
 require('node:module').syncBuiltinESMExports();

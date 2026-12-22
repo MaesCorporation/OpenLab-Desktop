@@ -109,7 +109,7 @@ describe('what is kept of a form, a file or a model', () => {
     expect(groupsOf(flow).map((g) => g.length)).toEqual([2, 1]);
   });
   it('applies the rule of the most precise group', () => {
-    const perms = cleanPerms({ mcp__notes__: 'ask', mcp__notes__read_: 'read', connector_fs_: 'always', '../x': 'read' });
+    const perms = cleanPerms({ mcp__notes__: 'ask', mcp__notes__read_: 'read', connector_fs_: 'sometimes', '../x': 'read' });
     expect(perms).toEqual({ mcp__notes__: 'ask', mcp__notes__read_: 'read' });
     expect([permOf(perms, 'mcp__notes__write'), permOf(perms, 'mcp__notes__read_page'), permOf(perms, 'other')]).toEqual(['ask', 'read', '']);
   });
@@ -224,17 +224,9 @@ describe('the blocks, when a task starts', () => {
 });
 
 describe('finer permissions', () => {
-  it('holds a tool to reading, and asks when told to', async () => {
-    const { srv, post } = await start();
+  it('keeps the rules of older agents (what each does is in freedom.test.mjs)', async () => {
+    const { post } = await start();
     const { agent } = await post('', { name: 'A', mission: 'm', tools: null, perms: { connector_http_fetch: 'read', connector_fs_: 'ask' } });
-    const { agents } = srv;
-    const registry = agents || srv.proactive.agents;
-    if (registry) {
-      const a = registry.raw(agent.id);
-      expect(registry.permission(a, 'connector_http_fetch', 'write')).toBe('deny');
-      expect(registry.permission(a, 'connector_http_fetch', 'read')).toBeUndefined();
-      expect(registry.permission(a, 'connector_fs_read_file', 'read')).toBe('ask');
-    }
     expect(agent.perms).toEqual({ connector_http_fetch: 'read', connector_fs_: 'ask' });
   });
 });

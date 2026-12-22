@@ -559,6 +559,7 @@ export async function startServer({
   // Programs the models write, in closed boxes (server/sandbox). Tried for real on this system before the first one.
   const sandbox = new Sandbox({ db, hosted, broadcast, secrets: () => secretValues(), localOnly: () => isLocalOnly(db), inputs: (where) => boxInputs({ db, originals }, where), ...sandboxOptions });
   connectors.sandbox = sandbox;
+  mcpManager.sandbox = sandbox;
   if (hosted) sandbox.check().then((r) => r.ok || console.warn('[OpenLab Backend] Bac à sable indisponible, aucun programme ne sera exécuté :', r.why));
   sandbox.sweep().catch((err) => console.warn('[OpenLab Backend] Nettoyage des boîtes impossible :', err.message));
   // The browser window asks for a login the user saved, when the user clicks to fill it in: for that site only.
@@ -1840,6 +1841,13 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         }
         if (pathname.match(/^\/api\/mcp\/[^/]+$/) && req.method === 'DELETE') {
           mcpManager.deleteServer(pathname.split('/')[3]);
+          return sendJson(res, 200, { servers: mcpManager.listServers() });
+        }
+        // What a local server may reach. Letting it out of its box needs `outside: true`, said after a clear warning.
+        if (pathname.match(/^\/api\/mcp\/[^/]+\/box$/) && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          requireFields(body, { hosts: 'array?', folders: 'array?', outside: 'boolean?' });
+          mcpManager.setBox(pathname.split('/')[3], body);
           return sendJson(res, 200, { servers: mcpManager.listServers() });
         }
         if (pathname.match(/^\/api\/mcp\/[^/]+\/start$/) && req.method === 'POST') {

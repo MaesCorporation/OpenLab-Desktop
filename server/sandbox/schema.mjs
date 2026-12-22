@@ -87,4 +87,28 @@ export const SANDBOX_MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 31,
+    name: 'mcp_boxes',
+    up(db) {
+      // What the user opened to a local MCP server: { hosts, folders, outside }. Nothing: a closed box.
+      const has = db
+        .prepare('PRAGMA table_info(mcp_servers)')
+        .all()
+        .some((c) => c.name === 'box_json');
+      if (!has) db.exec("ALTER TABLE mcp_servers ADD COLUMN box_json TEXT DEFAULT ''");
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS mcp_hosts (
+          server_id TEXT NOT NULL,
+          host TEXT NOT NULL,
+          port INTEGER NOT NULL,
+          ok INTEGER NOT NULL,
+          why TEXT DEFAULT '',
+          count INTEGER DEFAULT 1,
+          last_at TEXT NOT NULL,
+          PRIMARY KEY (server_id, host, port, ok)
+        );
+      `);
+    },
+  },
 ];
