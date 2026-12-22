@@ -33,10 +33,20 @@ const LEFT_OUT = /^(tests?|idlelib|tkinter|turtledemo|include|libs|tcl|tcl\d.*|t
 /** Python itself, and its libraries: nothing is taken from anywhere else. */
 const OFFICIAL = /^https:\/\/(github\.com\/astral-sh\/python-build-standalone|files\.pythonhosted\.org)\//;
 
+/** Stops at the first address that is not official, and at the first file without its SHA-256. */
+function checked(python, wheels) {
+  const files = [...Object.values(python.archives).map((a) => ({ url: python.from + a.file, sha256: a.sha256 })), ...wheels];
+  for (const f of files) {
+    if (!OFFICIAL.test(f.url)) throw new Error(`[python-runtime] ${f.url}: not an official address, refused`);
+    if (!/^[0-9a-f]{64}$/.test(f.sha256)) throw new Error(`[python-runtime] ${f.url}: no SHA-256, refused`);
+  }
+}
+
 async function download(url, sha256) {
   if (!OFFICIAL.test(url)) throw new Error(`[python-runtime] ${url}: not an official address, refused`);
   for (let turn = 1; ; turn++) {
     try {
+      // CodeQL js/file-access-to-http, accepted by the owner for this line only (.github/codeql/accepted.json).
       const res = await fetch(url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = Buffer.from(await res.arrayBuffer());
@@ -83,6 +93,7 @@ async function unpackWheel(data, site) {
 
 async function fetchPython(platform = process.platform, arch = process.arch) {
   const lock = JSON.parse(fs.readFileSync(LOCK, 'utf-8'));
+  checked(lock.python, lock.wheels);
   const key = `${platform}-${arch}`;
   const archive = lock.python.archives[key];
   if (!archive) throw new Error(`[python-runtime] no pinned Python for ${key}`);
@@ -171,13 +182,15 @@ async function update() {
   const wheels = [...all.values()].sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.url.localeCompare(b.url));
   for (const w of wheels) if (w.on.length === Object.keys(SYSTEMS).length) delete w.on;
   const $comment = 'Python and its libraries for the closed boxes. Exact versions, each file checked against its SHA-256 (scripts/python-runtime.cjs).';
+  checked(python, wheels);
+  // CodeQL js/http-to-file-access, accepted by the owner for this line only (.github/codeql/accepted.json).
   fs.writeFileSync(LOCK, `${JSON.stringify({ $comment, python, wheels }, null, 2)}\n`);
   console.log(`[python-runtime] python.lock.json: Python ${python.version}, ${new Set(wheels.map((w) => w.name)).size} libraries`);
 }
 
 /** electron-builder hook. */
 module.exports = (context) => fetchPython(context.electronPlatformName, { 1: 'x64', 3: 'arm64' }[context.arch]);
-Object.assign(module.exports, { fetchPython, download, unpackWheel });
+Object.assign(module.exports, { fetchPython, checked, download, unpackWheel });
 if (require.main === module)
   (process.argv.includes('--update') ? update() : fetchPython()).catch((err) => {
     console.error(err.message);
