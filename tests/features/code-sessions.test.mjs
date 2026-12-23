@@ -61,6 +61,13 @@ describe('what a session changed', () => {
     expect(fs.readFileSync(at('menu.js'), 'utf-8')).toBe('mine again');
   });
 
+  it('does not write over a file made meanwhile where a new one was proposed', () => {
+    const r = propose({ relativePath: 'new.js', newContent: 'agent' });
+    fs.writeFileSync(at('new.js'), 'mine');
+    expect(() => code.approve(r.diffId)).toThrow(/a changé depuis/);
+    expect(fs.readFileSync(at('new.js'), 'utf-8')).toBe('mine');
+  });
+
   it('keeps one waiting change per file, the second on top of the first', () => {
     propose({ relativePath: 'menu.js', find: 'a = 1', replace: 'a = 9' });
     expect(code.execute('code_read_file', { relativePath: 'menu.js' }, { conversationId: id })).toContain('a = 9');

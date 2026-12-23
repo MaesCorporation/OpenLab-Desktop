@@ -38,14 +38,52 @@ export function fileDiff(before, after) {
   return { lines, added: lines.filter((l) => l.t === '+').length, removed: lines.filter((l) => l.t === '-').length };
 }
 
-function readText(file, name) {
-  if (!fs.existsSync(file)) return null;
-  const stat = fs.statSync(file);
+/** The text of an open file: looked at and read through the same handle, so that it is one and the same file. */
+function textOf(fd, name) {
+  const stat = fs.fstatSync(fd);
   if (!stat.isFile()) throw fail(400, tr(`« ${name} » n’est pas un fichier.`, `“${name}” is not a file.`));
   if (stat.size > MAX_FILE) throw fail(413, tr(`« ${name} » est trop gros pour être modifié ici.`, `“${name}” is too big to be changed here.`));
-  const text = fs.readFileSync(file, 'utf-8');
+  const text = fs.readFileSync(fd, 'utf-8');
   if (text.includes('\0')) throw fail(415, tr(`« ${name} » n’est pas un fichier de texte.`, `“${name}” is not a text file.`));
   return text;
+}
+/** @returns {number|null} null when there is no such file, or when a new one is already there */
+function open(file, name, how) {
+  try {
+    return fs.openSync(file, how);
+  } catch (err) {
+    if (['ENOENT', 'EEXIST'].includes(err.code)) return null;
+    if (['EISDIR', 'EPERM', 'EACCES'].includes(err.code)) throw fail(400, tr(`« ${name} » ne peut pas être ouvert.`, `“${name}” cannot be opened.`));
+    throw err;
+  }
+}
+function readText(file, name) {
+  const fd = open(file, name, 'r');
+  if (fd === null) return null;
+  try {
+    return textOf(fd, name);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+/**
+ * Writes over a text only if it is still the one that was read, through one handle: nothing can slip in between.
+ * `was` null: the file must not exist yet.
+ * @returns {boolean} false, and nothing written, when it is no longer so
+ */
+function swap(file, name, was, text) {
+  const fd = open(file, name, was === null ? 'wx' : 'r+');
+  if (fd === null) return false;
+  try {
+    if (was !== null) {
+      if (textOf(fd, name) !== was) return false;
+      fs.ftruncateSync(fd, 0);
+    }
+    fs.writeSync(fd, text, 0, 'utf-8');
+    return true;
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 export class CodeSessions {
@@ -265,7 +303,8 @@ export class CodeSessions {
     const row = this._get(id);
     if (row.status !== 'pending') throw fail(409, tr('Cette modification est déjà réglée.', 'This change is already settled.'));
     const file = this._target(row);
-    if ((readText(file, row.path) ?? '') !== row.old_text)
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (!swap(file, row.path, row.existed ? row.old_text : null, row.new_text))
       throw fail(
         409,
         tr(
@@ -273,8 +312,6 @@ export class CodeSessions {
           `“${row.path}” has changed since this proposal. Nothing was written: ask the agent to read the file again.`
         )
       );
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, row.new_text, 'utf-8');
     const done = this._set(row, 'approved');
     this._told(row.conversation_id);
     return done;
@@ -293,7 +330,8 @@ export class CodeSessions {
     const row = this._get(id);
     if (row.status !== 'approved') throw fail(409, tr('Seule une modification appliquée peut être annulée.', 'Only an applied change can be undone.'));
     const file = this._target(row);
-    if ((readText(file, row.path) ?? '') !== row.new_text)
+    // A file it had made is emptied through the same check, then removed.
+    if (!swap(file, row.path, row.new_text, row.existed ? row.old_text : ''))
       throw fail(
         409,
         tr(
@@ -301,8 +339,7 @@ export class CodeSessions {
           `“${row.path}” has changed again since. Undo the latest change first. Nothing was touched.`
         )
       );
-    if (row.existed) fs.writeFileSync(file, row.old_text, 'utf-8');
-    else fs.unlinkSync(file);
+    if (!row.existed) fs.unlinkSync(file);
     const done = this._set(row, 'undone');
     this._told(row.conversation_id);
     return done;
@@ -316,7 +353,10 @@ export class CodeSessions {
     const name = posix(path.relative(folder, file));
     const disk = readText(file, name);
     if (disk === null) throw fail(404, tr(`Fichier introuvable : ${name}`, `File not found: ${name}`));
-    if (lf(disk) !== lf(String(was ?? '')))
+    const text = disk.includes('\r\n') ? lf(content).replace(/\n/g, '\r\n') : lf(content);
+    const mine = lf(disk) === lf(String(was ?? ''));
+    if (mine && text === disk) return null;
+    if (!mine || !swap(file, name, disk, text))
       throw fail(
         409,
         tr(
@@ -324,9 +364,6 @@ export class CodeSessions {
           'This file changed while you were writing. Open it again before saving.'
         )
       );
-    const text = disk.includes('\r\n') ? lf(content).replace(/\n/g, '\r\n') : lf(content);
-    if (text === disk) return null;
-    fs.writeFileSync(file, text, 'utf-8');
     const c = this._add({ conversationId, folder, path: name, summary: '', author: 'you', existed: true, old: disk, text, status: 'approved' });
     this._told(conversationId);
     return this.view(c);

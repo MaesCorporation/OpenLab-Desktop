@@ -37,7 +37,14 @@ const saveBytes = (name: string, base64: string) => {
 };
 
 /** One of the user's own files, or the memory: saved on its own, at once. */
-const LiveFile: React.FC<{ id: string; path: string; name: string; stamp: number; shared: boolean; onSaved: () => void }> = ({ id, path, name, stamp, shared, onSaved }) => {
+const LiveFile: React.FC<{ id: string; path: string; name: string; stamp: number; shared: boolean; onSaved: () => void }> = ({
+  id,
+  path,
+  name,
+  stamp,
+  shared,
+  onSaved,
+}) => {
   const [view, setView] = useState<View>('see');
   const [text, setText] = useState<string | null>(null);
   const [said, setSaid] = useState('');
@@ -90,7 +97,10 @@ const LiveFile: React.FC<{ id: string; path: string; name: string; stamp: number
           help={
             shared
               ? tx('Enregistré tout de suite, pour tous vos agents.', 'Saved at once, for all your agents.')
-              : tx('Enregistré tout de suite, avec son propre bouton : l’agent écrit aussi dans ce fichier.', 'Saved at once, with its own button: the agent also writes in this file.')
+              : tx(
+                  'Enregistré tout de suite, avec son propre bouton : l’agent écrit aussi dans ce fichier.',
+                  'Saved at once, with its own button: the agent also writes in this file.'
+                )
           }
           onSaved={onSaved}
         />
@@ -119,6 +129,13 @@ interface Item extends Brought {
 }
 
 /** What each file brought would change, one by one. Nothing is replaced without having been seen. */
+/** The words of a file, without the notes between <!-- and -->. */
+const withoutNotes = (md: string) =>
+  md
+    .split('<!--')
+    .map((part, i) => (i ? part.split('-->').slice(1).join('-->') : part))
+    .join('');
+
 const Import: React.FC<{
   brought: Brought[];
   left: { path: string; why: 'kind' | 'size' | 'many' }[];
@@ -137,7 +154,9 @@ const Import: React.FC<{
     return list.map((b, i): Item => {
       const before = b.key ? textOf(b.key) : '';
       const same = Boolean(b.key) && before.trim() === b.text.trim();
-      const empty = !before.replace(/<!--[^]*?-->/g, '').replace(/^#+ .*$/gm, '').trim();
+      const empty = !withoutNotes(before)
+        .replace(/^#+ .*$/gm, '')
+        .trim();
       // Into an empty file, nothing is lost: it is proposed. Over a text, the user says so.
       return { ...b, lines: seen.items[i].lines, merged: seen.items[i].both, secret: seen.items[i].secret, same, empty, choice: empty ? 'theirs' : 'mine' };
     });
@@ -187,7 +206,12 @@ const Import: React.FC<{
         <h3 ref={title} tabIndex={-1} className="text-[13px] font-semibold text-[var(--text-primary)]">
           {tx(`${brought.length} fichier(s) à importer`, `${brought.length} file(s) to import`)}
         </h3>
-        <p className={note}>{tx('Rien n’est encore changé. Vérifiez où va chaque fichier, et ce qu’il change.', 'Nothing is changed yet. Check where each file goes, and what it changes.')}</p>
+        <p className={note}>
+          {tx(
+            'Rien n’est encore changé. Vérifiez où va chaque fichier, et ce qu’il change.',
+            'Nothing is changed yet. Check where each file goes, and what it changes.'
+          )}
+        </p>
       </header>
       <ul className="divide-y divide-[var(--border-subtle)]">
         {items?.map((x, i) => (
@@ -228,20 +252,33 @@ const Import: React.FC<{
                   </fieldset>
                   {x.choice === 'both' ? (
                     <div className="space-y-1">
-                      <textarea rows={12} value={x.merged} onChange={(e) => change(i, { merged: e.target.value })} aria-label={tx('Texte fusionné', 'Merged text')} className={editor} data-testid="md-merged" />
-                      <p className={note}>{tx('Les deux textes sont réunis : retirez ce qui est en trop.', 'Both texts are put together: remove what is too much.')}</p>
+                      <textarea
+                        rows={12}
+                        value={x.merged}
+                        onChange={(e) => change(i, { merged: e.target.value })}
+                        aria-label={tx('Texte fusionné', 'Merged text')}
+                        className={editor}
+                        data-testid="md-merged"
+                      />
+                      <p className={note}>
+                        {tx('Les deux textes sont réunis : retirez ce qui est en trop.', 'Both texts are put together: remove what is too much.')}
+                      </p>
                     </div>
                   ) : (
                     <div className="space-y-1">
                       <p className={note}>
-                        <span className="text-[var(--danger)]">−</span> {tx('le texte actuel', 'the present text')} · <span className="text-[var(--success)]">+</span> {tx('le fichier importé', 'the file imported')}
+                        <span className="text-[var(--danger)]">−</span> {tx('le texte actuel', 'the present text')} ·{' '}
+                        <span className="text-[var(--success)]">+</span> {tx('le fichier importé', 'the file imported')}
                       </p>
                       <DiffLines lines={x.lines} testId="md-diff" />
                     </div>
                   )}
                   {x.secret && x.choice !== 'mine' && (
                     <p role="alert" className="text-xs text-[var(--danger)]">
-                      {tx('Une ligne ressemble à un mot de passe ou à une clé : retirez-la, ce fichier ne serait pas enregistré.', 'A line looks like a password or a key: remove it, this file would not be saved.')}
+                      {tx(
+                        'Une ligne ressemble à un mot de passe ou à une clé : retirez-la, ce fichier ne serait pas enregistré.',
+                        'A line looks like a password or a key: remove it, this file would not be saved.'
+                      )}
                     </p>
                   )}
                 </>
@@ -255,14 +292,20 @@ const Import: React.FC<{
             {tx(`${left.length} fichier(s) laissé(s) de côté : `, `${left.length} file(s) left aside: `)}
             {left
               .slice(0, 4)
-              .map((l) => `${l.path} (${{ kind: tx('pas un texte', 'not a text'), size: tx('trop grand', 'too large'), many: tx('trop de fichiers', 'too many files') }[l.why]})`)
+              .map(
+                (l) =>
+                  `${l.path} (${{ kind: tx('pas un texte', 'not a text'), size: tx('trop grand', 'too large'), many: tx('trop de fichiers', 'too many files') }[l.why]})`
+              )
               .join(', ')}
             {left.length > 4 ? '…' : ''}
           </p>
         )}
         {lost && (
           <p className={note}>
-            {tx('Un nouveau skill s’ajoute dans Skills et MCP, après son aperçu de sécurité.', 'A new skill is added in Skills and MCP, after its security preview.')}{' '}
+            {tx(
+              'Un nouveau skill s’ajoute dans Skills et MCP, après son aperçu de sécurité.',
+              'A new skill is added in Skills and MCP, after its security preview.'
+            )}{' '}
             <button type="button" onClick={onSkills} className="underline text-[var(--text-primary)]">
               {tx('Y aller', 'Go there')}
             </button>
@@ -305,11 +348,16 @@ export const MdPage: React.FC<SectionProps & { chosen: string; onChoose: (key: s
   const one = useRef<HTMLInputElement>(null);
   const many = useRef<HTMLInputElement>(null);
   const opened = useRef<HTMLDivElement>(null);
-  const own: [string, string][] = [...(agentId ? [['MEMORY', `agents/${agentId}/MEMORY.md`] as [string, string]] : []), ...(spec.shared_memory ? [['USER', 'USER.md'] as [string, string], ['GOALS', 'GOALS.md'] as [string, string]] : [])];
+  const own: [string, string][] = [
+    ...(agentId ? [['MEMORY', `agents/${agentId}/MEMORY.md`] as [string, string]] : []),
+    ...(spec.shared_memory ? [['USER', 'USER.md'] as [string, string], ['GOALS', 'GOALS.md'] as [string, string]] : []),
+  ];
   const pathOf = (key: string) => own.find(([k]) => k === key)?.[1] || '';
   useEffect(() => {
     let on = true;
-    void Promise.all(own.map(async ([k, path]) => [k, await api.openFile(path).catch(() => null)] as const)).then((all) => on && setLive(Object.fromEntries(all)));
+    void Promise.all(own.map(async ([k, path]) => [k, await api.openFile(path).catch(() => null)] as const)).then(
+      (all) => on && setLive(Object.fromEntries(all))
+    );
     return () => {
       on = false;
     };
@@ -320,20 +368,52 @@ export const MdPage: React.FC<SectionProps & { chosen: string; onChoose: (key: s
   const cards: { key: string; name: string; role: string; text: string | null; at?: string | null; state: [string, string] }[] = [
     ...drafts
       .filter((f) => !f.helper)
-      .map((f) => ({ key: f.key, name: `${f.key}.md`, role: roleOf(f.key), text: f.text, at: f.updatedAt, state: draftState(state, f.key, agentId) as [string, string] })),
-    ...(agentId ? [] : [{ key: 'MEMORY', name: 'MEMORY.md', role: tx('Ses premiers souvenirs, une ligne chacun.', 'Its first memories, one line each.'), text: spec.memories, state: [tx('écrit à la création de l’agent', 'written when the agent is created'), ''] as [string, string] }]),
-    ...own.map(([k]) => ({ key: k, name: `${k}.md`, role: roleOf(k), text: live[k]?.content ?? null, at: live[k]?.updatedAt, state: (live[k] ? [tx('à jour', 'up to date'), 'ok'] : ['', '']) as [string, string] })),
+      .map((f) => ({
+        key: f.key,
+        name: `${f.key}.md`,
+        role: roleOf(f.key),
+        text: f.text,
+        at: f.updatedAt,
+        state: draftState(state, f.key, agentId) as [string, string],
+      })),
+    ...(agentId
+      ? []
+      : [
+          {
+            key: 'MEMORY',
+            name: 'MEMORY.md',
+            role: tx('Ses premiers souvenirs, une ligne chacun.', 'Its first memories, one line each.'),
+            text: spec.memories,
+            state: [tx('écrit à la création de l’agent', 'written when the agent is created'), ''] as [string, string],
+          },
+        ]),
+    ...own.map(([k]) => ({
+      key: k,
+      name: `${k}.md`,
+      role: roleOf(k),
+      text: live[k]?.content ?? null,
+      at: live[k]?.updatedAt,
+      state: (live[k] ? [tx('à jour', 'up to date'), 'ok'] : ['', '']) as [string, string],
+    })),
     ...drafts
       .filter((f) => f.helper)
       .map((f) => ({
         key: f.key,
         name: fileName(f.key, spec),
-        role: f.key.endsWith('SOUL') ? tx('La façon de parler de ce sous-agent.', 'How this sub-agent speaks.') : tx('La mission de ce sous-agent.', 'The mission of this sub-agent.'),
+        role: f.key.endsWith('SOUL')
+          ? tx('La façon de parler de ce sous-agent.', 'How this sub-agent speaks.')
+          : tx('La mission de ce sous-agent.', 'The mission of this sub-agent.'),
         text: f.text,
         at: f.updatedAt,
         state: draftState(state, f.key, agentId) as [string, string],
       })),
-    ...given.map((s) => ({ key: `SKILL:${s.id}`, name: `${s.name} · SKILL.md`, role: s.description || roleOf('SKILL'), text: null, state: ['', ''] as [string, string] })),
+    ...given.map((s) => ({
+      key: `SKILL:${s.id}`,
+      name: `${s.name} · SKILL.md`,
+      role: s.description || roleOf('SKILL'),
+      text: null,
+      state: ['', ''] as [string, string],
+    })),
   ];
   const now = cards.find((c) => c.key === chosen) || cards[0];
   const targets: Target[] = cards.map((c) => {
@@ -399,7 +479,13 @@ export const MdPage: React.FC<SectionProps & { chosen: string; onChoose: (key: s
       const card = cards.find((c) => c.key === key)!;
       const text = card.text ?? (key.startsWith('SKILL:') ? (await api.skillText(key.slice(6))).text : '');
       const [seen] = (await api.lookAtFiles([{ before: '', text }])).items;
-      if (seen.secret) throw new Error(tx('Ce fichier contient ce qui ressemble à un mot de passe ou à une clé : retirez-le avant de l’exporter.', 'This file holds what looks like a password or a key: remove it before exporting it.'));
+      if (seen.secret)
+        throw new Error(
+          tx(
+            'Ce fichier contient ce qui ressemble à un mot de passe ou à une clé : retirez-le avant de l’exporter.',
+            'This file holds what looks like a password or a key: remove it before exporting it.'
+          )
+        );
       saveText(card.name.split(' · ').at(-1)!, text);
     } catch (e: any) {
       setFailed(e.message || String(e));
@@ -454,9 +540,14 @@ export const MdPage: React.FC<SectionProps & { chosen: string; onChoose: (key: s
             <Upload className="w-4 h-4" aria-hidden="true" />
           </span>
           <span className="flex-1 min-w-56">
-            <span className="block text-[13px] font-medium text-[var(--text-primary)]">{tx('Glissez ici des fichiers .md ou un dossier', 'Drop .md files or a folder here')}</span>
+            <span className="block text-[13px] font-medium text-[var(--text-primary)]">
+              {tx('Glissez ici des fichiers .md ou un dossier', 'Drop .md files or a folder here')}
+            </span>
             <span className={`block ${note}`}>
-              {tx('Les noms connus (AGENT.md, SOUL.md…) trouvent leur place. Rien n’est remplacé sans vous.', 'Known names (AGENT.md, SOUL.md…) find their place. Nothing is replaced without you.')}
+              {tx(
+                'Les noms connus (AGENT.md, SOUL.md…) trouvent leur place. Rien n’est remplacé sans vous.',
+                'Known names (AGENT.md, SOUL.md…) find their place. Nothing is replaced without you.'
+              )}
             </span>
           </span>
           <input ref={one} type="file" multiple hidden accept=".md,.markdown,.txt,text/markdown,text/plain" onChange={fromInput} data-testid="md-files" />
@@ -498,11 +589,20 @@ export const MdPage: React.FC<SectionProps & { chosen: string; onChoose: (key: s
         {cards.map((c) => {
           const on = c.key === now?.key;
           const size = c.text === null ? 0 : new Blob([c.text]).size;
-          const tone = { ok: 'text-[var(--success)]', warn: 'text-[var(--warning)]', wait: 'text-[var(--accent)]' }[c.state[1]] || 'text-[var(--text-secondary)]';
+          const tone =
+            { ok: 'text-[var(--success)]', warn: 'text-[var(--warning)]', wait: 'text-[var(--accent)]' }[c.state[1]] || 'text-[var(--text-secondary)]';
           return (
-            <li key={c.key} data-setting={`file:${c.key.startsWith('SKILL:') ? 'SKILL' : c.key}`} data-card={c.key} className={`${panel} flex items-stretch bg-[var(--bg-elevated)] ${on ? '!border-[var(--accent)]' : 'hover:border-[var(--border-strong)]'}`}>
+            <li
+              key={c.key}
+              data-setting={`file:${c.key.startsWith('SKILL:') ? 'SKILL' : c.key}`}
+              data-card={c.key}
+              className={`${panel} flex items-stretch bg-[var(--bg-elevated)] ${on ? '!border-[var(--accent)]' : 'hover:border-[var(--border-strong)]'}`}
+            >
               <button type="button" onClick={() => choose(c.key)} aria-pressed={on} className="flex-1 min-w-0 flex items-start gap-3 p-3 text-left">
-                <span className="w-8 h-8 shrink-0 rounded-[var(--radius-control)] flex items-center justify-center text-[11px] font-semibold bg-[color-mix(in_oklab,var(--accent)_10%,transparent)] text-[var(--accent)]" aria-hidden="true">
+                <span
+                  className="w-8 h-8 shrink-0 rounded-[var(--radius-control)] flex items-center justify-center text-[11px] font-semibold bg-[color-mix(in_oklab,var(--accent)_10%,transparent)] text-[var(--accent)]"
+                  aria-hidden="true"
+                >
                   MD
                 </span>
                 <span className="min-w-0 flex-1">
@@ -510,12 +610,27 @@ export const MdPage: React.FC<SectionProps & { chosen: string; onChoose: (key: s
                   <span className={`block line-clamp-2 ${note}`}>{c.role}</span>
                   <span className={`mt-1 flex flex-wrap gap-x-1.5 ${note}`}>
                     {c.state[0] && <span className={tone}>{c.state[0]}</span>}
-                    {size > 0 && <span>{size < 1000 ? tx(`${size} octets`, `${size} bytes`) : size < 1e6 ? `${(size / 1000).toLocaleString(tx('fr-FR', 'en-US'), { maximumFractionDigits: 1 })} ${tx('Ko', 'KB')}` : sizeText(size)}</span>}
+                    {size > 0 && (
+                      <span>
+                        {size < 1000
+                          ? tx(`${size} octets`, `${size} bytes`)
+                          : size < 1e6
+                            ? `${(size / 1000).toLocaleString(tx('fr-FR', 'en-US'), { maximumFractionDigits: 1 })} ${tx('Ko', 'KB')}`
+                            : sizeText(size)}
+                      </span>
+                    )}
                     {c.at && <span title={new Date(c.at).toLocaleString(tx('fr-FR', 'en-US'))}>{tx(`modifié ${ago(c.at)}`, `changed ${ago(c.at)}`)}</span>}
                   </span>
                 </span>
               </button>
-              <button type="button" onClick={() => void exportOne(c.key)} aria-label={tx(`Exporter ${c.name}`, `Export ${c.name}`)} title={tx('Exporter ce fichier', 'Export this file')} className={`${btn.icon} m-2`} data-testid="md-export">
+              <button
+                type="button"
+                onClick={() => void exportOne(c.key)}
+                aria-label={tx(`Exporter ${c.name}`, `Export ${c.name}`)}
+                title={tx('Exporter ce fichier', 'Export this file')}
+                className={`${btn.icon} m-2`}
+                data-testid="md-export"
+              >
                 <Download className="w-4 h-4" aria-hidden="true" />
               </button>
             </li>
@@ -524,7 +639,10 @@ export const MdPage: React.FC<SectionProps & { chosen: string; onChoose: (key: s
         {!given.length && (
           <li className={`${panel} p-3 ${note}`} data-setting="file:SKILL">
             <span className="block text-[13px] text-[var(--text-primary)]">SKILL.md</span>
-            {tx('Le fichier d’un skill apparaît ici dès que vous en donnez un à cet agent.', 'The file of a skill appears here as soon as you give one to this agent.')}{' '}
+            {tx(
+              'Le fichier d’un skill apparaît ici dès que vous en donnez un à cet agent.',
+              'The file of a skill appears here as soon as you give one to this agent.'
+            )}{' '}
             <button type="button" onClick={() => goTo('skills')} className="underline text-[var(--text-primary)]">
               {tx('Choisir un skill', 'Choose a skill')}
             </button>
@@ -551,18 +669,38 @@ export const MdPage: React.FC<SectionProps & { chosen: string; onChoose: (key: s
           />
         ) : now.key === 'MEMORY' && !agentId ? (
           <FilePanel id="MEMORY" name="MEMORY.md" state={now.state[0]}>
-            <p className={note}>{tx('Une ligne par souvenir, gardée à la création de l’agent.', 'One line for each memory, kept when the agent is created.')}</p>
-            <textarea rows={8} aria-label="MEMORY.md" value={spec.memories} onChange={(e) => set({ memories: e.target.value })} placeholder={tx('- Préfère les réponses courtes\n- Habite à Nantes', '- Prefers short answers\n- Lives in Nantes')} className={editor} />
+            <p className={note}>
+              {tx('Une ligne par souvenir, gardée à la création de l’agent.', 'One line for each memory, kept when the agent is created.')}
+            </p>
+            <textarea
+              rows={8}
+              aria-label="MEMORY.md"
+              value={spec.memories}
+              onChange={(e) => set({ memories: e.target.value })}
+              placeholder={tx('- Préfère les réponses courtes\n- Habite à Nantes', '- Prefers short answers\n- Lives in Nantes')}
+              className={editor}
+            />
           </FilePanel>
         ) : pathOf(now.key) ? (
-          <LiveFile key={now.key} id={now.key} path={pathOf(now.key)} name={now.name} stamp={stamp + turn} shared={now.key !== 'MEMORY'} onSaved={() => setTurn((n) => n + 1)} />
+          <LiveFile
+            key={now.key}
+            id={now.key}
+            path={pathOf(now.key)}
+            name={now.name}
+            stamp={stamp + turn}
+            shared={now.key !== 'MEMORY'}
+            onSaved={() => setTurn((n) => n + 1)}
+          />
         ) : (
           <MarkdownFile key={now.key} file={now.key} label={now.name} help={now.role} />
         )}
       </div>
       <p className={`flex items-center gap-1.5 px-1 ${note}`}>
         <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-        {tx('Ces fichiers ne sont pas chiffrés : jamais de mot de passe ni de clé dedans.', 'These files are not encrypted: never a password nor a key in them.')}
+        {tx(
+          'Ces fichiers ne sont pas chiffrés : jamais de mot de passe ni de clé dedans.',
+          'These files are not encrypted: never a password nor a key in them.'
+        )}
       </p>
     </>
   );
