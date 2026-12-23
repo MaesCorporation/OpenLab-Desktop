@@ -252,7 +252,7 @@ export const MediumTab: React.FC<
     if (b.kind === 'decide') {
       const back = flow.findIndex((x) => x.id === b.back);
       return [
-        `${by} · ${back < 0 ? tx('si non : s’arrête', 'if no: stops') : tx(`si non : revient au bloc ${back + 1}, ${b.times || 1} fois au plus`, `if no: goes back to block ${back + 1}, ${b.times || 1} times at most`)}`,
+        `${by} · ${back < 0 ? tx('si non : s’arrête', 'if no: stops') : tx(`si non : revient au bloc ${back + 1}, ${(b.times || 1) > 1 ? `${b.times} fois` : 'une fois'} au plus`, `if no: goes back to block ${back + 1}, ${(b.times || 1) > 1 ? `${b.times} times` : 'once'} at most`)}`,
       ];
     }
     return [by];
@@ -590,7 +590,12 @@ export const MediumTab: React.FC<
                 <Fold title={tx('Liberté et approbations', 'Freedom and consent')} testId="part-freedom" open={open === 'freedom'} value={level}>
                   <FreedomFields draft={spec} set={set} />
                 </Fold>
-                <Fold title={tx('Budget en euros', 'Budget in euros')} testId="part-budget" open={open === 'budget'} value={budget}>
+                <Fold
+                  title={money(1).includes('€') ? tx('Budget en euros', 'Budget in euros') : 'Budget'}
+                  testId="part-budget"
+                  open={open === 'budget'}
+                  value={budget}
+                >
                   <BudgetField draft={spec} set={set} />
                 </Fold>
                 <Fold title={tx('Outils', 'Tools')} testId="part-tools" open={open === 'tools'} value={tools}>

@@ -161,7 +161,7 @@ describe.skipIf(!binary)('the agent builder', () => {
     await app.ev(
       "(() => { const s = document.querySelector('[data-testid=if-no] select'); s.value = s.options[1].value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()"
     );
-    expect(await app.ev(`${nodes('block')}[1].innerText`)).toContain('si non : revient au bloc 1, 1 fois au plus');
+    expect(await app.ev(`${nodes('block')}[1].innerText`)).toContain('si non : revient au bloc 1, une fois au plus');
     expect(await app.ev(AUDIT)).toEqual([]);
     await app.shot2('c3-medium-condition');
     // A block that reads says when nothing is given to read.
