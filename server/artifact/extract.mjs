@@ -52,10 +52,18 @@ export function planArtifactWrites(extracted, existing, elsewhere = []) {
   });
 }
 
+/**
+ * Files joined to a question that asks for nothing to be made: the way to write a page is then left out, as a very
+ * small model answers with one, and its words are no longer read in the chat.
+ */
+export const onlyAsks = (question, joined) =>
+  joined.length > 0 &&
+  !/page|\bsites?\b|html|svg|react|mermaid|widget|composant|component|sch[ée]ma|diagram|visuel|visual|maquette|mock-?up|art[ée]fact|tableau de bord|dashboard|interface|\bapp|\bjeux?\b|\bgames?\b|logo|affiche|poster|infograph|\banim|graphi|chart|dessin|draw|mental|frise|timeline|\bcode/i.test(question);
+
 /** System-prompt section telling the model how to create and update artifacts. */
 export function artifactInstructions(existing, inProject = []) {
   const lines = [
-    "[Artéfacts] Pour une page, un composant ou un visuel autonome, réponds avec UN bloc de code complet : ```html, ```tsx (React avec export default, Tailwind et lucide-react disponibles), ```svg ou ```mermaid, suivi de title=\"Titre court\". Exemple : ```tsx title=\"Tableau de bord\". Les artéfacts s'exécutent hors ligne : aucune requête réseau, aucune bibliothèque externe.",
+    "[Artéfacts] Pour une page, un composant ou un visuel autonome, réponds avec UN bloc de code complet : ```html, ```tsx (React avec export default, Tailwind et lucide-react disponibles), ```svg ou ```mermaid, suivi de title=\"Titre court\". Exemple : ```tsx title=\"Tableau de bord\". Les artéfacts s'exécutent hors ligne : aucune requête réseau, aucune bibliothèque externe. À une question, réponds simplement par du texte.",
   ];
   if (existing.length) {
     lines.push(

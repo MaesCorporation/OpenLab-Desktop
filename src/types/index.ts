@@ -51,7 +51,8 @@ export interface LocalModelsState {
   totalRam: number;
   recommended: string;
   catalog: { id: string; name: string; repo: string; size: number; license: string; use: string; tools: boolean; vision: boolean; fit: ModelFit | null; installed: boolean }[];
-  installed: { id: string; name: string; repo: string; size: number; fit: ModelFit | null }[];
+  /** `vision`: it sees pictures; `sight`: bytes to download for it to see them, 0 when it already does or never will. */
+  installed: { id: string; name: string; repo: string; size: number; vision: boolean; sight: number; fit: ModelFit | null }[];
   /** Speech-to-text model used by dictation. */
   voice: { id: string; name: string; size: number; license: string; installed: boolean };
   jobs: LocalModelJob[];
@@ -208,8 +209,18 @@ export interface Attachment {
   /** Video: still pictures taken along it, and its length in seconds. */
   frames?: { time: number; dataUrl: string }[];
   duration?: number;
-  /** The original video is kept on the computer and can be played again. */
+  /** A scanned document: its pages as pictures. */
+  pages?: { n: number; dataUrl: string }[];
+  /** A sound or a video: what is said in it, with the second it is said at. */
+  speech?: { time: number; text: string }[];
+  /** `unread`: there may be something in it, that nobody listened to; the note says why. */
+  sound?: 'written' | 'silent' | 'none' | 'unread';
+  /** What a model saw in it, kept for the next questions (server/ai/media.mjs). */
+  seen?: { model: string; text: string };
+  /** The original is kept on the computer: it opens again, and a program can work on it. */
   stored?: boolean;
+  /** What could not be read in it. */
+  note?: string;
 }
 
 export interface Message {
@@ -303,6 +314,8 @@ export interface ProjectDocument {
   file_path: string;
   mime_type: string;
   chunks_count: number;
+  /** Its file, when it was kept. */
+  file_id?: string;
   /** false: kept in the project, never given to a model. */
   in_context: boolean;
   /** Recording of a voice note, or ''. */
@@ -1300,6 +1313,8 @@ export interface ResearchCatalog {
   base: ResearchRole[];
   experts: ResearchRole[];
   teams: { id: string; name: string; team: ResearchDraftMember[] }[];
+  /** Seconds a step really takes with a model on this computer, from the last studies. */
+  pace?: Record<string, number>;
 }
 export interface ResearchStep {
   id: string;
@@ -1307,6 +1322,9 @@ export interface ResearchStep {
   member: string;
   state: 'waiting' | 'running' | 'done' | 'skipped' | 'failed';
   error?: string;
+  /** When it began, and how long it took. */
+  at?: string;
+  ms?: number;
 }
 export interface ResearchEvent {
   id: number;
@@ -1350,6 +1368,8 @@ export interface ResearchSummary {
   finished_at: string;
   updated_at: string;
   team: string[];
+  /** Over, and someone could not work. */
+  undone?: boolean;
 }
 export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   freedom: Freedom;
@@ -1361,9 +1381,9 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   artifact_id: string;
   started_at: string;
   team: ResearchMember[];
-  use: { web: boolean; project: boolean };
+  use: { web: boolean; project: boolean; about?: number };
   steps: ResearchStep[];
-  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string }[]; claims?: ResearchClaim[] };
+  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean }[]; claims?: ResearchClaim[]; from?: { ms: number; usd: number } };
   events: ResearchEvent[];
   sources: ResearchSource[];
   files: { name: string; author: string; size: number; at: string }[];
@@ -1435,33 +1455,126 @@ export interface SandboxState {
     limits: { seconds: number; memoryMb: number; processes: number; cpu: number; diskMb: number };
   };
 }
-/** A file the user kept from a box. */
 /** A file joined to an answer: each new version is another one, the old one stays with its message. */
 export interface MadeFile {
   id: string;
   name: string;
   size: number;
   version: number;
+  /** Changed by the user since. */
+  edited?: boolean;
   /** Made on the way, and not named in the answer. */
   draft?: boolean;
   /** Next to nothing in it. */
   thin?: boolean;
 }
-export type FilePreviewData =
-  | { kind: 'table'; sheets: { name: string; rows: (string | number)[][]; cut: boolean; formulas: number }[]; macros: boolean }
+export interface FileChart {
+  kind: 'bar' | 'line' | 'pie';
+  title: string;
+  series: { name: string; labels: string[]; values: (number | null)[] }[];
+}
+export interface FileSheet {
+  name: string;
+  rows: (string | number)[][];
+  cut: boolean;
+  formulas: number;
+  /** "row,column" → the formula as the user writes it. */
+  f?: Record<string, string>;
+  /** "row,column" → the number with its currency and its decimals. */
+  shown?: Record<string, string>;
+  charts?: FileChart[];
+}
+/** What differs between two versions of a table (server/files/compare.mjs). */
+export interface TableChange {
+  kind: 'cell' | 'row+' | 'row-' | 'column+' | 'column-' | 'sheet+' | 'sheet-';
+  sheet: string;
+  where: string;
+  row?: string;
+  column?: string;
+  before?: string | number;
+  after?: string | number;
+  /** Its formula gave something else: nobody wrote it. */
+  computed?: boolean;
+  values?: (string | number)[];
+}
+export interface TableChanges {
+  changes: TableChange[];
+  more: number;
+  cut: boolean;
+}
+/** `edit`: the format it is saved in when it is changed here; nothing: it cannot be changed. */
+export type FilePreviewData = { edit?: string } & (
+  | { kind: 'table'; sheets: FileSheet[]; macros: boolean }
   | { kind: 'text'; text: string; cut: boolean }
+  | { kind: 'words'; text: string }
   | { kind: 'html'; html: string }
   | { kind: 'slides'; slides: string[][]; deck?: { width: number; height: number; slides: { ground: string; ink: string; shapes: DeckShape[] }[] } }
-  | { kind: 'list'; files: { name: string; size: number }[]; cut: boolean }
+  | { kind: 'list'; files: { name: string; size: number }[]; cut: boolean; open?: boolean }
   | { kind: 'image' | 'pdf' | 'sound' | 'film' }
-  | { kind: 'unknown'; why?: string };
-export interface KeptFile {
+  | { kind: 'unknown'; why?: string; seems?: string; passages?: string }
+);
+/** What the window needs to change a Word file or a presentation (server/files/words.mjs). */
+export interface DocRun {
+  t: string;
+  b?: boolean;
+  i?: boolean;
+  u?: boolean;
+}
+export interface DocBlock {
+  n: number;
+  kind: 'title' | 'item' | 'text' | 'table';
+  level?: number;
+  depth?: number;
+  align?: 'left' | 'center' | 'right' | 'justify';
+  runs?: DocRun[];
+  pictures?: { picture?: string; alt?: string; note?: string }[];
+  rows?: DocBlock[][][];
+}
+export type FileModel =
+  | { kind: 'document'; blocks: DocBlock[] }
+  | { kind: 'deck'; slides: { boxes: { n: number; text: string; title?: boolean; cell?: boolean }[]; notes?: string }[] };
+export type FileOp = { op: string } & Record<string, unknown>;
+
+export interface FileOrigin {
+  kind: string;
+  id: string;
+  title: string;
+  project_id: string;
+  project?: string;
+  agent_id: string;
+  agent: string;
+  message_id: string;
+  conversation_id?: string;
+  hidden?: boolean;
+}
+/** A file of the Library: made by an answer, kept, or joined by the user (server/storage/library.mjs). */
+export interface LibraryFile {
   id: string;
   name: string;
   size: number;
-  project_id: string;
-  origin: string;
-  origin_id: string;
+  family: 'table' | 'pdf' | 'document' | 'slides' | 'image' | 'media' | 'archive' | 'code' | 'other';
+  from: 'kept' | 'made' | 'joined';
+  version: number;
+  author: string;
   model: string;
+  by_user: boolean;
   created_at: string;
+  origin: FileOrigin | null;
+  snippet?: string;
+}
+export interface FileVersion {
+  id: string;
+  name: string;
+  size: number;
+  version: number;
+  author: string;
+  model: string;
+  by_user: boolean;
+  created_at: string;
+}
+export interface FileAbout extends LibraryFile {
+  versions: FileVersion[];
+  /** Formats it can be exported to. */
+  targets: string[];
+  journal: { at: string; action: string; who: string }[];
 }

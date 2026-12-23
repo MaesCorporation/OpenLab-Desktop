@@ -24,6 +24,9 @@ async function start(reply = () => 'ok', { linked = true, dataDir } = {}) {
   const model = await fakeModel(reply);
   const boot = (extra = {}) => startWithModel(model, { proactiveOptions: { queue: { tickMs: 20 }, choresMs: 30, telegram: { apiBase: tg.base, retryMs: 20 }, gateway: { retryMs: [20, 20, 20, 20, 20, 20, 20, 20] } }, onNotification: () => {}, ...extra });
   const srv = await boot(dataDir ? { dataDir } : {});
+  // Only the simulated model: the real services, on this computer or online, would answer /model when they can.
+  for (const p of srv.db.listProvidersPublic().filter((x) => x.id !== 'fake'))
+    await srv.api('POST', '/api/providers', { ...p, enabled: false, ...(p.id === 'ollama' ? { base_url: 'http://127.0.0.1:9' } : {}) });
   open.push(
     () => srv.stop().catch(() => {}),
     () => model.close(),

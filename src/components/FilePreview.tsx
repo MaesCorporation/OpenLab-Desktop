@@ -1,13 +1,16 @@
 // What a file looks like, inside OpenLab: tables, Word, PDF, slides, text, pictures, sound. Nothing in it is ever run.
 import React, { useEffect, useRef, useState } from 'react';
-import type { FilePreviewData } from '../types';
+import type { FileOp, FilePreviewData } from '../types';
 import { api } from '../services/api';
 import { tx } from '../i18n';
-import { extOf, familyOf, sizeOf } from '../lib/sandbox';
+import { extOf, sizeOf } from '../lib/sandbox';
 import { FileLogo } from './FileLogo';
-import { MessageMarkdown } from './MessageMarkdown';
+import { ImageView, MediaView } from './files/MediaView';
+import { PdfView } from './files/PdfView';
+import { SheetView } from './files/SheetView';
+import { Find } from './files/Find';
+import { Paper, TextView, Written } from './files/TextView';
 import { SlidesPreview } from './SlidesPreview';
-import { btn } from './ui';
 
 const TYPES: Record<string, string> = {
   svg: 'image/svg+xml',
@@ -17,195 +20,48 @@ const TYPES: Record<string, string> = {
   mov: 'video/mp4',
   m4v: 'video/mp4',
 };
-const page = 'h-full w-full max-w-5xl overflow-auto rounded-xl p-5 bg-[var(--bg-elevated)] text-[var(--text-primary)]';
-const letter = (n: number): string => (n < 26 ? '' : letter(Math.floor(n / 26) - 1)) + String.fromCharCode(65 + (n % 26));
+/** Where a file is shown: as large as the window lets it. */
+export const page = 'h-full w-full max-w-5xl overflow-auto rounded-xl p-4 bg-[var(--bg-elevated)] text-[var(--text-primary)]';
+const wide = page.replace('max-w-5xl', '');
 
-const Sheets: React.FC<{ data: Extract<FilePreviewData, { kind: 'table' }> }> = ({ data }) => {
-  const [at, setAt] = useState(0);
-  const [count, setCount] = useState(200);
-  const s = data.sheets[at];
-  if (!s) return <p className={page}>{tx('Ce fichier est vide.', 'This file is empty.')}</p>;
-  const width = Math.max(1, ...s.rows.map((r) => r.length));
+/** The words of an OpenDocument, RTF or old Word file, with their titles and their tables. */
+const Words: React.FC<{ text: string; className: string }> = ({ text, className }) => {
+  const words = useRef<HTMLDivElement>(null);
   return (
-    <div className={`${page} flex flex-col gap-2 !h-auto max-h-full !overflow-hidden !p-3`} data-testid="preview-table">
+    <div className={`${className} flex flex-col gap-2 !overflow-hidden`} data-testid="preview-text">
+      <Find root={() => words.current} turn={text} />
       <div className="min-h-0 flex-1 overflow-auto" tabIndex={0}>
-        <table className="border-collapse text-[13px]">
-          <thead>
-            <tr>
-              <th className="sticky top-0 bg-[var(--bg-surface)]" />
-              {Array.from({ length: width }, (_, i) => (
-                <th key={i} scope="col" className="sticky top-0 px-2 py-1 text-xs font-normal text-[var(--text-secondary)] bg-[var(--bg-surface)]">
-                  {letter(i)}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {s.rows.slice(0, count).map((r, i) => (
-              <tr key={i}>
-                <th scope="row" className="px-2 text-xs font-normal text-right text-[var(--text-secondary)] bg-[var(--bg-surface)]">
-                  {i + 1}
-                </th>
-                {Array.from({ length: width }, (_, j) => (
-                  <td
-                    key={j}
-                    className={`px-2 py-1 border border-[var(--border-subtle)] whitespace-pre-wrap align-top max-w-96 ${typeof r[j] === 'number' ? 'text-right tabular-nums' : ''}`}
-                  >
-                    {typeof r[j] === 'number' ? (r[j] as number).toLocaleString(tx('fr-FR', 'en-US'), { maximumFractionDigits: 10, useGrouping: false }) : r[j]}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {s.rows.length > count && (
-          <button onClick={() => setCount(s.rows.length)} className={`${btn.secondary} mt-2`}>
-            {tx(`Voir les ${s.rows.length} lignes`, `Show all ${s.rows.length} rows`)}
-          </button>
-        )}
-      </div>
-      <div className="flex flex-wrap items-center gap-1 text-xs text-[var(--text-secondary)]">
-        {data.sheets.length > 1 &&
-          data.sheets.map((x, i) => (
-            <button key={i} onClick={() => setAt(i)} aria-pressed={i === at} className={i === at ? btn.secondary : btn.ghost}>
-              {x.name}
-            </button>
-          ))}
-        <span className="px-1">
-          {[
-            tx(`${s.rows.length} lignes, ${width} colonnes`, `${s.rows.length} rows, ${width} columns`),
-            s.formulas > 0 && tx(`${s.formulas} formules`, `${s.formulas} formulas`),
-            s.cut && tx('la suite est dans le fichier', 'the rest is in the file'),
-            data.macros && tx('contient des macros, jamais exécutées ici', 'holds macros, never run here'),
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        </span>
+        <Written ref={words} text={text} />
       </div>
     </div>
   );
 };
 
-/** Drawn page by page: no reader outside, no script of the document. */
-const Pdf: React.FC<{ blob: Blob }> = ({ blob }) => {
-  const box = useRef<HTMLDivElement>(null);
-  const [pages, setPages] = useState({ done: 0, all: 0, error: '' });
-  useEffect(() => {
-    let gone = false;
-    const urls: string[] = [];
-    (async () => {
-      const { getDocumentProxy } = await import('unpdf');
-      const pdf = await getDocumentProxy(new Uint8Array(await blob.arrayBuffer()), { disableFontFace: false, useSystemFonts: true });
-      const all = Math.min(pdf.numPages, 100);
-      for (let n = 1; n <= all && !gone; n++) {
-        const p = await pdf.getPage(n);
-        const view = p.getViewport({ scale: 1.6 });
-        const canvas = document.createElement('canvas');
-        canvas.width = view.width;
-        canvas.height = view.height;
-        const words = await p.getTextContent();
-        const label = `${tx('Page', 'Page')} ${n}. ${words.items.map((x) => ('str' in x ? x.str : '')).join(' ')}`.slice(0, 5000);
-        await p.render({ canvas, canvasContext: canvas.getContext('2d')!, viewport: view }).promise;
-        const picture = await new Promise<Blob | null>((ok) => canvas.toBlob(ok));
-        if (gone || !picture) return;
-        const img = new Image();
-        img.src = URL.createObjectURL(picture);
-        urls.push(img.src);
-        img.alt = label;
-        img.className = 'block w-full max-w-3xl mx-auto mb-3 rounded-lg';
-        box.current?.append(img);
-        setPages({ done: n, all: pdf.numPages, error: '' });
-      }
-    })().catch(
-      () =>
-        !gone &&
-        setPages((s) => ({
-          ...s,
-          error: tx('Ce PDF ne peut pas être affiché ici. Téléchargez-le pour l’ouvrir.', 'This PDF cannot be shown here. Download it to open it.'),
-        }))
-    );
-    const el = box.current;
-    return () => {
-      gone = true;
-      urls.forEach((u) => URL.revokeObjectURL(u));
-      el?.replaceChildren();
-    };
-  }, [blob]);
-  return (
-    <div className={page} tabIndex={0} data-testid="preview-pdf" data-pages={pages.done}>
-      <p role="status" className="mb-3 text-xs text-center text-[var(--text-secondary)]">
-        {pages.error ||
-          (pages.done === 0
-            ? tx('Ouverture…', 'Opening…')
-            : pages.all > 100
-              ? tx(`Les 100 premières pages sur ${pages.all}`, `The first 100 of ${pages.all} pages`)
-              : tx(`${pages.all} page${pages.all > 1 ? 's' : ''}`, `${pages.all} page${pages.all > 1 ? 's' : ''}`))}
-      </p>
-      <div ref={box} />
-    </div>
-  );
-};
-
-/** A Word document on its page: a closed frame, without scripts, whose links lead nowhere. */
-const Paper: React.FC<{ html: string }> = ({ html }) => {
-  const css = getComputedStyle(document.documentElement);
-  const c = (n: string) => css.getPropertyValue(n);
-  return (
-    <iframe
-      sandbox=""
-      title={tx('Aperçu du document', 'Preview of the document')}
-      data-testid="preview-html"
-      className="h-full w-full max-w-4xl rounded-xl border-0 bg-[var(--bg-elevated)]"
-      srcDoc={`<!doctype html><meta charset="utf-8"><style>body{margin:0 auto;padding:32px;max-width:46rem;font:15px/1.6 system-ui,sans-serif;color:${c('--text-primary')};background:${c('--bg-elevated')}}img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid ${c('--border-subtle')};padding:4px 8px}a{color:inherit}</style>${html}`}
-    />
-  );
-};
-
-const LANGUAGE: Record<string, string> = { mjs: 'js', cjs: 'js', jsx: 'js', tsx: 'ts', htm: 'xml', html: 'xml', vue: 'xml', ps1: 'shell', bat: 'shell', cmd: 'shell', toml: 'ini', cfg: 'ini', conf: 'ini', env: 'ini', jsonl: 'json', ipynb: 'json' };
-/** A program, read with its colours. Only words and colours are taken from the colouring: nothing of it is a page. */
-const Code: React.FC<{ text: string; ext: string }> = ({ text, ext }) => {
-  const [shown, setShown] = useState<React.ReactNode>(text);
-  useEffect(() => {
-    let gone = false;
-    import('highlight.js/lib/common')
-      .then(({ default: hljs }) => {
-        const language = LANGUAGE[ext] || ext;
-        if (gone || text.length > 200_000 || !hljs.getLanguage(language)) return;
-        const tree = new DOMParser().parseFromString(hljs.highlight(text, { language, ignoreIllegals: true }).value, 'text/html').body;
-        const read = (n: Node, i: number): React.ReactNode =>
-          n instanceof HTMLElement ? (
-            <span key={i} className={n.className}>
-              {[...n.childNodes].map(read)}
-            </span>
-          ) : (
-            n.textContent
-          );
-        setShown([...tree.childNodes].map(read));
-      })
-      .catch(() => {}); // without colours, it can still be read
-    return () => {
-      gone = true;
-    };
-  }, [text, ext]);
-  return (
-    <pre className="code-preview m-0 text-[13px] leading-relaxed font-mono-code whitespace-pre-wrap break-words" data-testid="preview-code">
-      <code className="hljs">{shown}</code>
-    </pre>
-  );
-};
-
-export const FilePreview: React.FC<{ file: { id: string; name: string } }> = ({ file }) => {
-  const [data, setData] = useState<FilePreviewData | null>(null);
+export const FilePreview: React.FC<{
+  file: { id: string; name: string };
+  /** A file inside an archive. */
+  entry?: string;
+  onEntry?: (name: string) => void;
+  /** What it looks like with changes that are not saved yet. */
+  given?: FilePreviewData;
+  onOp?: (op: FileOp) => void;
+  onSheet?: (n: number) => void;
+  onScanned?: () => React.ReactNode;
+  onData?: (data: FilePreviewData) => void;
+}> = ({ file, entry = '', onEntry, given, onOp, onSheet, onScanned, onData }) => {
+  const [read, setRead] = useState<FilePreviewData | null>(null);
   const [media, setMedia] = useState<{ blob: Blob; url: string } | null>(null);
   const [error, setError] = useState('');
+  const name = entry || file.name;
   useEffect(() => {
     let url = '';
     let gone = false;
+    setError('');
     (async () => {
-      const { preview } = await api.filePreview(file.id);
+      const { preview } = await api.filePreview(file.id, entry);
       if (['image', 'pdf', 'sound', 'film'].includes(preview.kind)) {
-        const raw = await api.keptFile(file.id);
-        const ext = extOf(file.name);
+        const raw = entry ? await api.fileEntry(file.id, entry) : await api.file(file.id);
+        const ext = extOf(name);
         const blob = new Blob([raw], {
           type: TYPES[ext] || `${{ image: 'image', sound: 'audio', film: 'video' }[preview.kind as string] || 'application'}/${ext}`,
         });
@@ -213,32 +69,35 @@ export const FilePreview: React.FC<{ file: { id: string; name: string } }> = ({ 
         url = URL.createObjectURL(blob);
         setMedia({ blob, url });
       }
-      if (!gone) setData(preview);
+      if (gone) return;
+      setRead(preview);
+      onData?.(preview);
     })().catch((e) => !gone && setError(e.message));
     return () => {
       gone = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [file.id, file.name]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- told once for each file
+  }, [file.id, name, entry]);
 
   if (error)
     return (
-      <p role="alert" className="text-sm text-[var(--text-primary)]">
+      <p role="alert" className="max-w-md p-5 text-center text-sm rounded-xl bg-[var(--bg-elevated)] text-[var(--text-primary)]" data-testid="preview-error">
         {error}
       </p>
     );
+  const data = given || read;
   if (!data)
     return (
-      <p role="status" className="text-sm text-[var(--text-primary)]">
+      <p role="status" className="p-3 text-sm rounded-xl bg-[var(--bg-elevated)] text-[var(--text-primary)]">
         {tx('Ouverture…', 'Opening…')}
       </p>
     );
-  if (data.kind === 'table') return <Sheets data={data} />;
+  if (data.kind === 'table') return data.sheets.length ? <SheetView data={data} className={`${wide} !overflow-hidden`} onOp={onOp} onSheet={onSheet} /> : <p className={page}>{tx('Ce fichier est vide.', 'This file is empty.')}</p>;
   if (data.kind === 'html') return <Paper html={data.html} />;
-  if (data.kind === 'pdf') return <Pdf blob={media!.blob} />;
-  if (data.kind === 'image') return <img src={media!.url} alt={file.name} className="max-h-full max-w-full rounded-lg" data-testid="preview-image" />;
-  if (data.kind === 'sound') return <audio src={media!.url} controls data-testid="preview-sound" />;
-  if (data.kind === 'film') return <video src={media!.url} controls className="max-h-full max-w-full rounded-lg" data-testid="preview-film" />;
+  if (data.kind === 'pdf') return <PdfView blob={media!.blob} name={name} className={wide} onScanned={onScanned} />;
+  if (data.kind === 'image') return <ImageView url={media!.url} blob={media!.blob} name={name} />;
+  if (data.kind === 'sound' || data.kind === 'film') return <MediaView url={media!.url} blob={media!.blob} name={name} film={data.kind === 'film'} />;
   if (data.kind === 'slides' && data.deck?.slides.length) return <SlidesPreview deck={data.deck} className={page} />;
   if (data.kind === 'slides')
     return (
@@ -260,27 +119,50 @@ export const FilePreview: React.FC<{ file: { id: string; name: string } }> = ({ 
   if (data.kind === 'list')
     return (
       <ul className={page} tabIndex={0} data-testid="preview-list">
-        {data.files.map((f) => (
-          <li key={f.name} className="flex justify-between gap-4 py-1 text-sm border-b border-[var(--border-subtle)]">
-            <span className="flex items-center gap-2 break-all">
-              <FileLogo name={f.name} small /> {f.name}
-            </span>
-            <span className="shrink-0 text-xs text-[var(--text-secondary)]">{sizeOf(f.size)}</span>
-          </li>
-        ))}
+        {data.files.map((f) => {
+          const inside = (
+            <>
+              <span className="flex min-w-0 items-center gap-2 break-all text-left">
+                <FileLogo name={f.name} small /> {f.name}
+              </span>
+              <span className="shrink-0 text-xs text-[var(--text-secondary)]">{sizeOf(f.size)}</span>
+            </>
+          );
+          return (
+            <li key={f.name} className="border-b border-[var(--border-subtle)] last:border-0">
+              {data.open && onEntry && !f.name.endsWith('/') ? (
+                <button onClick={() => onEntry(f.name)} className="flex w-full items-center justify-between gap-4 px-1 py-1.5 text-sm rounded hover:bg-[var(--bg-surface)]" data-testid="archive-entry">
+                  {inside}
+                </button>
+              ) : (
+                <span className="flex justify-between gap-4 px-1 py-1.5 text-sm">{inside}</span>
+              )}
+            </li>
+          );
+        })}
+        {!data.files.length && <li className="text-sm">{tx('Cette archive est vide.', 'This archive is empty.')}</li>}
+        {data.cut && <li className="pt-2 text-xs text-[var(--text-secondary)]">{tx('La suite est dans l’archive.', 'The rest is in the archive.')}</li>}
       </ul>
     );
-  if (data.kind === 'text')
+  if (data.kind === 'text') return <TextView key={file.id + entry} text={data.text} name={name} cut={data.cut} className={wide} />;
+  if (data.kind === 'words') return <Words key={file.id + entry} text={data.text} className={page} />;
+  if (data.kind === 'unknown' && (data.seems || data.passages))
     return (
-      <div className={page} tabIndex={0} data-testid="preview-text">
-        {/^(md|markdown)$/.test(extOf(file.name)) ? (
-          <MessageMarkdown content={data.text} />
-        ) : data.text && ['code', 'web', 'data', 'base'].includes(familyOf(file.name)) ? (
-          <Code text={data.text} ext={extOf(file.name)} />
-        ) : (
-          <pre className="text-[13px] font-mono-code whitespace-pre-wrap break-words">{data.text || tx('Ce fichier est vide.', 'This file is empty.')}</pre>
+      <div className={page} data-testid="preview-none">
+        <p className="m-0 text-sm">
+          {data.why ||
+            (data.seems
+              ? tx(`D’après son contenu : ${data.seems}. Rien n’en est lancé ici.`, `Going by its content: ${data.seems}. Nothing of it is started here.`)
+              : tx('Format inconnu. Rien n’en est lancé ici.', 'Unknown format. Nothing of it is started here.'))}
+        </p>
+        {data.passages && (
+          <>
+            <p className="mb-1 mt-4 text-xs text-[var(--text-secondary)]">{tx('Les mots lisibles qu’il contient :', 'The readable words it holds:')}</p>
+            <pre className="m-0 whitespace-pre-wrap break-words text-[13px] font-mono-code" data-testid="passages">
+              {data.passages}
+            </pre>
+          </>
         )}
-        {data.cut && <p className="pt-3 text-xs text-[var(--text-secondary)]">{tx('La suite est dans le fichier.', 'The rest is in the file.')}</p>}
       </div>
     );
   return (

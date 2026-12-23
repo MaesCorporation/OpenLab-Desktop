@@ -8,6 +8,33 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 The database is updated at the first start, after a copy (`pre-v32`). An older OpenLab cannot open it afterwards.
 
 ### Added
+- Every file opens in OpenLab, the ones you send as the ones that are made, in the same window everywhere: chat, study,
+  agent, Library, project. Its kind, size, origin, agent, model and date are shown.
+  - Excel, OpenDocument and CSV: sheets, amounts with their currency, charts, search, sort, filters, figures of a column.
+    Cells, rows, columns and sheets can be changed, formulas are worked out again, a chart added. Macros never run.
+  - Word, OpenDocument, RTF and PowerPoint: read as laid out, changed, searched. PDF: pages, thumbnails, zoom, search; a
+    scanned one says so. Web pages: seen without scripts or network. Archives: looked into without being unpacked.
+  - Pictures: size, zoom, hidden data (such as the place) said, never sent. Sound and video: player, written down on this
+    computer. An unknown file says what it seems to be and shows its readable words. Nothing in a file is ever run.
+  - Each change is a new version: what differs is shown (in a table: which line, which column, before, after), and an
+    old one can come back. Files are exported to PDF, CSV, Excel, Markdown or text, and a model can be asked to change
+    one. A program runs in the closed box, on your click.
+- A question that mixes units (mm of water on m², km/h and m/s, Mbit and MB...) comes to the model with the exact
+  conversions, as small models get them wrong.
+- “A one-page PDF”, “four slides”: OpenLab counts them in the file, has it made again when it is wrong, and says it when it
+  is still wrong.
+- The Library holds all of them: search by name or by the words inside, by kind, origin, agent, project and date.
+- Up to 20 photos, videos and documents at once, with none forgotten. When they are too many for the model, it looks at
+  them one by one, then answers on all; progress is shown, and it can be stopped and taken up again. A file that fails is
+  named, and the others are treated.
+  - The models of the built-in engine see pictures: their sight is a second file, checked like the first one, and it can
+    be added to a model already installed. Where the memory has no room for it, the model is installed without it.
+  - What is said in a video is written down on this computer, with its times. The pictures of a video are taken when it
+    changes. Old formats (AVI, MKV, WMV, HEVC...) are converted on this computer, in the closed box, by an LGPL build of
+    FFmpeg without x264 nor x265; a film made by a telephone held upright stays upright.
+  - A model that cannot see pictures: another one describes them, on this computer if possible, or you switch to it. When
+    nothing here sees, a light model that does is offered, with its size.
+- The file made by a scheduled task is under what the agent says in its conversation.
 - The files an answer makes are joined to it, in chats, studies and agents, whether a program, a skill or an MCP server
   made them: name, kind, size, preview inside OpenLab (Excel, CSV, Word, PDF, slides, pictures, sound, text, archives,
   nothing in them ever run), download, keep in the Library or in a project. A file made again is a new version joined to
@@ -38,6 +65,16 @@ The database is updated at the first start, after a copy (`pre-v32`). An older O
 - A study delivers the files its question asks for, and its report in Word and PDF. Its figures are worked out by
   programs, twice, in one table: the report, the CSV, the Excel, the Word and the PDF show the same ones.
   Its last message is its short answer, with its files under it.
+- A study has no limit of its own: it goes to its end, in the background. A maximum time or budget is yours to set, or
+  not. Its length and cost are announced before, from the model, the team, the subject and your earlier studies; when it
+  would be very long, a smaller team or a faster model is offered in one click. You are told when it becomes very long.
+  - Before a limit you chose, a notice says who still has to work, and one click gives more time or money.
+  - At the limit, on pause or stopped, the report can be read, in Word and PDF at the end. A specialist who could not work
+    is “Not covered”, never “Finished” nor “nothing to report”, and the summary comes first.
+  - “Continue the study”: only those who could not work have their turn, with the time, budget and model you choose. What
+    is done is not done again; the checking and the summary are, in a new version of the report. The old one is kept.
+  - The words of a specialist are kept as they are written: a pause or a crash does not lose them. A model that says
+    nothing any more is asked again with a shorter instruction, and you can start one again or change its model.
 - Under an answer, what has no proof is said: a file that does not exist, a link that was in nothing read, a figure that
   was neither read nor worked out.
 - How far an agent, a specialist or a study goes alone, chosen by you and changed at any time: read only; read freely and

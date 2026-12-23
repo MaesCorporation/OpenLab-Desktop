@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Download, Loader2, Mic, RefreshCw, Search, Trash2, X } from 'lucide-react';
+import { Check, Download, Eye, Loader2, Mic, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { api } from '../services/api';
 import type { LocalModelJob, LocalModelsState, ModelFit } from '../types';
 import { useTx, tx } from '../i18n';
@@ -217,9 +217,14 @@ export const LocalModelsPanel: React.FC<Props> = ({ onUse, compact = false }) =>
                 <Check size={14} className="text-[var(--success)] shrink-0" />
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium text-[var(--text-primary)] truncate">{m.name}</div>
-                  <div className="text-xs text-[var(--text-secondary)]">{[size(m.size), speedText(m.fit)].filter(Boolean).join(' · ')}</div>
+                  <div className="text-xs text-[var(--text-secondary)]">{[size(m.size), m.vision ? tx('texte et images', 'text and pictures') : tx('texte seul', 'text only'), speedText(m.fit)].filter(Boolean).join(' · ')}</div>
                   <Fit fit={m.fit} />
                 </div>
+                {m.sight > 0 && !jobIds.has(m.id) && (
+                  <button className={SECONDARY} disabled={busy === m.id} onClick={() => act('download', { id: m.id })} data-testid={`sight-${m.id}`}>
+                    <Eye size={13} /> {tx(`Ajouter la vision (${size(m.sight)})`, `Add sight (${size(m.sight)})`)}
+                  </button>
+                )}
                 {state.engineInstalled && (
                   <button className={PRIMARY} onClick={() => onUse(`openlab:${m.id}`)}>
                     {tx('Utiliser', 'Use')}

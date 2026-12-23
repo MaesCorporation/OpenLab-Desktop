@@ -41,7 +41,7 @@ export const delegateGuide = (helpers = []) =>
 /**
  * @param {{db:object, router:object, context:object, queue:object, egress:(name:string, args:object) => boolean}} deps
  */
-export function createDelegate({ db, router, context, queue, egress }) {
+export function createDelegate({ db, router, context, queue, egress, media = null }) {
   /** @returns {Promise<{status:'done'|'failed', result?:string, error?:string, tools_used?:string[]}>} */
   return async function delegate(parent, args, { signal, run = null, conversationId = '', since = '' } = {}) {
     const cfg = proactivity(db).delegation;
@@ -62,7 +62,10 @@ export function createDelegate({ db, router, context, queue, egress }) {
     if (cfg.maxCostUsd > 0 && left <= 0) throw new Error(tr('Budget des délégations atteint.', 'Delegation budget reached.'));
 
     return queue.inline({ kind: 'delegated', parentRunId: parent.id, title: `${helper ? `${helper.name} : ` : ''}${task.split('\n')[0]}`.slice(0, 120), trigger: 'delegated', model, projectId: parent.project_id, agentId: parent.agent_id, timeoutMs: helper && isLocalModel(db, model) ? Math.max(cfg.timeoutMs, LOCAL_MS) : cfg.timeoutMs, input: { prompt: task } }, signal, async ({ signal: own, step }) => {
-      const ctx = await context.build({ query: task, projectId: parent.project_id, interactive: false, agent: boss && { ...boss, helper }, cloud: !isLocalModel(db, model) });
+      // The photos and videos of the conversation it works for: it looks at them itself.
+      const chat = conversationId || /^chat:(.+)$/.exec(run?.box || '')?.[1];
+      const looks = (chat && media?.tools(db.getConversation(chat)?.messages || [])) || [];
+      const ctx = await context.build({ query: task, extraTools: looks, projectId: parent.project_id, interactive: false, agent: boss && { ...boss, helper }, cloud: !isLocalModel(db, model) });
       const tools = ctx.tools.filter((t) => ['read', 'sandbox'].includes(classifyTool(t.name, {}, t)));
       const open = new Map();
       const res = await router.streamChat({

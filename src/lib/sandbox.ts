@@ -51,6 +51,10 @@ export const typeName = (name: string) => {
     [/^txt$/, tx('Texte', 'Text')],
     [/^(md|markdown)$/, 'Markdown'],
     [/^pdf$/, 'PDF'],
+    [/^odt$/, tx('Texte OpenDocument', 'OpenDocument text')],
+    [/^ods$/, tx('Classeur OpenDocument', 'OpenDocument spreadsheet')],
+    [/^odp$/, tx('Présentation OpenDocument', 'OpenDocument presentation')],
+    [/^rtf$/, tx('Texte RTF', 'RTF text')],
   ];
   const known = kinds.find(([re]) => re.test(ext))?.[1];
   if (known || !ext) return known || tx('Fichier', 'File');

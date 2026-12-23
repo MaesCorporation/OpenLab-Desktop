@@ -3,7 +3,7 @@
 import zlib from 'node:zlib';
 import JSZip from 'jszip';
 import { tr } from '../i18n.mjs';
-import { calculate, cleanFormula, columnName } from './formulas.mjs';
+import { calculate, calculateAll, cleanFormula, columnName } from './formulas.mjs';
 import { extOf, readCsv } from './preview.mjs';
 
 const MAX_TEXT = 2_000_000;
@@ -151,12 +151,16 @@ export async function writeXlsx(sheets) {
         .slice(0, 31) || `${i + 1}`;
     for (let n = 2; used.has(name.toLowerCase()); n++) name = `${name.slice(0, 27)} ${n}`;
     used.add(name.toLowerCase());
-    return { name, rows: calculate(s.rows) };
+    return { name, rows: s.rows };
   });
+  const solved = calculateAll(named);
   const cellXml = (v, c, r) => {
-    const at = `r="${columnName(c)}${r + 1}"${r === 0 ? ' s="1"' : ''}`;
+    const style = { date: 2, percent: 3 }[v?.look] || (r === 0 ? 1 : 0);
+    const at = `r="${columnName(c)}${r + 1}"${style ? ` s="${style}"` : ''}`;
     if (v === '' || v === undefined || v === null) return '';
     if (typeof v === 'number') return `<c ${at}><v>${v}</v></c>`;
+    if (typeof v === 'boolean') return `<c ${at} t="b"><v>${Number(v)}</v></c>`;
+    if (typeof v === 'object' && !v.formula) return `<c ${at}><v>${v.v}</v></c>`;
     if (typeof v === 'object') {
       const kind = typeof v.value === 'number' ? '' : typeof v.value === 'boolean' ? ' t="b"' : String(v.value).startsWith('#') ? ' t="e"' : ' t="str"';
       return `<c ${at}${kind}><f>${xml(v.formula)}</f><v>${xml(typeof v.value === 'boolean' ? Number(v.value) : v.value)}</v></c>`;
@@ -165,7 +169,7 @@ export async function writeXlsx(sheets) {
   };
   const widths = (rows) =>
     Array.from({ length: Math.max(1, ...rows.map((r) => r.length)) }, (_, c) => {
-      const w = Math.min(60, Math.max(9, ...rows.slice(0, 500).map((r) => String(r[c]?.value ?? r[c] ?? '').length + 2)));
+      const w = Math.min(60, Math.max(9, ...rows.slice(0, 500).map((r) => (r[c]?.look === 'date' ? 12 : String(r[c]?.value ?? r[c]?.v ?? r[c] ?? '').length + 2))));
       return `<col min="${c + 1}" max="${c + 1}" width="${w}" customWidth="1"/>`;
     }).join('');
   return pack({
@@ -173,9 +177,9 @@ export async function writeXlsx(sheets) {
     '_rels/.rels': `<Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
     'xl/workbook.xml': `<workbook xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships"><sheets>${named.map((s, i) => `<sheet name="${xml(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`,
     'xl/_rels/workbook.xml.rels': `<Relationships xmlns="${NS}/package/2006/relationships">${named.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${NS}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${named.length + 1}" Type="${NS}/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
-    'xl/styles.xml': `<styleSheet xmlns="${NS}/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>`,
+    'xl/styles.xml': `<styleSheet xmlns="${NS}/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="10" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>`,
     ...Object.fromEntries(
-      named.map((s, i) => [
+      solved.map((s, i) => [
         `xl/worksheets/sheet${i + 1}.xml`,
         `<worksheet xmlns="${NS}/spreadsheetml/2006/main"><cols>${widths(s.rows)}</cols><sheetData>${s.rows.map((row, r) => `<row r="${r + 1}">${row.map((v, c) => cellXml(v, c, r)).join('')}</row>`).join('')}</sheetData></worksheet>`,
       ])
@@ -296,8 +300,19 @@ function signs(text) {
 }
 const width = (list, bold) => list.reduce((n, [, w]) => n + (w > 126 ? w : (W[bold ? 1 : 0][w - 32] ?? w)), 0) / 1000;
 
-export function writePdf(blocks, title = '') {
-  const [PW, PH, M] = [595, 842, 56];
+/** @param {number} most the most pages the user wants: the text is made a little smaller, never too small to be read */
+export function writePdf(blocks, title = '', most = 0) {
+  if (most)
+    for (const scale of [1, 0.93, 0.86, 0.79]) {
+      const made = pdfAt(blocks, title, scale);
+      if (made.pages <= most) return made;
+    }
+  return pdfAt(blocks, title);
+}
+
+function pdfAt(blocks, title, scale = 1) {
+  // A smaller text is a larger sheet, drawn smaller.
+  const [PW, PH, M] = [595 / scale, 842 / scale, (scale < 1 ? 45 : 56) / scale];
   const pages = [];
   let y = 0;
   const fresh = () => {
@@ -429,9 +444,9 @@ export function writePdf(blocks, title = '') {
   for (const f of fonts) add(`<< /Type /Font /Subtype /Type1 /BaseFont /${f} /Encoding /WinAnsiEncoding >>`);
   for (const [i, p] of pages.entries()) {
     const foot = pages.length > 1 ? `\nBT /F1 8 Tf ${PW - M - 20} ${M / 2} Td (${i + 1} / ${pages.length}) Tj ET` : '';
-    const data = zlib.deflateSync(Buffer.from(p.join('\n') + foot, 'latin1'));
+    const data = zlib.deflateSync(Buffer.from(`${scale === 1 ? '' : `${scale} 0 0 ${scale} 0 0 cm\n`}${p.join('\n')}${foot}`, 'latin1'));
     add(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >> >> /Contents ${8 + i * 2} 0 R >>`
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >> >> /Contents ${8 + i * 2} 0 R >>`
     );
     add(Buffer.concat([Buffer.from(`<< /Length ${data.length} /Filter /FlateDecode >>\nstream\n`), data, Buffer.from('\nendstream')]));
   }
@@ -470,11 +485,12 @@ export const thinText = (text) => String(text).replace(/[^\p{L}\p{N}]+/gu, '').l
 // --- One call ------------------------------------------------------------------------------------------------------
 
 /**
- * @param {string} name its ending says what it becomes: .xlsx, .docx, .pdf, .csv, or a text as it is
+ * @param {string} name its ending says what it becomes: .xlsx, .docx, .pptx, .pdf, .csv, or a text as it is
  * @param {string} content Markdown, or CSV for a table
+ * @param {{pages?:number, slides?:number}} [asked] the most pages, or the number of slides, that the user wants
  * @returns {Promise<{data:Buffer, about:object}>} `about`: what the file really holds, read by code
  */
-export async function makeFile(name, content) {
+export async function makeFile(name, content, { pages: most = 0, slides: count = 0 } = {}) {
   const ext = extOf(name);
   const text = typeof content === 'string' ? content : JSON.stringify(content ?? '', null, 2);
   if (!text.trim())
@@ -535,16 +551,21 @@ export async function makeFile(name, content) {
     };
   }
   if (ext === 'docx') return { data: await writeDocx(blocksOf(text)), thin: thinText(text), about: { blocks: blocksOf(text).length } };
+  if (ext === 'pptx') {
+    const { slideText, writePptx } = await import('./slides.mjs');
+    const { data, slides } = await writePptx(blocksOf(slideText(text)), count);
+    return { data, thin: thinText(text), about: { slides } };
+  }
   if (ext === 'pdf') {
     const blocks = blocksOf(text);
-    const { data, pages } = writePdf(blocks, blocks.find((b) => b.kind === 'title')?.text || '');
+    const { data, pages } = writePdf(blocks, blocks.find((b) => b.kind === 'title')?.text || '', most);
     return { data, thin: thinText(text), about: { pages } };
   }
   if (PLAIN.test(ext)) return { data: Buffer.from(text), about: { characters: text.length } };
   throw fail(
     tr(
-      `OpenLab ne sait pas fabriquer un fichier .${ext || '?'}. Possible : .xlsx, .docx, .pdf, .csv, .md, .txt, .html, .json et le code. Pour le reste, écris un programme avec sandbox_run.`,
-      `OpenLab cannot make a .${ext || '?'} file. Possible: .xlsx, .docx, .pdf, .csv, .md, .txt, .html, .json and code. For anything else, write a program with sandbox_run.`
+      `OpenLab ne sait pas fabriquer un fichier .${ext || '?'}. Possible : .xlsx, .docx, .pptx, .pdf, .csv, .md, .txt, .html, .json et le code. Pour le reste, écris un programme avec sandbox_run.`,
+      `OpenLab cannot make a .${ext || '?'} file. Possible: .xlsx, .docx, .pptx, .pdf, .csv, .md, .txt, .html, .json and code. For anything else, write a program with sandbox_run.`
     )
   );
 }

@@ -42,7 +42,9 @@ export function plainAgent(wish) {
     .replace(/[.,;:!?].*$/, '')
     .split(' ')
     .slice(0, 5)
-    .join(' ');
+    .join(' ')
+    // Cut at five words, "Prepare a table of my" ends nowhere.
+    .replace(/(?: (?:of|my|the|an?|to|for|in|on|and|with|your|de|des|du|la|les?|mes|mon|ma|une?|et|en|pour|sur|dans|avec|au|aux|vos|votre))+$/i, '');
   // The moment alone, not the whole sentence, when saying it gives the same one.
   const moment = parseNaturalSchedule(w);
   const said = moment && parseNaturalSchedule(moment.label)?.cron === moment.cron ? moment.label : w;

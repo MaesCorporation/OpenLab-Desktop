@@ -6,20 +6,22 @@
 //   { role: 'assistant', content, tool_calls: [{ id, function: { name, arguments: string } }], gemini_parts? }
 //   { role: 'tool', tool_call_id, name, content: string }
 // Each provider adapter converts to and from its own wire format.
-import { askAgain, calledInWords, failedProgram, filesMade, filesReady, madeHere, neverMade, nowThere, owedFiles, programForUser, unreadable } from '../files/wanted.mjs';
-import { alreadyRight, askProgram, askTotal, byHand, cellsOf, madeByTool, madeUp, notFrom, noTotal, tableCut } from '../files/total.mjs';
+import { askSize, sizeHint, stillWrong } from '../files/size.mjs';
+import { unitFacts } from './units.mjs';
+import { askAgain, calledInWords, failedProgram, filesMade, filesReady, madeHere, neverMade, nowThere, owedFiles, programForUser, ranWell, unreadable } from '../files/wanted.mjs';
+import { alreadyRight, amountsIn, askProgram, askTotal, byHand, cellsOf, madeByTool, madeUp, notFrom, noTotal, tableCut } from '../files/total.mjs';
 import { applyReasoning, fitLevel } from './reasoning.mjs';
 import { money } from './money.mjs';
-import { askedEachTime, classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, wrapToolOutput } from '../security/policy.mjs';
+import { askedEachTime, classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, withoutMarks, withoutOrders, wrapToolOutput } from '../security/policy.mjs';
 import { isPrivateAddress } from '../security/netguard.mjs';
 import { assertModelAllowed } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
-import { tokensNeeded, withoutImages } from './attachments.mjs';
+import { partlyRead, shorterFiles, tokensNeeded, withoutImages } from './attachments.mjs';
 import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
 import { nothingSaid, notDone } from '../connectors/report.mjs';
 import { toCompute } from '../research/calc.mjs';
 import { CONCLUDE, guardCall } from './toolguard.mjs';
-import { Trace, withoutThinking } from './trace.mjs';
+import { loneThinking, Trace, withoutThinking } from './trace.mjs';
 import {
   addUsage,
   computeCost,
@@ -258,6 +260,7 @@ export class AIRouter {
   constructor(db, toolExecutor, approvals = null, opts = {}) {
     this.db = db;
     this.toolExecutor = toolExecutor;
+    this.partly = new WeakSet(); // messages whose documents were said to be read in part
     this.approvals = approvals;
     this.resolvePrice = opts.resolvePrice || (async () => ({ price: null, source: 'unknown' }));
     // Model's own output maximum (OpenRouter top_provider.max_completion_tokens, Anthropic models API max_tokens).
@@ -400,6 +403,8 @@ export class AIRouter {
     const startMs = Date.now();
     const mode = ['Auto', 'Demander', 'Plan'].includes(executionMode) ? executionMode : 'Auto';
     tools = filterToolsForMode(tools, mode);
+    const facts = [unitFacts(messages.findLast((m) => m.role === 'user')?.content), sizeHint(wanted)].filter(Boolean);
+    if (facts.length) systemPrompt = [systemPrompt, ...facts].filter(Boolean).join('\n\n');
     if (mode === 'Plan') systemPrompt = [systemPrompt, PLAN_MODE_INSTRUCTIONS].filter(Boolean).join('\n\n');
     if (tools?.length) systemPrompt = [systemPrompt, TOOL_DATA_INSTRUCTIONS].filter(Boolean).join('\n\n');
     const { providerId, modelId } = parseModelId(fullModelId);
@@ -451,8 +456,15 @@ export class AIRouter {
     let toolsDisabled = false;
     let truncated = false;
     const executed = resume?.executed || [];
+    let parted = false;
     const wrappedEvent = (ev) => {
       if (firstTokenMs === null && (ev.type === 'delta' || ev.type === 'thinking')) firstTokenMs = Date.now() - startMs;
+      // What is said after a tool is another paragraph: “I make the files.Here they are” otherwise.
+      if (parted && ev.type === 'delta' && ev.content?.trim()) {
+        parted = false;
+        finalText += '\n\n';
+        trace.event({ type: 'delta', content: '\n\n' });
+      }
       trace.event(ev);
     };
     const trace = new Trace({ secrets: this.secrets(), onEvent, resume: resume?.trace });
@@ -481,15 +493,19 @@ export class AIRouter {
     let rounds = resume?.rounds || 0;
     let suspended = null;
     let reminded = 0;
+    let shortened = 0; // joined documents cut for a model that refused them whole
     let garbled = 0; // answers that the server of the model could not read
     let unfinished = false;
     let redirected = false;
     // Files OpenLab made itself, in place of a model that could not.
     const given = { names: [], exts: [], from: '' };
     const startedAt = new Date().toISOString();
+    /** “Four slides”, “one page”: counted in the files, and asked again once. */
+    let resized = false;
+    const offSize = async () => (wanted.some((f) => f.count) && (await this.wrongSizes?.({ wanted, since: startedAt, conversationId, run }))) || [];
     const owes = () => owedFiles(wanted, executed).filter((f) => !given.exts.includes(f.ext));
     const complete = async (owed) => {
-      const made = (await this.completeFiles?.({ owed, text: finalText, since: startedAt, conversationId, run, model: fullModelId })) || [];
+      const made = (await this.completeFiles?.({ owed, text: finalText, programs: ranWell(executed), since: startedAt, conversationId, run, model: fullModelId })) || [];
       given.names.push(...made.map((f) => f.name));
       given.exts.push(...made.map((f) => f.name.split('.').at(-1).toLowerCase()));
       given.from ||= made[0]?.from || '';
@@ -510,7 +526,7 @@ export class AIRouter {
     ];
     const guesses = (name, args) => {
       const code = name === 'sandbox_run';
-      return madeUp(code ? args?.code : cellsOf(args?.name, args?.content), sources(), { code }) >= (code ? 4 : 3);
+      return madeUp(code ? args?.code : amountsIn(args?.name, args?.content), sources(), { code }) >= (code ? 4 : 3);
     };
     const totalMissing = async () => (wanted.length && (await this.withoutTotal?.({ asked, text: finalText, since: startedAt, conversationId, run }))) || { none: [], wrong: [] };
     // Browsing takes one turn per action: once the browser is used, its own cap of actions sets the end.
@@ -524,6 +540,7 @@ export class AIRouter {
           const conclude = rounds >= maxRounds() || idle >= MAX_IDLE;
           let result;
           trace.round();
+          parted = executed.length > 0 && /\S[^\n]*$/.test(finalText);
           try {
             result = await this._runSingleTurn({
               provider,
@@ -560,7 +577,21 @@ export class AIRouter {
               rounds--;
               continue;
             }
-            if (working.some((m) => m.images?.length) && err.providerStatus >= 400 && err.providerStatus < 500 && /image|vision|multimodal|mmproj/i.test(err.providerBody || ''))
+            // A joined document too long for this model: read in part, and said, rather than no answer at all.
+            const tooLong = err.providerStatus >= 400 && ![401, 403, 429].includes(err.providerStatus) && /context|too long|too many tokens|maximum.{0,40}token|n_ctx/i.test(err.providerBody || '');
+            if (tooLong && shortened < 4 && !working.some((m) => m.images?.length)) {
+              const { messages: less, names } = shorterFiles(working, Math.ceil(tokensNeeded(working, systemPrompt, toolsDisabled ? [] : tools) / 2));
+              if (names.length) {
+                if (!shortened++) onEvent({ type: 'notice', message: partlyRead(names) });
+                working.splice(0, working.length, ...less);
+                rounds--;
+                continue;
+              }
+            }
+            // Too many pictures at once, or too heavy: the caller has them looked at one by one (media/look.mjs).
+            if (working.some((m) => m.images?.length) && (err.providerStatus === 413 || (err.providerStatus >= 400 && err.providerStatus !== 401 && err.providerStatus !== 429 && /image|vision|multimodal|mmproj|too large|too long|context|token|payload|memory|runner|failed to process/i.test(err.providerBody || ''))))
+              err.pictures = true;
+            if (err.pictures && err.providerStatus < 500 && /image|vision|multimodal|mmproj/i.test(err.providerBody || ''))
               err.message = `${tr('Ce modèle n’a pas accepté les images jointes. Choisissez un modèle avec l’icône œil dans la liste.', 'This model did not accept the attached pictures. Choose a model with the eye icon in the list.')} ${err.message}`;
             throw err;
           }
@@ -569,7 +600,12 @@ export class AIRouter {
           if (result.usage?.evalDurationMs) evalMs += result.usage.evalDurationMs;
           usage = addUsage(usage, roundUsage);
           result.text = withoutThinking(result.text);
+          const shown = result.text;
+          const lone = loneThinking(shown);
+          if (lone) wrappedEvent({ type: 'thinking', content: lone.thinking });
+          result.text = withoutMarks(withoutOrders(lone ? lone.text : shown, systemPrompt));
           finalText += result.text;
+          if (result.text !== shown) onEvent({ type: 'rewind', text: finalText });
           truncated = Boolean(result.truncated);
           const inWords = !conclude && !toolsDisabled && !result.toolCalls?.length && calledInWords(result.text);
           if (inWords && tools.some((t) => t.name === inWords.name)) {
@@ -585,11 +621,13 @@ export class AIRouter {
             const owed = reminded ? [] : owes();
             const bare = owed.length ? { none: [], wrong: [] } : await totalMissing();
             const untold = (reminded ? 0 : bare.none.length) + bare.wrong.length;
-            if (owed.length || untold) {
+            const off = owed.length || untold || resized ? [] : await offSize();
+            if (owed.length || untold || off.length) {
               reminded++;
-              working.push({ role: 'assistant', content: result.text || '…' }, { role: 'user', content: owed.length ? askAgain(owed) : askTotal(bare) });
+              resized ||= off.length > 0;
+              working.push({ role: 'assistant', content: result.text || '…' }, { role: 'user', content: owed.length ? askAgain(owed) : off.length ? askSize(off) : askTotal(bare) });
               // A program to run oneself, or a total said to be there: this first try is replaced, and kept with the thinking.
-              if (untold ? result.text.length < 600 : programForUser(asked, result.text)) {
+              if (off.length || (untold ? result.text.length < 600 : programForUser(asked, result.text))) {
                 finalText = finalText.slice(0, finalText.length - result.text.length);
                 onEvent({ type: 'rewind', text: finalText });
                 wrappedEvent({ type: 'thinking', content: `${tr('Premier essai de réponse, remplacé :', 'First try of an answer, replaced:')}\n${result.text}\n` });
@@ -673,7 +711,7 @@ export class AIRouter {
             calledAt = Date.now(); // the time taken to agree is not the tool's
             trace.event({ type: 'tool_run', id: tc.id, name: fnName, args: parsedArgs, toolClass: auth.toolClass, approvalId: auth.approvalId });
             try {
-              output = await this.toolExecutor(fnName, parsedArgs, { signal: abortSignal, conversationId, model: fullModelId, cloud: !isLocal, run, since: startedAt, spentUsd: toolUsd, onCost: (usd) => (toolUsd += usd) });
+              output = await this.toolExecutor(fnName, parsedArgs, { signal: abortSignal, conversationId, model: fullModelId, cloud: !isLocal, run, wanted, since: startedAt, spentUsd: toolUsd, onCost: (usd) => (toolUsd += usd) });
             } catch (err) {
               isError = true;
               output = err.toolOutput || { error: err.message || String(err) };
@@ -760,7 +798,7 @@ export class AIRouter {
       }
       const unsaid = given.names.filter((n) => !finalText.includes(n) || mended.some((f) => f.name === n));
       const never = suspended || abortSignal?.aborted || !tools.some((t) => t.name === 'sandbox_file') ? [] : owes();
-      const more = [never.length && neverMade(never), unsaid.length && madeHere(unsaid, given.from), noTotal(bare), cut.length > 0 && tableCut(), !suspended && guessed.size > 0 && byHand([...guessed]), !suspended && notDone(executed)].filter(Boolean).join('\n\n');
+      const more = [never.length && neverMade(never), unsaid.length && madeHere(unsaid, given.from), !suspended && !abortSignal?.aborted && stillWrong(await offSize()), noTotal(bare), cut.length > 0 && tableCut(), !suspended && guessed.size > 0 && byHand([...guessed]), !suspended && notDone(executed)].filter(Boolean).join('\n\n');
       if (more) {
         const words = `\n\n${more}`;
         finalText += words;
@@ -823,7 +861,7 @@ export class AIRouter {
       // Reserved for this turn only: waiting for a tool approval does not block other models.
       const { release, ...address } = await this.localEngine.acquire(args.modelId, args.abortSignal);
       try {
-        return await this._streamOpenAICompat({ ...args, messages: forTextOnly(args.messages, args.modelId), provider: { ...args.provider, ...address } });
+        return await this._streamOpenAICompat({ ...args, messages: this.localEngine.sees(args.modelId) ? args.messages : forTextOnly(args.messages, args.modelId), provider: { ...args.provider, ...address } });
       } finally {
         release();
       }
@@ -840,7 +878,7 @@ export class AIRouter {
    * memory, docs.ollama.com/context-length): what does not fit is cut without a word.
    * @returns {Promise<{messages:object[], numCtx?:number}>}
    */
-  async _ollamaFiles({ provider, modelId, systemPrompt, messages, tools, abortSignal }) {
+  async _ollamaFiles({ provider, modelId, systemPrompt, messages, tools, onEvent = () => {}, abortSignal }) {
     const ask = async (path, body) => {
       const res = await fetch(`${provider.base_url.replace(/\/$/, '')}${path}`, {
         ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
@@ -858,14 +896,25 @@ export class AIRouter {
     const key = Object.keys(show?.model_info || {}).find((k) => k.endsWith('.context_length'));
     const size = [8192, 16384, 32768].find((n) => n >= need) || 32768;
     const numCtx = Math.max(current, Math.min(size, Number(show?.model_info?.[key]) || size));
-    return { messages: shorterTools(messages, need - numCtx), numCtx };
+    // The long documents first, then what the tools brought back, then the documents again.
+    const over = (list) => tokensNeeded(list, systemPrompt, tools) - numCtx;
+    const file = messages.findLast((m) => m.files);
+    const first = shorterFiles(messages, over(messages), 12_000);
+    const less = shorterTools(first.messages, over(first.messages));
+    const end = shorterFiles(less, over(less));
+    const names = [...new Set([...first.names, ...end.names])];
+    if (names.length && !this.partly.has(file)) {
+      this.partly.add(file); // once for an answer, not at each of its steps
+      onEvent({ type: 'notice', message: partlyRead(names) });
+    }
+    return { messages: end.messages, numCtx };
   }
 
   async _streamOllama({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false }) {
     let numCtx = 0;
     // Without the room, Ollama drops the oldest messages: a result is left without its call, and some models fail.
     const tight = () => messages.some((m) => m.role === 'tool') && tokensNeeded(messages, systemPrompt, tools) > 4096 + 2048;
-    if (messages.some((m) => m.files) || tight()) ({ messages, numCtx = 0 } = await this._ollamaFiles({ provider, modelId, systemPrompt, messages, tools, abortSignal }));
+    if (messages.some((m) => m.files) || tight()) ({ messages, numCtx = 0 } = await this._ollamaFiles({ provider, modelId, systemPrompt, messages, tools, onEvent, abortSignal }));
     const body = {
       model: modelId,
       messages: toOllamaMessages(messages, systemPrompt),
@@ -917,7 +966,7 @@ export class AIRouter {
     return { text, toolCalls, usage, truncated };
   }
 
-  async _streamOpenAICompat({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoning, tools, onEvent, abortSignal, conclude = false }) {
+  async _streamOpenAICompat({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false }) {
     const body = {
       model: modelId,
       messages: toOpenAIMessages(messages, systemPrompt),
@@ -926,6 +975,8 @@ export class AIRouter {
       stream_options: { include_usage: true },
       temperature,
       ...(maxTokens > 0 ? { max_tokens: maxTokens } : {}),
+      // Only the built-in engine is known to hold it: elsewhere the caller reads what comes.
+      ...(schema && provider.id === ENGINE_PROVIDER_ID ? { response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema } } } : {}),
     };
     if (tools.length) {
       body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description || '', parameters: schemaOf(t) } }));

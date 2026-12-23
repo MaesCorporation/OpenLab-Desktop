@@ -129,6 +129,12 @@ export class Trace {
 /** The text of an answer, without the thinking a server left in it. */
 export const withoutThinking = (text) => String(text || '').replace(/^\s*<think>[\s\S]*?(<\/think>\s*|$)/, '');
 
+/** Only the end mark of its thinking is there: what comes before it was thinking, not an answer. Written as code, it is a word like another. */
+export function loneThinking(text) {
+  const end = /(?<!`)<\/think>(?!`)\s*/.exec(String(text || ''));
+  return end && !text.slice(0, end.index).includes(OPEN) ? { thinking: text.slice(0, end.index), text: text.slice(end.index + end[0].length) } : null;
+}
+
 // --- What the model says it did, and nothing shows it --------------------------------------------------------
 
 const CLAIMS = [

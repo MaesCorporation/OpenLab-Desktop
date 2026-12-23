@@ -1,6 +1,7 @@
 // The files the user asks for in plain words. When a model answers without making them, OpenLab asks it once more:
 // small models often write the content, or a program to run oneself, in place of the file.
 import { tr } from '../i18n.mjs';
+import { countAsked } from './size.mjs';
 
 const word = (list) => `(?<![\\p{L}\\p{N}])(?:${list})(?![\\p{L}\\p{N}])`;
 const MAKE = new RegExp(
@@ -16,15 +17,29 @@ const KINDS = [
   ['csv', 'csv'],
   ['pdf', 'pdf'],
   ['docx', 'word|docx'],
+  ['pptx', 'power\\s?point|pptx'],
 ];
 const ARTICLE =
   'un|une|des|deux|trois|en|vers|a|an|as|into|to|in|two|three|\\d+|et|and|ou|or|,|format|fichiers?|files?|tableaux?|tableurs?|documents?|rapports?|report|table|classeur|sheet|spreadsheet';
-const NAME = /[\p{L}\p{N}][\p{L}\p{N}_.-]*\.(xlsx|csv|pdf|docx)(?![\p{L}\p{N}])/giu;
+const NAME = /[\p{L}\p{N}][\p{L}\p{N}_.-]*\.(xlsx|csv|pdf|docx|pptx)(?![\p{L}\p{N}])/giu;
+/** A program or a text, by its name only: “a Python script litres.py”. Not a page or a drawing: those are often artifacts. */
+export const PROGRAMS = { py: 'python', js: 'javascript', mjs: 'javascript' };
+const PLAIN = /(?<![\p{L}\p{N}_./\\-])[\p{L}\p{N}][\p{L}\p{N}_-]*\.(py|js|mjs|ts|json|txt|sql|sh|ps1|xml|ya?ml)(?![\p{L}\p{N}])/giu;
+/** Not files: what a page is written with. */
+const LIBRARY = /^(?:node|deno|bun|express|next|nuxt|nest|react|vue|angular|ember|alpine|backbone|three|d3|p5|chart|discord|socket|moment)\.js$/i;
+/** Before its name: it is read, changed or spoken of, not made. */
+const READ = new RegExp(
+  word(
+    'd[eu]|des|dans|sur|avec|pour|depuis|selon|comme|vers|lis|lire|lance[rz]?|ex[ée]cute[rz]?|ouvre|ouvrir|utilise[rz]?|corrige[rz]?|modifie[rz]?|regarde[rz]?|explique[rz]?|r[ée]sume[rz]?|en|from|of|in|on|with|for|like|using|into|to|read|run|open|use|fix|edit|change|explain|check|look|summari[sz]e'
+  ),
+  'iu'
+);
 
 /**
  * @param {string} asked the user's own words
  * @param {string[]} known files already joined: they are read, not made
- * @returns {{name:string, ext:string}[]} `name` is empty when only the kind was said
+ * @returns {{name:string, ext:string, count?:number}[]} `name` is empty when only the kind was said; `count`: its slides, or
+ *   the most pages it can take
  */
 export function wantedFiles(asked, known = []) {
   const text = String(asked || '').slice(0, 4000);
@@ -33,19 +48,28 @@ export function wantedFiles(asked, known = []) {
   const rest = text.slice(start.index);
   const have = new Set(known.map((n) => n.toLowerCase()));
   const named = [...rest.matchAll(NAME)].filter(([n]) => !have.has(n.toLowerCase())).map(([name, ext]) => ({ name, ext: ext.toLowerCase() }));
+  for (const m of rest.matchAll(PLAIN)) {
+    // The few words that lead to it, from the last comma, “and”, or name.
+    const lead = rest.slice(0, m.index).split(/[,;:.\n]|\s(?:et|and|puis|then)\s/i).at(-1);
+    if (!have.has(m[0].toLowerCase()) && !LIBRARY.test(m[0]) && !READ.test(lead) && !named.some((f) => f.name === m[0])) named.push({ name: m[0], ext: m[1].toLowerCase() });
+  }
   const said = KINDS.filter(
     ([ext, w]) =>
       !named.some((f) => f.ext === ext) &&
       !known.some((n) => n.toLowerCase().endsWith(`.${ext}`)) &&
       new RegExp(`(?:${word(ARTICLE)}|,)\\s*(?:${w})(?![\\p{L}\\p{N}]|\\.\\p{L})`, 'iu').test(rest.replace(NAME, ' '))
   ).map(([ext]) => ({ name: '', ext }));
-  return [...named, ...said].slice(0, 10);
+  // The length said is the one of a file that is made: with one of this kind already joined, it could be about that one.
+  return [...named, ...said].slice(0, 10).map((f) => {
+    const count = known.some((n) => n.toLowerCase().endsWith(`.${f.ext}`)) ? 0 : countAsked(text, f.ext);
+    return count ? { ...f, count } : f;
+  });
 }
 
 /** What each tool that can make files said of them. */
 const toldBy = (executed) =>
   executed
-    .filter((t) => !t.isError && /^(sandbox_|skill_exec_|mcp__|connector_fs_write|delegate_task$)/.test(t.name))
+    .filter((t) => !t.isError && /^(sandbox_|skill_exec_|mcp__|connector_fs_write|code_propose_edit|delegate_task$)/.test(t.name))
     .map((t) => {
       try {
         const r = JSON.parse(t.output);
@@ -66,6 +90,11 @@ export function owedFiles(wanted, executed) {
   return wanted.filter((f) => !made.includes(`.${f.ext}`));
 }
 
+/** The programs that ran to the end and made no file: a calculation, not the making of a document. */
+export const ranWell = (executed) =>
+  executed
+    .filter((t) => t.name === 'sandbox_run' && !t.isError && /"status":\s*"succeeded"/.test(t.output) && !filesMade([t]).length)
+    .map((t) => ({ language: t.args?.language, code: String(t.args?.code || '') }));
 export const failedProgram = (t) => t.name === 'sandbox_run' && (t.isError || /"status":\s*"(failed|stopped)"/.test(t.output));
 
 /** Said to the model once OpenLab made them itself. */
@@ -108,6 +137,12 @@ export function calledInWords(text) {
     ...t.matchAll(/```(?:json|tool_call|tool_code)?\s*(\{[\s\S]*?\})\s*```/g),
     ...t.matchAll(/<tool_call>\s*(\{[\s\S]*?\})\s*<\/tool_call>/g),
   ].map((m) => m[1]);
+  // The way the Qwen models write it: <function=sandbox_file><parameter=name>a.py</parameter>…</function>.
+  const tagged = /<function=(sandbox_(?:file|run))>([\s\S]*?)(?:<\/function>|<\/tool_call>|$)/.exec(t);
+  if (tagged) {
+    const args = Object.fromEntries([...tagged[2].matchAll(/<parameter=(\w+)>\r?\n?([\s\S]*?)\r?\n?<\/parameter>/g)].map((m) => [m[1], m[2]]));
+    if (args.content || args.code) return { name: tagged[1], args };
+  }
   if (/^\s*\{[\s\S]*\}\s*$/.test(t)) blocks.push(t);
   for (const b of blocks) {
     const r = parsed(b);
@@ -141,8 +176,12 @@ export const neverMade = (owed) => {
 
 export const askAgain = (owed) => {
   const list = owed.map((f) => f.name || `.${f.ext}`).join(', ');
+  const scripts = owed.filter((f) => PROGRAMS[f.ext]).map((f) => f.name);
+  const end = scripts.length
+    ? tr(`Pour ${scripts.join(', ')}, « content » est le programme lui-même. N’écris pas de lien.`, `For ${scripts.join(', ')}, “content” is the program itself. Write no link.`)
+    : tr('N’écris ni programme à lancer, ni lien.', 'Write no program to run and no link.');
   return tr(
-    `[Rappel d’OpenLab] L’utilisateur a demandé de vrais fichiers et ils n’existent pas encore : ${list}. Crée-les maintenant avec l’outil sandbox_file, un appel par fichier (« name » et « content »), puis dis en une phrase ce qu’ils contiennent. N’écris ni programme à lancer, ni lien.`,
-    `[Reminder from OpenLab] The user asked for real files and they do not exist yet: ${list}. Make them now with the sandbox_file tool, one call per file (“name” and “content”), then say in one sentence what they hold. Write no program to run and no link.`
+    `[Rappel d’OpenLab] L’utilisateur a demandé de vrais fichiers et ils n’existent pas encore : ${list}. Crée-les maintenant avec l’outil sandbox_file, un appel par fichier (« name » et « content »), puis dis en une phrase ce qu’ils contiennent. ${end}`,
+    `[Reminder from OpenLab] The user asked for real files and they do not exist yet: ${list}. Make them now with the sandbox_file tool, one call per file (“name” and “content”), then say in one sentence what they hold. ${end}`
   );
 };

@@ -87,7 +87,7 @@ export function isLocalModel(db, fullModelId) {
 /**
  * @param {{db:object, router:object, context:import('./context.mjs').ContextBuilder, afterUsage:()=>void}} deps
  */
-export function createAgent({ db, router, context, afterUsage, made = null }) {
+export function createAgent({ db, router, context, afterUsage, made = null, media = null }) {
   /**
    * @param {object} p
    * @param {string} p.prompt
@@ -130,17 +130,23 @@ export function createAgent({ db, router, context, afterUsage, made = null }) {
       conv = db.createConversation({ title, project_id: projectId, model, execution_mode: executionMode, icon_type: 'task', agent_id: agent?.id, hidden: Boolean(agent) });
       db.addMessage({ conversation_id: conv.id, role: 'user', content: prompt });
     }
-    const ctx = await context.build({ query: prompt, projectId, skillIds, interactive: false, artifactsOf: conv.id, previous, cloud: !isLocalModel(db, model), extraTools, agent, audience, channel: history, onSkill: (s) => !resume && context.skills.log({ skillId: s.id, name: s.name, event: 'loaded', agentId: agent?.id, conversationId: conv.id, runId: run?.runId }) });
+    const looks = media?.tools(conv.messages) || [];
+    const ctx = await context.build({ query: prompt, projectId, skillIds, interactive: false, artifactsOf: conv.id, previous, cloud: !isLocalModel(db, model), extraTools: [...extraTools, ...looks], agent, audience, channel: history, onSkill: (s) => !resume && context.skills.log({ skillId: s.id, name: s.name, event: 'loaded', agentId: agent?.id, conversationId: conv.id, runId: run?.runId }) });
     onStart({ conversationId: conv.id, sensitive: ctx.sensitive, unavailable: ctx.unavailable });
 
     const assistant = db.getSetting('assistant', {}) || {};
     const since = new Date().toISOString();
     let result;
     try {
-      result = await router.streamChat({
+      // A long conversation: its end is what matters.
+      const past = conv.messages.slice(-40);
+      const read = async (apart) =>
+        media && past.some((m) => m.role === 'user')
+          ? (await media.prepare({ conversationId: conv.id, messages: past, model, automatic: true, apart, onEvent, signal: abortSignal, save: (id, seen) => db.noteSeen(conv.id, id, seen) })).messages
+          : withAttachments(past);
+      const ask = async (apart = false) => router.streamChat({
         conversationId: conv.id,
-        // A long conversation: its end is what matters.
-        messages: history ? withAttachments(conv.messages.slice(-40)).filter((m, i, all) => all.slice(0, i + 1).some((x) => x.role === 'user')) : [{ role: 'user', content: prompt }],
+        messages: history ? (await read(apart)).filter((m, i, all) => all.slice(0, i + 1).some((x) => x.role === 'user')) : [{ role: 'user', content: prompt }],
         systemPrompt: ctx.systemPrompt,
         fullModelId: model,
         temperature: block?.temperature ?? assistant.temperature ?? 0.7,
@@ -159,6 +165,10 @@ export function createAgent({ db, router, context, afterUsage, made = null }) {
         maxSearches: agent?.max_searches,
         unavailable: ctx.unavailable,
         wanted: block ? [] : wantedFiles(history ? conv.messages.findLast((m) => m.role === 'user')?.content : prompt, attachedNames(conv.messages)),
+      });
+      result = await ask().catch((err) => {
+        if (!err.pictures || abortSignal?.aborted || resume) throw err;
+        return ask(true);
       });
     } finally {
       afterUsage();

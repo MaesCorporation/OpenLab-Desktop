@@ -11,12 +11,15 @@ import { setAutoRead, stopSpeaking, useSpeech } from '../lib/speech';
 import { openVoice, talk, useVoiceChat, voiceOn } from '../lib/voiceChat';
 import { VoiceBar } from './VoiceBar';
 import { MAX_FILES, prepareFile, previewOf } from '../lib/attachments';
-import { AttachmentViewer } from './AttachmentViewer';
-import type { Agent, AIModel, Attachment, Project, Skill } from '../types';
+import { sightToInstall, whoSees } from '../lib/eyes';
+import { sizeText } from '../lib/hardware';
+import { FileWindow } from './files/FileWindow';
+import type { Agent, AIModel, Attachment, LocalModelsState, Project, Skill } from '../types';
 import { FileLogo } from './FileLogo';
 
 interface ComposerProps {
-  onSend: (text: string, attachments: Attachment[], explicitSkillIds: string[]) => void;
+  /** `eyes`: the model that describes the pictures to one that does not see. */
+  onSend: (text: string, attachments: Attachment[], explicitSkillIds: string[], eyes?: string) => void;
   isStreaming: boolean;
   onStop?: () => void;
   models: AIModel[];
@@ -64,7 +67,8 @@ export const Composer: React.FC<ComposerProps> = ({
     return () => window.removeEventListener('openlab:insert-text', onInsert);
   }, []);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const [reading, setReading] = useState(0); // files being prepared
+  /** Files being prepared, and what is being done with each. */
+  const [reading, setReading] = useState<{ key: string; name: string; step: string; stop: AbortController }[]>([]);
   const [fileErrors, setFileErrors] = useState<string[]>([]);
   const [viewing, setViewing] = useState<number | null>(null);
   const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
@@ -88,8 +92,26 @@ export const Composer: React.FC<ComposerProps> = ({
 
   // Unknown (null) is not "no": the model is then left to answer.
   const blind = 'supportsVision' in activeModelObj && activeModelObj.supportsVision === false && attachments.some(previewOf);
-  const canSend = (text.trim() !== '' || attachments.length > 0) && !reading && !blind;
+  const [describer, setDescriber] = useState('');
+  const seer = blind ? whoSees(models, selectedModel) : undefined;
+  const [localModels, setLocalModels] = useState<LocalModelsState | null>(null);
+  useEffect(() => {
+    if (blind) api.localModels().then(setLocalModels, () => {});
+  }, [blind, models]);
+  const sight = blind && localModels ? sightToInstall(localModels, selectedModel) : undefined;
+  // A local model was chosen: one of this computer is offered before the pictures are sent anywhere.
+  const install = sight && (sight.own || !seer || (activeModelObj.isLocal && !seer.isLocal)) && (
+    <button type="button" onClick={() => window.dispatchEvent(new Event('openlab:open-local-models'))} className="underline underline-offset-2" data-testid="add-sight">
+      {sight.own
+        ? tx(`lui ajouter la vision (${sizeText(sight.bytes)})`, `give it its sight (${sizeText(sight.bytes)})`)
+        : sight.added
+          ? tx(`${seer ? 'ajouter' : 'Ajouter'} la vision à ${sight.name} (${sizeText(sight.bytes)})`, `${seer ? 'give' : 'Give'} ${sight.name} its sight (${sizeText(sight.bytes)})`)
+          : tx(`${seer ? 'installer' : 'Installer'} ${sight.name}, léger, qui les voit sur cet ordinateur (${sizeText(sight.bytes)})`, `${seer ? 'install' : 'Install'} ${sight.name}, a light one that sees them on this computer (${sizeText(sight.bytes)})`)}
+    </button>
+  );
+  const canSend = (text.trim() !== '' || attachments.length > 0) && !reading.length && (!blind || Boolean(describer));
 
+  const nameOf = (id: string) => models.find((m) => m.fullId === id)?.name || id;
   const activeProject = projects.find((p) => p.id === selectedProjectId);
 
   const showSlashMenu = text.startsWith('/') && !text.includes(' ');
@@ -101,7 +123,8 @@ export const Composer: React.FC<ComposerProps> = ({
 
   const handleSubmit = () => {
     if (!canSend || isStreaming) return;
-    onSend(text.trim(), attachments, selectedSkillIds);
+    onSend(text.trim(), attachments, selectedSkillIds, blind ? describer : undefined);
+    setDescriber('');
     setText('');
     setAttachments([]);
     setFileErrors([]);
@@ -118,22 +141,35 @@ export const Composer: React.FC<ComposerProps> = ({
   const addFiles = async (files: File[]) => {
     if (!files.length) return;
     setFileErrors([]);
-    const room = Math.max(0, MAX_FILES - attachments.length - reading);
+    const room = Math.max(0, MAX_FILES - attachments.length - reading.length);
     const errors = files.length > room ? [tx(`${MAX_FILES} fichiers au maximum par message.`, `${MAX_FILES} files at most per message.`)] : [];
     const kept = files.slice(0, room);
-    setReading((n) => n + kept.length);
-    for (const file of kept) {
+    const jobs = kept.map((file) => ({ key: Math.random().toString(36), name: file.name, step: '', stop: new AbortController(), file }));
+    setReading((all) => [...all, ...jobs]);
+    for (const { key, file, stop } of jobs) {
       try {
-        const ready = await prepareFile(file);
+        stop.signal.throwIfAborted();
+        const ready = await prepareFile(file, (step) => setReading((all) => all.map((r) => (r.key === key ? { ...r, step } : r))), stop.signal);
+        stop.signal.throwIfAborted();
         setAttachments((prev) => [...prev, ready]);
       } catch (e: any) {
-        errors.push(`${file.name} : ${e?.message || e}`);
+        // Taken away by the user while it was read: nothing to say.
+        if (!stop.signal.aborted) errors.push(`${file.name} : ${e?.message || e}`);
       } finally {
-        setReading((n) => n - 1);
+        setReading((all) => all.filter((r) => r.key !== key));
       }
     }
     setFileErrors(errors);
   };
+
+  // A file of the Library, brought here with a request about it.
+  const joinRef = useRef(addFiles);
+  joinRef.current = addFiles;
+  useEffect(() => {
+    const on = (e: Event) => void joinRef.current((e as CustomEvent).detail);
+    window.addEventListener('openlab:join', on);
+    return () => window.removeEventListener('openlab:join', on);
+  }, []);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -236,16 +272,50 @@ export const Composer: React.FC<ComposerProps> = ({
               : tx('Transcription sur cet ordinateur…', 'Transcribing on your computer…'))}
         </p>
       )}
-      {(reading > 0 || blind || fileErrors.length > 0) && (
+      {(reading.length > 0 || blind || fileErrors.length > 0) && (
         <div role="status" data-testid="attachment-status" className="mb-1.5 px-2 text-xs text-[var(--danger)]">
-          {reading > 0 && <p className="text-[var(--text-secondary)]">{tx('Lecture des fichiers…', 'Reading the files…')}</p>}
+          {reading.length > 0 && (
+            <ul className="text-[var(--text-secondary)]">
+              {reading.map((r) => (
+                <li key={r.key} className="flex items-center gap-1.5">
+                  <span className="truncate max-w-72">{r.name}</span> {r.step || tx('lecture…', 'reading…')}
+                  <button type="button" onClick={() => (r.stop.abort(), setReading((all) => all.filter((x) => x.key !== r.key)))} aria-label={tx(`Ne pas joindre ${r.name}`, `Do not join ${r.name}`)} className="p-1 hover:text-[var(--text-primary)]">
+                    <X className="w-3 h-3" aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           {blind && (
-            <p>
-              {tx(
-                `${activeModelObj.name} ne voit pas les images. Choisissez un modèle avec l’icône œil dans la liste.`,
-                `${activeModelObj.name} cannot see pictures. Choose a model with the eye icon in the list.`
-              )}
-            </p>
+            describer ? (
+              <p className="text-[var(--text-secondary)]" data-testid="described-by">
+                {tx(`${nameOf(describer)} regardera les images, ${activeModelObj.name} répondra.`, `${nameOf(describer)} will look at the pictures, ${activeModelObj.name} will answer.`)}{' '}
+                <button type="button" onClick={() => setDescriber('')} className="underline underline-offset-2 hover:text-[var(--text-primary)]">
+                  {tx('Annuler', 'Undo')}
+                </button>
+              </p>
+            ) : (
+              <p data-testid="blind">
+                {tx(`${activeModelObj.name} ne voit pas les images. `, `${activeModelObj.name} cannot see pictures. `)}
+                {seer ? (
+                  <>
+                    <button type="button" onClick={() => onSelectModel(seer.fullId)} className="underline underline-offset-2" data-testid="use-seer">
+                      {tx(`Passer à ${seer.name}`, `Switch to ${seer.name}`)}
+                    </button>
+                    {install ? ', ' : tx(' ou ', ' or ')}
+                    <button type="button" onClick={() => setDescriber(seer.fullId)} className="underline underline-offset-2" data-testid="use-describer">
+                      {tx(`les faire décrire par ${seer.name}`, `have ${seer.name} describe them`)}
+                    </button>
+                    {!seer.isLocal && activeModelObj.isLocal && tx(' (en ligne : les images quittent l’ordinateur)', ' (online: the pictures leave the computer)')}
+                    {install && <>{tx(' ou ', ' or ')}{install}</>}.
+                  </>
+                ) : install ? (
+                  <>{sight.own ? tx('Vous pouvez ', 'You can ') : ''}{install}.</>
+                ) : (
+                  tx('Aucun modèle installé ne les voit : ajoutez-en un dans Paramètres › Modèles locaux.', 'No installed model sees them: add one in Settings › Local models.')
+                )}
+              </p>
+            )
           )}
           {fileErrors.map((e) => (
             <p key={e}>{e}</p>
@@ -254,7 +324,7 @@ export const Composer: React.FC<ComposerProps> = ({
       )}
       {voice.on && <VoiceBar />}
       {/* Main Rounded Input Box */}
-      <div hidden={voice.on} onDrop={handleDrop} onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()} className="relative bg-[var(--bg-surface)] border border-[var(--border-subtle)] focus-within:border-[var(--border-strong)] rounded-2xl shadow-lg transition-colors">
+      <div hidden={voice.on} onDrop={handleDrop} onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()} className="writing-box relative bg-[var(--bg-surface)] border border-[var(--border-subtle)] focus-within:border-[var(--border-strong)] rounded-2xl shadow-lg transition-colors">
         {/* Slash Command Skills Popover */}
         {showSlashMenu && matchingSkills.length > 0 && (
           <div className="absolute bottom-full left-0 mb-2 w-80 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl shadow-2xl p-1.5 z-40">
@@ -311,12 +381,17 @@ export const Composer: React.FC<ComposerProps> = ({
                   <span className="max-w-[140px] truncate">{att.name}</span>
                 </button>
                 {att.truncated && <span className="text-[var(--warning)]">{tx('coupé', 'cut')}</span>}
+                {att.note && (
+                  <span className="max-w-64 truncate text-[var(--warning)]" title={att.note} data-testid="attachment-note">
+                    {att.note}
+                  </span>
+                )}
                 <button aria-label={tx(`Retirer ${att.name}`, `Remove ${att.name}`)} onClick={() => setAttachments((p) => p.filter((x) => x.id !== att.id))}>
                   <X className="w-3 h-3 text-[var(--text-muted)] hover:text-[var(--text-primary)]" />
                 </button>
               </span>
             ))}
-            {viewing !== null && <AttachmentViewer items={attachments} index={viewing} onMove={setViewing} onClose={() => setViewing(null)} />}
+            {viewing !== null && <FileWindow files={attachments.map((a) => ({ id: a.id, name: a.name, attachment: a }))} index={viewing} onMove={setViewing} onClose={() => setViewing(null)} />}
           </div>
         )}
 

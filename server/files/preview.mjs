@@ -5,20 +5,29 @@ import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import JSZip from 'jszip';
 import { tr } from '../i18n.mjs';
+import { Book, dateOf } from './book.mjs';
 import { readDeck } from './deck.mjs';
-import { calculate, cleanFormula } from './formulas.mjs';
+import { inFrench } from './formulas.mjs';
+import { western } from './letters.mjs';
+import { readDoc, readPpt, readXls } from './old.mjs';
+import { readOdp, readOds, readOdt, readRtf } from './open.mjs';
+import { slideNames } from './words.mjs';
+import { MAX_PART, partOf, unescape } from './xml.mjs';
 
 const MAX_ROWS = 1000;
+/** Lines of a table given to the window, which shows them by hundreds. */
+const SHOWN = 20_000;
 const MAX_COLS = 60;
 const MAX_TEXT = 300_000;
-/** Unpacked: past it, an archive is made to fill the memory. */
-const MAX_PART = 60 * 1024 * 1024;
-
 const TEXT =
   /^(txt|md|markdown|json|jsonl|ya?ml|xml|html?|css|js|mjs|cjs|jsx|tsx?|py|rb|go|rs|java|c|h|cpp|cs|php|sh|ps1|bat|cmd|sql|toml|ini|cfg|conf|log|env|r|lua|swift|kt|srt|vtt|tex|ics|vcf)$/;
 const IMAGE = /^(png|jpe?g|webp|gif|bmp|avif|ico|svg)$/;
 const SOUND = /^(mp3|wav|ogg|m4a|flac|opus)$/;
 const FILM = /^(mp4|webm|mov|m4v)$/;
+
+/** What is not made of words. */
+export const SILENT =
+  /^(png|jpe?g|webp|gif|bmp|avif|ico|heic|heif|mp3|wav|ogg|m4a|flac|opus|mp4|webm|mov|m4v|mkv|avi|exe|dll|msi|bin|dat|db|sqlite|pyc|woff2?|ttf|otf)$/;
 
 export const extOf = (name) => path.extname(String(name)).slice(1).toLowerCase();
 
@@ -29,7 +38,7 @@ export function decode(buffer) {
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(buffer);
   } catch {
-    return new TextDecoder('windows-1252').decode(buffer);
+    return western(buffer);
   }
 }
 
@@ -84,33 +93,12 @@ export function readCsv(text, max = MAX_ROWS) {
     end();
     rows.push(row);
   }
-  return { rows: sep === ',' ? decimalCommas(rows) : rows, cut: i < text.length };
+  return { rows: sep === ',' ? decimalCommas(rows) : rows, cut: i < text.length, sep };
 }
 
-const unescape = (s) =>
-  s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(lt|gt|amp|quot|apos));/gi, (_, hex, dec, name) =>
-    name
-      ? { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" }[name.toLowerCase()]
-      : String.fromCodePoint(Math.min(0x10ffff, parseInt(hex || dec, hex ? 16 : 10)))
-  );
-const attr = (tag, name) => unescape(new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1] || '');
-const partOf = async (zip, name) => {
-  const f = zip.file(name);
-  if (!f) return '';
-  if ((f._data?.uncompressedSize || 0) > MAX_PART)
-    throw Object.assign(new Error(tr('Ce fichier est trop grand pour un aperçu.', 'This file is too large for a preview.')), { status: 413 });
-  return f.async('string');
-};
 const column = (ref) => [...ref.replace(/\d+/g, '')].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
+const attr = (tag, name) => unescape(new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1] || '');
 const DATES = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 47]);
-
-/** Days since 1900 as Excel counts them, written plainly. */
-function dateOf(n) {
-  const d = new Date(Math.round((n - 25569) * 86400) * 1000);
-  if (Number.isNaN(d.getTime())) return String(n);
-  const s = d.toISOString();
-  return n < 1 ? s.slice(11, 16) : Number.isInteger(n) ? s.slice(0, 10) : s.slice(0, 16).replace('T', ' ');
-}
 
 /** The sheets of an Excel file: values as saved, and the formula when the file holds no result yet. */
 export async function readXlsx(buffer, max = MAX_ROWS) {
@@ -135,6 +123,7 @@ export async function readXlsx(buffer, max = MAX_ROWS) {
   });
   const shown = (n, look) => (look === 'date' ? dateOf(n) : look === 'percent' ? `${Number((n * 100).toFixed(2))} %` : n);
   const sheets = [];
+  let solved = null;
   for (const [tag] of [...book.matchAll(/<sheet\s[^>]*>/g)].slice(0, 30)) {
     const xml = await partOf(zip, `xl/${links[attr(tag, 'r:id')] || ''}`);
     const rows = [];
@@ -142,7 +131,6 @@ export async function readXlsx(buffer, max = MAX_ROWS) {
     let formulas = 0;
     // A file written by a program: its formulas have no result until a spreadsheet opens it. Worked out here.
     const unsolved = [];
-    const exact = [];
     for (const [, head, body = ''] of xml.matchAll(/<row(\s[^>]*?)?(?:\/>|>([\s\S]*?)<\/row>)/g)) {
       const at = Number(attr(head || '', 'r')) - 1;
       const n = at >= 0 ? at : rows.length;
@@ -159,7 +147,8 @@ export async function readXlsx(buffer, max = MAX_ROWS) {
         }
         const type = attr(a, 't');
         const f = /<f(?:\s[^>]*)?>([\s\S]*?)<\/f>/.exec(inside)?.[1];
-        const v = /<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/.exec(inside)?.[1] || undefined; // "<v></v>": no result yet, not zero
+        // "<v></v>": no result yet, not zero; words may be empty.
+        const v = /<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/.exec(inside)?.[1] || (type === 'str' && inside.includes('<v') ? '' : undefined);
         if (f) formulas++;
         let value = '';
         if (type === 's') value = texts[Number(v)] ?? '';
@@ -168,27 +157,28 @@ export async function readXlsx(buffer, max = MAX_ROWS) {
         else if (type === 'str' || type === 'e') value = unescape(v);
         else if (type === 'b') value = v === '1' ? tr('VRAI', 'TRUE') : tr('FAUX', 'FALSE');
         else {
-          const look = looks[Number(attr(a, 's'))];
-          value = shown(Number(v), look);
-          if (look) exact.push([n, c, Number(v)]);
+          value = shown(Number(v), looks[Number(attr(a, 's'))]);
         }
         const row = rows[n];
         while (row.length < c) row.push('');
         row[c] = value;
         // Some programs write 0 everywhere, for Excel to work it out when it opens the file.
-        if (f && (v === undefined || (v === '0' && !type))) unsolved.push([n, c, cleanFormula(unescape(f)) || '1/0', looks[Number(attr(a, 's'))]]);
+        if (/<f[\s>/]/.test(inside) && (v === undefined || (v === '0' && !type))) unsolved.push([n, c, looks[Number(attr(a, 's'))]]);
       }
     }
     if (unsolved.length && !cut) {
-      const known = rows.map((r) => [...r]);
-      for (const [r, c, n] of exact) known[r][c] = n;
-      for (const [r, c, formula] of unsolved) known[r][c] = { formula };
-      const solved = calculate(known);
+      solved ||= await Book.open(buffer).then(
+        (b) => b.settle(),
+        () => null
+      );
+      const at = solved?.sheets.findIndex((x) => x.name === attr(tag, 'name')) ?? -1;
       // One it cannot work out stays written as it is, and so do those that need it.
-      for (const [r, c, , look] of unsolved) {
-        const { value } = solved[r][c];
+      const found = new Map(at < 0 ? [] : solved.results(at).map(([r, c, v]) => [`${r},${c}`, v]));
+      for (const [r, c, look] of unsolved) {
+        const value = found.get(`${r},${c}`);
         if (typeof value === 'number') rows[r][c] = shown(Number(value.toPrecision(12)), look);
-        else if (!String(value).startsWith('#')) rows[r][c] = value;
+        else if (typeof value === 'boolean') rows[r][c] = value ? tr('VRAI', 'TRUE') : tr('FAUX', 'FALSE');
+        else if (value !== null && value !== undefined && !String(value).startsWith('#')) rows[r][c] = value;
       }
     }
     sheets.push({ name: attr(tag, 'name'), rows, cut, formulas });
@@ -230,10 +220,7 @@ async function readTar(data, name) {
 /** The words of each slide, in their order. */
 export async function readSlides(buffer) {
   const zip = await JSZip.loadAsync(buffer);
-  const names = Object.keys(zip.files)
-    .filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n))
-    .sort((a, b) => Number(/\d+/.exec(a)) - Number(/\d+/.exec(b)))
-    .slice(0, 200);
+  const names = (await slideNames(zip)).slice(0, 200);
   const slides = [];
   for (const n of names)
     slides.push(
@@ -244,39 +231,153 @@ export async function readSlides(buffer) {
   return slides;
 }
 
+const plainly = (cell) => {
+  const { v, look } = cell && typeof cell === 'object' ? cell : { v: cell };
+  if (typeof v === 'boolean') return v ? tr('VRAI', 'TRUE') : tr('FAUX', 'FALSE');
+  return typeof v !== 'number' ? (v ?? '') : look === 'date' ? dateOf(v) : look === 'percent' ? `${Number((v * 100).toFixed(2))} %` : v;
+};
+/** Sheets read from another kind of file, as the window shows them. */
+const shownSheets = (sheets) =>
+  sheets.map((s) => ({
+    name: s.name,
+    rows: s.rows.slice(0, SHOWN).map((r) => r.slice(0, MAX_COLS).map(plainly)),
+    cut: s.rows.length > SHOWN || s.rows.some((r) => r.length > MAX_COLS),
+    formulas: s.rows.flat().filter((v) => v?.formula).length,
+    f: Object.fromEntries(s.rows.flatMap((row, r) => row.flatMap((v, c) => (v?.formula ? [[`${r},${c}`, `=${tr(inFrench(v.formula), v.formula)}`]] : [])))),
+  }));
+
+/** What each format can become when it is changed here; the old ones are saved in the format of today. */
+const CHANGED = {
+  xlsx: 'xlsx',
+  xlsm: 'xlsm',
+  csv: 'csv',
+  tsv: 'tsv',
+  xls: 'xlsx',
+  ods: 'xlsx',
+  docx: 'docx',
+  doc: 'docx',
+  odt: 'docx',
+  rtf: 'docx',
+  pptx: 'pptx',
+  ppt: 'pptx',
+  odp: 'pptx',
+};
+export const becomes = (name) => CHANGED[extOf(name)] || '';
+
+/** One file of an archive, never written on the disk. */
+export async function entryOf(data, name) {
+  const file = await JSZip.loadAsync(data).then((z) => z.file(name));
+  if (!file || file.dir) throw Object.assign(new Error(tr('Ce fichier n’est pas dans l’archive.', 'This file is not in the archive.')), { status: 404 });
+  if ((file._data?.uncompressedSize || 0) > MAX_PART)
+    throw Object.assign(new Error(tr('Ce fichier est trop grand pour un aperçu.', 'This file is too large for a preview.')), { status: 413 });
+  return file.async('nodebuffer');
+}
+
 /**
- * @returns {Promise<{kind:'table'|'text'|'html'|'slides'|'list'|'image'|'pdf'|'sound'|'film'|'unknown', [k:string]:any}>}
- *   image, pdf, sound, film: shown by the window from the bytes themselves.
+ * @returns {Promise<{kind:'table'|'text'|'html'|'words'|'slides'|'list'|'image'|'pdf'|'sound'|'film'|'unknown', edit?:string, [k:string]:any}>}
+ *   image, pdf, sound, film: shown by the window from the bytes themselves. `edit`: what it is saved as when it is changed.
  */
-export async function preview(file, name) {
-  const ext = extOf(name);
-  if (IMAGE.test(ext)) return { kind: 'image' };
-  if (ext === 'pdf') return { kind: 'pdf' };
-  if (SOUND.test(ext)) return { kind: 'sound' };
-  if (FILM.test(ext)) return { kind: 'film' };
+export async function preview(file, name, { entry = '' } = {}) {
+  const ext = extOf(entry || name);
+  if (!entry) {
+    const kind = shownByWindow(ext);
+    if (kind) return kind;
+  }
   // Measured and read through the same opened file: nothing can take its place in between.
   const opened = await fs.promises.open(file, 'r');
   let data;
   try {
-    if ((await opened.stat()).size > 60 * 1024 * 1024)
+    if ((await opened.stat()).size > MAX_PART)
       return { kind: 'unknown', why: tr('Ce fichier est trop grand pour un aperçu.', 'This file is too large for a preview.') };
     data = await opened.readFile();
   } finally {
     await opened.close();
   }
+  if (!entry) return look(data, name);
+  return shownByWindow(ext) || { ...(await look(await entryOf(data, entry), entry)), edit: '' };
+}
+function shownByWindow(ext) {
+  if (IMAGE.test(ext)) return { kind: 'image' };
+  if (ext === 'pdf') return { kind: 'pdf' };
+  if (SOUND.test(ext)) return { kind: 'sound' };
+  if (FILM.test(ext)) return { kind: 'film' };
+  return null;
+}
+
+/* eslint-disable no-control-regex -- the first bytes of files are not letters */
+/** What the first bytes say, whatever the name says. */
+const MARKS = [
+  [/^MZ/, () => tr('un programme Windows', 'a Windows program')],
+  [/^\x7fELF/, () => tr('un programme Linux', 'a Linux program')],
+  [/^(\xcf\xfa\xed\xfe|\xca\xfe\xba\xbe)/, () => tr('un programme Mac ou Java', 'a Mac or Java program')],
+  [/^SQLite format 3/, () => tr('une base de données SQLite', 'a SQLite database')],
+  [/^7z\xbc\xaf/, () => tr('une archive 7z', 'a 7z archive')],
+  [/^Rar!/, () => tr('une archive RAR', 'a RAR archive')],
+  [/^PK\x03\x04/, () => tr('une archive ZIP', 'a ZIP archive')],
+  [/^\x1f\x8b/, () => tr('des données compressées (gzip)', 'compressed data (gzip)')],
+  [/^%PDF-/, () => tr('un PDF', 'a PDF')],
+  [/^(\x89PNG|\xff\xd8\xff|GIF8|RIFF....WEBP)/s, () => tr('une image', 'a picture')],
+  [/^(OggS|ID3|fLaC|RIFF....WAVE)/s, () => tr('un son', 'a sound')],
+  [/^(....ftyp|\x1aE\xdf\xa3)/s, () => tr('une vidéo', 'a video')],
+  [/^\xd0\xcf\x11\xe0/, () => tr('un ancien document Office', 'an old Office document')],
+];
+/* eslint-enable no-control-regex */
+/** A file nobody knows how to open: what it seems to be, and the words it holds. Nothing of it is run. */
+function inside(data) {
+  const start = data.subarray(0, 1024 * 1024).toString('latin1');
+  const seems = MARKS.find(([re]) => re.test(start))?.[1]() || '';
+  const passages = [...start.matchAll(/[\x20-\x7e\xa0-\xff]{6,}/g)]
+    .map(([s]) => s.trim())
+    .filter((s) => /[a-z]{3}/i.test(s) && (s.match(/[a-z0-9 ]/gi) || []).length > s.length * 0.7)
+    .join('\n')
+    .slice(0, 3000);
+  return { ...(seems ? { seems } : {}), ...(passages ? { passages } : {}) };
+}
+
+/** The same from the bytes. */
+export async function look(data, name) {
+  const ext = extOf(name);
+  const edit = becomes(name);
+  if (shownByWindow(ext)) return shownByWindow(ext);
   try {
-    if (/^xls[xm]$/.test(ext)) return { kind: 'table', ...(await readXlsx(data)) };
+    if (/^xls[xm]$/.test(ext)) {
+      const read = await readXlsx(data, SHOWN);
+      // The formulas and the charts, when the workbook is not too large to be changed here.
+      const book = await Book.open(data).catch(() => null);
+      if (!book) return { kind: 'table', ...read };
+      for (const s of read.sheets) {
+        const at = book.sheets.findIndex((x) => x.name === s.name);
+        if (at < 0) continue;
+        s.f = book.formulas(at);
+        s.formulas = Object.keys(s.f).length;
+        s.shown = book.written(at, s.rows);
+        const charts = await book.charts(at).catch(() => []);
+        if (charts.length) s.charts = charts;
+      }
+      return { kind: 'table', ...read, edit };
+    }
+    if (ext === 'xls') return { kind: 'table', sheets: shownSheets(readXls(data)), macros: false, edit };
+    if (ext === 'ods') return { kind: 'table', sheets: shownSheets(await readOds(data)), macros: false, edit };
     if (ext === 'docx') {
       const { default: mammoth } = await import('mammoth');
-      const { value } = await mammoth.convertToHtml({ buffer: data });
-      return { kind: 'html', html: value.slice(0, 5_000_000) };
+      const { value } = await mammoth.convertToHtml(
+        { buffer: data },
+        { styleMap: ["p[style-name='Title'] => h1:fresh", "p[style-name='Subtitle'] => p:fresh > em"] }
+      );
+      return { kind: 'html', html: value.slice(0, 5_000_000), edit };
     }
-    if (ext === 'pptx') return { kind: 'slides', slides: await readSlides(data), deck: await readDeck({ zip: await JSZip.loadAsync(data), partOf, unescape }) };
+    if (ext === 'doc') return { kind: 'words', text: readDoc(data).replace(/\n/g, '\n\n').slice(0, MAX_TEXT), edit };
+    if (ext === 'odt') return { kind: 'words', text: (await readOdt(data)).slice(0, MAX_TEXT), edit };
+    if (ext === 'rtf') return { kind: 'words', text: readRtf(data).slice(0, MAX_TEXT), edit };
+    if (ext === 'pptx')
+      return { kind: 'slides', slides: await readSlides(data), deck: await readDeck({ zip: await JSZip.loadAsync(data), partOf, unescape }), edit };
+    if (ext === 'ppt') return { kind: 'slides', slides: readPpt(data), edit };
+    if (ext === 'odp') return { kind: 'slides', slides: await readOdp(data), edit };
     if (/^(tar|tgz|gz)$/.test(ext)) return { kind: 'list', ...(await readTar(data, path.basename(String(name)))) };
     if (ext === 'zip') {
       const zip = await JSZip.loadAsync(data);
       const all = Object.values(zip.files).filter((f) => !f.dir);
-      return { kind: 'list', files: all.slice(0, 500).map((f) => ({ name: f.name, size: f._data?.uncompressedSize || 0 })), cut: all.length > 500 };
+      return { kind: 'list', open: true, files: all.slice(0, 500).map((f) => ({ name: f.name, size: f._data?.uncompressedSize || 0 })), cut: all.length > 500 };
     }
   } catch (err) {
     return {
@@ -286,15 +387,16 @@ export async function preview(file, name) {
   }
   const text = decode(data);
   if (text && /^(csv|tsv)$/.test(ext)) {
-    const { rows, cut } = readCsv(text);
+    const { rows, cut } = readCsv(text, SHOWN);
     return {
       kind: 'table',
       sheets: [{ name: '', rows: rows.map((r) => r.slice(0, MAX_COLS)), cut: cut || rows.some((r) => r.length > MAX_COLS), formulas: 0 }],
       macros: false,
+      edit,
     };
   }
   // eslint-disable-next-line no-control-regex
-  if (text && (TEXT.test(ext) || !/[\u0001-\u0008\u000e-\u001f]/.test(text.slice(0, 4000))))
-    return { kind: 'text', text: text.slice(0, MAX_TEXT), cut: text.length > MAX_TEXT };
-  return { kind: 'unknown' };
+  if ((text || !data.length) && (TEXT.test(ext) || !/[\u0001-\u0008\u000e-\u001f]/.test(text.slice(0, 4000))))
+    return { kind: 'text', text: text.slice(0, MAX_TEXT), cut: text.length > MAX_TEXT, ...(text.length > MAX_TEXT ? {} : { edit: ext || 'txt' }) };
+  return { kind: 'unknown', ...inside(data) };
 }

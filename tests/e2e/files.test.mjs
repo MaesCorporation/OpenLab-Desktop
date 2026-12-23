@@ -131,7 +131,7 @@ describe.skipIf(!binary)('files joined to an answer', () => {
     expect(await app.ev("document.activeElement.getAttribute('aria-label')")).toBe('Fermer');
     await app.key('ArrowRight', 0, 'ArrowRight');
     await until(() => app.ev("document.querySelector('dialog[open] [data-testid=preview-html]')?.srcdoc.includes('Bilan des ventes')"), 'Word', 10_000);
-    expect(await app.ev("document.querySelector('[data-testid=preview-html]').getAttribute('sandbox')")).toBe('');
+    expect(await app.ev("document.querySelector('[data-testid=preview-html]').getAttribute('sandbox')")).toBe('allow-same-origin'); // no script, whatever the document holds
     await app.key('ArrowRight', 0, 'ArrowRight');
     await until(() => app.ev("document.querySelector('[data-testid=preview-pdf]')?.dataset.pages === '1'"), 'PDF page', 20_000);
     const ink = await app.ev(
@@ -149,7 +149,8 @@ describe.skipIf(!binary)('files joined to an answer', () => {
     await until(() => app.ev("!!document.querySelector('[data-testid=made-file] select')"), 'projects', 5000);
     await app.ev("document.querySelector('[data-testid=sandbox-keep-library]').click(); true");
     await until(() => app.ev("document.body.innerText.includes('Gardé dans la Bibliothèque')"), 'kept', 5000);
-    expect((await app.api('/api/files')).files.map((f) => f.name)).toEqual(['ventes.xlsx']);
+    // Every file is there, the kept one only once.
+    expect((await app.api('/api/files')).files.map((f) => f.name).sort()).toEqual(['bilan.docx', 'bilan.pdf', 'ventes.csv', 'ventes.xlsx']);
   }, 30_000);
 
   it('a new version goes with the new message; a file that does not exist is said', async () => {
@@ -215,7 +216,12 @@ describe.skipIf(!binary)('files joined to an answer', () => {
     await seen('calcul.py', 'preview-code', "p.querySelector('.hljs-keyword')?.innerText === 'def'");
     await seen('donnees.json', 'preview-code', "Boolean(p.querySelector('.hljs-number'))");
     // Its words are shown, its script never runs.
-    await seen('page.html', 'preview-code', "p.innerText.includes('<script>') && !p.querySelector('script') && document.title !== 'RUN'");
+    await openFile(Object.keys(logos).indexOf('page.html'));
+    await until(() => app.ev("document.querySelector('dialog[open] [data-testid=preview-page]')?.srcdoc.includes('Bonjour')"), 'page.html open', 20_000);
+    expect(await app.ev("document.querySelector('[data-testid=preview-page]').getAttribute('sandbox')")).toBe('');
+    await app.ev("[...document.querySelectorAll('dialog[open] button')].find((b) => b.innerText === 'Source').click(); true");
+    await until(() => app.ev("(() => { const p = document.querySelector('dialog[open] [data-testid=preview-code]'); return p?.innerText.includes('<script>') && !p.querySelector('script') && document.title !== 'RUN'; })()"), 'its source', 10_000);
+    await close();
     await seen('notes.md', 'preview-text', "p.querySelector('h1')?.innerText === 'Notes'");
     await seen('courbe.png', 'preview-image', 'p.naturalWidth === 640');
     await seen('bip.wav', 'preview-sound', 'p.duration === 1');

@@ -70,6 +70,8 @@ function what(tc: ToolCallRecord, out: any): string {
       return tx(`Commande : ${short(a.command)}`, `Command: ${short(a.command)}`);
     case 'sandbox_file':
       return tx(`Fichier créé : ${short(a.name)}`, `File made: ${short(a.name)}`);
+    case 'media_look':
+      return tx(`Regardé de plus près : ${short(a.file)}${a.from ? ` (${a.from}${a.to ? `–${a.to}` : ''})` : ''}`, `Looked at closer: ${short(a.file)}${a.from ? ` (${a.from}${a.to ? `–${a.to}` : ''})` : ''}`);
     case 'sandbox_run':
       return tx(`Programme exécuté dans la boîte : ${short(a.why) || languageName(a.language)}`, `Program run in the box: ${short(a.why) || languageName(a.language)}`);
     case 'connector_sqlite_query':

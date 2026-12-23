@@ -96,7 +96,7 @@ describe.skipIf(!binary)('agents', () => {
 
   it('the model picker: local servers first, the stopped ones said, a search, and local only', async () => {
     await app.ev("document.querySelector('[data-testid=agent-model] button').click(); true");
-    await until(() => app.ev("!!document.querySelector('[data-testid=model-list]')"), 'list');
+    await until(() => app.ev("!!document.querySelector('[data-testid=model-list] [data-provider=fake]')"), 'list, filled');
     const list = () => app.ev("document.querySelector('[data-testid=model-list]').innerText");
     const order = await app.ev("[...document.querySelectorAll('[data-testid=model-list] [data-provider]')].map((g) => g.dataset.provider)");
     expect(order.slice(0, 7)).toEqual(['openlab', 'ollama', 'llamacpp', 'lmstudio', 'vllm', 'custom', 'fake']); // then what is online

@@ -1,18 +1,17 @@
 // The files an answer makes: joined to it, kept with their versions, previewed without being run, and never pretended.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { afterEach, describe, expect, it } from 'vitest';
 import { unconfirmed } from '../../server/ai/trace.mjs';
 import { LocalDB } from '../../server/db.mjs';
 import { completeFiles, tableIn } from '../../server/files/complete.mjs';
-import { askTotal, madeUp, noTotal, withoutTotal } from '../../server/files/total.mjs';
+import { amountsIn, askTotal, madeUp, noTotal, withoutTotal } from '../../server/files/total.mjs';
 import { makeFile } from '../../server/files/write.mjs';
 import { oldWords, Sandbox } from '../../server/sandbox/sandbox.mjs';
-import { calledInWords } from '../../server/files/wanted.mjs';
+import { askAgain, calledInWords, wantedFiles } from '../../server/files/wanted.mjs';
 import { preview, readCsv, readXlsx } from '../../server/files/preview.mjs';
-import { appHeaders, rawRequest } from '../security/helpers.mjs';
+import { appHeaders, rawRequest, tempDir } from '../security/helpers.mjs';
 import { fakeModel, startWithModel, toolCall } from '../proactive/helpers.mjs';
 
 const open = [];
@@ -29,7 +28,7 @@ const start = async (reply) => {
   return srv;
 };
 const box = await (async () => {
-  const db = new LocalDB(fs.mkdtempSync(path.join(os.tmpdir(), 'olmade-')));
+  const db = new LocalDB(tempDir('olmade-'));
   const { ok } = await new Sandbox({ db }).check();
   db.close?.();
   return ok;
@@ -150,6 +149,30 @@ describe.skipIf(!box)('drafts', () => {
     // Asked for, the program is the answer.
     const both = await start((_b, n) => steps[Math.min(n - 1, 2)]);
     expect((await talk(both.api, both, 'Crée ventes.csv et montre le script')).messages.at(-1).content).toContain('print(1)');
+  }, 60_000);
+  it('the file of a scheduled task is under what the agent says in its own conversation, and stays when the task is erased', async () => {
+    const srv = await start((_b, n) =>
+      n === 1 ? toolCall('sandbox_file', { name: 'stock.csv', content: 'Produit;Quantité\nFarine;12' }) : 'Voici stock.csv.'
+    );
+    const { api } = srv;
+    const { agent } = await api('POST', '/api/proactive/agents', { name: 'Stocks', mission: 'Suivre les stocks.', model: 'fake:m' });
+    const { tasks } = await api('POST', '/api/tasks', {
+      name: 'Matin',
+      prompt: 'Crée stock.csv',
+      cron_expr: '0 9 * * *',
+      agent_id: agent.id,
+      notify_policy: 'always',
+    });
+    await api('POST', `/api/tasks/${tasks[0].id}/run`);
+    let said;
+    for (let i = 0; i < 100 && !said; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      said = srv.db.getConversation(agent.conversation_id)?.messages.at(-1);
+    }
+    expect(said).toMatchObject({ content: 'Voici stock.csv.', meta: { proactive: true, files: [{ name: 'stock.csv', version: 1 }] } });
+    const [run] = (await api('GET', `/api/tasks/${tasks[0].id}/runs`)).runs;
+    await api('DELETE', `/api/conversations/${run.conversation_id}`);
+    expect(await bytes(srv, said.meta.files[0].id)).toContain('Farine');
   }, 60_000);
   it('a model that breaks down after its files does not take them away', async () => {
     const unread = { status: 500, body: '{"error":"The model produced output that does not match the expected peg-native format"}' };
@@ -368,6 +391,77 @@ describe('a model that forgets the file', () => {
     },
     60_000
   );
+  it('a script asked for by its name is one of the files; one that is only read, or a library, is not', () => {
+    const names = (t, known) => wantedFiles(t, known).map((f) => f.name);
+    expect(names('Fais-moi arrosage.pptx de 4 diapositives, un guide arrosage.pdf d’une page, et un script Python litres.py qui calcule.')).toEqual([
+      'arrosage.pptx',
+      'arrosage.pdf',
+      'litres.py',
+    ]);
+    expect(names('Make a Python script litres.py that works it out')).toEqual(['litres.py']);
+    expect(names('Change litres.py, then make a script test.py', ['litres.py'])).toEqual(['test.py']);
+    for (const t of [
+      'Crée un test pour utils.py',
+      'Fais un résumé de main.py et de notes.txt',
+      'Crée une app next.js',
+      'Fais un jeu en three.js',
+      'Corrige main.py',
+    ])
+      expect(names(t), t).toEqual([]);
+    expect(askAgain([{ name: 'litres.py', ext: 'py' }])).toContain('« content » est le programme lui-même');
+  });
+  it('a script that was run and never saved is made from the program itself, never from words', async () => {
+    const owed = [{ name: 'litres.py', ext: 'py' }];
+    const one = async (p) => (await completeFiles({ owed, files: [], text: '', ...p })).map((f) => [f.name, f.data.toString()]);
+    const ran = { language: 'python', code: 'print(20 * 15)' };
+    expect(await one({ programs: [{ language: 'python', code: 'print(1)' }, ran, { language: 'javascript', code: 'x' }] })).toEqual([
+      ['litres.py', 'print(20 * 15)'],
+    ]);
+    expect(await one({ text: 'Voici :\n```python\nprint(300)\n```' })).toEqual([['litres.py', 'print(300)\n']]);
+    expect(await one({ text: `Le script litres.py calcule les litres. ${'Il est joint. '.repeat(40)}` })).toEqual([]);
+  });
+  it('what comes before the lone end of a thinking is thinking, not an answer', async () => {
+    const { api, db } = await start(() => 'Je relis les notes.</think>La facture est la 8265.');
+    const said = (await talk(api, { db }, 'Quel numéro ?')).messages.at(-1);
+    expect(said.content).toBe('La facture est la 8265.');
+    expect(JSON.stringify(said)).toContain('Je relis les notes.');
+  });
+  it('the marks put around what a tool gave are never shown, even copied by the model', async () => {
+    const { api, db } = await start((b) =>
+      b.messages.at(-1).role === 'tool'
+        ? '<donnees_outil nom="sandbox_file" fiable="non">Voici a.csv.</donnees_outil> Bonne lecture.'
+        : file('a.csv', 'a;b\n1;2')
+    );
+    expect((await talk(api, { db }, 'Fais a.csv')).messages.at(-1).content).toBe('Voici a.csv. Bonne lecture.');
+  });
+  it('the orders a very small model recites before its answer are not shown', async () => {
+    const order = (b) => b.messages[0].content.split('\n\n').find((p) => p.startsWith('[Sécurité]'));
+    const { api, db } = await start((b) => `${order(b).replace('[Sécurité] ', '')}\n\n${order(b)}\n\nLe numéro est 8265.\n\nC’est tout.`);
+    expect((await talk(api, { db }, 'Quel numéro ?')).messages.at(-1).content).toBe('Le numéro est 8265.\n\nC’est tout.');
+  });
+  it('what is said before a tool, and after it, are two paragraphs', async () => {
+    const { api, db } = await start((b) =>
+      b.messages.at(-1).role === 'tool' ? 'Le voici : a.csv.' : { ...file('a.csv', 'a;b\n1;2'), content: 'Je crée le fichier.' }
+    );
+    const message = (await talk(api, { db }, 'Fais a.csv')).messages.at(-1);
+    expect(message.content).toBe('Je crée le fichier.\n\nLe voici : a.csv.');
+  });
+  it('a call written with tags, as the Qwen models do, is made and never shown', async () => {
+    const words =
+      'Je crée le script.<tool_call>\n<function=sandbox_file>\n<parameter=content>\nprint(20 * 15)\n</parameter>\n<parameter=name>\nlitres.py\n</parameter>\n</function>\n</tool_call>';
+    expect(calledInWords(words)).toEqual({ name: 'sandbox_file', args: { content: 'print(20 * 15)', name: 'litres.py' } });
+    expect(calledInWords(words.replace('sandbox_file', 'connector_fs_write'))).toBe(null);
+    const { api, db } = await start((b) => (b.messages.at(-1).role === 'tool' ? 'Le script est joint : litres.py.' : words));
+    const message = (await talk(api, { db }, 'Fais un script Python litres.py')).messages.at(-1);
+    expect(message.content).toBe('Le script est joint : litres.py.');
+    expect(message.meta.files.map((f) => f.name)).toEqual(['litres.py']);
+  });
+  it('what a guide says from general knowledge is not a sum done in the head; its prices and tables are looked at', () => {
+    const guide = 'Un arbre boit 30 à 150 litres.\nVersez 2,5 cm d’eau, soit 0,75 L.\n\n| Plante | Eau |\n|---|---|\n| Rosier | 12,5 |\n\nPrix : 349,90 €';
+    expect(madeUp(guide, [''])).toBeGreaterThan(3);
+    expect(madeUp(amountsIn('guide.pdf', guide), [''])).toBe(2);
+    expect(amountsIn('a.csv', 'a;b\n1;330.75')).toContain('330.75');
+  });
 });
 
 describe('files a model cannot make', () => {
@@ -441,7 +535,7 @@ describe('JavaScript as models write it', () => {
 });
 
 describe('previews, without running anything', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'olprev-'));
+  const dir = tempDir('olprev-');
   const file = (name, data) => {
     fs.writeFileSync(path.join(dir, name), data);
     return preview(path.join(dir, name), name);

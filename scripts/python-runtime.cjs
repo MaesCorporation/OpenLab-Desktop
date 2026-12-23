@@ -23,7 +23,7 @@ const SYSTEMS = {
   'win32-x64': { triple: 'x86_64-pc-windows-msvc', tags: ['win_amd64'] },
   'win32-arm64': { triple: 'aarch64-pc-windows-msvc', tags: ['win_arm64'] },
   'darwin-x64': { triple: 'x86_64-apple-darwin', tags: ['10_13', '10_15', '11_0', '12_0'].map((v) => `macosx_${v}_x86_64`) },
-  'darwin-arm64': { triple: 'aarch64-apple-darwin', tags: ['11_0', '12_0'].map((v) => `macosx_${v}_arm64`) },
+  'darwin-arm64': { triple: 'aarch64-apple-darwin', tags: ['11_0', '12_0', '14_0'].map((v) => `macosx_${v}_arm64`) },
   'linux-x64': { triple: 'x86_64-unknown-linux-gnu', tags: ['manylinux2014', 'manylinux_2_17', 'manylinux_2_27', 'manylinux_2_28'].map((v) => `${v}_x86_64`) },
 };
 /** Never used by a program in a box: its own tests, its windows, its headers. */

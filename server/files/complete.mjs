@@ -1,6 +1,7 @@
 // The files a model did not manage to make, made by OpenLab from what it did work out: the table one of its programs
 // saved, else the one in its words. No program, no library, no figure of its own: only the same content in another form.
 import { extOf, readCsv, readXlsx } from './preview.mjs';
+import { PROGRAMS } from './wanted.mjs';
 import { makeFile, thinText } from './write.mjs';
 
 const cell = (c) =>
@@ -35,11 +36,28 @@ export function tableIn(text) {
   return isTable(rows) ? rows : null;
 }
 
+const LANGS = {
+  py: 'python|py',
+  js: 'javascript|js',
+  mjs: 'javascript|js',
+  ts: 'typescript|ts',
+  json: 'json',
+  sql: 'sql',
+  sh: 'bash|sh|shell',
+  ps1: 'powershell|ps1',
+  xml: 'xml',
+  yml: 'ya?ml',
+  yaml: 'ya?ml',
+};
+/** The last block of this language in an answer, as it is written there. */
+const blockIn = (text, ext) => [...String(text).matchAll(new RegExp('```(?:' + LANGS[ext] + ')[ \\t]*\\r?\\n([\\s\\S]*?)```', 'gi'))].at(-1)?.[1] || '';
+
 /**
- * @param {{owed:{name:string, ext:string}[], files:{name:string, data:Buffer}[], text:string}} p `files`: made during this answer, the latest last
+ * @param {{owed:{name:string, ext:string}[], files:{name:string, data:Buffer}[], text:string, programs?:{language:string, code:string}[]}} p
+ *   `files`: made during this answer, the latest last; `programs`: those that ran to the end and made no file
  * @returns {Promise<{name:string, data:Buffer, from:string}[]>} what could be made; `from`: the file it comes from, or ''
  */
-export async function completeFiles({ owed, files, text }) {
+export async function completeFiles({ owed, files, text, programs = [] }) {
   let rows = null;
   let from = '';
   for (const f of [...files].reverse()) {
@@ -66,6 +84,12 @@ export async function completeFiles({ owed, files, text }) {
         .trim();
   const out = [];
   for (const f of owed) {
+    if (LANGS[f.ext]) {
+      // A script asked for by its name: the one that was run, else the one written in the answer. Never words in its place.
+      const code = programs.findLast((p) => p.language === PROGRAMS[f.ext])?.code || blockIn(text, f.ext);
+      if (code.trim()) out.push({ name: f.name, data: Buffer.from(code), from: '' });
+      continue;
+    }
     const table = f.ext === 'csv' || f.ext === 'xlsx';
     if (table ? !rows : !rows && (thinText(words) || words.length < 200)) continue;
     const stem = (f.name || from || 'document')

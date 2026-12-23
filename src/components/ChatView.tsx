@@ -13,6 +13,7 @@ import { MessageUsageLine } from './MessageUsageLine';
 import { TraceBlock, TruthBox } from './TraceBlock';
 import { MadeFiles } from './MadeFiles';
 import { LiveSandbox, SandboxCard } from './SandboxCard';
+import { MediaSteps, type MediaProgress } from './MediaSteps';
 import { runsOf } from '../lib/sandbox';
 import { useAppStore } from '../store/appStore';
 import { ConversationUsageBar } from './ConversationUsageBar';
@@ -33,7 +34,9 @@ interface ChatViewProps {
   matchedSkills: string[];
   isStreaming: boolean;
   onStop: () => void;
-  onSend: (text: string, attachments: Attachment[], explicitSkillIds: string[]) => void;
+  /** Photos and videos looked at one by one, before the answer. */
+  media?: MediaProgress;
+  onSend: (text: string, attachments: Attachment[], explicitSkillIds: string[], eyes?: string) => void;
   /** Sends a past message again, edited or not: the answers after it are replaced. */
   onResend: (message: Message, text: string) => void;
   artifacts: Artifact[];
@@ -59,6 +62,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   streamingText,
   streamingThinking = '',
   streamingTools,
+  media,
   matchedSkills,
   isStreaming,
   onStop,
@@ -177,6 +181,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           {m.content}
                         </div>
                       )}
+                      <MadeFiles files={m.meta?.files} label={tx('Vos fichiers joints, modifiés ici', 'Your joined files, changed here')} />
                       {!isStreaming && (
                         <div className={`mt-1 justify-end ${ACTIONS}`}>
                           <button onClick={() => setEditing({ id: m.id, text: m.content })} className={ACTION}>
@@ -258,6 +263,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   </div>
                 )}
 
+                {media && <MediaSteps media={media} over={Boolean(streamingText || streamingThinking || streamingTools.length)} />}
                 <TraceBlock
                   trace={streamingThinking.trim() ? { ms: 0, thinking: { ms: 0, text: streamingThinking } } : null}
                   tools={streamingTools}
@@ -272,7 +278,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <div className="prose-chat">
                     <MessageMarkdown content={streamingText} streaming />
                   </div>
-                ) : (streamingThinking || streamingTools.length > 0) && traces !== 'hidden' ? null : (
+                ) : ((streamingThinking || streamingTools.length > 0) && traces !== 'hidden') || (media && media.done < media.total) ? null : (
                   <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] py-2">
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />
                     <span>{tx('Réflexion en cours…', 'Thinking…')}</span>

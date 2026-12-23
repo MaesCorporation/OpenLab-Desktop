@@ -72,6 +72,7 @@ describe('what is kept of a form, a file or a model', () => {
     expect(card.tools).toEqual(['connector_fs_']);
     expect(card.when).toBe('');
     expect(plainAgent('Chaque matin à 8h, cherche les nouvelles du vélo.').name).toBe('Cherche les nouvelles du vélo');
+    expect(plainAgent('Every Monday, prepare a table of my weekly sales in Excel.').name).toBe('Prepare a table');
   });
 
   it('long results of tools are cut in the middle, said to the model, and no message is lost', () => {

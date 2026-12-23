@@ -1,8 +1,12 @@
 import { tx } from '../i18n';
 import type {
+  Attachment,
   ResearchCatalog,
   FilePreviewData,
-  KeptFile,
+  FileAbout,
+  FileModel,
+  FileOp,
+  LibraryFile,
   ResearchDraftMember,
   SandboxBox,
   SandboxRun,
@@ -51,6 +55,7 @@ import type {
   WorkspaceFile,
   WorkspaceStatus,
   UpcomingRun,
+  TableChanges,
 } from '../types';
 // REST + WebSocket client. The UI is always served from the backend's own origin
 // (packaged app, remote web UI) or through the Vite dev proxy, so every call is
@@ -409,9 +414,14 @@ export const api = {
     return res.ok ? res.blob() : null;
   },
   attachmentText: (body: { filename: string; mimeType: string; dataBase64: string }) =>
-    request<{ text: string; pages: number | null }>('/api/attachments/text', { method: 'POST', body: JSON.stringify(body) }),
+    request<{ text: string; pages: number | null; note: string; scanned?: boolean }>('/api/attachments/text', { method: 'POST', body: JSON.stringify(body) }),
+  convertMedia: (id: string, name: string, signal?: AbortSignal) =>
+    request<{ id: string; name: string }>('/api/attachments/convert', { method: 'POST', body: JSON.stringify({ id, name }), signal }),
+  /** A photo, a video or a scanned document as text, by a model that sees. */
+  describeMedia: (attachment: Attachment, model: string, signal?: AbortSignal) =>
+    request<{ text: string; model: string }>('/api/attachments/describe', { method: 'POST', body: JSON.stringify({ attachment, model }), signal }),
   transcribeReady: () => request<{ ready: boolean }>('/api/transcribe'),
-  transcribe: (wav: string) => request<{ text: string }>('/api/transcribe', { method: 'POST', body: JSON.stringify({ wav }) }),
+  transcribe: (wav: string, signal?: AbortSignal) => request<{ text: string }>('/api/transcribe', { method: 'POST', body: JSON.stringify({ wav }), signal }),
   localModels: (refresh = false) => request<LocalModelsState>(`/api/local-models${refresh ? '?refresh=1' : ''}`),
   searchLocalModels: (q: string) =>
     request<{ results: { repo: string; downloads: number; license: string }[] }>(`/api/local-models/search?q=${encodeURIComponent(q)}`),
@@ -625,7 +635,7 @@ export const api = {
   getResearch: (id: string) => request<{ study: ResearchStudy }>(`/api/research/${id}`),
   researchRoles: () => request<ResearchCatalog>('/api/research/roles'),
   createResearch: (body: object) => post<{ study: ResearchStudy }>('/api/research', body),
-  changeResearch: (id: string, action: 'start' | 'pause' | 'stop' | 'relaunch' | 'say' | 'member' | 'model' | 'freedom' | 'project' | 'document' | 'settle', body: object = {}) => post<{ study: ResearchStudy }>(`/api/research/${id}/${action}`, body),
+  changeResearch: (id: string, action: 'start' | 'continue' | 'extend' | 'retry' | 'pause' | 'stop' | 'relaunch' | 'say' | 'member' | 'model' | 'freedom' | 'project' | 'document' | 'settle', body: object = {}) => post<{ study: ResearchStudy }>(`/api/research/${id}/${action}`, body),
   deleteResearch: (id: string) => request<{ ok: boolean }>(`/api/research/${id}`, { method: 'DELETE' }),
   researchReport: (id: string) => request<{ markdown: string; html: string }>(`/api/research/${id}/report`),
   researchTrace: (id: string, event: number) => request<{ trace: AnswerTrace }>(`/api/research/${id}/trace/${event}`),
@@ -642,14 +652,24 @@ export const api = {
   sandboxStop: (id: string) => post<{ ok: boolean }>(`/api/sandbox/runs/${id}/stop`, {}),
   sandboxAgain: (id: string, agreed: boolean) => post<{ run?: SandboxRun; ask?: string }>(`/api/sandbox/runs/${id}/again`, { agreed }),
   sandboxFile: (id: string, name: string) => blob(`/api/sandbox/runs/${id}/file?name=${encodeURIComponent(name)}`),
-  keepSandboxFile: (id: string, name: string, projectId: string) => post<{ file: KeptFile; read: boolean }>(`/api/sandbox/runs/${id}/keep`, { name, projectId }),
+  keepSandboxFile: (id: string, name: string, projectId: string) => post<{ file: { id: string }; read: boolean }>(`/api/sandbox/runs/${id}/keep`, { name, projectId }),
   sandboxBoxes: () => request<{ boxes: SandboxBox[] }>('/api/sandbox/boxes'),
   emptySandbox: (id: string) => request<{ boxes: SandboxBox[] }>(`/api/sandbox/boxes/${id}`, { method: 'DELETE' }),
-  keptFiles: () => request<{ files: KeptFile[] }>('/api/files'),
-  keptFile: (id: string) => blob(`/api/files/${id}`),
-  filePreview: (id: string) => request<{ preview: FilePreviewData }>(`/api/files/${id}/preview`),
-  keepMadeFile: (id: string, projectId: string) => post<{ file: KeptFile; read: boolean }>(`/api/files/${id}/keep`, { projectId }),
-  deleteKeptFile: (id: string) => request<{ files: KeptFile[] }>(`/api/files/${id}`, { method: 'DELETE' }),
+  files: (query: Record<string, string> = {}) => request<{ files: LibraryFile[] }>(`/api/files?${new URLSearchParams(Object.entries(query).filter(([, v]) => v))}`),
+  file: (id: string, use = '') => blob(`/api/files/${id}${use && `?use=${use}`}`),
+  fileEntry: (id: string, name: string) => blob(`/api/files/${id}/entry?name=${encodeURIComponent(name)}`),
+  filePreview: (id: string, entry = '') => request<{ preview: FilePreviewData }>(`/api/files/${id}/preview${entry && `?entry=${encodeURIComponent(entry)}`}`),
+  fileAbout: (id: string) => request<{ file: FileAbout }>(`/api/files/${id}/about`),
+  fileModel: (id: string) => request<{ model: FileModel | null }>(`/api/files/${id}/model`),
+  fileDiff: (id: string, from: string) => request<{ table: TableChanges | null; lines: { t: '+' | '-' | ' ' | '…'; text: string }[] | null }>(`/api/files/${id}/diff?from=${from}`),
+  tryFile: (id: string, ops: FileOp[]) => post<{ name: string; preview: FilePreviewData; model: FileModel | null }>(`/api/files/${id}/try`, { ops }),
+  editFile: (id: string, ops: FileOp[]) => post<{ file: LibraryFile }>(`/api/files/${id}/edit`, { ops }),
+  restoreFile: (id: string) => post<{ file: LibraryFile }>(`/api/files/${id}/restore`, {}),
+  exportFile: (id: string, to: string, sheet = 0) => blob(`/api/files/${id}/export?to=${to}&sheet=${sheet}`),
+  unpackFile: (id: string) => post<{ folder: string; files: number; left: string[] }>(`/api/files/${id}/unpack`, {}),
+  runFile: (id: string) => post<{ runId: string; status: string; message: string }>(`/api/files/${id}/run`, {}),
+  keepFile: (id: string, projectId: string) => post<{ file: { id: string }; read: boolean }>(`/api/files/${id}/keep`, { projectId }),
+  deleteFile: (id: string) => request<{ files: LibraryFile[] }>(`/api/files/${id}`, { method: 'DELETE' }),
   // Messaging applications
   channels: () => request<ChannelsData>('/api/proactive/channels'),
   addChannelBot: (kind: string, agentId: string) => request<ChannelsData>('/api/proactive/channels/bot', { method: 'POST', body: JSON.stringify({ kind, agentId }) }),

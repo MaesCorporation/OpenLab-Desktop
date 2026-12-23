@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Trace, unconfirmed, withoutThinking } from '../../server/ai/trace.mjs';
+import { loneThinking, Trace, unconfirmed, withoutThinking } from '../../server/ai/trace.mjs';
 
 const run = (events, opts = {}) => {
   let t = 0;
@@ -56,6 +56,8 @@ describe('the thinking of a model', () => {
     expect(r.told.thinking.text).toBe('Voyons. Oui.');
     expect(r.said('delta').trim()).toBe('La réponse <b>');
     expect(withoutThinking('<think>a</think>\n\nb')).toBe('b');
+    expect(loneThinking('Voyons les notes.</think>La facture est la 8265.')).toEqual({ thinking: 'Voyons les notes.', text: 'La facture est la 8265.' });
+    for (const plain of ['La facture.', 'La balise `</think>` ferme.', 'Le tag <think> puis </think>']) expect(loneThinking(plain)).toBeNull();
     for (const plain of ['<b>gras</b>', '<', 'Le tag <think> existe']) expect(run([...plain].map((c) => [1, say(c)])).said('delta')).toBe(plain);
   });
 

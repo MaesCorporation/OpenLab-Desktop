@@ -228,7 +228,7 @@ describe('Anthropic protocol', () => {
       { type: 'tool_use', id: 'toolu_01X', name: 'connector_fs_read', input: { filePath: '/x' } },
     ]);
     expect(msgs[2].content[0]).toMatchObject({ type: 'tool_result', tool_use_id: 'toolu_01X' });
-    expect(r.text).toBe('Je regarde. Terminé.');
+    expect(r.text).toBe('Je regarde.\n\n Terminé.');
     expect(r.usage).toMatchObject({ input: 100, cacheRead: 2000, output: 42 });
   });
 });
