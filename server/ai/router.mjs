@@ -518,6 +518,7 @@ export class AIRouter {
     let toolsDisabled = false;
     let truncated = false;
     let hushed = false;
+    let nudged = false;
     const executed = resume?.executed || [];
     let parted = false;
     const wrappedEvent = (ev) => {
@@ -740,6 +741,12 @@ export class AIRouter {
               }
               continue;
             }
+          }
+          // Its tools answered and it says nothing: asked once for its answer, before saying that there is none.
+          if (!conclude && !result.toolCalls?.length && !nudged && !truncated && executed.length && !finalText.trim() && !abortSignal?.aborted) {
+            nudged = true;
+            working.push({ role: 'assistant', content: '…' }, { role: 'user', content: tr('Tes outils ont répondu. Écris maintenant ta réponse, avec leurs résultats.', 'Your tools have answered. Now write your answer, with their results.') });
+            continue;
           }
           if (conclude || !result.toolCalls?.length) break;
           if (maxCostUsd > 0 && (computeCost(usage, price, { isLocal }).costUsd || 0) + toolUsd >= maxCostUsd)

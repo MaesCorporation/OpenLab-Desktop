@@ -138,19 +138,17 @@ export class Tracking {
       refused: refused.slice(0, 20),
       refusedCount: refused.length,
       budget: { cap, spent: month, today: this.spent(id, LocalDB.periodStart('day')), alert: a.options.alert_pct, reached: cap > 0 && month >= cap },
-      runs: runs
-        .slice(0, 30)
-        .map((r) => ({
-          id: r.id,
-          title: r.title,
-          kind: r.kind,
-          status: r.status,
-          at: r.started_at || r.created_at,
-          ms: ms(r),
-          costUsd: r.cost_usd,
-          model: r.model,
-          error: r.error_message,
-        })),
+      runs: runs.slice(0, 30).map((r) => ({
+        id: r.id,
+        title: r.title,
+        kind: r.kind,
+        status: r.status,
+        at: r.started_at || r.created_at,
+        ms: ms(r),
+        costUsd: r.cost_usd,
+        model: r.model,
+        error: r.error_message,
+      })),
     };
   }
 
@@ -255,8 +253,8 @@ export class Tracking {
     const cell = (s) =>
       String(s || '')
         .replace(/\s+/g, ' ')
-        .replace(/\|/g, '\\|')
-        .slice(0, 200);
+        .slice(0, 200)
+        .replace(/[\\|]/g, '\\$&');
     const day = new Date().toLocaleDateString(tr('fr-FR', 'en-GB'), { dateStyle: 'long' });
     const lines = [
       `# ${tr('Suivi de', 'Tracking of')} ${a.name}`,

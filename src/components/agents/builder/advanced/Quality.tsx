@@ -6,6 +6,7 @@ import { api } from '../../../../services/api';
 import { tx } from '../../../../i18n';
 import { money } from '../../../studies/shared';
 import { btn, field } from '../../../ui';
+import { MessageMarkdown } from '../../../MessageMarkdown';
 import { Trial } from '../SimpleTab';
 import { chip } from './Brain';
 import { MarkdownFile } from './files';
@@ -167,11 +168,11 @@ const Frozen: React.FC<SectionProps> = ({ agentId, spec, dirty }) => {
                       <span className="text-[var(--text-primary)]">{c.question}</span>
                       <span className={`block ${note}`}>
                         {tx('Attendu', 'Expected')}
-                        {tx(' :', ':')} {CHECKS()[c.check]} « {c.expected} »
+                        {tx(' :', ':')} {CHECKS()[c.check]} {tx(`« ${c.expected} »`, `“${c.expected}”`)}
                       </span>
-                      <span className="block max-h-24 overflow-y-auto whitespace-pre-wrap break-words text-[var(--text-secondary)]">
-                        {a?.error || a?.answer}
-                      </span>
+                      <div className="prose-chat prose-small max-h-40 overflow-y-auto break-words" tabIndex={0}>
+                        <MessageMarkdown content={a?.error || a?.answer || ''} />
+                      </div>
                     </li>
                   );
                 })}
