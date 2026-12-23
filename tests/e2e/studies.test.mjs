@@ -206,9 +206,25 @@ describe('studies', () => {
     await press('[data-testid=study-next]');
     await has('[data-testid=step-launch]');
     expect(await text('[data-testid=step-launch]')).toContain('Équilibré');
+    // Three choices for its project, and none is made without being asked for.
+    expect(await app.ev("[...document.querySelectorAll('[data-testid=study-place] input[type=radio]')].map((r) => [r.value, r.checked])")).toEqual([
+      ['new', false],
+      ['existing', false],
+      ['none', true],
+    ]);
+    await press('[data-testid=study-place] input[value=existing]');
+    await has('[data-testid=study-project]');
+    expect(await app.ev("document.querySelector('[data-testid=study-launch]').disabled")).toBe(true);
+    await press('[data-testid=study-place] input[value=new]');
+    await has('[data-testid=study-new-project]');
+    expect(await app.ev("document.querySelector('[data-testid=study-new-project]').value")).toContain('Comment les commerces de proximité');
+    await app.fill('[data-testid=study-new-project]', 'Vitrines du quartier');
+    expect(await app.ev(AUDIT)).toEqual([]);
+    expect((await app.api('/api/projects')).projects).toHaveLength(1);
     await app.shot('b5-etude-lancer');
     await press('[data-testid=study-launch]');
     await has('[data-testid=study-run]');
+    await until(async () => (await text('[data-testid=sidebar-projects]')).includes('Vitrines du quartier'), 'the new project in the sidebar', 5000);
     await until(() => app.ev("document.querySelector('[data-testid=team] [data-member=analyst]')?.dataset.state === 'running'"), 'analyst at work', 30_000);
     expect(await app.ev("document.querySelector('[data-testid=team] [data-member=researcher]').innerText")).toMatch(/Terminé|En attente/);
     expect(await text('[data-testid=journal]')).toContain('Finance → Chercheur');
@@ -273,7 +289,19 @@ describe('studies', () => {
     expect((await app.api('/api/artifacts')).artifacts[0].title).toContain('Comment les commerces');
   });
 
-  it('joins a project, and a conclusion becomes a task the user still has to save', async () => {
+  it('its results are together in the project made for it', async () => {
+    await app.mustClick('Vitrines du quartier', NAV);
+    await app.mustClick('Études', "document.querySelector('[role=tablist]')");
+    await until(async () => (await text('[data-testid=study-results]')).includes('rapport.docx'), 'results');
+    expect(await text('[data-testid=study-results]')).toContain('Comment les commerces');
+    expect(await app.ev("document.querySelectorAll('[data-testid=study-group]').length")).toBe(1);
+    expect(await app.ev(AUDIT)).toEqual([]);
+    await app.shot('b9-projet-resultats');
+    await press('[data-testid=study-group] [data-study]');
+    await has('[data-testid=study-run]');
+  });
+
+  it('joins another project, and a conclusion becomes a task the user still has to save', async () => {
     const id = await app.ev("[...document.querySelectorAll('[data-testid=study-attach] option')].at(-1).value");
     await app.fill('[data-testid=study-attach]', id);
     await until(async () => (await app.api('/api/research')).studies[0].project_id === id, 'attached');
@@ -287,7 +315,12 @@ describe('studies', () => {
     await app.mustClick('Études', "document.querySelector('[role=tablist]')");
     await has('[data-testid=project-team-studies]');
     expect(await text('[data-testid=project-team-studies]')).toContain('Comment les commerces');
+    // Everything followed the study: nothing is left in the first project.
+    await until(async () => (await text('[data-testid=study-results]')).includes('rapport.docx'), 'moved');
     await app.shot('b10-projet-etudes');
+    await app.mustClick('Vitrines du quartier', NAV);
+    await app.mustClick('Études', "document.querySelector('[role=tablist]')");
+    await until(async () => (await text('[data-testid=project-team-studies]')).includes('Aucune étude dans ce projet'), 'nothing left');
   });
 
   it('with a chosen limit: a warning, more time in one click; stopped, it goes on for those who could not work', async () => {
@@ -328,6 +361,12 @@ describe('studies', () => {
     expect(study.events.at(-1).body).toContain('version 2');
     expect(study.events.filter((e) => e.kind === 'note' && e.author === 'researcher')).toHaveLength(1);
     await app.shot2('b9-etude-continuee');
+    // Before it is deleted: what goes, and what stays.
+    await app.mustClick('Supprimer', "document.querySelector('[data-testid=study-run] header')");
+    const said = await text('[data-testid=study-run] [role=alertdialog]');
+    expect(said).toMatch(/Effacés, sans retour possible : l’étude, son journal[\s\S]*Restent dans la Bibliothèque : « Combien coûte/);
+    expect(await app.ev(AUDIT)).toEqual([]);
+    await app.mustClick('Annuler', "document.querySelector('[data-testid=study-run] [role=alertdialog]')");
   }, 180_000);
 
   it('specialists are proposed for the subject; one created is accepted, kept at the end, tried and exported', async () => {

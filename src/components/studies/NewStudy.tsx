@@ -14,6 +14,7 @@ import { LevelChoice, levelText, LimitFields, noFreedom } from '../agents/Freedo
 import { adjustable, levelLabel } from '../../lib/reasoning';
 import { AddSpecialist } from './AddSpecialist';
 import { Advice, useAdvice } from './Advice';
+import { newName, type Place, ProjectChoice, unplaced } from './Filing';
 import { about, BASE, costText, estimate, EXPERT_ICON, Face, VERY_LONG } from './shared';
 import { FileLogo } from '../FileLogo';
 
@@ -94,7 +95,8 @@ export const NewStudy: React.FC<{
   const [documents, setDocuments] = useState<StudyDocument[]>([]);
   const [reading, setReading] = useState('');
   const [refused, setRefused] = useState<string[]>([]);
-  const [project, setProject] = useState(projectId);
+  const [place, setPlace] = useState<Place>({ kind: projectId ? 'existing' : 'none', id: projectId, name: null });
+  const project = place.kind === 'existing' ? place.id : '';
   const [team, setTeam] = useState<(ResearchDraftMember & { id: string })[]>([]);
   const [model, setModel] = useState('');
   /** For the searches and the reading of the sources; empty: one model does everything. */
@@ -197,6 +199,7 @@ export const NewStudy: React.FC<{
       const { study } = await api.createResearch({
         question,
         project_id: project,
+        new_project: newName(place, question),
         documents,
         team: team.map(({ id: _i, ...m }) => ({ ...m, model: modelOf(m) || model })),
         orchestrator,
@@ -316,17 +319,6 @@ export const NewStudy: React.FC<{
               ))}
             </ul>
           </div>
-          <label className={`${label} space-y-1.5 max-w-sm`}>
-            <span className="block">{tx('Projet (facultatif)', 'Project (optional)')}</span>
-            <select value={project} onChange={(ev) => setProject(ev.target.value)} className={field} data-testid="study-project">
-              <option value="">{tx('Aucun projet', 'No project')}</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </label>
           <label className="flex items-start gap-2 min-h-6 text-[13px] text-[var(--text-primary)]">
             <input
               type="checkbox"
@@ -556,12 +548,6 @@ export const NewStudy: React.FC<{
             <dd className="text-[var(--text-primary)]">{question}</dd>
             <dt className="text-[var(--text-secondary)]">{tx('Équipe', 'Team')}</dt>
             <dd className="text-[var(--text-primary)]">{team.map((m) => m.name).join(', ')}</dd>
-            {project && (
-              <>
-                <dt className="text-[var(--text-secondary)]">{tx('Projet', 'Project')}</dt>
-                <dd className="text-[var(--text-primary)]">{projects.find((p) => p.id === project)?.name}</dd>
-              </>
-            )}
             {documents.length > 0 && (
               <>
                 <dt className="text-[var(--text-secondary)]">Documents</dt>
@@ -569,6 +555,7 @@ export const NewStudy: React.FC<{
               </>
             )}
           </dl>
+          <ProjectChoice value={place} onChange={setPlace} projects={projects} question={question} />
           <fieldset className="space-y-1.5">
             <legend className={label}>{tx('Niveau de preuve', 'Level of proof')}</legend>
             <div className="grid sm:grid-cols-3 gap-2">
@@ -724,7 +711,7 @@ export const NewStudy: React.FC<{
             {tx('Continuer', 'Continue')} <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </button>
         ) : (
-          <button type="button" disabled={busy || !used} onClick={launch} className={btn.primary} data-testid="study-launch">
+          <button type="button" disabled={busy || !used || unplaced(place, question)} onClick={launch} className={btn.primary} data-testid="study-launch">
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" aria-hidden="true" />} {tx('Lancer l’étude', 'Launch the study')}
           </button>
         )}

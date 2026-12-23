@@ -15,6 +15,7 @@ import { redactText } from '../proactive/policy.mjs';
 import { advice } from './advice.mjs';
 import { figures } from './calc.mjs';
 import { fail, iso, LEVELS, short, text } from './common.mjs';
+import { filing, markOf, projectOfStudy } from './filing.mjs';
 import { mine, specialistRoutes } from './mine.mjs';
 import { prompt } from './prompt.mjs';
 import { finder, review } from './review.mjs';
@@ -218,6 +219,7 @@ export class Research {
       events: this.events(id),
       sources: this.sources(id).map((x) => ({ ...x, was_read: Boolean(x.was_read) })),
       files: this.sql.prepare('SELECT name, author, length(content) AS size, at FROM research_files WHERE study_id = ? ORDER BY at').all(id),
+      results: this.results(id),
       markdown: unmarked(marked),
       ...(s.report.checks?.length ? { marked } : {}),
     };
@@ -443,12 +445,16 @@ export class Research {
   async remove(id) {
     this.running.get(id)?.controller.abort('stop');
     await this.running.get(id)?.done;
-    this._row(id);
-    // The report kept in the Library is the user's: it stays there.
-    this.sql.prepare('DELETE FROM research WHERE id = ?').run(id);
+    const s = this._row(id);
+    // The report, the prototypes and the files that were kept are the user's: they stay.
+    this.store.tx(() => {
+      this._leave(s);
+      this.sql.prepare('DELETE FROM research WHERE id = ?').run(id);
+    });
     for (const k of this.shown.keys()) if (k.startsWith(`${id}:`)) this.shown.delete(k);
     this.onRemoved?.(id);
     this.onChange(id);
+    this.onProject?.(s.project_id);
   }
 
   /** What could not be done waits again, before the checking and the writing that must then be done again too. */
@@ -561,7 +567,7 @@ export class Research {
   /** The same question to the same team, later: the report says what changed. */
   async relaunch(id) {
     const s = this._row(id);
-    const next = await this.create({ ...s, title: s.title, parent_id: id, use: s.use });
+    const next = await this.create({ ...s, project_id: projectOfStudy(this.sql, id), title: s.title, parent_id: id, use: s.use });
     for (const d of this.sources(id, { withText: true }).filter((x) => x.kind === 'document' && x.found_by === 'user')) this._source(next, d, 'user');
     this.start(next);
     return next;
@@ -598,12 +604,6 @@ export class Research {
     });
   }
 
-  setProject(id, projectId) {
-    const s = this._row(id);
-    if (projectId && !this.store.listProjects().some((p) => p.id === projectId)) throw fail(tr('Projet introuvable.', 'Project not found.'), 404);
-    this._set(id, { project_id: projectId || '', use_json: JSON.stringify({ ...s.use, project: Boolean(projectId) }) });
-    if (s.artifact_id) this.sql.prepare('UPDATE artifacts SET project_id = ? WHERE id = ?').run(projectId || null, s.artifact_id);
-  }
   /** The user settles a disagreement. */
   settle(id, { event, decision }) {
     const e = this.events(id).find((x) => x.id === Number(event) && x.kind === 'disagreement');
@@ -979,13 +979,14 @@ export class Research {
       const art = this.store.upsertArtifact({
         id: s.artifact_id || crypto.randomUUID(),
         conversation_id: '',
-        project_id: s.project_id || null,
+        message_id: markOf(id), // its project is the one of the study
         title: s.title,
         type: 'html',
         content: this.html(id),
       });
       version = art.current_version || 1;
       this._set(id, { artifact_id: art.id });
+      this.onProject?.(s.project_id);
     }
     const partial = status === 'stopped' || s.steps.some((x) => ['skipped', 'failed'].includes(x.state));
     // Its last message: the short answer of the report, with every file of the study under it.
@@ -1035,7 +1036,7 @@ export class Research {
   }
 }
 
-Object.assign(Research.prototype, team, advice, mine, prompt, search, figures, verify, write, review);
+Object.assign(Research.prototype, team, advice, mine, prompt, search, figures, verify, write, review, filing);
 
 /** Routes under /api/research. Reading is for every client; the rest too, like a chat. */
 export function createResearchRoutes(research, { journal = () => ({ spent: 0, actions: [] }), onTakenBack = () => {} } = {}) {
@@ -1047,7 +1048,11 @@ export function createResearchRoutes(research, { journal = () => ({ spent: 0, ac
       if (method !== 'POST') return null;
       const p = await body(40 * 1024 * 1024);
       const made = await research.create(p);
-      if (p.start !== false) research.start(made);
+      if (p.start !== false) {
+        research.start(made);
+        // Only once the study is really launched: a launch that fails leaves no empty project behind.
+        if (!p.project_id) research.openProject(made, p.new_project);
+      }
       return { study: research.get(made) };
     }
     if (id === 'roles' && get) return research.catalog();

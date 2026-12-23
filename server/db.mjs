@@ -16,6 +16,7 @@ import { AGENT_MIGRATIONS } from './agents/schema.mjs';
 import { SANDBOX_MIGRATIONS } from './sandbox/schema.mjs';
 import { CODE_MIGRATIONS } from './code/schema.mjs';
 import { RESEARCH_MIGRATIONS } from './research/schema.mjs';
+import { projectOfStudy, studyOf } from './research/filing.mjs';
 import { ACCOUNT_MIGRATIONS } from './security/schema.mjs';
 
 /** Standalone/dev default. The desktop app always passes its own folder (userData/openlab). */
@@ -1142,7 +1143,12 @@ export class LocalDB {
 
   // --- Artifacts ---
   listArtifacts() {
-    const rows = this.db.prepare('SELECT * FROM artifacts ORDER BY updated_at DESC').all();
+    const rows = this.db
+      .prepare(
+        `SELECT a.*, r.id AS study_id, r.title AS study_title FROM artifacts a
+         LEFT JOIN research r ON r.artifact_id = a.id OR 'study:' || r.id = a.message_id ORDER BY a.updated_at DESC`
+      )
+      .all();
     return rows.map((a) => ({
       ...a,
       versions: this.db
@@ -1182,7 +1188,7 @@ export class LocalDB {
       return this.getArtifact(existing.id);
     } else {
       const id = art.id || crypto.randomUUID();
-      const projectId = art.project_id || this.db.prepare('SELECT project_id FROM conversations WHERE id = ?').get(art.conversation_id || '')?.project_id || null;
+      const projectId = art.project_id || this.db.prepare('SELECT project_id FROM conversations WHERE id = ?').get(art.conversation_id || '')?.project_id || projectOfStudy(this.db, studyOf(art.message_id)) || null;
       this.db
         .prepare(
           'INSERT INTO artifacts (id, conversation_id, message_id, title, type, language, current_version, created_at, updated_at, project_id) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)'
@@ -1265,6 +1271,7 @@ export class LocalDB {
   deleteProject(id) {
     this.tx(() => {
       for (const table of ['conversations', 'artifacts', 'scheduled_tasks']) this.db.prepare(`UPDATE ${table} SET project_id = NULL WHERE project_id = ?`).run(id);
+      this.db.prepare("UPDATE research SET project_id = '' WHERE project_id = ?").run(id);
       for (const a of this.db.prepare('SELECT id, project_ids_json FROM agents').all()) {
         const ids = JSON.parse(a.project_ids_json || '[]');
         if (ids.includes(id)) this.db.prepare('UPDATE agents SET project_ids_json = ? WHERE id = ?').run(JSON.stringify(ids.filter((x) => x !== id)), a.id);

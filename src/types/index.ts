@@ -305,7 +305,11 @@ export interface Artifact {
   conversation_id: string;
   project_id?: string | null;
   origin_title?: string;
+  /** `study:…` when a study made it. */
   message_id?: string;
+  /** The study it comes from, while it exists. */
+  study_id?: string | null;
+  study_title?: string | null;
   title: string;
   type: 'html' | 'react' | 'svg' | 'mermaid';
   language: string;
@@ -1658,6 +1662,8 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   events: ResearchEvent[];
   sources: ResearchSource[];
   files: { name: string; author: string; size: number; at: string }[];
+  /** `kept`: files the user kept; `lost`: those that go away with the study. */
+  results: { artifacts: { id: string; title: string; type: Artifact['type'] }[]; kept: string[]; lost: string[] };
   markdown: string;
   /** The same report, with the signs around each sentence that can be opened. Absent before a report was checked. */
   marked?: string;

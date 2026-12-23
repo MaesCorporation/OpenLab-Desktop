@@ -42,6 +42,7 @@ import { useToolGroups } from '../agents/shared';
 import { toolLabel } from '../proactive/ApprovalCard';
 import { AddSpecialist } from './AddSpecialist';
 import { KeepSpecialists } from './KeepSpecialists';
+import { leaving } from './Filing';
 import { filesToDocuments } from './NewStudy';
 import { Passage, SENTENCES, sentenceParts } from './Passage';
 import { about, BASE, duration, Face, measureText, memberState, money, nameOf, stateLabel, statusLabel, type MemberState } from './shared';
@@ -863,10 +864,7 @@ export const StudyRun: React.FC<{
                 <Sure
                   label={tx('Supprimer', 'Delete')}
                   icon={<Trash2 className="w-3.5 h-3.5" aria-hidden="true" />}
-                  consequence={tx(
-                    'L’étude et son journal sont effacés. Le rapport reste dans la Bibliothèque.',
-                    'The study and its journal are erased. The report stays in the Library.'
-                  )}
+                  consequence={leaving(study)}
                   onConfirm={async () => (await api.deleteResearch(id), onBack())}
                 />
               </>
