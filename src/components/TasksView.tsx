@@ -37,7 +37,7 @@ const systemTz = (() => {
     return 'UTC';
   }
 })();
-const zones: string[] = (() => {
+export const zones: string[] = (() => {
   try {
     return (Intl as any).supportedValuesOf('timeZone');
   } catch {

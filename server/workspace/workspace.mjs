@@ -10,6 +10,7 @@ import { createBackup } from '../storage/backups.mjs';
 import { isPathInside, resolveInside } from '../security/paths.mjs';
 import { HIDDEN, redactText } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
+import { diffLines } from '../skills/diff.mjs';
 import { goalEntry, goalLine, memoryEntry, memoryLine, parseEntries, patchEntries, visible } from './markdown.mjs';
 
 const MAX_BYTES = 256 * 1024;
@@ -230,7 +231,7 @@ export class Workspace {
   }
 
   /** The whole file or nothing: written aside, then put in place. */
-  _write(rel, text) {
+  _write(rel, text, author = 'app') {
     const p = this._path(rel);
     fs.mkdirSync(path.dirname(p), { recursive: true });
     const tmp = path.join(path.dirname(p), `.openlab-${crypto.randomBytes(4).toString('hex')}.tmp`);
@@ -254,7 +255,7 @@ export class Workspace {
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30);
       }
     }
-    this._learn(rel, text);
+    this._learn(rel, text, author);
   }
 
   _known(rel) {
@@ -262,7 +263,7 @@ export class Workspace {
   }
 
   /** What OpenLab has seen of a file: the base of the next merge, and the search index. */
-  _learn(rel, text) {
+  _learn(rel, text, author = 'file') {
     let st = { mtimeMs: 0, size: 0 };
     try {
       st = fs.statSync(this._path(rel));
@@ -270,11 +271,62 @@ export class Workspace {
       // removed meanwhile
     }
     const safe = redactText(text, this.secrets());
+    this._remember(rel, safe, author);
     this.sql
       .prepare('INSERT OR REPLACE INTO workspace_files (path, hash, mtime, size, content, seen_at) VALUES (?, ?, ?, ?, ?, ?)')
       .run(rel, hashOf(text), Math.round(st.mtimeMs), st.size, safe, iso());
     this.sql.prepare('DELETE FROM workspace_fts WHERE path = ?').run(rel);
     this.sql.prepare('INSERT INTO workspace_fts (path, content) VALUES (?, ?)').run(rel, visible(safe));
+  }
+
+  /** The folder of a file of the workspace, or the workspace itself. */
+  folderOf(rel = '') {
+    if (!rel) return this.root;
+    const dir = path.dirname(this._path(String(rel)));
+    return fs.existsSync(dir) ? dir : this.root;
+  }
+
+  /** Earlier versions of a file, to compare and to go back. The notes of the day only grow: they are left out. */
+  _remember(rel, content, author) {
+    if (rel.startsWith('memory/')) return;
+    const last = this.sql.prepare('SELECT * FROM workspace_history WHERE path = ? ORDER BY n DESC LIMIT 1').get(rel);
+    const add = (n, at, who, words) => this.sql.prepare('INSERT INTO workspace_history (path, n, at, author, content) VALUES (?, ?, ?, ?, ?)').run(rel, n, at, who, words);
+    // A file older than its history: how it was is its first version.
+    const known = last ? null : this._known(rel);
+    if (known && known.content !== content) add(1, known.seen_at, 'file', known.content);
+    if (last?.content === content) return;
+    // What the user saved, then put in order by OpenLab a moment later: one version, theirs.
+    if (last?.author === 'you' && author === 'app' && Date.now() - Date.parse(last.at) < 3000)
+      return void this.sql.prepare('UPDATE workspace_history SET content = ? WHERE path = ? AND n = ?').run(content, rel, last.n);
+    const n = (last?.n || (known && known.content !== content ? 1 : 0)) + 1;
+    add(n, iso(), author, content);
+    this.sql.prepare('DELETE FROM workspace_history WHERE path = ? AND n <= ?').run(rel, n - 40);
+  }
+
+  /** @returns {{versions:{n:number, at:string, author:string}[]}} newest first; the first one is the file as it is */
+  history(rel) {
+    this._path(rel);
+    return { versions: this.sql.prepare('SELECT n, at, author FROM workspace_history WHERE path = ? ORDER BY n DESC').all(rel) };
+  }
+
+  /** An earlier version, and what changed since. */
+  version(rel, n) {
+    const row = this.sql.prepare('SELECT * FROM workspace_history WHERE path = ? AND n = ?').get(String(rel), Number(n));
+    if (!row) throw httpError(404, tr('Version introuvable.', 'Version not found.'));
+    return { n: row.n, at: row.at, author: row.author, content: row.content, lines: diffLines(row.content, redactText(this.readText(rel) ?? '', this.secrets())) };
+  }
+
+  /** Forgotten means gone from the earlier versions too: by its mark, and by its words. */
+  scrub(id, words) {
+    const mark = `mem:${String(id).slice(0, 8)}`;
+    const said = String(words || '').trim();
+    for (const r of this.sql.prepare("SELECT path, n, content FROM workspace_history WHERE path LIKE '%MEMORY.md'").all()) {
+      const kept = r.content
+        .split('\n')
+        .filter((l) => !l.includes(mark) && (!said || visible(l).replace(/^\s*[-*+]\s+/, '').trim() !== said))
+        .join('\n');
+      if (kept !== r.content) this.sql.prepare('UPDATE workspace_history SET content = ? WHERE path = ? AND n = ?').run(kept, r.path, r.n);
+    }
   }
 
   _forgetFile(rel) {
@@ -583,7 +635,7 @@ export class Workspace {
         { data: { conflict: true, current, hash: hashOf(current) } }
       );
     const known = this._known(rel);
-    this._write(rel, text);
+    this._write(rel, text, 'you');
     // The merge needs what was known before this edit, to see what the user removed.
     if (known) this.sql.prepare('UPDATE workspace_files SET content = ?, hash = ?, mtime = 0 WHERE path = ?').run(known.content, known.hash, rel);
     this.sync();
@@ -726,7 +778,7 @@ export class Workspace {
       const here = this.readText(f.name);
       if (here === null) {
         // Not "seen" yet: the next merge reads its lines as new ones.
-        this._write(f.name, text);
+        this._write(f.name, text, 'file');
         this._forgetFile(f.name);
         out.added.push(f.name);
       } else if (here === text) continue;

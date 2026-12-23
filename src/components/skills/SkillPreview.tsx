@@ -1,13 +1,15 @@
 // What a skill is, before it is installed: its text, its files, what it asks for, where it comes from.
 // Helps to decide, and never says that a skill is safe.
 import React, { useState } from 'react';
-import { AlertTriangle, ChevronRight, ExternalLink, X } from 'lucide-react';
+import { AlertTriangle, ChevronRight, X } from 'lucide-react';
 import type { SkillChange, SkillFile, SkillOrigin, SkillPreviewData } from '../../types';
 import { useSecureSurface } from '../../extensions/registry';
 import { toolLabel } from '../../lib/agentWarnings';
 import { tx, txMap } from '../../i18n';
 import { useDialog } from '../dialog';
+import { DiffLines } from '../DiffLines';
 import { btn } from '../ui';
+import { factsOf, SkillFacts } from './SkillFacts';
 
 const KINDS = txMap({
   skill: ['instructions', 'instructions'],
@@ -21,7 +23,7 @@ const CHANGES = txMap({ added: ['ajouté', 'added'], changed: ['modifié', 'chan
 const size = (n: number) => (n < 1024 ? `${n} ${tx('o', 'B')}` : `${Math.round(n / 1024)} ${tx('Ko', 'KB')}`);
 
 export const originText = (o: SkillOrigin): string =>
-  o.type === 'clawhub' ? `ClawHub · @${o.owner}/${o.slug}` : o.type === 'github' ? `GitHub · ${o.repo}${o.dir ? `/${o.dir}` : ''}` : o.type === 'folder' ? `${tx('Dossier', 'Folder')} · ${o.path}` : `${tx('Archive', 'Archive')} · ${o.file}`;
+  o.type === 'copy' ? `${tx('Votre copie de', 'Your copy of')} ${o.name || 'skill'}${o.from ? ` (${originText(o.from)})` : ''}` : o.type === 'clawhub' ? `ClawHub · @${o.owner}/${o.slug}` : o.type === 'github' ? `GitHub · ${o.repo}${o.dir ? `/${o.dir}` : ''}` : o.type === 'folder' ? `${tx('Dossier', 'Folder')} · ${o.path}` : `${tx('Archive', 'Archive')} · ${o.file}`;
 
 export const FileList: React.FC<{ files: SkillFile[]; openFirst?: boolean }> = ({ files, openFirst }) => (
   <ul className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)]" data-testid="skill-files">
@@ -61,13 +63,7 @@ const Change: React.FC<{ c: SkillChange }> = ({ c }) => (
       </span>
     </summary>
     {c.lines ? (
-      <pre tabIndex={0} data-testid="skill-diff" className="max-h-72 overflow-auto p-2 rounded-[var(--radius-control)] bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs font-mono-code">
-        {c.lines.map((l, i) => (
-          <div key={i} className={`whitespace-pre-wrap break-words ${l.t === '+' ? 'text-[var(--success)]' : l.t === '-' ? 'text-[var(--danger)]' : 'text-[var(--text-secondary)]'}`}>
-            {l.t} {l.text}
-          </div>
-        ))}
-      </pre>
+      <DiffLines lines={c.lines} testId="skill-diff" />
     ) : (
       c.change !== 'removed' && <p className="text-xs text-[var(--text-secondary)]">{tx('Pas de comparaison possible : lisez le fichier en entier plus bas.', 'No comparison possible: read the whole file below.')}</p>
     )}
@@ -99,7 +95,6 @@ export const SkillPreview: React.FC<Props> = ({ preview: p, onInstall, onClose }
     [tx('Outils qu’OpenLab n’a pas', 'Tools OpenLab does not have'), p.otherTools.join(', ')],
     [tx('Programmes', 'Programs'), [...p.requires.bins, p.requires.anyBins.length ? tx(`un de : ${p.requires.anyBins.join(', ')}`, `one of: ${p.requires.anyBins.join(', ')}`) : ''].filter(Boolean).join(', ')],
     [tx('Clés ou réglages', 'Keys or settings'), [...p.requires.env, ...p.optionalEnv.map((e) => `${e} ${tx('(facultatif)', '(optional)')}`)].join(', ')],
-    [tx('Sites cités par ses scripts', 'Sites mentioned by its scripts'), p.risk.hosts.join(', ')],
     [tx('Compatibilité', 'Compatibility'), p.compatibility],
   ];
   const shown = asks.filter(([, v]) => v);
@@ -177,25 +172,8 @@ export const SkillPreview: React.FC<Props> = ({ preview: p, onInstall, onClose }
 
           {p.namesake && <p className="text-[13px] text-[var(--warning)]">{tx(`Un autre skill installé porte déjà ce nom (${originText(p.namesake)}). Vérifiez que celui-ci n’est pas une imitation.`, `Another installed skill already has this name (${originText(p.namesake)}). Check that this one is not an imitation.`)}</p>}
 
-          <Part title={tx('Provenance', 'Source')}>
-            <p className="text-[13px] text-[var(--text-primary)] break-words">
-              {originText(p.origin)}{' '}
-              {p.origin.url && (
-                <a href={p.origin.url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 underline">
-                  {tx('voir', 'view')} <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                </a>
-              )}
-            </p>
-            {p.scan && (
-              <p className="text-[13px] text-[var(--text-secondary)]" data-testid="skill-scan">
-                {tx('Avis de', 'Opinion of')} {p.scan.by} : {{ clean: tx('rien de signalé', 'nothing reported'), suspicious: tx('suspect', 'suspicious'), malicious: tx('malveillant', 'malicious'), unknown: tx('pas encore analysé', 'not analysed yet') }[p.scan.status]}
-                {p.scan.warnings && p.scan.status === 'clean' && ` ${tx('(avec des réserves)', '(with reservations)')}`}. {p.scan.summary}
-              </p>
-            )}
-            <p className="text-xs text-[var(--text-secondary)] break-all">
-              {p.license && `${tx('Licence', 'License')} : ${p.license} · `}
-              {p.origin.sha && `commit ${p.origin.sha} · `}sha256 {p.hash}
-            </p>
+          <Part title={tx('Aperçu de sécurité', 'Security preview')}>
+            <SkillFacts about={factsOf(p)} />
           </Part>
 
           {shown.length > 0 && (

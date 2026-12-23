@@ -83,6 +83,83 @@ describe('output limit reached', () => {
   });
 });
 
+describe('a limit eaten by the thinking, with a model that can answer without it', () => {
+  const play = async (level, answers) => {
+    const { AIRouter } = await import('../../server/ai/router.mjs');
+    const sent = [];
+    const llm = http.createServer((req, res) => {
+      let b = '';
+      req.on('data', (c) => (b += c));
+      req.on('end', () => {
+        const body = JSON.parse(b);
+        sent.push(body.think);
+        const content = answers.shift();
+        res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+        if (!content) res.write(`${JSON.stringify({ message: { thinking: 'Je calcule…' } })}\n`);
+        res.end(`${JSON.stringify({ message: { content }, done: true, prompt_eval_count: 5, eval_count: content ? 4 : 100 })}\n`);
+      });
+    });
+    await new Promise((r) => llm.listen(0, '127.0.0.1', r));
+    const db = new LocalDB(fs.mkdtempSync(path.join(os.tmpdir(), 'openlab-hush-')));
+    db.upsertProvider({ id: 'ollama', name: 'Ollama', type: 'ollama', base_url: `http://127.0.0.1:${llm.address().port}`, enabled: true });
+    const router = new AIRouter(db, async () => '', null, { reasoningOf: async () => ({ levels: ['none', 'on'], def: 'on' }) });
+    const notices = [];
+    const out = await router.streamChat({ fullModelId: 'ollama:m', messages: [{ role: 'user', content: 'total ?' }], maxTokens: 100, reasoningEffort: level, onEvent: (e) => e.type === 'notice' && notices.push(e.message) });
+    db.close();
+    await new Promise((r) => llm.close(r));
+    return { sent, notices, text: out.text, truncated: out.truncated };
+  };
+  it('is asked once more without thinking, and it is said', async () => {
+    const r = await play('', ['', '358']);
+    expect(r).toMatchObject({ text: '358', truncated: false });
+    expect(r.sent).toEqual([undefined, false]);
+    expect(r.notices.join()).toMatch(/réflexion a pris toute la longueur/);
+  });
+  it('only once, and never when it was not thinking', async () => {
+    expect(await play('', ['', ''])).toMatchObject({ text: '', truncated: true, sent: [undefined, false] });
+    expect((await play('none', ['', 'x'])).sent).toEqual([false]);
+  });
+});
+
+describe('a model that says nothing after its tools', () => {
+  const play = async (answers) => {
+    const { AIRouter } = await import('../../server/ai/router.mjs');
+    const asked = [];
+    const llm = http.createServer((req, res) => {
+      let b = '';
+      req.on('data', (c) => (b += c));
+      req.on('end', () => {
+        asked.push(JSON.parse(b).messages.at(-1));
+        res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+        res.end(`${JSON.stringify({ message: answers.shift(), done: true, prompt_eval_count: 5, eval_count: 4 })}\n`);
+      });
+    });
+    await new Promise((r) => llm.listen(0, '127.0.0.1', r));
+    const db = new LocalDB(fs.mkdtempSync(path.join(os.tmpdir(), 'openlab-hush-')));
+    db.upsertProvider({ id: 'ollama', name: 'Ollama', type: 'ollama', base_url: `http://127.0.0.1:${llm.address().port}`, enabled: true });
+    const router = new AIRouter(db, async () => 'total 300');
+    const out = await router.streamChat({
+      fullModelId: 'ollama:m',
+      messages: [{ role: 'user', content: 'Le total ?' }],
+      tools: [{ name: 'memory_search', description: 'x', parameters: { type: 'object', properties: {} } }],
+    });
+    db.close();
+    await new Promise((r) => llm.close(r));
+    return { asked, text: out.text };
+  };
+  const call = { content: '', tool_calls: [{ function: { name: 'memory_search', arguments: {} } }] };
+  it('is asked once for its answer', async () => {
+    const r = await play([call, { content: '' }, { content: 'Le total est 300.' }]);
+    expect(r.text).toBe('Le total est 300.');
+    expect(r.asked[2].content).toMatch(/Écris maintenant ta réponse/);
+  });
+  it('and only once: then it is said that there is no answer', async () => {
+    const r = await play([call, { content: '' }, { content: '' }]);
+    expect(r.asked).toHaveLength(3);
+    expect(r.text).toMatch(/pas réussi à en tirer une réponse/);
+  });
+});
+
 describe('migration of the old output default', () => {
   const make = (maxTokens) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openlab-mig-'));

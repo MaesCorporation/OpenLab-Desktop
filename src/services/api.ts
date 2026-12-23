@@ -14,7 +14,13 @@ import type {
   ResearchStudy,
   ResearchSummary,
   Agent,
+  AgentComparison,
+  AgentFiles,
+  AgentKnobs,
+  AgentReplay,
+  AgentTracking,
   AnswerTrace,
+  DiffLine,
   AgentEvaluation,
   AgentStoredDraft,
   AgentTrial,
@@ -47,6 +53,7 @@ import type {
   SkillLogEntry,
   SkillPreviewData,
   SkillSource,
+  SkillText,
   SourcesData,
   Study,
   TelegramStatus,
@@ -296,7 +303,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
       throw new LockedError(err.error);
     }
     if (res.status === 403 && err.code === 'confirm' && confirmIdentity && (await confirmIdentity())) return request<T>(path, options);
-    throw new Error(err.error || `HTTP ${res.status}`);
+    // `data`: what the server says besides the sentence, two versions of a file for instance.
+    throw Object.assign(new Error(err.error || `HTTP ${res.status}`), { data: err });
   }
   return res.json();
 }
@@ -530,6 +538,11 @@ export const api = {
   checkSkill: (id: string) => request<SkillPreviewData>(`/api/skills/${id}/check`, { method: 'POST', body: '{}' }),
   setSkill: (id: string, p: { env?: Record<string, string>; everywhere?: boolean; enabled?: boolean }) => request<{ skills: any[] }>(`/api/skills/${id}/settings`, { method: 'POST', body: JSON.stringify(p) }),
   giveSkill: (id: string, agents: string[]) => request<{ skills: any[] }>(`/api/skills/${id}/agents`, { method: 'POST', body: JSON.stringify({ agents }) }),
+  openSkillFolder: (id: string) => post<{ ok: boolean }>(`/api/skills/${id}/folder`, {}),
+  skillText: (id: string) => request<SkillText>(`/api/skills/${id}/markdown`),
+  skillTextVersion: (id: string, n: number) => request<{ n: number; at: string; content: string; lines: DiffLine[] | null }>(`/api/skills/${id}/markdown?n=${n}`),
+  /** A skill of the user's own is changed; another one comes back as a preview, to be read and installed as a copy. */
+  saveSkillText: (id: string, text: string) => post<{ id?: string; skills?: any[]; preview?: SkillPreviewData }>(`/api/skills/${id}/markdown`, { text }),
   skillContent: (id: string) => request<{ files: SkillFile[] }>(`/api/skills/${id}/content`),
   skillLog: () => request<{ entries: SkillLogEntry[] }>('/api/proactive/skills'),
 
@@ -604,7 +617,20 @@ export const api = {
   importAgent: (content: string) => post<{ id: string; drafts: AgentStoredDraft[] }>('/api/proactive/agents/import', { content }),
   exportAgent: (id: string) => request<{ filename: string; content: string }>(`/api/proactive/agents/${id}/export`),
   agentBuilder: (id: string) => request<{ versions: AgentVersion[]; evaluation: AgentEvaluation | null }>(`/api/proactive/agents/${id}/builder`),
-  rollbackAgent: (id: string, n: number) => post<AgentDetail>(`/api/proactive/agents/${id}/rollback`, { n }),
+  /** `key`: one of its files only. */
+  rollbackAgent: (id: string, n: number, key = '') => post<AgentDetail>(`/api/proactive/agents/${id}/rollback`, { n, key }),
+  agentFiles: (spec: object, texts: Record<string, string>, versions: Record<string, string> | null) => post<AgentFiles>('/api/proactive/agents/files', { spec, texts, versions }),
+  /** The fields a text stands for: nothing is saved. */
+  readAgentFile: (spec: object, key: string, text: string) => post<{ spec: Partial<Agent>; problems: string[] }>('/api/proactive/agents/files', { spec, key, text }),
+  settleAgentFile: (id: string, key: string, keep: 'mine' | 'theirs') => post<AgentDetail>(`/api/proactive/agents/${id}/settle`, { key, keep }),
+  agentKnobs: (spec: object) => post<AgentKnobs>('/api/proactive/agents/knobs', { spec }),
+  compareAgent: (id: string, from: number, to: number) => post<AgentComparison>(`/api/proactive/agents/${id}/compare`, { from, to }),
+  agentTracking: (id: string) => request<AgentTracking>(`/api/proactive/agents/${id}/tracking`),
+  agentReport: (id: string) => request<{ name: string; content: string }>(`/api/proactive/agents/${id}/report`),
+  agentMemoryFile: (id: string) => request<{ name: string; content: string; left: number }>(`/api/proactive/agents/${id}/memory-file`),
+  replayRun: (id: string, run: string) => post<AgentReplay>(`/api/proactive/agents/${id}/replay`, { run }),
+  runAgain: (id: string, run: string) => post<object>(`/api/proactive/agents/${id}/again`, { run }),
+  haltAgent: (id: string) => post<AgentDetail & { stopped: number }>(`/api/proactive/agents/${id}/halt`, {}),
   freezeAgent: (id: string, cases: object[]) => post<{ evaluation: AgentEvaluation }>(`/api/proactive/agents/${id}/freeze`, { cases }),
   evaluateAgent: (id: string) => post<{ evaluation: AgentEvaluation }>(`/api/proactive/agents/${id}/evaluate`, {}),
   changeAgent: (id: string, action: 'pause' | 'resume' | 'archive' | 'restore' | 'duplicate') => request<AgentDetail>(`/api/proactive/agents/${id}/${action}`, { method: 'POST', body: '{}' }),
@@ -624,6 +650,10 @@ export const api = {
     if (res.ok || json.conflict) return json;
     throw new Error(json.error || `HTTP ${res.status}`);
   },
+  fileHistory: (path: string) => request<{ versions: { n: number; at: string; author: string }[] }>(`/api/proactive/workspace/history?path=${encodeURIComponent(path)}`),
+  /** `lines`: what changed since. */
+  fileVersion: (path: string, n: number) => request<{ n: number; at: string; content: string; lines: DiffLine[] | null }>(`/api/proactive/workspace/version?path=${encodeURIComponent(path)}&n=${n}`),
+  openFileFolder: (path: string) => post<{ ok: boolean }>('/api/proactive/workspace/open-folder', { path }),
   changeWorkspace: (action: 'move' | 'enable' | 'disable' | 'rebuild' | 'open-folder', body: object = {}) =>
     request<WorkspaceStatus>(`/api/proactive/workspace/${action}`, { method: 'POST', body: JSON.stringify(body) }),
   exportWorkspace: () => request<{ name: string; dataBase64: string }>('/api/proactive/workspace/export'),

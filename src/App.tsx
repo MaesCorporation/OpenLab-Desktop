@@ -1205,6 +1205,9 @@ export function App() {
                 openConversation(conversationId);
               }}
               onOpenSkills={() => appStore.get().openPlugins('skills')}
+              servers={mcpServers}
+              onUpdateServers={setMcpServers}
+              onUpdateSkills={setSkills}
               onOpenConversation={openFirst}
             />
           )}

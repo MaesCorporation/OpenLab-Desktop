@@ -369,5 +369,6 @@ export function originKey(o, name) {
   if (o.type === 'clawhub') return `clawhub:${o.owner}/${o.slug}`.toLowerCase();
   if (o.type === 'github') return `github:${o.repo}/${o.dir}`.toLowerCase();
   if (o.type === 'folder') return `folder:${o.path}`;
+  if (o.type === 'copy') return `copy:${o.of}:${o.n}`;
   return `zip:${name}`;
 }

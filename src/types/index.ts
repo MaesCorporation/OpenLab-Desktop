@@ -606,7 +606,14 @@ export interface Skill {
 }
 
 export interface SkillOrigin {
-  type: 'clawhub' | 'github' | 'folder' | 'zip';
+  /** 'copy': one of the user's own, made from another skill. */
+  type: 'clawhub' | 'github' | 'folder' | 'zip' | 'copy';
+  of?: string;
+  n?: number;
+  rev?: number;
+  name?: string;
+  version?: string;
+  from?: SkillOrigin;
   owner?: string;
   slug?: string;
   repo?: string;
@@ -642,7 +649,36 @@ export interface SkillChange {
   path: string;
   kind: SkillFile['kind'];
   change: 'added' | 'changed' | 'removed';
-  lines: { t: '+' | '-' | ' ' | '…'; text: string }[] | null;
+  lines: DiffLine[] | null;
+}
+/** What a skill holds and could do, read from its files. A help to decide, never a guarantee. */
+export interface SkillAbout {
+  hash: string;
+  scripts: string[];
+  hosts: string[];
+  folders: string[];
+  can: string[];
+  level: 'low' | 'medium' | 'high';
+  label: string;
+  signs: { kind: string; level: string; text: string }[];
+  tools: string[];
+  license: string;
+  author: string;
+  /** null: written here, or part of OpenLab. */
+  origin: SkillOrigin | null;
+  version: string;
+  scan: SkillPreviewData['scan'];
+}
+export interface SkillText {
+  id: string;
+  name: string;
+  text: string;
+  /** Changed where it is; otherwise a change makes a copy, and `why` says so. */
+  own: boolean;
+  copy: boolean;
+  why: string;
+  versions: { n: number; at: string; author: string }[];
+  about: SkillAbout;
 }
 export interface SkillPreviewData {
   token: string;
@@ -654,8 +690,9 @@ export interface SkillPreviewData {
   compatibility: string;
   origin: SkillOrigin;
   hash: string;
+  author: string;
   scan: { by: string; status: 'clean' | 'suspicious' | 'malicious' | 'unknown'; warnings: boolean; summary: string } | null;
-  risk: { level: 'low' | 'medium' | 'high'; label: string; items: { kind: string; level: string; text: string; where: { file: string; line: number; text: string }[] }[]; hosts: string[] };
+  risk: { level: 'low' | 'medium' | 'high'; label: string; items: { kind: string; level: string; text: string; where: { file: string; line: number; text: string }[] }[]; hosts: string[]; folders: string[]; can: string[]; scripts: string[] };
   requires: { bins: string[]; anyBins: string[]; env: string[]; config: string[]; os: string[] };
   optionalEnv: string[];
   install: { bins: string[]; how: string }[];
@@ -888,8 +925,12 @@ export interface Agent {
   mission: string;
   personality: string;
   tool_notes: string;
+  /** The finer settings, those of the Advanced page. */
+  options: AgentOptions;
   /** What the form shows: sent back when saving, so that nothing written meanwhile is lost. */
   version: string;
+  /** The same for each of its Markdown files. */
+  versions: Record<string, string>;
   /** How much it thinks; '' is the default of its model. */
   reasoning?: string;
   model: string;
@@ -956,6 +997,9 @@ export interface AgentBlock {
   helper: string;
   /** At the same time as the block before it. */
   together: boolean;
+  /** A decision that answers no goes back to this earlier block, at most `times`. */
+  back?: string;
+  times?: number;
 }
 export interface AgentHelper {
   id: string;
@@ -966,6 +1010,115 @@ export interface AgentHelper {
   /** isolated: it sees only what it is given. */
   context: 'shared' | 'isolated';
   on: boolean;
+  personality?: string;
+  /** When to call it, in words. */
+  when?: string;
+  /** null or nothing: all those of the agent. */
+  tools?: string[] | null;
+}
+export interface AgentCase {
+  question: string;
+  check: 'contains' | 'absent' | 'equals' | 'number';
+  expected: string;
+}
+export interface AgentOptions {
+  language: string;
+  tone: string;
+  limits: string[];
+  format: string;
+  variables: { name: string; value: string }[];
+  examples: { ask: string; answer: string }[];
+  never: string[];
+  /** For its user: never sent to a model. */
+  model_note: string;
+  /** What it looks at when it works by itself. */
+  watch: string;
+  /** null: the usual one of the model. */
+  temperature: number | null;
+  max_tokens: number;
+  seed: number | null;
+  auto: '' | 'cost' | 'speed' | 'quality';
+  month_cap_usd: number;
+  alert_pct: number;
+  blocked_sites: string[];
+  read_only: string[];
+  /** Asks before what cannot be undone, even in full freedom. */
+  confirm: boolean;
+  tool_seconds: number;
+  tries: number;
+  together: boolean;
+  keep_days: number;
+  cite: boolean;
+  zone: string;
+  delegations: number;
+  scenarios: AgentCase[];
+}
+export type DiffLine = { t: '+' | '-' | ' ' | '…'; text: string };
+/** A Markdown file of an agent as it is on the screen, saved or not. */
+export interface AgentFile {
+  key: string;
+  path: string;
+  helper: string;
+  exists: boolean;
+  text: string;
+  saved: string | null;
+  /** What saving would change in it. */
+  changes: DiffLine[] | null;
+}
+export interface AgentFileConflict {
+  key: string;
+  path: string;
+  mine: string;
+  theirs: string;
+  /** The file was changed while OpenLab was not looking: already there when the page opened. */
+  waiting?: boolean;
+}
+export interface AgentFiles {
+  files: AgentFile[];
+  versions: Record<string, string>;
+  latest?: Record<string, string>;
+  conflicts: AgentFileConflict[];
+  /** Files changed elsewhere, that the fields follow. */
+  followed: string[];
+  spec?: Partial<Agent>;
+}
+/** What a model really takes; null when its server does not say. */
+export interface ModelKnobs {
+  temperature: boolean | null;
+  seed: boolean | null;
+  length: boolean | null;
+  reasoning: boolean | null;
+  why: { temperature?: string; seed?: string };
+}
+export interface AgentKnobs {
+  model: string;
+  models: Record<string, ModelKnobs>;
+  picked: { model: string; reason: string } | null;
+}
+export interface AgentTracking {
+  days: number;
+  status: Agent['status'];
+  total: number;
+  ok: number;
+  averageMs: number | null;
+  costUsd: number;
+  tasks: { name: string; kind: string; runs: number; ok: number; averageMs: number | null; costUsd: number; eachUsd: number }[];
+  errors: { message: string; count: number; last: string; runId: string }[];
+  refused: { at: string; tool: string; what: string; reason: string }[];
+  refusedCount: number;
+  budget: { cap: number; spent: number; today: number; alert: number; reached: boolean };
+  runs: { id: string; title: string; kind: AgentRun['kind']; status: AgentRun['status']; at: string; ms: number | null; costUsd: number | null; model: string; error: string }[];
+}
+export interface AgentReplay {
+  run: { id: string; title: string; status: AgentRun['status']; at: string; model: string; route: string; costUsd: number | null; error: string; output: string; prompt: string };
+  actions: { seq: number; type: string; name: string; status: string; acts: boolean; at: string; ms: number | null; input: string; output: string; error: string }[];
+  thoughts: { model: string; text: string; ms: number }[];
+}
+export interface AgentComparison {
+  from: { n: number; note: string; at: string; mark: { ok?: number; total?: number } };
+  to: { n: number; note: string; at: string; mark: { ok?: number; total?: number } };
+  files: { key: string; name: string; there: boolean; lines: DiffLine[] | null }[];
+  settings: { what: string; before: string; after: string }[];
 }
 export interface AgentVersion {
   n: number;
@@ -973,7 +1126,7 @@ export interface AgentVersion {
   created_at: string;
 }
 export interface AgentEvaluation {
-  cases: { question: string; check: 'contains' | 'absent' | 'equals' | 'number'; expected: string }[];
+  cases: AgentCase[];
   hash: string;
   frozen_at: string;
   results: { at: string; version: number; model: string; ok: number; total: number; costUsd: number | null; answers: { ok: boolean; answer: string; error: string }[] }[];

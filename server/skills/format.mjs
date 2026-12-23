@@ -107,6 +107,7 @@ export function parseSkill(source) {
     body: (m[2] || '').trim(),
     version: text(front.version ?? meta.version ?? extra.version, 40),
     license: text(front.license, 200),
+    author: text(typeof front.author === 'string' ? front.author : (meta.author ?? extra.author), 80),
     compatibility: text(front.compatibility, 500),
     homepage: /^https:\/\/[^\s"'<>]+$/.test(homepage) ? homepage : '',
     requires: { bins: list(requires.bins, BIN), anyBins: list(requires.anyBins, BIN), env, config: list(requires.config, CONFIG), os: [...new Set(list(extra.os, /^\w+$/).map((o) => OS[o.toLowerCase()]).filter(Boolean))] },

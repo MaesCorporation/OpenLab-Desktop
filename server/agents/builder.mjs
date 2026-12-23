@@ -6,6 +6,11 @@ import { spoken, strayFigures } from '../research/text.mjs';
 import { parseNaturalSchedule } from '../scheduler/cron.mjs';
 import { classifyTool } from '../security/policy.mjs';
 import { tr } from '../i18n.mjs';
+import { searchReport } from '../connectors/report.mjs';
+import { helperOnly } from '../proactive/delegate.mjs';
+import { diffLines } from '../skills/diff.mjs';
+import { docsOf, fieldsOf, FORMS, holderOf, readDoc, withFields, writeDoc } from './files.mjs';
+import { CHECKS, cleanOptions, callOptions, missingSources, sharedOptions } from './options.mjs';
 import { runFlow, toolsOf } from './flow.mjs';
 import { cleanFlow, cleanHelpers, cleanPerms, withoutAlways, kindName } from './spec.mjs';
 import { ASKS, CARD, checkCard, COMPUTES, keepsAll, objectIn, plainSteps, ONCE, questionsFor, REPEATS, toolsFor, withAnswers } from './forge.mjs';
@@ -18,7 +23,6 @@ const text = (v, max) =>
     .trim()
     .slice(0, max);
 const FORMAT = 'openlab-agent';
-const CHECKS = ['contains', 'absent', 'equals', 'number'];
 const MAX_CASES = 30;
 
 /** Words that ask for more than reading, searching and telling. */
@@ -163,9 +167,39 @@ const REPAIR = (wrong) =>
     `Missing or badly filled in: ${wrong.join(', ')}. Send the whole JSON object again, only it.`
   );
 
+/** The settings that are not in a file, in words, when they differ. */
+function settingsChanged(a, b) {
+  const yes = (v) => (v ? tr('oui', 'yes') : tr('non', 'no'));
+  const level = (v) => ({ read: tr('lire seulement', 'read only'), ask: tr('demander avant d’agir', 'ask before acting'), free: tr('liberté totale', 'full freedom') })[v?.level] || '—';
+  const count = (v) => String((v || []).length);
+  const as = (v) => (v === null || v === undefined || v === '' ? '—' : String(v));
+  const rows = [
+    [tr('Modèle', 'Model'), (s) => as(s.model)],
+    [tr('Modèle de secours', 'Fallback model'), (s) => as(s.fallback_model)],
+    [tr('Choix automatique', 'Automatic choice'), (s) => ({ cost: tr('le moins cher', 'the cheapest'), speed: tr('le plus rapide', 'the fastest'), quality: tr('le meilleur', 'the best') })[s.options.auto] || '—'],
+    [tr('Réflexion', 'Reasoning'), (s) => as(s.reasoning)],
+    [tr('Température', 'Temperature'), (s) => as(s.options.temperature)],
+    [tr('Longueur maximum', 'Longest answer'), (s) => as(s.options.max_tokens || '')],
+    [tr('Graine', 'Seed'), (s) => as(s.options.seed)],
+    [tr('Où il travaille', 'Where it works'), (s) => as(s.locality)],
+    [tr('Liberté', 'Freedom'), (s) => level(s.freedom)],
+    [tr('Outils', 'Tools'), (s) => (s.tools ? count(s.tools) : tr('tous', 'all'))],
+    [tr('Règles par outil', 'Rules by tool'), (s) => String(Object.keys(s.perms || {}).length)],
+    [tr('Skills', 'Skills'), (s) => count(s.skill_ids)],
+    [tr('Projets', 'Projects'), (s) => count(s.project_ids)],
+    [tr('Mémoire partagée', 'Shared memory'), (s) => yes(s.shared_memory !== false)],
+    [tr('Étapes', 'Steps'), (s) => (s.flow || []).map((x) => kindName(x.kind)).join(' → ') || '—'],
+    [tr('Sous-agents', 'Sub-agents'), (s) => (s.helpers || []).filter((h) => h.on).map((h) => h.name).join(', ') || '—'],
+    [tr('Délai par outil', 'Time for a tool'), (s) => (s.options.tool_seconds ? `${s.options.tool_seconds} s` : '—')],
+    [tr('Essais', 'Tries'), (s) => as(s.options.tries)],
+    [tr('Sources obligatoires', 'Sources required'), (s) => yes(s.options.cite)],
+  ];
+  return rows.map(([what, of]) => ({ what, before: of(a), after: of(b) })).filter((r) => r.before !== r.after);
+}
+
 export class Builder {
-  constructor({ db, router, context, agents, secrets = () => [], isLocal = () => true, mcpServer = () => null, afterUsage = () => {}, afterTrial = () => {} }) {
-    Object.assign(this, { store: db, sql: db.db, router, context, agents, secrets, isLocal, mcpServer, afterUsage, afterTrial });
+  constructor({ db, router, context, agents, secrets = () => [], isLocal = () => true, mcpServer = () => null, afterUsage = () => {}, afterTrial = () => {}, auto = null }) {
+    Object.assign(this, { store: db, sql: db.db, router, context, agents, secrets, isLocal, mcpServer, afterUsage, afterTrial, auto });
   }
 
   // --- From one sentence ----------------------------------------------------------------------
@@ -276,7 +310,9 @@ export class Builder {
       mission: text(spec.mission, 4000),
       personality: text(spec.personality, 4000),
       system: text(spec.system, 8000),
-      tool_notes: base?.tool_notes || '',
+      tool_notes: spec.tool_notes === undefined ? base?.tool_notes || '' : text(spec.tool_notes, 4000),
+      options: cleanOptions(spec.options || base?.options),
+      daily_cap_usd: Math.max(0, Number(spec.daily_cap_usd) || 0),
       model: text(spec.model, 300),
       reasoning: spec.reasoning || '',
       locality: ['local', 'cloud'].includes(spec.locality) ? spec.locality : 'any',
@@ -330,7 +366,8 @@ export class Builder {
         cloud: !this.isLocal(used),
       });
       sensitive ||= ctx.sensitive;
-      const offered = block ? toolsOf(block.kind, ctx.tools) : ctx.tools;
+      const own = helper ? helperOnly(helper, ctx.tools) : ctx.tools;
+      const offered = block ? toolsOf(block.kind, own) : own;
       const step = { n: n || 1, kind: block?.kind || '', name: block ? kindName(block.kind) : agent.name, model: used, tools: [], text: '' };
       steps.push(step);
       const res = await this.router.streamChat({
@@ -338,7 +375,8 @@ export class Builder {
         messages: [{ role: 'user', content: words }],
         systemPrompt: `${ctx.systemPrompt}\n\n${tr('[Essai : les actions sont bloquées. Si une étape demande une action, dis ce que tu ferais, sans dire que c’est fait.]', '[Trial: actions are blocked. If a step asks for an action, say what you would do, without saying it is done.]')}`,
         fullModelId: used,
-        temperature: block?.temperature ?? 0.5,
+        ...callOptions(agent.options),
+        temperature: block?.temperature ?? agent.options.temperature ?? 0.5,
         reasoningEffort: agent.reasoning,
         // Nothing of what is written during a trial is kept: its memory tools are left out too.
         tools: offered.filter((t) => classifyTool(t.name, {}, t) === 'read' || !/^(memory_|note_|tracked_|follow_|delegate_)/.test(t.name)),
@@ -374,7 +412,10 @@ export class Builder {
           if (readsPrivateData(ev.name)) sensitive = true;
         },
       });
-      step.text = redactText(spoken(res.text), this.secrets()).slice(0, 6000);
+      const said = spoken(res.text);
+      const last = !block || block.id === agent.flow.at(-1)?.id;
+      const sources = agent.options.cite && last ? missingSources(said, { search: searchReport(res.toolCalls), documents: ctx.documents }) : '';
+      step.text = `${redactText(said, this.secrets()).slice(0, 6000)}${sources}`;
       return { text: step.text, costUsd: res.cost.costUsd, search: null };
     };
     try {
@@ -412,6 +453,83 @@ export class Builder {
       this.afterUsage();
       this.afterTrial(trial);
     }
+  }
+
+  // --- Its Markdown files, while they are being written ---------------------------------------------
+
+  /** The agent of a form that is not saved, with the marks its files need. */
+  _written(spec) {
+    const base = spec.id ? this.agents.need(spec.id) : null;
+    const helpers = spec.helpers === undefined ? base?.helpers || [] : cleanHelpers(spec.helpers);
+    const word = (k, max) => text(spec[k] ?? base?.[k], max);
+    return { id: base?.id || '', name: word('name', 80), mission: word('mission', 4000), personality: word('personality', 4000), system: word('system', 8000), tool_notes: word('tool_notes', 4000), helpers, options: cleanOptions({ ...base?.options, ...(spec.options || {}) }) };
+  }
+
+  /** What each file says with these fields. `texts`: what the user has under their eyes, kept word for word where it already says it. */
+  files(spec, texts = {}, opened = null) {
+    const mine = this._written(spec);
+    if (!spec.id) return { files: this.agents.docs(mine, texts), versions: {}, conflicts: [], followed: [] };
+    const now = this.agents.need(spec.id);
+    const { next, conflicts, followed } = opened ? this.agents.merge({ ...mine, versions: opened, files: texts }, now) : { next: mine, conflicts: [], followed: [] };
+    const kept = Object.fromEntries(Object.entries(texts).filter(([k]) => !followed.includes(k)));
+    return {
+      files: this.agents.docs({ ...next, id: spec.id }, kept),
+      // A file in two versions keeps the one the form was opened on, until its user chooses.
+      versions: { ...now.versions, ...Object.fromEntries(conflicts.map((c) => [c.key, opened[c.key]])) },
+      latest: now.versions,
+      // Those that were already there: a field and its file changed while the folder was away.
+      conflicts: [...conflicts, ...now.conflicts.map((c) => ({ ...c, waiting: true }))],
+      followed,
+      ...(followed.length ? { spec: this._fields(next) } : {}),
+    };
+  }
+
+  _fields = ({ name, mission, personality, system, tool_notes, options, helpers }) => ({ name, mission, personality, system, tool_notes, options, helpers });
+
+  /** The fields a text stands for: nothing is saved. */
+  readFile(spec, key, words) {
+    const a = this._written(spec);
+    const doc = docsOf(a).find((d) => d.key === key);
+    if (!doc) throw fail(tr('Fichier inconnu.', 'Unknown file.'), 404);
+    const { fields, problems } = readDoc(doc.kind, String(words ?? '').slice(0, 60_000));
+    if (redactText(String(words ?? ''), this.secrets()) !== String(words ?? ''))
+      problems.unshift(tr('Une ligne ressemble à un mot de passe ou à une clé. Retirez-la : ce fichier n’est pas chiffré, il ne sera pas enregistré ainsi.', 'A line looks like a password or a key. Remove it: this file is not encrypted, it will not be saved like this.'));
+    if (FORMS[doc.kind].head && !fields[FORMS[doc.kind].head]) problems.unshift(tr('Le nom manque : c’est la première ligne, après « # ».', 'The name is missing: it is the first line, after “#”.'));
+    if (doc.helper && !fields.mission) problems.unshift(tr('Un sous-agent a besoin d’une mission.', 'A sub-agent needs a mission.'));
+    return { spec: this._fields(withFields(a, doc, fields)), problems };
+  }
+
+  /** What the model of this agent really takes, its steps and its spare included: said before anything is sent. */
+  async knobs(spec) {
+    const base = spec.id ? this.agents.need(spec.id) : null;
+    const model = text(spec.model ?? base?.model, 200) || this.agents.defaultFor({ ...(base || {}), ...spec, options: cleanOptions({ ...base?.options, ...(spec.options || {}) }) });
+    const level = text(spec.reasoning ?? base?.reasoning, 20);
+    const names = [...new Set([model, text(spec.fallback_model ?? base?.fallback_model, 200), ...(spec.flow || base?.flow || []).map((b) => b.model)])].filter(Boolean).slice(0, 10);
+    const models = {};
+    for (const m of names) models[m] = await this.router.knobs(m, level);
+    const { auto } = cleanOptions({ ...base?.options, ...(spec.options || {}) });
+    const picked = auto && !text(spec.model ?? base?.model, 200) && this.auto ? (await this.auto.refresh(), this.auto.pick({ locality: 'any', daily_cap_usd: 0, ...(base || {}), ...spec, options: cleanOptions({ ...base?.options, ...(spec.options || {}) }) })) : null;
+    return { model, models, picked };
+  }
+
+  /** What changed between two versions: its files line by line, its settings one by one, its marks. */
+  compare(id, from, to) {
+    this.agents.need(id);
+    const read = (n) => {
+      const row = this.sql.prepare('SELECT n, note, created_at, spec_json FROM agent_versions WHERE agent_id = ? AND n = ?').get(id, Number(n));
+      if (!row) throw fail(tr('Version introuvable.', 'Version not found.'), 404);
+      const spec = JSON.parse(row.spec_json);
+      return { ...row, spec: { ...spec, id, tool_notes: spec.tool_notes || '', helpers: spec.helpers || [], options: cleanOptions(spec.options) } };
+    };
+    const [a, b] = [read(from), read(to)];
+    const written = (v) => new Map(docsOf(v.spec).map((d) => [d.key, { ...d, name: d.helper ? `${holderOf(v.spec, d).name} · ${FORMS[d.kind].file}` : FORMS[d.kind].file, text: writeDoc(d.kind, fieldsOf(d.kind, holderOf(v.spec, d))) }]));
+    const [x, y] = [written(a), written(b)];
+    const files = [...new Set([...x.keys(), ...y.keys()])]
+      .map((key) => ({ key, name: (y.get(key) || x.get(key)).name, there: x.has(key), lines: diffLines(x.get(key)?.text || '', y.get(key)?.text || '') }))
+      .filter((f) => f.lines === null || f.lines.some((l) => l.t === '+' || l.t === '-'));
+    const results = this.evaluation(id)?.results || [];
+    const mark = (n) => (({ ok, total, model, at }) => ({ ok, total, model, at }))(results.find((r) => r.version === n) || {});
+    return { from: { n: a.n, note: a.note, at: a.created_at, mark: mark(a.n) }, to: { n: b.n, note: b.note, at: b.created_at, mark: mark(b.n) }, files, settings: settingsChanged(a.spec, b.spec) };
   }
 
   // --- Drafts -----------------------------------------------------------------------------------
@@ -524,21 +642,17 @@ export class Builder {
       'fallback_model',
       'locality',
       'reasoning',
-      'tools',
-      'execution_mode',
+      'tool_notes',
       'shared_memory',
-      'daily_cap_usd',
       'max_searches',
-      'proactivity',
       'flow',
-      'helpers',
-      'perms',
     ];
     const agent = Object.fromEntries(pick.map((k) => [k, a[k]]));
-    // The level says how it was made to work. Sites, folders, payees, recipients and lasting rules stay here.
-    agent.freedom = { level: a.freedom.level === 'read' ? 'read' : 'ask' };
-    agent.perms = withoutAlways(a.perms);
-    // A saved consent never travels, and neither does the name of a private server.
+    agent.options = sharedOptions(a.options);
+    // What it works with, so that whoever opens the file knows what to give it. It gives nothing by itself: no level, no
+    // rule, no site, no folder, no payee, no recipient and no saved consent is in the file.
+    agent.uses = a.tools;
+    agent.helpers = a.helpers.map(({ tools, ...h }) => ({ ...h, uses: tools }));
     const raw = JSON.stringify(
       { format: FORMAT, version: 1, exported_at: iso(), agent, ...(task ? { task: { name: task.name, prompt: task.prompt, cron_expr: task.cron_expr } } : {}) },
       null,
@@ -570,7 +684,8 @@ export class Builder {
       throw fail(tr('Ce fichier n’est pas un agent exporté par OpenLab.', 'This file is not an agent exported by OpenLab.'));
     if (Number(d.version) > 1) throw fail(tr('Ce fichier vient d’une version plus récente d’OpenLab.', 'This file comes from a newer version of OpenLab.'));
     const a = d.agent;
-    const helpers = cleanHelpers(a.helpers);
+    const helpers = cleanHelpers((Array.isArray(a.helpers) ? a.helpers : []).map((h) => ({ ...h, tools: h?.uses ?? h?.tools ?? null })));
+    const uses = a.uses ?? a.tools;
     const spec = {
       name: text(a.name, 80),
       avatar: [...text(a.avatar, 16)].slice(0, 2).join(''),
@@ -578,7 +693,9 @@ export class Builder {
       personality: text(a.personality, 4000),
       system: text(a.system, 8000),
       // Its models, its initiative and "all tools" are choices of its author: they are not taken over.
-      tools: (Array.isArray(a.tools) ? a.tools : []).filter((x) => typeof x === 'string').slice(0, 100),
+      tools: (Array.isArray(uses) ? uses : []).filter((x) => typeof x === 'string').slice(0, 100),
+      tool_notes: text(a.tool_notes, 4000),
+      options: sharedOptions(a.options),
       execution_mode: ['Demander', 'Plan'].includes(a.execution_mode) ? a.execution_mode : 'Auto',
       max_searches: Math.max(1, Math.min(20, Number(a.max_searches) || 5)),
       helpers: helpers.map((h) => ({ ...h, model: '' })),

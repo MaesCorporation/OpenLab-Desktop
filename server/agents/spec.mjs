@@ -37,8 +37,13 @@ export function cleanHelpers(list) {
       name,
       does: text(h.does, 160),
       mission,
+      personality: text(h.personality, 4000),
+      /** When the agent should hand it work, in words. */
+      when: text(h.when, 300),
       model: text(h.model, 300),
       context: h.context === 'isolated' ? 'isolated' : 'shared',
+      /** null: every tool that reads, among those of the agent. */
+      tools: Array.isArray(h.tools) ? [...new Set(h.tools.map((x) => text(x, 120)).filter(Boolean))].slice(0, 60) : null,
       on: h.on !== false,
     });
   }
@@ -59,6 +64,9 @@ export function cleanFlow(list, helpers = []) {
       temperature: temperature(b.temperature),
       helper: b.kind !== 'ask' && helpers.some((h) => h.id === b.helper && h.on) ? b.helper : '',
       together: Boolean(b.together) && READS.has(b.kind) && READS.has(out.at(-1)?.kind),
+      /** Only a decision goes back: to an earlier block, and a number of times that is written here. */
+      back: b.kind === 'decide' && out.some((x) => x.id === b.back) ? b.back : '',
+      times: b.kind === 'decide' && out.some((x) => x.id === b.back) ? Math.max(1, Math.min(5, Math.round(Number(b.times)) || 1)) : 0,
     });
   }
   return out;

@@ -66,7 +66,7 @@ describe.skipIf(!binary)('agents', () => {
     const tabs = () => app.ev(`[...${BUILDER}.querySelectorAll('[role=tab]')].map((b) => b.innerText)`);
     expect(await tabs()).toEqual([]);
     await app.ev("document.querySelector('[data-testid=builder-by-hand]').click(); true");
-    expect(await tabs()).toEqual(['Simple', 'Réglages', 'Blocs', 'Avancé']);
+    expect(await tabs()).toEqual(['Simple', 'Medium', 'Avancé']);
     await app.ev(tab('Avancé'));
     await until(() => app.ev("!!document.querySelector('[data-testid=builder-advanced]')"), 'advanced, without a sentence');
     await app.ev(tab('Simple'));
@@ -80,15 +80,21 @@ describe.skipIf(!binary)('agents', () => {
   });
 
   it('the settings are all there, in euros, with the skills that fit', async () => {
-    await app.ev(tab('Réglages'));
-    const details = await app.ev("document.querySelector('[data-testid=builder-settings]').innerText");
+    await app.ev(tab('Medium'));
+    // The trigger holds what it watches; the agent, all the rest.
+    await app.ev("document.querySelector('[data-testid=block-trigger] > button').click(); true");
+    const watched = await app.ev("document.querySelector('[data-testid=medium-side]').innerText");
+    await app.ev("document.querySelector('[data-testid=add-source]').click(); true");
+    expect(await app.ev("[...document.querySelectorAll('[data-testid=agent-sources] select option')].map((o) => o.value)")).toEqual(['rss', 'http', 'file', 'github']);
+    await app.ev("document.querySelector('[data-testid=node-agent] > button').click(); true");
+    await until(() => app.ev("!!document.querySelector('[data-testid=medium-agent]')"), 'the settings of the agent');
+    await app.ev("document.querySelectorAll('[data-testid=medium-agent] > details').forEach((d) => { d.open = true; }); true");
+    const details = watched + (await app.ev("document.querySelector('[data-testid=medium-side]').innerText"));
     for (const t of ['Sources à surveiller', 'Vérifier toutes les', 'Heures actives', 'Heures de silence', 'Budget par jour', '€']) expect(details).toContain(t);
     expect(details).not.toContain('USD');
     expect(details).not.toContain('Architecte Full-Stack'); // folded in "Avancé"
     expect(await app.ev("document.querySelector('[data-testid=agent-initiative] input:checked').value")).toBe('balanced');
-    await until(() => app.ev("document.querySelector('[data-testid=agent-tools]').textContent.includes('Lire vos dossiers')"), 'tools that unfold');
-    await app.ev("document.querySelector('[data-testid=add-source]').click(); true");
-    expect(await app.ev("[...document.querySelectorAll('[data-testid=agent-sources] select option')].map((o) => o.value)")).toEqual(['rss', 'http', 'file', 'github']);
+    await until(() => app.ev("document.querySelector('[data-testid=part-tools]').textContent.includes('Lire vos dossiers')"), 'tools in plain words');
     await app.fill('[data-testid=agent-budget]', '2,50');
     await app.shot2('11-creation-details');
     expect(await app.ev(AUDIT)).toEqual([]);
@@ -142,7 +148,7 @@ describe.skipIf(!binary)('agents', () => {
       await app.api('/api/settings/assistant', { value: { ...settings.assistant, defaultModel: id } });
       await app.ev("window.dispatchEvent(new Event('openlab:refresh-models')); true");
     };
-    const create = () => app.ev("document.querySelector('[data-testid=agent-create]').click(); true");
+    const create = () => app.ev("document.querySelector('[data-testid=builder-activate]').click(); true");
     await byDefault('llamacpp:absent.gguf');
     await until(() => app.ev("document.querySelector('[data-testid=agent-model-value]').innerText.includes('introuvable')"), 'missing');
     await create();

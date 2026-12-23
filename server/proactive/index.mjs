@@ -1,8 +1,11 @@
 // Assembles the proactive agent: what starts runs, what executes them, what they may do.
 import { parseModelId } from '../ai/router.mjs';
+import { AutoChoice } from '../agents/choice.mjs';
 import { runFlow, toolsOf } from '../agents/flow.mjs';
+import { fill } from '../agents/options.mjs';
+import { Tracking } from '../agents/tracking.mjs';
 import { kindName } from '../agents/spec.mjs';
-import { createDelegate, delegateTool } from './delegate.mjs';
+import { createDelegate, delegateTool, helperOnly } from './delegate.mjs';
 import { healthReport, prune } from './health.mjs';
 import { ModelRouter } from './routing.mjs';
 import { CronScheduler } from '../scheduler/cron.mjs';
@@ -46,6 +49,9 @@ export function createProactive({ db, router, context, made = null, media = null
 
   const models = new ModelRouter({ db, context, agentOf: (id) => agents.raw(id), ...options.routing });
   agents.defaultFor = (a) => models.defaultFor(a);
+  models.auto = new AutoChoice({ db, listModels, byDefault: () => context.modelFor({}) });
+  // Known before the first message: the list of the models takes a moment to read.
+  if (agents.actives().some((a) => a.options.auto)) models.auto.refresh();
   const route = async (run) => {
     const { model, reason } = await models.choose(run);
     const { providerId } = parseModelId(model);
@@ -105,7 +111,7 @@ export function createProactive({ db, router, context, made = null, media = null
     const model = step({ type: 'model', name: run.model });
     try {
       const settings = {
-        prompt: run.input.prompt,
+        prompt: agent ? fill(run.input.prompt, agent) : run.input.prompt,
         title: run.kind === 'scheduled_task' ? tr(`[Tâche] ${run.title}`, `[Task] ${run.title}`) : run.title,
         model: run.model,
         projectId: run.project_id,
@@ -187,7 +193,7 @@ export function createProactive({ db, router, context, made = null, media = null
                 { ...runContext, ask: (c) => runContext.ask({ ...c, callId: `${block.id}:${c.callId}` }) }
               : { ...runContext, ask: () => ({ allowed: false, reason: tr('Cette étape se fait en même temps qu’une autre : elle ne peut pas demander d’accord.', 'This step runs at the same time as another one: it cannot ask for consent.') }) },
             // The last block closes the work: its message carries the files of all of them.
-            block: { last: n === agent.flow.length, title, temperature: block.temperature, tools: (tools) => toolsOf(block.kind, tools) },
+            block: { last: n === agent.flow.length, title, temperature: block.temperature, tools: (tools) => toolsOf(block.kind, helper ? helperOnly(helper, tools) : tools) },
           });
           close(r.suspended ? 'suspended' : 'succeeded', { output: r.text });
           return r;
@@ -268,7 +274,7 @@ export function createProactive({ db, router, context, made = null, media = null
     const conversationId = agents.conversation(agent.id);
     // Its own quiet hours: it says it, without ringing. An emergency still rings.
     const q = agent.proactivity.quiet;
-    if (q?.enabled && n.priority !== 'urgent' && q.from !== q.to && insideHours(q.from, q.to)) quietly = true;
+    if (q?.enabled && n.priority !== 'urgent' && q.from !== q.to && insideHours(q.from, q.to, new Date(), agent.options.zone)) quietly = true;
     // Said in its conversation without a notification: it will be read when the user comes by.
     const note = notifications.notify({ ...n, conversationId, ...(quietly ? { push: false } : {}) });
     // The same subject again: it was already said.
@@ -425,6 +431,9 @@ export function createProactive({ db, router, context, made = null, media = null
     return { paused: proactivity(db).paused, running: c.running + c.queued, waiting: c.waiting_approval, agents: agents.actives().filter((a) => a.proactivity.enabled).length };
   };
 
+  const tracking = new Tracking({ db, queue, agents, approvals, notifications, setAgentStatus, onTakenBack: () => api.onTakenBack?.() });
+  models.tracking = tracking;
+
   /** Kill switch: kept across restarts, obeyed by everything that starts without the user. */
   const setPaused = ({ paused, tasksPaused }) => {
     const value = { ...proactivity(db), paused: Boolean(paused), tasksPaused: Boolean(tasksPaused) };
@@ -448,9 +457,10 @@ export function createProactive({ db, router, context, made = null, media = null
     heartbeat,
     events,
     models,
+    tracking,
     setPaused,
     delegate,
-    routes: createProactiveRoutes({ builder: () => builder, journal: (...a) => api.journal(...a), onTakenBack: () => api.onTakenBack(), queue, db, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused, workspace, agents, scheduler, setAgentStatus, gateway, searchLog, skillJournal }),
+    routes: createProactiveRoutes({ builder: () => builder, tracking, journal: (...a) => api.journal(...a), onTakenBack: () => api.onTakenBack(), queue, db, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused, workspace, agents, scheduler, setAgentStatus, gateway, searchLog, skillJournal }),
     gateway,
     agents,
     setAgentStatus,
@@ -468,7 +478,10 @@ export function createProactive({ db, router, context, made = null, media = null
         heartbeat.tick();
         notifications.tick();
         const today = new Date().toDateString();
-        if (pruned !== today) prune(db);
+        if (pruned !== today) {
+          prune(db);
+          for (const a of agents.actives()) if (a.options.keep_days) memory.expire(a.id, a.options.keep_days);
+        }
         pruned = today;
       }, options.choresMs || 15_000);
       chores.unref?.();

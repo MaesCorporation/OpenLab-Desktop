@@ -34,6 +34,7 @@ export function fromOpenRouterModel(m) {
     maxOutput: Number(m.top_provider?.max_completion_tokens) > 0 ? Number(m.top_provider.max_completion_tokens) : null,
     // A negative price means "variable" (routers): treat as unknown.
     price: pin !== null && pout !== null ? { in: pin, out: pout, cacheRead: perMillion(pr.input_cache_read), cacheWrite: perMillion(pr.input_cache_write) } : null,
+    params,
     supportsTools: params.includes('tools'),
     supportsReasoning: params.includes('reasoning') || params.includes('include_reasoning'),
     reasoning: fromOpenRouter(m.reasoning),

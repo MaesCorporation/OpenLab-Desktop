@@ -32,6 +32,14 @@ const CASES = [
 
 describe('checking an answer', () => {
   const is = (check, expected, answer, tolerance = 0) => checkAnswer({ check, expected, tolerance }, answer);
+  it('takes a plain plural for the word, and nothing longer', () => {
+    expect(is('contains', 'Sunday', 'The shop is closed on Sundays.')).toBe(true);
+    expect(is('contains', 'gâteau', 'Des gateaux au chocolat')).toBe(true);
+    expect(is('absent', 'fromage', 'Avec deux fromages')).toBe(false);
+    expect(is('contains', 'port', 'le portail')).toBe(false);
+    expect(is('contains', 'non', 'des nons')).toBe(false);
+    expect(is('contains', '6', '16 et 60')).toBe(false);
+  });
   it('finds whole words, whatever the accents and the case', () => {
     expect(is('contains', 'Évry|Paris', 'La réponse est EVRY.')).toBe(true);
     expect(is('contains', '6', 'Il y en a 16.')).toBe(false);

@@ -58,7 +58,8 @@ export function neverMore(freedom, now) {
   return { ...f, pay: limit.pay, hosts: limit.hosts, recipients: limit.recipients };
 }
 
-const within = (host, list) => list.some((h) => host === h || host.endsWith(`.${h}`));
+export const withinSites = (host, list) => list.some((h) => host === h || host.endsWith(`.${h.replace(/^\*\./, '')}`));
+const within = withinSites;
 const hostOf = (url) => {
   try {
     return new URL(url).host.replace(/^www\./, '').toLowerCase();
@@ -73,6 +74,18 @@ const MONEY_NAME = /(^|[_\-. ])(pay(ment|out|ments)?|purchase|checkout|charge|re
 export const movesMoney = (name) => /^(mcp|plugin)__/.test(name) && MONEY_NAME.test(name.split('__').slice(2).join('__').replace(/([a-z])([A-Z])/g, '$1_$2'));
 
 export const euros = (n) => `${Number(n).toLocaleString(tr('fr-FR', 'en-US'), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+
+const UNDO_NAME = /(^|[_\-. ])(send|delete|remove|drop|erase|purge|publish|post|submit|book|cancel|reply|forward|envoy\w*|suppr\w*|efface\w*|publi\w*)([_\-. ]|$)/i;
+/** What stays done: written to somebody, paid, published, sent to a site, a command. A new file in a folder can be taken out again. */
+export function cannotUndo(name, args) {
+  // The box changes nothing outside; without a box, it is a command like any other.
+  if (name === 'sandbox_run') return args?._box?.isolation === 'none';
+  if (args?._risk) return args._risk.kind !== 'login';
+  if (name === 'channel_send' || name === 'connector_shell_exec' || movesMoney(name)) return true;
+  if (name === 'connector_http_fetch') return !['', 'GET', 'HEAD'].includes(String(args?.method || '').toUpperCase());
+  if (name === 'connector_sqlite_query') return !/^\s*(select|with|pragma|explain)\b/i.test(String(args?.query || args?.sql || ''));
+  return /^(mcp|plugin)__/.test(name) && UNDO_NAME.test(name.split('__').slice(2).join('__').replace(/([a-z])([A-Z])/g, '$1_$2'));
+}
 
 /** The sites a call would reach. */
 function hostsOf(name, args) {
@@ -103,13 +116,14 @@ export class Freedom {
     const { name, args, toolClass } = c;
     const rule = ruleOf(s.perms, name);
     const say = (decision, reason, extra = {}) => {
-      if (decision !== 'allow' || !['read', 'gated'].includes(toolClass)) this._write({ ...c, s, decision, reason, ...extra });
+      if ((!c.quiet && decision !== 'allow') || !['read', 'gated'].includes(toolClass)) this._write({ ...c, s, decision, reason, ...extra });
       return { decision, reason };
     };
     if (rule.rule === 'deny') return say('deny', tr('Outil interdit pour lui par l’utilisateur.', 'Tool forbidden to it by the user.'));
     if (toolClass !== 'read' && (s.freedom.level === 'read' || rule.rule === 'read'))
       return say('deny', tr('Il lit seulement : c’est le niveau choisi par l’utilisateur.', 'It only reads: this is the level chosen by the user.'));
     if (rule.rule === 'ask') return { decision: 'ask', reason: '' };
+    if (s.confirm && toolClass !== 'read' && cannotUndo(name, args)) return { decision: 'ask', reason: tr('Vous avez demandé qu’il confirme ce qui ne se défait pas.', 'You asked it to confirm what cannot be undone.') };
     if (c.others || (s.freedom.level !== 'free' && rule.rule !== 'always')) return movesMoney(name) ? { decision: 'ask', reason: '' } : undefined;
     const risk = args?._risk;
     if (risk?.money || movesMoney(name)) return this._pay(s, c, say);
@@ -127,7 +141,7 @@ export class Freedom {
     }
     if (!agent?.id || agent.unsaved) return null;
     const now = this.agent(agent.id);
-    return now && { kind: 'agent', id: now.id, name: now.name, freedom: cleanFreedom(now.freedom), perms: now.perms, folders: now.folders };
+    return now && { kind: 'agent', id: now.id, name: now.name, freedom: cleanFreedom(now.freedom), perms: now.perms, folders: now.folders, confirm: Boolean(now.options?.confirm) };
   }
 
   /** Why this call is outside the limits the user set, or ''. */

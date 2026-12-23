@@ -3,16 +3,14 @@
 import { LocalDB } from '../db.mjs';
 import { previewSchedule } from '../scheduler/cron.mjs';
 import { tr } from '../i18n.mjs';
+import { redactText } from '../proactive/policy.mjs';
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 
-export function createAgentRoutes({ builder = () => null, journal = () => ({ spent: 0, actions: [] }), onTakenBack = () => {}, db, queue, approvals, memory, events, agents, scheduler, setAgentStatus, channelsOf = () => [], heartbeat = null }) {
+export function createAgentRoutes({ builder = () => null, tracking = null, journal = () => ({ spent: 0, actions: [] }), onTakenBack = () => {}, db, queue, approvals, memory, events, agents, scheduler, setAgentStatus, channelsOf = () => [], heartbeat = null }) {
   const sql = db.db;
 
-  /** Its runs, and what it answered in its conversations. An answer given by a run is counted once. */
-  const cost = (id, since) =>
-    sql.prepare("SELECT COALESCE(SUM(m.cost_usd), 0) AS c FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.agent_id = ? AND m.created_at >= ?").get(id, since).c +
-    sql.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS c FROM agent_runs WHERE agent_id = ? AND started_at >= ? AND status != 'succeeded'").get(id, since).c;
+  const cost = (id, since) => tracking.spent(id, since);
 
   /** One line of the list: what it does now, and whether it needs the user. */
   const summary = (a) => {
@@ -62,7 +60,7 @@ export function createAgentRoutes({ builder = () => null, journal = () => ({ spe
     for (const s of sources) events.check(s);
     const a = agents.save({ ...fields, id: undefined });
     if (goal?.title?.trim()) memory.saveGoal({ title: goal.title, description: goal.description, agent_id: a.id });
-    if (task) scheduler.saveTask({ name: task.name || a.name, prompt: task.prompt, cron_expr: task.cron_expr, timezone: task.timezone, notify_policy: task.notify_policy, agent_id: a.id });
+    if (task) scheduler.saveTask({ name: task.name || a.name, prompt: task.prompt, cron_expr: task.cron_expr, timezone: task.timezone || a.options.zone || undefined, notify_policy: task.notify_policy, agent_id: a.id });
     for (const s of sources) events.saveSource({ ...s, id: undefined, agent_id: a.id });
     for (const m of (Array.isArray(memories) ? memories : []).slice(0, 50)) if (String(m).trim()) memory.remember({ content: String(m).slice(0, 1000), agent_id: a.id, source_type: 'user', source_id: '' });
     if (draft) builder()?.removeDraft(draft);
@@ -87,11 +85,41 @@ export function createAgentRoutes({ builder = () => null, journal = () => ({ spe
     if (method === 'GET') {
       if (id === 'drafts') return { drafts: b.drafts() };
       if (action === 'builder') return { versions: agents.versions(agents.need(id).id), evaluation: b.evaluation(id) };
+      if (action === 'tracking') return tracking.view(agents.need(id).id);
+      if (action === 'report') return tracking.report(id);
+      if (action === 'memory-file') {
+        // What it knows, to keep or to hand over: never what is marked sensitive, never a key.
+        const a = agents.need(id);
+        const mine = memory.memories().filter((m) => m.agent_id === id);
+        const safe = mine.filter((m) => !m.sensitive);
+        const name = a.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'agent';
+        const content = [`# ${tr('Mémoire de', 'Memory of')} ${a.name}`, '', ...safe.map((m) => `- ${m.content}`), ''].join('\n');
+        return { name: `MEMORY - ${name}.md`, content: redactText(content, memory.secrets()), left: mine.length - safe.length };
+      }
       if (action === 'export') return b.export(id, { task: scheduler.listTasks().find((t) => t.agent_id === id) || null });
       return null;
     }
     if (id === 'describe') return b.describe(await body());
     if (id === 'preview') return b.preview(await body());
+    if (id === 'files') {
+      const p = await body();
+      return p.key ? b.readFile(p.spec || {}, p.key, p.text) : b.files(p.spec || {}, p.texts || {}, p.versions || null);
+    }
+    if (id === 'knobs') {
+      const p = await body();
+      return b.knobs(p.spec || {});
+    }
+    if (action === 'settle') {
+      const p = await body();
+      agents.settle(id, String(p.key), p.keep === 'mine' ? 'mine' : 'theirs');
+      return detail(id);
+    }
+    if (action === 'compare') {
+      const p = await body();
+      return b.compare(id, p.from, p.to);
+    }
+    if (action === 'replay') return tracking.replay(id, (await body()).run);
+    if (action === 'again') return { run: tracking.again(id, (await body()).run) };
     if (id === 'drafts') {
       const p = await body();
       return p.remove ? b.removeDraft(p.remove) : b.saveDraft(p);
@@ -106,7 +134,8 @@ export function createAgentRoutes({ builder = () => null, journal = () => ({ spe
       return trial(String(p.key || 'test'), (signal) => b.test(p.spec || {}, { prompt: p.prompt, signal }));
     }
     if (action === 'rollback') {
-      agents.restore(id, (await body()).n);
+      const p = await body();
+      agents.restore(id, p.n, p.key || '');
       return detail(id);
     }
     if (action === 'freeze') return { evaluation: b.freeze(id, await body()) };
@@ -115,7 +144,7 @@ export function createAgentRoutes({ builder = () => null, journal = () => ({ spe
   };
 
   return async function handle({ method, id, action, body, desktopOnly }) {
-    if (['drafts', 'describe', 'preview', 'import', 'stop', 'test'].includes(id) || ['builder', 'export', 'rollback', 'freeze', 'evaluate'].includes(action)) {
+    if (['drafts', 'describe', 'preview', 'import', 'stop', 'test', 'files', 'knobs'].includes(id) || ['builder', 'export', 'rollback', 'freeze', 'evaluate', 'tracking', 'report', 'memory-file', 'settle', 'compare', 'replay', 'again'].includes(action)) {
       desktopOnly();
       return building({ method, id, action, body });
     }
@@ -134,6 +163,10 @@ export function createAgentRoutes({ builder = () => null, journal = () => ({ spe
     if (id && action === 'pause') {
       setAgentStatus(id, 'paused');
       return detail(id);
+    }
+    if (id && action === 'halt') {
+      const { stopped } = tracking.halt(id);
+      return { ...detail(id), stopped };
     }
     desktopOnly();
     if (!id) {
