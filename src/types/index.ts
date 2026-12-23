@@ -1583,7 +1583,7 @@ export interface ReportCheck {
   text: string;
   cites: number[];
   verdict: 'found' | 'confirmed' | 'contradicted' | 'unverified';
-  why: '' | 'none' | 'computed' | 'unread' | 'figure' | 'words' | 'language' | 'absent';
+  why: '' | 'none' | 'computed' | 'unread' | 'figure' | 'words' | 'language' | 'absent' | 'disagree';
   /** What was read of each source: 600 characters at most. */
   read: { n: number; text: string }[];
 }

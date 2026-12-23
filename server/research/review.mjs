@@ -6,7 +6,7 @@ import { plainFault } from '../ai/plain.mjs';
 import { getServerLang, tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
 import { numbersIn } from '../projects/studies.mjs';
-import { citations, excerptFor, figures, langOf, mapSentences, plainOf, readings, tidyPart, wordsIn } from './text.mjs';
+import { aboutFile, citations, excerptFor, figures, fold, langOf, mapSentences, plainOf, readings, tidyPart, wordsIn } from './text.mjs';
 
 /** What the checker reads of a source for one sentence, and how many sentences it judges at once. */
 const PASSAGE = 600;
@@ -71,6 +71,8 @@ export function firstPass(raw, { sources, known, own, lang }, strict = false) {
   if (isLead(text)) return null;
   const cited = sources.filter((x) => citations(raw).includes(x.n));
   const nums = figures(raw);
+  // What the file lacks is not a fact to compare. With a figure, there may be one in it.
+  if (aboutFile(text) && nums.every((n) => known.has(n))) return null;
   const out = { text, cites: cited.map((x) => x.n), read: [] };
   if (!cited.length) {
     if (nums.length && nums.every((n) => known.has(n)) && nums.some((n) => !own.has(n))) return { ...out, verdict: 'found', why: 'computed' };
@@ -99,6 +101,43 @@ export function judged(c, said) {
   if (said === 'no') return { ...c, said, verdict: 'contradicted', why: '' };
   if (said === 'missing') return { ...c, said, verdict: 'unverified', why: 'absent' };
   return c.why === 'figure' ? { ...c, said } : { ...c, said, verdict: 'confirmed', why: '' };
+}
+
+/** The facts of a sentence that can be told by the code: a figure and its source. */
+const factsOf = (text, cites, known) =>
+  figures(text)
+    .filter((n) => !known.has(n))
+    .flatMap((n) => cites.map((source) => `${n}@${source}`));
+/** What a sentence says of a figure: the words after it, up to the next one. */
+const saidOf = (text, n) =>
+  [...text.matchAll(/(\d[\d\s.,]*)(\D*)/g)]
+    .filter((m) => numbersIn(m[1]).includes(n))
+    .flatMap((m) => fold(m[2]).split(/[^a-z0-9]+/))
+    .filter((w) => w.length > 3)
+    .map((w) => w.slice(0, 6));
+/** Another fact with the same figure: “42 % have a site”, that the passage says word for word, beside “42 % sell online”. */
+const apart = (wrong, right, n) => {
+  const [a, b] = [saidOf(wrong.text, n), saidOf(right.text, n)];
+  const own = b.filter((w) => !a.includes(w));
+  const passage = fold(right.read.map((r) => r.text).join(' '));
+  return right.verdict === 'confirmed' && own.length > 0 && a.some((w) => !b.includes(w)) && own.every((w) => passage.includes(w));
+};
+
+/**
+ * The same figure from the same source is one fact, whatever the words around it: it has one outcome. When a model
+ * contradicts it here and not there, nothing is sure any more: not verified, everywhere. `same`: the facts in question.
+ */
+export function agreed(checks, known = new Set()) {
+  const facts = checks.map((c) => factsOf(c.text, c.cites, known));
+  const same = checks.map(() => new Set());
+  checks.forEach((wrong, i) => {
+    if (wrong.verdict !== 'contradicted') return;
+    checks.forEach((c, j) => {
+      if (c.verdict === 'contradicted') return;
+      for (const f of facts[i].filter((x) => facts[j].includes(x))) if (!apart(wrong, c, Number(f.split('@')[0]))) for (const k of [i, j]) same[k].add(f);
+    });
+  });
+  return checks.map((c, i) => (same[i].size ? { ...c, verdict: 'unverified', why: 'disagree', same: [...same[i]] } : c));
 }
 
 /** The lines “3: YES” of an answer. What cannot be read, or says two things, gives no verdict. */
@@ -154,7 +193,7 @@ export const review = {
         return raw;
       });
     const checks = [...all.values()];
-    if (checks.length || s.report.checks) this._set(id, { report_json: JSON.stringify({ ...s.report, checks }) });
+    if (checks.length || s.report.checks) this._set(id, { report_json: JSON.stringify({ ...s.report, checks: agreed(checks, file.known) }) });
     return checks;
   },
 
@@ -165,6 +204,7 @@ export const review = {
    */
   async _review(id, signal, room = () => true) {
     const checks = this._compare(id);
+    const known = this._known(this._row(id));
     const who = this._memberOf(id, { member: 'checker' });
     const left = checks.map((c, i) => ({ c, i })).filter(({ c }) => c.read.length && !c.said);
     if (who.key !== 'checker' || !left.length || !room()) return;
@@ -186,7 +226,7 @@ export const review = {
       const said = verdictsIn(body, list.length);
       list.forEach(({ c, i }, k) => (checks[i] = judged(c, said.get(k + 1))));
       // Kept as it goes: a pause loses nothing.
-      this._set(id, { report_json: JSON.stringify({ ...this._row(id).report, checks }) });
+      this._set(id, { report_json: JSON.stringify({ ...this._row(id).report, checks: agreed(checks, known) }) });
     };
     for (let k = 0; k < left.length && room() && !signal.aborted; k += BATCH) {
       const list = left.slice(k, k + BATCH);
@@ -213,7 +253,8 @@ export const review = {
       }
     }
     if (signal.aborted) return;
-    const count = (v) => checks.filter((c) => c.verdict === v).length;
+    const last = agreed(checks, known);
+    const count = (v) => last.filter((c) => c.verdict === v).length;
     this._event(id, 'check', {
       author: who.key,
       body: tr(
@@ -234,6 +275,12 @@ export const review = {
     const known = this._known(s);
     const notes = new Map();
     const moved = [];
+    const split = [];
+    // What is out of the report is out of it everywhere, “What is not known” included: its note says why.
+    const held = (yes) => s.report.checks.filter((c) => (c.verdict === 'contradicted') === yes).flatMap((c) => factsOf(c.text, c.cites, known));
+    const stands = held(false);
+    const wrong = new Set(held(true).filter((f) => !stands.includes(f)));
+    const kept = new Set(); // the facts without an agreement that another part still gives
     const none = {
       facts: NO_FACTS().none,
       brief: tr(
@@ -246,6 +293,20 @@ export const review = {
       let out = 0;
       const body = mapSentences(x.body, (raw) => {
         const c = find(raw);
+        if (x.key === 'unknown' && !c && factsOf(plainOf(raw), citations(raw), known).some((f) => wrong.has(f))) {
+          out++;
+          return '';
+        }
+        if (c?.why === 'disagree') {
+          notes.set(c.i, c);
+          if (!['facts', 'brief'].includes(x.key)) {
+            if (x.key !== 'unknown') for (const f of c.same) kept.add(f);
+            return raw;
+          }
+          out++;
+          split.push({ ...c, raw });
+          return '';
+        }
         const weak = x.key === 'facts' && c?.verdict === 'unverified' && c.why !== 'language';
         if (!c || (c.verdict !== 'contradicted' && !weak)) return raw;
         out++;
@@ -255,29 +316,54 @@ export const review = {
         return '';
       });
       if (!out) return x;
-      const kept = tidyPart(withoutLeads(body), x.title);
-      if (x.key === 'unknown') return { ...x, body: kept }; // the note says it better
+      const left = tidyPart(withoutLeads(body), x.title);
+      if (x.key === 'unknown') return { ...x, body: left }; // the note says it better
       return {
         ...x,
         body:
-          kept ||
+          left ||
           none[x.key] ||
           tr('Ce que cette partie disait était contredit par sa source : retiré.', 'What this part said was contradicted by its source: taken out.'),
       };
     });
-    const opinions =
-      moved.length &&
-      `${tr('Écrit sans source, à prendre comme un avis :', 'Written without a source, to be taken as an opinion:')}\n\n${moved.map((m) => `- ${m}`).join('\n')}`;
+    // Each fact once, in the words that were not contradicted, and only when no other part gives it already.
+    const doubts = split
+      .sort((a, b) => Number(a.said === 'no') - Number(b.said === 'no'))
+      .filter((c) => {
+        const more = c.same.some((f) => !kept.has(f));
+        for (const f of c.same) kept.add(f);
+        return more;
+      });
+    const listed = (title, list) => list.length && `${title}\n\n${list.map((l) => `- ${l}`).join('\n')}`;
+    const opinions = [
+      listed(tr('Écrit sans source, à prendre comme un avis :', 'Written without a source, to be taken as an opinion:'), moved),
+      listed(
+        tr('Le contrôle ne s’accorde pas sur ces chiffres :', 'The check does not agree on these figures:'),
+        doubts.map((c) => c.raw)
+      ),
+    ]
+      .filter(Boolean)
+      .join('\n\n');
     return done.map((x) => {
       if (x.key === 'estimates' && opinions) return { ...x, body: [x.body !== NOTHING() && x.body, opinions].filter(Boolean).join('\n\n') };
       if (x.key !== 'unknown' || !notes.size) return x;
       const said = (c) =>
         `- ${
-          c.verdict === 'contradicted'
-            ? tr('Retiré du rapport, la source dit autre chose :', 'Taken out of the report, the source says otherwise:')
-            : tr('Non confirmé par la source citée :', 'Not confirmed by the source cited:')
+          c.why === 'disagree'
+            ? tr('Le contrôle ne s’accorde pas sur ce chiffre, donné comme non vérifié :', 'The check does not agree on this figure, given as not verified:')
+            : c.verdict === 'contradicted'
+              ? tr('Retiré du rapport, la source dit autre chose :', 'Taken out of the report, the source says otherwise:')
+              : tr('Non confirmé par la source citée :', 'Not confirmed by the source cited:')
         } ⟦${c.i}⟧${tr(`« ${c.text} »`, `“${c.text}”`)}⟦/⟧ ${c.cites.map((n) => `[S${n}]`).join(' ')}`;
-      return { ...x, body: x.body === NOTHING() ? '' : x.body, notes: [...notes.values()].map(said).join('\n') };
+      // A fact written in several ways is said once.
+      const told = new Set();
+      const once = [...notes.values()].filter((c) => {
+        const facts = c.same || factsOf(c.text, c.cites, known);
+        if (facts.length && facts.every((f) => told.has(f))) return false;
+        for (const f of facts) told.add(f);
+        return true;
+      });
+      return { ...x, body: x.body === NOTHING() ? '' : x.body, notes: once.map(said).join('\n') };
     });
   },
 };

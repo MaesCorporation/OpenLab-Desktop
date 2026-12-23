@@ -7,8 +7,8 @@ import { MessageMarkdown } from '../../src/components/MessageMarkdown.tsx';
 import { SENTENCES, sentenceParts } from '../../src/components/studies/Passage.tsx';
 import { fakeModel, startWithModel, until } from '../proactive/helpers.mjs';
 import { setServerLang } from '../../server/i18n.mjs';
-import { firstPass, verdictsIn } from '../../server/research/review.mjs';
-import { langOf, mapSentences, readings, seal } from '../../server/research/text.mjs';
+import { agreed, firstPass, verdictsIn } from '../../server/research/review.mjs';
+import { claimsOf, langOf, mapSentences, readings, seal } from '../../server/research/text.mjs';
 
 const open = [];
 afterEach(async () => {
@@ -57,7 +57,18 @@ const judge = (r) =>
     .join('\n');
 
 /** A study led to its end: `facts` and `brief` are what the writer writes, `review` how the checker answers. */
-async function lead({ facts = '', brief = 'Voici la réponse.', review = judge, pages = [FRENCH, ENGLISH], team, p = {}, options = {}, lang = 'fr' }) {
+async function lead({
+  facts = '',
+  estimates = 'Rien de plus.',
+  unknown = 'Rien de plus.',
+  brief = 'Voici la réponse.',
+  review = judge,
+  pages = [FRENCH, ENGLISH],
+  team,
+  p = {},
+  options = {},
+  lang = 'fr',
+}) {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   const model = await fakeModel((r, n, res) => {
     const asked = askedOf(r);
@@ -65,6 +76,8 @@ async function lead({ facts = '', brief = 'Voici la réponse.', review = judge, 
     if (/recherches web courtes|short web searches/.test(asked)) return 'petites entreprises site internet';
     if (/En bref|In short/.test(asked)) return typeof brief === 'function' ? brief() : brief;
     if (/Ce qui est établi|What is established/.test(asked)) return typeof facts === 'function' ? facts() : facts;
+    if (/Estimations et avis/.test(asked)) return estimates;
+    if (/Ce qu’on ne sait pas/.test(asked)) return unknown;
     return whoOf(r) === 'Vérificateur' ? '' : 'Rien de plus.';
   });
   const srv = await startWithModel(model, {
@@ -145,6 +158,138 @@ describe('what is established', () => {
     expect(preview.html).toContain('Retiré du rapport');
     expect(preview.html).not.toMatch(/[⟦⟧]/);
     expect(s.events.at(-1).data.files.map((f) => f.name)).toContain('rapport.pdf');
+  }, 30_000);
+});
+
+describe('one fact has one outcome', () => {
+  // The sentences of a real report, judged by a small model.
+  const PAGE = {
+    title: 'Bilan',
+    url: 'https://bilan.exemple/essai',
+    text: `${'Présentation du bilan. '.repeat(30)}Les entreprises notent une baisse de 71 % des facteurs de burn-out et une baisse de 57 % des autres indicateurs liés à la santé mentale. ${'Suite du bilan. '.repeat(30)}`,
+  };
+  const ALONE = 'Les résultats publiés montrent une baisse de 71 % des facteurs de burn-out [S1].';
+  const OTHER = 'Il y a également eu une réduction de 57 % des autres indicateurs liés à la santé mentale [S1].';
+  const SUMMARY =
+    'Les résultats publiés montrent une baisse de 71 % des facteurs de burn-out et une réduction de 57 % des autres indicateurs liés à la santé mentale [S1].';
+  const INFERRED = 'L’équipe déduit que l’essai a été bénéfique, marquant une baisse de 71 % des facteurs de burn-out [S1].';
+  const no =
+    (...wrong) =>
+    (r) =>
+      linesOf(r)
+        .map(([n, x]) => `${n} : ${wrong.map(bare).includes(x) ? 'NON' : 'OUI'}`)
+        .join('\n');
+  const asked = { question: 'Que montre l’essai mené dans les entreprises ?' };
+
+  it('contradicted here and confirmed there: not verified, out of what is established and of the summary, and said once', async () => {
+    const { done, reviews } = await lead({
+      facts: `${ALONE} ${OTHER}`,
+      estimates: INFERRED,
+      brief: `L’essai a eu lieu dans les entreprises. ${SUMMARY}`,
+      pages: [PAGE],
+      review: no(ALONE),
+      p: asked,
+    });
+    const s = await done();
+    expect(reviews()).toHaveLength(1);
+    expect([ALONE, SUMMARY, INFERRED].map((x) => verdictOf(s, x))).toEqual(Array(3).fill(expect.objectContaining({ verdict: 'unverified', why: 'disagree' })));
+    // The other figure of the same source has no disagreement: it stays.
+    expect(verdictOf(s, OTHER).verdict).toBe('confirmed');
+    expect(part(s, 'Ce qui est établi').trim()).toMatch(/^Il y a également eu une réduction de 57 %[^\n]*$/);
+    expect(part(s, 'En bref')).not.toContain('71 %');
+    expect(s.events.at(-1).body).not.toContain('71 %');
+    // Kept where it was an opinion, with its mark, and not a second time.
+    expect(part(s, 'Estimations et avis')).toMatch(/marquant une baisse de 71 %[^\n]*\*\(non vérifié\)\*/);
+    expect(part(s, 'Estimations et avis').match(/71 %/g)).toHaveLength(1);
+    const unknown = part(s, 'Ce qu’on ne sait pas');
+    expect(unknown.match(/Le contrôle ne s’accorde pas sur ce chiffre/g)).toHaveLength(1);
+    expect(unknown).not.toContain('Retiré du rapport');
+  }, 30_000);
+
+  it('with no other place for it, the fact is kept once among the opinions, in the words that were not contradicted', async () => {
+    const { done } = await lead({ facts: ALONE, brief: SUMMARY, pages: [PAGE], review: no(ALONE), p: asked });
+    const s = await done();
+    const opinions = part(s, 'Estimations et avis');
+    expect(opinions).toMatch(/Le contrôle ne s’accorde pas sur ces chiffres :\n\n- Les résultats[^\n]*57 %[^\n]*\*\(non vérifié\)\*/);
+    expect(opinions.match(/71 %/g)).toHaveLength(1);
+    expect(part(s, 'Ce qui est établi')).toContain('Aucune affirmation n’a pu être confirmée');
+  }, 30_000);
+
+  it('contradicted everywhere: taken out everywhere, and said once', async () => {
+    const { done } = await lead({
+      facts: ALONE,
+      estimates: INFERRED,
+      unknown: 'La source indique une baisse de 71 % des facteurs de burn-out [S1]. On ignore le coût de l’essai.',
+      pages: [PAGE],
+      review: no(ALONE, INFERRED),
+      p: asked,
+    });
+    const s = await done();
+    expect(s.markdown.match(/71 %/g)).toHaveLength(1);
+    const unknown = part(s, 'Ce qu’on ne sait pas');
+    expect(unknown).toContain('On ignore le coût de l’essai.');
+    expect(unknown).toMatch(/Retiré du rapport, la source dit autre chose : « Les résultats publiés montrent une baisse de 71 %/);
+  }, 30_000);
+
+  it('the same figure said of something else is another fact, when the passage has the words of the right one', () => {
+    const read = [{ n: 1, text: FRENCH.text.slice(900, 1400) }];
+    const check = (raw, verdict) => ({ text: bare(raw), cites: [1], read, verdict, why: '' });
+    const out = agreed([check(TRUE_FR, 'confirmed'), check(WRONG_MEANING, 'contradicted')]);
+    expect(out.map((c) => c.verdict)).toEqual(['confirmed', 'contradicted']);
+    // Another source, or a figure of the question: nothing in common.
+    const far = { ...check(ALONE, 'contradicted'), cites: [2] };
+    expect(agreed([check(SUMMARY, 'confirmed'), far])[0].verdict).toBe('confirmed');
+    expect(agreed([check(SUMMARY, 'confirmed'), check(ALONE, 'contradicted')], new Set([71]))[0].verdict).toBe('confirmed');
+  });
+});
+
+describe('a sentence about the file is not a fact', () => {
+  const ABOUT = [
+    'Aucune source du dossier ne détaille les limites spécifiques de l’essai [S1].',
+    'Cependant, aucune source du dossier ne détaille les limites spécifiques de l’essai ni les défis rencontrés pendant cette période [S1].',
+    'Aucune source dans le dossier ne fournit d’informations sur les coûts, les problèmes techniques rencontrés ou les effets négatifs potentiels.',
+    'Le dossier ne fournit aucune donnée comparative détaillée ni de prix réel du granulé [S1].',
+    'Les sources ne précisent pas les limites opérationnelles ou financières de l’essai [S1].',
+    'Aucune donnée chiffrée dans le dossier ne permet donc de déterminer la part du nucléaire.',
+    'Aucune donnée chiffrée précise n’est fournie pour déterminer la part exacte du nucléaire en 2023.',
+    'Bien que le sujet porte sur une maison ancienne, aucune donnée ne détaille les contraintes spécifiques de ce type de logement [S1].',
+    'No source in the file details the limits of the trial [S1].',
+    'However, none of the sources mention the costs [S1].',
+    'The file does not provide any data on the costs [S1].',
+    'The sources do not specify the long-term effects [S1].',
+    'No data is available on the costs.',
+  ];
+  const FACTS = [
+    'Aucune étude ne montre un effet durable sur la santé [S1].',
+    'Aucune donnée n’indique que ce produit, disponible depuis longtemps, est dangereux [S1].',
+    'Aucune source d’énergie n’est gratuite [S1].',
+    'Les documents ne sont pas obligatoires pour voyager [S1].',
+    'Les sources ne précisent pas le coût, mais les ventes augmentent partout [S1].',
+    'Aucune source ne permet de dissocier leur part des 72,2 TWh produits [S1].',
+    'No data shows that this product, available for years, is dangerous [S1].',
+    'No source of energy is free [S1].',
+  ];
+  const file = { sources: [{ n: 1, content: 'Un texte.', snippet: '' }], known: new Set(), own: new Set(), lang: 'fr' };
+
+  it('gets no verdict; a claim about the world, or one with a figure, does', () => {
+    expect(ABOUT.filter((x) => firstPass(x, file, true))).toEqual([]);
+    expect(FACTS.filter((x) => !firstPass(x, file, true))).toEqual([]);
+    expect(claimsOf([{ author: 'a', body: [ABOUT[0], FACTS[0]].join(' ') }], 5).map((c) => c.text)).toEqual([
+      'Aucune étude ne montre un effet durable sur la santé .',
+    ]);
+  });
+
+  it('is not sent to the model, nor taken out, nor said to be not confirmed', async () => {
+    const { done, reviews } = await lead({ facts: `${TRUE_FR} ${ABOUT[0]} ${ABOUT[2]}` });
+    const s = await done();
+    expect(
+      reviews()
+        .flatMap(linesOf)
+        .map(([, x]) => x)
+    ).toEqual([bare(TRUE_FR)]);
+    expect(part(s, 'Ce qui est établi')).toContain('Aucune source du dossier ne détaille');
+    expect(s.report.checks).toHaveLength(1);
+    expect(s.markdown).not.toMatch(/Retiré du rapport|Non confirmé|non vérifié|Écrit sans source/);
   }, 30_000);
 });
 

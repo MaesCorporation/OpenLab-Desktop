@@ -113,7 +113,7 @@ export const spoken = (s) => {
   return (end >= 0 ? t.slice(end + 8) : t).trim();
 };
 
-const fold = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+export const fold = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
 /**
  * Lines addressed to someone: "@Analyste : …" asks, "DÉSACCORD @Analyste : …" contradicts.
@@ -187,6 +187,38 @@ export const tidyCites = (s, max = 999) =>
     })
     .replace(/(\[S\d+\])\(https?:[^)\s]*\)/g, '$1');
 
+const LEAD =
+  '^(?:(?:cependant|toutefois|neanmoins|pourtant|en revanche|par contre|de plus|en outre|par ailleurs|enfin|de meme|egalement|ainsi|or|mais|et|malheureusement|en conclusion|par consequent|however|moreover|also|finally|likewise|similarly|in addition|unfortunately|but|and|yet|therefore|besides),? )?(?:(?:bien que|although|though|while) (?:le sujet|la question|the subject|the question) [^,.]{1,120}, )?';
+const OF_FILE =
+  '(?: (?:(?:du|dans le|dans ce|de ce) dossier|in the file|of the file|from the file|disponibles?|consulte(?:e|es|s)?|fourni(?:e|es|s)?|citees?|officielles?|available|provided|consulted|cited|official))*';
+const NOT_FR = "(?: ne | n')(?:(?:les?|la|nous|en|y|a|est|sont|ont|ete|l'|pas|donc|clairement|directement) ?)*";
+const GIVE_FR =
+  '(?:fourni|precis|detaill|donne|mentionn|indiqu|dit\\b|disent|parl|perme|quantifi|traite|cite|evoqu|abord|contien|couvr|repond|distingu|expliqu|compar|trouv|disponible)';
+const GIVE_EN =
+  '(?:give|detail|specif|mention|say|state|provide|cover|quantif|explain|allow|indicate|tell|cite|address|discuss|contain|describe|compare|distinguish|clarif)';
+const ABOUT_FILE = [
+  `aucune (?:autre |des )?sources?${OF_FILE}${NOT_FR}${GIVE_FR}`,
+  // “No data shows that…” is a claim about the world: only what is not given, or not in the file, speaks of the file.
+  `aucune? (?:donnee|information|chiffre|element)\\b[^,.;:]{0,60}?${NOT_FR}(?:fourni|disponible|detaill|precis|donnee?s?\\b|trouv|mentionn|cite)`,
+  `aucune? (?:donnee|information|chiffre|element)\\b[^,.;:]{0,40}? (?:dans|du|de) (?:(?:les?|ce|ces) )?(?:dossier|sources|documents)\\b[^,.;:]{0,40}?${NOT_FR}${GIVE_FR}`,
+  `(?:le|ce) dossier${NOT_FR}${GIVE_FR}`,
+  `(?:les|ces) (?:sources|documents|textes)${OF_FILE}${NOT_FR}${GIVE_FR}`,
+  `(?:no|none of the) (?:other |available |official )?sources?${OF_FILE} (?:\\w+ly )?${GIVE_EN}`,
+  `no (?:\\w+ ){0,2}(?:data|information|figures?) (?:in the (?:file|sources|documents)\\b|(?:is|are|was|were|has been|have been) (?:\\w+ly )?(?:available|provided|given|found)\\b)`,
+  `the (?:file|sources?|documents?)${OF_FILE} (?:(?:do|does|did) not|don't|doesn't) (?:\\w+ly )?${GIVE_EN}`,
+  `the (?:file|sources?|documents?)${OF_FILE} (?:gives?|provides?|contains?|offers?|ha(?:s|ve)) no\\b`,
+].map((x) => new RegExp(`${LEAD}${x}`));
+/**
+ * “No source of the file details…”, “The sources do not say…”: it speaks of the file, not of the world. There is nothing to
+ * compare with a passage. Not when it goes on with a fact: “…, but sales grew”.
+ */
+export const aboutFile = (s) => {
+  const t = fold(s).replace(/’/g, "'").replace(/\s+/g, ' ');
+  return (
+    ABOUT_FILE.some((re) => re.test(t)) && !/[,;] ?(?:mais|tandis que|alors que|but|while|whereas) (?!(?:ne|aucun|sans|no|do|does|not|without)\b|n')/.test(t)
+  );
+};
+
 /** Claims that carry a source, those with figures first. */
 export function claimsOf(notes, max) {
   const seen = new Set();
@@ -201,9 +233,10 @@ export function claimsOf(notes, max) {
         .replace(/^[-*•\s]+/, '')
         .trim();
       const key = fold(text);
-      if (!cites.length || text.length < 20 || seen.has(key)) continue;
+      const nums = figures(s);
+      if (!cites.length || text.length < 20 || seen.has(key) || (!nums.length && aboutFile(text))) continue;
       seen.add(key);
-      all.push({ text: text.slice(0, 500), cites, by: n.author, figures: figures(s) });
+      all.push({ text: text.slice(0, 500), cites, by: n.author, figures: nums });
     }
   return all.sort((a, b) => Number(b.figures.length > 0) - Number(a.figures.length > 0)).slice(0, max);
 }

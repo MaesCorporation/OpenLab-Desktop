@@ -131,6 +131,10 @@ export const verdictText = ({ verdict, why }: Pick<ReportCheck, 'verdict' | 'why
                 'Le vérificateur, un modèle, a lu ce passage : il n’en parle pas.',
                 'The checker, a model, read this passage: it does not speak of it.'
               ),
+              disagree: tx(
+                'Le vérificateur, un modèle, n’a pas donné le même avis sur ce chiffre selon la phrase. À vous de lire ce passage.',
+                'The checker, a model, did not judge this figure the same way in each sentence. Read this passage yourself.'
+              ),
               computed: '',
               '': '',
             }[why],
