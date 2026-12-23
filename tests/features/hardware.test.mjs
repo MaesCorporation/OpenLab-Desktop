@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { detectHardware } from '../../server/engine/hardware.mjs';
-import { fitOf, memoryOf, pickModels } from '../../server/engine/fit.mjs';
+import { fitOf, memoryOf, pickModels, sightOf } from '../../server/engine/fit.mjs';
 import { contextFor, LocalEngine } from '../../server/engine/engine.mjs';
 import { MODEL_CATALOG } from '../../server/engine/manifest.mjs';
 import { readGguf } from '../../server/engine/gguf.mjs';
@@ -87,6 +87,16 @@ describe('the three proposals', () => {
     expect(fit.need).toBeGreaterThan(p.recommended.size);
     // Nothing that does not fit is ever proposed.
     for (const m of [p.light, p.powerful].filter(Boolean)) expect(fitOf(m, hw, context).verdict).not.toBe('too-big');
+  });
+
+  it('the sight of a model goes on the card, else in the ordinary memory, else it is left out', () => {
+    const model = (name) => MODEL_CATALOG.find((m) => m.name === name);
+    const place = (name, hw) => sightOf(model(name), hw, contextFor(hw.ramTotal));
+    expect(place('Qwen 3.5 4B', machine({ kind: 'dedicated', vram: 8 * GB }, 16))).toBe('card');
+    expect(place('Qwen 3.5 9B', machine({ kind: 'dedicated', vram: 8 * GB }, 16))).toBe('memory');
+    expect(place('Qwen 3.5 4B', machine({ kind: 'none' }, 8))).toBe('none');
+    expect(place('Qwen 3.5 0.8B', machine({ kind: 'none' }, 8))).toBe('card');
+    expect(place('gpt-oss 20B', machine({ kind: 'dedicated', vram: 16 * GB }, 32))).toBe('none');
   });
 
   it('counts the disk, and proposes nothing rather than something that cannot run', () => {
