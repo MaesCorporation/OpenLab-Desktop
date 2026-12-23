@@ -33,6 +33,13 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run format:check
+      - name: What the sandbox needs on Ubuntu
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y -qq bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Prepare the Python of the boxes (hash-checked)
+        run: node scripts/python-runtime.cjs
       - run: npm test
       - run: npm run build
       - name: Audit production dependencies
@@ -51,7 +58,9 @@ jobs:
       - run: npm ci
       - name: Allow Chromium's sandbox on Ubuntu runners
         if: runner.os == 'Linux'
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        run: |
+          sudo apt-get install -y -qq bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build unpacked app (unsigned)
         run: npm run dist:dir
         env:
