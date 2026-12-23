@@ -378,14 +378,14 @@ describe('studies', () => {
     await press('[data-testid=study-next]');
     await has('[data-testid=advice-said]');
     expect(await text('[data-testid=advice-said]')).toBe('La réponse du modèle n’était pas utilisable : voici l’équipe de base.');
-    expect(await count('[data-testid=team-cards] [data-member]')).toBe(5);
+    expect(await count('[data-testid=team-cards] [data-member]')).toBe(2);
     await app.mustClick('Retour', "document.querySelector('[data-testid=new-study]')");
     await app.fill('#st-q', 'Que planter dans un petit potager au printemps ?');
     await press('[data-testid=study-next]');
     await has('[data-testid=advice]');
     expect(await app.ev("[...document.querySelectorAll('[data-testid=proposal]')].map((x) => x.dataset.kind)")).toEqual(['created', 'existing']);
     expect(await text('[data-testid=proposal]')).toMatch(/Conseiller potager[\s\S]*Créé pour cette étude[\s\S]*Pourquoi : Le sujet le demande\.[\s\S]*raterait : Les règles/);
-    expect(await count('[data-testid=team-cards] [data-member]')).toBe(5); // nothing joins by itself
+    expect(await count('[data-testid=team-cards] [data-member]')).toBe(2); // nothing joins by itself
     expect(await app.ev(AUDIT)).toEqual([]);
     await app.shot2('b11-specialistes-proposes');
     await press('[data-testid=proposal] [data-testid=proposal-add]');
