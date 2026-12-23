@@ -20,7 +20,7 @@ Deux tests de `tests/research/calc.test.mjs` demandent le Python du bac à sable
   - `calc.mjs` : chiffres calculés. `verify.mjs` : contrôle avec les sources. `review.mjs` : relecture du rapport, phrase par phrase. `write.mjs` : rapport et fichiers remis.
   - `rank.mjs` : tri sans modèle (BM25, date, type de site). `cards.mjs` : fiche d’une source, faite par le code. `edits.mjs` : appliquer seulement les lignes changées.
   - Un message commence toujours par le commun (règles, sujet, sources, notes) et finit par le rôle et la demande : ne rien mettre de variable au début, le cache en dépend. Marques de cache : `server/ai/cache.mjs`.
-  - `text.mjs` : textes, citations, page du rapport. `common.mjs` : petites aides partagées. `roles.mjs` : les rôles.
+  - `filing.mjs` : le projet d’une étude et de ses résultats ; un artéfact fait par une étude porte `message_id: markOf(id)`, rien d’autre à dire. `text.mjs` : textes, citations, page du rapport. `common.mjs` : petites aides partagées. `roles.mjs` : les rôles.
 - Tokens et coût : `server/ai/usage.mjs`, table `usage_logs`. Ceux d'une étude : champ `measure` de l'étude.
 - Réseau : recherche, lecture de pages et outils passent toujours par `guardedRequest` (`server/security/netguard.mjs`). Seuls les appels aux modèles ont leur propre chemin (`server/ai/router.mjs`).
 - Fichiers produits : `server/files/write.mjs`

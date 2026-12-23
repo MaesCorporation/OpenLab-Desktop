@@ -251,6 +251,23 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({
       i.run?.conversation_id ||
       (o ? (o.kind === 'run' ? o.conversation_id : ['chat', 'joined', 'study'].includes(o.kind) ? o.id : '') : '');
     const words = [agentName(i.agentId) || o?.agent, projectName(i.projectId), i.from].filter(Boolean);
+    if (i.artifact && i.studyId)
+      return (
+        <button
+          type="button"
+          onClick={() => goTo('study', i.studyId)}
+          title={tx(`Ouvrir l’étude : ${i.from}`, `Open the study: ${i.from}`)}
+          className={`block max-w-full min-h-6 truncate text-left hover:text-[var(--text-primary)] hover:underline ${note}`}
+        >
+          {[projectName(i.projectId), i.from].filter(Boolean).join(' · ')}
+        </button>
+      );
+    if (i.artifact?.message_id?.startsWith('study:'))
+      return (
+        <span data-testid="artifact-orphan" className={`block truncate ${note}`} title={i.from}>
+          {tx(`Étude supprimée : « ${i.from} »`, `Deleted study: “${i.from}”`)}
+        </span>
+      );
     if (i.artifact && !i.artifact.conversation_id)
       return (
         <span data-testid="artifact-orphan" className={`block truncate ${note}`} title={i.from}>

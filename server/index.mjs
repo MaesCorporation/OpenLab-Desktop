@@ -917,6 +917,7 @@ export async function startServer({
     },
   });
   library.sweep();
+  research.onProject = projectChanged;
   research.onRemoved = (id) => sandbox.destroyOwner(`study:${id}`).catch(() => {});
   const researchRoutes = createResearchRoutes(research, { journal: (kind, id) => freedom.journal(kind, id), onTakenBack: () => sandbox.agreed.clear() });
   const sandboxRoutes = createSandboxRoutes({

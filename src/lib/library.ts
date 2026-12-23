@@ -40,7 +40,7 @@ export function itemsOf(p: { artifacts: Artifact[]; files: LibraryFile[]; runs: 
   const items: Item[] = [
     ...p.artifacts.map((a): Item => {
       const c = chat.get(a.conversation_id);
-      return { key: `artifact:${a.id}`, kind: 'artifact', title: a.title, type: artifactType(a.type), at: a.updated_at, agentId: c?.agent_id || '', projectId: c?.project_id || '', studyId: '', from: c?.title || a.origin_title || '', artifact: a };
+      return { key: `artifact:${a.id}`, kind: 'artifact', title: a.title, type: artifactType(a.type), at: a.updated_at, agentId: c?.agent_id || '', projectId: a.project_id || c?.project_id || '', studyId: a.study_id || '', from: a.study_title || c?.title || a.origin_title || '', artifact: a };
     }),
     ...p.files.map((f): Item => {
       const o = f.origin;

@@ -8,11 +8,12 @@ import { AgentAvatar } from '../agents/shared';
 import { Sure } from '../dialog';
 import { fmtDate } from '../proactive/RunCard';
 import { btn, EmptyState, field, panel, Tabs } from '../ui';
-import { StudyList, useStudies } from '../studies/StudiesView';
+import { useStudies } from '../studies/StudiesView';
 import { Documents } from './Documents';
 import { ProjectForm } from './ProjectForm';
 import type { ProjectsViewProps } from './ProjectsView';
 import { Studies } from './Studies';
+import { StudyResults } from './StudyResults';
 import { Attach, download, Failure, ProjectIcon, row, rowButton, STATUS, STATUSES } from './shared';
 
 type Part = 'chats' | 'agents' | 'artifacts' | 'documents' | 'studies' | 'activity' | 'settings';
@@ -50,6 +51,9 @@ const EVENT = txMap({
   study_stopped: ['Étude arrêtée', 'Study stopped'],
   study_done: ['Étude terminée', 'Study finished'],
   study_deleted: ['Étude supprimée', 'Study deleted'],
+  team_study_added: ['Étude rangée ici', 'Study kept here'],
+  team_study_removed: ['Étude retirée', 'Study taken out'],
+  team_study_deleted: ['Étude supprimée, ses résultats gardés restent', 'Study deleted, its kept results stay'],
   decision: ['Décision', 'Decision'],
   run: ['Travail d’un agent', 'Work of an agent'],
 });
@@ -375,7 +379,13 @@ export const ProjectPage: React.FC<ProjectsViewProps & { project: Project; onBac
                         <span className="block text-sm text-[var(--text-primary)] truncate">{a.title}</span>
                         <span className="block text-xs text-[var(--text-secondary)] truncate">
                           {TYPE[a.type]} · v{a.current_version} · {fmtDate(a.updated_at)}
-                          {!a.conversation_id && a.origin_title ? tx(` · discussion supprimée : « ${a.origin_title} »`, ` · deleted chat: “${a.origin_title}”`) : ''}
+                          {a.study_title
+                            ? tx(` · étude « ${a.study_title} »`, ` · study “${a.study_title}”`)
+                            : !a.conversation_id && a.origin_title
+                              ? a.message_id?.startsWith('study:')
+                                ? tx(` · étude supprimée : « ${a.origin_title} »`, ` · deleted study: “${a.origin_title}”`)
+                                : tx(` · discussion supprimée : « ${a.origin_title} »`, ` · deleted chat: “${a.origin_title}”`)
+                              : ''}
                         </span>
                       </span>
                     </button>
@@ -399,7 +409,7 @@ export const ProjectPage: React.FC<ProjectsViewProps & { project: Project; onBac
                 <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Nouvelle étude', 'New study')}
               </button>
             </div>
-            {teamStudies.length ? <StudyList studies={teamStudies} projects={[]} onOpen={(id) => onOpenStudy({ id })} /> : <p className="text-[13px] text-[var(--text-secondary)]">{tx('Aucune étude dans ce projet. Elle utilisera ses documents, et son rapport restera ici.', 'No study in this project. It will use its documents, and its report will stay here.')}</p>}
+            {teamStudies.length ? <StudyResults projectId={p.id} studies={teamStudies} artifacts={arts} version={version} onOpenStudy={(id) => onOpenStudy({ id })} onOpenArtifact={onOpenArtifact} /> : <p className="text-[13px] text-[var(--text-secondary)]">{tx('Aucune étude dans ce projet. Elle utilisera ses documents, et son rapport restera ici.', 'No study in this project. It will use its documents, and its report will stay here.')}</p>}
             <h2 className="text-sm font-medium text-[var(--text-primary)] pt-4">{tx('Comparer des modèles', 'Compare models')}</h2>
           </section>
         )}
