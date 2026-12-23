@@ -2,7 +2,9 @@
 import { plainFault } from '../ai/plain.mjs';
 import { tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
-import { LEVELS } from './common.mjs';
+import { LEVELS, WRITES } from './common.mjs';
+import { rank } from './rank.mjs';
+import { BASE } from './roles.mjs';
 
 /** Methods of Research (research.mjs). */
 export const search = {
@@ -25,7 +27,7 @@ export const search = {
               `Write ${count} short web searches (3 to 7 words each) for: ${subject}\nOne per line, nothing else.`
             ),
             signal,
-            { sources: false, notes: false, maxTokens: 1500 }
+            { sources: false, notes: false, figures: false, judge: true, light: true, maxTokens: WRITES.queries }
           );
           queries = out
             .split('\n')
@@ -51,8 +53,17 @@ export const search = {
           const r = await this.search(q, { signal });
           results += r.results.length;
           if (r.costUsd) this.sql.prepare('UPDATE research SET spent_usd = spent_usd + ? WHERE id = ?').run(r.costUsd, id);
-          for (const x of r.results.slice(0, 5))
-            found.push({ ...this._source(id, { title: x.title, url: x.url, snippet: x.snippet || x.content || '' }, member.key), url: x.url });
+          for (const [i, x] of r.results.slice(0, 5).entries()) {
+            const snippet = x.snippet || x.content || '';
+            found.push({
+              ...this._source(id, { title: x.title, url: x.url, snippet }, member.key),
+              title: x.title,
+              url: x.url,
+              snippet,
+              prior: 1 - i / 5,
+              for: q,
+            });
+          }
           if (r.error) errors.push(r.error);
         } catch (err) {
           if (signal.aborted) throw err;
@@ -67,9 +78,14 @@ export const search = {
         });
     }
     const fresh = found.filter((f) => f.isNew);
+    // Which ones to open: the code says it, from their words, their date and their kind. The search engine had its say too.
+    const asked = [subject, ...new Set(fresh.map((f) => f.for).filter(Boolean))].join(' ');
     const budget =
       LEVELS[s.level].pages - this.sql.prepare("SELECT COUNT(*) AS n FROM research_sources WHERE study_id = ? AND kind = 'web' AND content != ''").get(id).n;
-    const pages = fresh.filter((f) => f.url).slice(0, Math.max(member.key === 'researcher' || member.key === 'openlab' ? 2 : 1, Math.min(budget, count + 1)));
+    const pages = rank(
+      fresh.filter((f) => f.url),
+      asked
+    ).slice(0, Math.max(member.key === 'researcher' || member.key === 'openlab' ? 2 : 1, Math.min(budget, count + 1)));
     const read = await Promise.allSettled(pages.map(async (f) => ({ n: f.n, ...(await this.read(f.url, { signal })) })));
     signal.throwIfAborted();
     for (const r of read)
@@ -90,8 +106,9 @@ export const search = {
     const body = await this._ask(
       id,
       who,
-      `${step.ask ? `${step.ask}\n\n` : ''}${none ? tr('Aucune source n’a été trouvée. Dis-le, et dis ce qu’il faudrait chercher. N’affirme aucun chiffre.', 'No source was found. Say so, and say what should be searched. State no figure.') : tr('Résume en cinq à huit points ce que disent les sources sur le sujet, avec les chiffres et leurs numéros de source. Termine par ce que tu n’as pas trouvé.', 'Sum up in five to eight points what the sources say about the subject, with the figures and their source numbers. End with what you did not find.')}`,
-      signal
+      `${step.ask ? `${step.ask}\n\n` : ''}${none ? tr('Aucune source n’a été trouvée. Dis-le, et dis ce qu’il faudrait chercher. N’affirme aucun chiffre.', 'No source was found. Say so, and say what should be searched. State no figure.') : tr('Résume en cinq à huit points, d’une ou deux phrases chacun, ce que disent les sources sur le sujet, avec les chiffres et leurs numéros de source. Termine par ce que tu n’as pas trouvé.', 'Sum up in five to eight points, of one or two sentences each, what the sources say about the subject, with the figures and their source numbers. End with what you did not find.')}`,
+      signal,
+      { about: step.ask || '', light: !who.model, maxTokens: WRITES.note }
     );
     this._note(id, who, body, 'note', { canAsk: false });
   },
@@ -117,8 +134,8 @@ export const search = {
       [
         step.ask,
         tr(
-          'Lis le travail des autres, puis donne ta partie : ce que tu établis (avec les sources), ce que tu estimes, ce qui manque. Dis ce que tu reprends ou contredis chez les autres.',
-          'Read the work of the others, then give your part: what you establish (with the sources), what you estimate, what is missing. Say what you take from the others or contradict.'
+          'Lis le travail des autres, puis donne ta partie : ce que tu établis (avec les sources), ce que tu estimes, ce qui manque. Dis ce que tu reprends ou contredis chez les autres. Des points courts, sans répéter ce qui est déjà écrit.',
+          'Read the work of the others, then give your part: what you establish (with the sources), what you estimate, what is missing. Say what you take from the others or contradict. Short points, without repeating what is already written.'
         ),
         ask,
         this._row(id).steps.some((x) => x.kind === 'calc')
@@ -131,7 +148,7 @@ export const search = {
         .filter(Boolean)
         .join('\n'),
       signal,
-      { box: true, keep: true }
+      { box: true, keep: true, shared: true, about: BASE.includes(who.key) ? step.ask || '' : `${who.name} ${who.does} ${step.ask || ''}` }
     );
     this._note(id, who, body);
   },

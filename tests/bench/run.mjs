@@ -6,6 +6,7 @@
 //   --type     ollama (default), openai-compat… The type of the provider, as in the settings.
 //   --case     one study only, several with commas. Default: all of them, one after the other.
 //   --timeout  minutes for one study before it is stopped and noted as such. Default: 120.
+//   --team     full (default), the five roles, or small: a researcher and a writer, as the application proposes them.
 //   --cap      the most one study may cost, in USD. OPENLAB_BENCH_KEY: the key of a provider that wants one.
 //
 //   --profile  a profile that already exists, with --provider <id>, instead of --url: the one where you typed your key. It is
@@ -28,6 +29,7 @@ const { values: o } = parseArgs({
     case: { type: 'string', default: '' },
     timeout: { type: 'string', default: '120' },
     cap: { type: 'string', default: '0' },
+    team: { type: 'string', default: 'full' },
     profile: { type: 'string', default: '' },
     provider: { type: 'string', default: '' },
   },
@@ -51,7 +53,8 @@ const unknown = wanted.filter((id) => !all.some((c) => c.id === id));
 if (unknown.length) stop(`unknown: ${unknown.join(', ')}. Known: ${all.map((c) => c.id).join(', ')}`);
 const cases = all.filter((c) => !wanted.length || wanted.includes(c.id));
 const local = !o.profile && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/.test(o.url);
-const TEAM = ['researcher', 'analyst', 'critic', 'checker', 'writer'].map((role) => ({ role }));
+const small = o.team === 'small';
+const TEAM = (small ? ['researcher', 'writer'] : ['researcher', 'analyst', 'critic', 'checker', 'writer']).map((role) => ({ role }));
 
 /** Before the field `measure` (1.3.0 and older): the usage log of the profile, which holds this study only. */
 function fromLog(profile, ms) {
@@ -109,7 +112,7 @@ async function run(c) {
       level: c.level,
       documents,
       team: TEAM.map((m) => ({ ...m, model: ref })),
-      use: { web: !documents.length },
+      use: { web: !documents.length, ...(small ? { check: true } : {}) },
       // Free online: the smallest cap all the same, should a price appear on the way.
       cap_usd: Number(o.cap) || (o.profile ? 0.01 : 0),
     });
@@ -170,5 +173,8 @@ for (const c of cases) {
   };
   console.log(`  ${JSON.stringify(summary[c.id])}`);
   // Written after each study: what is done stays, whatever happens to the next one.
-  fs.writeFileSync(path.join(o.out, 'summary.json'), `${JSON.stringify({ version: r.version, model: o.model, at: r.at, cases: summary }, null, 2)}\n`);
+  fs.writeFileSync(
+    path.join(o.out, 'summary.json'),
+    `${JSON.stringify({ version: r.version, model: o.model, team: small ? 'small' : 'full', at: r.at, cases: summary }, null, 2)}\n`
+  );
 }

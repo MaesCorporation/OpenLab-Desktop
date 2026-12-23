@@ -96,6 +96,8 @@ export const NewStudy: React.FC<{
   const [project, setProject] = useState(projectId);
   const [team, setTeam] = useState<(ResearchDraftMember & { id: string })[]>([]);
   const [model, setModel] = useState('');
+  /** For the searches and the reading of the sources; empty: one model does everything. */
+  const [light, setLight] = useState('');
   const [orchestrator, setOrchestrator] = useState<'rules' | 'model'>('rules');
   const [lead, setLead] = useState('');
   // No limit of its own: a study goes to its end, unless the user wants to hold its time or its cost.
@@ -111,23 +113,25 @@ export const NewStudy: React.FC<{
   const [teamName, setTeamName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [reduced, setReduced] = useState(false);
 
   const main = model || defaults.any || '';
   const used = models.find((m) => m.fullId === main);
   const nameOf = (id: string) => models.find((m) => m.fullId === id)?.name || id.split(':').slice(1).join(':') || tx('modèle à choisir', 'model to choose');
   const withId = (m: ResearchDraftMember) => ({ ...m, id: crypto.randomUUID() });
-  // A slow computer gets a smaller team to start with, and is told why.
+  // Enough for most subjects: the report is read again with its sources at the end, whoever is in the team.
   useEffect(() => {
     if (team.length || !catalog.base.length) return;
-    const small = Boolean(used?.isLocal && used.fit && used.fit.speed !== 'fast');
-    setReduced(small);
-    setTeam(catalog.base.filter((r) => !small || ['researcher', 'checker', 'writer'].includes(r.role)).map(withId));
-  }, [catalog, used?.fullId]);
+    setTeam(catalog.base.filter((r) => ['researcher', 'writer'].includes(r.role)).map(withId));
+  }, [catalog]);
+  const absent = catalog.base.filter((r) => !team.some((m) => m.role === r.role));
+  const small = absent.length > 0 && team.every((m) => BASE.includes(m.role));
+  const modelOf = (m: ResearchDraftMember) => m.model || (m.role === 'researcher' ? light : '');
 
   const experts = team.filter((m) => !BASE.includes(m.role));
   const work = { pace: catalog.pace, question, documents: documents.length + (project && useProject ? 2 : 0) };
-  const plain = team.map((m) => ({ role: m.role, model: m.model || '' }));
+  const plain = team.map((m) => ({ role: m.role, model: modelOf(m) }));
+  // Without a checker, the last reading is one more call for the model that writes: it counts as one of a critic.
+  if (team.length && !team.some((m) => m.role === 'checker')) plain.push({ role: 'critic', model: team.find((m) => m.role === 'writer')?.model || '' });
   const e = estimate(plain, level, models, main, work);
   // Very long: what would really shorten it, in one click each. The study can also be launched as it is.
   const long = e.minutes > VERY_LONG;
@@ -151,11 +155,13 @@ export const NewStudy: React.FC<{
         .sort((a, b) => (b.m.sizeBytes || 0) - (a.m.sizeBytes || 0))[0]
     : undefined;
   const warnings = [
-    reduced &&
-      team.length <= 3 &&
+    light &&
+      light !== main &&
+      used?.isLocal &&
+      models.find((m) => m.fullId === light)?.isLocal &&
       tx(
-        'Équipe réduite proposée : votre modèle local répond lentement sur cet ordinateur. Vous pouvez en ajouter.',
-        'Smaller team suggested: your local model answers slowly on this computer. You can add more.'
+        'Deux modèles de cet ordinateur se relaient en mémoire : l’étude peut être plus lente qu’avec un seul.',
+        'Two models of this computer take turns in memory: the study can be slower than with one.'
       ),
     experts.length > SOFT_LIMIT &&
       tx(
@@ -188,7 +194,7 @@ export const NewStudy: React.FC<{
         question,
         project_id: project,
         documents,
-        team: team.map(({ id: _i, ...m }) => ({ ...m, model: m.model || model })),
+        team: team.map(({ id: _i, ...m }) => ({ ...m, model: modelOf(m) || model })),
         orchestrator,
         orchestrator_model: lead || model,
         level,
@@ -196,7 +202,7 @@ export const NewStudy: React.FC<{
         cap_usd: cap,
         max_minutes: minutes,
         about_minutes: e.minutes,
-        use: { web, project: useProject },
+        use: { web, project: useProject, light, check: true },
       });
       onStarted(study);
     } catch (err: any) {
@@ -314,7 +320,7 @@ export const NewStudy: React.FC<{
 
       {step === 1 && (
         <div className="space-y-4" data-testid="step-team">
-          <div className="max-w-md">
+          <div className="grid gap-4 md:grid-cols-2">
             <ModelPicker
               testId="study-model"
               label={tx('Modèle de l’équipe', 'Model of the team')}
@@ -322,6 +328,14 @@ export const NewStudy: React.FC<{
               value={model}
               onChange={setModel}
               empty="default"
+            />
+            <ModelPicker
+              testId="study-light-model"
+              label={tx('Modèle léger, pour chercher et lire les sources (facultatif)', 'Light model, to search and read the sources (optional)')}
+              models={models}
+              value={light}
+              onChange={setLight}
+              empty={{ label: tx('Le même pour tout', 'The same for everything') }}
             />
           </div>
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(15.5rem,1fr))] gap-2.5" data-testid="team-cards">
@@ -349,7 +363,7 @@ export const NewStudy: React.FC<{
                   name={m.name}
                   does={m.does}
                   facts={[
-                    m.model ? nameOf(m.model) : tx('modèle de l’équipe', 'model of the team'),
+                    modelOf(m) ? nameOf(modelOf(m)) : tx('modèle de l’équipe', 'model of the team'),
                     adjustable(own) && m.reasoning ? tx(`réflexion : ${levelLabel(m.reasoning)}`, `thinking: ${levelLabel(m.reasoning)}`) : '',
                     m.level && m.level !== freedom.level ? levelText(m.level)[0].toLowerCase() : '',
                   ]}
@@ -402,6 +416,17 @@ export const NewStudy: React.FC<{
             <button type="button" onClick={() => setAdding(true)} className={btn.secondary} data-testid="add-specialist-open">
               <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter un spécialiste', 'Add a specialist')}
             </button>
+            {absent.length > 0 && (
+              <button
+                type="button"
+                // In the usual order, with what was already set for those who are there.
+                onClick={() => setTeam((l) => [...catalog.base.map((r) => l.find((m) => m.role === r.role) || withId(r)), ...l.filter((m) => !BASE.includes(m.role))])}
+                className={btn.secondary}
+                data-testid="add-all-roles"
+              >
+                <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter tous les rôles', 'Add every role')}
+              </button>
+            )}
             {catalog.teams.length > 0 && (
               <select
                 value=""
@@ -419,6 +444,14 @@ export const NewStudy: React.FC<{
               </select>
             )}
           </div>
+          {small && (
+            <p className="text-xs text-[var(--text-secondary)]" data-testid="small-team">
+              {tx(
+                'Une petite équipe suffit souvent, et va plus vite. À la fin, un modèle relit le rapport phrase par phrase avec ses sources. Ajoutez des rôles ou des spécialistes si le sujet le demande.',
+                'A small team is often enough, and goes faster. At the end, a model reads the report again with its sources, sentence by sentence. Add roles or specialists if the subject needs them.'
+              )}
+            </p>
+          )}
           <details>
             <summary className="min-h-6 text-xs text-[var(--text-secondary)] cursor-pointer w-fit">
               {tx('Garder cette équipe pour une prochaine étude', 'Keep this team for a next study')}
@@ -605,7 +638,7 @@ export const NewStudy: React.FC<{
               {faster && (
                 <button
                   type="button"
-                  onClick={() => (setModel(faster.m.fullId), setTeam((l) => l.map((m) => ({ ...m, model: '' }))))}
+                  onClick={() => (setModel(faster.m.fullId), setLight(''), setTeam((l) => l.map((m) => ({ ...m, model: '' }))))}
                   className={btn.secondary}
                   data-testid="study-faster"
                 >

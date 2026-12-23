@@ -27,7 +27,7 @@ const reply = async (r) => {
   const asked = String(r.messages.at(-1).content).split('# Ce qu’on te demande').at(-1);
   if (/fiche d’un spécialiste/.test(system))
     return 'NOM : Conseiller aides\nFAIT : Trouve les aides aux entreprises.\nMISSION : Cherche les aides publiques et leurs conditions. Dis leurs limites.';
-  const who = /Tu es ([^,]+),/.exec(system)?.[1] || '';
+  const who = /Tu es ([^,]+),/.exec(r.messages.map((m) => m.content).join('\n'))?.[1] || '';
   if (/recherches web courtes/.test(asked)) return 'petites entreprises réseaux sociaux région';
   if (who === 'Chercheur')
     return '- 42 % des commerces de la région publient chaque semaine [S1].\n- Une prestation coûte 350 euros par mois en moyenne [S2].\n- Aucun chiffre par ville n’a été trouvé.';
@@ -119,7 +119,17 @@ describe('studies', () => {
     await app.shot('b1-etude-sujet');
     await press('[data-testid=study-next]');
     await has('[data-testid=step-team]');
-    expect(await app.ev("[...document.querySelectorAll('[data-testid=step-team] [data-member]')].map((x) => x.dataset.member)")).toEqual([
+    const members = () => app.ev("[...document.querySelectorAll('[data-testid=step-team] [data-member]')].map((x) => x.dataset.member)");
+    // A small team to start with, whose report is read again all the same; every role in one press.
+    expect(await members()).toEqual(['researcher', 'writer']);
+    expect(await text('[data-testid=small-team]')).toContain('un modèle relit le rapport phrase par phrase avec ses sources');
+    expect(await text('[data-testid=step-team]')).toContain('Modèle léger, pour chercher et lire les sources (facultatif)');
+    expect(await app.ev(AUDIT)).toEqual([]);
+    await app.shot('b2-etude-equipe-reduite');
+    await press('[data-testid=add-all-roles]');
+    await until(async () => (await members()).length === 5, 'every role');
+    expect(await app.ev("!!document.querySelector('[data-testid=add-all-roles], [data-testid=small-team]')")).toBe(false);
+    expect(await members()).toEqual([
       'researcher',
       'analyst',
       'critic',

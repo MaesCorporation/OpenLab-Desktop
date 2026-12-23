@@ -1599,7 +1599,8 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   /** What its models read (`tokens_in`, the cache included) and wrote. `tokens_cached`: only when the provider gives it. */
   measure: { calls: number; tokens_in: number; tokens_cached: number | null; tokens_out: number; estimated: boolean; ms: number } | null;
   team: ResearchMember[];
-  use: { web: boolean; project: boolean; about?: number };
+  /** `light`: the model of the searches and of the reading, when there are two. `check`: read again at the end, even without a checker. */
+  use: { web: boolean; project: boolean; about?: number; light?: string; check?: boolean };
   steps: ResearchStep[];
   report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean }[]; claims?: ResearchClaim[]; checks?: ReportCheck[]; from?: { ms: number; usd: number } };
   events: ResearchEvent[];

@@ -6,6 +6,7 @@ import { plainFault } from '../ai/plain.mjs';
 import { getServerLang, tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
 import { numbersIn } from '../projects/studies.mjs';
+import { roles } from './roles.mjs';
 import { citations, excerptFor, figures, langOf, mapSentences, plainOf, readings, tidyPart, wordsIn } from './text.mjs';
 
 /** What the checker reads of a source for one sentence, and how many sentences it judges at once. */
@@ -158,6 +159,14 @@ export const review = {
     return checks;
   },
 
+  /** Who reads the report again: the checker, else the model that writes, in the role of the checker. null: the code alone. */
+  _judge(id) {
+    const who = this._memberOf(id, { member: 'checker' });
+    if (who.key === 'checker') return who;
+    const s = this._row(id);
+    return s.use.check ? { key: 'openlab', ...roles().checker, model: s.team.find((m) => m.key === 'writer')?.model || '' } : null;
+  },
+
   /**
    * The whole report, once it is written: the code, then the checker, ten sentences at a time. An answer that does not
    * come, or cannot be read, leaves the verdict of the code. It never stops a study.
@@ -165,9 +174,9 @@ export const review = {
    */
   async _review(id, signal, room = () => true) {
     const checks = this._compare(id);
-    const who = this._memberOf(id, { member: 'checker' });
+    const who = this._judge(id);
     const left = checks.map((c, i) => ({ c, i })).filter(({ c }) => c.read.length && !c.said);
-    if (who.key !== 'checker' || !left.length || !room()) return;
+    if (!who || !left.length || !room()) return;
     this._event(id, 'status', {
       author: 'orchestrator',
       body: tr(

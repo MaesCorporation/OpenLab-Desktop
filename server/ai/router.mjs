@@ -8,6 +8,7 @@
 // Each provider adapter converts to and from its own wire format.
 import { askSize, sizeHint, stillWrong } from '../files/size.mjs';
 import { unitFacts } from './units.mjs';
+import { markOpenAI, parts, wantsMarks } from './cache.mjs';
 import { askAgain, calledInWords, failedProgram, filesMade, filesReady, madeHere, neverMade, nowThere, owedFiles, programForUser, ranWell, unreadable } from '../files/wanted.mjs';
 import { alreadyRight, amountsIn, askProgram, askTotal, byHand, cellsOf, madeByTool, madeUp, notFrom, noTotal, tableCut } from '../files/total.mjs';
 import { applyReasoning, fitLevel } from './reasoning.mjs';
@@ -124,7 +125,7 @@ export function toAnthropicMessages(messages) {
       if (blocks.length) push('assistant', blocks);
     } else {
       const images = (m.images || []).map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mimeType, data: i.data } }));
-      push('user', [...images, { type: 'text', text: String(m.content ?? '') }]);
+      push('user', [...images, ...parts(String(m.content ?? ''), m.stable)]);
     }
   }
   if (out[0]?.role === 'assistant') out.unshift({ role: 'user', content: [{ type: 'text', text: '(suite)' }] });
@@ -474,11 +475,15 @@ export class AIRouter {
     toolLimits = null,
     /** A long file in a single message, on a local server: it is given the room to read it whole. */
     roomy = false,
+    /** The rules are the same from one call to the next, like the beginning of a message with `stable` (cache.mjs). */
+    stableSystem = false,
+    /** Where units are looked for, when it is not the last message: a long file has many. */
+    unitsOf = '',
   }) {
     const startMs = Date.now();
     const mode = ['Auto', 'Demander', 'Plan'].includes(executionMode) ? executionMode : 'Auto';
     tools = filterToolsForMode(tools, mode);
-    const facts = [unitFacts(messages.findLast((m) => m.role === 'user')?.content), sizeHint(wanted)].filter(Boolean);
+    const facts = [unitFacts(unitsOf || messages.findLast((m) => m.role === 'user')?.content), sizeHint(wanted)].filter(Boolean);
     if (facts.length) systemPrompt = [systemPrompt, ...facts].filter(Boolean).join('\n\n');
     if (mode === 'Plan') systemPrompt = [systemPrompt, PLAN_MODE_INSTRUCTIONS].filter(Boolean).join('\n\n');
     if (tools?.length) systemPrompt = [systemPrompt, TOOL_DATA_INSTRUCTIONS].filter(Boolean).join('\n\n');
@@ -647,6 +652,7 @@ export class AIRouter {
               abortSignal,
               schema,
               roomy,
+              stableSystem,
             });
           } catch (err) {
             // The model wrote a call that its own server could not read (Ollama answers 500 before a word is shown): asked again.
@@ -1106,10 +1112,10 @@ export class AIRouter {
     return { text, toolCalls, usage, truncated };
   }
 
-  async _streamOpenAICompat({ provider, modelId, systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false }) {
+  async _streamOpenAICompat({ provider, modelId, systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false, stableSystem = false }) {
     const body = {
       model: modelId,
-      messages: toOpenAIMessages(messages, systemPrompt),
+      messages: wantsMarks(provider.type, modelId) ? markOpenAI(toOpenAIMessages(messages, systemPrompt), messages, stableSystem) : toOpenAIMessages(messages, systemPrompt),
       stream: true,
       // Final chunk with token usage (OpenAI and most compatible servers; ignored by OpenRouter, which always sends it).
       stream_options: { include_usage: true },
@@ -1184,7 +1190,7 @@ export class AIRouter {
     return { text, toolCalls: [...tcMap.values()], usage, truncated };
   }
 
-  async _streamAnthropic({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoning, tools, onEvent, abortSignal, conclude = false }) {
+  async _streamAnthropic({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoning, tools, onEvent, abortSignal, conclude = false, stableSystem = false }) {
     const body = {
       model: modelId,
       max_tokens: maxTokens,
@@ -1193,7 +1199,7 @@ export class AIRouter {
       stream: true,
       messages: toAnthropicMessages(messages),
     };
-    if (systemPrompt) body.system = systemPrompt;
+    if (systemPrompt) body.system = stableSystem ? parts(systemPrompt, [systemPrompt.length]) : systemPrompt;
     if (tools.length) body.tools = tools.map((t) => ({ name: t.name, description: t.description || '', input_schema: schemaOf(t) }));
     if (tools.length && conclude) body.tool_choice = { type: 'none' };
     this._reason(body, provider, modelId, reasoning);

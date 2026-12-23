@@ -33,7 +33,7 @@ export const write = {
     const who = this._memberOf(id, step);
     const claims = s.report.claims || [];
     const given = (st, title) => {
-      const l = claims.filter((c) => c.status === st);
+      const l = claims.filter((c) => c.status === st && !c.later);
       return l.length ? `${title}\n${l.map((c) => `- ${c.text} ${c.cites.map((n) => `[S${n}]`).join('')}`).join('\n')}` : '';
     };
     const ok = given('verified', tr('Affirmations confirmées par leur source :', 'Claims confirmed by their source:'));
@@ -41,6 +41,10 @@ export const write = {
       .filter(Boolean)
       .join('\n');
     const own = s.team.find((m) => `by-${m.key}` === step.section);
+    // Its writer reads what counts for it: the work of a specialist and its sources for their part; for all the others the
+    // same file, with the sources somebody used.
+    const work = this.events(id).filter((e) => ['note', 'answer', 'disagreement'].includes(e.kind) && (!own || e.author === own.key));
+    const only = [...new Set(work.flatMap((e) => citations(e.body)))];
     const before = s.parent_id && step.section === 'changes' ? this._previous(s.parent_id) : '';
     const what = {
       facts: tr(
@@ -68,7 +72,8 @@ export const write = {
       id,
       who,
       `${what[step.section] || tr(`Écris la partie « ${step.title} » à partir du travail de ${own?.name || step.title} : l’essentiel, avec les sources.`, `Write the part “${step.title}” from the work of ${own?.name || step.title}: the essential, with the sources.`)}\n${tr('Sans titre, sans introduction.', 'No title, no introduction.')}`,
-      signal
+      signal,
+      { only, by: own?.key || '', shared: true }
     );
   },
 

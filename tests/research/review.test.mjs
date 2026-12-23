@@ -44,7 +44,7 @@ const JUDGE = [
   [INVENTED, 'OUI'], // wrong on purpose: the code has the last word on figures
 ].map(([s, said]) => [bare(s), said]);
 
-const whoOf = (r) => /(?:Tu es|You are) ([^,]+),/.exec(String(r.messages[0].content))?.[1] || '';
+const whoOf = (r) => /(?:Tu es|You are) ([^,]+),/.exec(r.messages.map((m) => m.content).join('\n'))?.[1] || '';
 const askedOf = (r) =>
   String(r.messages.at(-1).content)
     .split(/# (?:Ce qu’on te demande|What you are asked)/)
