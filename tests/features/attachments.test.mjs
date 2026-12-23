@@ -20,12 +20,13 @@ let fake;
 let chats = []; // requests received by the fake model servers
 let shown = { capabilities: ['completion', 'vision'], model_info: { 'qwen.context_length': 262144 } };
 let context = 4096;
+let limit = Infinity; // characters that the OpenAI-like server accepts
 const api = async (method, path, body) => rawRequest(srv.base, { method, path, headers: appHeaders, body });
 async function send(body) {
   const res = await api('POST', '/api/chat/send', { model: 'oai:m', ...body });
   if (res.status !== 200) return { status: res.status, json: res.json };
   const events = [...res.body.matchAll(/^data: (.*)$/gm)].map((m) => JSON.parse(m[1]));
-  return { status: 200, id: events.find((e) => e.type === 'init')?.conversationId, done: events.find((e) => e.type === 'done'), error: events.find((e) => e.type === 'error')?.error };
+  return { status: 200, id: events.find((e) => e.type === 'init')?.conversationId, done: events.find((e) => e.type === 'done'), error: events.find((e) => e.type === 'error')?.error, notices: events.filter((e) => e.type === 'notice').map((e) => e.message) };
 }
 const users = () => chats.at(-1).messages.filter((m) => m.role === 'user');
 
@@ -44,6 +45,10 @@ beforeAll(async () => {
         return res.end(`${JSON.stringify({ message: { content: 'ok' } })}\n${JSON.stringify({ done: true, prompt_eval_count: 1, eval_count: 1 })}\n`);
       }
       chats.push(body);
+      if (JSON.stringify(body.messages || []).length > limit) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        return json({ error: { message: 'the request exceeds the available context size (8192 tokens), try increasing it' } });
+      }
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
       res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'ok' } }] })}\n\ndata: [DONE]\n\n`);
     });
@@ -129,6 +134,30 @@ describe('Ollama', () => {
     expect(chats.at(-1).options.num_ctx).toBe(65536);
     await send({ model: 'oll:m', content: 'no file' });
     expect(chats.at(-1).options.num_ctx).toBeUndefined();
+  });
+  const long = (name, n) => ({ id: name, name, type: 'text/plain', size: n, textContent: `DÉBUT ${name}\n${'mot '.repeat(n / 4)}\nFIN ${name}` });
+  it('a document too long is read by its start and its end; the model and the user are told', async () => {
+    context = 4096;
+    shown = { ...shown, model_info: { 'qwen.context_length': 16384 } };
+    const { done, notices } = await send({ model: 'oll:m', content: 'Que dit-il ?', attachments: [long('contrat.txt', 90_000), long('note.txt', 400)] });
+    shown = { ...shown, model_info: { 'qwen.context_length': 262144 } };
+    const said = users()[0].content;
+    expect(done).toBeTruthy();
+    expect(chats.at(-1).options.num_ctx).toBe(16384);
+    expect(said.length).toBeLessThan(16384 * 3);
+    for (const w of ['Que dit-il ?', 'DÉBUT contrat.txt', 'FIN contrat.txt', 'DÉBUT note.txt', 'FIN note.txt']) expect(said).toContain(w);
+    expect(said.match(/caractères retirés ici/g)).toHaveLength(1);
+    expect(notices).toEqual([expect.stringMatching(/^contrat\.txt : trop long pour ce modèle/)]);
+  });
+  it('another server that refuses a long document gets it shorter, and the user is told once', async () => {
+    limit = 20_000;
+    const before = chats.length;
+    const { done, notices } = await send({ content: 'Que dit-il ?', attachments: [long('contrat.txt', 90_000)] });
+    limit = Infinity;
+    expect(done).toBeTruthy();
+    expect(chats.length - before).toBeGreaterThan(1);
+    expect(JSON.stringify(users())).toMatch(/DÉBUT contrat[^]*caractères retirés ici[^]*FIN contrat/);
+    expect(notices).toHaveLength(1);
   });
   it('says so when the model cannot see, and forgets the older pictures', async () => {
     const { id } = await send({ model: 'oll:m', content: 'look', attachments: [photo()] });

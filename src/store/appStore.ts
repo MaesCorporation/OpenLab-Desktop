@@ -2,7 +2,7 @@
 // display preferences. Components subscribe with useAppStore(selector).
 // First step of moving state out of App.tsx.
 import { useSyncExternalStore } from 'react';
-import type { AIModel, Connector, ProviderStatus, Skill, UsageDisplay, UsageStats } from '../types';
+import type { AIModel, Connector, ProviderStatus, Skill, UsageDisplay, UsageStats, TraceLevel } from '../types';
 
 export interface AppStoreState {
   models: AIModel[];
@@ -12,6 +12,8 @@ export interface AppStoreState {
   modelsLoading: boolean;
   usage: UsageStats | null;
   usageDisplay: UsageDisplay;
+  /** How much of the thinking and of the actions is shown. */
+  traces: TraceLevel;
   connectors: Connector[];
   skills: Skill[];
   /** Set by the app: the list that the server answered after a change. */
@@ -28,7 +30,7 @@ export function usageDisplayOf(stored: Partial<UsageDisplay> | null | undefined,
   return { ...d, currency: d.currencyChosen || stored?.currency === 'EUR' ? d.currency : lang === 'en' ? 'USD' : 'EUR' };
 }
 
-let state: AppStoreState = { models: [], providerStatus: [], modelDefaults: { any: '', local: '', cloud: '' }, modelsLoading: false, usage: null, usageDisplay: DEFAULT_USAGE_DISPLAY, connectors: [], skills: [], setConnectors: () => {}, openPlugins: () => {} };
+let state: AppStoreState = { models: [], providerStatus: [], modelDefaults: { any: '', local: '', cloud: '' }, modelsLoading: false, usage: null, usageDisplay: DEFAULT_USAGE_DISPLAY, traces: 'summary', connectors: [], skills: [], setConnectors: () => {}, openPlugins: () => {} };
 const listeners = new Set<() => void>();
 
 export const appStore = {

@@ -53,11 +53,15 @@ if (parentPort) {
           onNotification: (notification) => parentPort.postMessage({ type: 'notification', notification }),
           onOpenFolder: (folder) => parentPort.postMessage({ type: 'open-folder', folder }),
           browser,
+          // Fingerprint, face or PIN: only the main process of the app can ask the system.
+          verifyUser: (op, message) => ask('system-check', { op, message }, 120_000).catch(() => false),
         });
         parentPort.postMessage({ type: 'ready', port: instance.port });
       } catch (err) {
         parentPort.postMessage({ type: 'error', error: err?.message || String(err), code: err?.code });
       }
+    } else if (msg.type === 'system-locked') {
+      instance?.systemLocked();
     } else if (msg.type === 'resume') {
       instance?.proactive.resume();
     } else if (msg.type === 'set-paused') {

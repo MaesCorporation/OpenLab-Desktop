@@ -14,6 +14,7 @@ import { fmtDate, RunCard } from '../proactive/RunCard';
 import { WatchPanel } from '../proactive/WatchPanel';
 import { TasksView } from '../TasksView';
 import { missingModel, modelLabel } from '../../lib/models';
+import { JournalPanel } from './Freedom';
 import { BrainFields, ContextFields, ControlFields, MissionFields, ProactivityFields, type AgentDraft } from './AgentFields';
 import { AgentWarnings } from './AgentWarnings';
 import { AgentAvatar, agentState } from './shared';
@@ -311,13 +312,13 @@ export const AgentDetail: React.FC<Props> = ({ id, agents, models, projects, ski
           </section>
         </div>
       )}
-      {tab === 'settings' && <Settings key={`${a.id}:${a.version}`} agent={a} models={models} projects={projects} skills={skills} onSave={(patch) => change(api.saveAgent({ id, version: a.version, ...patch }))} />}
+      {tab === 'settings' && <Settings key={`${a.id}:${a.version}`} agent={a} onReload={load} models={models} projects={projects} skills={skills} onSave={(patch) => change(api.saveAgent({ id, version: a.version, ...patch }))} />}
     </div>
   );
 };
 
 /** One save for the whole form, so that it is clear what is kept. */
-const Settings: React.FC<{ agent: Agent; models: AIModel[]; projects: Project[]; skills: Skill[]; onSave: (patch: Partial<AgentDraft>) => Promise<boolean> }> = ({ agent, models, projects, skills, onSave }) => {
+const Settings: React.FC<{ agent: Agent; onReload: () => void; models: AIModel[]; projects: Project[]; skills: Skill[]; onSave: (patch: Partial<AgentDraft>) => Promise<boolean> }> = ({ agent, onReload, models, projects, skills, onSave }) => {
   const [patch, setPatch] = useState<Partial<AgentDraft>>({});
   const [saved, setSaved] = useState(false);
   const draft = { ...agent, ...patch } as AgentDraft;
@@ -348,6 +349,16 @@ const Settings: React.FC<{ agent: Agent; models: AIModel[]; projects: Project[];
       {section(tx('Contexte', 'Context'), <ContextFields draft={draft} set={set} models={models} projects={projects} skills={skills} />)}
       {section(tx('Proactivité', 'Initiative'), <ProactivityFields draft={draft} set={set} />)}
       {section(tx('Contrôle', 'Control'), <ControlFields draft={draft} set={set} />)}
+      {section(
+        tx('Journal de sa liberté', 'Journal of its freedom'),
+        <JournalPanel
+          kind="agent"
+          id={agent.id}
+          freedom={agent.freedom}
+          rules={Object.values(agent.perms).filter((r) => typeof r === 'object').length}
+          onTakenBack={() => (setPatch(({ freedom: _f, perms: _p, execution_mode: _m, ...rest }) => rest), onReload())}
+        />
+      )}
       <AgentWarnings agent={patch.model === undefined && patch.locality === undefined ? draft : { ...draft, effective_model: undefined }} />
       <div className="sticky bottom-0 py-3 bg-[var(--bg-main)] flex items-center justify-end gap-3">
         <span role="status" className="text-xs text-[var(--text-secondary)]">

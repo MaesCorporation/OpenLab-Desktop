@@ -5,6 +5,7 @@ const {
   dialog,
   utilityProcess,
   safeStorage,
+  systemPreferences,
   shell,
   session,
   powerMonitor,
@@ -18,6 +19,7 @@ const crypto = require('crypto');
 const { resolveDataDir } = require('./data-dir.cjs');
 const desktop = require('./desktop.cjs');
 const browser = require('./browser.cjs');
+const { systemCheck } = require('./system-check.cjs');
 
 /** Product identity: openlab.config.json is the single source of truth. */
 const APP = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'openlab.config.json'), 'utf-8'));
@@ -178,7 +180,8 @@ async function startBackend() {
             // the engine stopped meanwhile
           }
         };
-        browser.handle(String(msg.op), msg.args || {}).then(
+        const answer = msg.op === 'system-check' ? systemCheck(msg.args?.op, msg.args?.message, { headless, systemPreferences }) : browser.handle(String(msg.op), msg.args || {});
+        answer.then(
           (value) => reply({ ok: true, value }),
           (err) => reply({ ok: false, error: err.message, code: err.code || 'error' })
         );
@@ -349,6 +352,9 @@ function createWindow() {
     if (!startHidden) mainWindow?.show();
   });
 
+  // Windows closes the session of the user: locked with it, when that was chosen.
+  mainWindow.on('session-end', () => tellBackend({ type: 'system-locked' }));
+
   // Closing the window keeps OpenLab in the tray (scheduled tasks keep running).
   mainWindow.on('close', (event) => {
     if (!quitting && desktop.readDesktopSettings().minimizeToTray) {
@@ -426,6 +432,7 @@ if (!gotLock) {
   app.whenReady().then(async () => {
     browser.setup({
       headless,
+      testPage: (headless && process.env[`${APP.envPrefix}TEST_PAGE`]) || '',
       askEngine,
       downloads: path.join(getDataDir(), 'browser-downloads'),
       // What happens in the browser outside an agent's calls (a download asked for) goes to the engine.
@@ -481,6 +488,7 @@ if (!gotLock) {
       notify: (state) => mainWindow?.webContents.send('desktop:update-status', state),
     });
     // Tasks that came due while the computer slept are looked at now.
+    for (const why of ['suspend', 'lock-screen', 'shutdown']) powerMonitor.on(why, () => tellBackend({ type: 'system-locked' }));
     powerMonitor.on('resume', () => tellBackend({ type: 'resume' }));
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0 && backendPort) createWindow();
@@ -610,6 +618,28 @@ ipcMain.handle('document:save-pdf', async (event, { html, name } = {}) => {
   } finally {
     win.destroy();
   }
+});
+
+// A copy of a file of OpenLab, in the application the user has for it. Only what cannot hold a program.
+const tr = (fr, en) => (app.getLocale().startsWith('fr') ? fr : en);
+ipcMain.handle('file:open-outside', async (event, { id, name } = {}) => {
+  if (!isTrustedSender(event) || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(String(id))) return tr('Fichier introuvable.', 'File not found.');
+  const clean = path.basename(String(name)).replace(/[\p{Cc}<>:"/\\|?*]/gu, '_').replace(/[. ]+$/, '');
+  if (!/\.(pdf|docx|xlsx|pptx|odt|ods|odp|rtf|csv|tsv|txt|md|json|png|jpe?g|webp|gif|bmp|avif|mp3|wav|ogg|m4a|flac|mp4|webm|mov|m4v|zip)$/i.test(clean))
+    return tr('Ce type de fichier ne s’ouvre pas d’ici : téléchargez-le.', 'This type of file is not opened from here: download it.');
+  const source = path.join(getDataDir(), 'attachments', id);
+  if (!fs.existsSync(source)) return tr('Fichier introuvable.', 'File not found.');
+  const folder = path.join(app.getPath('temp'), `${APP.id || 'openlab'}-copies`, id);
+  const copy = path.join(folder, clean);
+  try {
+    fs.mkdirSync(folder, { recursive: true });
+    fs.copyFileSync(source, copy);
+    // Said to come from elsewhere: Office opens it protected, as it does for a download.
+    if (process.platform === 'win32') fs.writeFileSync(`${copy}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3\r\n');
+  } catch (err) {
+    if (!['EBUSY', 'EPERM', 'EACCES'].includes(err.code)) return err.message; // already open there
+  }
+  return headless ? '' : shell.openPath(copy);
 });
 
 ipcMain.handle('artifact:open-window', (event, payload) => {

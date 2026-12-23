@@ -9,6 +9,7 @@ import { LocalDB } from '../db.mjs';
 import { wrapToolOutput } from '../security/policy.mjs';
 import { tr } from '../i18n.mjs';
 import { isLocalModel } from './agent.mjs';
+import { fill } from '../agents/options.mjs';
 import { insideHours } from './notifications.mjs';
 import { proactivity, redactText } from './policy.mjs';
 import { MEMORY_KINDS } from './memory.mjs';
@@ -151,7 +152,7 @@ export class Heartbeat {
   /** @returns {'off'|'early'|'quiet'|'asked'|'told'} */
   tickAgent(agent, nowMs = Date.now()) {
     const p = agent.proactivity;
-    if (agent.status !== 'active' || !p.enabled || !insideHours(p.from, p.to, new Date(nowMs))) return 'off';
+    if (agent.status !== 'active' || !p.enabled || !insideHours(p.from, p.to, new Date(nowMs), agent.options?.zone)) return 'off';
     const level = LEVELS[p.level] || LEVELS.balanced;
     const s = this.agentState(agent.id);
     if (s.nextAt && s.nextAt > iso(nowMs)) return 'early';
@@ -375,7 +376,8 @@ export class Heartbeat {
     const agent = this.agents?.raw(run.agent_id) || null;
     const cloud = !isLocalModel(this.store, run.model);
     const known = this.memory.context({ query: run.input.signals.map((x) => x.text).join(' '), cloud, agentId: agent?.id || '', shared: agent?.shared_memory ?? true });
-    const watch = this.workspace?.say('HEARTBEAT.md', 2000);
+    // What it is told to watch, for itself first, then for all of them.
+    const watch = [agent?.options?.watch && fill(agent.options.watch, agent), this.workspace?.say('HEARTBEAT.md', 2000)].filter(Boolean).join('\n\n');
     const res = await this.router.streamChat({
       conversationId: '',
       messages: [{ role: 'user', content: `Date : ${new Date().toISOString()}\n${wrapToolOutput('changements', run.input.signals.map((x) => `- ${x.text}`).join('\n'))}` }],

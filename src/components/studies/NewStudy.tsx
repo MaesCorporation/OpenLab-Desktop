@@ -1,27 +1,41 @@
 // A new study, in three screens at most: the subject, the team, and the launch. Everything has a sensible default.
-import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, FileText, Loader2, Paperclip, Play, Plus, Trash2, Workflow, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft, ArrowRight, Loader2, Paperclip, Play, Plus, Trash2, Workflow, X } from 'lucide-react';
 import type { Agent, AIModel, Project, ResearchCatalog, ResearchDraftMember, ResearchLevel, ResearchStudy } from '../../types';
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
 import { useAppStore } from '../../store/appStore';
+import { toDocument } from '../../lib/attachments';
 import { MoneyField } from '../MoneyField';
 import { ModelPicker } from '../ModelPicker';
 import { ReasoningPicker } from '../ReasoningPicker';
 import { btn, field, panel, Screen } from '../ui';
+import { LevelChoice, LimitFields, noFreedom } from '../agents/Freedom';
 import { AddSpecialist } from './AddSpecialist';
-import { BASE, costText, estimate, EXPERT_ICON, Face } from './shared';
+import { about, BASE, costText, estimate, EXPERT_ICON, Face, VERY_LONG } from './shared';
+import { FileLogo } from '../FileLogo';
 
 const SOFT_LIMIT = 5;
-const toBase64 = (f: File) =>
-  new Promise<string>((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result).split(',')[1] || '');
-    r.onerror = () => reject(r.error);
-    r.readAsDataURL(f);
-  });
-export const filesToDocuments = (files: FileList | null) =>
-  Promise.all([...(files || [])].slice(0, 10).map(async (f) => ({ name: f.name, dataBase64: await toBase64(f) })));
+type StudyDocument = { name: string; dataBase64?: string; content?: string };
+/** Files for a study, one by one: a photo or a video is described by a model that sees, a sound is written down. */
+export async function filesToDocuments(
+  files: FileList | null,
+  model: string,
+  onStep: (text: string) => void
+): Promise<{ documents: StudyDocument[]; refused: string[] }> {
+  const documents: StudyDocument[] = [];
+  const refused: string[] = [];
+  for (const f of [...(files || [])].slice(0, 10)) {
+    onStep(f.name);
+    try {
+      documents.push(await toDocument(f, model, (step) => onStep(`${f.name} : ${step}`)));
+    } catch (e: any) {
+      refused.push(`${f.name} : ${e?.message || e}`);
+    }
+  }
+  onStep('');
+  return { documents, refused };
+}
 
 export const NewStudy: React.FC<{
   catalog: ResearchCatalog;
@@ -36,17 +50,19 @@ export const NewStudy: React.FC<{
   const defaults = useAppStore((s) => s.modelDefaults);
   const [step, setStep] = useState(0);
   const [question, setQuestion] = useState('');
-  const [documents, setDocuments] = useState<{ name: string; dataBase64: string }[]>([]);
+  const [documents, setDocuments] = useState<StudyDocument[]>([]);
+  const [reading, setReading] = useState('');
+  const [refused, setRefused] = useState<string[]>([]);
   const [project, setProject] = useState(projectId);
   const [team, setTeam] = useState<(ResearchDraftMember & { id: string })[]>([]);
   const [model, setModel] = useState('');
   const [orchestrator, setOrchestrator] = useState<'rules' | 'model'>('rules');
   const [lead, setLead] = useState('');
-  const display = useAppStore((s) => s.usageDisplay);
-  // Two euros, or two dollars: a round amount in the currency on the screen.
-  const [cap, setCap] = useState(() => 2 / (display.currency === 'EUR' ? display.eurPerUsd || 0.92 : 1));
-  const [minutes, setMinutes] = useState(30);
+  // No limit of its own: a study goes to its end, unless the user wants to hold its time or its cost.
+  const [cap, setCap] = useState(0);
+  const [minutes, setMinutes] = useState(0);
   const [level, setLevel] = useState<ResearchLevel>('balanced');
+  const [freedom, setFreedom] = useState(noFreedom);
   const [web, setWeb] = useState(true);
   const [useProject, setUseProject] = useState(true);
   const [adding, setAdding] = useState(false);
@@ -66,17 +82,31 @@ export const NewStudy: React.FC<{
     setTeam(catalog.base.filter((r) => !small || ['researcher', 'checker', 'writer'].includes(r.role)).map(withId));
   }, [catalog, used?.fullId]);
 
-  const e = useMemo(
-    () =>
-      estimate(
-        team.map((m) => ({ role: m.role, model: m.model || '' })),
-        level,
-        models,
-        main
-      ),
-    [team, level, models, main]
-  );
   const experts = team.filter((m) => !BASE.includes(m.role));
+  const work = { pace: catalog.pace, question, documents: documents.length + (project && useProject ? 2 : 0) };
+  const plain = team.map((m) => ({ role: m.role, model: m.model || '' }));
+  const e = estimate(plain, level, models, main, work);
+  // Very long: what would really shorten it, in one click each. The study can also be launched as it is.
+  const long = e.minutes > VERY_LONG;
+  const fewer = long ? team.filter((m) => ['researcher', 'checker', 'writer'].includes(m.role) || experts.slice(0, 2).includes(m)) : team;
+  const lighter = estimate(fewer, level, models, main, work).minutes;
+  const faster = long
+    ? models
+        .filter((m) => m.isLocal && m.fullId !== main && m.fit?.verdict === 'fits' && m.fit.speed === 'fast')
+        .map((m) => ({
+          m,
+          minutes: estimate(
+            team.map((x) => ({ role: x.role, model: m.fullId })),
+            level,
+            models,
+            m.fullId,
+            work
+          ).minutes,
+        }))
+        .filter((x) => x.minutes <= e.minutes / 2)
+        // The largest of those that go fast enough: a tiny one would write a poor report.
+        .sort((a, b) => (b.m.sizeBytes || 0) - (a.m.sizeBytes || 0))[0]
+    : undefined;
   const warnings = [
     reduced &&
       team.length <= 3 &&
@@ -89,10 +119,11 @@ export const NewStudy: React.FC<{
         `${experts.length} spécialistes : l’étude sera plus lente et plus coûteuse, sans être forcément meilleure.`,
         `${experts.length} specialists: the study will be slower and costlier, not always better.`
       ),
-    e.minutes > minutes &&
+    minutes > 0 &&
+      e.minutes > minutes &&
       tx(
-        `Durée estimée : ${e.minutes} min, plus que votre maximum de ${minutes} min. Retirez un membre ou choisissez un modèle plus léger ; sinon, l’étude passera au rapport avant d’avoir tout fait.`,
-        `Estimated time: ${e.minutes} min, over your maximum of ${minutes} min. Remove someone or choose a lighter model; otherwise the study will move to the report before doing everything.`
+        `Durée estimée : ${about(e.minutes)}, plus que votre maximum de ${minutes} min. Laissez la durée vide pour aller jusqu’au bout ; sinon, l’étude passera au rapport avant d’avoir tout fait, et vous pourrez la continuer ensuite.`,
+        `Estimated time: ${about(e.minutes)}, over your maximum of ${minutes} min. Leave the time empty to go to the end; otherwise the study will move to the report before doing everything, and you can go on with it later.`
       ),
     cap > 0 &&
       e.usd > cap &&
@@ -118,8 +149,10 @@ export const NewStudy: React.FC<{
         orchestrator,
         orchestrator_model: lead || model,
         level,
+        freedom,
         cap_usd: cap,
         max_minutes: minutes,
+        about_minutes: e.minutes,
         use: { web, project: useProject },
       });
       onStarted(study);
@@ -190,13 +223,26 @@ export const NewStudy: React.FC<{
                 multiple
                 className="sr-only"
                 data-testid="study-files"
-                onChange={async (ev) => setDocuments([...documents, ...(await filesToDocuments(ev.target.files))].slice(0, 10))}
+                onChange={async (ev) => {
+                  const out = await filesToDocuments(ev.target.files, model || defaults?.any || '', setReading);
+                  setDocuments((all) => [...all, ...out.documents].slice(0, 10));
+                  setRefused(out.refused);
+                }}
               />
             </label>
+            {(reading || refused.length > 0) && (
+              <p
+                role="status"
+                className={`text-xs whitespace-pre-line ${reading ? 'text-[var(--text-secondary)]' : 'text-[var(--danger)]'}`}
+                data-testid="study-reading"
+              >
+                {reading ? tx(`Lecture : ${reading}`, `Reading: ${reading}`) : refused.join('\n')}
+              </p>
+            )}
             <ul className="space-y-1">
               {documents.map((d, i) => (
                 <li key={`${d.name}${i}`} className="flex items-center gap-2 text-[13px] text-[var(--text-primary)]">
-                  <FileText className="w-4 h-4 text-[var(--text-secondary)]" aria-hidden="true" /> {d.name}
+                  <FileLogo name={d.name} small /> {d.name}
                   <button
                     type="button"
                     onClick={() => setDocuments(documents.filter((_d, k) => k !== i))}
@@ -429,6 +475,21 @@ export const NewStudy: React.FC<{
               ))}
             </div>
           </fieldset>
+          <LevelChoice
+            name="study-freedom"
+            legend={tx('Liberté de l’équipe', 'Freedom of the team')}
+            value={freedom.level}
+            onChange={(l) => setFreedom({ ...freedom, level: l })}
+          />
+          {freedom.level === 'read' && (
+            <p className="text-xs text-[var(--warning)]">
+              {tx(
+                'L’équipe ne lancera aucun programme : pas de calcul, ni de fichier Excel ou PDF.',
+                'The team will run no program: no calculation, and no Excel or PDF file.'
+              )}
+            </p>
+          )}
+          {freedom.level === 'free' && <LimitFields id="study-free" time={false} value={freedom} onChange={setFreedom} />}
           <fieldset className="space-y-1">
             <legend className={label}>{tx('Sources autorisées', 'Allowed sources')}</legend>
             <label className="flex items-center gap-2 min-h-6 text-[13px] text-[var(--text-primary)]">
@@ -449,18 +510,18 @@ export const NewStudy: React.FC<{
         <div className={`${panel} p-4 space-y-2`} data-testid="study-limits">
           <div className="flex flex-wrap items-end gap-x-8 gap-y-3 text-[13px] text-[var(--text-primary)]">
             <label className="space-y-1">
-              <span className="block font-medium">{tx('Budget maximum', 'Maximum budget')}</span>
+              <span className="block font-medium">{tx('Budget maximum (facultatif)', 'Maximum budget (optional)')}</span>
               <MoneyField usd={cap} onChange={setCap} testId="study-cap" />
             </label>
             <label className="space-y-1">
-              <span className="block font-medium">{tx('Durée maximum', 'Maximum time')}</span>
+              <span className="block font-medium">{tx('Durée maximum (facultatif)', 'Maximum time (optional)')}</span>
               <span className="inline-flex items-center gap-1.5">
                 <input
                   type="number"
-                  min={1}
-                  max={600}
-                  value={minutes}
-                  onChange={(ev) => setMinutes(Math.max(1, Math.min(600, Number(ev.target.value) || 1)))}
+                  min={0}
+                  max={6000}
+                  value={minutes || ''}
+                  onChange={(ev) => setMinutes(Math.max(0, Math.min(6000, Math.round(Number(ev.target.value)) || 0)))}
                   className={`${field} !w-20 text-right`}
                   data-testid="study-minutes"
                 />{' '}
@@ -469,9 +530,54 @@ export const NewStudy: React.FC<{
             </label>
             <span data-testid="study-estimate">
               <span className="block font-medium">{tx('Estimation', 'Estimate')}</span>
-              {costText(e)} · {tx(`environ ${e.minutes} min`, `about ${e.minutes} min`)}
+              {costText(e)} · {tx(`environ ${about(e.minutes)}`, `about ${about(e.minutes)}`)}
+              {e.timed && (
+                <span className="block text-xs text-[var(--text-secondary)]">{tx('D’après vos études précédentes', 'From your earlier studies')}</span>
+              )}
             </span>
           </div>
+          <p className="text-xs text-[var(--text-secondary)]" data-testid="study-no-limit">
+            {!minutes && !cap
+              ? tx(
+                  'Sans limite : l’étude va jusqu’au bout, en arrière-plan. Vous pouvez l’interrompre, la reprendre ou l’arrêter à tout moment, sans rien perdre.',
+                  'No limit: the study goes to its end, in the background. You can pause it, go on or stop it at any time, and lose nothing.'
+                )
+              : tx(
+                  'À la limite, l’étude s’arrête proprement : le travail fait est gardé, et vous pourrez la continuer.',
+                  'At the limit, the study stops cleanly: the work done is kept, and you can go on with it.'
+                )}{' '}
+            {!cap &&
+              (e.usd > 0 || e.unknown) &&
+              tx(
+                'Un modèle de l’équipe est payant : un budget maximum évite les surprises.',
+                'A model of the team is paid: a maximum budget avoids surprises.'
+              )}
+          </p>
+          {long && (
+            <div className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--text-primary)]" data-testid="study-long">
+              <span className="flex-1 basis-64">
+                {tx(
+                  'Cette étude sera longue. Vous pouvez la lancer telle quelle, ou la raccourcir :',
+                  'This study will be long. You can launch it as it is, or shorten it:'
+                )}
+              </span>
+              {fewer.length < team.length && lighter < e.minutes && (
+                <button type="button" onClick={() => setTeam(fewer)} className={btn.secondary} data-testid="study-fewer">
+                  {tx(`Équipe réduite, environ ${about(lighter)}`, `Smaller team, about ${about(lighter)}`)}
+                </button>
+              )}
+              {faster && (
+                <button
+                  type="button"
+                  onClick={() => (setModel(faster.m.fullId), setTeam((l) => l.map((m) => ({ ...m, model: '' }))))}
+                  className={btn.secondary}
+                  data-testid="study-faster"
+                >
+                  {tx(`${faster.m.name}, environ ${about(faster.minutes)}`, `${faster.m.name}, about ${about(faster.minutes)}`)}
+                </button>
+              )}
+            </div>
+          )}
           {warnings.map((w) => (
             <p key={w} className="text-xs text-[var(--warning)]">
               {w}
@@ -519,6 +625,7 @@ export const NewStudy: React.FC<{
           models={models}
           model={main}
           level={level}
+          freedom={freedom.level}
           taken={team.flatMap((m) => [m.role, m.agent_id || '']).filter((k) => k && !['custom', 'agent'].includes(k))}
           onClose={() => setAdding(false)}
           onAdd={(m) => {

@@ -25,6 +25,7 @@ export const ENGINE_BUILDS = {
  * Suggested models, smallest first. All Apache-2.0, not gated on Hugging Face.
  * `kv`: memory of the conversation, in bytes, computed from each model's config.json (2 x layers with full
  * attention x key-value heads x head size x 2 bytes; `fixed` for the layers that only look at a short window).
+ * `projector`: its second file, which lets it see pictures; same repository, same revision, checked the same way.
  * `moe`: a mixture of experts, which reads a part of itself for each word.
  */
 export const MODEL_CATALOG = [
@@ -36,6 +37,7 @@ export const MODEL_CATALOG = [
     kv: { perToken: 12288 },
     size: 833590240,
     sha256: '49738991d8d1441056f9048043a518bf61ff8c83bb51eed9b621358f7797da30',
+    projector: { file: 'mmproj-Qwen3.5-0.8B-Q8_0.gguf', size: 115923616, sha256: '6c956be1be0cedf25f0c0452c0ec3d084608a5207ffca064f28ced88ace4d84d' },
     license: 'Apache-2.0',
     use: ['Très léger, mais se trompe souvent', 'Very light, but often wrong'],
   },
@@ -47,6 +49,7 @@ export const MODEL_CATALOG = [
     kv: { perToken: 32768 },
     size: 2740937888,
     sha256: '00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4',
+    projector: { file: 'mmproj-F16.gguf', size: 672423616, sha256: 'cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864' },
     license: 'Apache-2.0',
     use: ['Bon équilibre pour tous les jours', 'Good everyday balance'],
   },
@@ -58,6 +61,7 @@ export const MODEL_CATALOG = [
     kv: { perToken: 32768 },
     size: 5680522464,
     sha256: '03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8',
+    projector: { file: 'mmproj-F16.gguf', size: 918166080, sha256: 'f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f' },
     license: 'Apache-2.0',
     use: ['Plus précis, pour les ordinateurs récents', 'More accurate, for recent computers'],
   },
@@ -69,6 +73,7 @@ export const MODEL_CATALOG = [
     kv: { perToken: 16384, fixed: 503316480 },
     size: 7121861440,
     sha256: '0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42',
+    projector: { file: 'mmproj-F16.gguf', size: 175115840, sha256: '91f086971e56d7a7d8d39e271873fccdb49541bd259d6e02c401a4f1cb7a219e' },
     license: 'Apache-2.0',
     use: ['Rédaction soignée', 'Polished writing'],
   },

@@ -10,6 +10,9 @@ const TOOL_LABELS = txMap({
   connector_http_fetch: ['Requête HTTP', 'HTTP request'],
   connector_fs_read: ['Lire un fichier', 'Read a file'],
   connector_fs_list: ['Lister un dossier', 'List a folder'],
+  sandbox_file: ['Créer un fichier', 'Make a file'],
+  channel_send: ['Envoyer un message', 'Send a message'],
+  sandbox_run: ['Exécuter un programme', 'Run a program'],
   code_propose_edit: ['Modifier un fichier', 'Edit a file'],
 });
 
@@ -33,12 +36,6 @@ function similarLabel(a: ToolApproval): string {
       return '';
     }
   }
-  if (a.tool === 'connector_shell_exec') {
-    const cmd = String(a.args.command || '').trim();
-    // Same rule as the server: nothing that can chain another command.
-    if (!cmd || /[;&|<>`$(){}[\]^%!"'\\\r\n]/.test(cmd)) return '';
-    return tx(`Toute commande « ${cmd.split(/\s+/).slice(0, 2).join(' ')} … »`, `Any “${cmd.split(/\s+/).slice(0, 2).join(' ')} …” command`);
-  }
   if (a.tool.startsWith('connector_fs_')) return tx('Tout fichier du même dossier', 'Any file in the same folder');
   if (a.tool.startsWith('mcp__')) return tx('Cet outil, avec n’importe quels arguments', 'This tool, with any arguments');
   if (a.tool.startsWith('skill_exec_') && a.args.sha256) return tx('Ce script, avec n’importe quels arguments, tant qu’il ne change pas', 'This script, with any arguments, as long as it does not change');
@@ -46,7 +43,7 @@ function similarLabel(a: ToolApproval): string {
 }
 
 /** An act in a web page, described by the engine from the element itself (server/browser/risk.mjs). */
-const pageAct = (a: ToolApproval) => String((a.args?._risk as { what?: string } | undefined)?.what || '');
+const pageAct = (a: ToolApproval) => String((a.args?._risk as { what?: string } | undefined)?.what || '').replace(/^./, (c) => c.toUpperCase());
 
 /** What happens if the user says yes, in their words. */
 function consequence(a: ToolApproval): string {
@@ -56,7 +53,24 @@ function consequence(a: ToolApproval): string {
   } catch {
     // no address
   }
-  if (a.args?._risk) return tx('L’agent agira sur ce site en votre nom. OpenLab ne peut pas l’annuler ensuite. Une capture de la page sera gardée dans le journal du navigateur.', 'The agent will act on this site on your behalf. OpenLab cannot undo it afterwards. A picture of the page will be kept in the browser journal.');
+  const box = a.args?._box as { isolation?: string } | undefined;
+  const closed = box && box.isolation !== 'none';
+  if (a.tool === 'sandbox_run')
+    return closed
+      ? tx(
+          'Le programme reste dans sa boîte : ni vos fichiers, ni vos mots de passe. Il pourra envoyer à ces sites ce qui est dans la boîte.',
+          'The program stays in its box: neither your files nor your passwords. It will be able to send to these sites what is in the box.'
+        )
+      : tx(
+          'Cet ordinateur ne peut pas fermer la boîte. Le programme aura vos droits : il pourra lire vos fichiers et aller sur Internet. OpenLab ne peut pas l’annuler ensuite.',
+          'This computer cannot close the box. The program will have your rights: it can read your files and reach the Internet. OpenLab cannot undo it afterwards.'
+        );
+  if (a.tool.startsWith('skill_exec_') && closed)
+    return tx(
+      'Ce script a été écrit par quelqu’un d’autre. Il s’exécute dans une boîte fermée : il ne voit pas vos fichiers et ne joint que les sites annoncés par le skill.',
+      'This script was written by someone else. It runs in a closed box: it does not see your files and reaches only the sites the skill declared.'
+    );
+  if (a.args?._risk && !a.tool.startsWith('skill_exec_')) return tx('L’agent agira sur ce site en votre nom. OpenLab ne peut pas l’annuler ensuite. Une capture de la page sera gardée dans le journal du navigateur.', 'The agent will act on this site on your behalf. OpenLab cannot undo it afterwards. A picture of the page will be kept in the browser journal.');
   if (a.toolClass === 'egress') return tx(`Il lira ${host}. Ce site verra l’adresse demandée, qui peut contenir une de vos informations.`, `It will read ${host}. That site will see the address asked for, which may hold some of your information.`);
   if (a.tool === 'connector_shell_exec') return tx('Cette commande s’exécute sur votre ordinateur, avec vos droits. OpenLab ne peut pas l’annuler ensuite.', 'This command runs on your computer, with your rights. OpenLab cannot undo it afterwards.');
   if (a.tool === 'connector_http_fetch') return tx(`Ces données sont envoyées à ${host}. OpenLab ne peut pas les reprendre.`, `This data is sent to ${host}. OpenLab cannot take it back.`);
@@ -76,6 +90,7 @@ export const ApprovalCard: React.FC<{ approval: ToolApproval; onResolved: (id: s
   const onComputer = Boolean((window as any).electronAPI);
   const canAllow = a.canAllow !== false;
   const similar = similarLabel(a);
+  const limits = (a.args?._box as { limits?: { seconds: number; memoryMb: number; diskMb: number } } | undefined)?.limits;
 
   const answer = async (decision: 'allow' | 'deny', grant?: GrantRequest) => {
     setBusy(true);
@@ -116,8 +131,18 @@ export const ApprovalCard: React.FC<{ approval: ToolApproval; onResolved: (id: s
       <pre className="max-h-48 overflow-auto p-2.5 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs font-mono-code text-[var(--text-primary)] whitespace-pre-wrap break-all">
         {a.tool === 'connector_shell_exec' && typeof a.args?.command === 'string'
           ? `${a.args.command}${a.args.cwd ? `\n\n(${tx('dossier :', 'folder:')} ${String(a.args.cwd)})` : ''}`
-          : JSON.stringify(a.args, null, 2)}
+          : a.tool === 'sandbox_run' && typeof a.args?.code === 'string'
+            ? a.args.code
+            : JSON.stringify(a.args, null, 2)}
       </pre>
+      {limits && (
+        <p className="text-xs text-[var(--text-secondary)]" data-testid="sandbox-limits">
+          {tx(
+            `Limites : ${limits.seconds} secondes, ${limits.memoryMb} Mo de mémoire, ${limits.diskMb} Mo sur le disque.`,
+            `Limits: ${limits.seconds} seconds, ${limits.memoryMb} MB of memory, ${limits.diskMb} MB on the disk.`
+          )}
+        </p>
+      )}
       {!canAllow && (
         <p className="text-xs text-[var(--warning)]">{tx('Cette action s’accepte sur l’ordinateur.', 'This action can only be allowed on the computer.')}</p>
       )}
@@ -174,7 +199,7 @@ export const ApprovalCard: React.FC<{ approval: ToolApproval; onResolved: (id: s
         <button onClick={() => answer('deny')} disabled={busy} className={button}>
           <X className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Refuser', 'Deny')}
         </button>
-        {onComputer && canAllow && !a.args?._risk && (
+        {onComputer && canAllow && !a.args?._risk && a.tool !== 'connector_shell_exec' && (
           <button
             onClick={() => setLasting(lasting ? null : { breadth: 'exact', scope: a.runId ? 'task' : 'global', days: 30 })}
             aria-expanded={Boolean(lasting)}

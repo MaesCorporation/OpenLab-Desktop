@@ -33,6 +33,28 @@
   --accent-hover: oklch(0.86 0 0);
   --accent-fg: oklch(0.18 0 0);
   --focus: oklch(0.78 0.1 240);
+  /* One colour for each family of files (FileLogo). */
+  --file-sheet: oklch(0.78 0.15 155);
+  --file-word: oklch(0.76 0.12 250);
+  --file-pdf: oklch(0.73 0.16 25);
+  --file-slides: oklch(0.78 0.14 55);
+  --file-image: oklch(0.77 0.13 310);
+  --file-sound: oklch(0.78 0.13 350);
+  --file-film: oklch(0.78 0.11 205);
+  --file-archive: oklch(0.82 0.12 90);
+  --file-code: oklch(0.76 0.12 285);
+  --file-web: oklch(0.8 0.11 225);
+  --file-data: oklch(0.82 0.14 125);
+  --file-base: oklch(0.78 0.1 180);
+  --file-text: oklch(0.8 0 0);
+  --file-other: oklch(0.72 0 0);
+  /* Series of a chart, in this order: told apart with every kind of colour vision. */
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
 }
 
 :root[data-theme='light'] {
@@ -58,6 +80,26 @@
   --accent-hover: oklch(0.32 0 0);
   --accent-fg: oklch(0.99 0 0);
   --focus: oklch(0.5 0.16 250);
+  --file-sheet: oklch(0.48 0.12 155);
+  --file-word: oklch(0.48 0.16 255);
+  --file-pdf: oklch(0.52 0.2 27);
+  --file-slides: oklch(0.52 0.15 45);
+  --file-image: oklch(0.5 0.18 310);
+  --file-sound: oklch(0.52 0.18 350);
+  --file-film: oklch(0.48 0.09 210);
+  --file-archive: oklch(0.49 0.1 85);
+  --file-code: oklch(0.48 0.19 285);
+  --file-web: oklch(0.5 0.13 235);
+  --file-data: oklch(0.48 0.12 130);
+  --file-base: oklch(0.47 0.08 180);
+  --file-text: oklch(0.42 0 0);
+  --file-other: oklch(0.49 0 0);
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
 }
 
 /* Accent presets (Paramètres › Apparence). */
@@ -113,10 +155,46 @@ body,
   font-family: var(--font-mono);
 }
 
+/* A page of the colour of its family, with its extension on it. */
+.file-logo {
+  background: color-mix(in oklab, currentColor 14%, var(--bg-elevated));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, currentColor 45%, transparent);
+}
+
+/* The colours of a program in a preview, in both themes. */
+.code-preview .hljs {
+  padding: 0;
+  color: inherit;
+  background: none;
+}
+.code-preview :is(.hljs-comment, .hljs-quote) {
+  color: var(--text-muted);
+}
+.code-preview :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-section, .hljs-doctag, .hljs-type, .hljs-name) {
+  color: var(--file-code);
+}
+.code-preview :is(.hljs-string, .hljs-regexp, .hljs-addition, .hljs-symbol, .hljs-bullet) {
+  color: var(--file-sheet);
+}
+.code-preview :is(.hljs-number, .hljs-attr, .hljs-attribute, .hljs-variable, .hljs-template-variable, .hljs-selector-class) {
+  color: var(--file-slides);
+}
+.code-preview :is(.hljs-title, .hljs-built_in, .hljs-meta, .hljs-link, .hljs-selector-id) {
+  color: var(--file-word);
+}
+.code-preview .hljs-deletion {
+  color: var(--danger);
+}
+
 /* Keyboard focus is always visible, even where a component removed the browser's outline. */
-:is(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+:is(button, a, input, select, textarea, summary, [tabindex]):focus-visible,
+.writing-box:has(> textarea:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
+}
+/* The box where one writes has round corners: the mark goes around it, not in a square inside it. */
+.writing-box > textarea:focus-visible {
+  outline: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -215,9 +293,36 @@ body,
 .prose-chat p {
   margin: 0.6em 0;
 }
+/* Read inside a page of settings: the size of what is around it. */
+.prose-small {
+  font-size: 0.8125rem;
+  line-height: 1.55;
+}
+.prose-small > :first-child {
+  margin-top: 0;
+}
+/* A whole document, not an answer: its titles stand out. */
+.prose-doc h1 {
+  font-size: 1.6rem;
+  line-height: 1.25;
+  margin-top: 0.2em;
+}
+.prose-doc h2 {
+  font-size: 1.25rem;
+}
+.prose-doc h3 {
+  font-size: 1.05rem;
+}
+::highlight(found) {
+  background: color-mix(in srgb, var(--warning) 35%, transparent);
+}
+::highlight(found-here) {
+  background: color-mix(in srgb, var(--warning) 75%, transparent);
+}
 .prose-chat h1,
 .prose-chat h2,
-.prose-chat h3 {
+.prose-chat h3,
+.prose-chat h4 {
   font-weight: 600;
   margin-top: 1.1em;
   margin-bottom: 0.45em;
@@ -262,17 +367,27 @@ body,
   overflow-x: auto;
   margin: 0.75em 0;
 }
-.prose-chat table {
+:is(.prose-chat, .prose-note) table {
   border-collapse: collapse;
   width: 100%;
   margin: 0.8em 0;
 }
-.prose-chat th,
-.prose-chat td {
+:is(.prose-chat, .prose-note) :is(th, td) {
   border: 1px solid var(--border-subtle);
   padding: 0.45rem 0.7rem;
   text-align: left;
 }
-.prose-chat th {
+:is(.prose-chat, .prose-note) th {
   background: var(--bg-elevated);
+}
+:is(.prose-chat, .prose-note) hr {
+  border-color: var(--border-subtle);
+  margin: 0.8em 0;
+}
+
+/* The setting a search has just led to. */
+[data-setting][data-found] {
+  outline: 2px solid var(--accent);
+  outline-offset: 6px;
+  border-radius: var(--radius-control);
 }

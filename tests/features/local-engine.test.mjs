@@ -362,6 +362,35 @@ describe('dictation', () => {
     expect(fs.readdirSync(e.modelsDir).filter((f) => f.includes('ears'))).toEqual([]);
   });
 
+  it('a model of the catalogue comes with its sight, and one installed before is given it, then loaded again', async () => {
+    const seeing = { ...spec('beta'), name: 'beta', repo: 'a/b', revision: 'r', license: 'MIT', use: ['x', 'x'], projector: spec('mmproj-ears') };
+    const dir = tempDir();
+    const old = make(dir);
+    await old.download({ id: 'beta' });
+    await installed(old, 'beta');
+    expect(old.models()[0].supportsVision).toBe(false);
+    await old.close();
+
+    const e = make(dir, { catalog: [seeing] });
+    let s = await e.state();
+    expect(s.catalog[0]).toMatchObject({ vision: true, size: 600_000 });
+    expect(s.installed[0]).toMatchObject({ id: 'beta', vision: false, sight: 200_000 });
+    const before = await e.acquire('beta');
+    expect((await ask(before)).text).toContain('sees false');
+    before.release();
+    await e.download({ id: 'beta' });
+    await until(() => e.models()[0].supportsVision);
+    await until(() => !job(e, 'beta'));
+    s = await e.state();
+    expect(s.installed[0]).toMatchObject({ vision: true, sight: 0 });
+    await expect(e.download({ id: 'beta' })).rejects.toMatchObject({ status: 409 });
+    const after = await e.acquire('beta');
+    expect((await ask(after)).text).toContain('sees true');
+    after.release();
+    await e.remove('beta');
+    expect(fs.readdirSync(e.modelsDir)).toEqual([]);
+  });
+
   it('is refused without credentials, and for anything but a recording', async () => {
     const srv = await startTestServer({ engineOptions: options() });
     try {
@@ -398,6 +427,29 @@ describe('API and chat', () => {
   });
 });
 
+describe('a photo sent to a model of the engine', () => {
+  it('reaches the one that sees, and is refused by the one that does not', async () => {
+    const [plain, eyes] = ['alpha', 'beta'].map((name) => ({ ...spec(name), name, repo: 'a/b', revision: 'r', license: 'MIT', use: ['x', 'x'] }));
+    const srv = await startTestServer({ engineOptions: options({ catalog: [plain, { ...eyes, projector: spec('mmproj-ears') }] }) });
+    const call = (p, body, method = body ? 'POST' : 'GET') => rawRequest(srv.base, { method, path: p, headers: { 'X-OpenLab-App': APP_SECRET, 'Content-Type': 'application/json' }, body });
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const photo = { id: 'p1', name: 'a.png', type: 'image/png', size: 70, dataUrl: `data:image/png;base64,${png}` };
+    try {
+      for (const id of ['alpha', 'beta']) {
+        await call('/api/local-models/download', { id });
+        await until(async () => (await call('/api/local-models')).json.installed.some((m) => m.id === id));
+      }
+      const { models } = (await call('/api/models')).json;
+      expect(['alpha', 'beta'].map((id) => models.find((m) => m.id === id).supportsVision)).toEqual([false, true]);
+      const ask = async (model) => (await call('/api/chat/send', { content: 'Que vois-tu ?', model: `openlab:${model}`, attachments: [photo] })).body;
+      expect(await ask('beta')).toContain('pictures 1');
+      expect(await ask('alpha')).not.toContain('pictures 1');
+    } finally {
+      await srv.stop();
+    }
+  });
+});
+
 describe('manifest', () => {
   it('pins every download and picks a reasonable model', () => {
     for (const b of Object.values(ENGINE_BUILDS)) {
@@ -407,6 +459,7 @@ describe('manifest', () => {
     for (const m of MODEL_CATALOG) {
       expect(m.revision).toMatch(/^[0-9a-f]{40}$/);
       expect(m.sha256).toMatch(/^[0-9a-f]{64}$/);
+      if (m.projector) expect(m.projector).toEqual({ file: expect.stringMatching(/^mmproj-.*\.gguf$/), size: expect.any(Number), sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
     }
     const GB = 1024 ** 3;
     expect(contextFor(32 * GB)).toBe(32768);

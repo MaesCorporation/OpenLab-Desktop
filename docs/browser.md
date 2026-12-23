@@ -65,7 +65,7 @@ Argent et démarches ne l'a pas : il n'ouvre pas les liens d'un message douteux.
 
 Même un outil marqué « toujours autoriser » demande alors votre accord. OpenLab lit l'élément visé dans la page pour le savoir, il ne se fie pas à ce que dit le modèle.
 
-**Payer** est possible, avec votre accord pour ce paiement précis, redemandé à chaque fois. Vérifiez le montant et le destinataire dans la page avant d'accepter. La validation forte de votre banque reste à vous.
+**Payer** est possible, avec votre accord pour ce paiement précis, redemandé à chaque fois. Un agent que vous avez mis en « liberté totale » peut payer seul, uniquement sous le plafond que vous avez fixé et chez les destinataires que vous avez nommés. Vérifiez le montant et le destinataire dans la page avant d'accepter. La validation forte de votre banque reste à vous.
 
 **Ce que l'agent ne fait jamais :** taper un mot de passe, un numéro de carte ou un code. Vous les saisissez vous-même.
 

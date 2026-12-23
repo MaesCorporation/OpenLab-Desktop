@@ -1,7 +1,7 @@
 // The settings of an agent, by theme. The same fields make the steps of the creation and the edit screen.
 import React from 'react';
 import { FolderPlus, Plus, X } from 'lucide-react';
-import type { AIModel, Agent, Project, Skill } from '../../types';
+import type { AIModel, Agent, AgentOptions, Project, Skill } from '../../types';
 import { tx } from '../../i18n';
 import { missingModel } from '../../lib/models';
 import { useAppStore } from '../../store/appStore';
@@ -9,6 +9,7 @@ import { ModelPicker } from '../ModelPicker';
 import { ReasoningPicker } from '../ReasoningPicker';
 import { MoneyField, RateNote } from '../MoneyField';
 import { btn, field } from '../ui';
+import { LevelChoice, LimitFields, noFreedom } from './Freedom';
 import { useToolGroups } from './shared';
 import type { SourceDraft } from './templates';
 
@@ -36,7 +37,40 @@ export type AgentDraft = Pick<
   | 'flow'
   | 'helpers'
   | 'perms'
+  | 'freedom'
+  | 'tool_notes'
+  | 'options'
 >;
+
+/** Nothing is set: each one keeps the usual way of OpenLab. The same as cleanOptions({}) on the server. */
+export const emptyOptions = (): AgentOptions => ({
+  language: '',
+  tone: '',
+  limits: [],
+  format: '',
+  variables: [],
+  examples: [],
+  never: [],
+  model_note: '',
+  watch: '',
+  temperature: null,
+  max_tokens: 0,
+  seed: null,
+  auto: '',
+  month_cap_usd: 0,
+  alert_pct: 0,
+  blocked_sites: [],
+  read_only: [],
+  confirm: false,
+  tool_seconds: 0,
+  tries: 1,
+  together: false,
+  keep_days: 0,
+  cite: false,
+  zone: '',
+  delegations: 0,
+  scenarios: [],
+});
 
 export const emptyDraft = (): AgentDraft => ({
   name: '',
@@ -62,6 +96,9 @@ export const emptyDraft = (): AgentDraft => ({
   flow: [],
   helpers: [],
   perms: {},
+  freedom: noFreedom(),
+  tool_notes: '',
+  options: emptyOptions(),
 });
 
 interface Props {
@@ -72,8 +109,8 @@ interface Props {
   skills: Skill[];
 }
 
-export const Label: React.FC<{ label: string; help?: string; children: React.ReactNode }> = ({ label, help, children }) => (
-  <label className="block space-y-1.5">
+export const Label: React.FC<{ label: string; help?: string; setting?: string; children: React.ReactNode }> = ({ label, help, setting, children }) => (
+  <label className="block space-y-1.5" data-setting={setting}>
     <span className="block text-[13px] font-medium text-[var(--text-primary)]">{label}</span>
     {children}
     {help && <span className="block text-xs text-[var(--text-secondary)]">{help}</span>}
@@ -115,14 +152,14 @@ export { Check };
 export const MissionFields: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft, set }) => (
   <div className="space-y-4">
     <div className="grid grid-cols-[1fr_6rem] gap-3">
-      <Label label={tx('Nom', 'Name')}>
+      <Label setting="name" label={tx('Nom', 'Name')}>
         <input data-testid="agent-name" value={draft.name} maxLength={80} onChange={(e) => set({ name: e.target.value })} placeholder={tx('Nom de l’agent', 'Name of the agent')} className={field} />
       </Label>
       <Label label={tx('Image', 'Picture')}>
         <input value={draft.avatar} maxLength={4} onChange={(e) => set({ avatar: e.target.value })} placeholder="VE" title={tx('Un emoji ou deux lettres', 'One emoji or two letters')} className={`${field} text-center`} />
       </Label>
     </div>
-    <Label label={tx('Mission', 'Mission')} help={tx('Ce qu’il fait pour vous, et ce qu’il ne doit pas faire.', 'What it does for you, and what it must not do.')}>
+    <Label setting="mission" label={tx('Mission', 'Mission')} help={tx('Ce qu’il fait pour vous, et ce qu’il ne doit pas faire.', 'What it does for you, and what it must not do.')}>
       <textarea
         data-testid="agent-mission"
         rows={4}
@@ -163,21 +200,32 @@ export const ModelFields: React.FC<Pick<Props, 'draft' | 'set' | 'models'>> = ({
   );
 };
 
-export const FallbackFields: React.FC<Pick<Props, 'draft' | 'set' | 'models'>> = ({ draft, set, models }) => (
+/** The other way round of « on this computer only ». */
+export const OnlineOnly: React.FC<Pick<Props, 'draft' | 'set' | 'models'>> = ({ draft, set, models }) =>
+  draft.locality === 'local' ? null : (
+    <Check
+      checked={draft.locality === 'cloud'}
+      onChange={(on) => set({ locality: on ? 'cloud' : 'any', ...(on && models.find((m) => m.fullId === draft.model)?.isLocal ? { model: '' } : {}), ...(on && models.find((m) => m.fullId === draft.fallback_model)?.isLocal ? { fallback_model: '' } : {}) })}
+      label={tx('En ligne seulement', 'Online only')}
+      help={tx('Il n’utilise jamais un modèle de cet ordinateur. Payant selon le modèle.', 'It never uses a model of this computer. Paid, depending on the model.')}
+    />
+  );
+
+export const SpareFields: React.FC<Pick<Props, 'draft' | 'set' | 'models'>> = ({ draft, set, models }) => (
+  <ModelPicker testId="agent-fallback" label={tx('Si ce modèle ne répond pas', 'If this model does not answer')} models={models} value={draft.fallback_model} onChange={(fallback_model) => set({ fallback_model })} where={draft.locality} empty={{ label: tx('Attendre et réessayer', 'Wait and try again') }} />
+);
+
+export const FallbackFields: React.FC<Pick<Props, 'draft' | 'set' | 'models'>> = (props) => (
   <div className="space-y-4">
-    {draft.locality !== 'local' && (
-      <Check
-        checked={draft.locality === 'cloud'}
-        onChange={(on) => set({ locality: on ? 'cloud' : 'any', ...(on && models.find((m) => m.fullId === draft.model)?.isLocal ? { model: '' } : {}), ...(on && models.find((m) => m.fullId === draft.fallback_model)?.isLocal ? { fallback_model: '' } : {}) })}
-        label={tx('En ligne seulement', 'Online only')}
-        help={tx('Il n’utilise jamais un modèle de cet ordinateur. Payant selon le modèle.', 'It never uses a model of this computer. Paid, depending on the model.')}
-      />
-    )}
-    <ModelPicker testId="agent-fallback" label={tx('Si ce modèle ne répond pas', 'If this model does not answer')} models={models} value={draft.fallback_model} onChange={(fallback_model) => set({ fallback_model })} where={draft.locality} empty={{ label: tx('Attendre et réessayer', 'Wait and try again') }} />
-    <Label label={tx('Personnalité', 'Personality')} help={tx('Son ton, sa façon de répondre, ses limites.', 'Its tone, its way of answering, its limits.')}>
+    <SpareFields {...props} />
+    <PersonalityField draft={props.draft} set={props.set} />
+  </div>
+);
+
+export const PersonalityField: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft, set }) => (
+    <Label setting="personality" label={tx('Personnalité', 'Personality')} help={tx('Son ton, sa façon de répondre, ses limites.', 'Its tone, its way of answering, its limits.')}>
       <textarea rows={3} maxLength={4000} value={draft.personality} onChange={(e) => set({ personality: e.target.value })} placeholder={tx('Direct et concis. Dit quand il n’est pas sûr.', 'Direct and brief. Says when it is not sure.')} className={field} />
     </Label>
-  </div>
 );
 
 export const BrainFields: React.FC<Pick<Props, 'draft' | 'set' | 'models'>> = (props) => (
@@ -217,65 +265,79 @@ export const SkillFields: React.FC<Pick<Props, 'draft' | 'set' | 'skills'> & { s
   );
 };
 
-export const ContextFields: React.FC<Props & { suggested?: string[] }> = ({ draft, set, projects, skills, suggested = [] }) => {
-  const bridge = (window as any).electronAPI;
+export const ProjectFields: React.FC<Pick<Props, 'draft' | 'set' | 'projects'>> = ({ draft, set, projects }) => {
   const toggle = (list: string[], id: string, on: boolean) => (on ? [...list, id] : list.filter((x) => x !== id));
   return (
-    <div className="space-y-5">
-      <fieldset className="space-y-2">
-        <legend className="text-[13px] font-medium text-[var(--text-primary)] mb-1.5">{tx('Projets qu’il connaît', 'Projects it knows')}</legend>
-        {projects.length === 0 && <p className="text-xs text-[var(--text-secondary)]">{tx('Aucun projet. Vous pourrez en rattacher plus tard.', 'No projects. You can attach some later.')}</p>}
-        {projects.map((p) => (
-          <Check key={p.id} checked={draft.project_ids.includes(p.id)} onChange={(on) => set({ project_ids: toggle(draft.project_ids, p.id, on) })} label={p.name} help={tx(`${p.documents.length} document(s)`, `${p.documents.length} document(s)`)} />
-        ))}
-      </fieldset>
-      <fieldset className="space-y-2">
-        <legend className="text-[13px] font-medium text-[var(--text-primary)] mb-1.5">{tx('Dossiers qu’il peut lire', 'Folders it can read')}</legend>
-        <Check
-          checked={draft.folders === null}
-          onChange={(on) => set({ folders: on ? null : [] })}
-          label={tx('Les mêmes qu’OpenLab', 'The same as OpenLab')}
-          help={tx('Ceux de Plug-ins › Connecteurs › Système de fichiers.', 'Those of Plug-ins › Connectors › File system.')}
-        />
-        {draft.folders !== null && (
-          <div className="pl-6 space-y-1.5">
-            {draft.folders.map((f) => (
-              <div key={f} className="flex items-center gap-2 text-xs text-[var(--text-primary)]">
-                <code className="truncate flex-1">{f}</code>
-                <button type="button" aria-label={`${tx('Retirer', 'Remove')} ${f}`} onClick={() => set({ folders: draft.folders!.filter((x) => x !== f) })} className={btn.icon}>
-                  <X className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-              </div>
-            ))}
-            {draft.folders.length === 0 && <p className="text-xs text-[var(--text-secondary)]">{tx('Aucun : il ne lit aucun fichier.', 'None: it reads no file.')}</p>}
-            {bridge?.selectFolder && (
-              <button
-                type="button"
-                onClick={async () => {
-                  const f = await bridge.selectFolder();
-                  if (f && !draft.folders!.includes(f)) set({ folders: [...draft.folders!, f] });
-                }}
-                className={btn.secondary}
-              >
-                <FolderPlus className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter un dossier', 'Add a folder')}
-              </button>
-            )}
-          </div>
-        )}
-      </fieldset>
-      <SkillFields draft={draft} set={set} skills={skills} suggested={suggested} />
-      <Choice
-        legend={tx('Mémoire', 'Memory')}
-        value={draft.shared_memory ? 'shared' : 'own'}
-        onChange={(v) => set({ shared_memory: v === 'shared' })}
-        options={[
-          { id: 'shared', label: tx('Votre profil, la mémoire commune, et la sienne', 'Your profile, the shared memory, and its own') },
-          { id: 'own', label: tx('La sienne seulement', 'Its own only'), help: tx('Il ne sait de vous que ce que vous lui dites.', 'It only knows what you tell it.') },
-        ]}
-      />
-    </div>
+    <fieldset className="space-y-2">
+      <legend className="text-[13px] font-medium text-[var(--text-primary)] mb-1.5">{tx('Projets qu’il connaît', 'Projects it knows')}</legend>
+      {projects.length === 0 && <p className="text-xs text-[var(--text-secondary)]">{tx('Aucun projet. Vous pourrez en rattacher plus tard.', 'No projects. You can attach some later.')}</p>}
+      {projects.map((p) => (
+        <Check key={p.id} checked={draft.project_ids.includes(p.id)} onChange={(on) => set({ project_ids: toggle(draft.project_ids, p.id, on) })} label={p.name} help={tx(`${p.documents.length} document(s)`, `${p.documents.length} document(s)`)} />
+      ))}
+    </fieldset>
   );
 };
+
+export const FolderFields: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft, set }) => {
+  const bridge = (window as any).electronAPI;
+  return (
+    <fieldset className="space-y-2">
+      <legend className="text-[13px] font-medium text-[var(--text-primary)] mb-1.5">{tx('Dossiers qu’il peut lire', 'Folders it can read')}</legend>
+      <Check
+        checked={draft.folders === null}
+        onChange={(on) => set({ folders: on ? null : [] })}
+        label={tx('Les mêmes qu’OpenLab', 'The same as OpenLab')}
+        help={tx('Ceux de Plug-ins › Connecteurs › Système de fichiers.', 'Those of Plug-ins › Connectors › File system.')}
+      />
+      {draft.folders !== null && (
+        <div className="pl-6 space-y-1.5">
+          {draft.folders.map((f) => (
+            <div key={f} className="flex items-center gap-2 text-xs text-[var(--text-primary)]">
+              <code className="truncate flex-1">{f}</code>
+              <button type="button" aria-label={`${tx('Retirer', 'Remove')} ${f}`} onClick={() => set({ folders: draft.folders!.filter((x) => x !== f) })} className={btn.icon}>
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          ))}
+          {draft.folders.length === 0 && <p className="text-xs text-[var(--text-secondary)]">{tx('Aucun : il ne lit aucun fichier.', 'None: it reads no file.')}</p>}
+          {bridge?.selectFolder && (
+            <button
+              type="button"
+              onClick={async () => {
+                const f = await bridge.selectFolder();
+                if (f && !draft.folders!.includes(f)) set({ folders: [...draft.folders!, f] });
+              }}
+              className={btn.secondary}
+            >
+              <FolderPlus className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter un dossier', 'Add a folder')}
+            </button>
+          )}
+        </div>
+      )}
+    </fieldset>
+  );
+};
+
+export const MemoryField: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft, set }) => (
+  <Choice
+    legend={tx('Mémoire', 'Memory')}
+    value={draft.shared_memory ? 'shared' : 'own'}
+    onChange={(v) => set({ shared_memory: v === 'shared' })}
+    options={[
+      { id: 'shared', label: tx('Votre profil, la mémoire commune, et la sienne', 'Your profile, the shared memory, and its own') },
+      { id: 'own', label: tx('La sienne seulement', 'Its own only'), help: tx('Il ne sait de vous que ce que vous lui dites.', 'It only knows what you tell it.') },
+    ]}
+  />
+);
+
+export const ContextFields: React.FC<Props & { suggested?: string[] }> = ({ draft, set, projects, skills, suggested = [] }) => (
+  <div className="space-y-5">
+    <ProjectFields draft={draft} set={set} projects={projects} />
+    <FolderFields draft={draft} set={set} />
+    <SkillFields draft={draft} set={set} skills={skills} suggested={suggested} />
+    <MemoryField draft={draft} set={set} />
+  </div>
+);
 
 export const LEVEL_NAMES = () =>
   ({
@@ -291,7 +353,7 @@ export const InitiativeChoice: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft
   const names = LEVEL_NAMES();
   const value = p.enabled ? p.level : 'off';
   return (
-    <fieldset data-testid="agent-initiative">
+    <fieldset data-testid="agent-initiative" data-setting="initiative">
       <legend className="text-[13px] font-medium text-[var(--text-primary)] mb-1.5">{tx('Initiative', 'Initiative')}</legend>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
         {(Object.keys(names) as (keyof typeof names)[]).map((id) => (
@@ -323,7 +385,30 @@ const Hours: React.FC<{ legend: string; help?: string; from: string; to: string;
   </fieldset>
 );
 
-export const ProactivityFields: React.FC<Pick<Props, 'draft' | 'set'> & { details?: boolean }> = ({ draft, set, details = false }) => {
+/** When it works without a sound. Counts for all it sends by itself, with or without an initiative. */
+export const QuietFields: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft, set }) => {
+  const p = draft.proactivity;
+  const change = (patch: Partial<typeof p>) => set({ proactivity: { ...p, ...patch } });
+  return (
+    <div className="space-y-4" data-setting="quiet">
+      <Check
+        checked={p.quiet.enabled}
+        testId="agent-quiet"
+        onChange={(enabled) => change({ quiet: { ...p.quiet, enabled } })}
+        label={tx('Heures de silence', 'Quiet hours')}
+        help={tx('Il travaille, mais ne sonne pas : ses messages attendent dans sa discussion. Une urgence sonne quand même.', 'It works, but does not ring: its messages wait in its chat. An emergency still rings.')}
+      />
+      {p.quiet.enabled && (
+        <div className="pl-6">
+          <Hours legend={tx('Silence', 'Silence')} from={p.quiet.from} to={p.quiet.to} onChange={(h) => change({ quiet: { ...p.quiet, ...h } })} />
+        </div>
+      )}
+    </div>
+  );
+};
+
+/** @param quiet false when the quiet hours are set apart */
+export const ProactivityFields: React.FC<Pick<Props, 'draft' | 'set'> & { details?: boolean; quiet?: boolean }> = ({ draft, set, details = false, quiet = true }) => {
   const p = draft.proactivity;
   const change = (patch: Partial<typeof p>) => set({ proactivity: { ...p, ...patch } });
   return (
@@ -344,18 +429,7 @@ export const ProactivityFields: React.FC<Pick<Props, 'draft' | 'set'> & { detail
             </select>
           </Label>
           <Hours legend={tx('Heures actives', 'Active hours')} help={tx('Il ne vérifie rien en dehors.', 'It checks nothing outside them.')} from={p.from} to={p.to} onChange={(h) => change(h)} />
-          <Check
-            checked={p.quiet.enabled}
-            testId="agent-quiet"
-            onChange={(enabled) => change({ quiet: { ...p.quiet, enabled } })}
-            label={tx('Heures de silence', 'Quiet hours')}
-            help={tx('Il travaille, mais ne sonne pas : ses messages attendent dans sa discussion. Une urgence sonne quand même.', 'It works, but does not ring: its messages wait in its chat. An emergency still rings.')}
-          />
-          {p.quiet.enabled && (
-            <div className="pl-6">
-              <Hours legend={tx('Silence', 'Silence')} from={p.quiet.from} to={p.quiet.to} onChange={(h) => change({ quiet: { ...p.quiet, ...h } })} />
-            </div>
-          )}
+          {quiet && <QuietFields draft={draft} set={set} />}
           <Choice
             legend={tx('Quand il a une idée de travail utile', 'When it has an idea of useful work')}
             value={p.mode}
@@ -371,6 +445,79 @@ export const ProactivityFields: React.FC<Pick<Props, 'draft' | 'set'> & { detail
   );
 };
 
+/** The tools one by one, in plain words. */
+export const ToolList: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft, set }) => {
+  const groups = useToolGroups() || [];
+  return (
+    <div className="space-y-2">
+      {groups.map((g) => (
+        <Check
+          key={g.id}
+          checked={draft.tools === null || draft.tools.includes(g.id)}
+          disabled={draft.tools === null}
+          onChange={(on) => set({ tools: on ? [...(draft.tools || []), g.id] : (draft.tools || []).filter((x) => x !== g.id) })}
+          label={g.label}
+          help={g.help}
+        />
+      ))}
+      <div className="pt-2 border-t border-[var(--border-subtle)]">
+        <Check checked={draft.tools === null} onChange={(on) => set({ tools: on ? null : groups.map((g) => g.id) })} label={tx('Tous, y compris ceux que vous ajouterez', 'All of them, also those you add later')} help={tx('À réserver à un agent de confiance.', 'For an agent you trust.')} />
+      </div>
+    </div>
+  );
+};
+
+/** How free it is, and its limits when it acts alone. */
+export const FreedomFields: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft, set }) => (
+  <>
+    <LevelChoice
+      name="agent-freedom"
+      value={draft.freedom.level}
+      onChange={(level) => set({ freedom: { ...draft.freedom, level }, execution_mode: level === 'read' ? 'Plan' : 'Auto' })}
+    />
+    {draft.freedom.level === 'ask' && (
+      <Check
+        checked={draft.execution_mode === 'Demander'}
+        onChange={(on) => set({ execution_mode: on ? 'Demander' : 'Auto' })}
+        label={tx('Me demander aussi avant de lire', 'Ask me before reading too')}
+      />
+    )}
+    {(draft.freedom.level === 'free' || Object.values(draft.perms).some((r) => typeof r === 'object')) && (
+      <LimitFields id="agent-free" value={draft.freedom} onChange={(freedom) => set({ freedom })} />
+    )}
+  </>
+);
+
+export const BudgetField: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft, set }) => (
+  <div>
+    <label htmlFor="agent-budget" className="block text-[13px] font-medium text-[var(--text-primary)] mb-1.5">
+      {tx('Budget par jour', 'Budget per day')}
+    </label>
+    <MoneyField id="agent-budget" testId="agent-budget" usd={draft.daily_cap_usd} onChange={(daily_cap_usd) => set({ daily_cap_usd })} />
+    <p className="mt-1.5 text-xs text-[var(--text-secondary)]">
+      {tx('Vide : pas de limite propre à cet agent. Un modèle local ne coûte rien.', 'Empty: no limit of its own. A local model costs nothing.')} <RateNote />
+    </p>
+  </div>
+);
+
+export const SearchesField: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft, set }) => (
+  <Label
+    label={tx('Recherches web par réponse, au plus', 'Web searches for each answer, at most')}
+    help={tx('Au-delà, il répond avec ce qu’il a trouvé. Une requête déjà faite n’est pas renvoyée et ne compte pas.', 'Beyond that, it answers with what it found. A query already sent is not sent again and does not count.')}
+  >
+    <input
+      type="number"
+      min={1}
+      max={20}
+      data-testid="agent-max-searches"
+      value={draft.max_searches || ''}
+      onChange={(e) => set({ max_searches: Math.min(20, Math.floor(Number(e.target.value)) || 0) })}
+      onBlur={() => !draft.max_searches && set({ max_searches: 5 })}
+      className={`${field} !w-24`}
+    />
+  </Label>
+);
+
 export const ControlFields: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft, set }) => {
   const known = useToolGroups();
   const groups = known || [];
@@ -384,61 +531,18 @@ export const ControlFields: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft, s
         </p>
         <details>
           <summary className="py-1 text-xs text-[var(--text-secondary)] cursor-pointer">{tx('Voir et modifier la liste', 'See and change the list')}</summary>
-          <div className="pt-2 space-y-2">
-            {groups.map((g) => (
-              <Check
-                key={g.id}
-                checked={draft.tools === null || draft.tools.includes(g.id)}
-                disabled={draft.tools === null}
-                onChange={(on) => set({ tools: on ? [...(draft.tools || []), g.id] : (draft.tools || []).filter((x) => x !== g.id) })}
-                label={g.label}
-                help={g.help}
-              />
-            ))}
-            <div className="pt-2 border-t border-[var(--border-subtle)]">
-              <Check checked={draft.tools === null} onChange={(on) => set({ tools: on ? null : groups.map((g) => g.id) })} label={tx('Tous, y compris ceux que vous ajouterez', 'All of them, also those you add later')} help={tx('À réserver à un agent de confiance.', 'For an agent you trust.')} />
-            </div>
+          <div className="pt-2">
+            <ToolList draft={draft} set={set} />
           </div>
         </details>
       </fieldset>
-      <Choice
-        legend={tx('Ce qu’il peut faire', 'What it may do')}
-        value={draft.execution_mode}
-        onChange={(v) => set({ execution_mode: v as Agent['execution_mode'] })}
-        options={[
-          { id: 'Auto', label: tx('Lire librement, et agir avec mon accord', 'Read freely, and act with my consent') },
-          { id: 'Demander', label: tx('Demander avant chaque outil', 'Ask before every tool') },
-          { id: 'Plan', label: tx('Lire seulement', 'Read only') },
-        ]}
-      />
-      <div>
-        <label htmlFor="agent-budget" className="block text-[13px] font-medium text-[var(--text-primary)] mb-1.5">
-          {tx('Budget par jour', 'Budget per day')}
-        </label>
-        <MoneyField id="agent-budget" testId="agent-budget" usd={draft.daily_cap_usd} onChange={(daily_cap_usd) => set({ daily_cap_usd })} />
-        <p className="mt-1.5 text-xs text-[var(--text-secondary)]">
-          {tx('Vide : pas de limite propre à cet agent. Un modèle local ne coûte rien.', 'Empty: no limit of its own. A local model costs nothing.')} <RateNote />
-        </p>
-      </div>
+      <FreedomFields draft={draft} set={set} />
+      <BudgetField draft={draft} set={set} />
       {(draft.tools === null || draft.tools.includes('connector_web_search')) && (
         <details data-testid="agent-advanced">
           <summary className="py-1 text-xs text-[var(--text-secondary)] cursor-pointer">{tx('Avancé', 'Advanced')}</summary>
           <div className="pt-2">
-            <Label
-              label={tx('Recherches web par réponse, au plus', 'Web searches for each answer, at most')}
-              help={tx('Au-delà, il répond avec ce qu’il a trouvé. Une requête déjà faite n’est pas renvoyée et ne compte pas.', 'Beyond that, it answers with what it found. A query already sent is not sent again and does not count.')}
-            >
-              <input
-                type="number"
-                min={1}
-                max={20}
-                data-testid="agent-max-searches"
-                value={draft.max_searches || ''}
-                onChange={(e) => set({ max_searches: Math.min(20, Math.floor(Number(e.target.value)) || 0) })}
-                onBlur={() => !draft.max_searches && set({ max_searches: 5 })}
-                className={`${field} !w-24`}
-              />
-            </Label>
+            <SearchesField draft={draft} set={set} />
           </div>
         </details>
       )}

@@ -30,8 +30,10 @@ http
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
       const send = (o) => res.write(`data: ${JSON.stringify(o)}\n\n`);
       send({ choices: [{ delta: { content: `${alias}:` } }] });
-      if (messages.at(-1).content.includes('slow')) await new Promise((r) => setTimeout(r, 800));
-      send({ choices: [{ delta: { content: ` pid ${process.pid} env ${process.env.OPENLAB_TEST_TOKEN || 'clean'}` }, finish_reason: 'stop' }] });
+      const said = messages.at(-1).content;
+      if (Array.isArray(said)) send({ choices: [{ delta: { content: ` pictures ${said.filter((p) => p.type === 'image_url').length}` } }] });
+      else if (said.includes('slow')) await new Promise((r) => setTimeout(r, 800));
+      send({ choices: [{ delta: { content: ` pid ${process.pid} env ${process.env.OPENLAB_TEST_TOKEN || 'clean'} sees ${process.argv.includes('--mmproj')}` }, finish_reason: 'stop' }] });
       send({ choices: [], usage: { prompt_tokens: 7, completion_tokens: 3 } });
       res.end('data: [DONE]\n\n');
     });

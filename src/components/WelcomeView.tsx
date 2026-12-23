@@ -6,7 +6,7 @@ import type { AIModel, Attachment, Project, Skill } from '../types';
 
 interface WelcomeViewProps {
   nickname: string;
-  onSend: (text: string, attachments: Attachment[], explicitSkillIds: string[]) => void;
+  onSend: (text: string, attachments: Attachment[], explicitSkillIds: string[], eyes?: string) => void;
   isStreaming: boolean;
   models: AIModel[];
   selectedModel: string;

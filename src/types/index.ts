@@ -51,7 +51,8 @@ export interface LocalModelsState {
   totalRam: number;
   recommended: string;
   catalog: { id: string; name: string; repo: string; size: number; license: string; use: string; tools: boolean; vision: boolean; fit: ModelFit | null; installed: boolean }[];
-  installed: { id: string; name: string; repo: string; size: number; fit: ModelFit | null }[];
+  /** `vision`: it sees pictures; `sight`: bytes to download for it to see them, 0 when it already does or never will. */
+  installed: { id: string; name: string; repo: string; size: number; vision: boolean; sight: number; fit: ModelFit | null }[];
   /** Speech-to-text model used by dictation. */
   voice: { id: string; name: string; size: number; license: string; installed: boolean };
   jobs: LocalModelJob[];
@@ -169,7 +170,30 @@ export interface ToolCallRecord {
   args: Record<string, unknown>;
   output: string;
   isError?: boolean;
+  /** How long it took, not counting the time to agree. */
+  ms?: number;
+  /** The user was asked first. */
+  asked?: boolean;
+  retry?: boolean;
+  /** Answered by OpenLab instead of being sent: repeated, or too many. */
+  guard?: string;
 }
+
+/** What is told above an answer. `thinking` is null when the model gave none. */
+export interface AnswerTrace {
+  ms: number;
+  thinking: { ms: number; text?: string; cut?: boolean } | null;
+  model?: string;
+  tools?: ToolCallRecord[];
+  /** Studies: how many, before the whole is read. */
+  actions?: number;
+}
+/** Said by the model as done, while nothing recorded shows it. */
+export interface Unconfirmed {
+  kind: 'search' | 'file' | 'run' | 'send' | 'missing-file' | 'link' | 'figure';
+  quote: string;
+}
+export type TraceLevel = 'hidden' | 'summary' | 'detailed';
 
 export interface Attachment {
   id: string;
@@ -185,8 +209,18 @@ export interface Attachment {
   /** Video: still pictures taken along it, and its length in seconds. */
   frames?: { time: number; dataUrl: string }[];
   duration?: number;
-  /** The original video is kept on the computer and can be played again. */
+  /** A scanned document: its pages as pictures. */
+  pages?: { n: number; dataUrl: string }[];
+  /** A sound or a video: what is said in it, with the second it is said at. */
+  speech?: { time: number; text: string }[];
+  /** `unread`: there may be something in it, that nobody listened to; the note says why. */
+  sound?: 'written' | 'silent' | 'none' | 'unread';
+  /** What a model saw in it, kept for the next questions (server/ai/media.mjs). */
+  seen?: { model: string; text: string };
+  /** The original is kept on the computer: it opens again, and a program can work on it. */
   stored?: boolean;
+  /** What could not be read in it. */
+  note?: string;
 }
 
 export interface Message {
@@ -213,12 +247,16 @@ export interface Message {
     actions?: { title: string; prompt: string }[];
     channel?: string;
     search?: SearchReport;
+    trace?: AnswerTrace;
+    unconfirmed?: Unconfirmed[];
+    /** The files this answer made, or names again. */
+    files?: MadeFile[];
     /** The thinking level of this answer, and the parameter that was really sent. */
     reasoning?: { level: string; sent: Record<string, unknown> };
     /** Extracts of the project that were given to the model. */
     documents?: { id: string; title: string; excerpt: string }[];
     /** What OpenLab's browser really did for this answer, from the tools (server/browser/report.mjs). */
-    browser?: { pages: number; agreed: string[]; refused: string[]; never: string[]; blocked: string[] };
+    browser?: { pages: number; agreed: string[]; alone?: string[]; refused: string[]; ruled?: string[]; never: string[]; blocked: string[] };
   } | null;
   created_at: string;
 }
@@ -276,6 +314,8 @@ export interface ProjectDocument {
   file_path: string;
   mime_type: string;
   chunks_count: number;
+  /** Its file, when it was kept. */
+  file_id?: string;
   /** false: kept in the project, never given to a model. */
   in_context: boolean;
   /** Recording of a voice note, or ''. */
@@ -476,6 +516,15 @@ export interface MCPServer {
   resources: Array<{ uri: string; name?: string }>;
   prompts: Array<{ name: string; description?: string }>;
   logs: Array<{ ts: string; level: string; msg: string }>;
+  /** What a local server can reach; null for one that is online. */
+  box?: {
+    closed: boolean;
+    hosts: string[];
+    folders: { path: string; write: boolean }[];
+    /** Folders its command names, still closed. */
+    wanted: string[];
+    reached: { host: string; port: number; ok: number; why: string; count: number; last_at: string }[];
+  } | null;
 }
 
 export interface Connector {
@@ -557,7 +606,14 @@ export interface Skill {
 }
 
 export interface SkillOrigin {
-  type: 'clawhub' | 'github' | 'folder' | 'zip';
+  /** 'copy': one of the user's own, made from another skill. */
+  type: 'clawhub' | 'github' | 'folder' | 'zip' | 'copy';
+  of?: string;
+  n?: number;
+  rev?: number;
+  name?: string;
+  version?: string;
+  from?: SkillOrigin;
   owner?: string;
   slug?: string;
   repo?: string;
@@ -593,7 +649,36 @@ export interface SkillChange {
   path: string;
   kind: SkillFile['kind'];
   change: 'added' | 'changed' | 'removed';
-  lines: { t: '+' | '-' | ' ' | '…'; text: string }[] | null;
+  lines: DiffLine[] | null;
+}
+/** What a skill holds and could do, read from its files. A help to decide, never a guarantee. */
+export interface SkillAbout {
+  hash: string;
+  scripts: string[];
+  hosts: string[];
+  folders: string[];
+  can: string[];
+  level: 'low' | 'medium' | 'high';
+  label: string;
+  signs: { kind: string; level: string; text: string }[];
+  tools: string[];
+  license: string;
+  author: string;
+  /** null: written here, or part of OpenLab. */
+  origin: SkillOrigin | null;
+  version: string;
+  scan: SkillPreviewData['scan'];
+}
+export interface SkillText {
+  id: string;
+  name: string;
+  text: string;
+  /** Changed where it is; otherwise a change makes a copy, and `why` says so. */
+  own: boolean;
+  copy: boolean;
+  why: string;
+  versions: { n: number; at: string; author: string }[];
+  about: SkillAbout;
 }
 export interface SkillPreviewData {
   token: string;
@@ -605,8 +690,9 @@ export interface SkillPreviewData {
   compatibility: string;
   origin: SkillOrigin;
   hash: string;
+  author: string;
   scan: { by: string; status: 'clean' | 'suspicious' | 'malicious' | 'unknown'; warnings: boolean; summary: string } | null;
-  risk: { level: 'low' | 'medium' | 'high'; label: string; items: { kind: string; level: string; text: string; where: { file: string; line: number; text: string }[] }[]; hosts: string[] };
+  risk: { level: 'low' | 'medium' | 'high'; label: string; items: { kind: string; level: string; text: string; where: { file: string; line: number; text: string }[] }[]; hosts: string[]; folders: string[]; can: string[]; scripts: string[] };
   requires: { bins: string[]; anyBins: string[]; env: string[]; config: string[]; os: string[] };
   optionalEnv: string[];
   install: { bins: string[]; how: string }[];
@@ -839,8 +925,12 @@ export interface Agent {
   mission: string;
   personality: string;
   tool_notes: string;
+  /** The finer settings, those of the Advanced page. */
+  options: AgentOptions;
   /** What the form shows: sent back when saving, so that nothing written meanwhile is lost. */
   version: string;
+  /** The same for each of its Markdown files. */
+  versions: Record<string, string>;
   /** How much it thinks; '' is the default of its model. */
   reasoning?: string;
   model: string;
@@ -863,8 +953,9 @@ export interface Agent {
   system: string;
   flow: AgentBlock[];
   helpers: AgentHelper[];
-  /** Group of tools → held to reading, or asked each time. */
-  perms: Record<string, 'read' | 'ask'>;
+  /** Group of tools → its rule. */
+  perms: Record<string, ToolRule>;
+  freedom: Freedom;
   conversation_id: string;
   template: string;
   status: 'active' | 'paused' | 'archived';
@@ -874,6 +965,23 @@ export interface Agent {
   running?: number;
   failed?: boolean;
   last_activity?: string;
+}
+
+export type FreedomLevel = 'read' | 'ask' | 'free';
+/** How far it goes alone, and the limits its user set. */
+export interface Freedom {
+  level: FreedomLevel;
+  minutes: number;
+  hosts: string[];
+  recipients: string[];
+  /** Euros a month, and the sites that may be paid. */
+  pay: { cap: number; payees: string[] };
+}
+/** 'read' comes from older agents. */
+export type ToolRule = 'deny' | 'ask' | 'read' | { rule: 'always'; hosts: string[]; folders: string[]; until: string };
+export interface FreedomJournal {
+  spent: number;
+  actions: { id: string; at: string; author: string; tool: string; what: string; args: string; decision: 'allow' | 'ask' | 'deny'; reason: string; amount: number; payee: string; paid: boolean }[];
 }
 
 export type BlockKind = 'read' | 'search' | 'decide' | 'ask' | 'act' | 'tell';
@@ -889,6 +997,9 @@ export interface AgentBlock {
   helper: string;
   /** At the same time as the block before it. */
   together: boolean;
+  /** A decision that answers no goes back to this earlier block, at most `times`. */
+  back?: string;
+  times?: number;
 }
 export interface AgentHelper {
   id: string;
@@ -899,6 +1010,115 @@ export interface AgentHelper {
   /** isolated: it sees only what it is given. */
   context: 'shared' | 'isolated';
   on: boolean;
+  personality?: string;
+  /** When to call it, in words. */
+  when?: string;
+  /** null or nothing: all those of the agent. */
+  tools?: string[] | null;
+}
+export interface AgentCase {
+  question: string;
+  check: 'contains' | 'absent' | 'equals' | 'number';
+  expected: string;
+}
+export interface AgentOptions {
+  language: string;
+  tone: string;
+  limits: string[];
+  format: string;
+  variables: { name: string; value: string }[];
+  examples: { ask: string; answer: string }[];
+  never: string[];
+  /** For its user: never sent to a model. */
+  model_note: string;
+  /** What it looks at when it works by itself. */
+  watch: string;
+  /** null: the usual one of the model. */
+  temperature: number | null;
+  max_tokens: number;
+  seed: number | null;
+  auto: '' | 'cost' | 'speed' | 'quality';
+  month_cap_usd: number;
+  alert_pct: number;
+  blocked_sites: string[];
+  read_only: string[];
+  /** Asks before what cannot be undone, even in full freedom. */
+  confirm: boolean;
+  tool_seconds: number;
+  tries: number;
+  together: boolean;
+  keep_days: number;
+  cite: boolean;
+  zone: string;
+  delegations: number;
+  scenarios: AgentCase[];
+}
+export type DiffLine = { t: '+' | '-' | ' ' | '…'; text: string };
+/** A Markdown file of an agent as it is on the screen, saved or not. */
+export interface AgentFile {
+  key: string;
+  path: string;
+  helper: string;
+  exists: boolean;
+  text: string;
+  saved: string | null;
+  /** What saving would change in it. */
+  changes: DiffLine[] | null;
+}
+export interface AgentFileConflict {
+  key: string;
+  path: string;
+  mine: string;
+  theirs: string;
+  /** The file was changed while OpenLab was not looking: already there when the page opened. */
+  waiting?: boolean;
+}
+export interface AgentFiles {
+  files: AgentFile[];
+  versions: Record<string, string>;
+  latest?: Record<string, string>;
+  conflicts: AgentFileConflict[];
+  /** Files changed elsewhere, that the fields follow. */
+  followed: string[];
+  spec?: Partial<Agent>;
+}
+/** What a model really takes; null when its server does not say. */
+export interface ModelKnobs {
+  temperature: boolean | null;
+  seed: boolean | null;
+  length: boolean | null;
+  reasoning: boolean | null;
+  why: { temperature?: string; seed?: string };
+}
+export interface AgentKnobs {
+  model: string;
+  models: Record<string, ModelKnobs>;
+  picked: { model: string; reason: string } | null;
+}
+export interface AgentTracking {
+  days: number;
+  status: Agent['status'];
+  total: number;
+  ok: number;
+  averageMs: number | null;
+  costUsd: number;
+  tasks: { name: string; kind: string; runs: number; ok: number; averageMs: number | null; costUsd: number; eachUsd: number }[];
+  errors: { message: string; count: number; last: string; runId: string }[];
+  refused: { at: string; tool: string; what: string; reason: string }[];
+  refusedCount: number;
+  budget: { cap: number; spent: number; today: number; alert: number; reached: boolean };
+  runs: { id: string; title: string; kind: AgentRun['kind']; status: AgentRun['status']; at: string; ms: number | null; costUsd: number | null; model: string; error: string }[];
+}
+export interface AgentReplay {
+  run: { id: string; title: string; status: AgentRun['status']; at: string; model: string; route: string; costUsd: number | null; error: string; output: string; prompt: string };
+  actions: { seq: number; type: string; name: string; status: string; acts: boolean; at: string; ms: number | null; input: string; output: string; error: string }[];
+  thoughts: { model: string; text: string; ms: number }[];
+}
+export interface AgentComparison {
+  from: { n: number; note: string; at: string; mark: { ok?: number; total?: number } };
+  to: { n: number; note: string; at: string; mark: { ok?: number; total?: number } };
+  files: { key: string; name: string; there: boolean; lines: DiffLine[] | null }[];
+  settings: { what: string; before: string; after: string }[];
 }
 export interface AgentVersion {
   n: number;
@@ -906,7 +1126,7 @@ export interface AgentVersion {
   created_at: string;
 }
 export interface AgentEvaluation {
-  cases: { question: string; check: 'contains' | 'absent' | 'equals' | 'number'; expected: string }[];
+  cases: AgentCase[];
   hash: string;
   frozen_at: string;
   results: { at: string; version: number; model: string; ok: number; total: number; costUsd: number | null; answers: { ok: boolean; answer: string; error: string }[] }[];
@@ -1126,6 +1346,8 @@ export interface AppSettings {
     editorialFont: string;
     fontSize: 'small' | 'medium' | 'large' | 'xlarge';
     compactMode: boolean;
+    /** The thinking and the actions above the answers. */
+    traces?: TraceLevel;
     highContrast?: boolean;
     reduceMotion?: boolean;
     language?: 'fr' | 'en';
@@ -1225,33 +1447,46 @@ export interface ResearchDraftMember extends ResearchRole {
   agent_id?: string;
   model?: string;
   reasoning?: string;
+  /** Its own level; none: the one of the study. */
+  level?: FreedomLevel | '';
+  /** Groups of tools given to it; none: the box. */
+  tools?: string[];
+  perms?: Record<string, ToolRule>;
 }
 export interface ResearchMember extends ResearchRole {
   key: string;
   agent_id?: string;
   model: string;
   reasoning: string;
+  level?: FreedomLevel | '';
+  tools?: string[];
+  perms?: Record<string, ToolRule>;
 }
 export interface ResearchCatalog {
   base: ResearchRole[];
   experts: ResearchRole[];
   teams: { id: string; name: string; team: ResearchDraftMember[] }[];
+  /** Seconds a step really takes with a model on this computer, from the last studies. */
+  pace?: Record<string, number>;
 }
 export interface ResearchStep {
   id: string;
-  kind: 'search' | 'work' | 'answer' | 'critique' | 'reply' | 'verify' | 'section';
+  kind: 'search' | 'work' | 'answer' | 'calc' | 'critique' | 'reply' | 'verify' | 'section';
   member: string;
   state: 'waiting' | 'running' | 'done' | 'skipped' | 'failed';
   error?: string;
+  /** When it began, and how long it took. */
+  at?: string;
+  ms?: number;
 }
 export interface ResearchEvent {
   id: number;
   at: string;
-  kind: 'plan' | 'status' | 'note' | 'search' | 'source' | 'instruction' | 'answer' | 'disagreement' | 'check' | 'user' | 'file' | 'error' | 'report';
+  kind: 'plan' | 'status' | 'note' | 'search' | 'source' | 'instruction' | 'answer' | 'disagreement' | 'check' | 'user' | 'file' | 'run' | 'action' | 'error' | 'report';
   author: string;
   target: string;
   body: string;
-  data: { sources?: number[]; event?: number; status?: 'open' | 'settled'; by?: string; decision?: string; results?: number; error?: string; claims?: ResearchClaim[] };
+  data: { tool?: string; ok?: boolean; detail?: string; sources?: number[]; event?: number; status?: 'open' | 'settled'; by?: string; decision?: string; results?: number; error?: string; claims?: ResearchClaim[]; run_id?: string; trace?: AnswerTrace; files?: MadeFile[] };
 }
 export interface ResearchClaim {
   text: string;
@@ -1286,8 +1521,11 @@ export interface ResearchSummary {
   finished_at: string;
   updated_at: string;
   team: string[];
+  /** Over, and someone could not work. */
+  undone?: boolean;
 }
 export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
+  freedom: Freedom;
   question: string;
   parent_id: string;
   orchestrator: 'rules' | 'model';
@@ -1296,11 +1534,200 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   artifact_id: string;
   started_at: string;
   team: ResearchMember[];
-  use: { web: boolean; project: boolean };
+  use: { web: boolean; project: boolean; about?: number };
   steps: ResearchStep[];
-  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string }[]; claims?: ResearchClaim[] };
+  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean }[]; claims?: ResearchClaim[]; from?: { ms: number; usd: number } };
   events: ResearchEvent[];
   sources: ResearchSource[];
   files: { name: string; author: string; size: number; at: string }[];
   markdown: string;
+}
+
+/** One paragraph of a slide: sizes in points, colours as the file gives them. */
+export interface DeckLine {
+  align: 'left' | 'center' | 'right' | 'justify';
+  level?: number;
+  bullet?: boolean;
+  words: { t: string; pt?: number; c?: string; b?: boolean; i?: boolean }[];
+}
+/** Placed in hundredths of the slide. */
+export interface DeckShape {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  lines?: DeckLine[];
+  rows?: DeckLine[][][];
+  picture?: string;
+  alt?: string;
+  note?: string;
+  fill?: string;
+  round?: 'ellipse' | 'roundRect';
+  anchor?: 'ctr' | 'b';
+}
+// --- Sandbox (server/sandbox) ---
+export interface SandboxRun {
+  id: string;
+  box_id: string;
+  owner: string;
+  author: string;
+  model: string;
+  why: string;
+  language: string;
+  code: string;
+  isolation: string;
+  limits: Record<string, number>;
+  hosts: string[];
+  requests: { host: string; port: number; ok: boolean; at: string }[];
+  files: { name: string; size: number; there: boolean }[];
+  status: 'running' | 'succeeded' | 'failed' | 'stopped';
+  message: string;
+  exit_code: number | null;
+  ms: number;
+  output: string;
+  started_at: string;
+}
+export interface SandboxBox {
+  id: string;
+  owner: string;
+  used_at: string;
+  size: number;
+  files: number;
+}
+export interface SandboxState {
+  ok: boolean;
+  kind: string;
+  why?: string;
+  system: string;
+  hosted: boolean;
+  registries: string[];
+  settings: {
+    enabled: boolean;
+    registries: boolean;
+    hosts: string[];
+    limits: { seconds: number; memoryMb: number; processes: number; cpu: number; diskMb: number };
+  };
+}
+/** A file joined to an answer: each new version is another one, the old one stays with its message. */
+export interface MadeFile {
+  id: string;
+  name: string;
+  size: number;
+  version: number;
+  /** Changed by the user since. */
+  edited?: boolean;
+  /** Made on the way, and not named in the answer. */
+  draft?: boolean;
+  /** Next to nothing in it. */
+  thin?: boolean;
+}
+export interface FileChart {
+  kind: 'bar' | 'line' | 'pie';
+  title: string;
+  series: { name: string; labels: string[]; values: (number | null)[] }[];
+}
+export interface FileSheet {
+  name: string;
+  rows: (string | number)[][];
+  cut: boolean;
+  formulas: number;
+  /** "row,column" → the formula as the user writes it. */
+  f?: Record<string, string>;
+  /** "row,column" → the number with its currency and its decimals. */
+  shown?: Record<string, string>;
+  charts?: FileChart[];
+}
+/** What differs between two versions of a table (server/files/compare.mjs). */
+export interface TableChange {
+  kind: 'cell' | 'row+' | 'row-' | 'column+' | 'column-' | 'sheet+' | 'sheet-';
+  sheet: string;
+  where: string;
+  row?: string;
+  column?: string;
+  before?: string | number;
+  after?: string | number;
+  /** Its formula gave something else: nobody wrote it. */
+  computed?: boolean;
+  values?: (string | number)[];
+}
+export interface TableChanges {
+  changes: TableChange[];
+  more: number;
+  cut: boolean;
+}
+/** `edit`: the format it is saved in when it is changed here; nothing: it cannot be changed. */
+export type FilePreviewData = { edit?: string } & (
+  | { kind: 'table'; sheets: FileSheet[]; macros: boolean }
+  | { kind: 'text'; text: string; cut: boolean }
+  | { kind: 'words'; text: string }
+  | { kind: 'html'; html: string }
+  | { kind: 'slides'; slides: string[][]; deck?: { width: number; height: number; slides: { ground: string; ink: string; shapes: DeckShape[] }[] } }
+  | { kind: 'list'; files: { name: string; size: number }[]; cut: boolean; open?: boolean }
+  | { kind: 'image' | 'pdf' | 'sound' | 'film' }
+  | { kind: 'unknown'; why?: string; seems?: string; passages?: string }
+);
+/** What the window needs to change a Word file or a presentation (server/files/words.mjs). */
+export interface DocRun {
+  t: string;
+  b?: boolean;
+  i?: boolean;
+  u?: boolean;
+}
+export interface DocBlock {
+  n: number;
+  kind: 'title' | 'item' | 'text' | 'table';
+  level?: number;
+  depth?: number;
+  align?: 'left' | 'center' | 'right' | 'justify';
+  runs?: DocRun[];
+  pictures?: { picture?: string; alt?: string; note?: string }[];
+  rows?: DocBlock[][][];
+}
+export type FileModel =
+  | { kind: 'document'; blocks: DocBlock[] }
+  | { kind: 'deck'; slides: { boxes: { n: number; text: string; title?: boolean; cell?: boolean }[]; notes?: string }[] };
+export type FileOp = { op: string } & Record<string, unknown>;
+
+export interface FileOrigin {
+  kind: string;
+  id: string;
+  title: string;
+  project_id: string;
+  project?: string;
+  agent_id: string;
+  agent: string;
+  message_id: string;
+  conversation_id?: string;
+  hidden?: boolean;
+}
+/** A file of the Library: made by an answer, kept, or joined by the user (server/storage/library.mjs). */
+export interface LibraryFile {
+  id: string;
+  name: string;
+  size: number;
+  family: 'table' | 'pdf' | 'document' | 'slides' | 'image' | 'media' | 'archive' | 'code' | 'other';
+  from: 'kept' | 'made' | 'joined';
+  version: number;
+  author: string;
+  model: string;
+  by_user: boolean;
+  created_at: string;
+  origin: FileOrigin | null;
+  snippet?: string;
+}
+export interface FileVersion {
+  id: string;
+  name: string;
+  size: number;
+  version: number;
+  author: string;
+  model: string;
+  by_user: boolean;
+  created_at: string;
+}
+export interface FileAbout extends LibraryFile {
+  versions: FileVersion[];
+  /** Formats it can be exported to. */
+  targets: string[];
+  journal: { at: string; action: string; who: string }[];
 }

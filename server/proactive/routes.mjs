@@ -10,8 +10,8 @@ const httpError = (status, message) => Object.assign(new Error(message), { statu
  * @returns {(req:{method:string, path:string, caller:{kind:'app'|'device'}, body:()=>Promise<object>, query:URLSearchParams}) => Promise<object|null>}
  *   the JSON answer, or null when no route matches
  */
-export function createProactiveRoutes({ builder = () => null, db, queue, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused, workspace, agents, scheduler, setAgentStatus, gateway, searchLog = null, skillJournal = () => [] }) {
-  const agentRoutes = createAgentRoutes({ builder, db, queue, approvals, memory, events, agents, scheduler, setAgentStatus, channelsOf: (id) => gateway.channelsOf(id), heartbeat });
+export function createProactiveRoutes({ builder = () => null, tracking = null, journal, onTakenBack, db, queue, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused, workspace, agents, scheduler, setAgentStatus, gateway, searchLog = null, skillJournal = () => [] }) {
+  const agentRoutes = createAgentRoutes({ builder, tracking, journal, onTakenBack, db, queue, approvals, memory, events, agents, scheduler, setAgentStatus, channelsOf: (id) => gateway.channelsOf(id), heartbeat });
   return async function handle({ method, path, caller, body, query }) {
     const [, section, id, action] = path.split('/');
     const desktopOnly = () => {
@@ -95,6 +95,8 @@ export function createProactiveRoutes({ builder = () => null, db, queue, approva
       if (!workspace) return null;
       if (method === 'GET' && !id) return workspace.status();
       if (method === 'GET' && id === 'file') return workspace.open(query.get('path'));
+      if (method === 'GET' && id === 'history') return workspace.history(query.get('path'));
+      if (method === 'GET' && id === 'version') return workspace.version(query.get('path'), query.get('n'));
       if (method === 'GET' && id === 'export') return { name: 'OpenLabWorkspace.zip', dataBase64: (await workspace.export()).toString('base64') };
       if (method !== 'POST') return null;
       const b = await body(40 * 1024 * 1024);
@@ -104,7 +106,7 @@ export function createProactiveRoutes({ builder = () => null, db, queue, approva
       if (id === 'disable') return workspace.disable();
       if (id === 'rebuild') return workspace.rebuild();
       if (id === 'import') return { report: await workspace.import(Buffer.from(String(b.dataBase64 || ''), 'base64')), ...workspace.status() };
-      if (id === 'open-folder') return { ok: workspace.ready() && Boolean(workspace.openFolder?.(workspace.root)) };
+      if (id === 'open-folder') return { ok: workspace.ready() && Boolean(workspace.openFolder?.(workspace.folderOf(b.path))) };
       return null;
     }
 

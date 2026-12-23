@@ -73,7 +73,13 @@ export function toolLabel(id: string): string {
     connector_fs_: tx('lire vos fichiers', 'read your files'),
     connector_shell_exec: tx('lancer des commandes', 'run commands'),
     skill_exec_: tx('lancer ses scripts', 'run its scripts'),
+    skill_read: tx('lire un skill', 'read a skill'),
+    file_versions: tx('relire les versions d’un fichier', 'look at the versions of a file'),
+    connector_sqlite_query: tx('interroger une base de données', 'query a database'),
     agent_block: tx('continuer son travail', 'go on with its work'),
+    sandbox_: tx('exécuter des programmes dans la boîte fermée', 'run programs in the closed box'),
+    browser_: tx('utiliser le navigateur', 'use the browser'),
+    channel_send: tx('écrire sur vos canaux', 'write to your channels'),
   };
-  return names[id] || id;
+  return names[id] || Object.entries(names).find(([k]) => k.endsWith('_') && id.startsWith(k))?.[1] || id;
 }

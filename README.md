@@ -68,7 +68,7 @@
   key. A robot check is shown to you, and the search resumes after you do it. Sources come from the real results,
   not from the model.
 - **The browser for agents, under your eyes.** Sending, booking, publishing, deleting and paying are asked each
-  time. A password or a card number is never typed by the agent.
+  time, except of an agent you set free, within the money, time, sites and recipients you chose. A password or a card number is never typed by the agent.
 - **Lock and remote.** Optional local account (password + recovery code) that also seals your API keys; optional
   pairing of a phone, encrypted through [Tailscale](https://tailscale.com) (recommended; without it the local
   network connection is not encrypted).
@@ -136,7 +136,7 @@ written atomically with backups. Threats, protections, tests and open risks are 
 
 ## Status
 
-Version 1.2.0 is tested automatically on Windows, macOS and Linux in CI: unit and security tests, end-to-end
+Version 1.3.0 is tested automatically on Windows, macOS and Linux in CI: unit and security tests, end-to-end
 tests on the packaged app, CodeQL and secret scanning. With a real local model (Gemma 4 through Ollama) on
 Windows, an agent searched the web through the local Chromium, read pages and clicked. The ClawHub and MCP
 catalogues were queried for real.
@@ -149,7 +149,7 @@ What is **not** verified yet:
 - macOS and Linux installers tried by hand;
 - installers are not code-signed until signing certificates are configured.
 
-Not in this version: a script sandbox for skills, an online hosted server, voice replies on Telegram.
+Not in this version: an online hosted server, voice replies on Telegram.
 
 Feedback and bug reports are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -157,4 +157,10 @@ Feedback and bug reports are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 [MIT](LICENSE). Bundled fonts (Inter, Newsreader, JetBrains Mono) are under the SIL Open Font License. Artifact
 libraries (React, Babel, Tailwind CSS, Lucide, Mermaid) keep their own licenses and are pinned with checksums in
-[vendor.lock.json](vendor.lock.json).
+[vendor.lock.json](vendor.lock.json), as is the [Node.js](https://nodejs.org) program shipped for the closed boxes, with
+its own license next to it. The [Python](https://www.python.org) of the closed boxes
+([python-build-standalone](https://github.com/astral-sh/python-build-standalone)) and its libraries are pinned with
+checksums in [python.lock.json](python.lock.json), each with its own license in its folder. Old films and sounds (AVI,
+WMV, MPEG, FLV, MKV...) are read by [vendor/video](vendor/video), the LGPL 2.1 parts of [FFmpeg](https://ffmpeg.org) with
+libvpx, Opus and dav1d (BSD), built from their official sources by [scripts/video](scripts/video). It holds no x264, no
+x265 and nothing under the GPL, and it can be replaced by your own build.

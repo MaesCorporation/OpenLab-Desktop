@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { FolderOpen, Globe, Pencil, Plus, RefreshCw, Rss, Trash2 } from 'lucide-react';
 import type { EventSource, Project, SourcesData } from '../../types';
 import { api } from '../../services/api';
-import { EmptyState } from '../ui';
+import { btn, EmptyState } from '../ui';
 import { tx } from '../../i18n';
 import { fmtDate } from './RunCard';
 
@@ -19,7 +19,8 @@ const MINUTE = 60_000;
 type Draft = Partial<EventSource> & { kind: EventSource['kind'] };
 
 /** Feeds, pages, folders and repositories read without a model, and what to do with what is new. */
-export const WatchPanel: React.FC<{ projects: Project[]; version: number; agentId?: string }> = ({ projects, version, agentId }) => {
+/** @param calm inside a page of settings: no main button, no large empty space */
+export const WatchPanel: React.FC<{ projects: Project[]; version: number; agentId?: string; calm?: boolean }> = ({ projects, version, agentId, calm }) => {
   const [data, setData] = useState<SourcesData | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [token, setToken] = useState('');
@@ -51,7 +52,7 @@ export const WatchPanel: React.FC<{ projects: Project[]; version: number; agentI
   return (
     <div className="space-y-5" data-testid="watch">
       <div className="flex items-start justify-between gap-4">
-        <p className="text-sm text-[var(--text-secondary)]">
+        <p className={`${calm ? 'text-xs' : 'text-sm'} text-[var(--text-secondary)]`}>
           {tx(
             'OpenLab lit ces sources à intervalles réguliers, sans modèle. La première lecture retient ce qui existe déjà ; seules les nouveautés comptent ensuite.',
             'OpenLab reads these sources at regular intervals, without a model. The first reading notes what is already there; only what is new counts afterwards.'
@@ -60,7 +61,7 @@ export const WatchPanel: React.FC<{ projects: Project[]; version: number; agentI
         {bridge && (
           <button
             onClick={() => setDraft({ kind: 'rss', action: agentId ? 'notify' : 'inbox', agent_id: agentId, poll_interval_ms: 30 * MINUTE, config: {} })}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-[var(--radius-control)] bg-[var(--accent)] text-[var(--accent-fg)] text-sm font-medium shrink-0"
+            className={calm ? `${btn.secondary} shrink-0` : 'flex items-center gap-1.5 px-3 py-2 rounded-[var(--radius-control)] bg-[var(--accent)] text-[var(--accent-fg)] text-sm font-medium shrink-0'}
           >
             <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Surveiller', 'Watch')}
           </button>
@@ -71,7 +72,8 @@ export const WatchPanel: React.FC<{ projects: Project[]; version: number; agentI
           {error}
         </p>
       )}
-      {sources.length === 0 && !draft && (
+      {calm && sources.length === 0 && !draft && <p className="text-[13px] text-[var(--text-secondary)]">{tx('Rien n’est surveillé pour l’instant.', 'Nothing is watched so far.')}</p>}
+      {!calm && sources.length === 0 && !draft && (
         <EmptyState title={tx('Rien n’est surveillé', 'Nothing is watched')}>
           {tx('Un flux d’actualités, une page web, un dossier ou un dépôt GitHub : OpenLab vous prévient quand il y a du nouveau.', 'A news feed, a web page, a folder or a GitHub repository: OpenLab tells you when something is new.')}
         </EmptyState>

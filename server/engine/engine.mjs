@@ -14,7 +14,7 @@ import { downloadFile } from './download.mjs';
 import { ENGINE_BUILDS, ENGINE_TAG, MODEL_CATALOG, VOICE_MODEL } from './manifest.mjs';
 import { ModelRunner } from './runner.mjs';
 import { detectHardware } from './hardware.mjs';
-import { fitOf, pickModels } from './fit.mjs';
+import { fitOf, pickModels, sightOf, weightOf as totalSize } from './fit.mjs';
 import { readGguf } from './gguf.mjs';
 import { fromTemplate } from '../ai/reasoning.mjs';
 import { tr } from '../i18n.mjs';
@@ -29,8 +29,6 @@ const NOT_A_MODEL = /(^|\/)(mmproj|mtp|dflash|dspark|eagle3|imatrix)|-\d{5}-of-\
 
 const bad = (status, message) => Object.assign(new Error(message), { status });
 const idOf = (file) => path.posix.basename(file).replace(/\.gguf$/i, '');
-
-const totalSize = (m) => m.size + (m.projector?.size || 0);
 
 /** Conversation length the engine reserves memory for, by installed RAM. */
 export function contextFor(totalRam) {
@@ -105,7 +103,7 @@ export class LocalEngine {
     this.jobs = new Map();
     this.queue = Promise.resolve();
     const exe = () => this.engineExe();
-    this.chat = new ModelRunner({ exe, command, runFile: path.join(this.engineRoot, 'running.json'), extraArgs: () => ['--ctx-size', String(contextFor(os.totalmem()))] });
+    this.chat = new ModelRunner({ exe, command, runFile: path.join(this.engineRoot, 'running.json'), extraArgs: async (id) => ['--ctx-size', String(contextFor(os.totalmem())), ...(await this._sightArgs(id))] });
     // Its own process: dictating does not unload the chat model.
     // On the processor: the speech model is small, and the graphics card is left whole to the chat model.
     // Next to a large local model, a 16 GB card had no room left, and the chat model failed to load.
@@ -120,14 +118,35 @@ export class LocalEngine {
     return path.join(this.modelsDir, `${id}.gguf`);
   }
 
-  /** Second file of models that hear: turns sound into something the model reads. */
+  /** Second file of models that hear or see: turns sound or pictures into something the model reads. */
   _projector(id) {
     return path.join(this.modelsDir, `mmproj-${id}.gguf`);
   }
 
   voiceReady() {
-    const id = idOf(this.voiceModel.file);
-    return Boolean(this.engineExe()) && fs.existsSync(this._modelFile(id)) && fs.existsSync(this._projector(id));
+    return this._complete(this.voiceModel);
+  }
+  /** A chat model whose second file is there: it is given the pictures themselves. */
+  sees(id) {
+    return fs.existsSync(this._projector(id));
+  }
+  /** The model as it is installed on this computer: without its sight when there is no room for it. */
+  async _forHere(spec) {
+    const hw = await this.hardware();
+    return spec.projector && this.catalog.includes(spec) && sightOf(spec, hw, contextFor(hw?.ramTotal || 0)) === 'none' ? { ...spec, projector: undefined } : spec;
+  }
+  async _sightArgs(id) {
+    if (!this.sees(id)) return [];
+    const hw = await this.hardware();
+    const known = this.catalog.find((c) => idOf(c.file) === id) || { size: fs.statSync(this._modelFile(id)).size };
+    const place = sightOf({ ...known, projector: { size: fs.statSync(this._projector(id)).size } }, hw, contextFor(hw?.ramTotal || os.totalmem()));
+    // Some models cut a photo in 4,000 pieces: eight pictures of a video would fill the whole conversation.
+    return ['--mmproj', this._projector(id), '--image-max-tokens', '1536', ...(place === 'card' ? [] : ['--no-mmproj-offload'])];
+  }
+  /** Installed whole: a model that came without its sight can still be given it. */
+  _complete(spec) {
+    const id = idOf(spec.file);
+    return fs.existsSync(this._modelFile(id)) && (!spec.projector || (Boolean(this.engineExe()) && fs.existsSync(this._projector(id))));
   }
 
   _readMeta(id) {
@@ -151,7 +170,7 @@ export class LocalEngine {
       .map((n) => {
         const id = idOf(n);
         const meta = this._readMeta(id);
-        return { id, name: meta?.name || id, repo: meta?.repo || '', size: fs.statSync(path.join(this.modelsDir, n)).size };
+        return { id, name: meta?.name || id, repo: meta?.repo || '', size: fs.statSync(path.join(this.modelsDir, n)).size, vision: this.sees(id) };
       });
   }
 
@@ -172,7 +191,7 @@ export class LocalEngine {
 
   /** Bytes already on disk for a model, all files included. */
   _received(id) {
-    const files = [this._projector(id), `${this._projector(id)}.part`, `${this._modelFile(id)}.part`];
+    const files = [this._projector(id), `${this._projector(id)}.part`, this._modelFile(id), `${this._modelFile(id)}.part`];
     return files.reduce((n, f) => n + (fs.existsSync(f) ? fs.statSync(f).size : 0), 0);
   }
 
@@ -203,6 +222,7 @@ export class LocalEngine {
     const freeBytes = disk.bavail * disk.bsize;
     const picks = hw ? pickModels(this.catalog, hw, context, freeBytes) : { recommended: null, light: null, powerful: null };
     const idFrom = (m) => (m ? idOf(m.file) : null);
+    const catalog = await Promise.all(this.catalog.map((m) => this._forHere(m)));
     return {
       hardware: hw && { ...hw, ramFree: os.freemem() },
       picks: { recommended: idFrom(picks.recommended), light: idFrom(picks.light), powerful: idFrom(picks.powerful) },
@@ -213,8 +233,12 @@ export class LocalEngine {
       freeBytes,
       totalRam,
       recommended: idFrom(picks.recommended) || '',
-      catalog: this.catalog.map((m) => ({ id: idOf(m.file), name: m.name, repo: m.repo, size: m.size, license: m.license, use: tr(...m.use), tools: true, vision: false, fit: hw ? fitOf(m, hw, context) : null, installed: installed.some((i) => i.id === idOf(m.file)) })),
-      installed: installed.map((m) => ({ ...m, fit: hw ? fitOf(this.catalog.find((c) => idOf(c.file) === m.id) || m, hw, context) : null })),
+      catalog: catalog.map((m) => ({ id: idOf(m.file), name: m.name, repo: m.repo, size: totalSize(m), license: m.license, use: tr(...m.use), tools: true, vision: Boolean(m.projector), fit: hw ? fitOf(m, hw, context) : null, installed: installed.some((i) => i.id === idOf(m.file)) })),
+      installed: installed.map((m) => {
+        const known = catalog.find((c) => idOf(c.file) === m.id);
+        // `sight`: what is left to download for it to see pictures.
+        return { ...m, sight: (!m.vision && known?.projector?.size) || 0, fit: hw ? fitOf(known || m, hw, context) : null };
+      }),
       voice: { id: idOf(this.voiceModel.file), name: this.voiceModel.name, size: totalSize(this.voiceModel), license: this.voiceModel.license, installed: this.voiceReady() },
       jobs: [...this.jobs.values()].map(({ spec, controller, ...job }) => job),
     };
@@ -255,9 +279,10 @@ export class LocalEngine {
     if (repo) spec = (await this.files(repo)).find((f) => f.file === file);
     else spec = [this.voiceModel, ...this.catalog].find((m) => idOf(m.file) === id) || this.jobs.get(id)?.spec;
     if (!spec) throw bad(404, tr('Modèle introuvable.', 'Model not found.'));
+    spec = await this._forHere(spec);
     const jobId = idOf(spec.file);
     const dest = this._modelFile(jobId);
-    if (fs.existsSync(dest) && (!spec.projector || this.voiceReady())) throw bad(409, tr('Ce modèle est déjà installé.', 'This model is already installed.'));
+    if (this._complete(spec)) throw bad(409, tr('Ce modèle est déjà installé.', 'This model is already installed.'));
     const running = this.jobs.get(jobId);
     if (running?.controller) return;
 
@@ -412,7 +437,7 @@ export class LocalEngine {
       priceCacheRead: null,
       priceSource: 'local',
       supportsTools: null,
-      supportsVision: false,
+      supportsVision: m.vision,
       supportsReasoning: Boolean(this.reasoningOf(m.id)),
       reasoning: this.reasoningOf(m.id),
       sizeBytes: m.size,

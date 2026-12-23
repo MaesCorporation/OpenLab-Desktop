@@ -44,6 +44,8 @@ describe('crash safety (SIGKILL during writes)', () => {
         buf = lines.pop();
         for (const l of lines) if (l.trim()) lastCommitted = Math.max(lastCommitted, Number(l));
       });
+      // On a busy computer, the writer may not have created the database yet.
+      for (let i = 0; i < 200 && !fs.existsSync(dbFile(dir)); i++) await new Promise((r) => setTimeout(r, 25));
       await new Promise((r) => setTimeout(r, 300 + Math.floor(Math.random() * 400)));
       child.kill('SIGKILL');
       await new Promise((r) => child.on('exit', r));

@@ -3,21 +3,115 @@
 All notable changes are listed here. Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.3.0] — 2026-12-23
 
-The database is updated at the first start, after a copy (`pre-v27`). An older OpenLab cannot open it afterwards.
+The database is updated at the first start, after a copy (`pre-v32`). An older OpenLab cannot open it afterwards.
 
 ### Added
-- Agents are made in the page, from one sentence, and the same agent opens at four levels.
+- Every file opens in OpenLab, the ones you send as the ones that are made, in the same window everywhere: chat, study,
+  agent, Library, project. Its kind, size, origin, agent, model and date are shown.
+  - Excel, OpenDocument and CSV: sheets, amounts with their currency, charts, search, sort, filters, figures of a column.
+    Cells, rows, columns and sheets can be changed, formulas are worked out again, a chart added. Macros never run.
+  - Word, OpenDocument, RTF and PowerPoint: read as laid out, changed, searched. PDF: pages, thumbnails, zoom, search; a
+    scanned one says so. Web pages: seen without scripts or network. Archives: looked into without being unpacked.
+  - Pictures: size, zoom, hidden data (such as the place) said, never sent. Sound and video: player, written down on this
+    computer. An unknown file says what it seems to be and shows its readable words. Nothing in a file is ever run.
+  - Each change is a new version: what differs is shown (in a table: which line, which column, before, after), and an
+    old one can come back. Files are exported to PDF, CSV, Excel, Markdown or text, and a model can be asked to change
+    one. A program runs in the closed box, on your click.
+- A question that mixes units (mm of water on m², km/h and m/s, Mbit and MB...) comes to the model with the exact
+  conversions, as small models get them wrong.
+- “A one-page PDF”, “four slides”: OpenLab counts them in the file, has it made again when it is wrong, and says it when it
+  is still wrong.
+- The Library holds all of them: search by name or by the words inside, by kind, origin, agent, project and date.
+- Up to 20 photos, videos and documents at once, with none forgotten. When they are too many for the model, it looks at
+  them one by one, then answers on all; progress is shown, and it can be stopped and taken up again. A file that fails is
+  named, and the others are treated.
+  - The models of the built-in engine see pictures: their sight is a second file, checked like the first one, and it can
+    be added to a model already installed. Where the memory has no room for it, the model is installed without it.
+  - What is said in a video is written down on this computer, with its times. The pictures of a video are taken when it
+    changes. Old formats (AVI, MKV, WMV, HEVC...) are converted on this computer, in the closed box, by an LGPL build of
+    FFmpeg without x264 nor x265; a film made by a telephone held upright stays upright.
+  - A model that cannot see pictures: another one describes them, on this computer if possible, or you switch to it. When
+    nothing here sees, a light model that does is offered, with its size.
+- The file made by a scheduled task is under what the agent says in its conversation.
+- The files an answer makes are joined to it, in chats, studies and agents, whether a program, a skill or an MCP server
+  made them: name, kind, size, preview inside OpenLab (Excel, CSV, Word, PDF, slides, pictures, sound, text, archives,
+  nothing in them ever run), download, keep in the Library or in a project. A file made again is a new version joined to
+  the new message; the old one stays with the old message.
+  - Each family of files has its own logo and colour, with its ending written on it. A picture is seen in the message.
+  - Slides are drawn as slides, with their texts, tables and pictures; programs are coloured; `.zip`, `.tar` and `.gz`
+    archives show their list. The card of the closed box only names the files: they are with the answer.
+  - The figures of these files are checked. A total that is missing, or that is not the sum of its amounts, is asked for
+    once more; when it is still not right, OpenLab says so. Amounts a model worked out in its head are sent back to a
+    program, and never replace those a program worked out. A table of the answer that differs from the files is removed.
+  - An Excel file written by a program shows its results, not its formulas. A PDF made with fpdf knows the euro sign, the
+    accents and the other alphabets.
+  - A file is what its name says: text saved under the name of an Excel, Word or PDF file is made into a real one, or is
+    not joined. A table with a wrong total is made again from the right one of the same answer.
+  - A small model that writes its call as text instead of making it still gives the file. When a file was never made, the
+    answer says so, whatever the model claims.
+  - The files made by a skill, an MCP server or a specialist are under the answer too. The model is told what they hold, so
+    that it does not make them up again; an online model only gets their headings and their size.
+  - The specialists of an agent work when you talk to it, not only in its tasks. They calculate and make files in the
+    closed box; they still do nothing outside.
+  - Windows: an MCP server started with `npx` answers at its first start, even when Node.js is in Program Files.
+- OpenLab makes the Excel, Word, PDF, CSV and text files itself from what the model writes. It needs no Python and no
+  library, so a small model can do it. Totals are worked out by the code; a wrong formula is given back to the model. A
+  file you asked for and that was forgotten is asked for once more, then made from the table already worked out.
+- Python comes with OpenLab, with 46 libraries for programs written by models: Word, Excel, PowerPoint, PDF, tables,
+  charts, statistics, pictures. Nothing to install, no network needed. Your own Python is still used for a library that
+  only you have.
+- A study delivers the files its question asks for, and its report in Word and PDF. Its figures are worked out by
+  programs, twice, in one table: the report, the CSV, the Excel, the Word and the PDF show the same ones.
+  Its last message is its short answer, with its files under it.
+- A study has no limit of its own: it goes to its end, in the background. A maximum time or budget is yours to set, or
+  not. Its length and cost are announced before, from the model, the team, the subject and your earlier studies; when it
+  would be very long, a smaller team or a faster model is offered in one click. You are told when it becomes very long.
+  - Before a limit you chose, a notice says who still has to work, and one click gives more time or money.
+  - At the limit, on pause or stopped, the report can be read, in Word and PDF at the end. A specialist who could not work
+    is “Not covered”, never “Finished” nor “nothing to report”, and the summary comes first.
+  - “Continue the study”: only those who could not work have their turn, with the time, budget and model you choose. What
+    is done is not done again; the checking and the summary are, in a new version of the report. The old one is kept.
+  - The words of a specialist are kept as they are written: a pause or a crash does not lose them. A model that says
+    nothing any more is asked again with a shorter instruction, and you can start one again or change its model.
+- Under an answer, what has no proof is said: a file that does not exist, a link that was in nothing read, a figure that
+  was neither read nor worked out.
+- How far an agent, a specialist or a study goes alone, chosen by you and changed at any time: read only; read freely and
+  act with your consent (the default); or full freedom within your limits (money, time, folders, sites, channels,
+  recipients). Each tool can also be forbidden, asked, or always allowed for that agent, and taken back in one click.
+  - A payment alone is possible only under a cap you set and to the payees you named. Otherwise you are asked, with the
+    exact amount and payee. There is no lasting consent for money without a cap.
+  - Everything done alone is written in a journal you can read again, without any key.
+  - Under an answer, OpenLab says itself which payment or message did not happen, and whether an act was done with your
+    consent, alone as you allowed, or refused by your settings.
+  - An agent can write to a channel as soon as you link it, without waiting for a first message from you.
+- Two questions at most when an agent is made from a sentence, and OpenLab chooses its tools by rules, whatever the
+  model. The model that makes it is shown and can be changed.
+- Programs run in a closed box, in chats, studies, agents and skills (Settings › Sandbox).
+  - A program sees its own folder only: no file of yours, no key, no network except the sites you agree to, never the
+    local network without asking. Time, memory, number of programs and disk are limited. You see it live and can stop it.
+  - OpenLab tries the box for real on your computer and says when it does not hold. Leaving the box is asked every time.
+  - The script of a skill is tried in the box with the agent, before it is activated: without a key, without a site.
+  - The files it makes can be kept in a project or in the Library, and a run can be started again.
+  - Windows, Linux (needs `bubblewrap`) and macOS. Node.js and Python are shipped for it: the installer grows by about
+    140 MB, and the installed application by about 430 MB.
+- What the model thought and did is gathered above its answer, folded, with the time it took. A setting shows more or less.
+- The lock screen is easier to live with: see the password, stay signed in for a time you choose, and unlock with the
+  computer where the system allows it.
+- Agents are made in the page, from one sentence, and the same agent opens at three levels: Simple, Medium, Advanced.
   - Simple: say what it must do; OpenLab writes its name, mission, tools, schedule and limit, and shows what it will and
     will not be able to do before it is activated. Without a model that answers, a simple agent is proposed and it is said.
-  - Settings: everything of the page of an agent, in two columns. A skill from elsewhere shows its scripts and what it asks
-    for before it is given to an agent.
-  - Blocks: read, search, decide, ask, act, tell. When the agent works by itself, OpenLab runs them one by one, gives each
-    one only the tools of its kind, stops at a “no”, and waits for your answer where you asked for it.
-  - Advanced: instructions, a model and a temperature for each step, a stricter permission for each tool, its memory file,
-    sub-agents that only read, the graph, an evaluation on frozen questions compared by the code, versions and going back,
-    and an export without secrets, checked before it leaves.
+  - Medium: the path on the left (the agent, the trigger, then the blocks read, search, decide, ask, act, tell), the
+    settings of what is clicked on the right. A changed setting updates the block at once. When the agent works by
+    itself, OpenLab runs the blocks one by one, gives each one only the tools of its kind, stops at a “no”, and waits
+    for your answer where you asked for it. A skill from elsewhere shows its scripts and what it asks for before it is
+    given to an agent.
+  - Advanced: eleven sections in two columns, with a search for a setting. Instructions, a model and a temperature for
+    each step, a permission for each tool, sub-agents that only read, the graph, an evaluation on frozen questions
+    compared by the code, versions and going back, and an export without secrets, checked before it leaves. Each
+    Markdown file (AGENT.md, SOUL.md, TOOLS.md…) sits in its section and follows the fields; when both have changed,
+    both versions are shown and nothing is overwritten. No file gives a permission.
 - Trying an agent before activating it: it reads and searches for real, and anything that would send, change or delete is
   refused and listed. Figures of its answer that are in nothing it read are named.
 - Drafts of agents, kept when you leave the page, and importing an agent from a file, always as a draft.
@@ -26,13 +120,13 @@ The database is updated at the first start, after a copy (`pre-v27`). An older O
     orchestrator are proposed; a specialist is added from a list, in one sentence, or from your agents. A slow computer
     gets a smaller team. The budget and the time are always shown, with an estimate.
   - OpenLab runs the searches and reads the pages by itself, and numbers the sources: a model never writes one. The
-    members have no tool, so a study can send, change or delete nothing.
+    members only hold the closed box, unless you give them more.
   - The members speak to each other through a shared journal you can read live: requests, answers, disagreements. You can
     pause, ask a question, add a document or a specialist, change a model, settle a disagreement, or stop.
   - The code compares each figure with the text of its source and marks what is not verified, whatever a model says.
     Disagreements, unknowns and limits are always in the report. It goes to the Library and to the project, as a page, a
     PDF or Markdown; it can be run again later to see what changed, and a conclusion can become a task.
-  - Files written by the team (tables, scripts) are kept as text and never run.
+  - A member can compute in the closed box of the study. Files written in an answer are kept as text and never run.
 - Models chosen for your computer. OpenLab reads its memory, graphics card and free disk space, on the computer and
   without sending anything, and proposes three models at most: the recommended one, a lighter one, and a more powerful
   one only when it really fits. A graphics memory that cannot be read reliably is said to be unknown, never guessed. The
@@ -44,6 +138,13 @@ The database is updated at the first start, after a copy (`pre-v27`). An older O
 - “Fits your computer” in the lists of models, and a warning, without forbidding, for a model larger than its memory.
 
 ### Changed
+- **Local MCP servers run in the closed box, those you already have too.** They see their own folder, no key and no
+  network until you give them folders and sites, one by one, on their card in Plug-ins. A server that worked before may
+  therefore need a folder or a site; letting it out of the box is asked, for that exact command.
+- Programs written with `require` run in the box as well as those written with `import`.
+- Scripts of skills run in the closed box: they see their own folder, no longer your files. What they print is cleaned of
+  their keys.
+- A command in the terminal of an agent is asked every time: the lasting permission is gone for it.
 - The thinking level is the real one of each model: OpenRouter, Anthropic, Gemini, OpenAI, Ollama and the models run by
   OpenLab give their own levels, from none to maximum, or an on/off switch, or a number of tokens. Each level says what it
   really changes. It is kept for each model and can be set for each agent. A level that a model does not know is not
@@ -52,6 +153,8 @@ The database is updated at the first start, after a copy (`pre-v27`). An older O
 - A download asks first: its size, and what will be left on the disk.
 
 ### Fixed
+- First start on a slow computer: the welcome opened again after “Later”, and a message sent at once went to a model
+  that is not there. It now waits for the model of the user.
 - Ollama: long results of tools get the room they need, and are cut in the middle, said to the model, when it is not
   enough. Before, Ollama dropped the oldest messages without a word, and some models answered with an error.
 

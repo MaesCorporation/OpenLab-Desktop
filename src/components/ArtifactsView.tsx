@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { LayoutGrid, Layers, List, Search, Trash2 } from 'lucide-react';
-import type { Agent, AgentRun, Artifact, Conversation, Project } from '../types';
+import type { Agent, AgentRun, Artifact, Conversation, LibraryFile, Project } from '../types';
 import { api } from '../services/api';
 import { tx } from '../i18n';
+import { plainText } from '../lib/format';
 import { ArtifactFrame } from './ArtifactFrame';
 import { Sure } from './dialog';
 import { btn, EmptyState, field, Screen } from './ui';
+import { FileList } from './files/FileList';
 
 interface ArtifactsViewProps {
   artifacts: Artifact[];
@@ -17,8 +19,36 @@ interface ArtifactsViewProps {
   projects?: Project[];
 }
 
-const TYPES = { all: '', html: 'HTML', react: 'React', svg: 'SVG', mermaid: 'Mermaid', tasks: '' } as const;
-const typeLabel = (id: string) => (id === 'tasks' ? tx('Résultats de tâches', 'Task results') : TYPES[id as keyof typeof TYPES] || tx('Tous les types', 'All types'));
+const TYPES = { html: 'HTML', react: 'React', svg: 'SVG', mermaid: 'Mermaid' } as const;
+const FAMILIES = ['document', 'table', 'pdf', 'image', 'code', 'slides', 'media', 'archive', 'other'] as const;
+type Kind = 'all' | 'files' | 'artifacts' | 'tasks' | keyof typeof TYPES | (typeof FAMILIES)[number];
+const typeLabel = (id: Kind) =>
+  TYPES[id as keyof typeof TYPES] ||
+  {
+    all: tx('Tout', 'Everything'),
+    files: tx('Tous les fichiers', 'All files'),
+    artifacts: tx('Tous les artéfacts', 'All artifacts'),
+    tasks: tx('Résultats de tâches', 'Task results'),
+    document: tx('Documents', 'Documents'),
+    table: tx('Tableaux', 'Tables'),
+    pdf: 'PDF',
+    image: tx('Images', 'Pictures'),
+    code: 'Code',
+    slides: tx('Présentations', 'Presentations'),
+    media: tx('Sons et vidéos', 'Sounds and videos'),
+    archive: 'Archives',
+    other: tx('Autres fichiers', 'Other files'),
+  }[id as Exclude<Kind, keyof typeof TYPES>];
+const isFamily = (id: Kind) => (FAMILIES as readonly string[]).includes(id);
+const ORIGINS = () => [
+  ['chat', tx('Faits dans une discussion', 'Made in a chat')],
+  ['joined', tx('Joints par vous', 'Joined by you')],
+  ['study', tx('Faits par une étude', 'Made by a study')],
+  ['run', tx('Faits par une tâche', 'Made by a task')],
+  ['project', tx('Ajoutés à un projet', 'Added to a project')],
+];
+/** Files shown before the user asks for all of them. */
+const FIRST_FILES = 8;
 const LAYOUT_KEY = 'openlab_artifacts_layout';
 /** Previews run code: a page of them at a time keeps the screen fluid. */
 const PAGE = 24;
@@ -34,7 +64,7 @@ export const ArtifactThumb: React.FC<{ artifact: Artifact; className?: string }>
 
 export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, conversations, onOpenArtifact, onOpenConversation, onDelete, agents = [], projects = [] }) => {
   const [query, setQuery] = useState('');
-  const [type, setType] = useState<keyof typeof TYPES>('all');
+  const [type, setType] = useState<Kind>('all');
   const [layout, setLayout] = useState<'grid' | 'list'>(() => (localStorage.getItem(LAYOUT_KEY) === 'list' ? 'list' : 'grid'));
   const [count, setCount] = useState(PAGE);
   const [agentId, setAgentId] = useState('');
@@ -46,6 +76,35 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
       .then((r) => setRuns(r.runs.filter((x) => x.status === 'succeeded' && x.output_text?.trim() && x.kind !== 'heartbeat')))
       .catch(() => setRuns([]));
   }, []);
+  // Files made, kept or joined, wherever they come from (server/storage/library.mjs): the search reads what is in them.
+  const [files, setFiles] = useState<LibraryFile[]>([]);
+  const [some, setSome] = useState(false);
+  const [origin, setOrigin] = useState('');
+  const [since, setSince] = useState('');
+  const [searching, setSearching] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const load = () => {
+      setSearching(true);
+      const after = since && new Date(Date.now() - Number(since) * 24 * 3600_000).toISOString();
+      api
+        .files({ q: query.trim(), family: isFamily(type) ? type : '', origin, project: projectId, agent: agentId, after })
+        .then((r) => {
+          if (!live) return;
+          setFiles(r.files);
+          if (r.files.length) setSome(true);
+        })
+        .catch(() => {})
+        .finally(() => live && setSearching(false));
+    };
+    const wait = setTimeout(load, query.trim() ? 300 : 0);
+    window.addEventListener('openlab:files', load);
+    return () => {
+      live = false;
+      clearTimeout(wait);
+      window.removeEventListener('openlab:files', load);
+    };
+  }, [query, type, origin, projectId, agentId, since]);
   const conv = (id: string) => conversations.find((x) => x.id === id);
   const agentName = (id?: string | null) => (id ? agents.find((a) => a.id === id)?.name || '' : '');
   const projectName = (id?: string | null) => (id ? projects.find((p) => p.id === id)?.name || '' : '');
@@ -57,16 +116,17 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
   const fits = (o: { agent: string; project: string }) => (!agentId || o.agent === agentId) && (!projectId || o.project === projectId);
   const found = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (type === 'tasks') return [];
-    return artifacts.filter((a) => (type === 'all' || a.type === type) && fits(originOf(a.conversation_id)) && (!q || a.title.toLowerCase().includes(q) || (a.versions?.at(-1)?.content || '').toLowerCase().includes(q)));
-  }, [artifacts, query, type, agentId, projectId, conversations]);
+    if (origin || since || !['all', 'artifacts', ...Object.keys(TYPES)].includes(type)) return [];
+    return artifacts.filter((a) => (type === 'all' || type === 'artifacts' || a.type === type) && fits(originOf(a.conversation_id)) && (!q || a.title.toLowerCase().includes(q) || (a.versions?.at(-1)?.content || '').toLowerCase().includes(q)));
+  }, [artifacts, query, type, agentId, projectId, conversations, origin, since]);
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (type !== 'all' && type !== 'tasks') return [];
+    if (origin || since || (type !== 'all' && type !== 'tasks')) return [];
     return runs.filter((r) => fits(originOf(r.conversation_id, r.agent_id)) && (!q || r.title.toLowerCase().includes(q) || r.output_text.toLowerCase().includes(q)));
-  }, [runs, query, type, agentId, projectId, conversations]);
-  const usedAgents = [...new Set([...artifacts.map((a) => originOf(a.conversation_id).agent), ...runs.map((r) => originOf(r.conversation_id, r.agent_id).agent)].filter(Boolean))];
-  const usedProjects = [...new Set(artifacts.map((a) => originOf(a.conversation_id).project).filter(Boolean))];
+  }, [runs, query, type, agentId, projectId, conversations, origin, since]);
+  const filesShown = type === 'all' || type === 'files' || isFamily(type) ? files : [];
+  const usedAgents = [...new Set([...artifacts.map((a) => originOf(a.conversation_id).agent), ...runs.map((r) => originOf(r.conversation_id, r.agent_id).agent), ...files.map((f) => f.origin?.agent_id || ''), agentId].filter(Boolean))];
+  const usedProjects = [...new Set([...artifacts.map((a) => originOf(a.conversation_id).project), ...files.map((f) => f.origin?.project_id || ''), projectId].filter(Boolean))];
   const shown = found.slice(0, count);
 
   const choose = (l: 'grid' | 'list') => {
@@ -109,23 +169,53 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
   return (
     <Screen
       title={tx('Bibliothèque', 'Library')}
-      context={tx('Tout ce que vous et vos agents avez créé : pages, composants, images, diagrammes et résultats de tâches. On crée depuis une conversation, on retrouve ici.', 'Everything you and your agents made: pages, components, images, diagrams and task results. Make it in a chat, find it here.')}
+      context={tx('Tout ce que vous et vos agents avez créé ou reçu : fichiers, pages, composants, images, diagrammes et résultats de tâches. On crée depuis une conversation, on retrouve ici.', 'Everything you and your agents made or received: files, pages, components, images, diagrams and task results. Make it in a chat, find it here.')}
       width="max-w-5xl"
       testId="artifacts"
     >
-      {(artifacts.length > 0 || runs.length > 0) && (
+      {(artifacts.length > 0 || runs.length > 0 || some) && (
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1 min-w-48">
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" aria-hidden="true" />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tx('Titre ou code…', 'Title or code…')} aria-label={tx('Rechercher un artéfact', 'Search artifacts')} className={`${field} !pl-8`} />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tx('Titre, ou mots du fichier…', 'Title, or words of the file…')} aria-label={tx('Rechercher dans la Bibliothèque', 'Search the Library')} className={`${field} !pl-8`} />
           </div>
-          <select value={type} onChange={(e) => setType(e.target.value as keyof typeof TYPES)} aria-label={tx('Type', 'Type')} className={`${field} !w-auto`}>
-            {Object.keys(TYPES).map((id) => (
-              <option key={id} value={id}>
-                {typeLabel(id)}
-              </option>
+          <select value={type} onChange={(e) => setType(e.target.value as Kind)} aria-label={tx('Type', 'Type')} className={`${field} !w-auto`}>
+            <option value="all">{typeLabel('all')}</option>
+            {(
+              [
+                [tx('Fichiers', 'Files'), ['files', ...FAMILIES]],
+                [tx('Artéfacts', 'Artifacts'), ['artifacts', ...Object.keys(TYPES)]],
+              ] as [string, Kind[]][]
+            ).map(([label, ids]) => (
+              <optgroup key={label} label={label}>
+                {ids.map((id) => (
+                  <option key={id} value={id}>
+                    {typeLabel(id)}
+                  </option>
+                ))}
+              </optgroup>
             ))}
+            <option value="tasks">{typeLabel('tasks')}</option>
           </select>
+          {some && (
+            <>
+              <select value={origin} onChange={(e) => setOrigin(e.target.value)} aria-label={tx('Origine', 'Origin')} className={`${field} !w-auto`}>
+                <option value="">{tx('Toutes les origines', 'All origins')}</option>
+                {ORIGINS().map(([id, label]) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <select value={since} onChange={(e) => setSince(e.target.value)} aria-label="Date" className={`${field} !w-auto`}>
+                <option value="">{tx('Toutes les dates', 'All dates')}</option>
+                <option value="1">{tx('Depuis hier', 'Since yesterday')}</option>
+                <option value="7">{tx('Sept derniers jours', 'Last seven days')}</option>
+                <option value="30">{tx('Trente derniers jours', 'Last thirty days')}</option>
+                <option value="365">{tx('Un an', 'One year')}</option>
+              </select>
+            </>
+          )}
           {usedAgents.length > 0 && (
             <select value={agentId} onChange={(e) => setAgentId(e.target.value)} aria-label="Agent" className={`${field} !w-auto`}>
               <option value="">{tx('Tous les agents', 'All agents')}</option>
@@ -157,6 +247,24 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
         </div>
       )}
 
+      {filesShown.length > 0 && (
+        <section className="space-y-1" data-testid="library-files" aria-busy={searching}>
+          <h2 className="text-sm font-medium text-[var(--text-primary)]">
+            {type === 'all' ? tx('Fichiers', 'Files') : typeLabel(type)} <span className="font-normal text-[var(--text-secondary)]">{filesShown.length}</span>
+          </h2>
+          <FileList files={type === 'all' && !query.trim() ? filesShown.slice(0, FIRST_FILES) : filesShown} />
+          {type === 'all' && !query.trim() && filesShown.length > FIRST_FILES && (
+            <button onClick={() => setType('files')} className={btn.ghost}>
+              {tx(`Voir les ${filesShown.length} fichiers`, `See all ${filesShown.length} files`)}
+            </button>
+          )}
+        </section>
+      )}
+      {!filesShown.length && (type === 'files' || isFamily(type) || origin || since) && !searching && (
+        <EmptyState icon={<Layers className="w-7 h-7" />} title={tx('Aucun fichier ne correspond', 'No matching file')}>
+          {tx('Demandez un fichier dans une discussion, ou joignez-en un : il apparaît ici.', 'Ask for a file in a chat, or join one: it appears here.')}
+        </EmptyState>
+      )}
       {results.length > 0 && (
         <section className="space-y-1" data-testid="library-task-results">
           <h2 className="text-sm font-medium text-[var(--text-primary)]">{tx('Résultats de tâches', 'Task results')}</h2>
@@ -167,7 +275,7 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
                 <li key={r.id} className="py-2 border-b border-[var(--border-subtle)] last:border-0">
                   <button onClick={() => r.conversation_id && onOpenConversation(r.conversation_id)} disabled={!r.conversation_id} className="w-full text-left rounded-[var(--radius-control)] px-2 py-1 hover:bg-[var(--bg-surface)]">
                     <span className="block text-sm font-medium text-[var(--text-primary)] truncate">{r.title}</span>
-                    <span className="block text-xs text-[var(--text-secondary)] line-clamp-2">{r.output_text.slice(0, 300)}</span>
+                    <span className="block text-xs text-[var(--text-secondary)] line-clamp-2">{plainText(r.output_text.slice(0, 400))}</span>
                     <span className="block text-[11px] text-[var(--text-muted)]">
                       {[r.finished_at && new Date(r.finished_at).toLocaleString(tx('fr-FR', 'en-US'), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), agentName(o.agent), projectName(o.project)].filter(Boolean).join(' · ')}
                     </span>
@@ -178,16 +286,18 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
           </ul>
         </section>
       )}
-      {type === 'tasks' ? null : found.length === 0 ? (
+      {type === 'tasks' || type === 'files' || isFamily(type) || origin || since || (found.length === 0 && (filesShown.length > 0 || results.length > 0)) ? null : found.length === 0 ? (
         <EmptyState
           icon={<Layers className="w-7 h-7" />}
-          title={artifacts.length === 0 ? tx('Aucun artéfact pour le moment', 'No artifacts yet') : tx('Aucun artéfact ne correspond', 'No matching artifact')}
+          title={artifacts.length === 0 && !some ? tx('Rien pour le moment', 'Nothing yet') : tx('Rien ne correspond', 'Nothing matches')}
           action={
-            artifacts.length > 0 && (
+            (artifacts.length > 0 || some) && (
               <button
                 onClick={() => {
                   setQuery('');
                   setType('all');
+                  setOrigin('');
+                  setSince('');
                   setAgentId('');
                   setProjectId('');
                 }}
@@ -198,7 +308,7 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
             )
           }
         >
-          {artifacts.length === 0 && tx('Demandez dans une conversation une page HTML, un composant React ou un diagramme.', 'Ask for an HTML page, a React component or a diagram in a chat.')}
+          {artifacts.length === 0 && !some && tx('Demandez dans une conversation un fichier Excel, un PDF, une page HTML ou un diagramme.', 'Ask for an Excel file, a PDF, an HTML page or a diagram in a chat.')}
         </EmptyState>
       ) : layout === 'grid' ? (
         <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-6">
