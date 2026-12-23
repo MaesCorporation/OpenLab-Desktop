@@ -6,7 +6,7 @@
 // (an invited agent keeps its reading tools), so nothing can be sent, changed or deleted by a study.
 //
 // Here: creating a study, its run and its routes. The rest of the class is in team.mjs, prompt.mjs, search.mjs, calc.mjs,
-// verify.mjs and write.mjs, each one a set of methods added to it below.
+// verify.mjs, write.mjs and review.mjs, each one a set of methods added to it below.
 import crypto from 'node:crypto';
 import { cleanFreedom } from '../agents/freedom.mjs';
 import { plainFault, worthLess } from '../ai/plain.mjs';
@@ -15,10 +15,11 @@ import { redactText } from '../proactive/policy.mjs';
 import { figures } from './calc.mjs';
 import { fail, iso, LEVELS, short, text } from './common.mjs';
 import { prompt } from './prompt.mjs';
+import { finder, review } from './review.mjs';
 import { BASE } from './roles.mjs';
 import { search } from './search.mjs';
 import { team } from './team.mjs';
-import { addressed, citations, seal, withoutDisputed } from './text.mjs';
+import { addressed, citations, seal, unmarked, withoutDisputed } from './text.mjs';
 import { verify } from './verify.mjs';
 import { write } from './write.mjs';
 
@@ -200,14 +201,17 @@ export class Research {
     const s = this._row(id);
     const live = this.running.get(id);
     const elapsed_ms = s.elapsed_ms + (live ? Date.now() - live.since : 0);
+    const marked = this.markdown(s, true);
     return {
       ...s,
+      report: { ...s.report, sections: s.report.sections && this._checked(s) },
       elapsed_ms,
       measure: this._measure(s, elapsed_ms),
       events: this.events(id),
       sources: this.sources(id).map((x) => ({ ...x, was_read: Boolean(x.was_read) })),
       files: this.sql.prepare('SELECT name, author, length(content) AS size, at FROM research_files WHERE study_id = ? ORDER BY at').all(id),
-      markdown: this.markdown(s),
+      markdown: unmarked(marked),
+      ...(s.report.checks?.length ? { marked } : {}),
     };
   }
 
@@ -610,8 +614,26 @@ export class Research {
       const until = (part) => from.ms + (limit - from.ms) * part;
       const money = s.cap_usd > 0 ? (s.spent_usd - from.usd) / (s.cap_usd - from.usd) : 0;
       const next = s.steps.filter((x) => x.state === 'waiting');
+      // Only the limits the user chose. They can be moved at any time: each clock then counts again.
+      const clock = () => {
+        const now = this._row(id);
+        const spent = now.elapsed_ms + Date.now() - live.since;
+        const end = now.max_minutes > 0 ? now.max_minutes * 60_000 : Infinity;
+        return { spent, end, at: (part) => from.ms + (end - from.ms) * part - spent, money: now.cap_usd > 0 && now.spent_usd >= now.cap_usd };
+      };
       if (!next.length) {
-        await this._deliver(id, signal, used < limit && money < 1);
+        const room = () => clock().spent < clock().end && !clock().money;
+        const late = new AbortController();
+        const stop = this._clock(live, () => clock().at(1), () => late.abort('time'));
+        try {
+          await this._review(id, AbortSignal.any([signal, late.signal]), room);
+        } finally {
+          stop();
+        }
+        if (signal.aborted) return this._aborted(id, live);
+        // The user spoke to the team while the report was read again.
+        if (this._row(id).steps.some((x) => x.state === 'waiting')) continue;
+        await this._deliver(id, signal, room());
         if (signal.aborted) return this._aborted(id, live);
         return this._finish(id, 'done');
       }
@@ -669,13 +691,6 @@ export class Research {
           )
         );
       const group = first.kind === 'work' && online(first) ? next.slice(0, next.findIndex((x) => x.kind !== 'work' || !online(x)) >>> 0).slice(0, 3) : [first];
-      // Only the limits the user chose. They can be moved at any time: each clock then counts again.
-      const clock = () => {
-        const now = this._row(id);
-        const spent = now.elapsed_ms + Date.now() - live.since;
-        const end = now.max_minutes > 0 ? now.max_minutes * 60_000 : Infinity;
-        return { spent, end, at: (part) => from.ms + (end - from.ms) * part - spent };
-      };
       const late = used >= until(RESERVE) && (SHARES[first.section] || SHARES[first.kind] || 0);
       const share = LATE.includes(first.kind) ? late && (() => (clock().end - clock().spent) * late) : () => clock().at(WORK_UNTIL);
       const stops = [
@@ -930,6 +945,7 @@ export class Research {
     this._set(id, { steps_json: JSON.stringify(s.steps.map((x) => (['waiting', 'running'].includes(x.state) ? { ...x, state: 'skipped' } : x))), note });
     for (const x of s.report.sections || [])
       if (x.state !== 'done') this._section(id, x.key, { state: 'done', body: this._assembled(id, x.key), assembled: true });
+    this._compare(id);
   }
 
   _finish(id, status, note = '') {
@@ -955,14 +971,16 @@ export class Research {
     }
     const partial = status === 'stopped' || s.steps.some((x) => ['skipped', 'failed'].includes(x.state));
     // Its last message: the short answer of the report, with every file of the study under it.
-    const brief = (s.report.sections || []).find((x) => x.key === 'brief' && x.body);
+    const brief = this._checked(s).find((x) => x.key === 'brief' && x.body);
+    const find = finder(s.report.checks);
     const said =
       brief &&
       seal(
-        withoutDisputed(brief.body, this.sources(id, { withText: true }), s.report.disputed || []),
+        withoutDisputed(brief.body, this.sources(id, { withText: true }), s.report.disputed || [], find),
         this.sources(id, { withText: true }),
         tr('non vérifié', 'not verified'),
-        this._known(s)
+        this._known(s),
+        find
       ).replace(/\[\[(\d+)\]\](?:\([^)\s]*\))?/g, '[$1]')
         // Its own title is not said twice, and the table it announces is one of the files just below.
         .replace(/(?:^|\n)(?:\s*(?:\*\*[^\n*]+\*\*|#+[^\n]*)\s*\n)?\s*\*(?:Voir|See) [«“][^\n]*\*[ \t]*(?=\n|$)/g, '')
@@ -999,7 +1017,7 @@ export class Research {
   }
 }
 
-Object.assign(Research.prototype, team, prompt, search, figures, verify, write);
+Object.assign(Research.prototype, team, prompt, search, figures, verify, write, review);
 
 /** Routes under /api/research. Reading is for every client; the rest too, like a chat. */
 export function createResearchRoutes(research, { journal = () => ({ spent: 0, actions: [] }), onTakenBack = () => {} } = {}) {

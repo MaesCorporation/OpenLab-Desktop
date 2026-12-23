@@ -8,7 +8,11 @@
 //   --timeout  minutes for one study before it is stopped and noted as such. Default: 120.
 //   --cap      the most one study may cost, in USD. OPENLAB_BENCH_KEY: the key of a provider that wants one.
 //
-// Each study has its own application and its own profile, thrown away at the end. Vitest never runs this file.
+//   --profile  a profile that already exists, with --provider <id>, instead of --url: the one where you typed your key. It is
+//              used as it is and kept. Online, only a model that costs nothing is accepted: a paid one is refused here.
+//
+// Each study has its own application and, without --profile, its own profile, thrown away at the end. Vitest never runs
+// this file.
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -24,13 +28,17 @@ const { values: o } = parseArgs({
     case: { type: 'string', default: '' },
     timeout: { type: 'string', default: '120' },
     cap: { type: 'string', default: '0' },
+    profile: { type: 'string', default: '' },
+    provider: { type: 'string', default: '' },
   },
 });
 const stop = (why) => {
   console.error(why);
   process.exit(1);
 };
-if (!o.url || !o.model || !o.out) stop('--url, --model and --out are needed: see the top of tests/bench/run.mjs');
+if (!(o.url || (o.profile && o.provider)) || !o.model || !o.out)
+  stop('--url (or --profile and --provider), --model and --out are needed: see the top of tests/bench/run.mjs');
+if (o.profile && !fs.existsSync(o.profile)) stop('this profile does not exist');
 // Never the default of the tests: the version measured is the one that was named.
 if (!fs.existsSync(process.env.OPENLAB_E2E_BINARY || '')) stop('OPENLAB_E2E_BINARY must be the path of a packaged application');
 process.env.OPENLAB_E2E_BINARY = path.resolve(process.env.OPENLAB_E2E_BINARY);
@@ -42,7 +50,7 @@ const wanted = o.case.split(',').filter(Boolean);
 const unknown = wanted.filter((id) => !all.some((c) => c.id === id));
 if (unknown.length) stop(`unknown: ${unknown.join(', ')}. Known: ${all.map((c) => c.id).join(', ')}`);
 const cases = all.filter((c) => !wanted.length || wanted.includes(c.id));
-const local = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/.test(o.url);
+const local = !o.profile && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/.test(o.url);
 const TEAM = ['researcher', 'analyst', 'critic', 'checker', 'writer'].map((role) => ({ role }));
 
 /** Before the field `measure` (1.3.0 and older): the usage log of the profile, which holds this study only. */
@@ -63,27 +71,47 @@ function fromLog(profile, ms) {
   }
 }
 
+/** Online with somebody's own key: nothing is sent before the application itself says that the model is free. */
+async function freeOnly(app) {
+  const { models } = await app.api('/api/models');
+  const m = models.find((x) => x.fullId === `${o.provider}:${o.model}`);
+  if (!m) throw new Error('this model is not offered by this provider');
+  if (m.isLocal) return;
+  if (m.priceIn !== 0 || m.priceOut !== 0 || m.priceRequest) throw new Error('refused: this model is not free');
+  if (!m.hasKey) throw new Error('the key of this provider is not in this profile yet');
+}
+
 async function run(c) {
   const app = new Driver();
+  if (o.profile) {
+    fs.rmSync(app.profile, { recursive: true, force: true });
+    app.profile = path.resolve(o.profile);
+  }
+  const ref = `${o.profile ? o.provider : 'bench'}:${o.model}`;
   const started = Date.now();
   const out = { case: c.id, question: c.question, level: c.level, model: o.model, at: new Date().toISOString(), ended: 'error' };
   try {
     await app.start();
-    await app.welcome();
+    if (!o.profile) await app.welcome();
+    else await app.ready();
     out.version = await app.ev('window.electronAPI.getAppVersion?.()').catch(() => undefined);
-    const provider = { id: 'bench', name: 'Bench', type: o.type, base_url: o.url, enabled: true, config: local ? { kind: 'local' } : {} };
-    const saved = await app.api('/api/providers', { ...provider, ...(process.env.OPENLAB_BENCH_KEY ? { api_key: process.env.OPENLAB_BENCH_KEY } : {}) });
-    if (saved.error) throw new Error(saved.error);
-    const { settings } = await app.api('/api/bootstrap');
-    await app.api('/api/settings/assistant', { value: { ...settings.assistant, defaultModel: `bench:${o.model}` } });
+    if (o.profile) await freeOnly(app);
+    else {
+      const provider = { id: 'bench', name: 'Bench', type: o.type, base_url: o.url, enabled: true, config: local ? { kind: 'local' } : {} };
+      const saved = await app.api('/api/providers', { ...provider, ...(process.env.OPENLAB_BENCH_KEY ? { api_key: process.env.OPENLAB_BENCH_KEY } : {}) });
+      if (saved.error) throw new Error(saved.error);
+      const { settings } = await app.api('/api/bootstrap');
+      await app.api('/api/settings/assistant', { value: { ...settings.assistant, defaultModel: ref } });
+    }
     const documents = c.documents.map((name) => ({ name, content: fs.readFileSync(path.join(here, 'documents', name), 'utf8') }));
     const made = await app.api('/api/research', {
       question: c.question,
       level: c.level,
       documents,
-      team: TEAM.map((m) => ({ ...m, model: `bench:${o.model}` })),
+      team: TEAM.map((m) => ({ ...m, model: ref })),
       use: { web: !documents.length },
-      cap_usd: Number(o.cap),
+      // Free online: the smallest cap all the same, should a price appear on the way.
+      cap_usd: Number(o.cap) || (o.profile ? 0.01 : 0),
     });
     if (made.error) throw new Error(made.error);
     const read = async () => (await app.api(`/api/research/${made.study.id}`)).study;
@@ -116,7 +144,9 @@ async function run(c) {
   } catch (err) {
     out.error = String(err.message || err);
   } finally {
-    await app.dispose().catch((err) => console.error(`  profile left behind: ${err.message}`));
+    // The profile of somebody is closed, never erased.
+    if (o.profile) await app.quit().catch(() => {});
+    else await app.dispose().catch((err) => console.error(`  profile left behind: ${err.message}`));
   }
   return { ...out, wall_ms: Date.now() - started };
 }

@@ -5,6 +5,7 @@ import {
   ArrowUp,
   Check,
   CheckCircle2,
+  ChevronDown,
   Circle,
   Clock,
   Download,
@@ -41,6 +42,7 @@ import { useToolGroups } from '../agents/shared';
 import { toolLabel } from '../proactive/ApprovalCard';
 import { AddSpecialist } from './AddSpecialist';
 import { filesToDocuments } from './NewStudy';
+import { Passage, SENTENCES, sentenceParts } from './Passage';
 import { about, BASE, duration, Face, measureText, memberState, money, nameOf, stateLabel, statusLabel, type MemberState } from './shared';
 
 type Filter = 'all' | 'exchanges' | 'disagreements' | 'checks';
@@ -85,9 +87,24 @@ const Words: React.FC<{ body: string; study: ResearchStudy }> = ({ body, study }
   );
 };
 
+/** « [[3]] »: the number of a source, kept as it is written. */
+const NUMBERS = /\[\[(\d+)\]\]/g;
+/** The text of a report, and its list of sources, which is folded on the screen. */
+const apart = (md: string) => {
+  const title = '\n## Sources\n';
+  const at = md.indexOf(title);
+  if (at < 0) return [md, ''];
+  const after = md.indexOf('\n## ', at + title.length);
+  return [md.slice(0, at) + (after < 0 ? '' : md.slice(after)), md.slice(at + title.length, after < 0 ? undefined : after)];
+};
+
 const Report: React.FC<{ study: ResearchStudy; onClose: () => void; onTask: (d: { name: string; prompt: string }) => void }> = ({ study, onClose, onTask }) => {
   const ref = useDialog(true, onClose);
   const [error, setError] = useState('');
+  const [opened, setOpened] = useState<number>();
+  const checks = study.report.checks || [];
+  const parts = useMemo(() => sentenceParts(setOpened), []);
+  const [told, listed] = apart(study.marked || study.markdown);
   const pdf = async () => {
     setError('');
     try {
@@ -102,6 +119,7 @@ const Report: React.FC<{ study: ResearchStudy; onClose: () => void; onTask: (d: 
   const brief = study.report.sections?.find((s) => s.key === 'brief')?.body || study.question;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      {opened !== undefined && checks[opened] && <Passage check={checks[opened]} sources={study.sources} onClose={() => setOpened(undefined)} />}
       <div
         ref={ref}
         role="dialog"
@@ -137,7 +155,20 @@ const Report: React.FC<{ study: ResearchStudy; onClose: () => void; onTask: (d: 
           </p>
         )}
         <div className="prose-chat prose-doc flex-1 overflow-y-auto p-6" tabIndex={0}>
-          <MessageMarkdown content={study.markdown.replace(/\[\[(\d+)\]\]/g, '[\\[$1\\]]')} />
+          {study.marked && (
+            <p className="text-xs text-[var(--text-secondary)]">
+              {tx('Une phrase soulignée en pointillés s’ouvre : vous lisez le passage de sa source.', 'A sentence with a dotted line opens: you read the passage of its source.')}
+            </p>
+          )}
+          <MessageMarkdown content={told.replace(NUMBERS, '[\\[$1\\]]')} plugins={SENTENCES} parts={parts} />
+          {listed && (
+            <details className="border-t border-[var(--border-subtle)] pt-3" data-testid="report-sources">
+              <summary className="min-h-8 leading-8 cursor-pointer font-semibold text-[var(--text-primary)]">
+                Sources <span className="font-normal text-[var(--text-secondary)]">{study.sources.length}</span>
+              </summary>
+              <MessageMarkdown content={listed.replace(NUMBERS, '[\\[$1\\]]')} />
+            </details>
+          )}
           <MadeFiles files={madeIn(study)} label={tx('Fichiers de l’étude', 'Files of the study')} />
         </div>
         <footer className="flex flex-wrap items-center justify-between gap-2 p-4 border-t border-[var(--border-subtle)]">
@@ -335,6 +366,12 @@ export const StudyRun: React.FC<{
   const [refused, setRefused] = useState<string[]>([]);
   const [steering, setSteering] = useState(false);
   const [report, setReport] = useState(false);
+  /** The list of sources: open while they come in, folded once the study is over, unless the user chose. */
+  const [folded, setFolded] = useState(() => localStorage.getItem('openlab.study.sources') || '');
+  const foldSources = (open: boolean) => {
+    setFolded(open ? 'open' : 'closed');
+    localStorage.setItem('openlab.study.sources', open ? 'open' : 'closed');
+  };
   const [member, setMember] = useState('');
   const [said, setSaid] = useState('');
   const [to, setTo] = useState('');
@@ -376,6 +413,7 @@ export const StudyRun: React.FC<{
     };
   }, [id]);
   const running = study?.status === 'running';
+  const sourcesOpen = folded ? folded === 'open' : running;
   /** The engine of the settings: a study searches with it, like everything else. */
   const web = useAppStore((x) => x.connectors).find((c) => c.id === 'web_search');
   const chosenEngine = web?.engines?.find((e) => e.id === (web.config.engine || 'browser'));
@@ -1102,10 +1140,21 @@ export const StudyRun: React.FC<{
         </div>
 
         <section className={`${card} p-4`} data-testid="sources" aria-label={tx('Sources entrantes', 'Incoming sources')}>
-          <h2 className="text-sm font-semibold text-[var(--text-primary)] mb-2">
-            {tx('Sources entrantes', 'Incoming sources')} <span className="font-normal text-[var(--text-secondary)]">{study.sources.length}</span>
+          <h2>
+            <button
+              type="button"
+              onClick={() => foldSources(!sourcesOpen)}
+              aria-expanded={sourcesOpen}
+              aria-controls="study-sources"
+              className="w-full min-h-8 flex items-center gap-2 text-left text-sm font-semibold text-[var(--text-primary)]"
+              data-testid="sources-fold"
+            >
+              <ChevronDown className={`w-4 h-4 shrink-0 text-[var(--text-secondary)] ${sourcesOpen ? '' : '-rotate-90'}`} aria-hidden="true" />
+              {running ? tx('Sources entrantes', 'Incoming sources') : 'Sources'} <span className="font-normal text-[var(--text-secondary)]">{study.sources.length}</span>
+              <span className="ml-auto text-xs font-normal text-[var(--text-secondary)]">{sourcesOpen ? tx('Replier', 'Fold') : tx('Déplier', 'Unfold')}</span>
+            </button>
           </h2>
-          <ul className="divide-y divide-[var(--border-subtle)]">
+          <ul id="study-sources" hidden={!sourcesOpen} className="mt-2 divide-y divide-[var(--border-subtle)]">
             {study.sources.map((s) => (
               <li key={s.n} className="flex items-center gap-3 py-2 text-[13px]">
                 {s.kind === 'web' ? (

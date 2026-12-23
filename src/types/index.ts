@@ -1578,6 +1578,15 @@ export interface ResearchSummary {
   /** Over, and someone could not work. */
   undone?: boolean;
 }
+/** A sentence of the report beside its source. `verdict`: found by the code, confirmed or contradicted by a model. */
+export interface ReportCheck {
+  text: string;
+  cites: number[];
+  verdict: 'found' | 'confirmed' | 'contradicted' | 'unverified';
+  why: '' | 'none' | 'computed' | 'unread' | 'figure' | 'words' | 'language' | 'absent';
+  /** What was read of each source: 600 characters at most. */
+  read: { n: number; text: string }[];
+}
 export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   freedom: Freedom;
   question: string;
@@ -1592,11 +1601,13 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   team: ResearchMember[];
   use: { web: boolean; project: boolean; about?: number };
   steps: ResearchStep[];
-  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean }[]; claims?: ResearchClaim[]; from?: { ms: number; usd: number } };
+  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean }[]; claims?: ResearchClaim[]; checks?: ReportCheck[]; from?: { ms: number; usd: number } };
   events: ResearchEvent[];
   sources: ResearchSource[];
   files: { name: string; author: string; size: number; at: string }[];
   markdown: string;
+  /** The same report, with the signs around each sentence that can be opened. Absent before a report was checked. */
+  marked?: string;
 }
 
 /** One paragraph of a slide: sizes in points, colours as the file gives them. */

@@ -100,13 +100,16 @@ export const prompt = {
     this.store.attachUsageToMessage(usageLogId, `study:${id}`);
   },
 
-  /** One member speaks. Counts the money, keeps the files it wrote, and gives back its words. */
+  /**
+   * One member speaks. Counts the money, keeps the files it wrote, and gives back its words. `judge`: only a word on what
+   * it is shown, without a tool and with the least thinking.
+   */
   async _ask(
     id,
     member,
     task,
     signal,
-    { sources = true, notes = true, maxTokens = 4000, box = false, wanted = [], figures = true, again = false, keep = false } = {}
+    { sources = true, notes = true, maxTokens = 4000, box = false, wanted = [], figures = true, again = false, keep = false, judge = false } = {}
   ) {
     const s = this._row(id);
     const model = this._model(s, member);
@@ -149,6 +152,7 @@ export const prompt = {
     let level = member.level || s.freedom.level;
     if (agent) level = steps[Math.min(steps.indexOf(level), steps.indexOf(agent.freedom.level))];
     if (!agent) tools = this._toolsOf(member, level, box);
+    if (judge) tools = [];
     if (level === 'read') tools = tools.filter((t) => classifyTool(t.name, {}, t) === 'read');
     if (tools.length && !agent)
       system += tr(
@@ -206,7 +210,7 @@ export const prompt = {
         // Without the room for its file, Ollama would cut the beginning of it without a word. Not when memory is short.
         roomy: local && !tight,
         // A model can spend all its room thinking and say nothing: the second time it thinks less.
-        reasoningEffort: again || short ? 'low' : member.reasoning || agent?.reasoning || LEVELS[s.level].think,
+        reasoningEffort: judge ? 'least' : again || short ? 'low' : member.reasoning || agent?.reasoning || LEVELS[s.level].think,
         tools,
         interactive: false,
         source: 'study',
@@ -318,6 +322,7 @@ export const prompt = {
           wanted,
           figures,
           again: true,
+          judge,
         }
       );
     }

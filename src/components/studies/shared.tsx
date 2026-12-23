@@ -122,15 +122,18 @@ const callsOf = (m: { role: string }, level: ResearchLevel, experts: number) =>
       ? 2 + EXCHANGES[level]
       : m.role === 'analyst'
         ? 2
-        : m.role === 'critic' || m.role === 'checker'
-          ? 1
-          : level === 'deep'
-            ? 4
-            : 3;
+        : m.role === 'checker'
+          ? // The claims, then the report: ten sentences at a time.
+            3 + Math.ceil(experts / 2)
+          : m.role === 'critic'
+            ? 1
+            : level === 'deep'
+              ? 4
+              : 3;
 
 /** The steps of a member: what OpenLab has really timed in the last studies. */
 const stepsOf = (m: { role: string }, level: ResearchLevel, experts: number) =>
-  m.role === 'writer' ? 4 + experts : m.role === 'researcher' ? 1 + Math.ceil(EXCHANGES[level] / 2) : m.role === 'analyst' ? 2 : m.role === 'critic' || m.role === 'checker' ? 1 : level === 'deep' ? 2 : 1;
+  m.role === 'writer' ? 4 + experts : m.role === 'researcher' ? 1 + Math.ceil(EXCHANGES[level] / 2) : m.role === 'analyst' || m.role === 'checker' ? 2 : m.role === 'critic' ? 1 : level === 'deep' ? 2 : 1;
 /** Past this, a smaller team or a faster model is proposed. */
 export const VERY_LONG = 60;
 /** What the subject itself asks for: figures are worked out twice, documents are read. */

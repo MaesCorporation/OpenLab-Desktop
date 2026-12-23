@@ -191,6 +191,14 @@ describe('studies', () => {
     expect(await app.ev("document.querySelector('[data-testid=team] [data-member=researcher]').innerText")).toMatch(/Terminé|En attente/);
     expect(await text('[data-testid=journal]')).toContain('Finance → Chercheur');
     expect(await text('[data-testid=sources]')).toContain('INSEE — Commerces et numérique');
+    // The list folds and unfolds, and says how many there are when it is folded.
+    const listed = () => app.ev("!document.getElementById('study-sources').hidden");
+    expect(await listed()).toBe(true);
+    await press('[data-testid=sources-fold]');
+    expect(await listed()).toBe(false);
+    expect(await text('[data-testid=sources-fold]')).toMatch(/Sources entrantes\s+\d+\s+Déplier/);
+    await press('[data-testid=sources-fold]');
+    expect(await listed()).toBe(true);
     expect(await text('[data-testid=budget-card]')).toMatch(/0,00 €\s+sans maximum/);
     expect(await text('[data-testid=time-card]')).toMatch(/sans limite · \d+ étapes? sur \d+/);
     expect(await app.ev("document.querySelector('[data-testid=team] [data-member=analyst]').innerText")).toMatch(/En cours\s+depuis \d+ s/);
@@ -221,6 +229,19 @@ describe('studies', () => {
     expect(await app.ev("[...document.querySelectorAll('[data-testid=study-report] a')].map((a) => a.href)")).toContain('https://insee.invalid/commerces');
     expect(await app.ev(AUDIT)).toEqual([]);
     await app.shot('b8-rapport');
+    // A sentence opens the passage that was read, from the keyboard or with a click; Escape closes it alone.
+    await app.ev("document.querySelector('[data-testid=study-report] [data-testid=report-sentence]').focus(); true");
+    await app.key('Enter');
+    await has('[data-testid=report-passage]');
+    expect(await text('[data-testid=report-passage]')).toMatch(/Confirmée[\s\S]*42 %[\s\S]*En 2025, 42 % des commerces de la région publient chaque semaine\.[\s\S]*\[1\] INSEE/);
+    expect(await app.ev(AUDIT)).toEqual([]);
+    await app.shot2('b8-rapport-passage');
+    await app.key('Escape');
+    await until(() => app.ev("!document.querySelector('[data-testid=report-passage]') && !!document.querySelector('[data-testid=study-report]')"), 'passage closed');
+    expect(await app.ev('document.activeElement.dataset.testid')).toBe('report-sentence');
+    await press('[data-testid=study-report] [data-testid=report-sentence]');
+    await has('[data-testid=report-passage]');
+    await app.key('Escape');
     await press('[data-testid=report-pdf]');
     await until(() => fs.readdirSync(pdfs).length > 0, 'pdf');
     const file = path.join(pdfs, fs.readdirSync(pdfs)[0]);

@@ -5,7 +5,8 @@ import { makeFile } from '../files/write.mjs';
 import { getServerLang, tr } from '../i18n.mjs';
 import { csvOf, markdownOf } from './calc.mjs';
 import { isTable, iso } from './common.mjs';
-import { citations, claimsOf, page, plainMath, seal, tidyPart, withoutDisputed } from './text.mjs';
+import { finder, NO_FACTS, NOTHING } from './review.mjs';
+import { citations, claimsOf, linked, page, plainMath, seal, tidyPart, unmarked, withoutDisputed } from './text.mjs';
 
 /** What stands in the place of a part nobody could do. Never "nothing to report". */
 const NOT_DONE = () => ({
@@ -90,8 +91,13 @@ export const write = {
       .split('\n')
       .map((l) => (isTable(l) ? l : l.replace(/(^|(?<=[.!?]\s))[^.!?\n]*[\w-]+\.(?:csv|xlsx|docx|pdf|pptx)\b[^.!?\n]*(?:[.!?]|$)/gi, '')))
       .join('\n');
-    clean = this._settled(id, clean, step.section === 'facts');
-    this._section(id, step.section, { state: 'done', body: clean || (step.section === 'facts' ? this._assembled(id, 'facts') : clean) });
+    const facts = step.section === 'facts';
+    clean = this._settled(id, clean, facts);
+    // Nothing in it has a source: what was confirmed before is added, and the rest will be taken as an opinion.
+    if (facts && !citations(clean).length && (!clean || this._row(id).report.claims?.some((c) => c.status === 'verified')))
+      clean = [clean, this._assembled(id, 'facts')].filter(Boolean).join('\n\n');
+    this._section(id, step.section, { state: 'done', body: clean });
+    this._compare(id);
   },
 
   /** What the user gets at the end: the files they asked for, then the report itself, in Word and PDF. */
@@ -215,19 +221,17 @@ export const write = {
       ? this._onPause(id)
         ? NOT_DONE().paused
         : NOT_DONE().unwritten
-      : tr('Rien à signaler dans le dossier.', 'Nothing to report in the file.');
+      : NOTHING();
     const undone = (member) => this._undone(id, member);
     const said = (member) => this._said(id, member);
     if (key === 'facts')
-      return (
-        list(claims.filter((c) => c.status === 'verified')) ||
-        (s.report.claims
-          ? tr('Aucune affirmation n’a pu être confirmée par sa source.', 'No claim could be confirmed by its source.')
-          : this._onPause(id)
-            ? tr('Vérification pas encore faite : l’étude est en pause.', 'Not checked yet: the study is paused.')
-            : tr('Vérification non faite : l’étude s’est arrêtée avant.', 'Not checked: the study ended before.'))
-      );
-    if (key === 'unknown') return list(claims.filter((c) => c.status !== 'verified')) || nothing;
+      return list(claims.filter((c) => c.status === 'verified')) || NO_FACTS()[s.report.claims ? 'none' : this._onPause(id) ? 'paused' : 'ended'];
+    if (key === 'unknown') {
+      const wrong = claims
+        .filter((c) => c.status === 'contradicted')
+        .map((c) => ({ ...c, text: tr(`La source dit autre chose que : « ${c.text} »`, `The source says otherwise than: “${c.text}”`) }));
+      return list([...wrong, ...claims.filter((c) => c.status === 'unverified')]) || nothing;
+    }
     if (key === 'brief') {
       const sure = claims.filter((c) => c.status === 'verified').slice(0, 5);
       const heard = sure.length ? [] : claims.filter((c) => c.status === 'unverified').slice(0, 4);
@@ -269,26 +273,32 @@ export const write = {
     }
   },
 
-  /** Written by the code around what the team wrote: sources, disagreements and limits are never left out. */
-  markdown(s) {
+  /**
+   * Written by the code around what the team wrote: sources, disagreements and limits are never left out.
+   * @param {boolean} [marked]  for the screen: with the signs around each sentence that has a verdict, see `unmarked`
+   */
+  markdown(s, marked = false) {
     // On pause, or stopped by the user: what is there is read as it is, and what is missing says so.
     const waits = s.status === 'paused' && s.awaiting !== 'plan' && s.steps.some((x) => x.state === 'done');
-    const parts = (s.report.sections || []).map((x) => (waits && !x.body ? { ...x, body: this._assembled(s.id, x.key) } : x));
-    if (!parts.some((x) => x.body)) return '';
+    const written = (s.report.sections || []).map((x) => (waits && !x.body ? { ...x, body: this._assembled(s.id, x.key) } : x));
+    if (!written.some((x) => x.body)) return '';
+    const parts = this._checked({ ...s, report: { ...s.report, sections: written } });
+    const find = finder(s.report.checks);
     const sources = this.sources(s.id, { withText: true });
     const events = this.events(s.id);
     const mark = tr('non vérifié', 'not verified');
     const name = (k) => (k === 'user' ? tr('vous', 'you') : s.team.find((m) => m.key === k)?.name || k);
-    const order = [...parts.filter((x) => x.key === 'brief'), ...parts.filter((x) => x.key !== 'brief')].filter((x) => x.body);
+    const order = [...parts.filter((x) => x.key === 'brief'), ...parts.filter((x) => x.key !== 'brief')].filter((x) => x.body || x.notes);
     const fights = events.filter((e) => e.kind === 'disagreement');
     const out = [`# ${s.title}`, `*${s.question.replace(/\s+/g, ' ').slice(0, 400)}*`];
     const known = this._known(s);
     const figures = s.report.figures;
     const disputed = s.report.disputed || [];
-    const cleared = (body) => withoutDisputed(body, sources, disputed);
-    const said = (body) => seal(cleared(body), sources, mark, known);
+    const cleared = (body) => withoutDisputed(body, sources, disputed, find);
+    const said = (body) => seal(cleared(body), sources, mark, known, find, marked);
+    const noted = (notes = '') => linked(marked ? notes : unmarked(notes), sources);
     for (const x of order) {
-      out.push(`## ${x.title}\n\n${said(x.body)}`);
+      out.push([`## ${x.title}`, x.body && said(x.body), noted(x.notes)].filter(Boolean).join('\n\n'));
       if (x.key === 'brief' && figures)
         out.push(`## ${tr('Chiffres calculés', 'Worked out figures')}\n\n${this._figuresNote(s, figures)}\n\n${markdownOf(figures, getServerLang())}`);
     }
@@ -337,8 +347,14 @@ export const write = {
     const later = s.team
       .filter((m) => left.some((x) => x.member === m.key) && !s.steps.some((x) => x.member === m.key && x.state === 'done'))
       .map((m) => m.name);
+    const alone = (s.report.checks || []).filter((c) => c.read.length && !c.said).length;
     const limits = [
       s.note,
+      alone > 0 &&
+        tr(
+          `${alone} phrase(s) avec une source n’ont été contrôlées que par OpenLab : aucun modèle n’a jugé leur sens.`,
+          `${alone} sentence(s) with a source were only checked by OpenLab: no model judged their meaning.`
+        ),
       left.length &&
         tr(
           `L’étude est en pause : ce rapport est provisoire, ${left.length} étape(s) restent à faire.`,

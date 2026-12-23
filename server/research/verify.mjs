@@ -2,10 +2,9 @@
 import { plainFault } from '../ai/plain.mjs';
 import { tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
-import { numbersIn } from '../projects/studies.mjs';
 import { settleTables } from './calc.mjs';
-import { isTable, LEVELS } from './common.mjs';
-import { addressed, citations, claimsOf, excerptFor, figuresIn, seal, supports } from './text.mjs';
+import { LEVELS } from './common.mjs';
+import { addressed, citations, claimsOf, excerptFor, figuresIn } from './text.mjs';
 
 /** Methods of Research (research.mjs). */
 export const verify = {
@@ -185,13 +184,13 @@ export const verify = {
     });
   },
 
-  /** The table of the study in place of those the model wrote; in what is established, only what has its proof. */
+  /** The table of the study in place of those the model wrote; in what is established, no table without its proof. */
   _settled(id, body, strict) {
     const s = this._row(id);
     const mark = tr('non vérifié', 'not verified');
     const sources = this.sources(id, { withText: true });
     const known = this._known(s);
-    const out = settleTables(body, {
+    return settleTables(body, {
       known,
       table: s.report.figures,
       strict,
@@ -202,22 +201,5 @@ export const verify = {
         return cited.length > 0 && figuresIn(numbers, cited) === true;
       },
     });
-    if (!strict) return out;
-    // What is established: a sentence that its source really says, figure and words, or that was worked out.
-    const own = new Set(numbersIn(s.question));
-    return out
-      .split('\n')
-      .filter((l) => {
-        if (!l.trim() || isTable(l) || /^\s*(#|\*Voir|\*See)/.test(l)) return true;
-        if (seal(l, sources, mark, known).includes(`*(${mark})*`)) return false;
-        const cited = sources.filter((x) => citations(l).includes(x.n));
-        const numbers = numbersIn(l.replace(/\[[^\]]*\]/g, ' ')).filter((n) => n > 1);
-        // The user's own figures given back with a source beside them prove nothing.
-        if (numbers.length && numbers.every((n) => own.has(n))) return false;
-        return !cited.length || cited.some((x) => supports(l, x));
-      })
-      .join('\n')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
   },
 };
