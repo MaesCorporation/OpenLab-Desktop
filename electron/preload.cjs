@@ -44,5 +44,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   /** PNG (data URL) of a rectangle of this window — used to export a design preview. */
   /** The report of a study as a PDF, where the user chooses. */
   savePdf: (html, name) => ipcRenderer.invoke('document:save-pdf', { html, name }),
+  /** A copy of a file, opened in the application the user has for it. @returns what went wrong, or '' */
+  openOutside: (id, name) => ipcRenderer.invoke('file:open-outside', { id, name }),
   capturePreview: (rect) => ipcRenderer.invoke('artifact:capture', rect),
 });
