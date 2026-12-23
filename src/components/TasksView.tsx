@@ -23,6 +23,9 @@ interface TasksViewProps {
   /** In the page of an agent: only its tasks, without the header of the screen. */
   embedded?: boolean;
   agentId?: string;
+  /** A task prepared elsewhere (the conclusion of a study): shown in the form, saved by the user only. */
+  draft?: { name: string; prompt: string } | null;
+  onDraft?: () => void;
 }
 
 type Draft = Partial<ScheduledTask> & { schedule?: string };
@@ -42,7 +45,7 @@ const zones: string[] = (() => {
   }
 })();
 
-export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, skills, proactivity, locks, onRefresh, onOpenConversation, agents = [], embedded = false, agentId = '' }) => {
+export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, skills, proactivity, locks, onRefresh, onOpenConversation, draft, onDraft, agents = [], embedded = false, agentId = '' }) => {
   const [editing, setEditing] = useState<Draft | null>(null);
   const [preview, setPreview] = useState<{ ok: boolean; cron: string; label: string; nextRuns?: string[]; error?: string } | null>(null);
   const [error, setError] = useState('');
@@ -50,6 +53,12 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
   const [layout, setLayout] = useState<'list' | 'week'>('list');
   const [historyFor, setHistoryFor] = useState<string | null>(null);
   const [runs, setRuns] = useState<AgentRun[]>([]);
+
+  useEffect(() => {
+    if (!draft) return;
+    setEditing({ schedule: tx('chaque lundi à 9h', 'every monday at 9am'), enabled: true, timezone: systemTz, agent_id: agentId, ...draft });
+    onDraft?.();
+  }, [draft]);
 
   // Live preview of the schedule (natural language or cron).
   useEffect(() => {

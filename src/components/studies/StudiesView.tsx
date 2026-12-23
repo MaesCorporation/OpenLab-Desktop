@@ -1,0 +1,141 @@
+// Studies: a team of experts for one subject, a sourced report at the end. Then the team goes away.
+import React, { useCallback, useEffect, useState } from 'react';
+import { ChartNoAxesColumn, Plus } from 'lucide-react';
+import type { Agent, AIModel, Project, ResearchCatalog, ResearchSummary } from '../../types';
+import { api } from '../../services/api';
+import { tx } from '../../i18n';
+import { fmtDate } from '../proactive/RunCard';
+import { btn, EmptyState, Screen } from '../ui';
+import { NewStudy } from './NewStudy';
+import { duration, money, statusLabel } from './shared';
+import { StudyRun } from './StudyRun';
+
+/** The list, whole or for one project. */
+export const StudyList: React.FC<{ studies: ResearchSummary[]; projects: Project[]; onOpen: (id: string) => void }> = ({ studies, projects, onOpen }) => (
+  <ul className="divide-y divide-[var(--border-subtle)]" data-testid="study-list">
+    {studies.map((s) => (
+      <li key={s.id}>
+        <button
+          type="button"
+          onClick={() => onOpen(s.id)}
+          data-study={s.id}
+          className="w-full text-left flex flex-wrap items-center gap-x-4 gap-y-1 px-2 py-3 rounded-[var(--radius-control)] hover:bg-[var(--bg-surface)]"
+        >
+          <span className="min-w-0 flex-1 basis-72">
+            <span className="block text-sm font-medium text-[var(--text-primary)] truncate">{s.title}</span>
+            <span className="block text-xs text-[var(--text-secondary)] truncate">{s.team.join(', ')}</span>
+          </span>
+          <span className="text-xs text-[var(--text-secondary)]">
+            {[projects.find((p) => p.id === s.project_id)?.name, money(s.spent_usd), duration(s.elapsed_ms), fmtDate(s.updated_at)].filter(Boolean).join(' · ')}
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-primary)] w-32">
+            <span
+              className={`w-2 h-2 rounded-full ${s.status === 'running' ? 'bg-[var(--success)]' : s.status === 'done' ? 'bg-[var(--accent)]' : 'bg-[var(--warning)]'}`}
+              aria-hidden="true"
+            />
+            {statusLabel(s.status)}
+          </span>
+        </button>
+      </li>
+    ))}
+  </ul>
+);
+
+export function useStudies() {
+  const [studies, setStudies] = useState<ResearchSummary[] | null>(null);
+  const load = useCallback(() => {
+    api
+      .listResearch()
+      .then((r) => setStudies(r.studies))
+      .catch(() => setStudies([]));
+  }, []);
+  useEffect(() => {
+    load();
+    let wait: ReturnType<typeof setTimeout> | undefined;
+    const on = () => {
+      clearTimeout(wait);
+      wait = setTimeout(load, 500);
+    };
+    window.addEventListener('openlab:research', on);
+    return () => {
+      clearTimeout(wait);
+      window.removeEventListener('openlab:research', on);
+    };
+  }, [load]);
+  return studies;
+}
+
+/** What is on the screen: the list (''), a new study ('new', with its project), or one study. */
+export interface StudyPlace {
+  id: string;
+  projectId?: string;
+}
+
+export const StudiesView: React.FC<{
+  place: StudyPlace;
+  onPlace: (p: StudyPlace) => void;
+  agents: Agent[];
+  models: AIModel[];
+  projects: Project[];
+  onTask: (d: { name: string; prompt: string }) => void;
+}> = ({ place, onPlace, agents, models, projects, onTask }) => {
+  const studies = useStudies();
+  const [catalog, setCatalog] = useState<ResearchCatalog | null>(null);
+  useEffect(() => {
+    api
+      .researchRoles()
+      .then(setCatalog)
+      .catch(() => {});
+  }, []);
+  if (place.id === 'new' && catalog)
+    return (
+      <NewStudy
+        catalog={catalog}
+        onCatalog={setCatalog}
+        agents={agents}
+        models={models}
+        projects={projects}
+        projectId={place.projectId}
+        onCancel={() => onPlace({ id: '' })}
+        onStarted={(s) => onPlace({ id: s.id })}
+      />
+    );
+  if (place.id && place.id !== 'new')
+    return (
+      <StudyRun
+        key={place.id}
+        id={place.id}
+        catalog={catalog}
+        agents={agents}
+        models={models}
+        projects={projects}
+        onBack={() => onPlace({ id: '' })}
+        onOpen={(id) => onPlace({ id })}
+        onTask={onTask}
+      />
+    );
+  const create = (
+    <button type="button" onClick={() => onPlace({ id: 'new' })} className={btn.primary} data-testid="new-study-button">
+      <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Nouvelle étude', 'New study')}
+    </button>
+  );
+  return (
+    <Screen
+      title={tx('Études', 'Studies')}
+      context={tx(
+        'Réunissez des experts pour étudier un sujet. Ils travaillent ensemble et vous rendent un rapport sourcé.',
+        'Bring experts together to study a subject. They work together and give you a sourced report.'
+      )}
+      actions={studies?.length ? create : undefined}
+      width="max-w-5xl"
+      testId="studies"
+    >
+      {studies &&
+        (studies.length ? (
+          <StudyList studies={studies} projects={projects} onOpen={(id) => onPlace({ id })} />
+        ) : (
+          <EmptyState icon={<ChartNoAxesColumn className="w-7 h-7" />} title={tx('Aucune étude pour le moment', 'No study yet')} action={create} />
+        ))}
+    </Screen>
+  );
+};

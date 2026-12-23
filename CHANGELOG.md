@@ -5,9 +5,21 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
-The database is updated at the first start, after a copy (`pre-v25`). An older OpenLab cannot open it afterwards.
+The database is updated at the first start, after a copy (`pre-v26`). An older OpenLab cannot open it afterwards.
 
 ### Added
+- Studies, right under Agents: a team of experts for one subject, and a sourced report at the end.
+  - Three screens to create one: the subject and your documents, the team, the launch. Five basic roles and a simple
+    orchestrator are proposed; a specialist is added from a list, in one sentence, or from your agents. A slow computer
+    gets a smaller team. The budget and the time are always shown, with an estimate.
+  - OpenLab runs the searches and reads the pages by itself, and numbers the sources: a model never writes one. The
+    members have no tool, so a study can send, change or delete nothing.
+  - The members speak to each other through a shared journal you can read live: requests, answers, disagreements. You can
+    pause, ask a question, add a document or a specialist, change a model, settle a disagreement, or stop.
+  - The code compares each figure with the text of its source and marks what is not verified, whatever a model says.
+    Disagreements, unknowns and limits are always in the report. It goes to the Library and to the project, as a page, a
+    PDF or Markdown; it can be run again later to see what changed, and a conclusion can become a task.
+  - Files written by the team (tables, scripts) are kept as text and never run.
 - Models chosen for your computer. OpenLab reads its memory, graphics card and free disk space, on the computer and
   without sending anything, and proposes three models at most: the recommended one, a lighter one, and a more powerful
   one only when it really fits. A graphics memory that cannot be read reliably is said to be unknown, never guessed. The

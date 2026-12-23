@@ -1,6 +1,7 @@
 import { Slot } from '../extensions/registry';
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ChartNoAxesColumn,
   Bot,
   Brain,
   ChevronDown,
@@ -142,6 +143,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const navItems: Array<{ id: NavView; label: string; icon: React.ReactNode; hint?: string }> = [
     { id: 'agents', label: t('sidebar.agents'), icon: <Bot className="w-4 h-4" />, hint: keys.agents },
+    { id: 'studies', label: t('sidebar.studies'), icon: <ChartNoAxesColumn className="w-4 h-4" /> },
     { id: 'activity', label: t('sidebar.activity'), icon: <Inbox className="w-4 h-4" />, hint: keys.activity },
     { id: 'projects', label: t('sidebar.projects'), icon: <FolderKanban className="w-4 h-4" /> },
     { id: 'tasks', label: t('sidebar.tasks'), icon: <Clock className="w-4 h-4" /> },

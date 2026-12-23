@@ -1,5 +1,9 @@
 import { tx } from '../i18n';
 import type {
+  ResearchCatalog,
+  ResearchDraftMember,
+  ResearchStudy,
+  ResearchSummary,
   Agent,
   CatalogMcp,
   CatalogSkill,
@@ -525,6 +529,18 @@ export const api = {
   importWorkspace: (dataBase64: string) =>
     request<WorkspaceStatus & { report: { added: string[]; merged: string[]; aside: string[]; refused: string[] } }>('/api/proactive/workspace/import', { method: 'POST', body: JSON.stringify({ dataBase64 }) }),
 
+  // Studies led by a team
+  listResearch: () => request<{ studies: ResearchSummary[] }>('/api/research'),
+  getResearch: (id: string) => request<{ study: ResearchStudy }>(`/api/research/${id}`),
+  researchRoles: () => request<ResearchCatalog>('/api/research/roles'),
+  createResearch: (body: object) => post<{ study: ResearchStudy }>('/api/research', body),
+  changeResearch: (id: string, action: 'start' | 'pause' | 'stop' | 'relaunch' | 'say' | 'member' | 'model' | 'project' | 'document' | 'settle', body: object = {}) => post<{ study: ResearchStudy }>(`/api/research/${id}/${action}`, body),
+  deleteResearch: (id: string) => request<{ ok: boolean }>(`/api/research/${id}`, { method: 'DELETE' }),
+  researchReport: (id: string) => request<{ markdown: string; html: string }>(`/api/research/${id}/report`),
+  researchFile: (id: string, name: string) => request<{ name: string; content: string }>(`/api/research/${id}/files/${encodeURIComponent(name)}`),
+  describeSpecialist: (text: string, model: string) => post<{ specialist: ResearchDraftMember }>('/api/research/specialist', { text, model }),
+  saveResearchTeam: (name: string, team: ResearchDraftMember[]) => post<{ teams: ResearchCatalog['teams'] }>('/api/research/teams', { name, team }),
+  deleteResearchTeam: (id: string) => request<{ teams: ResearchCatalog['teams'] }>(`/api/research/teams/${id}`, { method: 'DELETE' }),
   // Messaging applications
   channels: () => request<ChannelsData>('/api/proactive/channels'),
   addChannelBot: (kind: string, agentId: string) => request<ChannelsData>('/api/proactive/channels/bot', { method: 'POST', body: JSON.stringify({ kind, agentId }) }),

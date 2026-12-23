@@ -1,4 +1,5 @@
 // Projects: the list, then one project on its own page.
+import type { StudyPlace } from '../studies/StudiesView';
 import React, { useEffect, useRef, useState } from 'react';
 import { FolderKanban, Plus, Search, Upload } from 'lucide-react';
 import type { Agent, AIModel, Artifact, Conversation, Project, ProjectPreview, ProjectStatus, ScheduledTask } from '../../types';
@@ -28,6 +29,7 @@ export interface ProjectsViewProps {
   onOpenConversation: (id: string) => void;
   onOpenArtifact: (art: Artifact) => void;
   onOpenTasks: () => void;
+  onOpenStudy: (place: StudyPlace) => void;
 }
 
 export const ProjectsView: React.FC<ProjectsViewProps> = (props) => {

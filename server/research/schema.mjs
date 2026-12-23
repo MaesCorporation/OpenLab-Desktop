@@ -1,0 +1,81 @@
+// Studies led by a team: the shared file of each study is a journal of events. Never edit a released migration:
+// append a new one.
+export const RESEARCH_MIGRATIONS = [
+  {
+    version: 26,
+    name: 'research',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS research (
+          id TEXT PRIMARY KEY,
+          project_id TEXT DEFAULT '',
+          parent_id TEXT DEFAULT '',
+          title TEXT NOT NULL,
+          question TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'draft',
+          awaiting TEXT DEFAULT '',
+          level TEXT DEFAULT 'balanced',
+          orchestrator TEXT DEFAULT 'rules',
+          orchestrator_model TEXT DEFAULT '',
+          team_json TEXT NOT NULL DEFAULT '[]',
+          use_json TEXT NOT NULL DEFAULT '{}',
+          steps_json TEXT NOT NULL DEFAULT '[]',
+          report_json TEXT NOT NULL DEFAULT '{}',
+          artifact_id TEXT DEFAULT '',
+          cap_usd REAL DEFAULT 0,
+          max_minutes INTEGER DEFAULT 30,
+          spent_usd REAL DEFAULT 0,
+          cost_unknown INTEGER DEFAULT 0,
+          elapsed_ms INTEGER DEFAULT 0,
+          note TEXT DEFAULT '',
+          created_at TEXT NOT NULL,
+          started_at TEXT DEFAULT '',
+          finished_at TEXT DEFAULT '',
+          updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS research_events (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          study_id TEXT NOT NULL,
+          at TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          author TEXT DEFAULT '',
+          target TEXT DEFAULT '',
+          body TEXT DEFAULT '',
+          data_json TEXT DEFAULT '{}',
+          FOREIGN KEY (study_id) REFERENCES research(id) ON DELETE CASCADE
+        );
+        CREATE TABLE IF NOT EXISTS research_sources (
+          study_id TEXT NOT NULL,
+          n INTEGER NOT NULL,
+          kind TEXT NOT NULL,
+          title TEXT NOT NULL,
+          url TEXT DEFAULT '',
+          snippet TEXT DEFAULT '',
+          content TEXT DEFAULT '',
+          found_by TEXT DEFAULT '',
+          status TEXT DEFAULT 'added',
+          at TEXT NOT NULL,
+          PRIMARY KEY (study_id, n),
+          FOREIGN KEY (study_id) REFERENCES research(id) ON DELETE CASCADE
+        );
+        CREATE TABLE IF NOT EXISTS research_files (
+          study_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          author TEXT DEFAULT '',
+          content TEXT NOT NULL,
+          at TEXT NOT NULL,
+          PRIMARY KEY (study_id, name),
+          FOREIGN KEY (study_id) REFERENCES research(id) ON DELETE CASCADE
+        );
+        CREATE TABLE IF NOT EXISTS research_teams (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          team_json TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_research_events ON research_events(study_id, id);
+        CREATE INDEX IF NOT EXISTS idx_research_project ON research(project_id);
+      `);
+    },
+  },
+];

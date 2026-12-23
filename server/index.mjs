@@ -22,6 +22,8 @@ import { LocalDB } from './db.mjs';
 import { money } from './ai/money.mjs';
 import { discoverModels, detectLocalProviders, reasoningLookup } from './ai/catalog.mjs';
 import { levelOf } from './ai/reasoning.mjs';
+import { createResearchRoutes, Research } from './research/research.mjs';
+import { readPage } from './research/pages.mjs';
 import { PricingService } from './ai/pricing.mjs';
 import { AIRouter } from './ai/router.mjs';
 import { LocalEngine } from './engine/engine.mjs';
@@ -348,6 +350,8 @@ export async function startServer({
   engineOptions = {},
   /** Tests only: shorter delays. */
   proactiveOptions = {},
+  /** Tests only: replaces the searches and the pages read by the studies. */
+  researchOptions = {},
   /** Tells the desktop shell whether the agent is paused. */
   onProactiveState = () => {},
   /** Shows a system notification, even with the window closed. */
@@ -686,6 +690,32 @@ export async function startServer({
   const studies = new Studies({ db, router: aiRouter, rag, secrets: secretValues, onChange: projectChanged, afterUsage });
   const projects = new Projects({ db, rag, agents, studies, originals, secrets: secretValues, onChange: projectChanged });
   const projectRoutes = createProjectRoutes({ projects, studies, packages: new ProjectPackages({ db, rag, studies, agents, secrets: secretValues, onChange: projectChanged }) });
+
+  // Studies led by a team (server/research): OpenLab searches and reads by itself, the models only write.
+  const research = new Research({
+    db,
+    router: aiRouter,
+    rag,
+    context: contextBuilder,
+    agents,
+    extract: extractDocumentText,
+    defaultModel: (agent) => (agent ? agents.defaultFor(agent) : agents.defaultFor({ locality: 'any' })),
+    isLocal: (id) => isLocalModel(db, id),
+    search: async (query, { signal }) => {
+      let costUsd = 0;
+      const out = await executeUnifiedTool('connector_web_search', { query }, { signal, onCost: (usd) => (costUsd += usd) });
+      return { results: out?.results || [], costUsd, error: out?.status === 'error' ? out.message : '' };
+    },
+    read: async (url, opts) => {
+      if (isLocalOnly(db)) throw new Error(tr('Mode local uniquement.', 'Local-only mode.'));
+      return readPage(url, opts);
+    },
+    secrets: secretValues,
+    onChange: (id) => broadcast({ type: 'research_updated', id }),
+    afterUsage,
+    ...researchOptions,
+  });
+  const researchRoutes = createResearchRoutes(research);
 
   const imports = new Imports({
     db,
@@ -1601,6 +1631,11 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, { artifacts: db.listArtifacts() });
         }
 
+        if (/^\/api\/research(\/|$)/.test(pathname)) {
+          const out = await researchRoutes({ method: req.method, path: pathname.split('/').slice(2).map(decodeURIComponent), body: (limit) => readJsonBody(req, limit) });
+          if (out) return sendJson(res, 200, out);
+        }
+
         // Projects & Local RAG
         if (/^\/api\/(projects|studies|documents)(\/|$)/.test(pathname)) {
           const out = await projectRoutes({
@@ -2273,6 +2308,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
     closed = true;
     studies.close();
     imports.close();
+    await research.close();
     // First: runs in progress are put back in the queue while everything they use still works.
     await proactive.stop();
     stopWatch();
@@ -2288,5 +2324,5 @@ Demande : ${body.prompt.slice(0, 2000)}`,
     await closeServer(server);
   };
 
-  return { server, db, mcpManager, cronScheduler, proactive, ready, port: boundPort, appSecret, account, close };
+  return { server, db, mcpManager, cronScheduler, proactive, research, ready, port: boundPort, appSecret, account, close };
 }

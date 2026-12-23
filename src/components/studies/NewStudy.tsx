@@ -1,0 +1,532 @@
+// A new study, in three screens at most: the subject, the team, and the launch. Everything has a sensible default.
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, ArrowRight, FileText, Loader2, Paperclip, Play, Plus, Trash2, Workflow, X } from 'lucide-react';
+import type { Agent, AIModel, Project, ResearchCatalog, ResearchDraftMember, ResearchLevel, ResearchStudy } from '../../types';
+import { api } from '../../services/api';
+import { tx } from '../../i18n';
+import { useAppStore } from '../../store/appStore';
+import { MoneyField } from '../MoneyField';
+import { ModelPicker } from '../ModelPicker';
+import { ReasoningPicker } from '../ReasoningPicker';
+import { btn, field, panel, Screen } from '../ui';
+import { AddSpecialist } from './AddSpecialist';
+import { BASE, costText, estimate, EXPERT_ICON, Face } from './shared';
+
+const SOFT_LIMIT = 5;
+const toBase64 = (f: File) =>
+  new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',')[1] || '');
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(f);
+  });
+export const filesToDocuments = (files: FileList | null) =>
+  Promise.all([...(files || [])].slice(0, 10).map(async (f) => ({ name: f.name, dataBase64: await toBase64(f) })));
+
+export const NewStudy: React.FC<{
+  catalog: ResearchCatalog;
+  onCatalog: (c: ResearchCatalog) => void;
+  agents: Agent[];
+  models: AIModel[];
+  projects: Project[];
+  projectId?: string;
+  onCancel: () => void;
+  onStarted: (s: ResearchStudy) => void;
+}> = ({ catalog, onCatalog, agents, models, projects, projectId = '', onCancel, onStarted }) => {
+  const defaults = useAppStore((s) => s.modelDefaults);
+  const [step, setStep] = useState(0);
+  const [question, setQuestion] = useState('');
+  const [documents, setDocuments] = useState<{ name: string; dataBase64: string }[]>([]);
+  const [project, setProject] = useState(projectId);
+  const [team, setTeam] = useState<(ResearchDraftMember & { id: string })[]>([]);
+  const [model, setModel] = useState('');
+  const [orchestrator, setOrchestrator] = useState<'rules' | 'model'>('rules');
+  const [lead, setLead] = useState('');
+  const display = useAppStore((s) => s.usageDisplay);
+  // Two euros, or two dollars: a round amount in the currency on the screen.
+  const [cap, setCap] = useState(() => 2 / (display.currency === 'EUR' ? display.eurPerUsd || 0.92 : 1));
+  const [minutes, setMinutes] = useState(30);
+  const [level, setLevel] = useState<ResearchLevel>('balanced');
+  const [web, setWeb] = useState(true);
+  const [useProject, setUseProject] = useState(true);
+  const [adding, setAdding] = useState(false);
+  const [teamName, setTeamName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [reduced, setReduced] = useState(false);
+
+  const main = model || defaults.any || '';
+  const used = models.find((m) => m.fullId === main);
+  const withId = (m: ResearchDraftMember) => ({ ...m, id: crypto.randomUUID() });
+  // A slow computer gets a smaller team to start with, and is told why.
+  useEffect(() => {
+    if (team.length || !catalog.base.length) return;
+    const small = Boolean(used?.isLocal && used.fit && used.fit.speed !== 'fast');
+    setReduced(small);
+    setTeam(catalog.base.filter((r) => !small || ['researcher', 'checker', 'writer'].includes(r.role)).map(withId));
+  }, [catalog, used?.fullId]);
+
+  const e = useMemo(
+    () =>
+      estimate(
+        team.map((m) => ({ role: m.role, model: m.model || '' })),
+        level,
+        models,
+        main
+      ),
+    [team, level, models, main]
+  );
+  const experts = team.filter((m) => !BASE.includes(m.role));
+  const warnings = [
+    reduced &&
+      team.length <= 3 &&
+      tx(
+        'Équipe réduite proposée : votre modèle local répond lentement sur cet ordinateur. Vous pouvez en ajouter.',
+        'Smaller team suggested: your local model answers slowly on this computer. You can add more.'
+      ),
+    experts.length > SOFT_LIMIT &&
+      tx(
+        `${experts.length} spécialistes : l’étude sera plus lente et plus coûteuse, sans être forcément meilleure.`,
+        `${experts.length} specialists: the study will be slower and costlier, not always better.`
+      ),
+    e.minutes > minutes &&
+      tx(
+        `Durée estimée : ${e.minutes} min, plus que votre maximum de ${minutes} min. Retirez un membre ou choisissez un modèle plus léger ; sinon, l’étude passera au rapport avant d’avoir tout fait.`,
+        `Estimated time: ${e.minutes} min, over your maximum of ${minutes} min. Remove someone or choose a lighter model; otherwise the study will move to the report before doing everything.`
+      ),
+    cap > 0 &&
+      e.usd > cap &&
+      tx('Le coût estimé dépasse votre budget : l’étude s’arrêtera au budget.', 'The estimated cost is over your budget: the study will stop at the budget.'),
+    !used && tx('Aucun modèle par défaut : choisissez le modèle de l’équipe.', 'No default model: choose the model of the team.'),
+  ].filter(Boolean) as string[];
+
+  const STEPS = [tx('Votre sujet', 'Your subject'), tx('Votre équipe', 'Your team'), tx('Lancer', 'Launch')];
+  const examples = [
+    tx('Comment les commerces de proximité utilisent-ils les réseaux sociaux dans ma région ?', 'How do local shops use social networks in my region?'),
+    tx('Vaut-il mieux louer ou acheter une voiture électrique pour une famille ?', 'Is it better to lease or buy an electric car for a family?'),
+    tx('Quelles sont les démarches et les aides pour rénover un logement ancien ?', 'What are the steps and grants to renovate an old home?'),
+  ];
+  const launch = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const { study } = await api.createResearch({
+        question,
+        project_id: project,
+        documents,
+        team: team.map(({ id: _i, ...m }) => ({ ...m, model: m.model || model })),
+        orchestrator,
+        orchestrator_model: lead || model,
+        level,
+        cap_usd: cap,
+        max_minutes: minutes,
+        use: { web, project: useProject },
+      });
+      onStarted(study);
+    } catch (err: any) {
+      setError(err.message || String(err));
+      setBusy(false);
+    }
+  };
+  const label = 'block text-[13px] font-medium text-[var(--text-primary)]';
+  const change = (id: string, patch: Partial<ResearchDraftMember>) => setTeam((l) => l.map((m) => (m.id === id ? { ...m, ...patch } : m)));
+
+  return (
+    <Screen
+      title={tx('Nouvelle étude', 'New study')}
+      context={tx(
+        'Réunissez des experts pour étudier un sujet. Ils travaillent ensemble et vous rendent un rapport sourcé.',
+        'Bring experts together to study a subject. They work together and give you a sourced report.'
+      )}
+      width="max-w-5xl"
+      testId="new-study"
+    >
+      <ol className="flex flex-wrap gap-x-6 gap-y-1 text-[13px]">
+        {STEPS.map((s, i) => (
+          <li
+            key={s}
+            aria-current={i === step ? 'step' : undefined}
+            className={i === step ? 'font-medium text-[var(--text-primary)] border-b-2 border-[var(--accent)] pb-1' : 'text-[var(--text-secondary)] pb-1'}
+          >
+            {i + 1}. {s}
+          </li>
+        ))}
+      </ol>
+
+      {step === 0 && (
+        <div className="space-y-4" data-testid="step-subject">
+          <div className="space-y-1.5">
+            <label htmlFor="st-q" className={label}>
+              {tx('Que voulez-vous étudier ?', 'What do you want to study?')}
+            </label>
+            <textarea
+              id="st-q"
+              rows={4}
+              maxLength={4000}
+              value={question}
+              onChange={(ev) => setQuestion(ev.target.value)}
+              placeholder={tx('Écrivez votre question en une phrase, comme à un ami.', 'Write your question in one sentence, as to a friend.')}
+              className={field}
+            />
+            <div className="flex flex-wrap gap-1.5">
+              {examples.map((x) => (
+                <button
+                  key={x}
+                  type="button"
+                  onClick={() => setQuestion(x)}
+                  className="text-left px-2 py-1 min-h-6 rounded-md border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  {x}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <span className={label}>{tx('Vos documents (facultatif)', 'Your documents (optional)')}</span>
+            <label className={`${btn.secondary} cursor-pointer w-fit`}>
+              <Paperclip className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter des documents', 'Add documents')}
+              <input
+                type="file"
+                multiple
+                className="sr-only"
+                data-testid="study-files"
+                onChange={async (ev) => setDocuments([...documents, ...(await filesToDocuments(ev.target.files))].slice(0, 10))}
+              />
+            </label>
+            <ul className="space-y-1">
+              {documents.map((d, i) => (
+                <li key={`${d.name}${i}`} className="flex items-center gap-2 text-[13px] text-[var(--text-primary)]">
+                  <FileText className="w-4 h-4 text-[var(--text-secondary)]" aria-hidden="true" /> {d.name}
+                  <button
+                    type="button"
+                    onClick={() => setDocuments(documents.filter((_d, k) => k !== i))}
+                    aria-label={tx(`Retirer ${d.name}`, `Remove ${d.name}`)}
+                    className={btn.icon}
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <label className={`${label} space-y-1.5 max-w-sm`}>
+            <span className="block">{tx('Projet (facultatif)', 'Project (optional)')}</span>
+            <select value={project} onChange={(ev) => setProject(ev.target.value)} className={field} data-testid="study-project">
+              <option value="">{tx('Aucun projet', 'No project')}</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
+
+      {step === 1 && (
+        <div className="space-y-4" data-testid="step-team">
+          <div className="max-w-md">
+            <ModelPicker
+              testId="study-model"
+              label={tx('Modèle de l’équipe', 'Model of the team')}
+              models={models}
+              value={model}
+              onChange={setModel}
+              empty="default"
+            />
+          </div>
+          <ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <li className={`${panel} p-3 space-y-2 bg-[var(--bg-main)]`} data-testid="orchestrator">
+              <div className="flex items-start gap-2.5">
+                <Workflow className="w-8 h-8 p-1.5 rounded-full bg-[var(--bg-surface-hover)] text-[var(--accent)] shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-[var(--text-primary)]">{tx('Orchestrateur', 'Orchestrator')}</div>
+                  <div className="text-xs text-[var(--text-secondary)]">
+                    {tx('Répartit le travail et suit l’avancement.', 'Splits the work and follows the progress.')}
+                  </div>
+                </div>
+              </div>
+              <select
+                value={orchestrator}
+                onChange={(ev) => setOrchestrator(ev.target.value as 'rules' | 'model')}
+                aria-label={tx('Type d’orchestrateur', 'Kind of orchestrator')}
+                className={`${field} !py-1.5 !text-xs`}
+              >
+                <option value="rules">{tx('Simple : ordre d’OpenLab, gratuit et prévisible', 'Simple: OpenLab’s order, free and predictable')}</option>
+                <option value="model">{tx('Un modèle écrit le plan, vous le voyez avant', 'A model writes the plan, you see it first')}</option>
+              </select>
+              {orchestrator === 'model' && (
+                <>
+                  <ModelPicker
+                    label={tx('Son modèle', 'Its model')}
+                    models={models}
+                    value={lead}
+                    onChange={setLead}
+                    empty={{ label: tx('Celui de l’équipe', 'The one of the team') }}
+                  />
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    {tx(
+                      'Plus cher, et il peut mal répartir : le budget et la durée le limitent aussi.',
+                      'Costlier, and it may split badly: the budget and the time limit it too.'
+                    )}
+                  </p>
+                </>
+              )}
+            </li>
+            {team.map((m) => {
+              const Icon = EXPERT_ICON[m.role];
+              const own = models.find((x) => x.fullId === (m.model || main));
+              return (
+                <li key={m.id} className={`${panel} p-3 space-y-2 bg-[var(--bg-main)]`} data-member={m.role}>
+                  <div className="flex items-start gap-2.5">
+                    {Icon ? (
+                      <Icon className="w-8 h-8 p-1.5 rounded-full bg-[var(--bg-surface-hover)] text-[var(--accent)] shrink-0" aria-hidden="true" />
+                    ) : (
+                      <Face name={m.name} />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-medium text-[var(--text-primary)]">{m.name}</div>
+                      <div className="text-xs text-[var(--text-secondary)]">{m.does}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setTeam(team.filter((x) => x.id !== m.id))}
+                      aria-label={tx(`Retirer ${m.name}`, `Remove ${m.name}`)}
+                      className={`${btn.ghost} !text-xs`}
+                    >
+                      {tx('Retirer', 'Remove')}
+                    </button>
+                  </div>
+                  <details>
+                    <summary className="min-h-6 text-xs text-[var(--text-secondary)] cursor-pointer truncate">
+                      {own ? `${own.name} · ${own.isLocal ? 'local' : tx('en ligne', 'online')}` : tx('Choisir un modèle', 'Choose a model')}
+                    </summary>
+                    <div className="pt-2 space-y-2">
+                      <ModelPicker
+                        label={tx('Son modèle', 'Its model')}
+                        models={models}
+                        value={m.model || ''}
+                        onChange={(v) => change(m.id, { model: v })}
+                        empty={{ label: tx('Celui de l’équipe', 'The one of the team') }}
+                      />
+                      <ReasoningPicker model={own} value={m.reasoning || ''} onChange={(reasoning) => change(m.id, { reasoning })} />
+                    </div>
+                  </details>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => setAdding(true)} className={btn.secondary} data-testid="add-specialist-open">
+              <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter un spécialiste', 'Add a specialist')}
+            </button>
+            {catalog.teams.length > 0 && (
+              <select
+                value=""
+                aria-label={tx('Reprendre une équipe enregistrée', 'Use a saved team')}
+                onChange={(ev) => setTeam((catalog.teams.find((t) => t.id === ev.target.value)?.team || []).map(withId))}
+                className={`${field} !w-auto`}
+                data-testid="saved-teams"
+              >
+                <option value="">{tx('Reprendre une équipe…', 'Use a saved team…')}</option>
+                {catalog.teams.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+          <details>
+            <summary className="min-h-6 text-xs text-[var(--text-secondary)] cursor-pointer w-fit">
+              {tx('Garder cette équipe pour une prochaine étude', 'Keep this team for a next study')}
+            </summary>
+            <div className="flex flex-wrap items-center gap-2 pt-2">
+              <input
+                value={teamName}
+                maxLength={80}
+                onChange={(ev) => setTeamName(ev.target.value)}
+                aria-label={tx('Nom de l’équipe', 'Name of the team')}
+                placeholder={tx('Mon équipe', 'My team')}
+                className={`${field} !w-56`}
+              />
+              <button
+                type="button"
+                disabled={!teamName.trim() || !team.length}
+                className={btn.secondary}
+                onClick={async () => {
+                  try {
+                    onCatalog({
+                      ...catalog,
+                      teams: (
+                        await api.saveResearchTeam(
+                          teamName,
+                          team.map(({ id: _i, ...m }) => m)
+                        )
+                      ).teams,
+                    });
+                    setTeamName('');
+                  } catch (err: any) {
+                    setError(err.message || String(err));
+                  }
+                }}
+              >
+                {tx('Enregistrer', 'Save')}
+              </button>
+              {catalog.teams.map((t) => (
+                <span key={t.id} className="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)]">
+                  {t.name}
+                  <button
+                    type="button"
+                    aria-label={tx(`Oublier l’équipe ${t.name}`, `Forget the team ${t.name}`)}
+                    className={btn.icon}
+                    onClick={async () => onCatalog({ ...catalog, teams: (await api.deleteResearchTeam(t.id)).teams })}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          </details>
+        </div>
+      )}
+
+      {step === 2 && (
+        <div className="space-y-4" data-testid="step-launch">
+          <dl className={`${panel} p-4 grid sm:grid-cols-[9rem_1fr] gap-x-4 gap-y-2 text-[13px]`}>
+            <dt className="text-[var(--text-secondary)]">{tx('Sujet', 'Subject')}</dt>
+            <dd className="text-[var(--text-primary)]">{question}</dd>
+            <dt className="text-[var(--text-secondary)]">{tx('Équipe', 'Team')}</dt>
+            <dd className="text-[var(--text-primary)]">{team.map((m) => m.name).join(', ')}</dd>
+            {project && (
+              <>
+                <dt className="text-[var(--text-secondary)]">{tx('Projet', 'Project')}</dt>
+                <dd className="text-[var(--text-primary)]">{projects.find((p) => p.id === project)?.name}</dd>
+              </>
+            )}
+            {documents.length > 0 && (
+              <>
+                <dt className="text-[var(--text-secondary)]">Documents</dt>
+                <dd className="text-[var(--text-primary)]">{documents.map((d) => d.name).join(', ')}</dd>
+              </>
+            )}
+          </dl>
+          <fieldset className="space-y-1.5">
+            <legend className={label}>{tx('Niveau de preuve', 'Level of proof')}</legend>
+            <div className="grid sm:grid-cols-3 gap-2">
+              {(
+                [
+                  ['quick', tx('Rapide', 'Quick'), tx('Quelques sources, un premier avis.', 'A few sources, a first opinion.')],
+                  ['balanced', tx('Équilibré', 'Balanced'), tx('Plus de sources, vérifiées une à une.', 'More sources, checked one by one.')],
+                  ['deep', tx('Approfondi', 'Thorough'), tx('Beaucoup de sources et d’échanges. Le plus long.', 'Many sources and exchanges. The longest.')],
+                ] as const
+              ).map(([id, name, help]) => (
+                <label key={id} className={`${panel} p-3 cursor-pointer text-[13px] ${level === id ? '!border-[var(--accent)]' : ''}`}>
+                  <input type="radio" name="level" value={id} checked={level === id} onChange={() => setLevel(id)} className="mr-2 accent-[var(--accent)]" />
+                  <span className="font-medium text-[var(--text-primary)]">{name}</span>
+                  <span className="block text-xs text-[var(--text-secondary)] mt-0.5">{help}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="space-y-1">
+            <legend className={label}>{tx('Sources autorisées', 'Allowed sources')}</legend>
+            <label className="flex items-center gap-2 min-h-6 text-[13px] text-[var(--text-primary)]">
+              <input type="checkbox" checked={web} onChange={(ev) => setWeb(ev.target.checked)} className="accent-[var(--accent)]" />{' '}
+              {tx('Le web, avec le moteur de recherche que vous avez choisi', 'The web, with the search engine you chose')}
+            </label>
+            {project && (
+              <label className="flex items-center gap-2 min-h-6 text-[13px] text-[var(--text-primary)]">
+                <input type="checkbox" checked={useProject} onChange={(ev) => setUseProject(ev.target.checked)} className="accent-[var(--accent)]" />{' '}
+                {tx('Les documents du projet', 'The documents of the project')}
+              </label>
+            )}
+          </fieldset>
+        </div>
+      )}
+
+      {step > 0 && (
+        <div className={`${panel} p-4 space-y-2`} data-testid="study-limits">
+          <div className="flex flex-wrap items-end gap-x-8 gap-y-3 text-[13px] text-[var(--text-primary)]">
+            <label className="space-y-1">
+              <span className="block font-medium">{tx('Budget maximum', 'Maximum budget')}</span>
+              <MoneyField usd={cap} onChange={setCap} testId="study-cap" />
+            </label>
+            <label className="space-y-1">
+              <span className="block font-medium">{tx('Durée maximum', 'Maximum time')}</span>
+              <span className="inline-flex items-center gap-1.5">
+                <input
+                  type="number"
+                  min={1}
+                  max={600}
+                  value={minutes}
+                  onChange={(ev) => setMinutes(Math.max(1, Math.min(600, Number(ev.target.value) || 1)))}
+                  className={`${field} !w-20 text-right`}
+                  data-testid="study-minutes"
+                />{' '}
+                min
+              </span>
+            </label>
+            <span data-testid="study-estimate">
+              <span className="block font-medium">{tx('Estimation', 'Estimate')}</span>
+              {costText(e)} · {tx(`environ ${e.minutes} min`, `about ${e.minutes} min`)}
+            </span>
+          </div>
+          {warnings.map((w) => (
+            <p key={w} className="text-xs text-[var(--warning)]">
+              {w}
+            </p>
+          ))}
+        </div>
+      )}
+
+      {error && (
+        <p role="alert" className="text-[13px] text-[var(--danger)]">
+          {error}
+        </p>
+      )}
+      <div className="flex justify-between gap-2">
+        <button type="button" onClick={() => (step ? setStep(step - 1) : onCancel())} className={btn.secondary}>
+          {step ? (
+            <>
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" /> {tx('Retour', 'Back')}
+            </>
+          ) : (
+            tx('Annuler', 'Cancel')
+          )}
+        </button>
+        {step < 2 ? (
+          <button
+            type="button"
+            disabled={step === 0 ? question.trim().length < 8 : !team.length}
+            onClick={() => setStep(step + 1)}
+            className={btn.primary}
+            data-testid="study-next"
+          >
+            {tx('Continuer', 'Continue')} <ArrowRight className="w-4 h-4" aria-hidden="true" />
+          </button>
+        ) : (
+          <button type="button" disabled={busy || !used} onClick={launch} className={btn.primary} data-testid="study-launch">
+            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" aria-hidden="true" />} {tx('Lancer l’étude', 'Launch the study')}
+          </button>
+        )}
+      </div>
+
+      {adding && (
+        <AddSpecialist
+          experts={catalog.experts}
+          agents={agents.filter((a) => a.status !== 'archived')}
+          models={models}
+          model={main}
+          level={level}
+          taken={team.flatMap((m) => [m.role, m.agent_id || '']).filter((k) => k && !['custom', 'agent'].includes(k))}
+          onClose={() => setAdding(false)}
+          onAdd={(m) => {
+            setTeam([...team, withId(m)]);
+            setAdding(false);
+          }}
+        />
+      )}
+    </Screen>
+  );
+};

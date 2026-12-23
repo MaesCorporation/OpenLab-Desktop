@@ -42,5 +42,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   openArtifactWindow: (kind, code, title) => ipcRenderer.invoke('artifact:open-window', { kind, code, title }),
   /** PNG (data URL) of a rectangle of this window — used to export a design preview. */
+  /** The report of a study as a PDF, where the user chooses. */
+  savePdf: (html, name) => ipcRenderer.invoke('document:save-pdf', { html, name }),
   capturePreview: (rect) => ipcRenderer.invoke('artifact:capture', rect),
 });

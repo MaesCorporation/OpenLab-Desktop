@@ -594,6 +594,24 @@ ipcMain.handle('artifact:capture', async (event, rect) => {
   const image = await mainWindow.webContents.capturePage(r);
   return image.isEmpty() ? null : image.toDataURL();
 });
+// A page without scripts, printed in a window nobody sees, then saved where the user says.
+ipcMain.handle('document:save-pdf', async (event, { html, name } = {}) => {
+  if (!isTrustedSender(event) || typeof html !== 'string' || html.length > 5_000_000) return null;
+  const file = `${String(name || 'document').replace(/[^\p{L}\p{N} _-]+/gu, '-').slice(0, 80)}.pdf`;
+  const forTests = isolatedProfile && process.env[`${APP.envPrefix}PDF_DIR`];
+  const target = forTests ? path.join(forTests, file) : (await dialog.showSaveDialog(mainWindow, { defaultPath: file, filters: [{ name: 'PDF', extensions: ['pdf'] }] })).filePath;
+  if (!target) return null;
+  const win = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  try {
+    await win.loadURL(`data:text/html;charset=utf-8;base64,${Buffer.from(html).toString('base64')}`);
+    fs.writeFileSync(target, await win.webContents.printToPDF({ printBackground: true, pageSize: 'A4', margins: { top: 0.6, bottom: 0.6, left: 0.6, right: 0.6 } }));
+    return target;
+  } finally {
+    win.destroy();
+  }
+});
+
 ipcMain.handle('artifact:open-window', (event, payload) => {
   if (!isTrustedSender(event) || !payload || typeof payload !== 'object') return false;
   return desktop.openArtifactWindow({ origin: appOriginForArtifacts(), kind: payload.kind, code: payload.code, title: payload.title, show: !headless });
