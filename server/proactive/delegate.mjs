@@ -8,7 +8,8 @@ import { proactivity } from './policy.mjs';
 
 export const DELEGATE_TOOL = 'delegate_task';
 
-export const delegateTool = () => ({
+/** @param {{id:string,name:string,does:string}[]} [helpers] the specialists of this agent */
+export const delegateTool = (helpers = []) => ({
   name: DELEGATE_TOOL,
   source: 'agent',
   description: tr(
@@ -17,7 +18,9 @@ export const delegateTool = () => ({
   ),
   inputSchema: {
     type: 'object',
-    properties: { task: { type: 'string', description: tr('Consigne complète, avec tout ce qu’il faut savoir', 'Full instruction, with everything there is to know') } },
+    properties: {
+      ...(helpers.length ? { to: { type: 'string', enum: helpers.map((h) => h.name), description: `${tr('À qui', 'To whom')} : ${helpers.map((h) => `${h.name} (${h.does || h.name})`).join(' ; ')}` } } : {}),
+      task: { type: 'string', description: tr('Consigne complète, avec tout ce qu’il faut savoir', 'Full instruction, with everything there is to know') } },
     required: ['task'],
   },
 });
@@ -31,20 +34,24 @@ export function createDelegate({ db, router, context, queue, egress }) {
     const cfg = proactivity(db).delegation;
     const task = String(args?.task || '').trim().slice(0, 8000);
     if (!task) throw new Error(tr('Consigne requise.', 'Instruction required.'));
+    const boss = context.agents?.raw(parent.agent_id) || null;
+    const helper = boss?.helpers?.find((h) => h.on && h.name.toLowerCase() === String(args?.to || '').trim().toLowerCase()) || null;
+    const model = helper?.model || parent.model;
+    if (boss) context.agents.assertModel(boss, model);
     const used = queue.children(parent.id);
     if (used.length >= cfg.maxPerRun) throw new Error(tr(`Limite de ${cfg.maxPerRun} délégations atteinte.`, `Limit of ${cfg.maxPerRun} delegations reached.`));
     const left = cfg.maxCostUsd - used.reduce((a, r) => a + (r.cost_usd || 0), 0);
     if (cfg.maxCostUsd > 0 && left <= 0) throw new Error(tr('Budget des délégations atteint.', 'Delegation budget reached.'));
 
-    return queue.inline({ kind: 'delegated', parentRunId: parent.id, title: task.split('\n')[0].slice(0, 120), trigger: 'delegated', model: parent.model, projectId: parent.project_id, agentId: parent.agent_id, timeoutMs: cfg.timeoutMs, input: { prompt: task } }, signal, async ({ signal: own, step }) => {
-      const ctx = await context.build({ query: task, projectId: parent.project_id, interactive: false, agent: context.agents?.raw(parent.agent_id) || null, cloud: !isLocalModel(db, parent.model) });
+    return queue.inline({ kind: 'delegated', parentRunId: parent.id, title: `${helper ? `${helper.name} : ` : ''}${task.split('\n')[0]}`.slice(0, 120), trigger: 'delegated', model, projectId: parent.project_id, agentId: parent.agent_id, timeoutMs: cfg.timeoutMs, input: { prompt: task } }, signal, async ({ signal: own, step }) => {
+      const ctx = await context.build({ query: task, projectId: parent.project_id, interactive: false, agent: boss && { ...boss, helper }, cloud: !isLocalModel(db, model) });
       const tools = ctx.tools.filter((t) => classifyTool(t.name, {}, t) === 'read');
       const open = new Map();
       const res = await router.streamChat({
         conversationId: '',
         messages: [{ role: 'user', content: task }],
         systemPrompt: ctx.systemPrompt,
-        fullModelId: parent.model,
+        fullModelId: model,
         tools,
         interactive: false,
         source: 'delegated',

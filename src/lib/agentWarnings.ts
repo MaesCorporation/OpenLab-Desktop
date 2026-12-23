@@ -73,6 +73,7 @@ export function toolLabel(id: string): string {
     connector_fs_: tx('lire vos fichiers', 'read your files'),
     connector_shell_exec: tx('lancer des commandes', 'run commands'),
     skill_exec_: tx('lancer ses scripts', 'run its scripts'),
+    agent_block: tx('continuer son travail', 'go on with its work'),
   };
   return names[id] || id;
 }

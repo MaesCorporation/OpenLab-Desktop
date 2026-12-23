@@ -1,11 +1,12 @@
 // Managing the agents. Talking to one is done in its conversation: this screen only leads there.
-import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Bot, Plus } from 'lucide-react';
-import type { Agent, AIModel, Project, Skill } from '../types';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Bot, Plus, Upload, X } from 'lucide-react';
+import type { Agent, AgentStoredDraft, AIModel, Project, Skill } from '../types';
 import { api, getCredentials } from '../services/api';
 import { tx } from '../i18n';
 import { AgentAvatar, agentState, ago } from './agents/shared';
 import { AgentDetail, type AgentTab } from './agents/AgentDetail';
+import { AgentBuilder } from './agents/builder/AgentBuilder';
 import { Catalog } from './agents/CatalogView';
 import { ChannelsPanel } from './agents/ChannelsPanel';
 import { btn, EmptyState, ScreenHeader, Tabs } from './ui';
@@ -17,16 +18,24 @@ interface Props {
   /** Changes when anything about the agents moves. */
   version: number;
   selected?: { id: string; tab?: AgentTab } | null;
-  onNew: () => void;
+  /** The builder: a new agent, one to change, or a draft. null: the list. */
+  building: { agentId?: string; draftId?: string } | null;
+  onBuild: (what: { agentId?: string; draftId?: string } | null) => void;
+  onCreated: (conversationId: string) => void;
+  onOpenSkills: () => void;
   /** `first`: a message already written for the user, who sends it or not. */
   onOpenConversation: (id: string, first?: string) => void;
 }
 
-export const AgentsView: React.FC<Props> = ({ models, projects, skills, version, selected, onNew, onOpenConversation }) => {
+export const AgentsView: React.FC<Props> = ({ models, projects, skills, version, selected, building, onBuild, onCreated, onOpenSkills, onOpenConversation }) => {
+  const onNew = () => onBuild({});
   const onComputer = getCredentials().kind === 'app';
   const [agents, setAgents] = useState<Agent[] | null>(null);
   const [current, setCurrent] = useState<string | null>(selected?.id || null);
   const [part, setPart] = useState<'agents' | 'catalog' | 'channels'>('agents');
+  const [drafts, setDrafts] = useState<AgentStoredDraft[]>([]);
+  const importer = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     api
@@ -38,7 +47,37 @@ export const AgentsView: React.FC<Props> = ({ models, projects, skills, version,
     if (selected?.id) setCurrent(selected.id);
   }, [selected]);
 
+  useEffect(() => {
+    if (onComputer && !building) api.agentDrafts().then((r) => setDrafts(r.drafts)).catch(() => {});
+  }, [version, building]);
+
   if (!agents) return null;
+  if (building && onComputer)
+    return (
+      <AgentBuilder
+        key={`${building.agentId}:${building.draftId}`}
+        {...building}
+        models={models}
+        projects={projects}
+        skills={skills}
+        agents={agents}
+        onClose={() => onBuild(null)}
+        onDone={(conversationId) => (conversationId ? onCreated(conversationId) : onBuild(null))}
+        onOpenSkills={onOpenSkills}
+        onOpenChannels={() => (onBuild(null), setPart('channels'))}
+      />
+    );
+  const readFile = async (f?: File) => {
+    if (!f) return;
+    setError('');
+    try {
+      const r = await api.importAgent(await f.text());
+      setDrafts(r.drafts);
+      onBuild({ draftId: r.id });
+    } catch (e: any) {
+      setError(e.message || String(e));
+    }
+  };
   const shown = agents.find((a) => a.id === current) || null;
   const archived = agents.filter((a) => a.status === 'archived');
   const line = (a: Agent) => {
@@ -73,9 +112,15 @@ export const AgentsView: React.FC<Props> = ({ models, projects, skills, version,
           context={tx('Chacun a sa mission, sa mémoire et son travail. Vous leur parlez dans Récents, comme dans n’importe quelle conversation.', 'Each has its mission, its memory and its work. You talk to them in Recents, like in any other chat.')}
           actions={
             onComputer && (
+              <>
+              <input ref={importer} type="file" accept=".json,application/json" hidden data-testid="agents-import" onChange={(e) => (void readFile(e.target.files?.[0]), (e.target.value = ''))} />
+              <button onClick={() => importer.current?.click()} className={btn.ghost}>
+                <Upload className="w-4 h-4" aria-hidden="true" /> {tx('Importer', 'Import')}
+              </button>
               <button onClick={onNew} data-testid="agents-new" className={btn.primary}>
                 <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Nouvel agent', 'New agent')}
               </button>
+              </>
             )
           }
         />
@@ -90,6 +135,28 @@ export const AgentsView: React.FC<Props> = ({ models, projects, skills, version,
             onChange={setPart}
             label="Agents"
           />
+        )}
+        {error && (
+          <p role="alert" className="text-[13px] text-[var(--danger)]">
+            {error}
+          </p>
+        )}
+        {part === 'agents' && drafts.length > 0 && (
+          <section aria-label={tx('Brouillons', 'Drafts')} data-testid="agent-drafts">
+            <h2 className="text-xs text-[var(--text-secondary)]">{tx('Brouillons', 'Drafts')}</h2>
+            <ul className="mt-1.5 flex flex-wrap gap-2">
+              {drafts.map((d) => (
+                <li key={d.id} className="flex items-center rounded-[var(--radius-control)] border border-[var(--border-subtle)]">
+                  <button onClick={() => onBuild({ draftId: d.id })} className={btn.ghost}>
+                    {d.spec.name || tx('Sans nom', 'Untitled')} <span className="text-xs font-normal text-[var(--text-muted)]">{ago(d.updated_at)}</span>
+                  </button>
+                  <button onClick={async () => setDrafts((await api.removeAgentDraft(d.id)).drafts)} aria-label={`${tx('Supprimer le brouillon', 'Delete the draft')} ${d.spec.name || ''}`} className={btn.icon}>
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
         {part === 'catalog' ? (
           <Catalog agents={agents} models={models} onAdded={onOpenConversation} onOpen={onOpenConversation} />
@@ -143,6 +210,7 @@ export const AgentsView: React.FC<Props> = ({ models, projects, skills, version,
                     onOpenConversation={onOpenConversation}
                     onOpenChannels={() => setPart('channels')}
                     onSelect={setCurrent}
+                    onBuild={onComputer ? () => onBuild({ agentId: shown.id }) : undefined}
                   />
                 </>
               ) : (

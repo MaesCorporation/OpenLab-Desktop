@@ -17,6 +17,8 @@ interface Props {
   /** What no choice means: the default model, or nothing at all. */
   empty: 'default' | { label: string };
   testId?: string;
+  /** Its name is read aloud, not shown: a table already says it. */
+  bare?: boolean;
 }
 
 /** "qwen3.5:4b · Ollama · local", or the same with the reason when it cannot be used now. */
@@ -30,7 +32,7 @@ function useModelText(models: AIModel[]) {
   };
 }
 
-export const ModelPicker: React.FC<Props> = ({ label, models, value, onChange, where = 'any', empty, testId }) => {
+export const ModelPicker: React.FC<Props> = ({ label, models, value, onChange, where = 'any', empty, testId, bare = false }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const trigger = useRef<HTMLButtonElement>(null);
@@ -54,7 +56,7 @@ export const ModelPicker: React.FC<Props> = ({ label, models, value, onChange, w
 
   return (
     <div className="space-y-1.5" data-testid={testId}>
-      <span id={id} className="block text-[13px] font-medium text-[var(--text-primary)]">
+      <span id={id} className={bare ? 'sr-only' : 'block text-[13px] font-medium text-[var(--text-primary)]'}>
         {label}
       </span>
       <button ref={trigger} type="button" aria-haspopup="listbox" aria-expanded={open} aria-labelledby={`${id} ${id}-value`} onClick={() => setOpen(!open)} className={`${field} flex items-center gap-2 text-left`}>

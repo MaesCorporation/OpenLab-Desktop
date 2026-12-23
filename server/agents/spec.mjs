@@ -1,0 +1,95 @@
+// What the builder adds to an agent: blocks in order, specialists, finer permissions. Everything that comes from a
+// form, a file or a model goes through here before it is kept.
+import crypto from 'node:crypto';
+import { tr } from '../i18n.mjs';
+
+const text = (v, max) =>
+  String(v ?? '')
+    .trim()
+    .slice(0, max);
+const temperature = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Math.max(0, Math.min(2, Number(v))));
+const uid = (v) => (/^[a-z0-9-]{1,40}$/i.test(v || '') ? v : crypto.randomBytes(4).toString('hex'));
+
+/** read, search: tools that only read. decide: yes or no, and no ends the work. ask: the user. act: every tool it has. tell: the answer. */
+export const KINDS = ['read', 'search', 'decide', 'ask', 'act', 'tell'];
+export const MAX_BLOCKS = 12;
+/** These two change nothing: they can be done at the same time. */
+const READS = new Set(['read', 'search']);
+
+export const kindName = (kind) =>
+  ({
+    read: tr('Lire', 'Read'),
+    search: tr('Chercher', 'Search'),
+    decide: tr('Décider', 'Decide'),
+    ask: tr('Demander accord', 'Ask for consent'),
+    act: tr('Agir', 'Act'),
+    tell: tr('Prévenir', 'Tell'),
+  })[kind] || kind;
+
+export function cleanHelpers(list) {
+  const out = [];
+  for (const h of Array.isArray(list) ? list.slice(0, 8) : []) {
+    const name = text(h?.name, 60).replace(/\s+/g, ' ');
+    const mission = text(h?.mission, 2000);
+    if (!name || !mission || out.some((x) => x.name.toLowerCase() === name.toLowerCase())) continue;
+    out.push({
+      id: uid(h.id),
+      name,
+      does: text(h.does, 160),
+      mission,
+      model: text(h.model, 300),
+      context: h.context === 'isolated' ? 'isolated' : 'shared',
+      on: h.on !== false,
+    });
+  }
+  return out;
+}
+
+export function cleanFlow(list, helpers = []) {
+  const out = [];
+  for (const b of Array.isArray(list) ? list.slice(0, MAX_BLOCKS) : []) {
+    if (!KINDS.includes(b?.kind)) continue;
+    const words = text(b.text, 600);
+    if (!words) continue;
+    out.push({
+      id: uid(b.id),
+      kind: b.kind,
+      text: words,
+      model: text(b.model, 300),
+      temperature: temperature(b.temperature),
+      helper: b.kind !== 'ask' && helpers.some((h) => h.id === b.helper && h.on) ? b.helper : '',
+      together: Boolean(b.together) && READS.has(b.kind) && READS.has(out.at(-1)?.kind),
+    });
+  }
+  return out;
+}
+
+export const cleanPerms = (p) =>
+  Object.fromEntries(
+    Object.entries(p && typeof p === 'object' && !Array.isArray(p) ? p : {})
+      .filter(([k, v]) => /^[a-z0-9_-]{2,120}$/i.test(k) && ['read', 'ask'].includes(v))
+      .slice(0, 100)
+  );
+
+/** The rule of the longest group that holds this tool. */
+export function permOf(perms, name) {
+  let best = '';
+  for (const k of Object.keys(perms || {})) if ((name === k || (k.endsWith('_') && name.startsWith(k))) && k.length > best.length) best = k;
+  return best ? perms[best] : '';
+}
+
+/** Blocks that go together, in order. */
+export function groupsOf(flow) {
+  const out = [];
+  for (const b of flow) {
+    if (b.together && out.length) out.at(-1).push(b);
+    else out.push([b]);
+  }
+  return out;
+}
+
+/** In a conversation the blocks are a way to work; when a task starts, OpenLab runs them one by one (flow.mjs). */
+export const flowGuide = (flow) =>
+  flow?.length
+    ? `${tr('Ta façon de travailler, dans l’ordre :', 'How you work, in order:')}\n${flow.map((b, i) => `${i + 1}. ${kindName(b.kind)} : ${b.text}`).join('\n')}`
+    : '';

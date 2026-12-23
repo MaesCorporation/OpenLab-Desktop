@@ -150,6 +150,23 @@ export function toGeminiContents(messages) {
   return out;
 }
 
+/** What the tools brought back, cut from the longest, until about `tokens` fewer are needed. The cut is said to the model. */
+export function shorterTools(messages, tokens) {
+  let left = tokens * 3;
+  if (left <= 0) return messages;
+  const out = [...messages];
+  for (let i = 0; i < 40 && left > 0; i++) {
+    const at = out.reduce((best, m, k) => (m.role === 'tool' && (best < 0 || m.content.length > out[best].content.length) ? k : best), -1);
+    if (at < 0 || out[at].content.length < 1500) break;
+    const { content } = out[at];
+    const kept = Math.max(1000, content.length - Math.max(left + 100, 500), Math.floor(content.length / 2));
+    const half = Math.floor(kept / 2);
+    out[at] = { ...out[at], content: `${content.slice(0, half)}\n${tr('[… milieu coupé : trop long pour ce modèle …]', '[… middle cut: too long for this model …]')}\n${content.slice(-half)}` };
+    left -= content.length - out[at].content.length;
+  }
+  return out;
+}
+
 export function toOllamaMessages(messages, systemPrompt) {
   const out = [];
   if (systemPrompt) out.push({ role: 'system', content: systemPrompt });
@@ -284,7 +301,11 @@ export class AIRouter {
     const permissions = this.db.getSetting('toolPermissions', {}) || {};
     // An act in a web page that the user must agree to (send, book, delete…): asked each time, whatever was set.
     const eachTime = args?._risk?.consent === 'ask';
-    let decision = decide({ mode: executionMode, toolClass, permission: eachTime && permissions[name] === 'always' ? undefined : permissions[name] });
+    // An agent can be held tighter than OpenLab, never looser.
+    const own = this.agentPermission?.(name, toolClass, { conversationId, run });
+    if (own === 'deny') return { allowed: false, reason: tr('Cet agent n’a cet outil qu’en lecture.', 'This agent has this tool for reading only.') };
+    const saved = own === 'ask' && permissions[name] !== 'deny' ? 'ask' : permissions[name];
+    let decision = decide({ mode: executionMode, toolClass, permission: eachTime && saved === 'always' ? undefined : saved });
     // Reading tools can carry data out (an address, a query): see policy.mjs.
     const leaves = decision === 'allow' && Boolean(run?.egress?.({ name, args, toolClass }));
     if (leaves) decision = 'ask';
@@ -638,7 +659,7 @@ export class AIRouter {
   }
 
   /**
-   * Joined files need more room than Ollama gives by default (4096 tokens under 24 GB of video
+   * Joined files and what the tools bring back need more room than Ollama gives by default (4096 tokens under 24 GB of video
    * memory, docs.ollama.com/context-length): what does not fit is cut without a word.
    * @returns {Promise<{messages:object[], numCtx?:number}>}
    */
@@ -651,7 +672,7 @@ export class AIRouter {
       return res.ok ? res.json() : null;
     };
     const show = await ask('/api/show', { model: modelId }).catch(() => null);
-    if (show?.capabilities && !show.capabilities.includes('vision')) messages = forTextOnly(messages, modelId);
+    if (messages.some((m) => m.files) && show?.capabilities && !show.capabilities.includes('vision')) messages = forTextOnly(messages, modelId);
     const need = tokensNeeded(messages, systemPrompt, tools);
     if (need <= 4096) return { messages };
     const loaded = async () => ((await ask('/api/ps').catch(() => null))?.models || []).find((m) => m.model === modelId || m.name === modelId)?.context_length || 0;
@@ -659,12 +680,15 @@ export class AIRouter {
     const current = (await loaded()) || (await ask('/api/generate', { model: modelId }).catch(() => null), await loaded());
     const key = Object.keys(show?.model_info || {}).find((k) => k.endsWith('.context_length'));
     const size = [8192, 16384, 32768].find((n) => n >= need) || 32768;
-    return { messages, numCtx: Math.max(current, Math.min(size, Number(show?.model_info?.[key]) || size)) };
+    const numCtx = Math.max(current, Math.min(size, Number(show?.model_info?.[key]) || size));
+    return { messages: shorterTools(messages, need - numCtx), numCtx };
   }
 
   async _streamOllama({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false }) {
     let numCtx = 0;
-    if (messages.some((m) => m.files)) ({ messages, numCtx = 0 } = await this._ollamaFiles({ provider, modelId, systemPrompt, messages, tools, abortSignal }));
+    // Without the room, Ollama drops the oldest messages: a result is left without its call, and some models fail.
+    const tight = () => messages.some((m) => m.role === 'tool') && tokensNeeded(messages, systemPrompt, tools) > 4096 + 2048;
+    if (messages.some((m) => m.files) || tight()) ({ messages, numCtx = 0 } = await this._ollamaFiles({ provider, modelId, systemPrompt, messages, tools, abortSignal }));
     const body = {
       model: modelId,
       messages: toOllamaMessages(messages, systemPrompt),

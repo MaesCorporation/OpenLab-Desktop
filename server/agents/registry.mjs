@@ -8,6 +8,7 @@ import { levelOf } from '../ai/reasoning.mjs';
 import { isAllowedByRoots } from '../security/paths.mjs';
 import { redactText } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
+import { cleanFlow, cleanHelpers, cleanPerms, flowGuide, permOf } from './spec.mjs';
 import { hashOf } from '../workspace/workspace.mjs';
 import { visible } from '../workspace/markdown.mjs';
 
@@ -48,7 +49,7 @@ export class AgentRegistry {
 
   _row(r) {
     if (!r) return null;
-    const { project_ids_json, folders_json, tools_json, skill_ids_json, proactivity_json, state_json, ...a } = r;
+    const { project_ids_json, folders_json, tools_json, skill_ids_json, proactivity_json, state_json, flow_json, helpers_json, perms_json, ...a } = r;
     return {
       ...a,
       project_ids: JSON.parse(project_ids_json || '[]'),
@@ -56,6 +57,10 @@ export class AgentRegistry {
       tools: JSON.parse(tools_json || 'null'),
       skill_ids: JSON.parse(skill_ids_json || '[]'),
       shared_memory: Boolean(a.shared_memory),
+      system: a.system || '',
+      flow: JSON.parse(flow_json || '[]'),
+      helpers: JSON.parse(helpers_json || '[]'),
+      perms: JSON.parse(perms_json || '{}'),
       proactivity: { ...PROACTIVITY, ...JSON.parse(proactivity_json || '{}') },
     };
   }
@@ -145,7 +150,10 @@ export class AgentRegistry {
     if (!name) throw httpError(400, tr('Nom requis.', 'Name required.'));
     const mission = p.mission === undefined ? before?.mission || '' : text(p.mission, 4000);
     const personality = p.personality === undefined ? before?.personality || '' : text(p.personality, 4000);
-    this.workspace?.assertNoSecret(`${name}\n${mission}\n${personality}`);
+    const system = p.system === undefined ? before?.system || '' : text(p.system, 8000);
+    const helpers = p.helpers === undefined ? before?.helpers || [] : cleanHelpers(p.helpers);
+    const flow = cleanFlow(p.flow === undefined ? before?.flow || [] : p.flow, helpers);
+    this.workspace?.assertNoSecret([name, mission, personality, system, ...flow.map((b) => b.text), ...helpers.map((h) => h.mission)].join('\n'));
     const said = name !== before?.name || mission !== before?.mission || personality !== before?.personality;
     if (before && said && p.version && p.version !== before.version)
       throw httpError(409, tr('Les fichiers de cet agent ont changé entre-temps. Rouvrez-le avant de modifier son nom, sa mission ou sa personnalité.', 'The files of this agent changed meanwhile. Open it again before changing its name, mission or personality.'));
@@ -181,11 +189,19 @@ export class AgentRegistry {
         quiet: { enabled: pro.quiet?.enabled === true, from: hhmm(pro.quiet?.from, '22:00'), to: hhmm(pro.quiet?.to, '08:00') },
       }),
       template: before?.template || text(p.template, 40),
+      system,
+      flow_json: JSON.stringify(flow),
+      helpers_json: JSON.stringify(helpers),
+      perms_json: JSON.stringify(p.perms === undefined ? before?.perms || {} : cleanPerms(p.perms)),
       updated_at: iso(),
     };
     const model = row.model && { id: row.model, what: tr('Le modèle choisi', 'The chosen model') };
     const second = row.fallback_model && { id: row.fallback_model, what: tr('Le modèle de secours', 'The fallback model') };
-    for (const m of [model, second].filter(Boolean)) {
+    const inside = [
+      ...flow.filter((b) => b.model).map((b) => ({ id: b.model, what: tr('Le modèle d’un bloc', 'The model of a block') })),
+      ...helpers.filter((h) => h.model).map((h) => ({ id: h.model, what: tr(`Le modèle de « ${h.name} »`, `The model of “${h.name}”`) })),
+    ];
+    for (const m of [model, second, ...inside].filter(Boolean)) {
       const local = this.isLocal(m.id);
       if (row.locality === 'local' && !local) throw httpError(400, tr(`${m.what} est en ligne, mais cet agent reste sur l’ordinateur.`, `${m.what} is online, but this agent stays on the computer.`));
       if (row.locality === 'cloud' && local) throw httpError(400, tr(`${m.what} est local, mais cet agent travaille en ligne.`, `${m.what} is local, but this agent works online.`));
@@ -199,10 +215,42 @@ export class AgentRegistry {
     if (before) this.sql.prepare(`UPDATE agents SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`).run(...Object.values(row), id);
     else this.sql.prepare(`INSERT INTO agents (id, status, created_at, ${cols.join(', ')}) VALUES (?, 'active', ?, ${cols.map(() => '?').join(', ')})`).run(id, iso(), ...Object.values(row));
     if (said) this._writeIdentity(id, { name, mission, personality }, before);
+    this._keepVersion(id, before, p.note);
     this.conversation(id);
     if (before && name !== before.name) this.sql.prepare('UPDATE conversations SET title = ? WHERE agent_id = ? AND title = ?').run(name, id, before.name);
     this.onChange();
     return this.get(id);
+  }
+
+  // --- Versions -----------------------------------------------------------------------------
+
+  /** What a version keeps: everything the form sets. Its memory, goals and tasks live on their own. */
+  _spec(a) {
+    const { id, version, status, created_at, updated_at, archived_at, conversation_id, effective_model, tool_notes, sort_order, ...spec } = a;
+    return spec;
+  }
+
+  _keepVersion(id, before, note = '') {
+    const add = this.sql.prepare('INSERT INTO agent_versions (agent_id, n, note, spec_json, created_at) VALUES (?, ?, ?, ?, ?)');
+    const last = () => this.sql.prepare('SELECT n, spec_json FROM agent_versions WHERE agent_id = ? ORDER BY n DESC LIMIT 1').get(id);
+    // An agent older than the versions: how it was before this change is the first one.
+    if (before && !last()) add.run(id, 1, tr('Avant cette modification', 'Before this change'), JSON.stringify(this._spec(before)), iso());
+    const spec = JSON.stringify(this._spec(this.get(id)));
+    const latest = last();
+    if (latest?.spec_json === spec) return;
+    add.run(id, (latest?.n || 0) + 1, text(note, 120) || (before ? '' : tr('Création', 'Creation')), spec, iso());
+    this.sql.prepare('DELETE FROM agent_versions WHERE agent_id = ? AND n <= ?').run(id, (latest?.n || 0) + 1 - 50);
+  }
+
+  versions(id) {
+    return this.sql.prepare('SELECT n, note, created_at FROM agent_versions WHERE agent_id = ? ORDER BY n DESC').all(id);
+  }
+
+  /** Going back makes a new version: nothing is lost. */
+  restore(id, n) {
+    const row = this.sql.prepare('SELECT spec_json FROM agent_versions WHERE agent_id = ? AND n = ?').get(id, Number(n));
+    if (!row) throw httpError(404, tr('Version introuvable.', 'Version not found.'));
+    return this.save({ ...JSON.parse(row.spec_json), id, note: tr(`Retour à la version ${n}`, `Back to version ${n}`) });
   }
 
   _writeIdentity(id, { name, mission, personality }, before) {
@@ -261,6 +309,13 @@ export class AgentRegistry {
     return '';
   }
 
+  /** What the user set for this agent and this tool, on top of the rules of OpenLab: it can only be stricter. */
+  permission(agent, name, toolClass) {
+    const p = permOf(agent?.perms, name);
+    if (p === 'read' && toolClass !== 'read') return 'deny';
+    return p === 'ask' ? 'ask' : undefined;
+  }
+
   assertModel(agent, fullModelId) {
     if (!agent) return;
     const local = this.isLocal(fullModelId);
@@ -272,12 +327,18 @@ export class AgentRegistry {
 
   /** The part of the instructions that makes it this agent. */
   instructions(agent) {
-    const a = this.get(agent.id);
+    // Tried before it exists: nothing about it is written anywhere yet.
+    const a = agent.unsaved ? agent : this.get(agent.id);
     const clean = (v) => redactText(v, this.secrets());
+    const h = agent.helper;
+    if (h)
+      return `${tr(`[Tu es « ${h.name} », un spécialiste qui aide l'agent « ${a.name} » d'OpenLab.]`, `[You are “${h.name}”, a specialist who helps the agent “${a.name}” of OpenLab.]`)}\n\n${clean(h.mission)}`;
     return [
       tr(`[Tu es « ${a.name} », un agent d'OpenLab.]`, `[You are “${a.name}”, an agent of OpenLab.]`),
       a.mission && `${tr('Ta mission :', 'Your mission:')}\n${clean(a.mission)}`,
       a.personality && `${tr('Ta personnalité :', 'Your personality:')}\n${clean(a.personality)}`,
+      a.system && `${tr('Tes consignes :', 'Your instructions:')}\n${clean(a.system)}`,
+      !agent.inFlow && clean(flowGuide(a.flow)),
       a.tool_notes && `${tr('Tes outils :', 'Your tools:')}\n${clean(a.tool_notes)}`,
     ]
       .filter(Boolean)

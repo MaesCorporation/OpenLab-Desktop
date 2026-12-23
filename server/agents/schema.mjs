@@ -14,4 +14,49 @@ export const AGENT_MIGRATIONS = [
         db.exec("ALTER TABLE agents ADD COLUMN reasoning TEXT DEFAULT ''");
     },
   },
+  {
+    version: 27,
+    name: 'agent-builder',
+    up(db) {
+      const has = new Set(
+        db
+          .prepare('PRAGMA table_info(agents)')
+          .all()
+          .map((c) => c.name)
+      );
+      // `system`: instructions added to the mission. `flow_json`: its blocks, in order. `helpers_json`: the
+      // specialists it can hand work to. `perms_json`: a group of tools → 'read' or 'ask'.
+      for (const [name, type] of [
+        ['system', "TEXT DEFAULT ''"],
+        ['flow_json', "TEXT DEFAULT '[]'"],
+        ['helpers_json', "TEXT DEFAULT '[]'"],
+        ['perms_json', "TEXT DEFAULT '{}'"],
+      ])
+        if (!has.has(name)) db.exec(`ALTER TABLE agents ADD COLUMN ${name} ${type}`);
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS agent_versions (
+          agent_id TEXT NOT NULL,
+          n INTEGER NOT NULL,
+          note TEXT DEFAULT '',
+          spec_json TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          PRIMARY KEY (agent_id, n),
+          FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE CASCADE
+        );
+        CREATE TABLE IF NOT EXISTS agent_drafts (
+          id TEXT PRIMARY KEY,
+          spec_json TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS agent_evals (
+          agent_id TEXT PRIMARY KEY,
+          cases_json TEXT NOT NULL,
+          hash TEXT NOT NULL,
+          frozen_at TEXT NOT NULL,
+          results_json TEXT DEFAULT '[]',
+          FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE CASCADE
+        );
+      `);
+    },
+  },
 ];

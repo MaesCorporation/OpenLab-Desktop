@@ -229,6 +229,9 @@ MIGRATIONS.push({
 
 MIGRATIONS.push(...PROACTIVE_MIGRATIONS, ...PROJECT_MIGRATIONS, ...IMPORT_MIGRATIONS, ...API_MIGRATIONS, ...BROWSER_MIGRATIONS, ...AGENT_MIGRATIONS, ...RESEARCH_MIGRATIONS);
 
+// Each part of OpenLab brings its own: they run in the order of their numbers, not of this list.
+MIGRATIONS.sort((a, b) => a.version - b.version);
+
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
 
 const PROJECT_STATUS = ['active', 'paused', 'done'];

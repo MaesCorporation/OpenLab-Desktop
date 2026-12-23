@@ -859,6 +859,12 @@ export interface Agent {
   /** Web searches for one answer, at most. */
   max_searches: number;
   proactivity: { enabled: boolean; level: 'discreet' | 'balanced' | 'eager'; mode: 'observe' | 'act'; intervalMinutes: number; from: string; to: string; quiet: { enabled: boolean; from: string; to: string } };
+  /** Instructions added to its mission. */
+  system: string;
+  flow: AgentBlock[];
+  helpers: AgentHelper[];
+  /** Group of tools → held to reading, or asked each time. */
+  perms: Record<string, 'read' | 'ask'>;
   conversation_id: string;
   template: string;
   status: 'active' | 'paused' | 'archived';
@@ -868,6 +874,58 @@ export interface Agent {
   running?: number;
   failed?: boolean;
   last_activity?: string;
+}
+
+export type BlockKind = 'read' | 'search' | 'decide' | 'ask' | 'act' | 'tell';
+/** One block of an agent: a sentence, and what does it. */
+export interface AgentBlock {
+  id: string;
+  kind: BlockKind;
+  text: string;
+  /** '' : the model of the agent. */
+  model: string;
+  temperature: number | null;
+  /** The specialist it is handed to, or ''. */
+  helper: string;
+  /** At the same time as the block before it. */
+  together: boolean;
+}
+export interface AgentHelper {
+  id: string;
+  name: string;
+  does: string;
+  mission: string;
+  model: string;
+  /** isolated: it sees only what it is given. */
+  context: 'shared' | 'isolated';
+  on: boolean;
+}
+export interface AgentVersion {
+  n: number;
+  note: string;
+  created_at: string;
+}
+export interface AgentEvaluation {
+  cases: { question: string; check: 'contains' | 'absent' | 'equals' | 'number'; expected: string }[];
+  hash: string;
+  frozen_at: string;
+  results: { at: string; version: number; model: string; ok: number; total: number; costUsd: number | null; answers: { ok: boolean; answer: string; error: string }[] }[];
+}
+export interface AgentTrial {
+  text: string;
+  nothingNew: boolean;
+  steps: { n: number; kind: BlockKind | ''; name: string; model: string; tools: string[]; text: string }[];
+  refused: { tool: string; args: string }[];
+  /** Figures of the answer that are in nothing it read. */
+  stray: number[];
+  costUsd: number | null;
+  model: string;
+  ms: number;
+}
+export interface AgentStoredDraft {
+  id: string;
+  updated_at: string;
+  spec: any;
 }
 
 export interface AgentDecision {

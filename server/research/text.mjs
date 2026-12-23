@@ -224,6 +224,12 @@ export function figuresIn(claimFigures, sources) {
   return claimFigures.every((f) => there.has(f));
 }
 
+/** The figures of an answer that are in nothing that was read or asked: worked out, or made up. */
+export function strayFigures(answer, texts) {
+  const there = new Set(texts.flatMap((t) => numbersIn(String(t))));
+  return [...new Set(sentences(String(answer).replace(/https?:\/\/\S+/g, ' ')).flatMap(figures))].filter((n) => !there.has(n));
+}
+
 /**
  * Last check of a text of the report, by the code: a source that does not exist is taken out, and a sentence with a
  * figure that no cited source contains is marked as not verified.
