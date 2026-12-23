@@ -1,9 +1,13 @@
 // Runs one request to its end without a user: same context, same tools, same history as the chat.
 import { withAttachments } from '../ai/attachments.mjs';
 import { totalInput } from '../ai/usage.mjs';
+import { unconfirmed } from '../ai/trace.mjs';
+import { Sandbox } from '../sandbox/sandbox.mjs';
+import { wantedFiles } from '../files/wanted.mjs';
 import { isLocalProvider, parseModelId } from '../ai/router.mjs';
 import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
 import { extractArtifactsFromMarkdown, planArtifactWrites } from '../artifact/extract.mjs';
+import { callOptions, missingSources } from '../agents/options.mjs';
 import { NOTHING_NEW } from './context.mjs';
 import { capability } from './policy.mjs';
 import { searchReport } from '../connectors/report.mjs';
@@ -35,8 +39,12 @@ export function messageUsage(result) {
 /** What the searches of an answer gave. `blocked`: why it could not search at all. */
 export const searchOf = (result, blocked = '') => searchReport(result.toolCalls) || (blocked ? { status: 'blocked', engine: '', searches: 0, message: blocked, sources: [] } : null);
 
+/** Files the user joined to a conversation: naming them is not pretending. */
+export const attachedNames = (messages) => messages.flatMap((m) => (m.attachments || []).map((a) => a.name || '')).filter(Boolean);
+
 /** The `messages` row of an answer. */
-export const answerMessage = (conversationId, result, content = result.text, search = searchOf(result), documents = []) => ({
+/** `made`: the files it made. `texts`: what the model was given to read, to tell a figure or a link it made up. */
+export const answerMessage = (conversationId, result, content = result.text, search = searchOf(result), documents = [], { made = [], known = [], texts = null } = {}) => ({
   conversation_id: conversationId,
   role: 'assistant',
   content,
@@ -47,13 +55,13 @@ export const answerMessage = (conversationId, result, content = result.text, sea
   cost_usd: result.cost.costUsd ?? 0,
   tool_calls: result.toolCalls,
   usage: messageUsage(result),
-  ...withMeta(search, documents, browserReport(result.toolCalls), result.reasoning),
+  ...withMeta(search, documents, browserReport(result.toolCalls), result.reasoning, result.trace, unconfirmed(content, result.toolCalls, { files: [...made.map((f) => f.name), ...known], texts }), made),
 });
-const withMeta = (search, documents, browser, reasoning) => {
+const withMeta = (search, documents, browser, reasoning, trace, claims = [], files = []) => {
   // The thinking level is written down only with the parameter that was really sent.
   const thought = reasoning?.sent ? reasoning : null;
-  return search || documents.length || browser || thought
-    ? { meta: { ...(search ? { search } : {}), ...(documents.length ? { documents } : {}), ...(browser ? { browser } : {}), ...(thought ? { reasoning: thought } : {}) } }
+  return search || documents.length || browser || thought || trace || claims.length || files.length
+    ? { meta: { ...(search ? { search } : {}), ...(documents.length ? { documents } : {}), ...(browser ? { browser } : {}), ...(thought ? { reasoning: thought } : {}), ...(trace ? { trace } : {}), ...(claims.length ? { unconfirmed: claims } : {}), ...(files.length ? { files } : {}) } }
     : {};
 };
 
@@ -80,7 +88,7 @@ export function isLocalModel(db, fullModelId) {
 /**
  * @param {{db:object, router:object, context:import('./context.mjs').ContextBuilder, afterUsage:()=>void}} deps
  */
-export function createAgent({ db, router, context, afterUsage }) {
+export function createAgent({ db, router, context, afterUsage, made = null, media = null }) {
   /**
    * @param {object} p
    * @param {string} p.prompt
@@ -123,20 +131,28 @@ export function createAgent({ db, router, context, afterUsage }) {
       conv = db.createConversation({ title, project_id: projectId, model, execution_mode: executionMode, icon_type: 'task', agent_id: agent?.id, hidden: Boolean(agent) });
       db.addMessage({ conversation_id: conv.id, role: 'user', content: prompt });
     }
-    const ctx = await context.build({ query: prompt, projectId, skillIds, interactive: false, artifactsOf: conv.id, previous, cloud: !isLocalModel(db, model), extraTools, agent, audience, channel: history, onSkill: (s) => !resume && context.skills.log({ skillId: s.id, name: s.name, event: 'loaded', agentId: agent?.id, conversationId: conv.id, runId: run?.runId }) });
+    const looks = media?.tools(conv.messages) || [];
+    const ctx = await context.build({ query: prompt, projectId, skillIds, interactive: false, artifactsOf: conv.id, previous, cloud: !isLocalModel(db, model), extraTools: [...extraTools, ...looks], agent, audience, channel: history, onSkill: (s) => !resume && context.skills.log({ skillId: s.id, name: s.name, event: 'loaded', agentId: agent?.id, conversationId: conv.id, runId: run?.runId }) });
     onStart({ conversationId: conv.id, sensitive: ctx.sensitive, unavailable: ctx.unavailable });
 
     const assistant = db.getSetting('assistant', {}) || {};
+    const since = new Date().toISOString();
     let result;
     try {
-      result = await router.streamChat({
+      // A long conversation: its end is what matters.
+      const past = conv.messages.slice(-40);
+      const read = async (apart) =>
+        media && past.some((m) => m.role === 'user')
+          ? (await media.prepare({ conversationId: conv.id, messages: past, model, automatic: true, apart, onEvent, signal: abortSignal, save: (id, seen) => db.noteSeen(conv.id, id, seen) })).messages
+          : withAttachments(past);
+      const ask = async (apart = false) => router.streamChat({
         conversationId: conv.id,
-        // A long conversation: its end is what matters.
-        messages: history ? withAttachments(conv.messages.slice(-40)).filter((m, i, all) => all.slice(0, i + 1).some((x) => x.role === 'user')) : [{ role: 'user', content: prompt }],
+        messages: history ? (await read(apart)).filter((m, i, all) => all.slice(0, i + 1).some((x) => x.role === 'user')) : [{ role: 'user', content: prompt }],
         systemPrompt: ctx.systemPrompt,
         fullModelId: model,
-        temperature: block?.temperature ?? assistant.temperature ?? 0.7,
         maxTokens: assistant.maxTokens ?? 0,
+        ...callOptions(agent?.options),
+        temperature: block?.temperature ?? agent?.options?.temperature ?? assistant.temperature ?? 0.7,
         reasoningEffort: agent?.reasoning || '',
         executionMode,
         interactive: false,
@@ -150,6 +166,11 @@ export function createAgent({ db, router, context, afterUsage }) {
         maxCostUsd,
         maxSearches: agent?.max_searches,
         unavailable: ctx.unavailable,
+        wanted: block ? [] : wantedFiles(history ? conv.messages.findLast((m) => m.role === 'user')?.content : prompt, attachedNames(conv.messages)),
+      });
+      result = await ask().catch((err) => {
+        if (!err.pictures || abortSignal?.aborted || resume) throw err;
+        return ask(true);
       });
     } finally {
       afterUsage();
@@ -165,9 +186,16 @@ export function createAgent({ db, router, context, afterUsage }) {
       throw Object.assign(new Error(why), { retry: true, partial: { costUsd: result.cost.costUsd } });
     }
     const nothingNew = result.text.trimStart().startsWith(NOTHING_NEW);
-    const text = nothingNew ? result.text.trimStart().slice(NOTHING_NEW.length).trim() : result.text;
     const search = searchOf(result, ctx.searchBlocked);
-    const saved = db.addMessage(answerMessage(conv.id, result, block ? `**${block.title}**\n\n${text}` : text, search, ctx.documents));
+    const said = nothingNew ? result.text.trimStart().slice(NOTHING_NEW.length).trim() : result.text;
+    // Asked for by its user: the sources are there, or their absence is said. A step in the middle is not an answer.
+    const text = said + (agent?.options?.cite && !nothingNew && (!block || block.last) ? missingSources(said, { search, documents: ctx.documents }) : '');
+    const id = crypto.randomUUID();
+    const files = made
+      ? await made.collect({ owner: Sandbox.owner({ conversationId: conv.id, run }), since: (!block || block.last) && run?.startedAt ? run.startedAt : since, messageId: id, author: agent?.name || '', model: result.model, text })
+      : [];
+    const proof = { made: files, known: attachedNames(conv.messages), texts: [ctx.systemPrompt, prompt, ...conv.messages.map((m) => m.content), ...(made ? await made.figures(files) : [])] };
+    const saved = db.addMessage({ ...answerMessage(conv.id, result, block ? `**${block.title}**\n\n${text}` : text, search, ctx.documents, proof), id });
     db.attachUsageToMessage(result.usageLogId, saved.id);
     if (capability(db, 'artifactsEnabled')) saveArtifacts(db, conv.id, saved.id, text);
     return { ...done, text, nothingNew, search, executed: result.toolCalls };
