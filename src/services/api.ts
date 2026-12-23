@@ -1,10 +1,26 @@
 import { tx } from '../i18n';
 import type {
+  Attachment,
   ResearchCatalog,
+  FilePreviewData,
+  FileAbout,
+  FileModel,
+  FileOp,
+  LibraryFile,
   ResearchDraftMember,
+  SandboxBox,
+  SandboxRun,
+  SandboxState,
   ResearchStudy,
   ResearchSummary,
   Agent,
+  AgentComparison,
+  AgentFiles,
+  AgentKnobs,
+  AgentReplay,
+  AgentTracking,
+  AnswerTrace,
+  DiffLine,
   AgentEvaluation,
   AgentStoredDraft,
   AgentTrial,
@@ -13,6 +29,7 @@ import type {
   CatalogSkill,
   AgentDecision,
   AgentDetail,
+  FreedomJournal,
   AgentHealth,
   AgentRun,
   AgentRunStep,
@@ -36,6 +53,7 @@ import type {
   SkillLogEntry,
   SkillPreviewData,
   SkillSource,
+  SkillText,
   SourcesData,
   Study,
   TelegramStatus,
@@ -44,6 +62,7 @@ import type {
   WorkspaceFile,
   WorkspaceStatus,
   UpcomingRun,
+  TableChanges,
 } from '../types';
 // REST + WebSocket client. The UI is always served from the backend's own origin
 // (packaged app, remote web UI) or through the Vite dev proxy, so every call is
@@ -62,7 +81,27 @@ export interface AccountStatus {
   autoLockMinutes: number;
   unlocked: boolean;
   vaultOpen: boolean;
+  /** Not asked again on this computer, until the delay is over. */
+  stayOpen: boolean;
+  lockOnSleep: boolean;
+  /** Fingerprint, face or PIN instead of the password. */
+  systemUnlock: boolean;
+  /** What this computer can do. */
+  canStay: boolean;
+  canCheck: boolean;
+  canResume: boolean;
 }
+export interface LockEntry {
+  at: string;
+  event: 'created' | 'unlocked' | 'locked' | 'refused' | 'confirmed' | 'settings' | 'password' | 'recovery';
+  by: string;
+}
+
+/** Shown when the server wants to know who is there before a sensitive action. Answers false when the user gives up. */
+let confirmIdentity: (() => Promise<boolean>) | null = null;
+export const onConfirmIdentity = (fn: typeof confirmIdentity) => {
+  confirmIdentity = fn;
+};
 
 const DEVICE_TOKEN_KEY = 'openlab_device_token';
 const DEV_SECRET_KEY = 'openlab_dev_app_secret';
@@ -263,12 +302,43 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
       lockListener?.();
       throw new LockedError(err.error);
     }
-    throw new Error(err.error || `HTTP ${res.status}`);
+    if (res.status === 403 && err.code === 'confirm' && confirmIdentity && (await confirmIdentity())) return request<T>(path, options);
+    // `data`: what the server says besides the sentence, two versions of a file for instance.
+    throw Object.assign(new Error(err.error || `HTTP ${res.status}`), { data: err });
   }
   return res.json();
 }
 
+async function blob(path: string): Promise<Blob> {
+  const res = await fetch(path, { headers: authHeaders() });
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `HTTP ${res.status}`);
+  return res.blob();
+}
+
 const post = <T>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });
+
+// What the user has just chosen wins over a state that was asked for before: on a slow computer the welcome came back
+// after “Later”, as the state read at the start arrived after the click.
+let clock = 0;
+const chosen = new Map<string, { value: unknown; until: number }>();
+export async function readState() {
+  const from = ++clock;
+  const data = await request<any>('/api/bootstrap');
+  for (const [key, s] of chosen) if (s.until > from && data.settings) data.settings[key] = s.value;
+  return data;
+}
+export async function saveSetting(key: string, value: unknown) {
+  const mine = { value, until: Infinity };
+  chosen.set(key, mine);
+  try {
+    return await request<{ ok: boolean; remoteInfo?: any }>('/api/settings/' + key, { method: 'POST', body: JSON.stringify({ value }) });
+  } catch (e) {
+    if (chosen.get(key) === mine) chosen.delete(key);
+    throw e;
+  } finally {
+    mine.until = ++clock;
+  }
+}
 
 export const api = {
   /** Exchange a 6-digit pairing code for a personal device token (remote devices only). */
@@ -284,15 +354,29 @@ export const api = {
   },
 
   // Local account (app lock)
-  authStatus: () => request<AccountStatus>('/api/auth/status'),
+  async authStatus(): Promise<AccountStatus> {
+    const s = await request<AccountStatus>('/api/auth/status');
+    if (!s.enabled || s.unlocked || !s.canResume || getCredentials().kind !== 'app') return s;
+    try {
+      setSessionToken((await post<{ sessionToken: string }>('/api/auth/resume', {})).sessionToken);
+      return await request<AccountStatus>('/api/auth/status');
+    } catch {
+      return s; // the password, then
+    }
+  },
+  async unlockWithSystem() {
+    setSessionToken((await post<{ sessionToken: string }>('/api/auth/system', {})).sessionToken);
+  },
+  confirmIdentity: (p: { password?: string; system?: boolean }) => post<{ ok: boolean }>('/api/auth/confirm', p),
+  lockJournal: () => request<{ entries: LockEntry[] }>('/api/auth/journal'),
   async setupAccount(data: { username: string; email?: string; password: string }) {
     const r = await request<{ recoveryCode: string; sessionToken: string }>('/api/auth/setup', { method: 'POST', body: JSON.stringify(data) });
     setSessionToken(r.sessionToken);
     return r;
   },
   skipAccountSetup: () => request<AccountStatus>('/api/auth/skip-setup', { method: 'POST' }),
-  async login(identifier: string, password: string) {
-    const r = await request<{ sessionToken: string }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ identifier, password }) });
+  async login(identifier: string, password: string, stay?: { stay: boolean; autoLockMinutes?: number }) {
+    const r = await request<{ sessionToken: string }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ identifier, password, ...stay }) });
     setSessionToken(r.sessionToken);
   },
   async recoverAccount(identifier: string, recoveryCode: string, newPassword: string) {
@@ -311,11 +395,10 @@ export const api = {
   changePassword: (currentPassword: string, newPassword: string) =>
     request('/api/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }),
   newRecoveryCode: (password: string) => request<{ recoveryCode: string }>('/api/auth/recovery-code', { method: 'POST', body: JSON.stringify({ password }) }),
-  setAutoLock: (autoLockMinutes: number) =>
-    request<{ autoLockMinutes: number }>('/api/auth/settings', { method: 'POST', body: JSON.stringify({ autoLockMinutes }) }),
+  setLock: (p: { autoLockMinutes?: number; stayOpen?: boolean; lockOnSleep?: boolean; systemUnlock?: boolean }) => post<AccountStatus>('/api/auth/settings', p),
   disableAccount: (password: string) => request('/api/auth/disable', { method: 'POST', body: JSON.stringify({ password }) }),
 
-  bootstrap: () => request<any>('/api/bootstrap'),
+  bootstrap: readState,
   getCustomization: () => request<Customization>('/api/customization'),
   saveCustomization: (patch: { theme?: CustomTheme | null; layout?: Customization['layout'] | null; userCss?: string | null; reason?: string }) =>
     request<Customization & { restorePoint: string }>('/api/customization', { method: 'POST', body: JSON.stringify(patch) }),
@@ -339,9 +422,14 @@ export const api = {
     return res.ok ? res.blob() : null;
   },
   attachmentText: (body: { filename: string; mimeType: string; dataBase64: string }) =>
-    request<{ text: string; pages: number | null }>('/api/attachments/text', { method: 'POST', body: JSON.stringify(body) }),
+    request<{ text: string; pages: number | null; note: string; scanned?: boolean }>('/api/attachments/text', { method: 'POST', body: JSON.stringify(body) }),
+  convertMedia: (id: string, name: string, signal?: AbortSignal) =>
+    request<{ id: string; name: string }>('/api/attachments/convert', { method: 'POST', body: JSON.stringify({ id, name }), signal }),
+  /** A photo, a video or a scanned document as text, by a model that sees. */
+  describeMedia: (attachment: Attachment, model: string, signal?: AbortSignal) =>
+    request<{ text: string; model: string }>('/api/attachments/describe', { method: 'POST', body: JSON.stringify({ attachment, model }), signal }),
   transcribeReady: () => request<{ ready: boolean }>('/api/transcribe'),
-  transcribe: (wav: string) => request<{ text: string }>('/api/transcribe', { method: 'POST', body: JSON.stringify({ wav }) }),
+  transcribe: (wav: string, signal?: AbortSignal) => request<{ text: string }>('/api/transcribe', { method: 'POST', body: JSON.stringify({ wav }), signal }),
   localModels: (refresh = false) => request<LocalModelsState>(`/api/local-models${refresh ? '?refresh=1' : ''}`),
   searchLocalModels: (q: string) =>
     request<{ results: { repo: string; downloads: number; license: string }[] }>(`/api/local-models/search?q=${encodeURIComponent(q)}`),
@@ -354,8 +442,7 @@ export const api = {
     request<{ local: { id: string; name: string; type: string; base_url: string; enabled: boolean; online: boolean; models: string[]; details: { id: string; sizeBytes: number; tools: boolean | null; vision: boolean | null; fit: import('../types').ModelFit | null }[] }[] }>(
       '/api/providers/detect'
     ),
-  saveSetting: (key: string, value: unknown) =>
-    request<{ ok: boolean; remoteInfo?: any }>('/api/settings/' + key, { method: 'POST', body: JSON.stringify({ value }) }),
+  saveSetting,
   /** `api_key` is only sent when the user typed a new one ('' removes it). */
   saveProvider: (provider: any) => {
     const { api_key_masked, has_key, ...rest } = provider;
@@ -418,6 +505,7 @@ export const api = {
   saveMCP: (srv: any) => request<{ servers: any[] }>('/api/mcp', { method: 'POST', body: JSON.stringify(srv) }),
   deleteMCP: (id: string) => request<{ servers: any[] }>(`/api/mcp/${id}`, { method: 'DELETE' }),
   startMCP: (id: string) => request<{ servers: any[] }>(`/api/mcp/${id}/start`, { method: 'POST' }),
+  setMcpBox: (id: string, patch: object) => post<{ servers: any[] }>(`/api/mcp/${id}/box`, patch),
   stopMCP: (id: string) => request<{ servers: any[] }>(`/api/mcp/${id}/stop`, { method: 'POST' }),
   importMCP: (json: any) => request<{ servers: any[] }>('/api/mcp/import', { method: 'POST', body: JSON.stringify(json) }),
 
@@ -450,6 +538,11 @@ export const api = {
   checkSkill: (id: string) => request<SkillPreviewData>(`/api/skills/${id}/check`, { method: 'POST', body: '{}' }),
   setSkill: (id: string, p: { env?: Record<string, string>; everywhere?: boolean; enabled?: boolean }) => request<{ skills: any[] }>(`/api/skills/${id}/settings`, { method: 'POST', body: JSON.stringify(p) }),
   giveSkill: (id: string, agents: string[]) => request<{ skills: any[] }>(`/api/skills/${id}/agents`, { method: 'POST', body: JSON.stringify({ agents }) }),
+  openSkillFolder: (id: string) => post<{ ok: boolean }>(`/api/skills/${id}/folder`, {}),
+  skillText: (id: string) => request<SkillText>(`/api/skills/${id}/markdown`),
+  skillTextVersion: (id: string, n: number) => request<{ n: number; at: string; content: string; lines: DiffLine[] | null }>(`/api/skills/${id}/markdown?n=${n}`),
+  /** A skill of the user's own is changed; another one comes back as a preview, to be read and installed as a copy. */
+  saveSkillText: (id: string, text: string) => post<{ id?: string; skills?: any[]; preview?: SkillPreviewData }>(`/api/skills/${id}/markdown`, { text }),
   skillContent: (id: string) => request<{ files: SkillFile[] }>(`/api/skills/${id}/content`),
   skillLog: () => request<{ entries: SkillLogEntry[] }>('/api/proactive/skills'),
 
@@ -511,17 +604,33 @@ export const api = {
   agent: (id: string) => request<AgentDetail>(`/api/proactive/agents/${id}`),
   saveAgent: (agent: object) => request<AgentDetail>('/api/proactive/agents', { method: 'POST', body: JSON.stringify(agent) }),
   /** An agent from one sentence. Nothing is created. */
-  describeAgent: (body: { text: string; file?: { name: string; text: string } | null }) => post<{ by: 'model' | 'rules'; agent: any }>('/api/proactive/agents/describe', body),
+  describeAgent: (body: { text: string; file?: { name: string; text: string } | null; model?: string; ask?: boolean; answers?: Record<string, string> | null }) =>
+    post<{ by?: 'model' | 'mixed' | 'rules'; agent?: any; questions?: { id: string; text: string; choices: string[] }[] }>('/api/proactive/agents/describe', body),
   previewAgent: (spec: object) => post<{ text: string }>('/api/proactive/agents/preview', spec),
   testAgent: (body: { key: string; spec: object; prompt?: string }) => post<AgentTrial>('/api/proactive/agents/test', body),
   stopTrial: (key: string) => post<{ ok: boolean }>('/api/proactive/agents/stop', { key }),
+  freedomJournal: (kind: 'agent' | 'study', id: string) => request<FreedomJournal>(`${kind === 'agent' ? '/api/proactive/agents' : '/api/research'}/${id}/journal`),
+  takeBack: (kind: 'agent' | 'study', id: string) => post<object>(`${kind === 'agent' ? '/api/proactive/agents' : '/api/research'}/${id}/take-back`, {}),
   agentDrafts: () => request<{ drafts: AgentStoredDraft[] }>('/api/proactive/agents/drafts'),
   saveAgentDraft: (id: string, spec: object) => post<{ id: string; drafts: AgentStoredDraft[] }>('/api/proactive/agents/drafts', { id, spec }),
   removeAgentDraft: (id: string) => post<{ drafts: AgentStoredDraft[] }>('/api/proactive/agents/drafts', { remove: id }),
   importAgent: (content: string) => post<{ id: string; drafts: AgentStoredDraft[] }>('/api/proactive/agents/import', { content }),
   exportAgent: (id: string) => request<{ filename: string; content: string }>(`/api/proactive/agents/${id}/export`),
   agentBuilder: (id: string) => request<{ versions: AgentVersion[]; evaluation: AgentEvaluation | null }>(`/api/proactive/agents/${id}/builder`),
-  rollbackAgent: (id: string, n: number) => post<AgentDetail>(`/api/proactive/agents/${id}/rollback`, { n }),
+  /** `key`: one of its files only. */
+  rollbackAgent: (id: string, n: number, key = '') => post<AgentDetail>(`/api/proactive/agents/${id}/rollback`, { n, key }),
+  agentFiles: (spec: object, texts: Record<string, string>, versions: Record<string, string> | null) => post<AgentFiles>('/api/proactive/agents/files', { spec, texts, versions }),
+  /** The fields a text stands for: nothing is saved. */
+  readAgentFile: (spec: object, key: string, text: string) => post<{ spec: Partial<Agent>; problems: string[] }>('/api/proactive/agents/files', { spec, key, text }),
+  settleAgentFile: (id: string, key: string, keep: 'mine' | 'theirs') => post<AgentDetail>(`/api/proactive/agents/${id}/settle`, { key, keep }),
+  agentKnobs: (spec: object) => post<AgentKnobs>('/api/proactive/agents/knobs', { spec }),
+  compareAgent: (id: string, from: number, to: number) => post<AgentComparison>(`/api/proactive/agents/${id}/compare`, { from, to }),
+  agentTracking: (id: string) => request<AgentTracking>(`/api/proactive/agents/${id}/tracking`),
+  agentReport: (id: string) => request<{ name: string; content: string }>(`/api/proactive/agents/${id}/report`),
+  agentMemoryFile: (id: string) => request<{ name: string; content: string; left: number }>(`/api/proactive/agents/${id}/memory-file`),
+  replayRun: (id: string, run: string) => post<AgentReplay>(`/api/proactive/agents/${id}/replay`, { run }),
+  runAgain: (id: string, run: string) => post<object>(`/api/proactive/agents/${id}/again`, { run }),
+  haltAgent: (id: string) => post<AgentDetail & { stopped: number }>(`/api/proactive/agents/${id}/halt`, {}),
   freezeAgent: (id: string, cases: object[]) => post<{ evaluation: AgentEvaluation }>(`/api/proactive/agents/${id}/freeze`, { cases }),
   evaluateAgent: (id: string) => post<{ evaluation: AgentEvaluation }>(`/api/proactive/agents/${id}/evaluate`, {}),
   changeAgent: (id: string, action: 'pause' | 'resume' | 'archive' | 'restore' | 'duplicate') => request<AgentDetail>(`/api/proactive/agents/${id}/${action}`, { method: 'POST', body: '{}' }),
@@ -541,6 +650,10 @@ export const api = {
     if (res.ok || json.conflict) return json;
     throw new Error(json.error || `HTTP ${res.status}`);
   },
+  fileHistory: (path: string) => request<{ versions: { n: number; at: string; author: string }[] }>(`/api/proactive/workspace/history?path=${encodeURIComponent(path)}`),
+  /** `lines`: what changed since. */
+  fileVersion: (path: string, n: number) => request<{ n: number; at: string; content: string; lines: DiffLine[] | null }>(`/api/proactive/workspace/version?path=${encodeURIComponent(path)}&n=${n}`),
+  openFileFolder: (path: string) => post<{ ok: boolean }>('/api/proactive/workspace/open-folder', { path }),
   changeWorkspace: (action: 'move' | 'enable' | 'disable' | 'rebuild' | 'open-folder', body: object = {}) =>
     request<WorkspaceStatus>(`/api/proactive/workspace/${action}`, { method: 'POST', body: JSON.stringify(body) }),
   exportWorkspace: () => request<{ name: string; dataBase64: string }>('/api/proactive/workspace/export'),
@@ -552,13 +665,41 @@ export const api = {
   getResearch: (id: string) => request<{ study: ResearchStudy }>(`/api/research/${id}`),
   researchRoles: () => request<ResearchCatalog>('/api/research/roles'),
   createResearch: (body: object) => post<{ study: ResearchStudy }>('/api/research', body),
-  changeResearch: (id: string, action: 'start' | 'pause' | 'stop' | 'relaunch' | 'say' | 'member' | 'model' | 'project' | 'document' | 'settle', body: object = {}) => post<{ study: ResearchStudy }>(`/api/research/${id}/${action}`, body),
+  changeResearch: (id: string, action: 'start' | 'continue' | 'extend' | 'retry' | 'pause' | 'stop' | 'relaunch' | 'say' | 'member' | 'model' | 'freedom' | 'project' | 'document' | 'settle', body: object = {}) => post<{ study: ResearchStudy }>(`/api/research/${id}/${action}`, body),
   deleteResearch: (id: string) => request<{ ok: boolean }>(`/api/research/${id}`, { method: 'DELETE' }),
   researchReport: (id: string) => request<{ markdown: string; html: string }>(`/api/research/${id}/report`),
+  researchTrace: (id: string, event: number) => request<{ trace: AnswerTrace }>(`/api/research/${id}/trace/${event}`),
   researchFile: (id: string, name: string) => request<{ name: string; content: string }>(`/api/research/${id}/files/${encodeURIComponent(name)}`),
   describeSpecialist: (text: string, model: string) => post<{ specialist: ResearchDraftMember }>('/api/research/specialist', { text, model }),
   saveResearchTeam: (name: string, team: ResearchDraftMember[]) => post<{ teams: ResearchCatalog['teams'] }>('/api/research/teams', { name, team }),
   deleteResearchTeam: (id: string) => request<{ teams: ResearchCatalog['teams'] }>(`/api/research/teams/${id}`, { method: 'DELETE' }),
+  // Closed boxes for programs, and the files kept from them
+  sandbox: () => request<SandboxState>('/api/sandbox'),
+  checkSandbox: () => post<SandboxState>('/api/sandbox/check', {}),
+  saveSandbox: (settings: SandboxState['settings']) => post<SandboxState>('/api/sandbox/settings', settings),
+  sandboxRuns: (owner = '') => request<{ runs: SandboxRun[] }>(`/api/sandbox/runs?owner=${encodeURIComponent(owner)}`),
+  sandboxRun: (id: string) => request<{ run: SandboxRun }>(`/api/sandbox/runs/${id}`),
+  sandboxStop: (id: string) => post<{ ok: boolean }>(`/api/sandbox/runs/${id}/stop`, {}),
+  sandboxAgain: (id: string, agreed: boolean) => post<{ run?: SandboxRun; ask?: string }>(`/api/sandbox/runs/${id}/again`, { agreed }),
+  sandboxFile: (id: string, name: string) => blob(`/api/sandbox/runs/${id}/file?name=${encodeURIComponent(name)}`),
+  keepSandboxFile: (id: string, name: string, projectId: string) => post<{ file: { id: string }; read: boolean }>(`/api/sandbox/runs/${id}/keep`, { name, projectId }),
+  sandboxBoxes: () => request<{ boxes: SandboxBox[] }>('/api/sandbox/boxes'),
+  emptySandbox: (id: string) => request<{ boxes: SandboxBox[] }>(`/api/sandbox/boxes/${id}`, { method: 'DELETE' }),
+  files: (query: Record<string, string> = {}) => request<{ files: LibraryFile[] }>(`/api/files?${new URLSearchParams(Object.entries(query).filter(([, v]) => v))}`),
+  file: (id: string, use = '') => blob(`/api/files/${id}${use && `?use=${use}`}`),
+  fileEntry: (id: string, name: string) => blob(`/api/files/${id}/entry?name=${encodeURIComponent(name)}`),
+  filePreview: (id: string, entry = '') => request<{ preview: FilePreviewData }>(`/api/files/${id}/preview${entry && `?entry=${encodeURIComponent(entry)}`}`),
+  fileAbout: (id: string) => request<{ file: FileAbout }>(`/api/files/${id}/about`),
+  fileModel: (id: string) => request<{ model: FileModel | null }>(`/api/files/${id}/model`),
+  fileDiff: (id: string, from: string) => request<{ table: TableChanges | null; lines: { t: '+' | '-' | ' ' | '…'; text: string }[] | null }>(`/api/files/${id}/diff?from=${from}`),
+  tryFile: (id: string, ops: FileOp[]) => post<{ name: string; preview: FilePreviewData; model: FileModel | null }>(`/api/files/${id}/try`, { ops }),
+  editFile: (id: string, ops: FileOp[]) => post<{ file: LibraryFile }>(`/api/files/${id}/edit`, { ops }),
+  restoreFile: (id: string) => post<{ file: LibraryFile }>(`/api/files/${id}/restore`, {}),
+  exportFile: (id: string, to: string, sheet = 0) => blob(`/api/files/${id}/export?to=${to}&sheet=${sheet}`),
+  unpackFile: (id: string) => post<{ folder: string; files: number; left: string[] }>(`/api/files/${id}/unpack`, {}),
+  runFile: (id: string) => post<{ runId: string; status: string; message: string }>(`/api/files/${id}/run`, {}),
+  keepFile: (id: string, projectId: string) => post<{ file: { id: string }; read: boolean }>(`/api/files/${id}/keep`, { projectId }),
+  deleteFile: (id: string) => request<{ files: LibraryFile[] }>(`/api/files/${id}`, { method: 'DELETE' }),
   // Messaging applications
   channels: () => request<ChannelsData>('/api/proactive/channels'),
   addChannelBot: (kind: string, agentId: string) => request<ChannelsData>('/api/proactive/channels/bot', { method: 'POST', body: JSON.stringify({ kind, agentId }) }),
