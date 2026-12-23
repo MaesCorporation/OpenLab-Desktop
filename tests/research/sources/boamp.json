@@ -1,0 +1,57 @@
+{
+  "recorded": "2026-12-23",
+  "q": "rénovation école",
+  "limit": 2,
+  "calls": [
+    {
+      "url": "https://boamp-datadila.opendatasoft.com/api/explore/v2.1/catalog/datasets/boamp/records?where=search%28objet%2C+%22r%C3%A9novation+%C3%A9cole%22%29&order_by=dateparution+desc&limit=2&select=idweb%2Cobjet%2Cdateparution%2Cdatelimitereponse%2Cnomacheteur%2Cnature_libelle%2Ctype_marche%2Ccode_departement%2Ctitulaire%2Curl_avis",
+      "body": {
+        "total_count": 3516,
+        "results": [
+          {
+            "idweb": "26-000000",
+            "objet": "Rénovation énergétique de l’école des Tilleuls",
+            "dateparution": "2026-12-23",
+            "datelimitereponse": "2027-02-05T17:00:00+00:00",
+            "nomacheteur": "Mairie d’Exempleville",
+            "nature_libelle": "Avis de marché",
+            "type_marche": ["TRAVAUX"],
+            "code_departement": ["62", "59"],
+            "titulaire": null,
+            "url_avis": "https://www.boamp.fr/pages/avis/?q=idweb:%2226-000000%22"
+          },
+          {
+            "idweb": "26-000001",
+            "objet": "Rénovation du chauffage de l’école du Parc",
+            "dateparution": "2026-12-22",
+            "datelimitereponse": "2027-01-25T12:00:00+00:00",
+            "nomacheteur": "Mairie d’Exempleville",
+            "nature_libelle": "Avis de marché",
+            "type_marche": ["TRAVAUX"],
+            "code_departement": ["94"],
+            "titulaire": null,
+            "url_avis": "https://www.boamp.fr/pages/avis/?q=idweb:%2226-000001%22"
+          }
+        ]
+      }
+    }
+  ],
+  "gives": [
+    {
+      "title": "Rénovation énergétique de l’école des Tilleuls",
+      "url": "https://www.boamp.fr/pages/avis/?q=idweb:%2226-000000%22",
+      "date": "2026-12-23",
+      "full": false,
+      "authors": ["Mairie d’Exempleville"],
+      "content": "Date limite de réponse : 2027-02-05"
+    },
+    {
+      "title": "Rénovation du chauffage de l’école du Parc",
+      "url": "https://www.boamp.fr/pages/avis/?q=idweb:%2226-000001%22",
+      "date": "2026-12-22",
+      "full": false,
+      "authors": ["Mairie d’Exempleville"],
+      "content": "Date limite de réponse : 2027-01-25"
+    }
+  ]
+}

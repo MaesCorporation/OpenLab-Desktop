@@ -1,0 +1,509 @@
+{
+  "recorded": "2026-12-23",
+  "q": "urban heat island dataset",
+  "limit": 2,
+  "calls": [
+    {
+      "url": "https://zenodo.org/api/records?q=urban+heat+island+dataset&size=2&sort=bestmatch",
+      "body": {
+        "hits": {
+          "hits": [
+            {
+              "created": "2026-06-25T20:19:16.357140+00:00",
+              "modified": "2026-06-25T20:19:16.608235+00:00",
+              "id": 20864860,
+              "conceptrecid": "20864859",
+              "doi": "10.5281/zenodo.20864860",
+              "conceptdoi": "10.5281/zenodo.20864859",
+              "doi_url": "https://doi.org/10.5281/zenodo.20864860",
+              "metadata": {
+                "title": "Structured public health risk matrix for urban heat island and air quality exposure in Baku city",
+                "doi": "10.5281/zenodo.20864860",
+                "publication_date": "2026-06-25",
+                "description": "<p>This dataset provides a structured public health risk matrix for assessing urban heat island and air quality exposure risks in Baku city. The matrix links heatwaves, urban heat island effects, PM2.5 and PM10 exposure, vulnerable population groups, urban…",
+                "access_right": "open",
+                "creators": [
+                  {
+                    "name": "Auteur Un"
+                  },
+                  {
+                    "name": "Auteur Deux"
+                  }
+                ],
+                "keywords": ["Baku", "urban"],
+                "language": "eng",
+                "resource_type": {
+                  "title": "Dataset",
+                  "type": "dataset"
+                },
+                "license": {
+                  "id": "cc-by-4.0"
+                },
+                "relations": {
+                  "version": [
+                    {
+                      "index": 0,
+                      "is_last": true,
+                      "parent": {
+                        "pid_type": "recid",
+                        "pid_value": "20864859"
+                      }
+                    }
+                  ]
+                }
+              },
+              "title": "Structured public health risk matrix for urban heat island and air quality exposure in Baku city",
+              "links": {
+                "self": "https://zenodo.org/api/records/20864860",
+                "self_html": "https://zenodo.org/records/20864860",
+                "preview_html": "https://zenodo.org/records/20864860?preview=1",
+                "doi": "https://doi.org/10.5281/zenodo.20864860",
+                "self_doi": "https://doi.org/10.5281/zenodo.20864860",
+                "self_doi_html": "https://zenodo.org/doi/10.5281/zenodo.20864860",
+                "reserve_doi": "https://zenodo.org/api/records/20864860/draft/pids/doi",
+                "parent": "https://zenodo.org/api/records/20864859",
+                "parent_html": "https://zenodo.org/records/20864859",
+                "parent_doi": "https://doi.org/10.5281/zenodo.20864859",
+                "parent_doi_html": "https://zenodo.org/doi/10.5281/zenodo.20864859",
+                "self_iiif_manifest": "https://zenodo.org/api/iiif/record:20864860/manifest",
+                "self_iiif_sequence": "https://zenodo.org/api/iiif/record:20864860/sequence/default",
+                "files": "https://zenodo.org/api/records/20864860/files",
+                "media_files": "https://zenodo.org/api/records/20864860/media-files",
+                "latest": "https://zenodo.org/api/records/20864860/versions/latest",
+                "latest_html": "https://zenodo.org/records/20864860/latest",
+                "versions": "https://zenodo.org/api/records/20864860/versions",
+                "draft": "https://zenodo.org/api/records/20864860/draft",
+                "access_links": "https://zenodo.org/api/records/20864860/access/links",
+                "access_grants": "https://zenodo.org/api/records/20864860/access/grants",
+                "access_users": "https://zenodo.org/api/records/20864860/access/users",
+                "access_request": "https://zenodo.org/api/records/20864860/access/request",
+                "access": "https://zenodo.org/api/records/20864860/access",
+                "communities": "https://zenodo.org/api/records/20864860/communities",
+                "communities-suggestions": "https://zenodo.org/api/records/20864860/communities-suggestions",
+                "request_deletion": "https://zenodo.org/api/records/20864860/request-deletion",
+                "file_modification": "https://zenodo.org/api/records/20864860/file-modification",
+                "quota_increase": "https://zenodo.org/api/records/20864860/quota-increase",
+                "requests": "https://zenodo.org/api/records/20864860/requests"
+              },
+              "updated": "2026-06-25T20:19:16.608235+00:00",
+              "recid": "20864860",
+              "revision": 4,
+              "files": [
+                {
+                  "id": "012a8f99-0e94-4639-aced-b406eef36c1b",
+                  "key": "S4_public_health_risk_matrix_data_plan_baku.docx",
+                  "size": 14495,
+                  "checksum": "md5:a880746f3161aaae40532242653c82b1",
+                  "links": {
+                    "self": "https://zenodo.org/api/records/20864860/files/S4_public_health_risk_matrix_data_plan_baku.docx/content"
+                  }
+                }
+              ],
+              "swh": null,
+              "owners": [
+                {
+                  "id": "1613140"
+                }
+              ],
+              "status": "published",
+              "stats": {
+                "downloads": 26,
+                "unique_downloads": 24,
+                "views": 39,
+                "unique_views": 38,
+                "version_downloads": 26,
+                "version_unique_downloads": 24,
+                "version_unique_views": 38,
+                "version_views": 39
+              },
+              "state": "done",
+              "submitted": true
+            },
+            {
+              "created": "2026-06-25T19:52:42.012179+00:00",
+              "modified": "2026-06-25T19:52:42.279735+00:00",
+              "id": 20862345,
+              "conceptrecid": "20862344",
+              "doi": "10.5281/zenodo.20862345",
+              "conceptdoi": "10.5281/zenodo.20862344",
+              "doi_url": "https://doi.org/10.5281/zenodo.20862345",
+              "metadata": {
+                "title": "Structured climate and urban heat risk indicators for Baku city based on Azerbaijan NDC 3.0 Report",
+                "doi": "10.5281/zenodo.20862345",
+                "publication_date": "2026-06-25",
+                "description": "<p>This dataset provides structured climate and urban heat risk indicators for Baku city and Azerbaijan based on Azerbaijan&rsquo;s Nationally Determined Contribution 3.0 Report. The dataset includes indicators on temperature increase, heatwave trends, urban…",
+                "access_right": "open",
+                "creators": [
+                  {
+                    "name": "Auteur Trois"
+                  }
+                ],
+                "keywords": ["Baku", "urban heat island"],
+                "language": "eng",
+                "resource_type": {
+                  "title": "Dataset",
+                  "type": "dataset"
+                },
+                "license": {
+                  "id": "cc-by-4.0"
+                },
+                "relations": {
+                  "version": [
+                    {
+                      "index": 0,
+                      "is_last": true,
+                      "parent": {
+                        "pid_type": "recid",
+                        "pid_value": "20862344"
+                      }
+                    }
+                  ]
+                }
+              },
+              "title": "Structured climate and urban heat risk indicators for Baku city based on Azerbaijan NDC 3.0 Report",
+              "links": {
+                "self": "https://zenodo.org/api/records/20862345",
+                "self_html": "https://zenodo.org/records/20862345",
+                "preview_html": "https://zenodo.org/records/20862345?preview=1",
+                "doi": "https://doi.org/10.5281/zenodo.20862345",
+                "self_doi": "https://doi.org/10.5281/zenodo.20862345",
+                "self_doi_html": "https://zenodo.org/doi/10.5281/zenodo.20862345",
+                "reserve_doi": "https://zenodo.org/api/records/20862345/draft/pids/doi",
+                "parent": "https://zenodo.org/api/records/20862344",
+                "parent_html": "https://zenodo.org/records/20862344",
+                "parent_doi": "https://doi.org/10.5281/zenodo.20862344",
+                "parent_doi_html": "https://zenodo.org/doi/10.5281/zenodo.20862344",
+                "self_iiif_manifest": "https://zenodo.org/api/iiif/record:20862345/manifest",
+                "self_iiif_sequence": "https://zenodo.org/api/iiif/record:20862345/sequence/default",
+                "files": "https://zenodo.org/api/records/20862345/files",
+                "media_files": "https://zenodo.org/api/records/20862345/media-files",
+                "latest": "https://zenodo.org/api/records/20862345/versions/latest",
+                "latest_html": "https://zenodo.org/records/20862345/latest",
+                "versions": "https://zenodo.org/api/records/20862345/versions",
+                "draft": "https://zenodo.org/api/records/20862345/draft",
+                "access_links": "https://zenodo.org/api/records/20862345/access/links",
+                "access_grants": "https://zenodo.org/api/records/20862345/access/grants",
+                "access_users": "https://zenodo.org/api/records/20862345/access/users",
+                "access_request": "https://zenodo.org/api/records/20862345/access/request",
+                "access": "https://zenodo.org/api/records/20862345/access",
+                "communities": "https://zenodo.org/api/records/20862345/communities",
+                "communities-suggestions": "https://zenodo.org/api/records/20862345/communities-suggestions",
+                "request_deletion": "https://zenodo.org/api/records/20862345/request-deletion",
+                "file_modification": "https://zenodo.org/api/records/20862345/file-modification",
+                "quota_increase": "https://zenodo.org/api/records/20862345/quota-increase",
+                "requests": "https://zenodo.org/api/records/20862345/requests"
+              },
+              "updated": "2026-06-25T19:52:42.279735+00:00",
+              "recid": "20862345",
+              "revision": 4,
+              "files": [
+                {
+                  "id": "f8974665-0e37-4936-bfb2-1689e0bc0250",
+                  "key": "baku_urban_heat_ndc_climate_indicators.xlsx",
+                  "size": 15261,
+                  "checksum": "md5:a327a463950ff31c3c0a11aeb525f6f3",
+                  "links": {
+                    "self": "https://zenodo.org/api/records/20862345/files/baku_urban_heat_ndc_climate_indicators.xlsx/content"
+                  }
+                },
+                {
+                  "id": "294c573f-a95f-4f96-be0b-e969bfb06ad3",
+                  "key": "README_baku_urban_heat_ndc_climate_indicators.txt",
+                  "size": 4257,
+                  "checksum": "md5:f0b672bb804c5522e90132dbd8000639",
+                  "links": {
+                    "self": "https://zenodo.org/api/records/20862345/files/README_baku_urban_heat_ndc_climate_indicators.txt/content"
+                  }
+                }
+              ],
+              "swh": null,
+              "owners": [
+                {
+                  "id": "1613140"
+                }
+              ],
+              "status": "published",
+              "stats": {
+                "downloads": 31,
+                "unique_downloads": 31,
+                "views": 67,
+                "unique_views": 64,
+                "version_downloads": 31,
+                "version_unique_downloads": 31,
+                "version_unique_views": 64,
+                "version_views": 67
+              },
+              "state": "done",
+              "submitted": true
+            }
+          ],
+          "total": 582731
+        },
+        "aggregations": {
+          "publication_date": {
+            "buckets": [
+              {
+                "key": "2000",
+                "doc_count": 634,
+                "label": "2000",
+                "is_selected": false
+              },
+              {
+                "key": "2001",
+                "doc_count": 623,
+                "label": "2001",
+                "is_selected": false
+              },
+              {
+                "key": "2002",
+                "doc_count": 932,
+                "label": "2002",
+                "is_selected": false
+              },
+              {
+                "key": "2003",
+                "doc_count": 1522,
+                "label": "2003",
+                "is_selected": false
+              },
+              {
+                "key": "2004",
+                "doc_count": 1573,
+                "label": "2004",
+                "is_selected": false
+              },
+              {
+                "key": "2005",
+                "doc_count": 1948,
+                "label": "2005",
+                "is_selected": false
+              }
+            ],
+            "label": "Publication date"
+          },
+          "access_status": {
+            "buckets": [
+              {
+                "key": "open",
+                "doc_count": 513850,
+                "label": "Open",
+                "is_selected": false
+              },
+              {
+                "key": "restricted",
+                "doc_count": 65915,
+                "label": "Restricted",
+                "is_selected": false
+              },
+              {
+                "key": "embargoed",
+                "doc_count": 2966,
+                "label": "Embargoed",
+                "is_selected": false
+              }
+            ],
+            "label": "Access status"
+          },
+          "resource_type": {
+            "buckets": [
+              {
+                "key": "publication",
+                "doc_count": 272430,
+                "label": "Publication",
+                "is_selected": false,
+                "inner": {
+                  "buckets": [
+                    {
+                      "key": "publication-article",
+                      "doc_count": 146151,
+                      "label": "Journal article",
+                      "is_selected": false
+                    },
+                    {
+                      "key": "publication-taxonomictreatment",
+                      "doc_count": 57545,
+                      "label": "Taxonomic treatment",
+                      "is_selected": false
+                    }
+                  ]
+                }
+              },
+              {
+                "key": "dataset",
+                "doc_count": 234942,
+                "label": "Dataset",
+                "is_selected": false,
+                "inner": {
+                  "buckets": []
+                }
+              },
+              {
+                "key": "image",
+                "doc_count": 35244,
+                "label": "Image",
+                "is_selected": false,
+                "inner": {
+                  "buckets": [
+                    {
+                      "key": "image-figure",
+                      "doc_count": 30246,
+                      "label": "Figure",
+                      "is_selected": false
+                    },
+                    {
+                      "key": "image-photo",
+                      "doc_count": 3092,
+                      "label": "Photo",
+                      "is_selected": false
+                    }
+                  ]
+                }
+              },
+              {
+                "key": "software",
+                "doc_count": 25079,
+                "label": "Software",
+                "is_selected": false,
+                "inner": {
+                  "buckets": [
+                    {
+                      "key": "software-computationalnotebook",
+                      "doc_count": 1178,
+                      "label": "Computational notebook",
+                      "is_selected": false
+                    }
+                  ]
+                }
+              },
+              {
+                "key": "other",
+                "doc_count": 4502,
+                "label": "Other",
+                "is_selected": false,
+                "inner": {
+                  "buckets": []
+                }
+              },
+              {
+                "key": "presentation",
+                "doc_count": 3693,
+                "label": "Presentation",
+                "is_selected": false,
+                "inner": {
+                  "buckets": []
+                }
+              }
+            ],
+            "label": "Resource types"
+          },
+          "subject": {
+            "buckets": [
+              {
+                "key": "Biodiversity",
+                "doc_count": 140302,
+                "label": "Biodiversity",
+                "is_selected": false
+              },
+              {
+                "key": "Taxonomy",
+                "doc_count": 134652,
+                "label": "Taxonomy",
+                "is_selected": false
+              },
+              {
+                "key": "Animalia",
+                "doc_count": 111824,
+                "label": "Animalia",
+                "is_selected": false
+              },
+              {
+                "key": "Arthropoda",
+                "doc_count": 73131,
+                "label": "Arthropoda",
+                "is_selected": false
+              },
+              {
+                "key": "Insecta",
+                "doc_count": 48274,
+                "label": "Insecta",
+                "is_selected": false
+              },
+              {
+                "key": "Chordata",
+                "doc_count": 20097,
+                "label": "Chordata",
+                "is_selected": false
+              }
+            ],
+            "label": "Subjects"
+          },
+          "file_type": {
+            "buckets": [
+              {
+                "key": "pdf",
+                "doc_count": 185530,
+                "label": "PDF",
+                "is_selected": false
+              },
+              {
+                "key": "zip",
+                "doc_count": 118605,
+                "label": "ZIP",
+                "is_selected": false
+              },
+              {
+                "key": "html",
+                "doc_count": 65884,
+                "label": "HTML",
+                "is_selected": false
+              },
+              {
+                "key": "csv",
+                "doc_count": 51043,
+                "label": "CSV",
+                "is_selected": false
+              },
+              {
+                "key": "xlsx",
+                "doc_count": 37930,
+                "label": "XLSX",
+                "is_selected": false
+              },
+              {
+                "key": "txt",
+                "doc_count": 32384,
+                "label": "TXT",
+                "is_selected": false
+              }
+            ],
+            "label": "File type"
+          }
+        },
+        "links": {
+          "self": "https://zenodo.org/api/records?page=1&q=urban+heat+island+dataset&size=2&sort=bestmatch",
+          "next": "https://zenodo.org/api/records?page=2&q=urban+heat+island+dataset&size=2&sort=bestmatch"
+        }
+      }
+    }
+  ],
+  "gives": [
+    {
+      "title": "Structured public health risk matrix for urban heat island and air quality exposure in Baku city",
+      "url": "https://zenodo.org/records/20864860",
+      "date": "2026-06-25",
+      "full": false,
+      "doi": "10.5281/zenodo.20864860",
+      "authors": ["Auteur Un", "Auteur Deux"],
+      "content": "This dataset provides a structured public health risk matrix for assessing urban heat isla"
+    },
+    {
+      "title": "Structured climate and urban heat risk indicators for Baku city based on Azerbaijan NDC 3.0 Report",
+      "url": "https://zenodo.org/records/20862345",
+      "date": "2026-06-25",
+      "full": false,
+      "doi": "10.5281/zenodo.20862345",
+      "authors": ["Auteur Trois"],
+      "content": "This dataset provides structured climate and urban heat risk indicators for Baku city and "
+    }
+  ]
+}

@@ -2,6 +2,8 @@ import { tx } from '../i18n';
 import type {
   Attachment,
   ResearchAdvice,
+  ResearchBaseBrief,
+  ResearchBases,
   ResearchCatalog,
   FilePreviewData,
   FileAbout,
@@ -694,6 +696,14 @@ export const api = {
   trySpecialist: (body: object) => post<{ trial: SpecialistTrial }>('/api/research/specialists/trial', body),
   stopSpecialistTrial: (key: string) => post<{ ok: boolean }>('/api/research/specialists/stop', { key }),
   saveResearchTeam: (name: string, team: ResearchDraftMember[]) => post<{ teams: ResearchCatalog['teams'] }>('/api/research/teams', { name, team }),
+  // Where the studies search, besides the web
+  researchBases: () => request<ResearchBases>('/api/research/sources'),
+  saveResearchBase: (id: string, body: { enabled?: boolean; key?: string; options?: Record<string, string> }) => post<ResearchBases>(`/api/research/sources/${id}`, body),
+  testResearchBase: (id: string) => post<ResearchBases & { ok: boolean; message: string }>(`/api/research/sources/${id}/test`, {}),
+  addResearchBase: (body: { kind: string; address: string; name?: string; words?: string }) => post<ResearchBases>('/api/research/sources', body),
+  removeResearchBase: (id: string) => request<ResearchBases>(`/api/research/sources/${id}`, { method: 'DELETE' }),
+  chooseResearchBases: (question: string, team: { sources?: string[] }[]) =>
+    post<{ proposed: ResearchBaseBrief[]; others: ResearchBaseBrief[]; localOnly: boolean }>('/api/research/sources/choice', { question, team }),
   deleteResearchTeam: (id: string) => request<{ teams: ResearchCatalog['teams'] }>(`/api/research/teams/${id}`, { method: 'DELETE' }),
   // Closed boxes for programs, and the files kept from them
   sandbox: () => request<SandboxState>('/api/sandbox'),

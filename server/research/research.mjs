@@ -21,6 +21,7 @@ import { prompt } from './prompt.mjs';
 import { finder, review } from './review.mjs';
 import { BASE } from './roles.mjs';
 import { search } from './search.mjs';
+import { addressKey, doiOf } from './sources/index.mjs';
 import { team } from './team.mjs';
 import { addressed, citations, seal, unmarked, withoutDisputed } from './text.mjs';
 import { verify } from './verify.mjs';
@@ -51,6 +52,7 @@ export class Research {
   /**
    * @param {object} deps
    * @param {(q:string, o:{signal:AbortSignal}) => Promise<{results:object[], costUsd?:number, error?:string}>} deps.search
+   * @param {import('./sources/index.mjs').Bases} deps.bases where to search besides the web, which goes through `search`
    * @param {(url:string, o:{signal:AbortSignal}) => Promise<{title:string, text:string}>} deps.read
    */
   constructor({
@@ -60,6 +62,7 @@ export class Research {
     context,
     agents,
     search,
+    bases,
     read,
     extract,
     defaultModel,
@@ -86,6 +89,7 @@ export class Research {
       context,
       agents,
       search,
+      bases,
       read,
       extract,
       defaultModel,
@@ -189,7 +193,7 @@ export class Research {
   sources(id, { withText = false } = {}) {
     return this.sql
       .prepare(
-        `SELECT n, kind, title, url, snippet, ${withText ? 'content' : "content != '' AS was_read"}, found_by, status, at FROM research_sources WHERE study_id = ? ORDER BY n`
+        `SELECT n, kind, title, url, snippet, ${withText ? 'content' : "content != '' AS was_read"}, found_by, status, at, base, published, read_at, extent, doi FROM research_sources WHERE study_id = ? ORDER BY n`
       )
       .all(id);
   }
@@ -217,7 +221,7 @@ export class Research {
       elapsed_ms,
       measure: this._measure(s, elapsed_ms),
       events: this.events(id),
-      sources: this.sources(id).map((x) => ({ ...x, was_read: Boolean(x.was_read) })),
+      sources: this.sources(id).map((x) => ({ ...x, was_read: Boolean(x.was_read), base: x.base && x.base !== 'web' ? this.bases.nameOf(x.base) : '' })),
       files: this.sql.prepare('SELECT name, author, length(content) AS size, at FROM research_files WHERE study_id = ? ORDER BY at').all(id),
       results: this.results(id),
       markdown: unmarked(marked),
@@ -259,17 +263,29 @@ export class Research {
     this.onChange(e.study_id);
   }
 
-  /** A source is written here only, from what OpenLab really received. The same address is one source. */
-  _source(id, { kind = 'web', title, url = '', snippet = '', content = '' }, by) {
-    const same = this.sql.prepare(`SELECT n FROM research_sources WHERE study_id = ? AND ${url ? 'url = ?' : "url = '' AND title = ?"}`).get(id, url || title);
+  /** A source is written here only, from what OpenLab really received. The same address, or the same DOI, is one source. */
+  _source(id, { kind = 'web', title, url = '', snippet = '', content = '', base = '', date = '', doi = '', full }, by) {
+    const key = url && addressKey(url);
+    doi ||= /doi\.org\//i.test(url) ? doiOf(url) : '';
+    const extent = content && typeof full === 'boolean' ? (full ? 'full' : 'summary') : '';
+    const same = this.sql
+      .prepare('SELECT n, title, url, doi, length(content) > 0 AS known FROM research_sources WHERE study_id = ? ORDER BY n')
+      .all(id)
+      .find((x) => (url ? x.url === url || (key && x.url && addressKey(x.url) === key) : !x.url && x.title === title) || (doi && x.doi === doi));
     if (same) {
-      if (content) this.sql.prepare('UPDATE research_sources SET content = ? WHERE study_id = ? AND n = ?').run(content, id, same.n);
+      // A summary never takes the place of a page that was read.
+      if (content && !(extent && same.known))
+        this.sql.prepare('UPDATE research_sources SET content = ?, extent = ?, read_at = ? WHERE study_id = ? AND n = ?').run(content, extent, iso(), id, same.n);
+      if (date || doi)
+        this.sql
+          .prepare("UPDATE research_sources SET published = COALESCE(NULLIF(published, ''), ?), doi = COALESCE(NULLIF(doi, ''), ?) WHERE study_id = ? AND n = ?")
+          .run(date, doi, id, same.n);
       return { n: same.n, isNew: false };
     }
     const n = (this.sql.prepare('SELECT MAX(n) AS n FROM research_sources WHERE study_id = ?').get(id).n || 0) + 1;
     this.sql
-      .prepare('INSERT INTO research_sources (study_id, n, kind, title, url, snippet, content, found_by, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, n, kind, text(title, 200) || url, url, text(snippet, 600), content, by, iso());
+      .prepare('INSERT INTO research_sources (study_id, n, kind, title, url, snippet, content, found_by, at, base, published, read_at, extent, doi) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, n, kind, text(title, 200) || url, url, text(snippet, 600), content, by, iso(), base, date, content ? iso() : '', extent, doi);
     this.onChange(id);
     return { n, isNew: true };
   }
@@ -292,6 +308,9 @@ export class Research {
     for (const m of team) if (light && m.role === 'researcher' && !m.model) m.model = light;
     // The report is read again with its sources by a model, even without a checker in the team.
     if (p.use?.check === true) use.check = true;
+    // Only those announced before the launch, never others: a client that says nothing gets the web alone.
+    const bases = given && ONLY_MINE.test(String(p.question)) ? [] : await this.bases.clean(p.use?.bases);
+    if (bases.length) use.bases = bases;
     this.sql
       .prepare(
         `INSERT INTO research (id, project_id, parent_id, title, question, level, orchestrator, orchestrator_model, team_json, use_json, freedom_json, cap_usd, max_minutes, created_at, updated_at)
@@ -413,10 +432,12 @@ export class Research {
       section: tr('écrit le rapport', 'writes the report'),
     };
     const seen = new Set();
-    return steps
+    const plan = steps
       .filter((x) => !seen.has(`${x.kind}${x.member}`) && seen.add(`${x.kind}${x.member}`))
       .map((x) => `- **${by(x.member)}** ${what[x.kind]}`)
       .join('\n');
+    const where = [s.use.web && tr('le web', 'the web'), ...(s.use.bases || []).map((b) => this.bases.nameOf(b))].filter(Boolean);
+    return s.use.bases?.length ? `${plan}\n\n${tr('Les recherches peuvent aller chez', 'The searches may go to')} : ${where.join(', ')}.` : plan;
   }
 
   pause(id) {
@@ -1056,6 +1077,16 @@ export function createResearchRoutes(research, { journal = () => ({ spent: 0, ac
       return { study: research.get(made) };
     }
     if (id === 'roles' && get) return research.catalog();
+    if (id === 'sources') {
+      const { bases } = research;
+      if (get && !action) return bases.list();
+      if (method === 'DELETE' && action) return bases.remove(action);
+      if (method !== 'POST') return null;
+      const p = await body();
+      if (!action) return bases.add(p);
+      if (action === 'choice') return bases.propose(p);
+      return extra === 'test' ? bases.test(action) : extra ? null : bases.save(action, p);
+    }
     if (id === 'specialist' && method === 'POST') return { specialist: await research.describe(await body()) };
     if (id === 'advice' && method === 'POST') return research.advise(await body());
     if (id === 'specialists') return specialistRoutes(research, { method, id: action, action: extra, body });

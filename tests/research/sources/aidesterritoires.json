@@ -1,0 +1,105 @@
+{
+  "recorded": "built from the documentation, not from a real answer",
+  "q": "sport adapté",
+  "limit": 2,
+  "key": "cle-de-test",
+  "calls": [
+    {
+      "url": "https://aides-territoires.beta.gouv.fr/api/connexion/",
+      "sent": {
+        "headers": {
+          "X-AUTH-TOKEN": "cle-de-test"
+        }
+      },
+      "body": {
+        "token": "jeton-de-test"
+      }
+    },
+    {
+      "url": "https://aides-territoires.beta.gouv.fr/api/aids/?keyword=sport+adapt%C3%A9&itemsPerPage=5",
+      "sent": {
+        "headers": {
+          "Authorization": "Bearer jeton-de-test"
+        }
+      },
+      "body": [
+        {
+          "id": 1,
+          "name": "Ancien appel à projets",
+          "slug": "ancien",
+          "url": "/aides/ancien/",
+          "description": "<p>Soutien aux projets de <b>sport adapté</b>.</p>",
+          "eligibility": "<p>Association déclarée.</p>",
+          "aid_audiences": [
+            {
+              "name": "Association"
+            }
+          ],
+          "aid_types": [
+            {
+              "name": "Subvention"
+            }
+          ],
+          "aid_financers": [
+            {
+              "backer": {
+                "name": "Région Exemple"
+              }
+            }
+          ],
+          "perimeter": {
+            "name": "France"
+          },
+          "date_submission_deadline": "2020-01-31T00:00:00+01:00",
+          "subvention_rate_max": 50,
+          "time_update": "2026-11-02T10:00:00+01:00"
+        },
+        {
+          "id": 1,
+          "name": "Aide au sport adapté",
+          "slug": "sport",
+          "url": "/aides/sport/",
+          "description": "<p>Soutien aux projets de <b>sport adapté</b>.</p>",
+          "eligibility": "<p>Association déclarée.</p>",
+          "aid_audiences": [
+            {
+              "name": "Association"
+            }
+          ],
+          "aid_types": [
+            {
+              "name": "Subvention"
+            }
+          ],
+          "aid_financers": [
+            {
+              "backer": {
+                "name": "Région Exemple"
+              }
+            }
+          ],
+          "perimeter": {
+            "name": "France"
+          },
+          "date_submission_deadline": null,
+          "subvention_rate_max": 50,
+          "time_update": "2026-11-02T10:00:00+01:00"
+        }
+      ]
+    }
+  ],
+  "gives": [
+    {
+      "title": "Aide au sport adapté",
+      "url": "https://aides-territoires.beta.gouv.fr/aides/sport/",
+      "date": "2026-11-02",
+      "full": true,
+      "content": "Financeurs : Région Exemple"
+    },
+    {
+      "title": "Ancien appel à projets (terminée)",
+      "url": "https://aides-territoires.beta.gouv.fr/aides/ancien/",
+      "content": "Dépôt jusqu’au : 2020-01-31"
+    }
+  ]
+}

@@ -3,6 +3,7 @@ import { FolderPlus, X } from 'lucide-react';
 import type { Connector } from '../types';
 import { api } from '../services/api';
 import { WebSearchConfig } from './WebSearchConfig';
+import { StudySources } from './studies/StudySources';
 
 import { tx } from '../i18n';
 interface ConnectorConfigProps {
@@ -138,7 +139,12 @@ export const ConnectorConfig: React.FC<ConnectorConfigProps> = ({ connector, onU
   }
 
   if (connector.id === 'web_search') {
-    return <WebSearchConfig connector={connector} onUpdate={onUpdate} />;
+    return (
+      <>
+        <WebSearchConfig connector={connector} onUpdate={onUpdate} />
+        <StudySources />
+      </>
+    );
   }
 
   if (connector.id === 'shell') {

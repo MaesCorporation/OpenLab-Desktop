@@ -206,6 +206,13 @@ describe('studies', () => {
     await press('[data-testid=study-next]');
     await has('[data-testid=step-launch]');
     expect(await text('[data-testid=step-launch]')).toContain('Équilibré');
+    // Where the searches go is said before anything leaves, and each base can be left out.
+    await until(async () => (await text('[data-testid=study-where]')).includes('Recherche d’entreprises'), 'the sources announced');
+    expect(await text('[data-testid=study-where]')).toContain('votre moteur web');
+    expect(await app.ev(AUDIT)).toEqual([]);
+    // Left out here: a test never goes out to the real ones.
+    await app.ev("document.querySelectorAll('[data-testid=step-launch] [data-base] input:checked').forEach((x) => x.click()); true");
+    await until(async () => (await text('[data-testid=study-where]')).trim().endsWith('votre moteur web.'), 'the web alone');
     // Three choices for its project, and none is made without being asked for.
     expect(await app.ev("[...document.querySelectorAll('[data-testid=study-place] input[type=radio]')].map((r) => [r.value, r.checked])")).toEqual([
       ['new', false],

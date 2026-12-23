@@ -70,8 +70,9 @@ export function cardOf(source, subject, size = 600) {
     n,
     title,
     url,
-    date: kind === 'document' ? '' : dateOf(source),
+    date: source.published || (kind === 'document' ? '' : dateOf(source)),
     limits: [
+      source.extent === 'summary' && tr('résumé seulement', 'summary only'),
       kind === 'web' && !content && tr('page non lue, extrait du moteur de recherche', 'page not read, extract of the search engine'),
       !text && tr('aucun texte', 'no text'),
     ].filter(Boolean),

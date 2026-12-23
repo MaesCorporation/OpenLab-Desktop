@@ -1,0 +1,29 @@
+{
+  "recorded": "2026-12-23",
+  "q": "productivité du travail",
+  "limit": 2,
+  "calls": [
+    {
+      "url": "https://sdmx.oecd.org/public/rest/dataflow/all",
+      "body": "<?xml version=\"1.0\"?><message:Structure><structure:Dataflows><structure:Dataflow id=\"SEEA_AEA_A\" agencyID=\"ESTAT\" version=\"1.4\" isFinal=\"true\">\r\r<common:Name xml:lang=\"en\">Air Emissions Accounts</common:Name>\r<common:Description xml:lang=\"en\">Air Emissions Accounts</common:Description>\r<structure:Structure>\r<Ref id=\"SEEAAIR\" version=\"1.4\" agencyID=\"ESTAT\" package=\"datastructure\" class=\"DataStructure\" />\r</structure:Structure>\r</structure:Dataflow><structure:Dataflow id=\"DF_SDG_GLC\" agencyID=\"IAEG-SDGs\" version=\"1.20\" isFinal=\"true\">\r\r<common:Name xml:lang=\"en\">SDG Country Global Dataflow</common:Name>\r<common:Description xml:lang=\"en\">Reporting and dissemination dataflow for non-harmonized global SDG indicators reported by countries.</common:Description>\r<structure:Structure>\r<Ref id=\"SDG\" version=\"1.20\" agencyID=\"IAEG-SDGs\" package=\"datastructure\" class=\"DataStructure\" />\r</structure:Structure>\r</structure:Dataflow><structure:Dataflow id=\"DSD_REG_ECO@DF_LPR\" agencyID=\"OECD.CFE.EDS\" version=\"2.4\" isFinal=\"true\">\r\r<common:Name xml:lang=\"en\">Labour productivity by main economic activity - Regions</common:Name>\r<common:Name xml:lang=\"fr\">Productivité du travail par activité économique - Régions</common:Name>\r<common:Description xml:lang=\"en\">&lt;p&gt;This dataset provides indicators on labour productivity, in large regions (TL2) and small regions (TL3).&lt;/p&gt;\r&lt;p&gt;&lt;strong&gt;Data source and definition&lt;/strong&gt;&lt;/p&gt;\r&lt;p style=\"text-align: justify;\"&gt;L…</common:Description>\r<common:Description xml:lang=\"fr\">&lt;p&gt;Ce jeu de donn&amp;eacute;es fournit des indicateurs de productivit&amp;eacute; du travail dans les grandes r&amp;eacute;gions (TL2) et les petites r&amp;eacute;gions (TL3).&lt;/p&gt;\r&lt;p&gt;&lt;strong&gt;Source des donn&amp;eac…</common:Description>\r<structure:Structure>\r<Ref id=\"DSD_REG_ECO\" version=\"2.4\" agencyID=\"OECD.CFE.EDS\" package=\"datastructure\" class=\"DataStructure\" />\r</structure:Structure>\r</structure:Dataflow><structure:Dataflow id=\"DSD_REG_ECO_ROPI@DF_LPR_ROPI\" agencyID=\"OECD.CFE.EDS\" version=\"2.0\" isFinal=\"true\">\r\r<common:Name xml:lang=\"en\">Real labour productivity by main economic activity (ROPI-adjusted for inflation) - Regions</common:Name>\r<common:Name xml:lang=\"fr\">Productivité réelle du travail par activité économique principale (corrigé de l'inflation avec déflateurs régionaux, ROPI) - Régions</common:Name>\r<common:Description xml:lang=\"en\">&lt;p&gt;This dataset provides statistics on labour productivity for large and small regions. Real values are deflation-adjusted using the Regional Producer Price Index (ROPI), where available.&lt;/p&gt;\r&lt;p&gt;&lt;strong&gt;Data source …</common:Description>\r<common:Description xml:lang=\"fr\">&lt;p&gt;Ce jeu de donn&amp;eacute;es fournit des statistiques sur la productivit&amp;eacute; du travail, pour les grandes r&amp;eacute;gions (TL2) et les petites r&amp;eacute;gions (TL3). Les valeurs r&amp;eacute;elles sont ajust&amp;eacut…</common:Description>\r<structure:Structure>\r<Ref id=\"DSD_REG_ECO_ROPI\" version=\"2.0\" agencyID=\"OECD.CFE.EDS\" package=\"datastructure\" class=\"DataStructure\" />\r</structure:Structure>\r</structure:Dataflow></structure:Dataflows></message:Structure>"
+    }
+  ],
+  "gives": [
+    {
+      "title": "Productivité du travail par activité économique - Régions",
+      "url": "https://data-explorer.oecd.org/vis?df%5Bds%5D=dsDisseminateFinalDMZ&df%5Bid%5D=DSD_REG_ECO%40DF_LPR&df%5Bag%5D=OECD.CFE.EDS",
+      "date": "",
+      "full": false,
+      "authors": ["OCDE"],
+      "content": "Ce jeu de données fournit des indicateurs de productivité du travail dans les grandes régi"
+    },
+    {
+      "title": "Productivité réelle du travail par activité économique principale (corrigé de l'inflation avec déflateurs régionaux, ROPI) - Régions",
+      "url": "https://data-explorer.oecd.org/vis?df%5Bds%5D=dsDisseminateFinalDMZ&df%5Bid%5D=DSD_REG_ECO_ROPI%40DF_LPR_ROPI&df%5Bag%5D=OECD.CFE.EDS",
+      "date": "",
+      "full": false,
+      "authors": ["OCDE"],
+      "content": "Ce jeu de données fournit des statistiques sur la productivité du travail, pour les grande"
+    }
+  ]
+}

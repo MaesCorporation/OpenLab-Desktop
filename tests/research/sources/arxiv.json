@@ -1,0 +1,31 @@
+{
+  "recorded": "2026-12-23",
+  "q": "small language models",
+  "limit": 2,
+  "calls": [
+    {
+      "url": "https://export.arxiv.org/api/query?search_query=all:small+AND+all:language+AND+all:models&start=0&max_results=2",
+      "body": "<?xml version='1.0' encoding='UTF-8'?>\n<feed xmlns:opensearch=\"http://a9.com/-/spec/opensearch/1.1/\" xmlns:arxiv=\"http://arxiv.org/schemas/atom\" xmlns=\"http://www.w3.org/2005/Atom\">\n  <id>https://arxiv.org/api/HXlI5OjF3kOkGE2BErfrqGGXwyc</id>\n  <title>arXiv Query: search_query=all:small AND all:language AND all:models&amp;id_list=&amp;start=0&amp;max_results=2</title>\n  <updated>2026-12-23T19:16:16Z</updated>\n  <link href=\"https://arxiv.org/api/query?search_query=all:small+AND+(all:language+AND+all:models)&amp;start=0&amp;max_results=2&amp;id_list=\" type=\"application/atom+xml\"/>\n  <opensearch:itemsPerPage>2</opensearch:itemsPerPage>\n  <opensearch:totalResults>14182</opensearch:totalResults>\n  <opensearch:startIndex>0</opensearch:startIndex>\n  <entry>\n    <id>http://arxiv.org/abs/2603.21389v1</id>\n    <title>Task-Specific Efficiency Analysis: When Small Language Models Outperform Large Language Models</title>\n    <updated>2026-03-22T20:19:45Z</updated>\n    <link href=\"https://arxiv.org/abs/2603.21389v1\" rel=\"alternate\" type=\"text/html\"/>\n    <link href=\"https://arxiv.org/pdf/2603.21389v1\" rel=\"related\" type=\"application/pdf\" title=\"pdf\"/>\n    <summary>Large Language Models achieve remarkable performance but incur substantial computational costs unsuitable for resource-constrained deployments. This paper presents the first comprehensive task-specific efficiency analysis comparing 16 language models across…</summary>\n    <category term=\"cs.CL\" scheme=\"http://arxiv.org/schemas/atom\"/>\n    <category term=\"cs.LG\" scheme=\"http://arxiv.org/schemas/atom\"/>\n    <published>2026-03-22T20:19:45Z</published>\n    <arxiv:comment>Accepted for publication at ESANN 2025. This is a task-specific efficiency analysis comparing small language models</arxiv:comment>\n    <arxiv:primary_category term=\"cs.CL\"/>\n    <author>\n      <name>Auteur Un</name>\n    </author>\n    <author>\n      <name>Auteur Un</name>\n    </author>\n    <author>\n      <name>Auteur Un</name>\n    </author>\n    <author>\n      <name>Auteur Un</name>\n    </author>\n    <author>\n      <name>Auteur Un</name>\n    </author>\n  </entry>\n  <entry>\n    <id>http://arxiv.org/abs/2505.08588v1</id>\n    <title>Small but Significant: On the Promise of Small Language Models for Accessible AIED</title>\n    <updated>2025-05-13T13:58:29Z</updated>\n    <link href=\"https://arxiv.org/abs/2505.08588v1\" rel=\"alternate\" type=\"text/html\"/>\n    <link href=\"https://arxiv.org/pdf/2505.08588v1\" rel=\"related\" type=\"application/pdf\" title=\"pdf\"/>\n    <summary>GPT has become nearly synonymous with large language models (LLMs), an increasingly popular term in AIED proceedings. A simple keyword-based search reveals that 61% of the 76 long and short papers presented at AIED 2024 describe novel solutions using LLMs to…</summary>\n    <category term=\"cs.CL\" scheme=\"http://arxiv.org/schemas/atom\"/>\n    <category term=\"cs.AI\" scheme=\"http://arxiv.org/schemas/atom\"/>\n    <category term=\"cs.CY\" scheme=\"http://arxiv.org/schemas/atom\"/>\n    <category term=\"cs.HC\" scheme=\"http://arxiv.org/schemas/atom\"/>\n    <published>2025-05-13T13:58:29Z</published>\n    <arxiv:comment>This vision paper advocates using small language models (e.g., Phi-2) in AI for education (AIED)</arxiv:comment>\n    <arxiv:primary_category term=\"cs.CL\"/>\n    <author>\n      <name>Auteur Un</name>\n    </author>\n    <author>\n      <name>Auteur Un</name>\n    </author>\n    <author>\n      <name>Auteur Un</name>\n    </author>\n  </entry>\n</feed>\n"
+    }
+  ],
+  "gives": [
+    {
+      "title": "Task-Specific Efficiency Analysis: When Small Language Models Outperform Large Language Models",
+      "url": "https://arxiv.org/abs/2603.21389v1",
+      "date": "2026-03-22",
+      "full": false,
+      "read": "https://arxiv.org/pdf/2603.21389v1",
+      "authors": ["Auteur Un", "Auteur Un", "Auteur Un", "Auteur Un", "Auteur Un"],
+      "content": "Large Language Models achieve remarkable performance but incur substantial computational c"
+    },
+    {
+      "title": "Small but Significant: On the Promise of Small Language Models for Accessible AIED",
+      "url": "https://arxiv.org/abs/2505.08588v1",
+      "date": "2025-05-13",
+      "full": false,
+      "read": "https://arxiv.org/pdf/2505.08588v1",
+      "authors": ["Auteur Un", "Auteur Un", "Auteur Un"],
+      "content": "GPT has become nearly synonymous with large language models (LLMs), an increasingly popula"
+    }
+  ]
+}

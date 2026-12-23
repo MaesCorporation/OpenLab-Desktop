@@ -79,6 +79,35 @@ export const RESEARCH_MIGRATIONS = [
     },
   },
   {
+    version: 36,
+    name: 'research_bases',
+    up(db) {
+      const has = new Set(
+        db
+          .prepare('PRAGMA table_info(research_sources)')
+          .all()
+          .map((c) => c.name)
+      );
+      // Where each source comes from, when it was published and read, and whether the text is whole or a summary.
+      for (const c of ['base', 'published', 'read_at', 'extent', 'doi'])
+        if (!has.has(c)) db.exec(`ALTER TABLE research_sources ADD COLUMN ${c} TEXT DEFAULT ''`);
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS research_bases (
+          id TEXT PRIMARY KEY,
+          kind TEXT DEFAULT '',
+          name TEXT DEFAULT '',
+          enabled INTEGER,
+          key_enc TEXT DEFAULT '',
+          config_json TEXT DEFAULT '{}',
+          last_ok TEXT DEFAULT '',
+          last_error TEXT DEFAULT '',
+          last_error_at TEXT DEFAULT '',
+          created_at TEXT NOT NULL
+        );
+      `);
+    },
+  },
+  {
     version: 37,
     name: 'research_specialists',
     up(db) {

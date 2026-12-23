@@ -1,0 +1,230 @@
+{
+  "recorded": "2026-12-23",
+  "q": "population communes",
+  "limit": 2,
+  "calls": [
+    {
+      "url": "https://api.insee.fr/melodi/catalog/all",
+      "body": [
+        {
+          "identifier": "DS_POPULATIONS_REFERENCE",
+          "title": [
+            {
+              "content": "Populations de référence",
+              "lang": "fr"
+            },
+            {
+              "content": "Reference populations ",
+              "lang": "en"
+            }
+          ],
+          "subtitle": [
+            {
+              "content": "Recensement de la population",
+              "lang": "fr"
+            },
+            {
+              "content": "",
+              "lang": "en"
+            }
+          ],
+          "abstract": [
+            {
+              "content": "Données de populations de référence : population municipale, population comptée à part et population totale pour les différentes circonscriptions administratives : régions, départements, arrondissements et communes. ",
+              "lang": "fr"
+            },
+            {
+              "content": "The population data as of January 1, 2022, within the territorial boundaries of the municipalities as of January 1, 2024, is official and authenticated by decree. This data will take effect on January 1, 2025. The population figures are available for the…",
+              "lang": "en"
+            }
+          ],
+          "description": [
+            {
+              "content": "La loi du 27 février 2002 relative à la démocratie de proximité fixe comme premier objectif du recensement de la population la publication tous les ans des chiffres des populations de référence (ou populations légales) : population municipale, population…",
+              "lang": "fr"
+            },
+            {
+              "content": "The law of February 27, 2002, concerning local democracy, establishes as the primary objective of the population census the annual publication of legal population figures: municipal population, population counted separately, and total population. These…",
+              "lang": "en"
+            }
+          ],
+          "issued": "2026-12-01T17:04:46.000750386",
+          "modified": "2026-12-17T12:00:07.517217877",
+          "temporal": {
+            "endPeriod": "2025-01-01T00:00:00",
+            "startPeriod": "2025-01-01T00:00:00"
+          },
+          "numObservations": 106065
+        },
+        {
+          "identifier": "DS_POP_REFERENCE_STRUCTURE_COM",
+          "title": [
+            {
+              "content": "Structure de la population selon la taille des communes",
+              "lang": "fr"
+            },
+            {
+              "content": "Population structure by commune size",
+              "lang": "en"
+            }
+          ],
+          "subtitle": [
+            {
+              "content": "Comparaisons régionales et départementales",
+              "lang": "fr"
+            },
+            {
+              "content": "Regional and Departmental Comparisons",
+              "lang": "en"
+            }
+          ],
+          "abstract": [
+            {
+              "content": "A partir des populations de référence 2025, structure départementale et régionale de la population selon la taille des communes.",
+              "lang": "fr"
+            },
+            {
+              "content": "Based on 2025 reference populations, departmental and regional population structure by commune size",
+              "lang": "en"
+            }
+          ],
+          "description": [
+            {
+              "content": "Structure de la population par taille de commune, en nombre de communes et d'habitants, aux échelles départementale et régionale, à partir des populations de référence 2025.",
+              "lang": "fr"
+            },
+            {
+              "content": "Population structure by municipality size, in terms of number of municipalities and inhabitants, at departmental and regional levels, based on the 2025 reference populations.",
+              "lang": "en"
+            }
+          ],
+          "issued": "2024-12-03T15:58:25.000204991",
+          "modified": "2026-12-17T12:00:07.522012983",
+          "temporal": {
+            "endPeriod": "2025-01-01T00:00:00",
+            "startPeriod": "2025-01-01T00:00:00"
+          },
+          "numObservations": 952
+        },
+        {
+          "identifier": "DD_CNA_AGREGATS",
+          "title": [
+            {
+              "content": "Produit Intérieur Brut (PIB) et grands agrégats économiques",
+              "lang": "fr"
+            },
+            {
+              "content": "Gross domestic product (GDP) and main economic aggregates",
+              "lang": "en"
+            }
+          ],
+          "subtitle": [
+            {
+              "content": "Comptes nationaux annuels - Base 2020",
+              "lang": "fr"
+            },
+            {
+              "content": "Base 2020 - Annual Results",
+              "lang": "en"
+            }
+          ],
+          "abstract": [
+            {
+              "content": "Données annuelles de Produit Intérieur Brut (PIB) et grands agrégats économiques associés au PIB: revenu national brut (RNB), capacité ou besoin de financement de la Nation, grandes composantes de l'équilibre de l'offre et de la demande, ventilation des…",
+              "lang": "fr"
+            },
+            {
+              "content": "Annual data on Gross Domestic Product (GDP) and the main economic aggregates associated with GDP: gross national income (GNI), the nation's capacity or need for financing, the main components of the balance between supply and demand, and the breakdown of…",
+              "lang": "en"
+            }
+          ],
+          "description": [
+            {
+              "content": "Le produit intérieur brut (PIB) est le principal agrégat mesurant l'activité économique. Il correspond à la somme des valeurs ajoutées brutes nouvellement créées par les unités productrices résidentes une année donnée, évaluées au prix du marché. Il donne une…",
+              "lang": "fr"
+            },
+            {
+              "content": "Gross domestic product (GDP) is the main aggregate measuring economic activity. It corresponds to the sum of gross value added newly created by resident producer units in a given year, valued at market prices. It provides a measure of the new wealth created…",
+              "lang": "en"
+            }
+          ],
+          "issued": "2024-06-10T15:39:49.000570341",
+          "modified": "2026-08-31T15:53:44.131033164",
+          "temporal": {
+            "endPeriod": "2025-01-01T00:00:00",
+            "startPeriod": "1949-01-01T00:00:00"
+          },
+          "numObservations": 228727
+        },
+        {
+          "identifier": "DD_CNA_APU",
+          "title": [
+            {
+              "content": "Comptes des administrations publiques",
+              "lang": "fr"
+            },
+            {
+              "content": "General government accounts",
+              "lang": "en"
+            }
+          ],
+          "subtitle": [
+            {
+              "content": "Comptes nationaux annuels - Base 2020",
+              "lang": "fr"
+            },
+            {
+              "content": "Annual national accounts - Base 2020",
+              "lang": "en"
+            }
+          ],
+          "abstract": [
+            {
+              "content": "Données concernant le secteur institutionnel des administrations publiques.",
+              "lang": "fr"
+            },
+            {
+              "content": "Data dealing with the public administration institutional sector.",
+              "lang": "en"
+            }
+          ],
+          "description": [
+            {
+              "content": "Le secteur institutionnel des administrations publiques se décompose en trois sous-secteurs : l'administration publique centrale (S1311), les administrations publiques locales (S1313), et les administrations de sécurité sociale (S1314). Les données propres…",
+              "lang": "fr"
+            },
+            {
+              "content": "The general government sector is broken down into three sub-sectors: central government (S1311), local government (S1313) and social security funds (S1314). The data specific to general government includes the public debt and deficit in the Maastricht sense,…",
+              "lang": "en"
+            }
+          ],
+          "issued": "2024-12-18T17:25:43.000979666",
+          "modified": "2026-08-31T15:11:41.507130921",
+          "temporal": {
+            "endPeriod": "2025-01-01T00:00:00",
+            "startPeriod": "1949-01-01T00:00:00"
+          },
+          "numObservations": 627596
+        }
+      ]
+    }
+  ],
+  "gives": [
+    {
+      "title": "Structure de la population selon la taille des communes",
+      "url": "https://catalogue-donnees.insee.fr/fr/catalogue/recherche/DS_POP_REFERENCE_STRUCTURE_COM",
+      "date": "2026-12-17",
+      "full": false,
+      "authors": ["Insee"],
+      "content": "Structure de la population par taille de commune, en nombre de communes et d'habitants, au"
+    },
+    {
+      "title": "Populations de référence",
+      "url": "https://catalogue-donnees.insee.fr/fr/catalogue/recherche/DS_POPULATIONS_REFERENCE",
+      "date": "2026-12-17",
+      "full": false,
+      "authors": ["Insee"],
+      "content": "La loi du 27 février 2002 relative à la démocratie de proximité fixe comme premier objecti"
+    }
+  ]
+}

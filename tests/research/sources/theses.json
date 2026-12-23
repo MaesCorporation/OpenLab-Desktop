@@ -1,0 +1,526 @@
+{
+  "recorded": "2026-12-23",
+  "q": "télétravail",
+  "limit": 2,
+  "calls": [
+    {
+      "url": "https://theses.fr/api/v1/theses/recherche/?q=t%C3%A9l%C3%A9travail&nombre=2",
+      "body": {
+        "totalHits": 144,
+        "took": 33,
+        "theses": [
+          {
+            "id": "2023PA01E063",
+            "titrePrincipal": "L'impact du télétravail sur l'engagement organisationnel : analyse de l'effet médiateur des facteurs psycho-sociaux et de l'effet modérateur de la performance adaptative",
+            "titreEN": "The impact of telework on organisational commitment : analysis of the mediating effect of psycho-social factors and the moderating effect of adaptive performance",
+            "etabSoutenanceN": "Paris 1",
+            "etabSoutenancePpn": "027361802",
+            "dateSoutenance": "17/10/2023",
+            "datePremiereInscriptionDoctorat": null,
+            "auteurs": [
+              {
+                "nom": "Auteur Un",
+                "prenom": "Auteur Deux"
+              }
+            ],
+            "directeurs": [
+              {
+                "nom": "Auteur Trois",
+                "prenom": "Auteur Un"
+              }
+            ],
+            "rapporteurs": [
+              {
+                "nom": "Auteur Deux",
+                "prenom": "Auteur Trois"
+              },
+              {
+                "nom": "Auteur Un",
+                "prenom": "Auteur Deux"
+              }
+            ],
+            "examinateurs": [
+              {
+                "nom": "Auteur Trois",
+                "prenom": "Auteur Un"
+              },
+              {
+                "nom": "Auteur Deux",
+                "prenom": "Auteur Trois"
+              }
+            ],
+            "president": {
+              "nom": "Auteur Un",
+              "prenom": "Auteur Deux"
+            },
+            "nnt": "2023PA01E063",
+            "doi": "10.70675/832c9fc6z39c6z485ez8f9fzf0cfda6fa97c",
+            "discipline": "Sciences de Gestion et Management",
+            "status": "soutenue",
+            "ecolesDoctorale": [
+              {
+                "nom": "École doctorale de Management Panthéon-Sorbonne (Paris ; 2012-....)",
+                "type": null
+              }
+            ],
+            "partenairesDeRecherche": [
+              {
+                "nom": "Pôle de recherche interdisciplinaire en sciences du management (Paris) (2006-....)",
+                "type": "Laboratoire"
+              }
+            ],
+            "sujets": [
+              {
+                "langue": "fr",
+                "libelle": "Télétravail"
+              },
+              {
+                "langue": "fr",
+                "libelle": "Engagement"
+              },
+              {
+                "langue": "fr",
+                "libelle": "Facteurs psycho-sociaux"
+              },
+              {
+                "langue": "fr",
+                "libelle": "Performance adaptative"
+              },
+              {
+                "langue": "en",
+                "libelle": "Telework"
+              },
+              {
+                "langue": "en",
+                "libelle": "Commitment"
+              }
+            ],
+            "sujetsRameau": [
+              {
+                "libelle": "Télétravail"
+              },
+              {
+                "libelle": "Facteurs psychosociaux au travail"
+              },
+              {
+                "libelle": "Psychologie des organisations"
+              },
+              {
+                "libelle": "Organisation du travail"
+              }
+            ]
+          },
+          {
+            "id": "2025URENG002",
+            "titrePrincipal": "Le télétravail à l'épreuve de la crise sanitaire : un terrain d'expérimentations de la transformation numérique et managériale des organisations",
+            "titreEN": "Teleworking and covid crisis : experimentations from numerical and managerial transformations within organizations",
+            "etabSoutenanceN": "Université de Rennes (2023-....)",
+            "etabSoutenancePpn": "26693823X",
+            "dateSoutenance": "12/05/2025",
+            "datePremiereInscriptionDoctorat": null,
+            "auteurs": [
+              {
+                "nom": "Auteur Trois",
+                "prenom": "Auteur Un"
+              }
+            ],
+            "directeurs": [
+              {
+                "nom": "Auteur Deux",
+                "prenom": "Auteur Trois"
+              },
+              {
+                "nom": "Auteur Un",
+                "prenom": "Auteur Deux"
+              }
+            ],
+            "rapporteurs": [
+              {
+                "nom": "Auteur Trois",
+                "prenom": "Auteur Un"
+              },
+              {
+                "nom": "Auteur Deux",
+                "prenom": "Auteur Trois"
+              }
+            ],
+            "examinateurs": [
+              {
+                "nom": "Auteur Un",
+                "prenom": "Auteur Deux"
+              },
+              {
+                "nom": "Auteur Trois",
+                "prenom": "Auteur Un"
+              }
+            ],
+            "president": {
+              "nom": "Auteur Deux",
+              "prenom": "Auteur Trois"
+            },
+            "nnt": "2025URENG002",
+            "doi": "10.70675/0e105a3dz070az4b86z968czf587097615fc",
+            "discipline": "Sciences de gestion",
+            "status": "soutenue",
+            "ecolesDoctorale": [
+              {
+                "nom": "École doctorale Sciences Economiques et sciences De Gestion - Bretagne (Rennes ; 2022-....)",
+                "type": null
+              }
+            ],
+            "partenairesDeRecherche": [
+              {
+                "nom": "Centre de recherche en économie et management (Rennes ; Caen ; 2004-....)",
+                "type": "Laboratoire"
+              }
+            ],
+            "sujets": [
+              {
+                "langue": "fr",
+                "libelle": "Télétravail"
+              },
+              {
+                "langue": "fr",
+                "libelle": "Dirigeants"
+              },
+              {
+                "langue": "fr",
+                "libelle": "Pme"
+              },
+              {
+                "langue": "fr",
+                "libelle": "Innovation"
+              },
+              {
+                "langue": "fr",
+                "libelle": "Numérique"
+              },
+              {
+                "langue": "fr",
+                "libelle": "Rse"
+              }
+            ],
+            "sujetsRameau": [
+              {
+                "libelle": "Télétravail"
+              },
+              {
+                "libelle": "Administrateurs de sociétés"
+              },
+              {
+                "libelle": "Responsabilité sociétale"
+              },
+              {
+                "libelle": "Entreprises"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "url": "https://theses.fr/api/v1/theses/these/2023PA01E063",
+      "body": {
+        "titrePrincipal": "L'impact du télétravail sur l'engagement organisationnel : analyse de l'effet médiateur des facteurs psycho-sociaux et de l'effet modérateur de la performance adaptative",
+        "nnt": "2023PA01E063",
+        "doi": "10.70675/832c9fc6z39c6z485ez8f9fzf0cfda6fa97c",
+        "numSujet": null,
+        "dateSoutenance": "17/10/2023",
+        "datePremiereInscriptionDoctorat": null,
+        "discipline": "Sciences de Gestion et Management",
+        "titres": {
+          "en": "The impact of telework on organisational commitment : analysis of the mediating effect of psycho-social factors and the moderating effect of adaptive performance",
+          "fr": "L'impact du télétravail sur l'engagement organisationnel : analyse de l'effet médiateur des facteurs psycho-sociaux et de l'effet modérateur de la performance adaptative"
+        },
+        "resumes": {
+          "en": "In the wake of the pandemic and the widespread adoption of teleworking, organisational dynamics have changed, and this has raised questions about employee behaviour. The idea that teleworking is the norm and being in the office the exception has become…",
+          "fr": "À l’issue de cette pandémie et de la généralisation du télétravail, les dynamiques organisationnelles se sont transformées et questionnent les comportements des salariés. L’idée selon laquelle le télétravail est la norme et la présence au bureau l’exception,…"
+        },
+        "etabSoutenance": {
+          "nom": "Paris 1",
+          "type": null
+        },
+        "codeEtab": "PA01",
+        "etabCotutelle": [],
+        "partenairesRecherche": [
+          {
+            "nom": "Pôle de recherche interdisciplinaire en sciences du management (Paris) (2006-....)",
+            "type": "Laboratoire"
+          }
+        ],
+        "mapSujets": {
+          "en": [
+            {
+              "keyword": "Telework",
+              "type": "sujet",
+              "query": "Telework"
+            },
+            {
+              "keyword": "Commitment",
+              "type": "sujet",
+              "query": "Commitment"
+            },
+            {
+              "keyword": "Psycho-social factors",
+              "type": "sujet",
+              "query": "Psycho-social factors"
+            },
+            {
+              "keyword": "Adaptive performance",
+              "type": "sujet",
+              "query": "Adaptive performance"
+            }
+          ],
+          "fr": [
+            {
+              "keyword": "Organisation du travail",
+              "type": "sujetsRameau",
+              "query": "\"Organisation du travail\" ET 027481751"
+            },
+            {
+              "keyword": "Psychologie des organisations",
+              "type": "sujetsRameau",
+              "query": "\"Psychologie des organisations\" ET 090263022"
+            },
+            {
+              "keyword": "Facteurs psychosociaux au travail",
+              "type": "sujetsRameau",
+              "query": "\"Facteurs psychosociaux au travail\" ET 027365522"
+            },
+            {
+              "keyword": "Télétravail",
+              "type": "sujetsRameau",
+              "query": "\"Télétravail\" ET 029865360"
+            },
+            {
+              "keyword": "Télétravail",
+              "type": "sujet",
+              "query": "Télétravail"
+            },
+            {
+              "keyword": "Engagement",
+              "type": "sujet",
+              "query": "Engagement"
+            }
+          ]
+        },
+        "membresJury": [
+          {
+            "nom": "Auteur Un",
+            "prenom": "Auteur Deux"
+          },
+          {
+            "nom": "Auteur Trois",
+            "prenom": "Auteur Un"
+          }
+        ],
+        "rapporteurs": [
+          {
+            "nom": "Auteur Deux",
+            "prenom": "Auteur Trois"
+          },
+          {
+            "nom": "Auteur Un",
+            "prenom": "Auteur Deux"
+          }
+        ],
+        "auteurs": [
+          {
+            "nom": "Auteur Trois",
+            "prenom": "Auteur Un"
+          }
+        ],
+        "directeurs": [
+          {
+            "nom": "Auteur Deux",
+            "prenom": "Auteur Trois"
+          }
+        ],
+        "langues": ["fr"],
+        "cas": "cas1",
+        "accessible": "oui",
+        "ecolesDoctorales": [
+          {
+            "nom": "École doctorale de Management Panthéon-Sorbonne (Paris ; 2012-....)",
+            "type": null
+          }
+        ],
+        "presidentJury": {
+          "nom": "Auteur Un",
+          "prenom": "Auteur Deux"
+        },
+        "source": "star",
+        "status": "soutenue",
+        "isSoutenue": true
+      }
+    },
+    {
+      "url": "https://theses.fr/api/v1/theses/these/2025URENG002",
+      "body": {
+        "titrePrincipal": "Le télétravail à l'épreuve de la crise sanitaire : un terrain d'expérimentations de la transformation numérique et managériale des organisations",
+        "nnt": "2025URENG002",
+        "doi": "10.70675/0e105a3dz070az4b86z968czf587097615fc",
+        "numSujet": null,
+        "dateSoutenance": "12/05/2025",
+        "datePremiereInscriptionDoctorat": null,
+        "discipline": "Sciences de gestion",
+        "titres": {
+          "en": "Teleworking and covid crisis : experimentations from numerical and managerial transformations within organizations",
+          "fr": "Le télétravail à l'épreuve de la crise sanitaire : un terrain d'expérimentations de la transformation numérique et managériale des organisations"
+        },
+        "resumes": {
+          "en": "Telework is associated with debates and challenges. SMEs and CEOs are understudied. This thesis investigates how SME CEOs manage telework after 2020 thanks to a mixed methodology. First, we studied companies and CEOs profiles willing to keep on teleworking in…",
+          "fr": "Le télétravail suscite débats et soulève des défis au niveau social. Les PME et dirigeants ont peu été étudiés. Cette thèse analyse comment les dirigeants de PME gèrent le télétravail ces dernières années avec une méthodologie mixte. Premièrement nous avons…"
+        },
+        "etabSoutenance": {
+          "nom": "Université de Rennes (2023-....)",
+          "type": null
+        },
+        "codeEtab": "UREN",
+        "etabCotutelle": [],
+        "partenairesRecherche": [
+          {
+            "nom": "Centre de recherche en économie et management (Rennes ; Caen ; 2004-....)",
+            "type": "Laboratoire"
+          }
+        ],
+        "mapSujets": {
+          "en": [
+            {
+              "keyword": "Telework",
+              "type": "sujet",
+              "query": "Telework"
+            },
+            {
+              "keyword": "Ceo",
+              "type": "sujet",
+              "query": "Ceo"
+            },
+            {
+              "keyword": "Sme",
+              "type": "sujet",
+              "query": "Sme"
+            },
+            {
+              "keyword": "Innovation",
+              "type": "sujet",
+              "query": "Innovation"
+            },
+            {
+              "keyword": "Digital",
+              "type": "sujet",
+              "query": "Digital"
+            },
+            {
+              "keyword": "Csr",
+              "type": "sujet",
+              "query": "Csr"
+            }
+          ],
+          "fr": [
+            {
+              "keyword": "Entreprises",
+              "type": "sujetsRameau",
+              "query": "\"Entreprises\" ET 027467473"
+            },
+            {
+              "keyword": "Responsabilité sociétale",
+              "type": "sujetsRameau",
+              "query": "\"Responsabilité sociétale\" ET 034181156"
+            },
+            {
+              "keyword": "Administrateurs de sociétés",
+              "type": "sujetsRameau",
+              "query": "\"Administrateurs de sociétés\" ET 027223620"
+            },
+            {
+              "keyword": "Télétravail",
+              "type": "sujetsRameau",
+              "query": "\"Télétravail\" ET 029865360"
+            },
+            {
+              "keyword": "Télétravail",
+              "type": "sujet",
+              "query": "Télétravail"
+            },
+            {
+              "keyword": "Dirigeants",
+              "type": "sujet",
+              "query": "Dirigeants"
+            }
+          ]
+        },
+        "membresJury": [
+          {
+            "nom": "Auteur Trois",
+            "prenom": "Auteur Un"
+          },
+          {
+            "nom": "Auteur Deux",
+            "prenom": "Auteur Trois"
+          }
+        ],
+        "rapporteurs": [
+          {
+            "nom": "Auteur Un",
+            "prenom": "Auteur Deux"
+          },
+          {
+            "nom": "Auteur Trois",
+            "prenom": "Auteur Un"
+          }
+        ],
+        "auteurs": [
+          {
+            "nom": "Auteur Deux",
+            "prenom": "Auteur Trois"
+          }
+        ],
+        "directeurs": [
+          {
+            "nom": "Auteur Un",
+            "prenom": "Auteur Deux"
+          },
+          {
+            "nom": "Auteur Trois",
+            "prenom": "Auteur Un"
+          }
+        ],
+        "langues": ["fr"],
+        "cas": "cas5",
+        "accessible": "non",
+        "ecolesDoctorales": [
+          {
+            "nom": "École doctorale Sciences Economiques et sciences De Gestion - Bretagne (Rennes ; 2022-....)",
+            "type": null
+          }
+        ],
+        "presidentJury": {
+          "nom": "Auteur Deux",
+          "prenom": "Auteur Trois"
+        },
+        "source": "star",
+        "status": "soutenue",
+        "isSoutenue": true
+      }
+    }
+  ],
+  "gives": [
+    {
+      "title": "L'impact du télétravail sur l'engagement organisationnel : analyse de l'effet médiateur des facteurs psycho-sociaux et de l'effet modérateur de la performance adaptative",
+      "url": "https://theses.fr/2023PA01E063",
+      "date": "2023-10-17",
+      "full": false,
+      "authors": ["Auteur Deux Auteur Un"],
+      "content": "À l’issue de cette pandémie et de la généralisation du télétravail, les dynamiques organis"
+    },
+    {
+      "title": "Le télétravail à l'épreuve de la crise sanitaire : un terrain d'expérimentations de la transformation numérique et managériale des organisations",
+      "url": "https://theses.fr/2025URENG002",
+      "date": "2025-05-12",
+      "full": false,
+      "authors": ["Auteur Un Auteur Trois"],
+      "content": "Le télétravail suscite débats et soulève des défis au niveau social. Les PME et dirigeants"
+    }
+  ]
+}

@@ -1,0 +1,633 @@
+{
+  "recorded": "2026-12-23",
+  "q": "population communes",
+  "limit": 2,
+  "calls": [
+    {
+      "url": "https://www.data.gouv.fr/api/2/datasets/search/?q=population+communes&page_size=2",
+      "body": {
+        "data": [
+          {
+            "id": "6564969d3579e21795ebd378",
+            "title": "Communes et inventaire SRU",
+            "acronym": "SRU",
+            "slug": "communes-et-inventaire-sru",
+            "description": "Adoptée le 13 décembre 2000, la loi relative à la solidarité et au renouvellement urbain (SRU) vise à récréer un équilibre social dans chaque territoire et à répondre à la pénurie de logements sociaux. Son article 55 oblige certaines communes à disposer d’un…",
+            "description_short": null,
+            "created_at": "2023-11-27T13:16:13.092000+00:00",
+            "last_modified": "2026-08-11T12:37:53.751000+00:00",
+            "deleted": null,
+            "private": false,
+            "tags": ["logements-sociaux", "solidarite-et-renouvellement-urbains", "sru"],
+            "badges": [],
+            "resources": {
+              "rel": "subsection",
+              "href": "https://www.data.gouv.fr/api/2/datasets/6564969d3579e21795ebd378/resources/?page=1&page_size=50",
+              "type": "GET",
+              "total": 16
+            },
+            "community_resources": {
+              "rel": "subsection",
+              "href": "https://www.data.gouv.fr/api/1/datasets/community_resources/?dataset=6564969d3579e21795ebd378&page=1&page_size=50",
+              "type": "GET",
+              "total": 0
+            },
+            "frequency": "annual",
+            "frequency_date": "2025-01-20T00:00:00+00:00",
+            "extras": {
+              "ecologie:universe": true
+            },
+            "metrics": {
+              "discussions": 14,
+              "discussions_open": 13,
+              "reuses": 13,
+              "reuses_by_months": {
+                "2025-12": 0,
+                "2026-01": 0,
+                "2026-02": 0,
+                "2026-03": 1,
+                "2026-04": 0,
+                "2026-05": 0,
+                "2026-06": 0,
+                "2026-07": 0,
+                "2026-08": 3,
+                "2026-09": 0,
+                "2026-10": 3,
+                "2026-11": 3,
+                "2026-12": 3
+              },
+              "dataservices": 2,
+              "followers": 8,
+              "followers_by_months": {
+                "2025-11": 0,
+                "2025-12": 0,
+                "2026-01": 0,
+                "2026-02": 0,
+                "2026-03": 0,
+                "2026-04": 0,
+                "2026-05": 0,
+                "2026-06": 0,
+                "2026-07": 0,
+                "2026-08": 0,
+                "2026-09": 0,
+                "2026-10": 0,
+                "2026-11": 0
+              },
+              "views": 74909,
+              "resources_downloads": 36859
+            },
+            "organization": {
+              "badges": [
+                {
+                  "kind": "public-service"
+                },
+                {
+                  "kind": "certified"
+                }
+              ],
+              "name": "Ministère de la Transition écologique",
+              "acronym": "MTE",
+              "slug": "ministere-de-la-transition-ecologique",
+              "logo": "https://udata-avatars.s3.rbx.io.cloud.ovh.net/61/7e6ce6a2b648a8b13472c8ba84b05b.jpg",
+              "logo_thumbnail": "https://udata-avatars.s3.rbx.io.cloud.ovh.net/61/7e6ce6a2b648a8b13472c8ba84b05b-100.jpg",
+              "page": "https://www.data.gouv.fr/organizations/ministere-de-la-transition-ecologique",
+              "permissions": {
+                "edit": false,
+                "delete": false,
+                "members": false,
+                "harvest": false,
+                "private": false
+              },
+              "uri": "https://www.data.gouv.fr/api/1/organizations/ministere-de-la-transition-ecologique/",
+              "id": "534fff8da3a7292c64a77eee",
+              "class": "Organization"
+            },
+            "owner": null,
+            "temporal_coverage": {
+              "start": "2025-01-01",
+              "end": "2025-12-31"
+            },
+            "spatial": {
+              "geom": null,
+              "zones": ["country:fr"],
+              "granularity": "fr:commune"
+            },
+            "license": "lov2",
+            "access_type": "open",
+            "access_audiences": [],
+            "access_type_reason_category": null,
+            "access_type_reason": null,
+            "authorization_request_url": null,
+            "uri": "https://www.data.gouv.fr/api/1/datasets/communes-et-inventaire-sru/",
+            "page": "https://www.data.gouv.fr/datasets/communes-et-inventaire-sru",
+            "last_update": "2026-08-11T12:37:53.751000+00:00",
+            "archived": null,
+            "doi": null,
+            "quality": {
+              "license": true,
+              "temporal_coverage": true,
+              "spatial": true,
+              "update_frequency": true,
+              "dataset_description_quality": true,
+              "has_resources": true,
+              "has_open_format": true,
+              "all_resources_available": true,
+              "resources_documentation": true,
+              "update_fulfilled_in_time": true,
+              "score": 1
+            },
+            "harvest": null,
+            "geopf": null,
+            "internal": {
+              "created_at_internal": "2023-11-27T13:16:13.092000+00:00",
+              "last_modified_internal": "2026-08-11T12:37:53.751000+00:00"
+            },
+            "contact_points": [],
+            "featured": true,
+            "permissions": {
+              "delete": false,
+              "edit": false,
+              "edit_resources": false
+            }
+          },
+          {
+            "id": "5cf8d9ed8b4c4110294c841d",
+            "title": "Résultats du contrôle sanitaire de l'eau distribuée commune par commune",
+            "acronym": null,
+            "slug": "resultats-du-controle-sanitaire-de-leau-distribuee-commune-par-commune",
+            "description": "**! ATTENTION ! :** *L'anomalie identifiée a été corrigée. La diffusion des données a repris. Un rattrapage des données passées a été réalisé jusqu'en 2024 inclus.*\n\nRésultats du contrôle sanitaire de l'eau distribuée commune par commune: prélèvements et…",
+            "description_short": null,
+            "created_at": "2019-06-06T11:16:29.966000+00:00",
+            "last_modified": "2026-12-01T13:30:34.007000+00:00",
+            "deleted": null,
+            "private": false,
+            "tags": ["alimentation-en-eau", "controle-sanitaire", "distribution-d-eau", "eau", "eau-du-robinet", "eau-potable"],
+            "badges": [
+              {
+                "kind": "hvd"
+              }
+            ],
+            "resources": {
+              "rel": "subsection",
+              "href": "https://www.data.gouv.fr/api/2/datasets/5cf8d9ed8b4c4110294c841d/resources/?page=1&page_size=50",
+              "type": "GET",
+              "total": 23
+            },
+            "community_resources": {
+              "rel": "subsection",
+              "href": "https://www.data.gouv.fr/api/1/datasets/community_resources/?dataset=5cf8d9ed8b4c4110294c841d&page=1&page_size=50",
+              "type": "GET",
+              "total": 1
+            },
+            "frequency": "monthly",
+            "frequency_date": "2019-07-06T04:00:00+00:00",
+            "extras": {},
+            "metrics": {
+              "discussions": 93,
+              "discussions_open": 28,
+              "reuses": 71,
+              "reuses_by_months": {
+                "2025-12": 0,
+                "2026-01": 2,
+                "2026-02": 0,
+                "2026-03": 1,
+                "2026-04": 1,
+                "2026-05": 2,
+                "2026-06": 3,
+                "2026-07": 1,
+                "2026-08": 10,
+                "2026-09": 5,
+                "2026-10": 7,
+                "2026-11": 15,
+                "2026-12": 11
+              },
+              "dataservices": 2,
+              "followers": 25,
+              "followers_by_months": {
+                "2025-12": 0,
+                "2026-01": 0,
+                "2026-02": 0,
+                "2026-03": 0,
+                "2026-04": 0,
+                "2026-05": 0,
+                "2026-06": 0,
+                "2026-07": 0,
+                "2026-08": 0,
+                "2026-09": 0,
+                "2026-10": 0,
+                "2026-11": 0,
+                "2026-12": 0
+              },
+              "views": 214366,
+              "resources_downloads": 71136
+            },
+            "organization": {
+              "badges": [
+                {
+                  "kind": "public-service"
+                },
+                {
+                  "kind": "certified"
+                }
+              ],
+              "name": "Ministère des Solidarités et de la Santé",
+              "acronym": null,
+              "slug": "ministere-des-solidarites-et-de-la-sante",
+              "logo": "https://udata-avatars.s3.rbx.io.cloud.ovh.net/3c/2a35d973814c2681b6941e11810ff3.png",
+              "logo_thumbnail": "https://udata-avatars.s3.rbx.io.cloud.ovh.net/3c/2a35d973814c2681b6941e11810ff3-100.png",
+              "page": "https://www.data.gouv.fr/organizations/ministere-des-solidarites-et-de-la-sante",
+              "permissions": {
+                "edit": false,
+                "delete": false,
+                "members": false,
+                "harvest": false,
+                "private": false
+              },
+              "uri": "https://www.data.gouv.fr/api/1/organizations/ministere-des-solidarites-et-de-la-sante/",
+              "id": "534fff94a3a7292c64a77fc1",
+              "class": "Organization"
+            },
+            "owner": null,
+            "temporal_coverage": {
+              "start": "2016-01-01",
+              "end": null
+            },
+            "spatial": {
+              "geom": null,
+              "zones": ["country:fr"],
+              "granularity": "fr:commune"
+            },
+            "license": "lov2",
+            "access_type": "open",
+            "access_audiences": [],
+            "access_type_reason_category": null,
+            "access_type_reason": null,
+            "authorization_request_url": null,
+            "uri": "https://www.data.gouv.fr/api/1/datasets/resultats-du-controle-sanitaire-de-leau-distribuee-commune-par-commune/",
+            "page": "https://www.data.gouv.fr/datasets/resultats-du-controle-sanitaire-de-leau-distribuee-commune-par-commune",
+            "last_update": "2026-12-01T13:30:34.007000+00:00",
+            "archived": null,
+            "doi": null,
+            "quality": {
+              "license": true,
+              "temporal_coverage": true,
+              "spatial": true,
+              "update_frequency": true,
+              "dataset_description_quality": true,
+              "has_resources": true,
+              "has_open_format": true,
+              "all_resources_available": true,
+              "resources_documentation": true,
+              "update_fulfilled_in_time": true,
+              "score": 1
+            },
+            "harvest": null,
+            "geopf": null,
+            "internal": {
+              "created_at_internal": "2019-06-06T11:16:29.966000+00:00",
+              "last_modified_internal": "2026-12-01T13:30:34.007000+00:00"
+            },
+            "contact_points": [],
+            "featured": true,
+            "permissions": {
+              "delete": false,
+              "edit": false,
+              "edit_resources": false
+            }
+          }
+        ],
+        "page": 1,
+        "page_size": 2,
+        "total": 1059,
+        "next_page": "https://www.data.gouv.fr/api/2/datasets/search/?q=population+communes&page_size=2&page=2",
+        "previous_page": null,
+        "facets": {
+          "format_family": [
+            {
+              "name": "all",
+              "count": 1059
+            },
+            {
+              "name": "other",
+              "count": 643
+            },
+            {
+              "name": "geographical",
+              "count": 451
+            },
+            {
+              "name": "tabular",
+              "count": 431
+            },
+            {
+              "name": "machine_readable",
+              "count": 195
+            },
+            {
+              "name": "documents",
+              "count": 94
+            }
+          ],
+          "access_type": [
+            {
+              "name": "all",
+              "count": 1059
+            },
+            {
+              "name": "open",
+              "count": 1056
+            },
+            {
+              "name": "restricted",
+              "count": 3
+            }
+          ],
+          "producer_type": [
+            {
+              "name": "all",
+              "count": 1059
+            },
+            {
+              "name": "public-service",
+              "count": 583
+            },
+            {
+              "name": "local-authority",
+              "count": 251
+            },
+            {
+              "name": "not-specified",
+              "count": 154
+            },
+            {
+              "name": "user",
+              "count": 32
+            },
+            {
+              "name": "company",
+              "count": 18
+            }
+          ],
+          "organization_id_with_name": [
+            {
+              "name": "all",
+              "count": 1059
+            },
+            {
+              "name": "58aec19a88ee385837ea9abe|DDT Côte-d'Or",
+              "count": 53
+            },
+            {
+              "name": "534fff81a3a7292c64a77e5c|Institut national de la statistique et des études économiques (Insee)",
+              "count": 50
+            },
+            {
+              "name": "558e9b15c751df2a26a453b9|Direction Départementale des Territoires de l'Orne",
+              "count": 49
+            },
+            {
+              "name": "688c85f68daa30e04da1af42|Conservatoire botanique national des Hauts-de-France",
+              "count": 46
+            },
+            {
+              "name": "534fffa8a3a7292c64a780c8|Région Île-de-France",
+              "count": 44
+            }
+          ],
+          "last_update": [
+            {
+              "name": "all",
+              "count": 1059
+            },
+            {
+              "name": "last_3_years",
+              "count": 653
+            },
+            {
+              "name": "last_12_months",
+              "count": 504
+            },
+            {
+              "name": "last_30_days",
+              "count": 201
+            }
+          ],
+          "tag": [
+            {
+              "name": "all",
+              "count": 1059
+            },
+            {
+              "name": "donnees-ouvertes",
+              "count": 302
+            },
+            {
+              "name": "inspire",
+              "count": 273
+            },
+            {
+              "name": "population",
+              "count": 165
+            },
+            {
+              "name": "communes",
+              "count": 120
+            },
+            {
+              "name": "commune",
+              "count": 108
+            }
+          ],
+          "license": [
+            {
+              "name": "all",
+              "count": 1059
+            },
+            {
+              "name": "lov2",
+              "count": 615
+            },
+            {
+              "name": "notspecified",
+              "count": 268
+            },
+            {
+              "name": "fr-lo",
+              "count": 80
+            },
+            {
+              "name": "odc-odbl",
+              "count": 69
+            },
+            {
+              "name": "cc-by",
+              "count": 12
+            }
+          ],
+          "format": [
+            {
+              "name": "all",
+              "count": 1059
+            },
+            {
+              "name": "csv",
+              "count": 396
+            },
+            {
+              "name": "wms",
+              "count": 299
+            },
+            {
+              "name": "wfs",
+              "count": 296
+            },
+            {
+              "name": "esri shapefile (shp)",
+              "count": 197
+            },
+            {
+              "name": "json",
+              "count": 190
+            }
+          ],
+          "schema": [
+            {
+              "name": "all",
+              "count": 1059
+            },
+            {
+              "name": "139bercy/format-commande-publique",
+              "count": 1
+            },
+            {
+              "name": "pass-culture-beneficiary",
+              "count": 1
+            },
+            {
+              "name": "pass-culture-beneficiary-coverage",
+              "count": 1
+            },
+            {
+              "name": "pass-culture-diversity",
+              "count": 1
+            },
+            {
+              "name": "pass-culture-diversity-by-category",
+              "count": 1
+            }
+          ],
+          "geozone": [
+            {
+              "name": "all",
+              "count": 1059
+            },
+            {
+              "name": "country:fr",
+              "count": 124
+            },
+            {
+              "name": "country-subset:fr:metro",
+              "count": 33
+            },
+            {
+              "name": "fr:departement:972",
+              "count": 14
+            },
+            {
+              "name": "fr:departement:974",
+              "count": 14
+            },
+            {
+              "name": "fr:departement:971",
+              "count": 13
+            }
+          ],
+          "granularity": [
+            {
+              "name": "all",
+              "count": 1059
+            },
+            {
+              "name": "other",
+              "count": 617
+            },
+            {
+              "name": "fr:commune",
+              "count": 153
+            },
+            {
+              "name": "fr:epci",
+              "count": 19
+            },
+            {
+              "name": "fr:departement",
+              "count": 10
+            },
+            {
+              "name": "country",
+              "count": 8
+            }
+          ],
+          "badge": [
+            {
+              "name": "all",
+              "count": 1059
+            },
+            {
+              "name": "inspire",
+              "count": 273
+            },
+            {
+              "name": "hvd",
+              "count": 2
+            }
+          ],
+          "topics": [
+            {
+              "name": "all",
+              "count": 1059
+            },
+            {
+              "name": "65e9aa6cb5c809c30c70ee02",
+              "count": 435
+            },
+            {
+              "name": "6af1d39bf0a51b6e8d161c0b",
+              "count": 416
+            },
+            {
+              "name": "6b23e3390a09539e8f90792a",
+              "count": 11
+            },
+            {
+              "name": "69aea5dff97ef1fc29836765",
+              "count": 9
+            },
+            {
+              "name": "6b2a45284b3525e9047eb2b6",
+              "count": 5
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "gives": [
+    {
+      "title": "Communes et inventaire SRU",
+      "url": "https://www.data.gouv.fr/datasets/communes-et-inventaire-sru",
+      "date": "2026-08-11",
+      "full": false,
+      "authors": ["Ministère de la Transition écologique"],
+      "content": "Adoptée le 13 décembre 2000, la loi relative à la solidarité et au renouvellement urbain ("
+    },
+    {
+      "title": "Résultats du contrôle sanitaire de l'eau distribuée commune par commune",
+      "url": "https://www.data.gouv.fr/datasets/resultats-du-controle-sanitaire-de-leau-distribuee-commune-par-commune",
+      "date": "2026-12-01",
+      "full": false,
+      "authors": ["Ministère des Solidarités et de la Santé"],
+      "content": "**! ATTENTION ! :** *L'anomalie identifiée a été corrigée. La diffusion des données a repr"
+    }
+  ]
+}

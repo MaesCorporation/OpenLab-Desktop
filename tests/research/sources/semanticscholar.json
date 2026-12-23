@@ -1,0 +1,54 @@
+{
+  "recorded": "built from the documentation, not from a real answer",
+  "q": "remote work",
+  "limit": 2,
+  "key": "cle-de-test",
+  "calls": [
+    {
+      "url": "https://api.semanticscholar.org/graph/v1/paper/search?query=remote+work&limit=2&fields=title%2Cabstract%2Curl%2Cyear%2CpublicationDate%2Cauthors%2CexternalIds%2CopenAccessPdf%2CpublicationTypes",
+      "sent": {
+        "headers": {
+          "x-api-key": "cle-de-test"
+        }
+      },
+      "body": {
+        "total": 1,
+        "offset": 0,
+        "data": [
+          {
+            "paperId": "abc",
+            "externalIds": {
+              "DOI": "10.1234/Tele"
+            },
+            "url": "https://www.semanticscholar.org/paper/abc",
+            "title": "Remote work and cities",
+            "abstract": "Half of the workers stay at home one day a week.",
+            "year": 2023,
+            "publicationDate": "2023-04-01",
+            "authors": [
+              {
+                "authorId": "1",
+                "name": "Auteur Un"
+              }
+            ],
+            "openAccessPdf": {
+              "url": "https://journal.exemple/tele.pdf"
+            },
+            "publicationTypes": ["JournalArticle"]
+          }
+        ]
+      }
+    }
+  ],
+  "gives": [
+    {
+      "title": "Remote work and cities",
+      "url": "https://www.semanticscholar.org/paper/abc",
+      "date": "2023-04-01",
+      "doi": "10.1234/tele",
+      "read": "https://journal.exemple/tele.pdf",
+      "content": "Half of the workers",
+      "full": false
+    }
+  ]
+}

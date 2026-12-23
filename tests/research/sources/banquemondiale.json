@@ -1,0 +1,461 @@
+{
+  "recorded": "2026-12-23",
+  "q": "PIB par habitant",
+  "limit": 2,
+  "calls": [
+    {
+      "url": "https://api.worldbank.org/v2/fr/indicator?source=2&format=json&per_page=2000",
+      "body": [
+        {
+          "page": 1,
+          "pages": 1,
+          "per_page": "2000",
+          "total": 1498
+        },
+        [
+          {
+            "id": "NY.GDP.PCAP.CD",
+            "name": "PIB par habitant ($ US courants)",
+            "unit": "",
+            "source": {
+              "id": "2",
+              "value": "Indicateurs du développement dans le monde"
+            },
+            "sourceNote": "Le PIB par habitant est le produit intérieur brut divisé par la population en milieu d'année. Le PIB est la somme de la valeur ajoutée brute de tous les producteurs résidents d'une économie plus toutes taxes sur les produits et moins les subventions non…",
+            "sourceOrganization": "Source : Données sur les comptes nationaux de la Banque mondiale et fichiers de données sur les comptes nationaux de l'OCDE.",
+            "topics": [
+              {
+                "id": "3",
+                "value": "Économie et croissance"
+              }
+            ]
+          },
+          {
+            "id": "AG.CON.FERT.PT.ZS",
+            "name": "Consommation d’engrais (% de la production d’engrais)",
+            "unit": "",
+            "source": {
+              "id": "2",
+              "value": "Indicateurs du développement dans le monde"
+            },
+            "sourceNote": "La consommation d'engrais mesure la quantité d'éléments nutritifs pour les végétaux utilisée par unité de terre arable. Les engrais comprennent les engrais azotés, à la potasse et au phosphate (notamment les engrais au phosphate de chaux naturel). Les…",
+            "sourceOrganization": "fichiers électroniques et site Web de l’Organisation des Nations Unies pour l’alimentation et l’agriculture.",
+            "topics": [
+              {
+                "id": "1",
+                "value": "Agriculture et développement rural"
+              }
+            ]
+          },
+          {
+            "id": "AG.CON.FERT.ZS",
+            "name": "Consommation d’engrais (kilogrammes par hectare de terres arables)",
+            "unit": "",
+            "source": {
+              "id": "2",
+              "value": "Indicateurs du développement dans le monde"
+            },
+            "sourceNote": "La consommation d'engrais (100 grammes par hectare de terre arable) mesure la quantité d'éléments nutritifs utilisés par unité de terre arable. Les engrais comprennent les engrais azotés, à la potasse et au phosphate (notamment les engrais au phosphate de…",
+            "sourceOrganization": "fichiers électroniques et site Web de l’Organisation des Nations Unies pour l’alimentation et l’agriculture.",
+            "topics": [
+              {
+                "id": "1",
+                "value": "Agriculture et développement rural"
+              }
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "url": "https://api.worldbank.org/v2/fr/country?format=json&per_page=400",
+      "body": [
+        {
+          "page": 1,
+          "pages": 1,
+          "per_page": "400",
+          "total": 296
+        },
+        [
+          {
+            "id": "DEU",
+            "iso2Code": "DE",
+            "name": "Allemagne",
+            "region": {
+              "id": "ECS",
+              "iso2code": "Z7",
+              "value": "Europe et Asie centrale"
+            },
+            "adminregion": {
+              "id": "",
+              "iso2code": "",
+              "value": ""
+            },
+            "incomeLevel": {
+              "id": "HIC",
+              "iso2code": "XD",
+              "value": "Revenu élevé"
+            },
+            "lendingType": {
+              "id": "LNX",
+              "iso2code": "XX",
+              "value": "Non classifié"
+            },
+            "capitalCity": "Berlin",
+            "longitude": "13.4115",
+            "latitude": "52.5235"
+          },
+          {
+            "id": "EUU",
+            "iso2Code": "EU",
+            "name": "Union européenne",
+            "region": {
+              "id": "NA",
+              "iso2code": "NA",
+              "value": "Agrégats"
+            },
+            "adminregion": {
+              "id": "",
+              "iso2code": "",
+              "value": ""
+            },
+            "incomeLevel": {
+              "id": "NA",
+              "iso2code": "NA",
+              "value": "Agrégats"
+            },
+            "lendingType": {
+              "id": "",
+              "iso2code": "",
+              "value": "Agrégats"
+            },
+            "capitalCity": "",
+            "longitude": "",
+            "latitude": ""
+          },
+          {
+            "id": "FRA",
+            "iso2Code": "FR",
+            "name": "France",
+            "region": {
+              "id": "ECS",
+              "iso2code": "Z7",
+              "value": "Europe et Asie centrale"
+            },
+            "adminregion": {
+              "id": "",
+              "iso2code": "",
+              "value": ""
+            },
+            "incomeLevel": {
+              "id": "HIC",
+              "iso2code": "XD",
+              "value": "Revenu élevé"
+            },
+            "lendingType": {
+              "id": "LNX",
+              "iso2code": "XX",
+              "value": "Non classifié"
+            },
+            "capitalCity": "Paris",
+            "longitude": "2.35097",
+            "latitude": "48.8566"
+          },
+          {
+            "id": "WLD",
+            "iso2Code": "1W",
+            "name": "Monde",
+            "region": {
+              "id": "NA",
+              "iso2code": "NA",
+              "value": "Agrégats"
+            },
+            "adminregion": {
+              "id": "",
+              "iso2code": "",
+              "value": ""
+            },
+            "incomeLevel": {
+              "id": "NA",
+              "iso2code": "NA",
+              "value": "Agrégats"
+            },
+            "lendingType": {
+              "id": "",
+              "iso2code": "",
+              "value": "Agrégats"
+            },
+            "capitalCity": "",
+            "longitude": "",
+            "latitude": ""
+          }
+        ]
+      ]
+    },
+    {
+      "url": "https://api.worldbank.org/v2/fr/country/FRA;EUU;WLD/indicator/NY.GDP.PCAP.CD?format=json&mrv=5&per_page=60",
+      "body": [
+        {
+          "page": 1,
+          "pages": 1,
+          "per_page": 60,
+          "total": 15,
+          "sourceid": "2",
+          "lastupdated": "2026-12-16"
+        },
+        [
+          {
+            "indicator": {
+              "id": "NY.GDP.PCAP.CD",
+              "value": "PIB par habitant ($ US courants)"
+            },
+            "country": {
+              "id": "EU",
+              "value": "Union européenne"
+            },
+            "countryiso3code": "EUU",
+            "date": "2025",
+            "value": 47177.8743355586,
+            "unit": "",
+            "obs_status": "",
+            "decimal": 1
+          },
+          {
+            "indicator": {
+              "id": "NY.GDP.PCAP.CD",
+              "value": "PIB par habitant ($ US courants)"
+            },
+            "country": {
+              "id": "EU",
+              "value": "Union européenne"
+            },
+            "countryiso3code": "EUU",
+            "date": "2024",
+            "value": 43495.9277683249,
+            "unit": "",
+            "obs_status": "",
+            "decimal": 1
+          },
+          {
+            "indicator": {
+              "id": "NY.GDP.PCAP.CD",
+              "value": "PIB par habitant ($ US courants)"
+            },
+            "country": {
+              "id": "EU",
+              "value": "Union européenne"
+            },
+            "countryiso3code": "EUU",
+            "date": "2023",
+            "value": 41602.1344498929,
+            "unit": "",
+            "obs_status": "",
+            "decimal": 1
+          },
+          {
+            "indicator": {
+              "id": "NY.GDP.PCAP.CD",
+              "value": "PIB par habitant ($ US courants)"
+            },
+            "country": {
+              "id": "EU",
+              "value": "Union européenne"
+            },
+            "countryiso3code": "EUU",
+            "date": "2022",
+            "value": 38079.8890963775,
+            "unit": "",
+            "obs_status": "",
+            "decimal": 1
+          },
+          {
+            "indicator": {
+              "id": "NY.GDP.PCAP.CD",
+              "value": "PIB par habitant ($ US courants)"
+            },
+            "country": {
+              "id": "EU",
+              "value": "Union européenne"
+            },
+            "countryiso3code": "EUU",
+            "date": "2021",
+            "value": 39271.8064076713,
+            "unit": "",
+            "obs_status": "",
+            "decimal": 1
+          },
+          {
+            "indicator": {
+              "id": "NY.GDP.PCAP.CD",
+              "value": "PIB par habitant ($ US courants)"
+            },
+            "country": {
+              "id": "FR",
+              "value": "France"
+            },
+            "countryiso3code": "FRA",
+            "date": "2025",
+            "value": 48985.0347318866,
+            "unit": "",
+            "obs_status": "",
+            "decimal": 1
+          },
+          {
+            "indicator": {
+              "id": "NY.GDP.PCAP.CD",
+              "value": "PIB par habitant ($ US courants)"
+            },
+            "country": {
+              "id": "FR",
+              "value": "France"
+            },
+            "countryiso3code": "FRA",
+            "date": "2024",
+            "value": 46194.0873468094,
+            "unit": "",
+            "obs_status": "",
+            "decimal": 1
+          },
+          {
+            "indicator": {
+              "id": "NY.GDP.PCAP.CD",
+              "value": "PIB par habitant ($ US courants)"
+            },
+            "country": {
+              "id": "FR",
+              "value": "France"
+            },
+            "countryiso3code": "FRA",
+            "date": "2023",
+            "value": 44697.4325262424,
+            "unit": "",
+            "obs_status": "",
+            "decimal": 1
+          },
+          {
+            "indicator": {
+              "id": "NY.GDP.PCAP.CD",
+              "value": "PIB par habitant ($ US courants)"
+            },
+            "country": {
+              "id": "FR",
+              "value": "France"
+            },
+            "countryiso3code": "FRA",
+            "date": "2022",
+            "value": 40940.9667670961,
+            "unit": "",
+            "obs_status": "",
+            "decimal": 1
+          },
+          {
+            "indicator": {
+              "id": "NY.GDP.PCAP.CD",
+              "value": "PIB par habitant ($ US courants)"
+            },
+            "country": {
+              "id": "FR",
+              "value": "France"
+            },
+            "countryiso3code": "FRA",
+            "date": "2021",
+            "value": 43681.7516019713,
+            "unit": "",
+            "obs_status": "",
+            "decimal": 1
+          },
+          {
+            "indicator": {
+              "id": "NY.GDP.PCAP.CD",
+              "value": "PIB par habitant ($ US courants)"
+            },
+            "country": {
+              "id": "1W",
+              "value": "Monde"
+            },
+            "countryiso3code": "WLD",
+            "date": "2025",
+            "value": 14436.9131403132,
+            "unit": "",
+            "obs_status": "",
+            "decimal": 1
+          },
+          {
+            "indicator": {
+              "id": "NY.GDP.PCAP.CD",
+              "value": "PIB par habitant ($ US courants)"
+            },
+            "country": {
+              "id": "1W",
+              "value": "Monde"
+            },
+            "countryiso3code": "WLD",
+            "date": "2024",
+            "value": 13747.007461383,
+            "unit": "",
+            "obs_status": "",
+            "decimal": 1
+          },
+          {
+            "indicator": {
+              "id": "NY.GDP.PCAP.CD",
+              "value": "PIB par habitant ($ US courants)"
+            },
+            "country": {
+              "id": "1W",
+              "value": "Monde"
+            },
+            "countryiso3code": "WLD",
+            "date": "2023",
+            "value": 13330.3927191823,
+            "unit": "",
+            "obs_status": "",
+            "decimal": 1
+          },
+          {
+            "indicator": {
+              "id": "NY.GDP.PCAP.CD",
+              "value": "PIB par habitant ($ US courants)"
+            },
+            "country": {
+              "id": "1W",
+              "value": "Monde"
+            },
+            "countryiso3code": "WLD",
+            "date": "2022",
+            "value": 12885.3637474586,
+            "unit": "",
+            "obs_status": "",
+            "decimal": 1
+          },
+          {
+            "indicator": {
+              "id": "NY.GDP.PCAP.CD",
+              "value": "PIB par habitant ($ US courants)"
+            },
+            "country": {
+              "id": "1W",
+              "value": "Monde"
+            },
+            "countryiso3code": "WLD",
+            "date": "2021",
+            "value": 12483.3567005297,
+            "unit": "",
+            "obs_status": "",
+            "decimal": 1
+          }
+        ]
+      ]
+    }
+  ],
+  "gives": [
+    {
+      "title": "PIB par habitant ($ US courants)",
+      "url": "https://data.worldbank.org/indicator/NY.GDP.PCAP.CD?locations=EU-FR-1W",
+      "date": "2026-12-16",
+      "full": true,
+      "authors": ["Banque mondiale"],
+      "content": "Union européenne · 2025 : 47 177,8743"
+    }
+  ]
+}

@@ -15,6 +15,8 @@ const reach = (m) => ({
   ...(['read', 'ask', 'free'].includes(m?.level) ? { level: m.level } : {}),
   ...(Array.isArray(m?.tools) ? { tools: m.tools.filter((t) => typeof t === 'string').slice(0, 60) } : {}),
   perms: cleanPerms(m?.perms),
+  // The bases it prefers (sources/index.mjs).
+  ...(Array.isArray(m?.sources) ? { sources: m.sources.filter((x) => typeof x === 'string').slice(0, 8) } : {}),
 });
 
 /** Methods of Research (research.mjs). */
@@ -180,6 +182,9 @@ export const team = {
     if (s.team.some((x) => x.key === member.key)) throw fail(tr('Ce rôle est déjà dans l’équipe.', 'This role is already in the team.'));
     for (let i = 2, name = member.name; s.team.some((x) => x.name.toLowerCase() === member.name.toLowerCase()); i++) member.name = `${name} ${i}`;
     this._set(id, { team_json: JSON.stringify([...s.team, member]) });
+    // Those it prefers are asked from now on, and that is said below.
+    const more = s.use.bases ? (member.sources || []).filter((b) => !s.use.bases.includes(b) && this.bases.nameOf(b)) : [];
+    if (more.length) this._set(id, { use_json: JSON.stringify({ ...s.use, bases: [...s.use.bases, ...more] }) });
     if (!s.steps.length) return;
     this._insert(id, { kind: 'work', member: member.key });
     const key = `by-${member.key}`;
@@ -203,7 +208,15 @@ export const team = {
         sections: [...sections.slice(0, at), { key, title: member.name, state: 'waiting', body: '' }, ...sections.slice(at)],
       }),
     });
-    this._event(id, 'status', { author: 'user', target: member.key, body: tr(`${member.name} rejoint l’équipe.`, `${member.name} joins the team.`) });
+    this._event(id, 'status', {
+      author: 'user',
+      target: member.key,
+      body:
+        tr(`${member.name} rejoint l’équipe.`, `${member.name} joins the team.`) +
+        (more.length
+          ? ` ${tr('Ses recherches peuvent aussi aller chez', 'Its searches may also go to')} : ${more.map((b) => this.bases.nameOf(b)).join(', ')}.`
+          : ''),
+    });
   },
 
   setModel(id, { member, model, reasoning }) {
