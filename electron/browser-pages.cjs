@@ -28,7 +28,7 @@ const ENGINES = {
   },
   bing: {
     label: 'Bing',
-    url: (q) => `https://www.bing.com/search?q=${encodeURIComponent(q)}&setlang=fr`,
+    url: (q, language = 'fr') => `https://www.bing.com/search?q=${encodeURIComponent(q)}&setlang=${language}`,
     item: '#b_results > li.b_algo',
     link: 'h2 a',
     title: 'h2',
@@ -36,7 +36,7 @@ const ENGINES = {
   },
   google: {
     label: 'Google',
-    url: (q) => `https://www.google.com/search?q=${encodeURIComponent(q)}&hl=fr`,
+    url: (q, language = 'fr') => `https://www.google.com/search?q=${encodeURIComponent(q)}&hl=${language}`,
     item: '#search .MjjYud, #search .g',
     link: 'a:has(h3)',
     title: 'h3',

@@ -4,7 +4,7 @@ import { tx } from '../i18n';
 
 /** Local servers, in the order they are shown. The others follow by name. */
 const ORDER = ['openlab', 'ollama', 'llamacpp', 'lmstudio', 'vllm', 'custom'];
-const rank = (id: string) => (ORDER.includes(id) ? ORDER.indexOf(id) : ORDER.length);
+export const rank = (id: string) => (ORDER.includes(id) ? ORDER.indexOf(id) : ORDER.length);
 
 /** "Ollama (Local)" → "Ollama": the section already says it. */
 export const providerLabel = (name: string, id = '') =>
@@ -86,4 +86,44 @@ export function makerFor(models: AIModel[], usual: string): string {
     .filter((m) => m.isLocal && m.fit?.verdict === 'fits' && m.supportsTools !== false && !/embed|rerank|whisper|tts/i.test(m.id))
     .sort((a, b) => (b.sizeBytes || 0) - (a.sizeBytes || 0));
   return here[0]?.fullId || usual;
+}
+
+export type Cost = 'local' | 'free' | 'paid' | 'unknown';
+/** What it costs to use: on this computer, free online, paid online, or a price nobody gives. Never guessed. */
+export function costOf(m: AIModel): Cost {
+  if (m.isLocal) return 'local';
+  if (m.priceIn === null || m.priceOut === null) return 'unknown';
+  return m.priceIn === 0 && m.priceOut === 0 && !m.priceRequest ? 'free' : 'paid';
+}
+/** One figure to put prices in order: what an ordinary answer costs, three words read for one written. */
+export const priceRank = (m: AIModel) => (m.isLocal ? 0 : m.priceIn === null ? Infinity : m.priceIn * 3 + (m.priceOut || 0) + (m.priceRequest || 0) * 1e6);
+
+export interface ModelFilter {
+  query: string;
+  where: 'any' | 'local' | 'cloud';
+  cost: 'any' | 'free' | 'paid';
+  sort: 'fit' | 'price' | 'context';
+}
+/** The models left by the filters, in the order asked for. Local ones are free too: nothing leaves the computer. */
+export function pickModels(models: AIModel[], f: ModelFilter): AIModel[] {
+  const words = f.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const said = (m: AIModel) => `${m.name} ${m.id} ${m.providerName} ${whereLabel(m.isLocal)}`.toLowerCase();
+  const kept = models.filter((m) => {
+    const cost = costOf(m);
+    return (
+      (f.where === 'any' || m.isLocal === (f.where === 'local')) &&
+      (f.cost === 'any' || (f.cost === 'free' ? cost === 'free' || cost === 'local' : cost === 'paid')) &&
+      words.every((w) => said(m).includes(w))
+    );
+  });
+  const near = (m: AIModel) => {
+    const name = m.name.toLowerCase();
+    return (words[0] && name.startsWith(words[0]) ? 0 : words[0] && name.includes(words[0]) ? 1 : 2) * 10 + (m.fit?.verdict === 'too-big' ? 1 : 0);
+  };
+  return kept
+    .map((m, i) => ({ m, i }))
+    .sort((a, b) =>
+      f.sort === 'price' ? priceRank(a.m) - priceRank(b.m) || a.i - b.i : f.sort === 'context' ? (b.m.context || 0) - (a.m.context || 0) || a.i - b.i : near(a.m) - near(b.m) || a.i - b.i
+    )
+    .map((x) => x.m);
 }

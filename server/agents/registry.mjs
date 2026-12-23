@@ -184,7 +184,7 @@ export class AgentRegistry {
       const there = spec.id && this.workspace?.ready() ? this.workspace.readText(doc.path) : null;
       const fields = fieldsOf(doc.kind, holderOf(spec, doc));
       const now = writeDoc(doc.kind, fields, texts[doc.key] ?? there ?? '');
-      return { key: doc.key, path: doc.path, helper: doc.helper, exists: there !== null, text: now, saved: there, changes: there !== null && there !== now ? diffLines(there, now) : null };
+      return { key: doc.key, path: doc.path, helper: doc.helper, exists: there !== null, updatedAt: there === null ? null : this.workspace.changedAt(doc.path), text: now, saved: there, changes: there !== null && there !== now ? diffLines(there, now) : null };
     });
   }
 

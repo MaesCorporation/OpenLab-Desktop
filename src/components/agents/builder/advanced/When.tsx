@@ -1,6 +1,6 @@
 // When it works by itself, and where it talks to its user. A sentence is enough for a schedule.
 import React, { useEffect, useState } from 'react';
-import { MessageSquare } from 'lucide-react';
+import { Activity, BellOff, CalendarClock, Globe2, MessageSquare, Radar, Telescope, Users } from 'lucide-react';
 import type { ChannelsData } from '../../../../types';
 import { api } from '../../../../services/api';
 import { tx } from '../../../../i18n';
@@ -8,7 +8,7 @@ import { WatchPanel } from '../../../proactive/WatchPanel';
 import { fmtDate } from '../../../proactive/RunCard';
 import { zones } from '../../../TasksView';
 import { btn, field } from '../../../ui';
-import { Check, InitiativeChoice, Label, ProactivityFields, QuietFields, SourceFields } from '../../AgentFields';
+import { Check, InitiativeChoice, Label, LEVEL_NAMES, ProactivityFields, QuietFields, SourceFields } from '../../AgentFields';
 import { useOptions } from './Mission';
 import type { SectionProps } from './types';
 import { Group, note, Row } from './ui';
@@ -36,7 +36,13 @@ const Schedule: React.FC<SectionProps & { others: number }> = ({ spec, set, othe
     };
   }, [on, schedule, zone]);
   return (
-    <Group id="schedule" title={tx('Travail à heure fixe', 'Work at a set time')}>
+    <Group
+      id="schedule"
+      icon={CalendarClock}
+      title={tx('Travail à heure fixe', 'Work at a set time')}
+      help={tx('Ce qu’il fait seul, et quand.', 'What it does by itself, and when.')}
+      value={on ? plan?.label || schedule : tx('aucun', 'none')}
+    >
       <Check
         checked={on}
         testId="agent-task-on"
@@ -107,6 +113,8 @@ const Channels: React.FC<SectionProps> = ({ agentId, agent, agents, onOpenChanne
     <>
       <Group
         id="channels"
+        icon={MessageSquare}
+        value={linked.map((c) => c.label).join(', ') || tx('OpenLab seulement', 'OpenLab only')}
         title={tx('Messageries reliées', 'Linked channels')}
         help={tx(
           'Il vous écrit dans OpenLab, et sur les messageries que vous reliez. Les jetons restent dans le coffre chiffré.',
@@ -140,6 +148,8 @@ const Channels: React.FC<SectionProps> = ({ agentId, agent, agents, onOpenChanne
       </Group>
       <Group
         id="people"
+        icon={Users}
+        value={groups.some((s) => mine(s) && s.allowed) ? tx('vous, et des groupes choisis', 'you, and chosen groups') : tx('vous seulement', 'only you')}
         title={tx('Personnes et groupes autorisés', 'Allowed people and groups')}
         help={tx(
           'En privé, vous seul pouvez lui parler. Dans un groupe, il répond seulement si vous l’autorisez ici et si on le mentionne, sans accès à votre mémoire, à vos fichiers ni à vos projets.',
@@ -215,9 +225,34 @@ export const When: React.FC<SectionProps> = (p) => {
         .catch(() => {});
   }, [agentId, stamp]);
   return (
-    <div>
+    <>
       <Schedule {...p} others={Math.max(0, tasks - 1)} />
-      <Group title={tx('Rythme', 'Pace')}>
+      <Group
+        id="by-itself"
+        icon={Activity}
+        title={tx('De lui-même', 'By itself')}
+        help={tx('S’il vous écrit le premier, et à quel rythme.', 'Whether it writes to you first, and how often.')}
+        value={LEVEL_NAMES()[spec.proactivity.enabled ? spec.proactivity.level : 'off'][0]}
+      >
+        <InitiativeChoice draft={spec} set={set} />
+        {spec.proactivity.enabled && <ProactivityFields draft={spec} set={set} details quiet={false} />}
+      </Group>
+      <Group
+        id="silence"
+        icon={BellOff}
+        title={tx('Heures de silence', 'Quiet hours')}
+        help={tx('Il travaille sans sonner.', 'It works without ringing.')}
+        value={spec.proactivity.quiet.enabled ? `${spec.proactivity.quiet.from} – ${spec.proactivity.quiet.to}` : tx('aucune', 'none')}
+      >
+        <QuietFields draft={spec} set={set} />
+      </Group>
+      <Group
+        id="clock"
+        icon={Globe2}
+        title={tx('Fuseau horaire', 'Time zone')}
+        help={tx('L’heure qu’il suit.', 'The time it follows.')}
+        value={o.zone || here}
+      >
         <Row
           id="zone"
           label={tx('Fuseau horaire', 'Time zone')}
@@ -232,16 +267,15 @@ export const When: React.FC<SectionProps> = (p) => {
             ))}
           </select>
         </Row>
-        <InitiativeChoice draft={spec} set={set} />
-        {spec.proactivity.enabled && <ProactivityFields draft={spec} set={set} details quiet={false} />}
-        <QuietFields draft={spec} set={set} />
       </Group>
       <Group
         id="watch"
+        icon={Telescope}
+        value={o.watch.split('\n')[0] || tx('aucune', 'none')}
         title={tx('Consigne de veille', 'What to watch')}
         help={tx(
-          'Ce qu’il regarde quand il travaille de lui-même. Réutilisable dans une tâche avec {{veille}}. Gardée dans AGENT.md, section Mission.',
-          'What it looks at when it works by itself. Usable in a task with {{watch}}. Kept in AGENT.md, Mission section.'
+          'Ce qu’il regarde quand il travaille de lui-même. Réutilisable dans une tâche avec {{veille}}. Gardée dans AGENT.md.',
+          'What it looks at when it works by itself. Usable in a task with {{watch}}. Kept in AGENT.md.'
         )}
       >
         <textarea
@@ -255,7 +289,13 @@ export const When: React.FC<SectionProps> = (p) => {
           className={field}
         />
       </Group>
-      <Group id="events" title={tx('Événements déclencheurs', 'Events that start it')}>
+      <Group
+        id="events"
+        icon={Radar}
+        title={tx('Événements déclencheurs', 'Events that start it')}
+        help={tx('Un flux, une page, un dossier ou un dépôt qui change.', 'A feed, a page, a folder or a repository that changes.')}
+        value={agentId ? '' : spec.sources.length || tx('aucun', 'none')}
+      >
         {agentId ? (
           <WatchPanel projects={projects} version={stamp} agentId={agentId} calm />
         ) : (
@@ -263,6 +303,6 @@ export const When: React.FC<SectionProps> = (p) => {
         )}
       </Group>
       <Channels {...p} />
-    </div>
+    </>
   );
 };

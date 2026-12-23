@@ -83,13 +83,21 @@ describe.skipIf(!binary)('agents', () => {
     await app.ev(tab('Medium'));
     // The trigger holds what it watches; the agent, all the rest.
     await app.ev("document.querySelector('[data-testid=block-trigger] > button').click(); true");
-    const watched = await app.ev("document.querySelector('[data-testid=medium-side]').innerText");
+    // Its blocks open one at a time: each is read in turn.
+    const whole = async () => {
+      let all = '';
+      for (const id of await app.ev("[...document.querySelectorAll('[data-testid=medium-side] [data-block]')].map((b) => b.dataset.block)")) {
+        await app.ev(`(() => { const b = document.querySelector('[data-testid=medium-side] [data-block="${id}"]'); if (b.dataset.open !== 'true') b.querySelector('h3 button').click(); return true; })()`);
+        all += await app.ev("document.querySelector('[data-testid=medium-side]').innerText");
+      }
+      return all;
+    };
+    const watched = await whole();
     await app.ev("document.querySelector('[data-testid=add-source]').click(); true");
     expect(await app.ev("[...document.querySelectorAll('[data-testid=agent-sources] select option')].map((o) => o.value)")).toEqual(['rss', 'http', 'file', 'github']);
     await app.ev("document.querySelector('[data-testid=node-agent] > button').click(); true");
     await until(() => app.ev("!!document.querySelector('[data-testid=medium-agent]')"), 'the settings of the agent');
-    await app.ev("document.querySelectorAll('[data-testid=medium-agent] > details').forEach((d) => { d.open = true; }); true");
-    const details = watched + (await app.ev("document.querySelector('[data-testid=medium-side]').innerText"));
+    const details = watched + (await whole());
     for (const t of ['Sources à surveiller', 'Vérifier toutes les', 'Heures actives', 'Heures de silence', 'Budget par jour', '€']) expect(details).toContain(t);
     expect(details).not.toContain('USD');
     expect(details).not.toContain('Architecte Full-Stack'); // folded in "Avancé"
@@ -101,14 +109,16 @@ describe.skipIf(!binary)('agents', () => {
   });
 
   it('the model picker: local servers first, the stopped ones said, a search, and local only', async () => {
+    await app.ev("(() => { const b = document.querySelector('[data-testid=part-model]'); if (b.dataset.open !== 'true') b.querySelector('h3 button').click(); return true; })()");
     await app.ev("document.querySelector('[data-testid=agent-model] button').click(); true");
     await until(() => app.ev("!!document.querySelector('[data-testid=model-list] [data-provider=fake]')"), 'list, filled');
     const list = () => app.ev("document.querySelector('[data-testid=model-list]').innerText");
     const order = await app.ev("[...document.querySelectorAll('[data-testid=model-list] [data-provider]')].map((g) => g.dataset.provider)");
-    expect(order.slice(0, 7)).toEqual(['openlab', 'ollama', 'llamacpp', 'lmstudio', 'vllm', 'custom', 'fake']); // then what is online
+    // Those that have a model, then the ones that offer nothing now, with the reason; then what is online.
+    expect(order.slice(0, 7)).toEqual(['ollama', 'fake', 'openlab', 'llamacpp', 'lmstudio', 'vllm', 'custom']);
     const ollama = await app.ev("document.querySelector('[data-provider=ollama]').innerText");
-    expect(ollama).toContain('qwen-test:4b');
-    expect(ollama).toMatch(/Ollama\s*· local\s*· disponible/);
+    expect(ollama).toMatch(/qwen-test:4b[^]*Ollama[^]*gratuit/i);
+    expect(await app.ev("document.querySelector('[data-provider=ollama] [data-model]').dataset.cost")).toBe('local');
     expect(await app.ev("document.querySelector('[data-provider=lmstudio]').innerText")).toContain('non détecté');
     expect(await app.ev("document.querySelector('[data-provider=llamacpp]').innerText")).toContain('détecté, pas activé');
     await app.shot2('11-selecteur');
@@ -123,23 +133,25 @@ describe.skipIf(!binary)('agents', () => {
     await until(async () => /non détecté/.test(await app.ev("document.querySelector('[data-provider=ollama]').innerText")), 'stopped');
     expect(await app.ev("document.querySelector('[data-provider=ollama]').innerText")).toMatch(/qwen-test:4b\s+indisponible/);
 
-    await app.fill('[data-testid=agent-model] input', 'test.gguf');
+    await app.fill('[data-testid=model-search]', 'test.gguf');
     expect(await app.ev("[...document.querySelectorAll('[data-testid=model-list] [data-model]')].map((m) => m.dataset.model)")).toEqual(['llamacpp:test.gguf']);
     await app.ev("document.querySelector('[data-model=\"llamacpp:test.gguf\"]').click(); true");
     const value = () => app.ev("document.querySelector('[data-testid=agent-model-value]').innerText");
-    expect(await value()).toBe('test.gguf · llama.cpp · local');
+    expect(await value()).toMatch(/^test\.gguf\s+llama\.cpp · local · gratuit$/);
 
     // Local only: nothing online is left in either list.
     await app.ev("document.querySelector('[data-testid=agent-local-only]').click(); true");
     await app.ev("document.querySelector('[data-testid=agent-fallback] button').click(); true");
     expect(await list()).not.toContain('En ligne');
+    expect(await app.ev("document.querySelectorAll('[data-testid=model-panel] [data-filter=cloud]').length")).toBe(0);
     await app.key('Escape');
+    await until(() => app.ev("!document.querySelector('[data-testid=model-panel]')"), 'the panel, closed');
     expect(await app.ev(`!!${BUILDER}`)).toBe(true); // Escape closed the list, not the builder
     // The default one is said by its real name.
     await app.ev("document.querySelector('[data-testid=agent-local-only]').click(); true");
     await app.ev("document.querySelector('[data-testid=agent-model] button').click(); true");
-    await app.mustClick('Celui par défaut', "document.querySelector('[data-testid=agent-model]')");
-    expect(await value()).toBe('Par défaut : m · Modèle de test · local');
+    await app.ev("document.querySelector('[data-testid=model-default]').click(); true");
+    expect(await value()).toMatch(/^m\s+Par défaut · Modèle de test · local · gratuit$/);
   });
 
   it('refuses a default model that is not installed, instead of making an agent that cannot speak', async () => {
@@ -150,7 +162,7 @@ describe.skipIf(!binary)('agents', () => {
     };
     const create = () => app.ev("document.querySelector('[data-testid=builder-activate]').click(); true");
     await byDefault('llamacpp:absent.gguf');
-    await until(() => app.ev("document.querySelector('[data-testid=agent-model-value]').innerText.includes('introuvable')"), 'missing');
+    await until(() => app.ev("document.querySelector('[data-testid=agent-model-value]').innerText.includes('Introuvable')"), 'missing');
     await create();
     await until(() => app.ev(`document.querySelector('[data-testid=builder-note]')?.innerText.includes('n’est pas installé')`), 'refusal');
     expect((await app.api('/api/bootstrap')).agents).toEqual([]);

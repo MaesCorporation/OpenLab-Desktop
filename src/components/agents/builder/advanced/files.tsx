@@ -1,8 +1,8 @@
-// The Markdown files of an agent, each one at the bottom of its section. The fields and the file say the same thing:
-// changing one changes the other, and nothing is written before the user saves. When a file was changed elsewhere on
-// the same subject, both versions are shown and the user chooses.
+// The Markdown files of an agent: the pieces they are read, edited and compared with. The fields and the file say the
+// same thing: changing one changes the other, and nothing is written before the user saves. When a file was changed
+// elsewhere on the same subject, both versions are shown and the user chooses. They are all edited in one page.
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { ChevronRight, FileText, FolderOpen, History, Loader2 } from 'lucide-react';
+import { ArrowRight, FileText, FolderOpen, History, Loader2 } from 'lucide-react';
 import type { AgentFileConflict, AgentFiles, DiffLine } from '../../../../types';
 import { api } from '../../../../services/api';
 import { tx, txMap } from '../../../../i18n';
@@ -13,7 +13,7 @@ import type { Spec } from '../shared';
 import { note } from './ui';
 
 /** What is sent to ask the files of these fields. */
-const asked = (s: Spec, id: string) => ({
+export const asked = (s: Spec, id: string) => ({
   id: id || undefined,
   name: s.name,
   mission: s.mission,
@@ -23,9 +23,6 @@ const asked = (s: Spec, id: string) => ({
   options: s.options,
   helpers: s.helpers,
 });
-/** The section of a file: a specialist's are with it. */
-export const sectionOf = (key: string) => (key.includes('/') ? 'helpers' : key === 'TOOLS' ? 'tools' : key === 'TESTS' ? 'quality' : 'mission');
-
 /** Words still being typed, or being read: what turns them into fields. Null once done. */
 export type Hold = (key: string, read: (() => Promise<void>) | null) => void;
 interface Files {
@@ -37,6 +34,8 @@ interface Files {
   /** The last words typed are read before anything is saved. */
   hold: Hold;
   agentId: string;
+  /** Leads to a file, in the page that holds them all. */
+  goTo: (key: string) => void;
 }
 const Context = createContext<Files | null>(null);
 export const FilesProvider = Context.Provider;
@@ -54,8 +53,9 @@ export function useFiles(p: {
   hold: Hold;
   agentId: string;
   stamp: number;
+  goTo: (key: string) => void;
 }): Files {
-  const { spec, now, set, follow, hold, agentId, stamp } = p;
+  const { spec, now, set, follow, hold, agentId, stamp, goTo } = p;
   const [state, setState] = useState<AgentFiles | null>(null);
   const [error, setError] = useState('');
   const turn = useRef(0);
@@ -105,7 +105,7 @@ export function useFiles(p: {
       setError(e.message || String(e));
     }
   };
-  return { state, error, write, settle, hold, agentId };
+  return { state, error, write, settle, hold, agentId, goTo };
 }
 
 /** Both versions, side by side. Nothing is written until one is chosen. */
@@ -249,76 +249,86 @@ export const Earlier: React.FC<{
 };
 
 export type View = 'see' | 'edit' | 'past';
-/** The folded block every file is shown in. */
-export const FileFold: React.FC<{
+/** The name a file is known by: a specialist's says whose it is. */
+export const fileName = (key: string, spec: Pick<Spec, 'helpers'>) => {
+  const [of, name] = key.includes('/') ? key.split('/') : ['', key];
+  return of ? `${spec.helpers.find((h) => h.id === of)?.name || of} · ${name}.md` : `${name}.md`;
+};
+
+/** In a section: the files that say the same thing as its fields. They are edited in one place only. */
+export const FileLink: React.FC<{ files: string[] }> = ({ files }) => {
+  const { goTo } = useFileSet();
+  return (
+    <p className={`flex flex-wrap items-center gap-x-1 gap-y-1 px-1 pt-1 ${note}`} data-testid="file-links">
+      <FileText className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Aussi en Markdown :', 'Also in Markdown:')}
+      {files.map((k) => (
+        <button key={k} type="button" data-link={k} onClick={() => goTo(k)} className={`${btn.ghost} !min-h-7 !px-1.5 !py-0.5 text-xs`}>
+          {k.split('/').at(-1)}.md <ArrowRight className="w-3 h-3" aria-hidden="true" />
+        </button>
+      ))}
+    </p>
+  );
+};
+
+/** A file opened: how it reads, its text, its versions. */
+export const FilePanel: React.FC<{
   id: string;
   name: string;
   state?: React.ReactNode;
-  view: View;
-  onView: (v: View) => void;
-  open?: boolean;
-  onOpen?: (open: boolean) => void;
+  view?: View;
+  onView?: (v: View) => void;
   folder?: () => void;
   children: React.ReactNode;
-}> = ({ id, name, state, view, onView, open, onOpen, folder, children }) => (
-  <details
-    data-setting={`file:${id}`}
-    data-testid="markdown-file"
-    data-file={id}
-    open={open}
-    onToggle={(e) => onOpen?.(e.currentTarget.open)}
-    className={`group/file ${panel}`}
-  >
-    <summary className="flex items-center gap-2.5 px-3.5 py-3 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-      <ChevronRight className="w-4 h-4 shrink-0 text-[var(--text-secondary)] group-open/file:rotate-90" aria-hidden="true" />
+}> = ({ id, name, state, view, onView, folder, children }) => (
+  <section data-testid="markdown-file" data-file={id} className={`${panel} bg-[var(--bg-elevated)]`} aria-label={name}>
+    <header className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 border-b border-[var(--border-subtle)]">
       <FileText className="w-4 h-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-      <span className="text-[13px] font-medium text-[var(--text-primary)]">{tx('Fichier Markdown', 'Markdown file')}</span>
-      <code className="text-xs text-[var(--text-secondary)]">{name}</code>
-      <span className={`ml-auto min-w-0 truncate ${note}`} data-testid="file-state">
+      <h3 className="text-[13px] font-semibold text-[var(--text-primary)]">{name}</h3>
+      <span className={`min-w-0 truncate ${note}`} data-testid="file-state">
         {state}
       </span>
-    </summary>
-    <div className="px-3.5 pb-3.5 space-y-3">
-      <div
-        className="flex flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] pb-2"
-        role="group"
-        aria-label={tx(`Voir ${name}`, `See ${name}`)}
-      >
-        {(
-          [
-            ['see', tx('Aperçu', 'Preview')],
-            ['edit', tx('Modifier', 'Edit')],
-            ['past', tx('Historique', 'History')],
-          ] as const
-        ).map(([v, label]) => (
-          <button
-            key={v}
-            type="button"
-            data-view={v}
-            aria-pressed={view === v}
-            onClick={() => onView(v)}
-            className={`${btn.ghost} ${view === v ? '!text-[var(--text-primary)] bg-[var(--bg-surface)]' : ''}`}
-          >
-            {v === 'past' && <History className="w-3.5 h-3.5" aria-hidden="true" />}
-            {label}
-          </button>
-        ))}
+      <span className="ml-auto flex flex-wrap items-center gap-2">
+        {onView && (
+          <span className="segments" role="group" aria-label={tx(`Voir ${name}`, `See ${name}`)}>
+            {(
+              [
+                ['see', tx('Aperçu', 'Preview')],
+                ['edit', tx('Modifier', 'Edit')],
+                ['past', tx('Historique', 'History')],
+              ] as const
+            ).map(([v, label]) => (
+              <button key={v} type="button" data-view={v} data-on={view === v} aria-pressed={view === v} onClick={() => onView(v)}>
+                {v === 'past' && <History className="w-3.5 h-3.5" aria-hidden="true" />}
+                {label}
+              </button>
+            ))}
+          </span>
+        )}
         {folder && (
-          <button type="button" onClick={folder} className={`${btn.ghost} ml-auto`} data-testid="file-folder">
+          <button type="button" onClick={folder} className={btn.ghost} data-testid="file-folder">
             <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Ouvrir le dossier', 'Open the folder')}
           </button>
         )}
-      </div>
-      {children}
-    </div>
-  </details>
+      </span>
+    </header>
+    <div className="p-4 space-y-3">{children}</div>
+  </section>
 );
 
 export const editor =
   'w-full p-3 rounded-[var(--radius-control)] bg-[var(--bg-main)] border border-[var(--border-subtle)] text-[13px] leading-relaxed font-mono-code text-[var(--text-primary)]';
 
+/** The state of a file that waits for « Save », in a few words. */
+export const draftState = (state: AgentFiles | null, key: string, agentId: string): [string, 'ok' | 'wait' | 'warn' | ''] => {
+  const file = state?.files.find((f) => f.key === key);
+  if (state?.conflicts.some((c) => c.key === key)) return [tx('deux versions : à vous de choisir', 'two versions: yours to choose'), 'warn'];
+  if (file?.changes) return [tx('modifié, pas encore enregistré', 'changed, not saved yet'), 'wait'];
+  if (file?.exists) return [tx('à jour', 'up to date'), 'ok'];
+  return agentId ? ['', ''] : [tx('écrit à la création de l’agent', 'written when the agent is created'), ''];
+};
+
 /** AGENT.md, SOUL.md, TOOLS.md, TESTS.md, and those of each specialist: part of the draft until the user saves. */
-export const MarkdownFile: React.FC<{ file: string; label?: string; help?: string }> = ({ file: key, label, help }) => {
+export const MarkdownFile: React.FC<{ file: string; label: string; help?: string }> = ({ file: key, label, help }) => {
   const { state, error, write, settle, hold, agentId } = useFileSet();
   const [view, setView] = useState<View>('see');
   const [typed, setTyped] = useState<string | null>(null);
@@ -330,7 +340,6 @@ export const MarkdownFile: React.FC<{ file: string; label?: string; help?: strin
   const focused = useRef(false);
   const file = state?.files.find((f) => f.key === key);
   const conflict = state?.conflicts.find((c) => c.key === key);
-  const name = key.endsWith('SOUL') ? 'SOUL.md' : `${key.includes('/') ? 'AGENT' : key}.md`;
 
   const wait = (read: (() => Promise<void>) | null) => {
     pending.current = read;
@@ -368,22 +377,14 @@ export const MarkdownFile: React.FC<{ file: string; label?: string; help?: strin
     if (!focused.current && !pending.current) setTyped(null);
   }, [file?.text]);
 
-  const said = conflict
-    ? tx('deux versions : à vous de choisir', 'two versions: yours to choose')
-    : file?.changes
-      ? tx('modifié, pas encore enregistré', 'changed, not saved yet')
-      : file?.exists
-        ? tx('à jour', 'up to date')
-        : agentId
-          ? ''
-          : tx('écrit à la création de l’agent', 'written when the agent is created');
+  const [said, tone] = draftState(state, key, agentId);
   return (
     <div className="space-y-2">
-      {conflict && <TwoVersions name={label || name} mine={conflict.mine} theirs={conflict.theirs} onKeep={(which) => void settle(conflict, which)} />}
-      <FileFold
+      {conflict && <TwoVersions name={label} mine={conflict.mine} theirs={conflict.theirs} onKeep={(which) => void settle(conflict, which)} />}
+      <FilePanel
         id={key}
-        name={label || name}
-        state={<span className={conflict ? 'text-[var(--warning)]' : ''}>{said}</span>}
+        name={label}
+        state={<span className={tone === 'warn' ? 'text-[var(--warning)]' : ''}>{said}</span>}
         view={view}
         onView={setView}
         folder={file?.exists ? () => void api.openFileFolder(file.path).catch((e) => setRefused(e.message)) : undefined}
@@ -401,10 +402,10 @@ export const MarkdownFile: React.FC<{ file: string; label?: string; help?: strin
         ) : view === 'edit' ? (
           <>
             <textarea
-              rows={14}
+              rows={18}
               spellCheck
               value={typed ?? file.text}
-              aria-label={label || name}
+              aria-label={label}
               data-testid={`file-text-${key}`}
               onFocus={() => (focused.current = true)}
               onChange={(e) => type(e.target.value)}
@@ -423,8 +424,8 @@ export const MarkdownFile: React.FC<{ file: string; label?: string; help?: strin
             ) : (
               <p className={note}>
                 {tx(
-                  'Les champs de la section suivent ce que vous écrivez ici. Rien n’est enregistré avant « Enregistrer ».',
-                  'The fields of the section follow what you write here. Nothing is saved before “Save”.'
+                  'Les réglages suivent ce que vous écrivez ici. Rien n’est enregistré avant « Enregistrer ».',
+                  'The settings follow what you write here. Nothing is saved before “Save”.'
                 )}
               </p>
             )}
@@ -452,7 +453,7 @@ export const MarkdownFile: React.FC<{ file: string; label?: string; help?: strin
             {!agentId && <p className={note}>{tx('Les versions commencent à la création de l’agent.', 'Versions start when the agent is created.')}</p>}
           </div>
         )}
-      </FileFold>
+      </FilePanel>
     </div>
   );
 };

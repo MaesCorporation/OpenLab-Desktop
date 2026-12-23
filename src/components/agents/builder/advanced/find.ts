@@ -1,7 +1,7 @@
 // Where each setting of the Advanced page is, and the words people use for it. A search opens its section and leads to it.
 import { tx } from '../../../../i18n';
 
-export type SectionId = 'mission' | 'model' | 'freedom' | 'tools' | 'skills' | 'memory' | 'when' | 'helpers' | 'quality' | 'tracking' | 'versions';
+export type SectionId = 'mission' | 'model' | 'freedom' | 'tools' | 'skills' | 'memory' | 'when' | 'helpers' | 'quality' | 'tracking' | 'versions' | 'files';
 
 export const sections = (): { id: SectionId; title: string; help: string }[] => [
   { id: 'mission', title: tx('Mission', 'Mission'), help: tx('Son rôle, sa façon de parler', 'Its role, how it speaks') },
@@ -23,6 +23,7 @@ export const sections = (): { id: SectionId; title: string; help: string }[] => 
   },
   { id: 'tracking', title: tx('Suivi', 'Tracking'), help: tx('Coûts, erreurs, journal, arrêt', 'Costs, errors, journal, stop') },
   { id: 'versions', title: tx('Versions et export', 'Versions and export'), help: tx('Comparer, revenir, partager', 'Compare, go back, share') },
+  { id: 'files', title: tx('Fichiers .md', '.md files'), help: 'AGENT, SOUL, TOOLS, MEMORY…' },
 ];
 
 export interface Entry {
@@ -39,7 +40,7 @@ export interface Entry {
 export const entries = (): Entry[] => {
   const at = (section: SectionId, id: string, label: string, words = '', made = false): Entry => ({ section, id, label, words, made });
   return [
-    at('mission', 'name', tx('Nom et image', 'Name and picture'), 'avatar titre title'),
+    at('mission', 'who', tx('Nom et image', 'Name and picture'), 'avatar titre title'),
     at('mission', 'mission', tx('Mission', 'Mission'), 'but objectif role goal purpose'),
     at('mission', 'system', tx('Consigne système', 'System instructions'), 'prompt instructions systeme apercu preview'),
     at('mission', 'personality', tx('Personnalité', 'Personality'), 'caractere ame soul character'),
@@ -50,15 +51,15 @@ export const entries = (): Entry[] => {
     at('mission', 'never', tx('Règles à ne jamais enfreindre', 'Rules never to break'), 'interdit jamais rule never'),
     at('mission', 'variables', tx('Variables réutilisables', 'Reusable variables'), 'valeur modele template value'),
     at('mission', 'examples', tx('Exemples de bonnes réponses', 'Examples of good answers'), 'few shot demande sample'),
-    at('mission', 'file:AGENT', 'AGENT.md', 'fichier markdown file mission regles variables exemples'),
-    at('mission', 'file:SOUL', 'SOUL.md', 'fichier markdown file personnalite ton langue ame'),
+    at('files', 'file:AGENT', 'AGENT.md', 'fichier markdown file mission regles variables exemples'),
+    at('files', 'file:SOUL', 'SOUL.md', 'fichier markdown file personnalite ton langue ame'),
 
     at('model', 'model', tx('Modèle de l’agent', 'Model of the agent'), 'ia llm api local ai'),
     at('model', 'reasoning', tx('Niveau de réflexion', 'Level of reasoning'), 'raisonnement thinking think effort'),
     at('model', 'local', tx('Sur cet ordinateur ou en ligne', 'On this computer or online'), 'local api cloud prive private'),
     at('model', 'auto', tx('Choix automatique du modèle', 'Automatic choice of the model'), 'cout vitesse qualite cost speed quality routage'),
     at('model', 'spare', tx('Modèle de secours', 'Spare model'), 'echec panne fallback backup'),
-    at('model', 'temperature', tx('Température', 'Temperature'), 'creativite hasard creativity random'),
+    at('model', 'temperature', tx('Température', 'Temperature'), 'style precis equilibre creatif creativite hasard precise balanced creative creativity random'),
     at('model', 'max_tokens', tx('Longueur maximum', 'Longest answer'), 'tokens jetons limite limit length'),
     at('model', 'seed', tx('Graine', 'Seed'), 'reproductible hasard seed random repeat'),
     at('model', 'steps', tx('Modèle par étape', 'Model for each step'), 'bloc etape block step'),
@@ -67,6 +68,7 @@ export const entries = (): Entry[] => {
     at('freedom', 'level', tx('Niveau de liberté', 'Level of freedom'), 'lire seulement demander total mode auto autonomie read only ask full autonomy'),
     at('freedom', 'read-ask', tx('Demander aussi avant de lire', 'Ask before reading too'), 'accord consent'),
     at('freedom', 'minutes', tx('Durée d’un travail', 'Longest work'), 'temps minutes limite time limit duration'),
+    at('freedom', 'purchases', tx('Achats et paiements', 'Purchases and payments'), 'acheter payer sites plafond buy pay'),
     at('freedom', 'hosts', tx('Sites où il agit seul', 'Sites where it acts alone'), 'domaine web site host allowed'),
     at('freedom', 'recipients', tx('Destinataires et canaux', 'Recipients and channels'), 'email adresse contact message canal discussion'),
     at('freedom', 'pay', tx('Plafond de paiement', 'Payment cap'), 'argent achat carte euros money purchase cap limite payees'),
@@ -78,6 +80,7 @@ export const entries = (): Entry[] => {
     at('freedom', 'take-back', tx('Reprendre la main', 'Take back control'), 'revoquer revocation annuler revoke stop', true),
 
     at('tools', 'tools', tx('Outils et permissions', 'Tools and permissions'), 'interdit demander toujours autoriser forbid ask always allow permission'),
+    at('tools', 'tools-read', tx('Lire et chercher', 'Read and search'), 'recherche web base sqlite search'),
     at('tools', 'tool:browser_', tx('Navigateur d’OpenLab', 'OpenLab’s browser'), 'web page chromium internet'),
     at('tools', 'tool:connector_fs_', tx('Fichiers et dossiers', 'Files and folders'), 'lire enregistrer read save disque'),
     at('tools', 'tool:sandbox_', tx('Bac à sable', 'Sandbox'), 'boite fermee calcul python box code'),
@@ -88,11 +91,13 @@ export const entries = (): Entry[] => {
     at('tools', 'tool_seconds', tx('Délai maximum d’un outil', 'Longest time for a tool'), 'timeout secondes attente seconds'),
     at('tools', 'max_searches', tx('Recherches web par réponse', 'Web searches for each answer'), 'recherche limite search'),
     at('tools', 'blocked_sites', tx('Sites interdits', 'Forbidden sites'), 'bloquer domaine block host regle'),
-    at('tools', 'file:TOOLS', 'TOOLS.md', 'fichier markdown file notes outils chemins habitudes'),
+    at('files', 'file:TOOLS', 'TOOLS.md', 'fichier markdown file notes outils chemins habitudes'),
 
     at('skills', 'skills', 'Skills', 'savoir faire competence activer skill'),
-    at('skills', 'add-skill', tx('Ajouter un skill', 'Add a skill'), 'catalogue github zip dossier installer install catalog'),
-    at('skills', 'file:SKILL', 'SKILL.md', 'fichier markdown file provenance auteur empreinte securite security author hash version bac a sable'),
+    at('skills', 'add-skill', tx('Ajouter un skill ou un serveur', 'Add a skill or a server'), 'catalogue github mcp chercher installer install catalog'),
+    at('files', 'file:SKILL', 'SKILL.md', 'fichier markdown file provenance auteur empreinte securite security author hash version bac a sable'),
+    at('skills', 'advised', tx('Skills recommandés', 'Recommended skills'), 'conseil suggestion fit'),
+    at('skills', 'skills-more', tx('Skill depuis un dossier ou une archive', 'Skill from a folder or an archive'), 'zip adresse github avance advanced folder'),
     at('skills', 'mcp', tx('Serveurs MCP', 'MCP servers'), 'outil externe serveur boite dossier site external'),
 
     at('memory', 'shared', tx('Mémoire partagée ou propre', 'Shared or own memory'), 'profil commune profile'),
@@ -106,13 +111,16 @@ export const entries = (): Entry[] => {
     at('memory', 'projects', tx('Projets liés et documents', 'Linked projects and documents'), 'connaissance source knowledge document rag'),
     at('memory', 'cite', tx('Citations obligatoires', 'Sources required'), 'source reference lien citation cite'),
     at('memory', 'memory-export', tx('Exporter la mémoire', 'Export the memory'), 'sauvegarder sans secrets backup', true),
-    at('memory', 'file:MEMORY', 'MEMORY.md', 'fichier markdown file memoire souvenirs'),
-    at('memory', 'file:USER', 'USER.md', 'fichier markdown file profil utilisateur goals objectifs reference', true),
+    at('files', 'file:MEMORY', 'MEMORY.md', 'fichier markdown file memoire souvenirs'),
+    at('files', 'file:USER', 'USER.md', 'fichier markdown file profil utilisateur profile'),
+    at('files', 'file:GOALS', 'GOALS.md', 'fichier markdown file objectifs goals'),
+    at('files', 'md-import', tx('Importer des fichiers .md ou un dossier', 'Import .md files or a folder'), 'glisser deposer markdown drop folder upload'),
 
     at('when', 'schedule', tx('Horaire', 'Schedule'), 'heure tache cron planifier lundi jour task time plan'),
     at('when', 'zone', tx('Fuseau horaire', 'Time zone'), 'heure pays paris utc timezone'),
     at('when', 'initiative', tx('Initiative', 'Initiative'), 'proactif verifier proactive check'),
     at('when', 'quiet', tx('Heures de silence', 'Quiet hours'), 'nuit deranger notification night disturb'),
+    at('when', 'by-itself', tx('Vérifications régulières', 'Regular checks'), 'proactif heures actives active hours frequence interval'),
     at('when', 'watch', tx('Consigne de veille', 'What to watch'), 'surveiller veille heartbeat'),
     at('when', 'events', tx('Événements déclencheurs', 'Events that start it'), 'flux rss page dossier github source feed folder'),
     at('when', 'channels', tx('Messageries reliées', 'Linked channels'), 'telegram discord slack whatsapp signal email canal'),
@@ -127,7 +135,7 @@ export const entries = (): Entry[] => {
     at('quality', 'scenarios', tx('Scénarios de test et réponses attendues', 'Test scenarios and expected answers'), 'question cas case'),
     at('quality', 'frozen', tx('Étude gelée et résultats', 'Frozen set and results'), 'evaluation note mesure score benchmark', true),
     at('quality', 'marks', tx('Comparaison des versions', 'Comparison of the versions'), 'resultat progres result', true),
-    at('quality', 'file:TESTS', 'TESTS.md', 'fichier markdown file scenarios'),
+    at('files', 'file:TESTS', 'TESTS.md', 'fichier markdown file scenarios'),
 
     at('tracking', 'figures', tx('Coût par tâche et temps moyen', 'Cost of each task and average time'), 'depense duree statistiques spend', true),
     at('tracking', 'errors', tx('Erreurs fréquentes', 'Frequent errors'), 'echec panne failure', true),

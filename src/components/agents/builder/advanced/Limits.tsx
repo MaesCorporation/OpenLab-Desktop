@@ -1,8 +1,9 @@
 // How far it goes alone. Only what is set here counts: no Markdown file gives a right.
 import React from 'react';
-import { FolderPlus, X } from 'lucide-react';
+import { FolderLock, FolderPlus, NotebookText, ShieldCheck, ShoppingCart, SlidersHorizontal, Wallet, X } from 'lucide-react';
 import { tx } from '../../../../i18n';
 import { MoneyField, RateNote } from '../../../MoneyField';
+import { money } from '../../../studies/shared';
 import { btn, field } from '../../../ui';
 import { Check } from '../../AgentFields';
 import { JournalPanel, LevelChoice, LimitFields } from '../../Freedom';
@@ -24,7 +25,19 @@ const Folders: React.FC<SectionProps> = (p) => {
     if (f && !list.includes(f)) put(own && [...own, f], readOnly ? [...o.read_only, f] : o.read_only);
   };
   return (
-    <Group id="folders" testId="adv-folders" title={tx('Dossiers autorisés', 'Allowed folders')}>
+    <Group
+      id="folders"
+      testId="adv-folders"
+      icon={FolderLock}
+      title={tx('Dossiers autorisés', 'Allowed folders')}
+      help={tx('Les fichiers qu’il peut ouvrir.', 'The files it may open.')}
+      value={[
+        own === null ? tx('Les mêmes qu’OpenLab', 'The same as OpenLab') : own.length ? tx(`${own.length} dossier(s)`, `${own.length} folder(s)`) : tx('Aucun', 'None'),
+        o.read_only.length ? tx(`${o.read_only.length} protégé(s)`, `${o.read_only.length} protected`) : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')}
+    >
       <Check
         checked={own === null}
         onChange={(on) => put(on ? null : [], o.read_only)}
@@ -79,10 +92,14 @@ export const Limits: React.FC<SectionProps> = (p) => {
   const { o, change } = useOptions(p);
   const rules = Object.values(spec.perms).filter((r) => typeof r === 'object').length;
   const alone = spec.freedom.level === 'free' || rules > 0;
+  const { minutes, hosts, recipients, pay } = spec.freedom;
+  const some = (l: string[], none: string) => (l.length ? l.slice(0, 2).join(', ') + (l.length > 2 ? ` +${l.length - 2}` : '') : none);
   return (
     <>
       <Group
         id="level"
+        fixed
+        icon={ShieldCheck}
         title={tx('Niveau de liberté', 'Level of freedom')}
         help={tx('Réglé ici seulement : aucun fichier Markdown ne donne de droit.', 'Set here only: no Markdown file gives a right.')}
       >
@@ -102,6 +119,13 @@ export const Limits: React.FC<SectionProps> = (p) => {
         </Setting>
       </Group>
       <Group
+        id="alone"
+        icon={SlidersHorizontal}
+        value={[
+          minutes ? tx(`Durée : ${minutes} min`, `Time: ${minutes} min`) : tx('Durée : habituelle', 'Time: usual'),
+          tx(`Sites : ${some(hosts, 'tous')}`, `Sites: ${some(hosts, 'all')}`),
+          recipients.length ? tx(`Destinataires : ${recipients.length}`, `Recipients: ${recipients.length}`) : tx('Destinataires : tous', 'Recipients: all'),
+        ].join(' · ')}
         title={tx('Ses limites quand il agit seul', 'Its limits when it acts alone')}
         help={
           alone
@@ -112,9 +136,31 @@ export const Limits: React.FC<SectionProps> = (p) => {
               )
         }
       >
-        <LimitFields id="adv-free" value={spec.freedom} onChange={(freedom) => set({ freedom })} />
+        <LimitFields only="alone" id="adv-free" value={spec.freedom} onChange={(freedom) => set({ freedom })} />
       </Group>
-      <Group title={tx('Budget des modèles payants', 'Budget of paid models')} help={<RateNote />}>
+      <Group
+        id="purchases"
+        icon={ShoppingCart}
+        title={tx('Achats et paiements', 'Purchases and payments')}
+        help={tx('Plafond et sites où il peut payer seul.', 'Cap and sites where it may pay alone.')}
+        value={`${tx('Plafond', 'Cap')}${tx(' :', ':')} ${pay.cap.toLocaleString(tx('fr-FR', 'en-US'), { style: 'currency', currency: 'EUR' })} ${tx('par mois', 'a month')} · ${tx('Sites', 'Sites')}${tx(' :', ':')} ${some(pay.payees, tx('aucun', 'none'))}`}
+      >
+        <LimitFields only="pay" id="adv-free" value={spec.freedom} onChange={(freedom) => set({ freedom })} />
+      </Group>
+      <Group
+        id="budget"
+        icon={Wallet}
+        title={tx('Budget des modèles payants', 'Budget of paid models')}
+        help={<RateNote />}
+        value={
+          [
+            o.month_cap_usd > 0 && tx(`${money(o.month_cap_usd)} par mois`, `${money(o.month_cap_usd)} a month`),
+            spec.daily_cap_usd > 0 && tx(`${money(spec.daily_cap_usd)} par jour`, `${money(spec.daily_cap_usd)} a day`),
+          ]
+            .filter(Boolean)
+            .join(' · ') || tx('sans limite propre', 'no limit of its own')
+        }
+      >
         <Row
           id="month_cap"
           label={tx('Par mois, au plus', 'A month, at most')}
@@ -157,6 +203,8 @@ export const Limits: React.FC<SectionProps> = (p) => {
       </Group>
       <Folders {...p} />
       <Group
+        id="alone-journal"
+        icon={NotebookText}
         title={tx('Ce qu’il a fait seul', 'What it did alone')}
         help={tx(
           'Un journal à lire : personne ne peut le modifier, lui non plus. Mots de passe et cartes restent dans le coffre chiffré.',

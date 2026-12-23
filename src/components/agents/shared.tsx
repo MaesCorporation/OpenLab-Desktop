@@ -58,6 +58,8 @@ export interface ToolGroup {
   id: string;
   label: string;
   help: string;
+  /** The same in two or three words. */
+  short?: string;
 }
 
 /** The last list, so that a form that opens does not first say that there is no tool. */
@@ -74,23 +76,24 @@ export function useToolGroups(): ToolGroup[] | null {
   }, []);
   if (!names) return null;
   const known: ToolGroup[] = [
-    { id: 'connector_web_search', label: tx('Chercher sur le web', 'Search the web'), help: tx('lecture', 'reading') },
-    { id: 'connector_http_fetch', label: tx('Lire une adresse web, ou y envoyer', 'Read a web address, or send to it'), help: tx('l’envoi : selon sa liberté', 'sending: by its freedom') },
-    { id: 'channel_send', label: tx('Écrire sur vos messageries', 'Write on your channels'), help: tx('aux discussions reliées, selon sa liberté', 'to the linked discussions, by its freedom') },
-    { id: 'connector_fs_', label: tx('Lire vos dossiers, et y enregistrer', 'Read your folders, and save in them'), help: tx('dossiers autorisés seulement', 'allowed folders only') },
-    { id: 'connector_sqlite_query', label: tx('Lire une base SQLite', 'Read an SQLite database'), help: tx('lecture', 'reading') },
+    { id: 'connector_web_search', short: tx('recherche web', 'web search'), label: tx('Chercher sur le web', 'Search the web'), help: tx('lecture', 'reading') },
+    { id: 'connector_http_fetch', short: tx('adresses web', 'web addresses'), label: tx('Lire une adresse web, ou y envoyer', 'Read a web address, or send to it'), help: tx('ouvrir une page, ou y envoyer des données', 'open a page, or send data to it') },
+    { id: 'channel_send', short: tx('messageries', 'channels'), label: tx('Écrire sur vos messageries', 'Write on your channels'), help: tx('seulement aux discussions que vous avez reliées', 'only to the discussions you linked') },
+    { id: 'connector_fs_', short: tx('dossiers', 'folders'), label: tx('Lire vos dossiers, et y enregistrer', 'Read your folders, and save in them'), help: tx('dossiers autorisés seulement', 'allowed folders only') },
+    { id: 'connector_sqlite_query', short: tx('base SQLite', 'SQLite database'), label: tx('Lire une base SQLite', 'Read an SQLite database'), help: tx('lecture', 'reading') },
     {
       id: 'browser_',
+      short: tx('navigateur', 'browser'),
       label: tx('Naviguer avec le navigateur d’OpenLab', 'Browse with OpenLab’s browser'),
-      help: tx('envoyer, réserver, supprimer ou payer : selon sa liberté', 'sending, booking, deleting or paying: by its freedom'),
+      help: tx('cliquer, remplir, réserver ; un paiement suit toujours le plafond de Liberté', 'click, fill in, book; a payment always follows the cap of Freedom'),
     },
-    { id: 'sandbox_', label: tx('Créer des fichiers et calculer, dans une boîte fermée', 'Make files and compute, in a closed box'), help: tx('sans accès à vos fichiers ; un nouveau site vous est demandé', 'no access to your files; a new site is asked for') },
-    { id: 'connector_shell_exec', label: tx('Lancer des commandes', 'Run commands'), help: tx('avec vos droits, hors de la boîte : selon sa liberté', 'with your rights, outside the box: by its freedom') },
-    { id: 'skill_exec_', label: tx('Scripts des skills', 'Skill scripts'), help: tx('dans la boîte, selon sa liberté', 'in the box, by its freedom') },
+    { id: 'sandbox_', short: tx('boîte fermée', 'closed box'), label: tx('Créer des fichiers et calculer, dans une boîte fermée', 'Make files and compute, in a closed box'), help: tx('sans accès à vos fichiers ; un nouveau site vous est demandé', 'no access to your files; a new site is asked for') },
+    { id: 'connector_shell_exec', short: tx('commandes', 'commands'), label: tx('Lancer des commandes', 'Run commands'), help: tx('avec vos droits sur l’ordinateur, hors de la boîte fermée', 'with your rights on the computer, outside the closed box') },
+    { id: 'skill_exec_', short: tx('scripts des skills', 'skill scripts'), label: tx('Scripts des skills', 'Skill scripts'), help: tx('les petits programmes des skills, dans la boîte fermée', 'the small programs of skills, in the closed box') },
   ];
   const servers = [...new Set(names.filter((n) => n.startsWith('mcp__')).map((n) => n.split('__')[1]))];
   return [
     ...known.filter((g) => names.some((n) => n === g.id || (g.id.endsWith('_') && n.startsWith(g.id)))),
-    ...servers.map((s) => ({ id: `mcp__${s}__`, label: tx(`Serveur MCP « ${s} »`, `MCP server “${s}”`), help: tx('l’écriture : selon sa liberté', 'writing: by its freedom') })),
+    ...servers.map((s) => ({ id: `mcp__${s}__`, short: s, label: tx(`Serveur MCP « ${s} »`, `MCP server “${s}”`), help: tx('lire et écrire dans ce service', 'read and write in this service') })),
   ];
 }

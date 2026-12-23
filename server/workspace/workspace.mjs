@@ -230,6 +230,15 @@ export class Workspace {
     }
   }
 
+  /** @returns {string|null} when it was last changed, by anyone */
+  changedAt(rel) {
+    try {
+      return fs.statSync(this._path(rel)).mtime.toISOString();
+    } catch {
+      return null;
+    }
+  }
+
   /** The whole file or nothing: written aside, then put in place. */
   _write(rel, text, author = 'app') {
     const p = this._path(rel);
@@ -612,7 +621,7 @@ export class Workspace {
     this.sync();
     const content = this.readText(rel);
     if (content === null) throw httpError(404, tr('Fichier introuvable.', 'File not found.'));
-    return { path: rel, content, hash: hashOf(content), problem: this.problems.get(rel) || '' };
+    return { path: rel, content, hash: hashOf(content), problem: this.problems.get(rel) || '', updatedAt: this.changedAt(rel) };
   }
 
   /**

@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { resolveInside } from '../security/paths.mjs';
 import { tr } from '../i18n.mjs';
 
 const IGNORED = new Set(['node_modules', '.git', 'dist', 'build', '.next', '__pycache__', 'release']);
@@ -30,33 +29,32 @@ export function buildFileTree(rootDir, depth = 0, maxDepth = 4) {
   return result.sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1));
 }
 
-export function computeLineDiff(oldText, newText) {
-  const oldLines = (oldText || '').split('\n');
-  const newLines = (newText || '').split('\n');
-  const max = Math.max(oldLines.length, newLines.length);
-  const diff = [];
-  for (let i = 0; i < max; i++) {
-    const o = oldLines[i];
-    const n = newLines[i];
-    if (o === n) {
-      diff.push({ type: 'context', line: i + 1, text: o ?? '' });
-    } else {
-      if (o !== undefined) diff.push({ type: 'remove', line: i + 1, text: o });
-      if (n !== undefined) diff.push({ type: 'add', line: i + 1, text: n });
-    }
-  }
-  return diff;
-}
-
-export function getCodeModeTools(getWorkspaceDir, pendingDiffs) {
+/** What the agent of a Code session can use. The user accepts each change (code/sessions.mjs). */
+export function getCodeModeTools() {
+  const relativePath = { type: 'string', description: tr('Chemin relatif au dossier de travail', 'Path relative to the working folder') };
   return [
+    {
+      name: 'code_list_files',
+      source: 'code_mode',
+      description: tr(
+        'Lister les fichiers du dossier de code, ou chercher un mot dans leurs noms et leur texte.',
+        'List the files of the code folder, or look for a word in their names and their text.'
+      ),
+      inputSchema: {
+        type: 'object',
+        properties: { query: { type: 'string', description: tr('Mot ou passage à chercher, facultatif', 'Word or passage to look for, optional') } },
+      },
+    },
     {
       name: 'code_read_file',
       source: 'code_mode',
       description: tr('Lire un fichier dans le dossier de code actif.', 'Read a file in the active code folder.'),
       inputSchema: {
         type: 'object',
-        properties: { relativePath: { type: 'string', description: tr('Chemin relatif au dossier de travail', 'Path relative to the working folder') } },
+        properties: {
+          relativePath,
+          from: { type: 'integer', description: tr('Première ligne à lire, pour un long fichier', 'First line to read, for a long file') },
+        },
         required: ['relativePath'],
       },
     },
@@ -64,55 +62,20 @@ export function getCodeModeTools(getWorkspaceDir, pendingDiffs) {
       name: 'code_propose_edit',
       source: 'code_mode',
       description: tr(
-        'Proposer la création ou modification d’un fichier avec validation diff par l’utilisateur.',
-        'Propose creating or changing a file; the user approves the diff.'
+        'Proposer la création ou la modification d’un fichier : l’utilisateur voit la différence et l’accepte ou la refuse. Donne newContent (tout le fichier), ou find et replace (un passage unique).',
+        'Propose creating or changing a file: the user sees the difference and accepts or refuses it. Give newContent (the whole file), or find and replace (one passage, found once).'
       ),
       inputSchema: {
         type: 'object',
         properties: {
-          relativePath: { type: 'string' },
+          relativePath,
           newContent: { type: 'string' },
-          summary: { type: 'string' },
+          find: { type: 'string' },
+          replace: { type: 'string' },
+          summary: { type: 'string', description: tr('Ce que cela change, en une phrase', 'What it changes, in one sentence') },
         },
-        required: ['relativePath', 'newContent'],
+        required: ['relativePath'],
       },
     },
   ];
-}
-
-export function executeCodeModeTool(name, args, workspaceDir, pendingDiffs, broadcast) {
-  if (!workspaceDir) throw new Error(tr('Aucun dossier Code sélectionné.', 'No Code folder selected.'));
-  const target = resolveInside(workspaceDir, args.relativePath);
-
-  if (name === 'code_read_file') {
-    if (!fs.existsSync(target)) throw new Error(`Fichier introuvable: ${args.relativePath}`);
-    return fs.readFileSync(target, 'utf-8').slice(0, 40000);
-  }
-
-  if (name === 'code_propose_edit') {
-    const oldContent = fs.existsSync(target) ? fs.readFileSync(target, 'utf-8') : '';
-    const diffId = `diff_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const proposal = {
-      id: diffId,
-      relativePath: args.relativePath,
-      fullPath: target,
-      oldContent,
-      newContent: args.newContent,
-      summary: args.summary || `Modification de ${args.relativePath}`,
-      diff: computeLineDiff(oldContent, args.newContent),
-      status: 'pending',
-    };
-    pendingDiffs.set(diffId, proposal);
-    broadcast({ type: 'code_diff_proposed', proposal });
-    return {
-      status: 'pending_approval',
-      diffId,
-      message: tr(
-        `Diff proposé pour ${args.relativePath}. En attente de validation utilisateur.`,
-        `Diff proposed for ${args.relativePath}. Waiting for the user to approve it.`
-      ),
-    };
-  }
-
-  throw new Error(`Outil Code Mode inconnu: ${name}`);
 }

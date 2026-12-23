@@ -33,6 +33,8 @@ export function fromOpenRouterModel(m) {
     context: m.context_length || m.top_provider?.context_length || null,
     maxOutput: Number(m.top_provider?.max_completion_tokens) > 0 ? Number(m.top_provider.max_completion_tokens) : null,
     // A negative price means "variable" (routers): treat as unknown.
+    // Some ask nothing by token and a fee for each request: that is not free.
+    perRequest: Number(pr.request) > 0 ? Number(pr.request) : 0,
     price: pin !== null && pout !== null ? { in: pin, out: pout, cacheRead: perMillion(pr.input_cache_read), cacheWrite: perMillion(pr.input_cache_write) } : null,
     params,
     supportsTools: params.includes('tools'),

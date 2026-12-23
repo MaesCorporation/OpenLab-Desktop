@@ -1,16 +1,17 @@
-// The Advanced page: the sections on the left, one of them open on the right. A search leads to any setting, wherever it is.
+// The Advanced page: the sections on the left, one of them open on the right, and one block open in it. A search leads to
+// any setting, wherever it is.
 import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   ChevronRight,
   Clock,
   Cpu,
+  FileText,
   FlaskConical,
   GitBranch,
   History,
   LineChart,
   Puzzle,
-  Search,
   ShieldCheck,
   Target,
   Wrench,
@@ -22,12 +23,14 @@ import { money } from '../../../studies/shared';
 import { panel } from '../../../ui';
 import { levelText } from '../../Freedom';
 import { AGENT_STATE, AgentAvatar } from '../../shared';
+import { BlockList, openAround, useOpenBlock } from '../blocks';
 import { Card, type Spec } from '../shared';
 import { Brain } from './Brain';
-import { FilesProvider, sectionOf, useFiles, type Hold } from './files';
-import { entries, find, sections, type Entry, type SectionId } from './find';
+import { FilesProvider, useFiles, type Hold } from './files';
+import { sections, type Entry, type SectionId } from './find';
 import { Helpers } from './Helpers';
 import { Limits } from './Limits';
+import { MdPage } from './MdPage';
 import { Memory } from './Memory';
 import { Mission } from './Mission';
 import { Quality } from './Quality';
@@ -51,6 +54,22 @@ const ICON: Record<SectionId, LucideIcon> = {
   quality: FlaskConical,
   tracking: LineChart,
   versions: History,
+  files: FileText,
+};
+/** The block open at first in each section: the one people come for. */
+const MAIN: Record<SectionId, string> = {
+  mission: 'mission',
+  model: 'model',
+  freedom: '',
+  tools: 'tools-read',
+  skills: 'skills',
+  memory: 'shared',
+  when: 'schedule',
+  helpers: 'helpers',
+  quality: 'trial',
+  tracking: 'figures',
+  versions: 'versions',
+  files: '',
 };
 
 /** What it is, in one look: nothing to press here. */
@@ -107,74 +126,6 @@ export const Summary: React.FC<Pick<SectionProps, 'spec' | 'agent' | 'models' | 
   );
 };
 
-const SearchBox: React.FC<{ made: boolean; onGo: (e: Entry) => void }> = ({ made, onGo }) => {
-  const [query, setQuery] = useState('');
-  const [at, setAt] = useState(0);
-  const [open, setOpen] = useState(false);
-  const found = find(
-    query,
-    entries().filter((e) => made || !e.made)
-  );
-  const names = Object.fromEntries(sections().map((s) => [s.id, s.title]));
-  const choose = (e: Entry) => (setOpen(false), setQuery(''), onGo(e));
-  const shown = open && query.trim().length > 0;
-  return (
-    <div className="relative" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}>
-      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-secondary)] pointer-events-none" aria-hidden="true" />
-      <input
-        type="search"
-        role="combobox"
-        aria-expanded={shown}
-        aria-controls="adv-found"
-        aria-activedescendant={shown && found[at] ? `adv-found-${at}` : undefined}
-        aria-label={tx('Chercher un réglage', 'Search a setting')}
-        data-testid="adv-search"
-        value={query}
-        placeholder={tx('Chercher un réglage : plafond, température, MCP, mémoire…', 'Search a setting: cap, temperature, MCP, memory…')}
-        onFocus={() => setOpen(true)}
-        onChange={(e) => (setQuery(e.target.value), setAt(0), setOpen(true))}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') return setOpen(false);
-          const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-          if (step) setAt(Math.max(0, Math.min(found.length - 1, at + step)));
-          else if (e.key === 'Enter' && found[at]) choose(found[at]);
-          else return;
-          e.preventDefault();
-        }}
-        className="w-full pl-9 pr-3 py-2 rounded-[var(--radius-control)] bg-[var(--bg-main)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] placeholder-[var(--text-muted)]"
-      />
-      {shown && (
-        <ul
-          id="adv-found"
-          role="listbox"
-          data-testid="adv-found"
-          aria-label={tx('Réglages trouvés', 'Settings found')}
-          className="absolute z-20 inset-x-0 mt-1 p-1 rounded-[var(--radius-panel)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] shadow-lg"
-        >
-          {found.map((e, i) => (
-            <li
-              key={`${e.section}-${e.id}`}
-              id={`adv-found-${i}`}
-              role="option"
-              aria-selected={i === at}
-              data-entry={e.id}
-              onMouseEnter={() => setAt(i)}
-              // Before the field loses the focus, which closes the list.
-              onMouseDown={(x) => (x.preventDefault(), choose(e))}
-              onClick={() => choose(e)}
-              className={`flex items-baseline gap-3 px-3 py-2 rounded-[var(--radius-control)] cursor-pointer text-[13px] text-[var(--text-primary)] ${i === at ? 'bg-[var(--bg-surface)]' : ''}`}
-            >
-              <span className="flex-1 min-w-0 truncate">{e.label}</span>
-              <span className={note}>{names[e.section]}</span>
-            </li>
-          ))}
-          {!found.length && <li className={`px-3 py-2 ${note}`}>{tx('Aucun réglage de ce nom.', 'No setting of that name.')}</li>}
-        </ul>
-      )}
-    </div>
-  );
-};
-
 export const AdvancedPage: React.FC<
   SectionProps & {
     /** The fields at this very moment, for what comes back later. */
@@ -183,45 +134,60 @@ export const AdvancedPage: React.FC<
     hold: Hold;
     /** Reads the words of a file still being typed. */
     flush: () => Promise<unknown>;
-    /** Where to open: the section of a file changed on both sides, for instance. */
-    first?: SectionId;
+    /** What a search asked for, or what stops a save: shown in its section. */
+    goal: Entry | null;
+    onShown: () => void;
+    /** A file changed on both sides, seen while saving. */
+    first?: string;
     onImported: (draftId: string) => void;
   }
-> = ({ now, follow, hold, flush, first, onImported, ...props }) => {
+> = ({ now, follow, hold, flush, first, goal, onShown, onImported, ...props }) => {
   const { spec, set, agentId, stamp } = props;
-  const [section, setSection] = useState<SectionId>(first || 'mission');
-  const [goal, setGoal] = useState<{ id: string } | null>(null);
+  const [section, setSection] = useState<SectionId>(first ? 'files' : goal?.section || 'mission');
+  const [file, setFile] = useState(first || 'AGENT');
+  const [block, setBlock] = useOpenBlock(agentId, section, section === 'mission' && !spec.name.trim() ? 'who' : MAIN[section]);
   const body = useRef<HTMLDivElement>(null);
-  const files = useFiles({ spec, now, set, follow, hold, agentId, stamp });
-  const conflicts = files.state?.conflicts || [];
-  const inConflict = new Set(conflicts.map((c) => sectionOf(c.key)));
-  const all = sections();
-  const current = all.find((s) => s.id === section)!;
-  useEffect(() => {
-    if (first) setSection(first);
-  }, [first]);
-
   /** The words being typed in a file are read before its section closes. */
   const open = async (id: SectionId) => {
     await flush();
     setSection(id);
   };
+  /** Chosen by the user: what a search was still showing no longer holds them. */
+  const leave = (id: SectionId) => {
+    if (goal) onShown();
+    void open(id);
+  };
+  const goTo = (key: string) => {
+    if (sections().some((s) => s.id === key)) return leave(key as SectionId);
+    setFile(key);
+    leave('files');
+  };
+  const files = useFiles({ spec, now, set, follow, hold, agentId, stamp, goTo });
+  const conflicts = files.state?.conflicts || [];
+  const all = sections();
+  const current = all.find((s) => s.id === section)!;
+  useEffect(() => {
+    if (first) goTo(first);
+  }, [first]);
+
+  const pick = useRef(setBlock);
+  pick.current = setBlock;
   useEffect(() => {
     if (!goal) return;
+    if (goal.id.startsWith('file:') && goal.id !== 'file:SKILL') setFile(goal.id.slice(5));
+    if (goal.section !== section) return void open(goal.section);
     let tries = 0;
     let off: ReturnType<typeof setTimeout>;
-    // Some parts come from the server a moment later.
+    // Some parts come from the server a moment later, and its block opens first.
     const look = () => {
       const el = body.current?.querySelector<HTMLElement>(`[data-setting="${CSS.escape(goal.id)}"]`);
-      if (!el) return void (tries++ < 20 ? (off = setTimeout(look, 100)) : setGoal(null));
+      if (!el) return void (tries++ < 20 ? (off = setTimeout(look, 100)) : onShown());
+      if (openAround(el, (id) => pick.current(id))) return void (off = setTimeout(look, 40));
       for (let d: HTMLElement | null = el; d && d !== body.current; d = d.parentElement) if (d instanceof HTMLDetailsElement) d.open = true;
       el.dataset.found = '';
       el.scrollIntoView({ block: 'center' });
-      const control = el.matches('details')
-        ? el.querySelector<HTMLElement>('summary')
-        : el.querySelector<HTMLElement>('input:not([type=hidden]), select, textarea, button, summary');
-      control?.focus({ preventScroll: true });
-      off = setTimeout(() => (delete el.dataset.found, setGoal(null)), 2500);
+      el.querySelector<HTMLElement>('input:not([type=hidden]):not([type=file]), select, textarea, button, summary')?.focus({ preventScroll: true });
+      off = setTimeout(() => (delete el.dataset.found, onShown()), 2500);
     };
     look();
     return () => {
@@ -241,17 +207,16 @@ export const AdvancedPage: React.FC<
     helpers: Helpers,
     quality: Quality,
     tracking: Tracking,
-  }[section as Exclude<SectionId, 'versions'>] as React.FC<SectionProps> | undefined;
+  }[section as Exclude<SectionId, 'versions' | 'files'>] as React.FC<SectionProps> | undefined;
 
   return (
     <FilesProvider value={files}>
       <div className="space-y-4" data-testid="builder-advanced">
         <Summary {...props} />
-        <SearchBox made={Boolean(agentId)} onGo={(e) => void open(e.section).then(() => setGoal({ id: e.id }))} />
-        {conflicts.length > 0 && !inConflict.has(section as any) && (
+        {conflicts.length > 0 && section !== 'files' && (
           <p role="alert" data-testid="conflict-notice" className="flex flex-wrap items-center gap-x-2 text-[13px] text-[var(--text-primary)]">
             {tx('Un fichier a changé des deux côtés.', 'A file changed on both sides.')}
-            <button type="button" onClick={() => void open(sectionOf(conflicts[0].key) as SectionId)} className="underline">
+            <button type="button" onClick={() => goTo(conflicts[0].key)} className="underline">
               {tx('Voir les deux versions', 'See both versions')}
             </button>
           </p>
@@ -268,7 +233,7 @@ export const AdvancedPage: React.FC<
                       type="button"
                       data-section={s.id}
                       aria-current={on ? 'true' : undefined}
-                      onClick={() => void open(s.id)}
+                      onClick={() => leave(s.id)}
                       className={`relative w-full flex items-center gap-3 px-3 py-2 text-left rounded-[var(--radius-control)] ${
                         on
                           ? 'bg-[color-mix(in_oklab,var(--accent)_8%,transparent)] before:absolute before:left-0 before:inset-y-1.5 before:w-0.5 before:rounded-full before:bg-[var(--accent)]'
@@ -280,7 +245,7 @@ export const AdvancedPage: React.FC<
                         <span className="block text-[13px] font-medium text-[var(--text-primary)]">{s.title}</span>
                         <span className={`block ${note}`}>{s.help}</span>
                       </span>
-                      {inConflict.has(s.id as any) ? (
+                      {s.id === 'files' && conflicts.length > 0 ? (
                         <span
                           className="w-2 h-2 rounded-full bg-[var(--warning)]"
                           role="img"
@@ -296,8 +261,16 @@ export const AdvancedPage: React.FC<
             </ul>
           </nav>
           <Card icon={ICON[section]} title={current.title} help={current.help} testId={`adv-${section}`}>
-            <div ref={body} className="p-5" key={section}>
-              {View ? <View {...props} /> : <Versions {...props} onImported={onImported} />}
+            <div ref={body} className="p-3.5" key={section}>
+              <BlockList open={block} onOpen={setBlock}>
+                {section === 'files' ? (
+                  <MdPage {...props} chosen={file} onChoose={setFile} />
+                ) : View ? (
+                  <View {...props} />
+                ) : (
+                  <Versions {...props} onImported={onImported} />
+                )}
+              </BlockList>
             </div>
           </Card>
         </div>

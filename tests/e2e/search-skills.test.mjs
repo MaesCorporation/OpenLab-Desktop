@@ -78,6 +78,8 @@ describe.skipIf(!binary)('search and skills', () => {
 
   it('the connector says what each engine does, and its test is a real search', async () => {
     await plugins('Connecteurs');
+    // What needs a key or a server of one's own is folded, one press away.
+    await press('[data-testid=other-engines] summary');
     expect(await one('[data-engine=duckduckgo]')).toContain('réponses instantanées uniquement');
     // OpenLab's own browser is the engine by default: no key, the search engine the user chooses.
     expect(await app.ev("document.querySelector('[data-engine=browser] input').checked")).toBe(true);

@@ -3,6 +3,50 @@
 All notable changes are listed here. Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+The database is updated at the first start, after a copy (`pre-v35`). An older OpenLab cannot open it afterwards.
+
+### Added
+- **Code by sessions.** Each session keeps its folder, its conversation, the files its agent changed and the commands that
+  ran; they are listed by folder, searched, pinned, put away and taken up again where they were. The branch, the last
+  commit and what is not committed are in sight.
+  - What the agent wants to change is shown as cards in the conversation, file by file, with the differences. You apply,
+    refuse, or go back. A file changed meanwhile is never overwritten, neither by a change nor by going back.
+  - The tests and the commands are cards too: how many passed, the output one press away, and “Ask for a fix”, which gives
+    the end of the output to the agent. A command of the agent runs in the folder of the session, after your consent.
+  - The agent can list the files of the folder and look for a word in them, and change one passage of a long file.
+  - A file opens beside the conversation, from a card or from the explorer, to be read or changed.
+- **One page for the Markdown files of an agent**: what each is for, its state, size and date, reading, writing, earlier
+  versions, differences. Files or a whole folder are brought in, and when one is already there you keep yours, replace it
+  or merge both. A Markdown file never gives a right.
+- **One same panel to choose a model**, everywhere: free, paid, on this computer, online; by price or context; by the words
+  of the model or of its provider. Free models online are never hidden behind the paid ones. When a provider has none, it
+  says so, with two ways out.
+- The Library has folders by project, agent and study, seven kinds, and favourites.
+- Catalogues of skills and MCP servers are sorted by relevance, downloads, stars or date, with more pages, and a
+  description is translated when asked.
+- A first plugin is written for you in a folder of yours.
+- Search of a setting in every level of an agent: it opens the block that holds it.
+
+### Changed
+- The Advanced page of an agent is made of blocks that open one at a time and say in a line what is set in them; the one
+  you left open is remembered for each agent. Medium is made of the same blocks, and Simple is set in place.
+- Permission of a tool: Forbidden, Ask, Always, taken back in one press. Temperature: Precise, Balanced, Creative, or the
+  exact value.
+- Studies: compact cards for the team, the settings of one member at a time under them.
+- The Plug-ins page says what each thing is for, and keeps the technical part folded.
+- Sessions of code are in Code, no longer among the recent chats of the sidebar.
+
+### Fixed
+- A study with a local model goes on when the server cuts off or closes the connection: local requests wait for each
+  other, a shorter one is tried, then the part is said “Not treated” and the report is still made. “Continue the study”
+  only does what is missing, and then removes that mention.
+- Faults are said in plain words; the exact message is folded under them.
+- The browser uses the search engine of the settings in its address bar too, and starts a search again by itself once you
+  have passed a check.
+- Models of OpenRouter with a price for each request were said to be free.
+
 ## [1.3.0] — 2026-12-23
 
 The database is updated at the first start, after a copy (`pre-v32`). An older OpenLab cannot open it afterwards.

@@ -675,7 +675,7 @@ describe('no limit but the user’s', () => {
       { silence: { local: 1500, online: 1500 } }
     );
     const id = await make({ team: SIX });
-    await until(async () => (await get(id)).events.some((e) => e.body.includes('plus aucun mot depuis longtemps')), 'stuck');
+    await until(async () => (await get(id)).events.some((e) => e.body.includes('Plus aucun mot depuis longtemps')), 'stuck');
     await working(get, id, 'Finance');
     await until(async () => times === 2, 'second try');
     const key = (await get(id)).team.find((m) => m.name === 'Finance').key;
@@ -685,6 +685,76 @@ describe('no limit but the user’s', () => {
     expect(asksOf(model, 'Finance').at(-1)).toContain('Va droit au but');
     expect(s.steps.map((x) => x.state).filter((x) => x !== 'done')).toEqual([]);
     expect(s.steps.filter((x) => x.member === key && x.ms > 0 && x.model === 'fake:m').length).toBeGreaterThan(0);
+  }, 40_000);
+
+  it('a local model that cuts off: said in plain words, asked again for less, and the report is made with the rest', async () => {
+    // Word for word what Ollama answers when its engine stops in the middle.
+    const CUT =
+      '{"error":{"code":500,"message":"Post \\"http://127.0.0.1:59644/completion\\": read tcp 127.0.0.1:59650->127.0.0.1:59644: wsarecv: An existing connection was forcibly closed by the remote host.","type":"api_error"}}';
+    const sizes = { Chercheur: [], Finance: [] };
+    let mended = false;
+    let together = 0;
+    let most = 0;
+    const usual = script();
+    const { srv, make, done, get } = await boot(
+      async (b) => {
+        const who = /Tu es ([^,]+),/.exec(String(b.messages[0].content))?.[1] || '';
+        const asked = String(b.messages.at(-1).content);
+        most = Math.max(most, ++together);
+        await new Promise((r) => setTimeout(r, 15));
+        together--;
+        if (sizes[who] && !/recherches web courtes/.test(asked)) {
+          sizes[who].push([asked.length, b.max_tokens]);
+          // The researcher gets by at its second try; the specialist never, until it is mended.
+          if (who === 'Chercheur' && sizes.Chercheur.length === 1) return { status: 500, body: CUT };
+          if (who === 'Finance' && !mended) return { status: 500, body: CUT };
+          if (who === 'Finance') return 'Le loyer moyen est de 900 euros.';
+        }
+        return usual(b);
+      },
+      { breath: 10 }
+    );
+    const id = await make({ team: SIX });
+    const s = await done(id);
+    // One at a time on this computer, and less to read at each try.
+    expect(most).toBe(1);
+    expect(sizes.Chercheur.slice(0, 2).map((x) => x[1])).toEqual([4000, 2400]);
+    expect(sizes.Finance.map((x) => x[1])).toEqual([2400, 2400, 1200]);
+    const errors = s.events.filter((e) => e.kind === 'error');
+    expect(errors.map((e) => e.body)).toEqual([
+      'Chercheur : Le modèle local a coupé. Nouvel essai, avec une consigne plus courte.',
+      'Finance : Le modèle local a coupé. Nouvel essai, avec une consigne plus courte.',
+      'Finance : Le modèle local a coupé. Nouvel essai, avec une consigne plus courte.',
+      'Finance : Le modèle local a coupé. Sa partie est marquée « Non traité », et le rapport se fait avec le reste. « Continuer l’étude » lui redonnera son tour.',
+    ]);
+    // The exact words of the server are kept for who wants them, never on the screen, in the report, nor in the steps.
+    expect(errors[0].data).toMatchObject({ fault: 'cut' });
+    expect(errors[0].data.detail).toContain('forcibly closed');
+    const { events: _, ...screen } = s;
+    expect(JSON.stringify([screen, s.events.map((e) => e.body)])).not.toMatch(/127\.0\.0\.1|wsarecv|api_error|\\"code\\"/);
+    // The report exists, with the parts that worked, and says which one is missing.
+    expect(s.report.sections.every((x) => x.state === 'done')).toBe(true);
+    expect(s.markdown).toMatch(/## Finance\n\nPartie non traitée/);
+    expect(s.markdown).toContain('42 % des petites entreprises');
+    // Mended: only the missing one works again, then the checking and the summary.
+    mended = true;
+    const before = sizes.Chercheur.length;
+    await srv.api('POST', `/api/research/${id}/continue`, {});
+    await until(async () => (await get(id)).status === 'done' && !/Partie non traitée/.test((await get(id)).markdown), 'continued', 15_000);
+    expect(sizes.Chercheur).toHaveLength(before);
+    expect((await get(id)).events.map((e) => e.body)).toContain('Le loyer moyen est de 900 euros.');
+  }, 60_000);
+
+  it('an error written before in the words of a server is read in plain words too', async () => {
+    const { srv, make, done, get } = await boot(script());
+    const id = await make();
+    await done(id);
+    srv.db.db
+      .prepare('INSERT INTO research_events (study_id, at, kind, author, target, body, data_json) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(id, new Date().toISOString(), 'error', 'researcher', '', 'Histoire n’a pas pu répondre (Ollama (Local) : erreur 500. {"error":"wsarecv: An existing connection was forcibly closed by the remote host. http://127.0.0.1:59644"}). Nouvel essai, avec une consigne plus courte.', '{}');
+    const last = (await get(id)).events.at(-1);
+    expect(last.body).toBe('Histoire : Le modèle local a coupé. Nouvel essai, avec une consigne plus courte.');
+    expect(last.data.detail).toContain('forcibly closed');
   }, 40_000);
 
   it('a model stuck on the last file does not hold a study for ever: the report is given without it', async () => {

@@ -126,7 +126,17 @@ describe('studies', () => {
       'checker',
       'writer',
     ]);
-    expect(await text('[data-testid=orchestrator]')).toContain('Simple');
+    // Compact cards of one height, with what matters in sight; the details of one open under them.
+    expect(await text('[data-testid=orchestrator]')).toContain('ordre d’OpenLab, gratuit');
+    const heights = await app.ev("[...document.querySelectorAll('[data-testid=team-cards] > *')].map((c) => Math.round(c.getBoundingClientRect().height))");
+    expect(Math.max(...heights)).toBeLessThan(260);
+    expect(await text('[data-testid=team-cards] [data-member=analyst]')).toMatch(/Analyste[^]*modèle de l’équipe[^]*Régler/);
+    await press('[data-testid=orchestrator] [data-testid=member-open]');
+    await until(async () => (await text('[data-testid=member-settings]')).includes('Simple'), 'the settings of the orchestrator');
+    await press('[data-member=analyst] [data-testid=member-open]');
+    expect(await app.ev("document.querySelectorAll('[data-testid=member-settings]').length")).toBe(1);
+    expect(await text('[data-testid=member-settings]')).toContain('Analyste');
+    await press('[data-member=analyst] [data-testid=member-open]');
     expect(await text('[data-testid=study-limits]')).toMatch(/Budget maximum \(facultatif\)[\s\S]*Durée maximum \(facultatif\)[\s\S]*gratuit, modèles locaux[\s\S]*Sans limite : l’étude va jusqu’au bout/);
     expect(await app.ev("[...document.querySelectorAll('[data-testid=study-cap], [data-testid=study-minutes]')].map((x) => x.value)")).toEqual(['', '']);
     expect(await app.ev(AUDIT)).toEqual([]);

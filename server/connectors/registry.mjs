@@ -522,8 +522,8 @@ export class ConnectorRegistry {
       if (!this._getConfig('shell')?.enabled) throw new Error(tr('Connecteur Terminal désactivé.', 'Terminal connector is off.'));
       // Approval is enforced upstream by the execution policy (security/policy.mjs).
       return new Promise((resolve) => {
-        exec(args.command, { cwd: args.cwd || process.cwd(), timeout: 15000, windowsHide: true, signal }, (err, stdout, stderr) => {
-          resolve({ exitCode: err ? err.code || 1 : 0, stdout: stdout.slice(0, 15000), stderr: stderr.slice(0, 5000) });
+        exec(args.command, { cwd: args.cwd || process.cwd(), timeout: opts?.timeout || 15000, windowsHide: true, signal }, (err, stdout, stderr) => {
+          resolve({ exitCode: err ? (Number.isInteger(err.code) && err.code) || 1 : 0, stdout: stdout.slice(0, 15000), stderr: stderr.slice(0, 5000) });
         });
       });
     }

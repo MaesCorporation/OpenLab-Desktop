@@ -66,6 +66,12 @@ function what(tc: ToolCallRecord, out: any): string {
       return tx(`Fichier consulté : ${short(a.path)}`, `File read: ${short(a.path)}`);
     case 'connector_fs_list':
       return tx(`Dossier consulté : ${short(a.path || a.dir || '')}`, `Folder read: ${short(a.path || a.dir || '')}`);
+    case 'code_list_files':
+      return a.query ? tx(`Recherche dans le dossier : ${short(a.query)}`, `Searched the folder: ${short(a.query)}`) : tx('Liste des fichiers du dossier', 'List of the files of the folder');
+    case 'code_read_file':
+      return tx(`Fichier lu : ${short(a.relativePath)}`, `File read: ${short(a.relativePath)}`);
+    case 'code_propose_edit':
+      return tx(`Modification proposée : ${short(a.relativePath)}`, `Change proposed: ${short(a.relativePath)}`);
     case 'connector_shell_exec':
       return tx(`Commande : ${short(a.command)}`, `Command: ${short(a.command)}`);
     case 'sandbox_file':

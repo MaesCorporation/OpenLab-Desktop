@@ -14,6 +14,7 @@ import { API_MIGRATIONS } from './api/schema.mjs';
 import { BROWSER_MIGRATIONS } from './browser/schema.mjs';
 import { AGENT_MIGRATIONS } from './agents/schema.mjs';
 import { SANDBOX_MIGRATIONS } from './sandbox/schema.mjs';
+import { CODE_MIGRATIONS } from './code/schema.mjs';
 import { RESEARCH_MIGRATIONS } from './research/schema.mjs';
 import { ACCOUNT_MIGRATIONS } from './security/schema.mjs';
 
@@ -229,7 +230,7 @@ MIGRATIONS.push({
   },
 });
 
-MIGRATIONS.push(...PROACTIVE_MIGRATIONS, ...PROJECT_MIGRATIONS, ...IMPORT_MIGRATIONS, ...API_MIGRATIONS, ...BROWSER_MIGRATIONS, ...AGENT_MIGRATIONS, ...ACCOUNT_MIGRATIONS, ...RESEARCH_MIGRATIONS, ...SANDBOX_MIGRATIONS);
+MIGRATIONS.push(...PROACTIVE_MIGRATIONS, ...PROJECT_MIGRATIONS, ...IMPORT_MIGRATIONS, ...API_MIGRATIONS, ...BROWSER_MIGRATIONS, ...AGENT_MIGRATIONS, ...ACCOUNT_MIGRATIONS, ...RESEARCH_MIGRATIONS, ...SANDBOX_MIGRATIONS, ...CODE_MIGRATIONS);
 
 // Each part of OpenLab brings its own: they run in the order of their numbers, not of this list.
 MIGRATIONS.sort((a, b) => a.version - b.version);
@@ -942,7 +943,7 @@ export class LocalDB {
          WHERE c.hidden = 0 ORDER BY c.pinned DESC, c.updated_at DESC LIMIT ?`
       )
       .all(limit)
-      .map((c) => ({ ...c, pinned: Boolean(c.pinned) }));
+      .map((c) => ({ ...c, pinned: Boolean(c.pinned), archived: Boolean(c.archived) }));
   }
 
   /** Everything in it was seen by the user. @returns {boolean} false when it already was */
@@ -963,7 +964,7 @@ export class LocalDB {
         attachments: JSON.parse(m.attachments_json || '[]'),
         meta: m.meta_json ? JSON.parse(m.meta_json) : null,
       }));
-    return { ...conv, pinned: Boolean(conv.pinned), messages };
+    return { ...conv, pinned: Boolean(conv.pinned), archived: Boolean(conv.archived), messages };
   }
 
   createConversation(data) {
@@ -971,8 +972,8 @@ export class LocalDB {
     const id = data.id || crypto.randomUUID();
     this.db
       .prepare(
-        `INSERT INTO conversations (id, title, project_id, mode, model, provider, reasoning_effort, execution_mode, icon_type, pinned, agent_id, hidden, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO conversations (id, title, project_id, mode, model, provider, reasoning_effort, execution_mode, icon_type, pinned, agent_id, hidden, folder, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
@@ -987,6 +988,7 @@ export class LocalDB {
         data.pinned ? 1 : 0,
         data.agent_id || '',
         data.hidden ? 1 : 0,
+        data.folder || '',
         now,
         now
       );
@@ -1001,7 +1003,7 @@ export class LocalDB {
     if (patch.project_id !== undefined && (patch.project_id || null) !== (existing.project_id || null)) this._moveConversation(existing, patch.project_id || null);
     this.db
       .prepare(
-        `UPDATE conversations SET title = ?, project_id = ?, mode = ?, model = ?, provider = ?, reasoning_effort = ?, execution_mode = ?, icon_type = ?, pinned = ?, updated_at = ? WHERE id = ?`
+        `UPDATE conversations SET title = ?, project_id = ?, mode = ?, model = ?, provider = ?, reasoning_effort = ?, execution_mode = ?, icon_type = ?, pinned = ?, folder = ?, archived = ?, updated_at = ? WHERE id = ?`
       )
       .run(
         patch.title ?? existing.title,
@@ -1013,8 +1015,10 @@ export class LocalDB {
         patch.execution_mode ?? existing.execution_mode,
         patch.icon_type ?? existing.icon_type,
         patch.pinned !== undefined ? (patch.pinned ? 1 : 0) : existing.pinned,
+        patch.folder ?? existing.folder ?? '',
+        patch.archived !== undefined ? (patch.archived ? 1 : 0) : existing.archived || 0,
         // Pinning or filing is not activity: the conversation keeps its place in time.
-        ['pinned', 'project_id'].includes(Object.keys(patch).join()) ? existing.updated_at : now,
+        ['pinned', 'project_id', 'archived', 'folder'].includes(Object.keys(patch).join()) ? existing.updated_at : now,
         id
       );
     return this.getConversation(id);
@@ -1039,6 +1043,7 @@ export class LocalDB {
         if (conv.project_id) this.logProject(conv.project_id, 'conversation_deleted', conv.title, id);
       }
       this.db.prepare('DELETE FROM messages_fts WHERE conversation_id = ?').run(id);
+      for (const table of ['code_changes', 'code_runs']) this.db.prepare(`DELETE FROM ${table} WHERE conversation_id = ?`).run(id);
       this.db.prepare('DELETE FROM conversations WHERE id = ?').run(id);
     });
   }

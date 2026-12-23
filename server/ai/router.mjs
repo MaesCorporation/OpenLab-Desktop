@@ -17,6 +17,7 @@ import { askedEachTime, classifyTool, decide, filterToolsForMode, PLAN_MODE_INST
 import { isPrivateAddress } from '../security/netguard.mjs';
 import { assertModelAllowed } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
+import { plainFault } from './plain.mjs';
 import { partlyRead, shorterFiles, tokensNeeded, withoutImages } from './attachments.mjs';
 import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
 import { nothingSaid, notDone } from '../connectors/report.mjs';
@@ -226,25 +227,34 @@ async function* sseLines(res) {
   if (buffer) yield buffer;
 }
 
-async function httpFail(res, label) {
+/** The server stopped in the middle of its answer, and said why. */
+function streamFail(provider, error) {
+  const said = String((typeof error === 'string' ? error : error?.message) || JSON.stringify(error || '')).slice(0, 600);
+  const { text, detail } = plainFault(said, { local: isLocalProvider(provider) });
+  return Object.assign(new Error(`${provider.name}${tr(' :', ':')} ${text}`), { status: 400, providerBody: said, ...(detail ? { detail } : {}) });
+}
+
+async function httpFail(res, provider) {
+  const label = provider.name;
+  const local = isLocalProvider(provider);
   let body = '';
   try {
     body = (await res.text()).slice(0, 600);
   } catch {
     // ignore
   }
-  const hints = {
-    401: tr('clé API invalide ou expirée', 'invalid or expired API key'),
-    403: tr('accès refusé par le fournisseur', 'access denied by the provider'),
-    404: tr('modèle ou point d’accès introuvable', 'model or endpoint not found'),
-    429: tr('quota ou limite de débit atteint', 'quota or rate limit reached'),
-  };
-  const err = new Error(
-    tr(
-      `${label} : erreur ${res.status}${hints[res.status] ? ` (${hints[res.status]})` : ''}. ${body}`,
-      `${label}: error ${res.status}${hints[res.status] ? ` (${hints[res.status]})` : ''}. ${body}`
-    )
-  );
+  // The reason its server gives, when it is a sentence: never JSON, nor an address of this computer.
+  let reason = '';
+  try {
+    const said = JSON.parse(body);
+    reason = String(said.error?.message || (typeof said.error === 'string' ? said.error : '') || said.message || '').replace(/\s+/g, ' ').trim();
+  } catch {
+    reason = /^\s*[<{[]/.test(body) ? '' : body.replace(/\s+/g, ' ').trim();
+  }
+  const { text } = plainFault({ message: `HTTP ${res.status} ${body}`, providerStatus: res.status }, { local: local });
+  if (/[{}]|https?:\/\/|127\.0\.0\.1|localhost|\[::1\]/.test(reason)) reason = '';
+  const err = new Error(`${label}${tr(' :', ':')} ${text}${reason ? ` (${reason.slice(0, 300)})` : ''}`);
+  err.detail = `HTTP ${res.status} ${body}`.trim();
   err.status = res.status >= 500 ? 502 : res.status === 429 ? 429 : 400;
   err.providerStatus = res.status;
   err.providerBody = body;
@@ -461,6 +471,8 @@ export class AIRouter {
     seed = null,
     /** How an agent uses its tools: `{ seconds, tries, together }` (toollimits.mjs). */
     toolLimits = null,
+    /** A long file in a single message, on a local server: it is given the room to read it whole. */
+    roomy = false,
   }) {
     const startMs = Date.now();
     const mode = ['Auto', 'Demander', 'Plan'].includes(executionMode) ? executionMode : 'Auto';
@@ -633,6 +645,7 @@ export class AIRouter {
               onEvent: wrappedEvent,
               abortSignal,
               schema,
+              roomy,
             });
           } catch (err) {
             // The model wrote a call that its own server could not read (Ollama answers 500 before a word is shown): asked again.
@@ -1028,11 +1041,11 @@ export class AIRouter {
     return { messages: end.messages, numCtx };
   }
 
-  async _streamOllama({ provider, modelId, systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false }) {
+  async _streamOllama({ provider, modelId, systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false, roomy = false }) {
     let numCtx = 0;
     // Without the room, Ollama drops the oldest messages: a result is left without its call, and some models fail.
     const tight = () => messages.some((m) => m.role === 'tool') && tokensNeeded(messages, systemPrompt, tools) > 4096 + 2048;
-    if (messages.some((m) => m.files) || tight()) ({ messages, numCtx = 0 } = await this._ollamaFiles({ provider, modelId, systemPrompt, messages, tools, onEvent, abortSignal }));
+    if (roomy || messages.some((m) => m.files) || tight()) ({ messages, numCtx = 0 } = await this._ollamaFiles({ provider, modelId, systemPrompt, messages, tools, onEvent, abortSignal }));
     const body = {
       model: modelId,
       messages: toOllamaMessages(messages, systemPrompt),
@@ -1051,7 +1064,7 @@ export class AIRouter {
       body: JSON.stringify(body),
       signal: abortSignal,
     });
-    if (!res.ok) throw await httpFail(res, provider.name);
+    if (!res.ok) throw await httpFail(res, provider);
 
     let text = '';
     const toolCalls = [];
@@ -1065,7 +1078,7 @@ export class AIRouter {
       } catch {
         continue;
       }
-      if (chunk.error) throw Object.assign(new Error(`${provider.name} : ${chunk.error}`), { status: 400 });
+      if (chunk.error) throw streamFail(provider, chunk.error);
       if (chunk.message?.thinking) onEvent({ type: 'thinking', content: chunk.message.thinking });
       if (chunk.message?.content) {
         text += chunk.message.content;
@@ -1117,7 +1130,7 @@ export class AIRouter {
         res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: abortSignal });
       }
     }
-    if (!res.ok) throw await httpFail(res, provider.name);
+    if (!res.ok) throw await httpFail(res, provider);
 
     let text = '';
     const tcMap = new Map();
@@ -1134,7 +1147,7 @@ export class AIRouter {
       } catch {
         continue;
       }
-      if (json.error) throw Object.assign(new Error(`${provider.name} : ${json.error.message || JSON.stringify(json.error)}`), { status: 400 });
+      if (json.error) throw streamFail(provider, json.error);
       // Output limit reached (reasoning tokens count against it on OpenRouter).
       if (json.choices?.[0]?.finish_reason === 'length') truncated = true;
       const delta = json.choices?.[0]?.delta;
@@ -1182,7 +1195,7 @@ export class AIRouter {
       body: JSON.stringify(body),
       signal: abortSignal,
     });
-    if (!res.ok) throw await httpFail(res, provider.name);
+    if (!res.ok) throw await httpFail(res, provider);
 
     let text = '';
     const toolCalls = [];
@@ -1249,7 +1262,7 @@ export class AIRouter {
       body: JSON.stringify(body),
       signal: abortSignal,
     });
-    if (!res.ok) throw await httpFail(res, provider.name);
+    if (!res.ok) throw await httpFail(res, provider);
 
     let text = '';
     const toolCalls = [];
@@ -1264,7 +1277,7 @@ export class AIRouter {
       } catch {
         continue;
       }
-      if (json.error) throw Object.assign(new Error(`${provider.name} : ${json.error.message}`), { status: 400 });
+      if (json.error) throw streamFail(provider, json.error);
       for (const p of json.candidates?.[0]?.content?.parts || []) {
         if (p.text && !p.thought) {
           text += p.text;

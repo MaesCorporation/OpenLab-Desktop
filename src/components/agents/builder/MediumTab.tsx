@@ -5,15 +5,25 @@ import {
   ArrowRight,
   ArrowUp,
   Bot,
+  BellRing,
+  Brain,
   CalendarClock,
   Check as Tick,
+  ChevronDown,
+  Cpu,
   CheckCircle2,
   Loader2,
   MessageSquare,
   Play,
   Plus,
   Puzzle,
+  Radar,
+  ShieldCheck,
+  Target,
   Trash2,
+  Users,
+  Wallet,
+  Wrench,
   X,
   XCircle,
   type LucideIcon,
@@ -31,6 +41,7 @@ import {
   FreedomFields,
   InitiativeChoice,
   Label,
+  LEVEL_NAMES,
   MemoryField,
   MissionFields,
   ModelFields,
@@ -41,13 +52,14 @@ import {
   SkillFields,
   SourceFields,
   SpareFields,
-  ToolList,
 } from '../AgentFields';
 import { levelText } from '../Freedom';
+import { ToolControls } from '../ToolChoices';
 import { useToolGroups } from '../shared';
 import { Summary } from './advanced/AdvancedPage';
 import { IfNo } from './advanced/Helpers';
-import { Fold, Group, note } from './advanced/ui';
+import { Group, note } from './advanced/ui';
+import { BlockList } from './blocks';
 import { useSkillGate } from './SkillGate';
 import { abilities, hasTool, KIND_ICON, kindExample, kindHelp, kindLabel, KINDS, newBlock, type Place, type Spec, type TabProps } from './shared';
 import { Trial } from './SimpleTab';
@@ -76,13 +88,30 @@ export const tidy = (flow: AgentBlock[]) =>
 const READS = ['connector_fs_', 'connector_http_fetch'];
 
 const MANY = 4;
+const SEEN = 'openlab.medium-preview';
 const Abilities: React.FC<{ spec: Spec }> = ({ spec }) => {
   const [all, setAll] = useState(false);
+  const [open, setOpen] = useState(() => localStorage.getItem(SEEN) !== 'closed');
   const { can, cannot } = abilities(spec);
   const more = Math.max(can.length, cannot.length) > MANY;
   const cut = <T,>(l: T[]) => (all ? l : l.slice(0, MANY));
   return (
-    <section className={`${panel} px-4 py-3.5`} data-testid="medium-preview">
+    <section className={panel} data-testid="medium-preview">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => {
+          localStorage.setItem(SEEN, open ? 'closed' : 'open');
+          setOpen(!open);
+        }}
+        className="w-full flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left"
+      >
+        <span className="flex-1 min-w-48 text-[13px] font-semibold text-[var(--text-primary)]">{tx('Ce qu’il pourra faire, et ne pourra pas', 'What it will be able to do, and will not')}</span>
+        {!open && <span className={note}>{tx(`${can.length} choses permises · ${cannot.length} interdites`, `${can.length} things allowed · ${cannot.length} forbidden`)}</span>}
+        <ChevronDown className={`w-4 h-4 shrink-0 text-[var(--text-secondary)] ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+      </button>
+      {open && (
+      <div className="px-4 pb-3.5">
       <div className="grid sm:grid-cols-2 gap-x-8 gap-y-4">
         <div>
           <h2 className="text-[13px] font-semibold text-[var(--text-primary)]">{tx('Pourra', 'Will be able to')}</h2>
@@ -109,6 +138,8 @@ const Abilities: React.FC<{ spec: Spec }> = ({ spec }) => {
         <button type="button" onClick={() => setAll(!all)} aria-expanded={all} className={`${btn.ghost} mt-2 -ml-2 text-xs`}>
           {all ? tx('Voir moins', 'Show less') : tx('Tout voir', 'Show all')}
         </button>
+      )}
+      </div>
       )}
     </section>
   );
@@ -310,12 +341,18 @@ export const MediumTab: React.FC<
       <FolderFields draft={spec} set={set} />
     </>
   );
-  const forAll = (id: string, title: string, children: React.ReactNode) => (
-    <Group id={id} title={title} help={tx('Vaut pour tout l’agent.', 'For the whole agent.')}>
+  const forAll = (id: string, icon: LucideIcon, title: string, value: string, children: React.ReactNode) => (
+    <Group id={id} icon={icon} title={title} value={value} help={tx('Vaut pour tout l’agent.', 'For the whole agent.')}>
       {children}
     </Group>
   );
-  const open = place.part || 'mission';
+  /** One block open at a time on the right; what is chosen on the left opens its main one. */
+  const open = place.part ?? { agent: 'mission', trigger: 'task' }[chosen] ?? 'what';
+  const lists = <T,>(l: T[], name: (x: T) => string) => l.map(name).join(', ');
+  const readable = [
+    ...groups.filter((g) => READS.includes(g.id) && hasTool(spec, g.id)).map((g) => g.short || g.label),
+    spec.project_ids.length > 0 && tx(`${spec.project_ids.length} projet(s)`, `${spec.project_ids.length} project(s)`),
+  ].filter(Boolean) as string[];
 
   const Icon = block ? KIND_ICON[block.kind] : chosen === 'trigger' ? CalendarClock : Bot;
   const title = block ? `${at + 1}. ${kindLabel(block.kind)}` : chosen === 'trigger' ? tx('Déclencheur', 'Trigger') : tx('L’agent', 'The agent');
@@ -461,10 +498,11 @@ export const MediumTab: React.FC<
               </button>
             )}
           </header>
-          <div className="px-5 py-5" key={chosen}>
+          <div className="p-3.5" key={chosen} data-testid={chosen === 'agent' ? 'medium-agent' : undefined}>
+           <BlockList open={open} onOpen={(part) => onPlace({ id: chosen, part })}>
             {block ? (
               <>
-                <Group title={tx('Ce qu’il fait', 'What it does')}>
+                <Group id="what" icon={Target} title={tx('Ce qu’il fait', 'What it does')} value={block.text || tx('à écrire', 'to be written')} warn={!block.text.trim()}>
                   <textarea
                     rows={2}
                     autoFocus={fresh === block.id}
@@ -486,7 +524,13 @@ export const MediumTab: React.FC<
                   )}
                 </Group>
                 {block.kind !== 'ask' && (
-                  <Group title={tx('Qui le fait', 'Who does it')}>
+                  <Group
+                    id="who"
+                    icon={Users}
+                    title={tx('Qui le fait', 'Who does it')}
+                    help={tx('L’agent ou un sous-agent, et avec quel modèle.', 'The agent or a sub-agent, and with which model.')}
+                    value={[spec.helpers.find((h) => h.id === block.helper)?.name || tx('l’agent', 'the agent'), nameOf(block.model || main)].filter(Boolean).join(' · ')}
+                  >
                     {spec.helpers.some((h) => h.on) && (
                       <select
                         value={block.helper}
@@ -518,7 +562,9 @@ export const MediumTab: React.FC<
                 {block.kind === 'read' &&
                   forAll(
                     'context',
+                    Bot,
                     tx('Ce qu’il peut lire', 'What it can read'),
+                    lists(readable, (x) => x) || tx('rien', 'nothing'),
                     <>
                       {groups
                         .filter((g) => READS.includes(g.id))
@@ -538,7 +584,9 @@ export const MediumTab: React.FC<
                 {block.kind === 'search' &&
                   forAll(
                     'search',
+                    KIND_ICON.search,
                     tx('Recherche web', 'Web search'),
+                    hasTool(spec, 'connector_web_search') ? tx(`permise, ${spec.max_searches} au plus`, `allowed, ${spec.max_searches} at most`) : tx('pas donnée', 'not given'),
                     <>
                       <Check
                         checked={hasTool(spec, 'connector_web_search')}
@@ -553,23 +601,27 @@ export const MediumTab: React.FC<
                     </>
                   )}
                 {(block.kind === 'act' || block.kind === 'ask') &&
-                  forAll('freedom', tx('Liberté et approbations', 'Freedom and consent'), <FreedomFields draft={spec} set={set} />)}
-                {block.kind === 'act' && forAll('tools', tx('Outils', 'Tools'), <ToolList draft={spec} set={set} />)}
-                {block.kind === 'tell' && forAll('channel', tx('Canal', 'Channel'), channel)}
+                  forAll('freedom', ShieldCheck, tx('Liberté et approbations', 'Freedom and consent'), level, <FreedomFields draft={spec} set={set} />)}
+                {block.kind === 'act' && forAll('tools', Wrench, tx('Outils', 'Tools'), tools, <ToolControls draft={spec} set={set} agentId={agent?.id || 'new'} />)}
+                {block.kind === 'tell' && forAll('channel', MessageSquare, tx('Canal', 'Channel'), 'OpenLab', channel)}
               </>
             ) : chosen === 'trigger' ? (
               <>
-                <Group title={tx('Tâche', 'Task')}>{task}</Group>
+                <Group id="task" icon={CalendarClock} title={tx('Tâche', 'Task')} help={tx('Ce qu’il fait seul, à heure fixe.', 'What it does by itself, at a set time.')} value={spec.task.on ? spec.task.schedule : tx('aucune', 'none')}>
+                  {task}
+                </Group>
                 {!existing && (
-                  <Group title={tx('Événements', 'Events')}>
+                  <Group id="events" icon={Radar} title={tx('Événements', 'Events')} help={tx('Une page, un flux ou un dossier qui change.', 'A page, a feed or a folder that changes.')} value={spec.sources.length || tx('aucun', 'none')}>
                     <SourceFields sources={spec.sources} onChange={(sources) => set({ sources })} />
                   </Group>
                 )}
-                <Group title={tx('De lui-même', 'By itself')}>{initiative}</Group>
+                <Group id="by-itself" icon={BellRing} title={tx('De lui-même', 'By itself')} help={tx('S’il vous écrit le premier.', 'Whether it writes to you first.')} value={LEVEL_NAMES()[spec.proactivity.enabled ? spec.proactivity.level : 'off'][0]}>
+                  {initiative}
+                </Group>
               </>
             ) : (
-              <div className="-my-3.5" key={open} data-testid="medium-agent">
-                <Fold title={tx('Nom et mission', 'Name and mission')} testId="part-mission" open={open === 'mission'} value={spec.name}>
+              <>
+                <Group title={tx('Nom et mission', 'Name and mission')} id="mission" testId="part-mission" icon={Target} value={spec.name}>
                   <MissionFields draft={spec} set={set} />
                   {!existing && (
                     <Label label={tx('Objectif principal', 'Main goal')}>
@@ -577,35 +629,38 @@ export const MediumTab: React.FC<
                     </Label>
                   )}
                   <PersonalityField draft={spec} set={set} />
-                </Fold>
-                <Fold
+                </Group>
+                <Group
                   title={tx('Modèle local ou API', 'Local or API model')}
+                  id="model"
                   testId="part-model"
-                  open={open === 'model'}
+                  icon={Cpu}
                   value={nameOf(main) || tx('à choisir', 'to choose')}
                 >
                   <ModelFields draft={spec} set={set} models={models} />
                   <SpareFields draft={spec} set={set} models={models} />
-                </Fold>
-                <Fold title={tx('Liberté et approbations', 'Freedom and consent')} testId="part-freedom" open={open === 'freedom'} value={level}>
+                </Group>
+                <Group title={tx('Liberté et approbations', 'Freedom and consent')} id="freedom" testId="part-freedom" icon={ShieldCheck} value={level}>
                   <FreedomFields draft={spec} set={set} />
-                </Fold>
-                <Fold
+                </Group>
+                <Group
                   title={money(1).includes('€') ? tx('Budget en euros', 'Budget in euros') : 'Budget'}
+                  id="budget"
                   testId="part-budget"
-                  open={open === 'budget'}
+                  icon={Wallet}
                   value={budget}
                 >
                   <BudgetField draft={spec} set={set} />
-                </Fold>
-                <Fold title={tx('Outils', 'Tools')} testId="part-tools" open={open === 'tools'} value={tools}>
-                  <ToolList draft={spec} set={set} />
+                </Group>
+                <Group title={tx('Outils', 'Tools')} id="tools" testId="part-tools" icon={Wrench} value={tools}>
+                  <ToolControls draft={spec} set={set} agentId={agent?.id || 'new'} />
                   {hasTool(spec, 'connector_web_search') && <SearchesField draft={spec} set={set} />}
-                </Fold>
-                <Fold
+                </Group>
+                <Group
                   title="Skills"
+                  id="skills"
                   testId="part-skills"
-                  open={open === 'skills'}
+                  icon={Puzzle}
                   value={
                     skills
                       .filter((s) => spec.skill_ids.includes(s.id))
@@ -617,30 +672,33 @@ export const MediumTab: React.FC<
                   <button type="button" onClick={p.onOpenSkills} className={btn.ghost}>
                     <Puzzle className="w-4 h-4" aria-hidden="true" /> {tx('Trouver d’autres skills', 'Find other skills')}
                   </button>
-                </Fold>
-                <Fold
+                </Group>
+                <Group
                   title={tx('Mémoire, projets et dossiers', 'Memory, projects and folders')}
+                  id="memory"
                   testId="part-memory"
-                  open={open === 'memory'}
+                  icon={Brain}
                   value={spec.shared_memory ? tx('mémoire partagée', 'shared memory') : tx('la sienne seulement', 'its own only')}
                 >
                   <MemoryField draft={spec} set={set} />
                   {context}
-                </Fold>
-                <Fold
+                </Group>
+                <Group
                   title={tx('Tâche et initiative', 'Task and initiative')}
+                  id="task"
                   testId="part-task"
-                  open={open === 'task'}
+                  icon={CalendarClock}
                   value={spec.task.on ? spec.task.schedule : tx('aucune', 'none')}
                 >
                   {task}
                   {initiative}
-                </Fold>
-                <Fold title={tx('Canal', 'Channel')} testId="part-channel" open={open === 'channel'} value="OpenLab">
+                </Group>
+                <Group title={tx('Canal', 'Channel')} id="channel" testId="part-channel" icon={MessageSquare} value="OpenLab">
                   {channel}
-                </Fold>
-              </div>
+                </Group>
+              </>
             )}
+           </BlockList>
           </div>
         </section>
       </div>

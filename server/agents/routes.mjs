@@ -79,6 +79,15 @@ export function createAgentRoutes({ builder = () => null, tracking = null, journ
       if (trials.get(key) === c) trials.delete(key);
     }
   };
+  /** What it knows, to keep or to hand over: never what is marked sensitive, never a key. */
+  const memoryFile = (id) => {
+    const a = agents.need(id);
+    const mine = memory.memories().filter((m) => m.agent_id === id);
+    const safe = mine.filter((m) => !m.sensitive);
+    const name = a.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'agent';
+    const content = [`# ${tr('Mémoire de', 'Memory of')} ${a.name}`, '', ...safe.map((m) => `- ${m.content}`), ''].join('\n');
+    return { name: `MEMORY - ${name}.md`, content: redactText(content, memory.secrets()), left: mine.length - safe.length };
+  };
   const building = async ({ method, id, action, body }) => {
     const b = builder();
     if (!b) return null;
@@ -87,15 +96,7 @@ export function createAgentRoutes({ builder = () => null, tracking = null, journ
       if (action === 'builder') return { versions: agents.versions(agents.need(id).id), evaluation: b.evaluation(id) };
       if (action === 'tracking') return tracking.view(agents.need(id).id);
       if (action === 'report') return tracking.report(id);
-      if (action === 'memory-file') {
-        // What it knows, to keep or to hand over: never what is marked sensitive, never a key.
-        const a = agents.need(id);
-        const mine = memory.memories().filter((m) => m.agent_id === id);
-        const safe = mine.filter((m) => !m.sensitive);
-        const name = a.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'agent';
-        const content = [`# ${tr('Mémoire de', 'Memory of')} ${a.name}`, '', ...safe.map((m) => `- ${m.content}`), ''].join('\n');
-        return { name: `MEMORY - ${name}.md`, content: redactText(content, memory.secrets()), left: mine.length - safe.length };
-      }
+      if (action === 'memory-file') return memoryFile(id);
       if (action === 'export') return b.export(id, { task: scheduler.listTasks().find((t) => t.agent_id === id) || null });
       return null;
     }
@@ -104,6 +105,11 @@ export function createAgentRoutes({ builder = () => null, tracking = null, journ
     if (id === 'files') {
       const p = await body();
       return p.key ? b.readFile(p.spec || {}, p.key, p.text) : b.files(p.spec || {}, p.texts || {}, p.versions || null);
+    }
+    if (id === 'look') return b.look((await body()).items);
+    if (id === 'archive') {
+      const p = await body();
+      return b.archive(p.spec || {}, p.texts || {}, p.spec?.id ? memoryFile(p.spec.id).content : p.memories ? `# ${tr('Mémoire', 'Memory')}\n\n${String(p.memories).slice(0, 60_000)}\n` : null);
     }
     if (id === 'knobs') {
       const p = await body();
@@ -144,7 +150,7 @@ export function createAgentRoutes({ builder = () => null, tracking = null, journ
   };
 
   return async function handle({ method, id, action, body, desktopOnly }) {
-    if (['drafts', 'describe', 'preview', 'import', 'stop', 'test', 'files', 'knobs'].includes(id) || ['builder', 'export', 'rollback', 'freeze', 'evaluate', 'tracking', 'report', 'memory-file', 'settle', 'compare', 'replay', 'again'].includes(action)) {
+    if (['drafts', 'describe', 'preview', 'import', 'stop', 'test', 'files', 'look', 'archive', 'knobs'].includes(id) || ['builder', 'export', 'rollback', 'freeze', 'evaluate', 'tracking', 'report', 'memory-file', 'settle', 'compare', 'replay', 'again'].includes(action)) {
       desktopOnly();
       return building({ method, id, action, body });
     }

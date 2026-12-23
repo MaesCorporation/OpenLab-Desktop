@@ -1,6 +1,6 @@
 // A new study, in three screens at most: the subject, the team, and the launch. Everything has a sensible default.
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, Loader2, Paperclip, Play, Plus, Trash2, Workflow, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, Loader2, Paperclip, Play, Plus, Trash2, Workflow, X } from 'lucide-react';
 import type { Agent, AIModel, Project, ResearchCatalog, ResearchDraftMember, ResearchLevel, ResearchStudy } from '../../types';
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
@@ -10,7 +10,8 @@ import { MoneyField } from '../MoneyField';
 import { ModelPicker } from '../ModelPicker';
 import { ReasoningPicker } from '../ReasoningPicker';
 import { btn, field, panel, Screen } from '../ui';
-import { LevelChoice, LimitFields, noFreedom } from '../agents/Freedom';
+import { LevelChoice, levelText, LimitFields, noFreedom } from '../agents/Freedom';
+import { adjustable, levelLabel } from '../../lib/reasoning';
 import { AddSpecialist } from './AddSpecialist';
 import { about, BASE, costText, estimate, EXPERT_ICON, Face, VERY_LONG } from './shared';
 import { FileLogo } from '../FileLogo';
@@ -36,6 +37,45 @@ export async function filesToDocuments(
   onStep('');
   return { documents, refused };
 }
+
+/** One member in a compact card: who, what for, and what is set. Pressed, its settings open under the team. */
+const MemberCard: React.FC<{
+  id: string;
+  role?: string;
+  testId?: string;
+  open: boolean;
+  onOpen: (id: string) => void;
+  face: React.ReactNode;
+  name: string;
+  does: string;
+  facts: string[];
+  onRemove?: () => void;
+}> = ({ id, role, testId, open, onOpen, face, name, does, facts, onRemove }) => (
+  <li className={`${panel} relative flex bg-[var(--bg-main)] ${open ? '!border-[var(--accent)]' : 'hover:border-[var(--border-strong)]'}`} data-member={role} data-testid={testId}>
+    <button type="button" onClick={() => onOpen(open ? '' : id)} aria-expanded={open} className="flex-1 min-w-0 flex items-start gap-2.5 p-3 text-left" data-testid="member-open">
+      {face}
+      <span className="min-w-0 flex-1">
+        <span className={`block text-[13px] font-medium text-[var(--text-primary)] ${onRemove ? 'pr-7' : ''}`}>{name}</span>
+        <span className="block text-xs text-[var(--text-secondary)] line-clamp-2">{does}</span>
+        <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--text-primary)]">
+          {facts.filter(Boolean).map((f) => (
+            <span key={f} className="min-w-0 break-words">
+              {f}
+            </span>
+          ))}
+          <span className="ml-auto inline-flex items-center gap-1 text-[var(--accent)]">
+            {tx('Régler', 'Set')} <ChevronDown className={`w-3.5 h-3.5 ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+          </span>
+        </span>
+      </span>
+    </button>
+    {onRemove && (
+      <button type="button" onClick={onRemove} aria-label={tx(`Retirer ${name}`, `Remove ${name}`)} title={tx('Retirer', 'Remove')} className={`${btn.icon} absolute right-1.5 top-1.5`}>
+        <X className="w-3.5 h-3.5" aria-hidden="true" />
+      </button>
+    )}
+  </li>
+);
 
 export const NewStudy: React.FC<{
   catalog: ResearchCatalog;
@@ -66,6 +106,8 @@ export const NewStudy: React.FC<{
   const [web, setWeb] = useState(true);
   const [useProject, setUseProject] = useState(true);
   const [adding, setAdding] = useState(false);
+  /** Whose settings are open: one at a time. */
+  const [tuned, setTuned] = useState('');
   const [teamName, setTeamName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -73,6 +115,7 @@ export const NewStudy: React.FC<{
 
   const main = model || defaults.any || '';
   const used = models.find((m) => m.fullId === main);
+  const nameOf = (id: string) => models.find((m) => m.fullId === id)?.name || id.split(':').slice(1).join(':') || tx('modèle à choisir', 'model to choose');
   const withId = (m: ResearchDraftMember) => ({ ...m, id: crypto.randomUUID() });
   // A slow computer gets a smaller team to start with, and is told why.
   useEffect(() => {
@@ -281,87 +324,80 @@ export const NewStudy: React.FC<{
               empty="default"
             />
           </div>
-          <ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            <li className={`${panel} p-3 space-y-2 bg-[var(--bg-main)]`} data-testid="orchestrator">
-              <div className="flex items-start gap-2.5">
-                <Workflow className="w-8 h-8 p-1.5 rounded-full bg-[var(--bg-surface-hover)] text-[var(--accent)] shrink-0" aria-hidden="true" />
-                <div className="min-w-0">
-                  <div className="text-sm font-medium text-[var(--text-primary)]">{tx('Orchestrateur', 'Orchestrator')}</div>
-                  <div className="text-xs text-[var(--text-secondary)]">
-                    {tx('Répartit le travail et suit l’avancement.', 'Splits the work and follows the progress.')}
-                  </div>
-                </div>
-              </div>
-              <select
-                value={orchestrator}
-                onChange={(ev) => setOrchestrator(ev.target.value as 'rules' | 'model')}
-                aria-label={tx('Type d’orchestrateur', 'Kind of orchestrator')}
-                className={`${field} !py-1.5 !text-xs`}
-              >
-                <option value="rules">{tx('Simple : ordre d’OpenLab, gratuit et prévisible', 'Simple: OpenLab’s order, free and predictable')}</option>
-                <option value="model">{tx('Un modèle écrit le plan, vous le voyez avant', 'A model writes the plan, you see it first')}</option>
-              </select>
-              {orchestrator === 'model' && (
-                <>
-                  <ModelPicker
-                    label={tx('Son modèle', 'Its model')}
-                    models={models}
-                    value={lead}
-                    onChange={setLead}
-                    empty={{ label: tx('Celui de l’équipe', 'The one of the team') }}
-                  />
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    {tx(
-                      'Plus cher, et il peut mal répartir : le budget et la durée le limitent aussi.',
-                      'Costlier, and it may split badly: the budget and the time limit it too.'
-                    )}
-                  </p>
-                </>
-              )}
-            </li>
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(15.5rem,1fr))] gap-2.5" data-testid="team-cards">
+            <MemberCard
+              id="orchestrator"
+              testId="orchestrator"
+              open={tuned === 'orchestrator'}
+              onOpen={setTuned}
+              face={<Workflow className="w-8 h-8 p-1.5 rounded-full bg-[var(--bg-surface-hover)] text-[var(--accent)] shrink-0" aria-hidden="true" />}
+              name={tx('Orchestrateur', 'Orchestrator')}
+              does={tx('Répartit le travail et suit l’avancement.', 'Splits the work and follows the progress.')}
+              facts={[orchestrator === 'rules' ? tx('ordre d’OpenLab, gratuit', 'OpenLab’s order, free') : nameOf(lead || main)]}
+            />
             {team.map((m) => {
               const Icon = EXPERT_ICON[m.role];
               const own = models.find((x) => x.fullId === (m.model || main));
               return (
-                <li key={m.id} className={`${panel} p-3 space-y-2 bg-[var(--bg-main)]`} data-member={m.role}>
-                  <div className="flex items-start gap-2.5">
-                    {Icon ? (
-                      <Icon className="w-8 h-8 p-1.5 rounded-full bg-[var(--bg-surface-hover)] text-[var(--accent)] shrink-0" aria-hidden="true" />
-                    ) : (
-                      <Face name={m.name} />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-medium text-[var(--text-primary)]">{m.name}</div>
-                      <div className="text-xs text-[var(--text-secondary)]">{m.does}</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setTeam(team.filter((x) => x.id !== m.id))}
-                      aria-label={tx(`Retirer ${m.name}`, `Remove ${m.name}`)}
-                      className={`${btn.ghost} !text-xs`}
-                    >
-                      {tx('Retirer', 'Remove')}
-                    </button>
-                  </div>
-                  <details>
-                    <summary className="min-h-6 text-xs text-[var(--text-secondary)] cursor-pointer truncate">
-                      {own ? `${own.name} · ${own.isLocal ? 'local' : tx('en ligne', 'online')}` : tx('Choisir un modèle', 'Choose a model')}
-                    </summary>
-                    <div className="pt-2 space-y-2">
-                      <ModelPicker
-                        label={tx('Son modèle', 'Its model')}
-                        models={models}
-                        value={m.model || ''}
-                        onChange={(v) => change(m.id, { model: v })}
-                        empty={{ label: tx('Celui de l’équipe', 'The one of the team') }}
-                      />
-                      <ReasoningPicker model={own} value={m.reasoning || ''} onChange={(reasoning) => change(m.id, { reasoning })} />
-                    </div>
-                  </details>
-                </li>
+                <MemberCard
+                  key={m.id}
+                  id={m.id}
+                  role={m.role}
+                  open={tuned === m.id}
+                  onOpen={setTuned}
+                  face={Icon ? <Icon className="w-8 h-8 p-1.5 rounded-full bg-[var(--bg-surface-hover)] text-[var(--accent)] shrink-0" aria-hidden="true" /> : <Face name={m.name} />}
+                  name={m.name}
+                  does={m.does}
+                  facts={[
+                    m.model ? nameOf(m.model) : tx('modèle de l’équipe', 'model of the team'),
+                    adjustable(own) && m.reasoning ? tx(`réflexion : ${levelLabel(m.reasoning)}`, `thinking: ${levelLabel(m.reasoning)}`) : '',
+                    m.level && m.level !== freedom.level ? levelText(m.level)[0].toLowerCase() : '',
+                  ]}
+                  onRemove={() => (setTeam(team.filter((x) => x.id !== m.id)), tuned === m.id && setTuned(''))}
+                />
               );
             })}
           </ul>
+          {(tuned === 'orchestrator' || team.some((m) => m.id === tuned)) && (
+            <section className={`${panel} !border-[var(--accent)] p-4 space-y-3`} data-testid="member-settings" aria-label={tx('Réglages', 'Settings')}>
+              <header className="flex items-center gap-3">
+                <h2 className="flex-1 text-[13px] font-semibold text-[var(--text-primary)]">
+                  {tx('Réglages de', 'Settings of')} {tuned === 'orchestrator' ? tx('l’orchestrateur', 'the orchestrator') : team.find((m) => m.id === tuned)!.name}
+                </h2>
+                <button type="button" onClick={() => setTuned('')} aria-label={tx('Fermer les réglages', 'Close the settings')} className={btn.icon}>
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </header>
+              {tuned === 'orchestrator' ? (
+                <div className="grid gap-4 md:grid-cols-2">
+                  <label className="space-y-1.5">
+                    <span className={label}>{tx('Comment il répartit', 'How it splits')}</span>
+                    <select value={orchestrator} onChange={(ev) => setOrchestrator(ev.target.value as 'rules' | 'model')} aria-label={tx('Type d’orchestrateur', 'Kind of orchestrator')} className={field}>
+                      <option value="rules">{tx('Simple : ordre d’OpenLab, gratuit et prévisible', 'Simple: OpenLab’s order, free and predictable')}</option>
+                      <option value="model">{tx('Un modèle écrit le plan, vous le voyez avant', 'A model writes the plan, you see it first')}</option>
+                    </select>
+                    {orchestrator === 'model' && (
+                      <span className="block text-xs text-[var(--text-secondary)]">
+                        {tx('Plus cher, et il peut mal répartir : le budget et la durée le limitent aussi.', 'Costlier, and it may split badly: the budget and the time limit it too.')}
+                      </span>
+                    )}
+                  </label>
+                  {orchestrator === 'model' && (
+                    <ModelPicker label={tx('Son modèle', 'Its model')} models={models} value={lead} onChange={setLead} empty={{ label: tx('Celui de l’équipe', 'The one of the team') }} />
+                  )}
+                </div>
+              ) : (
+                team
+                  .filter((m) => m.id === tuned)
+                  .map((m) => (
+                    <div key={m.id} className="grid gap-4 md:grid-cols-2">
+                      <ModelPicker label={tx('Son modèle', 'Its model')} models={models} value={m.model || ''} onChange={(v) => change(m.id, { model: v })} empty={{ label: tx('Celui de l’équipe', 'The one of the team') }} />
+                      <ReasoningPicker model={models.find((x) => x.fullId === (m.model || main))} value={m.reasoning || ''} onChange={(reasoning) => change(m.id, { reasoning })} />
+                    </div>
+                  ))
+              )}
+            </section>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => setAdding(true)} className={btn.secondary} data-testid="add-specialist-open">
               <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter un spécialiste', 'Add a specialist')}

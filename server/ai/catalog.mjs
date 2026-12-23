@@ -144,6 +144,8 @@ export async function discoverModels(providers, pricing, { localOnly = false, se
             priceOut: priced.price ? priced.price.out : null,
             priceCacheRead: priced.price?.cacheRead ?? null,
             priceSource: priced.source,
+            priceRequest: local ? 0 : (m.perRequest ?? ref?.perRequest ?? 0),
+            maxOutput: m.maxOutput || ref?.maxOutput || null,
             supportsTools: m.supportsTools ?? ref?.supportsTools ?? null,
             supportsVision: m.supportsVision ?? ref?.supportsVision ?? null,
             supportsReasoning: m.supportsReasoning ?? ref?.supportsReasoning ?? null,

@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import type { Agent, AIModel, Project, ResearchCatalog, ResearchEvent, ResearchMember, ResearchStudy } from '../../types';
 import { api } from '../../services/api';
+import { useAppStore } from '../../store/appStore';
 import { tx } from '../../i18n';
 import { Sure, useDialog } from '../dialog';
 import { MessageMarkdown } from '../MessageMarkdown';
@@ -375,6 +376,10 @@ export const StudyRun: React.FC<{
     };
   }, [id]);
   const running = study?.status === 'running';
+  /** The engine of the settings: a study searches with it, like everything else. */
+  const web = useAppStore((x) => x.connectors).find((c) => c.id === 'web_search');
+  const chosenEngine = web?.engines?.find((e) => e.id === (web.config.engine || 'browser'));
+  const engine = chosenEngine?.needsBrowser ? web?.browserEngines?.find((b) => b.id === (web.config.browserEngine || 'duckduckgo'))?.label || '' : chosenEngine?.label || '';
   useEffect(() => {
     if (!running) return;
     const t = setInterval(() => setClock((c) => ({ ...c, now: Date.now() })), 1000);
@@ -550,7 +555,15 @@ export const StudyRun: React.FC<{
               {e.data.error && <span className="block text-[var(--warning)]">{e.data.error}</span>}
             </p>
           ) : e.kind === 'error' ? (
-            <p className="text-[13px] text-[var(--warning)]">{e.body}</p>
+            <div data-testid="study-error">
+              <p className="text-[13px] text-[var(--warning)]">{e.body}</p>
+              {e.data.detail && (
+                <details>
+                  <summary className="min-h-6 text-xs text-[var(--text-secondary)] cursor-pointer">{tx('Détail technique', 'Technical detail')}</summary>
+                  <code className="block text-[11px] font-mono-code break-all whitespace-pre-wrap text-[var(--text-secondary)]">{e.data.detail}</code>
+                </details>
+              )}
+            </div>
           ) : (
             e.body && <Words body={e.body} study={study} />
           )}
@@ -595,6 +608,8 @@ export const StudyRun: React.FC<{
     );
   };
 
+  /** Those whose own work failed for good: said while the report is still to come. */
+  const lost = [...new Set(study.steps.filter((x) => x.state === 'failed' && x.member !== 'openlab').map((x) => nameOf(study.team, x.member)))];
   const reportCard = (
     <section className={`${card} p-4 space-y-3`} data-testid="report-card" aria-label={tx('Rapport', 'Report')}>
       <div className="flex items-center justify-between gap-2">
@@ -649,9 +664,22 @@ export const StudyRun: React.FC<{
         <ExternalLink className="w-4 h-4" aria-hidden="true" />{' '}
         {over ? tx('Ouvrir le rapport', 'Open the report') : tx('Ouvrir le brouillon', 'Open the draft')}
       </button>
-      {!study.markdown && (
-        <p className="text-xs text-[var(--text-secondary)]">
-          {tx('Le brouillon s’ouvrira dès la première partie écrite.', 'The draft opens as soon as the first part is written.')}
+      {!over && (
+        <p className="text-xs text-[var(--text-secondary)]" data-testid="report-why">
+          {written
+            ? tx('Vous pouvez déjà lire les parties écrites.', 'You can already read the parts written.')
+            : tx(
+                `Le rapport s’écrit à la fin, quand l’équipe a travaillé : ${study.steps.filter((x) => ['done', 'failed', 'skipped'].includes(x.state)).length} étapes sur ${study.steps.length}.`,
+                `The report is written at the end, once the team has worked: ${study.steps.filter((x) => ['done', 'failed', 'skipped'].includes(x.state)).length} steps out of ${study.steps.length}.`
+              )}
+          {lost.length > 0 && (
+            <span className="block text-[var(--warning)]">
+              {tx(
+                `${lost.join(', ')} : pas de réponse. Le rapport se fera avec le reste, et vous pourrez continuer l’étude ensuite.`,
+                `${lost.join(', ')}: no answer. The report will be made with the rest, and you can continue the study afterwards.`
+              )}
+            </span>
+          )}
         </p>
       )}
       {made.length > 0 && (
@@ -708,6 +736,11 @@ export const StudyRun: React.FC<{
                     `Lancée le ${new Date(study.started_at).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })}`,
                     `Started ${new Date(study.started_at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}`
                   )}
+                </span>
+              )}
+              {study.use?.web !== false && engine && (
+                <span data-testid="study-engine" title={tx('Celui de Plug-ins › Connecteurs › Recherche web, le même partout.', 'The one of Plug-ins › Connectors › Web search, the same everywhere.')}>
+                  {tx(`Recherche web : ${engine}`, `Web search: ${engine}`)}
                 </span>
               )}
               <label className="inline-flex items-center gap-1">

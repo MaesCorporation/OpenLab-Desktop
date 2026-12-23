@@ -1,6 +1,6 @@
 // What it did, what it cost, what went wrong, and the ways to stop it. What it thought is never mixed with what it did.
 import React, { useEffect, useState } from 'react';
-import { Download, OctagonX, Pause, Play, RotateCcw } from 'lucide-react';
+import { AlertTriangle, BarChart3, Ban, Download, ListVideo, OctagonX, Pause, Play, RotateCcw } from 'lucide-react';
 import type { AgentReplay, AgentTracking } from '../../../../types';
 import { api } from '../../../../services/api';
 import { tx, txMap } from '../../../../i18n';
@@ -158,8 +158,10 @@ export const Tracking: React.FC<SectionProps> = ({ agentId, stamp, onTaken }) =>
     </div>
   );
   return (
-    <div>
+    <>
       <Group
+        id="service"
+        fixed
         title={paused ? tx('En pause', 'Paused') : tx('En service', 'At work')}
         help={
           paused
@@ -218,7 +220,12 @@ export const Tracking: React.FC<SectionProps> = ({ agentId, stamp, onTaken }) =>
           </p>
         )}
       </Group>
-      <Group id="figures" title={tx(`Les ${t.days} derniers jours`, `The last ${t.days} days`)}>
+      <Group
+        id="figures"
+        icon={BarChart3}
+        help={tx('Travaux, temps et coût.', 'Work, time and cost.')}
+        value={`${tx(`${t.total} travail(aux)`, `${t.total} piece(s) of work`)} · ${money(t.costUsd)}`}
+        title={tx(`Les ${t.days} derniers jours`, `The last ${t.days} days`)}>
         <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           {figure(tx('Travaux', 'Work done'), String(t.total), tx(`${t.ok} réussi(s)`, `${t.ok} succeeded`))}
           {figure(tx('Temps moyen', 'Average time'), t.averageMs === null ? '—' : duration(t.averageMs))}
@@ -260,7 +267,12 @@ export const Tracking: React.FC<SectionProps> = ({ agentId, stamp, onTaken }) =>
           </div>
         )}
       </Group>
-      <Group id="errors" title={tx('Erreurs fréquentes', 'Frequent errors')}>
+      <Group
+        id="errors"
+        icon={AlertTriangle}
+        help={tx('Ce qui a échoué, et combien de fois.', 'What failed, and how many times.')}
+        value={t.errors.length || tx('aucune', 'none')}
+        title={tx('Erreurs fréquentes', 'Frequent errors')}>
         {t.errors.length ? (
           <ul className="space-y-1.5 text-[13px]">
             {t.errors.map((e) => (
@@ -278,6 +290,8 @@ export const Tracking: React.FC<SectionProps> = ({ agentId, stamp, onTaken }) =>
       </Group>
       <Group
         id="refused"
+        icon={Ban}
+        value={t.refused.length || tx('aucune', 'none')}
         title={tx('Actions refusées', 'Refused actions')}
         help={tx('Par vous, ou par les limites que vous avez fixées.', 'By you, or by the limits you set.')}
       >
@@ -296,6 +310,8 @@ export const Tracking: React.FC<SectionProps> = ({ agentId, stamp, onTaken }) =>
       </Group>
       <Group
         id="runs"
+        icon={ListVideo}
+        value={t.runs.length ? tx(`${t.runs.length} travail(aux)`, `${t.runs.length} piece(s) of work`) : tx('vide', 'empty')}
         title={tx('Journal', 'Journal')}
         help={tx(
           'Chaque travail se rejoue ici pas à pas. Le rejouer ne refait rien.',
@@ -360,6 +376,6 @@ export const Tracking: React.FC<SectionProps> = ({ agentId, stamp, onTaken }) =>
           </button>
         </Setting>
       </Group>
-    </div>
+    </>
   );
 };

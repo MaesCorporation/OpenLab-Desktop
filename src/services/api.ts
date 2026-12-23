@@ -63,6 +63,9 @@ import type {
   WorkspaceStatus,
   UpcomingRun,
   TableChanges,
+  CodeChange,
+  CodeInfo,
+  CodeSession,
 } from '../types';
 // REST + WebSocket client. The UI is always served from the backend's own origin
 // (packaged app, remote web UI) or through the Vite dev proxy, so every call is
@@ -500,8 +503,9 @@ export const api = {
   searchProjectKnowledge: (projectId: string, q: string) =>
     request<{ results: Array<{ filename: string; score: number; content: string }> }>(`/api/projects/${projectId}/search?q=${encodeURIComponent(q)}`),
 
-  catalogSkills: (q: string) => request<{ items: CatalogSkill[] }>(`/api/catalog/skills?q=${encodeURIComponent(q)}`),
-  catalogMcp: (q: string) => request<{ items: CatalogMcp[] }>(`/api/catalog/mcp?q=${encodeURIComponent(q)}`),
+  catalogSkills: (ask: { q: string; sort: string; cursor?: string; source?: string }) => request<{ items: CatalogSkill[]; next: string }>(`/api/catalog/skills?${new URLSearchParams({ q: ask.q, sort: ask.sort, cursor: ask.cursor || '', source: ask.source || '' })}`),
+  translate: (text: string) => post<{ text: string }>('/api/catalog/translate', { text }),
+  catalogMcp: (ask: { q: string; sort: string; cursor?: string }) => request<{ items: CatalogMcp[]; next: string }>(`/api/catalog/mcp?${new URLSearchParams({ q: ask.q, sort: ask.sort, cursor: ask.cursor || '' })}`),
   saveMCP: (srv: any) => request<{ servers: any[] }>('/api/mcp', { method: 'POST', body: JSON.stringify(srv) }),
   deleteMCP: (id: string) => request<{ servers: any[] }>(`/api/mcp/${id}`, { method: 'DELETE' }),
   startMCP: (id: string) => request<{ servers: any[] }>(`/api/mcp/${id}/start`, { method: 'POST' }),
@@ -622,6 +626,9 @@ export const api = {
   agentFiles: (spec: object, texts: Record<string, string>, versions: Record<string, string> | null) => post<AgentFiles>('/api/proactive/agents/files', { spec, texts, versions }),
   /** The fields a text stands for: nothing is saved. */
   readAgentFile: (spec: object, key: string, text: string) => post<{ spec: Partial<Agent>; problems: string[] }>('/api/proactive/agents/files', { spec, key, text }),
+  /** What texts from elsewhere would change. Nothing is taken yet. */
+  lookAtFiles: (items: { before: string; text: string }[]) => post<{ items: { lines: DiffLine[] | null; both: string; secret: boolean }[] }>('/api/proactive/agents/look', { items }),
+  agentArchive: (spec: object, texts: Record<string, string>, memories: string) => post<{ name: string; dataBase64: string }>('/api/proactive/agents/archive', { spec, texts, memories }),
   settleAgentFile: (id: string, key: string, keep: 'mine' | 'theirs') => post<AgentDetail>(`/api/proactive/agents/${id}/settle`, { key, keep }),
   agentKnobs: (spec: object) => post<AgentKnobs>('/api/proactive/agents/knobs', { spec }),
   compareAgent: (id: string, from: number, to: number) => post<AgentComparison>(`/api/proactive/agents/${id}/compare`, { from, to }),
@@ -717,14 +724,17 @@ export const api = {
   resolveApproval: (id: string, decision: 'allow' | 'deny', grant?: GrantRequest) =>
     request<{ ok: boolean }>(`/api/tools/approvals/${id}`, { method: 'POST', body: JSON.stringify({ decision, grant }) }),
 
-  codeInfo: () => request<{ branch: string; testCommand: string }>('/api/code/info'),
+  codeInfo: () => request<CodeInfo>('/api/code/info'),
   getCodeTree: (folder?: string) => request<{ folder: string; tree: any[] }>(`/api/code/tree${folder ? `?folder=${encodeURIComponent(folder)}` : ''}`),
-  readCodeFile: (path: string) => request<{ path: string; content: string }>(`/api/code/file?path=${encodeURIComponent(path)}`),
-  approveDiff: (id: string) => request(`/api/code/diff/${id}/approve`, { method: 'POST' }),
-  rejectDiff: (id: string) => request(`/api/code/diff/${id}/reject`, { method: 'POST' }),
+  readCodeFile: (path: string) => request<{ path: string; content: string; whole: boolean }>(`/api/code/file?path=${encodeURIComponent(path)}`),
+  saveCodeFile: (body: { path: string; content: string; was: string; sessionId: string }) => post<{ change: CodeChange | null }>('/api/code/file', body),
+  codeSession: (id: string) => request<CodeSession>(`/api/code/session/${id}`),
+  settleChange: (id: string, act: 'approve' | 'reject' | 'undo') => post<{ change: CodeChange }>(`/api/code/diff/${id}/${act}`, {}),
 
   // Plugins (API v2)
   listPlugins: () => request<{ plugins: any[]; safeMode: boolean }>('/api/plugins'),
+  /** Writes a first plugin in a new folder of the one chosen. */
+  createPlugin: (path: string, name: string) => post<{ path: string }>('/api/plugins/create', { path, name }),
   previewPlugin: (source: { type: 'github'; repo: string } | { type: 'folder'; path: string }) =>
     request<any>('/api/plugins/preview', { method: 'POST', body: JSON.stringify({ source }) }),
   installPlugin: (token: string) => request<{ plugin: any; plugins: any[] }>('/api/plugins/install', { method: 'POST', body: JSON.stringify({ token }) }),
@@ -737,14 +747,14 @@ export const api = {
   setPluginStorage: (id: string, data: unknown) =>
     request<{ ok: boolean }>(`/api/plugins/${encodeURIComponent(id)}/storage`, { method: 'POST', body: JSON.stringify({ data }) }),
 
-  getTerminal: () => request<{ cwd: string }>('/api/code/terminal'),
+  getTerminal: (session = '') => request<{ cwd: string }>(`/api/code/terminal?session=${encodeURIComponent(session)}`),
   killTerminal: (id: string) => request<{ ok: boolean }>('/api/code/terminal/kill', { method: 'POST', body: JSON.stringify({ id }) }),
   /** Runs a user command in the Code workspace; output arrives as events. */
-  async streamTerminal(command: string, onEvent: (ev: any) => void, signal?: AbortSignal): Promise<void> {
+  async streamTerminal(body: { command: string; sessionId: string; tests: boolean }, onEvent: (ev: any) => void, signal?: AbortSignal): Promise<void> {
     const res = await fetch('/api/code/terminal/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      body: JSON.stringify({ command }),
+      body: JSON.stringify(body),
       signal,
     });
     if (!res.ok || !res.body) throw new Error(`Terminal : HTTP ${res.status}`);

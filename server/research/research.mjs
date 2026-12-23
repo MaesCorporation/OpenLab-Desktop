@@ -4,6 +4,7 @@
 // members never talk outside of the journal. OpenLab itself runs the searches, reads the pages, numbers the
 // sources and compares the sentences with them: a source is never written by a model. The members have no tool
 // (an invited agent keeps its reading tools), so nothing can be sent, changed or deleted by a study.
+import { plainFault, worthLess } from '../ai/plain.mjs';
 import { makeFile } from '../files/write.mjs';
 import { wantedFiles } from '../files/wanted.mjs';
 import { cleanFreedom } from '../agents/freedom.mjs';
@@ -111,6 +112,12 @@ export class Research {
     afterUsage = () => {},
     tell = () => {},
     silence = SILENCE,
+    /** Is the server of a local model answering? Asked after it cut off, before the next try. */
+    alive = async () => true,
+    /** 1 when a local model fills the memory of this computer: its members read and write less from the start. */
+    tightOf = () => 0,
+    /** Between two looks at a local server that starts again. */
+    breath = 2000,
     approvals = null,
     egressHost = () => '',
   }) {
@@ -131,6 +138,11 @@ export class Research {
       afterUsage,
       tell,
       silence,
+      alive,
+      tightOf,
+      breath,
+      /** Local models take turns, whatever the study: see _turn. */
+      turn: Promise.resolve(),
       approvals,
       egressHost,
     });
@@ -201,6 +213,12 @@ export class Research {
             thinking: data.trace.thinking && { ms: data.trace.thinking.ms },
             actions: data.trace.tools.length,
           };
+        // Written before the errors of models were put in plain words: said the same way as those of today.
+        const old = e.kind === 'error' && !data.detail && /^(.{1,80}?) (?:n’a pas (?:pu répondre|répondu)|could not answer|did not answer) \(([^]*)\)\. ([^]*)$/.exec(e.body);
+        if (old) {
+          const { text, detail } = plainFault(old[2], { local: /127\.0\.0\.1|localhost|ollama/i.test(old[2]) });
+          if (detail) return { ...e, body: `${old[1]}${tr(' :', ':')} ${text} ${old[3]}`, data: { ...data, detail } };
+        }
         return { ...e, data };
       });
   }
@@ -537,7 +555,7 @@ export class Research {
     const live = { controller: new AbortController(), since: Date.now(), clocks: new Set(), steps: new Map() };
     this.running.set(id, live);
     live.done = this._drive(id, live, fresh)
-      .catch((err) => this._end(id, 'paused', redactText(err.message || String(err), this.secrets())))
+      .catch((err) => this._end(id, 'paused', redactText(plainFault(err).text, this.secrets())))
       .finally(() => {
         this.running.delete(id);
         this.afterUsage();
@@ -597,7 +615,9 @@ export class Research {
   /** What could not be done waits again, before the checking and the writing that must then be done again too. */
   _again(s, { late = true } = {}) {
     const left = (x) => ['skipped', 'failed'].includes(x.state) && (late || !LATE.includes(x.kind));
-    const again = (x) => left(x) || (x.state === 'done' && (x.kind === 'verify' || ['facts', 'unknown', 'brief'].includes(x.section)));
+    // A part left empty because its author had failed is written again too: its author has its turn.
+    const empty = new Set((s.report.sections || []).filter((x) => x.missing).map((x) => x.key));
+    const again = (x) => left(x) || (x.state === 'done' && (x.kind === 'verify' || ['facts', 'unknown', 'brief'].includes(x.section) || empty.has(x.section)));
     const rank = (x) => (x.section === 'brief' ? 3 : x.kind === 'section' ? 2 : x.kind === 'verify' ? 1 : 0);
     const redone = new Set(s.steps.filter((x) => x.kind === 'section' && again(x)).map((x) => x.section));
     return {
@@ -1009,7 +1029,7 @@ export class Research {
       await act.call(this, id, step, signal);
       const row = this._row(id);
       const member = row.team.find((m) => m.key === step.member);
-      this._step(id, step.id, { state: 'done', draft: undefined, short: undefined, ...(member ? { ms: Date.now() - began, model: this._model(row, member) } : {}) });
+      this._step(id, step.id, { state: 'done', draft: undefined, short: undefined, tight: undefined, ...(member ? { ms: Date.now() - began, model: this._model(row, member) } : {}) });
     } catch (err) {
       if (whole.aborted || ['again', 'later'].includes(mine.signal.reason)) return this._step(id, step.id, { state: 'waiting' });
       const s = this._row(id);
@@ -1024,27 +1044,36 @@ export class Research {
           body: tr(`${who} n’a pas fini dans le temps restant : l’équipe passe à la suite.`, `${who} did not finish in the time left: the team moves on.`),
         });
       }
-      const message =
+      const member = s.team.find((m) => m.key === step.member);
+      const local = Boolean(member && this.isLocal(this._model(s, member)));
+      const fault =
         mine.signal.reason === 'stuck'
-          ? tr('plus aucun mot depuis longtemps', 'not a word for a long time')
-          : redactText(err.message || String(err), this.secrets()).slice(0, 400);
-      // Twice the same failure: the team goes on without this piece, and the report says so.
-      if ((step.tries || 0) < 1) {
-        this._step(id, step.id, { state: 'waiting', tries: 1, short: true });
+          ? { kind: 'stuck', text: tr('Plus aucun mot depuis longtemps.', 'Not a word for a long time.'), detail: '' }
+          : plainFault(err, { local });
+      const said = /[.!?…]$/.test(fault.text) ? fault.text : `${fault.text.replace(/^./, (c) => c.toUpperCase())}.`;
+      const about = { author: step.member, data: { fault: fault.kind, ...(fault.detail ? { detail: redactText(fault.detail, this.secrets()).slice(0, 600) } : {}) } };
+      const tries = step.tries || 0;
+      // Its server may be starting again: asked for before the next try, so that this one is not lost too.
+      if (local && fault.kind !== 'stuck') await this._recovers(this._model(s, member), whole);
+      // A local model that cut off gets a second chance, with half as much again to read: that is often what was missing.
+      if (tries < (local && worthLess(fault.kind) ? 2 : 1)) {
+        this._step(id, step.id, { state: 'waiting', tries: tries + 1, short: true, tight: Math.min(2, (step.tight || 0) + (worthLess(fault.kind) ? 1 : 0)) });
+        // What was too much for one is too much for the next: those who follow start with less.
+        if (local && worthLess(fault.kind)) this._set(id, { report_json: JSON.stringify({ ...this._row(id).report, tight: 1 }) });
         this._event(id, 'error', {
-          author: step.member,
-          body: tr(`${who} n’a pas pu répondre (${message}). Nouvel essai, avec une consigne plus courte.`, `${who} could not answer (${message}). Trying again, with a shorter instruction.`),
+          ...about,
+          body: tr(`${who} : ${said} Nouvel essai, avec une consigne plus courte.`, `${who}: ${said} Trying again, with a shorter instruction.`),
         });
       } else {
-        this._step(id, step.id, { state: 'failed', error: message });
+        this._step(id, step.id, { state: 'failed', error: said });
         if (step.kind === 'section') this._section(id, step.section, { state: 'done', body: this._assembled(id, step.section) });
         // Nobody checked: OpenLab compares by itself what it can.
         if (step.kind === 'verify' && step.member !== 'openlab') await this._verify(id, { ...step, member: 'openlab' }, whole);
         this._event(id, 'error', {
-          author: step.member,
+          ...about,
           body: tr(
-            `${who} n’a pas répondu (${message}). L’équipe continue sans cette partie.`,
-            `${who} did not answer (${message}). The team goes on without this part.`
+            `${who} : ${said} Sa partie est marquée « Non traité », et le rapport se fait avec le reste. « Continuer l’étude » lui redonnera son tour.`,
+            `${who}: ${said} Its part is marked “Not covered”, and the report is made with the rest. “Continue the study” gives it its turn again.`
           ),
         });
       }
@@ -1052,6 +1081,37 @@ export class Research {
       stop();
       live.steps.delete(step.id);
     }
+  }
+
+  /** Waits for a local server that starts again after it cut off: a breath, then until it answers, a minute at most. */
+  async _recovers(model, signal) {
+    const pause = () => new Promise((resolve) => setTimeout(resolve, this.breath));
+    for (let i = 0; i < 20 && !signal.aborted; i++) {
+      await pause();
+      if (signal.aborted || (await this.alive(model).catch(() => false))) return;
+    }
+  }
+
+  /**
+   * One local model at a time, for all the studies: two together rarely fit in the memory of a computer, and the server
+   * then stops one of them in the middle. @returns what gives the turn to the next one
+   */
+  async _turn(signal) {
+    const before = this.turn;
+    let done;
+    const mine = new Promise((resolve) => (done = resolve));
+    this.turn = before.then(() => mine);
+    let stop;
+    try {
+      await Promise.race([before, new Promise((_, refuse) => signal.addEventListener('abort', (stop = () => refuse(signal.reason || new Error('aborted'))), { once: true }))]);
+      signal.throwIfAborted();
+    } catch (err) {
+      done();
+      throw err;
+    } finally {
+      signal.removeEventListener('abort', stop);
+    }
+    return done;
   }
 
   /** Follows a model while it works: the time since its last word, and its words themselves. */
@@ -1099,10 +1159,13 @@ export class Research {
     const s = this._row(id);
     const model = this._model(s, member);
     const local = this.isLocal(model);
-    const room = local ? { source: 700, sources: 10, notes: 6000, own: 6000 } : { source: 1500, sources: 20, notes: 24_000, own: 24_000 };
-    // Asked again after it was stuck or too slow: less to read, less to write.
-    const short = Boolean(member.step?.short);
-    if (short) Object.assign(room, { sources: Math.ceil(room.sources / 2), notes: room.notes / 2, own: room.own / 2 });
+    const room = local ? { source: 600, sources: 8, notes: 5000, own: 5000 } : { source: 1500, sources: 20, notes: 24_000, own: 24_000 };
+    // Asked again after it was stuck, too slow or cut off, or on a computer it fills: less to read, less to write.
+    const tight = local ? Math.max(member.step?.tight || 0, s.report.tight || 0, this.tightOf(model)) : 0;
+    const short = Boolean(member.step?.short) || tight > 0;
+    for (let i = 0; i < Math.max(tight, short ? 1 : 0); i++)
+      Object.assign(room, { sources: Math.ceil(room.sources / 2), notes: Math.round(room.notes / 2), own: Math.round(room.own / 2) });
+    if (tight) maxTokens = Math.min(maxTokens, tight > 1 ? 1200 : 2400);
     const draft = keep ? String(member.step?.draft || '') : '';
     const agent = member.agent_id ? this.agents.raw(member.agent_id) : null;
     const team = s.team.map((m) => `- ${m.name} : ${m.does}`).join('\n');
@@ -1176,6 +1239,7 @@ export class Research {
       .join('\n\n');
     const left = s.cap_usd > 0 ? Math.max(0.000001, s.cap_usd - s.spent_usd) : 0;
     const since = iso();
+    const free = local ? await this._turn(signal) : () => {};
     // A model that says nothing any more is stopped; what it writes is kept as it goes, for a pause or a crash.
     const { heard, stop, silent } = this._listen(id, member.step, { local, keep, draft });
     const out = await this.router.streamChat({
@@ -1186,6 +1250,8 @@ export class Research {
       fullModelId: model,
       temperature: 0.3,
       maxTokens,
+      // Without the room for its file, Ollama would cut the beginning of it without a word. Not when memory is short.
+      roomy: local && !tight,
       // A model can spend all its room thinking and say nothing: the second time it thinks less.
       reasoningEffort: again || short ? 'low' : member.reasoning || agent?.reasoning || LEVELS[s.level].think,
       tools,
@@ -1226,7 +1292,7 @@ export class Research {
             },
           }
         : {}),
-    }).finally(stop);
+    }).finally(() => (stop(), free()));
     signal.throwIfAborted();
     silent.throwIfAborted();
     for (const c of out.toolCalls || []) {
@@ -1428,7 +1494,7 @@ export class Research {
           if (r.error) errors.push(r.error);
         } catch (err) {
           if (signal.aborted) throw err;
-          errors.push(err.message);
+          errors.push(plainFault(err).text);
         }
       }
       if (queries.length)
@@ -1789,12 +1855,16 @@ export class Research {
       } catch (err) {
         if (signal.aborted) throw err;
         // Too much at once for it: the same work, a few lines at a time. What still gets no answer stays not verified.
+        const on = this._model(this._row(id), who);
+        const fault = plainFault(err, { local: this.isLocal(on) });
+        if (this.isLocal(on)) await this._recovers(on, signal);
         this._event(id, 'error', {
           author: who.key,
           body: tr(
-            `${who.name} n’a pas répondu (${err.message}). Nouvel essai, quelques affirmations à la fois.`,
-            `${who.name} did not answer (${err.message}). Trying again, a few claims at a time.`
+            `${who.name} : ${fault.text} Nouvel essai, quelques affirmations à la fois.`,
+            `${who.name}: ${fault.text} Trying again, a few claims at a time.`
           ),
+          data: { fault: fault.kind, ...(fault.detail ? { detail: redactText(fault.detail, this.secrets()).slice(0, 600) } : {}) },
         });
         const lots = [];
         for (let k = 0; k < claims.length; k += 3) lots.push([aboutClaims(claims.slice(k, k + 3)), false]);
@@ -2030,7 +2100,7 @@ export class Research {
         if (signal.aborted) return;
         this._event(id, 'error', {
           author: who.key,
-          body: tr(`Fichiers demandés non créés : ${names} (${err.message}).`, `Files asked for not made: ${names} (${err.message}).`),
+          body: tr(`Fichiers demandés non créés : ${names}. ${plainFault(err).text}`, `Files asked for not made: ${names}. ${plainFault(err).text}`),
         });
       }
       const missing = owed.filter((f) => !there().some((n) => n.endsWith(`.${f.ext}`)));

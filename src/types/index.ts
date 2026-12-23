@@ -71,6 +71,10 @@ export interface AIModel {
   priceIn: number | null;
   priceOut: number | null;
   priceCacheRead?: number | null;
+  /** USD for each request, whatever its length: a model at zero by token is not free with it. */
+  priceRequest?: number;
+  /** The longest answer, in tokens, when its provider says it. */
+  maxOutput?: number | null;
   priceSource: 'local' | 'override' | 'openrouter' | 'openrouter-reference' | 'unknown';
   supportsReasoning?: boolean | null;
   /** The thinking levels this model really has; null when it has none or does not say. */
@@ -272,6 +276,10 @@ export interface Conversation {
   execution_mode: 'Auto' | 'Demander' | 'Plan';
   icon_type: 'chat' | 'project' | 'task' | 'code' | 'agent';
   pinned: boolean;
+  /** Code: put away, still whole. */
+  archived?: boolean;
+  /** Code: the folder it works in. */
+  folder?: string;
   agent_id?: string;
   agent_name?: string | null;
   agent_avatar?: string | null;
@@ -857,15 +865,46 @@ export interface GrantRequest {
   maxUses?: number;
 }
 
-export interface CodeDiffProposal {
+/** A file changed in a Code session: proposed by its agent, or written by the user in the editor. */
+export interface CodeChange {
   id: string;
-  relativePath: string;
-  fullPath: string;
-  oldContent: string;
-  newContent: string;
+  path: string;
   summary: string;
-  diff: Array<{ type: 'context' | 'add' | 'remove'; line: number; text: string }>;
-  status: 'pending' | 'approved' | 'rejected';
+  author: 'agent' | 'you';
+  /** The file did not exist before. */
+  created: boolean;
+  /** Null: too long to be compared. */
+  lines: DiffLine[] | null;
+  added: number;
+  removed: number;
+  status: 'pending' | 'approved' | 'rejected' | 'undone' | 'replaced';
+  at: string;
+  resolvedAt: string;
+}
+export interface CodeRun {
+  id: string;
+  kind: 'tests' | 'command';
+  author: 'agent' | 'you';
+  command: string;
+  code: number;
+  output: string;
+  ms: number;
+  at: string;
+}
+export interface CodeSession {
+  folder: string;
+  exists: boolean;
+  changes: CodeChange[];
+  runs: CodeRun[];
+}
+/** The open folder: what Git says of it, and how its tests are run. */
+export interface CodeInfo {
+  folder: string;
+  exists: boolean;
+  branch: string;
+  testCommand: string;
+  changed: number;
+  commit: { hash: string; subject: string; at: string } | null;
 }
 
 export interface ProactivitySettings {
@@ -1060,6 +1099,7 @@ export interface AgentFile {
   path: string;
   helper: string;
   exists: boolean;
+  updatedAt: string | null;
   text: string;
   saved: string | null;
   /** What saving would change in it. */
@@ -1189,6 +1229,7 @@ export interface WorkspaceFile {
   content: string;
   hash: string;
   problem: string;
+  updatedAt?: string | null;
 }
 
 export interface ChannelStatus {
@@ -1331,6 +1372,8 @@ export interface TelegramStatus {
 }
 
 export interface AppSettings {
+  /** What the user marked in the Library: « file:… », « artifact:… », « task:… ». */
+  library?: { favorites: string[] };
   profile: {
     fullName: string;
     nickname: string;
@@ -1415,8 +1458,15 @@ export interface CatalogSkill {
   name: string;
   summary: string;
   owner: string;
+  source: 'clawhub' | 'github';
   official: boolean;
-  downloads: number;
+  /** null: the source does not say. */
+  downloads: number | null;
+  stars: number | null;
+  updatedAt: string;
+  topics: string[];
+  /** Its own catalogue has a doubt about it. */
+  doubt: boolean;
   url: string;
 }
 
@@ -1427,6 +1477,10 @@ export interface CatalogMcp {
   description: string;
   version: string;
   website: string;
+  owner: string;
+  updatedAt: string;
+  downloads: number | null;
+  stars: number | null;
   kind: 'remote' | 'npm';
   transport?: 'http' | 'sse';
   url?: string;
@@ -1486,7 +1540,7 @@ export interface ResearchEvent {
   author: string;
   target: string;
   body: string;
-  data: { tool?: string; ok?: boolean; detail?: string; sources?: number[]; event?: number; status?: 'open' | 'settled'; by?: string; decision?: string; results?: number; error?: string; claims?: ResearchClaim[]; run_id?: string; trace?: AnswerTrace; files?: MadeFile[] };
+  data: { tool?: string; ok?: boolean; fault?: string; detail?: string; sources?: number[]; event?: number; status?: 'open' | 'settled'; by?: string; decision?: string; results?: number; error?: string; claims?: ResearchClaim[]; run_id?: string; trace?: AnswerTrace; files?: MadeFile[] };
 }
 export interface ResearchClaim {
   text: string;
