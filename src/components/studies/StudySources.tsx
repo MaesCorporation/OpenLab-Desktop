@@ -158,7 +158,7 @@ const Base: React.FC<{ b: ResearchBase; onChange: (r: Promise<ResearchBases>) =>
                   />
                 </label>
               )}
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-block min-h-6 leading-6 flex flex-wrap items-center gap-2">
                 <button type="submit" className={btn.secondary} disabled={!key.trim() && b.options.every((o) => (values[o.id] || '') === o.value)}>
                   {tx('Enregistrer', 'Save')}
                 </button>
