@@ -30,10 +30,10 @@ export const StudyList: React.FC<{ studies: ResearchSummary[]; projects: Project
           </span>
           <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-primary)] w-32">
             <span
-              className={`w-2 h-2 rounded-full ${s.status === 'running' ? 'bg-[var(--success)]' : s.status === 'done' ? 'bg-[var(--accent)]' : 'bg-[var(--warning)]'}`}
+              className={`w-2 h-2 rounded-full ${s.status === 'running' ? 'bg-[var(--success)]' : s.status === 'done' && !s.undone ? 'bg-[var(--accent)]' : 'bg-[var(--warning)]'}`}
               aria-hidden="true"
             />
-            {statusLabel(s.status)}
+            {statusLabel(s.status, s.undone)}
           </span>
         </button>
       </li>
