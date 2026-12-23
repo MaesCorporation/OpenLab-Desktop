@@ -251,8 +251,9 @@ async function httpFail(res, provider) {
   } catch {
     reason = /^\s*[<{[]/.test(body) ? '' : body.replace(/\s+/g, ' ').trim();
   }
-  const { text } = plainFault({ message: `HTTP ${res.status} ${body}`, providerStatus: res.status }, { local: local });
-  if (/[{}]|https?:\/\/|127\.0\.0\.1|localhost|\[::1\]/.test(reason)) reason = '';
+  const { text, kind } = plainFault({ message: `HTTP ${res.status} ${body}`, providerStatus: res.status }, { local: local });
+  // Already said in full: the words of the server, often in English, add nothing.
+  if (kind === 'long' || /[{}]|https?:\/\/|127\.0\.0\.1|localhost|\[::1\]/.test(reason)) reason = '';
   const err = new Error(`${label}${tr(' :', ':')} ${text}${reason ? ` (${reason.slice(0, 300)})` : ''}`);
   err.detail = `HTTP ${res.status} ${body}`.trim();
   err.status = res.status >= 500 ? 502 : res.status === 429 ? 429 : 400;
@@ -1009,7 +1010,7 @@ export class AIRouter {
    * memory, docs.ollama.com/context-length): what does not fit is cut without a word.
    * @returns {Promise<{messages:object[], numCtx?:number}>}
    */
-  async _ollamaFiles({ provider, modelId, systemPrompt, messages, tools, onEvent = () => {}, abortSignal }) {
+  async _ollamaFiles({ provider, modelId, systemPrompt, messages, tools, onEvent = () => {}, abortSignal, refused = false }) {
     const ask = async (path, body) => {
       const res = await fetch(`${provider.base_url.replace(/\/$/, '')}${path}`, {
         ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
@@ -1020,12 +1021,13 @@ export class AIRouter {
     const show = await ask('/api/show', { model: modelId }).catch(() => null);
     if (messages.some((m) => m.files) && show?.capabilities && !show.capabilities.includes('vision')) messages = forTextOnly(messages, modelId);
     const need = tokensNeeded(messages, systemPrompt, tools);
-    if (need <= 4096) return { messages };
+    if (need <= 4096 && !refused) return { messages };
     const loaded = async () => ((await ask('/api/ps').catch(() => null))?.models || []).find((m) => m.model === modelId || m.name === modelId)?.context_length || 0;
     // An empty request loads the model as the user set it up: its own size may be enough.
     const current = (await loaded()) || (await ask('/api/generate', { model: modelId }).catch(() => null), await loaded());
     const key = Object.keys(show?.model_info || {}).find((k) => k.endsWith('.context_length'));
-    const size = [8192, 16384, 32768].find((n) => n >= need) || 32768;
+    // Refused at its present size: our count was short, the next size up is asked for.
+    const size = [8192, 16384, 32768].find((n) => n >= need && !(refused && n <= current)) || 32768;
     const numCtx = Math.max(current, Math.min(size, Number(show?.model_info?.[key]) || size));
     // The long documents first, then what the tools brought back, then the documents again.
     const over = (list) => tokensNeeded(list, systemPrompt, tools) - numCtx;
@@ -1041,11 +1043,13 @@ export class AIRouter {
     return { messages: end.messages, numCtx };
   }
 
-  async _streamOllama({ provider, modelId, systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false, roomy = false }) {
+  async _streamOllama(asked) {
+    const { provider, modelId, systemPrompt, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false, roomy = false, refused = false } = asked;
+    let { messages } = asked;
     let numCtx = 0;
     // Without the room, Ollama drops the oldest messages: a result is left without its call, and some models fail.
     const tight = () => messages.some((m) => m.role === 'tool') && tokensNeeded(messages, systemPrompt, tools) > 4096 + 2048;
-    if (roomy || messages.some((m) => m.files) || tight()) ({ messages, numCtx = 0 } = await this._ollamaFiles({ provider, modelId, systemPrompt, messages, tools, onEvent, abortSignal }));
+    if (roomy || refused || messages.some((m) => m.files) || tight()) ({ messages, numCtx = 0 } = await this._ollamaFiles({ provider, modelId, systemPrompt, messages, tools, onEvent, abortSignal, refused }));
     const body = {
       model: modelId,
       messages: toOllamaMessages(messages, systemPrompt),
@@ -1064,7 +1068,12 @@ export class AIRouter {
       body: JSON.stringify(body),
       signal: abortSignal,
     });
-    if (!res.ok) throw await httpFail(res, provider);
+    if (!res.ok) {
+      const err = await httpFail(res, provider);
+      // A long message, without any file nor tool, does not fit the size Ollama opens by default: recent versions refuse it.
+      if (!refused && plainFault(err, { local: true }).kind === 'long') return this._streamOllama({ ...asked, refused: true });
+      throw err;
+    }
 
     let text = '';
     const toolCalls = [];
