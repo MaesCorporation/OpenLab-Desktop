@@ -2,6 +2,7 @@
 import { plainFault } from '../ai/plain.mjs';
 import { tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
+import { missedSteps, stepsAsk } from './card.mjs';
 import { LEVELS, WRITES } from './common.mjs';
 import { rank } from './rank.mjs';
 import { BASE } from './roles.mjs';
@@ -117,6 +118,7 @@ export const search = {
     const s = this._row(id);
     const who = this._memberOf(id, step);
     if (who.key !== 'analyst') await this._find(id, who, `${who.name} : ${step.ask || s.question}`, LEVELS[s.level].expertQueries, signal);
+    await this._bring(id, who, `${step.ask || ''} ${s.question}`, signal);
     const others = s.team.filter((m) => !['writer', 'checker', who.key].includes(m.key));
     const ask =
       others[0] &&
@@ -133,6 +135,7 @@ export const search = {
       who,
       [
         step.ask,
+        who.method?.length && stepsAsk(),
         tr(
           'Lis le travail des autres, puis donne ta partie : ce que tu établis (avec les sources), ce que tu estimes, ce qui manque. Dis ce que tu reprends ou contredis chez les autres. Des points courts, sans répéter ce qui est déjà écrit.',
           'Read the work of the others, then give your part: what you establish (with the sources), what you estimate, what is missing. Say what you take from the others or contradict. Short points, without repeating what is already written.'
@@ -143,7 +146,7 @@ export const search = {
               'Ne calcule pas de tête et n’écris pas de tableau de résultats : un programme fera les calculs juste après. Donne la méthode, les données et leur source.',
               'Do not compute in your head and write no table of results: a program will do the calculations right after. Give the method, the data and their source.'
             )
-          : ['finance', 'technology', 'custom', 'agent', 'analyst'].includes(who.role) && files,
+          : ['finance', 'technology', 'developer', 'statistician', 'buyer', 'custom', 'agent', 'analyst'].includes(who.role) && files,
       ]
         .filter(Boolean)
         .join('\n'),
@@ -151,5 +154,14 @@ export const search = {
       { box: true, keep: true, shared: true, about: BASE.includes(who.key) ? step.ask || '' : `${who.name} ${who.does} ${step.ask || ''}` }
     );
     this._note(id, who, body);
+    const missed = who.method?.length ? missedSteps(who.method, body) : [];
+    if (missed.length)
+      this._event(id, 'status', {
+        author: who.key,
+        body: tr(
+          `${who.name} n’a pas traité toute sa méthode. Il manque : ${missed.join(' ; ')}.`,
+          `${who.name} did not cover all of its method. Missing: ${missed.join('; ')}.`
+        ),
+      });
   },
 };

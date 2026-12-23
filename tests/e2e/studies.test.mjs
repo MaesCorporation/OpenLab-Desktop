@@ -27,6 +27,18 @@ const reply = async (r) => {
   const asked = String(r.messages.at(-1).content).split('# Ce qu’on te demande').at(-1);
   if (/fiche d’un spécialiste/.test(system))
     return 'NOM : Conseiller aides\nFAIT : Trouve les aides aux entreprises.\nMISSION : Cherche les aides publiques et leurs conditions. Dis leurs limites.';
+  const because = { why: 'Le sujet le demande.', miss: 'Les règles et leurs dates.' };
+  if (/composer l’équipe/.test(system))
+    return /potager/.test(asked)
+      ? JSON.stringify({
+          specialists: [
+            { name: 'Conseiller potager', does: 'Choisit les légumes.', mission: 'Dis quoi planter et quand.', method: ['Regarder le climat', 'Choisir les légumes', 'Donner le calendrier'], ...because },
+            { id: 'environment', ...because },
+          ],
+        })
+      : 'Je ne sais pas.';
+  if (system.startsWith('Tu es Conseiller potager.')) return 'Des radis.';
+  if (system.startsWith('Réponds à la question, brièvement')) return 'Je ne sais pas.';
   const who = /Tu es ([^,]+),/.exec(r.messages.map((m) => m.content).join('\n'))?.[1] || '';
   if (/recherches web courtes/.test(asked)) return 'petites entreprises réseaux sociaux région';
   if (who === 'Chercheur')
@@ -317,4 +329,58 @@ describe('studies', () => {
     expect(study.events.filter((e) => e.kind === 'note' && e.author === 'researcher')).toHaveLength(1);
     await app.shot2('b9-etude-continuee');
   }, 180_000);
+
+  it('specialists are proposed for the subject; one created is accepted, kept at the end, tried and exported', async () => {
+    const count = (sel) => app.ev(`document.querySelectorAll(${JSON.stringify(sel)}).length`);
+    await press('[data-testid=studies-back]');
+    await press('[data-testid=new-study-button]');
+    // An answer that cannot be used: the basic team, and it is said.
+    await app.fill('#st-q', 'Quels outils pour un petit jardin ?');
+    await press('[data-testid=study-next]');
+    await has('[data-testid=advice-said]');
+    expect(await text('[data-testid=advice-said]')).toBe('La réponse du modèle n’était pas utilisable : voici l’équipe de base.');
+    expect(await count('[data-testid=team-cards] [data-member]')).toBe(5);
+    await app.mustClick('Retour', "document.querySelector('[data-testid=new-study]')");
+    await app.fill('#st-q', 'Que planter dans un petit potager au printemps ?');
+    await press('[data-testid=study-next]');
+    await has('[data-testid=advice]');
+    expect(await app.ev("[...document.querySelectorAll('[data-testid=proposal]')].map((x) => x.dataset.kind)")).toEqual(['created', 'existing']);
+    expect(await text('[data-testid=proposal]')).toMatch(/Conseiller potager[\s\S]*Créé pour cette étude[\s\S]*Pourquoi : Le sujet le demande\.[\s\S]*raterait : Les règles/);
+    expect(await count('[data-testid=team-cards] [data-member]')).toBe(5); // nothing joins by itself
+    expect(await app.ev(AUDIT)).toEqual([]);
+    await app.shot2('b11-specialistes-proposes');
+    await press('[data-testid=proposal] [data-testid=proposal-add]');
+    await until(async () => (await count('[data-testid=team-cards] [data-member=custom]')) === 1, 'accepted');
+    await press('[data-testid=study-next]');
+    await press('[data-testid=study-launch]');
+    await until(() => app.ev("document.querySelector('[data-testid=study-run]')?.dataset.status === 'done'"), 'finished', 60_000);
+    expect(await text('[data-testid=journal]')).toContain('Conseiller potager n’a pas traité toute sa méthode.');
+    await press('[data-testid=keep-specialist]');
+    await until(async () => (await count('[data-testid=keep-specialists]')) === 0, 'kept');
+    await press('[data-testid=studies-back]');
+    await press('[data-testid=my-specialists-open]');
+    await until(async () => (await text('[data-testid=my-spec-list]')).includes('Conseiller potager'), 'in my specialists');
+    expect(await app.ev(AUDIT)).toEqual([]);
+    await press('[data-testid=my-spec-edit]');
+    await has('[data-testid=spec-trial]');
+    for (const i of [0, 1, 2]) {
+      await app.ev(
+        `(() => { const put = (el, v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); }; put(document.querySelectorAll('[data-testid=case-question]')[${i}], 'Quoi semer en mars, numéro ${i} ?'); return true; })()`
+      );
+      await app.ev(
+        `(() => { const el = document.querySelectorAll('[data-testid=case-expected]')[${i}]; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, 'radis'); el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`
+      );
+    }
+    expect(await text('[data-testid=trial-cost]')).toContain('6 appels au modèle');
+    await press('[data-testid=trial-run]');
+    await has('[data-testid=trial-result]');
+    expect(await text('[data-testid=trial-result]')).toContain('Il aide : 3 bonne(s) réponse(s) sur 3 avec lui, 0 sans lui.');
+    expect(await app.ev(AUDIT)).toEqual([]);
+    await app.shot2('b12-specialiste-essai');
+    await press('[data-testid=spec-save]');
+    await until(async () => (await text('[data-testid=my-spec-list]')).includes('Il aide'), 'result kept');
+    const { specialists } = await app.api('/api/research/specialists');
+    expect((await app.api(`/api/research/specialists/${specialists[0].id}/export`)).file.content).toContain('nom: Conseiller potager');
+    await app.shot2('b13-mes-specialistes');
+  }, 120_000);
 });

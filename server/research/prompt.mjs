@@ -5,6 +5,7 @@ import { tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
 import { classifyTool } from '../security/policy.mjs';
 import { csvOf } from './calc.mjs';
+import { cardText as personText } from './card.mjs';
 import { cardOf, cardText, passagesFor } from './cards.mjs';
 import { iso, LEVELS } from './common.mjs';
 import { rank } from './rank.mjs';
@@ -184,8 +185,8 @@ export const prompt = {
     ].join('\n\n');
     const role = [
       tr(
-        `Tu es ${member.name}, membre de l’équipe. ${member.mission || member.does}`,
-        `You are ${member.name}, a member of the team. ${member.mission || member.does}`
+        `Tu es ${member.name}, membre de l’équipe. ${personText(member)}`,
+        `You are ${member.name}, a member of the team. ${personText(member)}`
       ),
     ];
     let tools = [];

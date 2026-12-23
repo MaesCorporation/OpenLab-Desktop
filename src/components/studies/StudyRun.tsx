@@ -41,6 +41,7 @@ import { JournalPanel, LevelChoice, levelText, LimitFields } from '../agents/Fre
 import { useToolGroups } from '../agents/shared';
 import { toolLabel } from '../proactive/ApprovalCard';
 import { AddSpecialist } from './AddSpecialist';
+import { KeepSpecialists } from './KeepSpecialists';
 import { filesToDocuments } from './NewStudy';
 import { Passage, SENTENCES, sentenceParts } from './Passage';
 import { about, BASE, duration, Face, measureText, memberState, money, nameOf, stateLabel, statusLabel, type MemberState } from './shared';
@@ -351,13 +352,14 @@ const FreedomDialog: React.FC<{
 export const StudyRun: React.FC<{
   id: string;
   catalog: ResearchCatalog | null;
+  onCatalog: (c: ResearchCatalog) => void;
   agents: Agent[];
   models: AIModel[];
   projects: Project[];
   onBack: () => void;
   onOpen: (id: string) => void;
   onTask: (d: { name: string; prompt: string }) => void;
-}> = ({ id, catalog, agents, models, projects, onBack, onOpen, onTask }) => {
+}> = ({ id, catalog, onCatalog, agents, models, projects, onBack, onOpen, onTask }) => {
   const [study, setStudy] = useState<ResearchStudy | null>(null);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
@@ -987,6 +989,8 @@ export const StudyRun: React.FC<{
           </div>
         )}
 
+        {over && catalog && <KeepSpecialists study={study} catalog={catalog} onCatalog={onCatalog} onStudy={put} />}
+
         <section className={`${card} p-4`} aria-label={tx('Équipe', 'Team')} data-testid="team">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h2 className="text-sm font-semibold text-[var(--text-primary)]">{tx('Équipe', 'Team')}</h2>
@@ -1200,12 +1204,13 @@ export const StudyRun: React.FC<{
       {adding && catalog && (
         <AddSpecialist
           experts={catalog.experts}
+          mine={catalog.mine}
           agents={agents.filter((a) => a.status !== 'archived')}
           models={models}
           model=""
           level={study.level}
           freedom={study.freedom.level}
-          taken={study.team.flatMap((m) => (BASE.includes(m.role) ? [] : [m.role === 'agent' ? m.agent_id! : m.role])).filter((k) => k !== 'custom')}
+          taken={study.team.flatMap((m) => (BASE.includes(m.role) ? [] : [m.spec_id || (m.role === 'agent' ? m.agent_id! : m.role)])).filter((k) => k !== 'custom')}
           onClose={() => setAdding(false)}
           onAdd={async (m) => {
             put((await api.changeResearch(id, 'member', m)).study);

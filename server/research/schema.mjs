@@ -78,4 +78,21 @@ export const RESEARCH_MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 37,
+    name: 'research_specialists',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS research_specialists (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          card_json TEXT NOT NULL,
+          documents_json TEXT NOT NULL DEFAULT '[]',
+          trial_json TEXT NOT NULL DEFAULT '{}',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+      `);
+    },
+  },
 ];
