@@ -14,6 +14,7 @@ import { LevelChoice, levelText, LimitFields, noFreedom } from '../agents/Freedo
 import { adjustable, levelLabel } from '../../lib/reasoning';
 import { AddSpecialist } from './AddSpecialist';
 import { Advice, useAdvice } from './Advice';
+import { outlineReady, RecipePicker, useRecipe } from './Recipe';
 import { about, BASE, costText, estimate, EXPERT_ICON, Face, VERY_LONG } from './shared';
 import { FileLogo } from '../FileLogo';
 
@@ -95,7 +96,8 @@ export const NewStudy: React.FC<{
   const [reading, setReading] = useState('');
   const [refused, setRefused] = useState<string[]>([]);
   const [project, setProject] = useState(projectId);
-  const [team, setTeam] = useState<(ResearchDraftMember & { id: string })[]>([]);
+  /** `recipe`: who came with the kind of result, and goes with it. */
+  const [team, setTeam] = useState<(ResearchDraftMember & { id: string; recipe?: boolean })[]>([]);
   const [model, setModel] = useState('');
   /** For the searches and the reading of the sources; empty: one model does everything. */
   const [light, setLight] = useState('');
@@ -116,12 +118,23 @@ export const NewStudy: React.FC<{
   const [error, setError] = useState('');
   /** Specialists proposed for the subject, unless the user prefers to choose alone. */
   const advice = useAdvice();
+  const withId = (m: ResearchDraftMember) => ({ ...m, id: crypto.randomUUID() });
+  /** What it must give: none for the usual report. */
+  const wanted = useRecipe();
+  const recipe = catalog.recipes?.find((r) => r.id === wanted.choice?.id);
+  useEffect(() => {
+    if (recipe?.level) setLevel(recipe.level);
+    setTeam((l) => {
+      const kept = l.filter((m) => !m.recipe);
+      const more = catalog.experts.filter((x) => recipe?.specialists.includes(x.role) && !kept.some((m) => m.role === x.role));
+      return more.length || kept.length < l.length ? [...kept, ...more.map((m) => ({ ...withId(m), recipe: true }))] : l;
+    });
+  }, [recipe?.id]);
   const [propose, setPropose] = useState(() => localStorage.getItem('openlab.study.propose') !== 'no');
 
   const main = model || defaults.any || '';
   const used = models.find((m) => m.fullId === main);
   const nameOf = (id: string) => models.find((m) => m.fullId === id)?.name || id.split(':').slice(1).join(':') || tx('modèle à choisir', 'model to choose');
-  const withId = (m: ResearchDraftMember) => ({ ...m, id: crypto.randomUUID() });
   // Enough for most subjects: the report is read again with its sources at the end, whoever is in the team.
   useEffect(() => {
     if (team.length || !catalog.base.length) return;
@@ -136,6 +149,8 @@ export const NewStudy: React.FC<{
   const plain = team.map((m) => ({ role: m.role, model: modelOf(m) }));
   // Without a checker, the last reading is one more call for the model that writes: it counts as one of a critic.
   if (team.length && !team.some((m) => m.role === 'checker')) plain.push({ role: 'critic', model: team.find((m) => m.role === 'writer')?.model || '' });
+  // Each part of a long report is searched, written and checked apart; any other result is a few calls more.
+  if (recipe) for (let i = 0; i < (recipe.outline ? 3 * (wanted.choice?.outline?.length || 8) : 3); i++) plain.push({ role: 'critic', model: team.find((m) => m.role === 'writer')?.model || '' });
   const e = estimate(plain, level, models, main, work);
   // Very long: what would really shorten it, in one click each. The study can also be launched as it is.
   const long = e.minutes > VERY_LONG;
@@ -198,7 +213,8 @@ export const NewStudy: React.FC<{
         question,
         project_id: project,
         documents,
-        team: team.map(({ id: _i, ...m }) => ({ ...m, model: modelOf(m) || model })),
+        team: team.map(({ id: _i, recipe: _r, ...m }) => ({ ...m, model: modelOf(m) || model })),
+        ...(wanted.choice ? { recipe: wanted.choice } : {}),
         orchestrator,
         orchestrator_model: lead || model,
         level,
@@ -216,6 +232,7 @@ export const NewStudy: React.FC<{
   };
   const next = () => {
     if (step === 0) {
+      void wanted.ask(question);
       // Without a model, the answer says so, and the basic team stays.
       if (propose) void advice.ask(question, documents.map((d) => d.name), main);
       else advice.forget();
@@ -569,6 +586,9 @@ export const NewStudy: React.FC<{
               </>
             )}
           </dl>
+          {catalog.recipes && (
+            <RecipePicker recipes={catalog.recipes} choice={wanted.choice} doubt={wanted.doubt} question={question} documents={documents.map((d) => d.name)} model={main} onChange={wanted.choose} />
+          )}
           <fieldset className="space-y-1.5">
             <legend className={label}>{tx('Niveau de preuve', 'Level of proof')}</legend>
             <div className="grid sm:grid-cols-3 gap-2">
@@ -724,7 +744,7 @@ export const NewStudy: React.FC<{
             {tx('Continuer', 'Continue')} <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </button>
         ) : (
-          <button type="button" disabled={busy || !used} onClick={launch} className={btn.primary} data-testid="study-launch">
+          <button type="button" disabled={busy || !used || !outlineReady(recipe, wanted.choice)} onClick={launch} className={btn.primary} data-testid="study-launch">
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" aria-hidden="true" />} {tx('Lancer l’étude', 'Launch the study')}
           </button>
         )}

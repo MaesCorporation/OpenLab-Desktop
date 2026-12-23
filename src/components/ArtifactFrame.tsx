@@ -17,6 +17,8 @@ interface ArtifactFrameProps {
   onRendered?: () => void;
   /** Design comments: answer to a postMessage({ type: 'openlab:pick', id, x, y }). */
   onPicked?: (id: string, element: string) => void;
+  /** Presses every button and looks at every screen once it is shown, then says what it saw (server/artifact/probe.mjs). */
+  onTried?: (report: object) => void;
   frameRef?: React.MutableRefObject<HTMLIFrameElement | null>;
   style?: React.CSSProperties;
 }
@@ -43,14 +45,16 @@ export const ArtifactFrame: React.FC<ArtifactFrameProps> = ({
   onError,
   onRendered,
   onPicked,
+  onTried,
   frameRef,
   style,
 }) => {
   const ref = useRef<HTMLIFrameElement | null>(null);
   const [height, setHeight] = useState<number | null>(null);
   const [allowed, setAllowed] = useState(() => isDesktop() || remoteRunAll);
-  const cb = useRef({ onError, onRendered, onPicked });
-  cb.current = { onError, onRendered, onPicked };
+  const cb = useRef({ onError, onRendered, onPicked, onTried });
+  cb.current = { onError, onRendered, onPicked, onTried };
+  const probe = Boolean(onTried);
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
@@ -58,15 +62,18 @@ export const ArtifactFrame: React.FC<ArtifactFrameProps> = ({
       if (!frame || e.source !== frame.contentWindow) return;
       const d = e.data || {};
       if (d.source !== 'openlab-artifact') return;
-      if (d.type === 'ready') frame.contentWindow?.postMessage({ type: 'openlab:render', kind, code, bare: autoHeight || inert }, '*');
+      if (d.type === 'ready') frame.contentWindow?.postMessage({ type: 'openlab:render', kind, code, probe, bare: autoHeight || inert }, '*');
       else if (d.type === 'size' && autoHeight) setHeight(Math.max(minHeight, Math.min(maxHeight, Number(d.height) || 0)));
       else if (d.type === 'error') cb.current.onError?.(String(d.message || tx('Erreur de rendu', 'Render error')).slice(0, 500));
-      else if (d.type === 'rendered') cb.current.onRendered?.();
+      else if (d.type === 'rendered') {
+        cb.current.onRendered?.();
+        if (probe) frame.contentWindow?.postMessage({ type: 'openlab:try' }, '*');
+      } else if (d.type === 'tried') cb.current.onTried?.(d.report || {});
       else if (d.type === 'picked') cb.current.onPicked?.(String(d.id || ''), String(d.element || '').slice(0, 200));
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [kind, code, autoHeight, inert, maxHeight, minHeight]);
+  }, [kind, code, probe, autoHeight, inert, maxHeight, minHeight]);
 
   if (!allowed) {
     return (

@@ -5,6 +5,7 @@ import { cleanPerms, withoutAlways } from '../agents/spec.mjs';
 import { tr } from '../i18n.mjs';
 import { cleanCard, usable } from './card.mjs';
 import { fail, iso, short, text } from './common.mjs';
+import { recipesShown } from './recipes/index.mjs';
 import { BASE, experts, roleOf, roles } from './roles.mjs';
 import { spoken } from './text.mjs';
 
@@ -67,7 +68,7 @@ export const team = {
 
   catalog() {
     const list = (o) => Object.entries(o).map(([role, r]) => ({ role, ...r }));
-    return { base: list(roles()), experts: list(experts()), mine: this.specialists(), teams: this.teams(), pace: this.pace() };
+    return { base: list(roles()), experts: list(experts()), recipes: recipesShown(), mine: this.specialists(), teams: this.teams(), pace: this.pace() };
   },
 
   /** How long a step really takes with each model on this computer, in seconds: from the last studies, not a guess. */
@@ -197,12 +198,14 @@ export const team = {
     });
     const sections = this._row(id).report.sections;
     const at = sections.findIndex((x) => x.key === 'estimates');
-    this._set(id, {
-      report_json: JSON.stringify({
-        ...this._row(id).report,
-        sections: [...sections.slice(0, at), { key, title: member.name, state: 'waiting', body: '' }, ...sections.slice(at)],
-      }),
-    });
+    // The recipe has its own parts: they use what this member brings.
+    if (at >= 0)
+      this._set(id, {
+        report_json: JSON.stringify({
+          ...this._row(id).report,
+          sections: [...sections.slice(0, at), { key, title: member.name, state: 'waiting', body: '' }, ...sections.slice(at)],
+        }),
+      });
     this._event(id, 'status', { author: 'user', target: member.key, body: tr(`${member.name} rejoint l’équipe.`, `${member.name} joins the team.`) });
   },
 

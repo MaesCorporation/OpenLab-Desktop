@@ -1,6 +1,7 @@
 import { tx } from '../i18n';
 import type {
   Attachment,
+  OutlinePart,
   ResearchAdvice,
   ResearchCatalog,
   FilePreviewData,
@@ -678,9 +679,12 @@ export const api = {
   getResearch: (id: string) => request<{ study: ResearchStudy }>(`/api/research/${id}`),
   researchRoles: () => request<ResearchCatalog>('/api/research/roles'),
   createResearch: (body: object) => post<{ study: ResearchStudy }>('/api/research', body),
-  changeResearch: (id: string, action: 'start' | 'continue' | 'extend' | 'retry' | 'pause' | 'stop' | 'relaunch' | 'say' | 'member' | 'keep' | 'model' | 'freedom' | 'project' | 'document' | 'settle', body: object = {}) => post<{ study: ResearchStudy }>(`/api/research/${id}/${action}`, body),
+  changeResearch: (id: string, action: 'start' | 'continue' | 'extend' | 'retry' | 'pause' | 'stop' | 'relaunch' | 'say' | 'member' | 'keep' | 'model' | 'freedom' | 'project' | 'document' | 'settle' | 'sheet' | 'tried', body: object = {}) => post<{ study: ResearchStudy }>(`/api/research/${id}/${action}`, body),
   deleteResearch: (id: string) => request<{ ok: boolean }>(`/api/research/${id}`, { method: 'DELETE' }),
   researchReport: (id: string) => request<{ markdown: string; html: string }>(`/api/research/${id}/report`),
+  researchPage: (id: string) => request<{ page: { title: string; kind: Artifact['type']; content: string; version: number } }>(`/api/research/${id}/page`),
+  proposeRecipe: (question: string) => post<{ wanted: { recipe: string; recipes: string[]; sure: boolean } | null }>('/api/research/recipe', { question }),
+  proposeOutline: (body: { question: string; documents: string[]; model: string }) => post<{ parts: OutlinePart[]; by: 'model' | 'plain' }>('/api/research/outline', body),
   researchTrace: (id: string, event: number) => request<{ trace: AnswerTrace }>(`/api/research/${id}/trace/${event}`),
   researchFile: (id: string, name: string) => request<{ name: string; content: string }>(`/api/research/${id}/files/${encodeURIComponent(name)}`),
   describeSpecialist: (text: string, model: string, document?: object) => post<{ specialist: ResearchDraftMember }>('/api/research/specialist', { text, model, document }),

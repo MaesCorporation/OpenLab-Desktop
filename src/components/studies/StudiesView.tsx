@@ -34,7 +34,7 @@ export const StudyList: React.FC<{ studies: ResearchSummary[]; projects: Project
               className={`w-2 h-2 rounded-full ${s.status === 'running' ? 'bg-[var(--success)]' : s.status === 'done' && !s.undone ? 'bg-[var(--accent)]' : 'bg-[var(--warning)]'}`}
               aria-hidden="true"
             />
-            {statusLabel(s.status, s.undone)}
+            {s.awaiting === 'sheet' ? tx('Fiche à valider', 'Sheet to validate') : statusLabel(s.status, s.undone)}
           </span>
         </button>
       </li>
