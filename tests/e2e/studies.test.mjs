@@ -20,6 +20,7 @@ const NAV = "document.querySelector('nav')";
 let model;
 let engine;
 let hold = null;
+let busy = null; // Finance does not answer until then
 
 const reply = async (r) => {
   const system = String(r.messages[0].content);
@@ -30,13 +31,17 @@ const reply = async (r) => {
   if (/recherches web courtes/.test(asked)) return 'petites entreprises réseaux sociaux région';
   if (who === 'Chercheur')
     return '- 42 % des commerces de la région publient chaque semaine [S1].\n- Une prestation coûte 350 euros par mois en moyenne [S2].\n- Aucun chiffre par ville n’a été trouvé.';
+  if (who === 'Finance' && busy) await busy;
   if (who === 'Finance')
     return 'Le prix moyen est de 350 euros par mois [S2].\n@Chercheur : cherche les prix des indépendants.\n```csv fichier=prix.csv\nprestation;prix\nréseaux sociaux;350\n```';
   if (who === 'Analyste') {
     if (hold) await hold;
     return /te contredit/.test(asked)
       ? 'D’accord : une présence n’est pas un résultat mesuré [S1].'
-      : 'La présence en ligne progresse, mais moins d’un commerce sur deux publie régulièrement [S1].';
+      : {
+          reasoning_content: 'Je compare les deux sources avant de conclure.',
+          content: 'La présence en ligne progresse, mais moins d’un commerce sur deux publie régulièrement [S1].',
+        };
   }
   if (who === 'Critique') return 'DÉSACCORD @Analyste : publier chaque semaine ne prouve pas que les ventes augmentent [S1].';
   if (who === 'Vérificateur')
@@ -83,7 +88,7 @@ describe('studies', () => {
     await app.api('/api/settings/appearance', { value: { ...settings.appearance, accentColor: 'violet', theme: 'light' } });
     await app.api('/api/projects', { name: 'Commerce local' });
     await app.api('/api/proactive/agents', { name: 'Jardinier', mission: 'Connaître mon jardin.' });
-    await app.ev('location.reload(); true').catch(() => {});
+    await app.send('Page.reload');
     await app.ready();
     await app.size(1920, 1200);
   }, 120_000);
@@ -122,7 +127,8 @@ describe('studies', () => {
       'writer',
     ]);
     expect(await text('[data-testid=orchestrator]')).toContain('Simple');
-    expect(await text('[data-testid=study-limits]')).toMatch(/Budget maximum[\s\S]*Durée maximum[\s\S]*gratuit, modèles locaux/);
+    expect(await text('[data-testid=study-limits]')).toMatch(/Budget maximum \(facultatif\)[\s\S]*Durée maximum \(facultatif\)[\s\S]*gratuit, modèles locaux[\s\S]*Sans limite : l’étude va jusqu’au bout/);
+    expect(await app.ev("[...document.querySelectorAll('[data-testid=study-cap], [data-testid=study-minutes]')].map((x) => x.value)")).toEqual(['', '']);
     expect(await app.ev(AUDIT)).toEqual([]);
     await app.shot('b2-etude-equipe');
   });
@@ -150,7 +156,11 @@ describe('studies', () => {
     await app.fill('#spec-wish', 'Quelqu’un qui connaît les aides aux entreprises');
     await press('[data-testid=spec-create]');
     await until(async () => (await text('[data-testid=spec-card]')).includes('Cherche les aides publiques'), 'card');
-    expect(await text('[data-testid=spec-card]')).toContain('Il ne peut rien envoyer, modifier ni supprimer.');
+    // Its freedom is the one of the study, unless another is chosen; what it means is written under it.
+    expect(await app.ev("document.querySelector('[data-testid=spec-level]').selectedOptions[0].text")).toMatch(/^Celle de l’étude : /);
+    expect(await text('[data-testid=spec-card]')).toContain('vous demande avant chaque action au-dehors');
+    await app.ev("(() => { const s = document.querySelector('[data-testid=spec-level]'); s.value = 'read'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await until(async () => (await text('[data-testid=spec-card]')).includes('Il ne change, n’envoie et ne lance rien.'), 'reading only', 5000);
     await app.shot('b4-specialiste-phrase');
     await press('[data-way=agents]');
     expect(await text('[data-testid=add-specialist]')).toContain('Jardinier');
@@ -171,8 +181,9 @@ describe('studies', () => {
     expect(await app.ev("document.querySelector('[data-testid=team] [data-member=researcher]').innerText")).toMatch(/Terminé|En attente/);
     expect(await text('[data-testid=journal]')).toContain('Finance → Chercheur');
     expect(await text('[data-testid=sources]')).toContain('INSEE — Commerces et numérique');
-    expect(await text('[data-testid=budget-card]')).toMatch(/0,00 €\s+sur/);
-    expect(await text('[data-testid=time-card]')).toContain('au plus');
+    expect(await text('[data-testid=budget-card]')).toMatch(/0,00 €\s+sans maximum/);
+    expect(await text('[data-testid=time-card]')).toMatch(/sans limite · \d+ étapes? sur \d+/);
+    expect(await app.ev("document.querySelector('[data-testid=team] [data-member=analyst]').innerText")).toMatch(/En cours\s+depuis \d+ s/);
     expect(await text('[data-testid=report-card]')).toMatch(/Rapport en construction[\s\S]*Ce qui est établi[\s\S]*À venir/);
     expect(await app.ev(AUDIT)).toEqual([]);
     await app.shot2('b6-etude-en-cours');
@@ -185,6 +196,11 @@ describe('studies', () => {
     const journal = await text('[data-testid=journal]');
     expect(journal).toContain('Désaccord');
     expect(journal).toContain('À trancher');
+    // The thinking of a specialist, under its name, read when it is opened.
+    expect(await text('[data-testid=journal] [data-testid=thinking-block]')).toMatch(/^Réflexion pendant/);
+    await press('[data-testid=journal] [data-testid=thinking-block] button');
+    await until(async () => (await text('[data-testid=trace-thinking]')).includes('Je compare les deux sources avant de conclure.'), 'thinking');
+    await app.shot2('d2-etude-reflexion');
     await press('[data-testid=settle]');
     await until(async () => (await text('[data-testid=journal]')).includes('Tranché'), 'settled');
     await app.shot('b7-etude-terminee');
@@ -220,4 +236,44 @@ describe('studies', () => {
     expect(await text('[data-testid=project-team-studies]')).toContain('Comment les commerces');
     await app.shot('b10-projet-etudes');
   });
+
+  it('with a chosen limit: a warning, more time in one click; stopped, it goes on for those who could not work', async () => {
+    let release;
+    busy = new Promise((r) => (release = r));
+    const made = await app.api('/api/research', { question: 'Combien coûte une vitrine en ligne pour un petit commerce ?', level: 'quick', max_minutes: 1, team: ['researcher', 'finance', 'checker', 'writer'].map((role) => ({ role })) });
+    await app.mustClick('Études', NAV);
+    await app.mustClick('Études', "document.querySelector('[data-testid=study-run]')"); // the study left open is there: back to the list
+    await until(() => app.ev("[...document.querySelectorAll('button')].some((b) => b.innerText.includes('Combien coûte une vitrine'))"), 'in the list');
+    await app.ev("[...document.querySelectorAll('button')].find((b) => b.innerText.includes('Combien coûte une vitrine')).click(); true");
+    await has('[data-testid=study-run]');
+    const finance = made.study.team.find((m) => m.name === 'Finance').key;
+    const state = () => app.ev(`document.querySelector('[data-testid=team] [data-member="${finance}"]')?.dataset.state`);
+    await until(() => app.ev("!!document.querySelector('[data-testid=study-near]')"), 'warning before the limit', 50_000);
+    expect(await text('[data-testid=study-near]')).toMatch(/Il reste \d+ s avant la limite que vous avez choisie\. Doivent encore travailler : Finance/);
+    expect(await app.ev(AUDIT)).toEqual([]);
+    await app.shot('b9-etude-limite-proche');
+    await press('[data-testid=study-extend]');
+    await until(async () => (await text('[data-testid=time-card]')).includes('sur 11 min au plus'), 'extended');
+    await app.mustClick('Arrêter', "document.querySelector('[data-testid=study-run] header')");
+    await app.ev("[...document.querySelectorAll('[data-testid=study-run] [role=alertdialog] button')].at(-1).click(); true");
+    await until(() => app.ev("document.querySelector('[data-testid=study-run]').dataset.status === 'stopped'"), 'stopped', 20_000);
+    expect(await state()).toBe('untreated');
+    expect(await text('[data-testid=study-undone]')).toContain('N’ont pas pu travailler : ');
+    expect(await text('[data-testid=report-card]')).toMatch(/Finance\s+Non traité/);
+    expect(await text('[data-testid=journal]')).toMatch(/l’étude s’est arrêtée avant[\s\S]*rapport\.docx/);
+    expect(await app.ev(AUDIT)).toEqual([]);
+    await app.shot2('b9-etude-a-continuer');
+    release();
+    busy = null;
+    await press('[data-testid=study-continue]');
+    await until(() => app.ev("document.querySelector('[data-testid=study-run]').dataset.status === 'done'"), 'finished', 60_000);
+    expect(await state()).toBe('done');
+    expect(await app.ev("!!document.querySelector('[data-testid=study-undone]')")).toBe(false);
+    const { study } = await app.api(`/api/research/${made.study.id}`);
+    expect(study.max_minutes).toBe(0);
+    expect(study.markdown).not.toMatch(/non traitée|Non traité/);
+    expect(study.events.at(-1).body).toContain('version 2');
+    expect(study.events.filter((e) => e.kind === 'note' && e.author === 'researcher')).toHaveLength(1);
+    await app.shot2('b9-etude-continuee');
+  }, 180_000);
 });
