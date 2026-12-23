@@ -1,8 +1,11 @@
 // Assembles the proactive agent: what starts runs, what executes them, what they may do.
 import { parseModelId } from '../ai/router.mjs';
+import { AutoChoice } from '../agents/choice.mjs';
 import { runFlow, toolsOf } from '../agents/flow.mjs';
+import { fill } from '../agents/options.mjs';
+import { Tracking } from '../agents/tracking.mjs';
 import { kindName } from '../agents/spec.mjs';
-import { createDelegate, delegateTool } from './delegate.mjs';
+import { createDelegate, delegateTool, helperOnly } from './delegate.mjs';
 import { healthReport, prune } from './health.mjs';
 import { ModelRouter } from './routing.mjs';
 import { CronScheduler } from '../scheduler/cron.mjs';
@@ -41,11 +44,14 @@ import { createProactiveRoutes } from './routes.mjs';
  * @param {() => boolean} [deps.locked] nobody is logged in: system notifications keep their text to themselves
  * @param {object} [deps.options] tests only: shorter delays
  */
-export function createProactive({ db, router, context, broadcast, afterUsage, secrets, approvals, memory, connector, mcpServer, workspace = null, agents, listModels, searchLog = null, skillJournal = () => [], onState = () => {}, onNotification = null, hasWindow = () => false, locked = () => false, options = {} }) {
-  const runAgent = createAgent({ db, router, context, afterUsage });
+export function createProactive({ db, router, context, made = null, media = null, broadcast, afterUsage, secrets, approvals, memory, connector, mcpServer, workspace = null, agents, listModels, searchLog = null, skillJournal = () => [], onState = () => {}, onNotification = null, hasWindow = () => false, locked = () => false, options = {} }) {
+  const runAgent = createAgent({ db, router, context, afterUsage, made, media });
 
   const models = new ModelRouter({ db, context, agentOf: (id) => agents.raw(id), ...options.routing });
   agents.defaultFor = (a) => models.defaultFor(a);
+  models.auto = new AutoChoice({ db, listModels, byDefault: () => context.modelFor({}) });
+  // Known before the first message: the list of the models takes a moment to read.
+  if (agents.actives().some((a) => a.options.auto)) models.auto.refresh();
   const route = async (run) => {
     const { model, reason } = await models.choose(run);
     const { providerId } = parseModelId(model);
@@ -71,8 +77,10 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     const audience = run.input.audience || 'private';
     const runContext = {
       runId: run.id,
+      startedAt: run.started_at, // the files made before a consent was asked are joined too
       agentId: run.agent_id,
       audience,
+      others: audience === 'group',
       egress: ({ name, args }) => sensitive && Boolean(egressHost(db, name, args, mcpServer)),
       ask: (call) => {
         const host = call.toolClass === 'egress' ? egressHost(db, call.name, call.args, mcpServer) : '';
@@ -92,6 +100,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
             : agent
               ? tr(`Demandé par l’agent « ${agent.name} » pour « ${run.title} ».`, `Asked by the agent “${agent.name}” for “${run.title}”.`)
               : tr(`Demandé par « ${run.title} ».`, `Asked by “${run.title}”.`),
+          why: call.why,
         });
         if (res.pending) step({ type: 'approval', name: call.name, input: call.args })('suspended');
         return res;
@@ -102,7 +111,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     const model = step({ type: 'model', name: run.model });
     try {
       const settings = {
-        prompt: run.input.prompt,
+        prompt: agent ? fill(run.input.prompt, agent) : run.input.prompt,
         title: run.kind === 'scheduled_task' ? tr(`[Tâche] ${run.title}`, `[Task] ${run.title}`) : run.title,
         model: run.model,
         projectId: run.project_id,
@@ -183,7 +192,8 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
               ? // Two blocks can get the same call number from the model: a consent is for one of them only.
                 { ...runContext, ask: (c) => runContext.ask({ ...c, callId: `${block.id}:${c.callId}` }) }
               : { ...runContext, ask: () => ({ allowed: false, reason: tr('Cette étape se fait en même temps qu’une autre : elle ne peut pas demander d’accord.', 'This step runs at the same time as another one: it cannot ask for consent.') }) },
-            block: { title, temperature: block.temperature, tools: (tools) => toolsOf(block.kind, tools) },
+            // The last block closes the work: its message carries the files of all of them.
+            block: { last: n === agent.flow.length, title, temperature: block.temperature, tools: (tools) => toolsOf(block.kind, helper ? helperOnly(helper, tools) : tools) },
           });
           close(r.suspended ? 'suspended' : 'succeeded', { output: r.text });
           return r;
@@ -258,17 +268,17 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
    * Same as notify(), and the agent says it in its conversation when it is worth an interruption.
    * @param {object} n  `say`: what it says. `why`: shown under the message, with the cost.
    */
-  const tell = ({ say = '', why = '', trigger = '', costUsd = null, quietly = false, search = null, ...n }) => {
+  const tell = ({ say = '', why = '', trigger = '', costUsd = null, quietly = false, search = null, files = [], ...n }) => {
     const agent = agents.raw(n.agentId);
     if (!agent || agent.status === 'archived') return notifications.notify({ ...n, agentId: agent?.id || '' });
     const conversationId = agents.conversation(agent.id);
     // Its own quiet hours: it says it, without ringing. An emergency still rings.
     const q = agent.proactivity.quiet;
-    if (q?.enabled && n.priority !== 'urgent' && q.from !== q.to && insideHours(q.from, q.to)) quietly = true;
+    if (q?.enabled && n.priority !== 'urgent' && q.from !== q.to && insideHours(q.from, q.to, new Date(), agent.options.zone)) quietly = true;
     // Said in its conversation without a notification: it will be read when the user comes by.
     const note = notifications.notify({ ...n, conversationId, ...(quietly ? { push: false } : {}) });
     // The same subject again: it was already said.
-    if (say && n.push !== false && note.count === 1) agents.say(agent.id, say, { why, trigger, runId: n.runId || '', costUsd, notificationId: note.id, ...(search ? { search } : {}), actions: n.payload?.actions?.length && !n.payload.started ? n.payload.actions : undefined });
+    if (say && n.push !== false && note.count === 1) agents.say(agent.id, say, { why, trigger, runId: n.runId || '', costUsd, notificationId: note.id, ...(search ? { search } : {}), ...(files.length ? { files } : {}), actions: n.payload?.actions?.length && !n.payload.started ? n.payload.actions : undefined });
     return note;
   };
 
@@ -276,6 +286,15 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     notifications.notify({ agentId: m?.agent_id, kind: 'insight', title: tr('OpenLab propose de retenir quelque chose', 'OpenLab suggests remembering something'), body: tr('À accepter ou refuser dans Mémoire.', 'Accept or refuse it in Memory.'), dedupeKey: 'memory-proposed', push: false });
 
   /** What the end of a run is worth: silence, the inbox, or an interruption. */
+  /** What a run made, under its answers in the conversation of the task: the last one of each name. */
+  const filesOf = (run) => [
+    ...new Map(
+      (run.conversation_id && run.started_at ? db.db.prepare("SELECT meta_json FROM messages WHERE conversation_id = ? AND role = 'assistant' AND created_at >= ? ORDER BY created_at").all(run.conversation_id, run.started_at) : [])
+        .flatMap((m) => JSON.parse(m.meta_json || '{}').files || [])
+        .map((f) => [f.name, f])
+    ).values(),
+  ];
+
   const reportRun = (run) => {
     if (!['scheduled_task', 'follow_up', 'manual', 'event'].includes(run.kind) || run.status === 'cancelled') return;
     const policy = scheduler.listTasks().find((t) => t.id === run.source_id)?.notify_policy || 'changes';
@@ -288,7 +307,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     const wanted = policy === 'always' || (policy === 'changes' && !run.nothing_new);
     const push = wanted && (db.getSetting('notifications', {}) || {}).taskCompletion !== false;
     const title = run.nothing_new ? tr(`« ${run.title} » : rien de nouveau`, `“${run.title}”: nothing new`) : tr(`« ${run.title} » est terminée`, `“${run.title}” is done`);
-    tell({ ...about, kind: 'result', title, body: run.output_text.slice(0, 1000), push, say: run.output_text, why: WHY[run.trigger]?.(run) || run.title, trigger: run.trigger, costUsd: run.cost_usd, search: run.search, payload: run.search?.sources.length ? { sources: run.search.sources } : null });
+    tell({ ...about, kind: 'result', title, body: run.output_text.slice(0, 1000), push, say: run.output_text, why: WHY[run.trigger]?.(run) || run.title, trigger: run.trigger, costUsd: run.cost_usd, search: run.search, files: filesOf(run), payload: run.search?.sources.length ? { sources: run.search.sources } : null });
   };
 
   let announce = null;
@@ -297,6 +316,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     execute,
     route,
     paused: () => proactivity(db).paused,
+    limitOf: (run) => (run.agent_id ? (agents.raw(run.agent_id)?.freedom.minutes || 0) * 60_000 : 0),
     held: (run) => run.kind !== 'channel_message' && agents.held(run.agent_id),
     maxParallel: () => Math.max(1, Math.min(6, Number(proactivity(db).maxParallel) || 2)),
     secrets,
@@ -389,7 +409,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
   };
 
   // A helper is never trusted with a site its parent would have to ask about.
-  const delegate = createDelegate({ db, router, context, queue, egress: (name, args) => Boolean(egressHost(db, name, args, mcpServer)) });
+  const delegate = createDelegate({ db, router, context, queue, media, egress: (name, args) => Boolean(egressHost(db, name, args, mcpServer)) });
   const startedAt = new Date().toISOString();
   const health = () => healthReport({ db, queue, scheduler, models, notifications, heartbeat, events, memory, channels: gateway, mcp: context.mcp, startedAt });
   let pruned = '';
@@ -411,6 +431,9 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     return { paused: proactivity(db).paused, running: c.running + c.queued, waiting: c.waiting_approval, agents: agents.actives().filter((a) => a.proactivity.enabled).length };
   };
 
+  const tracking = new Tracking({ db, queue, agents, approvals, notifications, setAgentStatus, onTakenBack: () => api.onTakenBack?.() });
+  models.tracking = tracking;
+
   /** Kill switch: kept across restarts, obeyed by everything that starts without the user. */
   const setPaused = ({ paused, tasksPaused }) => {
     const value = { ...proactivity(db), paused: Boolean(paused), tasksPaused: Boolean(tasksPaused) };
@@ -422,7 +445,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     return { proactivity: value };
   };
 
-  return {
+  const api = {
     /** The builder needs parts that are made after this one. */
     setBuilder: (b) => (builder = b),
     queue,
@@ -434,8 +457,10 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     heartbeat,
     events,
     models,
+    tracking,
     setPaused,
-    routes: createProactiveRoutes({ builder: () => builder, queue, db, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused, workspace, agents, scheduler, setAgentStatus, gateway, searchLog, skillJournal }),
+    delegate,
+    routes: createProactiveRoutes({ builder: () => builder, tracking, journal: (...a) => api.journal(...a), onTakenBack: () => api.onTakenBack(), queue, db, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused, workspace, agents, scheduler, setAgentStatus, gateway, searchLog, skillJournal }),
     gateway,
     agents,
     setAgentStatus,
@@ -453,7 +478,10 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
         heartbeat.tick();
         notifications.tick();
         const today = new Date().toDateString();
-        if (pruned !== today) prune(db);
+        if (pruned !== today) {
+          prune(db);
+          for (const a of agents.actives()) if (a.options.keep_days) memory.expire(a.id, a.options.keep_days);
+        }
         pruned = today;
       }, options.choresMs || 15_000);
       chores.unref?.();
@@ -480,4 +508,5 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
       clearTimeout(announce);
     },
   };
+  return api;
 }
