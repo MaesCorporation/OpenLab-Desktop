@@ -55,6 +55,8 @@ const reply = (r) => {
 };
 const begin = async (question) => {
   await app.mustClick('Études', "document.querySelector('nav')");
+  // The study left open is still there: back to the list.
+  if (await app.ev("!!document.querySelector('[data-testid=study-run]')")) await app.mustClick('Études', "document.querySelector('[data-testid=study-run]')");
   await press('[data-testid=new-study-button]');
   await has('[data-testid=step-subject]');
   await app.fill('#st-q', question);

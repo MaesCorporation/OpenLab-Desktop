@@ -10,7 +10,7 @@ import { markOf } from '../filing.mjs';
 import { bm25, rank, wordsOf } from '../rank.mjs';
 import { recipeOf, RECIPES, said } from '../recipes/index.mjs';
 import { finder, firstPass } from '../review.mjs';
-import { citations, mapSentences } from '../text.mjs';
+import { citations, mapSentences, subjectOf } from '../text.mjs';
 import { cleanTrial, plainFill, pageOf, repair, staticProblems, trialProblems } from './app.mjs';
 import { crossCheck } from './cross.mjs';
 import { jsonIn } from './json.mjs';
@@ -192,7 +192,8 @@ export const build = {
     const part = s.use.recipe.outline[Number(step.part.slice(1)) - 1];
     const query = `${part.title}. ${part.asks.join(' ')}`;
     const before = this.sources(id).at(-1)?.n || 0;
-    await this._find(id, this._memberOf(id, step), `${part.title} (${short(s.question, 120)}). ${part.asks.join(' ')}`, QUERIES[s.level] || 1, signal);
+    const topic = subjectOf(s.question);
+    await this._find(id, this._memberOf(id, step), `${part.title} (${short(topic, 120)}). ${part.asks.join(' ')}`, QUERIES[s.level] || 1, signal, topic);
     const all = this.sources(id, { withText: true });
     const near = this._near(all, query);
     const own = (x) => x.kind === 'document' && x.found_by === 'user';

@@ -1,4 +1,7 @@
 // The recipes: a result chosen before the launch, made at the end of the same search and the same check.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import JSZip from 'jszip';
 import { countIn } from '../../server/files/size.mjs';
@@ -13,10 +16,10 @@ import { errorsOf, groupLines, isQuote, quoteOf } from '../../server/research/bu
 import { tableOfText } from '../../server/research/build/rows.mjs';
 import { cleanRecords, cleanSheet, sheetText } from '../../server/research/build/sheet.mjs';
 import { cleanTexts, filesOf, pageOf } from '../../server/research/build/template.mjs';
-import { citations, mapSentences, plainOf } from '../../server/research/text.mjs';
+import { citations, mapSentences, plainOf, subjectOf } from '../../server/research/text.mjs';
 import { risOf } from '../../server/research/recipes/bibliography.mjs';
 import { dictionary } from '../../server/research/recipes/dataset.mjs';
-import { RECIPES } from '../../server/research/recipes/index.mjs';
+import { discover, RECIPES } from '../../server/research/recipes/index.mjs';
 import { fitted } from '../../server/research/recipes/one-page.mjs';
 import { slidesIn } from '../../server/research/recipes/slides.mjs';
 import { experts } from '../../server/research/roles.mjs';
@@ -42,6 +45,24 @@ describe('the contract', () => {
       expect(r.outline || typeof r.build === 'function').toBe(true);
       expect(Boolean(r.validate)).toBe(typeof r.sheet === 'function');
     }
+  });
+  it('one more file is one more recipe; a wrong file takes nothing from the others', async () => {
+    const files = fs.readdirSync('server/research/recipes').filter((f) => f !== 'index.mjs');
+    expect(RECIPES).toHaveLength(files.length);
+    expect(RECIPES.slice(0, 3).map((r) => r.id)).toEqual(['detailed-report', 'comparison', 'prototype-app']);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openlab-recipes-'));
+    const quiet = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fs.writeFileSync(
+      path.join(dir, 'letter.mjs'),
+      "export default { id: 'letter', name: ['Lettre', 'Letter'], words: { named: /\\blettre\\b/ }, plan() {}, build() {} };"
+    );
+    fs.writeFileSync(path.join(dir, 'broken.mjs'), 'export default {');
+    const found = await discover(dir);
+    fs.rmSync(dir, { recursive: true, force: true });
+    expect(found.map((r) => r.id)).toEqual(['letter']);
+    expect(quiet).toHaveBeenCalledTimes(1);
+    quiet.mockRestore();
+    expect(wantedResult('Écris une lettre au syndic', found)?.recipe).toBe('letter');
   });
 });
 
@@ -135,6 +156,12 @@ describe('what a small model writes', () => {
     expect(s.screens.find((x) => x.title === 'Semaine')).toMatchObject({ kind: 'list', cites: [2] });
     expect(s.data.fields[1].type).toBe('number');
     expect(sheetText(s)).toContain('[S2]');
+    // Writing to somebody does not repeat the form that adds a line.
+    const forms = [
+      { title: 'Ajouter un contact', kind: 'form' },
+      { title: 'Contact vendeur', kind: 'form' },
+    ];
+    expect(cleanSheet({ screens: forms }, 'q').screens.map((x) => x.kind)).toEqual(expect.arrayContaining(['form', 'contact']));
   });
   it('invented praise and figures never reach a screen', () => {
     const s = cleanSheet({ screens: [{ title: 'Accueil', kind: 'home' }] }, 'Un site');
@@ -289,6 +316,14 @@ describe('the parts of a long report, read together by the code', () => {
     expect(out[1].asks).toEqual(['a', 'b']);
     expect(() => outlineFor(['Un', 'Deux'])).toThrow(/6 parties au moins/);
     expect(outlineFor(null).length).toBeGreaterThanOrEqual(6);
+  });
+  it('the subject is read without the request, and a range draws no bar', () => {
+    expect(subjectOf('Fais un rapport très détaillé sur le prêt d’outils')).toBe('Le prêt d’outils');
+    expect(subjectOf('Write a very detailed report on tool libraries')).toBe('Tool libraries');
+    for (const q of ['Une étude sur le sommeil dit-elle vrai ?', 'Les sites des petites entreprises']) expect(subjectOf(q)).toBe(q);
+    const table = (last) => `| Taille | Prix |\n| --- | --- |\n| Petit | 500 € |\n| Moyen | 1 000 € |\n| Grand | ${last} |`;
+    expect(chartsIn([{ title: 'Prix', body: table('2 000 €') }])).toContain('█');
+    expect(chartsIn([{ title: 'Prix', body: table('2 000 € - 5 000 €') }])).toBe('');
   });
   it('charts come from figures that were found, never from a doubtful table', () => {
     const table = '| Ville | Part (%) |\n| --- | --- |\n| A | 10 [S1] |\n| B | 20 [S1] |\n| C | 40 [S1] |\n| Total | 70 |';
@@ -492,6 +527,10 @@ describe('a very detailed report', () => {
         if (citations(raw).length) expect(known).toContain(plainOf(raw));
         return raw;
       });
+    // “Combien ?” searched alone finds anything: the subject always goes with it.
+    const searched = s.events.filter((e) => e.kind === 'search').flatMap((e) => e.data.queries);
+    expect(searched.length).toBeGreaterThan(5);
+    for (const q of searched) expect(q).toMatch(/site|internet|entreprise/i);
     // Introduction and summary are written after all the parts.
     const order = asked
       .map((a) => (/Écris l’introduction/.test(a) ? 'intro' : /Écris la synthèse/.test(a) ? 'brief' : /Écris la partie/.test(a) ? 'part' : ''))

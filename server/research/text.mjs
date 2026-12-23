@@ -113,6 +113,16 @@ export const spoken = (s) => {
   return (end >= 0 ? t.slice(end + 8) : t).trim();
 };
 
+const REQUEST =
+  /^(?:fai(?:s|tes)|[ée]cri(?:s|vez)|r[ée]digez?|pr[ée]parez?|donnez?|write|make|prepare|give|do)(?:[- ](?:moi|nous|me|us))? (?:une?|an?) [^.:?!]{0,30}?(?:rapport|[ée]tude|dossier|report|study)\b[^.:?!]{0,40}? (?:sur|about|on) (?=\p{L}{2})/iu;
+/** The subject without the request: “Write a very detailed report on X” speaks of X. */
+export const subjectOf = (question) => {
+  const s = String(question ?? '')
+    .trim()
+    .replace(REQUEST, '');
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
+
 export const fold = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
 /**
@@ -155,11 +165,11 @@ export function filesOf(body) {
 
 const CITE = /\[\s*(?:S\s*)?\d+(?:\s*[,;]\s*(?:S\s*)?\d+)*\s*\]/gi;
 export const citations = (s) => [...new Set([...String(s).matchAll(CITE)].flatMap((m) => [...m[0].matchAll(/\d+/g)].map((d) => Number(d[0]))))];
-/** Not after a word cut short: “env. 300 €” is one sentence. */
+/** Not after a word cut short: “env. 300 €” is one sentence, “article R. 181-16” too. */
 const sentences = (s) =>
   String(s)
     .split(
-      /(?<=[.!?…](?:\s*\[[^\]]*\])*)(?<!(?:^|[\s(])(?:env|approx|cf|ex|art|fig|vs|av|p|no|M|MM|Mme|Dr|Mr|Mrs|Ms|St|e\.g|i\.e)\.)\s+(?=[\p{Lu}«"(\d*-])|\n+/u
+      /(?<=[.!?…](?:\s*\[[^\]]*\])*)(?<!(?:^|[\s(])(?:env|approx|cf|ex|art|fig|vs|av|p|no|M|MM|Mme|Dr|Mr|Mrs|Ms|St|e\.g|i\.e)\.)(?<![\s(][RLD]\.(?=\s+\d))\s+(?=[\p{Lu}«"(\d*-])|\n+/u
     )
     .map((x) => x.trim())
     .filter(Boolean);

@@ -274,6 +274,10 @@ describe('a sentence about the file is not a fact', () => {
   it('gets no verdict; a claim about the world, or one with a figure, does', () => {
     expect(ABOUT.filter((x) => firstPass(x, file, true))).toEqual([]);
     expect(FACTS.filter((x) => !firstPass(x, file, true))).toEqual([]);
+    const law = [];
+    mapSentences('Ce cadre vient des articles R. 181-16 et R. 181-46 du code [S1]. La vitamine D. Elle compte.', (x) => (law.push(x), x));
+    expect(law).toHaveLength(3);
+    expect(firstPass('Manque : le volume conseillé pour un foyer de 2 personnes [S1].', file)).toBe(null);
     expect(claimsOf([{ author: 'a', body: [ABOUT[0], FACTS[0]].join(' ') }], 5).map((c) => c.text)).toEqual([
       'Aucune étude ne montre un effet durable sur la santé .',
     ]);

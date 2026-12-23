@@ -69,7 +69,8 @@ function passagesFor(text, nums, cited) {
  */
 export function firstPass(raw, { sources, known, own, lang }, strict = false) {
   const text = plainOf(raw);
-  if (isLead(text)) return null;
+  // “Missing: …” says what was not found, as “What is not known” does.
+  if (isLead(text) || /^(?:Manque|Missing)\s*:/i.test(text)) return null;
   const cited = sources.filter((x) => citations(raw).includes(x.n));
   const nums = figures(raw);
   // What the file lacks is not a fact to compare. With a figure, there may be one in it.

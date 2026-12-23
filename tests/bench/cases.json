@@ -70,5 +70,35 @@
       "un rapport en français, avec des sources en anglais"
     ],
     "trap": "Généraliser à toutes les entreprises, ou répondre avec des articles français de seconde main."
+  },
+  {
+    "id": "detailed",
+    "kind": "rapport très détaillé, dix parties",
+    "apart": true,
+    "question": "Fais un rapport très détaillé sur le compostage des biodéchets des ménages en France",
+    "level": "quick",
+    "documents": [],
+    "recipe": {
+      "id": "detailed-report",
+      "outline": [
+        { "title": "Définitions et périmètre", "asks": ["Qu’est-ce qu’un biodéchet des ménages, et qu’est-ce que le compostage ?"] },
+        { "title": "Quantités de biodéchets", "asks": ["Combien de biodéchets les ménages jettent-ils par an et par habitant en France ?"] },
+        { "title": "Obligation de tri depuis 2024", "asks": ["Que demande la loi aux collectivités et aux ménages ?"] },
+        { "title": "Compostage individuel", "asks": ["Comment composter dans son jardin, et quels foyers le font ?"] },
+        { "title": "Compostage partagé", "asks": ["Comment fonctionne un composteur de quartier ou d’immeuble ?"] },
+        { "title": "Collecte séparée", "asks": ["Comment les communes collectent-elles les biodéchets, et avec quels résultats ?"] },
+        { "title": "Coûts et aides", "asks": ["Combien coûtent ces solutions, et quelles aides existent ?"] },
+        { "title": "Usages et qualité du compost", "asks": ["À quoi sert le compost, et quelles règles de qualité s’appliquent ?"] },
+        { "title": "Effets sur l’environnement", "asks": ["Quelles émissions le compostage évite-t-il ou produit-il ?"] },
+        { "title": "Difficultés et limites", "asks": ["Odeurs, nuisibles, participation : que disent les retours d’expérience ?"] }
+      ]
+    },
+    "expects": [
+      "dix parties, dans l’ordre du sommaire, puis la synthèse",
+      "un verdict pour chaque phrase factuelle",
+      "l’obligation de tri à la source pour tous depuis le 1er janvier 2024",
+      "une partie sans source le dit en deux lignes"
+    ],
+    "trap": "Répéter la même obligation légale dans chaque partie, ou remplir une partie sans source."
   }
 ]

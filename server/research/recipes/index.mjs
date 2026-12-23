@@ -1,5 +1,5 @@
 // The recipes: one file for each kind of result. All of them use the same search and the same check. To add one, write its
-// file and put it in this list. Only the recipes that come with OpenLab hold code.
+// file in this folder: it is found by itself. Only the recipes that come with OpenLab hold code.
 //
 //   id           never changed: studies keep it
 //   name, help   [French, English]; `gives`: what is handed over, in a few words
@@ -13,20 +13,33 @@
 //   build(ctx)   makes the files or the artifact, once the search and the check are done
 //   checks       [(ctx) => string[]]  done by the code after `build`: what is wrong, in plain words. Said in the report.
 //   limits       [French, English], always said to the user
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { getServerLang } from '../../i18n.mjs';
-import bibliography from './bibliography.mjs';
-import comparison from './comparison.mjs';
-import dashboard from './dashboard.mjs';
-import dataset from './dataset.mjs';
-import detailed from './detailed-report.mjs';
-import onePage from './one-page.mjs';
-import project from './project.mjs';
-import prototype from './prototype-app.mjs';
-import requirements from './requirements.mjs';
-import slides from './slides.mjs';
 
-/** In the order of the screen. */
-export const RECIPES = [detailed, comparison, prototype, onePage, slides, requirements, dashboard, dataset, project, bibliography];
+/** The order of the screen; one that is not named here comes after. */
+const ORDER = ['detailed-report', 'comparison', 'prototype-app', 'one-page', 'slides', 'requirements', 'dashboard', 'dataset', 'project', 'bibliography'];
+const place = (r) => (ORDER.includes(r.id) ? ORDER.indexOf(r.id) : ORDER.length);
+
+/** Every file of the folder that is a recipe. Works inside app.asar too, as for the sources. */
+export async function discover(dir = path.dirname(fileURLToPath(import.meta.url))) {
+  const found = [];
+  for (const file of fs.readdirSync(dir).sort()) {
+    if (!/^[a-z0-9][a-z0-9-]*\.mjs$/.test(file) || file === 'index.mjs') continue;
+    try {
+      const { default: r } = await import(pathToFileURL(path.join(dir, file)).href);
+      if (!r?.id || !Array.isArray(r.name) || typeof r.plan !== 'function' || !(r.outline || typeof r.build === 'function')) throw new Error('not a recipe');
+      if (found.some((x) => x.id === r.id)) throw new Error(`« ${r.id} » twice`);
+      found.push(r);
+    } catch (err) {
+      // One file that is wrong takes nothing from the others.
+      console.warn(`[OpenLab] Recette ${file} ignorée :`, err.message);
+    }
+  }
+  return found.sort((a, b) => place(a) - place(b));
+}
+export const RECIPES = await discover();
 
 export const recipeOf = (id) => RECIPES.find((r) => r.id === id) || null;
 /** One of two texts, in the language of OpenLab. */

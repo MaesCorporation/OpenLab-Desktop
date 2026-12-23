@@ -24,7 +24,7 @@ import { BASE } from './roles.mjs';
 import { search } from './search.mjs';
 import { addressKey, doiOf } from './sources/index.mjs';
 import { team } from './team.mjs';
-import { addressed, citations, seal, unmarked, withoutDisputed } from './text.mjs';
+import { addressed, citations, seal, subjectOf, unmarked, withoutDisputed } from './text.mjs';
 import { verify } from './verify.mjs';
 import { write } from './write.mjs';
 
@@ -329,7 +329,7 @@ export class Research {
         id,
         project?.id || '',
         text(p.parent_id, 60),
-        text(p.title, 120) || short(question.split(/[\n?!.]/)[0], 90),
+        text(p.title, 120) || short(subjectOf(question).split(/[\n?!.]/)[0], 90),
         question,
         LEVELS[p.level] ? p.level : 'balanced',
         p.orchestrator === 'model' ? 'model' : 'rules',

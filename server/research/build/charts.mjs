@@ -25,7 +25,12 @@ function chartOf(rows, title) {
   const [head, ...body] = rows;
   const lines = body.filter((r) => !/^\**\s*(?:total|somme|sum)/i.test(r[0] || ''));
   for (let c = 1; c < head.length; c++) {
-    const values = lines.map((r) => (/^[^\p{L}]*\d[^\p{L}]*(?:€|\$|%|\p{L}{0,8})?$/u.test(bare(String(r[c] ?? ''))) ? numbersIn(bare(String(r[c])))[0] : NaN));
+    // One figure in each cell: “500 to 5 000” has no single bar.
+    const values = lines.map((r) => {
+      const cell = bare(String(r[c] ?? ''));
+      const all = /^[^\p{L}]*\d[^\p{L}]*(?:€|\$|%|\p{L}{0,8})?$/u.test(cell) ? numbersIn(cell) : [];
+      return all.length === 1 ? all[0] : NaN;
+    });
     if (values.length >= 3 && values.every(Number.isFinite))
       return bars(
         lines.map((r, i) => [bare(String(r[0])), values[i]]),

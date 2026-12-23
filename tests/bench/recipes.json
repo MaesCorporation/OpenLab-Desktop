@@ -1,0 +1,102 @@
+{
+  "about": "Measures of the recipes, on the packaged application, with a local 9B model (Q6, one graphics card) and real web searches for the report. Prototypes: prototype.mjs, ten neutral sentences, no web. Report: run.mjs --case detailed --team small, level quick. The web and the model change from one run to the next: compare orders of magnitude.",
+  "prototypes": {
+    "accepted_when": "at least 8 of 10 shown without a display error",
+    "runs": [
+      {
+        "at": "2026-12-24",
+        "code": "6580d7f",
+        "made": 10,
+        "shown": 10,
+        "display_errors": 0,
+        "buttons": 159,
+        "dead_buttons": 0,
+        "too_wide": 0,
+        "replaced_by_template": 0,
+        "first_try": 10,
+        "seconds": 383
+      },
+      {
+        "at": "2026-12-24",
+        "code": "after the first corrections",
+        "made": 10,
+        "shown": 10,
+        "display_errors": 0,
+        "buttons": 187,
+        "dead_buttons": 0,
+        "too_wide": 0,
+        "replaced_by_template": 0,
+        "first_try": 10,
+        "seconds": 365
+      }
+    ],
+    "limits": "A local model only fills the template of OpenLab: this says nothing of an interface written whole by an online model. A button that acts is not proof that the idea is good."
+  },
+  "detailed_report": {
+    "accepted_when": "it ends, ten parts, a verdict for each factual sentence",
+    "runs": [
+      {
+        "at": "2026-12-24",
+        "code": "6580d7f",
+        "calls": 45,
+        "tokens_in": 68993,
+        "tokens_out": 10856,
+        "tokens_cached": 12878,
+        "ms": 244933,
+        "steps": "34/34",
+        "sources": 49,
+        "read": 19,
+        "verdicts": {
+          "confirmed": 75,
+          "found": 14,
+          "unverified": 10,
+          "contradicted": 2
+        },
+        "seen": "one part out of the subject: its search did not carry it"
+      },
+      {
+        "at": "2026-12-24",
+        "code": "after the first corrections",
+        "calls": 40,
+        "tokens_in": 61396,
+        "tokens_out": 9326,
+        "tokens_cached": 9191,
+        "ms": 223444,
+        "steps": "34/34",
+        "sources": 33,
+        "read": 13,
+        "verdicts": {
+          "confirmed": 91,
+          "found": 1,
+          "unverified": 14,
+          "contradicted": 1
+        },
+        "seen": "all the parts on the subject"
+      },
+      {
+        "at": "2026-12-24",
+        "code": "last corrections of the lot",
+        "calls": 39,
+        "tokens_in": 64664,
+        "tokens_out": 10656,
+        "tokens_cached": 9063,
+        "ms": 246885,
+        "steps": "34/34",
+        "sources": 38,
+        "read": 16,
+        "verdicts": {
+          "confirmed": 100,
+          "found": 0,
+          "unverified": 19,
+          "contradicted": 2
+        },
+        "sentences": 174,
+        "with_a_source_or_a_figure": 118,
+        "of_these_without_a_verdict": 0,
+        "without_source_nor_figure": 53,
+        "near_repeats": 3
+      }
+    ],
+    "limits": "A verdict is given to each sentence that has a source or a figure. A general sentence with neither has none: in the second run one of them was wrong (“more than half have no access”, when 52 % have it). “Missing: …” lines are not judged. The verdicts come from the same 9B model: “confirmed” is its reading, not a proof."
+  }
+}

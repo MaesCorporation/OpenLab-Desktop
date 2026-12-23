@@ -95,6 +95,8 @@ export function cleanSheet(raw, question, last = 0) {
   const screen = (x) => {
     let kind = Object.hasOwn(kinds, x?.kind) ? x.kind : /\b(?:ajout|nouveau|cr[ée]er|add|new|saisi)/i.test(x?.title) ? 'form' : 'info';
     if (kind === 'agenda' && !dated) kind = 'list';
+    // To write to somebody is not to add a line of data.
+    if (kind === 'form' && /^contact/i.test(String(x?.title).trim())) kind = 'contact';
     const title = capital(say(x?.title, 28)) || kinds[kind];
     if (titles.has(fold(title))) return null;
     titles.add(fold(title));

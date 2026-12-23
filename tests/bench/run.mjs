@@ -4,7 +4,8 @@
 //   OPENLAB_E2E_BINARY=<path of the application> node tests/bench/run.mjs --url http://127.0.0.1:11434 --model <name> --out <folder>
 //
 //   --type     ollama (default), openai-compat… The type of the provider, as in the settings.
-//   --case     one study only, several with commas. Default: all of them, one after the other.
+//   --case     one study only, several with commas. Default: the five usual ones, one after the other. The very detailed report
+//              of ten parts is long: it is made only when it is named (--case detailed).
 //   --timeout  minutes for one study before it is stopped and noted as such. Default: 120.
 //   --team     full (default), the five roles, or small: a researcher and a writer, as the application proposes them.
 //   --cap      the most one study may cost, in USD. OPENLAB_BENCH_KEY: the key of a provider that wants one.
@@ -51,7 +52,7 @@ const all = JSON.parse(fs.readFileSync(path.join(here, 'cases.json'), 'utf8'));
 const wanted = o.case.split(',').filter(Boolean);
 const unknown = wanted.filter((id) => !all.some((c) => c.id === id));
 if (unknown.length) stop(`unknown: ${unknown.join(', ')}. Known: ${all.map((c) => c.id).join(', ')}`);
-const cases = all.filter((c) => !wanted.length || wanted.includes(c.id));
+const cases = all.filter((c) => (wanted.length ? wanted.includes(c.id) : !c.apart));
 const local = !o.profile && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/.test(o.url);
 const small = o.team === 'small';
 const TEAM = (small ? ['researcher', 'writer'] : ['researcher', 'analyst', 'critic', 'checker', 'writer']).map((role) => ({ role }));
@@ -111,6 +112,7 @@ async function run(c) {
       question: c.question,
       level: c.level,
       documents,
+      ...(c.recipe ? { recipe: c.recipe } : {}),
       team: TEAM.map((m) => ({ ...m, model: ref })),
       use: { web: !documents.length, ...(small ? { check: true } : {}) },
       // Free online: the smallest cap all the same, should a price appear on the way.
@@ -142,6 +144,7 @@ async function run(c) {
       errors: s.events.filter((e) => e.kind === 'error').map((e) => ({ body: e.body, ...(e.data.detail ? { detail: e.data.detail } : {}) })),
       sources: s.sources.map((x) => ({ n: x.n, kind: x.kind, title: x.title, url: x.url, read: x.was_read, status: x.status })),
       claims: (s.report.claims || []).map((x) => ({ text: x.text, status: x.status, why: x.why })),
+      ...(c.recipe ? { checks: s.report.checks || [], sections: s.report.sections || [], cross: s.report.cross } : {}),
       report: s.markdown,
     });
   } catch (err) {

@@ -107,8 +107,8 @@ export default {
       return {
         task: [
           tr(
-            'Écris la synthèse du rapport, en cinq à dix phrases : la réponse à la question d’abord, puis les points qui la fondent et les réserves. Garde les numéros de source [S…]. N’emploie que ce qui est ci-dessous. Sans titre.',
-            'Write the summary of the report, in five to ten sentences: the answer to the question first, then the points it rests on and the reservations. Keep the source numbers [S…]. Use only what is below. No title.'
+            'Écris la synthèse du rapport, en cinq à dix phrases : la réponse à la question d’abord, puis les points qui la fondent et les réserves. Un seul fait par phrase, avec la source qui le dit. Garde les numéros de source [S…]. N’emploie que ce qui est ci-dessous. Sans titre.',
+            'Write the summary of the report, in five to ten sentences: the answer to the question first, then the points it rests on and the reservations. One fact in each sentence, with the source that says it. Keep the source numbers [S…]. Use only what is below. No title.'
           ),
           for_,
           `${tr('Ce que disent les parties :', 'What the parts say:')}\n${all}`,
@@ -136,8 +136,8 @@ export default {
           `${tr('Ce que disent déjà les autres parties (ne le répète pas ; au besoin, renvoie avec « voir partie N ») :', 'What the other parts already say (do not repeat it; if needed, refer with “see part N”):')}\n${said}`,
         notes && `${tr('Travail de l’équipe sur ce point :', 'Work of the team on this point:')}\n${notes}`,
         tr(
-          'Écris tout ce que les sources permettent de dire, en paragraphes, et rien de plus : ni remplissage, ni répétition. Chaque fait porte sa source [S…]. Quand au moins trois chiffres se comparent, mets-les dans un tableau Markdown, avec leur source. Si une question reste sans réponse, finis par une seule ligne : « Manque : … ». Pas de titre général ; des sous-titres « ### » si la partie est longue.',
-          'Write all that the sources allow to say, in paragraphs, and nothing more: no padding, no repetition. Each fact carries its source [S…]. When three figures or more can be compared, put them in a Markdown table, with their source. If a question stays without an answer, end with a single line: “Missing: …”. No general title; “###” subtitles if the part is long.'
+          'Écris tout ce que les sources permettent de dire, en paragraphes, et rien de plus : ni remplissage, ni répétition, ni conclusion qu’aucune source n’écrit. Chaque fait porte sa source [S…]. Parle du sujet, jamais des sources (« les extraits fournis », « le texte ne précise pas »). Quand au moins trois chiffres de même nature se comparent, mets-les dans un tableau Markdown, avec leur source, sans reprendre ceux d’une autre partie. Si une question reste sans réponse, finis par une seule ligne : « Manque : … ». Pas de titre général ; des sous-titres « ### » si la partie est longue.',
+          'Write all that the sources allow to say, in paragraphs, and nothing more: no padding, no repetition, no conclusion that no source writes. Each fact carries its source [S…]. Speak of the subject, never of the sources (“the extracts provided”, “the text does not say”). When three figures or more of the same kind can be compared, put them in a Markdown table, with their source, without those of another part. If a question stays without an answer, end with a single line: “Missing: …”. No general title; “###” subtitles if the part is long.'
         ),
       ]
         .filter(Boolean)

@@ -43,7 +43,7 @@
   }
   function shown(f, v) {
     if (f.type === 'yesno') return v ? W.yes : W.no;
-    if (f.type === 'number') return Number(v).toLocaleString(PROTO.lang);
+    if (f.type === 'number') return Number(v).toLocaleString(PROTO.lang, { useGrouping: 'min2' }); // a year stays 2016
     if (f.type === 'date') return v ? new Date(v + 'T00:00:00').toLocaleDateString(PROTO.lang, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
     return String(v);
   }

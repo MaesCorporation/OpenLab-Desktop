@@ -3,7 +3,7 @@ import { tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
 import { missedSteps, stepsAsk } from './card.mjs';
 import { iso, LEVELS, WRITES } from './common.mjs';
-import { rank } from './rank.mjs';
+import { rank, wordsOf } from './rank.mjs';
 import { BASE } from './roles.mjs';
 
 /** « [S1] », « [S2, S3] », « (S4) »: numbers of the file, which mean nothing outside of it. */
@@ -15,7 +15,7 @@ const EACH = { quick: 2, balanced: 2, deep: 3 };
 /** Methods of Research (research.mjs). */
 export const search = {
   /** Searches run by OpenLab. The model only suggests the words. */
-  async _find(id, member, subject, count, signal) {
+  async _find(id, member, subject, count, signal, topic = '') {
     const s = this._row(id);
     const found = [];
     if (s.use.project && s.project_id)
@@ -39,8 +39,8 @@ export const search = {
           );
           queries = out
             .split('\n')
-            .map((l) => l.replace(/^[\s\-*•\d.)"«]+|["»\s]+$/g, '').trim())
-            .filter((l) => l.length > 5 && l.length < 120 && !l.startsWith('@'));
+            .map((l) => l.replace(/^[\s\-*•\d.)"«]+|["»*\s]+$/g, '').trim())
+            .filter((l) => l.length > 5 && !l.endsWith(':') && l.length < 120 && !l.startsWith('@'));
         } catch (err) {
           if (signal.aborted) throw err;
         }
@@ -50,6 +50,14 @@ export const search = {
           .flatMap((e) => e.data.queries || [])
       );
       const fresh = (list) => [...new Set(list.map((q) => uncited(q).replace(/\s+/g, ' ').trim().slice(0, 200)))].filter((q) => !done.has(q.toLowerCase()));
+      // “Definitions and scope”, searched alone, finds a dictionary: the subject goes with it.
+      const about = new Set(wordsOf(topic));
+      const main = topic
+        .split(/[^\p{L}\p{N}]+/u)
+        .filter((w) => wordsOf(w).length)
+        .slice(0, 5)
+        .join(' ');
+      if (main) queries = queries.map((q) => (wordsOf(q).some((w) => about.has(w)) ? q : `${q} ${main}`));
       // The same searches again would teach nothing: what was asked is searched as it is.
       queries = fresh(queries).slice(0, count);
       if (!queries.length) queries = fresh([subject]);

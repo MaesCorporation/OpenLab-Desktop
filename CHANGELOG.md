@@ -27,6 +27,9 @@ The database is updated at the first start, after a copy (`pre-v35`). An older O
 - Catalogues of skills and MCP servers are sorted by relevance, downloads, stars or date, with more pages, and a
   description is translated when asked.
 - A first plugin is written for you in a folder of yours.
+- **A study gives what you ask for**: a very detailed report whose outline you can change, a prototype that is really shown
+  and tried before it is given, a comparison, slides, requirements, a data set. In doubt, one question. Each part of a long
+  report is searched, written and checked apart, and its searches always carry the subject.
 - Search of a setting in every level of an agent: it opens the block that holds it.
 
 ### Changed
