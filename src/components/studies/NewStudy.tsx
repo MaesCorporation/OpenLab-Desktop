@@ -1,7 +1,7 @@
 // A new study, in three screens at most: the subject, the team, and the launch. Everything has a sensible default.
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, Loader2, Paperclip, Play, Plus, Trash2, Workflow, X } from 'lucide-react';
-import type { Agent, AIModel, Project, ResearchCatalog, ResearchDraftMember, ResearchLevel, ResearchStudy } from '../../types';
+import type { Agent, AIModel, Project, ResearchBaseBrief, ResearchCatalog, ResearchDraftMember, ResearchLevel, ResearchStudy } from '../../types';
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
 import { useAppStore } from '../../store/appStore';
@@ -105,6 +105,10 @@ export const NewStudy: React.FC<{
   const [freedom, setFreedom] = useState(noFreedom);
   const [web, setWeb] = useState(true);
   const [useProject, setUseProject] = useState(true);
+  /** Where the study may search besides the web: what OpenLab suggests for this question, then what the user changed. */
+  const [bases, setBases] = useState<{ proposed: ResearchBaseBrief[]; others: ResearchBaseBrief[] }>({ proposed: [], others: [] });
+  const [picked, setPicked] = useState<Record<string, boolean>>({});
+  const [baseFault, setBaseFault] = useState('');
   const [adding, setAdding] = useState(false);
   /** Whose settings are open: one at a time. */
   const [tuned, setTuned] = useState('');
@@ -124,6 +128,18 @@ export const NewStudy: React.FC<{
     setReduced(small);
     setTeam(catalog.base.filter((r) => !small || ['researcher', 'checker', 'writer'].includes(r.role)).map(withId));
   }, [catalog, used?.fullId]);
+
+  useEffect(() => {
+    if (step !== 2) return;
+    let here = true;
+    api
+      .chooseResearchBases(question, team.map((m) => ({ sources: m.sources })))
+      .then((r) => here && (setBases(r), setBaseFault('')))
+      .catch((e: any) => here && (setBases({ proposed: [], others: [] }), setBaseFault(e.message || String(e))));
+    return () => void (here = false);
+  }, [step]);
+  const isPicked = (b: ResearchBaseBrief) => picked[b.id] ?? bases.proposed.includes(b);
+  const asked = [...bases.proposed, ...bases.others].filter(isPicked);
 
   const experts = team.filter((m) => !BASE.includes(m.role));
   const work = { pace: catalog.pace, question, documents: documents.length + (project && useProject ? 2 : 0) };
@@ -196,7 +212,7 @@ export const NewStudy: React.FC<{
         cap_usd: cap,
         max_minutes: minutes,
         about_minutes: e.minutes,
-        use: { web, project: useProject },
+        use: { web, project: useProject, bases: asked.map((b) => b.id) },
       });
       onStarted(study);
     } catch (err: any) {
@@ -532,6 +548,31 @@ export const NewStudy: React.FC<{
               <input type="checkbox" checked={web} onChange={(ev) => setWeb(ev.target.checked)} className="accent-[var(--accent)]" />{' '}
               {tx('Le web, avec le moteur de recherche que vous avez choisi', 'The web, with the search engine you chose')}
             </label>
+            {(['proposed', 'others'] as const).map((which) => {
+              const rows = bases[which].map((b) => (
+                <label key={b.id} title={b.privacy} className="flex items-start gap-2 min-h-6 text-[13px] text-[var(--text-primary)]" data-base={b.id}>
+                  <input type="checkbox" checked={isPicked(b)} onChange={(ev) => setPicked({ ...picked, [b.id]: ev.target.checked })} className="mt-1 accent-[var(--accent)]" />
+                  <span>
+                    {b.name} <span className="text-xs text-[var(--text-secondary)]">{b.about}</span>
+                  </span>
+                </label>
+              ));
+              return which === 'proposed' || !rows.length ? (
+                <React.Fragment key={which}>{rows}</React.Fragment>
+              ) : (
+                <details key={which}>
+                  <summary className="min-h-6 leading-6 text-xs text-[var(--text-secondary)] cursor-pointer w-fit">{tx(`Autres sources (${rows.length})`, `Other sources (${rows.length})`)}</summary>
+                  <div className="pt-1 space-y-1">{rows}</div>
+                </details>
+              );
+            })}
+            {(asked.length > 0 || web) && (
+              <p className="text-xs text-[var(--text-secondary)]" data-testid="study-where">
+                {tx('Les mots des recherches seront envoyés à', 'The words of the searches will be sent to')} : {[web && tx('votre moteur web', 'your web engine'), ...asked.map((b) => b.name)].filter(Boolean).join(', ')}.{' '}
+                {asked.length > 0 && tx('Chaque question va aux plus utiles d’entre elles, cinq au plus.', 'Each question goes to the most useful of them, five at most.')}
+              </p>
+            )}
+            {baseFault && <p className="text-xs text-[var(--warning)]">{baseFault}</p>}
             {project && (
               <label className="flex items-center gap-2 min-h-6 text-[13px] text-[var(--text-primary)]">
                 <input type="checkbox" checked={useProject} onChange={(ev) => setUseProject(ev.target.checked)} className="accent-[var(--accent)]" />{' '}

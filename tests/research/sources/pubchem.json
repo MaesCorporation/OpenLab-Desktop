@@ -1,0 +1,51 @@
+{
+  "recorded": "2026-12-23",
+  "q": "caffeine",
+  "limit": 2,
+  "calls": [
+    {
+      "url": "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/caffeine/property/Title,MolecularFormula,MolecularWeight,IUPACName/JSON",
+      "body": {
+        "PropertyTable": {
+          "Properties": [
+            {
+              "CID": 2519,
+              "MolecularFormula": "C8H10N4O2",
+              "MolecularWeight": "194.19",
+              "IUPACName": "1,3,7-trimethylpurine-2,6-dione",
+              "Title": "Caffeine"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "url": "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/2519/description/JSON",
+      "body": {
+        "InformationList": {
+          "Information": [
+            {
+              "CID": 2519,
+              "Title": "Caffeine"
+            },
+            {
+              "CID": 2519,
+              "Description": "Caffeine is a trimethylxanthine in which the three methyl groups are located at positions 1, 3, and 7. A purine alkaloid that occurs naturally in tea and coffee. It has a role as a geroprotector, a mutagen, a central nervous system stimulant, a psychotropic…",
+              "DescriptionSourceName": "ChEBI",
+              "DescriptionURL": "https://www.ebi.ac.uk/chebi/searchId.do?chebiId=CHEBI:27732"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "gives": [
+    {
+      "title": "Caffeine",
+      "url": "https://pubchem.ncbi.nlm.nih.gov/compound/2519",
+      "date": "",
+      "full": false,
+      "content": "Caffeine is a trimethylxanthine in which the three methyl groups are located at positions "
+    }
+  ]
+}

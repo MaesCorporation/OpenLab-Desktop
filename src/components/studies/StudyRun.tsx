@@ -590,7 +590,16 @@ export const StudyRun: React.FC<{
                 .map((q) => `« ${q} »`)
                 .join(', ')}{' '}
               · {tx(`${e.data.results} résultats`, `${e.data.results} results`)}
-              {e.data.error && <span className="block text-[var(--warning)]">{e.data.error}</span>}
+              {e.data.bases && (
+                <span className="block text-xs" data-testid="search-bases">
+                  {tx('Demandé à', 'Asked')} : {e.data.bases.map((b) => `${b.name} (${b.results})`).join(', ')}
+                </span>
+              )}
+              {[e.data.error, ...(e.data.bases || []).filter((b) => b.id !== 'web').map((b) => b.error)].filter(Boolean).map((t) => (
+                <span key={t} className="block text-[var(--warning)]">
+                  {t}
+                </span>
+              ))}
             </p>
           ) : e.kind === 'error' ? (
             <div data-testid="study-error">
@@ -1174,7 +1183,9 @@ export const StudyRun: React.FC<{
                   )}
                   <span className="block text-xs text-[var(--text-secondary)]">
                     {[
-                      s.kind === 'web' ? hostOf(s.url) : tx('Document', 'Document'),
+                      s.base || (s.kind === 'web' ? hostOf(s.url) : tx('Document', 'Document')),
+                      s.published && tx(`publié ${s.published}`, `published ${s.published}`),
+                      s.extent === 'summary' && tx('résumé seulement', 'summary only'),
                       nameOf(study.team, s.found_by),
                       s.kind === 'web' && !s.was_read && tx('extrait seulement', 'extract only'),
                     ]

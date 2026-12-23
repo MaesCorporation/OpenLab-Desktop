@@ -1,0 +1,213 @@
+{
+  "recorded": "2026-12-23",
+  "q": "urban agriculture",
+  "limit": 2,
+  "calls": [
+    {
+      "url": "https://doaj.org/api/search/articles/bibjson.title%3A(urban%20AND%20agriculture)?page=1&pageSize=25",
+      "body": {
+        "total": 624,
+        "page": 1,
+        "pageSize": 25,
+        "timestamp": "2026-12-23T22:23:51.355786Z",
+        "query": "bibjson.title:(urban AND agriculture)",
+        "results": [
+          {
+            "last_updated": "2026-12-17T18:00:20Z",
+            "bibjson": {
+              "identifier": [
+                {
+                  "id": "10.5304/jafscd.2025.142.018",
+                  "type": "doi"
+                },
+                {
+                  "id": "2152-0801",
+                  "type": "eissn"
+                }
+              ],
+              "journal": {
+                "volume": "14",
+                "number": "2",
+                "country": "US",
+                "issns": ["2152-0798", "2152-0801"],
+                "publisher": "Lyson Center for Civic Agriculture and Food Systems",
+                "language": ["EN"],
+                "title": "Journal of Agriculture, Food Systems, and Community Development"
+              },
+              "month": "April",
+              "keywords": ["youth agriculture", "urban agriculture", "psychosocial", "metacognition", "agricultural education", "STEM education"],
+              "year": "2025",
+              "subject": [
+                {
+                  "code": "S",
+                  "scheme": "LCC",
+                  "term": "Agriculture"
+                },
+                {
+                  "code": "HT51-65",
+                  "scheme": "LCC",
+                  "term": "Human settlements. Communities"
+                }
+              ],
+              "author": [
+                {
+                  "name": "Auteur Un"
+                },
+                {
+                  "name": "Auteur Deux"
+                }
+              ],
+              "link": [
+                {
+                  "content_type": "HTML",
+                  "type": "fulltext",
+                  "url": "https://www.foodsystemsjournal.org/index.php/fsj/article/view/1360"
+                }
+              ],
+              "abstract": "\nResearch shows that youth participating in engaged agricultural learning gain important practical skills and knowledge. The physicality, setting, and social aspects of agricultural and horticultural projects are opportune for improving mental, emotional, and…",
+              "title": "Urban agriculture education for teens"
+            },
+            "id": "0155774f826f4a2e83fe5c21cfb054b2",
+            "created_date": "2025-04-23T21:04:17Z"
+          },
+          {
+            "last_updated": "2026-12-17T21:15:28Z",
+            "bibjson": {
+              "identifier": [
+                {
+                  "id": "10.5304/jafscd.2010.012.016",
+                  "type": "doi"
+                },
+                {
+                  "id": "2152-0801",
+                  "type": "eissn"
+                }
+              ],
+              "journal": {
+                "volume": "1",
+                "number": "2",
+                "country": "US",
+                "issns": ["2152-0798", "2152-0801"],
+                "publisher": "Lyson Center for Civic Agriculture and Food Systems",
+                "language": ["EN"],
+                "title": "Journal of Agriculture, Food Systems, and Community Development"
+              },
+              "month": "October",
+              "keywords": ["Urban Agriculture", "Race", "Identity", "Strategy", "Practitioner Reflection"],
+              "year": "2016",
+              "subject": [
+                {
+                  "code": "S",
+                  "scheme": "LCC",
+                  "term": "Agriculture"
+                },
+                {
+                  "code": "HT51-65",
+                  "scheme": "LCC",
+                  "term": "Human settlements. Communities"
+                }
+              ],
+              "author": [
+                {
+                  "name": "Auteur Trois"
+                }
+              ],
+              "link": [
+                {
+                  "content_type": "HTML",
+                  "type": "fulltext",
+                  "url": "https://www.foodsystemsjournal.org/index.php/fsj/article/view/20"
+                }
+              ],
+              "abstract": "First paragraph:\n\nIntroduction to Urban Agriculture\nThe special topic focus of JAFSCD volume 1, issue 2, is urban and peri-urban agriculture. While urban and peri-urban agriculture are common and often traditional aspects of food systems in the Global South,…",
+              "title": "In This Issue: Frontiers in Urban and Peri-Urban Agriculture"
+            },
+            "created_date": "2018-11-12T20:34:32Z",
+            "id": "0c468e1fb7ac4c23939a5dbc15145ada"
+          },
+          {
+            "last_updated": "2026-12-17T20:59:00Z",
+            "bibjson": {
+              "identifier": [
+                {
+                  "id": "2980-2563",
+                  "type": "eissn"
+                },
+                {
+                  "id": "10.26650/JTADP.25.001",
+                  "type": "doi"
+                }
+              ],
+              "journal": {
+                "volume": "3",
+                "number": "1",
+                "country": "TR",
+                "issns": ["2980-2563"],
+                "publisher": "Istanbul University Press",
+                "language": ["EN"],
+                "title": "Journal of Technology in Architecture Design and Planning"
+              },
+              "month": "6",
+              "end_page": "33",
+              "keywords": ["urban agriculture", "city planning", "social practice theory", "market gardens", "istanbul"],
+              "year": "2025",
+              "start_page": "1",
+              "subject": [
+                {
+                  "code": "NA1-9428",
+                  "scheme": "LCC",
+                  "term": "Architecture"
+                }
+              ],
+              "author": [
+                {
+                  "orcid_id": "https://orcid.org/0000-0001-5339-5542",
+                  "name": "Auteur Un"
+                },
+                {
+                  "orcid_id": "https://orcid.org/0000-0003-2824-1984",
+                  "name": "Auteur Deux"
+                }
+              ],
+              "link": [
+                {
+                  "content_type": "pdf",
+                  "type": "fulltext",
+                  "url": "https://cdn.istanbul.edu.tr/file/JTA6CLJ8T5/6021118127D44A78928D1920252BF708"
+                }
+              ],
+              "abstract": "The interest in urban agriculture practices is increasing around the world due to growing awareness at both local and global levels of achieving food security and sustainable development in urban areas. In fact, urban agriculture is not a single practice. The…",
+              "title": "Urban Agriculture as a Sustainable Development Strategy: Istanbul Yedikule and Ayvansaray Gardens"
+            },
+            "id": "0023687829204fafb42b0ddbcd04cac8",
+            "created_date": "2026-09-28T19:20:40Z"
+          }
+        ],
+        "next": "https://doaj.org/api/v4/search/articles/bibjson.title:(urban%20AND%20agriculture)?page=2&pageSize=25",
+        "last": "https://doaj.org/api/v4/search/articles/bibjson.title:(urban%20AND%20agriculture)?page=25&pageSize=25"
+      }
+    }
+  ],
+  "gives": [
+    {
+      "title": "Urban agriculture education for teens",
+      "url": "https://doaj.org/article/0155774f826f4a2e83fe5c21cfb054b2",
+      "date": "2025",
+      "full": false,
+      "doi": "10.5304/jafscd.2025.142.018",
+      "read": "https://www.foodsystemsjournal.org/index.php/fsj/article/view/1360",
+      "authors": ["Auteur Un", "Auteur Deux"],
+      "content": "Research shows that youth participating in engaged agricultural learning gain important pr"
+    },
+    {
+      "title": "In This Issue: Frontiers in Urban and Peri-Urban Agriculture",
+      "url": "https://doaj.org/article/0c468e1fb7ac4c23939a5dbc15145ada",
+      "date": "2016",
+      "full": false,
+      "doi": "10.5304/jafscd.2010.012.016",
+      "read": "https://www.foodsystemsjournal.org/index.php/fsj/article/view/20",
+      "authors": ["Auteur Trois"],
+      "content": "The special topic focus of JAFSCD volume 1, issue 2, is urban and peri-urban agriculture. "
+    }
+  ]
+}

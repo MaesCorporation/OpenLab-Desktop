@@ -1,0 +1,83 @@
+{
+  "recorded": "2026-12-23",
+  "q": "boulangerie lille",
+  "limit": 2,
+  "calls": [
+    {
+      "url": "https://recherche-entreprises.api.gouv.fr/search?q=boulangerie+lille&page=1&per_page=2",
+      "body": {
+        "results": [
+          {
+            "siren": "000000001",
+            "nom_complet": "BOULANGERIE EXEMPLE 1",
+            "etat_administratif": "A",
+            "activite_principale": "10.71C",
+            "date_creation": "2024-05-30",
+            "tranche_effectif_salarie": "02",
+            "annee_tranche_effectif_salarie": "2024",
+            "categorie_entreprise": "PME",
+            "nombre_etablissements_ouverts": 1,
+            "date_mise_a_jour": "2026-12-23T09:52:37",
+            "finances": null,
+            "siege": {
+              "adresse": "1 RUE DE L’EXEMPLE 59000 LILLE"
+            },
+            "dirigeants": [
+              {
+                "nom": "UN",
+                "prenoms": "AUTEUR"
+              }
+            ]
+          },
+          {
+            "siren": "000000002",
+            "nom_complet": "BOULANGERIE EXEMPLE 2",
+            "etat_administratif": "A",
+            "activite_principale": "56.10C",
+            "date_creation": "2004-08-25",
+            "tranche_effectif_salarie": "52",
+            "annee_tranche_effectif_salarie": "2024",
+            "categorie_entreprise": "GE",
+            "nombre_etablissements_ouverts": 581,
+            "date_mise_a_jour": "2026-12-23T09:52:04",
+            "finances": {
+              "2024": {
+                "ca": 120000,
+                "resultat_net": 1
+              }
+            },
+            "siege": {
+              "adresse": "1 RUE DE L’EXEMPLE 59000 LILLE"
+            },
+            "dirigeants": [
+              {
+                "nom": "UN",
+                "prenoms": "AUTEUR"
+              }
+            ]
+          }
+        ],
+        "total_results": 97,
+        "page": 1,
+        "per_page": 2,
+        "total_pages": 49
+      }
+    }
+  ],
+  "gives": [
+    {
+      "title": "BOULANGERIE EXEMPLE 1",
+      "url": "https://annuaire-entreprises.data.gouv.fr/entreprise/000000001",
+      "date": "2026-12-23",
+      "full": true,
+      "content": "Siège : 1 RUE DE L’EXEMPLE 59000 LILLE"
+    },
+    {
+      "title": "BOULANGERIE EXEMPLE 2",
+      "url": "https://annuaire-entreprises.data.gouv.fr/entreprise/000000002",
+      "date": "2026-12-23",
+      "full": true,
+      "content": "Effectif : 5 000 à 9 999 salariés (2024)"
+    }
+  ]
+}

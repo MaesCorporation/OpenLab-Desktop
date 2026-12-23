@@ -1506,6 +1506,8 @@ export interface ResearchDraftMember extends ResearchRole {
   /** Groups of tools given to it; none: the box. */
   tools?: string[];
   perms?: Record<string, ToolRule>;
+  /** The bases it prefers. */
+  sources?: string[];
 }
 export interface ResearchMember extends ResearchRole {
   key: string;
@@ -1515,6 +1517,7 @@ export interface ResearchMember extends ResearchRole {
   level?: FreedomLevel | '';
   tools?: string[];
   perms?: Record<string, ToolRule>;
+  sources?: string[];
 }
 export interface ResearchCatalog {
   base: ResearchRole[];
@@ -1540,7 +1543,7 @@ export interface ResearchEvent {
   author: string;
   target: string;
   body: string;
-  data: { tool?: string; ok?: boolean; fault?: string; detail?: string; sources?: number[]; event?: number; status?: 'open' | 'settled'; by?: string; decision?: string; results?: number; error?: string; claims?: ResearchClaim[]; run_id?: string; trace?: AnswerTrace; files?: MadeFile[] };
+  data: { tool?: string; ok?: boolean; fault?: string; detail?: string; sources?: number[]; event?: number; status?: 'open' | 'settled'; by?: string; decision?: string; results?: number; error?: string; bases?: { id: string; name: string; results: number; error: string }[]; claims?: ResearchClaim[]; run_id?: string; trace?: AnswerTrace; files?: MadeFile[] };
 }
 export interface ResearchClaim {
   text: string;
@@ -1559,7 +1562,42 @@ export interface ResearchSource {
   found_by: string;
   status: 'added' | 'checked' | 'doubtful';
   at: string;
+  /** The base it comes from, when it is not the web; its date; when its text was read, and whether it is only a summary. */
+  base?: string;
+  published?: string;
+  read_at?: string;
+  extent?: '' | 'read' | 'full' | 'summary';
+  doi?: string;
 }
+/** Where a study can search besides the web (server/research/sources). */
+export interface ResearchBase {
+  id: string;
+  name: string;
+  family: string;
+  about: string;
+  privacy: string;
+  /** Added by the user: '' for those of OpenLab. */
+  own: '' | 'rss' | 'site' | 'folder' | 'mcp';
+  where?: string;
+  words?: string;
+  key: { name: string; url: string; optional: boolean; has: boolean } | null;
+  options: { id: string; label: string; placeholder: string; value: string }[];
+  on: boolean;
+  /** Its key or its address is not filled in yet. */
+  missing: boolean;
+  /** Written from its documentation only: nobody has tried it for real yet. */
+  untried: boolean;
+  last_ok: string;
+  last_error: string;
+  last_error_at: string;
+}
+export interface ResearchBases {
+  bases: ResearchBase[];
+  /** Read-only tools of the MCP servers that are running. */
+  tools: { name: string; label: string }[];
+  localOnly: boolean;
+}
+export type ResearchBaseBrief = Pick<ResearchBase, 'id' | 'name' | 'about' | 'privacy' | 'family'>;
 export interface ResearchSummary {
   id: string;
   project_id: string;
@@ -1599,7 +1637,7 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   /** What its models read (`tokens_in`, the cache included) and wrote. `tokens_cached`: only when the provider gives it. */
   measure: { calls: number; tokens_in: number; tokens_cached: number | null; tokens_out: number; estimated: boolean; ms: number } | null;
   team: ResearchMember[];
-  use: { web: boolean; project: boolean; about?: number };
+  use: { web: boolean; project: boolean; about?: number; bases?: string[] };
   steps: ResearchStep[];
   report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean }[]; claims?: ResearchClaim[]; checks?: ReportCheck[]; from?: { ms: number; usd: number } };
   events: ResearchEvent[];

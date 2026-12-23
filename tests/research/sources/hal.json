@@ -1,0 +1,64 @@
+{
+  "recorded": "2026-12-23",
+  "q": "télétravail villes moyennes",
+  "limit": 2,
+  "calls": [
+    {
+      "url": "https://api.archives-ouvertes.fr/search/?q=t%C3%A9l%C3%A9travail+villes+moyennes&rows=2&wt=json&fl=title_s%2Cabstract_s%2Curi_s%2CpublicationDate_s%2CauthFullName_s%2CdocType_s%2Clanguage_s%2CdoiId_s%2CfileMain_s",
+      "body": {
+        "response": {
+          "numFound": 5,
+          "start": 0,
+          "maxScore": 15.628084,
+          "numFoundExact": true,
+          "docs": [
+            {
+              "title_s": [
+                "Villes moyennes et télétravail : analyse croisée des dynamiques territoriales et des transformations organisationnelles post-covid en France"
+              ],
+              "abstract_s": [
+                "Cette communication interroge les effets du télétravail sur les dynamiques territoriales des villes petites et moyennes dans le contexte post-Covid. Alors que le télétravail a été présenté comme un levier de rééquilibrage territorial, son…"
+              ],
+              "authFullName_s": ["Auteur Un", "Auteur Deux"],
+              "language_s": ["fr"],
+              "uri_s": "https://hal.science/hal-05690759v1",
+              "docType_s": "COMM",
+              "publicationDate_s": "2026-05-05"
+            },
+            {
+              "title_s": ["Télétravail et recompositions territoriales : les Zoom towns"],
+              "abstract_s": [
+                "Le télétravail bouleverse l’organisation des entreprises, des ménages, mais pourrait également recomposer les dynamiques territoriales. En modifiant les unités de temps, de lieu et d’action liées au monde du travail, cette pratique introduit une grande…"
+              ],
+              "authFullName_s": ["Auteur Trois"],
+              "language_s": ["fr"],
+              "uri_s": "https://shs.hal.science/halshs-03531763v1",
+              "docType_s": "ART",
+              "doiId_s": "10.3917/const.060.0056",
+              "publicationDate_s": "2021-11"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "gives": [
+    {
+      "title": "Villes moyennes et télétravail : analyse croisée des dynamiques territoriales et des transformations organisationnelles post-covid en France",
+      "url": "https://hal.science/hal-05690759v1",
+      "date": "2026-05-05",
+      "full": false,
+      "authors": ["Auteur Un", "Auteur Deux"],
+      "content": "Cette communication interroge les effets du télétravail sur les dynamiques territoriales d"
+    },
+    {
+      "title": "Télétravail et recompositions territoriales : les Zoom towns",
+      "url": "https://shs.hal.science/halshs-03531763v1",
+      "date": "2021-11",
+      "full": false,
+      "doi": "10.3917/const.060.0056",
+      "authors": ["Auteur Trois"],
+      "content": "Le télétravail bouleverse l’organisation des entreprises, des ménages, mais pourrait égale"
+    }
+  ]
+}

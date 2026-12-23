@@ -1,0 +1,57 @@
+{
+  "recorded": "2026-12-23",
+  "q": "sleep duration adults",
+  "limit": 2,
+  "calls": [
+    {
+      "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=sleep+duration+adults&retmax=2&retmode=json&sort=relevance",
+      "body": {
+        "header": {
+          "type": "esearch",
+          "version": "0.3"
+        },
+        "esearchresult": {
+          "count": "21472",
+          "retmax": "2",
+          "retstart": "0",
+          "idlist": ["37957525", "40146105"],
+          "translationset": [
+            {
+              "from": "sleep duration",
+              "to": "\"sleep duration\"[MeSH Terms] OR (\"sleep\"[All Fields] AND \"duration\"[All Fields]) OR \"sleep duration\"[All Fields]"
+            },
+            {
+              "from": "adults",
+              "to": "\"adult\"[MeSH Terms] OR \"adult\"[All Fields] OR \"adults\"[All Fields] OR \"adult's\"[All Fields]"
+            }
+          ],
+          "querytranslation": "(\"sleep duration\"[MeSH Terms] OR (\"sleep\"[All Fields] AND \"duration\"[All Fields]) OR \"sleep duration\"[All Fields]) AND (\"adult\"[MeSH Terms] OR \"adult\"[All Fields] OR \"adults\"[All Fields] OR \"adult s\"[All Fields])"
+        }
+      }
+    },
+    {
+      "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pubmed&id=37957525%2C40146105&retmode=xml",
+      "body": "<?xml version=\"1.0\" ?>\n<!DOCTYPE PubmedArticleSet PUBLIC \"-//NLM//DTD PubMedArticle, 1st January 2025//EN\" \"https://dtd.nlm.nih.gov/ncbi/pubmed/out/pubmed_250101.dtd\">\n<PubmedArticleSet>\n<PubmedArticle><MedlineCitation Status=\"MEDLINE\" Owner=\"NLM\" IndexingMethod=\"Automated\"><PMID Version=\"1\">37957525</PMID><DateCompleted><Year>2023</Year><Month>11</Month><Day>27</Day></DateCompleted><DateRevised><Year>2024</Year><Month>05</Month><Day>31</Day></DateRevised><Article PubModel=\"Print-Electronic\"><Journal><ISSN IssnType=\"Electronic\">1534-6293</ISSN><JournalIssue CitedMedium=\"Internet\"><Volume>23</Volume><Issue>11</Issue><PubDate><Year>2023</Year><Month>Nov</Month></PubDate></JournalIssue><Title>Current neurology and neuroscience reports</Title><ISOAbbreviation>Curr Neurol Neurosci Rep</ISOAbbreviation></Journal><ArticleTitle>Sleep Duration and Executive Function in Adults.</ArticleTitle><Pagination><StartPage>801</StartPage><EndPage>813</EndPage><MedlinePgn>801-813</MedlinePgn></Pagination><ELocationID EIdType=\"doi\" ValidYN=\"Y\">10.1007/s11910-023-01309-8</ELocationID><Abstract><AbstractText Label=\"PURPOSE OF REVIEW\">To review the literature examining the relationship between sleep and cognition, specifically examining the sub-domain of executive function. We explore the impact of sleep deprivation and the important question of how much sleep is required for optimal…</AbstractText><AbstractText Label=\"RECENT FINDINGS\">Sleep duration and executive function display a quadratic relationship. This suggests an optimal amount of sleep is required for daily cognitive processes. Poor sleep efficiency and sleep fragmentation are linked with poorer executive function and increased…</AbstractText><CopyrightInformation>&#xa9; 2023. The Author(s).</CopyrightInformation></Abstract><AuthorList CompleteYN=\"Y\"><Author ValidYN=\"Y\"><LastName>Un</LastName><ForeName>Auteur</ForeName><Initials>Auteur Un</Initials></Author><Author ValidYN=\"Y\"><LastName>Un</LastName><ForeName>Auteur</ForeName><Initials>Auteur Un</Initials></Author></AuthorList><Language>eng</Language><PublicationTypeList><PublicationType UI=\"D016428\">Journal Article</PublicationType><PublicationType UI=\"D016454\">Review</PublicationType></PublicationTypeList><ArticleDate DateType=\"Electronic\"><Year>2023</Year><Month>11</Month><Day>14</Day></ArticleDate></Article><MedlineJournalInfo><Country>United States</Country><MedlineTA>Curr Neurol Neurosci Rep</MedlineTA><NlmUniqueID>100931790</NlmUniqueID><ISSNLinking>1528-4042</ISSNLinking></MedlineJournalInfo><CitationSubset>IM</CitationSubset></MedlineCitation><PubmedData><PublicationStatus>ppublish</PublicationStatus><ArticleIdList><ArticleId IdType=\"pubmed\">37957525</ArticleId><ArticleId IdType=\"pmc\">PMC10673787</ArticleId><ArticleId IdType=\"doi\">10.1007/s11910-023-01309-8</ArticleId><ArticleId IdType=\"pii\">10.1007/s11910-023-01309-8</ArticleId></ArticleIdList></PubmedData></PubmedArticle><PubmedArticle><MedlineCitation Status=\"MEDLINE\" Owner=\"NLM\" IndexingMethod=\"Automated\"><PMID Version=\"1\">40146105</PMID><DateCompleted><Year>2025</Year><Month>05</Month><Day>15</Day></DateCompleted><DateRevised><Year>2025</Year><Month>08</Month><Day>04</Day></DateRevised><Article PubModel=\"Electronic\"><Journal><ISSN IssnType=\"Electronic\">2574-3805</ISSN><JournalIssue CitedMedium=\"Internet\"><Volume>8</Volume><Issue>3</Issue><PubDate><Year>2025</Year><Month>Mar</Month><Day>03</Day></PubDate></JournalIssue><Title>JAMA network open</Title><ISOAbbreviation>JAMA Netw Open</ISOAbbreviation></Journal><ArticleTitle>Electronic Screen Use and Sleep Duration and Timing in Adults.</ArticleTitle><Pagination><StartPage>e252493</StartPage><MedlinePgn>e252493</MedlinePgn></Pagination><ELocationID EIdType=\"pii\" ValidYN=\"Y\">e252493</ELocationID><ELocationID EIdType=\"doi\" ValidYN=\"Y\">10.1001/jamanetworkopen.2025.2493</ELocationID><Abstract><AbstractText Label=\"IMPORTANCE\">Electronic screen use before bed may disrupt circadian rhythms, leading to poorer sleep.</AbstractText><AbstractText Label=\"OBJECTIVE\">To investigate the association between screen use before bed and sleep outcomes among adults.</AbstractText><AbstractText Label=\"DESIGN, SETTING, AND PARTICIPANTS\">This cross-sectional study included participants in the American Cancer Society Cancer Prevention Study-3, a prospective cohort of men and women from 35 US states and Puerto Rico, who responded to a 2018 survey. Analyses were conducted from February 3, 2023, to January 10, 2025.</AbstractText><AbstractText Label=\"EXPOSURES\">Self-reported electronic screen use in the hour prior to bed.</AbstractText><AbstractText Label=\"MAIN OUTCOMES AND MEASURES\">Self-reported sleep-wake times (used to calculate duration), sleep quality, and chronotype. Mean differences for sleep duration and bedtimes, and prevalence ratios for sleep quality were calculated by screen use using multivariable linear and Poisson regression, respectively. Whether these associations differed by chronotype was also examined.</AbstractText><AbstractText Label=\"RESULTS\">Of the 122&#x202f;058 participants (97&#x202f;658 women [80.0%]; median [IQR] age, 56 [47-62] years; range, 27-85 years), 70&#x202f;638 (57.9%) reported a morning chronotype. Daily screen use before bed was reported by 50&#x202f;289 participants (41.2%),…</AbstractText><AbstractText Label=\"CONCLUSIONS AND RELEVANCE\">Daily screen use was associated with later bedtimes and approximately 50 minutes less sleep each week. Associations were greater among those with evening chronotypes, who are at risk for poor sleep due to social jetlag (ie, misalignment between circadian…</AbstractText></Abstract><AuthorList CompleteYN=\"Y\"><Author ValidYN=\"Y\"><LastName>Un</LastName><ForeName>Auteur</ForeName><Initials>Auteur Un</Initials></Author><Author ValidYN=\"Y\"><LastName>Un</LastName><ForeName>Auteur</ForeName><Initials>Auteur Un</Initials></Author><Author ValidYN=\"Y\"><LastName>Un</LastName><ForeName>Auteur</ForeName><Initials>Auteur Un</Initials></Author><Author ValidYN=\"Y\"><LastName>Un</LastName><ForeName>Auteur</ForeName><Initials>Auteur Un</Initials></Author><Author ValidYN=\"Y\"><LastName>Un</LastName><ForeName>Auteur</ForeName><Initials>Auteur Un</Initials></Author></AuthorList><Language>eng</Language><PublicationTypeList><PublicationType UI=\"D016428\">Journal Article</PublicationType><PublicationType UI=\"D013485\">Research Support, Non-U.S. Gov't</PublicationType></PublicationTypeList><ArticleDate DateType=\"Electronic\"><Year>2025</Year><Month>03</Month><Day>03</Day></ArticleDate></Article><MedlineJournalInfo><Country>United States</Country><MedlineTA>JAMA Netw Open</MedlineTA><NlmUniqueID>101729235</NlmUniqueID><ISSNLinking>2574-3805</ISSNLinking></MedlineJournalInfo><CitationSubset>IM</CitationSubset></MedlineCitation><PubmedData><PublicationStatus>epublish</PublicationStatus><ArticleIdList><ArticleId IdType=\"pubmed\">40146105</ArticleId><ArticleId IdType=\"pmc\">PMC11950897</ArticleId><ArticleId IdType=\"doi\">10.1001/jamanetworkopen.2025.2493</ArticleId><ArticleId IdType=\"pii\">2831993</ArticleId></ArticleIdList></PubmedData></PubmedArticle></PubmedArticleSet>"
+    }
+  ],
+  "gives": [
+    {
+      "title": "Sleep Duration and Executive Function in Adults.",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/37957525/",
+      "date": "2023-11",
+      "full": false,
+      "doi": "10.1007/s11910-023-01309-8",
+      "authors": ["Auteur Un", "Auteur Un"],
+      "content": "To review the literature examining the relationship between "
+    },
+    {
+      "title": "Electronic Screen Use and Sleep Duration and Timing in Adults.",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/40146105/",
+      "date": "2025-03",
+      "full": false,
+      "doi": "10.1001/jamanetworkopen.2025.2493",
+      "authors": ["Auteur Un", "Auteur Un", "Auteur Un", "Auteur Un", "Auteur Un"],
+      "content": "This cross-sectional study included participants in the American Cancer Society Cancer Pre"
+    }
+  ]
+}

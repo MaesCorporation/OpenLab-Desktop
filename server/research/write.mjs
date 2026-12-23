@@ -324,7 +324,9 @@ export const write = {
           .map(
             (x) =>
               `- [${x.n}] ${x.url ? `[${x.title.replace(/[[\]]/g, '')}](${x.url})` : x.title}${[
-                x.kind === 'document' && tr('votre document', 'your document'),
+                x.base && x.base !== 'web' ? this.bases.nameOf(x.base) : x.kind === 'document' && tr('votre document', 'your document'),
+                x.published && tr(`publié ${x.published}`, `published ${x.published}`),
+                x.extent === 'summary' && tr('résumé seulement', 'summary only'),
                 status[x.status],
                 disputed.includes(x.n) &&
                   (kept.has(x.n)
@@ -343,6 +345,8 @@ export const write = {
       .filter((m) => s.steps.some((x) => x.member === m.key) && !s.steps.some((x) => x.member === m.key && !['skipped', 'failed'].includes(x.state)))
       .map((m) => m.name);
     const failed = events.filter((e) => e.kind === 'search' && e.data.error);
+    // A base that did not answer took nothing from the others, but the reader must know it.
+    const silent = [...new Set(events.filter((e) => e.kind === 'search').flatMap((e) => (e.data.bases || []).filter((b) => b.error && b.id !== 'web').map((b) => b.name)))];
     const left = waits ? s.steps.filter((x) => x.state === 'waiting') : [];
     const later = s.team
       .filter((m) => left.some((x) => x.member === m.key) && !s.steps.some((x) => x.member === m.key && x.state === 'done'))
@@ -369,6 +373,7 @@ export const write = {
       skipped.length && tr(`${skipped.length} étape(s) prévue(s) n’ont pas été faites.`, `${skipped.length} planned step(s) were not done.`),
       // By name: a critic who had no time means that nobody looked for the weak points.
       idle.length && tr(`N’ont pas pu travailler : ${idle.join(', ')}.`, `Could not work: ${idle.join(', ')}.`),
+      silent.length && tr(`Source(s) qui n’ont pas toujours répondu : ${silent.join(', ')}.`, `Source(s) that did not always answer: ${silent.join(', ')}.`),
       failed.length && tr(`${failed.length} recherche(s) ont échoué : ${failed[0].data.error}`, `${failed.length} search(es) failed: ${failed[0].data.error}`),
       !sources.length && tr('Aucune source : ce rapport n’est que l’avis des modèles.', 'No source: this report is only the opinion of the models.'),
       tr(

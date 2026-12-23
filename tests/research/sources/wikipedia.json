@@ -1,0 +1,73 @@
+{
+  "recorded": "2026-12-23",
+  "q": "télétravail en France",
+  "limit": 2,
+  "calls": [
+    {
+      "url": "https://fr.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrsearch=t%C3%A9l%C3%A9travail+en+France&gsrlimit=2&prop=extracts%7Cinfo&exintro=1&explaintext=1&exlimit=2&inprop=url&maxlag=5",
+      "body": {
+        "batchcomplete": true,
+        "continue": {
+          "gsroffset": 2,
+          "continue": "gsroffset||"
+        },
+        "query": {
+          "pages": [
+            {
+              "pageid": 149274,
+              "ns": 0,
+              "title": "Travail à distance",
+              "index": 2,
+              "extract": "Le travail à distance se fait hors des locaux de l’employeur.",
+              "contentmodel": "wikitext",
+              "pagelanguage": "fr",
+              "pagelanguagehtmlcode": "fr",
+              "pagelanguagedir": "ltr",
+              "touched": "2026-12-22T17:57:47Z",
+              "lastrevid": 242560049,
+              "length": 111851,
+              "fullurl": "https://fr.wikipedia.org/wiki/Travail_%C3%A0_distance",
+              "editurl": "",
+              "canonicalurl": ""
+            },
+            {
+              "pageid": 1048466,
+              "ns": 0,
+              "title": "Télétravail",
+              "index": 1,
+              "extract": "Le télétravail est l'exercice d'une activité professionnelle effectuée en tout ou partie à distance du lieu où le résultat du travail est attendu. Il s'oppose au travail sur site, à savoir le travail effectué dans les locaux de son employeur. Le télétravail…",
+              "contentmodel": "wikitext",
+              "pagelanguage": "fr",
+              "pagelanguagehtmlcode": "fr",
+              "pagelanguagedir": "ltr",
+              "touched": "2026-12-22T18:01:27Z",
+              "lastrevid": 239688531,
+              "length": 97408,
+              "fullurl": "https://fr.wikipedia.org/wiki/T%C3%A9l%C3%A9travail",
+              "editurl": "https://fr.wikipedia.org/w/index.php?title=T%C3%A9l%C3%A9travail&action=edit",
+              "canonicalurl": "https://fr.wikipedia.org/wiki/T%C3%A9l%C3%A9travail"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "gives": [
+    {
+      "title": "Télétravail",
+      "url": "https://fr.wikipedia.org/wiki/T%C3%A9l%C3%A9travail",
+      "date": "",
+      "full": false,
+      "read": "https://fr.wikipedia.org/wiki/T%C3%A9l%C3%A9travail",
+      "content": "Le télétravail est l'exercice d'une activité professionnelle effectuée en tout ou partie à"
+    },
+    {
+      "title": "Travail à distance",
+      "url": "https://fr.wikipedia.org/wiki/Travail_%C3%A0_distance",
+      "date": "",
+      "full": false,
+      "read": "https://fr.wikipedia.org/wiki/Travail_%C3%A0_distance",
+      "content": "Le travail à distance se fait hors des locaux de l’employeur."
+    }
+  ]
+}

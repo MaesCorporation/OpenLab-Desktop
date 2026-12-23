@@ -18,6 +18,7 @@ Deux tests de `tests/research/calc.test.mjs` demandent le Python du bac à sable
   - `research.mjs` : création, déroulement, routes. La classe `Research` reçoit les méthodes des fichiers suivants.
   - `team.mjs` : l'équipe. `prompt.mjs` : ce que lit un membre et l'appel à son modèle. `search.mjs` : recherche et lecture.
   - `calc.mjs` : chiffres calculés. `verify.mjs` : contrôle avec les sources. `review.mjs` : relecture du rapport, phrase par phrase. `write.mjs` : rapport et fichiers remis.
+  - `sources/` : les bases consultées en plus du web, un fichier par base, trouvé tout seul. En ajouter une : son fichier et sa réponse enregistrée dans `tests/research/sources/`. `index.mjs` : choix, délais, pannes, réglages.
   - `text.mjs` : textes, citations, page du rapport. `common.mjs` : petites aides partagées. `roles.mjs` : les rôles.
 - Tokens et coût : `server/ai/usage.mjs`, table `usage_logs`. Ceux d'une étude : champ `measure` de l'étude.
 - Réseau : recherche, lecture de pages et outils passent toujours par `guardedRequest` (`server/security/netguard.mjs`). Seuls les appels aux modèles ont leur propre chemin (`server/ai/router.mjs`).

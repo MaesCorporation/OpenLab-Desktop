@@ -42,6 +42,8 @@ import { limitsOf, refusedSize, wrongSizes } from './files/size.mjs';
 import { wantedFiles } from './files/wanted.mjs';
 import { BrowserLogins } from './browser/logins.mjs';
 import { engineName } from './connectors/websearch.mjs';
+import { Bases } from './research/sources/index.mjs';
+import { userFolders, userTools } from './research/sources/_mine.mjs';
 import { SEARCH_TOOL } from './ai/toolguard.mjs';
 import { SkillsManager } from './skills/manager.mjs';
 import { SkillText } from './skills/text.mjs';
@@ -374,6 +376,8 @@ export async function startServer({
   proactiveOptions = {},
   /** Tests only: replaces the searches and the pages read by the studies. */
   researchOptions = {},
+  /** Tests: the network of the bases of the studies. */
+  basesOptions = {},
   sandboxOptions = {},
   /** Tells the desktop shell whether the agent is paused. */
   onProactiveState = () => {},
@@ -717,7 +721,23 @@ export async function startServer({
   };
 
   /** Values that must never be written in clear: journal, notifications, requests for consent. */
-  const secretValues = () => [...db.listProviders().map((p) => p.api_key), ...mcpManager.secretValues(), ...connectors.searchKeys(), ...db.secretValues(), ...browserLogins.secretValues()].filter(Boolean);
+  const secretValues = () => [...db.listProviders().map((p) => p.api_key), ...mcpManager.secretValues(), ...connectors.searchKeys(), ...db.secretValues(), ...browserLogins.secretValues(), ...bases.keys()].filter(Boolean);
+  /** The web search of the studies: the engine the user chose, with its rules, its price and its journal. */
+  const studySearch = async (query, { signal }) => {
+    let costUsd = 0;
+    const out = await executeUnifiedTool('connector_web_search', { query }, { signal, onCost: (usd) => (costUsd += usd) });
+    return { results: out?.results || [], costUsd, error: out?.status === 'error' ? out.message : '' };
+  };
+  // Where the studies search besides the web: one file per base (server/research/sources), and those of the user.
+  const bases = new Bases({
+    db,
+    localOnly: () => isLocalOnly(db),
+    web: studySearch,
+    files: userFolders({ allowed: (dir) => connectors._assertFsAllowed(dir), extract: extractDocumentText }),
+    mcp: userTools({ list: () => mcpManager.getAllActiveTools(), call: (name, args, opts) => executeUnifiedTool(name, args, opts) }),
+    secrets: () => secretValues(),
+    ...basesOptions,
+  });
   const approvals = new ApprovalStore({ db, broadcast, secrets: secretValues });
 
   /** Searches the guard answered by itself: written down like the others, as not sent. */
@@ -883,11 +903,8 @@ export async function startServer({
       const base = p.base_url.replace(/\/$/, '');
       return (await fetch(p.type === 'ollama' ? `${base}/api/version` : `${base}/models`, { signal: AbortSignal.timeout(2000) })).ok;
     },
-    search: async (query, { signal }) => {
-      let costUsd = 0;
-      const out = await executeUnifiedTool('connector_web_search', { query }, { signal, onCost: (usd) => (costUsd += usd) });
-      return { results: out?.results || [], costUsd, error: out?.status === 'error' ? out.message : '' };
-    },
+    bases,
+    search: studySearch,
     read: async (url, opts) => {
       if (isLocalOnly(db)) throw new Error(tr('Mode local uniquement.', 'Local-only mode.'));
       return readPage(url, opts);

@@ -1,0 +1,69 @@
+{
+  "recorded": "built from the documentation, not from a real answer",
+  "q": "bail commercial",
+  "limit": 2,
+  "key": "secret-de-test",
+  "options": {
+    "client": "mon-application"
+  },
+  "calls": [
+    {
+      "url": "https://oauth.piste.gouv.fr/api/oauth/token",
+      "sent": {
+        "body": "grant_type=client_credentials&client_id=mon-application&client_secret=secret-de-test&scope=openid"
+      },
+      "body": {
+        "access_token": "jeton-de-test",
+        "token_type": "Bearer",
+        "expires_in": 3600,
+        "scope": "openid"
+      }
+    },
+    {
+      "url": "https://api.piste.gouv.fr/dila/legifrance/lf-engine-app/search",
+      "sent": {
+        "headers": {
+          "Authorization": "Bearer jeton-de-test"
+        }
+      },
+      "body": {
+        "totalResultNumber": 1,
+        "results": [
+          {
+            "titles": [
+              {
+                "id": "LEGITEXT000005634379_01-01-2026",
+                "cid": "LEGITEXT000005634379",
+                "title": "Code de commerce"
+              }
+            ],
+            "sections": [
+              {
+                "id": "LEGISCTA000006146044",
+                "title": "De la durée",
+                "extracts": [
+                  {
+                    "id": "LEGIARTI000029107220",
+                    "num": "L145-4",
+                    "legalStatus": "VIGUEUR",
+                    "dateDebut": "2014-06-20T00:00:00.000+0000",
+                    "values": ["La durée du contrat de <mark>location</mark> ne peut être inférieure à neuf ans."]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "gives": [
+    {
+      "title": "Code de commerce, article L145-4",
+      "url": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000029107220",
+      "date": "2014-06-20",
+      "full": false,
+      "content": "ne peut être inférieure à neuf ans"
+    }
+  ]
+}

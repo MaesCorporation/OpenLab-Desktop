@@ -1,0 +1,40 @@
+{
+  "recorded": "built from the documentation, not from a real answer",
+  "q": "facture",
+  "limit": 2,
+  "key": "cle-de-test",
+  "options": {
+    "address": "http://192.168.1.10:8000/"
+  },
+  "calls": [
+    {
+      "url": "http://192.168.1.10:8000/api/documents/?query=facture&page_size=2",
+      "sent": {
+        "headers": {
+          "Authorization": "Token cle-de-test"
+        }
+      },
+      "body": {
+        "count": 1,
+        "results": [
+          {
+            "id": 1,
+            "title": "Facture de toiture",
+            "content": "Total : 1 200 euros",
+            "created": "2026-05-04",
+            "tags": []
+          }
+        ]
+      }
+    }
+  ],
+  "gives": [
+    {
+      "title": "Facture de toiture",
+      "url": "",
+      "date": "2026-05-04",
+      "full": true,
+      "content": "1 200 euros"
+    }
+  ]
+}

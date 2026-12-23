@@ -1,0 +1,223 @@
+{
+  "recorded": "2026-12-23",
+  "q": "sleep duration adults",
+  "limit": 2,
+  "calls": [
+    {
+      "url": "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=sleep+duration+adults&format=json&resultType=core&pageSize=2",
+      "body": {
+        "version": "6.9",
+        "hitCount": 154333,
+        "nextCursorMark": "AoIIQI2Rvyg1NzE2MzA3OA==",
+        "nextPageUrl": "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=sleep+duration+adults&cursorMark=AoIIQI2Rvyg1NzE2MzA3OA%3D%3D&resultType=core&pageSize=2&format=json",
+        "request": {
+          "queryString": "sleep duration adults",
+          "resultType": "core",
+          "cursorMark": "*",
+          "pageSize": 2,
+          "sort": "",
+          "synonym": false
+        },
+        "resultList": {
+          "result": [
+            {
+              "id": "43222821",
+              "source": "MED",
+              "pmid": "43222821",
+              "doi": "10.1016/j.gerinurse.2026.104511",
+              "title": "The light of life: Sunlight exposure, sleep duration and depressive symptoms among middle-aged and older adults in China.",
+              "authorString": "Auteur Un",
+              "authorList": {
+                "author": [
+                  {
+                    "fullName": "Auteur Deux",
+                    "lastName": "Auteur Trois",
+                    "firstName": "Auteur Un",
+                    "initials": "Auteur Deux",
+                    "authorAffiliationDetailsList": {
+                      "authorAffiliation": [{}]
+                    }
+                  },
+                  {
+                    "fullName": "Auteur Trois",
+                    "lastName": "Auteur Un",
+                    "firstName": "Auteur Deux",
+                    "initials": "Auteur Trois",
+                    "authorAffiliationDetailsList": {
+                      "authorAffiliation": [{}]
+                    }
+                  }
+                ]
+              },
+              "journalInfo": {
+                "volume": "76",
+                "journalIssueId": 4332210,
+                "dateOfPublication": "2026 Dec",
+                "monthOfPublication": 12,
+                "yearOfPublication": 2026,
+                "journal": {
+                  "medlineAbbreviation": "Geriatr Nurs",
+                  "title": "Geriatric nursing (New York, N.Y.)",
+                  "essn": "1528-3984",
+                  "issn": "0197-4572",
+                  "isoabbreviation": "Geriatr Nurs",
+                  "nlmid": "8309633"
+                },
+                "printPublicationDate": "2026-12-01"
+              },
+              "pubYear": "2026",
+              "pageInfo": "104511",
+              "abstractText": "<h4>Objectives</h4>Sunlight is a fundamental environmental cue linked to circadian rhythms, sleep, and mood, yet its implications for depression in middle and older age remain insufficiently understood. This study examined the association between sunlight…",
+              "publicationStatus": "aheadofprint",
+              "language": "eng",
+              "pubModel": "Print-Electronic",
+              "pubTypeList": {
+                "pubType": ["Journal Article"]
+              },
+              "keywordList": {
+                "keyword": ["Depressive Symptoms", "Sleep Duration"]
+              },
+              "subsetList": {
+                "subset": [
+                  {
+                    "code": "IM",
+                    "name": "Index Medicus"
+                  }
+                ]
+              },
+              "isOpenAccess": "N",
+              "inEPMC": "N",
+              "inPMC": "N",
+              "citedByCount": 0,
+              "hasReferences": "N",
+              "hasTextMinedTerms": "N",
+              "hasDbCrossReferences": "N",
+              "hasPDF": "N",
+              "hasBook": "N",
+              "hasSuppl": "N",
+              "hasLabsLinks": "N",
+              "hasData": "N",
+              "authMan": "N",
+              "epmcAuthMan": "N",
+              "nihAuthMan": "N",
+              "hasTMAccessionNumbers": "N",
+              "dateOfCreation": "2026-12-21",
+              "dateOfRevision": "2026-12-21",
+              "electronicPublicationDate": "2026-12-21",
+              "firstPublicationDate": "2026-12-21",
+              "firstIndexDate": "2026-12-22",
+              "hasEvaluations": "N"
+            },
+            {
+              "id": "43201782",
+              "source": "MED",
+              "pmid": "43201782",
+              "pmcid": "PMC13875017",
+              "doi": "10.33546/bnj.4511",
+              "title": "A concept analysis of sleep quality among older adults with cognitive frailty.",
+              "authorString": "Auteur Un",
+              "authorList": {
+                "author": [
+                  {
+                    "fullName": "Auteur Deux",
+                    "lastName": "Auteur Trois",
+                    "firstName": "Auteur Un",
+                    "initials": "Auteur Deux",
+                    "authorAffiliationDetailsList": {
+                      "authorAffiliation": [{}]
+                    }
+                  },
+                  {
+                    "fullName": "Auteur Trois",
+                    "lastName": "Auteur Un",
+                    "firstName": "Auteur Deux",
+                    "initials": "Auteur Trois",
+                    "authorAffiliationDetailsList": {
+                      "authorAffiliation": [{}]
+                    }
+                  }
+                ]
+              },
+              "authorIdList": {},
+              "journalInfo": {
+                "issue": "6",
+                "volume": "12",
+                "journalIssueId": 4338386,
+                "dateOfPublication": "2026 ",
+                "monthOfPublication": 0,
+                "yearOfPublication": 2026,
+                "journal": {
+                  "medlineAbbreviation": "Belitung Nurs J",
+                  "title": "Belitung nursing journal",
+                  "essn": "2477-4073",
+                  "issn": "2528-181X",
+                  "isoabbreviation": "Belitung Nurs J",
+                  "nlmid": "101685037"
+                },
+                "printPublicationDate": "2026-01-01"
+              },
+              "pubYear": "2026",
+              "pageInfo": "760-770",
+              "abstractText": "<h4>Background</h4>Sleep quality is a critical yet inconsistently defined concept in older adults with cognitive frailty, a population at heightened risk of cognitive and physical decline.<h4>Objective</h4>To clarify the concept of sleep quality in older…",
+              "publicationStatus": "epublish",
+              "language": "eng",
+              "pubModel": "Electronic-eCollection",
+              "pubTypeList": {
+                "pubType": ["research-article", "Journal Article"]
+              },
+              "keywordList": {
+                "keyword": ["Older Adults", "Concept Analysis"]
+              },
+              "isOpenAccess": "Y",
+              "inEPMC": "Y",
+              "inPMC": "Y",
+              "citedByCount": 0,
+              "hasReferences": "Y",
+              "hasTextMinedTerms": "N",
+              "hasDbCrossReferences": "N",
+              "hasPDF": "Y",
+              "hasBook": "N",
+              "hasSuppl": "Y",
+              "hasLabsLinks": "N",
+              "hasData": "Y",
+              "license": "cc by-nc",
+              "authMan": "N",
+              "epmcAuthMan": "N",
+              "nihAuthMan": "N",
+              "hasTMAccessionNumbers": "N",
+              "dateOfCompletion": "2026-12-17",
+              "dateOfCreation": "2026-12-17",
+              "dateOfRevision": "2026-12-17",
+              "electronicPublicationDate": "2026-12-16",
+              "firstPublicationDate": "2026-12-16",
+              "firstIndexDate": "2026-12-18",
+              "fullTextReceivedDate": "2026-12-17",
+              "hasEvaluations": "N"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "gives": [
+    {
+      "title": "The light of life: Sunlight exposure, sleep duration and depressive symptoms among middle-aged and older adults in China.",
+      "url": "https://europepmc.org/article/MED/43222821",
+      "date": "2026-12-21",
+      "full": false,
+      "doi": "10.1016/j.gerinurse.2026.104511",
+      "authors": ["Auteur Deux", "Auteur Trois"],
+      "content": "Objectives\nSunlight is a fundamental environmental cue linke"
+    },
+    {
+      "title": "A concept analysis of sleep quality among older adults with cognitive frailty.",
+      "url": "https://europepmc.org/article/MED/43201782",
+      "date": "2026-12-16",
+      "full": false,
+      "doi": "10.33546/bnj.4511",
+      "read": "https://www.ebi.ac.uk/europepmc/webservices/rest/PMC13875017/fullTextXML",
+      "authors": ["Auteur Deux", "Auteur Trois"],
+      "content": "Background\nSleep quality is a critical yet inconsistently de"
+    }
+  ]
+}

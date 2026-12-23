@@ -1,0 +1,52 @@
+{
+  "recorded": "built from the documentation, not from a real answer",
+  "q": "ruches",
+  "limit": 2,
+  "key": "cle-de-test",
+  "options": {
+    "user": "1234567"
+  },
+  "calls": [
+    {
+      "url": "https://api.zotero.org/users/1234567/items/top?q=ruches&qmode=everything&limit=2&format=json",
+      "sent": {
+        "headers": {
+          "Zotero-API-Key": "cle-de-test",
+          "Zotero-API-Version": "3"
+        }
+      },
+      "body": [
+        {
+          "key": "ABCD2345",
+          "data": {
+            "key": "ABCD2345",
+            "itemType": "journalArticle",
+            "title": "Les ruches en ville",
+            "abstractNote": "Trois ruches par toit.",
+            "date": "2025-06",
+            "DOI": "10.1234/ruches",
+            "url": "",
+            "language": "fr",
+            "creators": [
+              {
+                "creatorType": "author",
+                "firstName": "Auteur",
+                "lastName": "Un"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "gives": [
+    {
+      "title": "Les ruches en ville",
+      "url": "https://doi.org/10.1234/ruches",
+      "doi": "10.1234/ruches",
+      "date": "2025-06",
+      "authors": ["Auteur Un"],
+      "content": "Trois ruches"
+    }
+  ]
+}

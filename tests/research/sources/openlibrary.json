@@ -1,0 +1,75 @@
+{
+  "recorded": "2026-12-23",
+  "q": "beekeeping",
+  "limit": 2,
+  "calls": [
+    {
+      "url": "https://openlibrary.org/search.json?q=beekeeping&limit=2&lang=fr&fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Cedition_count%2Cpublisher%2Csubject%2Cfirst_sentence",
+      "body": {
+        "numFound": 2467,
+        "start": 0,
+        "numFoundExact": true,
+        "num_found": 2467,
+        "documentation_url": "https://openlibrary.org/dev/docs/api/search",
+        "q": "beekeeping",
+        "offset": null,
+        "docs": [
+          {
+            "author_name": ["Auteur Un", "Auteur Deux"],
+            "edition_count": 25,
+            "first_publish_year": 1994,
+            "first_sentence": [
+              "I was fifteen when I first met Sherlock Holmes, fifteen years old with my nose in a book as I walked the Sussex Downs, and nearly stepped on him."
+            ],
+            "key": "/works/OL3600818W",
+            "publisher": ["Allison & Busby, Limited", "Picador", "ReadHowYouWant.com, Limited", "Macmillan Audio", "Picador USA", "St Martins Pr (a)"],
+            "title": "Beekeeper's Apprentice",
+            "subject": [
+              "Fiction, mystery & detective, historical",
+              "Private investigators, fiction",
+              "England, fiction",
+              "Young women, fiction",
+              "Fiction, mystery & detective, women sleuths",
+              "Fiction"
+            ]
+          },
+          {
+            "author_name": ["Auteur Trois"],
+            "edition_count": 11,
+            "first_publish_year": 2002,
+            "first_sentence": ["Why has mankind been so interested in beekeeping over the centuries?"],
+            "key": "/works/OL8513300W",
+            "publisher": [
+              "Hungry Minds",
+              "For Dummies",
+              "Wiley & Sons, Incorporated, John",
+              "Wiley & Sons, Limited, John",
+              "Wiley & Sons Canada, Limited, John",
+              "Wiley"
+            ],
+            "title": "Beekeeping for dummies",
+            "subject": ["Bee culture", "Animals"]
+          }
+        ]
+      }
+    }
+  ],
+  "gives": [
+    {
+      "title": "Beekeeper's Apprentice",
+      "url": "https://openlibrary.org/works/OL3600818W",
+      "date": "1994",
+      "full": true,
+      "authors": ["Auteur Un", "Auteur Deux"],
+      "content": "Première parution : 1994"
+    },
+    {
+      "title": "Beekeeping for dummies",
+      "url": "https://openlibrary.org/works/OL8513300W",
+      "date": "2002",
+      "full": true,
+      "authors": ["Auteur Trois"],
+      "content": "Première parution : 2002"
+    }
+  ]
+}

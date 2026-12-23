@@ -877,6 +877,8 @@ export class LocalDB {
       const plain = this._readKey(r.api_key);
       if (plain) upd.run(this.vaultBox.encrypt(plain), r.id);
     }
+    for (const b of this.db.prepare("SELECT id, key_enc FROM research_bases WHERE key_enc != '' AND key_enc NOT LIKE 'enc:v2:%'").all())
+      this.db.prepare('UPDATE research_bases SET key_enc = ? WHERE id = ?').run(this.vaultBox.encrypt(this._readKey(b.key_enc)), b.id);
   }
 
   /** Back to the OS-protected key (account removed). */
@@ -891,11 +893,15 @@ export class LocalDB {
       for (const k of Object.keys(cfg.apiKeysEnc || {})) cfg.apiKeysEnc[k] = this.secretBox.encrypt(this._readKey(cfg.apiKeysEnc[k]));
       this.db.prepare('UPDATE connectors SET config_json = ? WHERE id = ?').run(JSON.stringify(cfg), c.id);
     }
+    // Those of the sources of the studies too.
+    for (const b of this.db.prepare("SELECT id, key_enc FROM research_bases WHERE key_enc LIKE 'enc:v2:%'").all())
+      this.db.prepare('UPDATE research_bases SET key_enc = ? WHERE id = ?').run(this.secretBox.encrypt(this._readKey(b.key_enc)), b.id);
   }
 
   /** Forgotten password and recovery code: these keys are unrecoverable, drop them. */
   deleteVaultProviderKeys() {
     this.db.prepare("UPDATE providers SET api_key = '' WHERE api_key LIKE 'enc:v2:%'").run();
+    this.db.prepare("UPDATE research_bases SET key_enc = '' WHERE key_enc LIKE 'enc:v2:%'").run();
   }
 
   /** Internal use only (router, catalog): API keys are decrypted. Never send this to a client. */
