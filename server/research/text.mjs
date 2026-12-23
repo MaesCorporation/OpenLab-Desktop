@@ -1,5 +1,6 @@
 // Everything OpenLab checks or builds by itself in a study: reading a page, finding who speaks to whom, comparing
 // a sentence with its source, writing the page of the report. No model decides anything here.
+import { tr } from '../i18n.mjs';
 import { numbersIn } from '../projects/studies.mjs';
 
 // --- A web page as text: a scan of its tags, never shown as a page ---
@@ -172,10 +173,16 @@ const figures = (s) => {
 };
 
 /** The ways models write a source, all turned into [S3]. */
-export const tidyCites = (s) =>
+export const tidyCites = (s, max = 999) =>
   String(s)
     .replace(/【\s*(S?\d+(?:\s*[,;]\s*S?\d+)*)[^】]*】/gi, '[$1]')
-    .replace(/(^|[^[\w,;]\s?)\(?\bS(\d{1,3})\b\)?(?![\]\w])/g, '$1[S$2]');
+    // A list between brackets stays one list, however its commas are written; a bare “S3” gets its brackets.
+    .replace(/\[[^[\]\n]{1,200}\]|\(S(\d{1,3})\)|(?<![\w[])S(\d{1,3})\b(?!\])/g, (all, a, b) => {
+      if (a || b) return Number(a || b) > max ? all : `[S${a || b}]`;
+      if (!/S\s?\d/i.test(all) || all.slice(1, -1).replace(/S?\s?\d{1,3}|\b(?:et|and)\b|[\s,;&]/gi, '')) return all;
+      return `[${[...all.matchAll(/\d+/g)].map((d) => `S${d[0]}`).join(', ')}]`;
+    })
+    .replace(/(\[S\d+\])\(https?:[^)\s]*\)/g, '$1');
 
 /** Claims that carry a source, those with figures first. */
 export function claimsOf(notes, max) {
@@ -186,6 +193,7 @@ export function claimsOf(notes, max) {
       const cites = citations(s);
       const text = s
         .replace(CITE, '')
+        .replace(/\*\*/g, '')
         .replace(/\s+/g, ' ')
         .replace(/^[-*•\s]+/, '')
         .trim();
@@ -224,6 +232,60 @@ export function figuresIn(claimFigures, sources) {
   return claimFigures.every((f) => there.has(f));
 }
 
+/** Does the source speak of this? Half of the meaning words of the sentence, in one and the same place of its text. */
+export function supports(sentence, source) {
+  const text = source.content || source.snippet || '';
+  const words = [
+    ...new Set(
+      fold(
+        String(sentence)
+          .replace(CITE, ' ')
+          .replace(/https?:\/\/\S+/g, ' ')
+      ).split(/[^a-z0-9]+/)
+    ),
+  ].filter((w) => w.length > 4);
+  if (!text || !words.length) return Boolean(text);
+  const at = fold(excerptFor({ text: sentence, figures: figures(sentence) }, source, 900));
+  return words.filter((w) => at.includes(w.slice(0, Math.max(5, w.length - 2)))).length >= words.length / 2;
+}
+
+/** A formula as some models write it, for a page that has no such language: "\\frac{a}{b}" is a / b. Code is left alone. */
+const formula = (s) =>
+  s
+    // “$N(t)=N_0(1+r)^t$”; a price has no such sign between its dollars.
+    .replace(/(\${1,2})(?=[^$\n]*[\\^_=])([^\s$](?:[^$\n]{0,300}?[^\s$])?)\1(?!\w)/g, '$2')
+    .replace(/\\(?:text|mathrm|mathbf|operatorname)\{([^{}]*)\}/g, '$1')
+    .replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, '($1) / ($2)')
+    .replace(/\\times/g, '×')
+    .replace(/\\cdot/g, '·')
+    .replace(/\\approx/g, '≈')
+    .replace(/\\[,;:! ]/g, ' ')
+    .replace(/([\^_])\{\s*([^{}]*?)\s*\}/g, (_m, sign, x) => (x.length > 1 ? `${sign}(${x})` : `${sign}${x}`))
+    .replace(/^[ \t]*\\[[\]][ \t]*\n?/gm, '')
+    .replace(/\\[[\]()]/g, '');
+export const plainMath = (s) =>
+  String(s)
+    .split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/)
+    .map((part, i) => (i % 2 ? part : formula(part)))
+    .join('');
+
+/** A mark taken out leaves no hole in a sentence that leans on it: « décrite dans [3] ». */
+const LEANS = /(?<!\p{L})(?:dans|par|selon|de|avec|sur|voir|d’après|d'après|in|by|from|per|see|to|on)\s*$/iu;
+const instead = (all, at, words) => (LEANS.test(all.slice(0, at)) ? words() : '');
+
+/** A disputed source stays beside a sentence only when its text really speaks of what the sentence says. */
+export function withoutDisputed(md, sources, disputed) {
+  if (!disputed.length) return String(md);
+  const keep = (s) => (c, at, all) => {
+    const kept = citations(c).filter((n) => !disputed.includes(n) || sources.some((x) => x.n === n && supports(s, x)));
+    return kept.length ? `[${kept.map((n) => `S${n}`).join(', ')}]` : instead(all, at, () => tr('une source contestée', 'a disputed source'));
+  };
+  return String(md)
+    .split('\n')
+    .map((l) => sentences(l).reduce((out, s) => out.replace(s, () => s.replace(CITE, keep(s))), l))
+    .join('\n');
+}
+
 /** The figures of an answer that are in nothing that was read or asked: worked out, or made up. */
 export function strayFigures(answer, texts) {
   const there = new Set(texts.flatMap((t) => numbersIn(String(t))));
@@ -231,17 +293,52 @@ export function strayFigures(answer, texts) {
 }
 
 /**
+ * A part of the report as it was written: its own title is not said twice, its titles stay under that of the part, and
+ * a title left with nothing under it goes away.
+ */
+export function tidyPart(md, title) {
+  const plain = (s) =>
+    fold(s)
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+  const lines = String(md ?? '').split('\n');
+  const heads = []; // [line, level], out of the code; a whole line in bold counts as the lowest title
+  let fence = false;
+  lines.forEach((l, i) => {
+    if (/^\s*```/.test(l)) fence = !fence;
+    else if (!fence && /^#{1,6}\s+\S/.test(l)) heads.push([i, /^#+/.exec(l)[0].length]);
+    else if (!fence && /^\s*\*\*[^*]+\*\*\s*:?\s*$/.test(l)) heads.push([i, 9]);
+  });
+  const first = lines.findIndex((l) => l.trim());
+  const gone = new Set(first >= 0 && lines.length > 1 && plain(lines[first]) === plain(title) ? [first] : []);
+  const top = Math.min(...heads.filter(([i, n]) => n < 9 && !gone.has(i)).map(([, n]) => n));
+  for (let h = heads.length - 1; h >= 0; h--) {
+    const [i, level] = heads[h];
+    if (gone.has(i)) continue;
+    const next = heads.slice(h + 1).find(([j, n]) => n <= level && !gone.has(j))?.[0] ?? lines.length;
+    if (!lines.slice(i + 1, next).some((l, k) => l.trim() && !gone.has(i + 1 + k))) gone.add(i);
+    else if (level < 9 && top < 3) lines[i] = lines[i].replace(/^#+/, '#'.repeat(Math.min(6, level + 3 - top)));
+  }
+  return lines
+    .filter((_l, i) => !gone.has(i))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
  * Last check of a text of the report, by the code: a source that does not exist is taken out, and a sentence with a
  * figure that no cited source contains is marked as not verified.
+ * @param {Set<number>} [known]  figures of the subject, or worked out by a program: they need no source
  */
-export function seal(md, sources, mark) {
+export function seal(md, sources, mark, known = new Set()) {
   const by = new Map(sources.map((s) => [s.n, s]));
   let fence = false;
   return String(md)
     .split('\n')
     .map((line) => {
       if (/^\s*```/.test(line)) fence = !fence;
-      if (fence || /^\s*(#|\||```)/.test(line) || !line.trim()) return line.replace(CITE, (c) => link(c, by));
+      if (fence || /^\s*(#|\||```)/.test(line) || !line.trim()) return cite(line, by);
       const lead = /^\s*(?:[-*•]|\d+[.)])?\s*/.exec(line)[0];
       return (
         lead +
@@ -250,17 +347,19 @@ export function seal(md, sources, mark) {
             const cited = citations(s)
               .map((n) => by.get(n))
               .filter(Boolean);
-            const f = figures(s);
+            const f = figures(s).filter((n) => !known.has(n));
             const bad = f.length > 0 && (!cited.length || figuresIn(f, cited) === false);
-            return `${s.replace(CITE, (c) => link(c, by)).replace(/ +([.,])(?=\s|$)/g, '$1')}${bad && !s.includes(mark) ? ` *(${mark})*` : ''}`;
+            return `${cite(s, by).replace(/ +([.,])(?=\s|$)/g, '$1')}${bad && !s.includes(mark) ? ` *(${mark})*` : ''}`;
           })
           .join(' ')
       );
     })
     .join('\n');
 }
-const link = (cite, by) =>
-  [...cite.matchAll(/\d+/g)]
+/** Each mark becomes a link. A number that no source has goes away. */
+const cite = (s, by) => s.replace(CITE, (c, at, all) => link(c, by) || instead(all, at, () => tr('une source introuvable', 'a source that was not found')));
+const link = (marks, by) =>
+  [...marks.matchAll(/\d+/g)]
     .map((d) => by.get(Number(d[0])))
     .filter(Boolean)
     .map((s) => (s.url ? `[[${s.n}]](${s.url})` : `[${s.n}]`))
