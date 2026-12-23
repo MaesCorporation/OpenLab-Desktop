@@ -1,20 +1,23 @@
-// Making an agent, or changing one: a sentence is enough, and the same agent can be opened at four levels.
+// Making an agent, or changing one: a sentence is enough, and the same agent can be opened at three levels.
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ChevronRight, Loader2, Mic, Paperclip, Save, Sparkles, Square, X } from 'lucide-react';
-import type { Agent, AgentTrial, AIModel, Project, Skill } from '../../../types';
+import type { Agent, AgentTrial, AIModel, MCPServer, Project, Skill } from '../../../types';
 import { api } from '../../../services/api';
 import { tx } from '../../../i18n';
 import { startRecording, type Recording } from '../../../lib/recorder';
 import { useAppStore } from '../../../store/appStore';
+import { isSmall, makerFor, modelLabel } from '../../../lib/models';
+import { ModelPicker } from '../../ModelPicker';
 import { btn, field, panel, Tabs } from '../../ui';
 import { AgentWarnings } from '../AgentWarnings';
-import { sourceValue } from '../AgentFields';
+import { emptyOptions, sourceValue } from '../AgentFields';
 import { templates } from '../templates';
-import { AdvancedTab } from './AdvancedTab';
-import { BlocksTab } from './BlocksTab';
-import { SettingsTab } from './SettingsTab';
+import { AdvancedPage } from './advanced/AdvancedPage';
+import { sectionOf, type Hold } from './advanced/files';
+import type { SectionId } from './advanced/find';
+import { MediumTab } from './MediumTab';
 import { SimpleTab } from './SimpleTab';
-import { emptySpec, fromAgent, fromTemplate, type Level, type Spec } from './shared';
+import { emptySpec, fromAgent, fromTemplate, giving, type Level, type Place, type Spec } from './shared';
 
 const toBase64 = (f: File) =>
   new Promise<string>((resolve, reject) => {
@@ -39,8 +42,37 @@ export const AgentBuilder: React.FC<{
   onDone: (conversationId: string) => void;
   onOpenSkills: () => void;
   onOpenChannels: () => void;
-}> = ({ models, projects, skills, agents, agentId: given = '', draftId: opened = '', onClose, onDone, onOpenSkills, onOpenChannels }) => {
+  /** An imported agent waits as a draft: it opens like any draft. */
+  onOpenDraft: (id: string) => void;
+  servers: MCPServer[];
+  onUpdateServers: (s: MCPServer[]) => void;
+  onUpdateSkills: (s: Skill[]) => void;
+  /** Moves when something about the agents changes elsewhere. */
+  stamp: number;
+}> = ({
+  models,
+  projects,
+  skills,
+  agents,
+  agentId: given = '',
+  draftId: opened = '',
+  onClose,
+  onDone,
+  onOpenSkills,
+  onOpenChannels,
+  onOpenDraft,
+  servers,
+  onUpdateServers,
+  onUpdateSkills,
+  stamp,
+}) => {
   const [spec, setSpec] = useState<Spec>(emptySpec);
+  /** The same, readable at once by what comes back later. */
+  const now = useRef(spec);
+  const put = (s: Spec) => {
+    now.current = s;
+    setSpec(s);
+  };
   const [agentId, setAgentId] = useState(given);
   const [draftId, setDraftId] = useState(opened);
   const [level, setLevel] = useState<Level>('simple');
@@ -51,6 +83,10 @@ export const AgentBuilder: React.FC<{
   const [mic, setMic] = useState<'idle' | 'recording' | 'working'>('idle');
   const recording = useRef<Recording | null>(null);
   const [writing, setWriting] = useState(false);
+  /** What the sentence leaves open, and what the user says about it. */
+  const [open, setOpen] = useState<{ id: string; text: string; choices: string[]; answer: string }[] | null>(null);
+  const [chosen, setChosen] = useState('');
+  const [choosing, setChoosing] = useState(false);
   const [trial, setTrial] = useState<AgentTrial | null>(null);
   const [testing, setTesting] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -59,15 +95,28 @@ export const AgentBuilder: React.FC<{
   const unsaved = useRef<{ id: string; spec: object } | null>(null);
   const [dirty, setDirty] = useState(false);
   const version = useRef('');
+  /** Words of a Markdown file still being typed: read before anything is saved. */
+  const typing = useRef(new Map<string, () => Promise<void>>());
+  const hold: Hold = (key, read) => void (read ? typing.current.set(key, read) : typing.current.delete(key));
+  const flush = () => Promise.all([...typing.current.values()].map((read) => read()));
+  const [first, setFirst] = useState<SectionId>();
+  const [again, setAgain] = useState(0);
+  const [place, setPlace] = useState<Place>({ id: 'agent' });
   const [key] = useState(() => `trial-${Math.random().toString(36).slice(2)}`);
   const picker = useRef<HTMLInputElement>(null);
   const defaults = useAppStore((s) => s.modelDefaults);
   const providers = useAppStore((s) => s.providerStatus);
 
+  const advised = makerFor(models, defaults.any);
+  const maker = chosen || advised;
+  const making = models.find((m) => m.fullId === maker);
+
   const load = async (id: string) => {
     const d = await api.agent(id);
     version.current = d.agent.version;
-    setSpec(fromAgent(d));
+    put(fromAgent(d));
+    setDirty(false);
+    unsaved.current = null;
   };
   useEffect(() => {
     let alive = true;
@@ -77,11 +126,14 @@ export const AgentBuilder: React.FC<{
           const d = (await api.agentDrafts()).drafts.find((x) => x.id === opened);
           if (d && alive) {
             const { agentId: of = '', ...s } = d.spec;
+            let versions = s.versions || {};
             if (of) {
-              version.current = (await api.agent(of)).agent.version;
+              const { agent } = await api.agent(of);
+              version.current = agent.version;
+              versions = s.versions || agent.versions;
               setAgentId(of);
             }
-            setSpec({ ...emptySpec(), ...s });
+            put({ ...emptySpec(), ...s, versions, options: { ...emptyOptions(), ...s.options } });
           }
         } else if (given) await load(given);
         if (alive) setReady(true);
@@ -104,32 +156,52 @@ export const AgentBuilder: React.FC<{
 
   const set = (patch: Partial<Spec>) => {
     setDirty(true);
-    setSpec((s) => ({ ...s, ...patch }));
+    put({ ...now.current, ...patch });
     setMade(true);
     setNote('');
+    setError('');
     // Tried before this change: it says nothing about it any more.
     setTrial(null);
   };
+  /** What was changed elsewhere: followed, and nothing to save. */
+  const follow = (patch: Partial<Spec>) => put({ ...now.current, ...patch });
 
-  const describe = async () => {
+  /** `answers` null: what the sentence leaves open is asked first; {}: the user has nothing to add. */
+  const describe = async (answers: Record<string, string> | null = null) => {
     if (wish.trim().length < 8) return setError(tx('Dites en une phrase ce que l’agent doit faire.', 'Say in one sentence what the agent must do.'));
     setWriting(true);
     setError('');
     setNote('');
     try {
-      const { by, agent } = await api.describeAgent({ text: wish, file });
+      const { by, agent, questions } = await api.describeAgent({ text: wish, file, model: maker, ask: true, answers });
+      if (questions) return setOpen(questions.map((q) => ({ ...q, answer: '' })));
+      setOpen(null);
       const { task, missing, ...fields } = agent;
       const online = models.find((m) => m.fullId === defaults.any)?.isLocal === false;
       const base = emptySpec();
-      setSpec({ ...base, ...fields, task: task ? { ...base.task, ...task } : base.task, daily_cap_usd: online ? FIRST_CAP : 0 });
+      put({
+        ...base,
+        ...fields,
+        options: { ...base.options, ...fields.options },
+        task: task ? { ...base.task, ...task } : base.task,
+        daily_cap_usd: online ? FIRST_CAP : 0,
+      });
       setMade(true);
       setDirty(true);
       setTrial(null);
       setNote(
         [
           by === 'rules'
-            ? tx('Aucun modèle n’a répondu : voici un agent simple, à compléter.', 'No model answered: here is a simple agent, to be completed.')
-            : '',
+            ? tx(
+                'Aucun modèle n’a répondu : OpenLab a fait cet agent avec votre phrase. Vérifiez-le.',
+                'No model answered: OpenLab made this agent from your sentence. Check it.'
+              )
+            : by === 'mixed'
+              ? tx(
+                  'Le modèle n’a pas tout rempli : OpenLab a complété avec votre phrase. Relisez la carte.',
+                  'The model did not fill in everything: OpenLab completed it from your sentence. Read the card again.'
+                )
+              : '',
           missing?.length ? tx('Un outil utile à cet agent n’est pas activé dans Plug-ins.', 'A tool useful to this agent is not turned on in Plug-ins.') : '',
         ]
           .filter(Boolean)
@@ -179,12 +251,14 @@ export const AgentBuilder: React.FC<{
     }
   };
 
-  const test = async () => {
+  const test = async (prompt?: string) => {
+    await flush();
+    const spec = now.current;
     setTesting(true);
     setError('');
     setTrial(null);
     try {
-      setTrial(await api.testAgent({ key: key, spec: { ...spec, id: agentId || undefined }, prompt: spec.task.prompt || spec.mission }));
+      setTrial(await api.testAgent({ key: key, spec: { ...spec, id: agentId || undefined }, prompt: prompt || spec.task.prompt || spec.mission }));
     } catch (e: any) {
       if (!/abort/i.test(e.message || '')) setError(e.message || String(e));
     } finally {
@@ -193,7 +267,8 @@ export const AgentBuilder: React.FC<{
   };
 
   const keepDraft = async () => {
-    const r = await api.saveAgentDraft(draftId, { ...spec, ...(agentId ? { agentId } : {}) });
+    await flush();
+    const r = await api.saveAgentDraft(draftId, { ...now.current, ...(agentId ? { agentId } : {}) });
     setDraftId(r.id);
     setDirty(false);
     unsaved.current = null;
@@ -220,25 +295,36 @@ export const AgentBuilder: React.FC<{
 
   const save = async () => {
     setError('');
-    const stop = (message: string, where: Level = 'settings') => (setLevel(where), setError(message));
+    await flush();
+    const spec = now.current;
+    const stop = (message: string, id = 'agent', part?: string) => (setLevel('medium'), setPlace({ id, part }), setError(message));
     if (!spec.name.trim()) return stop(tx('Donnez-lui un nom.', 'Give it a name.'));
     const id = spec.model || defaults[spec.locality];
     if (!id)
-      return stop(spec.locality === 'local' ? tx('Choisissez un modèle local.', 'Choose a local model.') : tx('Choisissez un modèle.', 'Choose a model.'));
+      return stop(
+        spec.locality === 'local' ? tx('Choisissez un modèle local.', 'Choose a local model.') : tx('Choisissez un modèle.', 'Choose a model.'),
+        'agent',
+        'model'
+      );
     // Its server answers and does not have it: the agent could never speak. A stopped server is only a wait.
     const name = id.split(':').slice(1).join(':');
     if (!models.some((m) => m.fullId === id) && providers.find((x) => x.id === id.split(':')[0])?.status === 'online')
-      return stop(tx(`Le modèle « ${name} » n’est pas installé : choisissez-en un autre.`, `The model “${name}” is not installed: choose another one.`));
-    if (spec.flow.some((b) => !b.text.trim()))
-      return stop(tx('Un bloc est vide : écrivez ce qu’il fait, ou retirez-le.', 'A block is empty: write what it does, or remove it.'), 'blocks');
+      return stop(
+        tx(`Le modèle « ${name} » n’est pas installé : choisissez-en un autre.`, `The model “${name}” is not installed: choose another one.`),
+        'agent',
+        'model'
+      );
+    const blank = spec.flow.find((b) => !b.text.trim());
+    if (blank) return stop(tx('Un bloc est vide : écrivez ce qu’il fait, ou retirez-le.', 'A block is empty: write what it does, or remove it.'), blank.id);
     setBusy(true);
     try {
       const { goal, task, sources, memories, ...fields } = spec;
       let planned;
       if (task.on && task.prompt.trim()) {
-        const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        const timezone = spec.options.zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
         const p = await api.previewSchedule(task.schedule, timezone);
-        if (!p.ok) return stop(p.error || tx('Planification non comprise : utilisez une phrase simple.', 'Schedule not understood: use a simple sentence.'));
+        if (!p.ok)
+          return stop(p.error || tx('Planification non comprise : utilisez une phrase simple.', 'Schedule not understood: use a simple sentence.'), 'trigger');
         planned = { name: task.name.trim() || spec.name, prompt: task.prompt, cron_expr: p.cron, timezone };
       }
       if (agentId) {
@@ -246,7 +332,11 @@ export const AgentBuilder: React.FC<{
         if (planned || task.id) await api.saveTask({ ...(task.id ? { id: task.id } : {}), agent_id: agentId, ...(planned || {}), enabled: Boolean(planned) });
         if (draftId) await api.removeAgentDraft(draftId);
         unsaved.current = null;
-        onDone('');
+        if (level !== 'advanced') return onDone('');
+        // There, one setting follows another: the page stays, and shows what was saved.
+        setDraftId('');
+        await load(agentId);
+        setNote(tx('Enregistré : une nouvelle version est gardée.', 'Saved: a new version is kept.'));
       } else {
         // With an initiative, the agent sorts what is new. Without one, each news is told.
         const action = spec.proactivity.enabled ? 'inbox' : 'notify';
@@ -265,6 +355,12 @@ export const AgentBuilder: React.FC<{
         onDone(r.agent.conversation_id);
       }
     } catch (e: any) {
+      // A file was changed on the disk about the same thing: both versions are shown, nothing is written.
+      if (e.data?.conflicts?.length) {
+        setLevel('advanced');
+        setFirst(sectionOf(e.data.conflicts[0].key));
+        setAgain((n) => n + 1);
+      }
       setError(e.message || String(e));
     } finally {
       setBusy(false);
@@ -294,28 +390,40 @@ export const AgentBuilder: React.FC<{
             </nav>
             <h1 className="mt-2 text-xl font-semibold tracking-tight text-[var(--text-primary)]">{title}</h1>
             <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
-              {level === 'advanced'
-                ? tx(
-                    'Tout régler soi-même. Chaque changement enregistré crée une nouvelle version.',
-                    'Set everything yourself. Each saved change makes a new version.'
-                  )
-                : tx(
-                    'Décrivez ce que vous voulez faire, OpenLab s’occupe du reste. Simple et sans réglage technique.',
-                    'Describe what you want to do, OpenLab takes care of the rest. Simple, without technical settings.'
-                  )}
+              {level === 'medium'
+                ? tx('Le chemin à gauche, ses réglages à droite. Cliquez sur un bloc.', 'The path on the left, its settings on the right. Click on a block.')
+                : level === 'advanced'
+                  ? tx(
+                      'Tout régler soi-même. Chaque changement enregistré crée une nouvelle version.',
+                      'Set everything yourself. Each saved change makes a new version.'
+                    )
+                  : tx(
+                      'Décrivez ce que vous voulez faire, OpenLab s’occupe du reste. Simple et sans réglage technique.',
+                      'Describe what you want to do, OpenLab takes care of the rest. Simple, without technical settings.'
+                    )}
             </p>
           </div>
           {level !== 'simple' && (
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => ((unsaved.current = null), onClose())} className={btn.secondary}>
+              <button type="button" onClick={() => ((unsaved.current = null), onClose())} className={btn.ghost}>
                 {tx('Annuler', 'Cancel')}
               </button>
-              <button type="button" onClick={saveDraft} className={btn.secondary} data-testid="builder-draft">
-                <Save className="w-4 h-4" aria-hidden="true" /> {tx('Enregistrer le brouillon', 'Save the draft')}
-              </button>
-              <button type="button" onClick={save} disabled={busy} className={btn.primary} data-testid="agent-create">
-                {agentId ? tx('Enregistrer', 'Save') : tx('Créer l’agent', 'Create the agent')} <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </button>
+              {dirty && (
+                <button type="button" onClick={saveDraft} className={btn.ghost} data-testid="builder-draft">
+                  <Save className="w-4 h-4" aria-hidden="true" /> {tx('Enregistrer le brouillon', 'Save the draft')}
+                </button>
+              )}
+              {level === 'advanced' && (
+                <button type="button" onClick={save} disabled={busy} className={btn.primary} data-testid="agent-create">
+                  {agentId ? (
+                    tx('Enregistrer', 'Save')
+                  ) : (
+                    <>
+                      {tx('Créer l’agent', 'Create the agent')} <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                    </>
+                  )}
+                </button>
+              )}
             </div>
           )}
         </header>
@@ -332,7 +440,7 @@ export const AgentBuilder: React.FC<{
               maxLength={2000}
               autoFocus={!made}
               value={wish}
-              onChange={(e) => setWish(e.target.value)}
+              onChange={(e) => (setWish(e.target.value), setOpen(null))}
               onKeyDown={(e) => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && void describe()}
               placeholder={examples[0]}
               className={`${field} mt-3`}
@@ -371,7 +479,7 @@ export const AgentBuilder: React.FC<{
               )}
               <button
                 type="button"
-                onClick={describe}
+                onClick={() => void describe()}
                 disabled={writing}
                 className={`${made ? btn.secondary : btn.primary} ml-auto`}
                 data-testid="builder-describe"
@@ -388,10 +496,100 @@ export const AgentBuilder: React.FC<{
                 )}
               </button>
             </div>
+            <div className="mt-2 text-xs text-[var(--text-secondary)]" data-testid="builder-maker">
+              {choosing ? (
+                <ModelPicker
+                  label={tx('Modèle qui fabrique l’agent', 'Model that makes the agent')}
+                  models={models}
+                  value={maker}
+                  onChange={(v) => (setChosen(v), setChoosing(false))}
+                  empty="default"
+                />
+              ) : (
+                <p>
+                  {tx('Fabriqué par', 'Made by')}{' '}
+                  <span className="text-[var(--text-primary)]">{making ? modelLabel(making) : tx('OpenLab, sans modèle', 'OpenLab, without a model')}</span>
+                  {making && maker === advised && making.isLocal && tx(' · conseillé pour cet ordinateur', ' · advised for this computer')}{' '}
+                  <button type="button" onClick={() => setChoosing(true)} className="underline text-[var(--text-primary)]">
+                    {tx('Changer', 'Change')}
+                  </button>
+                </p>
+              )}
+              {isSmall(making) && (
+                <p>
+                  {tx(
+                    'Petit modèle : il remplit un agent simple, OpenLab construit le reste. Pour un agent long et précis, un modèle plus grand aide.',
+                    'Small model: it fills in a simple agent, OpenLab builds the rest. For a long and precise agent, a larger model helps.'
+                  )}
+                </p>
+              )}
+            </div>
+            {open && (
+              <form
+                data-testid="builder-questions"
+                className="mt-4 pt-4 border-t border-[var(--border-subtle)] space-y-4"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void describe(Object.fromEntries(open.map((q) => [q.id, q.answer])));
+                }}
+              >
+                {open.map((q, i) => {
+                  const answer = (v: string) => setOpen(open.map((x, k) => (k === i ? { ...x, answer: v } : x)));
+                  return (
+                    <div key={q.id} className="space-y-1.5">
+                      <label htmlFor={`ask-${q.id}`} className="block text-[13px] font-medium text-[var(--text-primary)]">
+                        {q.text}
+                      </label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {q.choices.map((c) => (
+                          <button
+                            key={c}
+                            type="button"
+                            aria-pressed={q.answer === c}
+                            onClick={() => answer(c)}
+                            className={`${btn.secondary} ${q.answer === c ? '!border-[var(--accent)]' : ''}`}
+                          >
+                            {c}
+                          </button>
+                        ))}
+                      </div>
+                      <input
+                        id={`ask-${q.id}`}
+                        value={q.answer}
+                        onChange={(e) => answer(e.target.value)}
+                        placeholder={tx('Ou avec vos mots', 'Or in your own words')}
+                        maxLength={200}
+                        className={field}
+                      />
+                    </div>
+                  );
+                })}
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button type="button" onClick={() => void describe({})} className={btn.ghost} disabled={writing}>
+                    {tx('Passer', 'Skip')}
+                  </button>
+                  <button type="submit" className={btn.primary} disabled={writing || open.some((q) => !q.answer.trim())}>
+                    {tx('Continuer', 'Continue')} <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </form>
+            )}
           </section>
         )}
 
-        {(error || note) && (
+        {level !== 'simple' && !agentId && (
+          <section className={`${panel} flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5`} data-testid="builder-sentence">
+            <Sparkles className="w-4 h-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+            <p className="flex-1 min-w-48 truncate text-[13px] text-[var(--text-primary)]" title={wish}>
+              {wish.trim() || tx('Que doit faire votre agent ?', 'What must your agent do?')}
+            </p>
+            <button type="button" onClick={() => setLevel('simple')} className={btn.ghost}>
+              {wish.trim() ? tx('Changer la phrase', 'Change the sentence') : tx('L’écrire en une phrase', 'Write it in one sentence')}
+            </button>
+          </section>
+        )}
+
+        {(error || note) && level !== 'medium' && (
           <p
             role={error ? 'alert' : 'status'}
             data-testid="builder-note"
@@ -401,17 +599,23 @@ export const AgentBuilder: React.FC<{
           </p>
         )}
 
-        <Tabs
-          tabs={[
-            { id: 'simple', label: tx('Simple', 'Simple') },
-            { id: 'settings', label: tx('Réglages', 'Settings') },
-            { id: 'blocks', label: tx('Blocs', 'Blocks') },
-            { id: 'advanced', label: tx('Avancé', 'Advanced') },
-          ]}
-          value={level}
-          onChange={setLevel}
-          label={tx('Niveaux de réglage', 'Levels of detail')}
-        />
+        {/* Nothing to set before there is an agent: a beginner sees one sentence, and the rest when they want it. */}
+        {!agentId && !made && level === 'simple' ? (
+          <button type="button" onClick={() => setLevel('medium')} className={btn.ghost} data-testid="builder-by-hand">
+            {tx('Tout régler moi-même', 'Set everything myself')}
+          </button>
+        ) : (
+          <Tabs
+            tabs={[
+              { id: 'simple', label: tx('Simple', 'Simple') },
+              { id: 'medium', label: 'Medium' },
+              { id: 'advanced', label: tx('Avancé', 'Advanced') },
+            ]}
+            value={level}
+            onChange={setLevel}
+            label={tx('Niveaux de réglage', 'Levels of detail')}
+          />
+        )}
 
         {!ready ? (
           !error && <Loader2 className="w-5 h-5 mx-auto animate-spin text-[var(--text-secondary)]" aria-label={tx('Chargement', 'Loading')} />
@@ -424,10 +628,10 @@ export const AgentBuilder: React.FC<{
               trial={trial}
               testing={testing}
               busy={busy}
-              onTest={test}
+              onTest={() => void test()}
               onStop={() => void api.stopTrial(key)}
               onActivate={save}
-              onLevel={setLevel}
+              onLevel={(l, part) => (setPlace({ id: 'agent', part }), setLevel(l))}
             />
           ) : (
             <div className="py-2 text-[13px] text-[var(--text-secondary)]">
@@ -441,30 +645,76 @@ export const AgentBuilder: React.FC<{
                 ))}
             </div>
           )
-        ) : level === 'settings' ? (
-          <SettingsTab
+        ) : level === 'medium' ? (
+          <MediumTab
             spec={spec}
             set={set}
+            agent={agents.find((a) => a.id === agentId)}
             models={models}
             projects={projects}
             skills={skills}
             existing={Boolean(agentId)}
+            dirty={dirty}
+            place={place}
+            onPlace={setPlace}
+            trial={trial}
+            testing={testing}
+            busy={busy}
+            said={
+              (error || note) && (
+                <span role={error ? 'alert' : 'status'} data-testid="builder-note" className={`text-[13px] ${error ? 'text-[var(--danger)]' : ''}`}>
+                  {error || note}
+                </span>
+              )
+            }
+            onTest={() => void test()}
+            onStop={() => void api.stopTrial(key)}
+            onForget={() => setTrial(null)}
+            onActivate={save}
             onOpenChannels={() => void leave(onOpenChannels)}
             onOpenSkills={() => void leave(onOpenSkills)}
           />
-        ) : level === 'blocks' ? (
-          <BlocksTab spec={spec} set={set} />
         ) : (
-          <AdvancedTab
+          <AdvancedPage
             spec={spec}
             set={set}
+            now={now}
+            follow={follow}
+            hold={hold}
+            flush={flush}
+            first={first}
             agentId={agentId}
+            agent={agents.find((a) => a.id === agentId)}
             agents={agents}
             models={models}
+            projects={projects}
             skills={skills}
+            servers={servers}
+            stamp={stamp + again}
+            dirty={dirty}
+            trial={trial}
+            testing={testing}
+            onTest={(prompt) => void test(prompt)}
+            onStop={() => void api.stopTrial(key)}
+            onTrySkill={(id, prompt) => {
+              const skill = skills.find((x) => x.id === id);
+              return api.testAgent({
+                key: `${key}-skill`,
+                spec: { ...now.current, id: agentId || undefined, ...(skill ? giving(now.current, skill) : { skill_ids: [...now.current.skill_ids, id] }) },
+                prompt,
+              });
+            }}
+            onTaken={({ agent: a }) => {
+              version.current = a.version;
+              follow({ freedom: a.freedom, perms: a.perms, execution_mode: a.execution_mode });
+            }}
             onRestored={() => void load(agentId)}
-            onOpenBlocks={() => setLevel('blocks')}
+            onOpenBlocks={() => (setPlace({ id: now.current.flow[0]?.id || 'agent' }), setLevel('medium'))}
             onOpenSkills={() => void leave(onOpenSkills)}
+            onOpenChannels={() => void leave(onOpenChannels)}
+            onUpdateSkills={onUpdateSkills}
+            onUpdateServers={onUpdateServers}
+            onImported={onOpenDraft}
           />
         )}
         {made && level !== 'advanced' && <AgentWarnings agent={spec} />}
