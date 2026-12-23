@@ -73,10 +73,15 @@ describe('S7 — execution policy', () => {
 
     // A permission that covers the call avoids the question, except when the user wants every question.
     const granting = new AIRouter(db, async () => 'ran', { request: async () => 'deny', useGrant: () => true });
-    const call = (executionMode) => granting._authorizeToolCall({ name: 'connector_shell_exec', args: {}, executionMode, interactive: true });
+    const call = (executionMode, name = 'mcp__x__write') => granting._authorizeToolCall({ name, args: {}, executionMode, interactive: true });
     expect((await call('Auto')).allowed).toBe(true);
     expect((await call('Demander')).allowed).toBe(false);
     expect((await call('Plan')).allowed).toBe(false);
+    // A command leaves the sandbox: asked each time, whatever was allowed before.
+    db.setSetting('toolPermissions', { connector_shell_exec: 'always' });
+    expect((await call('Auto', 'connector_shell_exec')).allowed).toBe(false);
+    // A program in its box is free, except in Plan mode or when the user wants every question.
+    expect(await Promise.all(['Auto', 'Demander', 'Plan'].map(async (m) => (await call(m, 'sandbox_run')).allowed))).toEqual([true, false, false]);
     db.db.close();
     fs.rmSync(dataDir, { recursive: true, force: true });
   });

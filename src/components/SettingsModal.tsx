@@ -2,6 +2,7 @@ import { useT, useTx, type MessageKey } from '../i18n';
 import React, { useEffect, useState } from 'react';
 import {
   Accessibility,
+  Box,
   CircleHelp,
   MessageCircle,
   X,
@@ -33,6 +34,7 @@ import { BackupsPanel } from './BackupsPanel';
 import { ImportEntry } from './ImportChats';
 import { ApiPanel } from './ApiPanel';
 import { BrowserPanel } from './BrowserPanel';
+import { SandboxPanel } from './SandboxPanel';
 import { ProactivitySettings } from './proactive/ProactivitySettings';
 import { AccountSecurityPanel } from './AccountSecurityPanel';
 import { UsageSettingsPanel } from './UsageSettingsPanel';
@@ -91,6 +93,13 @@ const TABS: { id: string; label: string; icon: React.ReactNode; group: 'you' | '
     group: 'agents',
     words: 'navigateur browser chromium web site page onglet tab profil cookies journal',
   },
+  {
+    id: 'sandbox',
+    label: 'tx:sandbox',
+    icon: <Box className="w-4 h-4" />,
+    group: 'agents',
+    words: 'bac à sable sandbox boîte box programme program script python isolation réseau network limite limit',
+  },
   { id: 'code', label: 'settings.tab.code', icon: <Code2 className="w-4 h-4" />, group: 'agents', words: 'dossier folder terminal' },
   { id: 'privacy', label: 'settings.tab.privacy', icon: <Shield className="w-4 h-4" />, group: 'computer', words: 'local historique history' },
   { id: 'remote', label: 'tx:remote', icon: <Smartphone className="w-4 h-4" />, group: 'computer', words: 'téléphone phone tailscale qr appareil device' },
@@ -139,6 +148,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     'tx:remote': tx('Contrôle à distance', 'Remote control'),
     'tx:api': tx('API et MCP', 'API and MCP'),
     'tx:browser': tx('Navigateur', 'Browser'),
+    'tx:sandbox': tx('Bac à sable', 'Sandbox'),
     'tx:desktop': tx('Application de bureau', 'Desktop app'),
     'tx:help': tx('Aide', 'Help'),
   };
@@ -284,6 +294,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             {activeTab === 'api' && <ApiPanel />}
             {activeTab === 'browser' && <BrowserPanel />}
+            {activeTab === 'sandbox' && <SandboxPanel />}
             {activeTab === 'remote' && (
               <RemoteControlPanel
                 remoteInfo={remoteInfo}

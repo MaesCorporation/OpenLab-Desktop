@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { Lock, ShieldCheck, Loader2, KeyRound, Copy, Check } from 'lucide-react';
-import { api } from '../services/api';
+import React, { useEffect, useState } from 'react';
+import { Lock, ShieldCheck, Loader2, KeyRound, Copy, Check, Fingerprint } from 'lucide-react';
+import { api, type AccountStatus } from '../services/api';
 import { OpenLabLogo } from './OpenLabLogo';
 import { useTx } from '../i18n';
 import { LanguageChoice } from './LanguageChoice';
@@ -170,12 +170,33 @@ export const AccountSetupScreen: React.FC<{ onDone: () => void }> = ({ onDone })
   );
 };
 
+/** When the password is asked again. -1: at each start. */
+export const lockDelays = (tx: (fr: string, en: string) => string) => [
+  { value: -1, label: tx('À chaque lancement', 'At each start') },
+  { value: 15, label: tx('Après 15 minutes sans activité', 'After 15 minutes of inactivity') },
+  { value: 60, label: tx('Après 1 heure sans activité', 'After 1 hour of inactivity') },
+  { value: 480, label: tx('Après 8 heures sans activité', 'After 8 hours of inactivity') },
+  { value: 0, label: tx('Jamais sur cet ordinateur', 'Never on this computer') },
+];
+
 /** Lock screen: login, password recovery, last-resort reset. */
-export const LockScreen: React.FC<{ onUnlocked: () => void; canRecover: boolean; username?: string }> = ({ onUnlocked, canRecover, username = '' }) => {
+export const LockScreen: React.FC<{ onUnlocked: () => void; canRecover: boolean; username?: string; status?: AccountStatus | null }> = ({ onUnlocked, canRecover, username = '', status: before }) => {
   const tx = useTx();
   const [mode, setMode] = useState<'login' | 'recover' | 'reset' | 'newCode'>('login');
   const [identifier, setIdentifier] = useState(username);
   const [password, setPassword] = useState('');
+  // Offered ticked: comfort first, one click to refuse it.
+  const [stay, setStay] = useState(true);
+  const [status, setStatus] = useState(before);
+  const [delay, setDelay] = useState(before?.stayOpen ? before.autoLockMinutes : 0);
+  useEffect(() => {
+    // What was chosen since, or a session still kept after OpenLab's engine restarted.
+    api
+      .authStatus()
+      .then((s) => (s.unlocked ? onUnlocked() : setStatus(s)))
+      .catch(() => {});
+  }, []);
+  const offers = canRecover && status?.canStay;
   const [code, setCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmText, setConfirmText] = useState('');
@@ -283,7 +304,7 @@ export const LockScreen: React.FC<{ onUnlocked: () => void; canRecover: boolean;
         onSubmit={(e) => {
           e.preventDefault();
           run(async () => {
-            await api.login(identifier, password);
+            await api.login(identifier, password, offers ? { stay, ...(stay ? { autoLockMinutes: delay } : {}) } : undefined);
             setPassword('');
             onUnlocked();
           });
@@ -304,11 +325,56 @@ export const LockScreen: React.FC<{ onUnlocked: () => void; canRecover: boolean;
             required
           />
         </Field>
+        {offers && (
+          <div className="space-y-2">
+            <label className="flex items-start gap-2 text-sm text-[var(--text-primary)] cursor-pointer">
+              <input type="checkbox" checked={stay} onChange={(e) => setStay(e.target.checked)} data-testid="stay-open" className="mt-1 accent-[var(--accent)]" />
+              <span>
+                {tx('Rester déverrouillé sur cet ordinateur', 'Stay unlocked on this computer')}
+                <span className="block text-xs text-[var(--text-secondary)]">
+                  {tx(
+                    'Toute personne qui utilise votre session de cet ordinateur ouvrira OpenLab. Votre mot de passe n’est jamais enregistré, et il reste demandé avant les actions sensibles.',
+                    'Anyone who uses your session on this computer will open OpenLab. Your password is never saved, and it is still asked before sensitive actions.'
+                  )}
+                </span>
+              </span>
+            </label>
+            {stay && (
+              <Field id="lk-delay" label={tx('Redemander le mot de passe', 'Ask for the password again')}>
+                <select id="lk-delay" className={input} value={delay} onChange={(e) => setDelay(Number(e.target.value))}>
+                  {lockDelays(tx)
+                    .slice(1)
+                    .map((d) => (
+                      <option key={d.value} value={d.value}>
+                        {d.label}
+                      </option>
+                    ))}
+                </select>
+              </Field>
+            )}
+          </div>
+        )}
+        {canRecover && status && !status.canStay && (
+          <p className="text-xs text-[var(--text-secondary)]">
+            {tx('Le coffre de ce système n’est pas disponible : le mot de passe est demandé à chaque démarrage.', 'The vault of this system is not available: the password is asked at each start.')}
+          </p>
+        )}
         {error && <p role="alert" className="text-xs text-[var(--danger)]">{error}</p>}
         <button type="submit" className={primary} disabled={busy}>
           {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />} {tx('Déverrouiller', 'Unlock')}
         </button>
       </form>
+      {canRecover && status?.systemUnlock && (
+        <button
+          type="button"
+          disabled={busy}
+          data-testid="unlock-system"
+          onClick={() => run(async () => (await api.unlockWithSystem(), onUnlocked()))}
+          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-[var(--radius-control)] border border-[var(--border-subtle)] text-sm font-medium"
+        >
+          <Fingerprint className="w-4 h-4" aria-hidden="true" /> {tx('Empreinte, visage ou code PIN', 'Fingerprint, face or PIN')}
+        </button>
+      )}
       {canRecover && (
         <button className={`${link} block mx-auto`} onClick={() => setMode('recover')}>
           {tx('Mot de passe oublié ?', 'Forgot your password?')}

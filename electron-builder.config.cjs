@@ -9,24 +9,21 @@ module.exports = {
   productName: APP.name,
   copyright: `© ${new Date().getFullYear()} ${APP.name} contributors`,
   directories: { output: 'release', buildResources: 'build' },
-  files: [
-    'dist/**/*',
-    'electron/**/*',
-    'server/**/*',
-    'vendor/**/*',
-    'openlab.config.json',
-    'package.json',
-    '!**/*.map',
-    '!**/*.test.*',
-  ],
+  files: ['dist/**/*', 'electron/**/*', 'server/**/*', 'vendor/**/*', 'openlab.config.json', 'package.json', '!**/*.map', '!**/*.test.*'],
   asar: true,
+  // Node and Python of their own for the closed boxes: the application never acts as one (fuses below).
+  beforePack: async (context) => {
+    await require('./scripts/node-runtime.cjs')(context);
+    await require('./scripts/python-runtime.cjs')(context);
+  },
+  extraResources: [
+    { from: 'runtime/${os}-${arch}', to: 'node' },
+    { from: 'runtime-python/${os}-${arch}', to: 'python' },
+  ],
   // Auto-update source. Only the release workflow sets OPENLAB_PUBLISH=1: local and CI
   // test builds carry no app-update.yml, so their updater reports "unavailable".
   // Releases are created as drafts; electron-updater only sees them once published.
-  publish:
-    process.env.OPENLAB_PUBLISH === '1'
-      ? [{ provider: 'github', owner: APP.repository.owner, repo: APP.repository.repo, releaseType: 'draft' }]
-      : null,
+  publish: process.env.OPENLAB_PUBLISH === '1' ? [{ provider: 'github', owner: APP.repository.owner, repo: APP.repository.repo, releaseType: 'draft' }] : null,
   // Production dependencies (package.json "dependencies") are added automatically:
   // only what the backend needs at runtime. The UI is bundled by Vite.
   electronFuses: {

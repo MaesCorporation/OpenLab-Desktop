@@ -4,6 +4,7 @@
 // `toolPermissions` setting ('always' | 'ask' | 'deny').
 
 import crypto from 'node:crypto';
+import { movesMoney } from '../agents/freedom.mjs';
 
 /** Tools that only read data and never change anything outside OpenLab. */
 const READ_ONLY_TOOLS = new Set([
@@ -30,13 +31,16 @@ const SELF_GATED_TOOLS = new Set(['code_propose_edit', 'memory_propose', 'tracke
  * @param {string} name
  * @param {object} args
  * @param {object} [meta]  tool definition (MCP tools carry `annotations`)
- * @returns {'read'|'write'|'gated'}
+ * @returns {'read'|'write'|'gated'|'sandbox'}
  */
 export function classifyTool(name, args = {}, meta = {}) {
   if (READ_ONLY_TOOLS.has(name)) return 'read';
   // OpenLab's browser: reading and moving around are free; an act in a page (send, book, delete…) is looked at on the
   // element itself before (server/browser/risk.mjs), and only then needs the user's consent.
   if (name.startsWith('browser_')) return args?._risk?.consent === 'ask' ? 'write' : 'read';
+  // In the box, a program is free. A new host, or no box on this system, was seen by the sandbox before.
+  if (name === 'sandbox_file') return 'sandbox'; // a new file, joined to the answer: nothing outside changes
+  if (name === 'sandbox_run') return args?._risk?.consent === 'ask' ? 'write' : 'sandbox';
   if (SELF_GATED_TOOLS.has(name)) return 'gated';
   if (name === 'connector_http_fetch') {
     return String(args?.method || 'GET').toUpperCase() === 'GET' ? 'read' : 'write';
@@ -48,6 +52,13 @@ export function classifyTool(name, args = {}, meta = {}) {
   return 'write';
 }
 
+/**
+ * Asked for this very call, whatever was allowed before in general: an act in a web page, a program that leaves the
+ * sandbox, a tool that moves money, and a command, which runs with the rights of the user. An agent or a study its
+ * user set free goes by its own limits (agents/freedom.mjs).
+ */
+export const askedEachTime = (name, args) => args?._risk?.consent === 'ask' || name === 'connector_shell_exec' || movesMoney(name);
+
 /** Tools offered to the model. In Plan mode, nothing that changes state is offered. */
 export function filterToolsForMode(tools, mode) {
   if (mode !== 'Plan') return tools;
@@ -57,7 +68,7 @@ export function filterToolsForMode(tools, mode) {
 /**
  * @param {object} p
  * @param {'Auto'|'Demander'|'Plan'} p.mode
- * @param {'read'|'write'|'gated'} p.toolClass
+ * @param {'read'|'write'|'gated'|'sandbox'} p.toolClass
  * @param {'always'|'ask'|'deny'|undefined} p.permission
  * @returns {'allow'|'ask'|'deny'}
  */
@@ -72,7 +83,7 @@ export function decide({ mode, toolClass, permission }) {
     return toolClass === 'gated' ? 'allow' : 'ask';
   }
   // Auto
-  if (toolClass === 'read' || toolClass === 'gated') return permission === 'ask' ? 'ask' : 'allow';
+  if (toolClass !== 'write') return permission === 'ask' ? 'ask' : 'allow';
   return permission === 'always' ? 'allow' : 'ask';
 }
 

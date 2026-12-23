@@ -88,8 +88,28 @@ function checkReading(name, args, executed) {
  * @returns {{kind:'duplicate'|'stopped'|'limit', output:object}|null} `output`: what the model reads instead
  */
 export function guardCall({ name, args = {}, executed, maxSearches = DEFAULT_SEARCHES, maxBrowser = DEFAULT_BROWSER }) {
+  const again = checkFailure(name, args, executed);
+  if (again) return again;
   if (name.startsWith('browser_')) return checkBrowser(executed, Math.max(1, maxBrowser));
   return name === SEARCH_TOOL ? checkSearch(args, executed, Math.max(1, maxSearches)) : checkReading(name, args, executed);
+}
+
+/** The same call, already refused or failed twice in a row: it fails a third time. A server's state is its own affair. */
+function checkFailure(name, args, executed) {
+  if (name.startsWith('mcp_') || name === SEARCH_TOOL) return null;
+  const want = sorted(args);
+  const last = executed.filter((t) => t.name === name && !t.guard).slice(-2);
+  if (last.length < 2 || !last.every((t) => t.isError && sorted(t.args) === want)) return null;
+  return {
+    kind: 'stopped',
+    output: {
+      status: 'stopped',
+      message: tr(
+        'Déjà essayé deux fois, avec le même échec : la raison est plus haut. Ne recommence pas. Fais autrement, ou réponds en disant ce qui n’a pas pu être fait et pourquoi.',
+        'Already tried twice, with the same failure: the reason is above. Do not try again. Do it another way, or answer by saying what could not be done and why.'
+      ),
+    },
+  };
 }
 
 export const DEFAULT_BROWSER = 30;

@@ -6,9 +6,16 @@ import { writeFileAtomic } from '../storage/backups.mjs';
 import { tr } from '../i18n.mjs';
 import { capability, HIDDEN, isLocalOnly } from '../proactive/policy.mjs';
 import { isPrivateHostUrl } from '../security/netguard.mjs';
+import { filesIn, freshIn } from '../files/folder.mjs';
+import { forgetContainer, runBoxed } from '../sandbox/platform.mjs';
+import { cleanHost, looksPrivate } from '../sandbox/proxy.mjs';
+import { checkFolder, commandHash, plainEnv, plan, readBox, wantedFolders } from './boxed.mjs';
 
 const RPC_TIMEOUT_MS = 15_000;
 const CALL_TIMEOUT_MS = 60_000;
+/** The first start of a server may fetch its packages. */
+const FIRST_TIMEOUT_MS = 90_000;
+const BOX_LIMITS = { memoryMb: 2048, processes: 48, cpu: 60, diskMb: 1024 };
 /** Waits before the 1st, 2nd and 3rd restart of a server that died by itself. */
 const RESTART_DELAYS_MS = [2_000, 10_000, 60_000];
 const PING_EVERY_MS = 60_000;
@@ -61,6 +68,7 @@ export class MCPManager {
     this.onUpdate = onUpdate;
     this.restartDelaysMs = restartDelaysMs;
     this.pingEveryMs = pingEveryMs;
+    this.sandbox = null; // given by index.mjs: without it, no local server starts
     this.restarts = new Map(); // id -> { count, timer }
     this.processes = new Map(); // id -> { proc, status, tools, resources, prompts, logs, nextId, pending, buffer }
     this.configPath = path.join(this.db.dataDir, 'mcp_config.json');
@@ -106,11 +114,14 @@ export class MCPManager {
     return this.db.db
       .prepare('SELECT * FROM mcp_servers ORDER BY created_at, rowid')
       .all()
-      .map(({ args_json, env_json, headers_json, ...row }) => {
+      .map(({ args_json, env_json, headers_json, box_json, ...row }) => {
         const runtime = this.processes.get(row.id);
+        const local = (row.transport || 'stdio') === 'stdio';
+        const box = readBox(box_json);
+        const args = JSON.parse(args_json || '[]');
         return {
           ...row,
-          args: JSON.parse(args_json || '[]'),
+          args,
           env: masked(env_json),
           headers: masked(headers_json),
           enabled: Boolean(row.enabled),
@@ -120,6 +131,15 @@ export class MCPManager {
           resources: runtime?.resources || [],
           prompts: runtime?.prompts || [],
           logs: runtime?.logs || [],
+          box: local
+            ? {
+                closed: box.outside !== commandHash({ command: row.command, args }),
+                hosts: box.hosts,
+                folders: box.folders,
+                wanted: wantedFolders({ args }, box),
+                reached: this.reached(row.id),
+              }
+            : null,
         };
       });
   }
@@ -156,8 +176,52 @@ export class MCPManager {
     return this.listServers().find((s) => s.id === id);
   }
 
-  deleteServer(id) {
+  /** Where it went, and where it was refused: kept, without what was said. */
+  reached(id) {
+    return this.db.db.prepare('SELECT host, port, ok, why, count, last_at FROM mcp_hosts WHERE server_id = ? ORDER BY last_at DESC LIMIT 50').all(id);
+  }
+
+  _wentTo(id, { host, port, ok, why = '' }) {
+    this.db.db
+      .prepare(
+        `INSERT INTO mcp_hosts (server_id, host, port, ok, why, count, last_at) VALUES (?, ?, ?, ?, ?, 1, ?)
+         ON CONFLICT(server_id, host, port, ok) DO UPDATE SET count = count + 1, why = excluded.why, last_at = excluded.last_at`
+      )
+      .run(id, host, port || 0, ok ? 1 : 0, why, new Date().toISOString());
+    if (!ok) this._appendLog(id, 'error', tr(`Site refusé par la boîte : ${host}`, `Site refused by the box: ${host}`));
+  }
+
+  /** What the user opens to a local server: folders, sites, or, for this very command, the whole computer. */
+  setBox(id, { hosts, folders, outside }) {
+    const row = this._rows().find((s) => s.id === id);
+    if (!row) throw Object.assign(new Error('Serveur MCP introuvable'), { status: 404 });
+    const now = readBox(row.box_json);
+    const next = {
+      hosts: hosts ? [...new Set(hosts.map(cleanHost).filter(Boolean))].slice(0, 50) : now.hosts,
+      folders: folders ? folders.slice(0, 20).map((f) => ({ path: checkFolder(f?.path, this.db.dataDir), write: f?.write === true })) : now.folders,
+      outside: outside === undefined ? now.outside : outside ? commandHash(row) : '',
+    };
     this.stopServer(id);
+    this.db.db.prepare('UPDATE mcp_servers SET box_json = ? WHERE id = ?').run(JSON.stringify(next), id);
+    const closed = now.folders.filter((f) => !next.folders.some((n) => n.path === f.path)).map((f) => f.path);
+    if (closed.length && this.sandbox) void forgetContainer(this.sandbox.door, this._container(row, now), closed);
+    this.onUpdate();
+  }
+
+  /** On Windows, the walls follow the name of the box: with other folders, another name, that was never let in elsewhere. */
+  _container(server, box = readBox(server.box_json)) {
+    return `OpenLab.Box.mcp.${crypto.createHash('sha256').update(JSON.stringify([server.id, box.folders])).digest('hex').slice(0, 24)}`;
+  }
+
+  deleteServer(id) {
+    const row = this._rows().find((s) => s.id === id);
+    this.stopServer(id);
+    this.db.db.prepare('DELETE FROM mcp_hosts WHERE server_id = ?').run(id);
+    if (row && this.sandbox && (row.transport || 'stdio') === 'stdio') {
+      const box = readBox(row.box_json);
+      const dir = path.join(this.sandbox.root, 'mcp', id);
+      void forgetContainer(this.sandbox.door, this._container(row), box.folders.map((f) => f.path)).then(() => fs.rm(dir, { recursive: true, force: true }, () => {}));
+    }
     this.db.db.prepare('DELETE FROM mcp_servers WHERE id = ?').run(id);
     this.exportConfigFile();
     this.onUpdate();
@@ -329,22 +393,63 @@ export class MCPManager {
     this.onUpdate();
   }
 
+  /** With the rights of the user: only after they agreed to this very command. */
+  _spawnOutside(server) {
+    const env = { ...plainEnv(), ...(server.env || {}) };
+    if (!commandExists(server.command, env)) throw new Error(tr(`Commande « ${server.command} » introuvable sur cet ordinateur.`, `Command “${server.command}” was not found on this computer.`));
+    return spawn(server.command, server.args || [], { env, shell: process.platform === 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
+  }
+
+  /** In a closed box: its own folder, the sites and folders the user opened, and nothing of the environment of OpenLab. */
+  async _openBox(runtime, server, box) {
+    const state = this.sandbox ? await this.sandbox.check() : { ok: false, why: '' };
+    if (!state.ok)
+      throw new Error(
+        tr(
+          `Cet ordinateur ne peut pas fermer la boîte de ce serveur${state.why ? ` (${state.why})` : ''}. Il n’a pas été lancé.`,
+          `This computer cannot close the box of this server${state.why ? ` (${state.why})` : ''}. It was not started.`
+        )
+      );
+    const dir = path.join(this.sandbox.root, 'mcp', server.id);
+    const work = path.join(dir, 'work');
+    fs.mkdirSync(work, { recursive: true });
+    const p = plan(server, work);
+    const reads = box.folders.filter((f) => !f.write && fs.existsSync(f.path)).map((f) => f.path);
+    const writes = box.folders.filter((f) => f.write && fs.existsSync(f.path)).map((f) => f.path);
+    const wanted = wantedFolders(server, box);
+    if (wanted.length)
+      this._appendLog(server.id, 'info', tr(`Dossier cité par la commande et encore fermé : ${wanted.join(', ')}`, `Folder named by the command and still closed: ${wanted.join(', ')}`));
+    // These would change the walls themselves.
+    const { NODE_OPTIONS: _n, ELECTRON_RUN_AS_NODE: _e, ...vars } = server.env || {};
+    return new Promise((resolve, reject) => {
+      const over = runBoxed({
+        dir,
+        door: this.sandbox.door,
+        container: this._container(server, box),
+        program: p.program,
+        args: p.args,
+        runtimes: p.runtimes,
+        reads,
+        writes,
+        vars: { ...p.vars, ...vars },
+        limits: BOX_LIMITS,
+        allowed: () => (isLocalOnly(this.db) ? box.hosts.filter(looksPrivate) : [...p.hosts, ...box.hosts]),
+        lookup: this.sandbox.lookup,
+        signal: runtime.abort.signal,
+        onRequest: (r) => this._wentTo(server.id, r),
+        serve: ({ proc, stop }) => resolve({ stdin: proc.stdin, stdout: proc.stdout, stderr: proc.stderr, on: proc.on.bind(proc), kill: stop, over }),
+      }).then(
+        (r) => (r.stopped && r.stopped !== 'user' ? tr(`Arrêté par la boîte : ${r.stopped}`, `Stopped by the box: ${r.stopped}`) : ''),
+        (err) => (reject(err), err.message)
+      );
+    });
+  }
+
   async _startStdio(runtime, server) {
     if (!server.command) throw new Error('Commande stdio manquante');
-    const env = { ...process.env, ...(server.env || {}) };
-    if (!commandExists(server.command, env)) {
-      const hint = /^npx(\.cmd)?$/i.test(server.command)
-        ? ' Installez Node.js (https://nodejs.org), qui fournit npx.'
-        : /^uvx?(\.exe)?$/i.test(server.command)
-          ? ' Installez uv (https://docs.astral.sh/uv/), qui fournit uvx.'
-          : '';
-      throw new Error(`Commande « ${server.command} » introuvable sur cet ordinateur.${hint}`);
-    }
-    const proc = spawn(server.command, server.args || [], {
-      env,
-      shell: process.platform === 'win32',
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
+    const box = readBox(server.box_json);
+    const boxed = box.outside !== commandHash(server);
+    const proc = boxed ? await this._openBox(runtime, server, box) : this._spawnOutside(server);
     runtime.proc = proc;
 
     proc.stdout.on('data', (chunk) => {
@@ -375,7 +480,18 @@ export class MCPManager {
       if (runtime.status === 'starting') this._release(runtime, reason);
       else this._died(runtime, reason);
     };
-    proc.on('exit', (code) => gone(`Processus terminé (code ${code})`));
+    if (boxed)
+      proc.over.then((why) => {
+        const closed = wantedFolders(server, box);
+        const said = runtime.logs.findLast((l) => l.level === 'stderr')?.msg.split('\n').at(-1).slice(0, 200) || '';
+        gone(
+          why ||
+            (closed.length
+              ? tr(`Le serveur s’est arrêté. Sa commande cite un dossier que la boîte garde fermé : ${closed.join(', ')}.`, `The server stopped. Its command names a folder the box keeps closed: ${closed.join(', ')}.`)
+              : `${tr('Le serveur s’est arrêté', 'The server stopped')}${said ? ` : ${said}` : '.'}`)
+        );
+      });
+    if (!boxed) proc.on('exit', (code) => gone(`Processus terminé (code ${code})`));
     // Without these two, a server that cannot start or closes its input would crash the backend.
     proc.on('error', (err) => gone(err.message));
     proc.stdin.on('error', () => {});
@@ -384,7 +500,7 @@ export class MCPManager {
       protocolVersion: '2024-11-05',
       capabilities: {},
       clientInfo: { name: 'openlab-desktop', version: '1.0.0' },
-    });
+    }, FIRST_TIMEOUT_MS);
     this._notifyStdio(runtime, 'notifications/initialized', {});
 
     const toolsRes = await this._rpcStdio(runtime, 'tools/list', {}).catch(() => ({ tools: [] }));
@@ -500,14 +616,19 @@ export class MCPManager {
     return tools;
   }
 
-  async callTool(fullToolName, args) {
+  /** @param {(f:{name:string, file:string}) => void} [onFile] each file the server wrote in its box meanwhile */
+  async callTool(fullToolName, args, onFile = () => {}) {
     for (const [, rt] of this.processes) {
       if (rt.status !== 'running') continue;
       const prefix = `mcp__${rt.server.name.replace(/[^a-zA-Z0-9_]/g, '_')}__`;
       if (fullToolName.startsWith(prefix)) {
         const rawName = fullToolName.slice(prefix.length);
         this._appendLog(rt.id, 'info', `Appel outil: ${rawName}`);
-        return this._rpc(rt, 'tools/call', { name: rawName, arguments: args }, CALL_TIMEOUT_MS);
+        const work = rt.proc?.over && this.sandbox ? path.join(this.sandbox.root, 'mcp', rt.id, 'work') : '';
+        const before = filesIn(work);
+        const out = await this._rpc(rt, 'tools/call', { name: rawName, arguments: args }, CALL_TIMEOUT_MS);
+        for (const f of freshIn(work, before)) onFile(f);
+        return out;
       }
     }
     throw new Error(`Outil MCP introuvable: ${fullToolName}`);

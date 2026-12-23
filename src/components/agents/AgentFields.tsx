@@ -9,6 +9,7 @@ import { ModelPicker } from '../ModelPicker';
 import { ReasoningPicker } from '../ReasoningPicker';
 import { MoneyField, RateNote } from '../MoneyField';
 import { btn, field } from '../ui';
+import { LevelChoice, LimitFields, noFreedom } from './Freedom';
 import { useToolGroups } from './shared';
 import type { SourceDraft } from './templates';
 
@@ -36,6 +37,7 @@ export type AgentDraft = Pick<
   | 'flow'
   | 'helpers'
   | 'perms'
+  | 'freedom'
 >;
 
 export const emptyDraft = (): AgentDraft => ({
@@ -62,6 +64,7 @@ export const emptyDraft = (): AgentDraft => ({
   flow: [],
   helpers: [],
   perms: {},
+  freedom: noFreedom(),
 });
 
 interface Props {
@@ -401,16 +404,21 @@ export const ControlFields: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft, s
           </div>
         </details>
       </fieldset>
-      <Choice
-        legend={tx('Ce qu’il peut faire', 'What it may do')}
-        value={draft.execution_mode}
-        onChange={(v) => set({ execution_mode: v as Agent['execution_mode'] })}
-        options={[
-          { id: 'Auto', label: tx('Lire librement, et agir avec mon accord', 'Read freely, and act with my consent') },
-          { id: 'Demander', label: tx('Demander avant chaque outil', 'Ask before every tool') },
-          { id: 'Plan', label: tx('Lire seulement', 'Read only') },
-        ]}
+      <LevelChoice
+        name="agent-freedom"
+        value={draft.freedom.level}
+        onChange={(level) => set({ freedom: { ...draft.freedom, level }, execution_mode: level === 'read' ? 'Plan' : 'Auto' })}
       />
+      {draft.freedom.level === 'ask' && (
+        <Check
+          checked={draft.execution_mode === 'Demander'}
+          onChange={(on) => set({ execution_mode: on ? 'Demander' : 'Auto' })}
+          label={tx('Me demander aussi avant de lire', 'Ask me before reading too')}
+        />
+      )}
+      {(draft.freedom.level === 'free' || Object.values(draft.perms).some((r) => typeof r === 'object')) && (
+        <LimitFields id="agent-free" value={draft.freedom} onChange={(freedom) => set({ freedom })} />
+      )}
       <div>
         <label htmlFor="agent-budget" className="block text-[13px] font-medium text-[var(--text-primary)] mb-1.5">
           {tx('Budget par jour', 'Budget per day')}

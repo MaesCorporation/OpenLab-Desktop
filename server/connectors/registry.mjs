@@ -442,6 +442,8 @@ export class ConnectorRegistry {
     }
     // OpenLab's browser, in the desktop app (server/browser/tools.mjs).
     if (this.browserTools) tools.push(...this.browserTools.definitions());
+    // Programs in a closed box (server/sandbox).
+    if (this.sandbox) tools.push(...this.sandbox.definitions());
     return tools;
   }
 

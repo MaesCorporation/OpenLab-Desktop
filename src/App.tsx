@@ -59,6 +59,7 @@ import { PairingScreen } from './components/PairingScreen';
 import { ToolApprovals } from './components/ToolApprovals';
 import { Notices, type Notice } from './components/Notices';
 import { AccountSetupScreen, LockScreen } from './components/AccountGate';
+import { ConfirmIdentity } from './components/ConfirmIdentity';
 import { WhatsNew } from './components/WhatsNew';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { TerminalPanel } from './components/TerminalPanel';
@@ -271,7 +272,7 @@ export function App() {
       setTasks(data.tasks || []);
       setDevices(data.devices || []);
       setUsage(data.usage);
-      appStore.set({ usage: data.usage, usageDisplay: usageDisplayOf(data.settings?.usageDisplay, data.settings?.appearance?.language || 'fr') });
+      appStore.set({ usage: data.usage, usageDisplay: usageDisplayOf(data.settings?.usageDisplay, data.settings?.appearance?.language || 'fr'), traces: data.settings?.appearance?.traces || 'summary' });
       setRemoteInfo(data.remoteInfo || EMPTY_REMOTE);
       setApprovals(data.pendingApprovals || []);
       setAttention(data.inboxAttention || 0);
@@ -406,6 +407,10 @@ export function App() {
         window.dispatchEvent(new Event('openlab:api'));
       } else if (msg.type === 'import_progress') {
         window.dispatchEvent(new CustomEvent('openlab:import-progress', { detail: msg }));
+      } else if (msg.type === 'sandbox_updated' || msg.type === 'sandbox_output') {
+        window.dispatchEvent(new CustomEvent('openlab:sandbox', { detail: msg }));
+      } else if (msg.type === 'files_updated') {
+        window.dispatchEvent(new Event('openlab:files'));
       } else if (msg.type === 'research_updated') {
         window.dispatchEvent(new CustomEvent('openlab:research', { detail: msg.id }));
       } else if (msg.type === 'projects_updated') {
@@ -610,7 +615,13 @@ export function App() {
     }
   };
 
+  const handleSendRef = useRef<(...args: Parameters<typeof handleSend>) => Promise<void>>(async () => {});
   const handleSend = async (text: string, attachments: Attachment[], explicitSkillIds: string[], convIdOverride?: string | null, replace?: Message) => {
+    // Sent just after opening, on a slow computer: the chosen model, and whether the chat is kept, are not known yet.
+    if (!settingsRef.current) {
+      for (let i = 0; !settingsRef.current && i < 300; i++) await new Promise((r) => setTimeout(r, 50));
+      if (settingsRef.current) return handleSendRef.current(text, attachments, explicitSkillIds, convIdOverride, replace);
+    }
     const targetConvId = convIdOverride !== undefined ? convIdOverride : activeConvIdRef.current;
     // Already answering in this conversation: the composer is in "stop" mode, ignore.
     if (Object.values(streams).some((s) => (targetConvId ? s.convId === targetConvId : s.view === viewRef.current))) return;
@@ -701,6 +712,10 @@ export function App() {
             patch((s) => ({ text: s.text + ev.content }));
             said += ev.content;
             if (isViewing(live)) voiceDelta(said);
+          } else if (ev.type === 'rewind') {
+            // A first try that OpenLab had done again: the answer goes on from what is kept.
+            patch(() => ({ text: ev.text }));
+            said = ev.text;
           } else if (ev.type === 'thinking') {
             // Reasoning models (Qwen, DeepSeek…) think before answering: show it live,
             // otherwise the answer looks stuck. Only the last 20 000 characters are kept.
@@ -708,7 +723,7 @@ export function App() {
           } else if (ev.type === 'tool_start') {
             patch((s) => ({ tools: [...s.tools, { id: ev.id, name: ev.name, args: ev.args, output: '' }] }));
           } else if (ev.type === 'tool_result') {
-            patch((s) => ({ tools: s.tools.map((t) => (t.id === ev.id ? { ...t, output: ev.output, isError: ev.isError } : t)) }));
+            patch((s) => ({ tools: s.tools.map((t) => (t.id === ev.id ? { ...t, output: ev.output, isError: ev.isError, ms: ev.ms, asked: ev.asked, retry: ev.retry, guard: ev.guard } : t)) }));
           } else if (ev.type === 'done') {
             addIfViewing(ev.message);
             if (voiceOn() && isViewing(live)) voiceDone(ev.message.content);
@@ -743,6 +758,7 @@ export function App() {
       });
     }
   };
+  handleSendRef.current = handleSend;
 
   // Built-in contribution of the `sidebar.footer` slot (hideable through layout.json).
   const updateSettingRef = useRef<typeof handleUpdateSetting>(null as any);
@@ -770,7 +786,7 @@ export function App() {
     setSettings({ ...settings, [key]: value });
     if (key === 'usageDisplay' || key === 'appearance') {
       const next = { ...settings, [key]: value } as AppSettings;
-      appStore.set({ usageDisplay: usageDisplayOf(next.usageDisplay, next.appearance?.language || 'fr') });
+      appStore.set({ usageDisplay: usageDisplayOf(next.usageDisplay, next.appearance?.language || 'fr'), traces: next.appearance?.traces || 'summary' });
     }
     await api.saveSetting(key, value);
     if (['modelPrices', 'pricing', 'assistant', 'proactivity', 'privacy'].includes(key)) loadModels();
@@ -825,7 +841,7 @@ export function App() {
     return <AccountSetupScreen onDone={recheckGate} />;
   }
   if (!needsPairing && gate === 'locked') {
-    return <LockScreen onUnlocked={recheckGate} canRecover={getCredentials().kind === 'app'} username={accountStatus?.username || ''} />;
+    return <LockScreen onUnlocked={recheckGate} canRecover={getCredentials().kind === 'app'} username={accountStatus?.username || ''} status={accountStatus} />;
   }
   if (!needsPairing && gate === 'checking') {
     return <div className="h-screen w-screen bg-[var(--bg-main)]" aria-busy="true" />;
@@ -1059,6 +1075,7 @@ export function App() {
                   />
                 ) : (
                   <ChatView
+                    conversationId={activeStream?.convId || activeConvId}
                     agent={activeAgent}
                     messages={messages}
                     streamingText={streamingText}
@@ -1324,12 +1341,13 @@ export function App() {
             const proactivity = choices && settings.proactivity ? { ...settings.proactivity, notify: { ...settings.proactivity.notify, quiet: choices.quiet } } : settings.proactivity;
             const budget = choices ? { blockPaidOverCap: true, ...settings.budget, monthlyCapUsd: choices.monthlyCapUsd } : settings.budget;
             setSettings({ ...settings, assistant, onboarding, proactivity, budget });
-            if (choices) {
-              await api.saveSetting('proactivity', proactivity);
-              if (choices.monthlyCapUsd > 0) await api.saveSetting('budget', budget);
-            }
-            if (model) await api.saveSetting('assistant', assistant);
-            await api.saveSetting('onboarding', onboarding);
+            // All at once: a state still on its way does not open this window again.
+            await Promise.all([
+              api.saveSetting('onboarding', onboarding),
+              choices && api.saveSetting('proactivity', proactivity),
+              choices && choices.monthlyCapUsd > 0 && api.saveSetting('budget', budget),
+              model && api.saveSetting('assistant', assistant),
+            ]);
             await loadModels();
             const a = choices?.assistant;
             if (!a) return;
@@ -1359,6 +1377,7 @@ export function App() {
         />
       )}
 
+      <ConfirmIdentity />
       {/* 2-Column Settings Modal */}
       {settings && (
         <SettingsModal

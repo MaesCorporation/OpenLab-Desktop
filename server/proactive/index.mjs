@@ -41,8 +41,8 @@ import { createProactiveRoutes } from './routes.mjs';
  * @param {() => boolean} [deps.locked] nobody is logged in: system notifications keep their text to themselves
  * @param {object} [deps.options] tests only: shorter delays
  */
-export function createProactive({ db, router, context, broadcast, afterUsage, secrets, approvals, memory, connector, mcpServer, workspace = null, agents, listModels, searchLog = null, skillJournal = () => [], onState = () => {}, onNotification = null, hasWindow = () => false, locked = () => false, options = {} }) {
-  const runAgent = createAgent({ db, router, context, afterUsage });
+export function createProactive({ db, router, context, made = null, broadcast, afterUsage, secrets, approvals, memory, connector, mcpServer, workspace = null, agents, listModels, searchLog = null, skillJournal = () => [], onState = () => {}, onNotification = null, hasWindow = () => false, locked = () => false, options = {} }) {
+  const runAgent = createAgent({ db, router, context, afterUsage, made });
 
   const models = new ModelRouter({ db, context, agentOf: (id) => agents.raw(id), ...options.routing });
   agents.defaultFor = (a) => models.defaultFor(a);
@@ -71,8 +71,10 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     const audience = run.input.audience || 'private';
     const runContext = {
       runId: run.id,
+      startedAt: run.started_at, // the files made before a consent was asked are joined too
       agentId: run.agent_id,
       audience,
+      others: audience === 'group',
       egress: ({ name, args }) => sensitive && Boolean(egressHost(db, name, args, mcpServer)),
       ask: (call) => {
         const host = call.toolClass === 'egress' ? egressHost(db, call.name, call.args, mcpServer) : '';
@@ -92,6 +94,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
             : agent
               ? tr(`Demandé par l’agent « ${agent.name} » pour « ${run.title} ».`, `Asked by the agent “${agent.name}” for “${run.title}”.`)
               : tr(`Demandé par « ${run.title} ».`, `Asked by “${run.title}”.`),
+          why: call.why,
         });
         if (res.pending) step({ type: 'approval', name: call.name, input: call.args })('suspended');
         return res;
@@ -183,7 +186,8 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
               ? // Two blocks can get the same call number from the model: a consent is for one of them only.
                 { ...runContext, ask: (c) => runContext.ask({ ...c, callId: `${block.id}:${c.callId}` }) }
               : { ...runContext, ask: () => ({ allowed: false, reason: tr('Cette étape se fait en même temps qu’une autre : elle ne peut pas demander d’accord.', 'This step runs at the same time as another one: it cannot ask for consent.') }) },
-            block: { title, temperature: block.temperature, tools: (tools) => toolsOf(block.kind, tools) },
+            // The last block closes the work: its message carries the files of all of them.
+            block: { last: n === agent.flow.length, title, temperature: block.temperature, tools: (tools) => toolsOf(block.kind, tools) },
           });
           close(r.suspended ? 'suspended' : 'succeeded', { output: r.text });
           return r;
@@ -297,6 +301,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     execute,
     route,
     paused: () => proactivity(db).paused,
+    limitOf: (run) => (run.agent_id ? (agents.raw(run.agent_id)?.freedom.minutes || 0) * 60_000 : 0),
     held: (run) => run.kind !== 'channel_message' && agents.held(run.agent_id),
     maxParallel: () => Math.max(1, Math.min(6, Number(proactivity(db).maxParallel) || 2)),
     secrets,
@@ -422,7 +427,7 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     return { proactivity: value };
   };
 
-  return {
+  const api = {
     /** The builder needs parts that are made after this one. */
     setBuilder: (b) => (builder = b),
     queue,
@@ -435,7 +440,8 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
     events,
     models,
     setPaused,
-    routes: createProactiveRoutes({ builder: () => builder, queue, db, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused, workspace, agents, scheduler, setAgentStatus, gateway, searchLog, skillJournal }),
+    delegate,
+    routes: createProactiveRoutes({ builder: () => builder, journal: (...a) => api.journal(...a), onTakenBack: () => api.onTakenBack(), queue, db, approvals, memory, notifications, heartbeat, events, telegram, health, setPaused, workspace, agents, scheduler, setAgentStatus, gateway, searchLog, skillJournal }),
     gateway,
     agents,
     setAgentStatus,
@@ -480,4 +486,5 @@ export function createProactive({ db, router, context, broadcast, afterUsage, se
       clearTimeout(announce);
     },
   };
+  return api;
 }

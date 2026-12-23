@@ -3,9 +3,9 @@
 Pour que vos agents restent disponibles quand votre ordinateur est éteint. C'est une option : OpenLab marche très bien
 sans.
 
-> **État : préparé, prouvé sur un ordinateur seulement.** Ne l'ouvrez pas sur Internet avant que les scripts des
-> skills aient leur bac à sable. D'ici là, sur un serveur, OpenLab ne lance aucun programme : ni script de skill, ni
-> commande, ni terminal.
+> **État : préparé, prouvé sur un ordinateur seulement.** Sur un serveur, un programme écrit par un modèle ou un script
+> de skill ne se lance que dans une boîte fermée, et seulement si OpenLab a vérifié au démarrage que la boîte tient.
+> Sinon rien n'est lancé. Les commandes et le terminal restent fermés dans tous les cas.
 
 ## Ce qu'il faut
 
@@ -102,5 +102,8 @@ garde son sens seulement si les modèles tournent sur le serveur lui-même.
 
 ## Ce qui reste à faire
 
-- Le bac à sable des scripts, avant toute ouverture sur Internet.
+- La boîte dans le conteneur fourni. Il n'a pas `bubblewrap`, et les réglages habituels de Docker interdisent de créer
+  une boîte dedans : aucun programme n'y est donc lancé. Hors conteneur, sur Linux, installez le paquet `bubblewrap` ;
+  sur Ubuntu 24.04 et après, il faut aussi autoriser les espaces de noms non privilégiés
+  (`kernel.apparmor_restrict_unprivileged_userns=0`), un réglage du serveur entier, à décider en connaissance de cause.
 - Un essai sur un vrai VPS, avec un vrai nom de domaine.

@@ -4,6 +4,7 @@ import { artifactInstructions } from '../artifact/extract.mjs';
 import { getCodeModeTools } from '../code/workspace.mjs';
 import { wrapToolOutput } from '../security/policy.mjs';
 import { toolOf } from '../skills/packages.mjs';
+import { DELEGATE_TOOL, delegateGuide } from './delegate.mjs';
 import { capability } from './policy.mjs';
 import { getServerLang, tr } from '../i18n.mjs';
 
@@ -69,7 +70,7 @@ export class ContextBuilder {
 
   /** Tools the model may be offered, and those it cannot have here (with the reason). */
   tools({ interactive = true, code = false, extra = [], agent = null, audience = 'private', installed = [] } = {}) {
-    const all = [...this.mcp.getAllActiveTools(), ...this.connectors.getActiveTools(), ...this.skills.getActiveTools(installed), ...extra];
+    const all = [...this.mcp.getAllActiveTools(), ...this.connectors.getActiveTools(), ...this.skills.getActiveTools(installed), ...(this.hands?.tools() || []), ...extra];
     const unavailable = [];
     if (interactive) all.push(...this.plugins.tools(), ...(code ? getCodeModeTools() : []));
     else {
@@ -199,6 +200,7 @@ export class ContextBuilder {
       parts.push(`\n${channel ? (open ? '' : ON_PHONE) : HEADLESS}`);
       if (unavailable.length) parts.push(`[Outils indisponibles ici] ${unavailable.map((u) => `${u.name} (${u.reason})`).join(', ')}`);
     }
+    if (tools.some((t) => t.name === DELEGATE_TOOL)) parts.push(delegateGuide(agent?.helpers?.filter((h) => h.on)));
     return { systemPrompt: parts.filter(Boolean).join('\n'), tools, unavailable, skills, sensitive, searchBlocked, documents };
   }
 }

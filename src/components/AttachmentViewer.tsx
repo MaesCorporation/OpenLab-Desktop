@@ -45,40 +45,49 @@ const VideoPlayer: React.FC<{ video: Attachment }> = ({ video }) => {
   return <video src={url} controls autoPlay onError={() => setMissing(true)} className="max-h-full max-w-full rounded-lg" data-testid="viewer-video" />;
 };
 
-export const AttachmentViewer: React.FC<{ items: Attachment[]; index: number; onMove: (index: number) => void; onClose: () => void }> = ({ items, index, onMove, onClose }) => {
+/** The window over the chat: the name, the arrows, the actions, and what is shown. */
+export const Viewer: React.FC<{ names: string[]; index: number; onMove: (index: number) => void; onClose: () => void; actions?: React.ReactNode; children: React.ReactNode }> = ({
+  names,
+  index,
+  onMove,
+  onClose,
+  actions,
+  children,
+}) => {
   const ref = useRef<HTMLDialogElement>(null);
   // The native modal dialog keeps the focus inside, closes with Escape and gives the focus back.
-  useEffect(() => ref.current?.showModal(), []);
+  useEffect(() => {
+    ref.current?.showModal();
+    ref.current?.querySelector<HTMLElement>('[data-close]')?.focus();
+  }, []);
   // close() gives the focus back; its event waits for the next frame, which a covered window does not draw.
   const close = () => {
     ref.current?.close();
     onClose();
   };
-  const a = items[index];
-  if (!a) return null;
-  const go = (step: number) => items[index + step] && onMove(index + step);
-
+  const go = (step: number) => names[index + step] !== undefined && onMove(index + step);
   return (
     <dialog
       ref={ref}
       onClose={onClose}
       onKeyDown={(e) => {
-        // In a video the arrows move along it.
-        if (e.target instanceof HTMLVideoElement) return;
+        // In a video the arrows move along it; in a list or a table too.
+        if (e.target instanceof HTMLMediaElement || e.target instanceof HTMLSelectElement || (e.target as HTMLElement).tabIndex === 0 && (e.target as HTMLElement).scrollWidth > (e.target as HTMLElement).clientWidth) return;
         if (e.key === 'ArrowLeft') go(-1);
         if (e.key === 'ArrowRight') go(1);
       }}
-      aria-label={a.name}
+      aria-label={names[index]}
       data-testid="attachment-viewer"
       className="no-drag m-0 h-screen w-screen max-h-none max-w-none bg-transparent p-0 backdrop:bg-black/80"
     >
       <div className="flex h-full flex-col">
         <div className="flex items-center gap-3 p-3">
           <span className="min-w-0 truncate px-2.5 py-1 rounded-lg text-sm bg-[var(--bg-elevated)] text-[var(--text-primary)]">
-            {a.name}
-            {items.length > 1 && ` (${index + 1}/${items.length})`}
+            {names[index]}
+            {names.length > 1 && ` (${index + 1}/${names.length})`}
           </span>
-          <button autoFocus onClick={close} aria-label={tx('Fermer', 'Close')} className={`ml-auto ${round}`}>
+          {actions && <span className="flex flex-wrap items-center rounded-lg bg-[var(--bg-elevated)]">{actions}</span>}
+          <button data-close onClick={close} aria-label={tx('Fermer', 'Close')} className={`ml-auto ${round}`}>
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
@@ -86,32 +95,39 @@ export const AttachmentViewer: React.FC<{ items: Attachment[]; index: number; on
           <button onClick={() => go(-1)} disabled={index === 0} aria-label={tx('Fichier précédent', 'Previous file')} className={`${round} disabled:invisible`}>
             <ChevronLeft className="w-5 h-5" aria-hidden="true" />
           </button>
-          <div
-            onClick={(e) => e.target === e.currentTarget && close()}
-            className="flex h-full min-w-0 flex-1 items-center justify-center"
-          >
-            {a.dataUrl ? (
-              <img src={a.dataUrl} alt={a.name} className="max-h-full max-w-full rounded-lg" data-testid="viewer-image" />
-            ) : a.frames ? (
-              <VideoPlayer key={a.id} video={a} />
-            ) : (
-              <div className="h-full w-full max-w-3xl overflow-y-auto rounded-xl p-5 bg-[var(--bg-elevated)] text-[var(--text-primary)]" tabIndex={0}>
-                <p className="mb-3 text-xs text-[var(--text-secondary)]">
-                  {a.truncated
-                    ? tx('Texte lu dans le fichier et donné au modèle. La fin a été coupée.', 'Text read from the file and given to the model. The end was cut.')
-                    : tx('Texte lu dans le fichier et donné au modèle.', 'Text read from the file and given to the model.')}
-                </p>
-                <pre className="text-sm whitespace-pre-wrap break-words" data-testid="viewer-text">
-                  {a.textContent || tx('Aucun texte lisible.', 'No readable text.')}
-                </pre>
-              </div>
-            )}
+          <div onClick={(e) => e.target === e.currentTarget && close()} className="flex h-full min-w-0 flex-1 items-center justify-center">
+            {children}
           </div>
-          <button onClick={() => go(1)} disabled={index >= items.length - 1} aria-label={tx('Fichier suivant', 'Next file')} className={`${round} disabled:invisible`}>
+          <button onClick={() => go(1)} disabled={index >= names.length - 1} aria-label={tx('Fichier suivant', 'Next file')} className={`${round} disabled:invisible`}>
             <ChevronRight className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
       </div>
     </dialog>
+  );
+};
+
+export const AttachmentViewer: React.FC<{ items: Attachment[]; index: number; onMove: (index: number) => void; onClose: () => void }> = ({ items, index, onMove, onClose }) => {
+  const a = items[index];
+  if (!a) return null;
+  return (
+    <Viewer names={items.map((x) => x.name)} index={index} onMove={onMove} onClose={onClose}>
+      {a.dataUrl ? (
+        <img src={a.dataUrl} alt={a.name} className="max-h-full max-w-full rounded-lg" data-testid="viewer-image" />
+      ) : a.frames ? (
+        <VideoPlayer key={a.id} video={a} />
+      ) : (
+        <div className="h-full w-full max-w-3xl overflow-y-auto rounded-xl p-5 bg-[var(--bg-elevated)] text-[var(--text-primary)]" tabIndex={0}>
+          <p className="mb-3 text-xs text-[var(--text-secondary)]">
+            {a.truncated
+              ? tx('Texte lu dans le fichier et donné au modèle. La fin a été coupée.', 'Text read from the file and given to the model. The end was cut.')
+              : tx('Texte lu dans le fichier et donné au modèle.', 'Text read from the file and given to the model.')}
+          </p>
+          <pre className="text-sm whitespace-pre-wrap break-words" data-testid="viewer-text">
+            {a.textContent || tx('Aucun texte lisible.', 'No readable text.')}
+          </pre>
+        </div>
+      )}
+    </Viewer>
   );
 };

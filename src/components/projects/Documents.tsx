@@ -10,6 +10,7 @@ import { Sure } from '../dialog';
 import { ProjectKnowledgeSearch } from '../ProjectKnowledgeSearch';
 import { btn, EmptyState, field, panel } from '../ui';
 import { Failure, row, rowButton } from './shared';
+import { FileLogo } from '../FileLogo';
 
 const ACCEPT = '.pdf,.docx,.txt,.md,.markdown,.csv,.tsv,.json,.yaml,.yml,.xml,.html,.htm,.js,.ts,.tsx,.jsx,.py,.java,.go,.rs,.c,.cpp,.cs,.php,.rb,.sh,.sql,.log';
 const NOTE = 'text/x-openlab-note';
@@ -239,7 +240,7 @@ export const Documents: React.FC<{ project: Project; onRefresh: (projects: Proje
             {p.documents.map((d) => (
               <li key={d.id} className={row}>
                 <button onClick={() => show(d)} aria-expanded={open?.id === d.id} className={rowButton}>
-                  {d.mime_type === NOTE ? <NotebookPen className="w-4 h-4 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" /> : <FileText className="w-4 h-4 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />}
+                  {d.mime_type === NOTE ? <NotebookPen className="w-4 h-4 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" /> : <FileLogo name={d.filename} small />}
                   <span className="flex-1 min-w-0 text-sm text-[var(--text-primary)] truncate">{d.filename}</span>
                   <span className="shrink-0 text-xs text-[var(--text-secondary)]">{d.mime_type === NOTE ? (d.audio_id ? tx('Note vocale', 'Voice note') : 'Note') : `${d.chunks_count} passage${d.chunks_count > 1 ? 's' : ''}`}</span>
                 </button>

@@ -1,6 +1,6 @@
 // A new study, in three screens at most: the subject, the team, and the launch. Everything has a sensible default.
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, FileText, Loader2, Paperclip, Play, Plus, Trash2, Workflow, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Loader2, Paperclip, Play, Plus, Trash2, Workflow, X } from 'lucide-react';
 import type { Agent, AIModel, Project, ResearchCatalog, ResearchDraftMember, ResearchLevel, ResearchStudy } from '../../types';
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
@@ -9,8 +9,10 @@ import { MoneyField } from '../MoneyField';
 import { ModelPicker } from '../ModelPicker';
 import { ReasoningPicker } from '../ReasoningPicker';
 import { btn, field, panel, Screen } from '../ui';
+import { LevelChoice, LimitFields, noFreedom } from '../agents/Freedom';
 import { AddSpecialist } from './AddSpecialist';
 import { BASE, costText, estimate, EXPERT_ICON, Face } from './shared';
+import { FileLogo } from '../FileLogo';
 
 const SOFT_LIMIT = 5;
 const toBase64 = (f: File) =>
@@ -47,6 +49,7 @@ export const NewStudy: React.FC<{
   const [cap, setCap] = useState(() => 2 / (display.currency === 'EUR' ? display.eurPerUsd || 0.92 : 1));
   const [minutes, setMinutes] = useState(30);
   const [level, setLevel] = useState<ResearchLevel>('balanced');
+  const [freedom, setFreedom] = useState(noFreedom);
   const [web, setWeb] = useState(true);
   const [useProject, setUseProject] = useState(true);
   const [adding, setAdding] = useState(false);
@@ -118,6 +121,7 @@ export const NewStudy: React.FC<{
         orchestrator,
         orchestrator_model: lead || model,
         level,
+        freedom,
         cap_usd: cap,
         max_minutes: minutes,
         use: { web, project: useProject },
@@ -196,7 +200,7 @@ export const NewStudy: React.FC<{
             <ul className="space-y-1">
               {documents.map((d, i) => (
                 <li key={`${d.name}${i}`} className="flex items-center gap-2 text-[13px] text-[var(--text-primary)]">
-                  <FileText className="w-4 h-4 text-[var(--text-secondary)]" aria-hidden="true" /> {d.name}
+                  <FileLogo name={d.name} small /> {d.name}
                   <button
                     type="button"
                     onClick={() => setDocuments(documents.filter((_d, k) => k !== i))}
@@ -429,6 +433,13 @@ export const NewStudy: React.FC<{
               ))}
             </div>
           </fieldset>
+          <LevelChoice name="study-freedom" legend={tx('Liberté de l’équipe', 'Freedom of the team')} value={freedom.level} onChange={(l) => setFreedom({ ...freedom, level: l })} />
+          {freedom.level === 'read' && (
+            <p className="text-xs text-[var(--warning)]">
+              {tx('L’équipe ne lancera aucun programme : pas de calcul, ni de fichier Excel ou PDF.', 'The team will run no program: no calculation, and no Excel or PDF file.')}
+            </p>
+          )}
+          {freedom.level === 'free' && <LimitFields id="study-free" time={false} value={freedom} onChange={setFreedom} />}
           <fieldset className="space-y-1">
             <legend className={label}>{tx('Sources autorisées', 'Allowed sources')}</legend>
             <label className="flex items-center gap-2 min-h-6 text-[13px] text-[var(--text-primary)]">
@@ -519,6 +530,7 @@ export const NewStudy: React.FC<{
           models={models}
           model={main}
           level={level}
+          freedom={freedom.level}
           taken={team.flatMap((m) => [m.role, m.agent_id || '']).filter((k) => k && !['custom', 'agent'].includes(k))}
           onClose={() => setAdding(false)}
           onAdd={(m) => {

@@ -12,6 +12,8 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { isLocalOnly } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
+import { filesIn, freshIn } from '../files/folder.mjs';
+import { ownPython, pythonFor } from '../sandbox/python.mjs';
 import { diffFiles } from './diff.mjs';
 import { OS_NAMES, parseSkill } from './format.mjs';
 import { analyse, kindOf, RUNNERS } from './risk.mjs';
@@ -62,7 +64,7 @@ export function which(name) {
       }
     }
   // Windows offers a fake "python" that only opens its store: a real one is preferred.
-  const at = hits.find((f) => !/\\WindowsApps\\/i.test(f)) || (/^python3?$/.test(name) ? '' : hits[0]) || '';
+  const at = hits.find((f) => !/\\WindowsApps\\/i.test(f)) || (/^python3?$/.test(name) ? ownPython() : hits[0]) || '';
   found.set(name, { at: Date.now(), path: at });
   return at;
 }
@@ -463,17 +465,18 @@ export class SkillPackages {
    * What will really run, written out before the consent is asked: the user accepts this script, with
    * these arguments, in this folder, and not another version of it.
    */
-  prepare(tool, args, { agentId = '' } = {}) {
+  prepare(tool, args, { agentId = '', trial = '' } = {}) {
     const s = this.ofTool(tool);
     if (!s) return args;
     const script = String(args.script || '').replace(/\\/g, '/').replace(/^(\{baseDir\}\/|\.\/)+/, '');
     const list = (Array.isArray(args.args) ? args.args : typeof args.args === 'string' && args.args.trim() ? splitArgs(args.args) : []).slice(0, 60).map((a) => String(a).slice(0, 4000));
-    const env = [...s.requires.env, ...s.optionalEnv].filter((n) => !DANGEROUS_ENV.test(n) && this.store.getSecret(`skill:${s.id}:${n}`));
-    return { skill: s.name, script, args: list, cwd: path.join(this.workDir, s.id, agentId || 'chat'), sha256: s.files.find((f) => f.path === script && f.kind === 'script')?.sha256 || '', ...(env.length ? { env } : {}) };
+    // Tried before anybody agreed to it: no key, no site, and a folder thrown away.
+    const env = trial ? [] : [...s.requires.env, ...s.optionalEnv].filter((n) => !DANGEROUS_ENV.test(n) && this.store.getSecret(`skill:${s.id}:${n}`));
+    return { skill: s.name, script, args: list, cwd: path.join(this.workDir, s.id, trial ? `trial-${trial}` : agentId || 'chat'), sha256: s.files.find((f) => f.path === script && f.kind === 'script')?.sha256 || '', ...(env.length ? { env } : {}), ...(trial ? { trial: true } : {}) };
   }
 
   /** @param {object} args as written by prepare(), and accepted */
-  async run(tool, args, { signal, conversationId = '', agentId = '', runId = '' } = {}) {
+  async run(tool, args, { signal, conversationId = '', agentId = '', runId = '', onFile = () => {} } = {}) {
     const s = this.ofTool(tool);
     if (!s) throw fail(tr('Skill introuvable.', 'Skill not found.'), 404);
     if (!this.usable(s)) throw fail(tr(`Le skill « ${s.name} » est désactivé ou à configurer.`, `The skill “${s.name}” is turned off or needs to be set up.`));
@@ -481,18 +484,61 @@ export class SkillPackages {
     if (!f) throw fail(tr(`Ce script n’est pas dans le skill. Scripts : ${s.scripts.join(', ')}`, `This script is not in the skill. Scripts: ${s.scripts.join(', ')}`));
     if (f.sha256 !== args.sha256) throw fail(tr('Ce script n’est pas celui qui a été accepté.', 'This script is not the one that was accepted.'));
     this.verify(s);
-    const program = programFor(f.path);
+    let program = programFor(f.path);
     if (!program) throw fail(tr(`${runnerOf(f.path).label} est introuvable sur cet ordinateur.`, `${runnerOf(f.path).label} was not found on this computer.`));
     const cwd = path.resolve(args.cwd);
     if (!cwd.startsWith(path.join(this.workDir, s.id) + path.sep)) throw fail(tr('Dossier de travail refusé.', 'Working folder refused.'));
     fs.mkdirSync(cwd, { recursive: true });
-    const before = new Set(fs.readdirSync(cwd));
+    const before = filesIn(cwd);
     const first = /powershell|pwsh/i.test(path.basename(program)) ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File'] : [];
     const started = Date.now();
-    const out = await launch(program, [...first, path.join(this.dir, s.id, ...f.path.split('/')), ...args.args], { cwd, env: this._env(s, args.env || [], cwd), signal });
+    const home = path.join(this.dir, s.id);
+    const file = path.join(home, ...f.path.split('/'));
+    if (/\.py$/i.test(f.path)) program = await pythonFor(fs.readFileSync(file, 'utf-8'), program, path.dirname(file));
+    const out = this.sandbox
+      ? await this._boxed({ s, f, home, file, program, args: [...first, file, ...args.args], cwd, vars: this._keys(s, args.env || []), hosts: args.trial ? [] : s.hosts || [], signal, conversationId, agentId, runId })
+      : await launch(program, [...first, file, ...args.args], { cwd, env: this._env(s, args.env || [], cwd), signal });
     this.log({ skillId: s.id, name: s.name, event: 'script', agentId, conversationId, runId, detail: `${f.path} · ${out.timedOut ? tr('arrêté, trop long', 'stopped, too long') : tr(`code ${out.exitCode}`, `code ${out.exitCode}`)} · ${Date.now() - started} ms` });
-    const created = fs.readdirSync(cwd).filter((n) => !before.has(n)).slice(0, 30);
-    return { ...out, cwd, ...(created.length ? { created } : {}) };
+    // The folder stays from one time to the next: a file written again is one of this answer too.
+    const created = freshIn(cwd, before).filter((x) => !out.not_real_files?.includes(x.name)).slice(0, 30);
+    if (!args.trial) created.forEach((x) => onFile(x));
+    return { ...out, cwd, ...(created.length ? { created: created.map((x) => x.name) } : {}) };
+  }
+
+  /** The files made during a trial go with it. */
+  endTrial(id) {
+    if (!/^[\w-]+$/.test(id) || !fs.existsSync(this.workDir)) return;
+    for (const d of fs.readdirSync(this.workDir)) fs.rmSync(path.join(this.workDir, d, `trial-${id}`), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+
+  /** In a closed box: this skill's files to read, its folder to write in, the hosts it declared, the keys it was given. */
+  async _boxed({ s, f, home, file, program, args, cwd, vars, hosts, signal, conversationId, agentId, runId }) {
+    const r = await this.sandbox.skill({
+      id: s.id,
+      name: s.name,
+      folder: cwd,
+      reads: [home],
+      program,
+      args,
+      vars,
+      hosts,
+      script: f.path,
+      code: fs.readFileSync(file, 'utf-8'),
+      signal,
+      conversationId,
+      agentId,
+      runId,
+    });
+    return { exitCode: r.exit_code ?? 1, stdout: r.output, stderr: r.message || '', timedOut: r.stopped === 'time', ...(r.refused_hosts ? { refused_hosts: r.refused_hosts } : {}), ...(r.not_real_files ? { not_real_files: r.not_real_files } : {}), run_id: r.run_id };
+  }
+
+  _keys(s, names) {
+    const out = {};
+    for (const n of names) {
+      const v = [...s.requires.env, ...s.optionalEnv].includes(n) && !DANGEROUS_ENV.test(n) && this.store.getSecret(`skill:${s.id}:${n}`);
+      if (v) out[n] = v;
+    }
+    return out;
   }
 
   /** What a program needs to start, and the keys given to this skill. Nothing of the environment of OpenLab. */
@@ -500,11 +546,7 @@ export class SkillPackages {
     const base = {};
     for (const k of ['PATH', 'Path', 'PATHEXT', 'SystemRoot', 'windir', 'COMSPEC', 'LANG', 'LC_ALL', 'TZ']) if (process.env[k]) base[k] = process.env[k];
     Object.assign(base, { HOME: cwd, USERPROFILE: cwd, TEMP: cwd, TMP: cwd, TMPDIR: cwd, PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' });
-    for (const n of names) {
-      const v = [...s.requires.env, ...s.optionalEnv].includes(n) && !DANGEROUS_ENV.test(n) && this.store.getSecret(`skill:${s.id}:${n}`);
-      if (v) base[n] = v;
-    }
-    return base;
+    return Object.assign(base, this._keys(s, names));
   }
 }
 

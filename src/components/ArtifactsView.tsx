@@ -1,11 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { LayoutGrid, Layers, List, Search, Trash2 } from 'lucide-react';
-import type { Agent, AgentRun, Artifact, Conversation, Project } from '../types';
+import { Download, LayoutGrid, Layers, List, Search, Trash2 } from 'lucide-react';
+import { Viewer } from './AttachmentViewer';
+import { FilePreview } from './FilePreview';
+import type { Agent, AgentRun, Artifact, Conversation, KeptFile, Project } from '../types';
 import { api } from '../services/api';
 import { tx } from '../i18n';
 import { ArtifactFrame } from './ArtifactFrame';
+import { saveBlob, sizeOf } from '../lib/sandbox';
 import { Sure } from './dialog';
 import { btn, EmptyState, field, Screen } from './ui';
+import { FileLogo } from './FileLogo';
 
 interface ArtifactsViewProps {
   artifacts: Artifact[];
@@ -17,8 +21,8 @@ interface ArtifactsViewProps {
   projects?: Project[];
 }
 
-const TYPES = { all: '', html: 'HTML', react: 'React', svg: 'SVG', mermaid: 'Mermaid', tasks: '' } as const;
-const typeLabel = (id: string) => (id === 'tasks' ? tx('Résultats de tâches', 'Task results') : TYPES[id as keyof typeof TYPES] || tx('Tous les types', 'All types'));
+const TYPES = { all: '', html: 'HTML', react: 'React', svg: 'SVG', mermaid: 'Mermaid', files: '', tasks: '' } as const;
+const typeLabel = (id: string) => (id === 'tasks' ? tx('Résultats de tâches', 'Task results') : id === 'files' ? tx('Fichiers', 'Files') : TYPES[id as keyof typeof TYPES] || tx('Tous les types', 'All types'));
 const LAYOUT_KEY = 'openlab_artifacts_layout';
 /** Previews run code: a page of them at a time keeps the screen fluid. */
 const PAGE = 24;
@@ -46,6 +50,20 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
       .then((r) => setRuns(r.runs.filter((x) => x.status === 'succeeded' && x.output_text?.trim() && x.kind !== 'heartbeat')))
       .catch(() => setRuns([]));
   }, []);
+  // Files kept from the boxes (server/storage/kept.mjs).
+  const [files, setFiles] = useState<KeptFile[]>([]);
+  const [showing, setShowing] = useState<KeptFile | null>(null);
+  const [failed, setFailed] = useState('');
+  useEffect(() => {
+    const load = () =>
+      api
+        .keptFiles()
+        .then((r) => setFiles(r.files))
+        .catch(() => {});
+    load();
+    window.addEventListener('openlab:files', load);
+    return () => window.removeEventListener('openlab:files', load);
+  }, []);
   const conv = (id: string) => conversations.find((x) => x.id === id);
   const agentName = (id?: string | null) => (id ? agents.find((a) => a.id === id)?.name || '' : '');
   const projectName = (id?: string | null) => (id ? projects.find((p) => p.id === id)?.name || '' : '');
@@ -57,7 +75,7 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
   const fits = (o: { agent: string; project: string }) => (!agentId || o.agent === agentId) && (!projectId || o.project === projectId);
   const found = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (type === 'tasks') return [];
+    if (type === 'tasks' || type === 'files') return [];
     return artifacts.filter((a) => (type === 'all' || a.type === type) && fits(originOf(a.conversation_id)) && (!q || a.title.toLowerCase().includes(q) || (a.versions?.at(-1)?.content || '').toLowerCase().includes(q)));
   }, [artifacts, query, type, agentId, projectId, conversations]);
   const results = useMemo(() => {
@@ -65,8 +83,16 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
     if (type !== 'all' && type !== 'tasks') return [];
     return runs.filter((r) => fits(originOf(r.conversation_id, r.agent_id)) && (!q || r.title.toLowerCase().includes(q) || r.output_text.toLowerCase().includes(q)));
   }, [runs, query, type, agentId, projectId, conversations]);
+  const keptShown =
+    type !== 'all' && type !== 'files'
+      ? []
+      : files.filter(
+          (f) =>
+            fits({ agent: originOf(f.origin === 'chat' ? f.origin_id : '').agent, project: f.project_id }) &&
+            f.name.toLowerCase().includes(query.trim().toLowerCase())
+        );
   const usedAgents = [...new Set([...artifacts.map((a) => originOf(a.conversation_id).agent), ...runs.map((r) => originOf(r.conversation_id, r.agent_id).agent)].filter(Boolean))];
-  const usedProjects = [...new Set(artifacts.map((a) => originOf(a.conversation_id).project).filter(Boolean))];
+  const usedProjects = [...new Set([...artifacts.map((a) => originOf(a.conversation_id).project), ...files.map((f) => f.project_id)].filter(Boolean))];
   const shown = found.slice(0, count);
 
   const choose = (l: 'grid' | 'list') => {
@@ -113,7 +139,7 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
       width="max-w-5xl"
       testId="artifacts"
     >
-      {(artifacts.length > 0 || runs.length > 0) && (
+      {(artifacts.length > 0 || runs.length > 0 || files.length > 0) && (
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1 min-w-48">
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" aria-hidden="true" />
@@ -157,6 +183,75 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
         </div>
       )}
 
+      {keptShown.length > 0 && (
+        <section className="space-y-1" data-testid="library-files">
+          <h2 className="text-sm font-medium text-[var(--text-primary)]">{tx('Fichiers', 'Files')}</h2>
+          <ul>
+            {keptShown.slice(0, type === 'files' ? 500 : 8).map((f) => (
+              <li key={f.id} className="flex flex-wrap items-center gap-x-3 py-1.5 border-b border-[var(--border-subtle)] last:border-0">
+                <FileLogo name={f.name} small />
+                <span className="flex-1 basis-56 min-w-0">
+                  <button
+                    onClick={() => setShowing(f)}
+                    className="block max-w-full min-h-6 text-sm font-medium text-left text-[var(--text-primary)] truncate hover:underline underline-offset-2"
+                    aria-label={tx(`Ouvrir ${f.name}`, `Open ${f.name}`)}
+                  >
+                    {f.name}
+                  </button>
+                  <span className="block text-xs text-[var(--text-secondary)]">
+                    {[
+                      sizeOf(f.size),
+                      new Date(f.created_at).toLocaleDateString(tx('fr-FR', 'en-US'), { day: 'numeric', month: 'short', year: 'numeric' }),
+                      f.model.split(':').slice(1).join(':'),
+                      projectName(f.project_id) && tx(`projet ${projectName(f.project_id)}`, `project ${projectName(f.project_id)}`),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                </span>
+                {f.origin === 'chat' && conv(f.origin_id) && (
+                  <button
+                    onClick={() => onOpenConversation(f.origin_id)}
+                    className="max-w-64 min-h-6 truncate text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-2"
+                  >
+                    {tx('De', 'From')} « {conv(f.origin_id)!.title} »
+                  </button>
+                )}
+                <button
+                  onClick={() =>
+                    api
+                      .keptFile(f.id)
+                      .then((b) => saveBlob(b, f.name))
+                      .catch((e) => setFailed(e.message))
+                  }
+                  className={btn.ghost}
+                  aria-label={tx(`Enregistrer ${f.name}`, `Save ${f.name}`)}
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Enregistrer', 'Save')}
+                </button>
+                <Sure
+                  label={tx('Supprimer', 'Delete')}
+                  ariaLabel={`${tx('Supprimer', 'Delete')} ${f.name}`}
+                  iconOnly
+                  icon={<Trash2 className="w-3.5 h-3.5" aria-hidden="true" />}
+                  consequence={tx(`« ${f.name} » sera effacé, sans retour possible.`, `“${f.name}” will be erased, for good.`)}
+                  onConfirm={() => api.deleteKeptFile(f.id).then((r) => setFiles(r.files))}
+                />
+              </li>
+            ))}
+          </ul>
+          {showing && (
+            <Viewer names={[showing.name]} index={0} onMove={() => {}} onClose={() => setShowing(null)}>
+              <FilePreview file={showing} />
+            </Viewer>
+          )}
+          {failed && (
+            <p role="alert" className="text-xs text-[var(--danger)]">
+              {failed}
+            </p>
+          )}
+        </section>
+      )}
       {results.length > 0 && (
         <section className="space-y-1" data-testid="library-task-results">
           <h2 className="text-sm font-medium text-[var(--text-primary)]">{tx('Résultats de tâches', 'Task results')}</h2>
@@ -178,7 +273,7 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
           </ul>
         </section>
       )}
-      {type === 'tasks' ? null : found.length === 0 ? (
+      {type === 'tasks' || type === 'files' || (found.length === 0 && keptShown.length > 0) ? null : found.length === 0 ? (
         <EmptyState
           icon={<Layers className="w-7 h-7" />}
           title={artifacts.length === 0 ? tx('Aucun artéfact pour le moment', 'No artifacts yet') : tx('Aucun artéfact ne correspond', 'No matching artifact')}

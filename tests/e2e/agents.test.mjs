@@ -62,7 +62,14 @@ describe.skipIf(!binary)('agents', () => {
     await app.shot2('11-agents-vide');
     await app.ev("document.querySelector('[data-testid=new-agent]').click(); true");
     await until(() => app.ev(`!!${BUILDER}`), 'builder');
-    expect(await app.ev(`[...${BUILDER}.querySelectorAll('[role=tab]')].map((b) => b.innerText)`)).toEqual(['Simple', 'Réglages', 'Blocs', 'Avancé']);
+    // One sentence first; the levels come with the agent, or at once for who wants to set everything.
+    const tabs = () => app.ev(`[...${BUILDER}.querySelectorAll('[role=tab]')].map((b) => b.innerText)`);
+    expect(await tabs()).toEqual([]);
+    await app.ev("document.querySelector('[data-testid=builder-by-hand]').click(); true");
+    expect(await tabs()).toEqual(['Simple', 'Réglages', 'Blocs', 'Avancé']);
+    await app.ev(tab('Avancé'));
+    await until(() => app.ev("!!document.querySelector('[data-testid=builder-advanced]')"), 'advanced, without a sentence');
+    await app.ev(tab('Simple'));
     // Two starters only, for everyone: OpenNova, then the project agent.
     expect(await app.ev(`[...${BUILDER}.querySelectorAll('[data-template]')].map((b) => b.dataset.template).join()`)).toBe('main,project');
     await app.ev(`${BUILDER}.querySelector('[data-template=main]').click(); true`);
@@ -79,7 +86,7 @@ describe.skipIf(!binary)('agents', () => {
     expect(details).not.toContain('USD');
     expect(details).not.toContain('Architecte Full-Stack'); // folded in "Avancé"
     expect(await app.ev("document.querySelector('[data-testid=agent-initiative] input:checked').value")).toBe('balanced');
-    await until(() => app.ev("document.querySelector('[data-testid=agent-tools]').textContent.includes('Lire vos fichiers')"), 'tools that unfold');
+    await until(() => app.ev("document.querySelector('[data-testid=agent-tools]').textContent.includes('Lire vos dossiers')"), 'tools that unfold');
     await app.ev("document.querySelector('[data-testid=add-source]').click(); true");
     expect(await app.ev("[...document.querySelectorAll('[data-testid=agent-sources] select option')].map((o) => o.value)")).toEqual(['rss', 'http', 'file', 'github']);
     await app.fill('[data-testid=agent-budget]', '2,50');

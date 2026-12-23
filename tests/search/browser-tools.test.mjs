@@ -1,4 +1,5 @@
 // An agent drives OpenLab's browser: what it reads, what needs the user's consent, what it never does, and the journal.
+import { browserReport } from '../../server/browser/report.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -163,7 +164,7 @@ describe('an agent in the browser', () => {
     await api('POST', `/api/tools/approvals/${asked.id}`, { decision: 'allow' });
     // Paying is asked too, on its own; refused here.
     const pay = await until(async () => (await api('GET', '/api/tools/approvals')).approvals.find((a) => a.args?._risk?.kind === 'pay'), 'payment consent');
-    expect(pay.reason).toContain('pour PAYER');
+    expect(pay.reason).toContain('PAYER boutique.exemple');
     await api('POST', `/api/tools/approvals/${pay.id}`, { decision: 'deny' });
     const run = await until(async () => {
       const r = (await api('GET', `/api/tasks/${tasks[0].id}/runs`)).runs[0];
@@ -295,6 +296,20 @@ describe('an agent in the browser', () => {
     expect(browser.done.filter(([op]) => op === 'scroll')).toHaveLength(12);
   });
 
+  it('what was done or refused by the freedom of the agent is not said to come from a click of the user', () => {
+    const what = 'PAYER 12,50 € à boutique.fr (clic sur « Payer »). Votre accord vaut pour ce paiement seul.';
+    const args = { ref: 'e1', _risk: { consent: 'ask', kind: 'pay', what } };
+    const said = 'PAYER 12,50 € à boutique.fr (clic sur « Payer »).';
+    const denied = JSON.stringify({ error: 'plafond', denied: true });
+    expect(
+      browserReport([
+        { name: 'browser_click', args, output: 'ok', isError: false, free: true },
+        { name: 'browser_click', args, output: denied, isError: true, ruled: true },
+      ])
+    ).toMatchObject({ agreed: [], alone: [said], refused: [], ruled: [said] });
+    expect(browserReport([{ name: 'browser_click', args, output: denied, isError: true }])).toMatchObject({ refused: [said], ruled: [] });
+  });
+
   it('what the browser really did is said under the answer, whatever the model claims', async () => {
     const calls = [
       toolCall('browser_open', { url: 'https://boutique.exemple/' }),
@@ -316,7 +331,7 @@ describe('an agent in the browser', () => {
     expect(last.meta.browser).toMatchObject({
       pages: 1,
       agreed: [],
-      refused: ['Sur boutique.exemple : cliquer sur « S’inscrire », pour s’inscrire ou créer un compte.', expect.stringContaining('pour PAYER')],
+      refused: ['Sur boutique.exemple : cliquer sur « S’inscrire », pour s’inscrire ou créer un compte.', expect.stringContaining('PAYER boutique.exemple')],
     });
     expect(last.meta.browser.never).toEqual([]);
     expect((await journal(api)).find((e) => e.outcome === 'refused' && e.target.includes('S’inscrire'))).toMatchObject({ consent: 'refusé' });

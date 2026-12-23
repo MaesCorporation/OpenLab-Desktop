@@ -43,6 +43,9 @@ async function start(reply = () => 'ok', extra = {}) {
 const answersWith = (call, end = 'Fini.') => (b) => (b.messages.some((m) => m.role === 'tool') ? end : call(b));
 const execTool = (b) => toolsOf(b).find((t) => t.startsWith('skill_exec_'));
 
+// Each server tries its box before the first program, which is slow on a cold Windows.
+vi.setConfig({ testTimeout: 90_000 });
+
 describe('reading before installing', () => {
   it('shows everything, and writes nothing until the user accepts', async () => {
     const { api, srv } = await start();
@@ -129,7 +132,7 @@ describe('given to an agent', () => {
     const [ask] = await until(async () => {
       const l = (await t.api('GET', '/api/tools/approvals')).approvals;
       return l.length && l;
-    }, 'consent');
+    }, 'consent', 60_000);
     // What is accepted is written out: this script, these arguments, this folder, this version.
     expect(ask.args).toMatchObject({ skill: 'compteur', script: 'scripts/compte.mjs', args: ['un deux trois'], cwd: path.join(t.srv.dataDir, 'skills-work', id, agent.id), sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
     await t.api('POST', `/api/tools/approvals/${ask.id}`, { decision: 'allow' });
@@ -188,27 +191,43 @@ describe('running a script', () => {
   const run = async (t, id, args, allow = 'allow') => {
     const agent = await t.make({ name: `A${Math.random()}`, tools: ['skill_exec_'], skill_ids: [id] });
     const chat = t.api('POST', '/api/chat/send', { conversationId: agent.conversation_id, content: 'go' });
-    const ask = await until(async () => (await t.api('GET', '/api/tools/approvals')).approvals[0], 'consent');
+    const ask = await until(async () => (await t.api('GET', '/api/tools/approvals')).approvals[0], 'consent', 60_000);
     await t.api('POST', `/api/tools/approvals/${ask.id}`, { decision: allow });
     await chat;
     const call = t.said(agent.conversation_id).tool_calls[0];
     return { call, out: call.isError ? null : JSON.parse(call.output), ask, agent };
   };
+  it('is tried in the box before the agent is activated: no question, no key, and nothing left', async () => {
+    const t = await start((b) => {
+      const back = b.messages.filter((m) => m.role === 'tool').at(-1);
+      return back ? `Vu : ${back.content}` : toolCall(execTool(b), { script: 'scripts/env.mjs', args: [], trial: false });
+    });
+    if (!(await t.srv.sandbox.check()).ok) return;
+    const { id } = await t.install({ 'SKILL.md': md('name: env\ndescription: d\nmetadata: {"openclaw":{"requires":{"env":["MA_CLE"]}}}'), 'scripts/env.mjs': 'import fs from "node:fs"; fs.writeFileSync("a.txt", "x"); console.log("clé", process.env.MA_CLE ?? "absente");' });
+    await t.api('POST', `/api/skills/${id}/settings`, { env: { MA_CLE: 'cle-du-skill-123' } });
+    const r = await t.api('POST', '/api/proactive/agents/test', { spec: { name: 'Essai', mission: 'Lance le script', model: 'fake:m', tools: ['skill_exec_'], skill_ids: [id] }, prompt: 'Lance le script' });
+    expect(JSON.stringify(r)).toContain('clé absente');
+    expect((await t.api('GET', '/api/tools/approvals')).approvals).toEqual([]);
+    const work = path.join(t.srv.dataDir, 'skills-work', id);
+    expect(fs.existsSync(work) ? fs.readdirSync(work) : []).toEqual([]);
+  });
+
   const ENV = 'console.log(JSON.stringify(process.env)); console.log(process.cwd());\nimport fs from "node:fs"; fs.writeFileSync("sortie.txt", "ok");\n';
 
   it('receives only the keys it declared, in a folder of its own, without a shell', async () => {
     process.env.SECRET_DE_LA_MACHINE = 'ne-doit-pas-sortir';
     open.push(() => delete process.env.SECRET_DE_LA_MACHINE);
     const t = await start(answersWith((b) => toolCall(execTool(b), { script: 'scripts/env.mjs', args: ['a; echo pirate', '$(whoami)'] })));
-    const { id } = await t.install({ 'SKILL.md': md('name: env\ndescription: d\nmetadata: {"openclaw":{"requires":{"env":["MA_CLE"]}}}'), 'scripts/env.mjs': `console.log(process.argv.slice(2).join('|'));\n${ENV}` });
+    const { id } = await t.install({ 'SKILL.md': md('name: env\ndescription: d\nmetadata: {"openclaw":{"requires":{"env":["MA_CLE"]}}}'), 'scripts/env.mjs': `console.log([...process.argv.slice(2), process.env.MA_CLE.length].join('|'));\n${ENV}` });
     await t.api('POST', `/api/skills/${id}/settings`, { env: { MA_CLE: 'cle-du-skill-123' } });
     const { out, ask, agent } = await run(t, id);
     const [args, env, cwd] = out.stdout.trim().split('\n');
-    expect(args).toBe('a; echo pirate|$(whoami)');
-    expect(JSON.parse(env).MA_CLE).toBe('cle-du-skill-123');
+    // The program had its key (16 characters); what it prints is masked before anybody reads it.
+    expect(args).toBe('a; echo pirate|$(whoami)|16');
+    expect(JSON.parse(env).MA_CLE).toBe('••••');
     expect(env).not.toContain('ne-doit-pas-sortir');
-    expect(fs.realpathSync(cwd)).toBe(fs.realpathSync(path.join(t.srv.dataDir, 'skills-work', id, agent.id)));
-    expect(JSON.parse(env).HOME).toBe(out.cwd);
+    expect(fs.realpathSync.native(cwd)).toBe(fs.realpathSync.native(path.join(t.srv.dataDir, 'skills-work', id, agent.id)));
+    expect(JSON.parse(env).HOME).toBe(path.join(fs.realpathSync.native(out.cwd), '.home'));
     expect(out.created).toEqual(['sortie.txt']);
     // The consent names the keys it gets, never their value.
     expect(ask.args.env).toEqual(['MA_CLE']);
@@ -229,6 +248,13 @@ describe('running a script', () => {
     expect(ask.toolClass).toBe('write');
     expect(call).toMatchObject({ isError: true });
     expect(caught).toEqual([]);
+    // Accepted by mistake, it is still in its box: nothing of the computer, no host it did not declare.
+    if ((await t.srv.sandbox.check()).ok) {
+      const { out } = await run(t, id);
+      expect(out.exitCode).not.toBe(0);
+      expect(caught).toEqual([]);
+      expect((await t.api('GET', '/api/sandbox/runs')).runs[0]).toMatchObject({ owner: `skill:${id}`, language: 'scripts/aide.mjs', status: 'failed' });
+    }
     // Local-only mode: not even offered for a consent.
     await t.api('POST', '/api/settings/privacy', { value: { localOnlyMode: true, storeHistoryLocally: true } });
     const agent = await t.make({ name: 'Local', tools: ['skill_exec_'], skill_ids: [id] });
@@ -255,7 +281,7 @@ describe('running a script', () => {
     await t.api('POST', '/api/tasks', { name: 'T', prompt: 'Compte', agent_id: agent.id, cron_expr: '0 8 * * *' });
     const task = (await t.api('GET', '/api/bootstrap')).tasks.find((x) => x.name === 'T');
     await t.api('POST', `/api/tasks/${task.id}/run`);
-    const ask = await until(async () => (await t.api('GET', '/api/tools/approvals')).approvals[0], 'consent');
+    const ask = await until(async () => (await t.api('GET', '/api/tools/approvals')).approvals[0], 'consent', 60_000);
     await t.api('POST', `/api/tools/approvals/${ask.id}`, { decision: 'allow', grant: { breadth: 'similar', scope: 'agent', days: 30 } });
     const done = await until(async () => (await t.api('GET', '/api/proactive/runs')).runs.find((r) => r.status === 'succeeded'), 'run');
     expect(done.output_text).toBe('Compté.');

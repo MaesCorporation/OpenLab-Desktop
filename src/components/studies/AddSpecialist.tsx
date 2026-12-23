@@ -1,9 +1,10 @@
 // Adding someone to the team, in three ways: from a list, in one sentence, or one of the user's agents.
 import React, { useState } from 'react';
 import { Calculator, Eye, FileText, Globe, List, Loader2, MessageSquare, Sparkles, UserPlus, Users, X } from 'lucide-react';
-import type { Agent, AIModel, ResearchDraftMember, ResearchLevel, ResearchRole } from '../../types';
+import type { Agent, AIModel, FreedomLevel, ResearchDraftMember, ResearchLevel, ResearchRole } from '../../types';
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
+import { levelText } from '../agents/Freedom';
 import { AgentAvatar } from '../agents/shared';
 import { useDialog } from '../dialog';
 import { btn, field } from '../ui';
@@ -18,10 +19,14 @@ export const AddSpecialist: React.FC<{
   models: AIModel[];
   model: string;
   level: ResearchLevel;
+  /** How far the study goes alone: the one of the specialist, unless another is chosen. */
+  freedom: FreedomLevel;
+  /** It helps an agent: it always follows it. */
+  ofAgent?: boolean;
   taken: string[];
   onAdd: (m: ResearchDraftMember) => void | Promise<void>;
   onClose: () => void;
-}> = ({ experts, agents, models, model, level, taken, onAdd, onClose }) => {
+}> = ({ experts, agents, models, model, level, freedom, ofAgent, taken, onAdd, onClose }) => {
   const ref = useDialog(true, onClose);
   const [way, setWay] = useState<Way>('list');
   const [wish, setWish] = useState('');
@@ -261,8 +266,30 @@ export const AddSpecialist: React.FC<{
                         </span>
                       ))}
                     </span>
-                    <span className="block mt-1">{tx('Il ne peut rien envoyer, modifier ni supprimer.', 'It can send, change or delete nothing.')}</span>
                   </div>
+                  <label className="block p-3 font-medium text-[var(--text-primary)]">
+                    {tx('Sa liberté', 'Its freedom')}
+                    {ofAgent ? (
+                      <span className="block font-normal">{tx('Celle de l’agent.', 'The one of the agent.')}</span>
+                    ) : (
+                      <select
+                        value={card.level || ''}
+                        data-testid="spec-level"
+                        onChange={(ev) => setCard({ ...card, level: ev.target.value as FreedomLevel | '' })}
+                        className={`${field} mt-1.5 font-normal`}
+                      >
+                        <option value="">
+                          {tx(`Celle de l’étude : ${levelText(freedom)[0].toLowerCase()}`, `The one of the study: ${levelText(freedom)[0].toLowerCase()}`)}
+                        </option>
+                        {(['read', 'ask', 'free'] as const).map((l) => (
+                          <option key={l} value={l}>
+                            {levelText(l)[0]}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <span className="block mt-1 font-normal text-[var(--text-secondary)]">{levelText(card.level || freedom)[1]}</span>
+                  </label>
                   <p className="p-3">
                     <span className="font-medium text-[var(--text-primary)]">{tx('Modèle : ', 'Model: ')}</span>
                     {used

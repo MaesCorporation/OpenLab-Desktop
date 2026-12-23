@@ -17,6 +17,7 @@ import {
   Play,
   Plus,
   RotateCcw,
+  ShieldCheck,
   Square,
   Trash2,
   Wallet,
@@ -29,12 +30,21 @@ import { tx } from '../../i18n';
 import { Sure, useDialog } from '../dialog';
 import { MessageMarkdown } from '../MessageMarkdown';
 import { ModelPicker } from '../ModelPicker';
+import { SandboxCard } from '../SandboxCard';
+import { MadeFiles } from '../MadeFiles';
+import { TraceBlock } from '../TraceBlock';
 import { btn, field, panel } from '../ui';
+import { JournalPanel, LevelChoice, levelText, LimitFields } from '../agents/Freedom';
+import { useToolGroups } from '../agents/shared';
+import { toolLabel } from '../proactive/ApprovalCard';
 import { AddSpecialist } from './AddSpecialist';
 import { filesToDocuments } from './NewStudy';
 import { BASE, duration, Face, memberState, money, nameOf, stateLabel, statusLabel } from './shared';
 
 type Filter = 'all' | 'exchanges' | 'disagreements' | 'checks';
+/** The last version of each file the team made. */
+const madeIn = (study: ResearchStudy) => [...new Map(study.events.flatMap((e) => e.data.files || []).map((f) => [f.name, f])).values()];
+
 const IN: Record<Filter, ResearchEvent['kind'][] | null> = {
   all: null,
   exchanges: ['instruction', 'answer', 'user'],
@@ -124,6 +134,7 @@ const Report: React.FC<{ study: ResearchStudy; onClose: () => void; onTask: (d: 
         )}
         <div className="flex-1 overflow-y-auto p-6 text-sm text-[var(--text-primary)]" tabIndex={0}>
           <MessageMarkdown content={study.markdown.replace(/\[\[(\d+)\]\]/g, '[\\[$1\\]]')} />
+          <MadeFiles files={madeIn(study)} label={tx('Fichiers de l’étude', 'Files of the study')} />
         </div>
         <footer className="flex flex-wrap items-center justify-between gap-2 p-4 border-t border-[var(--border-subtle)]">
           <span className="text-xs text-[var(--text-secondary)]">
@@ -161,6 +172,9 @@ const MemberDialog: React.FC<{
 }> = ({ study, member, models, onChange, onClose }) => {
   const ref = useDialog(true, onClose);
   const mine = study.steps.filter((s) => s.member === member.key);
+  const groups = useToolGroups() || [];
+  const level = member.level || study.freedom.level;
+  const held = member.tools ?? (level === 'free' ? groups.map((g) => g.id) : ['sandbox_']);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div
@@ -180,10 +194,86 @@ const MemberDialog: React.FC<{
           onChange={(model) => onChange(api.changeResearch(study.id, 'model', { member: member.key, model }))}
           empty="default"
         />
+        <label className="block text-[13px] font-medium text-[var(--text-primary)]">
+          {tx('Sa liberté', 'Its freedom')}
+          <select
+            value={member.level || ''}
+            data-testid="member-level"
+            onChange={(e) => onChange(api.changeResearch(study.id, 'freedom', { member: member.key, level: e.target.value }))}
+            className={`${field} mt-1.5`}
+          >
+            <option value="">{tx(`Celle de l’étude : ${levelText(study.freedom.level)[0].toLowerCase()}`, `The one of the study: ${levelText(study.freedom.level)[0].toLowerCase()}`)}</option>
+            {(['read', 'ask', 'free'] as const).map((l) => (
+              <option key={l} value={l}>
+                {levelText(l)[0]}
+              </option>
+            ))}
+          </select>
+        </label>
+        {!member.agent_id && level !== 'read' && (
+          <fieldset data-testid="member-tools">
+            <legend className="mb-1 text-[13px] font-medium text-[var(--text-primary)]">{tx('Ses outils', 'Its tools')}</legend>
+            {groups.map((g) => (
+              <div key={g.id} className="flex flex-wrap items-center justify-between gap-2 py-0.5">
+                <label className="flex items-center gap-2 text-[13px] text-[var(--text-primary)]">
+                  <input
+                    type="checkbox"
+                    className="accent-[var(--accent)]"
+                    checked={held.includes(g.id)}
+                    onChange={(e) =>
+                      onChange(api.changeResearch(study.id, 'freedom', { member: member.key, level: member.level, tools: e.target.checked ? [...held, g.id] : held.filter((x) => x !== g.id) }))
+                    }
+                  />
+                  {g.label}
+                </label>
+              </div>
+            ))}
+          </fieldset>
+        )}
         <div className="flex justify-end">
           <button type="button" onClick={onClose} className={btn.primary}>
             {tx('Fermer', 'Close')}
           </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/** How far the team goes alone: changed at any time, taken back in one click. */
+const FreedomDialog: React.FC<{ study: ResearchStudy; onChange: (p: Promise<{ study: ResearchStudy }>) => void; onReload: () => void; onClose: () => void }> = ({ study, onChange, onReload, onClose }) => {
+  const ref = useDialog(true, onClose);
+  const [f, setF] = useState(study.freedom);
+  const over = ['done', 'stopped'].includes(study.status);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div
+        ref={ref}
+        role="dialog"
+        aria-modal="true"
+        aria-label={tx('Liberté de l’équipe', 'Freedom of the team')}
+        data-testid="study-freedom"
+        className="w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-[var(--radius-dialog)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-lg p-5 space-y-4"
+      >
+        <h2 className="text-base font-semibold text-[var(--text-primary)]">{tx('Liberté de l’équipe', 'Freedom of the team')}</h2>
+        {!over && <LevelChoice name="run-freedom" legend={tx('Jusqu’où elle va seule', 'How far it goes alone')} value={f.level} onChange={(level) => setF({ ...f, level })} />}
+        {!over && f.level === 'free' && <LimitFields id="run-free" time={false} value={f} onChange={setF} />}
+        <JournalPanel kind="study" id={study.id} freedom={study.freedom} rules={study.team.filter((m) => m.level === 'free').length} onTakenBack={onReload} />
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className={btn.secondary}>
+            {tx('Fermer', 'Close')}
+          </button>
+          {!over && (
+            <button
+              type="button"
+              disabled={JSON.stringify(f) === JSON.stringify(study.freedom)}
+              onClick={() => (onChange(api.changeResearch(study.id, 'freedom', { freedom: f })), onClose())}
+              className={btn.primary}
+              data-testid="study-freedom-save"
+            >
+              {tx('Appliquer', 'Apply')}
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -204,6 +294,7 @@ export const StudyRun: React.FC<{
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [adding, setAdding] = useState(false);
+  const [steering, setSteering] = useState(false);
   const [report, setReport] = useState(false);
   const [member, setMember] = useState('');
   const [said, setSaid] = useState('');
@@ -256,6 +347,14 @@ export const StudyRun: React.FC<{
   useEffect(() => {
     if (running) end.current?.scrollIntoView({ block: 'nearest' });
   }, [last]);
+  // Over: its answer, with its files, is what is read first.
+  const answered = !running && events.at(-1)?.kind === 'report' ? last : 0;
+  useEffect(() => {
+    const list = end.current?.parentElement;
+    const box = list?.closest<HTMLElement>('.overflow-y-auto');
+    const answer = list?.querySelector<HTMLElement>('[data-kind=report]:last-of-type');
+    if (answered && box && answer) box.scrollTop += answer.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
+  }, [answered]);
 
   if (!study)
     return (
@@ -283,9 +382,15 @@ export const StudyRun: React.FC<{
   const used = study.cap_usd > 0 ? Math.min(100, Math.round((study.spent_usd / study.cap_usd) * 100)) : 0;
   const sections = study.report.sections || [];
   const written = sections.filter((s) => s.state === 'done').length;
+  const made = madeIn(study);
+  // Studies made before the files were joined to the journal.
+  const oldFiles = study.files.filter((f) => !made.some((m) => m.name === f.name));
   const lead = running ? 'running' : over ? 'done' : 'waiting';
   const open = study.events.filter((e) => e.kind === 'disagreement' && e.data.status !== 'settled').length;
   const who = study.team.find((m) => m.key === member);
+
+  /** What this member thought and did for these words, read when it is opened. */
+  const told = (e: ResearchEvent) => e.data.trace && <TraceBlock trace={e.data.trace} load={() => api.researchTrace(study.id, e.id).then((r) => r.trace)} />;
 
   const entry = (e: ResearchEvent) => {
     const name = nameOf(study.team, e.author || 'orchestrator');
@@ -309,16 +414,18 @@ export const StudyRun: React.FC<{
           <div className="text-xs font-medium text-[var(--text-primary)]">
             {name} → {target}
           </div>
+          {told(e)}
           <Words body={e.body} study={study} />
           {reply && (
             <>
               <div className="text-xs font-medium text-[var(--text-primary)]">{nameOf(study.team, reply.author)}</div>
+              {told(reply)}
               <Words body={reply.body} study={study} />
             </>
           )}
           {settled ? (
             <p className="text-xs text-[var(--text-primary)]">
-              {tx('Décision', 'Decision')} ({nameOf(study.team, e.data.by || '')}) : {e.data.decision}
+              {tx('Décision', 'Decision')} ({nameOf(study.team, e.data.by || '')}){tx(' : ', ': ')}{e.data.decision}
             </p>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -345,7 +452,13 @@ export const StudyRun: React.FC<{
           ? tx('Recherches', 'Searches')
           : e.kind === 'check'
             ? tx('Vérification', 'Check')
-            : '';
+            : e.kind === 'run'
+              ? tx('Programme', 'Program')
+              : e.kind === 'report'
+              ? tx('Réponse de l’étude', 'Answer of the study')
+              : e.kind === 'action'
+                ? toolLabel(e.data.tool || '')
+              : '';
     return (
       <li key={e.id} data-kind={e.kind} className="flex gap-2.5">
         <Face name={name} size={28} />
@@ -358,6 +471,8 @@ export const StudyRun: React.FC<{
             {title && <span className="text-xs text-[var(--text-secondary)]">{title}</span>}
             <time className="ml-auto text-xs text-[var(--text-secondary)]">{time(e.at)}</time>
           </div>
+          {told(e)}
+          {e.kind === 'run' && e.data.run_id && <SandboxCard runId={e.data.run_id} joined={(name) => events.some((x) => ['file', 'report'].includes(x.kind) && x.data.files?.some((f: { name: string }) => f.name === name))} />}
           {e.kind === 'search' ? (
             <p className="text-[13px] text-[var(--text-secondary)]">
               {e.body
@@ -371,6 +486,12 @@ export const StudyRun: React.FC<{
             <p className="text-[13px] text-[var(--warning)]">{e.body}</p>
           ) : (
             e.body && <Words body={e.body} study={study} />
+          )}
+          {(e.kind === 'file' || e.kind === 'report') && <MadeFiles files={e.data.files} />}
+          {e.kind === 'report' && study.markdown && (
+            <button type="button" onClick={() => setReport(true)} className={`${btn.secondary} mt-2`} data-testid="open-report-here">
+              <ExternalLink className="w-4 h-4" aria-hidden="true" /> {tx('Ouvrir le rapport', 'Open the report')}
+            </button>
           )}
           {(e.kind === 'source' ? sources : []).length > 0 && (
             <div className="flex flex-wrap gap-1.5 pt-1">
@@ -464,12 +585,18 @@ export const StudyRun: React.FC<{
           {tx('Le brouillon s’ouvrira dès la première partie écrite.', 'The draft opens as soon as the first part is written.')}
         </p>
       )}
-      {study.files.length > 0 && (
+      {made.length > 0 && (
+        <div className="pt-1 border-t border-[var(--border-subtle)]">
+          <h3 className="text-xs font-medium text-[var(--text-secondary)] pt-2">{tx('Fichiers de l’étude', 'Files of the study')}</h3>
+          <MadeFiles files={made} label={tx('Fichiers de l’étude', 'Files of the study')} />
+        </div>
+      )}
+      {oldFiles.length > 0 && (
         <div className="space-y-1 pt-1 border-t border-[var(--border-subtle)]">
           <h3 className="text-xs font-medium text-[var(--text-secondary)] pt-2">
             {tx('Fichiers écrits par l’équipe, non exécutés', 'Files written by the team, not run')}
           </h3>
-          {study.files.map((f) => (
+          {oldFiles.map((f) => (
             <button
               key={f.name}
               type="button"
@@ -615,11 +742,16 @@ export const StudyRun: React.FC<{
         <section className={`${card} p-4`} aria-label={tx('Équipe', 'Team')} data-testid="team">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h2 className="text-sm font-semibold text-[var(--text-primary)]">{tx('Équipe', 'Team')}</h2>
-            {!over && (
-              <button type="button" onClick={() => setAdding(true)} className={btn.secondary} data-testid="run-add-specialist">
-                <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter un spécialiste', 'Add a specialist')}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => setSteering(true)} className={btn.secondary} data-testid="run-freedom">
+                <ShieldCheck className="w-4 h-4" aria-hidden="true" /> {levelText(study.freedom.level)[0]}
               </button>
-            )}
+              {!over && (
+                <button type="button" onClick={() => setAdding(true)} className={btn.secondary} data-testid="run-add-specialist">
+                  <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter un spécialiste', 'Add a specialist')}
+                </button>
+              )}
+            </div>
           </div>
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-3">
             <li className="flex flex-col items-center text-center gap-1.5 p-2" data-member="orchestrator">
@@ -804,6 +936,7 @@ export const StudyRun: React.FC<{
           models={models}
           model=""
           level={study.level}
+          freedom={study.freedom.level}
           taken={study.team.flatMap((m) => (BASE.includes(m.role) ? [] : [m.role === 'agent' ? m.agent_id! : m.role])).filter((k) => k !== 'custom')}
           onClose={() => setAdding(false)}
           onAdd={async (m) => {
@@ -812,6 +945,7 @@ export const StudyRun: React.FC<{
           }}
         />
       )}
+      {steering && <FreedomDialog key={JSON.stringify(study.freedom)} study={study} onChange={act} onReload={() => void act(api.getResearch(id))} onClose={() => setSteering(false)} />}
       {who && <MemberDialog study={study} member={who} models={models} onChange={act} onClose={() => setMember('')} />}
       {report && <Report study={study} onClose={() => setReport(false)} onTask={onTask} />}
     </div>

@@ -104,13 +104,16 @@ export const MessageSources: React.FC<{ message: Message; advice: boolean }> = (
 /** What the browser really did: said by OpenLab from the tools, whatever the answer above claims. */
 const BrowserActs: React.FC<{ message: Message }> = ({ message }) => {
   const b = message.meta?.browser;
-  if (!b || !(b.agreed.length || b.refused.length || b.never.length || b.blocked.length)) return null;
+  if (!b) return null;
   const rows: [string, string[]][] = [
     [tx('Fait avec votre accord', 'Done with your consent'), b.agreed],
+    [tx('Fait seul, comme vous l’avez permis', 'Done alone, as you allowed'), b.alone || []],
     [tx('Refusé par vous, donc pas fait', 'Refused by you, so not done'), b.refused],
+    [tx('Refusé par vos réglages, donc pas fait', 'Refused by your settings, so not done'), b.ruled || []],
     [tx('Jamais fait par un agent', 'Never done by an agent'), b.never],
     [tx('Site interdit', 'Forbidden site'), b.blocked],
   ];
+  if (!rows.some(([, list]) => list.length)) return null;
   return (
     <div data-testid="browser-acts" className="mt-2 px-3 py-2 rounded-[var(--radius-panel)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] space-y-1">
       <p className="font-medium text-[var(--text-primary)]">{tx('Dans le navigateur, selon OpenLab', 'In the browser, according to OpenLab')}</p>

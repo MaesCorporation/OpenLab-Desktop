@@ -6,7 +6,7 @@ import { tr } from '../i18n.mjs';
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 
-export function createAgentRoutes({ builder = () => null, db, queue, approvals, memory, events, agents, scheduler, setAgentStatus, channelsOf = () => [], heartbeat = null }) {
+export function createAgentRoutes({ builder = () => null, journal = () => ({ spent: 0, actions: [] }), onTakenBack = () => {}, db, queue, approvals, memory, events, agents, scheduler, setAgentStatus, channelsOf = () => [], heartbeat = null }) {
   const sql = db.db;
 
   /** Its runs, and what it answered in its conversations. An answer given by a run is counted once. */
@@ -119,8 +119,18 @@ export function createAgentRoutes({ builder = () => null, db, queue, approvals, 
       desktopOnly();
       return building({ method, id, action, body });
     }
+    if (method === 'GET' && id && action === 'journal') {
+      desktopOnly();
+      return journal('agent', agents.need(id).id);
+    }
     if (method === 'GET') return id ? detail(id) : { agents: agents.list({ archived: true }).map(summary) };
     if (method !== 'POST') return null;
+    // Taking a freedom back is a brake: from the phone too, like the pause.
+    if (id && action === 'take-back') {
+      agents.takeBack(id);
+      onTakenBack();
+      return detail(id);
+    }
     if (id && action === 'pause') {
       setAgentStatus(id, 'paused');
       return detail(id);

@@ -634,8 +634,8 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     await waitFor(() => evaluate("!!document.querySelector('textarea')"));
     await send('réponse lente stp');
     await waitFor(() => evaluate("document.body.innerText.includes('Je réfléchis longuement')"));
-    // The model's reasoning is shown (here already finished, collapsed) instead of a bare spinner.
-    expect(await evaluate("(document.querySelector('[data-testid=thinking-block]') || {}).innerText || ''")).toContain('Réflexion terminée');
+    // The model's reasoning is shown (here already finished, closed) instead of a bare spinner.
+    expect(await evaluate("(document.querySelector('[data-testid=thinking-block]') || {}).innerText || ''")).toMatch(/^Réflexion pendant \d+ seconde/);
     await evaluate("(() => { document.querySelector('[data-testid=thinking-block] button').click(); return true; })()");
     expect(await evaluate("document.querySelector('[data-testid=thinking-block]').innerText")).toContain('Analysons la demande pas à pas.');
 

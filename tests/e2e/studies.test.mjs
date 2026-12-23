@@ -36,7 +36,10 @@ const reply = async (r) => {
     if (hold) await hold;
     return /te contredit/.test(asked)
       ? 'D’accord : une présence n’est pas un résultat mesuré [S1].'
-      : 'La présence en ligne progresse, mais moins d’un commerce sur deux publie régulièrement [S1].';
+      : {
+          reasoning_content: 'Je compare les deux sources avant de conclure.',
+          content: 'La présence en ligne progresse, mais moins d’un commerce sur deux publie régulièrement [S1].',
+        };
   }
   if (who === 'Critique') return 'DÉSACCORD @Analyste : publier chaque semaine ne prouve pas que les ventes augmentent [S1].';
   if (who === 'Vérificateur')
@@ -83,7 +86,7 @@ describe('studies', () => {
     await app.api('/api/settings/appearance', { value: { ...settings.appearance, accentColor: 'violet', theme: 'light' } });
     await app.api('/api/projects', { name: 'Commerce local' });
     await app.api('/api/proactive/agents', { name: 'Jardinier', mission: 'Connaître mon jardin.' });
-    await app.ev('location.reload(); true').catch(() => {});
+    await app.send('Page.reload');
     await app.ready();
     await app.size(1920, 1200);
   }, 120_000);
@@ -150,7 +153,11 @@ describe('studies', () => {
     await app.fill('#spec-wish', 'Quelqu’un qui connaît les aides aux entreprises');
     await press('[data-testid=spec-create]');
     await until(async () => (await text('[data-testid=spec-card]')).includes('Cherche les aides publiques'), 'card');
-    expect(await text('[data-testid=spec-card]')).toContain('Il ne peut rien envoyer, modifier ni supprimer.');
+    // Its freedom is the one of the study, unless another is chosen; what it means is written under it.
+    expect(await app.ev("document.querySelector('[data-testid=spec-level]').selectedOptions[0].text")).toMatch(/^Celle de l’étude : /);
+    expect(await text('[data-testid=spec-card]')).toContain('vous demande avant chaque action au-dehors');
+    await app.ev("(() => { const s = document.querySelector('[data-testid=spec-level]'); s.value = 'read'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    await until(async () => (await text('[data-testid=spec-card]')).includes('Il ne change, n’envoie et ne lance rien.'), 'reading only', 5000);
     await app.shot('b4-specialiste-phrase');
     await press('[data-way=agents]');
     expect(await text('[data-testid=add-specialist]')).toContain('Jardinier');
@@ -185,6 +192,11 @@ describe('studies', () => {
     const journal = await text('[data-testid=journal]');
     expect(journal).toContain('Désaccord');
     expect(journal).toContain('À trancher');
+    // The thinking of a specialist, under its name, read when it is opened.
+    expect(await text('[data-testid=journal] [data-testid=thinking-block]')).toMatch(/^Réflexion pendant/);
+    await press('[data-testid=journal] [data-testid=thinking-block] button');
+    await until(async () => (await text('[data-testid=trace-thinking]')).includes('Je compare les deux sources avant de conclure.'), 'thinking');
+    await app.shot2('d2-etude-reflexion');
     await press('[data-testid=settle]');
     await until(async () => (await text('[data-testid=journal]')).includes('Tranché'), 'settled');
     await app.shot('b7-etude-terminee');

@@ -1,10 +1,11 @@
 // Files of a sent message: pictures and videos as thumbnails, the others by name. A click opens them.
 import React, { useState } from 'react';
-import { FileText, Play } from 'lucide-react';
+import { Play } from 'lucide-react';
 import type { Attachment } from '../types';
 import { previewOf } from '../lib/attachments';
 import { tx } from '../i18n';
 import { AttachmentViewer } from './AttachmentViewer';
+import { FileLogo } from './FileLogo';
 
 export const MessageAttachments: React.FC<{ attachments: Attachment[] }> = ({ attachments }) => {
   const [open, setOpen] = useState<number | null>(null);
@@ -28,7 +29,7 @@ export const MessageAttachments: React.FC<{ attachments: Attachment[] }> = ({ at
             key={a.id}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)]"
           >
-            <FileText className="w-3.5 h-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
+            <FileLogo name={a.name} small />
             <span className="max-w-[220px] truncate">{a.name}</span>
           </button>
         );

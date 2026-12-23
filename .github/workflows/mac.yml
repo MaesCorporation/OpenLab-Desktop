@@ -1,0 +1,23 @@
+name: Mac
+
+# The final check of a pull request on a Mac: only with the label macos-ci. Without it, this line says "skipped": the
+# Mac has not been checked. While the label is there, each push asks for a Mac again: put it when the work is ready.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Final check on a Mac
+    if: contains(github.event.pull_request.labels.*.name, 'macos-ci')
+    uses: ./.github/workflows/check.yml
+    with:
+      os: macos-latest

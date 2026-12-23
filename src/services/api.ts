@@ -1,10 +1,16 @@
 import { tx } from '../i18n';
 import type {
   ResearchCatalog,
+  FilePreviewData,
+  KeptFile,
   ResearchDraftMember,
+  SandboxBox,
+  SandboxRun,
+  SandboxState,
   ResearchStudy,
   ResearchSummary,
   Agent,
+  AnswerTrace,
   AgentEvaluation,
   AgentStoredDraft,
   AgentTrial,
@@ -13,6 +19,7 @@ import type {
   CatalogSkill,
   AgentDecision,
   AgentDetail,
+  FreedomJournal,
   AgentHealth,
   AgentRun,
   AgentRunStep,
@@ -62,7 +69,27 @@ export interface AccountStatus {
   autoLockMinutes: number;
   unlocked: boolean;
   vaultOpen: boolean;
+  /** Not asked again on this computer, until the delay is over. */
+  stayOpen: boolean;
+  lockOnSleep: boolean;
+  /** Fingerprint, face or PIN instead of the password. */
+  systemUnlock: boolean;
+  /** What this computer can do. */
+  canStay: boolean;
+  canCheck: boolean;
+  canResume: boolean;
 }
+export interface LockEntry {
+  at: string;
+  event: 'created' | 'unlocked' | 'locked' | 'refused' | 'confirmed' | 'settings' | 'password' | 'recovery';
+  by: string;
+}
+
+/** Shown when the server wants to know who is there before a sensitive action. Answers false when the user gives up. */
+let confirmIdentity: (() => Promise<boolean>) | null = null;
+export const onConfirmIdentity = (fn: typeof confirmIdentity) => {
+  confirmIdentity = fn;
+};
 
 const DEVICE_TOKEN_KEY = 'openlab_device_token';
 const DEV_SECRET_KEY = 'openlab_dev_app_secret';
@@ -263,12 +290,42 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
       lockListener?.();
       throw new LockedError(err.error);
     }
+    if (res.status === 403 && err.code === 'confirm' && confirmIdentity && (await confirmIdentity())) return request<T>(path, options);
     throw new Error(err.error || `HTTP ${res.status}`);
   }
   return res.json();
 }
 
+async function blob(path: string): Promise<Blob> {
+  const res = await fetch(path, { headers: authHeaders() });
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `HTTP ${res.status}`);
+  return res.blob();
+}
+
 const post = <T>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });
+
+// What the user has just chosen wins over a state that was asked for before: on a slow computer the welcome came back
+// after “Later”, as the state read at the start arrived after the click.
+let clock = 0;
+const chosen = new Map<string, { value: unknown; until: number }>();
+export async function readState() {
+  const from = ++clock;
+  const data = await request<any>('/api/bootstrap');
+  for (const [key, s] of chosen) if (s.until > from && data.settings) data.settings[key] = s.value;
+  return data;
+}
+export async function saveSetting(key: string, value: unknown) {
+  const mine = { value, until: Infinity };
+  chosen.set(key, mine);
+  try {
+    return await request<{ ok: boolean; remoteInfo?: any }>('/api/settings/' + key, { method: 'POST', body: JSON.stringify({ value }) });
+  } catch (e) {
+    if (chosen.get(key) === mine) chosen.delete(key);
+    throw e;
+  } finally {
+    mine.until = ++clock;
+  }
+}
 
 export const api = {
   /** Exchange a 6-digit pairing code for a personal device token (remote devices only). */
@@ -284,15 +341,29 @@ export const api = {
   },
 
   // Local account (app lock)
-  authStatus: () => request<AccountStatus>('/api/auth/status'),
+  async authStatus(): Promise<AccountStatus> {
+    const s = await request<AccountStatus>('/api/auth/status');
+    if (!s.enabled || s.unlocked || !s.canResume || getCredentials().kind !== 'app') return s;
+    try {
+      setSessionToken((await post<{ sessionToken: string }>('/api/auth/resume', {})).sessionToken);
+      return await request<AccountStatus>('/api/auth/status');
+    } catch {
+      return s; // the password, then
+    }
+  },
+  async unlockWithSystem() {
+    setSessionToken((await post<{ sessionToken: string }>('/api/auth/system', {})).sessionToken);
+  },
+  confirmIdentity: (p: { password?: string; system?: boolean }) => post<{ ok: boolean }>('/api/auth/confirm', p),
+  lockJournal: () => request<{ entries: LockEntry[] }>('/api/auth/journal'),
   async setupAccount(data: { username: string; email?: string; password: string }) {
     const r = await request<{ recoveryCode: string; sessionToken: string }>('/api/auth/setup', { method: 'POST', body: JSON.stringify(data) });
     setSessionToken(r.sessionToken);
     return r;
   },
   skipAccountSetup: () => request<AccountStatus>('/api/auth/skip-setup', { method: 'POST' }),
-  async login(identifier: string, password: string) {
-    const r = await request<{ sessionToken: string }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ identifier, password }) });
+  async login(identifier: string, password: string, stay?: { stay: boolean; autoLockMinutes?: number }) {
+    const r = await request<{ sessionToken: string }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ identifier, password, ...stay }) });
     setSessionToken(r.sessionToken);
   },
   async recoverAccount(identifier: string, recoveryCode: string, newPassword: string) {
@@ -311,11 +382,10 @@ export const api = {
   changePassword: (currentPassword: string, newPassword: string) =>
     request('/api/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }),
   newRecoveryCode: (password: string) => request<{ recoveryCode: string }>('/api/auth/recovery-code', { method: 'POST', body: JSON.stringify({ password }) }),
-  setAutoLock: (autoLockMinutes: number) =>
-    request<{ autoLockMinutes: number }>('/api/auth/settings', { method: 'POST', body: JSON.stringify({ autoLockMinutes }) }),
+  setLock: (p: { autoLockMinutes?: number; stayOpen?: boolean; lockOnSleep?: boolean; systemUnlock?: boolean }) => post<AccountStatus>('/api/auth/settings', p),
   disableAccount: (password: string) => request('/api/auth/disable', { method: 'POST', body: JSON.stringify({ password }) }),
 
-  bootstrap: () => request<any>('/api/bootstrap'),
+  bootstrap: readState,
   getCustomization: () => request<Customization>('/api/customization'),
   saveCustomization: (patch: { theme?: CustomTheme | null; layout?: Customization['layout'] | null; userCss?: string | null; reason?: string }) =>
     request<Customization & { restorePoint: string }>('/api/customization', { method: 'POST', body: JSON.stringify(patch) }),
@@ -354,8 +424,7 @@ export const api = {
     request<{ local: { id: string; name: string; type: string; base_url: string; enabled: boolean; online: boolean; models: string[]; details: { id: string; sizeBytes: number; tools: boolean | null; vision: boolean | null; fit: import('../types').ModelFit | null }[] }[] }>(
       '/api/providers/detect'
     ),
-  saveSetting: (key: string, value: unknown) =>
-    request<{ ok: boolean; remoteInfo?: any }>('/api/settings/' + key, { method: 'POST', body: JSON.stringify({ value }) }),
+  saveSetting,
   /** `api_key` is only sent when the user typed a new one ('' removes it). */
   saveProvider: (provider: any) => {
     const { api_key_masked, has_key, ...rest } = provider;
@@ -418,6 +487,7 @@ export const api = {
   saveMCP: (srv: any) => request<{ servers: any[] }>('/api/mcp', { method: 'POST', body: JSON.stringify(srv) }),
   deleteMCP: (id: string) => request<{ servers: any[] }>(`/api/mcp/${id}`, { method: 'DELETE' }),
   startMCP: (id: string) => request<{ servers: any[] }>(`/api/mcp/${id}/start`, { method: 'POST' }),
+  setMcpBox: (id: string, patch: object) => post<{ servers: any[] }>(`/api/mcp/${id}/box`, patch),
   stopMCP: (id: string) => request<{ servers: any[] }>(`/api/mcp/${id}/stop`, { method: 'POST' }),
   importMCP: (json: any) => request<{ servers: any[] }>('/api/mcp/import', { method: 'POST', body: JSON.stringify(json) }),
 
@@ -511,10 +581,13 @@ export const api = {
   agent: (id: string) => request<AgentDetail>(`/api/proactive/agents/${id}`),
   saveAgent: (agent: object) => request<AgentDetail>('/api/proactive/agents', { method: 'POST', body: JSON.stringify(agent) }),
   /** An agent from one sentence. Nothing is created. */
-  describeAgent: (body: { text: string; file?: { name: string; text: string } | null }) => post<{ by: 'model' | 'rules'; agent: any }>('/api/proactive/agents/describe', body),
+  describeAgent: (body: { text: string; file?: { name: string; text: string } | null; model?: string; ask?: boolean; answers?: Record<string, string> | null }) =>
+    post<{ by?: 'model' | 'mixed' | 'rules'; agent?: any; questions?: { id: string; text: string; choices: string[] }[] }>('/api/proactive/agents/describe', body),
   previewAgent: (spec: object) => post<{ text: string }>('/api/proactive/agents/preview', spec),
   testAgent: (body: { key: string; spec: object; prompt?: string }) => post<AgentTrial>('/api/proactive/agents/test', body),
   stopTrial: (key: string) => post<{ ok: boolean }>('/api/proactive/agents/stop', { key }),
+  freedomJournal: (kind: 'agent' | 'study', id: string) => request<FreedomJournal>(`${kind === 'agent' ? '/api/proactive/agents' : '/api/research'}/${id}/journal`),
+  takeBack: (kind: 'agent' | 'study', id: string) => post<object>(`${kind === 'agent' ? '/api/proactive/agents' : '/api/research'}/${id}/take-back`, {}),
   agentDrafts: () => request<{ drafts: AgentStoredDraft[] }>('/api/proactive/agents/drafts'),
   saveAgentDraft: (id: string, spec: object) => post<{ id: string; drafts: AgentStoredDraft[] }>('/api/proactive/agents/drafts', { id, spec }),
   removeAgentDraft: (id: string) => post<{ drafts: AgentStoredDraft[] }>('/api/proactive/agents/drafts', { remove: id }),
@@ -552,13 +625,31 @@ export const api = {
   getResearch: (id: string) => request<{ study: ResearchStudy }>(`/api/research/${id}`),
   researchRoles: () => request<ResearchCatalog>('/api/research/roles'),
   createResearch: (body: object) => post<{ study: ResearchStudy }>('/api/research', body),
-  changeResearch: (id: string, action: 'start' | 'pause' | 'stop' | 'relaunch' | 'say' | 'member' | 'model' | 'project' | 'document' | 'settle', body: object = {}) => post<{ study: ResearchStudy }>(`/api/research/${id}/${action}`, body),
+  changeResearch: (id: string, action: 'start' | 'pause' | 'stop' | 'relaunch' | 'say' | 'member' | 'model' | 'freedom' | 'project' | 'document' | 'settle', body: object = {}) => post<{ study: ResearchStudy }>(`/api/research/${id}/${action}`, body),
   deleteResearch: (id: string) => request<{ ok: boolean }>(`/api/research/${id}`, { method: 'DELETE' }),
   researchReport: (id: string) => request<{ markdown: string; html: string }>(`/api/research/${id}/report`),
+  researchTrace: (id: string, event: number) => request<{ trace: AnswerTrace }>(`/api/research/${id}/trace/${event}`),
   researchFile: (id: string, name: string) => request<{ name: string; content: string }>(`/api/research/${id}/files/${encodeURIComponent(name)}`),
   describeSpecialist: (text: string, model: string) => post<{ specialist: ResearchDraftMember }>('/api/research/specialist', { text, model }),
   saveResearchTeam: (name: string, team: ResearchDraftMember[]) => post<{ teams: ResearchCatalog['teams'] }>('/api/research/teams', { name, team }),
   deleteResearchTeam: (id: string) => request<{ teams: ResearchCatalog['teams'] }>(`/api/research/teams/${id}`, { method: 'DELETE' }),
+  // Closed boxes for programs, and the files kept from them
+  sandbox: () => request<SandboxState>('/api/sandbox'),
+  checkSandbox: () => post<SandboxState>('/api/sandbox/check', {}),
+  saveSandbox: (settings: SandboxState['settings']) => post<SandboxState>('/api/sandbox/settings', settings),
+  sandboxRuns: (owner = '') => request<{ runs: SandboxRun[] }>(`/api/sandbox/runs?owner=${encodeURIComponent(owner)}`),
+  sandboxRun: (id: string) => request<{ run: SandboxRun }>(`/api/sandbox/runs/${id}`),
+  sandboxStop: (id: string) => post<{ ok: boolean }>(`/api/sandbox/runs/${id}/stop`, {}),
+  sandboxAgain: (id: string, agreed: boolean) => post<{ run?: SandboxRun; ask?: string }>(`/api/sandbox/runs/${id}/again`, { agreed }),
+  sandboxFile: (id: string, name: string) => blob(`/api/sandbox/runs/${id}/file?name=${encodeURIComponent(name)}`),
+  keepSandboxFile: (id: string, name: string, projectId: string) => post<{ file: KeptFile; read: boolean }>(`/api/sandbox/runs/${id}/keep`, { name, projectId }),
+  sandboxBoxes: () => request<{ boxes: SandboxBox[] }>('/api/sandbox/boxes'),
+  emptySandbox: (id: string) => request<{ boxes: SandboxBox[] }>(`/api/sandbox/boxes/${id}`, { method: 'DELETE' }),
+  keptFiles: () => request<{ files: KeptFile[] }>('/api/files'),
+  keptFile: (id: string) => blob(`/api/files/${id}`),
+  filePreview: (id: string) => request<{ preview: FilePreviewData }>(`/api/files/${id}/preview`),
+  keepMadeFile: (id: string, projectId: string) => post<{ file: KeptFile; read: boolean }>(`/api/files/${id}/keep`, { projectId }),
+  deleteKeptFile: (id: string) => request<{ files: KeptFile[] }>(`/api/files/${id}`, { method: 'DELETE' }),
   // Messaging applications
   channels: () => request<ChannelsData>('/api/proactive/channels'),
   addChannelBot: (kind: string, agentId: string) => request<ChannelsData>('/api/proactive/channels/bot', { method: 'POST', body: JSON.stringify({ kind, agentId }) }),

@@ -31,6 +31,13 @@ import { MCPManager } from './mcp/manager.mjs';
 import { ConnectorRegistry } from './connectors/registry.mjs';
 import { SearchLog } from './connectors/searchlog.mjs';
 import { BrowserTools } from './browser/tools.mjs';
+import { FILE_TOOL, insideName, Sandbox, SANDBOX_TOOL } from './sandbox/sandbox.mjs';
+import { createSandboxRoutes } from './sandbox/routes.mjs';
+import { boxInputs } from './sandbox/inputs.mjs';
+import { KeptFiles } from './storage/kept.mjs';
+import { MadeFiles } from './storage/made.mjs';
+import { makeFile } from './files/write.mjs';
+import { wantedFiles } from './files/wanted.mjs';
 import { BrowserLogins } from './browser/logins.mjs';
 import { engineName } from './connectors/websearch.mjs';
 import { SEARCH_TOOL } from './ai/toolguard.mjs';
@@ -59,7 +66,7 @@ import { SecretBox } from './security/secretbox.mjs';
 import { APP, env } from './config.mjs';
 import { artifactFrameCsp, artifactFrameHtml } from './artifact/frame.mjs';
 import { ContextBuilder } from './proactive/context.mjs';
-import { DELEGATE_TOOL } from './proactive/delegate.mjs';
+import { DELEGATE_TOOL, delegateTool } from './proactive/delegate.mjs';
 import { Builder } from './agents/builder.mjs';
 import { AgentRegistry } from './agents/registry.mjs';
 import { GROUP_TOOLS } from './proactive/context.mjs';
@@ -71,8 +78,12 @@ import { createImportRoutes, Imports } from './imports/imports.mjs';
 import { createProjectRoutes, Projects } from './projects/projects.mjs';
 import { ProjectPackages } from './projects/package.mjs';
 import { Studies } from './projects/studies.mjs';
-import { answerMessage, isLocalModel, saveArtifacts, searchOf } from './proactive/agent.mjs';
-import { capability, isLocalOnly, proactivity, toolBlockedReason } from './proactive/policy.mjs';
+import { answerMessage, attachedNames, isLocalModel, saveArtifacts, searchOf } from './proactive/agent.mjs';
+import { Freedom } from './agents/freedom.mjs';
+import { completeFiles } from './files/complete.mjs';
+import { glimpse, joinedNote, rightTables, withoutGuesses, withoutTotal } from './files/total.mjs';
+import { Hands, SEND_TOOL, WRITE_TOOL } from './agents/hands.mjs';
+import { capability, egressHost, isLocalOnly, proactivity, toolBlockedReason } from './proactive/policy.mjs';
 import { listBackups, scheduleRestore, createBackup, rotateBackups } from './storage/backups.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -353,6 +364,7 @@ export async function startServer({
   proactiveOptions = {},
   /** Tests only: replaces the searches and the pages read by the studies. */
   researchOptions = {},
+  sandboxOptions = {},
   /** Tells the desktop shell whether the agent is paused. */
   onProactiveState = () => {},
   /** Shows a system notification, even with the window closed. */
@@ -366,6 +378,7 @@ export async function startServer({
    * client is a paired device that logs in; scripts and the terminal are off.
    */
   hosted = null,
+  verifyUser = null,
 } = {}) {
   const secretBox = dataKeyHex ? SecretBox.fromHex(dataKeyHex, keyProtection) : null;
   const db = new LocalDB(dataDir, secretBox ? { secretBox } : {});
@@ -397,14 +410,23 @@ export async function startServer({
 
   // Videos joined to a chat, next to the database.
   const originals = new Originals(db.dataDir);
-  const originalUsed = (id) => Boolean(db.db.prepare('SELECT 1 FROM messages WHERE instr(attachments_json, ?) > 0 LIMIT 1').get(`"id":"${id}"`) || db.db.prepare('SELECT 1 FROM project_documents WHERE audio_id = ?').get(id));
+  // Files the user kept from a box: listed in the Library.
+  const kept = new KeptFiles({ db, originals, onChange: () => broadcast({ type: 'files_updated' }) });
+  // Those an answer made: joined to its message, with their versions.
+  const made = new MadeFiles({ db, originals, sandbox: null });
+  made.sweep();
+  const originalUsed = (id) =>
+    kept.has(id) ||
+    made.has(id) ||
+    Boolean(db.db.prepare('SELECT 1 FROM messages WHERE instr(attachments_json, ?) > 0 LIMIT 1').get(`"id":"${id}"`) || db.db.prepare('SELECT 1 FROM project_documents WHERE audio_id = ?').get(id));
   try {
     originals.sweep(originalUsed);
   } catch (err) {
     console.warn('[OpenLab Backend] Nettoyage des vidéos impossible :', err.message);
   }
 
-  const account = new AccountManager(db);
+  const account = new AccountManager(db, { verifyUser: hosted ? null : verifyUser });
+  account.wake();
 
   /** Close the sockets of sessions that were locked or expired. */
   const closeSessionSockets = (tokens) => {
@@ -424,10 +446,16 @@ export async function startServer({
   const sessionSweep = setInterval(() => closeSessionSockets(account.sweep()), 30_000);
   sessionSweep.unref?.();
 
+  /** Who can reach OpenLab, how it locks, what replaces its data. */
+  const NEEDS_CONFIRM = new Set(['/api/auth/settings', '/api/settings/remote', '/api/remote/pairing', '/api/remote/tunnel', '/api/backups/restore']);
+  const systemLocked = () => closeSessionSockets(account.systemLocked());
+
   /** Routes reachable while OpenLab is locked (still need the app secret or a device token). */
   const UNLOCKED_ROUTES = new Set([
     '/api/auth/status',
     '/api/auth/login',
+    '/api/auth/resume',
+    '/api/auth/system',
     '/api/auth/recover',
     '/api/auth/setup',
     '/api/auth/skip-setup',
@@ -508,7 +536,7 @@ export async function startServer({
   };
 
   // A paired device sees which servers exist, not how they are started nor what they print.
-  const mcpForDevice = (servers) => servers.map((m) => ({ ...m, command: '', args: [], env: {}, url: '', headers: {}, logs: [] }));
+  const mcpForDevice = (servers) => servers.map((m) => ({ ...m, command: '', args: [], env: {}, url: '', headers: {}, logs: [], box: null }));
   const mcpManager = new MCPManager(db, () =>
     broadcast({ type: 'mcp_updated', servers: mcpManager.listServers() }, (p) => ({ ...p, servers: mcpForDevice(p.servers) }))
   );
@@ -537,10 +565,18 @@ export async function startServer({
   const browserTools = new BrowserTools({ db, browser, agentOf: (conversationId) => agents.ofConversation(conversationId), dataDir: db.dataDir });
   connectors.browserTools = browserTools;
   const browserLogins = new BrowserLogins(db);
+  // Programs the models write, in closed boxes (server/sandbox). Tried for real on this system before the first one.
+  const sandbox = new Sandbox({ db, hosted, broadcast, secrets: () => secretValues(), localOnly: () => isLocalOnly(db), inputs: (where) => [...made.written(where.owner), ...boxInputs({ db, originals }, where)], ...sandboxOptions });
+  connectors.sandbox = sandbox;
+  mcpManager.sandbox = sandbox;
+  made.sandbox = sandbox;
+  if (hosted) sandbox.check().then((r) => r.ok || console.warn('[OpenLab Backend] Bac à sable indisponible, aucun programme ne sera exécuté :', r.why));
+  sandbox.sweep().catch((err) => console.warn('[OpenLab Backend] Nettoyage des boîtes impossible :', err.message));
   // The browser window asks for a login the user saved, when the user clicks to fill it in: for that site only.
   if (browser) browser.serve = async (op, args) => (op === 'login' ? browserLogins.forHost(args?.host) : null);
   const skillsChanged = () => broadcast({ type: 'skills_updated', skills: skills.listSkills() });
   const skills = new SkillsManager(db, { ...(skillFetch ? { fetchImpl: skillFetch } : {}), secrets: () => secretValues(), revoke: (tool) => approvals.revokeTool(tool), onChange: () => broadcast({ type: 'skill_log_updated' }) });
+  skills.packages.sandbox = sandbox;
   const rag = new LocalRAGStore(db);
   // Plugins (API v2): code runs in sandboxed frames of the desktop window, never here.
   const plugins = new PluginStore(db.dataDir, { safeMode, ...(pluginFetch ? { fetchImpl: pluginFetch } : {}) });
@@ -557,12 +593,33 @@ export async function startServer({
   });
 
   // Unified Tool Orchestrator (MCP + Connectors + Skills + Code Mode)
-  /** Nothing runs a program on a server until scripts have a sandbox of their own. */
+  /** On a server, a program runs in a box or not at all; a command or the code of the machine, never. */
   const offServer = (name) =>
-    hosted && (name.startsWith('skill_exec_') || name.startsWith('connector_shell') || name.startsWith('code_')) ? tr('désactivé sur un serveur, faute de bac à sable', 'turned off on a server, without a sandbox') : '';
+    hosted && (name.startsWith('connector_shell') || name.startsWith('code_') || (name.startsWith('skill_exec_') && !sandbox.state?.ok))
+      ? tr('désactivé sur un serveur, faute de bac à sable', 'turned off on a server, without a sandbox')
+      : '';
   const blockedReason = (name, args = {}) =>
     offServer(name) ||
     toolBlockedReason(db, name, args, { connector: (id) => connectors._getConfig(id), mcpServer: (tool) => mcpManager.serverOfTool(tool) }) || (name.startsWith('skill_exec_') ? skills.packages.blockedReason(name) : '');
+  /** The files of a tool: kept for the answer, and told to the model, which would otherwise make them up. */
+  const noting = (owner, author) => {
+    const files = [];
+    return {
+      known: (f) => files.push(f),
+      add: (f) => {
+        made.note(owner, { ...f, author });
+        files.push(f);
+      },
+      told: async ({ cloud }) => {
+        const out = [];
+        for (const f of files.slice(0, 10)) {
+          const data = f.data || (await fs.promises.readFile(f.file).catch(() => null));
+          if (data) out.push(await glimpse({ name: f.name, data }, { whole: !cloud }));
+        }
+        return out.length ? { joined_files: out, note: joinedNote() } : {};
+      },
+    };
+  };
   const executeUnifiedTool = async (name, args, opts = {}) => {
     const agent = opts.run?.agent || (opts.run?.agentId ? agents.raw(opts.run.agentId) : agents.ofConversation(opts.conversationId));
     const reason = blockedReason(name, args) || agents.blockedReason(agent, name, args);
@@ -573,7 +630,14 @@ export async function startServer({
     if (reason) throw new Error(reason);
     // Others than the user are there: whatever the model was offered, nothing private is read.
     if (opts.run?.audience === 'group' && !GROUP_TOOLS.has(name)) throw new Error(tr('Outil indisponible dans un groupe.', 'Tool unavailable in a group.'));
-    if (name.startsWith('mcp__')) return mcpManager.callTool(name, args);
+    if (name.startsWith('mcp__')) {
+      const owner = Sandbox.owner({ conversationId: opts.conversationId, run: opts.run });
+      const by = mcpManager.serverOfTool(name)?.name || 'MCP';
+      const files = noting(owner, by);
+      const result = await mcpManager.callTool(name, args, files.add);
+      made.noteResult(owner, result, by).forEach(files.known);
+      return { ...result, ...(await files.told(opts)) };
+    }
     if (name.startsWith('plugin__')) {
       const [, pluginId, tool] = name.split('__');
       if (!plugins.enabled().some((x) => x.id === pluginId && x.manifest.tools.some((t) => t.name === tool)))
@@ -581,15 +645,39 @@ export async function startServer({
       return pluginBridge.call(pluginId, tool, args);
     }
     if (name === DELEGATE_TOOL && opts.run?.delegate) return opts.run.delegate(args, opts);
+    // Asked in its conversation: the specialists of an agent work there too.
+    if (name === DELEGATE_TOOL && agent?.helpers?.some((h) => h.on))
+      return proactive.delegate({ id: `chat:${opts.conversationId}`, agent_id: agent.id, agent, model: opts.model, project_id: opts.projectId || null }, args, opts);
     if (MEMORY_TOOLS.has(name)) return memory.executeTool(name, args, { ...opts, agentId: agent?.id || '', agentName: agent?.name || '', shared: agent?.shared_memory ?? true, projectId: agent?.project_ids[0] || null });
+    if (name === SEND_TOOL || name === WRITE_TOOL) return contextBuilder.hands.execute(name, args, { conversationId: opts.conversationId, run: opts.run });
     if (name.startsWith('connector_')) return connectors.executeTool(name, args, { ...opts, agentId: agent?.id || '', runId: opts.run?.runId || '' });
     if (name.startsWith('browser_'))
       return browserTools.execute(name, args, {
         conversationId: opts.conversationId,
         run: opts.run ? { ...opts.run, agentId: agent?.id || '' } : agent ? { agentId: agent.id } : null,
       });
+    if (name === FILE_TOOL) {
+      const file = insideName(String(args.name || '').split(/[\\/]/).pop().replace(/[:*?"<>|]/g, ' ').trim());
+      if (!file) throw new Error(tr('Donne un nom au fichier, avec sa fin : ventes.xlsx.', 'Give the file a name, with its ending: sales.xlsx.'));
+      const { data, about, thin } = await makeFile(file, args.content);
+      made.note(Sandbox.owner({ conversationId: opts.conversationId, run: opts.run }), { name: file, data, thin, author: opts.run?.author || agent?.name || '', model: opts.model || '' });
+      return { file, size: data.length, ...about, note: tr('Fichier créé et joint à ta réponse. Donne seulement son nom, sans lien.', 'File made and joined to your answer. Only give its name, no link.') };
+    }
+    if (name === SANDBOX_TOOL)
+      return sandbox.run(args, {
+        conversationId: opts.conversationId,
+        run: opts.run,
+        agentId: agent?.id || '',
+        author: opts.run?.author || agent?.name || '',
+        model: opts.model || '',
+        signal: opts.signal,
+      });
     if (name === 'skill_read') return skills.packages.read(args);
-    if (name.startsWith('skill_exec_')) return skills.executeSkillTool(name, args, { ...opts, agentId: agent?.id || '', runId: opts.run?.runId || '' });
+    if (name.startsWith('skill_exec_')) {
+      const files = noting(Sandbox.owner({ conversationId: opts.conversationId, run: opts.run }), String(args.skill || agent?.name || 'Skill'));
+      const result = await skills.executeSkillTool(name, args, { ...opts, agentId: agent?.id || '', runId: opts.run?.runId || '', onFile: files.add });
+      return { ...result, ...(await files.told(opts)) };
+    }
     if (name.startsWith('code_')) {
       const codeCfg = db.getSetting('codeWorkspace', {});
       return executeCodeModeTool(name, args, codeCfg.activeFolder, pendingDiffs, broadcast);
@@ -608,16 +696,20 @@ export async function startServer({
     searchLog.add({ agentId, conversationId, runId: run?.runId || '', engine: connectors._webSearchConfig().engine, query: args.query, status: kind });
   };
 
-  const prepareArgs = (name, args, { conversationId, run }) =>
-    name.startsWith('skill_exec_')
-      ? skills.packages.prepare(name, args, { agentId: run?.agentId || agents.ofConversation(conversationId)?.id || '' })
-      : name.startsWith('browser_')
-        ? browserTools.prepare(name, args)
-        : args;
+  const prepareArgs = async (name, args, { conversationId, run }) => {
+    if (name === SANDBOX_TOOL) return sandbox.prepare(args, { conversationId, run });
+    if (name === SEND_TOOL || name === WRITE_TOOL) return contextBuilder.hands.prepare(name, args);
+    if (name.startsWith('browser_')) return browserTools.prepare(name, args);
+    if (!name.startsWith('skill_exec_')) return args;
+    const { _risk, _box, ...asked } = args; // never from the model
+    const trial = run?.box?.startsWith('trial:') ? run.box.slice('trial:'.length) : '';
+    const ready = skills.packages.prepare(name, asked, { agentId: run?.agentId || agents.ofConversation(conversationId)?.id || '', trial });
+    return { ...ready, ...(await sandbox.around(ready.skill)) };
+  };
 
   const pricing = new PricingService(db);
   const localEngine = new LocalEngine(db.dataDir, { ...engineOptions, onChange: (what) => broadcast({ type: 'local_models_updated', ...what }) });
-  const aiRouter = new AIRouter(db, executeUnifiedTool, approvals, { localEngine, reasoningOf: reasoningLookup(pricing), resolvePrice: (p, m) => pricing.resolve(p, m), resolveMaxOutput: (p, m) => pricing.maxOutput(p, m), onGuarded, prepareArgs });
+  const aiRouter = new AIRouter(db, executeUnifiedTool, approvals, { localEngine, secrets: () => secretValues(), reasoningOf: reasoningLookup(pricing), resolvePrice: (p, m) => pricing.resolve(p, m), resolveMaxOutput: (p, m) => pricing.maxOutput(p, m), onGuarded, prepareArgs });
 
   /** After each response: push fresh totals to every client and raise budget alerts (80 % / 100 %). */
   const afterUsage = () => {
@@ -662,6 +754,7 @@ export async function startServer({
   const contextBuilder = new ContextBuilder({ db, rag, skills, mcp: mcpManager, connectors, plugins, blocked: blockedReason, memory, agents });
   const proactive = createProactive({
     db,
+    made,
     router: aiRouter,
     context: contextBuilder,
     broadcast,
@@ -687,9 +780,38 @@ export async function startServer({
   // A paid search follows the same limits as a paid model: those of the runs, and the month.
   connectors.overBudget = (amount, { agentId, run }) => (run ? proactive.models.overBudget(amount, agents.raw(agentId)) : proactive.models.overMonth(amount));
 
-  aiRouter.agentPermission = (name, toolClass, { conversationId, run }) =>
-    agents.permission(run?.agent || (run?.agentId ? agents.raw(run.agentId) : agents.ofConversation(conversationId)), name, toolClass);
-  proactive.setBuilder(new Builder({ db, router: aiRouter, context: contextBuilder, agents, secrets: secretValues, isLocal: (id) => isLocalModel(db, id), mcpServer: (tool) => mcpManager.serverOfTool(tool), afterUsage }));
+  const freedom = new Freedom({ db, agent: (id) => agents.raw(id), study: (id) => research.steer(id), secrets: secretValues, onChange: (kind, id) => broadcast({ type: 'freedom_used', kind, id }, () => null) });
+  // What a model could not finish is made from what it already worked out, in the box of the same answer.
+  aiRouter.completeFiles = async ({ owed, text, since, conversationId, run, model }) => {
+    const owner = Sandbox.owner({ conversationId, run });
+    const out = await completeFiles({ owed, text, files: await made.sofar(owner, since) });
+    for (const f of out) made.note(owner, { name: f.name, data: f.data, author: run?.author || 'OpenLab', model });
+    return out;
+  };
+  aiRouter.mendTables = async ({ names, since, conversationId, run, model }) => {
+    const owner = Sandbox.owner({ conversationId, run });
+    const files = await rightTables((await made.sofar(owner, since)).filter((f) => !names.includes(f.name)));
+    const out = files.length ? await completeFiles({ owed: names.map((name) => ({ name, ext: name.split('.').at(-1).toLowerCase() })), text: '', files }) : [];
+    for (const f of out) made.note(owner, { name: f.name, data: f.data, author: run?.author || 'OpenLab', model });
+    return out;
+  };
+  aiRouter.withoutTotal = async ({ asked, text, since, conversationId, run }) =>
+    withoutTotal({ asked, text, files: await made.sofar(Sandbox.owner({ conversationId, run }), since) });
+  aiRouter.withoutGuesses = async ({ text, texts, since, conversationId, run }) =>
+    withoutGuesses({ text, texts, files: await made.sofar(Sandbox.owner({ conversationId, run }), since) });
+  aiRouter.freedom = ({ name, args, toolClass, conversationId, run }) =>
+    freedom.judge({ agent: run?.agent || (run?.agentId ? agents.raw(run.agentId) : agents.ofConversation(conversationId)), studyId: run?.studyId, member: run?.member, name, args, toolClass, conversationId, runId: run?.runId, others: run?.others });
+  proactive.journal = (kind, id) => freedom.journal(kind, id);
+  // What a box was allowed under that freedom is asked again too.
+  proactive.onTakenBack = () => sandbox.agreed.clear();
+  const hands = new Hands({
+    gateway: () => proactive.gateway,
+    boxFile: (where, name) => sandbox.file(sandbox.box(Sandbox.owner(where)), name),
+    assertFolder: (target) => connectors._assertFsAllowed(target),
+    folders: () => (connectors._getConfig('filesystem')?.enabled ? connectors._getConfig('filesystem').config?.allowedPaths || [] : []),
+  });
+  contextBuilder.hands = hands;
+  proactive.setBuilder(new Builder({ db, router: aiRouter, context: contextBuilder, agents, secrets: secretValues, isLocal: (id) => isLocalModel(db, id), mcpServer: (tool) => mcpManager.serverOfTool(tool), afterUsage, afterTrial: (id) => skills.packages.endTrial(id) }));
 
   const projectChanged = (projectId) => broadcast({ type: 'projects_updated', projectId });
   const studies = new Studies({ db, router: aiRouter, rag, secrets: secretValues, onChange: projectChanged, afterUsage });
@@ -718,9 +840,27 @@ export async function startServer({
     secrets: secretValues,
     onChange: (id) => broadcast({ type: 'research_updated', id }),
     afterUsage,
+    approvals,
+    egressHost: (name, args) => egressHost(db, name, args, (tool) => mcpManager.serverOfTool(tool)),
     ...researchOptions,
   });
-  const researchRoutes = createResearchRoutes(research);
+  research.made = made;
+  research.onRemoved = (id) => sandbox.destroyOwner(`study:${id}`).catch(() => {});
+  const researchRoutes = createResearchRoutes(research, { journal: (kind, id) => freedom.journal(kind, id), onTakenBack: () => sandbox.agreed.clear() });
+  const sandboxRoutes = createSandboxRoutes({
+    sandbox,
+    kept,
+    made,
+    db,
+    readText: async (file, filename) => (await extractDocumentText({ filename, dataBase64: fs.readFileSync(file).toString('base64') })).text,
+    ingest: async (doc) => {
+      await rag.ingestDocument({ mimeType: 'text/plain', ...doc });
+      projectChanged(doc.projectId);
+    },
+    desktopOnly: (caller) => {
+      if (caller.kind !== 'app') throw httpError(403, tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.'));
+    },
+  });
 
   const imports = new Imports({
     db,
@@ -961,6 +1101,10 @@ export async function startServer({
           return sendJson(res, 423, { error: tr('OpenLab est verrouillé.', 'OpenLab is locked.'), locked: true });
         }
 
+        // Asked again before what matters most, even while OpenLab is unlocked.
+        if (account.isEnabled() && !fromInside && req.method === 'POST' && NEEDS_CONFIRM.has(pathname) && !account.isFresh(sessionToken))
+          return sendJson(res, 403, { error: tr('Confirmez que c’est vous.', 'Confirm that it is you.'), code: 'confirm' });
+
         if (pathname === '/api/auth/status' && req.method === 'GET') {
           return sendJson(res, 200, account.status(sessionToken));
         }
@@ -983,6 +1127,18 @@ export async function startServer({
           proactive.unlocked();
           return sendJson(res, 200, out);
         }
+        if (['/api/auth/resume', '/api/auth/system'].includes(pathname) && req.method === 'POST') {
+          if (caller.kind !== 'app' || hosted) return sendJson(res, 403, { error: tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.') });
+          const out = pathname.endsWith('resume') ? account.resume() : await account.systemUnlock();
+          proactive.unlocked();
+          return sendJson(res, 200, out);
+        }
+        if (pathname === '/api/auth/confirm' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          requireFields(body, { password: 'string?', system: 'boolean?' });
+          return sendJson(res, 200, await account.confirm(sessionToken, { password: body.password, system: Boolean(body.system) && caller.kind === 'app' }));
+        }
+        if (pathname === '/api/auth/journal' && req.method === 'GET') return sendJson(res, 200, { entries: account.journal() });
         if (pathname === '/api/auth/recover' && req.method === 'POST') {
           if (caller.kind !== 'app')
             return sendJson(res, 403, { error: tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.') });
@@ -1016,8 +1172,9 @@ export async function startServer({
         }
         if (pathname === '/api/auth/settings' && req.method === 'POST') {
           const body = await readJsonBody(req);
-          requireFields(body, { autoLockMinutes: 'number' });
-          return sendJson(res, 200, { autoLockMinutes: account.setAutoLock(body.autoLockMinutes) });
+          requireFields(body, { autoLockMinutes: 'number?', stayOpen: 'boolean?', lockOnSleep: 'boolean?', systemUnlock: 'boolean?' });
+          account.setLock(body);
+          return sendJson(res, 200, account.status(sessionToken));
         }
         if (pathname === '/api/auth/disable' && req.method === 'POST') {
           const body = await readJsonBody(req);
@@ -1362,6 +1519,10 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         if (pathname === '/api/providers' && req.method === 'POST') {
           const body = await readJsonBody(req);
           requireFields(body, { id: 'string', name: 'string', type: 'string', base_url: 'string', api_key: 'string?', config: 'object?' });
+          // A saved key sent to another address would leave with it.
+          const known = db.db.prepare('SELECT api_key, base_url FROM providers WHERE id = ?').get(body.id);
+          if (known?.api_key && !body.api_key && known.base_url !== body.base_url && !account.isFresh(sessionToken))
+            return sendJson(res, 403, { error: tr('Confirmez que c’est vous.', 'Confirm that it is you.'), code: 'confirm' });
           db.upsertProvider(body);
           return sendJson(res, 200, { providers: db.listProvidersPublic() });
         }
@@ -1403,6 +1564,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           const id = pathname.split('/')[3];
           const files = (db.getConversation(id)?.messages || []).flatMap((m) => m.attachments.map((a) => a.id));
           db.deleteConversation(id);
+          sandbox.destroyOwner(`chat:${id}`).catch(() => {});
           originals.remove(files, originalUsed);
           broadcast({ type: 'conversations_updated' });
           projectChanged('');
@@ -1510,6 +1672,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             remember: !temporary,
             cloud: !isLocalModel(db, chosenModel),
             agent,
+            extraTools: agent?.helpers.some((h) => h.on) && !temporary ? [delegateTool(agent.helpers.filter((h) => h.on))] : [],
             onSkill: (s) => skills.log({ skillId: s.id, name: s.name, event: 'loaded', agentId: agent?.id, conversationId: conv.id }),
           });
 
@@ -1541,6 +1704,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             if (!res.writableFinished) controller.abort();
           });
 
+          const startedAt = new Date().toISOString();
           try {
             const result = await aiRouter.streamChat({
               conversationId: conv.id,
@@ -1558,6 +1722,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               abortSignal: controller.signal,
               maxSearches: agent?.max_searches,
               unavailable,
+              wanted: wantedFiles(userMsg.content, attachedNames([...conv.messages, userMsg])),
             });
 
             // Cut by the output limit: say so instead of saving a silent (or empty) answer.
@@ -1592,9 +1757,12 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               sendSSE({ type: 'delta', content: content.slice(result.text.length) });
             }
             if (replaceFrom) db.replaceMessages(replaced, userMsg);
-            const answer = answerMessage(conv.id, result, content, searchOf(result, searchBlocked), documents);
+            const answerId = crypto.randomUUID();
+            const files = await made.collect({ owner: Sandbox.owner({ conversationId: conv.id }), since: startedAt, messageId: answerId, author: agent?.name || '', model: result.model, text: content });
+            const proof = { made: files, known: attachedNames([...conv.messages, userMsg]), texts: [systemPrompt, ...history.map((m) => m.content), ...(await made.figures(files))] };
+            const answer = { ...answerMessage(conv.id, result, content, searchOf(result, searchBlocked), documents, proof), id: answerId };
             if (temporary) {
-              sendSSE({ type: 'done', message: { ...answer, id: crypto.randomUUID(), created_at: new Date().toISOString() }, artifacts: [] });
+              sendSSE({ type: 'done', message: { ...answer, created_at: new Date().toISOString() }, artifacts: [] });
               afterUsage();
               return res.end();
             }
@@ -1636,6 +1804,18 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, { artifacts: db.listArtifacts() });
         }
 
+        if (/^\/api\/(sandbox|files)(\/|$)/.test(pathname)) {
+          const out = await sandboxRoutes({
+            method: req.method,
+            path: pathname.split('/').slice(2).map(decodeURIComponent),
+            query: urlObj.searchParams,
+            body: () => readJsonBody(req).then((b) => b || {}),
+            res,
+            caller,
+          });
+          if (out === true) return;
+          return out ? sendJson(res, 200, out) : sendJson(res, 404, { error: tr('Route introuvable.', 'Route not found.') });
+        }
         if (/^\/api\/research(\/|$)/.test(pathname)) {
           const out = await researchRoutes({ method: req.method, path: pathname.split('/').slice(2).map(decodeURIComponent), body: (limit) => readJsonBody(req, limit) });
           if (out) return sendJson(res, 200, out);
@@ -1674,6 +1854,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         if (pathname.match(/^\/api\/projects\/[^/]+$/) && req.method === 'DELETE') {
           const sounds = db.db.prepare("SELECT audio_id FROM project_documents WHERE project_id = ? AND audio_id != ''").all(pathname.split('/')[3]).map((d) => d.audio_id);
           db.deleteProject(pathname.split('/')[3]);
+          db.db.prepare("UPDATE kept_files SET project_id = '' WHERE project_id = ?").run(pathname.split('/')[3]);
           originals.remove(sounds, originalUsed);
           broadcast({ type: 'conversations_updated' });
           broadcast({ type: 'agents_updated' });
@@ -1737,6 +1918,13 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         }
         if (pathname.match(/^\/api\/mcp\/[^/]+$/) && req.method === 'DELETE') {
           mcpManager.deleteServer(pathname.split('/')[3]);
+          return sendJson(res, 200, { servers: mcpManager.listServers() });
+        }
+        // What a local server may reach. Letting it out of its box needs `outside: true`, said after a clear warning.
+        if (pathname.match(/^\/api\/mcp\/[^/]+\/box$/) && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          requireFields(body, { hosts: 'array?', folders: 'array?', outside: 'boolean?' });
+          mcpManager.setBox(pathname.split('/')[3], body);
           return sendJson(res, 200, { servers: mcpManager.listServers() });
         }
         if (pathname.match(/^\/api\/mcp\/[^/]+\/start$/) && req.method === 'POST') {
@@ -2314,6 +2502,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
     studies.close();
     imports.close();
     await research.close();
+    await sandbox.close();
     // First: runs in progress are put back in the queue while everything they use still works.
     await proactive.stop();
     stopWatch();
@@ -2329,5 +2518,5 @@ Demande : ${body.prompt.slice(0, 2000)}`,
     await closeServer(server);
   };
 
-  return { server, db, mcpManager, cronScheduler, proactive, research, ready, port: boundPort, appSecret, account, close };
+  return { server, db, mcpManager, cronScheduler, proactive, research, sandbox, ready, port: boundPort, appSecret, account, systemLocked, close };
 }

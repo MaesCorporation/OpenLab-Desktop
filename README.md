@@ -68,7 +68,7 @@
   key. A robot check is shown to you, and the search resumes after you do it. Sources come from the real results,
   not from the model.
 - **The browser for agents, under your eyes.** Sending, booking, publishing, deleting and paying are asked each
-  time. A password or a card number is never typed by the agent.
+  time, except of an agent you set free, within the money, time, sites and recipients you chose. A password or a card number is never typed by the agent.
 - **Lock and remote.** Optional local account (password + recovery code) that also seals your API keys; optional
   pairing of a phone, encrypted through [Tailscale](https://tailscale.com) (recommended; without it the local
   network connection is not encrypted).
@@ -149,7 +149,7 @@ What is **not** verified yet:
 - macOS and Linux installers tried by hand;
 - installers are not code-signed until signing certificates are configured.
 
-Not in this version: a script sandbox for skills, an online hosted server, voice replies on Telegram.
+Not in this version: an online hosted server, voice replies on Telegram.
 
 Feedback and bug reports are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -157,4 +157,7 @@ Feedback and bug reports are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 [MIT](LICENSE). Bundled fonts (Inter, Newsreader, JetBrains Mono) are under the SIL Open Font License. Artifact
 libraries (React, Babel, Tailwind CSS, Lucide, Mermaid) keep their own licenses and are pinned with checksums in
-[vendor.lock.json](vendor.lock.json).
+[vendor.lock.json](vendor.lock.json), as is the [Node.js](https://nodejs.org) program shipped for the closed boxes, with
+its own license next to it. The [Python](https://www.python.org) of the closed boxes
+([python-build-standalone](https://github.com/astral-sh/python-build-standalone)) and its libraries are pinned with
+checksums in [python.lock.json](python.lock.json), each with its own license in its folder.

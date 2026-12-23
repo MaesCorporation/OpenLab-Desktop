@@ -6,16 +6,20 @@
 //   { role: 'assistant', content, tool_calls: [{ id, function: { name, arguments: string } }], gemini_parts? }
 //   { role: 'tool', tool_call_id, name, content: string }
 // Each provider adapter converts to and from its own wire format.
+import { askAgain, calledInWords, failedProgram, filesMade, filesReady, madeHere, neverMade, nowThere, owedFiles, programForUser, unreadable } from '../files/wanted.mjs';
+import { alreadyRight, askProgram, askTotal, byHand, cellsOf, madeByTool, madeUp, notFrom, noTotal, tableCut } from '../files/total.mjs';
 import { applyReasoning, fitLevel } from './reasoning.mjs';
 import { money } from './money.mjs';
-import { classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, wrapToolOutput } from '../security/policy.mjs';
+import { askedEachTime, classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, wrapToolOutput } from '../security/policy.mjs';
 import { isPrivateAddress } from '../security/netguard.mjs';
 import { assertModelAllowed } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
 import { tokensNeeded, withoutImages } from './attachments.mjs';
 import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
-import { nothingSaid } from '../connectors/report.mjs';
+import { nothingSaid, notDone } from '../connectors/report.mjs';
+import { toCompute } from '../research/calc.mjs';
 import { CONCLUDE, guardCall } from './toolguard.mjs';
+import { Trace, withoutThinking } from './trace.mjs';
 import {
   addUsage,
   computeCost,
@@ -265,7 +269,10 @@ export class AIRouter {
     /** Told about the calls answered by the guard instead of being sent (toolguard.mjs). */
     this.onGuarded = opts.onGuarded || (() => {});
     /** Writes out what a call will really do, before the user is asked about it. */
+    this.refused = new WeakMap(); // one answer → what the user said no to
     this.prepareArgs = opts.prepareArgs || ((_name, args) => args);
+    /** Hidden from what is shown and saved about an answer (trace.mjs). */
+    this.secrets = opts.secrets || (() => []);
   }
 
   /**
@@ -299,20 +306,21 @@ export class AIRouter {
 
   async _decideToolCall({ callId, name, args, toolClass, executionMode, interactive, conversationId, abortSignal, run }) {
     const permissions = this.db.getSetting('toolPermissions', {}) || {};
-    // An act in a web page that the user must agree to (send, book, delete…): asked each time, whatever was set.
-    const eachTime = args?._risk?.consent === 'ask';
-    // An agent can be held tighter than OpenLab, never looser.
-    const own = this.agentPermission?.(name, toolClass, { conversationId, run });
-    if (own === 'deny') return { allowed: false, reason: tr('Cet agent n’a cet outil qu’en lecture.', 'This agent has this tool for reading only.') };
-    const saved = own === 'ask' && permissions[name] !== 'deny' ? 'ask' : permissions[name];
+    // An act in a web page, a command, a program without a box: asked each time, whatever was set.
+    const eachTime = askedEachTime(name, args);
+    // What the user decided for this agent or this study. A tool forbidden to all, or a conversation held tighter, still counts.
+    const own = permissions[name] === 'deny' ? undefined : this.freedom?.({ name, args, toolClass, conversationId, run });
+    if (own?.decision === 'deny') return { allowed: false, ruled: true, reason: own.reason };
+    if (own?.decision === 'allow' && executionMode === 'Auto') return { allowed: true, free: own.reason };
+    const saved = own?.decision === 'ask' ? 'ask' : permissions[name];
     let decision = decide({ mode: executionMode, toolClass, permission: eachTime && saved === 'always' ? undefined : saved });
     // Reading tools can carry data out (an address, a query): see policy.mjs.
     const leaves = decision === 'allow' && Boolean(run?.egress?.({ name, args, toolClass }));
     if (leaves) decision = 'ask';
     if (decision === 'ask') {
-      if (!interactive && run) return run.ask({ callId, name, args, toolClass: leaves ? 'egress' : toolClass, executionMode });
+      if (!interactive && run) return run.ask({ callId, name, args, toolClass: leaves ? 'egress' : toolClass, executionMode, why: own?.reason || '' });
       // A lasting permission avoids the question, except when the user wants every question.
-      if (!eachTime && executionMode !== 'Demander' && this.approvals?.useGrant?.({ tool: name, args, scope: { conversationId } })) return { allowed: true };
+      if (!eachTime && own?.decision !== 'ask' && executionMode !== 'Demander' && this.approvals?.useGrant?.({ tool: name, args, scope: { conversationId } })) return { allowed: true };
       if (!interactive || !this.approvals) {
         return {
           allowed: false,
@@ -323,9 +331,23 @@ export class AIRouter {
             ),
         };
       }
-      const answer = await this.approvals.request({ conversationId, tool: name, args, toolClass, executionMode }, abortSignal);
+      // Refused once, a thing asked each time is not asked again in the same answer, however the program is rewritten.
+      const what = (eachTime && args?._risk?.what) || '';
+      const refused = what && abortSignal ? this.refused.get(abortSignal) || new Set() : null;
+      if (refused) this.refused.set(abortSignal, refused);
+      if (refused && refused.has(`${name} ${what}`))
+        return {
+          allowed: false,
+          reason: tr(
+            'L’utilisateur a déjà refusé cela. Ne redemande pas : fais sans, ou dis ce qui manque.',
+            'The user already refused this. Do not ask again: do without it, or say what is missing.'
+          ),
+        };
+      const answer = await this.approvals.request({ conversationId, tool: name, args, toolClass, executionMode, reason: own?.reason || '' }, abortSignal);
       decision = answer === 'allow' ? 'allow' : 'deny';
-      if (decision === 'deny') return { allowed: false, reason: tr("L'utilisateur a refusé cet appel d'outil.", 'The user denied this tool call.') };
+      if (decision === 'deny') refused?.add(`${name} ${what}`);
+      if (decision === 'deny') return { allowed: false, asked: true, reason: tr("L'utilisateur a refusé cet appel d'outil.", 'The user denied this tool call.') };
+      return { allowed: true, asked: true };
     }
 
     if (decision === 'deny') {
@@ -372,6 +394,8 @@ export class AIRouter {
     maxSearches = undefined,
     /** Tools that exist but cannot be used now, with the reason: said to a model that calls one anyway. */
     unavailable = [],
+    /** Files the user asked for (files/wanted.mjs): asked again once when the model ends without them. */
+    wanted = [],
   }) {
     const startMs = Date.now();
     const mode = ['Auto', 'Demander', 'Plan'].includes(executionMode) ? executionMode : 'Auto';
@@ -429,8 +453,9 @@ export class AIRouter {
     const executed = resume?.executed || [];
     const wrappedEvent = (ev) => {
       if (firstTokenMs === null && (ev.type === 'delta' || ev.type === 'thinking')) firstTokenMs = Date.now() - startMs;
-      onEvent(ev);
+      trace.event(ev);
     };
+    const trace = new Trace({ secrets: this.secrets(), onEvent, resume: resume?.trace });
 
     /** Records what was used so far, whether the answer is complete or not. */
     const settle = () => {
@@ -455,16 +480,50 @@ export class AIRouter {
 
     let rounds = resume?.rounds || 0;
     let suspended = null;
+    let reminded = 0;
+    let garbled = 0; // answers that the server of the model could not read
+    let unfinished = false;
+    let redirected = false;
+    // Files OpenLab made itself, in place of a model that could not.
+    const given = { names: [], exts: [], from: '' };
+    const startedAt = new Date().toISOString();
+    const owes = () => owedFiles(wanted, executed).filter((f) => !given.exts.includes(f.ext));
+    const complete = async (owed) => {
+      const made = (await this.completeFiles?.({ owed, text: finalText, since: startedAt, conversationId, run, model: fullModelId })) || [];
+      given.names.push(...made.map((f) => f.name));
+      given.exts.push(...made.map((f) => f.name.split('.').at(-1).toLowerCase()));
+      given.from ||= made[0]?.from || '';
+      return made.map((f) => f.name);
+    };
+    const asked = String(messages.findLast((m) => m.role === 'user')?.content || '');
+    // Amounts to work out: never in the head of the model, when it has a program for it. Told once.
+    const reckon = wanted.length > 0 && toCompute(asked) && tools.some((t) => t.name === 'sandbox_run');
+    let corrected = false;
+    const guessed = new Set();
+    const reckoned = new Set(); // the files a program worked out
+    const byTool = new Set(); // those of a server, a skill or a specialist
+    const kept = new Set();
+    const doubtful = new Set(); // what the calls that held such amounts gave back: it proves nothing
+    const sources = () => [
+      String(systemPrompt || ''),
+      ...working.filter((m) => m.role !== 'assistant' && !doubtful.has(m)).map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))),
+    ];
+    const guesses = (name, args) => {
+      const code = name === 'sandbox_run';
+      return madeUp(code ? args?.code : cellsOf(args?.name, args?.content), sources(), { code }) >= (code ? 4 : 3);
+    };
+    const totalMissing = async () => (wanted.length && (await this.withoutTotal?.({ asked, text: finalText, since: startedAt, conversationId, run }))) || { none: [], wrong: [] };
     // Browsing takes one turn per action: once the browser is used, its own cap of actions sets the end.
     const browsing = Number((this.db.getSetting('browser', {}) || {}).maxActions) || 30;
     const maxRounds = () => (executed.some((t) => t.name.startsWith('browser_')) ? Math.max(MAX_ROUNDS, browsing + 2) : MAX_ROUNDS);
-    const snapshot = () => ({ working, pending, text: finalText, executed, rounds });
+    const snapshot = () => ({ working, pending, text: finalText, executed, rounds, trace: { text: trace.text, ms: trace.ms } });
     try {
       for (; rounds <= maxRounds(); rounds++) {
         if (abortSignal?.aborted) break;
         if (!pending.length) {
           const conclude = rounds >= maxRounds() || idle >= MAX_IDLE;
           let result;
+          trace.round();
           try {
             result = await this._runSingleTurn({
               provider,
@@ -481,6 +540,19 @@ export class AIRouter {
               schema,
             });
           } catch (err) {
+            // The model wrote a call that its own server could not read (Ollama answers 500 before a word is shown): asked again.
+            // The same words would give the same answer: it is told so. What it already made is never lost.
+            if (err.providerStatus === 500 && /does not match the expected|failed to parse|error parsing tool call|invalid character/i.test(err.providerBody || '')) {
+              if (garbled++ < 2) {
+                if (garbled === 1) working.push({ role: 'user', content: unreadable() });
+                rounds--;
+                continue;
+              }
+              if (filesMade(executed).length) {
+                unfinished = true;
+                break;
+              }
+            }
             // Model without tool support: retry once without tools instead of failing.
             if (!toolsDisabled && tools.length && err.providerStatus === 400 && /tool|function/i.test(err.providerBody || '')) {
               toolsDisabled = true;
@@ -496,9 +568,38 @@ export class AIRouter {
           const roundUsage = result.usage || estimateUsage(JSON.stringify(working.map(({ images: _pictures, ...m }) => m)) + (systemPrompt || ''), result.text);
           if (result.usage?.evalDurationMs) evalMs += result.usage.evalDurationMs;
           usage = addUsage(usage, roundUsage);
-          finalText += result.text || '';
+          result.text = withoutThinking(result.text);
+          finalText += result.text;
           truncated = Boolean(result.truncated);
+          const inWords = !conclude && !toolsDisabled && !result.toolCalls?.length && calledInWords(result.text);
+          if (inWords && tools.some((t) => t.name === inWords.name)) {
+            // What it says of a file before it is made is not kept.
+            finalText = finalText.slice(0, finalText.length - result.text.length);
+            onEvent({ type: 'rewind', text: finalText });
+            result.toolCalls = [{ id: `words_${rounds}`, type: 'function', function: { name: inWords.name, arguments: JSON.stringify(inWords.args) } }];
+            result.text = '';
+          }
 
+          if (!conclude && !result.toolCalls?.length && reminded < 2 && !toolsDisabled && !truncated && tools.some((t) => t.name === 'sandbox_file')) {
+            // Asked once; twice for a total that does not add up, as a small model corrects one mistake with another.
+            const owed = reminded ? [] : owes();
+            const bare = owed.length ? { none: [], wrong: [] } : await totalMissing();
+            const untold = (reminded ? 0 : bare.none.length) + bare.wrong.length;
+            if (owed.length || untold) {
+              reminded++;
+              working.push({ role: 'assistant', content: result.text || '…' }, { role: 'user', content: owed.length ? askAgain(owed) : askTotal(bare) });
+              // A program to run oneself, or a total said to be there: this first try is replaced, and kept with the thinking.
+              if (untold ? result.text.length < 600 : programForUser(asked, result.text)) {
+                finalText = finalText.slice(0, finalText.length - result.text.length);
+                onEvent({ type: 'rewind', text: finalText });
+                wrappedEvent({ type: 'thinking', content: `${tr('Premier essai de réponse, remplacé :', 'First try of an answer, replaced:')}\n${result.text}\n` });
+              } else if (finalText.trim()) {
+                finalText += '\n\n';
+                wrappedEvent({ type: 'delta', content: '\n\n' });
+              }
+              continue;
+            }
+          }
           if (conclude || !result.toolCalls?.length) break;
           if (maxCostUsd > 0 && (computeCost(usage, price, { isLocal }).costUsd || 0) + toolUsd >= maxCostUsd)
             throw Object.assign(new Error(tr('Plafond de coût de cette exécution atteint.', 'Cost limit of this run reached.')), { status: 402, code: 'budget' });
@@ -514,12 +615,13 @@ export class AIRouter {
           const tc = pending[0];
           const fnName = tc.function.name;
           const parsedArgs = await this.prepareArgs(fnName, safeJson(tc.function.arguments), { conversationId, run });
-          onEvent({ type: 'tool_start', id: tc.id, name: fnName, args: parsedArgs });
+          trace.event({ type: 'tool_start', id: tc.id, name: fnName, args: parsedArgs });
+          let calledAt = Date.now();
           let output;
           let isError = false;
           const toolDef = tools.find((t) => t.name === fnName);
           const why = !toolDef && unavailable.find((u) => u.name === fnName)?.reason;
-          const guard = toolDef
+          let guard = toolDef
             ? guardCall({
                 name: fnName,
                 args: parsedArgs,
@@ -528,6 +630,21 @@ export class AIRouter {
                 maxBrowser: Number((this.db.getSetting('browser', {}) || {}).maxActions) || undefined,
               })
             : null;
+          const theirs = fnName === 'sandbox_file' && byTool.has(String(parsedArgs.name || ''));
+          const head = !guard && toolDef && ((theirs && notFrom(cellsOf(parsedArgs.name, parsedArgs.content), sources().slice(1))) || (reckon && ['sandbox_file', 'sandbox_run'].includes(fnName) && guesses(fnName, parsedArgs)));
+          // Told once; and never over a file that a program has worked out.
+          const over = head && fnName === 'sandbox_file' && reckoned.has(String(parsedArgs.name || ''));
+          if (head && (!corrected || over || theirs)) {
+            corrected = true;
+            guard = { kind: 'reckoned', output: { error: theirs ? madeByTool(parsedArgs.name) : over ? alreadyRight([...reckoned]) : askProgram() } };
+          }
+          // A specialist, a skill or a server has just made it: a program that makes it all again is asked why, once.
+          const again = !guard && fnName === 'sandbox_run' && [...byTool].find((n) => String(parsedArgs.code || '').includes(n) && !kept.has(n));
+          if (again) {
+            kept.add(again);
+            guard = { kind: 'reckoned', output: { error: madeByTool(again) } };
+          }
+          const doubt = Boolean(head && !guard);
           // A model can make up a tool, or call one that was withheld from it here.
           const auth = guard ? { allowed: false } : !toolDef ? { allowed: false, reason: why || tr(`Outil indisponible ici : ${fnName}`, `Tool unavailable here: ${fnName}`) } : await this._authorizeToolCall({
             callId: `${rounds}:${tc.id}`,
@@ -553,9 +670,10 @@ export class AIRouter {
             output = { error: auth.reason, denied: true };
           } else {
             sent++;
-            onEvent({ type: 'tool_run', id: tc.id, name: fnName, args: parsedArgs, toolClass: auth.toolClass, approvalId: auth.approvalId });
+            calledAt = Date.now(); // the time taken to agree is not the tool's
+            trace.event({ type: 'tool_run', id: tc.id, name: fnName, args: parsedArgs, toolClass: auth.toolClass, approvalId: auth.approvalId });
             try {
-              output = await this.toolExecutor(fnName, parsedArgs, { signal: abortSignal, conversationId, cloud: !isLocal, run, spentUsd: toolUsd, onCost: (usd) => (toolUsd += usd) });
+              output = await this.toolExecutor(fnName, parsedArgs, { signal: abortSignal, conversationId, model: fullModelId, cloud: !isLocal, run, since: startedAt, spentUsd: toolUsd, onCost: (usd) => (toolUsd += usd) });
             } catch (err) {
               isError = true;
               output = err.toolOutput || { error: err.message || String(err) };
@@ -569,9 +687,24 @@ export class AIRouter {
             delete output.__image;
           }
           const outputStr = typeof output === 'string' ? output : JSON.stringify(output, null, 2);
-          onEvent({ type: 'tool_result', id: tc.id, name: fnName, output: outputStr, isError });
-          executed.push({ id: tc.id, name: fnName, args: parsedArgs, output: outputStr, isError, ...(guard ? { guard: guard.kind } : {}) });
+          const facts = {
+            // Done alone or refused by what the user set, not by a click of theirs.
+            ...(auth.free ? { free: true } : {}),
+            ...(auth.ruled ? { ruled: true } : {}),
+            ms: Date.now() - calledAt,
+            ...(guard ? { guard: guard.kind } : {}),
+            ...(auth.asked || auth.approvalId ? { asked: true } : {}),
+            ...(executed.some((x) => x.isError && x.name === fnName) ? { retry: true } : {}),
+          };
+          trace.event({ type: 'tool_result', id: tc.id, name: fnName, output: outputStr, isError, ...facts });
+          executed.push({ id: tc.id, name: fnName, args: parsedArgs, output: outputStr, isError, ...facts });
+          for (const f of filesMade(executed.slice(-1))) {
+            guessed[doubt ? 'add' : 'delete'](f);
+            reckoned[fnName === 'sandbox_run' && !doubt ? 'add' : 'delete'](f);
+            byTool[/^(?:mcp__|skill_exec_|delegate_task$)/.test(fnName) ? 'add' : 'delete'](f);
+          }
           working.push({ role: 'tool', tool_call_id: tc.id, name: fnName, content: wrapToolOutput(fnName, outputStr) });
+          if (doubt) doubtful.add(working.at(-1));
           if (picture)
             working.push({
               role: 'user',
@@ -586,11 +719,52 @@ export class AIRouter {
         }
         if (suspended) break;
         idle = sent ? 0 : idle + 1;
+        // Two programs failed on a plain document: the safe way is said once, before all the turns are spent.
+        if (!redirected && executed.filter(failedProgram).length >= 2 && tools.some((t) => t.name === 'sandbox_file')) {
+          const owed = owes();
+          if (owed.length) {
+            redirected = true;
+            // What its programs already worked out is enough: the missing files are made from it at once.
+            const names = await complete(owed);
+            const left = owes();
+            working.push({ role: 'user', content: [names.length && nowThere(names, given.from), left.length && askAgain(left)].filter(Boolean).join('\n\n') });
+          }
+        }
       }
+      // Asked once more, and still not there.
+      if (!suspended && !abortSignal?.aborted && owes().length && tools.some((t) => t.name === 'sandbox_file')) await complete(owes());
       // Tools were used, and the model ends without a word: the user still gets an honest answer.
       if (!suspended && !abortSignal?.aborted && !finalText.trim() && executed.length && !truncated) {
-        finalText = nothingSaid(executed);
+        const there = filesMade(executed);
+        finalText = given.names.length ? madeHere(given.names, given.from) : there.length ? filesReady(there, unfinished) : nothingSaid(executed);
         wrappedEvent({ type: 'delta', content: finalText });
+      }
+      let cut = [];
+      if (reckon && !suspended && !abortSignal?.aborted && !guessed.size && filesMade(executed).length && this.withoutGuesses) {
+        const kept = await this.withoutGuesses({ text: finalText, texts: sources(), since: startedAt, conversationId, run });
+        cut = kept.cut;
+        if (cut.length) {
+          finalText = kept.text || filesReady(filesMade(executed), unfinished);
+          onEvent({ type: 'rewind', text: finalText });
+          wrappedEvent({ type: 'thinking', content: `${tr('Tableau retiré de la réponse :', 'Table taken out of the answer:')}\n${cut.join('\n')}\n` });
+        }
+      }
+      let bare = suspended || abortSignal?.aborted ? { none: [], wrong: [] } : await totalMissing();
+      // Another file of this answer has the same table, and its total is right: OpenLab makes the wrong one again from it.
+      const astray = [...bare.none, ...bare.wrong.map((w) => w.name)];
+      const mended = (astray.length && (await this.mendTables?.({ names: astray, since: startedAt, conversationId, run, model: fullModelId }))) || [];
+      if (mended.length) {
+        given.names.push(...mended.map((f) => f.name));
+        given.from ||= mended[0].from;
+        bare = await totalMissing();
+      }
+      const unsaid = given.names.filter((n) => !finalText.includes(n) || mended.some((f) => f.name === n));
+      const never = suspended || abortSignal?.aborted || !tools.some((t) => t.name === 'sandbox_file') ? [] : owes();
+      const more = [never.length && neverMade(never), unsaid.length && madeHere(unsaid, given.from), noTotal(bare), cut.length > 0 && tableCut(), !suspended && guessed.size > 0 && byHand([...guessed]), !suspended && notDone(executed)].filter(Boolean).join('\n\n');
+      if (more) {
+        const words = `\n\n${more}`;
+        finalText += words;
+        wrappedEvent({ type: 'delta', content: words });
       }
     } catch (err) {
       // The rounds already answered were paid for: they are counted even though the answer failed.
@@ -601,6 +775,7 @@ export class AIRouter {
       throw err;
     }
 
+    const told = trace.done();
     const { latencyMs, cost, usageLogId } = settle();
     const genMs = evalMs || (firstTokenMs !== null ? latencyMs - firstTokenMs : 0);
     const tokensPerSec = usage.output > 0 && genMs > 0 ? Math.round((usage.output / genMs) * 1000 * 10) / 10 : null;
@@ -609,7 +784,9 @@ export class AIRouter {
       suspended,
       checkpoint: suspended ? snapshot() : null,
       text: finalText,
-      toolCalls: executed,
+      toolCalls: trace.calls(executed),
+      /** The thinking the model gave, or null, and how long all of it took. */
+      trace: told,
       usage,
       cost,
       price,

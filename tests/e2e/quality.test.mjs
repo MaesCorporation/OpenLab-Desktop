@@ -63,7 +63,7 @@ describe.skipIf(!binary)('quality', () => {
     await until(() => app.ev("!!document.querySelector('[role=dialog][aria-modal=true]')"), 'settings');
     const found = {};
     const n = await app.ev("document.querySelectorAll('[role=dialog] aside button').length");
-    expect(n).toBe(22);
+    expect(n).toBe(23);
     for (let i = 0; i < n; i++) {
       const name = await app.ev(`(() => { const b = document.querySelectorAll('[role=dialog] aside button')[${i}]; b.click(); return b.innerText.trim(); })()`);
       await new Promise((r) => setTimeout(r, 250));

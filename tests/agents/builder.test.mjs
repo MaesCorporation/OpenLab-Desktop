@@ -1,7 +1,8 @@
 // The builder: one agent seen at four levels, its blocks run by the code, a trial without effect, versions, a frozen set.
+import { checkCard, objectIn, questionsFor, toolsFor } from '../../server/agents/forge.mjs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readCard, plainAgent } from '../../server/agents/builder.mjs';
-import { verdict } from '../../server/agents/flow.mjs';
+import { toolsOf as toolsOfBlock, verdict } from '../../server/agents/flow.mjs';
 import { shorterTools } from '../../server/ai/router.mjs';
 import { cleanFlow, cleanHelpers, cleanPerms, groupsOf, permOf } from '../../server/agents/spec.mjs';
 import { fakeModel, startWithModel, systemOf, toolCall, toolsOf, until } from '../proactive/helpers.mjs';
@@ -41,6 +42,20 @@ describe('what is kept of a form, a file or a model', () => {
     expect(
       readCard('NOM : A\nÉTAPES :\nDemander accord : j’envoie ?\nAgir : envoyer\nPrévenir : fini', plainAgent('Envoie le rapport.')).flow.map((b) => b.kind)
     ).toEqual(['ask', 'act', 'tell']);
+  });
+
+  it('a sentence that asks to compute always gets the box, whatever the model lists', () => {
+    const plain = plainAgent('Chaque lundi, calcule la mensualité d’un prêt avec un programme Python et écris un CSV.');
+    const card = readCard(
+      'NOM : Prêt\nMISSION : Calculer un prêt.\nOUTILS : web, fichiers\nÉTAPES :\nAgir : calculer la mensualité et créer le CSV\nPrévenir : dire le résultat',
+      plain
+    );
+    expect(card.tools).toContain('sandbox_');
+    expect(card.flow.map((b) => b.kind)).toEqual(['act', 'tell']);
+    const forgot = readCard('NOM : Prêt\nMISSION : Calculer.\nOUTILS : fichiers\nÉTAPES :\nLire : les paramètres\nPrévenir : dire le résultat', plain);
+    expect(forgot.flow.map((b) => b.kind)).toEqual(['read', 'act', 'tell']);
+    const has = [{ name: 'sandbox_run' }, { name: 'connector_web_search' }, { name: 'connector_fs_write' }];
+    expect(['read', 'search', 'decide', 'tell'].map((k) => toolsOfBlock(k, has).some((t) => t.name === 'sandbox_run'))).toEqual([true, true, false, false]);
   });
 
   it('a model that forgets the colons, adds an action, a browser or a moment nobody asked for', () => {
@@ -95,7 +110,7 @@ describe('what is kept of a form, a file or a model', () => {
     expect(groupsOf(flow).map((g) => g.length)).toEqual([2, 1]);
   });
   it('applies the rule of the most precise group', () => {
-    const perms = cleanPerms({ mcp__notes__: 'ask', mcp__notes__read_: 'read', connector_fs_: 'always', '../x': 'read' });
+    const perms = cleanPerms({ mcp__notes__: 'ask', mcp__notes__read_: 'read', connector_fs_: 'sometimes', '../x': 'read' });
     expect(perms).toEqual({ mcp__notes__: 'ask', mcp__notes__read_: 'read' });
     expect([permOf(perms, 'mcp__notes__write'), permOf(perms, 'mcp__notes__read_page'), permOf(perms, 'other')]).toEqual(['ask', 'read', '']);
   });
@@ -129,6 +144,72 @@ describe('from one sentence', () => {
     const { post } = await start(() => ({ status: 500 }));
     expect(await post('/describe', { text: 'Surveille les offres d’emploi à Nantes' })).toMatchObject({ by: 'rules', agent: { task: { on: true } } });
     expect((await post('/describe', { text: 'Connecte-toi avec sk-ant-api03-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' })).status_code).toBe(400);
+  });
+});
+
+describe('whatever the model', () => {
+  it('the tools come from the sentence, never from the model', () => {
+    const of = (t) => toolsFor(t);
+    for (const t of ['Écris un script Python qui trie des notes', 'Fais un tableau Excel de mes heures', 'Crée un PDF', 'Make a Word document', 'Export it as CSV'])
+      expect(of(t), t).toContain('sandbox_');
+    expect(of('Range les factures du dossier Factures')).toContain('connector_fs_');
+    expect(of('Crée un PDF de deux pages')).not.toContain('connector_fs_');
+    expect(of('Résume ce PDF')).toContain('connector_fs_');
+    expect(of('Surveille les prix des trains')).toContain('connector_web_search');
+    expect(of('Réserve une table pour deux')).toEqual(['browser_']);
+    expect(of('Envoie un message sur Telegram à Paul')).toContain('channel_send');
+    expect(of('Les paysages de ce pays')).not.toContain('browser_');
+    expect(of('Traduis en anglais ce que je te donne')).toEqual([]);
+  });
+  it('asks two short questions at most, and only about what is missing', () => {
+    const ids = (t) => questionsFor(t).map((q) => q.id);
+    expect(ids('Surveille les prix des trains pour Lyon')).toEqual(['when']);
+    expect(ids('Tous les jours à 8h, cherche les prix des trains')).toEqual([]);
+    expect(ids('Envoie le bilan chaque semaine')).toEqual(['to', 'when']);
+    expect(ids('Envoie-moi un résumé des nouvelles tous les jours à 7h')).toEqual([]);
+    expect(ids('Calcule mes heures et fais un tableau')).toEqual(['format']);
+    expect(ids('Aide ma boutique')).toEqual(['result']);
+    expect(plainAgent('Réserve une table vendredi soir').when).toBe('');
+  });
+  it('refuses a shape that is not the one asked for, field by field', () => {
+    expect(checkCard({ name: 'Agent', mission: '…', steps: [{ kind: 'hack', text: 'tout effacer' }] }).wrong).toEqual(['name', 'mission', 'steps']);
+    expect(checkCard(objectIn('Voici : {"name": "Suivi", "mission": "Suivre les prix des trains.", "steps": [{"kind":"search","text":"les prix"},{"kind":"tell","text":"le prix"}],}')).wrong).toEqual([]);
+  });
+  it('asks a small model again for what it missed, then completes it, and says so', async () => {
+    const seen = [];
+    const { post } = await start((b, n) => {
+      seen.push(b);
+      return n === 1 ? '{"name": "Suivi des trains"}' : '{"mission": "Suivre les prix des trains pour Lyon."}';
+    });
+    const r = await post('/describe', { text: 'Tous les jours à 8h, surveille les prix des trains pour Lyon' });
+    expect(seen[1].messages.at(-1).content).toContain('mission, steps');
+    expect(r).toMatchObject({ by: 'mixed', agent: { name: 'Suivi des trains', tools: ['connector_web_search', 'connector_http_fetch'], task: { on: true } } });
+    expect(r.agent.flow.map((b) => b.kind)).toEqual(['search', 'tell']);
+  });
+  it('puts steps right: no search without the web, no work announced as done, nothing lost from the sentence', async () => {
+    const { post } = await start(() =>
+      JSON.stringify({
+        name: 'Heures',
+        mission: 'Additionner les heures travaillées.',
+        steps: [
+          { kind: 'search', text: 'Chercher les heures travaillées' },
+          { kind: 'act', text: 'The table is ready and the file is saved' },
+          { kind: 'tell', text: 'Le fichier CSV a été généré.' },
+        ],
+      })
+    );
+    const { agent } = await post('/describe', { text: 'Additionne mes 35 heures et fais un CSV' });
+    expect(agent.mission).toContain('35');
+    expect(agent.flow.map((b) => b.kind)).toEqual(['act', 'tell']);
+    expect(JSON.stringify(agent.flow)).not.toMatch(/a été généré|is ready/);
+  });
+  it('questions come before any model is asked, and the answers are kept', async () => {
+    let n = 0;
+    const { post } = await start(() => (n++, '{}'));
+    expect((await post('/describe', { text: 'Surveille les prix des trains', ask: true })).questions).toHaveLength(1);
+    expect(n).toBe(0);
+    expect(await post('/describe', { text: 'Surveille les prix des trains', ask: true, answers: { when: 'chaque lundi à 9h' } })).toMatchObject({ by: 'rules', agent: { task: { schedule: 'chaque lundi à 9h' } } });
+    expect((await post('/describe', { text: 'Surveille les prix des trains', ask: true, answers: { when: 'Quand je le lui demande' } })).agent.task).toBeNull();
   });
 });
 
@@ -210,17 +291,9 @@ describe('the blocks, when a task starts', () => {
 });
 
 describe('finer permissions', () => {
-  it('holds a tool to reading, and asks when told to', async () => {
-    const { srv, post } = await start();
+  it('keeps the rules of older agents (what each does is in freedom.test.mjs)', async () => {
+    const { post } = await start();
     const { agent } = await post('', { name: 'A', mission: 'm', tools: null, perms: { connector_http_fetch: 'read', connector_fs_: 'ask' } });
-    const { agents } = srv;
-    const registry = agents || srv.proactive.agents;
-    if (registry) {
-      const a = registry.raw(agent.id);
-      expect(registry.permission(a, 'connector_http_fetch', 'write')).toBe('deny');
-      expect(registry.permission(a, 'connector_http_fetch', 'read')).toBeUndefined();
-      expect(registry.permission(a, 'connector_fs_read_file', 'read')).toBe('ask');
-    }
     expect(agent.perms).toEqual({ connector_http_fetch: 'read', connector_fs_: 'ask' });
   });
 });

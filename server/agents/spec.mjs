@@ -67,9 +67,27 @@ export function cleanFlow(list, helpers = []) {
 export const cleanPerms = (p) =>
   Object.fromEntries(
     Object.entries(p && typeof p === 'object' && !Array.isArray(p) ? p : {})
-      .filter(([k, v]) => /^[a-z0-9_-]{2,120}$/i.test(k) && ['read', 'ask'].includes(v))
+      .filter(([k]) => /^[a-z0-9_-]{2,120}$/i.test(k))
+      .map(([k, v]) => [k, cleanRule(v)])
+      .filter(([, v]) => v)
       .slice(0, 100)
   );
+
+/** 'deny', 'ask', 'always'; 'read' comes from older agents. `always` can hold sites, folders and an end. */
+function cleanRule(v) {
+  const o = v && typeof v === 'object' ? v : { rule: v };
+  if (o.rule !== 'always') return ['deny', 'ask', 'read'].includes(o.rule) ? o.rule : '';
+  const list = (x) =>
+    (Array.isArray(x) ? x : [])
+      .map((y) => text(y, 300))
+      .filter(Boolean)
+      .slice(0, 50);
+  const until = Date.parse(o.until);
+  return { rule: 'always', hosts: list(o.hosts), folders: list(o.folders), until: Number.isFinite(until) ? new Date(until).toISOString() : '' };
+}
+
+/** Without any "always": for what comes from elsewhere. */
+export const withoutAlways = (perms) => Object.fromEntries(Object.entries(cleanPerms(perms)).filter(([, v]) => v.rule !== 'always'));
 
 /** The rule of the longest group that holds this tool. */
 export function permOf(perms, name) {
