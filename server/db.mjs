@@ -13,7 +13,9 @@ import { IMPORT_MIGRATIONS } from './imports/schema.mjs';
 import { API_MIGRATIONS } from './api/schema.mjs';
 import { BROWSER_MIGRATIONS } from './browser/schema.mjs';
 import { AGENT_MIGRATIONS } from './agents/schema.mjs';
+import { SANDBOX_MIGRATIONS } from './sandbox/schema.mjs';
 import { RESEARCH_MIGRATIONS } from './research/schema.mjs';
+import { ACCOUNT_MIGRATIONS } from './security/schema.mjs';
 
 /** Standalone/dev default. The desktop app always passes its own folder (userData/openlab). */
 const DEFAULT_DATA_DIR = env('DATA_DIR') || path.join(os.homedir(), `.${APP.id}-dev`);
@@ -227,7 +229,7 @@ MIGRATIONS.push({
   },
 });
 
-MIGRATIONS.push(...PROACTIVE_MIGRATIONS, ...PROJECT_MIGRATIONS, ...IMPORT_MIGRATIONS, ...API_MIGRATIONS, ...BROWSER_MIGRATIONS, ...AGENT_MIGRATIONS, ...RESEARCH_MIGRATIONS);
+MIGRATIONS.push(...PROACTIVE_MIGRATIONS, ...PROJECT_MIGRATIONS, ...IMPORT_MIGRATIONS, ...API_MIGRATIONS, ...BROWSER_MIGRATIONS, ...AGENT_MIGRATIONS, ...ACCOUNT_MIGRATIONS, ...RESEARCH_MIGRATIONS, ...SANDBOX_MIGRATIONS);
 
 // Each part of OpenLab brings its own: they run in the order of their numbers, not of this list.
 MIGRATIONS.sort((a, b) => a.version - b.version);
@@ -604,6 +606,7 @@ export class LocalDB {
         editorialFont: 'Newsreader',
         fontSize: 'medium',
         compactMode: false,
+        traces: 'summary', // 'hidden' | 'summary' | 'detailed'
       },
       assistant: {
         globalInstructions:
@@ -1047,6 +1050,14 @@ export class LocalDB {
     return { ...msg, id, created_at: now };
   }
 
+  /** What a model saw in a joined file, kept with the message as soon as it is known. */
+  noteSeen(conversationId, attachmentId, seen) {
+    for (const m of this.db.prepare('SELECT id, attachments_json FROM messages WHERE conversation_id = ? AND instr(attachments_json, ?) > 0').all(conversationId, attachmentId)) {
+      const list = JSON.parse(m.attachments_json).map((a) => (a.id === attachmentId ? { ...a, seen } : a));
+      this.db.prepare('UPDATE messages SET attachments_json = ? WHERE id = ?').run(JSON.stringify(list), m.id);
+    }
+  }
+
   /** Edited or retried message: the old ones go and the new one arrives together, or nothing changes. */
   replaceMessages(oldIds, msg) {
     const now = new Date().toISOString();
@@ -1208,10 +1219,19 @@ export class LocalDB {
       .all()
       .map((p) => ({
         ...p,
-        documents: documents.all(p.id).map((d) => ({ ...d, in_context: d.in_context !== 0 })),
+        documents: documents.all(p.id).map((d) => ({ ...d, in_context: d.in_context !== 0, file_id: this.fileOfDocument(d) })),
         activity_at: [p.updated_at, activity.get({ id: p.id }).at].filter(Boolean).sort().at(-1),
       }))
       .sort((a, b) => b.activity_at.localeCompare(a.activity_at));
+  }
+
+  /** The file whose words are this document of a project, when it was kept. */
+  fileOfDocument({ project_id, filename }) {
+    return (
+      this.db
+        .prepare("SELECT id FROM kept_files k WHERE project_id = ? AND name = ? AND NOT EXISTS (SELECT 1 FROM kept_files n WHERE n.previous_id = k.id) ORDER BY created_at DESC LIMIT 1")
+        .get(project_id, filename)?.id || ''
+    );
   }
 
   hasProject(id) {
