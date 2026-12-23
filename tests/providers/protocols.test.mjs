@@ -173,8 +173,11 @@ describe('OpenAI-compatible protocol', () => {
       { body: sse([{ choices: [{ index: 0, delta: { content: 'hi' } }] }, { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 2, cost: 0.00042 } }, 'data: [DONE]\n\n']) },
     ]);
     provider('openrouter', 'openrouter', `${mock.url}/api/v1`);
-    const r = await router().streamChat({ conversationId: 'c', messages: [{ role: 'user', content: 'x' }], fullModelId: 'openrouter:vendor/model', reasoningEffort: 'Élevé' });
+    const ai = router();
+    ai.reasoningOf = async () => ({ levels: ['low', 'high'], default: 'low' });
+    const r = await ai.streamChat({ conversationId: 'c', messages: [{ role: 'user', content: 'x' }], fullModelId: 'openrouter:vendor/model', reasoningEffort: 'high' });
     expect(mock.requests[0].body.reasoning).toEqual({ effort: 'high' });
+    expect(r.reasoning).toEqual({ level: 'high', sent: { reasoning: { effort: 'high' } } });
     expect(r.cost).toEqual({ costUsd: 0.00042, known: true, source: 'reported' });
   });
 });

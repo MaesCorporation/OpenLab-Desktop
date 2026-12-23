@@ -334,7 +334,7 @@ export const api = {
     request<{ text: string; pages: number | null }>('/api/attachments/text', { method: 'POST', body: JSON.stringify(body) }),
   transcribeReady: () => request<{ ready: boolean }>('/api/transcribe'),
   transcribe: (wav: string) => request<{ text: string }>('/api/transcribe', { method: 'POST', body: JSON.stringify({ wav }) }),
-  localModels: () => request<LocalModelsState>('/api/local-models'),
+  localModels: (refresh = false) => request<LocalModelsState>(`/api/local-models${refresh ? '?refresh=1' : ''}`),
   searchLocalModels: (q: string) =>
     request<{ results: { repo: string; downloads: number; license: string }[] }>(`/api/local-models/search?q=${encodeURIComponent(q)}`),
   localModelFiles: (repo: string) =>
@@ -343,7 +343,7 @@ export const api = {
     request<LocalModelsState>(`/api/local-models/${action}`, { method: 'POST', body: JSON.stringify(body) }),
   listTools: () => request<{ tools: any[] }>('/api/tools'),
   detectLocalProviders: () =>
-    request<{ local: { id: string; name: string; type: string; base_url: string; enabled: boolean; online: boolean; models: string[] }[] }>(
+    request<{ local: { id: string; name: string; type: string; base_url: string; enabled: boolean; online: boolean; models: string[]; details: { id: string; sizeBytes: number; tools: boolean | null; vision: boolean | null; fit: import('../types').ModelFit | null }[] }[] }>(
       '/api/providers/detect'
     ),
   saveSetting: (key: string, value: unknown) =>

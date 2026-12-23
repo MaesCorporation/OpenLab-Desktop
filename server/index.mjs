@@ -20,7 +20,8 @@ import { WebSocketServer } from 'ws';
 
 import { LocalDB } from './db.mjs';
 import { money } from './ai/money.mjs';
-import { discoverModels, detectLocalProviders } from './ai/catalog.mjs';
+import { discoverModels, detectLocalProviders, reasoningLookup } from './ai/catalog.mjs';
+import { levelOf } from './ai/reasoning.mjs';
 import { PricingService } from './ai/pricing.mjs';
 import { AIRouter } from './ai/router.mjs';
 import { LocalEngine } from './engine/engine.mjs';
@@ -611,7 +612,7 @@ export async function startServer({
 
   const pricing = new PricingService(db);
   const localEngine = new LocalEngine(db.dataDir, { ...engineOptions, onChange: (what) => broadcast({ type: 'local_models_updated', ...what }) });
-  const aiRouter = new AIRouter(db, executeUnifiedTool, approvals, { localEngine, resolvePrice: (p, m) => pricing.resolve(p, m), resolveMaxOutput: (p, m) => pricing.maxOutput(p, m), onGuarded, prepareArgs });
+  const aiRouter = new AIRouter(db, executeUnifiedTool, approvals, { localEngine, reasoningOf: reasoningLookup(pricing), resolvePrice: (p, m) => pricing.resolve(p, m), resolveMaxOutput: (p, m) => pricing.maxOutput(p, m), onGuarded, prepareArgs });
 
   /** After each response: push fresh totals to every client and raise budget alerts (80 % / 100 %). */
   const afterUsage = () => {
@@ -1213,13 +1214,19 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         }
 
         if (pathname === '/api/providers/detect' && req.method === 'GET') {
-          return sendJson(res, 200, { local: await detectLocalProviders(db.listProviders()) });
+          {
+          const local = await detectLocalProviders(db.listProviders());
+          for (const p of local) for (const m of p.details) m.fit = await localEngine.fit(m.sizeBytes);
+          return sendJson(res, 200, { local });
+        }
         }
 
         if (pathname === '/api/models' && req.method === 'GET') {
           const seen = { get: () => db.getSetting('localModelsSeen', {}), set: (v) => db.setSetting('localModelsSeen', v) };
           const { models, providers: providerStatus } = await discoverModels(db.listProviders(), pricing, { localOnly: isLocalOnly(db), seen });
           const builtIn = localEngine.models();
+          // Will each local model run well on this computer? Computed here, sent nowhere.
+          for (const m of [...builtIn, ...models]) if (m.isLocal) m.fit = await localEngine.fit(m.sizeBytes);
           const engine = localEngine.provider();
           return sendJson(res, 200, {
             models: [...builtIn, ...models],
@@ -1241,7 +1248,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         }
 
         // --- Built-in engine: models downloaded and run by OpenLab itself ---
-        if (pathname === '/api/local-models' && req.method === 'GET') return sendJson(res, 200, await localEngine.state());
+        if (pathname === '/api/local-models' && req.method === 'GET') return sendJson(res, 200, await localEngine.state({ refresh: urlObj.searchParams.get('refresh') === '1' }));
         if (pathname === '/api/local-models/search' && req.method === 'GET') return sendJson(res, 200, { results: await localEngine.search(urlObj.searchParams.get('q')) });
         if (pathname === '/api/local-models/files' && req.method === 'GET') return sendJson(res, 200, { files: await localEngine.files(urlObj.searchParams.get('repo')) });
         if (pathname.startsWith('/api/local-models/') && req.method === 'POST') {
@@ -1439,12 +1446,15 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               project_id: projectId || null,
               mode: mode || 'chat',
               model: model || db.getSetting('assistant', {}).defaultModel,
-              reasoning_effort: reasoningEffort || 'Moyen',
+              reasoning_effort: levelOf(reasoningEffort),
               execution_mode: executionMode || 'Auto',
               icon_type: projectId ? 'project' : 'chat',
             });
-          } else if (conv.messages.length === 0 && !conv.agent_id) {
-            db.updateConversation(conv.id, { title: (content || attachments[0]?.name || '').slice(0, 48) });
+          } else {
+            const change = {};
+            if (reasoningEffort !== undefined && levelOf(reasoningEffort) !== levelOf(conv.reasoning_effort)) change.reasoning_effort = levelOf(reasoningEffort);
+            if (conv.messages.length === 0 && !conv.agent_id) change.title = (content || attachments[0]?.name || '').slice(0, 48);
+            if (Object.keys(change).length) db.updateConversation(conv.id, change);
           }
 
           const agent = conv.agent_id ? agents.raw(conv.agent_id) : null;
@@ -1504,7 +1514,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               fullModelId: chosenModel,
               temperature: assistantCfg.temperature ?? 0.7,
               maxTokens: assistantCfg.maxTokens ?? 0,
-              reasoningEffort: reasoningEffort || conv.reasoning_effort || 'Moyen',
+              reasoningEffort: levelOf(reasoningEffort ?? conv.reasoning_effort),
               tools,
               executionMode: effectiveMode,
               interactive: true,

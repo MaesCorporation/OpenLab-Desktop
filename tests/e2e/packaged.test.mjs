@@ -77,7 +77,7 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     const debugPort = await freePort();
     debugPortRef.value = debugPort;
     proc = spawn(binary, [`--remote-debugging-port=${debugPort}`], {
-      env: { ...process.env, [`${APP.envPrefix}USER_DATA_DIR`]: profile, ELECTRON_ENABLE_LOGGING: '0' },
+      env: { [`${APP.envPrefix}LOCALE`]: 'fr-FR', ...process.env, [`${APP.envPrefix}USER_DATA_DIR`]: profile, ELECTRON_ENABLE_LOGGING: '0' },
       stdio: 'ignore',
     });
     const target = await waitFor(async () => {
@@ -101,16 +101,21 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     await waitFor(() => evaluate("!!document.querySelector('textarea')"));
     // First launch: the model wizard probes local servers; "Plus tard" closes it for good.
     onboardingShown = await waitFor(() => evaluate("!!document.querySelector('[data-testid=onboarding]')"), { timeout: 10_000 }).catch(() => false);
-    await evaluate("(() => { const b = document.querySelector('[data-testid=onboarding-skip]'); if (b) b.click(); return true; })()");
+    await evaluate("(() => { const b = document.querySelector('[data-testid=onboarding-pass]'); if (b) b.click(); return true; })()");
+    await waitFor(() => evaluate("(() => { const b = document.querySelector('[data-testid=onboarding-skip]'); if (b) b.click(); return !!b || !document.querySelector('[data-testid=onboarding]'); })()"));
     await waitFor(() => evaluate("!document.querySelector('[data-testid=onboarding]')"));
   });
 
   it('first launch shows the model wizard once', async () => {
     expect(onboardingShown).toBe(true);
-    const s = await evaluate(`(async () => {
+    // Written down just after the screen is gone.
+    const s = await waitFor(async () => {
+      const o = await evaluate(`(async () => {
       const h = { 'X-OpenLab-App': window.electronAPI.getAppSecret() };
       return (await fetch('/api/bootstrap', { headers: h }).then((r) => r.json())).settings.onboarding;
     })()`);
+      return o?.done && o;
+    });
     expect(s.done).toBe(true);
   });
 
@@ -155,7 +160,7 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
       'getUpdateStatus',
       'installUpdate',
       'isMaximized',
-      'maximize',
+      'locale', 'maximize',
       'minimize',
       'onOpenNotification',
       'onTalk',

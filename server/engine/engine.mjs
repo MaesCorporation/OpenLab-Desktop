@@ -13,6 +13,10 @@ import { execFile } from 'node:child_process';
 import { downloadFile } from './download.mjs';
 import { ENGINE_BUILDS, ENGINE_TAG, MODEL_CATALOG, VOICE_MODEL } from './manifest.mjs';
 import { ModelRunner } from './runner.mjs';
+import { detectHardware } from './hardware.mjs';
+import { fitOf, pickModels } from './fit.mjs';
+import { readGguf } from './gguf.mjs';
+import { fromTemplate } from '../ai/reasoning.mjs';
 import { tr } from '../i18n.mjs';
 
 export const ENGINE_PROVIDER_ID = 'openlab';
@@ -31,12 +35,6 @@ const totalSize = (m) => m.size + (m.projector?.size || 0);
 /** Conversation length the engine reserves memory for, by installed RAM. */
 export function contextFor(totalRam) {
   return totalRam >= 23 * GB ? 32768 : totalRam >= 11 * GB ? 16384 : 8192;
-}
-
-/** Largest suggested model that stays under a fifth of the RAM (the smallest one otherwise). */
-export function recommendedModel(catalog, totalRam) {
-  const fits = catalog.filter((m) => m.size <= totalRam / 5);
-  return idOf((fits.at(-1) || catalog[0]).file);
 }
 
 function extract(archive, dir) {
@@ -93,7 +91,7 @@ export class LocalEngine {
    * @param {{onChange?:(what?:{installed:true})=>void, fetchImpl?:typeof fetch, catalog?:object[], voiceModel?:object, build?:object|null,
    *   command?:(exe:string, args:string[])=>[string, string[]], download?:object}} [opts] all but onChange: tests only
    */
-  constructor(dataDir, { onChange = () => {}, fetchImpl = (...a) => fetch(...a), catalog = MODEL_CATALOG, voiceModel = VOICE_MODEL, build = ENGINE_BUILDS[`${process.platform}-${process.arch}`] || null, command = (exe, args) => [exe, args], download = {} } = {}) {
+  constructor(dataDir, { onChange = () => {}, fetchImpl = (...a) => fetch(...a), catalog = MODEL_CATALOG, voiceModel = VOICE_MODEL, build = ENGINE_BUILDS[`${process.platform}-${process.arch}`] || null, command = (exe, args) => [exe, args], detect = detectHardware, download = {} } = {}) {
     this.modelsDir = path.join(dataDir, 'models');
     this.engineRoot = path.join(dataDir, 'engine');
     this.engineDir = path.join(this.engineRoot, ENGINE_TAG);
@@ -103,6 +101,7 @@ export class LocalEngine {
     this.voiceModel = voiceModel;
     this.build = build;
     this.downloadOpts = download;
+    this.detect = detect;
     this.jobs = new Map();
     this.queue = Promise.resolve();
     const exe = () => this.engineExe();
@@ -182,20 +181,40 @@ export class LocalEngine {
     return findFile(this.engineDir, process.platform === 'win32' ? 'llama-server.exe' : 'llama-server');
   }
 
-  async state() {
+  /** What this computer has, read once, or again when the user asks. It never leaves the computer. */
+  async hardware({ refresh = false } = {}) {
+    if (!this._hardware || refresh) this._hardware = this.detect().catch(() => null);
+    return this._hardware;
+  }
+
+  /** Will this model run well here? null when the computer could not be read or the size is unknown. */
+  async fit(size) {
+    const hw = await this.hardware();
+    return hw && size > 0 ? fitOf({ size }, hw, contextFor(hw.ramTotal)) : null;
+  }
+
+  async state({ refresh = false } = {}) {
     fs.mkdirSync(this.modelsDir, { recursive: true });
     const disk = await fs.promises.statfs(this.modelsDir);
     const installed = this.installed();
-    const totalRam = os.totalmem();
+    const hw = await this.hardware({ refresh });
+    const totalRam = hw?.ramTotal || os.totalmem();
+    const context = contextFor(totalRam);
+    const freeBytes = disk.bavail * disk.bsize;
+    const picks = hw ? pickModels(this.catalog, hw, context, freeBytes) : { recommended: null, light: null, powerful: null };
+    const idFrom = (m) => (m ? idOf(m.file) : null);
     return {
+      hardware: hw && { ...hw, ramFree: os.freemem() },
+      picks: { recommended: idFrom(picks.recommended), light: idFrom(picks.light), powerful: idFrom(picks.powerful) },
+      context,
       supported: Boolean(this.build),
       engineInstalled: Boolean(this.engineExe()),
       engineSize: this.build?.size || 0,
-      freeBytes: disk.bavail * disk.bsize,
+      freeBytes,
       totalRam,
-      recommended: recommendedModel(this.catalog, totalRam),
-      catalog: this.catalog.map((m) => ({ id: idOf(m.file), name: m.name, repo: m.repo, size: m.size, license: m.license, use: tr(...m.use), installed: installed.some((i) => i.id === idOf(m.file)) })),
-      installed,
+      recommended: idFrom(picks.recommended) || '',
+      catalog: this.catalog.map((m) => ({ id: idOf(m.file), name: m.name, repo: m.repo, size: m.size, license: m.license, use: tr(...m.use), tools: true, vision: false, fit: hw ? fitOf(m, hw, context) : null, installed: installed.some((i) => i.id === idOf(m.file)) })),
+      installed: installed.map((m) => ({ ...m, fit: hw ? fitOf(this.catalog.find((c) => idOf(c.file) === m.id) || m, hw, context) : null })),
       voice: { id: idOf(this.voiceModel.file), name: this.voiceModel.name, size: totalSize(this.voiceModel), license: this.voiceModel.license, installed: this.voiceReady() },
       jobs: [...this.jobs.values()].map(({ spec, controller, ...job }) => job),
     };
@@ -370,6 +389,13 @@ export class LocalEngine {
 
   // --- Running a model ---
 
+  /** What the model understands about thinking, from its own file. Read once. */
+  reasoningOf(id) {
+    this._thinks ||= new Map();
+    if (!this._thinks.has(id)) this._thinks.set(id, fromTemplate(readGguf(this._modelFile(id))?.['tokenizer.chat_template']));
+    return this._thinks.get(id);
+  }
+
   /** Entries for the model picker. */
   models() {
     if (!this.engineExe()) return [];
@@ -387,7 +413,8 @@ export class LocalEngine {
       priceSource: 'local',
       supportsTools: null,
       supportsVision: false,
-      supportsReasoning: null,
+      supportsReasoning: Boolean(this.reasoningOf(m.id)),
+      reasoning: this.reasoningOf(m.id),
       sizeBytes: m.size,
       hasKey: true,
     }));

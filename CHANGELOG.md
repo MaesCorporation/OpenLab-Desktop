@@ -3,6 +3,28 @@
 All notable changes are listed here. Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+The database is updated at the first start, after a copy (`pre-v25`). An older OpenLab cannot open it afterwards.
+
+### Added
+- Models chosen for your computer. OpenLab reads its memory, graphics card and free disk space, on the computer and
+  without sending anything, and proposes three models at most: the recommended one, a lighter one, and a more powerful
+  one only when it really fits. A graphics memory that cannot be read reliably is said to be unknown, never guessed. The
+  memory counted includes the conversation and a margin; the speed is an estimate, in words. A model you already have
+  and that fits comes first. The whole catalogue stays one click away.
+- What a model is, in less than a minute, at the first start and wherever a model is chosen.
+- The language on the very first screen, French or English, the one of the system being offered. Everything follows at
+  once.
+- “Fits your computer” in the lists of models, and a warning, without forbidding, for a model larger than its memory.
+
+### Changed
+- The thinking level is the real one of each model: OpenRouter, Anthropic, Gemini, OpenAI, Ollama and the models run by
+  OpenLab give their own levels, from none to maximum, or an on/off switch, or a number of tokens. Each level says what it
+  really changes. It is kept for each model and can be set for each agent. A level that a model does not know is not
+  shown and not sent; a model without one says so. The parameter really sent is written under the answer.
+- A download asks first: its size, and what will be left on the disk.
+
 ## [1.2.0] — 2026-12-18
 
 The database is updated at the first start, after a copy (`pre-v23`). An older OpenLab cannot open it afterwards.

@@ -9,14 +9,14 @@ const body = (req) =>
     req.on('end', () => r(data ? JSON.parse(data) : {}));
   });
 
-/** @param {string[]} models */
-export async function fakeOllama(models, reply = () => 'Réponse locale.') {
+/** @param {string[]} models  @param {(name:string) => object} [showOf] what /api/show adds for a model */
+export async function fakeOllama(models, reply = () => 'Réponse locale.', showOf = () => ({})) {
   const seen = [];
   const server = await serve(async (req, res) => {
     const b = await body(req);
     const json = (o) => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(o));
     if (req.url === '/api/tags') return json({ models: models.map((name) => ({ name, size: 2e9 })) });
-    if (req.url === '/api/show') return json({ capabilities: ['completion', 'tools'], model_info: { 'qwen.context_length': 32768 } });
+    if (req.url === '/api/show') return json({ capabilities: ['completion', 'tools'], model_info: { 'qwen.context_length': 32768 }, ...showOf(b.model) });
     if (req.url === '/api/version') return json({ version: '0.0.0' });
     if (req.url === '/api/chat') {
       seen.push(b);

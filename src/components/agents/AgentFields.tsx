@@ -6,6 +6,7 @@ import { tx } from '../../i18n';
 import { missingModel } from '../../lib/models';
 import { useAppStore } from '../../store/appStore';
 import { ModelPicker } from '../ModelPicker';
+import { ReasoningPicker } from '../ReasoningPicker';
 import { MoneyField, RateNote } from '../MoneyField';
 import { btn, field } from '../ui';
 import { useToolGroups } from './shared';
@@ -20,6 +21,7 @@ export type AgentDraft = Pick<
   | 'model'
   | 'fallback_model'
   | 'locality'
+  | 'reasoning'
   | 'project_ids'
   | 'folders'
   | 'tools'
@@ -40,6 +42,7 @@ export const emptyDraft = (): AgentDraft => ({
   model: '',
   fallback_model: '',
   locality: 'any',
+  reasoning: '',
   project_ids: [],
   folders: null,
   // None until a starting point or the user gives some: never everything by default.
@@ -128,11 +131,13 @@ export const MissionFields: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft, s
 /** Which model answers. "On this computer only" holds for the fallback too: nothing moves online in silence. */
 export const ModelFields: React.FC<Pick<Props, 'draft' | 'set' | 'models'>> = ({ draft, set, models }) => {
   const providers = useAppStore((s) => s.providerStatus);
+  const defaults = useAppStore((s) => s.modelDefaults);
   const local = draft.locality === 'local';
   const isLocal = (id: string) => models.find((m) => m.fullId === id)?.isLocal ?? missingModel(id, providers).isLocal;
   return (
     <div className="space-y-2">
       <ModelPicker testId="agent-model" label={tx('Modèle', 'Model')} models={models} value={draft.model} onChange={(model) => set({ model })} where={draft.locality} empty="default" />
+      <ReasoningPicker model={models.find((m) => m.fullId === (draft.model || defaults[draft.locality]))} value={draft.reasoning || ''} onChange={(reasoning) => set({ reasoning })} />
       <Check
         checked={local}
         testId="agent-local-only"

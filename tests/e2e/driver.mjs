@@ -32,8 +32,9 @@ export async function until(fn, what, ms = 30_000) {
 export const MOCK_KEYCHAIN = process.platform === 'darwin' ? ['--use-mock-keychain'] : [];
 
 export class Driver {
-  constructor({ shots = process.env.OPENLAB_E2E_SHOTS, args = [] } = {}) {
+  constructor({ shots = process.env.OPENLAB_E2E_SHOTS, args = [], env = {} } = {}) {
     this.args = args;
+    this.env = env;
     this.profile = fs.mkdtempSync(path.join(os.tmpdir(), 'openlab-e2e-drv-'));
     this.shots = shots;
     this.errors = [];
@@ -44,7 +45,8 @@ export class Driver {
     const { port } = holder.address();
     await new Promise((r) => holder.close(r));
     this.proc = spawn(binary, [`--remote-debugging-port=${port}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', ...MOCK_KEYCHAIN, ...this.args], {
-      env: { ...process.env, [`${APP.envPrefix}USER_DATA_DIR`]: this.profile },
+      // The system's language, whatever computer runs the tests.
+      env: { [`${APP.envPrefix}LOCALE`]: 'fr-FR', ...process.env, ...this.env, [`${APP.envPrefix}USER_DATA_DIR`]: this.profile },
       stdio: 'ignore',
     });
     const page = await until(async () => (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page' && t.url.startsWith('http://127.0.0.1:')), 'window', 60_000);
@@ -65,6 +67,8 @@ export class Driver {
   /** First launch: no password, no wizard. */
   async welcome() {
     await this.click('Continuer sans mot de passe');
+    await until(() => this.ev("!!document.querySelector('[data-testid=onboarding-pass]')"), 'first screen');
+    await this.ev("document.querySelector('[data-testid=onboarding-pass]').click()");
     await until(() => this.ev("!!document.querySelector('[data-testid=onboarding-skip]')"), 'wizard');
     await this.ev("document.querySelector('[data-testid=onboarding-skip]').click()");
     await this.ready();

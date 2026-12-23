@@ -3,7 +3,8 @@ import { Bot, Brain, Clock, FolderKanban, Inbox, Layers, MessageCircleDashed, Me
 import { isAutoRead, speak, stopSpeaking } from './lib/speech';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { applyAppearance } from './theme/theme';
-import { setLang, tx, useTx } from './i18n';
+import { getLang, setLang, tx, useTx } from './i18n';
+import { levelOf } from './lib/reasoning';
 import { CustomizationStyles, registerContribution, reloadCustomization, useCustomization } from './extensions/registry';
 import { api, AuthError, clearDeviceToken, getCredentials, hasCredentials, onLocked, type AccountStatus } from './services/api';
 import type {
@@ -85,7 +86,9 @@ export function App() {
   useEffect(() => {
     if (settings?.appearance) {
       applyAppearance(settings.appearance);
-      setLang(settings.appearance.language);
+      // First start: the language of the system, or the one chosen on the first screen, is kept from now on.
+      if (settings.appearance.language) setLang(settings.appearance.language);
+      else handleUpdateSettingRef.current('appearance', { ...settings.appearance, language: getLang() });
     }
   }, [settings?.appearance]);
   useEffect(() => {
@@ -180,7 +183,19 @@ export function App() {
 
   const [selectedModel, setSelectedModel] = useState('ollama:llama3.2');
   useTx(); // re-render the whole tree when the language changes
-  const [reasoningEffort, setReasoningEffort] = useState<'Faible' | 'Moyen' | 'Élevé'>('Moyen');
+  /** How much the model thinks, among the levels it really has; '' lets it decide. */
+  const [reasoningEffort, setReasoningEffort] = useState('');
+  const keptEffort = (model: string) => settingsRef.current?.assistant?.reasoningByModel?.[model] || '';
+  /** Another model comes back with the level it was last given. */
+  const chooseModel = (id: string) => {
+    setSelectedModel(id);
+    setReasoningEffort(keptEffort(id));
+  };
+  const chooseEffort = (level: string) => {
+    setReasoningEffort(level);
+    const assistant = settingsRef.current?.assistant;
+    if (assistant) handleUpdateSetting('assistant', { ...assistant, reasoningByModel: { ...assistant.reasoningByModel, [selectedModel]: level } });
+  };
   const [executionMode, setExecutionMode] = useState<'Auto' | 'Demander' | 'Plan'>('Auto');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   /** The project on the screen of the projects, or null for their list. */
@@ -260,9 +275,7 @@ export function App() {
       if (data.settings?.assistant?.defaultModel) {
         setSelectedModel(data.settings.assistant.defaultModel);
       }
-      if (data.settings?.assistant?.reasoningEffort) {
-        setReasoningEffort(data.settings.assistant.reasoningEffort);
-      }
+      setReasoningEffort(data.settings?.assistant?.reasoningByModel?.[data.settings.assistant.defaultModel] || levelOf(data.settings?.assistant?.reasoningEffort));
     } catch (e) {
       if (e instanceof AuthError) {
         if (getCredentials().kind === 'device') {
@@ -571,9 +584,11 @@ export function App() {
       if (res.conversation.project_id !== undefined) setSelectedProjectId(res.conversation.project_id);
       const own = res.conversation.agent_id && agentsRef.current.find((a) => a.id === res.conversation.agent_id);
       if (own) {
-        setSelectedModel(own.effective_model || own.model || settingsRef.current?.assistant?.defaultModel || selectedModel);
+        const model = own.effective_model || own.model || settingsRef.current?.assistant?.defaultModel || selectedModel;
+        setSelectedModel(model);
+        setReasoningEffort(levelOf(res.conversation.reasoning_effort) || own.reasoning || keptEffort(model));
         setExecutionMode(own.execution_mode);
-      }
+      } else setReasoningEffort(levelOf(res.conversation.reasoning_effort) || keptEffort(selectedModel));
     }
     if (pushHistory) {
       const nextHist = history.slice(0, historyIdx + 1);
@@ -737,6 +752,7 @@ export function App() {
   );
   const { customization } = useCustomization();
 
+  const handleUpdateSettingRef = useRef<(key: 'appearance', value: AppSettings['appearance']) => void>(() => {});
   const handleUpdateSetting = async <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
     if (!settings) return;
     setSettings({ ...settings, [key]: value });
@@ -755,6 +771,7 @@ export function App() {
       setSkills(data.skills || []);
     }
   };
+  handleUpdateSettingRef.current = handleUpdateSetting;
 
   updateSettingRef.current = handleUpdateSetting;
   setShortcutSaver((o) => updateSettingRef.current?.('shortcuts', o));
@@ -1017,9 +1034,9 @@ export function App() {
                     isStreaming={isStreaming}
                     models={models}
                     selectedModel={selectedModel}
-                    onSelectModel={setSelectedModel}
+                    onSelectModel={chooseModel}
                     reasoningEffort={reasoningEffort}
-                    onChangeEffort={setReasoningEffort}
+                    onChangeEffort={chooseEffort}
                     executionMode={executionMode}
                     onChangeExecutionMode={setExecutionMode}
                     projects={projects}
@@ -1046,9 +1063,9 @@ export function App() {
                     }}
                     models={models}
                     selectedModel={selectedModel}
-                    onSelectModel={setSelectedModel}
+                    onSelectModel={chooseModel}
                     reasoningEffort={reasoningEffort}
-                    onChangeEffort={setReasoningEffort}
+                    onChangeEffort={chooseEffort}
                     executionMode={executionMode}
                     onChangeExecutionMode={setExecutionMode}
                     projects={projects}
@@ -1273,6 +1290,7 @@ export function App() {
         <OnboardingWizard
           providers={providers}
           settings={settings}
+          onLanguage={(language) => handleUpdateSetting('appearance', { ...settings.appearance, language })}
           onDone={async (model, list, choices) => {
             if (list) setProviders(list);
             const onboarding = { done: true, at: new Date().toISOString(), guide: 1 };

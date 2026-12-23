@@ -23,15 +23,35 @@ export interface LocalModelJob {
 }
 
 /** Models downloaded and run by OpenLab itself (server/engine). */
+/** Read on this computer and kept there. `vram` is 0 unless `kind` is 'dedicated'. */
+export interface Hardware {
+  os: string;
+  arch: string;
+  cpu: string;
+  cores: number;
+  ramTotal: number;
+  ramFree: number;
+  gpu: { kind: 'dedicated' | 'unified' | 'none' | 'unknown'; name: string; vram: number };
+}
+
+/** Will a model run well here? The speed is an estimate. */
+export interface ModelFit {
+  verdict: 'fits' | 'partial' | 'too-big';
+  speed: 'fast' | 'ok' | 'slow' | '';
+  need: number;
+}
+
 export interface LocalModelsState {
+  hardware: Hardware | null;
+  picks: { recommended: string | null; light: string | null; powerful: string | null };
   supported: boolean;
   engineInstalled: boolean;
   engineSize: number;
   freeBytes: number;
   totalRam: number;
   recommended: string;
-  catalog: { id: string; name: string; repo: string; size: number; license: string; use: string; installed: boolean }[];
-  installed: { id: string; name: string; repo: string; size: number }[];
+  catalog: { id: string; name: string; repo: string; size: number; license: string; use: string; tools: boolean; vision: boolean; fit: ModelFit | null; installed: boolean }[];
+  installed: { id: string; name: string; repo: string; size: number; fit: ModelFit | null }[];
   /** Speech-to-text model used by dictation. */
   voice: { id: string; name: string; size: number; license: string; installed: boolean };
   jobs: LocalModelJob[];
@@ -52,6 +72,11 @@ export interface AIModel {
   priceCacheRead?: number | null;
   priceSource: 'local' | 'override' | 'openrouter' | 'openrouter-reference' | 'unknown';
   supportsReasoning?: boolean | null;
+  /** The thinking levels this model really has; null when it has none or does not say. */
+  reasoning?: { levels: string[]; default: string | null } | null;
+  /** Local models: does it fit in this computer? */
+  fit?: ModelFit | null;
+  sizeBytes?: number;
   supportsTools?: boolean | null;
   supportsVision?: boolean | null;
   hasKey?: boolean;
@@ -188,6 +213,8 @@ export interface Message {
     actions?: { title: string; prompt: string }[];
     channel?: string;
     search?: SearchReport;
+    /** The thinking level of this answer, and the parameter that was really sent. */
+    reasoning?: { level: string; sent: Record<string, unknown> };
     /** Extracts of the project that were given to the model. */
     documents?: { id: string; title: string; excerpt: string }[];
     /** What OpenLab's browser really did for this answer, from the tools (server/browser/report.mjs). */
@@ -203,7 +230,7 @@ export interface Conversation {
   mode: AppMode;
   model: string;
   provider: string;
-  reasoning_effort: 'Faible' | 'Moyen' | 'Élevé';
+  reasoning_effort: string;
   execution_mode: 'Auto' | 'Demander' | 'Plan';
   icon_type: 'chat' | 'project' | 'task' | 'code' | 'agent';
   pinned: boolean;
@@ -814,6 +841,8 @@ export interface Agent {
   tool_notes: string;
   /** What the form shows: sent back when saving, so that nothing written meanwhile is lost. */
   version: string;
+  /** How much it thinks; '' is the default of its model. */
+  reasoning?: string;
   model: string;
   fallback_model: string;
   /** What it answers with: its model, else the default one. '' when none fits. */
@@ -1047,7 +1076,9 @@ export interface AppSettings {
     globalInstructions: string;
     temperature: number;
     maxTokens: number;
-    reasoningEffort: 'Faible' | 'Moyen' | 'Élevé';
+    reasoningEffort: string;
+    /** The level chosen for each model, by its full id. */
+    reasoningByModel?: Record<string, string>;
     defaultModel: string;
     executionMode: 'Auto' | 'Demander' | 'Plan';
   };

@@ -47,10 +47,15 @@ export const answerMessage = (conversationId, result, content = result.text, sea
   cost_usd: result.cost.costUsd ?? 0,
   tool_calls: result.toolCalls,
   usage: messageUsage(result),
-  ...withMeta(search, documents, browserReport(result.toolCalls)),
+  ...withMeta(search, documents, browserReport(result.toolCalls), result.reasoning),
 });
-const withMeta = (search, documents, browser) =>
-  search || documents.length || browser ? { meta: { ...(search ? { search } : {}), ...(documents.length ? { documents } : {}), ...(browser ? { browser } : {}) } } : {};
+const withMeta = (search, documents, browser, reasoning) => {
+  // The thinking level is written down only with the parameter that was really sent.
+  const thought = reasoning?.sent ? reasoning : null;
+  return search || documents.length || browser || thought
+    ? { meta: { ...(search ? { search } : {}), ...(documents.length ? { documents } : {}), ...(browser ? { browser } : {}), ...(thought ? { reasoning: thought } : {}) } }
+    : {};
+};
 
 /** Artifacts of an answer: new ones are created, known ones (same id or title in this conversation) get a new version. */
 export function saveArtifacts(db, conversationId, messageId, text) {
@@ -130,6 +135,7 @@ export function createAgent({ db, router, context, afterUsage }) {
         fullModelId: model,
         temperature: assistant.temperature ?? 0.7,
         maxTokens: assistant.maxTokens ?? 0,
+        reasoningEffort: agent?.reasoning || '',
         executionMode,
         interactive: false,
         tools: ctx.tools,

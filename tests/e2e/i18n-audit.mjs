@@ -142,6 +142,8 @@ try {
   await sleep(1500);
   await until("!!document.querySelector('textarea')");
   await audit('home / onboarding');
+  await clickText('button', 'Skip');
+  await audit('home / models');
   await clickText('button', 'Later');
   await audit('home');
 

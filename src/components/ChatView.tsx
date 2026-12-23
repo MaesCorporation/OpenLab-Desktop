@@ -35,8 +35,8 @@ interface ChatViewProps {
   models: AIModel[];
   selectedModel: string;
   onSelectModel: (id: string) => void;
-  reasoningEffort: 'Faible' | 'Moyen' | 'Élevé';
-  onChangeEffort: (e: 'Faible' | 'Moyen' | 'Élevé') => void;
+  reasoningEffort: string;
+  onChangeEffort: (level: string) => void;
   executionMode: 'Auto' | 'Demander' | 'Plan';
   onChangeExecutionMode: (m: 'Auto' | 'Demander' | 'Plan') => void;
   projects: Project[];

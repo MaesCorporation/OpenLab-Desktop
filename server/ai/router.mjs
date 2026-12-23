@@ -6,6 +6,7 @@
 //   { role: 'assistant', content, tool_calls: [{ id, function: { name, arguments: string } }], gemini_parts? }
 //   { role: 'tool', tool_call_id, name, content: string }
 // Each provider adapter converts to and from its own wire format.
+import { applyReasoning, fitLevel } from './reasoning.mjs';
 import { money } from './money.mjs';
 import { classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, wrapToolOutput } from '../security/policy.mjs';
 import { isPrivateAddress } from '../security/netguard.mjs';
@@ -106,6 +107,8 @@ export function toAnthropicMessages(messages) {
       push('user', [{ type: 'tool_result', tool_use_id: m.tool_call_id, content: String(m.content ?? '') }]);
     } else if (m.role === 'assistant') {
       const blocks = [];
+      // While tools are used, Claude's thinking goes back exactly as it came.
+      blocks.push(...(m.thinking_blocks || []));
       if (m.content) blocks.push({ type: 'text', text: m.content });
       for (const tc of m.tool_calls || []) {
         blocks.push({ type: 'tool_use', id: tc.id, name: tc.function.name, input: safeJson(tc.function.arguments) });
@@ -238,6 +241,8 @@ export class AIRouter {
     this.resolvePrice = opts.resolvePrice || (async () => ({ price: null, source: 'unknown' }));
     // Model's own output maximum (OpenRouter top_provider.max_completion_tokens, Anthropic models API max_tokens).
     this.resolveMaxOutput = opts.resolveMaxOutput || (async () => null);
+    /** The thinking levels of a model (reasoning.mjs), null when it has none. */
+    this.reasoningOf = opts.reasoningOf || (async () => null);
     /** Built-in engine (server/engine): its models need no configured provider. */
     this.localEngine = opts.localEngine || null;
     /** Told about the calls answered by the guard instead of being sent (toolguard.mjs). */
@@ -326,7 +331,7 @@ export class AIRouter {
     fullModelId,
     temperature = 0.7,
     maxTokens = 0,
-    reasoningEffort = 'Moyen',
+    reasoningEffort = '',
     tools = [],
     executionMode = 'Auto',
     interactive = true,
@@ -365,6 +370,9 @@ export class AIRouter {
     }
 
     maxTokens = await this._outputBudget(provider, modelId, maxTokens);
+    const thinks = providerId === ENGINE_PROVIDER_ID && this.localEngine ? this.localEngine.reasoningOf?.(modelId) || null : await this.reasoningOf(provider, modelId);
+    /** What was asked, what the model knows, and what was really sent. */
+    const reasoning = { info: thinks, level: fitLevel(reasoningEffort, thinks), sent: null };
     const { price, source: priceSource } = isLocal ? { price: { in: 0, out: 0 }, source: 'local' } : await this.resolvePrice(provider, modelId);
 
     // Optional monthly budget: block paid models once the cap is reached.
@@ -445,7 +453,7 @@ export class AIRouter {
               messages: working,
               temperature,
               maxTokens,
-              reasoningEffort,
+              reasoning,
               tools: toolsDisabled ? [] : tools,
               onEvent: wrappedEvent,
               abortSignal,
@@ -474,7 +482,7 @@ export class AIRouter {
           if (maxCostUsd > 0 && (computeCost(usage, price, { isLocal }).costUsd || 0) + toolUsd >= maxCostUsd)
             throw Object.assign(new Error(tr('Plafond de coût de cette exécution atteint.', 'Cost limit of this run reached.')), { status: 402, code: 'budget' });
 
-          working.push({ role: 'assistant', content: result.text || '', tool_calls: result.toolCalls, gemini_parts: result.geminiParts });
+          working.push({ role: 'assistant', content: result.text || '', tool_calls: result.toolCalls, gemini_parts: result.geminiParts, ...(result.thinkingBlocks?.length ? { thinking_blocks: result.thinkingBlocks } : {}) });
           pending = [...result.toolCalls];
           onCheckpoint?.(snapshot());
         }
@@ -595,12 +603,21 @@ export class AIRouter {
       toolsDisabled,
       truncated,
       maxTokens,
+      /** The level used and the exact parameter sent; `sent` is null when the model decided by itself. */
+      reasoning: { level: reasoning.level, sent: reasoning.sent },
       usageLogId,
       // legacy fields
       tokensIn: usage.input + usage.cacheRead + usage.cacheWrite,
       tokensOut: usage.output,
       costUsd: cost.costUsd ?? 0,
     };
+  }
+
+  /** Writes the thinking level in a request, and keeps what was really sent. */
+  _reason(body, provider, _modelId, reasoning) {
+    if (!reasoning) return;
+    const sent = applyReasoning(body, { type: provider.type, engine: provider.id === ENGINE_PROVIDER_ID }, reasoning.level, reasoning.info);
+    if (sent) reasoning.sent = sent;
   }
 
   async _runSingleTurn(args) {
@@ -645,7 +662,7 @@ export class AIRouter {
     return { messages, numCtx: Math.max(current, Math.min(size, Number(show?.model_info?.[key]) || size)) };
   }
 
-  async _streamOllama({ provider, modelId, systemPrompt, messages, temperature, maxTokens, tools, onEvent, abortSignal, schema, conclude = false }) {
+  async _streamOllama({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false }) {
     let numCtx = 0;
     if (messages.some((m) => m.files)) ({ messages, numCtx = 0 } = await this._ollamaFiles({ provider, modelId, systemPrompt, messages, tools, abortSignal }));
     const body = {
@@ -657,6 +674,7 @@ export class AIRouter {
       // (a small model can spend its whole limit thinking).
       ...(schema ? { format: schema, think: false } : {}),
     };
+    if (!schema) this._reason(body, provider, modelId, reasoning);
     // Ollama has no way to say "no tool this time": they are simply not offered.
     if (tools.length && !conclude) body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description || '', parameters: schemaOf(t) } }));
     const res = await fetch(`${provider.base_url.replace(/\/$/, '')}/api/chat`, {
@@ -698,7 +716,7 @@ export class AIRouter {
     return { text, toolCalls, usage, truncated };
   }
 
-  async _streamOpenAICompat({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoningEffort, tools, onEvent, abortSignal, conclude = false }) {
+  async _streamOpenAICompat({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoning, tools, onEvent, abortSignal, conclude = false }) {
     const body = {
       model: modelId,
       messages: toOpenAIMessages(messages, systemPrompt),
@@ -712,12 +730,7 @@ export class AIRouter {
       body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description || '', parameters: schemaOf(t) } }));
       body.tool_choice = conclude ? 'none' : 'auto';
     }
-    const effort = { Faible: 'low', Moyen: 'medium', Élevé: 'high' }[reasoningEffort];
-    if (effort && provider.type === 'openrouter') body.reasoning = { effort };
-    else if (effort && provider.type === 'openai' && /^(o\d|gpt-5)/.test(modelId)) body.reasoning_effort = effort;
-
-    // Small local models can think until they run out of room: only when asked to.
-    if (provider.id === ENGINE_PROVIDER_ID) body.chat_template_kwargs = { enable_thinking: reasoningEffort === 'Élevé' };
+    this._reason(body, provider, modelId, reasoning);
 
     const headers = { 'Content-Type': 'application/json' };
     if (provider.api_key) headers.Authorization = `Bearer ${provider.api_key}`;
@@ -778,7 +791,7 @@ export class AIRouter {
     return { text, toolCalls: [...tcMap.values()], usage, truncated };
   }
 
-  async _streamAnthropic({ provider, modelId, systemPrompt, messages, temperature, maxTokens, tools, onEvent, abortSignal, conclude = false }) {
+  async _streamAnthropic({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoning, tools, onEvent, abortSignal, conclude = false }) {
     const body = {
       model: modelId,
       max_tokens: maxTokens,
@@ -789,6 +802,7 @@ export class AIRouter {
     if (systemPrompt) body.system = systemPrompt;
     if (tools.length) body.tools = tools.map((t) => ({ name: t.name, description: t.description || '', input_schema: schemaOf(t) }));
     if (tools.length && conclude) body.tool_choice = { type: 'none' };
+    this._reason(body, provider, modelId, reasoning);
 
     const res = await fetch(`${provider.base_url.replace(/\/$/, '')}/messages`, {
       method: 'POST',
@@ -801,6 +815,7 @@ export class AIRouter {
     let text = '';
     const toolCalls = [];
     const blocks = new Map(); // index -> tool block being built
+    const thoughts = new Map(); // index -> thinking block, kept whole for the next request
     let startUsage = null;
     let deltaUsage = null;
     let truncated = false;
@@ -816,12 +831,18 @@ export class AIRouter {
       if (ev.type === 'message_start') startUsage = ev.message?.usage || null;
       else if (ev.type === 'content_block_start' && ev.content_block?.type === 'tool_use') {
         blocks.set(ev.index, { id: ev.content_block.id, name: ev.content_block.name, json: '' });
+      } else if (ev.type === 'content_block_start' && ['thinking', 'redacted_thinking'].includes(ev.content_block?.type)) {
+        thoughts.set(ev.index, { ...ev.content_block });
       } else if (ev.type === 'content_block_delta') {
         if (ev.delta?.type === 'text_delta') {
           text += ev.delta.text;
           onEvent({ type: 'delta', content: ev.delta.text });
         } else if (ev.delta?.type === 'thinking_delta') {
+          const t = thoughts.get(ev.index);
+          if (t) t.thinking = (t.thinking || '') + ev.delta.thinking;
           onEvent({ type: 'thinking', content: ev.delta.thinking });
+        } else if (ev.delta?.type === 'signature_delta' && thoughts.has(ev.index)) {
+          thoughts.get(ev.index).signature = ev.delta.signature;
         } else if (ev.delta?.type === 'input_json_delta' && blocks.has(ev.index)) {
           blocks.get(ev.index).json += ev.delta.partial_json;
         }
@@ -834,10 +855,10 @@ export class AIRouter {
         if (ev.delta?.stop_reason === 'max_tokens') truncated = true;
       }
     }
-    return { text, toolCalls, usage: fromAnthropicUsage(startUsage, deltaUsage), truncated };
+    return { text, toolCalls, usage: fromAnthropicUsage(startUsage, deltaUsage), thinkingBlocks: [...thoughts.values()], truncated };
   }
 
-  async _streamGemini({ provider, modelId, systemPrompt, messages, temperature, maxTokens, tools, onEvent, abortSignal, conclude = false }) {
+  async _streamGemini({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoning, tools, onEvent, abortSignal, conclude = false }) {
     const body = {
       contents: toGeminiContents(messages),
       generationConfig: { temperature, ...(maxTokens > 0 ? { maxOutputTokens: maxTokens } : {}) },
@@ -847,6 +868,7 @@ export class AIRouter {
       body.tools = [{ functionDeclarations: tools.map((t) => ({ name: t.name, description: t.description || '', parametersJsonSchema: schemaOf(t) })) }];
       if (conclude) body.toolConfig = { functionCallingConfig: { mode: 'NONE' } };
     }
+    this._reason(body, provider, modelId, reasoning);
     const model = modelId.startsWith('models/') ? modelId.slice(7) : modelId;
     const res = await fetch(`${provider.base_url.replace(/\/$/, '')}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
       method: 'POST',
