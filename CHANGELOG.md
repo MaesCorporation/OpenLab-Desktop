@@ -3,7 +3,7 @@
 All notable changes are listed here. Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.3.0] — 2026-12-23
 
 The database is updated at the first start, after a copy (`pre-v32`). An older OpenLab cannot open it afterwards.
 
@@ -99,16 +99,19 @@ The database is updated at the first start, after a copy (`pre-v32`). An older O
 - What the model thought and did is gathered above its answer, folded, with the time it took. A setting shows more or less.
 - The lock screen is easier to live with: see the password, stay signed in for a time you choose, and unlock with the
   computer where the system allows it.
-- Agents are made in the page, from one sentence, and the same agent opens at four levels.
+- Agents are made in the page, from one sentence, and the same agent opens at three levels: Simple, Medium, Advanced.
   - Simple: say what it must do; OpenLab writes its name, mission, tools, schedule and limit, and shows what it will and
     will not be able to do before it is activated. Without a model that answers, a simple agent is proposed and it is said.
-  - Settings: everything of the page of an agent, in two columns. A skill from elsewhere shows its scripts and what it asks
-    for before it is given to an agent.
-  - Blocks: read, search, decide, ask, act, tell. When the agent works by itself, OpenLab runs them one by one, gives each
-    one only the tools of its kind, stops at a “no”, and waits for your answer where you asked for it.
-  - Advanced: instructions, a model and a temperature for each step, a permission for each tool, its memory file,
-    sub-agents that only read, the graph, an evaluation on frozen questions compared by the code, versions and going back,
-    and an export without secrets, checked before it leaves.
+  - Medium: the path on the left (the agent, the trigger, then the blocks read, search, decide, ask, act, tell), the
+    settings of what is clicked on the right. A changed setting updates the block at once. When the agent works by
+    itself, OpenLab runs the blocks one by one, gives each one only the tools of its kind, stops at a “no”, and waits
+    for your answer where you asked for it. A skill from elsewhere shows its scripts and what it asks for before it is
+    given to an agent.
+  - Advanced: eleven sections in two columns, with a search for a setting. Instructions, a model and a temperature for
+    each step, a permission for each tool, sub-agents that only read, the graph, an evaluation on frozen questions
+    compared by the code, versions and going back, and an export without secrets, checked before it leaves. Each
+    Markdown file (AGENT.md, SOUL.md, TOOLS.md…) sits in its section and follows the fields; when both have changed,
+    both versions are shown and nothing is overwritten. No file gives a permission.
 - Trying an agent before activating it: it reads and searches for real, and anything that would send, change or delete is
   refused and listed. Figures of its answer that are in nothing it read are named.
 - Drafts of agents, kept when you leave the page, and importing an agent from a file, always as a draft.

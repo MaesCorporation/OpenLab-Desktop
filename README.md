@@ -136,7 +136,7 @@ written atomically with backups. Threats, protections, tests and open risks are 
 
 ## Status
 
-Version 1.2.0 is tested automatically on Windows, macOS and Linux in CI: unit and security tests, end-to-end
+Version 1.3.0 is tested automatically on Windows, macOS and Linux in CI: unit and security tests, end-to-end
 tests on the packaged app, CodeQL and secret scanning. With a real local model (Gemma 4 through Ollama) on
 Windows, an agent searched the web through the local Chromium, read pages and clicked. The ClawHub and MCP
 catalogues were queried for real.
