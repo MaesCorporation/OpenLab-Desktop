@@ -161,18 +161,20 @@ describe('limits on tools', () => {
 
   it('forbids a site and writing in a folder, whatever its freedom', async () => {
     const { srv, post } = await start();
+    const work = path.resolve('travail');
+    const archives = path.join(work, 'archives');
     const { agent } = await post('', {
       name: 'A',
       tools: null,
-      folders: ['C:\\travail'],
-      options: { blocked_sites: ['ads.example'], read_only: ['C:\\travail\\archives'] },
+      folders: [work],
+      options: { blocked_sites: ['ads.example'], read_only: [archives] },
     });
     const why = (name, args) => srv.proactive.agents.blockedReason(srv.proactive.agents.raw(agent.id), name, args);
     expect(why('connector_http_fetch', { url: 'https://www.ads.example/x' })).toMatch(/ads\.example/);
     expect(why('connector_http_fetch', { url: 'https://ok.example/x' })).toBe('');
-    expect(why('connector_fs_write', { filePath: 'C:\\travail\\archives\\a.txt' })).toMatch(/lecture seule|read only/);
-    expect(why('connector_fs_read', { filePath: 'C:\\travail\\archives\\a.txt' })).toBe('');
-    expect(why('connector_fs_write', { filePath: 'C:\\travail\\a.txt' })).toBe('');
+    expect(why('connector_fs_write', { filePath: path.join(archives, 'a.txt') })).toMatch(/lecture seule|read only/);
+    expect(why('connector_fs_read', { filePath: path.join(archives, 'a.txt') })).toBe('');
+    expect(why('connector_fs_write', { filePath: path.join(work, 'a.txt') })).toBe('');
   });
 });
 
