@@ -1496,9 +1496,59 @@ export interface ResearchRole {
   name: string;
   does: string;
   mission: string;
+  /** Of a detailed card: 3 to 7 steps, what it checks, where it stops, the kinds of sources it prefers. */
+  method?: string[];
+  checks?: string[];
+  limits?: string;
+  sources?: string[];
+  refs?: SpecialistRef[];
+}
+/** A page a search found and the user validated. */
+export interface SpecialistRef {
+  title: string;
+  url: string;
+  found?: string;
+}
+export interface SpecialistCase {
+  question: string;
+  check: 'contains' | 'absent' | 'equals' | 'number';
+  expected: string;
+}
+/** The same questions with the specialist and without it, compared by the code. */
+export interface SpecialistTrial {
+  at: string;
+  model: string;
+  with: number;
+  without: number;
+  total: number;
+  verdict: 'better' | 'same' | 'worse' | 'incomplete';
+  costUsd: number | null;
+  answers: Record<'with' | 'without', { ok: boolean; answer: string; error: string }>[];
+}
+/** One of “My specialists”. */
+export interface ResearchSpecialist extends Omit<ResearchRole, 'role'> {
+  id: string;
+  documents: { name: string; size: number }[];
+  cases: SpecialistCase[];
+  trial: SpecialistTrial | null;
+  created_at: string;
+  updated_at: string;
+}
+export interface ResearchProposal {
+  kind: 'existing' | 'created';
+  why: string;
+  miss: string;
+  member: ResearchDraftMember;
+}
+export interface ResearchAdvice {
+  state: 'proposed' | 'none' | 'unusable' | 'silent' | 'no-model';
+  said: string;
+  proposals: ResearchProposal[];
 }
 export interface ResearchDraftMember extends ResearchRole {
   agent_id?: string;
+  /** One of “My specialists”. */
+  spec_id?: string;
   model?: string;
   reasoning?: string;
   /** Its own level; none: the one of the study. */
@@ -1510,6 +1560,7 @@ export interface ResearchDraftMember extends ResearchRole {
 export interface ResearchMember extends ResearchRole {
   key: string;
   agent_id?: string;
+  spec_id?: string;
   model: string;
   reasoning: string;
   level?: FreedomLevel | '';
@@ -1519,6 +1570,7 @@ export interface ResearchMember extends ResearchRole {
 export interface ResearchCatalog {
   base: ResearchRole[];
   experts: ResearchRole[];
+  mine?: ResearchSpecialist[];
   teams: { id: string; name: string; team: ResearchDraftMember[] }[];
   /** Seconds a step really takes with a model on this computer, from the last studies. */
   pace?: Record<string, number>;

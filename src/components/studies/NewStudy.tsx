@@ -13,6 +13,7 @@ import { btn, field, panel, Screen } from '../ui';
 import { LevelChoice, levelText, LimitFields, noFreedom } from '../agents/Freedom';
 import { adjustable, levelLabel } from '../../lib/reasoning';
 import { AddSpecialist } from './AddSpecialist';
+import { Advice, useAdvice } from './Advice';
 import { about, BASE, costText, estimate, EXPERT_ICON, Face, VERY_LONG } from './shared';
 import { FileLogo } from '../FileLogo';
 
@@ -112,6 +113,9 @@ export const NewStudy: React.FC<{
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [reduced, setReduced] = useState(false);
+  /** Specialists proposed for the subject, unless the user prefers to choose alone. */
+  const advice = useAdvice();
+  const [propose, setPropose] = useState(() => localStorage.getItem('openlab.study.propose') !== 'no');
 
   const main = model || defaults.any || '';
   const used = models.find((m) => m.fullId === main);
@@ -203,6 +207,14 @@ export const NewStudy: React.FC<{
       setError(err.message || String(err));
       setBusy(false);
     }
+  };
+  const next = () => {
+    if (step === 0) {
+      // Without a model, the answer says so, and the basic team stays.
+      if (propose) void advice.ask(question, documents.map((d) => d.name), main);
+      else advice.forget();
+    }
+    setStep(step + 1);
   };
   const label = 'block text-[13px] font-medium text-[var(--text-primary)]';
   const change = (id: string, patch: Partial<ResearchDraftMember>) => setTeam((l) => l.map((m) => (m.id === id ? { ...m, ...patch } : m)));
@@ -309,6 +321,29 @@ export const NewStudy: React.FC<{
               ))}
             </select>
           </label>
+          <label className="flex items-start gap-2 min-h-6 text-[13px] text-[var(--text-primary)]">
+            <input
+              type="checkbox"
+              checked={propose}
+              data-testid="study-propose"
+              onChange={(ev) => (setPropose(ev.target.checked), localStorage.setItem('openlab.study.propose', ev.target.checked ? 'yes' : 'no'))}
+              className="mt-0.5 accent-[var(--accent)]"
+            />
+            <span>
+              {tx('Me proposer des spécialistes pour ce sujet', 'Suggest specialists for this subject')}
+              <span className="block text-xs text-[var(--text-secondary)]">
+                {used
+                  ? tx(
+                      `Un appel à ${used.name}${used.isLocal ? ', sur cet ordinateur' : ', en ligne'} : il lit votre sujet et le nom de vos documents, pas leur contenu.`,
+                      `One call to ${used.name}${used.isLocal ? ', on this computer' : ', online'}: it reads your subject and the names of your documents, not what they hold.`
+                    )
+                  : tx(
+                      'Un appel au modèle par défaut : il lit votre sujet et le nom de vos documents, pas leur contenu.',
+                      'One call to the default model: it reads your subject and the names of your documents, not what they hold.'
+                    )}
+              </span>
+            </span>
+          </label>
         </div>
       )}
 
@@ -397,6 +432,14 @@ export const NewStudy: React.FC<{
                   ))
               )}
             </section>
+          )}
+          {advice.state && (
+            <Advice
+              state={advice.state}
+              onChange={advice.change}
+              taken={(m) => team.some((x) => (m.spec_id ? x.spec_id === m.spec_id : m.role !== 'custom' && x.role === m.role))}
+              onAccept={(m) => setTeam((l) => [...l, withId(m)])}
+            />
           )}
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => setAdding(true)} className={btn.secondary} data-testid="add-specialist-open">
@@ -641,7 +684,7 @@ export const NewStudy: React.FC<{
           <button
             type="button"
             disabled={step === 0 ? question.trim().length < 8 : !team.length}
-            onClick={() => setStep(step + 1)}
+            onClick={next}
             className={btn.primary}
             data-testid="study-next"
           >
@@ -657,12 +700,13 @@ export const NewStudy: React.FC<{
       {adding && (
         <AddSpecialist
           experts={catalog.experts}
+          mine={catalog.mine}
           agents={agents.filter((a) => a.status !== 'archived')}
           models={models}
           model={main}
           level={level}
           freedom={freedom.level}
-          taken={team.flatMap((m) => [m.role, m.agent_id || '']).filter((k) => k && !['custom', 'agent'].includes(k))}
+          taken={team.flatMap((m) => [m.role, m.agent_id || '', m.spec_id || '']).filter((k) => k && !['custom', 'agent'].includes(k))}
           onClose={() => setAdding(false)}
           onAdd={(m) => {
             setTeam([...team, withId(m)]);

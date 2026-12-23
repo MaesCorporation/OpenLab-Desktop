@@ -6,14 +6,16 @@
 // (an invited agent keeps its reading tools), so nothing can be sent, changed or deleted by a study.
 //
 // Here: creating a study, its run and its routes. The rest of the class is in team.mjs, prompt.mjs, search.mjs, calc.mjs,
-// verify.mjs, write.mjs and review.mjs, each one a set of methods added to it below.
+// verify.mjs, write.mjs, review.mjs, advice.mjs and mine.mjs, each one a set of methods added to it below.
 import crypto from 'node:crypto';
 import { cleanFreedom } from '../agents/freedom.mjs';
 import { plainFault, worthLess } from '../ai/plain.mjs';
 import { tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
+import { advice } from './advice.mjs';
 import { figures } from './calc.mjs';
 import { fail, iso, LEVELS, short, text } from './common.mjs';
+import { mine, specialistRoutes } from './mine.mjs';
 import { prompt } from './prompt.mjs';
 import { finder, review } from './review.mjs';
 import { BASE } from './roles.mjs';
@@ -103,6 +105,10 @@ export class Research {
     /** What a member thought and did, until it writes something down. */
     this.traces = new Map();
     this.running = new Map();
+    /** Trials of specialists: their results until the card is kept, and those under way. */
+    this.tried = new Map();
+    this.trying = new Map();
+    this.advising = null;
     // Closed in the middle of a study: it waits for the user, it does not start again by itself.
     for (const { id } of this.sql.prepare("SELECT id FROM research WHERE status = 'running'").all()) {
       this._set(id, { status: 'paused', steps_json: JSON.stringify(this._row(id).steps.map((s) => (s.state === 'running' ? { ...s, state: 'waiting' } : s))) });
@@ -363,6 +369,7 @@ export class Research {
         ),
         409
       );
+    this.advising?.abort(); // the team is chosen: nobody waits for a proposal
     const fresh = !s.steps.length;
     if (fresh) {
       const steps = this._plan(s);
@@ -421,7 +428,7 @@ export class Research {
   }
   async close() {
     const all = [...this.running.values()];
-    for (const l of all) l.controller.abort('close');
+    for (const l of [...all.map((x) => x.controller), ...this.trying.values(), ...(this.advising ? [this.advising] : [])]) l.abort('close');
     await Promise.allSettled(all.map((l) => l.done));
   }
   async remove(id) {
@@ -924,6 +931,7 @@ export class Research {
   async _answer(id, step, signal) {
     const who = this._memberOf(id, step);
     if (step.search) await this._find(id, who, step.ask, 1, signal);
+    await this._bring(id, who, step.ask, signal);
     const from =
       step.from === 'user' ? tr('L’utilisateur', 'The user') : this._row(id).team.find((m) => m.key === step.from)?.name || tr('L’équipe', 'The team');
     const body = await this._ask(
@@ -1017,7 +1025,7 @@ export class Research {
   }
 }
 
-Object.assign(Research.prototype, team, prompt, search, figures, verify, write, review);
+Object.assign(Research.prototype, team, advice, mine, prompt, search, figures, verify, write, review);
 
 /** Routes under /api/research. Reading is for every client; the rest too, like a chat. */
 export function createResearchRoutes(research, { journal = () => ({ spent: 0, actions: [] }), onTakenBack = () => {} } = {}) {
@@ -1034,6 +1042,8 @@ export function createResearchRoutes(research, { journal = () => ({ spent: 0, ac
     }
     if (id === 'roles' && get) return research.catalog();
     if (id === 'specialist' && method === 'POST') return { specialist: await research.describe(await body()) };
+    if (id === 'advice' && method === 'POST') return research.advise(await body());
+    if (id === 'specialists') return specialistRoutes(research, { method, id: action, action: extra, body });
     if (id === 'teams') {
       if (method === 'POST') return { teams: research.saveTeam(await body()) };
       if (method === 'DELETE' && action) return { teams: research.removeTeam(action) };
@@ -1061,6 +1071,7 @@ export function createResearchRoutes(research, { journal = () => ({ spent: 0, ac
       research.say(id, p);
       if (!research.running.has(id) && research._row(id).awaiting !== 'plan') research.start(id);
     } else if (action === 'member') research.addMember(id, p);
+    else if (action === 'keep') await research.keepMember(id, p);
     else if (action === 'model') research.setModel(id, p);
     else if (action === 'freedom') research.setFreedom(id, p);
     else if (action === 'take-back') {

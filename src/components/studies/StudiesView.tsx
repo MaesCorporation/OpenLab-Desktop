@@ -1,11 +1,12 @@
 // Studies: a team of experts for one subject, a sourced report at the end. Then the team goes away.
 import React, { useCallback, useEffect, useState } from 'react';
-import { ChartNoAxesColumn, Plus } from 'lucide-react';
+import { ChartNoAxesColumn, Plus, Users } from 'lucide-react';
 import type { Agent, AIModel, Project, ResearchCatalog, ResearchSummary } from '../../types';
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
 import { fmtDate } from '../proactive/RunCard';
 import { btn, EmptyState, Screen } from '../ui';
+import { MySpecialists } from './MySpecialists';
 import { NewStudy } from './NewStudy';
 import { duration, money, statusLabel } from './shared';
 import { StudyRun } from './StudyRun';
@@ -65,7 +66,7 @@ export function useStudies() {
   return studies;
 }
 
-/** What is on the screen: the list (''), a new study ('new', with its project), or one study. */
+/** What is on the screen: the list (''), a new study ('new', with its project), the specialists the user keeps ('specialists'), or one study. */
 export interface StudyPlace {
   id: string;
   projectId?: string;
@@ -100,12 +101,15 @@ export const StudiesView: React.FC<{
         onStarted={(s) => onPlace({ id: s.id })}
       />
     );
-  if (place.id && place.id !== 'new')
+  if (place.id === 'specialists' && catalog)
+    return <MySpecialists catalog={catalog} onCatalog={setCatalog} models={models} onBack={() => onPlace({ id: '' })} />;
+  if (place.id && !['new', 'specialists'].includes(place.id))
     return (
       <StudyRun
         key={place.id}
         id={place.id}
         catalog={catalog}
+        onCatalog={setCatalog}
         agents={agents}
         models={models}
         projects={projects}
@@ -126,7 +130,14 @@ export const StudiesView: React.FC<{
         'Réunissez des experts pour étudier un sujet. Ils travaillent ensemble et vous rendent un rapport sourcé.',
         'Bring experts together to study a subject. They work together and give you a sourced report.'
       )}
-      actions={studies?.length ? create : undefined}
+      actions={
+        <>
+          <button type="button" onClick={() => onPlace({ id: 'specialists' })} className={btn.secondary} data-testid="my-specialists-open">
+            <Users className="w-4 h-4" aria-hidden="true" /> {tx('Mes spécialistes', 'My specialists')}
+          </button>
+          {studies?.length ? create : null}
+        </>
+      }
       width="max-w-5xl"
       testId="studies"
     >

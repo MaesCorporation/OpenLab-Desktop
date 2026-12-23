@@ -4,6 +4,7 @@ import { wantedFiles } from '../files/wanted.mjs';
 import { makeFile } from '../files/write.mjs';
 import { getServerLang, tr } from '../i18n.mjs';
 import { csvOf, markdownOf } from './calc.mjs';
+import { missedSteps } from './card.mjs';
 import { isTable, iso } from './common.mjs';
 import { finder, NO_FACTS, NOTHING } from './review.mjs';
 import { citations, claimsOf, linked, page, plainMath, seal, tidyPart, unmarked, withoutDisputed } from './text.mjs';
@@ -369,6 +370,16 @@ export const write = {
       skipped.length && tr(`${skipped.length} étape(s) prévue(s) n’ont pas été faites.`, `${skipped.length} planned step(s) were not done.`),
       // By name: a critic who had no time means that nobody looked for the weak points.
       idle.length && tr(`N’ont pas pu travailler : ${idle.join(', ')}.`, `Could not work: ${idle.join(', ')}.`),
+      ...s.team
+        .filter((m) => m.method?.length && this._said(s.id, m.key))
+        .map((m) => ({ name: m.name, missed: missedSteps(m.method, this._allSaid(s.id, m.key)) }))
+        .filter((m) => m.missed.length)
+        .map((m) =>
+          tr(
+            `${m.name} n’a pas traité ces étapes de sa méthode : ${m.missed.join(' ; ')}.`,
+            `${m.name} did not cover these steps of its method: ${m.missed.join('; ')}.`
+          )
+        ),
       failed.length && tr(`${failed.length} recherche(s) ont échoué : ${failed[0].data.error}`, `${failed.length} search(es) failed: ${failed[0].data.error}`),
       !sources.length && tr('Aucune source : ce rapport n’est que l’avis des modèles.', 'No source: this report is only the opinion of the models.'),
       tr(
