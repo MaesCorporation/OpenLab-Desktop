@@ -95,7 +95,11 @@ export class ModelRouter {
     const add = (model, reason) => model && !list.some((x) => x.model === model) && list.push({ model, reason });
 
     if (run.input.model) add(run.input.model, tr('choisi pour cette tâche', 'chosen for this task'));
-    else if (agent?.model) add(agent.model, tr(`choisi pour « ${agent.name} »`, `chosen for “${agent.name}”`));
+    else if (!agent?.model && agent?.options?.auto && this.auto) {
+      await this.auto.refresh();
+      const { model, reason } = this.auto.pick(agent);
+      add(model, reason);
+    } else if (agent?.model) add(agent.model, tr(`choisi pour « ${agent.name} »`, `chosen for “${agent.name}”`));
     else if (cfg.mode === 'local') add(local, tr('toujours local', 'always local'));
     else if (cfg.mode === 'cloud') add(cloud, tr('toujours en ligne', 'always online'));
     else if (cfg.mode === 'hybrid') {
@@ -152,9 +156,11 @@ export class ModelRouter {
    * What an agent without a model of its own answers with: the default model, or the one that fits where
    * it works. '' when there is none: it has to be chosen, never replaced in silence.
    */
-  defaultFor({ locality = 'any', project_ids = [] } = {}) {
+  defaultFor({ locality = 'any', project_ids = [], ...more } = {}) {
     const cfg = this.config();
     const byDefault = this.context.modelFor({ projectId: project_ids.length === 1 ? project_ids[0] : null });
+    const auto = this.auto?.pick({ locality, project_ids, ...more, options: more.options || {} }).model;
+    if (auto) return auto;
     if (locality === 'any') return byDefault;
     const own = locality === 'local' ? cfg.localModel : cfg.cloudModel;
     return [byDefault, own].find((m) => m && isLocalModel(this.store, m) === (locality === 'local')) || '';
@@ -174,6 +180,8 @@ export class ModelRouter {
     const aside = this.reservedUsd();
     const usd = (n) => money(this.store, n);
     if (agent?.daily_cap_usd > 0 && this.spentToday(agent.id) + aside + amount > agent.daily_cap_usd) return tr(`budget du jour de « ${agent.name} » atteint (${usd(agent.daily_cap_usd)})`, `daily budget of “${agent.name}” reached (${usd(agent.daily_cap_usd)})`);
+    const month = agent && this.tracking?.overMonth(agent, aside + amount);
+    if (month) return month;
     const day = Number(proactivity(this.store).dailyCapUsd);
     if (day > 0 && this.spentToday() + aside + amount > day) return tr(`budget du jour de l’agent atteint (${usd(day)})`, `daily budget of the agent reached (${usd(day)})`);
     return this.overMonth(aside + amount);
@@ -190,7 +198,7 @@ export class ModelRouter {
     if (why) throw Object.assign(new Error(tr(`Exécution non lancée : ${why}.`, `Run not started: ${why}.`)), { code: 'budget', status: 402 });
     this.reserved.set(run.id, estimate);
     // Without a limit of its own, a run may cost a few times what it usually does, not everything.
-    const capped = estimate > 0 && (Number(proactivity(this.store).dailyCapUsd) > 0 || agent?.daily_cap_usd > 0);
+    const capped = estimate > 0 && (Number(proactivity(this.store).dailyCapUsd) > 0 || agent?.daily_cap_usd > 0 || agent?.options.month_cap_usd > 0);
     return { estimate, maxCostUsd: run.input.maxCostUsd || (capped ? Math.max(estimate * 5, DEFAULT_ESTIMATE_USD) : 0), release: () => this.reserved.delete(run.id) };
   }
 }

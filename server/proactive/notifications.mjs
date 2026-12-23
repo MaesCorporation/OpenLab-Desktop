@@ -15,12 +15,22 @@ const minutes = (hhmm) => {
 };
 
 /** Is it between these two times of day? 22:00–08:00 crosses midnight; the same time twice means all day. */
-export function insideHours(from, to, now = new Date()) {
+export function insideHours(from, to, now = new Date(), zone = '') {
   const [a, b] = [minutes(from), minutes(to)];
   if (a === null || b === null || a === b) return true;
-  const at = now.getHours() * 60 + now.getMinutes();
+  const local = zone ? zoned(now, zone) : now;
+  const at = local.getHours() * 60 + local.getMinutes();
   return a < b ? at >= a && at < b : at >= a || at < b;
 }
+
+/** The clock on the wall of another time zone, as a local date: only its hours, minutes and day mean something. */
+export const zoned = (now, zone) => {
+  try {
+    return new Date(now.toLocaleString('en-US', { timeZone: zone }));
+  } catch {
+    return now;
+  }
+};
 
 /** End of the quiet hours that contain `now`, or null outside them. 22:00–08:00 crosses midnight. */
 export function quietUntil(quiet, now = new Date()) {

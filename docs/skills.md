@@ -33,9 +33,9 @@ Il manque quelque chose, et aucun modèle ne reçoit le skill en attendant :
 
 ## Scripts
 
-Python, Node.js, Bash et PowerShell, si le programme est installé. Chaque lancement demande votre accord et montre le script, ses arguments, son dossier et son empreinte. « Autoriser aussi la suite » ne vaut que pour ce script, tant qu'il ne change pas.
+Python et Node.js, livrés avec OpenLab, Bash et PowerShell si le programme est installé. Python a déjà les bibliothèques courantes (Word, Excel, PowerPoint, PDF, tableaux, graphiques) ; le vôtre sert pour celles que vous seul avez. Chaque lancement demande votre accord et montre le script, ses arguments, son dossier et son empreinte. « Autoriser aussi la suite » ne vaut que pour ce script, tant qu'il ne change pas.
 
-Un script tourne dans `skills-work/<skill>/<agent>`, sans vos variables d'environnement, deux minutes au plus. **Il n'y a pas de bac à sable : une fois accepté, il a vos droits.** N'acceptez que ce que vous avez lu.
+Un script tourne dans `skills-work/<skill>/<agent>`, sans vos variables d'environnement, deux minutes au plus. Il tourne dans une boîte fermée : il ne voit que son dossier et les fichiers du skill, et ne joint que les sites que vous acceptez. Réglages › Bac à sable dit si la boîte tient sur votre ordinateur. **Si elle ne tient pas, la demande dit « SANS bac à sable » : le script aurait alors vos droits.** N'acceptez que ce que vous avez lu.
 
 En mode local uniquement, OpenLab ne télécharge pas de skill et bloque les scripts qui communiquent avec l'extérieur.
 

@@ -1,5 +1,5 @@
 {
-  "_comment": "CodeQL findings reviewed and accepted by the project owner (2026-12-03, then 2026-12-17), each with its reason. CI fails on any finding not listed here. Each entry names one rule in one file: a new kind of finding, or the same rule in another file, still fails. Re-read this list at each release.",
+  "_comment": "CodeQL findings reviewed and accepted by the project owner (2026-12-03, 2026-12-17, then 2026-12-22), each with its reason. CI fails on any finding not listed here. Each entry names one rule in one file: a new kind of finding, or the same rule in another file, still fails. An entry with \"at\" is narrower: it accepts a single finding, on the line that holds these words. Re-read this list at each release.",
   "accepted": [
     {
       "rule": "js/command-line-injection",
@@ -25,6 +25,24 @@
       "rule": "js/xss-through-dom",
       "file": "src/components/AttachmentViewer.tsx",
       "reason": "Accepted 2026-12-17. The viewer plays the video the user joined: the value is the blob: address that URL.createObjectURL gives for it, set by React as the src of a <video> element, which runs no script. No text is turned into HTML."
+    },
+    {
+      "rule": "js/http-to-file-access",
+      "file": "scripts/node-runtime.cjs",
+      "at": "fs.writeFileSync(path.join(work, entry.file), data)",
+      "reason": "Accepted 2026-12-22. Build script: it downloads the official Node archive, at the version written in vendor.lock.json, and compares its SHA-256 with the one written there before anything reaches the disk; a wrong hash stops the build. Only that Node and its licence are shipped, and it only runs inside the closed boxes. No secret is involved."
+    },
+    {
+      "rule": "js/file-access-to-http",
+      "file": "scripts/python-runtime.cjs",
+      "at": "const res = await fetch(url);",
+      "reason": "Accepted 2026-12-22. Build script, never shipped with the application. The address comes from python.lock.json, a file of this repository read again at each change; any address other than the official Python builds (github.com/astral-sh/python-build-standalone) and PyPI (files.pythonhosted.org) is refused before the request. The request has no header, no body and no secret."
+    },
+    {
+      "rule": "js/http-to-file-access",
+      "file": "scripts/python-runtime.cjs",
+      "at": "fs.writeFileSync(LOCK,",
+      "reason": "Accepted 2026-12-22. Only when a maintainer runs the script with --update, never in a build: it writes the versions, official addresses and SHA-256 found to python.lock.json, whose difference is read before it is committed. An address that is not official, or a hash that is not one, stops it. No secret is involved."
     }
   ]
 }

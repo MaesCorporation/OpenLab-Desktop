@@ -11,6 +11,9 @@ npm run dev        # Vite + Electron with hot reload
 
 Node.js 24 is required (Electron 45 embeds Node 24; the backend uses `node:sqlite`).
 
+`node scripts/python-runtime.cjs` prepares the Python of the closed boxes (45 s, once); without it, tests that need it
+are skipped. `--update` looks for newer versions: review the diff of `python.lock.json`.
+
 ## Before opening a pull request
 
 ```bash

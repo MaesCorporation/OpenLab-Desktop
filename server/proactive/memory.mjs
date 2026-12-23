@@ -248,16 +248,28 @@ export class MemoryStore {
 
   /** Deleted for good, with the versions it replaced: the text is erased, only an empty line stays. */
   forget(id) {
-    const get = (key) => (key ? this.sql.prepare('SELECT id, status, supersedes_id FROM memories WHERE id = ?').get(key) : null);
+    const get = (key) => (key ? this.sql.prepare('SELECT id, status, content, supersedes_id FROM memories WHERE id = ?').get(key) : null);
+    const gone = [];
     this._write(() => {
       let row = get(id);
       while (row) {
+        gone.push([row.id, row.content]);
         this.sql.prepare("UPDATE memories SET content = '', source_id = '', deleted_at = ?, updated_at = ? WHERE id = ?").run(iso(), iso(), row.id);
         // A refused correction leaves the memory it wanted to replace.
         const older = get(row.supersedes_id);
         row = older?.status === 'superseded' ? older : null;
       }
     });
+    for (const [key, words] of gone) this.workspace?.scrub(key, words);
+  }
+
+  /** Memories of one agent, older than the time its user keeps them. A line corrected since counts from its correction. */
+  expire(agentId, days, now = Date.now()) {
+    const old = this.sql
+      .prepare("SELECT id FROM memories WHERE agent_id = ? AND deleted_at IS NULL AND status IN ('active', 'proposed') AND updated_at < ?")
+      .all(agentId, new Date(now - days * 86_400_000).toISOString());
+    for (const { id } of old) this.forget(id);
+    return old.length;
   }
 
   search(query, limit = 10, { cloud = true, agentId = '', projectId = null, shared = true } = {}) {

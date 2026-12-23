@@ -24,12 +24,14 @@ const plain = (s) =>
     .trim();
 const letter = (c) => Boolean(c && /[\p{L}\p{N}]/u.test(c));
 
-/** As whole words: « 6 » is not in « 16 ». */
+/** As whole words: « 6 » is not in « 16 », but « Sunday » is in « closed on Sundays ». */
 function hasWords(answer, wanted) {
   const a = plain(answer);
   const w = plain(wanted);
   if (!w) return false;
-  for (let i = a.indexOf(w); i >= 0; i = a.indexOf(w, i + 1)) if (!(letter(w[0]) && letter(a[i - 1])) && !(letter(w.at(-1)) && letter(a[i + w.length]))) return true;
+  const plural = /\p{L}{4}$/u.test(w) && !/[sx]$/.test(w);
+  const ends = (at) => !letter(a[at]) || (plural && /[sx]/.test(a[at]) && !letter(a[at + 1]));
+  for (let i = a.indexOf(w); i >= 0; i = a.indexOf(w, i + 1)) if (!(letter(w[0]) && letter(a[i - 1])) && (!letter(w.at(-1)) || ends(i + w.length))) return true;
   return false;
 }
 

@@ -1,7 +1,7 @@
 // Artifact extraction and versioning (the model can update an existing artifact).
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import http from 'node:http';
-import { extractArtifactsFromMarkdown, planArtifactWrites, artifactInstructions } from '../../server/artifact/extract.mjs';
+import { extractArtifactsFromMarkdown, planArtifactWrites, artifactInstructions, onlyAsks } from '../../server/artifact/extract.mjs';
 import { startTestServer, rawRequest, appHeaders } from '../security/helpers.mjs';
 
 describe('extraction', () => {
@@ -40,6 +40,12 @@ describe('extraction', () => {
       existing
     );
     expect(plan.map((p) => p.target)).toEqual(['id-aaaa-1111', 'id-bbbb-2222', null, null]);
+  });
+  it('a question about joined files is not an order for a page', () => {
+    const joined = [{ id: 'a', name: 'facture.jpg' }];
+    for (const q of ['Quel est le numéro de la facture ?', 'What does the other photo show?', 'Résume ce document']) expect(onlyAsks(q, joined)).toBe(true);
+    for (const q of ['Fais une page web avec ces photos', 'Dessine un logo', 'Make a dashboard of this file', 'Un schéma de cette vidéo']) expect(onlyAsks(q, joined)).toBe(false);
+    expect(onlyAsks('Quel est le numéro de la facture ?', [])).toBe(false);
   });
   it('tells the model how to update, listing this conversation’s artifacts', () => {
     const txt = artifactInstructions([{ id: 'id-aaaa-1111', title: 'Page', type: 'html', current_version: 2 }]);

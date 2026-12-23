@@ -109,7 +109,7 @@ export function toolBlockedReason(db, name, args, { connector, mcpServer }) {
     if (connector('http_rest')?.permissions?.[write ? 'write' : 'read'] === false)
       return tr('Ce type de requête est désactivé pour le connecteur HTTP.', 'This kind of request is turned off for the HTTP connector.');
   }
-  const [id, need] = { connector_fs_read: ['filesystem', 'read'], connector_fs_list: ['filesystem', 'read'], connector_shell_exec: ['shell', 'write'], connector_sqlite_query: ['sqlite_inspector', 'read'] }[name] || [];
+  const [id, need] = { connector_fs_read: ['filesystem', 'read'], connector_fs_list: ['filesystem', 'read'], connector_fs_write: ['filesystem', 'write'], connector_shell_exec: ['shell', 'write'], connector_sqlite_query: ['sqlite_inspector', 'read'] }[name] || [];
   if (id && connector(id)?.permissions?.[need] === false) return tr('Permission désactivée pour ce connecteur.', 'Permission turned off for this connector.');
   return '';
 }
@@ -121,6 +121,8 @@ export function toolBlockedReason(db, name, args, { connector, mcpServer }) {
  * @returns {string} the host to ask about, or ''
  */
 export function egressHost(db, name, args, mcpServer) {
+  // A program that can reach a host can also send there what it read.
+  if (name === 'sandbox_run') return args?._box?.reach?.[0] || '';
   const url = name === 'connector_http_fetch' ? args?.url : name.startsWith('mcp__') ? mcpServer(name)?.url : '';
   if (!url || isPrivateHostUrl(url)) return '';
   let host;

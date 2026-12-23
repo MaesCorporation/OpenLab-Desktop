@@ -1,12 +1,35 @@
 import React, { useEffect, useState } from 'react';
 import { Lock, ShieldCheck, ShieldOff, KeyRound } from 'lucide-react';
-import { api, type AccountStatus } from '../services/api';
-import { AccountSetupForm, RecoveryCodeNotice } from './AccountGate';
+import { api, type AccountStatus, type LockEntry } from '../services/api';
+import { AccountSetupForm, lockDelays, RecoveryCodeNotice } from './AccountGate';
 
 import { tx } from '../i18n';
 const input =
   'w-full px-3 py-1.5 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]';
 const btn = 'px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]';
+
+function lockEvent(e: LockEntry): string {
+  const by: Record<string, string> = {
+    password: tx('avec le mot de passe', 'with the password'),
+    system: tx('par l’ordinateur', 'by the computer'),
+    kept: tx('session gardée sur cet ordinateur', 'session kept on this computer'),
+    recovery: tx('avec le code de secours', 'with the recovery code'),
+    device: tx('depuis un appareil appairé', 'from a paired device'),
+    idle: tx('sans activité', 'no activity'),
+    user: tx('à votre demande', 'at your request'),
+  };
+  const what: Record<LockEntry['event'], string> = {
+    created: tx('Compte créé', 'Account created'),
+    unlocked: tx('Déverrouillé', 'Unlocked'),
+    locked: tx('Verrouillé', 'Locked'),
+    refused: tx('Refusé', 'Refused'),
+    confirmed: tx('Identité confirmée', 'Identity confirmed'),
+    settings: tx('Réglages du verrou changés', 'Lock settings changed'),
+    password: tx('Mot de passe changé', 'Password changed'),
+    recovery: tx('Nouveau code de secours', 'New recovery code'),
+  };
+  return [what[e.event], by[e.by]].filter(Boolean).join(', ');
+}
 
 /** Settings › Compte: local account (app lock). */
 export const AccountSecurityPanel: React.FC<{ onLocked: () => void }> = ({ onLocked }) => {
@@ -19,7 +42,21 @@ export const AccountSecurityPanel: React.FC<{ onLocked: () => void }> = ({ onLoc
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
-  const refresh = () => api.authStatus().then(setStatus).catch(() => {});
+  const [journal, setJournal] = useState<LockEntry[]>([]);
+
+  const loadJournal = () =>
+    api
+      .lockJournal()
+      .then((r) => setJournal(r.entries))
+      .catch(() => {});
+  const refresh = () =>
+    api
+      .authStatus()
+      .then((s) => {
+        setStatus(s);
+        if (s.enabled) void loadJournal();
+      })
+      .catch(() => {});
   useEffect(() => {
     refresh();
   }, []);
@@ -34,7 +71,13 @@ export const AccountSecurityPanel: React.FC<{ onLocked: () => void }> = ({ onLoc
     }
   };
 
+  const lock = (p: Parameters<typeof api.setLock>[0]) => run(async () => (setStatus(await api.setLock(p)), loadJournal()));
+
   if (!status) return null;
+  const delays = lockDelays(tx);
+  // -1: at each start, without any other delay. An older choice of delay is shown as it is until it is changed.
+  const delay = status.stayOpen ? status.autoLockMinutes : status.autoLockMinutes ? 1000 + status.autoLockMinutes : -1;
+  const known = delays.some((d) => d.value === delay);
 
   if (recoveryCode) {
     return (
@@ -80,7 +123,7 @@ export const AccountSecurityPanel: React.FC<{ onLocked: () => void }> = ({ onLoc
             }}
             title="Ctrl+L"
           >
-            <Lock className="w-3.5 h-3.5" /> Verrouiller
+            <Lock className="w-3.5 h-3.5" /> {tx('Verrouiller', 'Lock')}
           </button>
         )}
       </div>
@@ -97,25 +140,47 @@ export const AccountSecurityPanel: React.FC<{ onLocked: () => void }> = ({ onLoc
       {status.enabled && (
         <>
           <label className="flex items-center justify-between gap-3 text-xs text-[var(--text-secondary)]">
-            {tx('Verrouiller automatiquement après', 'Lock automatically after')}
+            {tx('Demander le mot de passe', 'Ask for the password')}
             <select
-              value={status.autoLockMinutes}
-              onChange={(e) =>
-                run(async () => {
-                  await api.setAutoLock(Number(e.target.value));
-                  refresh();
-                })
-              }
+              data-testid="lock-delay"
+              value={delay}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                void lock(v === -1 ? { stayOpen: false, autoLockMinutes: 0 } : { stayOpen: true, autoLockMinutes: v });
+              }}
               className="bg-[var(--bg-main)] border border-[var(--border-subtle)] rounded-lg px-2 py-1 text-xs text-[var(--text-primary)]"
             >
-              {[5, 15, 30, 60, 240].map((m) => (
-                <option key={m} value={m}>
-                  {m < 60 ? `${m} min` : `${m / 60} h`} {tx('d’inactivité', 'of inactivity')}
+              {!known && (
+                <option value={delay}>
+                  {status.stayOpen ? '' : tx('À chaque lancement, et ', 'At each start, and ')}
+                  {tx(`après ${status.autoLockMinutes} min sans activité`, `after ${status.autoLockMinutes} min of inactivity`)}
+                </option>
+              )}
+              {delays.map((d) => (
+                <option key={d.value} value={d.value} disabled={d.value !== -1 && !status.canStay}>
+                  {d.label}
                 </option>
               ))}
-              <option value={0}>{tx('Jamais', 'Never')}</option>
             </select>
           </label>
+          {!status.canStay && (
+            <p className="text-xs text-[var(--text-secondary)]">
+              {tx(
+                'Le coffre de ce système n’est pas disponible : OpenLab ne garde rien, et le mot de passe est demandé à chaque démarrage.',
+                'The vault of this system is not available: OpenLab keeps nothing, and the password is asked at each start.'
+              )}
+            </p>
+          )}
+          <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+            <input type="checkbox" checked={status.lockOnSleep} onChange={(e) => void lock({ lockOnSleep: e.target.checked })} data-testid="lock-sleep" className="accent-[var(--accent)]" />
+            {tx('Verrouiller aussi quand l’ordinateur se met en veille, se verrouille ou ferme votre session', 'Also lock when the computer sleeps, is locked or closes your session')}
+          </label>
+          {status.canCheck && (
+            <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+              <input type="checkbox" checked={status.systemUnlock} onChange={(e) => void lock({ systemUnlock: e.target.checked })} data-testid="lock-system" className="accent-[var(--accent)]" />
+              {tx('Ouvrir avec l’empreinte, le visage ou le code PIN de cet ordinateur. Le mot de passe marche toujours.', 'Open with the fingerprint, face or PIN of this computer. The password always works.')}
+            </label>
+          )}
 
           <div className="flex flex-wrap gap-2">
             <button className={btn} onClick={() => setForm(form === 'password' ? 'none' : 'password')}>
@@ -179,6 +244,19 @@ export const AccountSecurityPanel: React.FC<{ onLocked: () => void }> = ({ onLoc
             </form>
           )}
         </>
+      )}
+      {status.enabled && journal.length > 0 && (
+        <details data-testid="lock-journal">
+          <summary className="text-xs text-[var(--text-secondary)] cursor-pointer">{tx('Journal du verrouillage', 'Lock journal')}</summary>
+          <ul className="mt-2 max-h-48 overflow-y-auto space-y-1 text-xs text-[var(--text-secondary)]" tabIndex={0}>
+            {journal.map((e, i) => (
+              <li key={i} className="flex gap-3">
+                <span className="w-32 shrink-0">{new Date(e.at).toLocaleString(tx('fr-FR', 'en-US'), { dateStyle: 'short', timeStyle: 'short' })}</span>
+                <span className="text-[var(--text-primary)]">{lockEvent(e)}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {message && <p role="status" className="text-xs text-[var(--success)]">{message}</p>}
       {error && <p role="alert" className="text-xs text-[var(--danger)]">{error}</p>}

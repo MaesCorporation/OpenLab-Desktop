@@ -103,8 +103,8 @@ export const BrowserPanel: React.FC = () => {
         <h3 className="text-sm font-medium text-[var(--text-primary)]">{tx('Le navigateur d’OpenLab', 'OpenLab’s browser')}</h3>
         <p className="text-[13px] text-[var(--text-secondary)]">
           {tx(
-            'Un Chromium sur cet ordinateur, dans un profil à part : ses cookies, ses connexions et son historique ne sont pas ceux de votre navigateur personnel. Les agents y cherchent et y naviguent ; vous pouvez les regarder faire, et prendre la main à tout moment. Ils n’y tapent jamais de mot de passe et ne paient jamais : envoyer, réserver, s’inscrire, publier ou supprimer vous est demandé à chaque fois.',
-            'A Chromium on this computer, in a profile of its own: its cookies, logins and history are not those of your personal browser. Agents search and browse in it; you can watch them, and take over at any time. They never type a password there and never pay: sending, booking, signing up, publishing or deleting is asked of you each time.'
+            'Un Chromium sur cet ordinateur, dans un profil à part : ses cookies, ses connexions et son historique ne sont pas ceux de votre navigateur personnel. Les agents y cherchent et y naviguent ; vous pouvez les regarder faire, et prendre la main à tout moment. Ils n’y tapent jamais de mot de passe. Envoyer, réserver, s’inscrire, publier, supprimer ou payer vous est demandé à chaque fois, sauf à un agent que vous avez laissé libre, dans les limites que vous avez fixées.',
+            'A Chromium on this computer, in a profile of its own: its cookies, logins and history are not those of your personal browser. Agents search and browse in it; you can watch them, and take over at any time. They never type a password there. Sending, booking, signing up, publishing, deleting or paying is asked of you each time, except of an agent you set free, within the limits you chose.'
           )}
         </p>
         {!available && cfg.enabled && (

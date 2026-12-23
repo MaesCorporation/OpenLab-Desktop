@@ -137,6 +137,11 @@ export class ChannelGateway {
     this.onChange();
     return this._session(m);
   }
+  /** Linked by its user: an agent can write to them at once, without waiting for a first message. */
+  linked(adapter, name) {
+    this.log(adapter.id, 'in', 'linked', name);
+    this._open({ channel: adapter.id, chatId: adapter.ownerTarget().chatId, kind: 'private', title: name }, { allowed: true });
+  }
   _setSession(id, fields) {
     const row = { ...fields, updated_at: iso() };
     const cols = Object.keys(row);
@@ -476,6 +481,14 @@ export class ChannelGateway {
     const nothing = { empty: tr('(Recherche web : aucun résultat.)', '(Web search: no result.)'), failed: tr('(La recherche web n’a pas marché.)', '(The web search did not work.)'), blocked: `(${r?.message})` }[r?.status];
     this.say(target, [phoneText(text), nothing].filter(Boolean).join('\n\n'), { files, sources: r?.sources || [] });
     this.log(target.channel, 'out', 'answer', run.title);
+  }
+
+  /** Written by an agent to a discussion the user allowed. */
+  sendTo(sessionId, text, files = []) {
+    const s = this.sql.prepare('SELECT * FROM channel_sessions WHERE id = ? AND allowed = 1').get(String(sessionId));
+    if (!s || !this.adapters.has(s.channel)) throw httpError(404, tr('Discussion introuvable.', 'Discussion not found.'));
+    this.log(s.channel, 'out', 'agent');
+    return this.say({ channel: s.channel, chatId: s.chat_id, threadId: s.thread_id }, text, { files });
   }
 
   /** Puts a message in the outbox: sent now, or as soon as the channel is back. */
