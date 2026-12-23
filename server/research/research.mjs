@@ -102,6 +102,8 @@ export class Research {
     });
     /** What a member thought and did, until it writes something down. */
     this.traces = new Map();
+    /** The sources in front of the team, and in which order: see _shown. */
+    this.shown = new Map();
     this.running = new Map();
     // Closed in the middle of a study: it waits for the user, it does not start again by itself.
     for (const { id } of this.sql.prepare("SELECT id FROM research WHERE status = 'running'").all()) {
@@ -276,6 +278,12 @@ export class Research {
     const now = iso();
     const given = (Array.isArray(p.documents) && p.documents.length > 0) || Boolean(project);
     const use = { web: p.use?.web !== false && !(given && ONLY_MINE.test(String(p.question))), project: Boolean(project) && p.use?.project !== false, about: Math.round(clamp(p.about_minutes, 0, 6000, 0)) };
+    // Two models, when the user wants it: a light one for the searches and the reading, the other to write and to judge.
+    const light = text(p.use?.light, 300);
+    if (light) use.light = light;
+    for (const m of team) if (light && m.role === 'researcher' && !m.model) m.model = light;
+    // The report is read again with its sources by a model, even without a checker in the team.
+    if (p.use?.check === true) use.check = true;
     this.sql
       .prepare(
         `INSERT INTO research (id, project_id, parent_id, title, question, level, orchestrator, orchestrator_model, team_json, use_json, freedom_json, cap_usd, max_minutes, created_at, updated_at)
@@ -334,7 +342,8 @@ export class Research {
       ...(this._computes(s) ? [step('calc', this._calculator(s))] : []),
       ...(has('critic') ? [step('critique', 'critic')] : []),
       step('verify', has('checker') ? 'checker' : 'openlab'),
-      ...this._sections(s).map((x) => step('section', has('writer') ? 'writer' : 'openlab', { section: x.key, title: x.title })),
+      // The parts of the specialists first: the others all read the same file, one after the other.
+      ...[...this._sections(s)].sort((a, b) => b.key.startsWith('by-') - a.key.startsWith('by-')).map((x) => step('section', has('writer') ? 'writer' : 'openlab', { section: x.key, title: x.title })),
     ];
   }
 
@@ -430,6 +439,7 @@ export class Research {
     this._row(id);
     // The report kept in the Library is the user's: it stays there.
     this.sql.prepare('DELETE FROM research WHERE id = ?').run(id);
+    for (const k of this.shown.keys()) if (k.startsWith(`${id}:`)) this.shown.delete(k);
     this.onRemoved?.(id);
     this.onChange(id);
   }
@@ -930,11 +940,11 @@ export class Research {
       id,
       who,
       tr(
-        `${from} te demande : ${step.ask}\nRéponds précisément, avec les sources. Si le dossier ne permet pas de répondre, dis-le.`,
-        `${from} asks you: ${step.ask}\nAnswer precisely, with the sources. If the file does not allow an answer, say so.`
+        `${from} te demande : ${step.ask}\nRéponds précisément et brièvement, avec les sources. Si le dossier ne permet pas de répondre, dis-le.`,
+        `${from} asks you: ${step.ask}\nAnswer precisely and briefly, with the sources. If the file does not allow an answer, say so.`
       ),
       signal,
-      { box: true, keep: true }
+      { box: true, keep: true, about: step.ask, shared: true }
     );
     this._note(id, who, body, 'answer', { target: step.from, canAsk: false });
   }

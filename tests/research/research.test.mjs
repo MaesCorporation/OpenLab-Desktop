@@ -29,13 +29,14 @@ const search = async (q) => ({
 });
 const read = async (url) => PAGES[url];
 
+/** Who is asked: said at the end of the message, after what is common to all. */
+const whoOf = (r) => /Tu es ([^,]+),/.exec(r.messages.map((m) => m.content).join('\n'))?.[1] || '';
 /** Each member says what its role would; `over` changes some of them. */
 const script =
   (over = {}) =>
   (r) => {
-    const system = String(r.messages[0].content);
     const asked = String(r.messages.at(-1).content).split('# Ce qu’on te demande').at(-1);
-    const who = /Tu es ([^,]+),/.exec(system)?.[1] || '';
+    const who = whoOf(r);
     const custom = over[who]?.(asked, r);
     if (custom !== undefined) return custom;
     if (/recherches web courtes/.test(asked)) return '1. petites entreprises site internet région';
@@ -314,7 +315,7 @@ describe('limits', () => {
     vi.spyOn(srv.research.router, 'streamChat').mockImplementation(async (p) => {
       const part = /Écris (?:la partie )?« ([^»]+) »/.exec(JSON.stringify(p.messages))?.[1];
       if (part) wrote.push(part.trim());
-      const costUsd = String(p.systemPrompt).includes('Tu es Marketing,') ? costly : 0;
+      const costUsd = JSON.stringify(p.messages).includes('Tu es Marketing,') ? costly : 0;
       if (costUsd) costly = 0;
       return { ...(await real(p)), cost: { costUsd, known: true } };
     });
@@ -413,7 +414,7 @@ describe('limits', () => {
     const answers = script();
     let slow = true;
     const { srv, make, get, done } = await boot((b) => {
-      const who = /Tu es ([^,]+),/.exec(b.messages[0].content)?.[1];
+      const who = whoOf(b);
       said.push(who);
       if (slow && ['Finance', 'Analyste', 'Vérificateur', 'Rédacteur'].includes(who)) return new Promise((r) => setTimeout(() => r('Trop tard [S1].'), 30_000));
       return answers(b);
@@ -576,13 +577,13 @@ describe('what the code checks by itself', () => {
 });
 
 describe('no limit but the user’s', () => {
-  const asksOf = (model, who) => model.seen.filter((b) => b.messages[0].content.includes(`Tu es ${who},`)).map((b) => String(b.messages.at(-1).content));
+  const asksOf = (model, who) => model.seen.filter((b) => whoOf(b) === who).map((b) => String(b.messages.at(-1).content));
   const SIX = [...TEAM, { role: 'finance' }];
   /** Finance does not answer as long as `held` says so: the rest of the team does. */
   const holding = (held) => {
     const answers = script();
     return (b, n, res) => {
-      const who = /Tu es ([^,]+),/.exec(b.messages[0].content)?.[1];
+      const who = whoOf(b);
       const how = held(who, b);
       if (!how) return answers(b);
       if (how !== true) {
@@ -698,7 +699,7 @@ describe('no limit but the user’s', () => {
     const usual = script();
     const { srv, make, done, get } = await boot(
       async (b) => {
-        const who = /Tu es ([^,]+),/.exec(String(b.messages[0].content))?.[1] || '';
+        const who = whoOf(b);
         const asked = String(b.messages.at(-1).content);
         most = Math.max(most, ++together);
         await new Promise((r) => setTimeout(r, 15));
@@ -718,7 +719,7 @@ describe('no limit but the user’s', () => {
     const s = await done(id);
     // One at a time on this computer, and less to read at each try.
     expect(most).toBe(1);
-    expect(sizes.Chercheur.slice(0, 2).map((x) => x[1])).toEqual([4000, 2400]);
+    expect(sizes.Chercheur.slice(0, 2).map((x) => x[1])).toEqual([3000, 2400]);
     expect(sizes.Finance.map((x) => x[1])).toEqual([2400, 2400, 1200]);
     const errors = s.events.filter((e) => e.kind === 'error');
     expect(errors.map((e) => e.body)).toEqual([

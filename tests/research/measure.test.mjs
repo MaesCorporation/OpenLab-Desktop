@@ -95,7 +95,7 @@ describe('its line on the screen', () => {
   });
 
   it('speaks of the cache only when the provider does, and of an estimate when it is one', () => {
-    expect(plain(measureText({ ...m, tokens_cached: 12_000 }))).toContain('54 k tokens lus dont 12 k en cache, 4,3 k écrits');
+    expect(plain(measureText({ ...m, tokens_cached: 12_000 }))).toContain('54 k tokens lus dont 12 k économisés grâce au cache, 4,3 k écrits');
     expect(measureText({ ...m, estimated: true })).toMatch(/^Environ /);
   });
 });

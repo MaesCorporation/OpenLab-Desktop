@@ -101,10 +101,10 @@ export const duration = (ms: number) => {
 export const about = (minutes: number) => (minutes < 90 ? `${minutes} min` : `${Math.round(minutes / 30) / 2} h`.replace('.', tx(',', '.')));
 export const money = (usd: number) => formatMoney(usd, appStore.get().usageDisplay);
 
-/** What a study asked of its models, in one line. The cache only when the provider speaks of it. */
+/** What a study asked of its models, in one line. What the cache saved comes from the provider, never from an estimate. */
 export const measureText = (m: NonNullable<ResearchStudy['measure']>) => {
   const [read, wrote] = [formatTokens(m.tokens_in), formatTokens(m.tokens_out)];
-  const cached = m.tokens_cached ? tx(` dont ${formatTokens(m.tokens_cached)} en cache`, ` (${formatTokens(m.tokens_cached)} from the cache)`) : '';
+  const cached = m.tokens_cached ? tx(` dont ${formatTokens(m.tokens_cached)} économisés grâce au cache`, ` (${formatTokens(m.tokens_cached)} saved by the cache)`) : '';
   return [
     `${m.estimated ? tx('Environ ', 'About ') : ''}${tx(`${read} tokens lus${cached}, ${wrote} écrits`, `${read} tokens read${cached}, ${wrote} written`)}`,
     tx(`${m.calls} appel${m.calls > 1 ? 's' : ''}`, `${m.calls} call${m.calls > 1 ? 's' : ''}`),

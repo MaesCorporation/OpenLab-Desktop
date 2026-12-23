@@ -108,7 +108,7 @@ describe('a whole study with figures', () => {
     const model = await fakeModel((r) => {
       const all = String(r.messages.at(-1).content);
       const task = all.split('# Ce qu’on te demande').at(-1);
-      const who = /Tu es ([^,]+),/.exec(String(r.messages[0].content))?.[1] || '';
+      const who = /Tu es ([^,]+),/.exec(r.messages.map((m) => m.content).join('\n'))?.[1] || '';
       asked.push({ who, task, all });
       const own = says(who, task, r);
       if (own !== undefined) return own;

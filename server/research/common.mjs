@@ -12,6 +12,9 @@ export const short = (v, max) => {
 };
 export const isTable = (l) => /^\s*\|.*\|\s*$/.test(l);
 
+/** The most a member may write, in tokens, for what nobody reads as it is. The report has its own room. */
+export const WRITES = { queries: 1000, note: 3000, verdicts: 2000 };
+
 /** How far a study goes. `reserve`: share of the time and money after which only checking and writing go on. */
 export const LEVELS = {
   quick: { queries: 2, expertQueries: 1, pages: 3, claims: 6, exchanges: 1, think: 'none' },

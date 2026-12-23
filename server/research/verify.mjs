@@ -1,9 +1,10 @@
 // What the team says against the text of its sources: objections, claims, and what may stay in the report.
 import { plainFault } from '../ai/plain.mjs';
-import { tr } from '../i18n.mjs';
+import { getServerLang, tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
 import { settleTables } from './calc.mjs';
-import { LEVELS } from './common.mjs';
+import { LEVELS, WRITES } from './common.mjs';
+import { firstPass } from './review.mjs';
 import { addressed, citations, claimsOf, excerptFor, figuresIn } from './text.mjs';
 
 /** Methods of Research (research.mjs). */
@@ -19,7 +20,8 @@ export const verify = {
         `Relis le travail de l’équipe. Pour chaque point faux, exagéré ou sans source, écris une ligne : DÉSACCORD @Nom : ce qui ne va pas, et pourquoi [S…]. Trois au plus, les plus importants. Les noms : ${targets.map((m) => m.name).join(', ')}. Si tout tient, écris-le en une phrase.`,
         `Read the work of the team again. For each point that is false, exaggerated or without a source, write one line: DISAGREEMENT @Name: what is wrong, and why [S…]. Three at most, the most important. The names: ${targets.map((m) => m.name).join(', ')}. If everything holds, say so in one sentence.`
       ),
-      signal
+      signal,
+      { shared: true, maxTokens: WRITES.note }
     );
     const { disagreements, asks, rest } = addressed(body, targets);
     const all = [...disagreements, ...(disagreements.length ? [] : asks)].slice(0, 3);
@@ -40,7 +42,8 @@ export const verify = {
         `On te contredit : ${step.ask}\nRéponds une seule fois, en trois phrases au plus : corrige si c’est juste, sinon maintiens avec la source.`,
         `You are contradicted: ${step.ask}\nAnswer once, in three sentences at most: correct it if it is right, otherwise stand by it with the source.`
       ),
-      signal
+      signal,
+      { about: step.ask, shared: true, maxTokens: WRITES.note }
     );
     this._event(id, 'answer', { author: who.key, target: step.from, body: addressed(body, []).rest, data: { event: step.event, sources: citations(body) } });
   },
@@ -85,7 +88,17 @@ export const verify = {
           `Pour chaque désaccord, tranche avec les sources si elles le permettent. Une ligne chacun : « D1 : TRANCHÉ, <la réponse juste et pourquoi> [S…] » ou « D1 : OUVERT, raison ».\n\n${fights}`,
           `For each disagreement, settle it with the sources if they allow it. One line each: “D1: SETTLED, <the right answer and why> [S…]” or “D1: OPEN, reason”.\n\n${fights}`
         );
-      const asked = (task, sources) => this._ask(id, who, task, signal, { sources, notes: false });
+      // The verdicts are read by the code only: one word each, without thinking at length. A disagreement needs more, and the
+      // sources it speaks of.
+      const about = open.map((e) => `${e.body} ${this.events(id).find((a) => a.data.event === e.id)?.body || ''}`).join('\n');
+      const asked = (task, sources) =>
+        this._ask(
+          id,
+          who,
+          task,
+          signal,
+          sources ? { notes: false, about, only: citations(about) } : { sources: false, notes: false, figures: false, judge: true, maxTokens: WRITES.verdicts }
+        );
       let body = '';
       try {
         body = await asked([claims.length && aboutClaims(claims), aboutFights].filter(Boolean).join('\n\n'), open.length > 0);
@@ -128,8 +141,16 @@ export const verify = {
         if (d && !copied && /^(tranch|settled)/i.test(d[2]) && said.length > 5) settled.set(Number(d[1]), d[3].trim().slice(0, 500));
       }
     }
+    // No checker in the team: the code looks for the words and the figures in one passage, as in the report (review.mjs), and
+    // a model reads the whole report at the end.
+    const later = who.key === 'openlab' && s.use.check === true;
+    const alone = (c) => {
+      const seen = firstPass(`${c.text} ${c.cites.map((n) => `[S${n}]`).join('')}`, { sources: all, known: new Set(), own: new Set(), lang: getServerLang() });
+      return { found: seen?.verdict === 'found', foreign: seen?.why === 'language' };
+    };
     const checked = claims.map((c) => {
       const there = figuresIn(c.figures, c.used);
+      const { found = false, foreign = false } = later ? alone(c) : {};
       const v = verdicts.get(c.i);
       // A figure that is not in the text is not verified, whatever the model says.
       const status =
@@ -137,7 +158,7 @@ export const verify = {
           ? 'unverified'
           : v?.said === 'no'
             ? 'contradicted'
-            : v?.said === 'yes' || (who.key === 'openlab' && there && c.figures.length)
+            : v?.said === 'yes' || found || (who.key === 'openlab' && there && c.figures.length)
               ? 'verified'
               : 'unverified';
       return {
@@ -145,6 +166,8 @@ export const verify = {
         cites: c.cites,
         by: c.by,
         status,
+        // In another language: only the reading at the end can tell. Until then it is not held against the claim.
+        ...(foreign && status === 'unverified' ? { later: true } : {}),
         why:
           there === false
             ? tr('chiffre absent du texte de la source', 'figure missing from the text of the source')
@@ -169,17 +192,21 @@ export const verify = {
     this._set(id, { report_json: JSON.stringify({ ...this._row(id).report, claims: checked, disputed, ...(silent ? { silent: who.name } : {}) }) });
     this._event(id, 'check', {
       author: step.member,
-      body:
-        tr(
-          `${count('verified')} affirmation(s) confirmée(s) par leur source, ${count('contradicted')} contredite(s), ${count('unverified')} non vérifiée(s).`,
-          `${count('verified')} claim(s) confirmed by their source, ${count('contradicted')} contradicted, ${count('unverified')} not verified.`
-        ) +
-        (silent
-          ? tr(
-              ` ${who.name} n’a pas répondu à tout : le reste n’a été contrôlé que par OpenLab.`,
-              ` ${who.name} did not answer everything: the rest was only checked by OpenLab.`
-            )
-          : ''),
+      body: later
+        ? tr(
+            `${count('verified')} affirmation(s) retrouvée(s) dans leur source, ${count('unverified')} non retrouvée(s). Le rapport sera relu avec ses sources à la fin.`,
+            `${count('verified')} claim(s) found in their source, ${count('unverified')} not found. The report will be read again with its sources at the end.`
+          )
+        : tr(
+            `${count('verified')} affirmation(s) confirmée(s) par leur source, ${count('contradicted')} contredite(s), ${count('unverified')} non vérifiée(s).`,
+            `${count('verified')} claim(s) confirmed by their source, ${count('contradicted')} contradicted, ${count('unverified')} not verified.`
+          ) +
+          (silent
+            ? tr(
+                ` ${who.name} n’a pas répondu à tout : le reste n’a été contrôlé que par OpenLab.`,
+                ` ${who.name} did not answer everything: the rest was only checked by OpenLab.`
+              )
+            : ''),
       data: { claims: checked },
     });
   },
