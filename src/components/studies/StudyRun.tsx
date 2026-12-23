@@ -41,7 +41,7 @@ import { useToolGroups } from '../agents/shared';
 import { toolLabel } from '../proactive/ApprovalCard';
 import { AddSpecialist } from './AddSpecialist';
 import { filesToDocuments } from './NewStudy';
-import { about, BASE, duration, Face, memberState, money, nameOf, stateLabel, statusLabel, type MemberState } from './shared';
+import { about, BASE, duration, Face, measureText, memberState, money, nameOf, stateLabel, statusLabel, type MemberState } from './shared';
 
 type Filter = 'all' | 'exchanges' | 'disagreements' | 'checks';
 /** The last version of each file the team made. */
@@ -1093,6 +1093,11 @@ export const StudyRun: React.FC<{
               </p>
             </section>
           </div>
+          {study.measure && (
+            <p className="px-1 text-xs text-[var(--text-secondary)]" data-testid="study-measure">
+              {measureText({ ...study.measure, ms: elapsed })}
+            </p>
+          )}
           {reportCard}
         </div>
 

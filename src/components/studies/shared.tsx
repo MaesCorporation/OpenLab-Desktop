@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import type { AIModel, ResearchLevel, ResearchMember, ResearchStudy } from '../../types';
 import { tx } from '../../i18n';
-import { formatMoney } from '../../lib/format';
+import { formatMoney, formatTokens } from '../../lib/format';
 import { appStore } from '../../store/appStore';
 
 export const BASE = ['researcher', 'analyst', 'critic', 'checker', 'writer'];
@@ -100,6 +100,17 @@ export const duration = (ms: number) => {
 /** An estimate: never to the minute when it is long. */
 export const about = (minutes: number) => (minutes < 90 ? `${minutes} min` : `${Math.round(minutes / 30) / 2} h`.replace('.', tx(',', '.')));
 export const money = (usd: number) => formatMoney(usd, appStore.get().usageDisplay);
+
+/** What a study asked of its models, in one line. The cache only when the provider speaks of it. */
+export const measureText = (m: NonNullable<ResearchStudy['measure']>) => {
+  const [read, wrote] = [formatTokens(m.tokens_in), formatTokens(m.tokens_out)];
+  const cached = m.tokens_cached ? tx(` dont ${formatTokens(m.tokens_cached)} en cache`, ` (${formatTokens(m.tokens_cached)} from the cache)`) : '';
+  return [
+    `${m.estimated ? tx('Environ ', 'About ') : ''}${tx(`${read} tokens lus${cached}, ${wrote} écrits`, `${read} tokens read${cached}, ${wrote} written`)}`,
+    tx(`${m.calls} appel${m.calls > 1 ? 's' : ''}`, `${m.calls} call${m.calls > 1 ? 's' : ''}`),
+    duration(m.ms),
+  ].join(' · ');
+};
 
 // --- Estimates: said as such, from the size of the work and what is known of the models ----------------------
 

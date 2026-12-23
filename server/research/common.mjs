@@ -1,0 +1,20 @@
+// What the files of a study share: small helpers, and how far a study goes.
+export const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+export const iso = () => new Date().toISOString();
+export const text = (v, max) =>
+  String(v ?? '')
+    .trim()
+    .slice(0, max);
+/** Cut between two words. */
+export const short = (v, max) => {
+  const t = text(v, 1000).replace(/\s+/g, ' ');
+  return t.length <= max ? t : `${t.slice(0, max).replace(/\s+\S*$/, '')}…`;
+};
+export const isTable = (l) => /^\s*\|.*\|\s*$/.test(l);
+
+/** How far a study goes. `reserve`: share of the time and money after which only checking and writing go on. */
+export const LEVELS = {
+  quick: { queries: 2, expertQueries: 1, pages: 3, claims: 6, exchanges: 1, think: 'none' },
+  balanced: { queries: 3, expertQueries: 1, pages: 6, claims: 12, exchanges: 3, think: 'low' },
+  deep: { queries: 5, expertQueries: 2, pages: 12, claims: 20, exchanges: 6, think: '' },
+};

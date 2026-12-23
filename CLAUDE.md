@@ -1,0 +1,35 @@
+# OpenLab
+
+Application Electron, React et Node 24. Base SQLite (`node:sqlite`).
+
+## Commandes
+
+- Test ciblé : `npx vitest run <fichier> --reporter=dot 2>&1 | tail -20`
+- Types : `npm run typecheck`
+- Style : `npm run lint`
+- Suite complète : `npm test`, une fois avant la fusion
+- Études de référence, sur une application empaquetée : voir le début de `tests/bench/run.mjs`
+
+Deux tests de `tests/research/calc.test.mjs` demandent le Python du bac à sable : `node scripts/python-runtime.cjs`.
+
+## Repères
+
+- Études : `server/research/` et `src/components/studies/`
+  - `research.mjs` : création, déroulement, routes. La classe `Research` reçoit les méthodes des fichiers suivants.
+  - `team.mjs` : l'équipe. `prompt.mjs` : ce que lit un membre et l'appel à son modèle. `search.mjs` : recherche et lecture.
+  - `calc.mjs` : chiffres calculés. `verify.mjs` : contrôle avec les sources. `write.mjs` : rapport et fichiers remis.
+  - `text.mjs` : textes, citations, page du rapport. `common.mjs` : petites aides partagées. `roles.mjs` : les rôles.
+- Tokens et coût : `server/ai/usage.mjs`, table `usage_logs`. Ceux d'une étude : champ `measure` de l'étude.
+- Réseau : recherche, lecture de pages et outils passent toujours par `guardedRequest` (`server/security/netguard.mjs`). Seuls les appels aux modèles ont leur propre chemin (`server/ai/router.mjs`).
+- Fichiers produits : `server/files/write.mjs`
+- Artéfacts : `server/artifact/`
+- Migrations : `server/db.mjs` et les `schema.mjs`. Prendre le prochain numéro libre.
+
+## Règles
+
+- Lire seulement les fichiers utiles au travail en cours, par morceaux
+- Textes en français et en anglais : `tr()` côté serveur, `tx()` côté interface
+- Ne jamais modifier une migration publiée
+- Un modèle n'écrit jamais une source : OpenLab la numérote
+- Ni dépendance ni refonte hors du sujet
+- `prettier --check` avant de formater : ne pas reformater un fichier qui ne l'était pas

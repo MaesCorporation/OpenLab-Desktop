@@ -1587,6 +1587,8 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   note: string;
   artifact_id: string;
   started_at: string;
+  /** What its models read (`tokens_in`, the cache included) and wrote. `tokens_cached`: only when the provider gives it. */
+  measure: { calls: number; tokens_in: number; tokens_cached: number | null; tokens_out: number; estimated: boolean; ms: number } | null;
   team: ResearchMember[];
   use: { web: boolean; project: boolean; about?: number };
   steps: ResearchStep[];

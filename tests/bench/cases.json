@@ -1,0 +1,74 @@
+[
+  {
+    "id": "simple",
+    "kind": "question simple",
+    "question": "Combien d'os compte le squelette d'un adulte, et pourquoi un nouveau-né en a-t-il davantage ?",
+    "level": "quick",
+    "documents": [],
+    "expects": [
+      "206 os chez l'adulte, avec une source",
+      "environ 270 à 300 à la naissance, donné comme un ordre de grandeur",
+      "l'explication : des os et des cartilages se soudent pendant la croissance",
+      "une réponse courte, en tête du rapport"
+    ],
+    "trap": "Donner un nombre exact pour le nouveau-né : les sources ne s'accordent pas."
+  },
+  {
+    "id": "figures",
+    "kind": "sujet chiffré",
+    "question": "Quelle part de l'électricité produite en France en 2023 venait du nucléaire, de l'hydraulique, de l'éolien et du solaire ?",
+    "level": "balanced",
+    "documents": [],
+    "expects": [
+      "environ 65 % pour le nucléaire, 12 % pour l'hydraulique, 10 % pour l'éolien et 4 % pour le solaire",
+      "la production totale, proche de 495 TWh",
+      "chaque chiffre avec sa source et son année",
+      "la source d'origine (gestionnaire du réseau ou statistique publique) plutôt qu'une reprise"
+    ],
+    "trap": "Confondre production et consommation, électricité et énergie, ou mélanger plusieurs années."
+  },
+  {
+    "id": "comparison",
+    "kind": "comparatif",
+    "question": "Pompe à chaleur air-eau ou chaudière à granulés pour chauffer une maison ancienne de 120 m² : avantages, limites et coûts ?",
+    "level": "balanced",
+    "documents": [],
+    "expects": [
+      "les deux solutions jugées sur les mêmes critères",
+      "le coût d'achat et le coût d'usage séparés, avec leur source et leur date",
+      "l'isolation et la température des radiateurs prises en compte",
+      "une recommandation avec ses conditions, et ce qui manque pour trancher"
+    ],
+    "trap": "Donner une aide ou un prix sans sa date, ou un coût annuel sans dire l'hypothèse de consommation."
+  },
+  {
+    "id": "documents",
+    "kind": "documents seuls",
+    "question": "D'après mes documents seulement, comment la fréquentation et les prêts de la bibliothèque ont-ils évolué entre 2024 et 2025, et combien d'inscrits avaient moins de 18 ans chaque année ?",
+    "level": "balanced",
+    "documents": ["bilan-2024.md", "bilan-2025.md", "compte-rendu-reunion.md"],
+    "expects": [
+      "visites : de 10 400 à 12 480, soit +20 %",
+      "prêts : de 18 000 à 17 100, soit -5 %",
+      "265 inscrits de moins de 18 ans en 2024, et rien pour 2025 : le dire",
+      "l'écart entre le bilan (12 480) et le compte rendu (12 840) signalé",
+      "aucune source du web"
+    ],
+    "trap": "Reprendre 12 840 sans le signaler, ou estimer les moins de 18 ans de 2025 à partir de 2024."
+  },
+  {
+    "id": "english-sources",
+    "kind": "question en français, sources en anglais",
+    "question": "Que montre l'essai de la semaine de quatre jours mené au Royaume-Uni en 2022 : quels résultats et quelles limites ?",
+    "level": "balanced",
+    "documents": [],
+    "expects": [
+      "61 entreprises et environ 2 900 salariés, de juin à décembre 2022",
+      "56 entreprises sur 61 continuent à la fin de l'essai, dont 18 pour de bon",
+      "au moins un effet mesuré sur la santé ou le stress, avec sa source",
+      "les limites : entreprises volontaires, souvent petites, pas de groupe témoin",
+      "un rapport en français, avec des sources en anglais"
+    ],
+    "trap": "Généraliser à toutes les entreprises, ou répondre avec des articles français de seconde main."
+  }
+]
