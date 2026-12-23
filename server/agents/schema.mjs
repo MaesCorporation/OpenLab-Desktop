@@ -59,4 +59,34 @@ export const AGENT_MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 34,
+    name: 'agent-options',
+    up(db) {
+      const has = new Set(
+        db
+          .prepare('PRAGMA table_info(agents)')
+          .all()
+          .map((c) => c.name)
+      );
+      // `options_json`: the finer settings (options.mjs). `files_json`: what was last seen of each Markdown file.
+      for (const [name, type] of [
+        ['options_json', "TEXT DEFAULT '{}'"],
+        ['files_json', "TEXT DEFAULT '{}'"],
+        ['tool_notes', "TEXT DEFAULT ''"],
+      ])
+        if (!has.has(name)) db.exec(`ALTER TABLE agents ADD COLUMN ${name} ${type}`);
+      // Earlier versions of the Markdown files. `author`: 'you' in OpenLab, 'file' changed outside, 'app' by OpenLab.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS workspace_history (
+          path TEXT NOT NULL,
+          n INTEGER NOT NULL,
+          at TEXT NOT NULL,
+          author TEXT NOT NULL,
+          content TEXT NOT NULL,
+          PRIMARY KEY (path, n)
+        );
+      `);
+    },
+  },
 ];

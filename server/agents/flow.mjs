@@ -11,7 +11,10 @@ const clip = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
 export function toolsOf(kind, tools) {
   if (kind === 'act') return tools;
   if (kind !== 'read' && kind !== 'search') return [];
-  return tools.filter((t) => classifyTool(t.name, {}, t) === 'read' && (kind === 'search' ? WEB.test(t.name) : t.name !== 'connector_web_search'));
+  // The closed box touches nothing outside: a block that reads may compute on what it read.
+  return tools.filter(
+    (t) => t.name.startsWith('sandbox_') || (classifyTool(t.name, {}, t) === 'read' && (kind === 'search' ? WEB.test(t.name) : t.name !== 'connector_web_search'))
+  );
 }
 
 /** @returns {boolean|null} null: the model did not say */
@@ -38,8 +41,8 @@ const RULES = () => ({
     'Do this action with your tools, once only, then say exactly what was done.'
   ),
   tell: tr(
-    'Écris le message pour l’utilisateur : court, clair, avec les adresses utiles. Seulement ce message.',
-    'Write the message for the user: short, clear, with the useful addresses. Only this message.'
+    'Écris le message pour l’utilisateur : court, clair, avec les adresses utiles. Ne donne que des chiffres et des fichiers présents dans les résultats des étapes ; ce qui manque, dis qu’il manque. Seulement ce message.',
+    'Write the message for the user: short, clear, with the useful addresses. Give only figures and files that are in the results of the steps; when something is missing, say it is missing. Only this message.'
   ),
 });
 
@@ -59,9 +62,11 @@ export async function runFlow({ flow, helpers = [], prompt, previous = [], state
   const done = state?.flow?.done || [];
   const executed = state?.executed || [];
   let inner = state?.flow?.inner || null;
+  /** How many times each decision already went back. */
+  const turns = { ...state?.flow?.turns };
   let spent = 0;
   let search = null;
-  const pack = (at, now = null) => ({ executed: [...executed, ...(now?.executed || [])], flow: { at, done, inner: now } });
+  const pack = (at, now = null) => ({ executed: [...executed, ...(now?.executed || [])], flow: { at, done, inner: now, turns } });
   const decides = flow.some((b) => b.kind === 'decide');
   const before = () => done.map((d) => wrapToolOutput(`${tr('etape', 'step')}_${d.n}`, clip(d.text, 8000))).join('\n');
 
@@ -140,7 +145,31 @@ export async function runFlow({ flow, helpers = [], prompt, previous = [], state
     outs.forEach((o, i) => done.push({ n: first + i, kind: group[i].kind, text: String(o.text || '') }));
 
     // Not clear: the work goes on, the user is told rather than left without news.
-    if (b.kind === 'decide' && verdict(done.at(-1).text) === false)
+    const no = b.kind === 'decide' && verdict(done.at(-1).text) === false;
+    const back = no && b.back ? groups.findIndex((g) => g.some((x) => x.id === b.back)) : -1;
+    if (back >= 0 && back < at) {
+      if ((turns[b.id] || 0) < b.times) {
+        turns[b.id] = (turns[b.id] || 0) + 1;
+        const why = done.at(-1).text;
+        // What was done from there is done again: the earlier results are replaced, and why is said.
+        const from = flow.indexOf(groups[back][0]) + 1;
+        for (let i = done.length - 1; i >= 0; i--) if (done[i].n >= from) done.splice(i, 1);
+        done.push({ n: first, kind: 'decide', text: `${tr(`Refait (${turns[b.id]} sur ${b.times}) parce que`, `Done again (${turns[b.id]} of ${b.times}) because`)} : ${clip(why, 1000)}` });
+        at = back - 1;
+        continue;
+      }
+      // Tried as many times as its user allowed: it stops there, and says so.
+      return {
+        text: `${tr(`Arrêté après ${b.times} ${b.times > 1 ? 'reprises' : 'reprise'}, la limite que vous avez fixée.`, `Stopped after ${b.times} more ${b.times > 1 ? 'tries' : 'try'}, the limit you set.`)} ${done
+          .at(-1)
+          .text.replace(/^[\s*_#>"«-]*(non|no)\b[\s.,:*_»"–-]*/i, '')
+          .trim()}`.trim(),
+        nothingNew: false,
+        costUsd: spent,
+        search,
+      };
+    }
+    if (no)
       return {
         text:
           done
