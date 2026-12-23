@@ -1579,12 +1579,53 @@ export interface ResearchCatalog {
   experts: ResearchRole[];
   mine?: ResearchSpecialist[];
   teams: { id: string; name: string; team: ResearchDraftMember[] }[];
+  recipes?: ResearchRecipe[];
   /** Seconds a step really takes with a model on this computer, from the last studies. */
   pace?: Record<string, number>;
 }
+/** A kind of result (server/research/recipes). */
+export interface ResearchRecipe {
+  id: string;
+  name: string;
+  help: string;
+  gives: string;
+  ask: { id: string; text: string; hint: string }[];
+  specialists: string[];
+  level: ResearchLevel | '';
+  outline: boolean;
+  validate: boolean;
+  limits: string;
+}
+export interface OutlinePart {
+  title: string;
+  asks: string[];
+}
+/** What the user chose on the launch screen. */
+export interface RecipeChoice {
+  id: string;
+  answers: Record<string, string>;
+  outline?: OutlinePart[];
+}
+export interface SheetField {
+  key?: string;
+  label: string;
+  type: 'text' | 'number' | 'date' | 'yesno' | 'choice';
+  choices?: string[];
+}
+/** The construction sheet of a prototype, validated before anything is built. */
+export interface BuildSheet {
+  name: string;
+  goal: string;
+  who: string;
+  site: boolean;
+  accent: string;
+  data: { one: string; many: string; fields: SheetField[] };
+  screens: { id?: string; title: string; kind: string; why?: string; cites?: number[] }[];
+  choices: { what: string; why: string; cites: number[] }[];
+}
 export interface ResearchStep {
   id: string;
-  kind: 'search' | 'work' | 'answer' | 'calc' | 'critique' | 'reply' | 'verify' | 'section';
+  kind: 'search' | 'work' | 'answer' | 'calc' | 'critique' | 'reply' | 'verify' | 'section' | 'proof' | 'cross' | 'sheet' | 'build' | 'try' | 'fix';
   member: string;
   state: 'waiting' | 'running' | 'done' | 'skipped' | 'failed';
   error?: string;
@@ -1659,7 +1700,8 @@ export interface ResearchSummary {
   project_id: string;
   title: string;
   status: 'draft' | 'running' | 'paused' | 'stopped' | 'done';
-  awaiting: '' | 'plan';
+  /** The plan of a model, or the construction sheet of a prototype. */
+  awaiting: '' | 'plan' | 'sheet';
   level: ResearchLevel;
   spent_usd: number;
   cost_unknown: boolean;
@@ -1694,9 +1736,9 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   measure: { calls: number; tokens_in: number; tokens_cached: number | null; tokens_out: number; estimated: boolean; ms: number } | null;
   team: ResearchMember[];
   /** `light`: the model of the searches and of the reading, when there are two. `check`: read again at the end, even without a checker. */
-  use: { web: boolean; project: boolean; about?: number; light?: string; check?: boolean; bases?: string[] };
+  use: { web: boolean; project: boolean; about?: number; light?: string; check?: boolean; bases?: string[]; recipe?: RecipeChoice };
   steps: ResearchStep[];
-  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean }[]; claims?: ResearchClaim[]; checks?: ReportCheck[]; from?: { ms: number; usd: number } };
+  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean }[]; claims?: ResearchClaim[]; checks?: ReportCheck[]; from?: { ms: number; usd: number }; build?: { sheet?: BuildSheet; validated?: boolean; artifact_id?: string; version?: number; trial?: { state: 'wait' | 'late' | 'done'; n: number; problems?: string[] } | null } };
   events: ResearchEvent[];
   sources: ResearchSource[];
   files: { name: string; author: string; size: number; at: string }[];

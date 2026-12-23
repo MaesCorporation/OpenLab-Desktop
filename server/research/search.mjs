@@ -124,6 +124,7 @@ export const search = {
   },
 
   async _search(id, step, signal) {
+    if (step.part) return this._partSearch(id, step, signal);
     const s = this._row(id);
     const who = this._memberOf(id, step);
     const n = await this._find(id, who, step.ask || s.question, LEVELS[s.level].queries, signal);

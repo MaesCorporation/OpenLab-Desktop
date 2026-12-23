@@ -187,7 +187,7 @@ export const review = {
     const all = new Map();
     const own = Object.values(NO_FACTS());
     // “What is not known” affirms nothing.
-    for (const x of (s.report.sections || []).filter((x) => x.body && !x.missing && x.key !== 'unknown'))
+    for (const x of (s.report.sections || []).filter((x) => x.body && !x.missing && !x.code && x.key !== 'unknown'))
       mapSentences(x.body, (raw) => {
         const c = firstPass(raw, file, x.key === 'facts' && !own.includes(x.body));
         if (c && !all.has(idOf(c.text, c.cites))) all.set(idOf(c.text, c.cites), judged(c, before.get(c.key)));
@@ -210,20 +210,28 @@ export const review = {
    * The whole report, once it is written: the code, then the checker, ten sentences at a time. An answer that does not
    * come, or cannot be read, leaves the verdict of the code. It never stops a study.
    * @param {() => boolean} room  is there still time and money?
+   * @param {string} [part]  this part only, just after it was written
    */
-  async _review(id, signal, room = () => true) {
+  async _review(id, signal, room = () => true, part = '') {
     const checks = this._compare(id);
     const known = this._known(this._row(id));
     const who = this._judge(id);
-    const left = checks.map((c, i) => ({ c, i })).filter(({ c }) => c.read.length && !c.said);
+    const only = part && this._row(id).report.sections.find((x) => x.key === part);
+    const here = only && new Set();
+    if (only) {
+      const find = finder(checks);
+      mapSentences(only.body, (raw) => (here.add(find(raw)?.i), raw));
+    }
+    const left = checks.map((c, i) => ({ c, i })).filter(({ c, i }) => c.read.length && !c.said && (!here || here.has(i)));
     if (!who || !left.length || !room()) return;
-    this._event(id, 'status', {
-      author: 'orchestrator',
-      body: tr(
-        `Relecture du rapport : ${left.length} phrase(s) à comparer avec leur source.`,
-        `The report is read again: ${left.length} sentence(s) to compare with their source.`
-      ),
-    });
+    if (!only)
+      this._event(id, 'status', {
+        author: 'orchestrator',
+        body: tr(
+          `Relecture du rapport : ${left.length} phrase(s) à comparer avec leur source.`,
+          `The report is read again: ${left.length} sentence(s) to compare with their source.`
+        ),
+      });
     const ask = async (list) => {
       const body = await this._ask(id, who, task(list.map(({ c }) => c)), signal, {
         sources: false,
@@ -262,13 +270,13 @@ export const review = {
       }
     }
     if (signal.aborted) return;
-    const last = agreed(checks, known);
+    const last = agreed(checks, known).filter((_c, i) => !here || here.has(i));
     const count = (v) => last.filter((c) => c.verdict === v).length;
     this._event(id, 'check', {
       author: who.key,
       body: tr(
-        `Rapport relu : ${count('confirmed')} phrase(s) confirmée(s) par leur source, ${count('found')} retrouvée(s) sans jugement du sens, ${count('contradicted')} contredite(s) et retirée(s), ${count('unverified')} non vérifiée(s).`,
-        `Report read again: ${count('confirmed')} sentence(s) confirmed by their source, ${count('found')} found without judging the meaning, ${count('contradicted')} contradicted and taken out, ${count('unverified')} not verified.`
+        `${only ? `« ${only.title} » relue` : 'Rapport relu'} : ${count('confirmed')} phrase(s) confirmée(s) par leur source, ${count('found')} retrouvée(s) sans jugement du sens, ${count('contradicted')} contredite(s) et retirée(s), ${count('unverified')} non vérifiée(s).`,
+        `${only ? `“${only.title}” read again` : 'Report read again'}: ${count('confirmed')} sentence(s) confirmed by their source, ${count('found')} found without judging the meaning, ${count('contradicted')} contradicted and taken out, ${count('unverified')} not verified.`
       ),
     });
   },
@@ -298,7 +306,7 @@ export const review = {
       ),
     };
     const done = parts.map((x) => {
-      if (!x.body || x.missing) return x;
+      if (!x.body || x.missing || x.code) return x;
       let out = 0;
       const body = mapSentences(x.body, (raw) => {
         const c = find(raw);

@@ -41,6 +41,7 @@ import { JournalPanel, LevelChoice, levelText, LimitFields } from '../agents/Fre
 import { useToolGroups } from '../agents/shared';
 import { toolLabel } from '../proactive/ApprovalCard';
 import { AddSpecialist } from './AddSpecialist';
+import { Build } from './Build';
 import { KeepSpecialists } from './KeepSpecialists';
 import { leaving } from './Filing';
 import { filesToDocuments } from './NewStudy';
@@ -491,7 +492,7 @@ export const StudyRun: React.FC<{
   const used = study.cap_usd > 0 ? Math.min(100, Math.round((study.spent_usd / study.cap_usd) * 100)) : 0;
   const sections = study.report.sections || [];
   const written = sections.filter((s) => s.state === 'done' && !s.missing).length;
-  const halted = study.status === 'paused' && study.awaiting !== 'plan' && study.steps.some((x) => x.state === 'done');
+  const halted = study.status === 'paused' && !study.awaiting && study.steps.some((x) => x.state === 'done');
   const made = madeIn(study);
   // Studies made before the files were joined to the journal.
   const oldFiles = study.files.filter((f) => !made.some((m) => m.name === f.name));
@@ -778,7 +779,7 @@ export const StudyRun: React.FC<{
                   className={`w-2 h-2 rounded-full ${running ? 'bg-[var(--success)]' : over && !undone ? 'bg-[var(--accent)]' : 'bg-[var(--warning)]'}`}
                   aria-hidden="true"
                 />
-                {statusLabel(study.status, undone)}
+                {study.awaiting === 'sheet' ? tx('Fiche à valider', 'Sheet to validate') : statusLabel(study.status, undone)}
               </span>
               {study.started_at && (
                 <span>
@@ -823,7 +824,7 @@ export const StudyRun: React.FC<{
                 <Pause className="w-4 h-4" aria-hidden="true" /> {tx('Interrompre', 'Pause')}
               </button>
             )}
-            {study.status === 'paused' && study.awaiting !== 'plan' && (
+            {study.status === 'paused' && !study.awaiting && (
               <button type="button" onClick={() => act(api.changeResearch(id, 'start'))} className={btn.primary} data-testid="study-resume">
                 <Play className="w-4 h-4" aria-hidden="true" /> {tx('Reprendre', 'Resume')}
               </button>
@@ -898,6 +899,8 @@ export const StudyRun: React.FC<{
             </button>
           </div>
         )}
+
+        <Build study={study} busy={Boolean(busy)} onStudy={(p) => void act(p)} />
 
         {near && (
           <div className={`${card} !border-[var(--warning)] p-4 flex flex-wrap items-center justify-between gap-3`} role="status" data-testid="study-near">

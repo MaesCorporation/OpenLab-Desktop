@@ -29,7 +29,12 @@ export const write = {
     this._set(id, { report_json: JSON.stringify({ ...r, sections: r.sections.map((x) => (x.key === key ? { ...x, ...written(x) } : x)) }) });
   },
 
+  _notDone(id) {
+    return NOT_DONE()[this._onPause(id) ? 'paused' : 'ended'];
+  },
+
   async _sectionText(id, step, signal) {
+    if (step.part) return this._partText(id, step, signal);
     const s = this._row(id);
     const who = this._memberOf(id, step);
     const claims = s.report.claims || [];
@@ -108,6 +113,7 @@ export const write = {
 
   /** What the user gets at the end: the files they asked for, then the report itself, in Word and PDF. */
   async _deliver(id, signal, canAsk) {
+    this._codeParts(id);
     if (!this.made) return;
     const s = this._row(id);
     const owner = `study:${id}`;
@@ -118,7 +124,7 @@ export const write = {
     const asked = wantedFiles(s.question, own);
     const named = (ext, otherwise) => asked.find((f) => f.ext === ext && f.name)?.name || `${otherwise}.${ext}`;
     const since = iso();
-    const official = new Set();
+    const official = new Set(s.report.build?.files || []);
     const give = async (name, content) => {
       this.made.note(owner, { name, data: (await makeFile(name, content)).data, author: 'OpenLab' });
       official.add(name);
@@ -212,8 +218,10 @@ export const write = {
     return x.state === 'failed' ? NOT_DONE().silent : this._onPause(id) ? NOT_DONE().paused : NOT_DONE().ended;
   },
 
-  /** A part of the report without a model: what is in the file, as it is. */
-  _assembled(id, key) {
+  /** A part of the report without a model: what is in the file, as it is. `usual`: as in a study without a recipe. */
+  _assembled(id, key, usual = false) {
+    const own = usual ? undefined : this._recipePart(id, key);
+    if (own !== undefined) return own;
     const s = this._row(id);
     const claims =
       s.report.claims ||
@@ -301,10 +309,11 @@ export const write = {
     const figures = s.report.figures;
     const disputed = s.report.disputed || [];
     const cleared = (body) => withoutDisputed(body, sources, disputed, find);
-    const said = (body) => seal(cleared(body), sources, mark, known, find, marked);
+    // What the code wrote needs no verdict: its sources become links, and nothing else changes.
+    const said = (body, code) => (code ? linked(body, sources) : seal(cleared(body), sources, mark, known, find, marked));
     const noted = (notes = '') => linked(marked ? notes : unmarked(notes), sources);
     for (const x of order) {
-      out.push([`## ${x.title}`, x.body && said(x.body), noted(x.notes)].filter(Boolean).join('\n\n'));
+      out.push([`## ${x.title}`, x.body && said(x.body, x.code), noted(x.notes)].filter(Boolean).join('\n\n'));
       if (x.key === 'brief' && figures)
         out.push(`## ${tr('Chiffres calculés', 'Worked out figures')}\n\n${this._figuresNote(s, figures)}\n\n${markdownOf(figures, getServerLang())}`);
     }
@@ -360,6 +369,7 @@ export const write = {
     const alone = (s.report.checks || []).filter((c) => c.read.length && !c.said).length;
     const limits = [
       s.note,
+      this._recipeLimit(s),
       alone > 0 &&
         tr(
           `${alone} phrase(s) avec une source n’ont été contrôlées que par OpenLab : aucun modèle n’a jugé leur sens.`,

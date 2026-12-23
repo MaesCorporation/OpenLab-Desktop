@@ -362,7 +362,8 @@ export const figures = {
   _known(s) {
     const f = s.report.figures;
     const own = numbersIn(s.question);
-    const worked = f && !f.copied && f.status !== 'differs' ? [...figuresOf(f)] : [];
+    // `table`: what a recipe read in the documents, or found in the text of the sources, and added up.
+    const worked = [...(f && !f.copied && f.status !== 'differs' ? figuresOf(f) : []), ...(s.report.table?.known || [])];
     // "5,190" in English is read as 5.19.
     return new Set([...own, ...worked, ...(getServerLang() === 'en' ? worked.filter((n) => n >= 1000).map((n) => n / 1000) : [])]);
   },

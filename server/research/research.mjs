@@ -6,13 +6,14 @@
 // (an invited agent keeps its reading tools), so nothing can be sent, changed or deleted by a study.
 //
 // Here: creating a study, its run and its routes. The rest of the class is in team.mjs, prompt.mjs, search.mjs, calc.mjs,
-// verify.mjs, write.mjs, review.mjs, advice.mjs and mine.mjs, each one a set of methods added to it below.
+// verify.mjs, write.mjs, review.mjs, advice.mjs, mine.mjs and build/build.mjs (recipes), each one a set of methods added to it below.
 import crypto from 'node:crypto';
 import { cleanFreedom } from '../agents/freedom.mjs';
 import { plainFault, worthLess } from '../ai/plain.mjs';
 import { tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
 import { advice } from './advice.mjs';
+import { build } from './build/build.mjs';
 import { figures } from './calc.mjs';
 import { fail, iso, LEVELS, short, text } from './common.mjs';
 import { filing, markOf, projectOfStudy } from './filing.mjs';
@@ -32,7 +33,7 @@ export { LEVELS };
 const clamp = (v, min, max, def) => (Number.isFinite(Number(v)) && v !== '' && v !== null ? Math.max(min, Math.min(max, Number(v))) : def);
 
 const RESERVE = 0.7;
-const LATE = ['section', 'verify', 'changes'];
+const LATE = ['section', 'verify', 'changes', 'proof', 'cross', 'sheet', 'build', 'try', 'fix'];
 /** Of the time left once the reserve is reached: checking must leave some to the summary, the summary to the rest. */
 const SHARES = { verify: 0.35, brief: 0.6 };
 /** No research goes further than this part of the time, however slow the models are. */
@@ -80,6 +81,8 @@ export class Research {
     breath = 2000,
     approvals = null,
     egressHost = () => '',
+    /** How long an open screen has to try a prototype: see build/build.mjs. */
+    screen = {},
   }) {
     Object.assign(this, {
       store: db,
@@ -106,7 +109,10 @@ export class Research {
       turn: Promise.resolve(),
       approvals,
       egressHost,
+      screen,
     });
+    /** The trials of a page that a screen is doing now, by study. */
+    this.screens = new Map();
     /** What a member thought and did, until it writes something down. */
     this.traces = new Map();
     /** The sources in front of the team, and in which order: see _shown. */
@@ -311,6 +317,9 @@ export class Research {
     // Only those announced before the launch, never others: a client that says nothing gets the web alone.
     const bases = given && ONLY_MINE.test(String(p.question)) ? [] : await this.bases.clean(p.use?.bases);
     if (bases.length) use.bases = bases;
+    // What it must give, when it is not the usual report.
+    const recipe = this._recipeFrom(p.recipe ?? p.use?.recipe);
+    if (recipe) use.recipe = recipe;
     this.sql
       .prepare(
         `INSERT INTO research (id, project_id, parent_id, title, question, level, orchestrator, orchestrator_model, team_json, use_json, freedom_json, cap_usd, max_minutes, created_at, updated_at)
@@ -359,6 +368,8 @@ export class Research {
 
   /** The work to do, in order. Simple rules: everyone knows what comes next, and it costs nothing. */
   _plan(s) {
+    const own = this._recipePlan(s);
+    if (own) return own.steps;
     const has = (k) => s.team.some((m) => m.key === k);
     const others = s.team.filter((m) => !BASE.includes(m.key));
     const step = (kind, member, more = {}) => ({ id: crypto.randomBytes(4).toString('hex'), kind, member, state: 'waiting', ...more });
@@ -375,6 +386,8 @@ export class Research {
   }
 
   _sections(s) {
+    const planned = this._recipePlan(s);
+    if (planned) return planned.sections;
     const own = s.team.filter((m) => !BASE.includes(m.key)).slice(0, 5);
     return [
       { key: 'facts', title: tr('Ce qui est établi', 'What is established') },
@@ -430,6 +443,11 @@ export class Research {
       critique: tr('attaque les conclusions', 'attacks the conclusions'),
       verify: tr('compare les affirmations aux sources', 'compares the claims with the sources'),
       section: tr('écrit le rapport', 'writes the report'),
+      proof: tr('contrôle chaque partie dès qu’elle est écrite', 'checks each part as soon as it is written'),
+      cross: tr('compare les parties entre elles', 'compares the parts with each other'),
+      sheet: tr('écrit la fiche de construction, que vous validez', 'writes the construction sheet, that you validate'),
+      build: tr('prépare le résultat demandé', 'prepares the result asked for'),
+      try: tr('affiche la page et presse chaque bouton', 'shows the page and presses each button'),
     };
     const seen = new Set();
     const plan = steps
@@ -483,8 +501,8 @@ export class Research {
     const left = (x) => ['skipped', 'failed'].includes(x.state) && (late || !LATE.includes(x.kind));
     // A part left empty because its author had failed is written again too: its author has its turn.
     const empty = new Set((s.report.sections || []).filter((x) => x.missing).map((x) => x.key));
-    const again = (x) => left(x) || (x.state === 'done' && (x.kind === 'verify' || ['facts', 'unknown', 'brief'].includes(x.section) || empty.has(x.section)));
-    const rank = (x) => (x.section === 'brief' ? 3 : x.kind === 'section' ? 2 : x.kind === 'verify' ? 1 : 0);
+    const again = (x) => left(x) || (x.state === 'done' && (['verify', 'cross'].includes(x.kind) || ['facts', 'unknown', 'brief'].includes(x.section) || empty.has(x.section)));
+    const rank = (x) => (x.section === 'brief' ? 3 : ['section', 'proof', 'cross', 'sheet', 'build', 'try', 'fix'].includes(x.kind) ? 2 : x.kind === 'verify' ? 1 : 0);
     const redone = new Set(s.steps.filter((x) => x.kind === 'section' && again(x)).map((x) => x.section));
     return {
       names: s.team.filter((m) => s.steps.some((x) => left(x) && x.kind !== 'section' && x.member === m.key)).map((m) => m.name),
@@ -652,6 +670,7 @@ export class Research {
       const until = (part) => from.ms + (limit - from.ms) * part;
       const money = s.cap_usd > 0 ? (s.spent_usd - from.usd) / (s.cap_usd - from.usd) : 0;
       const next = s.steps.filter((x) => x.state === 'waiting');
+      if (next[0]?.gate && !s.report.build?.validated) return this._waitsForSheet(id);
       // Only the limits the user chose. They can be moved at any time: each clock then counts again.
       const clock = () => {
         const now = this._row(id);
@@ -827,6 +846,12 @@ export class Research {
         reply: this._reply,
         verify: this._verify,
         section: this._writeSection,
+        proof: this._proof,
+        cross: this._cross,
+        sheet: this._sheet,
+        build: this._build,
+        try: this._try,
+        fix: this._fix,
       }[step.kind];
       await act.call(this, id, step, signal);
       const row = this._row(id);
@@ -1057,7 +1082,7 @@ export class Research {
   }
 }
 
-Object.assign(Research.prototype, team, advice, mine, prompt, search, figures, verify, write, review, filing);
+Object.assign(Research.prototype, team, advice, mine, prompt, search, figures, verify, write, review, filing, build);
 
 /** Routes under /api/research. Reading is for every client; the rest too, like a chat. */
 export function createResearchRoutes(research, { journal = () => ({ spent: 0, actions: [] }), onTakenBack = () => {} } = {}) {
@@ -1089,6 +1114,8 @@ export function createResearchRoutes(research, { journal = () => ({ spent: 0, ac
     }
     if (id === 'specialist' && method === 'POST') return { specialist: await research.describe(await body()) };
     if (id === 'advice' && method === 'POST') return research.advise(await body());
+    if (id === 'recipe' && method === 'POST') return research.proposeRecipe(await body());
+    if (id === 'outline' && method === 'POST') return research.outline(await body());
     if (id === 'specialists') return specialistRoutes(research, { method, id: action, action: extra, body });
     if (id === 'teams') {
       if (method === 'POST') return { teams: research.saveTeam(await body()) };
@@ -1099,6 +1126,7 @@ export function createResearchRoutes(research, { journal = () => ({ spent: 0, ac
       if (!action) return { study: research.get(id) };
       if (action === 'report') return { markdown: research.markdown(research._row(id)), html: research.html(id) };
       if (action === 'files' && extra) return research.file(id, extra);
+      if (action === 'page') return { page: research.pageMade(id) };
       if (action === 'journal') return journal('study', research._row(id).id);
       if (action === 'trace' && extra) return { trace: research.trace(id, extra) };
       return null;
@@ -1123,7 +1151,9 @@ export function createResearchRoutes(research, { journal = () => ({ spent: 0, ac
     else if (action === 'take-back') {
       research.takeBack(id);
       onTakenBack();
-    } else if (action === 'project') research.setProject(id, p.project_id);
+    } else if (action === 'sheet') research.validateSheet(id, p);
+    else if (action === 'tried') research.onScreen(id, p);
+    else if (action === 'project') research.setProject(id, p.project_id);
     else if (action === 'document') await research.addDocument(id, p);
     else if (action === 'settle') research.settle(id, p);
     else return null;

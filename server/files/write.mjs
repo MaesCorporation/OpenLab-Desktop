@@ -273,6 +273,7 @@ const ALIKE = {
   '✓': 'x',
   '✔': 'x',
   '●': '•',
+  '█': '|', // the bars of a chart
   '\u200b': '',
   '\ufe0f': '',
 };

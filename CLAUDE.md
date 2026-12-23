@@ -23,6 +23,7 @@ Deux tests de `tests/research/calc.test.mjs` demandent le Python du bac à sable
   - `filing.mjs` : le projet d’une étude et de ses résultats ; un artéfact fait par une étude porte `message_id: markOf(id)`, rien d’autre à dire.
   - `sources/` : les bases consultées en plus du web, un fichier par base, trouvé tout seul. En ajouter une : son fichier et sa réponse enregistrée dans `tests/research/sources/`. `index.mjs` : choix, délais, pannes, réglages.
   - `text.mjs` : textes, citations, page du rapport. `common.mjs` : petites aides partagées. `roles.mjs` : les rôles.
+  - `recipes/` : une recette par sorte de résultat, un fichier chacune (contrat en tête de `recipes/index.mjs`). `build/` : ce qu’elles partagent (étapes, sommaire, fiche, gabarit, essai de la page). Taux de prototypes qui s’affichent : `tests/bench/prototype.mjs`.
   - `specialists/` : le catalogue, un fichier par spécialiste. `card.mjs` : ce qu’une fiche peut contenir. `advice.mjs` : proposer l’équipe. `mine.mjs` : « Mes spécialistes », leurs documents et l’essai.
 - Tokens et coût : `server/ai/usage.mjs`, table `usage_logs`. Ceux d'une étude : champ `measure` de l'étude.
 - Réseau : recherche, lecture de pages et outils passent toujours par `guardedRequest` (`server/security/netguard.mjs`). Seuls les appels aux modèles ont leur propre chemin (`server/ai/router.mjs`).
