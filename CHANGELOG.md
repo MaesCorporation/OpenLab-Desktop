@@ -37,6 +37,9 @@ The database is updated at the first start, after a copy (`pre-v35`). An older O
 - **One study, several results.** From a finished study: a business plan, slides, a prototype, a site and more, with the same
   figures and no new search. OpenLab keeps the facts of the study, each checked, not verified or a hypothesis, and puts the
   figures itself in Word, Excel, PowerPoint, PDF and pages. What a result lacks is named, and searched alone if you ask.
+- **A study stays alive.** Correct a figure, or let the study find another one: the documents that say it are marked “To be
+  updated”, and no other, with the totals worked out again. Update, keep the old value, or see the difference: nothing
+  changes without you. What you wrote by hand in Word, Excel, PowerPoint or a page is kept; the same place waits for your choice.
 - **A study gives what you ask for**: a very detailed report whose outline you can change, a prototype that is really shown
   and tried before it is given, a comparison, slides, requirements, a data set. In doubt, one question. Each part of a long
   report is searched, written and checked apart, and its searches always carry the subject.

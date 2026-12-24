@@ -407,6 +407,24 @@ describe('with a study and its results', () => {
     expect(srv.research.made.last(`study:${plan.id}`).find((f) => f.name === 'business-plan.docx')).toMatchObject({ version: 3, by_user: 0 });
   }, 60_000);
 
+  it('a page the user changed keeps what they wrote', async () => {
+    const { srv, s } = await ready();
+    const site = await srv.reach((await srv.make(s.id, 'site')).study.id, (x) => x.awaiting === 'sheet');
+    await srv.api('POST', `/api/research/${site.id}/sheet`, {});
+    const end = await srv.reach(site.id);
+    const id = end.report.build.artifact_id;
+    const page = () => srv.db.getArtifact(id).versions.at(-1).content;
+    srv.db.upsertArtifact({ ...srv.db.getArtifact(id), content: page().replace('"Le prix"', '"Le prix du club"') });
+    const price = (await srv.facts(s.id)).find((f) => f.value === 24.99);
+    await srv.api('POST', `/api/research/${s.id}/fact`, { n: price.n, value: '29,99', why: 'Affiche du club' });
+    expect((await dueOf(srv, site.id)).files).toMatchObject([{ kind: 'page', count: 2 }]);
+    await srv.api('POST', `/api/research/${site.id}/update`, {});
+    expect(page()).toContain('"Le prix du club"');
+    expect(page()).toContain('Un abonnement coûte 29,99 € (non vérifié) dans la ville.');
+    expect(srv.db.getArtifact(id).versions).toHaveLength(3);
+    expect((await srv.get(site.id)).report.build.version).toBe(3);
+  }, 60_000);
+
   it('a found fact takes the place of a hypothesis, with its source', async () => {
     const { srv, s, deck } = await ready();
     const facts = await srv.facts(s.id);
