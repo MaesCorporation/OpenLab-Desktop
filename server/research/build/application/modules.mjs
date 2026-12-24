@@ -4,7 +4,9 @@
 import crypto from 'node:crypto';
 import { tr } from '../../../i18n.mjs';
 import { humble } from '../sheet.mjs';
-import { nameFor, tablesText } from './sheet.mjs';
+import { dated } from './cases.mjs';
+import { namesOf } from './forms.mjs';
+import { FORM_KINDS, nameFor, tablesText } from './sheet.mjs';
 
 /** What each file exports, by kind. */
 const NAME = { rules: 'rule', computed: 'computed', actions: 'action', indicators: 'indicator' };
@@ -21,12 +23,13 @@ export function modulesOf(sheet) {
       kind,
       table: part.table || '',
       part,
-      mark: crypto.createHash('sha256').update(JSON.stringify([seen, kind, part])).digest('hex').slice(0, 16),
+      mark: crypto.createHash('sha256').update(JSON.stringify([seen, kind, { ...part, says: null }, part.form ? sheet.computed.map((c) => c.form || null) : null])).digest('hex').slice(0, 16),
+      examples: part.judges ? dated(part.judges.list, kind, part, namesOf(sheet.tables)) : null,
     }));
   });
 }
 /** What the tests of business/ expect to find, for the files that are there. */
-export const contractFile = (modules) => `${JSON.stringify(modules.map(({ file, kind, part }) => ({ file, kind, ...part })), null, 2)}\n`;
+export const contractFile = (modules) => `${JSON.stringify(modules.map(({ file, kind, part: { table, label, key, type, how }, examples }) => ({ file, kind, table, label, key, type, how, ...(examples ? { examples } : {}) })), null, 2)}\n`;
 /** business/index.mjs: which files are there, with the names that the sheet gave. */
 export function businessIndex(modules) {
   const of = (kind) => modules.map((m, i) => ({ ...m, as: `part${i + 1}` })).filter((m) => m.kind === kind);
@@ -131,15 +134,19 @@ export function askFor(m, sheet, before = null) {
 - “cases”: 2 or 3 small examples checked by a program. For them, h.today is '2026-06-15' and h.now '10:00'. “record” and “others” only have the useful fields, and 3 lines at most: they are counted at a glance. Work out the expected result with care.
 - Only the tables and the fields above, with their exact names.`
   );
+  const agreed = m.examples && `${tr(`Ces exemples ont été acceptés d’avance : ton fichier doit donner exactement ces résultats, un jour où h.today vaut '2026-06-15'. Ils ne changent pas. N’écris pas « cases ».`, `These examples were agreed to beforehand: your file must give exactly these results, on a day when h.today is '2026-06-15'. They do not change. Do not write “cases”.`)}\n${m.examples.map((x, i) => `${i + 1}. ${JSON.stringify(x)}`).join('\n')}`;
+  /** Without what is said of the cases, when the examples are already there. */
+  const bare = (s) => (m.examples ? s.replace(/^- «? ?“?cases[^\n]*\n/m, '').replace(/ ?(?:« cases »|“cases”) ?:[^\n]*$/m, '').replace(/\n {2}cases: \[[^]*?\n {2}\],|\n {2}cases: \[.*\],/, '') : s);
   return [
     tr(`Application « ${sheet.name} ». Tables et champs :`, `Application “${sheet.name}”. Tables and fields:`),
     tablesText(sheet),
-    `${tr('Écris le fichier', 'Write the file')} ${m.file}. ${SAYS()[m.kind]}`,
+    `${tr('Écris le fichier', 'Write the file')} ${m.file}. ${bare(SAYS()[m.kind])}`,
     `${m.table ? tr(`À faire, pour la table ${m.table} :`, `To do, for the table ${m.table}:`) : tr('À faire :', 'To do:')} « ${m.part.label} »${m.part.type ? ` (${tr('rend', 'returns')} ${{ text: tr('un texte', 'a text'), number: tr('un nombre', 'a number'), money: tr('un nombre', 'a number'), date: "'AAAA-MM-JJ'", time: "'HH:MM'", yesno: 'true / false' }[m.part.type]})` : ''}. ${m.part.how}`,
-    `${tr('Règles :', 'Rules:')}\n${rules}`,
+    agreed,
+    `${tr('Règles :', 'Rules:')}\n${bare(rules)}`,
     before?.code
-      ? `${tr('Voici ce fichier :', 'Here is this file:')}\n\`\`\`js\n${before.code}\n\`\`\`\n\n${tr('Ce que ses tests disent :', 'What its tests say:')}\n${before.problems.map((p) => `- ${p}`).join('\n')}\n\n${tr('Cherche pourquoi, puis change ce qui est faux : la fonction, ou le cas s’il est mal calculé. Le même fichier échouera encore. Rends le fichier entier.', 'Find out why, then change what is wrong: the function, or the case when it is badly worked out. The same file will fail again. Give the whole file back.')}`
-      : `${tr('Exemple de forme, pour une autre application :', 'Example of the form, for another application:')}\n\`\`\`js\n${EXAMPLES[m.kind === 'actions' && ASKS.test(`${m.part.label} ${m.part.how}`) ? 'asking' : m.kind]}\n\`\`\``,
+      ? `${tr('Voici ce fichier :', 'Here is this file:')}\n\`\`\`js\n${before.code}\n\`\`\`\n\n${tr('Ce que ses tests disent :', 'What its tests say:')}\n${before.problems.map((p) => `- ${p}`).join('\n')}\n\n${tr(`Cherche pourquoi, puis change ce qui est faux : la fonction${m.examples ? '' : ', ou le cas s’il est mal calculé'}. Le même fichier échouera encore. Rends le fichier entier.`, `Find out why, then change what is wrong: the function${m.examples ? '' : ', or the case when it is badly worked out'}. The same file will fail again. Give the whole file back.`)}`
+      : `${tr('Exemple de forme, pour une autre application :', 'Example of the form, for another application:')}\n\`\`\`js\n${bare(EXAMPLES[m.kind === 'actions' && ASKS.test(`${m.part.label} ${m.part.how}`) ? 'asking' : m.kind])}\n\`\`\``,
     before && !before.code && `${tr('Le premier essai a échoué deux fois. Repars de zéro, plus simplement : moins de conditions, des cas évidents. Ce qui n’allait pas :', 'A first try failed twice. Start again from nothing, more simply: fewer conditions, obvious cases. What was wrong:')}\n${before.problems.map((p) => `- ${p}`).join('\n')}`,
   ]
     .filter(Boolean)
@@ -171,6 +178,10 @@ export function askWho(m, sheet, problem) {
     },
   };
 }
+
+/** Another way for a line that failed twice in the same way: no program, only its strict form. */
+export const askForm = (m, sheet) =>
+  `${tablesText(sheet)}\n\n« ${m.part.label} »${m.table ? ` (${m.table})` : ''} : ${m.part.how}\n${(m.examples || []).map((x) => `- ${JSON.stringify(x)}`).join('\n')}\n\n${FORM_KINDS()}\n\n${tr(`Dis cette ligne (${m.kind}) avec une de ces formes, sans programme. Réponds seulement en JSON : {"kind": …}, ou {"kind":"other"} si aucune ne dit exactement cela.`, `Say this line (${m.kind}) with one of these forms, without a program. Answer only in JSON: {"kind": …}, or {"kind":"other"} when none says exactly this.`)}`;
 
 /** The file in an answer: its longest block of code. */
 export function codeIn(answer) {

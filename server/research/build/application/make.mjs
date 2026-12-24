@@ -8,9 +8,14 @@ import { holdsSecret } from '../../../proactive/policy.mjs';
 import { getServerLang, tr } from '../../../i18n.mjs';
 import { REGISTRY } from './application.mjs';
 import { documents, levelName, missingOf } from './docs.mjs';
-import { journey } from './journey.mjs';
-import { askExamples, askFor, askTexts, askWho, businessIndex, cleanAppTexts, codeIn, contractFile, faultsIn, modulesOf, signOf } from './modules.mjs';
-import { cleanExamples, tablesText } from './sheet.mjs';
+import { commonFiles, makeFree } from './free.mjs';
+import { freeJourney, journey } from './journey.mjs';
+import { chooseLevel, levelWords, roomOf } from './level.mjs';
+import { prove } from './proof.mjs';
+import { agrees, casesOf, dated, fitExamples } from './cases.mjs';
+import { cleanForm, formFile, namesOf } from './forms.mjs';
+import { askExamples, askFor, askForm, askTexts, askWho, businessIndex, cleanAppTexts, codeIn, contractFile, faultsIn, modulesOf, signOf } from './modules.mjs';
+import { cleanExamples, settleJudges, tablesText } from './sheet.mjs';
 import { appJson, migrationFor, skeleton, slugOf, textsFile } from './skeleton.mjs';
 
 /** The same error is corrected this many times, then OpenLab stops and says so. */
@@ -20,11 +25,10 @@ const ALL = 6;
 /** Online, this many files are written at once. */
 const AT_ONCE = 3;
 const sum = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 16);
-const PLAIN = { raw: true, sources: false, notes: false, figures: false };
+const PLAIN = { raw: true, code: true, sources: false, notes: false, figures: false };
 
 /** Said by a run in the box: its failures, the useful line only. */
-const failures = (r) =>
-  r.said.filter((x) => x.test && !x.ok).map((x) => `${x.test.replace(/^business\/\S+ \| /, '')}${tr(' : ', ': ')}${x.why}${x.line ? ` (${x.line})` : ''}`);
+const failures = (r) => r.said.filter((x) => x.test && !x.ok).map((x) => `${x.test.replace(/^business\/\S+ \| /, '')}${tr(' : ', ': ')}${x.why}${x.line ? ` (${x.line})` : ''}`);
 /** Its own words when it did not even begin: a file that cannot be read. */
 const crash = (r) => {
   const lines = r.output.split('\n').filter((l) => l.trim() && !l.startsWith('{') && !/ExperimentalWarning|--trace-warnings|^\s+at |^Node\.js v/.test(l));
@@ -63,6 +67,11 @@ export async function makeApplication(ctx, apps) {
       tests: null,
       trial: null,
       stopped: [],
+      power: null,
+      level: '',
+      downs: [],
+      free: null,
+      proof: null,
       upgrade: '',
       network: '',
     });
@@ -86,32 +95,89 @@ export async function makeApplication(ctx, apps) {
     apps.write(name, file, content);
     keep({ sums: { ...(state().sums || {}), [file]: sum(content) }, files: apps.list(name).length });
   };
-  const modules = modulesOf(sheet);
+  // A line written by the user has no example yet: they are made before any program, and said not to have been read.
+  if (state().judged !== mark) {
+    const { rules, computed, actions, indicators } = await settleJudges(ctx, structuredClone({ ...sheet }));
+    const found = { rules, computed, actions, indicators };
+    keep({
+      judged: mark,
+      unread: Object.fromEntries(Object.entries(found).map(([k, l]) => [k, l.filter((p, i) => p.judges && !sheet[k][i].judges).map((p) => ({ label: p.label, table: p.table, judges: p.judges }))])),
+    });
+  }
+  const later = (k, p) => (p.form || p.judges ? p : { ...p, ...(state().unread?.[k]?.find((x) => x.label === p.label && x.table === p.table) || {}) });
+  const names = namesOf(sheet.tables, sheet.computed);
+  const modules = modulesOf({ ...sheet, ...Object.fromEntries(['rules', 'computed', 'actions', 'indicators'].map((k) => [k, sheet[k].map((p) => later(k, p))])) });
   const done = () => modules.filter((m) => state().modules?.[m.file]?.mark === m.mark && state().modules[m.file].ok && apps.read(name, m.file) !== null);
   /** business/index.mjs and its contract name only the files that are there: one that fails never takes the others with it. */
   const gather = (list) => {
     write('business/index.mjs', businessIndex(list));
     write('business/contract.json', contractFile(list));
   };
-  const files = skeleton(sheet, { version: state().version, migrations: state().migrations });
-  for (const [file, content] of Object.entries(files)) if (!['business/index.mjs', 'web/texts.mjs'].includes(file)) write(file, content);
-  // Files of an earlier version that this one has no use for.
-  for (const file of apps.list(name))
-    if (/^(?:business|tests)\//.test(file) && !(file in files) && file !== 'business/contract.json' && !modules.some((m) => m.file === file)) apps.drop(name, file);
-  gather(done());
-  ctx.tell(tr(`Les fichiers communs sont créés : ${apps.list(name).length}.`, `The common files are made: ${apps.list(name).length}.`));
-
   const closed = ctx.study.freedom.level === 'read' ? tr('cette étude est en lecture seule.', 'this study is read only.') : await apps.closed();
   keep({ closed });
   const box = { owner, title: 'OpenLab', signal: ctx.signal };
+  if (!state().power) {
+    const power = await chooseLevel(ctx, apps, { sheet, id, box, closed, made: apps.hasData(name) ? state().made?.level || 'guided' : '' });
+    keep({ power, level: power.level });
+    ctx.tell(tr(`Façon de construire : ${levelWords(power.level)} (${power.why}).`, `Way of building: ${levelWords(power.level)} (${power.why}).`));
+  }
+  /** One level less, said, and what works is kept. */
+  const down = (to, why) => {
+    keep({ downs: [...(state().downs || []), { from: state().level, to, why: why.slice(0, 300) }], level: to });
+    ctx.tell(
+      tr(
+        `Façon de construire : de « ${levelWords(state().downs.at(-1).from)} » à « ${levelWords(to)} ». ${why}`,
+        `Way of building: from “${levelWords(state().downs.at(-1).from)}” to “${levelWords(to)}”. ${why}`
+      ),
+      'error'
+    );
+  };
+  const parts = modules.map(({ kind, part }) => ({ kind, part }));
+
+  if (state().level === 'free') {
+    for (const [file, content] of Object.entries(commonFiles(sheet, { version: state().version, migrations: [] }))) write(file, content);
+    ctx.tell(
+      tr('L’architecture, les écrans et le code sont ceux du modèle. OpenLab ne fait que les prouver.', 'The architecture, the screens and the code are those of the model. OpenLab only proves them.')
+    );
+    const why = await makeFree(ctx, { sheet, parts, context: state().power.context, read: (f) => apps.read(name, f), write, keep, state, check: () => tryAll(true) });
+    if (why && !apps.hasData(name)) {
+      // Kept beside, to be read; the agreed sheet, its forms and its examples serve again.
+      for (const f of state().free?.plan?.files || []) {
+        const code = apps.read(name, f.path);
+        if (code !== null) write(`drafts/free/${f.path}.txt`, code);
+        apps.drop(name, f.path);
+      }
+      keep({ built: '', tests: null, trial: null, proof: null });
+      down('supple', why);
+    } else if (why) keep({ stuck: why });
+    else keep({ stuck: '' });
+  }
+  const framed = state().level !== 'free';
+  const files = framed ? skeleton(sheet, { version: state().version, migrations: state().migrations }) : {};
+  for (const [file, content] of Object.entries(files)) if (!['business/index.mjs', 'web/texts.mjs'].includes(file)) write(file, content);
+  // Files of an earlier version that this one has no use for.
+  if (framed)
+    for (const file of apps.list(name)) if (/^(?:business|tests)\//.test(file) && !(file in files) && file !== 'business/contract.json' && !modules.some((m) => m.file === file)) apps.drop(name, file);
+  if (framed) gather(done());
+  if (framed) ctx.tell(tr(`Les fichiers communs sont créés : ${apps.list(name).length}.`, `The common files are made: ${apps.list(name).length}.`));
 
   // --- Its words and its examples: data only ---
   const known = [ctx.study.question, sheet.goal].join(' | ');
   const about = sum([sheet.name, sheet.goal, tablesText(sheet), JSON.stringify(sheet.rules), getServerLang()].join('\n'));
-  if (state().words !== about) {
-    const texts = cleanAppTexts(await ctx.json(askTexts(sheet), (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null), { sources: false, notes: false, figures: false, maxTokens: 1500, cite: false }), sheet, known);
+  if (framed && state().words !== about) {
+    const texts = cleanAppTexts(
+      await ctx.json(askTexts(sheet), (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null), { sources: false, notes: false, figures: false, maxTokens: 1500, cite: false }),
+      sheet,
+      known
+    );
     write('web/texts.mjs', textsFile(texts));
-    const examples = cleanExamples(await ctx.json(askExamples(sheet), (v) => (v && typeof v === 'object' ? v : null), { sources: false, notes: false, figures: false, loose: true, maxTokens: 3500, cite: false }), sheet);
+    const examples = fitExamples(
+      cleanExamples(
+        await ctx.json(askExamples(sheet), (v) => (v && typeof v === 'object' ? v : null), { sources: false, notes: false, figures: false, loose: true, maxTokens: 3500, cite: false }),
+        sheet
+      ),
+      sheet
+    );
     write('server/examples.json', `${JSON.stringify(examples, null, 1)}\n`);
     keep({ words: about });
   }
@@ -119,7 +185,8 @@ export async function makeApplication(ctx, apps) {
   // --- Its business: one file, tried, then the next ---
   /** What is wrong with a file, once it is in its place among the others. @returns {Promise<string[]>} */
   const tryModule = async (m, content) => {
-    const first = faultsIn(content, m);
+    // Only what a model wrote is looked at with suspicion: a file of a form is the code's, word for word.
+    const first = ours.has(content) ? [] : faultsIn(content, m);
     if (first.length || closed) return first;
     write(m.file, content);
     gather([...done().filter((x) => x.file !== m.file), m]);
@@ -127,9 +194,32 @@ export async function makeApplication(ctx, apps) {
     const wrong = failures(r);
     return wrong.length ? wrong.slice(0, 6) : r.ok ? [] : [crash(r)];
   };
+  /** The program of a form is the same everywhere: only what was agreed to is in its file. */
+  const ours = new Set();
+  const formed = (m, part) => {
+    const content = formFile(m.kind, part, names, dated(casesOf(m.kind, part, names), m.kind, part, names));
+    ours.add(content);
+    return content;
+  };
+  /** The same line said with a strict form; '' when it does not say what the examples say. */
+  const reformed = async (m) => {
+    const given = await ctx.json(askForm(m, sheet), (v) => (v && typeof v === 'object' ? v : null), { sources: false, notes: false, figures: false, cite: false, maxTokens: 900 });
+    const own = namesOf(
+      sheet.tables,
+      sheet.computed.filter((c) => c.key !== m.part.key)
+    );
+    const r = cleanForm(m.kind, given, m.table && own.tableOf(m.table), own);
+    const part = r.form && { ...m.part, ...r };
+    // Without an agreed example, nothing says that the form means the same thing.
+    if (!part || !m.part.judges || !m.part.judges.list.every((c) => agrees(m.kind, part, own, c)) || !casesOf(m.kind, part, own)) return '';
+    ctx.tell(tr(`${m.file} : dit avec une forme stricte, que les exemples acceptés confirment.`, `${m.file}: said with a strict form, that the agreed examples confirm.`));
+    return formed(m, part);
+  };
+  /** A small model answers short, without thinking first; another one has the room to think. */
+  const how = () => (state().level === 'guided' ? { judge: true, maxTokens: 2500 } : { judge: false, maxTokens: Math.min(8000, roomOf(state().power.context)) });
   const makeModule = async (m, draft) => {
     const seen = new Map();
-    let content = draft ?? codeIn(await ctx.ask(askFor(m, sheet), { ...PLAIN, judge: ctx.local, maxTokens: 2500 }));
+    let content = m.part.form ? formed(m, m.part) : (draft ?? codeIn(await ctx.ask(askFor(m, sheet), { ...PLAIN, ...how() })));
     for (let turn = 0; ; turn++) {
       const problems = await tryModule(m, content);
       if (!problems.length) {
@@ -143,7 +233,7 @@ export async function makeApplication(ctx, apps) {
       }
       const sign = signOf(problems[0]);
       seen.set(sign, (seen.get(sign) || 0) + 1);
-      if (seen.get(sign) > SAME || turn >= ALL) {
+      if (m.part.form || seen.get(sign) > SAME || turn >= ALL) {
         // It stops here: the application is made without this file, that is kept beside, and the level says so.
         gather(done().filter((x) => x.file !== m.file));
         apps.drop(name, m.file);
@@ -152,31 +242,66 @@ export async function makeApplication(ctx, apps) {
           modules: { ...state().modules, [m.file]: { mark: m.mark, ok: false, tries: turn } },
           stopped: [...(state().stopped || []).filter((s) => s.file !== m.file), { file: m.file, what: m.part.label, why: problems[0].slice(0, 300), tries: turn }],
         });
-        ctx.tell(tr(`${m.file} : toujours la même erreur après ${turn} corrections. Arrêt sur ce fichier. ${problems[0]}`, `${m.file}: still the same error after ${turn} corrections. Stopped on this file. ${problems[0]}`), 'error');
+        ctx.tell(
+          tr(
+            `${m.file} : toujours la même erreur après ${turn} corrections. Arrêt sur ce fichier. ${problems[0]}`,
+            `${m.file}: still the same error after ${turn} corrections. Stopped on this file. ${problems[0]}`
+          ),
+          'error'
+        );
         return;
       }
       ctx.tell(tr(`${m.file} : erreur trouvée par les tests, correction ${turn + 1}. ${problems[0]}`, `${m.file}: error found by the tests, correction ${turn + 1}. ${problems[0]}`), 'check');
       keep({ errors: (state().errors || 0) + 1 });
-      const who = askWho(m, sheet, problems[0]);
-      const told = who && who.verdict(await ctx.ask(who.task, { ...PLAIN, judge: ctx.local, maxTokens: 900 }));
+      // The same thing twice: another way before another try.
+      const other = seen.get(sign) === 2 && !m.reformed && (await reformed(m));
+      if (seen.get(sign) === 2) m.reformed = true;
+      if (other) {
+        content = other;
+        continue;
+      }
+      const who = !m.examples && askWho(m, sheet, problems[0]);
+      const told = who && who.verdict(await ctx.ask(who.task, { ...PLAIN, judge: true, maxTokens: 900 }));
       if (told) problems.unshift(told);
       // Failed twice in the same way: it starts again from nothing, then has one more correction.
-      content = codeIn(await ctx.ask(askFor(m, sheet, { code: seen.get(sign) === 2 ? '' : content.trim(), problems }), { ...PLAIN, judge: ctx.local, maxTokens: 2500 }));
+      content = codeIn(await ctx.ask(askFor(m, sheet, { code: seen.get(sign) === 2 ? '' : content.trim(), problems }), { ...PLAIN, ...how() }));
     }
   };
-  const left = modules.filter((m) => !done().includes(m));
-  for (let i = 0; i < left.length; i += ctx.local ? 1 : AT_ONCE) {
-    const group = left.slice(i, i + (ctx.local ? 1 : AT_ONCE));
-    // Written side by side online: their files never overlap. Tried one after the other, in the same box.
-    const drafts = group.length > 1 ? await Promise.all(group.map((m) => ctx.ask(askFor(m, sheet), { ...PLAIN, maxTokens: 2500 }).then(codeIn))) : [];
-    for (const [k, m] of group.entries()) await makeModule(m, drafts[k]);
+  for (let again = true; framed && again;) {
+    again = false;
+    const left = modules.filter((m) => !done().includes(m));
+    for (let i = 0; i < left.length; i += ctx.local ? 1 : AT_ONCE) {
+      const group = left.slice(i, i + (ctx.local ? 1 : AT_ONCE));
+      // Written side by side online: their files never overlap. Tried one after the other, in the same box.
+      const drafts = group.length > 1 ? await Promise.all(group.map((m) => (m.part.form ? undefined : ctx.ask(askFor(m, sheet), { ...PLAIN, ...how() }).then(codeIn)))) : [];
+      for (const [k, m] of group.entries()) await makeModule(m, drafts[k]);
+    }
+    const dead = modules.filter((m) => !m.part.form && !done().includes(m));
+    if (dead.length && !closed && state().level === 'supple') {
+      down(
+        'guided',
+        tr(
+          `${dead.length} fichier(s) métier toujours en échec : ${dead.map((m) => m.part.label).join(', ')}`,
+          `${dead.length} business file(s) still failing: ${dead.map((m) => m.part.label).join(', ')}`
+        )
+      );
+      for (const m of dead) m.reformed = false;
+      again = true;
+    }
   }
-  gather(done());
+  if (framed) gather(done());
+
+  if (framed && !closed) await tryAll(false);
 
   // --- Everything, really: tests, packages, screens, a window ---
-  if (!closed) {
+  /** The same proof for every level. @returns {Promise<string[]>} what is wrong, for who has to correct it */
+  async function tryAll(free) {
     const all = await apps.run(name, 'test', { ...box, why: tr('Tous les tests de l’application', 'All the tests of the application') });
     const results = all.said.filter((x) => x.test);
+    if (!results.length && free) {
+      keep({ tests: null });
+      return [tr(`Les tests n’ont pas pu commencer. ${crash(all)}`, `The tests could not begin. ${crash(all)}`)];
+    }
     if (!results.length) throw new Error(tr(`Les tests n’ont pas pu commencer. ${crash(all)}`, `The tests could not begin. ${crash(all)}`));
     const skipped = results.filter((x) => x.skip !== undefined).length;
     const failed = results.filter((x) => !x.ok).length;
@@ -187,40 +312,74 @@ export async function makeApplication(ctx, apps) {
         passed: results.length - failed - skipped,
         failed: failed + Number(cut),
         skipped,
-        list: [...results.map(({ test, file, ok, skip, why }) => ({ test, file, ok, ...(skip === undefined ? {} : { skip }), ...(why ? { why: why.slice(0, 200) } : {}) })), ...(cut ? [{ test: tr('tous les tests vont à leur fin', 'all the tests go to their end'), ok: false, why: crash(all) }] : [])],
+        list: [
+          ...results.map(({ test, file, ok, skip, why }) => ({ test, file, ok, ...(skip === undefined ? {} : { skip }), ...(why ? { why: why.slice(0, 200) } : {}) })),
+          ...(cut ? [{ test: tr('tous les tests vont à leur fin', 'all the tests go to their end'), ok: false, why: crash(all) }] : []),
+        ],
       },
     });
     ctx.tell(tr(`Tests : ${results.length - failed - skipped} réussis, ${failed} en échec.`, `Tests: ${results.length - failed - skipped} passed, ${failed} failed.`), failed ? 'error' : 'check');
 
-    const screens = sum(['web/texts.mjs', ...Object.keys(files).filter((f) => /^(?:web|shared)\/|^package|^vite/.test(f))].map((f) => apps.read(name, f)).join('\0'));
+    const screens = sum(['web/texts.mjs', ...apps.list(name).filter((f) => /^(?:web|shared)\/|^package|^vite/.test(f))].map((f) => apps.read(name, f)).join('\0'));
     if (state().built !== screens || apps.read(name, 'dist/index.html') === null) {
       keep({ built: '', network: '' });
-      const need = apps.missing(JSON.parse(files['package-lock.json']));
+      const need = apps.missing(JSON.parse(apps.read(name, 'package-lock.json')));
       const allowed = ctx.build.network !== false;
       const local = apps.sandbox.localOnly();
       if (need.length && (!allowed || local))
         keep({
           network: allowed
-            ? tr('les écrans n’ont pas été construits : OpenLab est en mode local uniquement, et il manque des paquets à télécharger', 'the screens were not built: OpenLab is in local-only mode, and packages have to be downloaded')
+            ? tr(
+                'les écrans n’ont pas été construits : OpenLab est en mode local uniquement, et il manque des paquets à télécharger',
+                'the screens were not built: OpenLab is in local-only mode, and packages have to be downloaded'
+              )
             : tr(`les écrans n’ont pas été construits : vous n’avez pas autorisé le téléchargement depuis ${REGISTRY}`, `the screens were not built: you did not allow the download from ${REGISTRY}`),
         });
       else {
         ctx.tell(
           need.length
-            ? tr(`Téléchargement de ${need.length} paquets depuis ${REGISTRY}, et de rien d’autre. Leurs programmes d’installation ne sont pas lancés.`, `Downloading ${need.length} packages from ${REGISTRY}, and nothing else. Their install programs are not run.`)
+            ? tr(
+                `Téléchargement de ${need.length} paquets depuis ${REGISTRY}, et de rien d’autre. Leurs programmes d’installation ne sont pas lancés.`,
+                `Downloading ${need.length} packages from ${REGISTRY}, and nothing else. Their install programs are not run.`
+              )
             : tr('Les paquets sont déjà sur cet ordinateur : aucun téléchargement.', 'The packages are already on this computer: nothing is downloaded.')
         );
         const got = await apps.install(name, { ...box, hosts: need.length ? [REGISTRY] : [], why: tr('Installer les paquets de l’application', 'Install the packages of the application') });
         const end = got.said.find((x) => 'installed' in x);
-        if (!end) keep({ network: tr(`les paquets n’ont pas pu être installés : ${got.said.find((x) => x.error)?.error || crash(got)}`, `the packages could not be installed: ${got.said.find((x) => x.error)?.error || crash(got)}`) });
+        if (!end)
+          keep({
+            network: tr(
+              `les paquets n’ont pas pu être installés : ${got.said.find((x) => x.error)?.error || crash(got)}`,
+              `the packages could not be installed: ${got.said.find((x) => x.error)?.error || crash(got)}`
+            ),
+          });
         else {
           keep({ packages: { count: end.installed, fetched: end.fetched } });
           const out = await apps.run(name, 'build', { ...box, why: tr('Construire les écrans', 'Build the screens') });
-          if (!out.ok) keep({ network: tr(`les écrans n’ont pas pu être construits : ${out.said.find((x) => x.error)?.error || crash(out)}`, `the screens could not be built: ${out.said.find((x) => x.error)?.error || crash(out)}`).slice(0, 400) });
+          if (!out.ok)
+            keep({
+              network: tr(
+                `les écrans n’ont pas pu être construits : ${out.said.find((x) => x.error)?.error || crash(out)}`,
+                `the screens could not be built: ${out.said.find((x) => x.error)?.error || crash(out)}`
+              ).slice(0, 400),
+            });
           else keep({ built: screens });
         }
       }
     }
+    // Spoken to from outside, with the examples of the sheet: its own tests are not enough.
+    if (free && !state().built) return [state().network || tr('les écrans n’ont pas été construits', 'the screens were not built')];
+    const proof = await prove({ apps, name, sheet, parts: free ? parts : done().map(({ kind, part }) => ({ kind, part })), signal: ctx.signal });
+    keep({ proof: { steps: proof.steps, untried: proof.untried } });
+    const bad = proof.steps.filter((x) => !x.ok);
+    ctx.tell(
+      tr(
+        `Prouvée de l’extérieur : ${proof.steps.length - bad.length} épreuves réussies sur ${proof.steps.length}.${bad[0] ? ` ${bad[0].said} : ${bad[0].why}` : ''}`,
+        `Proved from outside: ${proof.steps.length - bad.length} of ${proof.steps.length} checks passed.${bad[0] ? ` ${bad[0].said}: ${bad[0].why}` : ''}`
+      ),
+      bad.length ? 'error' : 'check'
+    );
+    if (free && bad.length) return bad.map((x) => `${x.said}: ${x.why}`);
     if (state().built) {
       // The data of the user first: this version must read them before it takes the place of the other.
       if (apps.hasData(name)) {
@@ -230,32 +389,46 @@ export async function makeApplication(ctx, apps) {
           .catch((err) => (ctx.signal.throwIfAborted(), err.message));
         keep({ upgrade: why });
       }
-      const seen = await journey({
+      const seen = await (free ? freeJourney : journey)({
         apps,
         name,
         app: appJson(sheet, state().version),
-        examples: JSON.parse(apps.read(name, 'server/examples.json')),
+        examples: free ? null : JSON.parse(apps.read(name, 'server/examples.json')),
         signal: ctx.signal,
         onStep: (s) => ctx.tell(`${s.ok ? '✓' : '✗'} ${s.said}${s.why ? tr(` : ${s.why}`, `: ${s.why}`) : ''}`, s.ok ? 'check' : 'error'),
       });
       for (const s of seen?.shots || []) apps.write(name, `captures/${s.name}`, s.data);
       keep({ trial: seen && { steps: seen.steps, problems: seen.problems, buttons: seen.buttons, screens: seen.screens, shots: seen.shots.map((s) => s.name) } });
       // The first screen and the main list, as they were seen: the others are in the archive.
-      for (const s of (seen?.shots || []).filter((x) => [sheet.screens[0].key, sheet.main].some((k) => x.name === `${k}-${tr('ordinateur', 'computer')}.png` || x.name === `${k}-${tr('telephone', 'phone')}.png`))) ctx.data(s.name, s.data);
+      for (const s of (seen?.shots || []).filter((x) =>
+        [sheet.screens[0].key, sheet.main].some((k) => x.name === `${k}-${tr('ordinateur', 'computer')}.png` || x.name === `${k}-${tr('telephone', 'phone')}.png`)
+      ))
+        ctx.data(s.name, s.data);
     }
+    return free
+      ? [
+          ...results.filter((x) => !x.ok).map((x) => `${x.test}: ${x.why}${x.line ? ` (${x.line})` : ''}`),
+          ...missingOf({ ...state(), proof: null }, sheet).filter((x) => !/fenêtre : cela demande|window: that needs/.test(x)),
+        ]
+      : [];
   }
 
   // --- What is handed over ---
   const a = state();
   for (const [file, content] of Object.entries(documents({ sheet, a, sources: ctx.sources(), date: new Date().toLocaleDateString(tr('fr-FR', 'en-GB')) }))) write(file, content);
-  if (yours.length) ctx.tell(tr(`Vous aviez changé ${yours.join(', ')} : votre version est gardée dans « changed-by-you ».`, `You had changed ${yours.join(', ')}: your version is kept in “changed-by-you”.`));
+  if (yours.length)
+    ctx.tell(tr(`Vous aviez changé ${yours.join(', ')} : votre version est gardée dans « changed-by-you ».`, `You had changed ${yours.join(', ')}: your version is kept in “changed-by-you”.`));
   if (!closed) apps.tidy(name);
   const zip = await archive(apps, name, slugOf(sheet.name), ctx.secrets());
   ctx.data(`${slugOf(sheet.name)}.zip`, zip);
   const missing = missingOf(a, sheet);
-  keep({ missing, done: true, files: apps.list(name).length, made: { version: a.version, schema: a.schema, migrations: a.migrations } });
-  if (missing.length)
-    throw Object.assign(new Error(tr(`Application incomplète : ${missing[0]}`, `Incomplete application: ${missing[0]}`).replace(/([^.!?…])$/, '$1.')), { final: true });
+  keep({
+    missing,
+    done: true,
+    files: apps.list(name).length,
+    made: { version: a.version, schema: a.level === 'free' ? null : a.schema, migrations: a.level === 'free' ? [] : a.migrations, level: a.level },
+  });
+  if (missing.length) throw Object.assign(new Error(tr(`Application incomplète : ${missing[0]}`, `Incomplete application: ${missing[0]}`).replace(/([^.!?…])$/, '$1.')), { final: true });
 }
 
 /** The archive, looked at one last time: neither packages, nor data, nor anything that looks like a secret. @returns {Promise<Buffer>} */
@@ -264,7 +437,9 @@ export async function archive(apps, name, folder, secrets = []) {
   for (const file of apps.list(name)) {
     const data = fs.readFileSync(apps.file(name, file));
     if (!file.endsWith('.png') && holdsSecret(data.toString('utf8'), secrets))
-      throw Object.assign(new Error(tr(`« ${file} » contient ce qui ressemble à un secret : l’archive n’a pas été faite.`, `“${file}” holds what looks like a secret: the archive was not made.`)), { final: true });
+      throw Object.assign(new Error(tr(`« ${file} » contient ce qui ressemble à un secret : l’archive n’a pas été faite.`, `“${file}” holds what looks like a secret: the archive was not made.`)), {
+        final: true,
+      });
     zip.file(`${folder}/${file}`, data);
   }
   return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
@@ -281,7 +456,11 @@ export function appProgress(a) {
     n > 0 && tr(`${n} fichier${n > 1 ? 's' : ''} métier écrit${n > 1 ? 's' : ''} et essayé${n > 1 ? 's' : ''}`, `${n} business file${n > 1 ? 's' : ''} written and tried`),
     a.tests && tr(`${a.tests.passed} tests réussis sur ${a.tests.passed + a.tests.failed}`, `${a.tests.passed} of ${a.tests.passed + a.tests.failed} tests passed`),
     a.errors > 0 && tr(`${a.errors} correction${a.errors > 1 ? 's' : ''} après une erreur trouvée par les tests`, `${a.errors} correction${a.errors > 1 ? 's' : ''} after an error found by the tests`),
-    a.trial && tr(`Essayée dans une vraie fenêtre : ${a.trial.steps.filter((s) => s.ok).length} étapes sur ${a.trial.steps.length}, ${a.trial.buttons} boutons pressés`, `Tried in a real window: ${a.trial.steps.filter((s) => s.ok).length} of ${a.trial.steps.length} steps, ${a.trial.buttons} buttons pressed`),
+    a.trial &&
+      tr(
+        `Essayée dans une vraie fenêtre : ${a.trial.steps.filter((s) => s.ok).length} étapes sur ${a.trial.steps.length}, ${a.trial.buttons} boutons pressés`,
+        `Tried in a real window: ${a.trial.steps.filter((s) => s.ok).length} of ${a.trial.steps.length} steps, ${a.trial.buttons} buttons pressed`
+      ),
     a.trial?.shots.length > 0 && tr(`${a.trial.shots.length} captures d’écran`, `${a.trial.shots.length} screenshots`),
   ].filter(Boolean);
 }
@@ -292,7 +471,9 @@ export function appText(build) {
   return [
     `**${build.sheet.name}** : ${a.done ? levelName(a.missing) : tr('construction en cours', 'being made')}.`,
     a.missing?.length > 0 && a.missing.map((m) => `- ${m}`).join('\n'),
-    appProgress(a).map((l) => `- ${l}`).join('\n'),
+    appProgress(a)
+      .map((l) => `- ${l}`)
+      .join('\n'),
     a.done && tr('Son archive, son README et ses limites sont remis avec elle. Rien n’a été publié.', 'Its archive, its README and its limits are handed over with it. Nothing was published.'),
   ]
     .filter(Boolean)
