@@ -17,6 +17,8 @@ const READ_ONLY_TOOLS = new Set([
   'memory_search',
   'goal_list',
   'skill_read', // a file of an installed skill, from its own list
+  'study_search', // the two tools of a specialist in a study (research/seek.mjs): the search of OpenLab, and a page it found
+  'study_read',
   'delegate_task', // its helper only gets reading tools (proactive/delegate.mjs)
 ]);
 

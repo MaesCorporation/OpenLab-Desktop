@@ -25,12 +25,13 @@ const MARK = '*(non vérifié)*';
 /** Lists where the application itself puts what it could not confirm. */
 const DOUBT = /^(?:Écrit sans source|Le contrôle ne s’accorde pas)/;
 
-export function sentencesOf(report) {
+/** `also`: the titles of other parts to read, those of the specialists. */
+export function sentencesOf(report, also = []) {
   const out = [];
   let doubt = false;
   for (const part of `\n${report}`.split(/\n## /).slice(1)) {
     const [title, ...lines] = part.split('\n');
-    if (!PARTS.test(title)) continue;
+    if (!PARTS.test(title) && !also.includes(title.trim())) continue;
     doubt = false;
     for (const line of lines) {
       const plain = line
@@ -62,8 +63,8 @@ export function sentencesOf(report) {
 }
 
 /** The expected facts (`must` in cases.json) found in what the report answers: the code only looks for the words and the figures. */
-export function factsFound(report, must) {
-  const said = sentencesOf(report)
+export function factsFound(report, must, also = []) {
+  const said = sentencesOf(report, also)
     .map((s) => s.text)
     .join('\n')
     .replace(/[\u00a0\u202f]/g, ' ');

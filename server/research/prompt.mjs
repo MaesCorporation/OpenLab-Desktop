@@ -264,6 +264,11 @@ export const prompt = {
         )
       );
     }
+    // The searches a specialist asks for by itself (seek.mjs).
+    if (o.seek) {
+      tools = [...tools.filter((t) => t.name !== 'connector_web_search'), ...o.seek.tools];
+      role.push(o.seek.told);
+    }
     const list = byFacts ? [] : this.sources(id, { withText: true });
     // What the user joined is always there, first and with more room: pages found later must not push it out.
     const own = list.filter((x) => x.kind === 'document' && x.found_by === 'user');
@@ -337,6 +342,7 @@ export const prompt = {
                 box: `study:${id}`,
                 author: member.name,
                 studyId: id,
+                ...(o.seek ? { own: o.seek.own } : {}),
                 member: { key: member.key, name: member.name, level, perms: { ...withoutAlways(agent?.perms), ...member.perms } },
                 // An address can carry the user's documents away.
                 egress: ({ name, args }) =>
@@ -394,6 +400,8 @@ export const prompt = {
         c.name === 'sandbox_run' && (/"run_id":\s*"([0-9a-f-]{36})"/.exec(typeof c.output === 'string' ? c.output : JSON.stringify(c.output || ''))?.[1] || '');
       if (ran) this._event(id, 'run', { author: member.key, data: { run_id: ran } });
     }
+    o.seek?.after(out);
+    if (o.seek && out.truncated) this._strained(id, member, 'cut');
     // Shown with the next thing this member writes down.
     if (out.trace) this.traces.set(`${id}:${member.key}`, { ...out.trace, model, tools: out.toolCalls || [] });
     const cost = out.cost?.costUsd;
@@ -423,6 +431,7 @@ export const prompt = {
       });
     if (!rest.trim()) {
       if (again) throw new Error(tr('réponse vide', 'empty answer'));
+      if (o.seek && !out.truncated) this._strained(id, member, 'empty');
       return this._ask(
         id,
         member,

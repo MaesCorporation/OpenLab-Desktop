@@ -3,7 +3,8 @@
 // OpenLab conducts. Each member is one call to a model, with a role, the shared file and what was asked of it; the
 // members never talk outside of the journal. OpenLab itself runs the searches, reads the pages, numbers the
 // sources and compares the sentences with them: a source is never written by a model. The members have no tool
-// (an invited agent keeps its reading tools), so nothing can be sent, changed or deleted by a study.
+// (an invited agent keeps its reading tools, a specialist can ask for a search: seek.mjs), so nothing can be sent, changed
+// or deleted by a study.
 //
 // Here: creating a study, its run and its routes. The rest of the class is in team.mjs, prompt.mjs, search.mjs, calc.mjs,
 // verify.mjs, write.mjs, review.mjs, facts.mjs, ticked.mjs, living.mjs, advice.mjs, mine.mjs and build/build.mjs (recipes), each one a set of methods added to it below.
@@ -12,6 +13,7 @@ import { cleanFreedom } from '../agents/freedom.mjs';
 import { plainFault, worthLess } from '../ai/plain.mjs';
 import { tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
+import { able } from './able.mjs';
 import { advice } from './advice.mjs';
 import { build } from './build/build.mjs';
 import { figures } from './calc.mjs';
@@ -28,6 +30,7 @@ import { prompt } from './prompt.mjs';
 import { finder, review } from './review.mjs';
 import { BASE } from './roles.mjs';
 import { search } from './search.mjs';
+import { seek } from './seek.mjs';
 import { addressKey, doiOf } from './sources/index.mjs';
 import { team } from './team.mjs';
 import { HELD, ticked } from './ticked.mjs';
@@ -86,6 +89,8 @@ export class Research {
     alive = async () => true,
     /** 1 when a local model fills the memory of this computer: its members read and write less from the start. */
     tightOf = () => 0,
+    /** What is known of a model: how much it reads at once, whether it calls tools. null: nobody can say (ai/ability.mjs). */
+    modelInfo = async () => null,
     /** Between two looks at a local server that starts again. */
     breath = 2000,
     approvals = null,
@@ -113,6 +118,7 @@ export class Research {
       silence,
       alive,
       tightOf,
+      modelInfo,
       breath,
       /** Local models take turns, whatever the study: see _turn. */
       turn: Promise.resolve(),
@@ -352,6 +358,8 @@ export class Research {
     for (const m of team) if (light && m.role === 'researcher' && !m.model) m.model = light;
     // The report is read again with its sources by a model, even without a checker in the team.
     if (p.use?.check === true) use.check = true;
+    // For the measures only (tests/bench/run.mjs): the specialists do not search by themselves.
+    if (p.use?.seek === false) use.seek = false;
     // Only those announced before the launch, never others: a client that says nothing gets the web alone.
     const bases = given && ONLY_MINE.test(String(p.question)) ? [] : await this.bases.clean(p.use?.bases);
     if (bases.length) use.bases = bases;
@@ -1126,8 +1134,9 @@ export class Research {
   async _answer(id, step, signal) {
     const who = this._memberOf(id, step);
     const unable = step.search && !this._searches(this._row(id));
-    if (step.search) await this._find(id, who, step.ask, 1, signal).then(() => this._covers(id));
+    if (step.search) await this._find(id, who, step.ask, 1, signal, '', { guard: step.from !== 'user' }).then(() => this._covers(id));
     await this._bring(id, who, step.ask, signal);
+    const seek = await this._seeker(id, who, signal);
     const from =
       step.from === 'user' ? tr('L’utilisateur', 'The user') : step.from === 'orchestrator' ? tr('Le modérateur', 'The moderator') : this._row(id).team.find((m) => m.key === step.from)?.name || tr('L’équipe', 'The team');
     const body = await this._ask(
@@ -1148,8 +1157,9 @@ export class Research {
         .filter(Boolean)
         .join('\n'),
       signal,
-      { box: true, keep: true, about: step.ask, shared: true }
+      { box: true, keep: true, about: step.ask, shared: true, seek }
     );
+    if (seek) this._covers(id);
     this._note(id, who, body, 'answer', { target: step.from, canAsk: false });
   }
 
@@ -1254,7 +1264,7 @@ export class Research {
   }
 }
 
-Object.assign(Research.prototype, team, moderator, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, ticked, living, build, sourceLibrary, follow);
+Object.assign(Research.prototype, team, moderator, able, seek, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, ticked, living, build, sourceLibrary, follow);
 
 /** Routes under /api/research. Reading is for every client; the rest too, like a chat. */
 export function createResearchRoutes(research, { journal = () => ({ spent: 0, actions: [] }), onTakenBack = () => {} } = {}) {

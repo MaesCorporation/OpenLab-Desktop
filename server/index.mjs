@@ -20,6 +20,7 @@ import { WebSocketServer } from 'ws';
 
 import { LocalDB } from './db.mjs';
 import { money } from './ai/money.mjs';
+import { abilityLookup } from './ai/ability.mjs';
 import { discoverModels, detectLocalProviders, reasoningLookup } from './ai/catalog.mjs';
 import { levelOf } from './ai/reasoning.mjs';
 import { createResearchRoutes, Research } from './research/research.mjs';
@@ -671,6 +672,8 @@ export async function startServer({
       const id = opts.conversationId || /^chat:(.+)$/.exec(opts.run?.box || '')?.[1] || '';
       return media.look({ messages: db.getConversation(id)?.messages || [], args, model: opts.model, signal: opts.signal, conversationId: id });
     }
+    // The searches of a specialist, in a study: they belong to that call alone.
+    if (opts.run?.studyId && Object.hasOwn(opts.run.own || {}, name)) return opts.run.own[name](args);
     if (name === DELEGATE_TOOL && opts.run?.delegate) return opts.run.delegate(args, opts);
     // Asked in its conversation: the specialists of an agent work there too.
     if (name === DELEGATE_TOOL && agent?.helpers?.some((h) => h.on))
@@ -898,6 +901,7 @@ export async function startServer({
     extract: extractDocumentText,
     defaultModel: (agent) => (agent ? agents.defaultFor(agent) : agents.defaultFor({ locality: 'any' })),
     isLocal: (id) => isLocalModel(db, id),
+    modelInfo: abilityLookup({ providers: () => db.listProviders(), pricing, engine: () => localEngine.models(), localOnly: () => isLocalOnly(db) }),
     tightOf: (id) => (fits.has(id) && fits.get(id) !== 'fits' ? 1 : 0),
     alive: async (id) => {
       const p = db.listProviders().find((x) => x.id === id.split(':')[0]);

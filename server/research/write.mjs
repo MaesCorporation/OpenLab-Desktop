@@ -426,6 +426,8 @@ export const write = {
           `L’étude est en pause : ce rapport est provisoire, ${left.length} étape(s) restent à faire.`,
           `The study is paused: this report is provisional, ${left.length} step(s) are left to do.`
         ),
+      ...this._soughtTexts(s),
+      this._strainText(s),
       s.report.moderator?.over === 'failed' &&
         tr(
           'Le modérateur n’a pas donné de réponse utilisable : l’étude a suivi l’ordre simple d’OpenLab.',

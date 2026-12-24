@@ -44,6 +44,8 @@ export const search = {
    * @param {string[]} [o.prefer]  the bases to ask first
    * @param {number[]} [o.retry]  sources found before and not read yet, that can be opened now
    * @param {number} [o.pages]  how many pages to open, whatever was read before
+   * @param {boolean} [o.guard]  the request comes from a model that read the file: see `_public`
+   * Given back too: `o.found`, the numbers of what was found, and `o.error`, why the web gave nothing.
    */
   async _find(id, member, subject, count, signal, topic = '', o = {}) {
     const s = this._row(id);
@@ -101,6 +103,8 @@ export const search = {
       queries = fresh(queries).slice(0, count);
       // In one more round, nothing new to ask is nothing to search.
       if (!queries.length && !o.queries?.length) queries = fresh([subject]);
+      // Asked by somebody who read the documents of the user: nothing of them leaves with it (private.mjs).
+      if (o.guard) queries = this._public(id, queries, member.key);
       const errors = [];
       let results = 0;
       o.done = queries;
@@ -141,6 +145,7 @@ export const search = {
       }
       results = got.length;
       errors.push(...asked.filter((a) => a.base === 'web' && a.error).map((a) => a.error));
+      o.error = errors[0] || '';
       if (queries.length)
         this._event(id, 'search', {
           author: member.key,
@@ -201,6 +206,7 @@ export const search = {
           left--;
         }
     }
+    o.found = [...new Set(found.map((f) => f.n))];
     const added = fresh.filter((f) => !f.again);
     if (added.length) this._event(id, 'source', { author: member.key, body: '', data: { sources: added.map((f) => f.n) } });
     return found.length;
@@ -454,6 +460,7 @@ export const search = {
       'Si un tableau de données ou un script aide vraiment, écris-le dans un bloc ```csv fichier=nom.csv.',
       'If a data table or a script really helps, write it in a ```csv file=name.csv block.'
     );
+    const seek = await this._seeker(id, who, signal);
     const body = await this._ask(
       id,
       who,
@@ -475,8 +482,10 @@ export const search = {
         .filter(Boolean)
         .join('\n'),
       signal,
-      { box: true, keep: true, shared: true, about: BASE.includes(who.key) ? step.ask || '' : `${who.name} ${who.does} ${step.ask || ''}` }
+      { box: true, keep: true, shared: true, seek, about: BASE.includes(who.key) ? step.ask || '' : `${who.name} ${who.does} ${step.ask || ''}` }
     );
+    // What it found by itself can answer a question too.
+    if (seek) this._covers(id);
     this._note(id, who, body);
     const missed = who.method?.length ? missedSteps(who.method, body) : [];
     if (missed.length)

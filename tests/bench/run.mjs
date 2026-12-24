@@ -13,6 +13,11 @@
 //              repository too: the results hold the questions.
 //   --timeout  minutes for one study before it is stopped and noted as such. Default: 120.
 //   --team     full (default), the five roles, or small: a researcher and a writer, as the application proposes them.
+//   --with     specialists of the catalogue to add to this team, by their id: --with law,health.
+//   --seek     on (default) or off: may the specialists search by themselves (server/research/seek.mjs)? The same questions
+//              with --with law --seek on, then --seek off, in two folders: versus.mjs puts them side by side.
+//   --lead     rules (default) or model: with two specialists, the model then moderates the exchanges (moderate.mjs). Its
+//              plan is accepted at once: nobody is there to read it.
 //   --cap      the most one study may cost, in USD. OPENLAB_BENCH_KEY: the key of a provider that wants one.
 //
 //   --profile  a profile that already exists, with --provider <id>, instead of --url: the one where you typed your key. It is
@@ -27,6 +32,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
+import { factsFound } from './sentences.mjs';
 
 const here = import.meta.dirname;
 const { values: o } = parseArgs({
@@ -41,6 +47,9 @@ const { values: o } = parseArgs({
     timeout: { type: 'string', default: '120' },
     cap: { type: 'string', default: '0' },
     team: { type: 'string', default: 'full' },
+    with: { type: 'string', default: '' },
+    seek: { type: 'string', default: 'on' },
+    lead: { type: 'string', default: 'rules' },
     profile: { type: 'string', default: '' },
     provider: { type: 'string', default: '' },
   },
@@ -58,6 +67,7 @@ process.env.OPENLAB_E2E_BINARY = path.resolve(process.env.OPENLAB_E2E_BINARY);
 const { Driver, sleep } = await import('../e2e/driver.mjs');
 const { databaseFile } = JSON.parse(fs.readFileSync(path.join(here, '../../openlab.config.json'), 'utf8'));
 
+if (!['on', 'off'].includes(o.seek) || !['rules', 'model'].includes(o.lead)) stop('--seek is on or off, --lead is rules or model');
 if (o.file && !fs.existsSync(o.file)) stop('this file of questions does not exist');
 const from = path.resolve(o.file || path.join(here, 'cases.json'));
 const all = JSON.parse(fs.readFileSync(from, 'utf8')).map((c, i) => ({ id: `question-${i + 1}`, level: 'balanced', documents: [], ...c }));
@@ -73,7 +83,9 @@ const cases = all.filter((c) =>
 if (!cases.length) stop('no question of this kind');
 const local = !o.profile && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/.test(o.url);
 const small = o.team === 'small';
-const TEAM = (small ? ['researcher', 'writer'] : ['researcher', 'analyst', 'critic', 'checker', 'writer']).map((role) => ({ role }));
+const TEAM = (small ? ['researcher', 'writer'] : ['researcher', 'analyst', 'critic', 'checker', 'writer'])
+  .concat(o.with.split(',').filter(Boolean))
+  .map((role) => ({ role }));
 
 /** Before the field `measure` (1.3.0 and older): the usage log of the profile, which holds this study only. */
 function fromLog(profile, ms) {
@@ -143,7 +155,8 @@ async function run(c) {
       documents,
       ...(c.recipe ? { recipe: c.recipe } : {}),
       team: TEAM.map((m) => ({ ...m, model: ref })),
-      use: { web: !documents.length, ...(small ? { check: true } : {}) },
+      ...(o.lead === 'model' ? { orchestrator: 'model', orchestrator_model: ref } : {}),
+      use: { web: !documents.length, ...(small ? { check: true } : {}), ...(o.seek === 'off' ? { seek: false } : {}) },
       // Free online: the smallest cap all the same, should a price appear on the way.
       cap_usd: Number(o.cap) || (o.profile ? 0.01 : 0),
     });
@@ -152,13 +165,14 @@ async function run(c) {
     let s = made.study;
     let told = '';
     out.ended = 'finished';
-    while (s.status === 'running') {
+    while (s.status === 'running' || s.awaiting === 'plan') {
       if (Date.now() - started > Number(o.timeout) * 60_000) {
         out.ended = 'timeout';
         await app.api(`/api/research/${s.id}/stop`, {}, 'POST');
         s = await read();
         break;
       }
+      if (s.awaiting === 'plan') await app.api(`/api/research/${s.id}/start`, {}, 'POST');
       await sleep(2000);
       s = await read();
       const now = `${s.steps.filter((x) => x.state === 'done').length}/${s.steps.length}`;
@@ -169,11 +183,17 @@ async function run(c) {
       measure: s.measure ?? fromLog(app.profile, s.elapsed_ms),
       measured_from: s.measure ? 'study' : 'usage log',
       spent_usd: s.spent_usd,
+      cost_unknown: s.cost_unknown,
+      specialists: s.team.filter((m) => !['researcher', 'analyst', 'critic', 'checker', 'writer'].includes(m.role)).map((m) => m.name),
       steps: s.steps.map((x) => ({ kind: x.kind, member: x.member, state: x.state })),
       errors: s.events.filter((e) => e.kind === 'error').map((e) => ({ body: e.body, ...(e.data.detail ? { detail: e.data.detail } : {}) })),
       sources: s.sources.map((x) => ({ n: x.n, kind: x.kind, title: x.title, url: x.url, read: x.was_read, status: x.status })),
       // Which questions have their answer, and after how many rounds: decided by the code of the application.
       ...(s.report.coverage ? { coverage: s.report.coverage } : {}),
+      // What the specialists searched by themselves, and what was seen of the model on the way.
+      ...(s.report.sought ? { sought: s.report.sought } : {}),
+      ...(s.report.strained ? { strained: s.report.strained } : {}),
+      ...(s.report.moderator ? { moderator: s.report.moderator } : {}),
       claims: (s.report.claims || []).map((x) => ({ text: x.text, status: x.status, why: x.why })),
       ...(c.recipe ? { checks: s.report.checks || [], exempt: s.report.exempt || [], sections: s.report.sections || [], cross: s.report.cross } : {}),
       report: s.markdown,
@@ -209,6 +229,10 @@ for (const c of cases) {
           rounds: r.coverage.rounds,
         }
       : {}),
+    spent_usd: r.cost_unknown ? null : (r.spent_usd ?? null),
+    // The facts expected, looked for by the code: words and figures only.
+    ...(c.must ? { found: factsFound(r.report || '', c.must, r.specialists), musts: c.must.length } : {}),
+    ...(r.sought ? { own_searches: Object.values(r.sought).reduce((n, x) => n + x.searches, 0) } : {}),
     verified: r.claims?.filter((x) => x.status === 'verified').length ?? 0,
     report_chars: r.report?.length ?? 0,
     ...(r.error ? { error: r.error } : {}),
@@ -217,6 +241,6 @@ for (const c of cases) {
   // Written after each study: what is done stays, whatever happens to the next one.
   fs.writeFileSync(
     path.join(o.out, 'summary.json'),
-    `${JSON.stringify({ version: r.version, model: o.model, team: small ? 'small' : 'full', at: r.at, cases: summary }, null, 2)}\n`
+    `${JSON.stringify({ version: r.version, model: o.model, team: small ? 'small' : 'full', with: o.with, seek: o.seek, lead: o.lead, at: r.at, cases: summary }, null, 2)}\n`
   );
 }
