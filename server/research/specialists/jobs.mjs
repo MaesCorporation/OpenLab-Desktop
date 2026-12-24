@@ -7,5 +7,7 @@ export default () => ({
     'Regarde les métiers, les salaires, les formations et les démarches, avec des sources publiques.',
     'Look at occupations, pay, training and procedures, with public sources.'
   ),
+  gives: tr('Les métiers, les salaires et les démarches, avec leur date.', 'The occupations, pay and procedures, with their date.'),
+  words: ['recruitment', 'careers', 'salary'],
   aka: ['recruteur', 'recruiter'],
 });

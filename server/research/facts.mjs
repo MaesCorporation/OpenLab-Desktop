@@ -709,7 +709,7 @@ export const facts = {
   /** What a member writes from the facts: the code puts the figures, and keeps what was used, missing or unknown. */
   _factual(id, words, o = {}) {
     const s = this._row(id);
-    const own = new Set([s.question, s.use.asked, ...Object.values(s.use.recipe?.answers || {})].flatMap((t) => numbersIn(t)));
+    const own = new Set([s.question, s.use.asked, ...(s.use.precise || []).filter((x) => !x.assumed).map((x) => x.a), ...Object.values(s.use.recipe?.answers || {})].flatMap((t) => numbersIn(t)));
     const { text, ...seen } = settle(words, this.facts(id), { own, ...o });
     const b = s.report.build || {};
     // Read a second time, its figure is written: the mark of the model, the first time, said better which fact it was.
@@ -786,7 +786,7 @@ export const facts = {
       title: `${r.name[getServerLang() === 'en' ? 1 : 0]}${tr(' : ', ': ')}${s.from_id ? s.use.from.title : s.title}`,
       level: 'quick',
       team: ['writer', ...(r.specialists || [])].map((role) => ({ role, model: lead.model })),
-      use: { web: false, project: false },
+      use: { web: false, project: false, precise: s.use.precise },
       project_id: projectOfStudy(this.sql, id),
       freedom: s.freedom,
       recipe,

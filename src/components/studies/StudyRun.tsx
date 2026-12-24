@@ -493,7 +493,7 @@ export const StudyRun: React.FC<{
   const from = study.report.from || { ms: 0, usd: 0 };
   const timeUsed = study.max_minutes > 0 ? (elapsed - from.ms) / (study.max_minutes * 60_000 - from.ms) : 0;
   const moneyUsed = study.cap_usd > 0 ? (study.spent_usd - from.usd) / (study.cap_usd - from.usd) : 0;
-  const mainSteps = study.steps.filter((x) => !['verify', 'section'].includes(x.kind));
+  const mainSteps = study.steps.filter((x) => !['verify', 'section', 'change'].includes(x.kind));
   const lateFor = study.team.filter((m) => mainSteps.some((x) => x.member === m.key && ['waiting', 'running', 'skipped'].includes(x.state))).map((m) => m.name);
   const near = !over && Math.max(timeUsed, moneyUsed) >= 0.5 && lateFor.length > 0;
   const same = study.max_minutes > 0 ? Math.max(10, Math.min(60, Math.round(study.max_minutes / 10) * 5)) : 15;
@@ -1249,7 +1249,11 @@ export const StudyRun: React.FC<{
                 value={said}
                 onChange={(e) => setSaid(e.target.value)}
                 maxLength={2000}
-                placeholder={tx('Poser une question, ou « creusez ce point »…', 'Ask a question, or “dig into this”…')}
+                placeholder={
+                  study.status === 'done'
+                    ? tx('Une question, ou un changement : « raccourcis En bref »…', 'A question, or a change: “shorten In short”…')
+                    : tx('Poser une question, ou « creusez ce point »…', 'Ask a question, or “dig into this”…')
+                }
                 aria-label={tx('Message à l’équipe', 'Message to the team')}
                 className={`${field} !py-1.5`}
                 data-testid="study-say"

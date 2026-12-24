@@ -179,6 +179,45 @@ export async function searchMcp(fetchImpl, { q = '', sort = '', cursor = '' } = 
   return { items: sorted(items, sort), next: text(data.metadata?.nextCursor, 500) };
 }
 
+/**
+ * For a specialist of a study: what names one of its words, as a whole word, in its name or its summary; without what its
+ * catalogue doubts. Then by downloads and by stars, which is a hint and proves nothing.
+ */
+export function fitting(items, words) {
+  const said = words.map((w) => new RegExp(`(?<![a-z])${w.replace(/[^a-z-]/g, '')}s?(?![a-z])`, 'i'));
+  return items
+    .filter((x) => !x.doubt && said.some((re) => re.test(`${x.name} ${x.summary || x.description || ''}`)))
+    .sort((a, b) => (b.downloads ?? -1) - (a.downloads ?? -1) || (b.stars ?? -1) - (a.stars ?? -1));
+}
+
+/**
+ * Does a remote server answer, and what can it only read? It is spoken to as OpenLab would once it is added
+ * (mcp/manager.mjs); nothing is added nor kept. A server that must be installed is never tried here.
+ * @param {(url:string, o:object) => Promise<object>} request  guardedRequest: never an address of this network
+ * @returns {Promise<{state:'key'|'answers', tools?:number} | null>} null: silent, or nothing a study could use
+ */
+export async function tryServer(request, m) {
+  if (m.fields.some((f) => f.required)) return { state: 'key' };
+  const say = (id, method, params) =>
+    request(m.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
+      timeoutMs: 8000,
+    });
+  try {
+    const hello = await say(1, 'initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'openlab-desktop', version: '1.0.0' } });
+    if ([401, 403].includes(hello.status)) return { state: 'key' };
+    if (hello.status !== 200) return null;
+    const said = await (await say(2, 'tools/list', {})).text();
+    const json = JSON.parse(said.startsWith('data:') ? said.split('\n')[0].slice(5) : said);
+    const tools = (json.result?.tools || []).filter((t) => t.annotations?.readOnlyHint === true).length;
+    return tools ? { state: 'answers', tools } : null;
+  } catch {
+    return null;
+  }
+}
+
 const translated = new Map();
 /** A description in the language of the user, by the model they already have. Only this public text is sent. */
 export async function translate({ router, model, text: words, language }) {

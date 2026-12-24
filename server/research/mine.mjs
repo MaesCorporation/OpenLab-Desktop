@@ -27,7 +27,7 @@ const shown = (docs) => docs.map((d) => ({ name: d.name, size: d.content.length 
 const mark = (card, cases, docs) =>
   crypto
     .createHash('sha256')
-    .update(JSON.stringify([card.name, card.does, card.mission, card.method, card.checks, card.limits, cases, docs.map((d) => [d.name, d.content])]))
+    .update(JSON.stringify([card.name, card.does, card.mission, card.method, card.checks, card.limits, ...(card.gives ? [card.gives] : []), cases, docs.map((d) => [d.name, d.content])]))
     .digest('hex');
 
 /** Methods of Research (research.mjs). */

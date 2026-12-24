@@ -22,6 +22,24 @@ const reach = (m) => ({
 
 /** Methods of Research (research.mjs). */
 export const team = {
+  /** The skills installed on this computer; undefined: this server has none. */
+  _packages() {
+    return this.context?.skills?.packages;
+  },
+
+  /** What the user attached to a specialist, checked again here: two installed skills at most, only words, and one MCP server. */
+  _given(m) {
+    const packs = this._packages();
+    const ids = new Set((Array.isArray(m?.skills) ? m.skills : []).slice(0, 10).map((x) => String(x?.id ?? x)));
+    const skills = [...ids]
+      .map((id) => packs?.get(id))
+      .filter((s) => s && packs.usable(s) && packs.wordsOnly(s))
+      .slice(0, 2)
+      .map(({ id, name }) => ({ id, name }));
+    const server = m?.mcp && this.context?.mcp?.listServers().find((x) => x.id === String(m.mcp.id ?? m.mcp));
+    return { ...(skills.length ? { skills } : {}), ...(server ? { mcp: { id: server.id, name: server.name } } : {}) };
+  },
+
   /** What the client sent, cleaned: a role OpenLab knows, a specialist described by the user, or one of their agents. */
   _member(m) {
     const model = text(m?.model, 300);
@@ -32,6 +50,7 @@ export const team = {
       if (!a || a.status === 'archived') throw fail(tr('Agent introuvable.', 'Agent not found.'), 404);
       return { ...base, role: 'agent', agent_id: a.id, name: a.name, does: text(a.mission.split('\n')[0], 160), mission: '', model: model || a.model };
     }
+    Object.assign(base, this._given(m));
     const known = roleOf(m?.role);
     if (known)
       return {
@@ -41,6 +60,7 @@ export const team = {
         name: text(m.name, 60) || known.name,
         does: known.does,
         mission: known.mission,
+        ...(known.gives ? { gives: known.gives } : {}),
         ...(known.method ? { method: known.method } : {}),
         ...(known.limits ? { limits: known.limits } : {}),
       };

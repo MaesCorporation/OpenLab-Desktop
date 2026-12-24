@@ -14,7 +14,7 @@ import { plainFault, worthLess } from '../ai/plain.mjs';
 import { tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
 import { able } from './able.mjs';
-import { advice } from './advice.mjs';
+import { advice, cleanPrecise } from './advice.mjs';
 import { build } from './build/build.mjs';
 import { figures } from './calc.mjs';
 import { fail, iso, LEVELS, short, text } from './common.mjs';
@@ -44,7 +44,7 @@ export { LEVELS };
 const clamp = (v, min, max, def) => (Number.isFinite(Number(v)) && v !== '' && v !== null ? Math.max(min, Math.min(max, Number(v))) : def);
 
 const RESERVE = 0.7;
-const LATE = ['point', 'section', 'verify', 'changes', 'proof', 'cross', 'sheet', 'build', 'try', 'fix', 'hand', 'result'];
+const LATE = ['point', 'change', 'section', 'verify', 'changes', 'proof', 'cross', 'sheet', 'build', 'try', 'fix', 'hand', 'result'];
 /** What the user adds is in the short parts of the report: those already written are written again. */
 const REWRITTEN = (x) => (x.kind === 'section' && ['facts', 'brief'].includes(x.section) && !['waiting', 'running'].includes(x.state) ? { ...x, state: 'waiting' } : x);
 /** Of the time left once the reserve is reached: checking must leave some to the summary, the summary to the rest. */
@@ -92,6 +92,8 @@ export class Research {
     tightOf = () => 0,
     /** What is known of a model: how much it reads at once, whether it calls tools. null: nobody can say (ai/ability.mjs). */
     modelInfo = async () => null,
+    /** The public catalogues of skills and MCP servers: { skills, words, servers, tries }. null: not on this server. */
+    catalogue = null,
     /** Between two looks at a local server that starts again. */
     breath = 2000,
     approvals = null,
@@ -120,6 +122,7 @@ export class Research {
       alive,
       tightOf,
       modelInfo,
+      catalogue,
       breath,
       /** Local models take turns, whatever the study: see _turn. */
       turn: Promise.resolve(),
@@ -357,6 +360,8 @@ export class Research {
     const light = text(p.use?.light, 300);
     if (light) use.light = light;
     for (const m of team) if (light && m.role === 'researcher' && !m.model) m.model = light;
+    const precise = cleanPrecise(p.use?.precise);
+    if (precise.length) use.precise = precise;
     // The report is read again with its sources by a model, even without a checker in the team.
     if (p.use?.check === true) use.check = true;
     // For the measures only (tests/bench/run.mjs): the specialists do not search by themselves.
@@ -605,7 +610,7 @@ export class Research {
       max_minutes: more && Math.ceil(s.elapsed_ms / 60_000) + more,
       steps_json: JSON.stringify(other ? steps.map((x) => (x.kind === 'result' && x.state === 'waiting' ? { ...x, model: other } : x)) : steps),
       ...(other ? { team_json: JSON.stringify(s.team.map((m) => (turns.has(m.key) ? { ...m, model: other } : m))) } : {}),
-      report_json: JSON.stringify({ ...s.report, from: { ms: s.elapsed_ms, usd: s.spent_usd }, told: [], sections }),
+      report_json: JSON.stringify({ ...s.report, from: { ms: s.elapsed_ms, usd: s.spent_usd }, told: [], sections, only: false }),
     });
     const time = more ? tr(`${more} min au plus`, `${more} min at most`) : tr('sans limite de temps', 'with no time limit');
     this.start(
@@ -694,6 +699,12 @@ export class Research {
     const body = text(said, 2000);
     if (!body) throw fail(tr('Message vide.', 'Empty message.'));
     const named = addressed(`@${body.replace(/^@/, '')}`, s.team).asks[0];
+    // A change in a part of a finished report: that part alone (write.mjs).
+    const parts = ['done', 'stopped'].includes(s.status) && [undefined, '', 'writer'].includes(to || named?.to) ? this._aimed(s, body) : [];
+    if (parts.length) {
+      this._event(id, 'user', { author: 'user', target: 'writer', body });
+      return this._changeParts(id, parts, body);
+    }
     const target =
       s.team.find((m) => m.key === (to || named?.to)) || s.team.find((m) => m.key === 'analyst') || s.team.find((m) => m.key !== 'writer') || s.team[0];
     this._event(id, 'user', { author: 'user', target: target.key, body });
@@ -701,19 +712,22 @@ export class Research {
     // The study itself is over, its results are being made: they have the instruction, and the report stays as it is.
     else if (this._onlyResults(s)) this._saidToResults(id);
     // The report is being written: what was already written from the file is written again with the answer.
-    else this._steps(id, (all) => this._afterRewrite(s, all.map(REWRITTEN)));
+    else {
+      this._steps(id, (all) => this._afterRewrite(s, all.map(REWRITTEN)));
+      if (s.report.only) this._set(id, { report_json: JSON.stringify({ ...this._row(id).report, only: false }) });
+    }
     this._insert(id, { kind: 'answer', member: target.key, from: 'user', ask: body, search: target.key === 'researcher' });
   }
   /** After the end, one more question: only the answer and the report's short part are done again. */
-  _reopen(id) {
+  _reopen(id, rewrite = true) {
     // Without a report, there is no short part to write again.
-    if (!this._row(id).use.quiet) this._steps(id, (all) => this._afterRewrite(this._row(id), all.map(REWRITTEN)));
+    if (rewrite && !this._row(id).use.quiet) this._steps(id, (all) => this._afterRewrite(this._row(id), all.map(REWRITTEN)));
     const s = this._row(id);
     if (s.cap_usd > 0 && s.spent_usd >= s.cap_usd)
       throw fail(tr('Le budget de cette étude est dépensé.', 'The budget of this study is spent.'), 409);
     // The time chosen for the study was for the study: a question after it has its own.
     const max_minutes = s.max_minutes && Math.max(s.max_minutes, Math.ceil(s.elapsed_ms / 60_000) + 15);
-    this._set(id, { status: 'paused', finished_at: '', max_minutes, report_json: JSON.stringify({ ...s.report, from: { ms: s.elapsed_ms, usd: s.spent_usd } }) });
+    this._set(id, { status: 'paused', finished_at: '', max_minutes, report_json: JSON.stringify({ ...s.report, only: !rewrite, from: { ms: s.elapsed_ms, usd: s.spent_usd } }) });
   }
   /** Before what is left to do. */
   _insert(id, step, first = () => true) {
@@ -807,7 +821,8 @@ export class Research {
         const late = new AbortController();
         const stop = this._clock(live, () => clock().at(1), () => late.abort('time'));
         try {
-          await this._review(id, AbortSignal.any([signal, late.signal]), room);
+          // Only a part was changed: it was read again alone, and the others keep their verdicts.
+          if (!s.report.only) await this._review(id, AbortSignal.any([signal, late.signal]), room);
         } finally {
           stop();
         }
@@ -993,6 +1008,7 @@ export class Research {
         reply: this._reply,
         verify: this._verify,
         section: this._writeSection,
+        change: this._change,
         proof: this._proof,
         cross: this._cross,
         sheet: this._sheet,
@@ -1308,7 +1324,7 @@ export function createResearchRoutes(research, { journal = () => ({ spent: 0, ac
       return extra === 'test' ? bases.test(action) : extra ? null : bases.save(action, p);
     }
     if (id === 'specialist' && method === 'POST') return { specialist: await research.describe(await body()) };
-    if (id === 'advice' && method === 'POST') return research.advise(await body());
+    if (id === 'advice' && method === 'POST') return action === 'extras' ? research.extras(await body()) : research.advise(await body());
     if (id === 'recipe' && method === 'POST') return research.proposeRecipe(await body());
     if (id === 'recipes') return recipeRoutes(research, { method, id: action, action: extra, body });
     if (id === 'outline' && method === 'POST') return research.outline(await body());

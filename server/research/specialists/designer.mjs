@@ -13,5 +13,7 @@ export default () => ({
     tr('Contrôler la lisibilité et l’accessibilité', 'Check readability and accessibility'),
   ],
   limits: tr('Un avis de conception ne remplace pas un essai avec de vraies personnes.', 'A design opinion does not replace a trial with real people.'),
+  gives: tr('Le parcours, écran par écran, avec ce qui le rend lisible.', 'The journey, screen by screen, with what makes it readable.'),
+  words: ['design', 'wireframe', 'accessibility'],
   aka: ['designer', 'design', 'ux', 'ui', 'ux designer', 'ui designer', 'ergonome', 'design interface'],
 });

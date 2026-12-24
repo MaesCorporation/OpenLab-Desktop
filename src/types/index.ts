@@ -1503,6 +1503,10 @@ export interface ResearchRole {
   name: string;
   does: string;
   mission: string;
+  /** The result expected of it, in one sentence. */
+  gives?: string;
+  /** English words of its trade, for the public catalogues; never the subject. */
+  words?: string[];
   /** Of a detailed card: 3 to 7 steps, what it checks, where it stops, the kinds of sources it prefers. */
   method?: string[];
   checks?: string[];
@@ -1546,11 +1550,39 @@ export interface ResearchProposal {
   why: string;
   miss: string;
   member: ResearchDraftMember;
+  /** The bases it would search, chosen by the code, and their names. */
+  sources?: string[];
+  bases?: string[];
+}
+/** A skill or an MCP server that a specialist could work with. `outside`: not on this computer yet. */
+export interface ResearchExtra {
+  state: 'installed' | 'outside';
+  name: string;
+  id?: string;
+  summary?: string;
+  ref?: string;
+  url?: string;
+  tools?: number;
+  answer?: 'key' | 'answers' | 'untested';
+  entry?: CatalogMcp;
+}
+export interface ResearchExtras {
+  /** May a search leave this computer? */
+  can: boolean;
+  words: string[];
+  found: Record<string, { skill?: ResearchExtra; mcp?: ResearchExtra }>;
+  errors: string[];
 }
 export interface ResearchAdvice {
   state: 'proposed' | 'none' | 'unusable' | 'silent' | 'no-model';
   said: string;
   proposals: ResearchProposal[];
+  questions?: ResearchQuestion[];
+}
+/** Asked before the launch, only when the answer changes the result; the first answer is the one supposed without a word. */
+export interface ResearchQuestion {
+  q: string;
+  answers: string[];
 }
 export interface ResearchDraftMember extends ResearchRole {
   agent_id?: string;
@@ -1565,6 +1597,10 @@ export interface ResearchDraftMember extends ResearchRole {
   perms?: Record<string, ToolRule>;
   /** The bases it prefers. */
   sources?: string[];
+  /** Installed skills the user attached to it, two at most: only their words. */
+  skills?: { id: string; name: string }[];
+  /** Its MCP server: the read-only tools of this one, and of no other. */
+  mcp?: { id: string; name: string };
 }
 export interface ResearchMember extends ResearchRole {
   key: string;
@@ -1576,6 +1612,8 @@ export interface ResearchMember extends ResearchRole {
   tools?: string[];
   perms?: Record<string, ToolRule>;
   sources?: string[];
+  skills?: { id: string; name: string }[];
+  mcp?: { id: string; name: string };
 }
 export interface ResearchCatalog {
   base: ResearchRole[];
@@ -1804,7 +1842,7 @@ export interface ResearchOutcome {
 }
 export interface ResearchStep {
   id: string;
-  kind: 'search' | 'work' | 'answer' | 'calc' | 'critique' | 'reply' | 'verify' | 'section' | 'proof' | 'cross' | 'sheet' | 'build' | 'try' | 'fix' | 'point' | 'hand' | 'result';
+  kind: 'search' | 'work' | 'answer' | 'calc' | 'critique' | 'reply' | 'verify' | 'section' | 'change' | 'proof' | 'cross' | 'sheet' | 'build' | 'try' | 'fix' | 'point' | 'hand' | 'result';
   /** The result this step makes, and its name. */
   result?: string;
   title?: string;

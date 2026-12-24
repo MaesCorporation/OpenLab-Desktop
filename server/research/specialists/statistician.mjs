@@ -14,6 +14,8 @@ export default () => ({
     tr('Dire ce que les chiffres ne permettent pas', 'Say what the figures do not allow'),
   ],
   limits: tr('Ne conclus pas au-delà des données du dossier.', 'Do not conclude beyond the data of the file.'),
+  gives: tr('Un avis sur la solidité de chaque chiffre important.', 'An opinion on how solid each important figure is.'),
+  words: ['statistics', 'sampling', 'data'],
   aka: ['statisticienne', 'statistiques', 'statistics', 'data scientist'],
   // Read by the code only (trades.mjs): the sites asked first, what is checked by itself, what is read again in its work.
   first: [

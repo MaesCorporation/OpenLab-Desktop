@@ -7,6 +7,12 @@ import { field } from '../ui';
 /** The method, the checks and the limits, under the mission. Nothing when the card is a simple one. */
 export const CardMore: React.FC<{ card: ResearchRole }> = ({ card }) => (
   <>
+    {card.gives && (
+      <p>
+        <span className="block font-medium text-[var(--text-primary)]">{tx('Résultat attendu', 'Expected result')}</span>
+        {card.gives}
+      </p>
+    )}
     {card.method && (
       <div>
         <span className="block font-medium text-[var(--text-primary)]">{tx('Méthode', 'Method')}</span>
@@ -82,6 +88,16 @@ export const CardFields = <T extends ResearchRole>({ card, onChange }: { card: T
           maxLength={1500}
           data-testid="card-mission"
           onChange={(e) => onChange({ ...card, mission: e.target.value })}
+          className={`${field} font-normal`}
+        />
+      </label>
+      <label className={`${label} space-y-1 md:col-span-2`}>
+        <span className="block">{tx('Résultat attendu, en une phrase (facultatif)', 'Expected result, in one sentence (optional)')}</span>
+        <input
+          value={card.gives || ''}
+          maxLength={120}
+          data-testid="card-gives"
+          onChange={(e) => onChange({ ...card, gives: e.target.value || undefined })}
           className={`${field} font-normal`}
         />
       </label>

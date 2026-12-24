@@ -14,5 +14,7 @@ export default () => ({
     tr('Lister les questions à poser avant de signer', 'List the questions to ask before signing'),
   ],
   limits: tr('Ne juge pas un vendeur sans source, et date chaque prix.', 'Do not judge a seller without a source, and date each price.'),
+  gives: tr('Les offres comparées sur la même base, avec ce qui manque dans chacune.', 'The offers compared on the same basis, with what is missing in each one.'),
+  words: ['procurement', 'purchasing', 'suppliers'],
   aka: ['acheteuse', 'achats', 'achat', 'purchasing', 'procurement'],
 });

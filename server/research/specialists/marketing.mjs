@@ -7,5 +7,7 @@ export default () => ({
     'Regarde le public, les canaux, les messages et ce que font les concurrents. Distingue une présence d’un résultat mesuré.',
     'Look at the audience, the channels, the messages and what competitors do. Tell a presence from a measured result.'
   ),
+  gives: tr('Le public, les canaux et les messages à retenir.', 'The audience, channels and messages to keep.'),
+  words: ['marketing', 'audience', 'content'],
   aka: ['marketeur', 'marketer'],
 });

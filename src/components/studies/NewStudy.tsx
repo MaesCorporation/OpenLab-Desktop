@@ -14,7 +14,8 @@ import { btn, field, panel, Screen } from '../ui';
 import { LevelChoice, levelText, LimitFields, noFreedom } from '../agents/Freedom';
 import { adjustable, levelLabel } from '../../lib/reasoning';
 import { AddSpecialist } from './AddSpecialist';
-import { Advice, useAdvice } from './Advice';
+import { Advice, type Answers, preciseOf, Questions, useAdvice } from './Advice';
+import { ExtraLines, TeamExtras, useExtras } from './Extras';
 import { newName, type Place, ProjectChoice, unplaced } from './Filing';
 import { outlineReady, REPORT, TickList, useTicks, Wanted } from './Recipe';
 import { about, BASE, costText, estimate, EXPERT_ICON, Face, VERY_LONG } from './shared';
@@ -54,8 +55,10 @@ const MemberCard: React.FC<{
   does: string;
   facts: string[];
   onRemove?: () => void;
-}> = ({ id, role, testId, open, onOpen, face, name, does, facts, onRemove }) => (
-  <li className={`${panel} relative flex bg-[var(--bg-main)] ${open ? '!border-[var(--accent)]' : 'hover:border-[var(--border-strong)]'}`} data-member={role} data-testid={testId}>
+  /** Its skill and its server, under it. */
+  children?: React.ReactNode;
+}> = ({ id, role, testId, open, onOpen, face, name, does, facts, onRemove, children }) => (
+  <li className={`${panel} relative flex flex-col bg-[var(--bg-main)] ${open ? '!border-[var(--accent)]' : 'hover:border-[var(--border-strong)]'}`} data-member={role} data-testid={testId}>
     <button type="button" onClick={() => onOpen(open ? '' : id)} aria-expanded={open} className="flex-1 min-w-0 flex items-start gap-2.5 p-3 text-left" data-testid="member-open">
       {face}
       <span className="min-w-0 flex-1">
@@ -78,6 +81,7 @@ const MemberCard: React.FC<{
         <X className="w-3.5 h-3.5" aria-hidden="true" />
       </button>
     )}
+    {children}
   </li>
 );
 
@@ -152,6 +156,8 @@ export const NewStudy: React.FC<{
   const [error, setError] = useState('');
   /** Specialists proposed for the subject, unless the user prefers to choose alone. */
   const advice = useAdvice();
+  const [answers, setAnswers] = useState<Answers>({});
+  const questions = advice.state?.questions || [];
   const withId = (m: ResearchDraftMember) => ({ ...m, id: crypto.randomUUID() });
   /** What it must give. */
   const ticks = useTicks(recipeId);
@@ -180,7 +186,7 @@ export const NewStudy: React.FC<{
       // A recipe of the user may name specialists of their own.
       const own = (catalog.mine || [])
         .filter((x) => recipe?.mine?.includes(x.id) && !kept.some((m) => m.spec_id === x.id))
-        .map(({ id, name, does, mission, method, checks, limits, sources, refs }) => ({ role: 'custom', spec_id: id, name, does, mission, method, checks, limits, sources, refs }));
+        .map(({ id, name, does, mission, gives, words, method, checks, limits, sources, refs }) => ({ role: 'custom', spec_id: id, name, does, mission, gives, words, method, checks, limits, sources, refs }));
       const added = [...more, ...own].map((m) => ({ ...withId(m), recipe: true }));
       return added.length || kept.length < l.length ? [...kept, ...added] : l;
     });
@@ -208,7 +214,8 @@ export const NewStudy: React.FC<{
       .then((r) => here && (setBases(r), setBaseFault('')))
       .catch((e: any) => here && (setBases({ proposed: [], others: [] }), setBaseFault(e.message || String(e))));
     return () => void (here = false);
-  }, [step]);
+  }, [step, team.flatMap((m) => m.sources || []).join()]);
+  const extras = useExtras(question, step === 1 ? [...team, ...(advice.state?.proposals || []).map((p) => p.member)] : []);
   const isPicked = (b: ResearchBaseBrief) => picked[b.id] ?? (bases.proposed.includes(b) || Boolean(recipe?.sources?.includes(b.id)));
   const asked = [...bases.proposed, ...bases.others].filter(isPicked);
 
@@ -299,7 +306,7 @@ export const NewStudy: React.FC<{
         cap_usd: cap,
         max_minutes: minutes,
         about_minutes: e.timed ? e.minutes : 0,
-        use: { web, project: useProject, light, check: true, bases: asked.map((b) => b.id) },
+        use: { web, project: useProject, light, check: true, bases: asked.map((b) => b.id), precise: preciseOf(questions, answers) },
       });
       onStarted(study);
     } catch (err: any) {
@@ -311,7 +318,7 @@ export const NewStudy: React.FC<{
     if (step === 0) {
       void ticks.ask(question);
       // Without a model, the answer says so, and the basic team stays.
-      if (propose) void advice.ask(question, documents.map((d) => d.name), main);
+      if (propose) void advice.ask(question, documents.map((d) => d.name), main, [...after, recipe].flatMap((r) => r?.ask || []).map((a) => a.text));
       else advice.forget();
     }
     setStep(step + 1);
@@ -420,7 +427,7 @@ export const NewStudy: React.FC<{
               className="mt-0.5 accent-[var(--accent)]"
             />
             <span>
-              {tx('Me proposer des spécialistes pour ce sujet', 'Suggest specialists for this subject')}
+              {tx('Me proposer des spécialistes pour ce sujet, et me demander ce qui manque', 'Suggest specialists for this subject, and ask me what is missing')}
               <span className="block text-xs text-[var(--text-secondary)]">
                 {used
                   ? tx(
@@ -446,6 +453,7 @@ export const NewStudy: React.FC<{
             )}
           </p>
           <Wanted recipes={recipes} ticks={ticks} question={question} documents={documents.map((d) => d.name)} model={main} onBack={() => setStep(0)} />
+          {questions.length > 0 && <Questions questions={questions} answers={answers} onChange={setAnswers} />}
           <div className={`${panel} p-4 grid gap-4 md:grid-cols-2`}>
             <div className="space-y-1.5">
               <ModelPicker testId="study-model" label={tx('Modèle', 'Model')} models={models} value={model} onChange={setModel} empty="default" />
@@ -588,7 +596,9 @@ export const NewStudy: React.FC<{
                         m.level && m.level !== freedom.level ? levelText(m.level)[0].toLowerCase() : '',
                       ]}
                       onRemove={() => (setTeam(team.filter((x) => x.id !== m.id)), tuned === m.id && setTuned(''))}
-                    />
+                    >
+                      <ExtraLines member={m} extras={extras} onChange={(patch) => change(m.id, patch)} />
+                    </MemberCard>
                   );
                 })}
               </ul>
@@ -638,8 +648,10 @@ export const NewStudy: React.FC<{
                   onChange={advice.change}
                   taken={(m) => team.some((x) => (m.spec_id ? x.spec_id === m.spec_id : m.role !== 'custom' && x.role === m.role))}
                   onAccept={(m) => setTeam((l) => [...l, withId(m)])}
+                  extras={extras}
                 />
               )}
+              <TeamExtras extras={extras} />
               <div className="flex flex-wrap items-center gap-2">
                 <button type="button" onClick={() => setAdding(true)} className={btn.secondary} data-testid="add-specialist-open">
                   <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter un spécialiste', 'Add a specialist')}
@@ -891,7 +903,8 @@ export const NewStudy: React.FC<{
           </button>
         ) : (
           <button type="button" disabled={busy || !used || !team.length || !ticks.ids.length || unplaced(place, question) || (reported && !outlineReady(shape, ticks.form))} onClick={launch} className={btn.primary} data-testid="study-launch">
-            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" aria-hidden="true" />} {tx('Lancer', 'Start')}
+            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" aria-hidden="true" />}{' '}
+            {questions.length && !questions.some((x) => answers[x.q]?.length) ? tx('Lancer sans répondre', 'Start without answering') : tx('Lancer', 'Start')}
           </button>
         )}
       </div>
