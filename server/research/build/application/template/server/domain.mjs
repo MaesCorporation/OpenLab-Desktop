@@ -11,7 +11,7 @@ export const today = (now = new Date()) => new Date(now.getTime() - now.getTimez
 export function helpers(read, day = today(), now = new Date().toTimeString().slice(0, 5)) {
   const seen = new Map();
   const all = (key) => seen.get(key) || seen.set(key, read(key)).get(key);
-  return {
+  const self = {
     today: day,
     now,
     all,
@@ -22,6 +22,8 @@ export function helpers(read, day = today(), now = new Date().toTimeString().sli
     others: (key, record) => all(key).filter((r) => r.id !== record.id),
     /** Whole days from a to b; 0 when one of them is missing. */
     days: (a, b) => (Number.isNaN(dayOf(a)) || Number.isNaN(dayOf(b)) ? 0 : Math.round((dayOf(b) - dayOf(a)) / DAY)),
+    /** Days late on a planned date, up to today or to the day it was really done; 0 when it is not late. */
+    late: (planned, done = null) => (planned ? Math.max(0, self.days(planned, done || day)) : 0),
     /** Minutes from one time to another of the same day; 0 when one of them is missing. */
     minutes: (a, b) => {
       const at = (t) => (/^\d\d:\d\d/.test(t || '') ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)) : Number.NaN);
@@ -37,6 +39,7 @@ export function helpers(read, day = today(), now = new Date().toTimeString().sli
     },
     sum: (list, field) => list.reduce((n, r) => n + (Number(typeof field === 'function' ? field(r) : r[field]) || 0), 0),
   };
+  return self;
 }
 
 /** A value of a business file, of the kind it says it is. Yes and no can be said in words. */

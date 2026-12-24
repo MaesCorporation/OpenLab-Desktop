@@ -160,8 +160,8 @@ export async function makeApplication(ctx, apps) {
       const who = askWho(m, sheet, problems[0]);
       const told = who && who.verdict(await ctx.ask(who.task, { ...PLAIN, judge: ctx.local, maxTokens: 900 }));
       if (told) problems.unshift(told);
-      // Failed twice in the same way: it starts again from nothing, then has one more correction, and takes time to think.
-      content = codeIn(await ctx.ask(askFor(m, sheet, { code: seen.get(sign) === 2 ? '' : content.trim(), problems }), { ...PLAIN, judge: ctx.local, ...(seen.get(sign) > 1 ? { think: 'high', maxTokens: 6000 } : { maxTokens: 2500 }) }));
+      // Failed twice in the same way: it starts again from nothing, then has one more correction.
+      content = codeIn(await ctx.ask(askFor(m, sheet, { code: seen.get(sign) === 2 ? '' : content.trim(), problems }), { ...PLAIN, judge: ctx.local, maxTokens: 2500 }));
     }
   };
   const left = modules.filter((m) => !done().includes(m));

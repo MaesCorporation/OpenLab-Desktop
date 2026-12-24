@@ -264,6 +264,7 @@ describe('the business files a model writes', () => {
     ['a field that does not exist', computed, COMPUTED.replaceAll('record.retour_prevu', 'record.date_retour'), /« date_retour » n’existe pas dans prets\. Champs : id, materiel/],
     ['a table that does not exist', figure, FIGURE.replace("h.all('prets')", "h.all('emprunts')"), /« emprunts » n’existe pas/],
     ['a wrong result', computed, COMPUTED.replace('expected: 5', 'expected: 6'), /cas 1 : attendu 6, obtenu 5/],
+    ['a count the wrong way round', computed, COMPUTED.replace('h.days(record.retour_prevu, h.today)', 'h.days(h.today, record.retour_prevu)'), /attendu 5, obtenu -5\.[^]*Le signe est à l’envers/],
     ['a rule that refuses nothing', rule, RULE.replace("'Le retour est avant la sortie.'", "''"), /cas 2 : attendu refusé, obtenu accepté/],
     ['a rule that refuses ordinary lines', rule, RULE.replace('record.sortie &&', "record.emprunteur ? 'Non.' : record.sortie &&"), /refuse les \d exemples ordinaires/],
     ['a choice that is not in the list', action, ACTION.replaceAll("'Rendu'", "'Retourné'"), /Choisissez dans la liste/],
@@ -293,6 +294,7 @@ describe('the business files a model writes', () => {
     const { helpers } = await import(pathToFileURL(path.join(put(sheet).root, 'server', 'domain.mjs')).href);
     const h = helpers(() => [{ id: 1, n: 2 }, { id: 2, n: null }], '2026-06-15', '10:00');
     expect([h.days('2026-06-10', '2026-06-15'), h.days(null, '2026-06-15'), h.minutes('09:15', '10:00'), h.addDays('2026-02-28', 1), h.sum(h.all('x'), 'n')]).toEqual([5, 0, 45, '2026-03-01', 2]);
+    expect([h.late('2026-06-10'), h.late('2026-06-20'), h.late('2026-06-10', '2026-06-12'), h.late(null)]).toEqual([5, 0, 2, 0]);
     // Days are counted whole; a time can begin when the other ends, and two that begin together meet.
     expect(h.overlap('2026-06-01', '2026-06-03', '2026-06-03', '2026-06-04')).toBe(true);
     expect(h.overlap('09:00', '10:00', '10:00', '11:00')).toBe(false);

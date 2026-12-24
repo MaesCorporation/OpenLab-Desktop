@@ -83,7 +83,8 @@ for (const { kind, table: key, label, type, it, at } of asked) {
       need(it, 'value');
       it.cases.forEach((x, i) => {
         const v = it.value(strict(t, x.record, x.record?.id ?? null), world(x.others));
-        assert.ok(near(v, x.expected, type), say(`cas ${i + 1} : attendu ${JSON.stringify(x.expected)}, obtenu ${JSON.stringify(v)}. ${data(x)}`, `case ${i + 1}: expected ${JSON.stringify(x.expected)}, got ${JSON.stringify(v)}. ${data(x)}`));
+        const turned = typeof v === 'number' && v !== 0 && v === -x.expected ? say(' Le signe est à l’envers : h.days(a, b) compte de a à b.', ' The sign is the wrong way round: h.days(a, b) counts from a to b.') : '';
+        assert.ok(near(v, x.expected, type), say(`cas ${i + 1} : attendu ${JSON.stringify(x.expected)}, obtenu ${JSON.stringify(v)}. ${data(x)}${turned}`, `case ${i + 1}: expected ${JSON.stringify(x.expected)}, got ${JSON.stringify(v)}. ${data(x)}${turned}`));
       });
       const { read, h } = ordinary();
       for (const r of [strict(t, {}), ...read(key)]) {
