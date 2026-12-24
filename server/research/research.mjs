@@ -22,6 +22,7 @@ import { follow } from './follow.mjs';
 import { libraryRoutes, sourceLibrary } from './library.mjs';
 import { living } from './living.mjs';
 import { mine, specialistRoutes } from './mine.mjs';
+import { moderator } from './moderate.mjs';
 import { myRecipes, recipeRoutes } from './my-recipes.mjs';
 import { prompt } from './prompt.mjs';
 import { finder, review } from './review.mjs';
@@ -765,6 +766,16 @@ export class Research {
         const end = now.max_minutes > 0 ? now.max_minutes * 60_000 : Infinity;
         return { spent, end, at: (part) => from.ms + (end - from.ms) * part - spent, money: now.cap_usd > 0 && now.spent_usd >= now.cap_usd };
       };
+      if (this._moderatesNow(s)) {
+        const late = new AbortController();
+        const stop = this._clock(live, () => clock().at(WORK_UNTIL), () => late.abort('time'));
+        try {
+          await this._moderate(id, signal, late.signal);
+        } finally {
+          stop();
+        }
+        continue;
+      }
       if (!next.length && live.point) return this._backToRest(id);
       if (!next.length && (s.use.results || (s.use.quiet && !this._reports(s)))) {
         // Its report, when there is one, was read again and handed over by its own steps.
@@ -1045,12 +1056,15 @@ export class Research {
     this._event(id, kind, { author: member.key, target, body: rest || body, data: { sources: citations(rest) } });
     if (!canAsk) return;
     const all = this._row(id).steps.filter((x) => x.kind === 'answer' && x.from !== 'user');
+    // A moderator says who answers: what they ask each other waits for its choice (moderate.mjs).
+    const held = this._moderated(s);
     for (const a of asks) {
       const mine = all.filter((x) => x.from === member.key).length;
       if (all.length >= LEVELS[s.level].exchanges || mine >= 2 || ['writer', 'checker'].includes(a.to)) break;
-      this._event(id, 'instruction', { author: member.key, target: a.to, body: a.text });
+      this._event(id, 'instruction', { author: member.key, target: a.to, body: a.text, ...(held ? { data: { held: true } } : {}) });
       const step = { kind: 'answer', member: a.to, from: member.key, ask: a.text, search: a.to === 'researcher' };
       all.push(step);
+      if (held) continue;
       // Each specialist does its own work before anyone answers a colleague: if the time ends, nobody is left out.
       this._insert(id, step, (x) => x.kind !== 'work' || BASE.includes(x.member));
     }
@@ -1115,7 +1129,7 @@ export class Research {
     if (step.search) await this._find(id, who, step.ask, 1, signal).then(() => this._covers(id));
     await this._bring(id, who, step.ask, signal);
     const from =
-      step.from === 'user' ? tr('L’utilisateur', 'The user') : this._row(id).team.find((m) => m.key === step.from)?.name || tr('L’équipe', 'The team');
+      step.from === 'user' ? tr('L’utilisateur', 'The user') : step.from === 'orchestrator' ? tr('Le modérateur', 'The moderator') : this._row(id).team.find((m) => m.key === step.from)?.name || tr('L’équipe', 'The team');
     const body = await this._ask(
       id,
       who,
@@ -1240,7 +1254,7 @@ export class Research {
   }
 }
 
-Object.assign(Research.prototype, team, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, ticked, living, build, sourceLibrary, follow);
+Object.assign(Research.prototype, team, moderator, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, ticked, living, build, sourceLibrary, follow);
 
 /** Routes under /api/research. Reading is for every client; the rest too, like a chat. */
 export function createResearchRoutes(research, { journal = () => ({ spent: 0, actions: [] }), onTakenBack = () => {} } = {}) {

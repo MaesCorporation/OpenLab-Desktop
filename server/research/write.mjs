@@ -347,6 +347,14 @@ export const write = {
         out.push(`## ${tr('Chiffres calculés', 'Worked out figures')}\n\n${this._figuresNote(s, figures)}\n\n${markdownOf(figures, getServerLang())}`);
     }
     const kept = new Set(order.flatMap((x) => citations(cleared(x.body))));
+    // An opinion against the others that has a source is never left out, whoever wrote the report (moderate.mjs).
+    const apart = this._minority(s, events);
+    if (apart.length)
+      out.push(
+        `## ${tr('Avis minoritaires avec une source', 'Minority opinions with a source')}\n\n${apart
+          .map((o) => `- **${name(o.by)}**${tr(' :', ':')} ${seal(`${o.text} ${o.cites.map((n) => `[S${n}]`).join('')}`, sources, mark, known, find)}`)
+          .join('\n')}`
+      );
     if (fights.length)
       out.push(
         `## ${tr('Désaccords dans l’équipe', 'Disagreements in the team')}\n\n${fights
@@ -417,6 +425,11 @@ export const write = {
         tr(
           `L’étude est en pause : ce rapport est provisoire, ${left.length} étape(s) restent à faire.`,
           `The study is paused: this report is provisional, ${left.length} step(s) are left to do.`
+        ),
+      s.report.moderator?.over === 'failed' &&
+        tr(
+          'Le modérateur n’a pas donné de réponse utilisable : l’étude a suivi l’ordre simple d’OpenLab.',
+          'The moderator gave no usable answer: the study followed OpenLab’s simple order.'
         ),
       later.length && tr(`N’ont pas encore travaillé : ${later.join(', ')}.`, `Have not worked yet: ${later.join(', ')}.`),
       s.report.silent &&
