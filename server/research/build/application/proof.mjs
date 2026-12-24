@@ -20,6 +20,18 @@ function visitor(url) {
 }
 
 /** @returns {Promise<{steps:{said:string, ok:boolean, why?:string}[], untried:string[]}>} */
+const later = (v) =>
+  typeof v === 'number' ? v + 1 : /^\d{4}-\d\d-\d\d$/.test(v) ? new Date(Date.parse(v) + 86_400_000).toISOString().slice(0, 10) : /^\d\d:\d\d$/.test(v) ? `${String(Math.min(23, Number(v.slice(0, 2)) + 1)).padStart(2, '0')}:59` : v;
+/** The values chosen by OpenLab itself follow the order the sheet asks for: a right refusal is not a fault of the application. */
+export function inOrder(body, row, rules, table) {
+  const forms = (rules || []).filter((r) => r.table === table && r.form?.kind === 'order').map((r) => r.form);
+  for (let n = 0; n < forms.length; n++)
+    for (const f of forms) {
+      if (row[f.next] !== undefined || typeof body[f.first] !== typeof body[f.next] || body[f.first] === undefined) continue;
+      if (body[f.next] <= body[f.first]) body[f.next] = later(body[f.first]);
+    }
+}
+
 export async function prove({ apps, name, sheet, parts, signal, onStep = () => {} }) {
   const names = namesOf(sheet.tables, sheet.computed);
   const steps = [];
@@ -65,6 +77,7 @@ export async function prove({ apps, name, sheet, parts, signal, onStep = () => {
       else if (f.required && f.key in row) return { status: 0, json: {} };
       else if (f.required) body[f.key] = f.type === 'link' ? (await add(f.to, {}, n)).id : filler(f, n);
     }
+    inOrder(body, row, sheet.rules, key);
     const r = await ask('POST', `records/${key}`, body);
     const id = r.json.record?.id;
     if (id) made.push([key, id]);
