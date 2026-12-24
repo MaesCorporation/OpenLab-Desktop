@@ -747,6 +747,9 @@ export interface ScheduledTask {
   max_cost_usd?: number;
   notify_policy?: 'changes' | 'always' | 'errors' | 'never';
   agent_id?: string;
+  /** The study this task follows, and the time of each check in minutes (0: a money limit only). */
+  study_id?: string;
+  study_minutes?: number;
 }
 
 /** First run of a task on a given day, and how many there are that day. */

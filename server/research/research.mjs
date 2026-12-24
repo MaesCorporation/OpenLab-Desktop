@@ -18,6 +18,7 @@ import { figures } from './calc.mjs';
 import { fail, iso, LEVELS, short, text } from './common.mjs';
 import { facts, shownOf } from './facts.mjs';
 import { filing, markOf, projectOfStudy } from './filing.mjs';
+import { follow } from './follow.mjs';
 import { libraryRoutes, sourceLibrary } from './library.mjs';
 import { living } from './living.mjs';
 import { mine, specialistRoutes } from './mine.mjs';
@@ -841,13 +842,14 @@ export class Research {
     );
   }
   /** Once by study and by subject: a notice is not repeated. */
-  _tell(id, about, title, body) {
+  _tell(id, about, title, body, { silent = false } = {}) {
     const s = this._row(id);
     const told = s.report.told || [];
     if (told.includes(about)) return;
     this._set(id, { report_json: JSON.stringify({ ...s.report, told: [...told, about] }) });
     this._event(id, 'status', { author: 'orchestrator', body: `${title} ${body}` });
-    this.tell({ id, about, title, body: `${s.title}. ${body}` });
+    // Said by the run that found it, which notifies once by itself.
+    if (!silent) this.tell({ id, about, title, body: `${s.title}. ${body}` });
   }
 
   _aborted(id, live) {
@@ -1165,7 +1167,7 @@ export class Research {
   }
 }
 
-Object.assign(Research.prototype, team, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, living, build, sourceLibrary);
+Object.assign(Research.prototype, team, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, living, build, sourceLibrary, follow);
 
 /** Routes under /api/research. Reading is for every client; the rest too, like a chat. */
 export function createResearchRoutes(research, { journal = () => ({ spent: 0, actions: [] }), onTakenBack = () => {} } = {}) {

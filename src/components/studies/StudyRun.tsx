@@ -44,6 +44,7 @@ import { AddSpecialist } from './AddSpecialist';
 import { Build } from './Build';
 import { Coverage } from './Coverage';
 import { Due } from './Due';
+import { Follow } from './Follow';
 import { Results } from './Results';
 import { KeepSpecialists } from './KeepSpecialists';
 import { leaving } from './Filing';
@@ -877,6 +878,7 @@ export const StudyRun: React.FC<{
                   <RotateCcw className="w-4 h-4" aria-hidden="true" />{' '}
                   {study.from_id ? tx('Refaire avec les faits d’aujourd’hui', 'Make again with the facts of today') : tx('Relancer pour voir ce qui a changé', 'Run again to see what changed')}
                 </button>
+                {!study.from_id && !study.use.recipe && (study.use.web || study.use.bases?.length) && <Follow study={{ id, title: study.title }} />}
                 {study.status === 'done' && !study.from_id && (
                   <button type="button" onClick={() => onRecipe(id)} className={btn.secondary} data-testid="study-to-recipe">
                     <BookOpen className="w-4 h-4" aria-hidden="true" /> {tx('En faire une recette', 'Make a recipe of it')}

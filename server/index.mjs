@@ -918,6 +918,7 @@ export async function startServer({
     ...researchOptions,
   });
   research.made = made;
+  proactive.setFollow((id, o) => research.followStudy(id, o));
   const library = new Library({
     db,
     kept,
@@ -2269,7 +2270,10 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             max_attempts: 'number?',
             max_cost_usd: 'number?',
             execution_mode: 'string?',
+            study_id: 'string?',
+            study_minutes: 'number?',
           });
+          if (body.study_id) research.followable(body.study_id);
           cronScheduler.saveTask(body);
           return sendJson(res, 200, { tasks: cronScheduler.listTasks() });
         }

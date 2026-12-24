@@ -180,6 +180,19 @@ export const RESEARCH_MIGRATIONS = [
     },
   },
   {
+    version: 41,
+    name: 'followed_studies',
+    up(db) {
+      const columns = db.prepare('PRAGMA table_info(scheduled_tasks)').all().map((c) => c.name);
+      // A base made of the tables of the studies alone has no tasks.
+      if (!columns.length) return;
+      const has = (name) => columns.includes(name);
+      // A task that follows a study: its study, and the time the user gave each wake (0: a limit of money only).
+      if (!has('study_id')) db.exec("ALTER TABLE scheduled_tasks ADD COLUMN study_id TEXT DEFAULT ''");
+      if (!has('study_minutes')) db.exec('ALTER TABLE scheduled_tasks ADD COLUMN study_minutes INTEGER DEFAULT 0');
+    },
+  },
+  {
     version: 40,
     name: 'research_library',
     up(db) {

@@ -52,7 +52,11 @@ export function createProactive({ db, router, context, made = null, media = null
   models.auto = new AutoChoice({ db, listModels, byDefault: () => context.modelFor({}) });
   // Known before the first message: the list of the models takes a moment to read.
   if (agents.actives().some((a) => a.options.auto)) models.auto.refresh();
+  /** The studies are made after this: how one of them is followed. */
+  let followStudy = null;
   const route = async (run) => {
+    // A followed study chooses its own models, and only when something changed: none is asked for here.
+    if (run.input.studyId) return { model: '', reason: '', slot: 'study', slots: 1 };
     const { model, reason } = await models.choose(run);
     const { providerId } = parseModelId(model);
     // A local model answers one request at a time; an online one can take two.
@@ -70,6 +74,7 @@ export function createProactive({ db, router, context, made = null, media = null
   };
 
   const work = async (run, { signal, state, checkpoint, step, patch, maxCostUsd }) => {
+    if (run.input.studyId) return followStudy(run.input.studyId, { signal, minutes: run.input.minutes, maxCostUsd: run.input.maxCostUsd });
     const openTools = new Map();
     // A run that has seen the user's data is more careful about where it connects.
     let sensitive = (state?.executed || []).some((t) => readsPrivateData(t.name));
@@ -448,6 +453,7 @@ export function createProactive({ db, router, context, made = null, media = null
   const api = {
     /** The builder needs parts that are made after this one. */
     setBuilder: (b) => (builder = b),
+    setFollow: (f) => (followStudy = f),
     queue,
     approvals,
     scheduler,

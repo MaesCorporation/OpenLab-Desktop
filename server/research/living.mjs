@@ -724,17 +724,17 @@ export const living = {
   // --- Marking ---
 
   /** After a change: each result that says one of these facts is marked, and no other. One notice for each change. */
-  _follow(id) {
+  _follow(id, { quiet = false } = {}) {
     this.following = (this.following || Promise.resolve()).then(async () => {
       try {
-        await this._mark(id);
+        await this._mark(id, quiet);
       } catch (err) {
         console.warn('[Étude]', err.message); // deleted meanwhile
       }
     });
     return this.following;
   },
-  async _mark(asked) {
+  async _mark(asked, quiet = false) {
     const home = this._home(asked);
     const made = this.sql.prepare('SELECT id FROM research WHERE from_id = ?').all(home);
     // Nothing was made from it and nothing was changed by hand: no document can say an old value.
@@ -757,7 +757,8 @@ export const living = {
         tr(
           `${short(c.label, 120)} : ${c.old} → ${c.now}. À mettre à jour, si vous le voulez : ${names.join(' ; ')}. Rien n’a été modifié.`,
           `${short(c.label, 120)}: ${c.old} → ${c.now}. To be updated, if you want to: ${names.join('; ')}. Nothing was changed.`
-        )
+        ),
+        { silent: quiet }
       );
   },
 

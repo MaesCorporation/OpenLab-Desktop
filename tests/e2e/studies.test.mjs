@@ -321,6 +321,34 @@ describe('studies', () => {
     await has('[data-testid=study-run]');
   });
 
+  it('is followed from the study and from Tasks, with a limit on each check', async () => {
+    await press('[data-testid=study-follow]');
+    await has('[data-testid=follow-form]');
+    expect(await app.ev("document.querySelector('[data-testid=follow-minutes]').value")).toBe('10');
+    expect(await app.ev(AUDIT)).toEqual([]);
+    await app.shot2('b15-suivre');
+    await press('[data-testid=follow-save]');
+    await until(async () => (await app.api('/api/bootstrap')).tasks.some((t) => t.study_id), 'task saved');
+    const [t] = (await app.api('/api/bootstrap')).tasks;
+    expect(t).toMatchObject({ study_minutes: 10, cron_expr: '0 9 * * 1', catch_up: true });
+    await app.mustClick('Tâches', NAV);
+    await has('[data-testid=tasks]');
+    await app.mustClick('Nouvelle tâche', "document.querySelector('[data-testid=tasks]')");
+    await has('[data-testid=task-kind]');
+    await app.fill('[data-testid=task-kind]', 'study');
+    await has('[data-testid=task-study]');
+    await until(() => app.ev("document.querySelectorAll('[data-testid=task-study] option').length > 1"), 'studies listed');
+    expect(await app.ev(AUDIT)).toEqual([]);
+    await app.shot2('b15-tache-etude');
+    await app.api(`/api/tasks/${t.id}`, undefined, 'DELETE');
+    await app.send('Page.reload');
+    await app.ready();
+    await app.mustClick('Vitrines du quartier', NAV);
+    await app.mustClick('Études', "document.querySelector('[role=tablist]')");
+    await press('[data-testid=study-group] [data-study]');
+    await has('[data-testid=study-run]');
+  });
+
   it('joins another project, and a conclusion becomes a task the user still has to save', async () => {
     const id = await app.ev("[...document.querySelectorAll('[data-testid=study-attach] option')].at(-1).value");
     await app.fill('[data-testid=study-attach]', id);

@@ -234,6 +234,11 @@ export class CronScheduler {
     const tz = task.timezone || systemTimezone();
     const check = previewSchedule(task.cron_expr || '0 9 * * *', tz, 1);
     if (!check.ok) throw Object.assign(new Error(check.error), { status: 400 });
+    const study_id = typeof task.study_id === 'string' ? task.study_id : '';
+    const study_minutes = study_id ? Math.max(0, Math.min(240, Math.round(Number(task.study_minutes) || 0))) : 0;
+    // The one place where a limit is asked for: nobody is there to stop it.
+    if (study_id && !study_minutes && !(Number(task.max_cost_usd) > 0))
+      throw Object.assign(new Error(tr('Choisissez une limite de durée ou de dépense pour suivre une étude.', 'Choose a limit of time or of money to follow a study.')), { status: 400 });
     const now = new Date().toISOString();
     const id = task.id || crypto.randomUUID();
     const row = {
@@ -248,7 +253,10 @@ export class CronScheduler {
       catch_up: task.catch_up ? 1 : 0,
       skill_ids_json: JSON.stringify((task.skill_ids || []).filter((s) => typeof s === 'string')),
       execution_mode: ['Auto', 'Demander', 'Plan'].includes(task.execution_mode) ? task.execution_mode : 'Auto',
-      timeout_ms: clamp(task.timeout_ms, 30_000, 2 * 3600_000, 600_000),
+      // For a study, its own limit stops it first and keeps what is done: the one of the queue only catches what hangs.
+      timeout_ms: study_id ? ((study_minutes || 240) + 5) * 60_000 : clamp(task.timeout_ms, 30_000, 2 * 3600_000, 600_000),
+      study_id,
+      study_minutes,
       max_attempts: clamp(task.max_attempts, 1, 10, 3),
       max_cost_usd: Math.max(0, Number(task.max_cost_usd) || 0),
       agent_id: task.agent_id || '',
@@ -302,7 +310,14 @@ export class CronScheduler {
       timeoutMs: task.timeout_ms,
       maxAttempts: task.max_attempts,
       priority: trigger === 'manual' ? 1 : 0,
-      input: { prompt: task.prompt, model: task.model, skillIds: task.skill_ids, executionMode: task.execution_mode, maxCostUsd: task.max_cost_usd },
+      input: {
+        prompt: task.prompt,
+        model: task.model,
+        skillIds: task.skill_ids,
+        executionMode: task.execution_mode,
+        maxCostUsd: task.max_cost_usd,
+        ...(task.study_id ? { studyId: task.study_id, minutes: task.study_minutes } : {}),
+      },
     });
     if (run) this.db.db.prepare("UPDATE scheduled_tasks SET last_run_at = ?, last_status = 'running' WHERE id = ?").run(run.created_at, task.id);
     return run;

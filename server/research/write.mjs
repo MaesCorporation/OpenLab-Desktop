@@ -326,7 +326,9 @@ export const write = {
     // What is still open is said with the searches that were made for it.
     const open = linked(openText(s.report.coverage || {}), sources);
     const looked = open && `${tr('Questions encore ouvertes, et ce qui a été cherché :', 'Questions still open, and what was searched:')}\n\n${open}`;
-    const order = [...parts.filter((x) => x.key === 'brief'), ...parts.filter((x) => x.key !== 'brief')].filter((x) => x.body || x.notes || (x.key === 'unknown' && open));
+    // What changed since the study was followed comes before the rest, then the short answer.
+    const place = (x) => (x.key === 'changes' && x.code ? 0 : x.key === 'brief' ? 1 : 2);
+    const order = [...parts].sort((a, b) => place(a) - place(b)).filter((x) => x.body || x.notes || (x.key === 'unknown' && open));
     const fights = events.filter((e) => e.kind === 'disagreement');
     const out = [`# ${s.title}`, `*${s.question.replace(/\s+/g, ' ').slice(0, 400)}*`];
     const known = this._known(s);
