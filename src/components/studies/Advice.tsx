@@ -1,26 +1,26 @@
 // The specialists proposed for the subject. The basic team is already there: nobody waits, and nothing joins by itself.
 import React, { useRef, useState } from 'react';
 import { Check, Loader2, Pencil, Plus, X } from 'lucide-react';
-import type { ResearchAdvice, ResearchDraftMember, ResearchProposal } from '../../types';
+import type { ResearchAdvice, ResearchDraftMember, ResearchProposal, ResearchQuestion } from '../../types';
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
 import { btn, panel } from '../ui';
 import { CardFields, CardMore } from './SpecialistCard';
 
-export type AdviceState = { busy: boolean; said: string; proposals: ResearchProposal[] };
+export type AdviceState = { busy: boolean; said: string; proposals: ResearchProposal[]; questions: ResearchQuestion[] };
 
 /** Asked once for a subject and its documents. An answer that comes after another question is dropped. */
 export function useAdvice() {
   const [state, setState] = useState<AdviceState | null>(null);
   const asked = useRef('');
-  const ask = async (question: string, documents: string[], model: string) => {
-    const key = JSON.stringify([question.trim(), documents, model]);
+  const ask = async (question: string, documents: string[], model: string, shown: string[] = []) => {
+    const key = JSON.stringify([question.trim(), documents, model, shown]);
     if (asked.current === key) return;
     asked.current = key;
-    setState({ busy: true, said: '', proposals: [] });
+    setState({ busy: true, said: '', proposals: [], questions: [] });
     let r: ResearchAdvice;
     try {
-      r = await api.adviseTeam({ question, documents, model });
+      r = await api.adviseTeam({ question, documents, model, asked: shown });
     } catch (e: any) {
       r = {
         state: 'silent',
@@ -28,7 +28,7 @@ export function useAdvice() {
         proposals: [],
       };
     }
-    if (asked.current === key) setState({ busy: false, said: r.said, proposals: r.proposals });
+    if (asked.current === key) setState({ busy: false, said: r.said, proposals: r.proposals, questions: r.questions || [] });
   };
   const forget = () => {
     asked.current = '';
@@ -38,6 +38,43 @@ export function useAdvice() {
     setState((s) => s && { ...s, proposals: p ? s.proposals.map((x, k) => (k === i ? p : x)) : s.proposals.filter((_x, k) => k !== i) });
   return { state, ask, forget, change };
 }
+
+export type Answers = Record<string, string[]>;
+/** What goes with the launch: the answers, and a hypothesis for each question left aside. */
+export const preciseOf = (questions: ResearchQuestion[], answers: Answers) =>
+  questions.map(({ q, answers: all }) => ({ q, a: (answers[q] || []).join(', ') || all[0], assumed: !answers[q]?.length }));
+
+/** Three questions at most, always optional. */
+export const Questions: React.FC<{ questions: ResearchQuestion[]; answers: Answers; onChange: (a: Answers) => void }> = ({ questions, answers, onChange }) => (
+  <section className={`${panel} p-4 space-y-3`} aria-label={tx('Préciser votre demande', 'Make your request precise')} data-testid="advice-questions">
+    <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+      {tx('Préciser votre demande', 'Make your request precise')}{' '}
+      <span className="font-normal text-[var(--text-secondary)]">{tx('(facultatif)', '(optional)')}</span>
+    </h2>
+    {questions.map(({ q, answers: all }) => {
+      const given = answers[q] || [];
+      return (
+        <fieldset key={q} className="space-y-1">
+          <legend className="text-[13px] font-medium text-[var(--text-primary)]">{q}</legend>
+          <div className="flex flex-wrap gap-x-5 gap-y-1">
+            {all.map((a) => (
+              <label key={a} className="flex items-center gap-2 min-h-6 text-[13px] text-[var(--text-primary)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={given.includes(a)}
+                  onChange={(e) => onChange({ ...answers, [q]: e.target.checked ? all.filter((x) => x === a || given.includes(x)) : given.filter((x) => x !== a) })}
+                  className="accent-[var(--accent)]"
+                />
+                {a}
+              </label>
+            ))}
+          </div>
+          {!given.length && <p className="text-xs text-[var(--text-secondary)]">{tx(`Sans réponse, l’étude suppose : ${all[0]}.`, `Without an answer, the study supposes: ${all[0]}.`)}</p>}
+        </fieldset>
+      );
+    })}
+  </section>
+);
 
 export const Advice: React.FC<{
   state: AdviceState;

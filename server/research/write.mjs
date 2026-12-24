@@ -4,6 +4,7 @@ import { wantedFiles } from '../files/wanted.mjs';
 import { makeFile } from '../files/write.mjs';
 import { getServerLang, tr } from '../i18n.mjs';
 import { csvOf, markdownOf } from './calc.mjs';
+import { preciseLines } from './advice.mjs';
 import { missedSteps } from './card.mjs';
 import { isTable, iso } from './common.mjs';
 import { answered, openText, stateName } from './cover.mjs';
@@ -334,6 +335,7 @@ export const write = {
     const order = [...parts].sort((a, b) => place(a) - place(b)).filter((x) => x.body || x.notes || (x.key === 'unknown' && open));
     const fights = events.filter((e) => e.kind === 'disagreement');
     const out = [`# ${s.title}`, `*${s.question.replace(/\s+/g, ' ').slice(0, 400)}*`];
+    if (s.use.precise?.length) out.push(`**${tr('Demande précisée avant l’étude', 'Request made precise before the study')}**\n\n${preciseLines(s.use.precise)}`);
     const known = this._known(s);
     const figures = s.report.figures;
     const disputed = s.report.disputed || [];

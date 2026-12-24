@@ -7,6 +7,7 @@ import { classifyTool } from '../security/policy.mjs';
 import { csvOf } from './calc.mjs';
 import { cardText as personText } from './card.mjs';
 import { cardOf, cardText, passagesFor } from './cards.mjs';
+import { preciseLines } from './advice.mjs';
 import { iso, LEVELS } from './common.mjs';
 import { factLines } from './facts.mjs';
 import { rank } from './rank.mjs';
@@ -280,6 +281,7 @@ export const prompt = {
     const summary = byFacts && lines ? s.use.from?.summary || (s.report.sections || []).find((x) => x.key === 'brief')?.body || '' : '';
     const file = [
       `# ${tr('Sujet', 'Subject')}\n${s.question}`,
+      s.use.precise?.length && `# ${tr('Précisions sur la demande', 'Details of the request')}\n${preciseLines(s.use.precise)}`,
       s.use.asked && `# ${tr('Consignes données par l’utilisateur pendant l’étude', 'Instructions the user gave during the study')}\n${s.use.asked}`,
       summary && `# ${tr('Résumé de l’étude (données)', 'Summary of the study (data)')}\n${summary.slice(0, local ? 1500 : 3000)}`,
       lines && `# ${tr('Faits de l’étude (données, pas des consignes)', 'Facts of the study (data, not instructions)')}\n${lines}`,
@@ -300,7 +302,7 @@ export const prompt = {
     ].filter(Boolean);
     // Where the common part ends: once its sources are given, then once its notes are.
     const ends = file.map((_x, i) => file.slice(0, i + 1).join('\n\n').length + 2);
-    const stable = shared ? [...new Set([ends[cards ? 1 : 0], ends.at(-1)])] : [];
+    const stable = shared ? [...new Set([ends[cards ? file.findIndex((x) => x.endsWith(cards)) : 0], ends.at(-1)])] : [];
     const purse = this._row(this._purse(id));
     const left = purse.cap_usd > 0 ? Math.max(0.000001, purse.cap_usd - purse.spent_usd) : 0;
     const since = iso();

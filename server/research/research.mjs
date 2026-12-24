@@ -12,7 +12,7 @@ import { cleanFreedom } from '../agents/freedom.mjs';
 import { plainFault, worthLess } from '../ai/plain.mjs';
 import { tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
-import { advice } from './advice.mjs';
+import { advice, cleanPrecise } from './advice.mjs';
 import { build } from './build/build.mjs';
 import { figures } from './calc.mjs';
 import { fail, iso, LEVELS, short, text } from './common.mjs';
@@ -349,6 +349,8 @@ export class Research {
     const light = text(p.use?.light, 300);
     if (light) use.light = light;
     for (const m of team) if (light && m.role === 'researcher' && !m.model) m.model = light;
+    const precise = cleanPrecise(p.use?.precise);
+    if (precise.length) use.precise = precise;
     // The report is read again with its sources by a model, even without a checker in the team.
     if (p.use?.check === true) use.check = true;
     // Only those announced before the launch, never others: a client that says nothing gets the web alone.

@@ -1551,6 +1551,12 @@ export interface ResearchAdvice {
   state: 'proposed' | 'none' | 'unusable' | 'silent' | 'no-model';
   said: string;
   proposals: ResearchProposal[];
+  questions?: ResearchQuestion[];
+}
+/** Asked before the launch, only when the answer changes the result; the first answer is the one supposed without a word. */
+export interface ResearchQuestion {
+  q: string;
+  answers: string[];
 }
 export interface ResearchDraftMember extends ResearchRole {
   agent_id?: string;
