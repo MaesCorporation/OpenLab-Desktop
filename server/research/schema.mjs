@@ -163,4 +163,20 @@ export const RESEARCH_MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 39,
+    name: 'research_recipes',
+    up(db) {
+      // The recipes of the user, made here or imported: data only.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS research_recipes (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          recipe_json TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+      `);
+    },
+  },
 ];

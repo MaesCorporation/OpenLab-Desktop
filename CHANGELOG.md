@@ -8,6 +8,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 The database is updated at the first start, after a copy (`pre-v35`). An older OpenLab cannot open it afterwards.
 
 ### Added
+- **Shared recipes.** Make your own kind of study from a sentence or a finished study (its data taken out, everything shown
+  first), try it, change it, and share it as a file. A recipe is only data: a study that follows one is given no tool.
 - **Code by sessions.** Each session keeps its folder, its conversation, the files its agent changed and the commands that
   ran; they are listed by folder, searched, pinned, put away and taken up again where they were. The branch, the last
   commit and what is not committed are in sight.

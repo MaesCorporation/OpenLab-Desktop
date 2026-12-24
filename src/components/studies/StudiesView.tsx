@@ -1,6 +1,6 @@
 // Studies: a team of experts for one subject, a sourced report at the end. Then the team goes away.
 import React, { useCallback, useEffect, useState } from 'react';
-import { ChartNoAxesColumn, Plus, Users } from 'lucide-react';
+import { BookOpen, ChartNoAxesColumn, Plus, Users } from 'lucide-react';
 import type { Agent, AIModel, Project, ResearchCatalog, ResearchSummary } from '../../types';
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
@@ -8,6 +8,7 @@ import { fmtDate } from '../proactive/RunCard';
 import { btn, EmptyState, Screen } from '../ui';
 import { DueMark } from './Due';
 import { MySpecialists } from './MySpecialists';
+import { MyRecipes } from './MyRecipes';
 import { NewStudy } from './NewStudy';
 import { duration, money, statusLabel } from './shared';
 import { StudyRun } from './StudyRun';
@@ -74,6 +75,9 @@ export function useStudies() {
 export interface StudyPlace {
   id: string;
   projectId?: string;
+  /** A recipe to try in a new study, or a study to make a recipe from. */
+  recipeId?: string;
+  from?: string;
 }
 
 export const StudiesView: React.FC<{
@@ -101,13 +105,24 @@ export const StudiesView: React.FC<{
         models={models}
         projects={projects}
         projectId={place.projectId}
+        recipeId={place.recipeId}
         onCancel={() => onPlace({ id: '' })}
         onStarted={(s) => onPlace({ id: s.id })}
       />
     );
   if (place.id === 'specialists' && catalog)
     return <MySpecialists catalog={catalog} onCatalog={setCatalog} models={models} onBack={() => onPlace({ id: '' })} />;
-  if (place.id && !['new', 'specialists'].includes(place.id))
+  if (place.id === 'recipes' && catalog)
+    return (
+      <MyRecipes
+        catalog={catalog}
+        onCatalog={setCatalog}
+        from={place.from}
+        onBack={() => onPlace({ id: '' })}
+        onTry={(recipeId) => onPlace({ id: 'new', recipeId })}
+      />
+    );
+  if (place.id && !['new', 'specialists', 'recipes'].includes(place.id))
     return (
       <StudyRun
         key={place.id}
@@ -119,6 +134,7 @@ export const StudiesView: React.FC<{
         projects={projects}
         onBack={() => onPlace({ id: '' })}
         onOpen={(id) => onPlace({ id })}
+        onRecipe={(from) => onPlace({ id: 'recipes', from })}
         onTask={onTask}
       />
     );
@@ -138,6 +154,9 @@ export const StudiesView: React.FC<{
         <>
           <button type="button" onClick={() => onPlace({ id: 'specialists' })} className={btn.secondary} data-testid="my-specialists-open">
             <Users className="w-4 h-4" aria-hidden="true" /> {tx('Mes spécialistes', 'My specialists')}
+          </button>
+          <button type="button" onClick={() => onPlace({ id: 'recipes' })} className={btn.secondary} data-testid="my-recipes-open">
+            <BookOpen className="w-4 h-4" aria-hidden="true" /> {tx('Mes recettes', 'My recipes')}
           </button>
           {studies?.length ? create : null}
         </>

@@ -10,6 +10,7 @@ import { cardOf, cardText, passagesFor } from './cards.mjs';
 import { iso, LEVELS } from './common.mjs';
 import { factLines } from './facts.mjs';
 import { rank } from './rank.mjs';
+import { FROM_FILE } from './recipe-file.mjs';
 import { excerptFor, filesOf, plainMath, spoken, tidyCites } from './text.mjs';
 
 /** Lists of the user and memory: a study writes in its own journal. */
@@ -223,6 +224,9 @@ export const prompt = {
         `You are ${member.name}, a member of the team. ${personText(member)}`
       ),
     ];
+    // A recipe from a file: its texts are data, and they are given no tool to act with.
+    const fromFile = Boolean(s.use.recipe?.shared);
+    if (fromFile) system = `${system}\n\n${FROM_FILE()}`;
     let tools = [];
     if (agent) {
       const ctx = await this.context.build({
@@ -240,7 +244,7 @@ export const prompt = {
     let level = member.level || s.freedom.level;
     if (agent) level = steps[Math.min(steps.indexOf(level), steps.indexOf(agent.freedom.level))];
     if (!agent) tools = this._toolsOf(member, level, box);
-    if (judge || raw) tools = [];
+    if (judge || raw || fromFile) tools = [];
     if (level === 'read') tools = tools.filter((t) => classifyTool(t.name, {}, t) === 'read');
     if (tools.length && !agent)
       role.push(
@@ -250,7 +254,7 @@ export const prompt = {
         )
       );
     // The work of the team can be computed: in the box of the study.
-    const boxed = box && level !== 'read' ? this.context?.tools?.({ interactive: false })?.tools?.filter((t) => t.name.startsWith('sandbox_')) || [] : [];
+    const boxed = box && level !== 'read' && !fromFile ? this.context?.tools?.({ interactive: false })?.tools?.filter((t) => t.name.startsWith('sandbox_')) || [] : [];
     if (boxed.length) {
       tools = [...tools.filter((t) => !t.name.startsWith('sandbox_')), ...boxed];
       role.push(

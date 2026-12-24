@@ -1597,6 +1597,32 @@ export interface ResearchRecipe {
   /** Offered only once a study is finished. */
   later?: boolean;
   limits: string;
+  /** A recipe of the user or from a file, with the specialists of their own and the sources it names. */
+  shared?: boolean;
+  mine?: string[];
+  sources?: string[];
+}
+/** A recipe as data (server/research/recipe-file.mjs): what is kept, exported and imported. */
+export interface ResearchSharedRecipe {
+  name: string;
+  description: string;
+  language: 'fr' | 'en';
+  questions: { text: string; hint?: string }[];
+  parts: { title: string; asks: string[] }[];
+  facts: string[];
+  specialists: string[];
+  sources: string[];
+  format: 'report' | 'slides';
+  checks: string[];
+  version: string;
+  author: string;
+}
+/** A recipe before it is kept: what it names and is not here, and what was left out of a study. */
+export interface RecipeDraft {
+  id?: string;
+  recipe: ResearchSharedRecipe;
+  missing: { kind: 'specialist' | 'source'; name: string; suggestion: string }[];
+  left: string[];
 }
 /** A fact of a study (server/research/facts.mjs). `value`: null for a sentence without a figure; `shown`: with its unit. */
 export interface ResearchFact {

@@ -1,6 +1,6 @@
 // A study at work: who does what, the shared journal, what comes in, what it costs, and the report being written.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
+import { BookOpen,
   AlertTriangle,
   ArrowUp,
   Check,
@@ -363,8 +363,9 @@ export const StudyRun: React.FC<{
   projects: Project[];
   onBack: () => void;
   onOpen: (id: string) => void;
+  onRecipe: (from: string) => void;
   onTask: (d: { name: string; prompt: string }) => void;
-}> = ({ id, catalog, onCatalog, agents, models, projects, onBack, onOpen, onTask }) => {
+}> = ({ id, catalog, onCatalog, agents, models, projects, onBack, onOpen, onRecipe, onTask }) => {
   const [study, setStudy] = useState<ResearchStudy | null>(null);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
@@ -876,6 +877,11 @@ export const StudyRun: React.FC<{
                   <RotateCcw className="w-4 h-4" aria-hidden="true" />{' '}
                   {study.from_id ? tx('Refaire avec les faits d’aujourd’hui', 'Make again with the facts of today') : tx('Relancer pour voir ce qui a changé', 'Run again to see what changed')}
                 </button>
+                {study.status === 'done' && !study.from_id && (
+                  <button type="button" onClick={() => onRecipe(id)} className={btn.secondary} data-testid="study-to-recipe">
+                    <BookOpen className="w-4 h-4" aria-hidden="true" /> {tx('En faire une recette', 'Make a recipe of it')}
+                  </button>
+                )}
                 <Sure
                   label={tx('Supprimer', 'Delete')}
                   icon={<Trash2 className="w-3.5 h-3.5" aria-hidden="true" />}

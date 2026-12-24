@@ -20,6 +20,7 @@ import { facts, shownOf } from './facts.mjs';
 import { filing, markOf, projectOfStudy } from './filing.mjs';
 import { living } from './living.mjs';
 import { mine, specialistRoutes } from './mine.mjs';
+import { myRecipes, recipeRoutes } from './my-recipes.mjs';
 import { prompt } from './prompt.mjs';
 import { finder, review } from './review.mjs';
 import { BASE } from './roles.mjs';
@@ -1148,7 +1149,7 @@ export class Research {
   }
 }
 
-Object.assign(Research.prototype, team, advice, mine, prompt, search, figures, verify, write, review, filing, facts, living, build);
+Object.assign(Research.prototype, team, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, living, build);
 
 /** Routes under /api/research. Reading is for every client; the rest too, like a chat. */
 export function createResearchRoutes(research, { journal = () => ({ spent: 0, actions: [] }), onTakenBack = () => {} } = {}) {
@@ -1181,6 +1182,7 @@ export function createResearchRoutes(research, { journal = () => ({ spent: 0, ac
     if (id === 'specialist' && method === 'POST') return { specialist: await research.describe(await body()) };
     if (id === 'advice' && method === 'POST') return research.advise(await body());
     if (id === 'recipe' && method === 'POST') return research.proposeRecipe(await body());
+    if (id === 'recipes') return recipeRoutes(research, { method, id: action, action: extra, body });
     if (id === 'outline' && method === 'POST') return research.outline(await body());
     if (id === 'specialists') return specialistRoutes(research, { method, id: action, action: extra, body });
     if (id === 'teams') {

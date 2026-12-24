@@ -11,11 +11,11 @@ export const outlineReady = (r: ResearchRecipe | undefined, c: RecipeChoice | nu
   !r?.outline || (c?.outline?.filter((p) => p.title.trim()).length || 0) >= LEAST;
 
 /** What the words of the subject want: chosen when they leave no doubt, else a question. The user's own choice is never changed. */
-export function useRecipe() {
-  const [choice, setChoice] = useState<RecipeChoice | null>(null);
+export function useRecipe(first = '') {
+  const [choice, setChoice] = useState<RecipeChoice | null>(first ? { id: first, answers: {} } : null);
   const [doubt, setDoubt] = useState<string[]>([]);
   const asked = useRef('');
-  const own = useRef(false);
+  const own = useRef(Boolean(first));
   const ask = async (question: string) => {
     if (asked.current === question.trim()) return;
     asked.current = question.trim();

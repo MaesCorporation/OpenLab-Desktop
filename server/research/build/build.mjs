@@ -51,6 +51,7 @@ export const build = {
   /** What the client chose, cleaned. null: the usual report. */
   _recipeFrom(p) {
     if (!p?.id) return null;
+    if (String(p.id).startsWith('shared:')) return this._sharedChoice(p);
     const r = recipeOf(String(p.id));
     if (!r) throw fail(tr('Cette sorte de résultat n’existe pas.', 'This kind of result does not exist.'));
     return {
@@ -60,7 +61,8 @@ export const build = {
     };
   },
   _recipe(s) {
-    return recipeOf(s.use.recipe?.id);
+    // A recipe of the user or from a file is data: the one builder of OpenLab runs the copy the study keeps.
+    return s.use.recipe?.shared ? this._builder(s) : recipeOf(s.use.recipe?.id);
   },
 
   // --- Its parts and its steps ---

@@ -87,9 +87,11 @@ export const NewStudy: React.FC<{
   models: AIModel[];
   projects: Project[];
   projectId?: string;
+  /** A recipe to try: chosen from the start. */
+  recipeId?: string;
   onCancel: () => void;
   onStarted: (s: ResearchStudy) => void;
-}> = ({ catalog, onCatalog, agents, models, projects, projectId = '', onCancel, onStarted }) => {
+}> = ({ catalog, onCatalog, agents, models, projects, projectId = '', recipeId = '', onCancel, onStarted }) => {
   const defaults = useAppStore((s) => s.modelDefaults);
   const [step, setStep] = useState(0);
   const [question, setQuestion] = useState('');
@@ -126,14 +128,19 @@ export const NewStudy: React.FC<{
   const advice = useAdvice();
   const withId = (m: ResearchDraftMember) => ({ ...m, id: crypto.randomUUID() });
   /** What it must give: none for the usual report. */
-  const wanted = useRecipe();
+  const wanted = useRecipe(recipeId);
   const recipe = catalog.recipes?.find((r) => r.id === wanted.choice?.id);
   useEffect(() => {
     if (recipe?.level) setLevel(recipe.level);
     setTeam((l) => {
       const kept = l.filter((m) => !m.recipe);
       const more = catalog.experts.filter((x) => recipe?.specialists.includes(x.role) && !kept.some((m) => m.role === x.role));
-      return more.length || kept.length < l.length ? [...kept, ...more.map((m) => ({ ...withId(m), recipe: true }))] : l;
+      // A recipe of the user may name specialists of their own.
+      const own = (catalog.mine || [])
+        .filter((x) => recipe?.mine?.includes(x.id) && !kept.some((m) => m.spec_id === x.id))
+        .map(({ id, name, does, mission, method, checks, limits, sources, refs }) => ({ role: 'custom', spec_id: id, name, does, mission, method, checks, limits, sources, refs }));
+      const added = [...more, ...own].map((m) => ({ ...withId(m), recipe: true }));
+      return added.length || kept.length < l.length ? [...kept, ...added] : l;
     });
   }, [recipe?.id]);
   const [propose, setPropose] = useState(() => localStorage.getItem('openlab.study.propose') !== 'no');
@@ -144,7 +151,8 @@ export const NewStudy: React.FC<{
   // Enough for most subjects: the report is read again with its sources at the end, whoever is in the team.
   useEffect(() => {
     if (team.length || !catalog.base.length) return;
-    setTeam(catalog.base.filter((r) => ['researcher', 'writer'].includes(r.role)).map(withId));
+    const base = catalog.base.filter((r) => ['researcher', 'writer'].includes(r.role)).map(withId);
+    setTeam((l) => (l.some((m) => !m.recipe) ? l : [...base, ...l]));
   }, [catalog]);
   const absent = catalog.base.filter((r) => !team.some((m) => m.role === r.role));
   const small = absent.length > 0 && team.every((m) => BASE.includes(m.role));
@@ -159,7 +167,7 @@ export const NewStudy: React.FC<{
       .catch((e: any) => here && (setBases({ proposed: [], others: [] }), setBaseFault(e.message || String(e))));
     return () => void (here = false);
   }, [step]);
-  const isPicked = (b: ResearchBaseBrief) => picked[b.id] ?? bases.proposed.includes(b);
+  const isPicked = (b: ResearchBaseBrief) => picked[b.id] ?? (bases.proposed.includes(b) || Boolean(recipe?.sources?.includes(b.id)));
   const asked = [...bases.proposed, ...bases.others].filter(isPicked);
 
   const experts = team.filter((m) => !BASE.includes(m.role));
