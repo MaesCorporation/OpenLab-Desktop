@@ -35,7 +35,7 @@
   },
   "homepage": "https://github.com/MaesCorporation/OpenLab-Desktop#readme",
   "dependencies": {
-    "croner": "^11.1.0",
+    "croner": "^11.2.0",
     "electron-updater": "^6.8.11",
     "js-yaml": "^4.3.2",
     "jszip": "^3.10.2",
