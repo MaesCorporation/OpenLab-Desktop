@@ -21,6 +21,10 @@
 //              with --with law --seek on, then --seek off, in two folders: versus.mjs puts them side by side.
 //   --lead     rules (default) or model: with two specialists, the model then moderates the exchanges (moderate.mjs). Its
 //              plan is accepted at once: nobody is there to read it.
+//   --skill    the folder of a skill made of words only: it is installed in the profile, as a user would, and given to each
+//              specialist of --with. alone.mjs takes the same option.
+//   --level    the same level for every question (quick, balanced, deep), instead of the one of each question.
+//   --think    how much each member thinks (none, low, medium, high, on), as the user can set it. Default: the application chooses.
 //   --cap      the most one study may cost, in USD. OPENLAB_BENCH_KEY: the key of a provider that wants one.
 //
 //   --profile  a profile that already exists, with --provider <id>, instead of --url: the one where you typed your key. It is
@@ -28,6 +32,8 @@
 //
 // Beside each study, <case>.pages.json keeps the text of its sources: alone.mjs gives the same ones to one model alone, and
 // sample.mjs draws sentences of the reports and shows them beside those texts. What was measured: tests/bench/RESULTS.md.
+//
+// <case>.study.json is the whole study: its notes, its journal and what was taken out, to look for the errors by hand.
 //
 // Each study has its own application and, without --profile, its own profile, thrown away at the end. Vitest never runs
 // this file.
@@ -53,6 +59,9 @@ const { values: o } = parseArgs({
     with: { type: 'string', default: '' },
     seek: { type: 'string', default: 'on' },
     lead: { type: 'string', default: 'rules' },
+    skill: { type: 'string', default: '' },
+    level: { type: 'string', default: '' },
+    think: { type: 'string', default: '' },
     profile: { type: 'string', default: '' },
     provider: { type: 'string', default: '' },
   },
@@ -71,9 +80,11 @@ const { Driver, sleep } = await import('../e2e/driver.mjs');
 const { databaseFile } = JSON.parse(fs.readFileSync(path.join(here, '../../openlab.config.json'), 'utf8'));
 
 if (!['on', 'off'].includes(o.seek) || !['rules', 'model'].includes(o.lead)) stop('--seek is on or off, --lead is rules or model');
+if (o.level && !['quick', 'balanced', 'deep'].includes(o.level)) stop('--level is quick, balanced or deep');
+if (o.skill && (!fs.existsSync(path.join(o.skill, 'SKILL.md')) || !o.with)) stop('--skill is a folder with a SKILL.md, and goes with --with');
 if (o.file && !fs.existsSync(o.file)) stop('this file of questions does not exist');
 const from = path.resolve(o.file || path.join(here, 'cases.json'));
-const all = JSON.parse(fs.readFileSync(from, 'utf8')).map((c, i) => ({ id: `question-${i + 1}`, level: 'balanced', documents: [], ...c }));
+const all = JSON.parse(fs.readFileSync(from, 'utf8')).map((c, i) => ({ id: `question-${i + 1}`, level: 'balanced', documents: [], ...c, ...(o.level ? { level: o.level } : {}) }));
 if (all.some((c) => !c.question || !/^[\w-]+$/.test(c.id)) || new Set(all.map((c) => c.id)).size < all.length)
   stop('each question needs its text, and an id of its own made of letters, figures and dashes');
 const wanted = o.case.split(',').filter((id) => id && id !== 'all');
@@ -86,7 +97,8 @@ const cases = all.filter((c) =>
 if (!cases.length) stop('no question of this kind');
 const local = !o.profile && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/.test(o.url);
 const small = o.team === 'small';
-const TEAM = (small ? ['researcher', 'writer'] : ['researcher', 'analyst', 'critic', 'checker', 'writer'])
+const BASE = ['researcher', 'analyst', 'critic', 'checker', 'writer'];
+const TEAM = (small ? ['researcher', 'writer'] : BASE)
   .concat(o.with.split(',').filter(Boolean))
   .map((role) => ({ role }));
 
@@ -151,13 +163,20 @@ async function run(c) {
       const { settings } = await app.api('/api/bootstrap');
       await app.api('/api/settings/assistant', { value: { ...settings.assistant, defaultModel: ref } });
     }
+    let skills;
+    if (o.skill) {
+      const shown = await app.api('/api/skills/preview', { source: { type: 'folder', path: path.resolve(o.skill) } });
+      const kept = shown.token ? await app.api('/api/skills/install', { token: shown.token }) : shown;
+      if (!kept.id) throw new Error(kept.error || 'this skill could not be installed');
+      skills = [kept.id];
+    }
     const documents = c.documents.map((name) => ({ name, content: fs.readFileSync(path.join(path.dirname(from), 'documents', name), 'utf8') }));
     const made = await app.api('/api/research', {
       question: c.question,
       level: c.level,
       documents,
       ...(c.recipe ? { recipe: c.recipe } : {}),
-      team: TEAM.map((m) => ({ ...m, model: ref })),
+      team: TEAM.map((m) => ({ ...m, model: ref, ...(o.think ? { reasoning: o.think } : {}), ...(skills && !BASE.includes(m.role) ? { skills } : {}) })),
       ...(o.lead === 'model' ? { orchestrator: 'model', orchestrator_model: ref } : {}),
       use: { web: !documents.length, ...(small ? { check: true } : {}), ...(o.seek === 'off' ? { seek: false } : {}) },
       // Free online: the smallest cap all the same, should a price appear on the way.
@@ -187,7 +206,7 @@ async function run(c) {
       measured_from: s.measure ? 'study' : 'usage log',
       spent_usd: s.spent_usd,
       cost_unknown: s.cost_unknown,
-      specialists: s.team.filter((m) => !['researcher', 'analyst', 'critic', 'checker', 'writer'].includes(m.role)).map((m) => m.name),
+      specialists: s.team.filter((m) => !BASE.includes(m.role)).map((m) => m.name),
       steps: s.steps.map((x) => ({ kind: x.kind, member: x.member, state: x.state })),
       errors: s.events.filter((e) => e.kind === 'error').map((e) => ({ body: e.body, ...(e.data.detail ? { detail: e.data.detail } : {}) })),
       sources: s.sources.map((x) => ({ n: x.n, kind: x.kind, title: x.title, url: x.url, read: x.was_read, status: x.status })),
@@ -201,6 +220,7 @@ async function run(c) {
       ...(c.recipe ? { checks: s.report.checks || [], exempt: s.report.exempt || [], sections: s.report.sections || [], cross: s.report.cross } : {}),
       report: s.markdown,
     });
+    fs.writeFileSync(path.join(o.out, `${c.id}.study.json`), `${JSON.stringify(s, null, 2)}\n`);
     fs.writeFileSync(path.join(o.out, `${c.id}.pages.json`), `${JSON.stringify(pagesOf(app.profile, s.id), null, 2)}\n`);
   } catch (err) {
     out.error = String(err.message || err);
@@ -213,7 +233,9 @@ async function run(c) {
 }
 
 fs.mkdirSync(o.out, { recursive: true });
-const summary = {};
+// The same folder can be filled in several times: what is already there with the same model is kept.
+const kept = fs.existsSync(path.join(o.out, 'summary.json')) ? JSON.parse(fs.readFileSync(path.join(o.out, 'summary.json'), 'utf8')) : {};
+const summary = kept.model === o.model ? kept.cases : {};
 for (const c of cases) {
   console.log(`${c.id}: ${c.question}`);
   const r = await run(c);
@@ -221,6 +243,7 @@ for (const c of cases) {
   summary[c.id] = {
     ended: r.ended,
     status: r.status || '',
+    ...(o.with ? { with: o.with } : {}),
     ...r.measure,
     steps: `${r.steps?.filter((x) => x.state === 'done').length ?? 0}/${r.steps?.length ?? 0}`,
     sources: r.sources?.length ?? 0,
@@ -244,6 +267,6 @@ for (const c of cases) {
   // Written after each study: what is done stays, whatever happens to the next one.
   fs.writeFileSync(
     path.join(o.out, 'summary.json'),
-    `${JSON.stringify({ version: r.version, model: o.model, team: small ? 'small' : 'full', with: o.with, seek: o.seek, lead: o.lead, at: r.at, cases: summary }, null, 2)}\n`
+    `${JSON.stringify({ version: r.version, model: o.model, team: small ? 'small' : 'full', with: o.with, seek: o.seek, lead: o.lead, skill: Boolean(o.skill), ...(o.level ? { level: o.level } : {}), ...(o.think ? { think: o.think } : {}), at: r.at, cases: summary }, null, 2)}\n`
   );
 }

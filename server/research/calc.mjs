@@ -147,7 +147,11 @@ export function settleTables(md, { known, table, inSources, strict = false, see,
       const numbers = numbersIn(lines[i].replace(/\[[^\]]*\](?:\([^)]*\))?/g, ' '));
       // "1: 300, 2: 315, 3: 332": the same table, written in a line.
       const strange = numbers.filter((n) => !known.has(n) && Math.abs(n) > 12);
-      if (table && strange.length >= 3 && strange.filter(near).length >= strange.length / 2) point();
+      // A sentence that gives them with their source is an answer, not a second table: what it takes from nowhere else is in
+      // the table as it is.
+      const cited = strange.filter((n) => inSources([n], lines[i]));
+      const answer = cited.length > 0 && strange.every((n) => cited.includes(n) || cells.includes(n));
+      if (table && !answer && strange.length >= 3 && strange.filter(near).length >= strange.length / 2) point();
       else out.push(lines[i]);
       continue;
     }

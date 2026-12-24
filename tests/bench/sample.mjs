@@ -37,7 +37,7 @@ for (const [, mode, tag, count] of o.modes.split(',').map((m) => /^([\w-]+)(?::(
   const dir = path.join(o.from, mode);
   const all = fs
     .readdirSync(dir)
-    .filter((f) => f.endsWith('.json') && !f.endsWith('.pages.json') && f !== 'summary.json')
+    .filter((f) => f.endsWith('.json') && !/\.(pages|study)\.json$/.test(f) && f !== 'summary.json')
     .sort()
     .flatMap((f) => {
       const r = read(path.join(dir, f));
@@ -55,8 +55,9 @@ for (const [, mode, tag, count] of o.modes.split(',').map((m) => /^([\w-]+)(?::(
 }
 const pages = new Map();
 const pagesOf = (mode, id) => {
-  // One model alone had the pages of the team.
-  const file = path.join(o.from, mode.replace(/^alone/, 'team'), `${id}.pages.json`);
+  // One model alone had the pages of the team; since then, they are beside its answer too.
+  const own = path.join(o.from, mode, `${id}.pages.json`);
+  const file = fs.existsSync(own) ? own : path.join(o.from, mode.replace(/^alone/, 'team'), `${id}.pages.json`);
   if (!pages.has(file)) pages.set(file, read(file));
   return pages.get(file);
 };
