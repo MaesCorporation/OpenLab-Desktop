@@ -183,15 +183,22 @@ export async function counted(fetchImpl, items) {
   return items.map((m) => (npm(m) ? { ...m, downloads: known.get(npm(m)) ?? null } : m));
 }
 
+/** It says itself that each call is paid, in cryptocurrency most of the time: never offered to a study. */
+const PAID = /\bx402\b|\busdc\b|pay[- ]per[- ](?:call|query|use)|paid per (?:call|query)|\$\s?\d/i;
 /**
- * For a specialist of a study: what names one of its words, as a whole word, in its name or its summary; without what its
- * catalogue doubts. Then by downloads and by stars, which is a hint and proves nothing.
+ * For a specialist of a study: what names its words, as whole words, in its name or its summary; without what its
+ * catalogue doubts. Those that name the most words first: with one alone, “health” gives the health of a program. Then by
+ * downloads and by stars, which is a hint and proves nothing.
+ * @param {number} [least]  how many of the words it must name, when there are as many
  */
-export function fitting(items, words) {
+export function fitting(items, words, least = 1) {
   const said = words.map((w) => new RegExp(`(?<![a-z])${w.replace(/[^a-z-]/g, '')}s?(?![a-z])`, 'i'));
+  const count = (t) => said.filter((re) => re.test(t)).length;
   return items
-    .filter((x) => !x.doubt && said.some((re) => re.test(`${x.name} ${x.summary || x.description || ''}`)))
-    .sort((a, b) => (b.downloads ?? -1) - (a.downloads ?? -1) || (b.stars ?? -1) - (a.stars ?? -1));
+    .map((x) => ({ x, all: count(`${x.name} ${x.summary || x.description || ''}`), name: count(x.name) }))
+    .filter(({ x, all }) => !x.doubt && all >= Math.max(1, Math.min(least, words.length)) && !PAID.test(x.summary || x.description || ''))
+    .sort((a, b) => b.all - a.all || (b.x.downloads ?? -1) - (a.x.downloads ?? -1) || (b.x.stars ?? -1) - (a.x.stars ?? -1) || b.name - a.name)
+    .map(({ x }) => x);
 }
 
 /**

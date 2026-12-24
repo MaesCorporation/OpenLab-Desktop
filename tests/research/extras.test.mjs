@@ -260,15 +260,20 @@ describe('what is offered for the team', () => {
     expect(tradeWords('legal', 'x')).toEqual([]);
   });
 
-  it('a whole word, nothing its catalogue doubts, then downloads and stars; a figure nobody gives goes last', () => {
+  it('a whole word, nothing its catalogue doubts nor paid by the call; the most words first, then downloads and stars', () => {
     const items = [
       { name: 'Flawless', downloads: 900 },
       { name: 'Law A', downloads: 5, stars: 1 },
       { name: 'Doubt', summary: 'law', doubt: true, downloads: 999 },
       { name: 'B', summary: 'Laws of the land', downloads: 5, stars: 3 },
       { name: 'Law C' },
+      { name: 'Paid law', description: 'Legal tools, pay-per-call x402 in USDC', downloads: 999 },
+      { name: 'Both', summary: 'legal texts and law' },
     ];
-    expect(fitting(items, ['law']).map((x) => x.name)).toEqual(['B', 'Law A', 'Law C']);
+    expect(fitting(items, ['law']).map((x) => x.name)).toEqual(['B', 'Law A', 'Law C', 'Both']);
+    // Seen in the real registry: “health” alone gave the health of a program to a specialist of health.
+    expect(fitting(items, ['law', 'legal'], 2).map((x) => x.name)).toEqual(['Both']);
+    expect(fitting(items, ['law'], 2)).toHaveLength(4);
   });
 
   it('a remote server that asks for a key is said so; one with no reading tool, or silent, is not offered', async () => {
@@ -300,7 +305,7 @@ describe('what is offered for the team', () => {
     const id = await install({ 'SKILL.md': md('legal-words', 'x', 'Legal advice') });
     const out = await ask();
     expect(out.found.law).toEqual({ skill: { state: 'installed', id, name: 'legal-words', summary: 'Legal advice' } });
-    expect(out).toMatchObject({ can: true, words: ['legal', 'law', 'compliance', 'privacy'] });
+    expect(out).toMatchObject({ can: true, words: ['legal', 'law', 'compliance', 'privacy'], running: [] });
     expect(sent.slice(from)).toEqual([]);
   });
 
@@ -316,10 +321,10 @@ describe('what is offered for the team', () => {
       ...o,
     });
     const active = { 'io.modelcontextprotocol.registry/official': { status: 'active', isLatest: true } };
-    const npm = (n) => ({
+    const npm = (n, description = 'Legal texts and law') => ({
       server: {
         name: `io.ex/${n}`,
-        description: 'Legal texts',
+        description,
         version: '1.0.0',
         packages: [{ registryType: 'npm', identifier: `@ex/${n}`, version: '1.0.0', environmentVariables: [] }],
       },
@@ -332,7 +337,7 @@ describe('what is offered for the team', () => {
         ? { results: [skill('legal-a'), skill('legal-b', { downloads: 90 })] }
         : url.includes('npmjs')
           ? { downloads: 3 }
-          : { servers: [npm('legal-one'), npm('legal-two')] };
+          : { servers: [npm('legal-one'), npm('legal-two'), npm('other', 'Legal only')] };
       return {
         ok: true,
         status: 200,

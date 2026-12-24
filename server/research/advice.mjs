@@ -279,22 +279,26 @@ why: why it is useful here, one sentence. miss: what the study would miss withou
       const have = new Set((packs?.list() || []).map((s) => `@${s.origin.owner}/${s.origin.slug}`));
       const added = (m) => servers.some((s) => (m.url ? s.url === m.url : s.args.includes(m.package)));
       const skillFor = async (words) => {
-        const list = fitting(await once(`s ${words.join(' ')}`, () => this.catalogue.skills(words.join(' '))), words).filter((s) => !have.has(s.ref));
+        const list = fitting(await once(`s ${words.join(' ')}`, () => this.catalogue.skills(words.join(' '))), words, 2).filter((s) => !have.has(s.ref));
         // One with a program or a worrying sign could not be attached: it is not offered.
         for (const s of list.slice(0, 3)) if (await this.catalogue.words(s.ref).catch(() => false)) return { state: 'outside', ref: s.ref, name: s.name, summary: s.summary, url: s.url };
         return null;
       };
       const serverFor = async (words) => {
-        // The registry looks for one word in the names.
-        for (const w of words) {
-          let list = fitting(await once(`m ${w}`, () => this.catalogue.servers(w)), words).filter((m) => !added(m));
-          // npm is asked only for what fits, and only when there is something to sort.
-          if (list.length > 1) list = fitting(await this.catalogue.counts(list), words);
-          for (const m of list.slice(0, 3)) {
-            const said = m.kind === 'remote' ? await this.catalogue.tries(m) : { state: m.fields.some((f) => f.required) ? 'key' : 'untested' };
-            if (said) return { state: 'outside', name: m.name, answer: said.state, tools: said.tools || 0, entry: m };
-          }
+        // The registry looks for one word in the names: each word is asked for, and they are compared together.
+        const lists = await Promise.all(words.map((w) => once(`m ${w}`, () => this.catalogue.servers(w))));
+        let list = fitting([...new Map(lists.flat().map((m) => [m.id, m])).values()], words, 2).filter((m) => !added(m));
+        // npm is asked only for what fits, and only when there is something to sort.
+        if (list.length > 1) list = fitting(await this.catalogue.counts(list), words, 2);
+        let key = null;
+        for (const m of list.slice(0, 3)) {
+          const said = m.kind === 'remote' ? await this.catalogue.tries(m) : { state: m.fields.some((f) => f.required) ? 'key' : 'untested' };
+          const offer = said && { state: 'outside', name: m.name, summary: m.description, answer: said.state, tools: said.tools || 0, entry: m };
+          // One that can be used as it is, before one that asks for a key.
+          if (offer && said.state !== 'key') return offer;
+          key ||= offer;
         }
+        if (key) return key;
         return null;
       };
       await Promise.all(
@@ -304,6 +308,7 @@ why: why it is useful here, one sentence. miss: what the study would miss withou
         })
       );
     }
-    return { can, words: [...new Set(members.flatMap((m) => m.words))], found, errors: [...errors] };
+    // Which servers run now: one that was added stopped must be started, wherever its card is.
+    return { can, words: [...new Set(members.flatMap((m) => m.words))], found, errors: [...errors], running: servers.filter((s) => s.status === 'running').map((s) => s.id) };
   },
 };

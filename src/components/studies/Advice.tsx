@@ -115,17 +115,19 @@ export const Advice: React.FC<{
             data-testid="proposal"
             data-kind={p.kind}
           >
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[13px] font-medium text-[var(--text-primary)]">{p.member.name}</span>
-              <span className="px-1.5 py-0.5 rounded border border-[var(--border-subtle)]">
-                {p.kind === 'existing' ? tx('Existant', 'Existing') : tx('Créé pour cette étude', 'Created for this study')}
-              </span>
+            <div className="flex items-start gap-2">
+              <div className="flex-1 min-w-0 min-h-8 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="text-[13px] font-medium text-[var(--text-primary)] break-words min-w-0">{p.member.name}</span>
+                <span className="px-1.5 py-0.5 rounded border border-[var(--border-subtle)]">
+                  {p.kind === 'existing' ? tx('Existant', 'Existing') : tx('Créé pour cette étude', 'Created for this study')}
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => (onChange(i, null), setOpen(-1))}
                 aria-label={tx(`Retirer ${p.member.name}`, `Remove ${p.member.name}`)}
                 title={tx('Retirer', 'Remove')}
-                className={`${btn.icon} ml-auto`}
+                className={btn.icon}
                 data-testid="proposal-remove"
               >
                 <X className="w-4 h-4" aria-hidden="true" />

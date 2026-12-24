@@ -1572,6 +1572,8 @@ export interface ResearchExtras {
   words: string[];
   found: Record<string, { skill?: ResearchExtra; mcp?: ResearchExtra }>;
   errors: string[];
+  /** The MCP servers that run now. */
+  running: string[];
 }
 export interface ResearchAdvice {
   state: 'proposed' | 'none' | 'unusable' | 'silent' | 'no-model';

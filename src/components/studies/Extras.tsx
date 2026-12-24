@@ -52,6 +52,7 @@ export function useExtras(question: string, members: ResearchDraftMember[]) {
       const [a, b] = [near?.found[keyOf(m)], far?.found[keyOf(m)]];
       return { skill: a?.skill || b?.skill, mcp: a?.mcp || b?.mcp };
     },
+    stopped: (id: string) => Boolean(near && !near.running.includes(id)),
     can: Boolean(near?.can && words),
     words,
     busy,
@@ -78,9 +79,9 @@ export const ExtraLines: React.FC<{ member: ResearchDraftMember; extras: Extras;
   /** The one just installed: its file may give it another name than its catalogue. */
   const [done, setDone] = useState('');
   const [starting, setStarting] = useState(false);
-  const [stopped, setStopped] = useState(false);
   const mine = member.skills || [];
   const { skill, mcp } = extras.of(member);
+  const stopped = Boolean(member.mcp && extras.stopped(member.mcp.id));
   const attach = (id: string, name: string) => onChange({ skills: [...mine.filter((s) => s.id !== id), { id, name }].slice(0, MOST) });
   const add = useSkillAdd((id, all: Skill[]) => {
     const s = all.find((x) => x.id === id);
@@ -96,7 +97,7 @@ export const ExtraLines: React.FC<{ member: ResearchDraftMember; extras: Extras;
     setNote('');
     try {
       await api.startMCP(member.mcp!.id);
-      setStopped(false);
+      extras.again();
     } catch (e: any) {
       setNote(e.message || String(e));
     } finally {
@@ -106,15 +107,17 @@ export const ExtraLines: React.FC<{ member: ResearchDraftMember; extras: Extras;
   const offered = skill && mine.length < MOST && !(skill.ref && skill.ref === done) && !mine.some((s) => s.id === skill.id || s.name === skill.name) ? skill : null;
   const served = !member.mcp && mcp ? mcp : null;
   if (!mine.length && !member.mcp && !offered && !served && !note) return null;
-  const row = (kind: string, name: string, state: string, action: React.ReactNode) => (
-    <p key={`${kind}${name}`} className="flex flex-wrap items-center gap-x-1.5 break-words">
-      <span>
+  const row = (kind: string, name: string, state: string, action: React.ReactNode, summary = '') => (
+    <div key={`${kind}${name}`}>
+      <p className="leading-6 break-words">
         {kind}
-        {tx(' : ', ': ')}
-        <span className="text-[var(--text-primary)]">{name}</span> ({state}) ·
-      </span>
-      {action}
-    </p>
+        {tx('\u00a0: ', ': ')}
+        <span className="text-[var(--text-primary)]">{name}</span> ({state}) ·{'\u00a0'}
+        {action}
+      </p>
+      {/* In the words of its author: the name alone rarely says what it does. */}
+      {summary && <p className="line-clamp-2 break-words">{summary}</p>}
+    </div>
   );
   const adds = (name: string, onClick: () => void) => (
     <button type="button" onClick={onClick} disabled={Boolean(add.busy)} aria-label={tx(`Ajouter ${name} à ${member.name}`, `Add ${name} to ${member.name}`)} className={link} data-testid="extra-add">
@@ -127,9 +130,9 @@ export const ExtraLines: React.FC<{ member: ResearchDraftMember; extras: Extras;
     </button>
   );
   return (
-    <div className="px-3 pb-2.5 space-y-0.5 text-xs text-[var(--text-secondary)]" data-testid="extras">
+    <div className="px-3 pb-2.5 space-y-1.5 text-xs text-[var(--text-secondary)]" data-testid="extras">
       {mine.map((s) => row('Skill', s.name, tx('installé', 'installed'), drops(s.name, { skills: mine.filter((x) => x.id !== s.id) })))}
-      {offered && row('Skill', offered.name, said(offered), adds(offered.name, () => (setNote(''), offered.id ? attach(offered.id, offered.name) : void add.read({ input: offered.ref! }))))}
+      {offered && row('Skill', offered.name, said(offered), adds(offered.name, () => (setNote(''), offered.id ? attach(offered.id, offered.name) : void add.read({ input: offered.ref! }))), offered.summary)}
       {member.mcp &&
         row(
           'MCP',
@@ -144,7 +147,7 @@ export const ExtraLines: React.FC<{ member: ResearchDraftMember; extras: Extras;
             {drops(member.mcp.name, { mcp: undefined })}
           </>
         )}
-      {served && !looking && row('MCP', served.name, said(served), adds(served.name, () => (served.id ? onChange({ mcp: { id: served.id, name: served.name } }) : setLooking(true))))}
+      {served && !looking && row('MCP', served.name, said(served), adds(served.name, () => (served.id ? onChange({ mcp: { id: served.id, name: served.name } }) : setLooking(true))), served.summary)}
       {served?.entry && looking && (
         <ServerPreview
           m={served.entry}
@@ -153,7 +156,7 @@ export const ExtraLines: React.FC<{ member: ResearchDraftMember; extras: Extras;
             const made = all.filter((s) => s.name === name).at(-1);
             setLooking(false);
             if (!made) return;
-            setStopped(made.status !== 'running');
+            extras.again();
             onChange({ mcp: { id: made.id, name: made.name } });
           }}
         />
@@ -177,10 +180,19 @@ export const TeamExtras: React.FC<{ extras: Extras }> = ({ extras }) => {
   const none = extras.far && !extras.busy && !extras.far.errors.length && !Object.values(extras.far.found).some((x) => x.skill || x.mcp);
   return (
     <div className="space-y-1.5 text-xs text-[var(--text-secondary)]" data-testid="team-extras">
+      <h2 className="text-[13px] font-semibold text-[var(--text-primary)]">
+        {tx('Aide en plus', 'More help')} <span className="font-normal text-[var(--text-secondary)]">{tx('(facultatif)', '(optional)')}</span>
+      </h2>
+      <p>
+        {tx(
+          'Un skill donne une méthode à lire à un spécialiste. Un serveur MCP lui ouvre une source extérieure, en lecture seule.',
+          'A skill gives a specialist a method to read. An MCP server opens an outside source to it, read-only.'
+        )}
+      </p>
       {!extras.far && (
         <button type="button" onClick={() => void extras.search()} disabled={extras.busy} className={btn.secondary} data-testid="extras-search">
           {extras.busy ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Search className="w-4 h-4" aria-hidden="true" />}{' '}
-          {tx('Chercher des skills et des serveurs MCP pour l’équipe', 'Search skills and MCP servers for the team')}
+          {tx('Chercher pour l’équipe', 'Search for the team')}
         </button>
       )}
       <p data-testid="extras-words">
@@ -190,8 +202,8 @@ export const TeamExtras: React.FC<{ extras: Extras }> = ({ extras }) => {
       {!extras.far && (
         <p data-testid="extras-contacts">
           {tx(
-            'OpenLab lira ensuite jusqu’à 3 skills par spécialiste (ClawHub, GitHub), demandera à npm les téléchargements des serveurs trouvés, et appellera les serveurs à distance trouvés pour lister leurs outils. Le sujet ne part nulle part.',
-            'OpenLab will then read up to 3 skills per specialist (ClawHub, GitHub), ask npm for the downloads of the servers found, and call the remote servers found to list their tools. The subject is sent to none of them.'
+            'Ensuite, OpenLab lit jusqu’à 3 skills par spécialiste (ClawHub, GitHub), demande à npm combien de fois les serveurs trouvés sont téléchargés, et appelle ceux qui sont à distance pour voir s’ils répondent. Votre sujet n’est envoyé à personne, et rien n’est installé.',
+            'Then OpenLab reads up to 3 skills per specialist (ClawHub, GitHub), asks npm how often the servers found are downloaded, and calls the remote ones to see whether they answer. Your subject is sent to nobody, and nothing is installed.'
           )}
         </p>
       )}
