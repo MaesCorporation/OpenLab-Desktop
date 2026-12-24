@@ -1842,7 +1842,7 @@ export interface ResearchOutcome {
 }
 export interface ResearchStep {
   id: string;
-  kind: 'search' | 'work' | 'answer' | 'calc' | 'critique' | 'reply' | 'verify' | 'section' | 'proof' | 'cross' | 'sheet' | 'build' | 'try' | 'fix' | 'point' | 'hand' | 'result';
+  kind: 'search' | 'work' | 'answer' | 'calc' | 'critique' | 'reply' | 'verify' | 'section' | 'change' | 'proof' | 'cross' | 'sheet' | 'build' | 'try' | 'fix' | 'point' | 'hand' | 'result';
   /** The result this step makes, and its name. */
   result?: string;
   title?: string;

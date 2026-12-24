@@ -39,7 +39,7 @@ export { LEVELS };
 const clamp = (v, min, max, def) => (Number.isFinite(Number(v)) && v !== '' && v !== null ? Math.max(min, Math.min(max, Number(v))) : def);
 
 const RESERVE = 0.7;
-const LATE = ['point', 'section', 'verify', 'changes', 'proof', 'cross', 'sheet', 'build', 'try', 'fix', 'hand', 'result'];
+const LATE = ['point', 'change', 'section', 'verify', 'changes', 'proof', 'cross', 'sheet', 'build', 'try', 'fix', 'hand', 'result'];
 /** What the user adds is in the short parts of the report: those already written are written again. */
 const REWRITTEN = (x) => (x.kind === 'section' && ['facts', 'brief'].includes(x.section) && !['waiting', 'running'].includes(x.state) ? { ...x, state: 'waiting' } : x);
 /** Of the time left once the reserve is reached: checking must leave some to the summary, the summary to the rest. */
@@ -603,7 +603,7 @@ export class Research {
       max_minutes: more && Math.ceil(s.elapsed_ms / 60_000) + more,
       steps_json: JSON.stringify(other ? steps.map((x) => (x.kind === 'result' && x.state === 'waiting' ? { ...x, model: other } : x)) : steps),
       ...(other ? { team_json: JSON.stringify(s.team.map((m) => (turns.has(m.key) ? { ...m, model: other } : m))) } : {}),
-      report_json: JSON.stringify({ ...s.report, from: { ms: s.elapsed_ms, usd: s.spent_usd }, told: [], sections }),
+      report_json: JSON.stringify({ ...s.report, from: { ms: s.elapsed_ms, usd: s.spent_usd }, told: [], sections, only: false }),
     });
     const time = more ? tr(`${more} min au plus`, `${more} min at most`) : tr('sans limite de temps', 'with no time limit');
     this.start(
@@ -692,6 +692,12 @@ export class Research {
     const body = text(said, 2000);
     if (!body) throw fail(tr('Message vide.', 'Empty message.'));
     const named = addressed(`@${body.replace(/^@/, '')}`, s.team).asks[0];
+    // A change in a part of a finished report: that part alone (write.mjs).
+    const parts = ['done', 'stopped'].includes(s.status) && [undefined, '', 'writer'].includes(to || named?.to) ? this._aimed(s, body) : [];
+    if (parts.length) {
+      this._event(id, 'user', { author: 'user', target: 'writer', body });
+      return this._changeParts(id, parts, body);
+    }
     const target =
       s.team.find((m) => m.key === (to || named?.to)) || s.team.find((m) => m.key === 'analyst') || s.team.find((m) => m.key !== 'writer') || s.team[0];
     this._event(id, 'user', { author: 'user', target: target.key, body });
@@ -699,19 +705,22 @@ export class Research {
     // The study itself is over, its results are being made: they have the instruction, and the report stays as it is.
     else if (this._onlyResults(s)) this._saidToResults(id);
     // The report is being written: what was already written from the file is written again with the answer.
-    else this._steps(id, (all) => this._afterRewrite(s, all.map(REWRITTEN)));
+    else {
+      this._steps(id, (all) => this._afterRewrite(s, all.map(REWRITTEN)));
+      if (s.report.only) this._set(id, { report_json: JSON.stringify({ ...this._row(id).report, only: false }) });
+    }
     this._insert(id, { kind: 'answer', member: target.key, from: 'user', ask: body, search: target.key === 'researcher' });
   }
   /** After the end, one more question: only the answer and the report's short part are done again. */
-  _reopen(id) {
+  _reopen(id, rewrite = true) {
     // Without a report, there is no short part to write again.
-    if (!this._row(id).use.quiet) this._steps(id, (all) => this._afterRewrite(this._row(id), all.map(REWRITTEN)));
+    if (rewrite && !this._row(id).use.quiet) this._steps(id, (all) => this._afterRewrite(this._row(id), all.map(REWRITTEN)));
     const s = this._row(id);
     if (s.cap_usd > 0 && s.spent_usd >= s.cap_usd)
       throw fail(tr('Le budget de cette étude est dépensé.', 'The budget of this study is spent.'), 409);
     // The time chosen for the study was for the study: a question after it has its own.
     const max_minutes = s.max_minutes && Math.max(s.max_minutes, Math.ceil(s.elapsed_ms / 60_000) + 15);
-    this._set(id, { status: 'paused', finished_at: '', max_minutes, report_json: JSON.stringify({ ...s.report, from: { ms: s.elapsed_ms, usd: s.spent_usd } }) });
+    this._set(id, { status: 'paused', finished_at: '', max_minutes, report_json: JSON.stringify({ ...s.report, only: !rewrite, from: { ms: s.elapsed_ms, usd: s.spent_usd } }) });
   }
   /** Before what is left to do. */
   _insert(id, step, first = () => true) {
@@ -784,7 +793,8 @@ export class Research {
         const late = new AbortController();
         const stop = this._clock(live, () => clock().at(1), () => late.abort('time'));
         try {
-          await this._review(id, AbortSignal.any([signal, late.signal]), room);
+          // Only a part was changed: it was read again alone, and the others keep their verdicts.
+          if (!s.report.only) await this._review(id, AbortSignal.any([signal, late.signal]), room);
         } finally {
           stop();
         }
@@ -970,6 +980,7 @@ export class Research {
         reply: this._reply,
         verify: this._verify,
         section: this._writeSection,
+        change: this._change,
         proof: this._proof,
         cross: this._cross,
         sheet: this._sheet,

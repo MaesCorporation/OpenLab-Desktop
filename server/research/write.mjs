@@ -9,6 +9,7 @@ import { missedSteps } from './card.mjs';
 import { isTable, iso } from './common.mjs';
 import { answered, openText, stateName } from './cover.mjs';
 import { said } from './recipes/index.mjs';
+import { roles } from './roles.mjs';
 import { finder, NO_FACTS, NOTHING } from './review.mjs';
 import { aboutFile, citations, claimsOf, linked, mapSentences, page, plainOf, plainMath, seal, tidyPart, unmarked, withoutDisputed } from './text.mjs';
 
@@ -20,8 +21,131 @@ const NOT_DONE = () => ({
   paused: tr('Partie non traitée pour l’instant : l’étude est en pause.', 'Part not covered for now: the study is paused.'),
 });
 
+/** Lines a model adds around its part: the title is already there, and OpenLab writes the sources and joins the real files. */
+const bareOf = (body) =>
+  plainMath(body)
+    .replace(/^[ \t]*[[(*]*Sources?\b[ \t*]*:[^\n]{0,200}$/gim, '')
+    .replace(/^\s*(?:#{1,4}\s.*|\*\*[^*\n]{2,60}\*\*\s*:?\s*)\n+/, '')
+    .replace(/\n+\s*(?:\*\*)?Sources?(?:\*\*)?\s*:.*$/i, '')
+    .split('\n')
+    // A file announced here: the real ones are joined under the report.
+    .map((l) => (isTable(l) ? l : l.replace(/(^|(?<=[.!?]\s))[^.!?\n]*[\w-]+\.(?:csv|xlsx|docx|pdf|pptx)\b[^.!?\n]*(?:[.!?]|$)/gi, '')))
+    .join('\n');
+
+/** “Shorten…”, “correct…”: a change is asked, not an answer. */
+const CHANGE =
+  /(?<!\p{L})(?:r[ée]{1,2}cri(?:s|re|vez)|(?:reformul|abr[èée]g|r?allong|simplifi|corrig|modifi|chang|remplac|ajout|enl[èe]v|retir|supprim|d[ée]taill|d[ée]velopp|compl[èée]t)(?:e|es|er|ez)|raccourci(?:s|r|ssez)|tradui(?:s|re|sez)|rewrite|rephrase|reword|shorten|lengthen|simplify|correct|fix|edit|change|replace|add|remove|delete|expand|complete|translate)(?!\p{L})/iu;
+const QUESTION = /^\s*(?:pourquoi|comment|combien|quand|où|qui|que|quel(?:le)?s?|qu['’]|est-ce|why|how|when|where|who|what|which|does|is|are)(?!\p{L})/iu;
+const flat = (v) =>
+  ` ${String(v)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()} `;
+/** Other names people give to the usual parts. */
+const ALSO = { brief: ['resume', 'synthese', 'en bref', 'summary', 'in short'], facts: ['ce qui est etabli', 'faits etablis', 'what is established'], estimates: ['estimations', 'estimates'], unknown: ['ce qu on ne sait pas', 'what is not known'] };
+
 /** Methods of Research (research.mjs). */
 export const write = {
+  /**
+   * The parts of a finished report that a request to change it names: by their title, by a usual name, or by a passage
+   * quoted from them. None: it is a question or a general instruction, and the study takes it as before.
+   */
+  _aimed(s, said) {
+    if (s.from_id || s.use.quiet || QUESTION.test(said) || !CHANGE.test(said)) return [];
+    const body = flat(said);
+    const quotes = [...String(said).matchAll(/[«“"]\s*([^«»“”"]{12,}?)\s*[»”"]/g)].map((m) => flat(m[1])).filter((q) => q.trim().length > 10);
+    return (s.report.sections || [])
+      .filter((x) => x.body && !x.missing && !x.code && !x.inner)
+      .filter((x) => [x.title, ...(ALSO[x.key] || [])].some((t) => flat(t).trim() && body.includes(flat(t))) || quotes.some((q) => flat(plainOf(x.body)).includes(q.trim())))
+      .slice(0, 3);
+  },
+
+  /** Only these parts are written again: no search, no other part, and no new reading of the whole report. */
+  _changeParts(id, parts, said) {
+    this._reopen(id, false);
+    // The files of the report are handed over again; its other results stay as they are.
+    this._steps(id, (all) => all.map((x) => (x.kind === 'hand' && x.state === 'done' ? { ...x, state: 'waiting' } : x)));
+    for (const x of parts) this._insert(id, { kind: 'change', member: this._row(id).team.some((m) => m.key === 'writer') ? 'writer' : 'openlab', from: 'user', section: x.key, title: x.title, ask: said }, (y) => y.kind !== 'change');
+  },
+
+  /** What the reader sees of all the other parts. */
+  _othersOf(id, key) {
+    return JSON.stringify(
+      this._checked(this._row(id))
+        .filter((x) => x.key !== key)
+        .map((x) => [x.key, x.title, x.body])
+    );
+  },
+
+  /**
+   * One part of a finished report, changed as the user asked. The model is given this part alone and its answer goes
+   * nowhere else; the sentences of the other parts keep their verdicts. If the rest would move all the same, or if the model
+   * fails, the part is put back as it was and the user is told.
+   */
+  async _change(id, step, signal) {
+    const s = this._row(id);
+    const part = s.report.sections.find((x) => x.key === step.section);
+    const others = this._othersOf(id, step.section);
+    const old = s.report.checks;
+    const back = () => {
+      const { report } = this._row(id);
+      this._set(id, { report_json: JSON.stringify({ ...report, checks: old, exempt: s.report.exempt, sections: report.sections.map((x) => (x.key === step.section ? part : x)) }) });
+    };
+    const tell = (body) => this._event(id, 'status', { author: 'orchestrator', target: 'user', body });
+    const there = this._memberOf(id, step);
+    const who = there.key === 'openlab' ? { ...there, ...roles().writer, key: 'openlab', step } : there;
+    try {
+      const said = await this._ask(
+        id,
+        who,
+        tr(
+          `L’utilisateur demande un changement dans la partie « ${part.title} » du rapport : ${step.ask}\nRécris cette partie, et elle seule, avec ce changement. Garde mot pour mot ce qu’il ne vise pas, avec ses sources [S…]. N’écris rien des autres parties. Sans titre, sans commentaire.\n\nLa partie telle qu’elle est :\n${part.body}`,
+          `The user asks for a change in the part “${part.title}” of the report: ${step.ask}\nWrite this part again, and it alone, with this change. Keep word for word what it does not aim at, with its sources [S…]. Write nothing of the other parts. No title, no comment.\n\nThe part as it is:\n${part.body}`
+        ),
+        signal,
+        { about: step.ask }
+      );
+      // It went on with another part: that is not its business.
+      const titles = s.report.sections.filter((x) => x.key !== step.section).map((x) => flat(x.title));
+      const lines = bareOf(said).split('\n');
+      const over = lines.findIndex((l) => /^\s*(?:#{1,4}\s|\*\*)/.test(l) && titles.includes(flat(l)));
+      const body = this._settled(id, (over < 0 ? lines : lines.slice(0, over)).join('\n').trim(), step.section === 'facts');
+      if (!body.trim() || body.trim() === part.body.trim()) return void tell(tr(`« ${part.title} » : rien n’a changé.`, `“${part.title}”: nothing changed.`));
+      this._section(id, step.section, { body, assembled: false });
+      await this._review(id, signal, () => true, step.section);
+      signal.throwIfAborted();
+      this._keptVerdicts(id, step.section, old);
+    } catch (err) {
+      back();
+      if (signal.aborted) throw err;
+      return void tell(tr(`« ${part.title} » n’a pas été changée : ${plainFault(err).text}`, `“${part.title}” was not changed: ${plainFault(err).text}`));
+    }
+    if (this._othersOf(id, step.section) !== others) {
+      back();
+      return void tell(
+        tr(
+          `« ${part.title} » n’a pas été changée : comparé aux sources, ce changement aurait touché une autre partie du rapport.`,
+          `“${part.title}” was not changed: compared with the sources, this change would have touched another part of the report.`
+        )
+      );
+    }
+    tell(tr(`« ${part.title} » a été changée. Le reste du rapport n’a pas bougé.`, `“${part.title}” was changed. The rest of the report did not move.`));
+  },
+
+  /** The verdicts of before for every sentence of the other parts; new ones for the changed part only. */
+  _keptVerdicts(id, key, old = []) {
+    const { report } = this._row(id);
+    const [before, now] = [finder(old), finder(report.checks)];
+    const checks = [];
+    const add = (c) => c && !checks.some((x) => x.text === c.text && String(x.cites) === String(c.cites)) && checks.push(c);
+    const each = (x, find, list) => mapSentences(x.body || '', (raw) => (add(list?.[find(raw)?.i]), raw));
+    for (const x of report.sections) if (x.key !== key) each(x, before, old);
+    for (const x of report.sections) if (x.key === key) each(x, now, report.checks);
+    if (checks.length || report.checks) this._set(id, { report_json: JSON.stringify({ ...report, checks }) });
+  },
+
   _section(id, key, patch) {
     const r = this._row(id).report;
     const written = (x) => {
@@ -98,16 +222,7 @@ export const write = {
       who.key === 'openlab'
         ? this._assembled(id, step.section)
         : await this._sectionText(id, step, signal).catch((err) => (this._section(id, step.section, { state: 'waiting' }), Promise.reject(err)));
-    // The title is already there, and the list of the sources is written by OpenLab.
-    let clean = plainMath(body)
-      .replace(/^[ \t]*[[(*]*Sources?\b[ \t*]*:[^\n]{0,200}$/gim, '')
-      .replace(/^\s*(?:#{1,4}\s.*|\*\*[^*\n]{2,60}\*\*\s*:?\s*)\n+/, '')
-      .replace(/\n+\s*(?:\*\*)?Sources?(?:\*\*)?\s*:.*$/i, '');
-    // A file announced here: the real ones are joined under the report.
-    clean = clean
-      .split('\n')
-      .map((l) => (isTable(l) ? l : l.replace(/(^|(?<=[.!?]\s))[^.!?\n]*[\w-]+\.(?:csv|xlsx|docx|pdf|pptx)\b[^.!?\n]*(?:[.!?]|$)/gi, '')))
-      .join('\n');
+    let clean = bareOf(body);
     const facts = step.section === 'facts';
     clean = this._settled(id, clean, facts);
     // Nothing in it has a source: what was confirmed before is added, and the rest will be taken as an opinion.
