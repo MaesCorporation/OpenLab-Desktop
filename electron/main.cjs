@@ -220,6 +220,8 @@ async function startBackend() {
         dataKeyHex: hex,
         keyProtection: protection,
         startupNotices,
+        // For the tests, in a profile of their own: a local server answers in the place of the public catalogues.
+        ...(isolatedProfile && process.env[`${APP.envPrefix}CATALOG_URL`] ? { catalogStandIn: process.env[`${APP.envPrefix}CATALOG_URL`] } : {}),
         allowedDevOrigins: isDev ? [DEV_URL] : [],
         // `--safe-mode`: theme.json, layout.json, user.css and extensions are ignored.
         safeMode: process.argv.includes('--safe-mode'),
