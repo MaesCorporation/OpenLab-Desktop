@@ -23,6 +23,14 @@ it('the answer at the end of a long text is given, whole and with its article', 
   expect(roomFor('https://blog.exemple/gpsr')).toBe(60_000);
 });
 
+it('asked for a time, the article that rules is found before an introduction that says the same words', () => {
+  const talk = 'Les obligations des places de marché en ligne et leurs délais devraient être claires pour toutes les places de marché en ligne. '.repeat(60);
+  const passages = cardOf({ n: 1, title: 'Règlement', content: `${talk}\n${LAW}` }, 'Quelles sont les obligations d’une place de marché en ligne, et dans quels délais ?').passages.join('\n');
+  expect(passages).toMatch(/Article 22/);
+  expect(passages).toMatch(/deux jours ouvrables/);
+  expect(passages).not.toMatch(/devraient être claires/);
+});
+
 it('a text of the Union is asked to the office that gives it to programs', () => {
   const at = 'https://publications.europa.eu/resource/celex/32023R0988';
   expect(unionText('https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32023R0988')).toEqual({ url: at, lang: 'en' });
