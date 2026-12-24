@@ -126,6 +126,30 @@ const html = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g,
 /** The words of the screens: data only, written by the code from what a model answered. */
 export const textsFile = (texts) => `// The sentences of the screens that speak of this business. Invented by a model from the sheet, and yours to change.\nexport const texts = ${JSON.stringify(texts, null, 2)};\n`;
 
+/** What installs, builds and starts an application of another shape. @param {{version:number, map:object}} o  map: openlab.json, once read */
+export function freeFiles(sheet, { version, map }) {
+  const pkg = packageJson(sheet, version);
+  const bundled = map.packages.length > 0;
+  pkg.scripts = { start: `node ${map.start}`, ...(bundled ? { build: 'vite build' } : {}), test: 'node --test' };
+  if (!bundled) delete pkg.devDependencies;
+  const out = { 'package.json': pkg };
+  if (bundled) {
+    const extras = Object.fromEntries(Object.entries(JSON.parse(read('extras.json'))).filter(([at]) => map.packages.includes(at.replace('node_modules/', ''))));
+    for (const [at, p] of Object.entries(extras)) pkg.devDependencies[at.replace('node_modules/', '')] = p.version;
+    const lock = JSON.parse(read('lock.json'));
+    Object.assign(lock, { name: pkg.name, version: pkg.version });
+    Object.assign(lock.packages[''], { name: pkg.name, version: pkg.version, devDependencies: pkg.devDependencies });
+    Object.assign(lock.packages, extras);
+    out['package-lock.json'] = lock;
+  }
+  const files = Object.fromEntries(Object.entries(out).map(([f, v]) => [f, json(v)]));
+  const common = skeleton(sheet, { version });
+  for (const f of ['.env.example', '.gitignore']) files[f] = common[f];
+  if (bundled)
+    files['vite.config.mjs'] = `// The screens of ${map.build.from}/ are built into ${map.build.to}/, that the server gives.\nimport react from '@vitejs/plugin-react';\n\nexport default { root: ${JSON.stringify(map.build.from)}, plugins: [react()], build: { outDir: ${JSON.stringify(path.posix.relative(map.build.from, map.build.to))}, emptyOutDir: true } };\n`;
+  return files;
+}
+
 /** Every file made without a model. The documents, the business and the examples come after. @returns {Record<string,string>} */
 export function skeleton(sheet, { version = 1, migrations = [] } = {}) {
   const pkg = packageJson(sheet, version);

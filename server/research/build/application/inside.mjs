@@ -4,6 +4,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import path from 'node:path';
 import { duplexPair } from 'node:stream';
 import tls from 'node:tls';
@@ -135,7 +136,8 @@ async function build() {
     say({ error: String(err.message).slice(0, 2000) });
     return 1;
   }
-  say({ built: fs.readdirSync(path.join(project, 'dist', 'assets')).length });
+  const assets = path.join(project, 'dist', 'assets');
+  say({ built: fs.existsSync(assets) ? fs.readdirSync(assets).length : 1 });
   return 0;
 }
 /** The first file of business/ whose words are not a program, and the line where reading stops. */
@@ -154,7 +156,9 @@ function misread() {
 async function test() {
   process.chdir(project);
   const { run } = await import('node:test');
-  const files = (rest.length ? rest : fs.readdirSync(path.join(project, 'tests')).filter((f) => f.endsWith('.test.mjs'))).map((f) => path.join(project, 'tests', path.basename(f)));
+  // An application of another shape puts its tests where it wants.
+  const any = () => fs.readdirSync(project, { recursive: true }).map((f) => f.replaceAll('\\', '/')).filter((f) => /\.test\.(?:mjs|js|ts)$/.test(f) && !/(?:^|\/)(?:node_modules|drafts|changed-by-you)\//.test(f)).map((f) => path.join(project, f));
+  const files = fs.existsSync(path.join(project, 'openlab.json')) ? any() : (rest.length ? rest : fs.readdirSync(path.join(project, 'tests')).filter((f) => f.endsWith('.test.mjs'))).map((f) => path.join(project, 'tests', path.basename(f)));
   let failed = 0;
   let passed = 0;
   // A file of business/ that cannot be read: said with its line, and nothing else is tried.
@@ -178,19 +182,62 @@ async function test() {
       file: file && path.basename(file),
       ok: e.type === 'test:pass',
       ...(skip === undefined ? {} : { skip: String(skip) }),
-      ...(e.type === 'test:fail' ? { why: String(why?.message ?? why).split('\n\n')[0].slice(0, 1200), line: /business[\\/][\w\\/.-]+:\d+/.exec(String(why?.stack || ''))?.[0]?.replaceAll('\\', '/') || '' } : {}),
+      ...(e.type === 'test:fail' ? { why: String(why?.message ?? why).split('\n\n')[0].slice(0, 1200), line: /(?:business|(?<=application[\\/])[\w.-]+)[\\/][\w\\/.-]+:\d+/.exec(String(why?.stack || ''))?.[0]?.replaceAll('\\', '/') || '' } : {}),
     });
   }
   say({ tests: passed + failed, failed });
   return failed ? 1 : 0;
 }
+/** The hour of the trials, chosen by OpenLab. */
+function setClock(at) {
+  const Real = Date;
+  const wanted = new Real();
+  wanted.setHours(Number(at.slice(0, 2)), Number(at.slice(3, 5)), 0, 0);
+  const shift = wanted - Real.now();
+  globalThis.Date = class extends Real {
+    constructor(...a) {
+      super(...(a.length ? a : [Real.now() + shift]));
+    }
+    static now() {
+      return Real.now() + shift;
+    }
+  };
+}
+/**
+ * The frame of OpenLab gives its server; an application of another shape is simply started, and listens as it always does. Here
+ * no port is opened: its server is taken where it would listen, and it must be this computer only.
+ */
+async function opened(data) {
+  const map = path.join(project, 'openlab.json');
+  if (!fs.existsSync(map)) return (await import(pathToFileURL(path.join(project, 'server', 'app.mjs')).href)).openApp({ data });
+  const { start } = JSON.parse(fs.readFileSync(map, 'utf8'));
+  const file = path.resolve(project, String(start));
+  if (!file.startsWith(project + path.sep)) throw new Error('openlab.json: start');
+  Object.assign(process.env, { APP_DATA: data, PORT: '4300', HOST: '127.0.0.1' });
+  const server = await new Promise((resolve, reject) => {
+    net.Server.prototype.listen = function (...a) {
+      const o = a[0] && typeof a[0] === 'object' ? a[0] : { port: a[0], host: typeof a[1] === 'string' ? a[1] : undefined };
+      if (!['127.0.0.1', 'localhost', '::1'].includes(o.host)) reject(new Error(`listen(): the address must be 127.0.0.1, got ${o.host || 'every network'}`));
+      this.address = () => ({ port: Number(o.port) || 4300, address: '127.0.0.1', family: 'IPv4' });
+      const heard = a.find((x) => typeof x === 'function');
+      if (heard) this.once('listening', heard);
+      process.nextTick(() => {
+        this.emit('listening');
+        resolve(this);
+      });
+      return this;
+    };
+    import(pathToFileURL(file).href).catch(reject);
+  });
+  return { server, close: () => process.emit('SIGTERM') };
+}
 async function serve() {
   process.chdir(project);
   const data = path.resolve(base, rest[0] || 'application/data');
-  const { openApp } = await import(pathToFileURL(path.join(project, 'server', 'app.mjs')).href);
-  const app = openApp({ data });
+  if (rest[1]) setClock(rest[1]);
   // What the server prints is not an answer.
   console.log = (...a) => process.stderr.write(`${a.join(' ')}\n`);
+  const app = await opened(data);
   let left = '';
   const stop = () => {
     try {

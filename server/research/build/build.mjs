@@ -24,6 +24,7 @@ const SHEETS = { clean: cleanSheet, text: sheetText };
 /** How long a screen may take to say that it is there, then to try everything. Nobody looking: the study goes on. */
 const SCREEN = { there: 15_000, done: 60_000 };
 const TRIES = 3;
+const REREAD = () => tr('Vos phrases sont relues : leurs exemples vous seront montrés avant la construction.', 'Your sentences are being read again: their examples will be shown to you before anything is built.');
 /** The searches of one part. */
 /** Each part of a very detailed report searches until it has its answers, whatever the level. */
 const PART_ROUNDS = 3;
@@ -323,6 +324,8 @@ export const build = {
       tell: (body, kind = 'status') => this._event(id, kind, { author: 'openlab', body }),
       local: this.isLocal(this._model(s, who)),
       /** What is known of its model: what it reads at once, and whether it calls tools. null: nobody can say. */
+      /** Was this member given a skill or a server of tools by the person? */
+      helped: () => Boolean(who.skills?.length || who.mcp) && row().freedom.level !== 'read',
       power: () => Promise.resolve(this.modelInfo?.(this._model(row(), who))).catch(() => null),
       answer: kit.answer,
       sources: kit.sources,
@@ -423,7 +426,7 @@ export const build = {
   async _sheet(id, step, signal) {
     const ctx = this._ctx(id, step, signal);
     const sheet = await this._recipe(ctx.study).sheet(ctx);
-    ctx.keep({ sheet, validated: false });
+    ctx.keep({ sheet, validated: false, reread: false });
     const { text: words } = this._sheets(ctx.study);
     this._section(id, 'sheet', { state: 'done', body: words(sheet), assembled: true });
     this._event(id, 'note', { author: step.member, body: words(sheet) });
@@ -474,7 +477,7 @@ export const build = {
     const s = this._row(id);
     const now = s.report.build?.sheet;
     if (!now || s.awaiting !== 'sheet') throw fail(tr('Aucune fiche n’attend votre accord.', 'No sheet is waiting for you.'), 409);
-    this._agreeOn(id, sheet, { network });
+    if (!this._agreeOn(id, sheet, { network })) return this._sheetAgreed(id, REREAD());
     this._sheetAgreed(id, tr('Fiche validée : la construction commence.', 'Sheet validated: the construction begins.'));
   },
 
@@ -485,6 +488,11 @@ export const build = {
     const agreed = sheet && typeof sheet === 'object' ? clean({ ...now, ...sheet }, s.question, this.sources(id).at(-1)?.n || 0, now) : now;
     this._keep(id, { sheet: agreed, validated: true, auto: false, ...(typeof more.network === 'boolean' ? { network: more.network } : {}) });
     this._section(id, 'sheet', { state: 'done', body: words(agreed, { validated: true }), assembled: true });
+    // A sentence of the user that nobody has read yet: its examples are made and shown before anything is built.
+    if (!this._sheets(s).changed?.(agreed, now)) return true;
+    this._keep(id, { validated: false, reread: true });
+    this._steps(id, (all) => all.map((x) => (x.kind === 'sheet' ? { ...x, state: 'waiting', tries: 0, error: '' } : x)));
+    return false;
   },
 
   async _build(id, step, signal) {
@@ -666,7 +674,7 @@ export const build = {
     }
     if (what !== 'change') throw fail(tr('Demande inconnue.', 'Unknown request.'));
     if (!['done', 'stopped'].includes(s.status)) throw fail(tr('Cette étude n’est pas terminée.', 'This study is not finished.'), 409);
-    this._agreeOn(id, sheet, { network });
+    const agreed = this._agreeOn(id, sheet, { network });
     this._steps(id, (all) => all.map((x) => (x.kind === 'build' ? { ...x, state: 'waiting', tries: 0, error: '' } : x)));
     this._set(id, {
       status: 'paused',
@@ -674,6 +682,7 @@ export const build = {
       max_minutes: s.max_minutes && Math.max(s.max_minutes, Math.ceil(s.elapsed_ms / 60_000) + 60),
       report_json: JSON.stringify({ ...this._row(id).report, from: { ms: s.elapsed_ms, usd: s.spent_usd } }),
     });
+    if (!agreed) return this.start(id, REREAD());
     return this.start(id, tr('Fiche changée : une nouvelle version se construit. Vos données sont gardées.', 'Sheet changed: a new version is being made. Your data are kept.'));
   },
 

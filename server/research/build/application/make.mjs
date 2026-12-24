@@ -8,15 +8,17 @@ import { holdsSecret } from '../../../proactive/policy.mjs';
 import { getServerLang, tr } from '../../../i18n.mjs';
 import { REGISTRY } from './application.mjs';
 import { documents, levelName, missingOf } from './docs.mjs';
-import { commonFiles, makeFree } from './free.mjs';
+import { askWords, makeFree, ownScreens } from './free.mjs';
 import { freeJourney, journey } from './journey.mjs';
 import { chooseLevel, levelWords, roomOf } from './level.mjs';
+import { MAP } from './map.mjs';
+import { proveFree } from './proof-free.mjs';
 import { prove } from './proof.mjs';
 import { agrees, casesOf, dated, fitExamples } from './cases.mjs';
 import { cleanForm, formFile, namesOf } from './forms.mjs';
 import { askExamples, askFor, askForm, askTexts, askWho, businessIndex, cleanAppTexts, codeIn, contractFile, faultsIn, modulesOf, signOf } from './modules.mjs';
 import { cleanExamples, settleJudges, tablesText } from './sheet.mjs';
-import { appJson, migrationFor, skeleton, slugOf, textsFile } from './skeleton.mjs';
+import { appJson, freeFiles, migrationFor, skeleton, slugOf, textsFile } from './skeleton.mjs';
 
 /** The same error is corrected this many times, then OpenLab stops and says so. */
 export const SAME = 3;
@@ -72,6 +74,8 @@ export async function makeApplication(ctx, apps) {
       downs: [],
       free: null,
       proof: null,
+      own: null,
+      asks: [],
       upgrade: '',
       network: '',
     });
@@ -133,20 +137,34 @@ export async function makeApplication(ctx, apps) {
     );
   };
   const parts = modules.map(({ kind, part }) => ({ kind, part }));
+  /** Room for an application of another shape. */
+  function emptied() {
+    const sums = state().sums || {};
+    for (const file of apps.list(name)) {
+      if (/^(?:drafts|changed-by-you|captures)\//.test(file)) continue;
+      const now = apps.read(name, file);
+      if (sums[file] && sums[file] !== sum(now)) {
+        apps.write(name, `changed-by-you/${file}`, now);
+        yours.push(file);
+      }
+      apps.drop(name, file);
+    }
+  }
 
   if (state().level === 'free') {
-    for (const [file, content] of Object.entries(commonFiles(sheet, { version: state().version, migrations: [] }))) write(file, content);
+    // Of an earlier try nothing is left, but what the user changed.
+    if (!state().free?.plan) emptied();
     ctx.tell(
       tr('L’architecture, les écrans et le code sont ceux du modèle. OpenLab ne fait que les prouver.', 'The architecture, the screens and the code are those of the model. OpenLab only proves them.')
     );
-    const why = await makeFree(ctx, { sheet, parts, context: state().power.context, read: (f) => apps.read(name, f), write, keep, state, check: () => tryAll(true) });
+    const why = await makeFree(ctx, { sheet, parts, context: state().power.context, read: (f) => apps.read(name, f), write, keep, state, check: (map) => tryAll(true, map), drop: (f) => apps.drop(name, f), localOnly: apps.sandbox.localOnly() });
     if (why && !apps.hasData(name)) {
       // Kept beside, to be read; the agreed sheet, its forms and its examples serve again.
       for (const f of state().free?.plan?.files || []) {
         const code = apps.read(name, f.path);
         if (code !== null) write(`drafts/free/${f.path}.txt`, code);
-        apps.drop(name, f.path);
       }
+      emptied();
       keep({ built: '', tests: null, trial: null, proof: null });
       down('supple', why);
     } else if (why) keep({ stuck: why });
@@ -154,7 +172,7 @@ export async function makeApplication(ctx, apps) {
   }
   const framed = state().level !== 'free';
   const files = framed ? skeleton(sheet, { version: state().version, migrations: state().migrations }) : {};
-  for (const [file, content] of Object.entries(files)) if (!['business/index.mjs', 'web/texts.mjs'].includes(file)) write(file, content);
+  for (const [file, content] of Object.entries(files)) if (!['business/index.mjs', 'web/texts.mjs'].includes(file) && !state().own?.includes(file)) write(file, content);
   // Files of an earlier version that this one has no use for.
   if (framed)
     for (const file of apps.list(name)) if (/^(?:business|tests)\//.test(file) && !(file in files) && file !== 'business/contract.json' && !modules.some((m) => m.file === file)) apps.drop(name, file);
@@ -292,10 +310,35 @@ export async function makeApplication(ctx, apps) {
   if (framed) gather(done());
 
   if (framed && !closed) await tryAll(false);
+  // A model whose trial was nearly right may draw its own first screen on this frame. The frame's one comes back when it fails.
+  const wrong = () => missingOf(state(), sheet).filter((x) => !/fenêtre : cela demande|window: that needs/.test(x));
+  const able = state().power.trial?.right >= 3 || (state().power.chosen && state().power.level === 'supple');
+  if (framed && !closed && able && state().level === 'supple' && !state().own && state().built && !wrong().length) {
+    const tests = state().tests;
+    const own = await ownScreens(ctx, {
+      sheet,
+      context: state().power.context,
+      read: (f) => apps.read(name, f),
+      write,
+      drop: (f) => apps.drop(name, f),
+      check: async () => {
+        await tryAll(false);
+        return wrong();
+      },
+    });
+    keep({ own });
+    ctx.tell(own.length ? tr(`Écrans du modèle, essayés et gardés : ${own.join(', ')}.`, `Screens of the model, tried and kept: ${own.join(', ')}.`) : tr('L’accueil reste celui d’OpenLab.', 'The first screen stays the one of OpenLab.'));
+    // What is handed over is what was proved: the frame's screen is built and tried again.
+    if (!own.length && state().tests !== tests) await tryAll(false);
+  }
 
   // --- Everything, really: tests, packages, screens, a window ---
   /** The same proof for every level. @returns {Promise<string[]>} what is wrong, for who has to correct it */
-  async function tryAll(free) {
+  async function tryAll(free, map = null) {
+    if (free) for (const [file, content] of Object.entries(freeFiles(sheet, { version: state().version, map }))) write(file, content);
+    // Without packages there is nothing to install nor to build: the screens are given as they are written.
+    const bundled = !free || map.packages.length > 0;
+    const shown = free ? (bundled ? `${map.build.to}/index.html` : MAP) : 'dist/index.html';
     const all = await apps.run(name, 'test', { ...box, why: tr('Tous les tests de l’application', 'All the tests of the application') });
     const results = all.said.filter((x) => x.test);
     if (!results.length && free) {
@@ -320,9 +363,9 @@ export async function makeApplication(ctx, apps) {
     });
     ctx.tell(tr(`Tests : ${results.length - failed - skipped} réussis, ${failed} en échec.`, `Tests: ${results.length - failed - skipped} passed, ${failed} failed.`), failed ? 'error' : 'check');
 
-    const screens = sum(['web/texts.mjs', ...apps.list(name).filter((f) => /^(?:web|shared)\/|^package|^vite/.test(f))].map((f) => apps.read(name, f)).join('\0'));
-    if (state().built !== screens || apps.read(name, 'dist/index.html') === null) {
-      keep({ built: '', network: '' });
+    const screens = sum(['web/texts.mjs', ...apps.list(name).filter((f) => (free ? !/^(?:drafts|captures|changed-by-you)\/|\.md$/.test(f) && !(bundled && f.startsWith(`${map.build.to}/`)) : /^(?:web|shared)\/|^package|^vite/.test(f)))].map((f) => apps.read(name, f)).join('\0'));
+    if (state().built !== screens || apps.read(name, shown) === null) keep({ built: bundled ? '' : screens, network: '' });
+    if (!state().built) {
       const need = apps.missing(JSON.parse(apps.read(name, 'package-lock.json')));
       const allowed = ctx.build.network !== false;
       const local = apps.sandbox.localOnly();
@@ -369,7 +412,9 @@ export async function makeApplication(ctx, apps) {
     }
     // Spoken to from outside, with the examples of the sheet: its own tests are not enough.
     if (free && !state().built) return [state().network || tr('les écrans n’ont pas été construits', 'the screens were not built')];
-    const proof = await prove({ apps, name, sheet, parts: free ? parts : done().map(({ kind, part }) => ({ kind, part })), signal: ctx.signal });
+    const proof = free
+      ? await proveFree({ apps, name, sheet, parts, map, signal: ctx.signal })
+      : await prove({ apps, name, sheet, parts: done().map(({ kind, part }) => ({ kind, part })), signal: ctx.signal });
     keep({ proof: { steps: proof.steps, untried: proof.untried } });
     const bad = proof.steps.filter((x) => !x.ok);
     ctx.tell(
@@ -393,6 +438,7 @@ export async function makeApplication(ctx, apps) {
         apps,
         name,
         app: appJson(sheet, state().version),
+        map,
         examples: free ? null : JSON.parse(apps.read(name, 'server/examples.json')),
         signal: ctx.signal,
         onStep: (s) => ctx.tell(`${s.ok ? '✓' : '✗'} ${s.said}${s.why ? tr(` : ${s.why}`, `: ${s.why}`) : ''}`, s.ok ? 'check' : 'error'),
@@ -474,6 +520,7 @@ export function appText(build) {
     appProgress(a)
       .map((l) => `- ${l}`)
       .join('\n'),
+    a.asks?.length > 0 && a.asks.map((x) => `- ${askWords(x)}`).join('\n'),
     a.done && tr('Son archive, son README et ses limites sont remis avec elle. Rien n’a été publié.', 'Its archive, its README and its limits are handed over with it. Nothing was published.'),
   ]
     .filter(Boolean)
