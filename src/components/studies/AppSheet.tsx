@@ -65,6 +65,19 @@ const inWords = (how: string, tables: AppTable[]) => {
   return how.replace(/[a-z][a-z0-9]*(?:_[a-z0-9]+)+/g, (k) => (names.has(k) ? tx(`« ${names.get(k)} »`, `“${names.get(k)}”`) : k));
 };
 
+/** What the application will answer, on small examples: this is what the person agrees to. */
+const Examples: React.FC<{ says?: string[] }> = ({ says = [] }) =>
+  says.length > 0 && (
+    <details className="mt-0.5 text-xs">
+      <summary className="cursor-pointer">{tx(`Exemple : ${says[0]}`, `Example: ${says[0]}`)}</summary>
+      <ul className="mt-1 space-y-0.5 pl-4">
+        {says.slice(1).map((e, i) => (
+          <li key={i}>{e}</li>
+        ))}
+      </ul>
+    </details>
+  );
+
 /** Lines of one kind: a name, and in one sentence what must be done. */
 const Parts: React.FC<{
   title: string;
@@ -79,7 +92,12 @@ const Parts: React.FC<{
 }> = ({ title, hint, name, list, tables, known, typed, most, onChange }) => {
   const set = (i: number, patch: Partial<AppPart>) => onChange(list.map((x, k) => (k === i ? { ...x, ...patch } : x)));
   return (
-    <Block title={title} hint={hint} name={name} lines={list.map((x) => said(x.label, inWords(x.how, known)))} none={tx('Rien de prévu.', 'Nothing planned.')}>
+    <Block title={title} hint={hint} name={name} lines={list.map((x) => (
+        <>
+          {said(x.label, inWords(x.how, known))}
+          <Examples says={x.says} />
+        </>
+      ))} none={tx('Rien de prévu.', 'Nothing planned.')}>
       {list.map((x, i) => (
         <div key={i} className="flex flex-wrap items-start gap-2">
           <input
@@ -112,7 +130,7 @@ const Parts: React.FC<{
             value={x.how}
             rows={2}
             maxLength={300}
-            onChange={(e) => set(i, { how: e.target.value })}
+            onChange={(e) => set(i, { how: e.target.value, says: undefined })}
             aria-label={tx(`${title}, comment ${i + 1}`, `${title}, how ${i + 1}`)}
             placeholder={tx('Comment, en une phrase', 'How, in one sentence')}
             className={`${field} !w-auto flex-1 basis-64 resize-y`}
@@ -331,6 +349,21 @@ export const AppSheet: React.FC<{
         most={4}
         onChange={(indicators) => setS({ ...s, indicators })}
       />
+      {((s.refused || []).length > 0 || (s.clashes || []).length > 0) && (
+        <div className="space-y-1" data-testid="app-refused">
+          <h3 className={label}>{tx('Écarté : ce que ces données ne permettent pas', 'Set aside: what these data do not allow')}</h3>
+          <ul className="space-y-1 text-[13px] text-[var(--text-secondary)]">
+            {(s.clashes || []).map((x, i) => (
+              <li key={`c${i}`} className="text-[var(--warning)]">
+                {x.a === x.b ? tx(`« ${x.a} » refuse toutes les lignes.`, `“${x.a}” refuses every line.`) : tx(`« ${x.a} » et « ${x.b} » : aucune ligne ne peut suivre les deux.`, `“${x.a}” and “${x.b}”: no line can follow both.`)}
+              </li>
+            ))}
+            {(s.refused || []).map((x, i) => (
+              <li key={i}>{said(x.label, x.why)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="grid gap-4 md:grid-cols-2">
         <div>
           <label className="flex items-center gap-2 text-[13px] font-medium text-[var(--text-primary)]">
@@ -369,6 +402,15 @@ export const AppSheet: React.FC<{
           )}
         </p>
       </div>
+      <label className={label}>
+        {tx('Façon de construire', 'Way of building')}
+        <select value={s.way || ''} onChange={(e) => setS({ ...s, way: (e.target.value || undefined) as Sheet['way'] })} className={`${field} mt-1.5 !w-auto`} data-testid="app-way">
+          <option value="">{tx('Choisie par OpenLab, après un court essai du modèle', 'Chosen by OpenLab, after a short trial of the model')}</option>
+          <option value="guided">{tx('Pas à pas : OpenLab fait l’ossature', 'Step by step: OpenLab makes the frame')}</option>
+          <option value="supple">{tx('Plus souple : le modèle réfléchit davantage', 'More supple: the model thinks more')}</option>
+          <option value="free">{tx('Libre : le modèle fait toute l’application', 'Free: the model makes the whole application')}</option>
+        </select>
+      </label>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className={`flex-1 basis-72 ${quiet}`}>
           {tx(

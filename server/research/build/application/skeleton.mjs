@@ -10,7 +10,7 @@ import { wordsFile } from './words.mjs';
 const folder = path.join(import.meta.dirname, 'template');
 const read = (name) => fs.readFileSync(path.join(folder, ...name.split('/')), 'utf8').replace(/\r\n/g, '\n');
 const SHARED = ['shared/validate.mjs', 'shared/show.mjs'];
-const SERVER = ['server/start.mjs', 'server/app.mjs', 'server/db.mjs', 'server/domain.mjs', 'server/examples.mjs', 'server/people.mjs'];
+const SERVER = ['server/start.mjs', 'server/app.mjs', 'server/db.mjs', 'server/domain.mjs', 'server/forms.mjs', 'server/examples.mjs', 'server/people.mjs'];
 const WEB = ['web/main.jsx', 'web/api.js', 'web/parts.jsx', 'web/App.jsx', 'web/Home.jsx', 'web/Records.jsx', 'web/Form.jsx', 'web/Agenda.jsx', 'web/People.jsx', 'web/style.css'];
 /** Kept without their ending in the template: a build of OpenLab leaves out every file that says it is a test. */
 const TESTS = { 'tests/validate.mjs': 'tests/validate.test.mjs', 'tests/server.mjs': 'tests/server.test.mjs', 'tests/business.mjs': 'tests/business.test.mjs' };

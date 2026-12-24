@@ -9,8 +9,10 @@ import { getServerLang, tr } from '../../../i18n.mjs';
 import { REGISTRY } from './application.mjs';
 import { documents, levelName, missingOf } from './docs.mjs';
 import { journey } from './journey.mjs';
-import { askExamples, askFor, askTexts, askWho, businessIndex, cleanAppTexts, codeIn, contractFile, faultsIn, modulesOf, signOf } from './modules.mjs';
-import { cleanExamples, tablesText } from './sheet.mjs';
+import { agrees, casesOf, dated, fitExamples } from './cases.mjs';
+import { cleanForm, formFile, namesOf } from './forms.mjs';
+import { askExamples, askFor, askForm, askTexts, askWho, businessIndex, cleanAppTexts, codeIn, contractFile, faultsIn, modulesOf, signOf } from './modules.mjs';
+import { cleanExamples, settleJudges, tablesText } from './sheet.mjs';
 import { appJson, migrationFor, skeleton, slugOf, textsFile } from './skeleton.mjs';
 
 /** The same error is corrected this many times, then OpenLab stops and says so. */
@@ -86,7 +88,15 @@ export async function makeApplication(ctx, apps) {
     apps.write(name, file, content);
     keep({ sums: { ...(state().sums || {}), [file]: sum(content) }, files: apps.list(name).length });
   };
-  const modules = modulesOf(sheet);
+  // A line written by the user has no example yet: they are made before any program, and said not to have been read.
+  if (state().judged !== mark) {
+    const { rules, computed, actions, indicators } = await settleJudges(ctx, structuredClone({ ...sheet }));
+    const found = { rules, computed, actions, indicators };
+    keep({ judged: mark, unread: Object.fromEntries(Object.entries(found).map(([k, l]) => [k, l.filter((p, i) => p.judges && !sheet[k][i].judges).map((p) => ({ label: p.label, table: p.table, judges: p.judges }))])) });
+  }
+  const later = (k, p) => (p.form || p.judges ? p : { ...p, ...(state().unread?.[k]?.find((x) => x.label === p.label && x.table === p.table) || {}) });
+  const names = namesOf(sheet.tables, sheet.computed);
+  const modules = modulesOf({ ...sheet, ...Object.fromEntries(['rules', 'computed', 'actions', 'indicators'].map((k) => [k, sheet[k].map((p) => later(k, p))])) });
   const done = () => modules.filter((m) => state().modules?.[m.file]?.mark === m.mark && state().modules[m.file].ok && apps.read(name, m.file) !== null);
   /** business/index.mjs and its contract name only the files that are there: one that fails never takes the others with it. */
   const gather = (list) => {
@@ -111,7 +121,7 @@ export async function makeApplication(ctx, apps) {
   if (state().words !== about) {
     const texts = cleanAppTexts(await ctx.json(askTexts(sheet), (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null), { sources: false, notes: false, figures: false, maxTokens: 1500, cite: false }), sheet, known);
     write('web/texts.mjs', textsFile(texts));
-    const examples = cleanExamples(await ctx.json(askExamples(sheet), (v) => (v && typeof v === 'object' ? v : null), { sources: false, notes: false, figures: false, loose: true, maxTokens: 3500, cite: false }), sheet);
+    const examples = fitExamples(cleanExamples(await ctx.json(askExamples(sheet), (v) => (v && typeof v === 'object' ? v : null), { sources: false, notes: false, figures: false, loose: true, maxTokens: 3500, cite: false }), sheet), sheet);
     write('server/examples.json', `${JSON.stringify(examples, null, 1)}\n`);
     keep({ words: about });
   }
@@ -127,9 +137,22 @@ export async function makeApplication(ctx, apps) {
     const wrong = failures(r);
     return wrong.length ? wrong.slice(0, 6) : r.ok ? [] : [crash(r)];
   };
+  /** The program of a form is the same everywhere: only what was agreed to is in its file. */
+  const formed = (m, part) => formFile(m.kind, part, names, dated(casesOf(m.kind, part, names), m.kind, part, names));
+  /** The same line said with a strict form; '' when it does not say what the examples say. */
+  const reformed = async (m) => {
+    const given = await ctx.json(askForm(m, sheet), (v) => (v && typeof v === 'object' ? v : null), { sources: false, notes: false, figures: false, cite: false, maxTokens: 900 });
+    const own = namesOf(sheet.tables, sheet.computed.filter((c) => c.key !== m.part.key));
+    const r = cleanForm(m.kind, given, m.table && own.tableOf(m.table), own);
+    const part = r.form && { ...m.part, ...r };
+    // Without an agreed example, nothing says that the form means the same thing.
+    if (!part || !m.part.judges || !m.part.judges.list.every((c) => agrees(m.kind, part, own, c)) || !casesOf(m.kind, part, own)) return '';
+    ctx.tell(tr(`${m.file} : dit avec une forme stricte, que les exemples acceptés confirment.`, `${m.file}: said with a strict form, that the agreed examples confirm.`));
+    return formed(m, part);
+  };
   const makeModule = async (m, draft) => {
     const seen = new Map();
-    let content = draft ?? codeIn(await ctx.ask(askFor(m, sheet), { ...PLAIN, judge: ctx.local, maxTokens: 2500 }));
+    let content = m.part.form ? formed(m, m.part) : draft ?? codeIn(await ctx.ask(askFor(m, sheet), { ...PLAIN, judge: ctx.local, maxTokens: 2500 }));
     for (let turn = 0; ; turn++) {
       const problems = await tryModule(m, content);
       if (!problems.length) {
@@ -143,7 +166,7 @@ export async function makeApplication(ctx, apps) {
       }
       const sign = signOf(problems[0]);
       seen.set(sign, (seen.get(sign) || 0) + 1);
-      if (seen.get(sign) > SAME || turn >= ALL) {
+      if (m.part.form || seen.get(sign) > SAME || turn >= ALL) {
         // It stops here: the application is made without this file, that is kept beside, and the level says so.
         gather(done().filter((x) => x.file !== m.file));
         apps.drop(name, m.file);
@@ -157,7 +180,14 @@ export async function makeApplication(ctx, apps) {
       }
       ctx.tell(tr(`${m.file} : erreur trouvée par les tests, correction ${turn + 1}. ${problems[0]}`, `${m.file}: error found by the tests, correction ${turn + 1}. ${problems[0]}`), 'check');
       keep({ errors: (state().errors || 0) + 1 });
-      const who = askWho(m, sheet, problems[0]);
+      // The same thing twice: another way before another try.
+      const other = seen.get(sign) === 2 && !m.reformed && (await reformed(m));
+      if (seen.get(sign) === 2) m.reformed = true;
+      if (other) {
+        content = other;
+        continue;
+      }
+      const who = !m.examples && askWho(m, sheet, problems[0]);
       const told = who && who.verdict(await ctx.ask(who.task, { ...PLAIN, judge: ctx.local, maxTokens: 900 }));
       if (told) problems.unshift(told);
       // Failed twice in the same way: it starts again from nothing, then has one more correction.
@@ -168,7 +198,7 @@ export async function makeApplication(ctx, apps) {
   for (let i = 0; i < left.length; i += ctx.local ? 1 : AT_ONCE) {
     const group = left.slice(i, i + (ctx.local ? 1 : AT_ONCE));
     // Written side by side online: their files never overlap. Tried one after the other, in the same box.
-    const drafts = group.length > 1 ? await Promise.all(group.map((m) => ctx.ask(askFor(m, sheet), { ...PLAIN, maxTokens: 2500 }).then(codeIn))) : [];
+    const drafts = group.length > 1 ? await Promise.all(group.map((m) => m.part.form ? undefined : ctx.ask(askFor(m, sheet), { ...PLAIN, maxTokens: 2500 }).then(codeIn))) : [];
     for (const [k, m] of group.entries()) await makeModule(m, drafts[k]);
   }
   gather(done());

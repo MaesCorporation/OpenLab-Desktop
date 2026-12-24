@@ -4,7 +4,7 @@ import { tr } from '../../../i18n.mjs';
 import { citesOf } from '../json.mjs';
 import { modulesOf } from './modules.mjs';
 import { PACKAGES } from './skeleton.mjs';
-import { appSheetText, inWords } from './sheet.mjs';
+import { appSheetText, clashText, inWords } from './sheet.mjs';
 
 const c = () => tr(' :', ':');
 const list = (lines) => lines.map((l) => `- ${l}`).join('\n');
@@ -13,6 +13,8 @@ const code = (s) => `\`\`\`\n${s}\n\`\`\``;
 /** Is it a complete local application? Only when everything was proved in this very run. @returns {string[]} what is missing */
 export function missingOf(a, sheet) {
   const out = [];
+  for (const x of (sheet.refused || []).filter((y) => y.yours)) out.push(tr(`« ${x.label} » n’est pas dans l’application : ${x.why}`, `“${x.label}” is not in the application: ${x.why}`));
+  for (const x of sheet.clashes || []) out.push(clashText(x));
   for (const s of a.stopped || []) out.push(tr(`« ${s.what} » ne marche pas après ${s.tries} corrections, et n’est pas dans l’application. Changez la fiche pour le dire plus simplement ou le retirer`, `“${s.what}” does not work after ${s.tries} corrections, and is not in the application. Change the sheet to say it more simply or to take it out`));
   if (a.closed) out.push(tr(`rien n’a pu être essayé : ${a.closed}`, `nothing could be tried: ${a.closed}`));
   else if (!a.tests) out.push(tr('les tests n’ont pas été lancés', 'the tests were not run'));
@@ -27,6 +29,19 @@ export function missingOf(a, sheet) {
   return out;
 }
 export const levelName = (missing) => (missing.length ? tr('Application incomplète', 'Incomplete application') : tr('Application complète locale', 'Complete local application'));
+
+/** Who says that a line does what it must: said plainly, by name when it is only the model. */
+function judged(sheet, a) {
+  const all = ['rules', 'computed', 'actions', 'indicators'].flatMap((k) => sheet[k].map((p) => ({ ...p, unread: a.unread?.[k]?.some((x) => x.label === p.label && x.table === p.table) })));
+  const say = (l) => l.map((p) => tr(`« ${p.label} »`, `“${p.label}”`)).join(', ');
+  const [code, agreed, unread, alone] = [all.filter((p) => p.form), all.filter((p) => !p.form && p.judges), all.filter((p) => p.unread), all.filter((p) => !p.form && !p.judges && !p.unread)];
+  return [
+    code.length && tr(`${code.length} ligne(s) de la fiche sur ${all.length} sont exécutées par du code commun d’OpenLab, avec des exemples calculés par le code.`, `${code.length} of ${all.length} lines of the sheet are carried out by common code of OpenLab, with examples worked out by the code.`),
+    agreed.length && tr(`Écrites par le modèle, et vérifiées avec les exemples de la fiche${a.auto ? ', que personne n’a relus' : ' que vous avez validée'} : ${say(agreed)}.`, `Written by the model, and checked with the examples of the sheet${a.auto ? ', that nobody read' : ' that you validated'}: ${say(agreed)}.`),
+    unread.length && tr(`Vérifiées avec des exemples du modèle que vous n’avez pas lus : ${say(unread)}. À relire.`, `Checked with examples of the model that you have not read: ${say(unread)}. To be read again.`),
+    alone.length && tr(`Vérifiées seulement avec les cas du modèle qui les a écrites : ${say(alone)}. À relire en premier.`, `Checked only with the cases of the model that wrote them: ${say(alone)}. To be read again first.`),
+  ].filter(Boolean);
+}
 
 /** @param {{sheet:object, a:object, sources:object[], date:string}} p  a: what the construction kept (make.mjs) */
 export function documents({ sheet, a, sources, date }) {
@@ -147,7 +162,7 @@ export function documents({ sheet, a, sources, date }) {
     sheet.out.length ? `## ${tr('Hors périmètre, décidé dans la fiche', 'Out of scope, decided in the sheet')}\n\n${list(sheet.out)}` : '',
     `## ${tr('À savoir', 'To know')}`,
     list([
-      tr('Les cas qui vérifient `business/` ont été écrits par le même modèle que les règles : relisez les règles qui comptent pour vous.', 'The cases that check `business/` were written by the same model as the rules: read again the rules that matter to you.'),
+      ...judged(sheet, a),
       tr(`Essayée sur ${{ win32: 'Windows', darwin: 'Mac', linux: 'Linux' }[process.platform] || process.platform} seulement.`, `Tried on ${{ win32: 'Windows', darwin: 'Mac', linux: 'Linux' }[process.platform] || process.platform} only.`),
       tr('Dans OpenLab, elle tourne dans une boîte fermée, sans réseau. Lancée hors d’OpenLab, elle a les mêmes droits que vous sur cet ordinateur, comme tout programme.', 'In OpenLab, it runs in a closed box, without a network. Started outside OpenLab, it has the same rights as you on this computer, like any program.'),
       tr('Faite pour quelques milliers de lignes par liste, pas pour des millions.', 'Made for a few thousand lines per list, not for millions.'),

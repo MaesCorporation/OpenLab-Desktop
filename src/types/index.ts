@@ -1790,6 +1790,10 @@ export interface AppPart {
   label: string;
   how: string;
   type?: 'text' | 'number' | 'money' | 'date' | 'time' | 'yesno';
+  /** Carried out by common code: only the server reads what is in it. */
+  form?: object;
+  /** Examples to agree to, in plain words. They judge what is built. */
+  says?: string[];
 }
 /** The construction sheet of a complete application. */
 export interface AppSheet {
@@ -1806,6 +1810,12 @@ export interface AppSheet {
   computed: AppPart[];
   actions: AppPart[];
   indicators: AppPart[];
+  /** Proposed, then set aside: it cannot be built from these data. */
+  refused?: { label: string; how: string; why: string }[];
+  /** Two rules that no line can follow together. */
+  clashes?: { a: string; b: string }[];
+  /** How it is made, when the person chose it. Absent: OpenLab chooses, from a trial of the model. */
+  way?: 'guided' | 'supple' | 'free';
   out: string[];
   choices: { what: string; why: string; cites: number[] }[];
 }

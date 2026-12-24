@@ -44,7 +44,9 @@ const near = (a, b, type) => {
 /** business/contract.json: what the sheet asked for, one file each, in the order of business/index.mjs. */
 const asked = JSON.parse(fs.readFileSync(path.join(root, 'business', 'contract.json'), 'utf8')).map((w, i, all) => {
   const place = all.slice(0, i).filter((x) => x.kind === w.kind && x.table === w.table).length;
-  return { ...w, it: (w.table ? business[w.kind][w.table] : business[w.kind])?.[place], at: w.file.replace('.mjs', '') };
+  const it = (w.table ? business[w.kind][w.table] : business[w.kind])?.[place];
+  // Examples that were agreed to on the sheet judge the file; those that the file brings itself do not count then.
+  return { ...w, it: it && w.examples ? { ...it, cases: w.examples } : it, at: w.file.replace('.mjs', '') };
 });
 /** What a case is made of, as it is told when it fails. */
 const data = ({ record, others }) => [record && `record = ${JSON.stringify(record)}`, others && `others = ${JSON.stringify(others)}`].filter(Boolean).join(' ; ');
@@ -104,7 +106,7 @@ for (const { kind, table: key, label, type, it, at } of asked) {
         const out = it.run({ ...record }, h, x.value ?? null);
         assert.ok(out?.set && typeof out.set === 'object', say('run doit rendre { set: {…} }', 'run must return { set: {…} }'));
         strict(t, out.set);
-        const after = { ...record, ...out.set };
+        const after = { ...record, ...out.set, ...Object.fromEntries((out.also || []).flatMap((a) => Object.entries(a.set).map(([k, v]) => [`${a.link}.${k}`, v]))) };
         for (const [k, v] of Object.entries(x.expected?.set || x.expected || {}))
           assert.ok(near(after[k], v), say(`cas ${i + 1} : ${k} attendu ${JSON.stringify(v)}, obtenu ${JSON.stringify(after[k])}`, `case ${i + 1}: ${k} expected ${JSON.stringify(v)}, got ${JSON.stringify(after[k])}`));
         return undefined;
@@ -115,7 +117,7 @@ for (const { kind, table: key, label, type, it, at } of asked) {
       const h = helpers((k) => one.db.all(k));
       const row = one.db.all(key).find((r) => it.when(strict(t, Object.fromEntries(t.fields.map((f) => [f.key, r[f.key]])), r.id), h));
       if (!row) return;
-      const { errors } = one.logic.act(t, row, it.key, it.ask ? { text: 'Essai', number: 1, money: 1, date: '2026-06-15', time: '10:00', yesno: true, choice: it.ask.choices?.[0] }[it.ask.type] : undefined);
+      const { errors } = one.logic.act(t, row, it.key, it.ask ? { text: 'Essai', long: 'Essai', number: 1, money: 1, date: '2026-06-15', time: '10:00', yesno: true, choice: it.ask.choices?.[0] }[it.ask.type] : undefined);
       assert.equal(errors, undefined, `${say('refusé par la fiche', 'refused by the sheet')}: ${Object.values(errors || {}).join(' ')}`);
     });
   if (kind === 'indicators')

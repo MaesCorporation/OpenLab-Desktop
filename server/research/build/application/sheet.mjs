@@ -7,6 +7,8 @@ import { short } from '../../common.mjs';
 import { fold } from '../../text.mjs';
 import { citesOf, provisional, say } from '../json.mjs';
 import { ACCENTS } from '../sheet.mjs';
+import { caseWords, casesOf, clashesOf, cleanCase, dated, DAY, enough, NOW } from './cases.mjs';
+import { cleanForm, flat, namesOf, wordsOf } from './forms.mjs';
 
 export const MOST = { tables: 5, fields: 10, rules: 5, computed: 5, actions: 5, indicators: 4, out: 6, roles: 3 };
 export const TYPES = () => ({
@@ -248,26 +250,62 @@ function placed(on, uses, tables, alone = false) {
   return [on, ...tables].find((t) => holds(up(t))) || (holds(around(on)) ? on : null);
 }
 
-/** What the business adds: for each line, the table it speaks of, its name and what it must do, in words. */
-function partsFrom(given, tables, most, { typed = false, table = true, alone = false, proposed = false } = {}) {
+const NOTHING = () => tr('elle demande un champ qui n’existe pas, ou qui est trop loin', 'it needs a field that does not exist, or that is too far');
+/**
+ * What the business adds: for each line, the table it speaks of, its name, what it must do in words, and its strict form when it
+ * has one. What cannot be built is never lost in silence: it goes to `refused`, with the reason.
+ */
+function partsFrom(kind, given, tables, most, { names, refused, typed = false, table = true, alone = false, proposed = false }) {
   const seen = new Set();
-  return list(given)
+  const no = (x, why) => {
+    const label = capital(say(x?.label ?? x?.name, 70) || short(line(x?.how, 300), 60));
+    if (label) refused.push({ kind, label, how: line(x?.how, 300), why, ...(proposed ? {} : { yours: true }) });
+    return null;
+  };
+  const parts = list(given)
     .map((x) => {
       const on = table && (targetOf(x?.table, tables) || (tables.length === 1 ? tables[0] : null));
       const word = fold(String(x?.type ?? ''));
       const type = VALUE_TYPES.includes(word) ? word : GUESS.find(([k, re]) => VALUE_TYPES.includes(k) && re.test(word))?.[0] || 'text';
       const how = line(x?.how ?? x?.text ?? x?.rule, 300);
+      const label = capital(say(x?.label ?? x?.name, 70) || short(how, 60));
+      const own = namesOf(tables, names.computed.filter((c) => fold(c.label) !== fold(label)));
+      const asked = x?.form && typeof x.form === 'object' ? x.form : x;
+      // The form of a line is kept as long as its words are still the ones it was read with.
+      let why = '';
+      for (const t of asked?.kind ? (proposed && on ? [on, ...tables.filter((y) => y !== on)] : [on || null]) : []) {
+        const r = cleanForm(kind, asked, t, own);
+        if (!r.form) {
+          why ||= r.gone ? r.why : '';
+          continue;
+        }
+        const words = wordsOf(r.form, t, own);
+        if (!proposed && flat(how) !== flat(words)) break;
+        const part = { ...(t && table ? { table: t.key } : {}), label, how: words, ...(typed ? { type: resultOf(r.form, type) } : {}), form: r.form, ...(r.beside ? { beside: r.beside } : {}) };
+        const cases = casesOf(kind, part, own);
+        if (!cases) break;
+        return { ...part, says: cases.slice(0, 6).map((c) => caseWords(kind, part, own, c)) };
+      }
+      if (why && proposed) return no(x, why);
+      if (!label || !how) return null;
       // What a model needs three sentences to say, it does not manage to write. What the user wrote is always kept.
-      if (proposed && how.length > LONG) return null;
+      if (proposed && how.length > LONG) return no(x, tr('elle dit trop de choses à la fois', 'it says too many things at once'));
+      if (kind === 'actions' && ADDS.test(how)) return no(x, tr('ajouter une ligne se fait avec le formulaire, pas avec un bouton', 'a line is added with the form, not with a button'));
       const uses = list(x?.uses);
       // A model that names no field is still read: its sentence says which table it speaks of.
       const place = placed(on, uses.length || !proposed ? uses : fieldsIn(how, tables), tables, alone) || (uses.length ? null : on);
-      if (!place) return null;
-      return { ...(on ? { table: place.key } : {}), label: capital(say(x?.label ?? x?.name, 70) || short(how, 60)), how, ...(typed ? { type } : {}) };
+      if (!place || (table && !place.key)) return no(x, NOTHING());
+      const part = { ...(on ? { table: place.key } : {}), label, how, ...(typed ? { type } : {}) };
+      // Agreed examples stay with the words they were made for.
+      const list2 = x?.judges?.how === how ? list(x.judges.list).map((c) => cleanCase(kind, part, own, c)).filter(Boolean) : [];
+      return enough(kind, list2) ? { ...part, judges: { how, list: list2 }, says: list2.map((c) => caseWords(kind, part, own, c)) } : part;
     })
-    .filter((x) => x?.label && x.how && (!table || x.table) && !seen.has(fold(`${x.table}${x.label}`)) && seen.add(fold(`${x.table}${x.label}`)))
-    .slice(0, most);
+    .filter((x) => x && !seen.has(fold(`${x.table}${x.label}`)) && seen.add(fold(`${x.table}${x.label}`)));
+  for (const x of parts.slice(most)) no(x, tr(`pas plus de ${most} à la fois`, `no more than ${most} at once`));
+  return parts.slice(0, most);
 }
+/** The kind of what a form gives back is known: a model does not choose it. */
+const resultOf = (form, type) => ({ late: 'number', between: 'number', test: 'yesno', words: 'text', count: 'number' })[form.kind] || (type === 'money' ? 'money' : 'number');
 /** To add a line is what the form does already: a button cannot do it on another line. */
 const ADDS = /\b(?:ajout\w*|cr[ée]+\w*|enregistr\w*|add\w*|creat\w*|record\w*)\s+(?:une?|a|an|the|la)?\s*(?:nouvelle\s+|new\s+)?(?:ligne|line|entr[ée]e de|row|entry)\b/i;
 /** The names the code gives to what is computed and to the actions: never the one of a field of the same table. */
@@ -294,6 +332,20 @@ export function cleanAppSheet(raw, question, last = 0, before = null, { proposed
   // Agreed to as it was, a sheet that says nothing of the subject still says nothing of it.
   const usable = list(r.tables).some((t) => list(t?.fields).length) && !(before?.plain && words(before.tables) === words(tables));
   const links = (t) => t.fields.filter((f) => f.type === 'link').length;
+  let refused = [];
+  // A value can be made of another one: read again until all those that hold are there.
+  let computed = [];
+  for (let turn = 0; turn < 3; turn++) {
+    refused = [];
+    computed = keyed(partsFrom('computed', r.computed, tables, MOST.computed, { names: namesOf(tables, computed), refused, typed: true, proposed }), tables, 'valeur');
+  }
+  const names = namesOf(tables, computed);
+  const parts = (kind, o = {}) => partsFrom(kind, r[kind], tables, MOST[kind], { names, refused, proposed, ...o });
+  const made = { rules: parts('rules'), computed, actions: keyed(parts('actions', { alone: true }), tables, 'action'), indicators: parts('indicators', { typed: true, table: false }) };
+  const clashes = clashesOf({ tables, ...made });
+  // Said before, and still true: what was set aside stays on the sheet.
+  const before2 = list(r.refused).filter((x) => x?.label && x.why && !Object.values(made).flat().some((y) => fold(y.label) === fold(String(x.label))));
+  const aside = [...refused, ...before2.map((x) => ({ kind: Object.hasOwn(made, x.kind) ? x.kind : 'rules', label: say(x.label, 70), how: line(x.how, 300), why: say(x.why, 200), ...(x.yours ? { yours: true } : {}) }))].filter((x, i, all) => all.findIndex((y) => fold(y.label) === fold(x.label)) === i).slice(0, 12);
   return {
     form: 'application',
     name: say(r.name, 40) || tr('Mon application', 'My application'),
@@ -305,10 +357,10 @@ export function cleanAppSheet(raw, question, last = 0, before = null, { proposed
     main: tables.toSorted((a, b) => links(b) - links(a))[0].key,
     screens: screensFrom(r.screens, tables),
     roles: rolesFrom(r.roles),
-    rules: partsFrom(r.rules, tables, MOST.rules, { proposed }),
-    computed: keyed(partsFrom(r.computed, tables, MOST.computed, { typed: true, proposed }), tables, 'valeur'),
-    actions: keyed(partsFrom(r.actions, tables, MOST.actions, { alone: true, proposed }).filter((x) => !ADDS.test(x.how)), tables, 'action'),
-    indicators: partsFrom(r.indicators, tables, MOST.indicators, { typed: true, table: false }),
+    ...made,
+    ...(aside.length ? { refused: aside } : {}),
+    ...(clashes.length ? { clashes } : {}),
+    ...(['guided', 'supple', 'free'].includes(r.way) ? { way: r.way } : {}),
     out: list(r.out)
       .map((x) => say(x, 160))
       .filter(Boolean)
@@ -341,6 +393,8 @@ export const inWords = (how, tables) => {
   return how.replace(/[a-z][a-z0-9]*(?:_[a-z0-9]+)+/g, (k) => (names.has(k) ? `« ${names.get(k)} »` : k));
 };
 
+export const clashText = ({ a, b }) => (a === b ? tr(`« ${a} » refuse toutes les lignes`, `“${a}” refuses every line`) : tr(`« ${a} » et « ${b} » : aucune ligne ne peut suivre les deux`, `“${a}” and “${b}”: no line can follow both`));
+
 /** The sheet in the report. */
 export function appSheetText(sheet, { validated = false, auto = false } = {}) {
   const c = tr(' :', ':');
@@ -349,7 +403,7 @@ export function appSheetText(sheet, { validated = false, auto = false } = {}) {
   const nameOf = (key) => sheet.tables.find((t) => t.key === key)?.many;
   const kinds = { home: tr('Accueil', 'Home'), list: tr('Liste, fiche et formulaire', 'List, record and form'), agenda: tr('Calendrier', 'Calendar') };
   const can = { all: tr('tout faire', 'everything'), write: tr('voir et modifier', 'see and change'), read: tr('voir seulement', 'see only') };
-  const part = (x) => `${x.label}${x.table ? ` (${nameOf(x.table)})` : ''}${c} ${inWords(x.how, sheet.tables)}`;
+  const part = (x) => `${x.label}${x.table ? ` (${nameOf(x.table)})` : ''}${c} ${inWords(x.how, sheet.tables)}${x.says?.length ? `\n${x.says.map((e) => `  - *${tr('Exemple', 'Example')}${c} ${e}*`).join('\n')}` : ''}`;
   const cited = (cites) => (cites.length ? ` ${cites.map((n) => `[S${n}]`).join(' ')}` : ` *${tr('Choix de l’équipe, sans source.', 'Choice of the team, without a source.')}*`);
   return [
     `**${tr('But', 'Goal')}${c}** ${sheet.goal}`,
@@ -361,6 +415,8 @@ export function appSheetText(sheet, { validated = false, auto = false } = {}) {
     bullets(tr('Actions', 'Actions'), sheet.actions.map(part)),
     bullets(tr('Chiffres de l’accueil', 'Figures of the first screen'), sheet.indicators.map(part)),
     bullets(tr('Comptes et rôles', 'Accounts and roles'), sheet.roles.map((r) => `${r.label}${c} ${can[r.can]}`)),
+    bullets(tr('Se contredisent', 'Contradict each other'), (sheet.clashes || []).map(clashText)),
+    bullets(tr('Proposé, puis écarté par OpenLab', 'Proposed, then set aside by OpenLab'), (sheet.refused || []).map((x) => `${x.label}${c} ${x.why}`)),
     bullets(tr('Hors périmètre', 'Out of scope'), sheet.out),
     bullets(tr('Les grands choix et leur source', 'The big choices and their source'), sheet.choices.map((x) => `${x.what}${x.why ? `${c} ${x.why.replace(/[\s.]+$/, '')}` : ''}.${cited(x.cites)}`)),
     validated
@@ -412,11 +468,88 @@ const SHAPE = () => ({
   choices: [{ what: tr('Un calendrier', 'A calendar'), why: tr('On cherche d’abord une date.', 'A date is looked for first.'), cites: [1] }],
 });
 const BUSINESS = () => ({
-  rules: [{ table: 'reservations', label: tr('Une chambre, une réservation à la fois', 'A room, one booking at a time'), uses: ['chambre', 'arrivee', 'depart'], how: tr('refuser si une autre ligne de reservations a la même chambre et une période arrivee-depart qui se croise', 'refuse when another line of reservations has the same chambre and a period arrivee-depart that crosses') }],
-  computed: [{ table: 'reservations', label: tr('Nuits', 'Nights'), type: 'number', uses: ['arrivee', 'depart'], how: tr('jours de arrivee à depart', 'days from arrivee to depart') }],
-  actions: [{ table: 'reservations', label: tr('Confirmer', 'Confirm'), uses: ['etat'], how: tr('possible si etat vaut Demandée ; etat devient Confirmée', 'possible when etat is Demandée; etat becomes Confirmée') }],
-  indicators: [{ label: tr('Arrivées aujourd’hui', 'Arrivals today'), type: 'number', uses: ['arrivee'], how: tr('nombre de reservations dont arrivee est aujourd’hui', 'number of reservations whose arrivee is today') }],
+  rules: [
+    { table: 'reservations', label: tr('Une chambre, une réservation à la fois', 'A room, one booking at a time'), kind: 'apart', same: ['chambre'], from: 'arrivee', to: 'depart', when: [`etat != ${tr('Partie', 'Left')}`] },
+    { table: 'reservations', label: tr('Départ après arrivée', 'Departure after arrival'), kind: 'order', first: 'arrivee', then: 'depart', same: false },
+  ],
+  computed: [{ table: 'reservations', label: tr('Nuits', 'Nights'), type: 'number', kind: 'between', from: 'arrivee', to: 'depart' }],
+  actions: [{ table: 'reservations', label: tr('Confirmer', 'Confirm'), kind: 'set', when: [`etat = ${tr('Demandée', 'Asked')}`], set: { etat: tr('Confirmée', 'Confirmed') } }],
+  indicators: [{ label: tr('Arrivées aujourd’hui', 'Arrivals today'), type: 'number', kind: 'count', of: 'reservations', when: ['arrivee = today'] }],
 });
+/** The strict forms, one line each: what a small model fills in instead of writing a program. */
+export const FORM_KINDS = () =>
+  tr(
+    `Chaque ligne a « label » (2 à 6 mots), « table » et une « kind » prise dans cette liste, avec ses champs :
+rules, ce que l’application refuse :
+- order : une date, une heure ou un nombre vient après un autre. {first, then, same: true si égal est permis}
+- apart : deux lignes ne se croisent pas dans le temps. {same: [champs identiques], from, to, when}
+- once : pas deux lignes pareilles. {same: [champs identiques], when}
+- most : un total ne dépasse pas une limite. {same: [lien], of: champ additionné ou 1 pour compter les lignes, max: nombre ou lien.champ, when}
+- locked : ce qui ne change plus. {once: [conditions], field}
+- refuse : tout autre refus. {when: [conditions]}
+computed, ce qui est calculé pour une ligne :
+- late : jours de retard, jusqu’à aujourd’hui tant que ce n’est pas fini. {planned: date prévue, done: date réelle, when}
+- between : jours ou minutes entre deux champs, ou "today". {from, to}
+- total : un reste, un stock, une somme. {plus: [champs], minus: [champs]} ; les lignes liées : {"sum": champ ou 1, "of": table, "when": […]} ; un produit : "quantite * prix"
+- test : oui ou non. {when} ; avec des lignes liées : {some: [{of, when}]} ou {none: [{of, when}]}
+- words : un texte selon le cas. {cases: [{when, say}], otherwise}
+actions, un bouton : set : {when, set: {champ: valeur, "today" pour la date du jour, "+1"}} ; pour demander une réponse : ask: {field, how: "add", "take" ou "append"}
+indicators, un chiffre de l’accueil : count : {of: table, when, some} ; sum : {of: table, field, when}
+Une condition est un texte : "etat = Sorti | Rendu", "etat != Rendu", "retour < today", "quantite <= seuil", "retour empty", "retour filled". Un champ de la ligne liée : "chambre.etat". « when » est une liste : tout doit être vrai.
+Si aucune ne convient : "kind": "other", avec "how" : une phrase de 20 mots au plus, une seule idée, et ce qui est refusé si c’est une règle.`,
+    `Each line has “label” (2 to 6 words), “table” and a “kind” taken from this list, with its fields:
+rules, what the application refuses:
+- order: a date, a time or a number comes after another. {first, then, same: true when equal is allowed}
+- apart: two lines do not cross in time. {same: [identical fields], from, to, when}
+- once: never two lines alike. {same: [identical fields], when}
+- most: a total does not exceed a limit. {same: [link], of: field added up or 1 to count the lines, max: number or link.field, when}
+- locked: what no longer changes. {once: [conditions], field}
+- refuse: any other refusal. {when: [conditions]}
+computed, what is worked out for a line:
+- late: days late, up to today as long as it is not finished. {planned: planned date, done: real date, when}
+- between: days or minutes between two fields, or "today". {from, to}
+- total: what is left, a stock, a sum. {plus: [fields], minus: [fields]}; the linked lines: {"sum": field or 1, "of": table, "when": […]}; a product: "quantity * price"
+- test: yes or no. {when}; with linked lines: {some: [{of, when}]} or {none: [{of, when}]}
+- words: a text that depends. {cases: [{when, say}], otherwise}
+actions, a button: set: {when, set: {field: value, "today" for today's date, "+1"}}; to ask for an answer: ask: {field, how: "add", "take" or "append"}
+indicators, a figure of the first screen: count: {of: table, when, some}; sum: {of: table, field, when}
+A condition is a text: "state = Out | Back", "state != Back", "return < today", "quantity <= threshold", "return empty", "return filled". A field of the linked line: "room.state". “when” is a list: all must be true.
+When none fits: "kind": "other", with "how": one sentence of 20 words at most, a single idea, and what is refused when it is a rule.`
+  );
+const COUNTED = { sources: false, notes: false, figures: false, cite: false };
+const kindsOf = (v) => (['rules', 'computed', 'actions', 'indicators'].some((k) => list(v?.[k]).length) ? v : null);
+
+/** What has no form is judged by examples written before any program, and looked at twice from the data alone. */
+export async function settleJudges(ctx, sheet) {
+  const names = namesOf(sheet.tables, sheet.computed);
+  const open = ['rules', 'computed', 'actions', 'indicators'].flatMap((kind) => sheet[kind].filter((p) => !p.form && !p.judges).map((part) => ({ kind, part })));
+  for (const { kind, part } of open) {
+    const what = `${tablesText(sheet)}\n\n« ${part.label} »${part.table ? ` (${part.table})` : ''} : ${part.how}`;
+    const form = { rules: '"refused": true', computed: '"expected": 3', actions: '"value": 2, "expected": {"champ": "valeur"}', indicators: '"expected": 3' }[kind];
+    const got = await ctx.json(
+      `${what}\n\n${tr(
+        `Donne 3 petits exemples qui montrent ce que cette phrase veut dire, dont un juste à la limite. Nous sommes le ${DAY}, il est ${NOW}. ${kind === 'rules' ? 'Au moins un accepté et un refusé.' : kind === 'actions' ? '« expected » : les champs qui changent, ou null si le bouton n’est pas proposé.' : ''} Seulement les champs utiles, 3 lignes au plus, les noms exacts des tables et des champs ; un lien est l’id d’une ligne. Réponds seulement en JSON :`,
+        `Give 3 small examples that show what this sentence means, one of them just at the limit. Today is ${DAY}, the time is ${NOW}. ${kind === 'rules' ? 'At least one accepted and one refused.' : kind === 'actions' ? '“expected”: the fields that change, or null when the button is not offered.' : ''} Only the useful fields, 3 lines at most, the exact names of the tables and fields; a link is the id of a line. Answer only in JSON:`
+      )} {"examples":[{${part.table ? '"record":{…},' : ''}"others":{"table":[{"id":1}]},${form}}]}`,
+      (v) => (list(v?.examples).length ? v.examples : null),
+      { ...COUNTED, maxTokens: 1500 }
+    );
+    const cases = list(got, 4).map((c) => cleanCase(kind, part, names, c)).filter(Boolean);
+    if (!cases.length) continue;
+    const shown = dated(cases, kind, part, names).map((c, i) => `${i + 1}. ${JSON.stringify(Object.fromEntries(Object.entries(c).filter(([k]) => !['expected', 'refused'].includes(k))))}`);
+    const second = await ctx.json(
+      `${what}\n\n${tr(`Nous sommes le ${DAY}, il est ${NOW}. Pour chaque situation, donne le résultat, en lisant les lignes une par une. ${kind === 'rules' ? 'true si c’est refusé, false si c’est accepté.' : kind === 'actions' ? 'Les champs qui changent, ou null si le bouton n’est pas proposé.' : ''} Réponds seulement en JSON : {"results":[…]}, dans l’ordre.`, `Today is ${DAY}, the time is ${NOW}. For each situation, give the result, reading the lines one by one. ${kind === 'rules' ? 'true when it is refused, false when it is accepted.' : kind === 'actions' ? 'The fields that change, or null when the button is not offered.' : ''} Answer only in JSON: {"results":[…]}, in order.`)}\n${shown.join('\n')}`,
+      (v) => (Array.isArray(v?.results) ? v.results : null),
+      { ...COUNTED, maxTokens: 1200 }
+    );
+    const kept = cases.filter((c, i) => {
+      const other = second && i < second.length && cleanCase(kind, part, names, { ...c, expected: second[i], refused: second[i] });
+      return other && JSON.stringify([other.expected, other.refused]) === JSON.stringify([c.expected, c.refused]);
+    });
+    if (enough(kind, kept)) part.judges = { how: part.how, list: kept };
+  }
+  return sheet;
+}
 
 /** Two short requests: the data and the screens, then what the business does with them, once their exact names are known. */
 export async function askAppSheet(ctx) {
@@ -448,35 +581,45 @@ Answer only in JSON. A whole example, for quite another trade:`
   );
   const first = cleanAppSheet(raw, ctx.study.question, last);
   if (first.plain) return first;
+  const known = `${tr(`Voici l’application « ${first.name} ». But : ${first.goal}\nSes tables et leurs champs :`, `Here is the application “${first.name}”. Goal: ${first.goal}\nIts tables and their fields:`)}\n${tablesText(first)}`;
   const more = await ctx.json(
-    tr(
-      `Voici l’application « ${first.name} ». But : ${first.goal}
-Ses tables et leurs champs :
-${tablesText(first)}
+    `${known}
 
-Dis ce qui la rend vraiment utile à ce métier, avec ces tables et ces champs seulement :
-- « rules » : 1 à 3 règles qui empêchent une vraie erreur du métier (deux fois la même chose en même temps, une date avant une autre, plus que ce qu’il y a), avec des champs qui existent. Pas « champ obligatoire ».
-- « computed » : 1 à 3 valeurs que l’application calcule seule pour une ligne d’une table (un retard en jours, un reste, un total, une disponibilité). type : "number", "money", "text", "date" ou "yesno".
-- « actions » : 1 à 3 boutons qui font avancer une ligne en un clic (changer son état et mettre la date du jour, ajouter une quantité). Une action ne change que sa propre ligne. Le nom commence par un verbe.
-- « indicators » : 2 ou 3 chiffres de l’écran d’accueil, qui disent quoi faire aujourd’hui. Pas seulement « nombre de … ».
-« uses » : les champs qui servent, avec leur nom exact pris ci-dessus. S’il manque un champ pour le faire, propose autre chose. « how » dit comment en une phrase de 20 mots au plus, avec une seule condition, avec ces champs et les mots exacts des choix ; un seuil est un nombre écrit là. « label » : 2 à 6 mots, comme sur un bouton ou un titre. Rien qui demande Internet, un e-mail, un fichier ou un paiement.
-Réponds seulement en JSON. Exemple de forme, pour une autre application :`,
-      `Here is the application “${first.name}”. Goal: ${first.goal}
-Its tables and their fields:
-${tablesText(first)}
-
-Say what makes it really useful for this trade, with these tables and these fields only:
-- “rules”: 1 to 3 rules that prevent a real mistake of the trade (the same thing twice at the same time, a date before another, more than there is), with fields that exist. Not “required field”.
-- “computed”: 1 to 3 values the application works out by itself for a line of a table (days late, what is left, a total, an availability). type: "number", "money", "text", "date" or "yesno".
-- “actions”: 1 to 3 buttons that move a line forward in one click (change its state and put today's date, add a quantity). An action only changes its own line. The name begins with a verb.
-- “indicators”: 2 or 3 figures of the first screen, that say what to do today. Not only “number of …”.
-“uses”: the fields that serve, with their exact names taken above. When a field is missing to do it, propose something else. “how” says how in one sentence of 20 words at most, with a single condition, with these fields and the exact words of the choices; a threshold is a number written there. “label”: 2 to 6 words, as on a button or a title. Nothing that needs the Internet, an e-mail, a file or a payment.
-Answer only in JSON. Example of the form, for another application:`
-    ) + `\n${JSON.stringify(BUSINESS())}`,
-    (v) => (['rules', 'computed', 'actions', 'indicators'].some((k) => list(v?.[k]).length) ? v : null),
-    { sources: false, notes: false, figures: false, maxTokens: 2500, cite: false }
+${tr(
+      `Dis ce qui la rend vraiment utile à ce métier, avec ces tables et ces champs seulement, écrits exactement ainsi : 1 à 3 « rules » qui empêchent une vraie erreur du métier (pas « champ obligatoire »), 1 à 3 « computed », 1 à 3 « actions » qui font avancer une ligne en un clic, 2 ou 3 « indicators » qui disent quoi faire aujourd’hui. S’il manque un champ, propose autre chose.`,
+      `Say what makes it really useful for this trade, with these tables and these fields only, written exactly like this: 1 to 3 “rules” that prevent a real mistake of the trade (not “required field”), 1 to 3 “computed”, 1 to 3 “actions” that move a line forward in one click, 2 or 3 “indicators” that say what to do today. When a field is missing, propose something else.`
+    )}
+${FORM_KINDS()}
+${tr('Réponds seulement en JSON. Exemple de forme, pour une autre application :', 'Answer only in JSON. Example of the form, for another application:')}
+${JSON.stringify(BUSINESS())}`,
+    kindsOf,
+    { ...COUNTED, maxTokens: 2500 }
   );
-  return cleanAppSheet({ ...raw, tables: first.tables, screens: first.screens, roles: raw.roles, ...more }, ctx.study.question, last, first, { proposed: true });
+  const all = { ...raw, tables: first.tables, screens: first.screens, roles: raw.roles };
+  const read = (given) => cleanAppSheet({ ...all, ...given }, ctx.study.question, last, first, { proposed: true });
+  let sheet = read(more);
+  // Two rules that no line can follow together: the second one goes, and it is said.
+  const settled = (x) => {
+    const gone = (x.clashes || []).map((y) => y.b);
+    if (!gone.length) return x;
+    const { clashes, ...rest } = x;
+    return { ...rest, rules: x.rules.filter((y) => !gone.includes(y.label)), refused: [...(x.refused || []), ...clashes.map((y) => ({ kind: 'rules', label: y.b, how: x.rules.find((z) => z.label === y.b).how, why: clashText(y) }))] };
+  };
+  sheet = settled(sheet);
+  // What names a field that is nowhere goes back once, with the reason.
+  if (sheet.refused) {
+    const again = await ctx.json(
+      `${known}\n\n${tr('Ces lignes ne peuvent pas être construites :', 'These lines cannot be built:')}\n${sheet.refused.map((x) => `- ${x.kind} « ${x.label} » : ${x.why}`).join('\n')}\n${tr('Redonne seulement celles que les champs ci-dessus permettent, corrigées. Laisse tomber les autres.', 'Give again only those that the fields above allow, corrected. Leave the others out.')}\n${FORM_KINDS()}\n${tr('Réponds seulement en JSON, avec', 'Answer only in JSON, with')} "rules", "computed", "actions", "indicators".`,
+      kindsOf,
+      { ...COUNTED, maxTokens: 1500 }
+    );
+    if (again) {
+      const both = Object.fromEntries(['rules', 'computed', 'actions', 'indicators'].map((k) => [k, [...sheet[k], ...list(again[k]).filter((x) => !sheet[k].some((y) => fold(y.label) === fold(String(x?.label))))]]));
+      sheet = settled(read({ ...both, refused: sheet.refused }));
+    }
+  }
+  await settleJudges(ctx, sheet);
+  return cleanAppSheet(sheet, ctx.study.question, last, first);
 }
 
 // --- Invented lines ------------------------------------------------------------------------------------------------

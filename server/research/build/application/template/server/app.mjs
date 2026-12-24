@@ -19,7 +19,7 @@ const HEADERS = {
   'Cache-Control': 'no-store',
 };
 const MOST = 1024 * 1024;
-const refuse = (status, error, fields) => Object.assign(new Error(error), { status, fields });
+const refuse = (status, error, fields, rules) => Object.assign(new Error(error), { status, fields, rules });
 
 /** @param {{data:string, business?:object, app?:object, dist?:string, day?:() => string}} p */
 export function openApp({ data, business = made, app = JSON.parse(fs.readFileSync(path.join(root, 'app.json'), 'utf8')), dist = path.join(root, 'dist'), day }) {
@@ -108,8 +108,8 @@ export function openApp({ data, business = made, app = JSON.parse(fs.readFileSyn
       }
       if (method === 'POST' && !b) {
         may('write');
-        const { record, errors } = logic.accept(t, body);
-        if (Object.keys(errors).length) throw refuse(422, words.fix, errors);
+        const { record, errors, rules } = logic.accept(t, body);
+        if (Object.keys(errors).length) throw refuse(422, words.fix, errors, rules);
         return send(201, { record: logic.dress(t, db.add(t.key, record)) });
       }
       const now = recordFor(t, b);
@@ -121,8 +121,8 @@ export function openApp({ data, business = made, app = JSON.parse(fs.readFileSyn
       }
       may('write');
       if (method === 'PUT' && !c) {
-        const { record, errors } = logic.accept(t, body, now);
-        if (Object.keys(errors).length) throw refuse(422, words.fix, errors);
+        const { record, errors, rules } = logic.accept(t, body, now);
+        if (Object.keys(errors).length) throw refuse(422, words.fix, errors, rules);
         return { record: logic.dress(t, db.change(t.key, now.id, record)) };
       }
       if (method === 'DELETE' && !c) {
@@ -133,7 +133,7 @@ export function openApp({ data, business = made, app = JSON.parse(fs.readFileSyn
       }
       if (method === 'POST' && c === 'actions') {
         const r = logic.act(t, now, d, body?.value);
-        if (r.errors) throw refuse(422, r.errors._ || words.fix, r.errors);
+        if (r.errors) throw refuse(422, r.errors._ || words.fix, r.errors, r.rules);
         return { record: logic.dress(t, r.record) };
       }
     }
@@ -189,7 +189,7 @@ export function openApp({ data, business = made, app = JSON.parse(fs.readFileSyn
     } catch (err) {
       const known = err.status ? err : err instanceof URIError ? refuse(400, words.failed) : null;
       if (!known) console.error(err);
-      if (!res.headersSent) send(known?.status || 500, { error: known?.message || words.failed, ...(known?.fields ? { fields: known.fields } : {}) });
+      if (!res.headersSent) send(known?.status || 500, { error: known?.message || words.failed, ...(known?.fields ? { fields: known.fields } : {}), ...(known?.rules ? { rules: known.rules } : {}) });
     }
   });
   return {

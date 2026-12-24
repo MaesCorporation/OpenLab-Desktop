@@ -63,16 +63,19 @@ export function domain({ db, business, day = () => today() }) {
   const ask = () => helpers((key) => (db.tableOf(key) ? db.all(key) : []), day());
 
   const self = {
-    /** The form of the record, its links, then the rules of the business. */
+    /** The form of the record, its links, then the rules of the business. `rules`: those that say no. */
     accept(table, input, before = null, h = ask()) {
       const { record, errors } = validate(table, input);
+      const rules = [];
       for (const f of table.fields) if (f.type === 'link' && record[f.key] && !h.get(f.to, record[f.key])) errors[f.key] = words.gone;
       if (!Object.keys(errors).length)
         for (const rule of business.rules[table.key] || []) {
           const said = safe(rule.name, () => rule.check({ id: null, ...before, ...record }, h), words.ruleBroken(rule.name));
-          if (said) errors[table.fields.some((f) => f.key === rule.field) ? rule.field : '_'] ??= String(said).slice(0, 300);
+          if (!said) continue;
+          errors[table.fields.some((f) => f.key === rule.field) ? rule.field : '_'] ??= String(said).slice(0, 300);
+          rules.push(rule.name);
         }
-      return { record, errors };
+      return { record, errors, ...(rules.length ? { rules } : {}) };
     },
     /** A record as the screens need it. */
     dress(table, record, h = ask()) {
@@ -101,9 +104,22 @@ export function domain({ db, business, day = () => today() }) {
       }
       const out = safe(action.label, () => action.run({ ...record }, h, given), null);
       if (!out?.set) return { errors: { _: words.failed } };
-      const r = self.accept(table, { ...record, ...out.set }, record);
-      const why = Object.values(r.errors).join(' ');
-      return why ? { errors: { _: why } } : { record: db.change(table.key, record.id, r.record) };
+      // All of it, or nothing: a button can also write in the line that this one is linked to.
+      try {
+        return db.tx(() => {
+          const write = (t, now, set) => {
+            const r = self.accept(t, { ...now, ...set }, now);
+            const why = Object.values(r.errors).join(' ');
+            if (why) throw Object.assign(new Error(why), { refused: r });
+            return db.change(t.key, now.id, r.record);
+          };
+          for (const x of out.also || []) write(db.tableOf(x.table), db.get(x.table, x.id), x.set);
+          return { record: Object.keys(out.set).length ? write(table, record, out.set) : db.get(table.key, record.id) };
+        });
+      } catch (err) {
+        if (!err.refused) throw err;
+        return { errors: { _: err.message }, rules: err.refused.rules };
+      }
     },
     figures() {
       const h = ask();
