@@ -49,6 +49,12 @@ export function namesOf(tables, computed = []) {
     // “loans.state” on the loans themselves.
     if (parts.length > 1 && tableNamed(parts[0]) === t && !own(t, parts[0])?.field?.to) parts.shift();
     if (!parts.length || parts.length > 3) return null;
+    // “objects.id” on a loan is the object it is linked to.
+    if (parts.length === 2 && flat(parts[1]) === 'id') {
+      const named = own(t, parts[0])?.field;
+      const links = named?.to ? [named] : t.fields.filter((x) => x.to && x.to === tableNamed(parts[0])?.key);
+      return links.length === 1 ? { ...own(t, links[0].key), path: links[0].key, through: [] } : null;
+    }
     const through = [];
     let at = t;
     for (const p of parts.slice(0, -1)) {
