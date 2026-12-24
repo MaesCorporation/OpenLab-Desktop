@@ -368,12 +368,12 @@ export const openText = ({ asks = [], gaps = [] }) =>
       .filter((a) => a.state && !answered(a))
       .map((a) => {
         const cites = a.cites.map((n) => ` [S${n}]`).join('');
-        const tried = [...new Set(a.searches)].map((q) => tr(`« ${q} »`, `“${q}”`)).join(', ');
+        const tried = [...new Set(a.searches)].map((q) => tr(`«\u00a0${q}\u00a0»`, `“${q}”`)).join(', ');
         const why =
           a.state === 'none'
             ? tr('Aucun passage exact retrouvé dans les sources', 'No exact passage was found in the sources')
             : `${stateName(a.state).replace(/^./, (c) => c.toUpperCase())}${tr(' :', ':')} ${a.why}`;
-        return `- ${a.q} ${why}${cites}.${tried ? ` ${tr('Cherché :', 'Searched:')} ${tried}.` : ''}`;
+        return `- ${a.q}${/[?!.:]$/.test(a.q) ? '' : tr(' :', ':')} ${why}${cites}.${tried ? ` ${tr('Cherché :', 'Searched:')} ${tried}.` : ''}`;
       }),
     ...gaps.map(gapText).map((l) => `- ${l}`),
   ].join('\n');

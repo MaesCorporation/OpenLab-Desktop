@@ -262,7 +262,7 @@ describe('a study searches until it has its answers', () => {
     const s = await done(await make({ level: 'quick' }));
     expect(words(asked, /pas encore de réponse sûre/)).toHaveLength(0);
     expect(s.markdown).toMatch(
-      /Questions encore ouvertes[^]*au bois en 2024 \? Aucun passage exact retrouvé dans les sources\. Cherché : « logements chauffés bois ville 2024 »/
+      /Questions encore ouvertes[^]*au bois en 2024 \? Aucun passage exact retrouvé dans les sources\. Cherché : «\slogements chauffés bois ville 2024\s»/
     );
   });
 

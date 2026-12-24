@@ -450,7 +450,9 @@ export const write = {
     const place = (x) => (x.key === 'changes' && x.code ? 0 : x.key === 'brief' ? 1 : 2);
     const order = [...parts].sort((a, b) => place(a) - place(b)).filter((x) => x.body || x.notes || (x.key === 'unknown' && open));
     const fights = events.filter((e) => e.kind === 'disagreement');
-    const out = [`# ${s.title}`, `*${s.question.replace(/\s+/g, ' ').slice(0, 400)}*`];
+    // A short subject is the title already: it is not said twice.
+    const subject = s.question.replace(/\s+/g, ' ').trim();
+    const out = [`# ${s.title}`, ...(subject === s.title.trim() ? [] : [`*${subject.slice(0, 400)}*`])];
     if (s.use.precise?.length) out.push(`**${tr('Demande précisée avant l’étude', 'Request made precise before the study')}**\n\n${preciseLines(s.use.precise)}`);
     const known = this._known(s);
     const figures = s.report.figures;

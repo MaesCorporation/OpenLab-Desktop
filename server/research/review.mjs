@@ -459,14 +459,18 @@ export const review = {
     }
     if (signal.aborted) return;
     const last = agreed(checks, known).filter((_c, i) => !here || here.has(i));
-    const count = (v) => last.filter((c) => c.verdict === v).length;
-    this._event(id, 'check', {
-      author: who.key,
-      body: tr(
-        `${only ? `« ${only.title} » relue` : 'Rapport relu'} : ${count('confirmed')} phrase(s) confirmée(s) par leur source, ${count('found')} retrouvée(s) sans jugement du sens, ${count('contradicted')} contredite(s) et retirée(s), ${count('unverified')} non vérifiée(s).`,
-        `${only ? `“${only.title}” read again` : 'Report read again'}: ${count('confirmed')} sentence(s) confirmed by their source, ${count('found')} found without judging the meaning, ${count('contradicted')} contradicted and taken out, ${count('unverified')} not verified.`
-      ),
-    });
+    // Only what there is: a line of zeros hides the figure that counts.
+    const said = [
+      ['confirmed', (n) => tr(`${n} phrase(s) confirmée(s) par leur source`, `${n} sentence(s) confirmed by their source`)],
+      ['found', (n) => tr(`${n} phrase(s) retrouvée(s) sans jugement du sens`, `${n} sentence(s) found without judging the meaning`)],
+      ['contradicted', (n) => tr(`${n} phrase(s) contredite(s) et retirée(s)`, `${n} sentence(s) contradicted and taken out`)],
+      ['unverified', (n) => tr(`${n} phrase(s) non vérifiée(s)`, `${n} sentence(s) not verified`)],
+    ]
+      .map(([v, words]) => [last.filter((c) => c.verdict === v).length, words])
+      .filter(([n]) => n)
+      .map(([n, words]) => words(n));
+    const what = only ? tr(`« ${only.title} » relue`, `“${only.title}” read again`) : tr('Rapport relu', 'Report read again');
+    this._event(id, 'check', { author: who.key, body: `${what}${tr(' :', ':')} ${said.join(', ') || tr('aucune phrase à contrôler', 'no sentence to check')}.` });
   },
 
   /**
