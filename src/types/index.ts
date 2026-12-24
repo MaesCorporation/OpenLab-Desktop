@@ -1826,6 +1826,8 @@ export interface AppSheet {
   out: string[];
   /** What the team supposed. `asked`: what it said before the person corrected it. */
   assumed?: { what: string; asked?: string }[];
+  /** What it must accept or refuse, written without seeing the rules. `gap`: the sheet does otherwise. */
+  real?: { said: string; refused: boolean; words?: string; gap?: string }[];
   choices: { what: string; why: string; cites: number[] }[];
 }
 /** An application that a study made, and what can be done with it here. */

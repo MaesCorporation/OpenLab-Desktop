@@ -49,6 +49,9 @@ describe('a complete application, from one sentence', () => {
     const { app } = s.report.build;
     expect(app.tests).toMatchObject({ failed: 0 });
     expect(app.tests.passed).toBe(19);
+    // The real cases were lived on the real server, and their words are on the sheet.
+    expect(app.real).toEqual([{ said: 'Un prêt d’une semaine', ok: true }, { said: 'Un retour avant la sortie', ok: true }]);
+    expect(waiting.report.sections.find((x) => x.key === 'sheet').body).toMatch(/Un retour avant la sortie : à refuser/);
     expect(Object.values(app.modules).every((m) => m.ok && !m.tries)).toBe(true);
     // One request for each business file, and the registry of npm only for the packages.
     for (const f of Object.keys(FILES)) expect(srv.asked(f), f).toHaveLength(1);

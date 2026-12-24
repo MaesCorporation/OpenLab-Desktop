@@ -494,6 +494,35 @@ export const AppSheet: React.FC<{
           ))}
         </div>
       )}
+      {(s.real || []).length > 0 && (
+        <div className="space-y-1" data-testid="app-real">
+          <h3 className={label}>{tx('Cas réels qui seront essayés', 'Real cases that will be tried')}</h3>
+          <p className={quiet}>
+            {tx(
+              'Écrits d’après votre demande, sans voir les règles. S’il y a un écart, corrigez la règle, ou retirez le cas s’il est faux.',
+              'Written from your request, without seeing the rules. If there is a gap, correct the rule, or remove the case if it is wrong.'
+            )}
+          </p>
+          <ul className="space-y-1.5 text-[13px] text-[var(--text-secondary)] break-words">
+            {s.real!.map((x, i) => (
+              <li key={`${i}${x.said}`} className="flex items-start gap-2">
+                <span className="min-w-0 flex-1" title={x.words}>
+                  {said(x.said, x.refused ? tx('à refuser', 'to be refused') : tx('à accepter', 'to be accepted'))}
+                  {x.gap && <span className="block text-[var(--warning)]">{tx(`Écart : ${x.gap}`, `Gap: ${x.gap}`)}</span>}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setS({ ...s, real: s.real!.filter((_, k) => k !== i) })}
+                  aria-label={tx(`Retirer le cas « ${x.said} »`, `Remove the case “${x.said}”`)}
+                  className="shrink-0 min-h-6 px-1 underline"
+                >
+                  {tx('Retirer', 'Remove')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {((s.refused || []).length > 0 || (s.clashes || []).length > 0) && (
         <div className="space-y-1" data-testid="app-refused">
           <h3 className={label}>{tx('Mis de côté : impossible avec ces informations', 'Set aside: not possible with this information')}</h3>

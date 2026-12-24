@@ -6,6 +6,7 @@ import { tr } from '../../../i18n.mjs';
 import { agrees, casesOf, dated } from './cases.mjs';
 import { namesOf } from './forms.mjs';
 import { sameAs, visitor } from './map.mjs';
+import { playReal } from './real.mjs';
 import { none } from './template/server/forms.mjs';
 
 export const allCases = ({ kind, part }, names) => (part.form ? casesOf(kind, part, names) : part.judges?.list) || [];
@@ -19,6 +20,7 @@ export async function proveFree({ apps, name, sheet, parts, map, signal }) {
   const names = namesOf(sheet.tables, sheet.computed);
   const steps = [];
   const untried = [];
+  let lived = [];
   const mark = crypto.randomBytes(5).toString('hex');
   let many = 0;
   /** What OpenLab wrote is not given away in a reason. */
@@ -190,7 +192,7 @@ export async function proveFree({ apps, name, sheet, parts, map, signal }) {
   };
 
   try {
-    if (!(await step(tr('démarrer, et répondre', 'start, and answer'), () => start()))) return { steps, untried: parts.map((p) => p.part.label) };
+    if (!(await step(tr('démarrer, et répondre', 'start, and answer'), () => start()))) return { steps, untried: parts.map((p) => p.part.label), real: lived };
     if (sheet.roles.length)
       await step(tr('les droits de chacun', 'the rights of each one'), async () => {
         const main = names.tableOf(sheet.main);
@@ -264,6 +266,26 @@ export async function proveFree({ apps, name, sheet, parts, map, signal }) {
       if (tried) await step(`« ${one.part.label} »`, () => failed);
       else untried.push(one.part.label);
     }
+    lived = await playReal(
+      sheet,
+      async (c, turn) => {
+        let w = null;
+        for (let n = turn * 4; n < turn * 4 + 4 && !w; n++) w = whole({ kind: 'rules', part: { table: c.table, label: '' } }, c, n);
+        if (!w) return null;
+        const ids = {};
+        for (const { t, row } of w.rows) {
+          const r = await who.create(t, real(t, row, ids));
+          if (!r.id) return null;
+          made.push([t.key, r.id]);
+          ids[`${t.key}:${row.id}`] = r.id;
+        }
+        const r = await who.create(w.own, real(w.own, w.me, ids));
+        if (r.broken) return null;
+        if (r.id) made.push([w.own.key, r.id]);
+        return !r.id;
+      },
+      clear
+    );
     await step(tr('arrêter, relancer, et retrouver les données de chaque liste', 'stop, start again, and find the data of each list'), async () => {
       const ids = {};
       for (const key of sheet.order) {
@@ -288,5 +310,5 @@ export async function proveFree({ apps, name, sheet, parts, map, signal }) {
   } finally {
     await server?.stop().catch(() => {});
   }
-  return { steps, untried };
+  return { steps, untried, real: lived };
 }

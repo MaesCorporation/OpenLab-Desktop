@@ -10,6 +10,7 @@ import { ACCENTS } from '../sheet.mjs';
 import { askForm } from './modules.mjs';
 import { caseWords, casesOf, clashesOf, cleanCase, dated, DAY, enough, NOW } from './cases.mjs';
 import { cleanForm, flat, namesOf, wordsOf } from './forms.mjs';
+import { askReal, realOf, realText } from './real.mjs';
 
 export const MOST = { tables: 5, fields: 10, rules: 5, computed: 5, actions: 5, indicators: 4, out: 6, roles: 3 };
 export const TYPES = () => ({
@@ -370,6 +371,7 @@ export function cleanAppSheet(raw, question, last = 0, before = null, { proposed
     ...made,
     ...(aside.length ? { refused: aside } : {}),
     ...(clashes.length ? { clashes } : {}),
+    ...(Array.isArray(r.real) ? { real: realOf(r.real, { tables, ...made }) } : {}),
     ...(['guided', 'supple', 'free'].includes(r.way) ? { way: r.way } : {}),
     out: list(r.out)
       .map((x) => say(x, 160))
@@ -427,6 +429,7 @@ export function appSheetText(sheet, { validated = false, auto = false } = {}) {
     bullets(tr('Chiffres de l’accueil', 'Figures of the first screen'), sheet.indicators.map(part)),
     bullets(tr('Comptes et rôles', 'Accounts and roles'), sheet.roles.map((r) => `${r.label}${c} ${can[r.can]}`)),
     bullets(tr('Se contredisent', 'Contradict each other'), (sheet.clashes || []).map(clashText)),
+    bullets(tr('Cas réels, écrits sans voir les règles', 'Real cases, written without seeing the rules'), (sheet.real || []).map(realText)),
     bullets(tr('Proposé, puis écarté par OpenLab', 'Proposed, then set aside by OpenLab'), (sheet.refused || []).map((x) => `${x.label}${c} ${x.why}`)),
     bullets(tr('Supposé par l’équipe, à vérifier', 'Supposed by the team, to be checked'), (sheet.assumed || []).map((x) => x.what)),
     bullets(tr('Hors périmètre', 'Out of scope'), sheet.out),
@@ -718,7 +721,8 @@ ${JSON.stringify(BUSINESS())}`,
     }
   }
   await settleJudges(ctx, sheet);
-  return cleanAppSheet(sheet, ctx.study.question, last, first);
+  const real = await askReal(ctx, sheet, { writer: by(ctx, 'checker'), reader: by(ctx, 'critic'), tablesText: tablesText(sheet) });
+  return cleanAppSheet({ ...sheet, real }, ctx.study.question, last, first);
 }
 
 // --- Invented lines ------------------------------------------------------------------------------------------------

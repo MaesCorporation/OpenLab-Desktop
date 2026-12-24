@@ -80,6 +80,12 @@ export const LOANS_BUSINESS = {
   actions: [{ table: 'prêts', label: 'Marquer rendu', how: 'suivi devient Rendu' }],
   indicators: [{ label: 'Prêts en retard', type: 'number', how: 'prêts sortis dont retour_prevu est passé' }],
 };
+const lent = (sortie, retour_prevu) => ({ materiel: 1, emprunteur: 'Camille', sortie, retour_prevu });
+/** What it must accept and refuse, as someone who was not shown the rules writes it. */
+export const REAL = [
+  { said: 'Un prêt d’une semaine', table: 'prets', record: lent('2026-06-15', '2026-06-22'), others: { materiels: [{ id: 1 }] }, refused: false },
+  { said: 'Un retour avant la sortie', table: 'prets', record: lent('2026-06-22', '2026-06-15'), others: { materiels: [{ id: 1 }] }, refused: true },
+];
 /** One file for each line of the sheet, as a model writes it. */
 export const FILES = {
   'business/rules/prets_retour_apres_sortie.mjs': `export const rule = { field: 'retour_prevu', check(record) { return record.sortie && record.retour_prevu && record.retour_prevu < record.sortie ? 'Le retour est avant la sortie.' : ''; }, cases: [{ record: { sortie: '2026-06-10', retour_prevu: '2026-06-12' }, refused: false }, { record: { sortie: '2026-06-10', retour_prevu: '2026-06-02' }, refused: true }] };`,
@@ -99,6 +105,8 @@ export function applicationAnswers(change = () => undefined) {
     if (/Écris les petites phrases/.test(a)) return JSON.stringify({ home: 'Vos prêts, et ce qui doit revenir.', prets: { intro: 'Ce qui est sorti.', add: 'Noter un prêt', empty: 'Aucun prêt noté.' } });
     if (/Invente des exemples réalistes/.test(a))
       return JSON.stringify({ materiels: [['Perceuse', 'Bon'], ['Tente', 'À réparer']], prets: [[1, 'Camille', -10, -3, 'Sorti'], [2, 'Sacha', -2, 6, 'Sorti'], [1, 'Lou', -30, -20, 'Rendu'], [2, 'Noa', 1, 4, 'Sorti']] });
+    if (/cas réels, comme une personne du métier/.test(a)) return JSON.stringify({ cases: REAL });
+    if (/dis ce qu’une bonne application de ce métier/.test(a)) return JSON.stringify({ refused: REAL.map((c) => c.refused) });
     const file = /Écris le fichier (business\/\S+\.mjs)/.exec(a)?.[1];
     if (!file) return undefined;
     n[file] = (n[file] || 0) + 1;

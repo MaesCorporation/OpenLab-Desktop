@@ -4,6 +4,7 @@ import { tr } from '../../../i18n.mjs';
 import { citesOf } from '../json.mjs';
 import { levelWords } from './level.mjs';
 import { modulesOf } from './modules.mjs';
+import { realMissing } from './real.mjs';
 import { PACKAGES } from './skeleton.mjs';
 import { appSheetText, clashText, inWords } from './sheet.mjs';
 
@@ -29,6 +30,7 @@ export function missingOf(a, sheet) {
     else if (!a.trial) out.push(tr('elle n’a pas été ouverte dans une vraie fenêtre : cela demande OpenLab installé sur un ordinateur', 'it was not opened in a real window: that needs OpenLab installed on a computer'));
     else if (a.trial.problems.length) out.push(...a.trial.problems);
   }
+  if (!a.closed) out.push(...realMissing(sheet, a.real));
   if (a.upgrade) out.push(tr(`vos données n’ont pas passé à cette version : ${a.upgrade}`, `your data did not go through to this version: ${a.upgrade}`));
   if (sheet.plain) out.push(tr('la fiche est restée générale : rien n’y est propre à votre sujet', 'the sheet stayed general: nothing in it is proper to your subject'));
   return out;

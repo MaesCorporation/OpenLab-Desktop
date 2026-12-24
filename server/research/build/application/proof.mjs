@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { tr } from '../../../i18n.mjs';
 import { casesOf, dated } from './cases.mjs';
 import { namesOf } from './forms.mjs';
+import { playReal } from './real.mjs';
 
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 const near = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 0.01 : typeof b === 'string' && typeof a === 'string' ? a.replace(/\s+/g, '') === b.replace(/\s+/g, '') : (a ?? null) === (b ?? null) || (b === false && !a));
@@ -36,6 +37,7 @@ export async function prove({ apps, name, sheet, parts, signal, onStep = () => {
   const names = namesOf(sheet.tables, sheet.computed);
   const steps = [];
   const untried = [];
+  let real = [];
   const step = async (said, work) => {
     signal?.throwIfAborted();
     let why = '';
@@ -140,7 +142,7 @@ export async function prove({ apps, name, sheet, parts, signal, onStep = () => {
   };
 
   try {
-    if (!(await step(tr('démarrer, et répondre', 'start, and answer'), () => start()))) return { steps, untried };
+    if (!(await step(tr('démarrer, et répondre', 'start, and answer'), () => start()))) return { steps, untried, real };
     if (sheet.roles.length)
       await step(tr('les droits de chacun', 'the rights of each one'), async () => {
         if ((await visitor(server.url)('GET', `records/${sheet.main}`)).status !== 401) return tr('une personne sans compte lit les données', 'a person without an account reads the data');
@@ -191,6 +193,24 @@ export async function prove({ apps, name, sheet, parts, signal, onStep = () => {
       else if (tried) await step(`« ${part.label} »`, () => '');
       else untried.push(part.label);
     }
+    real = await playReal(
+      sheet,
+      async (c, n) => {
+        const [x] = dated([c], 'rules', { table: c.table }, names, today());
+        const ids = {};
+        const link = (key, row) =>
+          Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'id').map(([k, v]) => [k, names.tableOf(key).fields.find((f) => f.key === k)?.type === 'link' && v !== null ? ids[`${names.tableOf(key).fields.find((f) => f.key === k).to}:${v}`] : v]));
+        for (const key of sheet.order)
+          for (const row of x.others[key] || []) {
+            const r = await add(key, link(key, row), n);
+            if (!r.id) return null;
+            ids[`${key}:${row.id}`] = r.id;
+          }
+        const r = await add(c.table, link(c.table, x.record), n);
+        return r.id ? false : r.status === 422 ? true : null;
+      },
+      clear
+    );
     await step(tr('arrêter, relancer, et retrouver les données', 'stop, start again, and find the data'), async () => {
       const key = sheet.order[0];
       let r = null;
@@ -203,5 +223,5 @@ export async function prove({ apps, name, sheet, parts, signal, onStep = () => {
   } finally {
     await server?.stop().catch(() => {});
   }
-  return { steps, untried };
+  return { steps, untried, real };
 }

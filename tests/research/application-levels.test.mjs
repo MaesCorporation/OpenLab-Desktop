@@ -195,6 +195,7 @@ describe('the free level', () => {
     const { s, app, root } = await agree();
     expect(app.downs).toEqual([]);
     expect(app).toMatchObject({ level: 'free', power: { trial: { right: 4, of: 4, tries: 1 } }, tests: { passed: 1, failed: 0 }, stuck: '' });
+    expect(app.real.map((x) => x.ok)).toEqual([true, true]);
     expect(app.errors || 0).toBe(0);
     expect(app.proof.steps.filter((x) => !x.ok)).toEqual([]);
     expect(app.proof.untried).toEqual([]);

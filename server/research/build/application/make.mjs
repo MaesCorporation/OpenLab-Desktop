@@ -8,6 +8,7 @@ import { holdsSecret } from '../../../proactive/policy.mjs';
 import { getServerLang, tr } from '../../../i18n.mjs';
 import { REGISTRY } from './application.mjs';
 import { addedText, documents, levelName, missingOf } from './docs.mjs';
+import { realMissing } from './real.mjs';
 import { askWords, makeFree, ownScreens } from './free.mjs';
 import { freeJourney, journey } from './journey.mjs';
 import { chooseLevel, levelWords, roomOf } from './level.mjs';
@@ -74,6 +75,7 @@ export async function makeApplication(ctx, apps) {
       downs: [],
       free: null,
       proof: null,
+      real: null,
       own: null,
       asks: [],
       upgrade: '',
@@ -472,7 +474,9 @@ export async function makeApplication(ctx, apps) {
     const proof = free
       ? await proveFree({ apps, name, sheet, parts, map, signal: ctx.signal })
       : await prove({ apps, name, sheet, parts: done().map(({ kind, part }) => ({ kind, part })), signal: ctx.signal });
-    keep({ proof: { steps: proof.steps, untried: proof.untried } });
+    keep({ proof: { steps: proof.steps, untried: proof.untried }, real: proof.real });
+    const gaps = realMissing(sheet, proof.real);
+    if (sheet.real) ctx.tell(gaps.length ? tr(`Écart avec les cas réels, à regarder vous-même : ${gaps.join(' ; ')}`, `Gap with the real cases, for you to look at: ${gaps.join('; ')}`) : tr(`Cas réels : ${sheet.real.length} joués, tous comme prévu.`, `Real cases: ${sheet.real.length} played, all as expected.`), gaps.length ? 'error' : 'check');
     const bad = proof.steps.filter((x) => !x.ok);
     ctx.tell(
       tr(
@@ -511,7 +515,7 @@ export async function makeApplication(ctx, apps) {
     return free
       ? [
           ...results.filter((x) => !x.ok).map((x) => `${x.test}: ${x.why}${x.line ? ` (${x.line})` : ''}`),
-          ...missingOf({ ...state(), proof: null }, sheet).filter((x) => !/fenêtre : cela demande|window: that needs/.test(x)),
+          ...missingOf({ ...state(), proof: null }, { ...sheet, real: undefined }).filter((x) => !/fenêtre : cela demande|window: that needs/.test(x)),
         ]
       : [];
   }
