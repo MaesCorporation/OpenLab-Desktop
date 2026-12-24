@@ -164,8 +164,7 @@ describe.skipIf(!binary)('sandbox', () => {
     await app.shot2('d3-reglages');
     await app.key('Escape');
     await app.mustClick('Bibliothèque');
-    await until(() => app.ev("!!document.querySelector('[data-testid=library-files]')"), 'kept files');
-    expect(await last('[data-testid=library-files]')).toContain('ventes.csv');
+    await until(async () => (await last('[data-testid=library-file]')).includes('ventes.csv'), 'the kept file');
     await audit();
     await app.shot2('d3-bibliotheque');
   }, 120_000);
