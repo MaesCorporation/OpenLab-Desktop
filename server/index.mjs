@@ -889,6 +889,8 @@ export async function startServer({
   // Studies led by a team (server/research): OpenLab searches and reads by itself, the models only write.
   /** Does each local model fit in the memory of this computer? Known once the models were listed. */
   const fits = new Map();
+  /** The room and the tools each model says it has, known at the same time. */
+  const able = new Map();
   const research = new Research({
     db,
     router: aiRouter,
@@ -898,6 +900,7 @@ export async function startServer({
     extract: extractDocumentText,
     defaultModel: (agent) => (agent ? agents.defaultFor(agent) : agents.defaultFor({ locality: 'any' })),
     isLocal: (id) => isLocalModel(db, id),
+    canOf: (id) => able.get(id) || {},
     tightOf: (id) => (fits.has(id) && fits.get(id) !== 'fits' ? 1 : 0),
     alive: async (id) => {
       const p = db.listProviders().find((x) => x.id === id.split(':')[0]);
@@ -1529,6 +1532,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           const { models, providers: providerStatus } = await discoverModels(db.listProviders(), pricing, { localOnly: isLocalOnly(db), seen });
           const builtIn = localEngine.models();
           // Will each local model run well on this computer? Computed here, sent nowhere.
+          for (const m of [...builtIn, ...models]) able.set(m.fullId, { context: m.context, tools: m.supportsTools });
           for (const m of [...builtIn, ...models])
             if (m.isLocal) {
               m.fit = await localEngine.fit(m.sizeBytes);

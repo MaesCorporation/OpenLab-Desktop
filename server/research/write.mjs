@@ -439,6 +439,7 @@ export const write = {
             `${m.name} did not cover these steps of its method: ${m.missed.join('; ')}.`
           )
         ),
+      ...this._skillLines(s),
       silent.length && tr(`Source(s) qui n’ont pas toujours répondu : ${silent.join(', ')}.`, `Source(s) that did not always answer: ${silent.join(', ')}.`),
       failed.length && tr(`${failed.length} recherche(s) ont échoué : ${failed[0].data.error}`, `${failed.length} search(es) failed: ${failed[0].data.error}`),
       !sources.length && tr('Aucune source : ce rapport n’est que l’avis des modèles.', 'No source: this report is only the opinion of the models.'),

@@ -374,6 +374,11 @@ export class SkillPackages {
     return s.enabled && !this.missing(s, (name) => this.store.getSecret(`skill:${s.id}:${name}`) !== '').length;
   }
 
+  /** Nothing but words: no script nor program, no key, no worrying sign. Only these can be given to a specialist of a study. */
+  wordsOnly({ level, scripts, files, requires }) {
+    return level !== 'high' && !scripts.length && !requires.bins.length && !requires.anyBins.length && !requires.env.length && !files.some((f) => ['script', 'code', 'program'].includes(f.kind));
+  }
+
   /** The files are those that were accepted: none changed, none added, none gone. */
   verify(s) {
     const root = path.join(this.dir, s.id);

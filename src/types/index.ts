@@ -1571,6 +1571,8 @@ export interface ResearchDraftMember extends ResearchRole {
   perms?: Record<string, ToolRule>;
   /** The bases it prefers. */
   sources?: string[];
+  /** Installed skills the user attached to it, two at most: only their words. */
+  skills?: { id: string; name: string }[];
 }
 export interface ResearchMember extends ResearchRole {
   key: string;
@@ -1582,6 +1584,7 @@ export interface ResearchMember extends ResearchRole {
   tools?: string[];
   perms?: Record<string, ToolRule>;
   sources?: string[];
+  skills?: { id: string; name: string }[];
 }
 export interface ResearchCatalog {
   base: ResearchRole[];

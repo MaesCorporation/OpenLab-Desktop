@@ -79,7 +79,8 @@ function fitted(card) {
 }
 
 /**
- * Only what a card may hold, whatever was sent. Empty fields are left out.
+ * Only what a card may hold, whatever was sent. Empty fields are left out. A skill or a server is never read here, so a
+ * file someone shares cannot attach one: only the user does, on the screen of the launch (`_given` in team.mjs).
  * @param {{byModel?: boolean}} [o] written by a model: no address, no source, and it is made to fit
  */
 export function cleanCard(raw, { byModel = false } = {}) {

@@ -85,6 +85,8 @@ export class Research {
     alive = async () => true,
     /** 1 when a local model fills the memory of this computer: its members read and write less from the start. */
     tightOf = () => 0,
+    /** What is known of a model: { context, tools }; nothing known, the careful values are used. */
+    canOf = () => ({}),
     /** Between two looks at a local server that starts again. */
     breath = 2000,
     approvals = null,
@@ -112,6 +114,7 @@ export class Research {
       silence,
       alive,
       tightOf,
+      canOf,
       breath,
       /** Local models take turns, whatever the study: see _turn. */
       turn: Promise.resolve(),
