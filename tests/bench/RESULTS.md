@@ -81,6 +81,34 @@ node tests/bench/report.mjs --from <dossier>
 
 **Juger vous-même.** `sample.mjs` écrit `to-judge.csv`, qui s’ouvre dans un tableur : une phrase par ligne, ses passages, une colonne vide pour le verdict. L’ordre est tiré au sort : les 60 premières lignes donnent déjà un avis.
 
+## Mesure courte du 24 décembre : un modèle seul, l’équipe, un spécialiste
+
+A : le modèle seul. B : seul avec le skill. C : l’équipe avec ses skills. D : C avec le modérateur. A et B partent des pages trouvées par C, sans compter ces recherches. Niveau « quick ».
+
+| Mode | Faits attendus | Phrases soutenues | Tokens par question | Appels | Durée | Erreurs possibles en silence | Signalées |
+| --- | --: | --: | --: | --: | --: | --: | --: |
+| A. Seul, un modèle local de 26B | 14/14 | 20/20 | 4685 | 3 | 19 s | 0 | 0 |
+| B. Seul + skill, un modèle local de 26B | 14/14 | 19/20 | 5028 | 3 | 12 s | 0 | 0 |
+| C. Équipe + skills, un modèle local de 26B | 13/14 | 17/20 | 39569 | 56 | 140 s | 0 | 3 |
+| D. C + modérateur, un modèle local de 26B | 12/14 | 16/20 | 41150 | 62 | 157 s | 0 | 1 |
+| A. Seul, un modèle local de 20B | 9/14 | 14/19 | 4118 | 3 | 6 s | 7 | 0 |
+| B. Seul + skill, un modèle local de 20B | 7/14 | 15/19 | 4293 | 3 | 4 s | 4 | 0 |
+| C. Équipe + skills, un modèle local de 20B | 11/14 | 10/19 | 69564 | 52 | 191 s | 4 | 16 |
+| D. C + modérateur, un modèle local de 20B | 13/14 | 15/18 | 105833 | 57 | 191 s | 5 | 12 |
+| Examen, sans spécialiste, un modèle local de 26B | 12/13 | 17/20 | 9646 | 19 | 83 s | 0 | 0 |
+| Examen, avec spécialiste, un modèle local de 26B | 13/13 | 18/20 | 24498 | 41 | 234 s | 0 | 1 |
+| Examen, avec, un modèle local de 26B (2 questions) | 7/7 | 15/16 | 26292 | 29 | 258 s | 0 | 0 |
+| Examen, avec, sans recherches, un modèle local de 26B (2 questions) | 6/7 | 18/20 | 24032 | 28 | 213 s | 0 | 0 |
+
+Lecture :
+
+- Trois questions donnent une indication, pas une preuve.
+- Avec le modèle de 26B, seul : 14 faits attendus sur 14, 4 685 tokens par question, 20 phrases soutenues sur 20. L’équipe : 13/14, 39 569 tokens, 17/20. Le modérateur n’a pas aidé (12/14).
+- Avec le modèle de 20B, l’équipe a trouvé plus de faits (11, puis 13 avec le modérateur, contre 9 sur 14), mais aussi plus de phrases douteuses, pour 15 à 25 fois plus de tokens.
+- Les erreurs possibles sont comptées par le code et par l’autre modèle ; elles contiennent des fausses alertes (par exemple « 20 % … 5 % » dans une même phrase).
+- Le spécialiste : 13 faits sur 13 contre 12, pour 2,5 fois plus de tokens.
+- Aucun réglage par défaut n’a été changé.
+
 ## English
 
 24 December 2026, packaged Windows application, local models, real web searches, one run per question. Cost: 0.
@@ -140,6 +168,34 @@ node tests/bench/report.mjs --from <dossier>
 **To run it again, and your secret questions.** Write them in a file outside this repository, and do not show it to the tool that writes the code: `[{ "id": "secret-1", "question": "…", "level": "balanced", "documents": [] }]`, then `run.mjs --file <your questions> --out <outside the repository>`. The other commands are in the French part and at the top of each script.
 
 **To judge for yourself.** `sample.mjs` writes `to-judge.csv`, which opens in a spreadsheet: one sentence per line, its passages, an empty column for the verdict. The order is random: the first 60 lines already give an opinion.
+
+## Short measure of 24 December: one model alone, the team, a specialist
+
+A: the model alone. B: alone with the skill. C: the team with its skills. D: C with the moderator. A and B start from the pages found by C, without counting those searches. Level “quick”.
+
+| Mode | Expected facts | Sentences supported | Tokens per question | Calls | Time | Possible errors let through | Flagged |
+| --- | --: | --: | --: | --: | --: | --: | --: |
+| A. alone, a local 26B model | 14/14 | 20/20 | 4685 | 3 | 19 s | 0 | 0 |
+| B. alone + skill, a local 26B model | 14/14 | 19/20 | 5028 | 3 | 12 s | 0 | 0 |
+| C. team + skills, a local 26B model | 13/14 | 17/20 | 39569 | 56 | 140 s | 0 | 3 |
+| D. C + moderator, a local 26B model | 12/14 | 16/20 | 41150 | 62 | 157 s | 0 | 1 |
+| A. alone, a local 20B model | 9/14 | 14/19 | 4118 | 3 | 6 s | 7 | 0 |
+| B. alone + skill, a local 20B model | 7/14 | 15/19 | 4293 | 3 | 4 s | 4 | 0 |
+| C. team + skills, a local 20B model | 11/14 | 10/19 | 69564 | 52 | 191 s | 4 | 16 |
+| D. C + moderator, a local 20B model | 13/14 | 15/18 | 105833 | 57 | 191 s | 5 | 12 |
+| exam, without specialist, a local 26B model | 12/13 | 17/20 | 9646 | 19 | 83 s | 0 | 0 |
+| exam, with specialist, a local 26B model | 13/13 | 18/20 | 24498 | 41 | 234 s | 0 | 1 |
+| exam, with searches, a local 26B model (2 questions) | 7/7 | 15/16 | 26292 | 29 | 258 s | 0 | 0 |
+| exam, without searches, a local 26B model (2 questions) | 6/7 | 18/20 | 24032 | 28 | 213 s | 0 | 0 |
+
+Reading:
+
+- Three questions are an indication, not a proof.
+- With the 26B model, one agent alone found 14 of 14 expected facts with 4,685 tokens a question and 20 of 20 sentences supported. The team: 13/14, 39,569 tokens, 17/20. The moderator did not help (12/14).
+- With the 20B model, the team found more facts (11, then 13 with the moderator, against 9 of 14), but also more doubtful sentences, for 15 to 25 times more tokens.
+- Possible errors are counted by code and by the other model; they hold false alarms (for example “20 % … 5 %” in one sentence).
+- The specialist: 13 of 13 facts against 12, for 2.5 times the tokens.
+- No default setting was changed.
 
 ## Questions
 
