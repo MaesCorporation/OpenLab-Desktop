@@ -9,10 +9,14 @@ import { isPrivateHostUrl } from '../security/netguard.mjs';
 import { filesIn, freshIn } from '../files/folder.mjs';
 import { forgetContainer, runBoxed } from '../sandbox/platform.mjs';
 import { cleanHost, looksPrivate } from '../sandbox/proxy.mjs';
+import { headersFor, HELLO, linkOf, readReply } from './http.mjs';
 import { checkFolder, commandHash, plainEnv, plan, readBox, wantedFolders } from './boxed.mjs';
 
 const RPC_TIMEOUT_MS = 15_000;
 const CALL_TIMEOUT_MS = 60_000;
+const NOTICE_TIMEOUT_MS = 5_000;
+/** The longest answer of a remote server: a tool may give a picture. */
+const MAX_REPLY = 20_000_000;
 /** The first start of a server may fetch its packages. */
 const FIRST_TIMEOUT_MS = 90_000;
 const BOX_LIMITS = { memoryMb: 2048, processes: 48, cpu: 60, diskMb: 1024 };
@@ -549,52 +553,65 @@ export class MCPManager {
   async _startHttpOrSse(runtime, server) {
     if (!server.url) throw new Error('URL MCP manquante');
     if (isLocalOnly(this.db) && !isPrivateHostUrl(server.url)) throw new Error(tr('Mode local uniquement : ce serveur MCP est en ligne.', 'Local-only mode: this MCP server is online.'));
-    const headers = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...(server.headers || {}) };
-    const initRes = await fetch(server.url, {
-      method: 'POST',
-      headers,
-      signal: AbortSignal.any([runtime.abort.signal, AbortSignal.timeout(RPC_TIMEOUT_MS)]),
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: runtime.nextId++,
-        method: 'initialize',
-        params: {
-          protocolVersion: '2024-11-05',
-          capabilities: {},
-          clientInfo: { name: 'openlab-desktop', version: '1.0.0' },
-        },
-      }),
+    await this._hello(runtime, server);
+    const toolsRes = await this._rpcHttp(runtime, server, 'tools/list', {}).catch((err) => {
+      this._appendLog(server.id, 'error', `tools/list : ${err.message}`);
+      return { tools: [] };
     });
-    if (!initRes.ok) throw new Error(`HTTP ${initRes.status} sur ${server.url}`);
-
-    const toolsRes = await this._rpcHttp(runtime, server, 'tools/list', {}).catch(() => ({ tools: [] }));
     runtime.tools = (toolsRes?.tools || []).map((t) => ({ ...t, serverId: server.id, serverName: server.name }));
   }
 
-  async _rpcHttp(runtime, server, method, params, timeoutMs = RPC_TIMEOUT_MS) {
-    const headers = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...(server.headers || {}) };
-    let text;
+  /** Opens the session. Asked again when the server forgot it; two calls at once wait for the same one. */
+  _hello(runtime, server) {
+    return (runtime.hello ||= (async () => {
+      runtime.link = {};
+      const { res, reply } = await this._post(runtime, server, 'initialize', HELLO, RPC_TIMEOUT_MS);
+      if (!res.ok) throw new Error(`HTTP ${res.status} sur ${server.url}`);
+      if (reply?.error) throw new Error(reply.error.message || JSON.stringify(reply.error));
+      runtime.link = linkOf(res.headers, reply?.result);
+      // Nothing is expected back: a server that does not take it is not stopped for that.
+      await fetch(server.url, {
+        method: 'POST',
+        headers: headersFor(runtime.link, server.headers),
+        body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
+        signal: AbortSignal.any([runtime.abort.signal, AbortSignal.timeout(NOTICE_TIMEOUT_MS)]),
+      }).then(
+        (r) => r.body?.cancel(),
+        () => {}
+      );
+    })().finally(() => (runtime.hello = null)));
+  }
+
+  /** One request, and its reply: one JSON object, or the event of a stream that answers it. */
+  async _post(runtime, server, method, params, timeoutMs) {
+    const id = runtime.nextId++;
     try {
       const res = await fetch(server.url, {
         method: 'POST',
-        headers,
-        body: JSON.stringify({ jsonrpc: '2.0', id: runtime.nextId++, method, params }),
+        headers: headersFor(runtime.link, server.headers),
+        body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
         signal: AbortSignal.any([runtime.abort.signal, AbortSignal.timeout(timeoutMs)]),
       });
-      text = await res.text();
+      return { res, reply: await readReply(res, id, MAX_REPLY) };
     } catch (err) {
+      if (err.code === 'TOO_LONG') throw new Error(tr(`Réponse trop longue de ce serveur MCP (${method}).`, `The answer of this MCP server is too long (${method}).`));
       const why = err.name === 'TimeoutError' ? `Timeout MCP (${method})` : err.message;
       throw Object.assign(new Error(why), { unreachable: true });
     }
-    if (text.startsWith('data:')) {
-      const line = text.split('\n').find((l) => l.startsWith('data:'));
-      const json = JSON.parse(line.slice(5).trim());
-      if (json.error) throw new Error(json.error.message);
-      return json.result;
+  }
+
+  async _rpcHttp(runtime, server, method, params, timeoutMs = RPC_TIMEOUT_MS) {
+    const { session } = runtime.link || {};
+    let { res, reply } = await this._post(runtime, server, method, params, timeoutMs);
+    // The server ended the session: a new one, once.
+    if (res.status === 404 && session) {
+      if (runtime.hello || runtime.link.session === session) await this._hello(runtime, server);
+      ({ res, reply } = await this._post(runtime, server, method, params, timeoutMs));
     }
-    const json = JSON.parse(text);
-    if (json.error) throw new Error(json.error.message);
-    return json.result;
+    if (reply?.error) throw new Error(reply.error.message || JSON.stringify(reply.error));
+    if (!reply)
+      throw new Error(res.ok ? tr(`Réponse illisible de ce serveur MCP (${method}).`, `Unreadable answer from this MCP server (${method}).`) : `HTTP ${res.status} (${method})`);
+    return reply.result;
   }
 
   getAllActiveTools() {
