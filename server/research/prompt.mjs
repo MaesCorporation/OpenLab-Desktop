@@ -322,7 +322,8 @@ export const prompt = {
         // Without the room for its file, Ollama would cut the beginning of it without a word. Not when memory is short.
         roomy: local && !tight,
         // A model can spend all its room thinking and say nothing: the second time it thinks less.
-        reasoningEffort: judge ? 'least' : again || short ? 'low' : member.reasoning || agent?.reasoning || LEVELS[s.level].think,
+        // `think`: asked for by a recipe, where a quick answer has already failed.
+        reasoningEffort: (!again && o.think) || (judge ? 'least' : again || short ? 'low' : member.reasoning || agent?.reasoning || LEVELS[s.level].think),
         tools,
         interactive: false,
         source: 'study',

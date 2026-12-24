@@ -97,17 +97,17 @@ async function install() {
     if (!data) {
       // A connection that drops is tried again; a refusal is not.
       let why = null;
-      for (let turn = 0; turn < 3 && !data; turn++) {
+      for (let turn = 0; turn < 5 && !data; turn++) {
         try {
           data = await download(p.url);
         } catch (err) {
           why = err;
           if (err.refused) break;
-          await new Promise((r) => setTimeout(r, 500 * (turn + 1)));
+          await new Promise((r) => setTimeout(r, 1000 * 2 ** turn));
         }
       }
       if (!data) {
-        say({ error: why.message, refused: Boolean(why.refused), at: p.at });
+        say({ error: `${p.at.replace(/^.*node_modules\//, '')}: ${why.message}`, refused: Boolean(why.refused), at: p.at });
         return 1;
       }
       if (!right(data, p.sum)) {

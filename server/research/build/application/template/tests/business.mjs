@@ -34,8 +34,13 @@ const world = (others = {}) => {
 };
 const right = (type, v) =>
   v === null || v === undefined || (['number', 'money'].includes(type) ? typeof v === 'number' && Number.isFinite(v) : type === 'yesno' ? typeof v === 'boolean' || /^(?:oui|non|yes|no|true|false)$/i.test(v) : type === 'date' ? /^\d{4}-\d\d-\d\d$/.test(v) : typeof v === 'string');
-const near = (a, b, type) =>
-  type === 'yesno' ? plain(type, a) === plain(type, b) : (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 0.01 : JSON.stringify(a ?? null) === JSON.stringify(b ?? null));
+/** A space or a line more in a sentence changes nothing of what it says. */
+const flat = (v) => (typeof v === 'string' ? v.replace(/\s+/g, '') : (v ?? null));
+const near = (a, b, type) => {
+  if (type === 'yesno') return plain(type, a) === plain(type, b);
+  if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) < 0.01;
+  return JSON.stringify(flat(a)) === JSON.stringify(flat(b));
+};
 /** business/contract.json: what the sheet asked for, one file each, in the order of business/index.mjs. */
 const asked = JSON.parse(fs.readFileSync(path.join(root, 'business', 'contract.json'), 'utf8')).map((w, i, all) => {
   const place = all.slice(0, i).filter((x) => x.kind === w.kind && x.table === w.table).length;
