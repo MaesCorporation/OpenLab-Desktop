@@ -142,6 +142,8 @@ describe.skipIf(!binary)('read at a glance', () => {
     await press('[data-testid=new-study-button]');
     await app.fill('#st-q', 'Les marchés de quartier');
     await press('[data-testid=study-next]');
+    await press('[data-testid=open-team]');
+    await press('[data-testid=add-all-roles]'); // a small team has no analyst
     await press('[data-member=analyst] [data-testid=member-open]');
     await press('[data-testid=member-settings] [aria-haspopup=dialog]');
     await until(async () => (await count('[data-testid=model-panel] [data-filter=free]')) === 1, 'the same panel');

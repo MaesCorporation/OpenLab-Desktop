@@ -327,7 +327,7 @@ const Missing: React.FC<Props & { points: string[] }> = ({ study, busy, points, 
 export const Results: React.FC<Props> = (props) => {
   const { study, catalog, busy, onAct, onOpen } = props;
   const [choice, setChoice] = useState<RecipeChoice | null>(null);
-  if (!['done', 'stopped'].includes(study.status) || !study.markdown) return null;
+  if (!['done', 'stopped'].includes(study.status) || !(study.markdown || study.outcomes)) return null;
   const missing = study.report.build?.missing || [];
   if (study.from_id)
     return (
@@ -352,6 +352,8 @@ export const Results: React.FC<Props> = (props) => {
   const recipes = (catalog?.recipes || []).filter((r) => !r.outline);
   const recipe = recipes.find((r) => r.id === choice?.id);
   const nameOf = (id: string) => catalog?.recipes?.find((r) => r.id === id)?.name || tx('Résultat', 'Result');
+  // Those that were ticked have their place above.
+  const made = (study.made_from || []).filter((r) => !study.outcomes?.some((o) => o.study === r.id));
   return (
     <section className={card} data-testid="results" aria-label={tx('Autres résultats de cette étude', 'Other results of this study')}>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -421,9 +423,9 @@ export const Results: React.FC<Props> = (props) => {
           </div>
         </div>
       )}
-      {(study.made_from || []).length > 0 && (
+      {made.length > 0 && (
         <ul className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]" data-testid="results-made">
-          {study.made_from.map((r) => (
+          {made.map((r) => (
             <li key={r.id}>
               <button
                 type="button"

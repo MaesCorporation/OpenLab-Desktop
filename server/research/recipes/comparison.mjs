@@ -219,6 +219,7 @@ export default {
   ],
   specialists: [],
   level: 'quick',
+  file: ['comparatif', 'comparison'],
 
   plan: (study, kit) => ({
     sections: [

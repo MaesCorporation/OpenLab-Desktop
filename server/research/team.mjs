@@ -70,7 +70,7 @@ export const team = {
 
   catalog() {
     const list = (o) => Object.entries(o).map(([role, r]) => ({ role, ...r }));
-    return { base: list(roles()), experts: list(experts()), recipes: [...recipesShown(), ...this.sharedShown()], mine: this.specialists(), teams: this.teams(), pace: this.pace() };
+    return { base: list(roles()), experts: list(experts()), recipes: [...recipesShown(), ...this.sharedShown()], mine: this.specialists(), teams: this.teams(), pace: this.pace(), timed: this.timed(), tokens: this.usualCall() };
   },
 
   /** How long a step really takes with each model on this computer, in seconds: from the last studies, not a guess. */

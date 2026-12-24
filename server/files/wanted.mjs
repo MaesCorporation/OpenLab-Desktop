@@ -96,8 +96,8 @@ const QUESTION = /^\s*(?:comment|combien|pourquoi|quand|ou|quel(?:le)?s?|qui|que
  * (server/research/recipes): `named`, looked for as what is to be made, `clear`, that cannot mean anything else, and `maybe`.
  * @param {string} asked
  * @param {{id:string, words?:{named?:RegExp, clear?:RegExp, maybe?:RegExp}}[]} recipes
- * @returns {{recipe:string, recipes:string[], sure:boolean} | null} `recipe`: only when there is no doubt. Else one question is
- *   asked, between `recipes` and the usual report. null: a study like any other.
+ * @returns {{recipe:string, recipes:string[], sure:boolean, all?:string[]} | null} `recipe`: only when there is no doubt. Else one
+ *   question is asked, between `recipes` and the usual report. `all`: several are named without a doubt. null: a study like any other.
  */
 export function wantedResult(asked, recipes) {
   const text = plain(asked).slice(0, 4000);
@@ -112,7 +112,12 @@ export function wantedResult(asked, recipes) {
   if (!hits.length) return null;
   const sure = hits.filter((h) => h.sure);
   hits.sort((a, b) => Number(b.sure) - Number(a.sure) || a.at - b.at);
-  return { recipe: sure.length === 1 ? sure[0].id : '', recipes: hits.map((h) => h.id).slice(0, 3), sure: sure.length === 1 };
+  return {
+    recipe: sure.length === 1 ? sure[0].id : '',
+    recipes: hits.map((h) => h.id).slice(0, 3),
+    sure: sure.length === 1,
+    ...(sure.length > 1 ? { all: sure.map((h) => h.id) } : {}),
+  };
 }
 
 /** What each tool that can make files said of them. */

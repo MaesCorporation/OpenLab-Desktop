@@ -19,7 +19,8 @@ import {
   unitOf,
   written,
 } from '../../server/research/facts.mjs';
-import { lineOf, partsIn, sumsOf } from '../../server/research/recipes/business-plan.mjs';
+import { lineOf, sumsOf } from '../../server/research/build/budget.mjs';
+import { partsIn } from '../../server/research/recipes/business-plan.mjs';
 import { RECIPES } from '../../server/research/recipes/index.mjs';
 import { RESEARCH_MIGRATIONS } from '../../server/research/schema.mjs';
 import { answers, boot, setDown } from './results.helpers.mjs';

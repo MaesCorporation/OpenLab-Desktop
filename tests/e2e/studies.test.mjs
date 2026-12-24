@@ -125,13 +125,22 @@ describe('studies', () => {
     );
   });
 
-  it('one is created in three screens, with a proposed team', async () => {
+  it('one is created in two screens, with a proposed team one click away', async () => {
     await press('[data-testid=new-study-button]');
     await has('[data-testid=step-subject]');
     await app.fill('#st-q', 'Comment les commerces de proximité utilisent-ils les réseaux sociaux ?');
     expect(await app.ev(AUDIT)).toEqual([]);
     await app.shot('b1-etude-sujet');
     await press('[data-testid=study-next]');
+    await has('[data-testid=step-launch]');
+    // What is received, the model, the cost and the time, the freedom, and the button: the rest is folded.
+    expect(await text('[data-testid=step-launch]')).toMatch(/Ce que vous recevrez[^]*Rapport complet[^]*Modèle[^]*Coût : gratuit, modèles locaux[^]*Durée : pas encore mesurée/);
+    expect(await app.ev("!!document.querySelector('[data-testid=step-team], [data-testid=study-where], [data-testid=study-limits]')")).toBe(false);
+    await press('[data-testid=open-limits]');
+    expect(await text('[data-testid=study-limits]')).toMatch(/Budget maximum \(facultatif\)[\s\S]*Durée maximum \(facultatif\)[\s\S]*Sans limite : l’étude va jusqu’au bout/);
+    expect(await app.ev("[...document.querySelectorAll('[data-testid=study-cap], [data-testid=study-minutes]')].map((x) => x.value)")).toEqual(['', '']);
+    expect(await app.ev(AUDIT)).toEqual([]);
+    await press('[data-testid=open-team]');
     await has('[data-testid=step-team]');
     const members = () => app.ev("[...document.querySelectorAll('[data-testid=step-team] [data-member]')].map((x) => x.dataset.member)");
     // A small team to start with, whose report is read again all the same; every role in one press.
@@ -161,8 +170,6 @@ describe('studies', () => {
     expect(await app.ev("document.querySelectorAll('[data-testid=member-settings]').length")).toBe(1);
     expect(await text('[data-testid=member-settings]')).toContain('Analyste');
     await press('[data-member=analyst] [data-testid=member-open]');
-    expect(await text('[data-testid=study-limits]')).toMatch(/Budget maximum \(facultatif\)[\s\S]*Durée maximum \(facultatif\)[\s\S]*gratuit, modèles locaux[\s\S]*Sans limite : l’étude va jusqu’au bout/);
-    expect(await app.ev("[...document.querySelectorAll('[data-testid=study-cap], [data-testid=study-minutes]')].map((x) => x.value)")).toEqual(['', '']);
     expect(await app.ev(AUDIT)).toEqual([]);
     await app.shot('b2-etude-equipe');
   });
@@ -205,9 +212,10 @@ describe('studies', () => {
   it('the team works in sight: who speaks to whom, sources, money, time, and the report being written', async () => {
     let release;
     hold = new Promise((r) => (release = r));
-    await press('[data-testid=study-next]');
-    await has('[data-testid=step-launch]');
+    await press('[data-testid=open-limits]');
     expect(await text('[data-testid=step-launch]')).toContain('Équilibré');
+    await press('[data-testid=open-sources]');
+    await has('[data-testid=study-where]');
     // Where the searches go is said before anything leaves, and each base can be left out.
     await until(async () => (await text('[data-testid=study-where]')).includes('Recherche d’entreprises'), 'the sources announced');
     expect(await text('[data-testid=study-where]')).toContain('votre moteur web');
@@ -215,6 +223,7 @@ describe('studies', () => {
     // Left out here: a test never goes out to the real ones.
     await app.ev("document.querySelectorAll('[data-testid=step-launch] [data-base] input:checked').forEach((x) => x.click()); true");
     await until(async () => (await text('[data-testid=study-where]')).trim().endsWith('votre moteur web.'), 'the web alone');
+    await press('[data-testid=open-limits]');
     // Three choices for its project, and none is made without being asked for.
     expect(await app.ev("[...document.querySelectorAll('[data-testid=study-place] input[type=radio]')].map((r) => [r.value, r.checked])")).toEqual([
       ['new', false],
@@ -233,6 +242,9 @@ describe('studies', () => {
     await app.shot('b5-etude-lancer');
     await press('[data-testid=study-launch]');
     await has('[data-testid=study-run]');
+    // Who works and from which sources is one click away, and stays open once opened.
+    expect(await app.ev("!!document.querySelector('[data-testid=team], [data-testid=sources]')")).toBe(false);
+    await press('[data-testid=study-details]');
     await until(async () => (await text('[data-testid=sidebar-projects]')).includes('Vitrines du quartier'), 'the new project in the sidebar', 5000);
     await until(() => app.ev("document.querySelector('[data-testid=team] [data-member=analyst]')?.dataset.state === 'running'"), 'analyst at work', 30_000);
     expect(await app.ev("document.querySelector('[data-testid=team] [data-member=researcher]').innerText")).toMatch(/Terminé|En attente/);
@@ -424,12 +436,15 @@ describe('studies', () => {
     // An answer that cannot be used: the basic team, and it is said.
     await app.fill('#st-q', 'Quels outils pour un petit jardin ?');
     await press('[data-testid=study-next]');
+    await press('[data-testid=open-team]');
     await has('[data-testid=advice-said]');
     expect(await text('[data-testid=advice-said]')).toBe('La réponse du modèle n’était pas utilisable : voici l’équipe de base.');
     expect(await count('[data-testid=team-cards] [data-member]')).toBe(2);
     await app.mustClick('Retour', "document.querySelector('[data-testid=new-study]')");
     await app.fill('#st-q', 'Que planter dans un petit potager au printemps ?');
     await press('[data-testid=study-next]');
+    // The two screens keep what was opened.
+    if (!(await app.ev("!!document.querySelector('[data-testid=step-team]')"))) await press('[data-testid=open-team]');
     await has('[data-testid=advice]');
     expect(await app.ev("[...document.querySelectorAll('[data-testid=proposal]')].map((x) => x.dataset.kind)")).toEqual(['created', 'existing']);
     expect(await text('[data-testid=proposal]')).toMatch(/Conseiller potager[\s\S]*Créé pour cette étude[\s\S]*Pourquoi : Le sujet le demande\.[\s\S]*raterait : Les règles/);
@@ -438,7 +453,6 @@ describe('studies', () => {
     await app.shot2('b11-specialistes-proposes');
     await press('[data-testid=proposal] [data-testid=proposal-add]');
     await until(async () => (await count('[data-testid=team-cards] [data-member=custom]')) === 1, 'accepted');
-    await press('[data-testid=study-next]');
     await press('[data-testid=study-launch]');
     await until(() => app.ev("document.querySelector('[data-testid=study-run]')?.dataset.status === 'done'"), 'finished', 60_000);
     expect(await text('[data-testid=journal]')).toContain('Conseiller potager n’a pas traité toute sa méthode.');

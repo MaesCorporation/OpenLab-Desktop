@@ -70,7 +70,7 @@ function said(diffs, added) {
 
 /** Why this study cannot be followed, or ''. */
 export function cannotFollow(s) {
-  if (s.from_id || s.use.recipe) return tr('Seul un rapport d’étude se suit, pas un résultat fait à partir d’elle.', 'Only the report of a study can be followed, not a result made from it.');
+  if (s.from_id || s.use.recipe || s.use.quiet) return tr('Seul un rapport d’étude se suit, pas un résultat fait à partir d’elle.', 'Only the report of a study can be followed, not a result made from it.');
   if (!(s.use.web || s.use.bases?.length)) return tr('Cette étude ne lit que les documents donnés : il n’y a rien à surveiller.', 'This study only reads the documents given: there is nothing to watch.');
   if (!['done', 'stopped'].includes(s.status)) return tr('Finissez d’abord l’étude.', 'Finish the study first.');
   return '';

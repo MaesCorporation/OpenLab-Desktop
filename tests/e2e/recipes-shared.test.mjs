@@ -89,8 +89,6 @@ describe('recipes shared by file', () => {
     await second.fill('#st-q', 'Comment planter une haie dans mon jardin ?');
     await second.ev("(() => { const b = document.querySelector('[data-testid=study-propose]'); if (b.checked) b.click(); return true; })()");
     await press(second, '[data-testid=study-next]');
-    await has(second, '[data-testid=step-team]');
-    await press(second, '[data-testid=study-next]');
     await has(second, '[data-testid=recipe]');
     expect(await second.ev("document.querySelector('[data-testid=recipe-choice]').value")).toMatch(/^shared:/);
     await second.shot('s4-essai');

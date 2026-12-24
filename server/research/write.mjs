@@ -7,6 +7,7 @@ import { csvOf, markdownOf } from './calc.mjs';
 import { missedSteps } from './card.mjs';
 import { isTable, iso } from './common.mjs';
 import { answered, openText, stateName } from './cover.mjs';
+import { said } from './recipes/index.mjs';
 import { finder, NO_FACTS, NOTHING } from './review.mjs';
 import { aboutFile, citations, claimsOf, linked, mapSentences, page, plainOf, plainMath, seal, tidyPart, unmarked, withoutDisputed } from './text.mjs';
 
@@ -134,7 +135,7 @@ export const write = {
     this._codeParts(id);
     if (!this.made) return;
     const s = this._row(id);
-    if (!this._reports(s)) return;
+    if (!this._reports(s) || this._handed(id)) return;
     const owner = `study:${id}`;
     const own = this.sources(id)
       .filter((x) => x.kind === 'document')
@@ -153,8 +154,10 @@ export const write = {
     const tables = /\bcsv\b/i.test(s.question) ? ['xlsx', 'csv'] : ['xlsx'];
     if (figures) for (const ext of tables) await give(named(ext, tr('chiffres', 'figures')), csvOf(figures));
     // The report is itself the Word and the PDF of the study.
+    const title = said((s.from_id || s.use.quiet) && this._recipe(s)?.file) || tr('rapport', 'report');
     const covered = new Set(['docx', 'pdf', ...(figures ? ['xlsx', 'csv'] : [])]);
-    const owed = (s.from_id ? [] : asked).filter((f) => !covered.has(f.ext) && !there().some((n) => n.endsWith(`.${f.ext}`)));
+    // With results that were ticked, each file has its recipe: nothing else is made.
+    const owed = (s.from_id || s.use.results || s.use.quiet ? [] : asked).filter((f) => !covered.has(f.ext) && !there().some((n) => n.endsWith(`.${f.ext}`)));
     const who = s.team.find((m) => m.role === 'analyst') || s.team.find((m) => m.role === 'finance') || s.team.find((m) => m.key === 'writer') || s.team[0];
     if (owed.length && canAsk && who && s.freedom.level !== 'read') {
       const names = owed.map((f) => f.name || `.${f.ext}`).join(', ');
@@ -191,7 +194,7 @@ export const write = {
     if (!text) return;
     for (const ext of ['docx', 'pdf'])
       try {
-        await give(named(ext, tr('rapport', 'report')), text);
+        await give(named(ext, title), text);
       } catch (err) {
         console.warn('[Étude]', ext, err.message); // a sign the PDF fonts lack: the Word file has it
       }
@@ -315,7 +318,7 @@ export const write = {
   markdown(s, marked = false) {
     // On pause, or stopped by the user: what is there is read as it is, and what is missing says so.
     const waits = s.status === 'paused' && s.awaiting !== 'plan' && s.steps.some((x) => x.state === 'done');
-    const written = (s.report.sections || []).map((x) => (waits && !x.body ? { ...x, body: this._assembled(s.id, x.key) } : x));
+    const written = (s.report.sections || []).filter((x) => !x.inner).map((x) => (waits && !x.body ? { ...x, body: this._assembled(s.id, x.key) } : x));
     if (!written.some((x) => x.body)) return '';
     const parts = this._checked({ ...s, report: { ...s.report, sections: written } });
     const find = finder(s.report.checks);
@@ -383,20 +386,21 @@ export const write = {
           )
           .join('\n')}`
       );
-    const skipped = s.steps.filter((x) => ['skipped', 'failed'].includes(x.state));
+    // The other results of the launch are not steps of this report.
+    const skipped = s.steps.filter((x) => x.kind !== 'result' && ['skipped', 'failed'].includes(x.state));
     const idle = s.team
       .filter((m) => s.steps.some((x) => x.member === m.key) && !s.steps.some((x) => x.member === m.key && !['skipped', 'failed'].includes(x.state)))
       .map((m) => m.name);
     const failed = events.filter((e) => e.kind === 'search' && e.data.error);
     // A base that did not answer took nothing from the others, but the reader must know it.
     const silent = [...new Set(events.filter((e) => e.kind === 'search').flatMap((e) => (e.data.bases || []).filter((b) => b.error && b.id !== 'web').map((b) => b.name)))];
-    const left = waits ? s.steps.filter((x) => x.state === 'waiting') : [];
+    const left = waits ? s.steps.filter((x) => x.kind !== 'result' && x.state === 'waiting') : [];
     const later = s.team
       .filter((m) => left.some((x) => x.member === m.key) && !s.steps.some((x) => x.member === m.key && x.state === 'done'))
       .map((m) => m.name);
     const alone = (s.report.checks || []).filter((c) => c.read.length && !c.said && !c.general).length;
     const limits = [
-      s.note,
+      (!s.use.results || skipped.length > 0) && s.note,
       this._recipeLimit(s),
       s.from_id &&
         tr(

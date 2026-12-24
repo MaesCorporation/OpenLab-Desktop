@@ -51,10 +51,11 @@ for (const result of fs.readdirSync(out)) {
         const numbers = cells
           .map((c) => (typeof c === 'number' ? c : Number(String(c).replace(',', '.'))))
           .filter((n, i) => Number.isFinite(n) && String(cells[i]).trim() !== '' && Math.abs(n) > 12 && !(n >= 1900 && n <= 2100));
-        const [a, b, c] = cells.slice(2, 5).map((x) => Number(String(x).replace(',', '.')));
+        // Price, what it is for, quantity, amount; the price of a year counts for a twelfth.
+        const [a, , b, c] = cells.slice(2, 6).map((x) => Number(String(x).replace(',', '.')));
         for (const n of numbers) {
           if (facts.some((f) => near(f.value, n))) count.fact++;
-          else if (near(a * b, c) && n === c) count.fact++;
+          else if ((near(a * b, c) || near(Math.round((a * b * 100) / 12) / 100, c)) && n === c) count.fact++;
           else if (!cells.some((x) => /\d{4}-\d\d/.test(String(x)))) odd.push(`${n} in ${JSON.stringify(cells).slice(0, 120)}`);
         }
         // “24,99 € [S7]” in a cell of words.

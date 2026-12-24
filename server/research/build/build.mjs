@@ -69,7 +69,7 @@ export const build = {
 
   /** What a recipe works with. */
   _kit(s) {
-    const usual = { ...s, use: { ...s.use, recipe: undefined } };
+    const usual = { ...s, use: { ...s.use, recipe: undefined, results: undefined, quiet: undefined } };
     const has = (k) => s.team.some((m) => m.key === k);
     const step = (kind, member, more = {}) => ({ id: crypto.randomBytes(4).toString('hex'), kind, member, state: 'waiting', ...more });
     const writer = has('writer') ? 'writer' : 'openlab';
@@ -157,9 +157,11 @@ export const build = {
   /** null for a study without a recipe: it then goes exactly as it always did. */
   _recipePlan(s) {
     const recipe = this._recipe(s);
-    if (!recipe) return null;
-    const plan = recipe.plan(s, this._kit(s));
-    return s.from_id ? fromFacts(plan) : plan;
+    if (recipe && s.from_id) return fromFacts(recipe.plan(s, this._kit(s)));
+    if (recipe) return this._withTicks(s, recipe.plan(s, this._kit(s)));
+    if (!s.use.results) return null;
+    const usual = { ...s, use: { ...s.use, results: undefined, quiet: undefined } };
+    return this._withTicks(s, { sections: this._sections(usual), steps: this._plan(usual) });
   },
   /** The recipes that can start from the facts of a study: not a report whose every part has its own searches. */
   _resultRecipe(id) {
@@ -168,7 +170,7 @@ export const build = {
   },
   /** A result with words of its own beside its files is given as a report too. */
   _reports(s) {
-    return !s.from_id || (s.report.sections || []).some((x) => !x.code);
+    return (!s.from_id && !s.use.quiet) || (s.report.sections || []).some((x) => !x.code && !x.inner);
   },
 
   /** A part that a recipe makes by the code, or puts together. undefined: not one of its own. */
@@ -293,6 +295,15 @@ export const build = {
     const ctx = {
       byFacts,
       facts: () => (byFacts ? this.facts(id) : []),
+      /** Made with other results of the same launch. */
+      led: Boolean(s.use.led),
+      /** What the results of one study have in common, beside its facts: a plain value by name. */
+      common: () => this._row(this._home(id)).report.common || {},
+      share: (patch) => {
+        const home = this._home(id);
+        const { report } = this._row(home);
+        this._set(home, { report_json: JSON.stringify({ ...report, common: { ...report.common, ...patch } }) });
+      },
       /** The marks of a text, and its figures. `loose`: invented examples, where only the marks count. */
       settle: (words, o) => (byFacts ? this._factual(id, String(words ?? ''), o) : String(words ?? '')),
       assume: (list, whole) => this._assume(id, list, whole),
@@ -435,7 +446,7 @@ export const build = {
     const agreed = sheet && typeof sheet === 'object' ? cleanSheet({ ...now, ...sheet }, s.question, this.sources(id).at(-1)?.n || 0) : now;
     this._keep(id, { sheet: agreed, validated: true });
     this._section(id, 'sheet', { state: 'done', body: sheetText(agreed, { validated: true }), assembled: true });
-    this.start(id, tr('Fiche validée : la construction commence.', 'Sheet validated: the construction begins.'));
+    this._sheetAgreed(id, tr('Fiche validée : la construction commence.', 'Sheet validated: the construction begins.'));
   },
 
   async _build(id, step, signal) {

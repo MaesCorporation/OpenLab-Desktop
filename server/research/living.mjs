@@ -31,7 +31,7 @@ import {
   written,
 } from './facts.mjs';
 import { markOf } from './filing.mjs';
-import { outcomeOf, periodOf, round } from './recipes/business-plan.mjs';
+import { outcomeOf, periodOf, round } from './build/budget.mjs';
 import { fold } from './text.mjs';
 import { fileLines, paired, textLines, withEdits, withLines } from './units.mjs';
 

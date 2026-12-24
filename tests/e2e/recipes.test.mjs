@@ -66,7 +66,8 @@ const reply = (r) => {
   }
   return 'En 2025, 42 % des voisins de la région prêtent leurs outils [S1].';
 };
-const begin = async (question) => {
+/** The screen of the subject, with this sentence. */
+const write = async (question) => {
   await app.mustClick('Études', "document.querySelector('nav')");
   // The study left open is still there: back to the list.
   if (await app.ev("!!document.querySelector('[data-testid=study-run]')")) await app.mustClick('Études', "document.querySelector('[data-testid=study-run]')");
@@ -75,8 +76,10 @@ const begin = async (question) => {
   await app.fill('#st-q', question);
   // One call less: this is about the result, not about the team.
   await app.ev("(() => { const b = document.querySelector('[data-testid=study-propose]'); if (b.checked) b.click(); return true; })()");
-  await press('[data-testid=study-next]');
-  await has('[data-testid=step-team]');
+};
+const ticked = () => app.ev("[...document.querySelectorAll('[data-tick]')].filter((x) => x.checked).map((x) => x.dataset.tick)");
+const begin = async (question) => {
+  await write(question);
   await press('[data-testid=study-next]');
   await has('[data-testid=recipe]');
 };
@@ -120,16 +123,22 @@ describe('recipes', () => {
   });
 
   it('a doubt gives one question, and nothing is chosen alone', async () => {
-    await begin('Je veux créer une application pour prêter des outils entre voisins.');
+    await write('Je veux créer une application pour prêter des outils entre voisins.');
     await until(async () => (await text('[data-testid=recipe-doubt]')).includes('Que voulez-vous recevoir'), 'the question');
-    expect(await app.ev("document.querySelector('[data-testid=recipe-choice]').value")).toBe('');
+    expect(await ticked()).toEqual(['report']);
     expect(await app.ev(AUDIT)).toEqual([]);
     await app.shot('r1-question');
     await app.mustClick('Un rapport', "document.querySelector('[data-testid=recipe-doubt]')");
     await until(() => app.ev("!document.querySelector('[data-testid=recipe-doubt]')"), 'answered');
-    expect(await app.ev("document.querySelector('[data-testid=recipe-choice]').value")).toBe('');
-    await app.mustClick('Retour');
-    await app.mustClick('Retour');
+    expect(await ticked()).toEqual(['report']);
+    // The three goals only tick for the user, who unticks and ticks what they want.
+    await press('[data-goal=build]');
+    await until(async () => (await ticked()).includes('prototype-app'), 'suggested');
+    expect(await ticked()).toEqual(['requirements', 'prototype-app']);
+    await press('[data-tick=requirements]');
+    await press('[data-tick=slides]');
+    await until(async () => (await ticked()).join() === 'slides,prototype-app', 'the choice of the user');
+    expect(await app.ev("!!document.querySelector('[data-tick=application-complete]')")).toBe(false);
     await app.mustClick('Annuler');
   });
 
@@ -158,7 +167,7 @@ describe('recipes', () => {
 
   it('a prototype waits for its sheet, is shown and tried for real, and is delivered with its limits', async () => {
     await begin('Fais-moi un prototype pour prêter des outils entre voisins');
-    await until(() => app.ev("document.querySelector('[data-testid=recipe-choice]').value === 'prototype-app'"), 'chosen');
+    await until(() => app.ev("[...document.querySelectorAll('[data-wanted]')].map((x) => x.dataset.wanted).join() === 'prototype-app'"), 'chosen');
     expect(await text('[data-testid=recipe]')).toContain('ni vraie base de données');
     // Its specialists come with it, in sight.
     expect(await text('[data-testid=step-launch]')).toMatch(/Designer d’interface, Développeur/);
@@ -181,15 +190,18 @@ describe('recipes', () => {
     expect(await text('[data-testid=journal]')).toMatch(/la page s’affiche sans erreur\. 3 écran\(s\) ouverts/);
     expect(await app.ev(AUDIT)).toEqual([]);
     await app.shot('r6-prototype');
-    await press('[data-testid=open-report]');
+    // No report was ticked: what the study has to say of its prototype is read from its line.
+    expect(await app.ev("!!document.querySelector('[data-testid=report-card]')")).toBe(false);
+    await press('[data-testid=outcome-read]');
     await has('[data-testid=study-report]');
     const report = await text('[data-testid=study-report]');
     for (const w of ['Savoir où est chaque outil.', 'Fiche validée par vous', 'ni comptes, ni garantie de sécurité', 'aucune erreur d’affichage'])
       expect(report).toContain(w);
     await app.mustClick('Fermer', "document.querySelector('[data-testid=study-report]')");
-    // The prototype is an artifact of its own, beside the report.
+    // The prototype is an artifact, and there is no report beside it.
     const { artifacts } = await app.api('/api/artifacts');
     expect(artifacts.some((a) => a.title === 'Outils prêtés')).toBe(true);
+    expect(artifacts.some((a) => /prototype pour prêter/i.test(a.title))).toBe(false);
   }, 180_000);
 
   it('another result is made from the study, with the same figures and no search, then one point alone is searched', async () => {

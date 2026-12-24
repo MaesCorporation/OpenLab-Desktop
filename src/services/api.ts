@@ -698,7 +698,7 @@ export const api = {
   saveLibraryItem: (id: number, body: { q?: string; collection?: string; tags?: string; kept?: boolean; shared?: boolean }) =>
     post<SourceLibraryView>(`/api/research/library/${id}`, body),
   removeLibraryItem: (id: number) => request<SourceLibraryView>(`/api/research/library/${id}`, { method: 'DELETE' }),
-  proposeRecipe: (question: string) => post<{ wanted: { recipe: string; recipes: string[]; sure: boolean } | null }>('/api/research/recipe', { question }),
+  proposeRecipe: (question: string) => post<{ wanted: { recipe: string; recipes: string[]; sure: boolean; all?: string[] } | null }>('/api/research/recipe', { question }),
   proposeOutline: (body: { question: string; documents: string[]; model: string }) => post<{ parts: OutlinePart[]; by: 'model' | 'plain' }>('/api/research/outline', body),
   researchTrace: (id: string, event: number) => request<{ trace: AnswerTrace }>(`/api/research/${id}/trace/${event}`),
   researchFile: (id: string, name: string) => request<{ name: string; content: string }>(`/api/research/${id}/files/${encodeURIComponent(name)}`),

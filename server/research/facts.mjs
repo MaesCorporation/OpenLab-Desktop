@@ -638,7 +638,7 @@ export const facts = {
     const sources = this.sources(id, { withText: true });
     const { figures: worked, table, coverage } = s.report;
     const found = [
-      ...fromChecks(s.report.checks || this._oldChecks(s, sources), sources),
+      ...fromChecks(s.use.quiet && !s.report.checks?.length ? this._claimed(s, sources) : s.report.checks || this._oldChecks(s, sources), sources),
       ...(worked ? fromTable(worked, { status: worked.status === 'differs' || worked.copied ? UNSURE : worked.assumed?.length ? GUESS : CHECKED }) : []),
       ...(table ? fromTable(table, { sure: (cell) => (/non vérifié|not verified/.test(cell) ? UNSURE : CHECKED) }) : []),
       ...fromPoints(coverage, sources),
@@ -646,6 +646,14 @@ export const facts = {
     const now = merged(before, once(found));
     if (JSON.stringify(now) !== JSON.stringify(before)) this._keepFacts(id, now);
     return this._kept(id).filter((f) => !f.gone);
+  },
+  /** One result without a report: no sentence was written, what the team found and the check compared stands for them. */
+  _claimed(s, sources) {
+    const file = { sources, known: this._known(s), own: new Set(numbersIn(s.question)), lang: getServerLang() };
+    return (s.report.claims || [])
+      .filter((c) => c.status !== 'contradicted')
+      .map((c) => firstPass(`${c.text} ${c.cites.map((n) => `[S${n}]`).join('')}`, file))
+      .filter(Boolean);
   },
   /** A report written before each sentence had its verdict: compared now, by the code, and nothing in it changes. */
   _oldChecks(s, sources) {
@@ -693,7 +701,7 @@ export const facts = {
   /** What a member writes from the facts: the code puts the figures, and keeps what was used, missing or unknown. */
   _factual(id, words, o = {}) {
     const s = this._row(id);
-    const own = new Set([s.question, ...Object.values(s.use.recipe?.answers || {})].flatMap((t) => numbersIn(t)));
+    const own = new Set([s.question, s.use.asked, ...Object.values(s.use.recipe?.answers || {})].flatMap((t) => numbersIn(t)));
     const { text, ...seen } = settle(words, this.facts(id), { own, ...o });
     const b = s.report.build || {};
     // Read a second time, its figure is written: the mark of the model, the first time, said better which fact it was.
@@ -746,8 +754,7 @@ export const facts = {
         tr('L’étude doit être terminée avant d’en tirer un autre résultat.', 'The study must be finished before another result is made from it.'),
         409
       );
-    const base = this.facts(id);
-    if (!base.length)
+    if (!this.facts(id).length)
       throw fail(
         tr(
           'Cette étude n’a aucun fait à réutiliser : son rapport ne contient rien qui ait été comparé à une source.',
@@ -755,6 +762,16 @@ export const facts = {
         ),
         409
       );
+    const next = await this._newResult(asked, recipe);
+    this.start(next);
+    return next;
+  },
+  /** Its small study, ready to be started. `use`: what the study that leads it says of it (ticked.mjs). */
+  async _newResult(asked, recipe, use = {}) {
+    const id = this._home(asked);
+    const s = this._row(id);
+    const r = this._resultRecipe(recipe.id);
+    const base = this.facts(id);
     const lead = s.team.find((m) => m.key === 'writer') || s.team[0];
     const next = await this.create({
       question: s.question,
@@ -770,7 +787,7 @@ export const facts = {
     const summary = s.from_id ? s.use.from.summary : (this._checked(s).find((x) => x.key === 'brief')?.body || '').slice(0, 3000);
     this._set(next, {
       from_id: id,
-      use_json: JSON.stringify({ ...now.use, from: { title: s.from_id ? s.use.from.title : s.title, summary } }),
+      use_json: JSON.stringify({ ...now.use, ...use, from: { title: s.from_id ? s.use.from.title : s.title, summary } }),
       report_json: JSON.stringify(s.report.figures ? { figures: s.report.figures } : {}),
     });
     this.store.tx(() => {
@@ -783,7 +800,6 @@ export const facts = {
       for (const x of this.sources(id, { withText: true })) put.run(next, x.kind === 'document' && x.found_by === 'user' ? x.content : passages(x.n), id, x.n);
       this._keepFacts(next, base);
     });
-    this.start(next);
     return next;
   },
   /** The results made from a study, for its screen. */

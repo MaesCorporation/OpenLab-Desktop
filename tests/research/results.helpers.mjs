@@ -18,7 +18,8 @@ const askedOf = (r) => String(r.messages.at(-1).content).split('# Ce qu’on te 
 const NOTE =
   '- Valenciennes compte 43 000 habitants [S1].\n- L’abonnement mensuel à une salle de sport coûte 24,99 € [S2].\n- Il faudrait sans doute 650 abonnés.';
 
-export async function boot(reply) {
+/** `more`: options of the server, a folder to open again for example. */
+export async function boot(reply, more = {}) {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   const seen = [];
   const searched = [];
@@ -42,6 +43,7 @@ export async function boot(reply) {
     };
   };
   const srv = await startWithModel(model, {
+    ...more,
     researchOptions: { search, read: async (url) => ({ title: 'Page', text: PAGES[url] + MORE }), screen: { there: 60, done: 3000 } },
   });
   open.push(
@@ -56,7 +58,8 @@ export async function boot(reply) {
     });
     return get(id);
   };
-  const study = async (more = {}) => {
+  /** Started, and not waited for. */
+  const begin = async (more = {}) => {
     const out = await srv.api('POST', '/api/research', {
       question: 'Ouvrir une salle de sport à Valenciennes ?',
       level: 'quick',
@@ -65,12 +68,13 @@ export async function boot(reply) {
       ...more,
     });
     if (out.error) throw new Error(out.error);
-    return reach(out.study.id);
+    return out.study.id;
   };
+  const study = async (more) => reach(await begin(more));
   const file = (id, name) => fs.readFileSync(srv.research.made.path(srv.research.made.last(`study:${id}`).find((x) => x.name === name).id));
   const facts = async (id) => (await srv.api('GET', `/api/research/${id}/facts`)).facts;
   const make = (id, recipe, answers) => srv.api('POST', `/api/research/${id}/result`, { recipe: { id: recipe, answers } });
-  return { ...srv, seen, searched, get, reach, study, file, facts, make };
+  return { ...srv, seen, searched, get, reach, begin, study, file, facts, make };
 }
 const markOf = (all, value) => new RegExp(`(F\\d+) = ${value}`).exec(all)?.[1];
 const BUDGET = (all) => ({

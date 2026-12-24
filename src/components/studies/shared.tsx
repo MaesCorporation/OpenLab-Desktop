@@ -157,7 +157,12 @@ export function estimate(
   level: ResearchLevel,
   models: AIModel[],
   fallback: string,
-  { pace = {}, question = '', documents = 0 }: { pace?: Record<string, number>; question?: string; documents?: number } = {}
+  {
+    pace = {},
+    tokens = null,
+    question = '',
+    documents = 0,
+  }: { pace?: Record<string, number>; tokens?: { read: number; wrote: number } | null; question?: string; documents?: number } = {}
 ) {
   const experts = team.filter((m) => !BASE.includes(m.role)).length;
   let timed = team.length > 0;
@@ -174,11 +179,12 @@ export function estimate(
     else seconds += calls * 15;
     if (model && !model.isLocal) {
       if (model.priceIn === null || model.priceOut === null) unknown = true;
-      else usd += (calls * (9000 * model.priceIn + 900 * model.priceOut)) / 1e6;
+      else usd += (calls * ((tokens?.read ?? 9000) * model.priceIn + (tokens?.wrote ?? 900) * model.priceOut)) / 1e6;
     }
   }
   const subject = subjectOf(question, documents);
-  return { usd: usd * subject, minutes: Math.max(1, Math.round((seconds * subject) / 60)), unknown, timed };
+  // `timed`, `priced`: from what was measured here, and not only from the size of the work.
+  return { usd: usd * subject, minutes: Math.max(1, Math.round((seconds * subject) / 60)), unknown, timed, priced: Boolean(tokens) };
 }
 export const costText = (e: { usd: number; unknown: boolean }) =>
   e.unknown

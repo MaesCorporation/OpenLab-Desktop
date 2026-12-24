@@ -3,7 +3,7 @@
 import zlib from 'node:zlib';
 import JSZip from 'jszip';
 import { tr } from '../i18n.mjs';
-import { calculate, calculateAll, cleanFormula, columnName } from './formulas.mjs';
+import { calculateAll, cleanFormula, columnName } from './formulas.mjs';
 import { extOf, readCsv } from './preview.mjs';
 
 const MAX_TEXT = 2_000_000;
@@ -508,8 +508,10 @@ export async function makeFile(name, content, { pages: most = 0, slides: count =
     const sheets = sheetsOf(text).map((s) => ({ name: s.name, rows: s.rows.map((r) => r.map(cellOf)) }));
     if (!sheets.length) throw fail(tr('Aucun tableau dans « content » : écris des lignes de CSV.', 'No table in “content”: write lines of CSV.'));
     // A formula that would not work is given back to the model, with how to write it.
-    const wrong = sheets.flatMap((s) =>
-      calculate(s.rows).flatMap((row, r) =>
+    // One sheet can read another one: they are worked out together.
+    const solved = calculateAll(sheets);
+    const wrong = solved.flatMap((s) =>
+      s.rows.flatMap((row, r) =>
         row.flatMap((v, c) =>
           typeof v === 'string' && /^=[\p{L}(]/u.test(v)
             ? [[r, c, v]]
@@ -532,8 +534,8 @@ export async function makeFile(name, content, { pages: most = 0, slides: count =
       );
     }
     if (ext === 'xlsx') {
-      const results = sheets.flatMap((s) =>
-        calculate(s.rows).flatMap((row, r) => row.flatMap((v, c) => (v && typeof v === 'object' ? [`${columnName(c)}${r + 1} = ${v.value}`] : [])))
+      const results = solved.flatMap((s) =>
+        s.rows.flatMap((row, r) => row.flatMap((v, c) => (v && typeof v === 'object' ? [`${columnName(c)}${r + 1} = ${v.value}`] : [])))
       );
       return {
         data: await writeXlsx(sheets),

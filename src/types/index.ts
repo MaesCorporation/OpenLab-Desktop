@@ -1585,6 +1585,10 @@ export interface ResearchCatalog {
   recipes?: ResearchRecipe[];
   /** Seconds a step really takes with a model on this computer, from the last studies. */
   pace?: Record<string, number>;
+  /** Seconds each kind of result really took, by `recipe|model`. */
+  timed?: Record<string, number>;
+  /** What a call of a study reads and writes, measured here. null: too few of them. */
+  tokens?: { read: number; wrote: number } | null;
 }
 /** A kind of result (server/research/recipes). */
 export interface ResearchRecipe {
@@ -1597,8 +1601,8 @@ export interface ResearchRecipe {
   level: ResearchLevel | '';
   outline: boolean;
   validate: boolean;
-  /** Offered only once a study is finished. */
-  later?: boolean;
+  /** Its place among the results to tick at the launch, from 1; 0: under them. */
+  place?: number;
   limits: string;
   /** A recipe of the user or from a file, with the specialists of their own and the sources it names. */
   shared?: boolean;
@@ -1734,9 +1738,29 @@ export interface BuildSheet {
   screens: { id?: string; title: string; kind: string; why?: string; cites?: number[] }[];
   choices: { what: string; why: string; cites: number[] }[];
 }
+/** One of the results that were ticked, where it stands and what it gave. */
+export interface ResearchOutcome {
+  /** `report` for the usual report, else the id of its recipe. */
+  id: string;
+  name: string;
+  state: 'waiting' | 'running' | 'sheet' | 'paused' | 'done' | 'part' | 'failed' | 'left';
+  why: string;
+  /** What its recipe says of its own work, one line each. */
+  progress: string[];
+  /** The kind of step it is at. */
+  doing: string;
+  files: MadeFile[];
+  page: { title: string } | null;
+  /** The study that makes it: this one, or a small one of its own. '': not begun. */
+  study: string;
+  due: boolean;
+}
 export interface ResearchStep {
   id: string;
-  kind: 'search' | 'work' | 'answer' | 'calc' | 'critique' | 'reply' | 'verify' | 'section' | 'proof' | 'cross' | 'sheet' | 'build' | 'try' | 'fix' | 'point';
+  kind: 'search' | 'work' | 'answer' | 'calc' | 'critique' | 'reply' | 'verify' | 'section' | 'proof' | 'cross' | 'sheet' | 'build' | 'try' | 'fix' | 'point' | 'hand' | 'result';
+  /** The result this step makes, and its name. */
+  result?: string;
+  title?: string;
   member: string;
   state: 'waiting' | 'running' | 'done' | 'skipped' | 'failed';
   error?: string;
@@ -1862,9 +1886,9 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   measure: { calls: number; tokens_in: number; tokens_cached: number | null; tokens_out: number; estimated: boolean; ms: number } | null;
   team: ResearchMember[];
   /** `light`: the model of the searches and of the reading, when there are two. `check`: read again at the end, even without a checker. */
-  use: { web: boolean; project: boolean; about?: number; light?: string; check?: boolean; bases?: string[]; recipe?: RecipeChoice; from?: { title: string } };
+  use: { web: boolean; project: boolean; about?: number; light?: string; check?: boolean; bases?: string[]; recipe?: RecipeChoice; from?: { title: string }; ticked?: string[]; quiet?: boolean; led?: string };
   steps: ResearchStep[];
-  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean }[]; claims?: ResearchClaim[]; checks?: ReportCheck[]; coverage?: ResearchCoverage; from?: { ms: number; usd: number }; build?: { sheet?: BuildSheet; validated?: boolean; artifact_id?: string; version?: number; trial?: { state: 'wait' | 'late' | 'done'; n: number; problems?: string[] } | null; missing?: string[] }; living?: ResearchLiving };
+  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean; inner?: boolean }[]; claims?: ResearchClaim[]; checks?: ReportCheck[]; coverage?: ResearchCoverage; from?: { ms: number; usd: number }; build?: { sheet?: BuildSheet; validated?: boolean; artifact_id?: string; version?: number; trial?: { state: 'wait' | 'late' | 'done'; n: number; problems?: string[] } | null; missing?: string[] }; living?: ResearchLiving };
   events: ResearchEvent[];
   sources: ResearchSource[];
   files: { name: string; author: string; size: number; at: string }[];
@@ -1872,6 +1896,8 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   results: { artifacts: { id: string; title: string; type: Artifact['type'] }[]; kept: string[]; lost: string[] };
   /** The results made from this study; `home`: for a result, the study it comes from, when it is still there. */
   made_from: { id: string; title: string; recipe: string; status: ResearchSummary['status']; awaiting: ResearchSummary['awaiting']; missing: string[]; due: boolean }[];
+  /** The results ticked at the launch. null: a study launched without a choice, as before. */
+  outcomes: ResearchOutcome[] | null;
   home: { id: string; title: string; status: ResearchSummary['status']; searches: boolean; points: { ask: string; done?: boolean; facts: number[] }[] } | null;
   markdown: string;
   /** The same report, with the signs around each sentence that can be opened. Absent before a report was checked. */

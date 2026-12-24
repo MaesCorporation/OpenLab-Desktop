@@ -14,7 +14,12 @@
 //   checks       [(ctx) => string[]]  done by the code after `build`: what is wrong, in plain words. Said in the report.
 //   limits       [French, English], always said to the user
 //   facts        true: made from the facts of the study (facts.mjs), and never from its sources
-//   later        true: offered only once a study is finished, to make another result from it
+//   file         [French, English]: the name of its Word and PDF, when it has words of its own beside its files
+//   progress(build) => string[]  what it says of its own work while it is made and after, one short line each, from what it kept
+//                with ctx.keep: files made, tests, errors corrected. Shown under its name on the screen of the study.
+// Ticked at the launch (ticked.mjs): alone, it is the study itself and works from the sources; with others, a small study made
+// from the facts. Its files are those of `ctx.give` and `ctx.data`, its page the one of `ctx.artifact`; an Error thrown by
+// `build` is its failure, said in its own words. Its place among the ticks is in TICKS below.
 // Made from a finished study, any of them but a report by parts works from the facts: `ctx.byFacts`.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,12 +33,27 @@ const ORDER = [
   'prototype-app',
   'site',
   'business-plan',
+  'financial-model',
   'one-page',
   'slides',
   'requirements',
   'dashboard',
   'dataset',
   'project',
+  'bibliography',
+];
+/** The results to tick at the launch, in the order of the screen; the usual report comes before them. The others are under them. */
+const TICKS = [
+  'comparison',
+  'business-plan',
+  'financial-model',
+  'slides',
+  'requirements',
+  'prototype-app',
+  'application-complete',
+  'site',
+  'dashboard',
+  'dataset',
   'bibliography',
 ];
 const place = (r) => (ORDER.includes(r.id) ? ORDER.indexOf(r.id) : ORDER.length);
@@ -61,8 +81,8 @@ export const recipeOf = (id) => RECIPES.find((r) => r.id === id) || null;
 /** One of two texts, in the language of OpenLab. */
 export const said = (pair) => (Array.isArray(pair) ? pair[getServerLang() === 'en' ? 1 : 0] : '');
 /** What the launch screen shows. */
-export const recipesShown = () =>
-  RECIPES.map((r) => ({
+export const recipesShown = (list = RECIPES) =>
+  list.map((r) => ({
     id: r.id,
     name: said(r.name),
     help: said(r.help),
@@ -72,6 +92,6 @@ export const recipesShown = () =>
     level: r.level || '',
     outline: Boolean(r.outline),
     validate: Boolean(r.validate),
-    later: Boolean(r.later),
+    place: TICKS.indexOf(r.id) + 1,
     limits: said(r.limits),
   }));

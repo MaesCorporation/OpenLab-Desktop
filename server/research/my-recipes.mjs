@@ -231,7 +231,7 @@ export const myRecipes = {
         level: '',
         outline: false,
         validate: false,
-        later: false,
+        place: 0,
         shared: true,
         limits: tr('Recette à vous ou reçue : aucun outil n’est donné à l’équipe.', 'Your own recipe or one you were given: the team is given no tool.'),
       };

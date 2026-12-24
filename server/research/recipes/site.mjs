@@ -1,5 +1,5 @@
-// A site made from a finished study: the same construction as a prototype, always with the pages of a site. Before a study, it is
-// asked for under the name of the prototype.
+// A site: the same construction as a prototype, always with the pages of a site. In a sentence, “a website” is read as a prototype;
+// ticked, or made from a finished study, it is this one.
 import prototype from './prototype-app.mjs';
 
 export default {
@@ -12,6 +12,5 @@ export default {
   ],
   gives: ['Site d’exemple, fiche de construction', 'Sample site, construction sheet'],
   words: {},
-  later: true,
   sheet: async (ctx) => ({ ...(await prototype.sheet(ctx, { site: true })), site: true }),
 };

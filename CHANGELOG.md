@@ -8,6 +8,11 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 The database is updated at the first start, after a copy (`pre-v35`). An older OpenLab cannot open it afterwards.
 
 ### Added
+- Studies: **tick what you want to receive**, right after your sentence: report, comparison, business plan, financial Excel,
+  slides, requirements, prototype, site, dashboard, data, bibliography. One search, the same figures everywhere, each result
+  given as soon as it is ready, and nothing you did not tick. One that fails says why, and only it is made again.
+- Studies: **a financial Excel that recalculates**, with its hypotheses marked. The launch fits one screen, the team and the
+  sources are one click away, and a time that was never measured with your model is not guessed.
 - Studies: **follow a subject**, every day, week or month, from a finished study or from Tasks, with a limit of time or money. OpenLab first looks without a model: nothing new costs nothing. Otherwise only the parts that stand on what changed are written again, “What changed” comes first, documents that say an old figure are marked, and you are told once.
 - **A library of sources.** What a study reads is kept once and offered to the next one before the web, while it is still
   fresh (prices and news a week, reference texts two years). A document of yours stays in its project unless you say so.
