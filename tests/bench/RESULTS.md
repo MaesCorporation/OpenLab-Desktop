@@ -242,4 +242,4 @@ Quatre demandes, un essai chacune, même version de l'application. Seul : un mod
 | Clients | incomplète, 9/9 (une ligne abandonnée) | 56 677 | complète, 9/9 | 64 177 |
 | **Total** | **2 sur 4** | **208 377** | **4 sur 4** | **240 056** (1,15 fois) |
 
-Limites : un seul essai par demande, et la fiche change à chaque essai. Pendant ces quatre essais, le critique n'a proposé aucun cas qui casse et n'a corrigé aucun fichier : l'écart peut venir en partie de fiches plus simples. À refaire sur plus de demandes avant d'en faire le réglage de départ.
+Limites : un seul essai par demande. « Complète » ne veut pas dire juste : la fiche « Réservations » de l'équipe demande une date de début après la date de fin, et refuse donc les réservations normales ; ni le vérificateur ni le critique ne l'ont vu, car ils ne relisent pas les règles à forme stricte. La limite de budget de « Dépenses » manque des deux côtés. Le critique n'a proposé aucun cas qui casse. L'équipe n'est donc pas prouvée : à refaire sur plus de demandes avant d'en faire le réglage de départ.
