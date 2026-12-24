@@ -59,7 +59,7 @@ function tablesOf(md) {
 const TOTAL = /^(?:total|totaux|somme|sum|ensemble)(?!\p{L})/iu;
 const PART = /^(?:sous[- ]total|sub[- ]?total)/i;
 /** Columns that nobody adds up. */
-const NEVER = /unit|moyen|average|mean|taux|\brate|ann[ée]e|\byear|^n°|\brang|\brank|prix (?:au|par)|price per|date/i;
+const NEVER = /unit|moyen|average|mean|taux|\brate|ann[ée]e|\byear|^n°|\brang|\brank|prix (?:au|par)|price per|\/\s?(?:kg|l|m²|h|km)(?![\p{L}])|date/iu;
 const COUNT = /quantit|\bqt[ée]\b|\bqty\b|^nombre/i;
 const EACH = /prix unitaire|\bp\.? ?u\.?(?![\p{L}])|unit price|price per unit/iu;
 const AMOUNT = /^(?:total|montant|co[uû]t total|amount)/i;
@@ -85,6 +85,9 @@ function inTables(md, lang) {
         const exact = !stated.pc && [stated, ...list].every((v) => !v.d);
         const near = exact ? 0.5 : [stated, ...list].reduce((n, v) => n + half(v.d), 0);
         const ok = Math.abs(real - stated.n) <= near + 1e-9;
+        // Percentages that are no shares of one whole (growth, discount) have no sum: nothing is said of them.
+        const pc = list.some((v) => v.pc);
+        if (!ok && pc && stated.n && Math.abs(real - 100) > 5 && !/(?<!\p{L})(?:part|share|répartition)/iu.test(head[k] || '')) return;
         out.push({ kind: 'total', ok, text: `${label(i)}, ${head[k]}`, said: said(stated.n), real: said(real) });
         // The shares beside it, when there is one column of shares and this one only.
         const shares = head.flatMap((h, c) => (c > 0 && c !== k && /%|\bpart\b|\bshare\b/i.test(h) ? [c] : []));

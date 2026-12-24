@@ -5,6 +5,7 @@ import { makeFile } from '../files/write.mjs';
 import { getServerLang, tr } from '../i18n.mjs';
 import { csvOf, markdownOf } from './calc.mjs';
 import { preciseLines } from './advice.mjs';
+import { sumsOf } from './proofs.mjs';
 import { missedSteps } from './card.mjs';
 import { isTable, iso } from './common.mjs';
 import { answered, openText, stateName } from './cover.mjs';
@@ -14,6 +15,17 @@ import { finder, NO_FACTS, NOTHING } from './review.mjs';
 import { aboutFile, citations, claimsOf, linked, mapSentences, page, plainOf, plainMath, seal, tidyPart, unmarked, withoutDisputed } from './text.mjs';
 
 /** What stands in the place of a part nobody could do. Never "nothing to report". */
+/** Wrong totals of the tables of a report, worked out again by the code: said, never corrected. */
+export const sumLimits = (bodies, lang = getServerLang()) => {
+  const n = (v) => (lang === 'fr' ? v.replace('.', ',') : v);
+  return sumsOf(bodies.join('\n\n'), lang)
+    .filter((x) => !x.ok && x.kind === 'total')
+    .slice(0, 10)
+    .map((x) =>
+      tr(`Total à revoir : écrit ${n(x.said)} ; les lignes donnent ${n(x.real)} (${x.text}).`, `Total to check: written ${x.said}; the rows give ${x.real} (${x.text}).`)
+    );
+};
+
 const NOT_DONE = () => ({
   silent: tr('Partie non traitée : ce spécialiste n’a pas répondu.', 'Part not covered: this specialist did not answer.'),
   ended: tr('Partie non traitée : l’étude s’est arrêtée avant ce travail.', 'Part not covered: the study ended before this work.'),
@@ -544,6 +556,7 @@ export const write = {
           `Made from the facts of the study “${s.use.from.title}”, without a new search.`
         ),
       ...this._factLimits(s),
+      ...sumLimits([...order.map((x) => x.body || ''), figures ? markdownOf(figures, getServerLang()) : '']),
       alone > 0 &&
         tr(
           `${alone} phrase(s) avec une source n’ont été contrôlées que par OpenLab : aucun modèle n’a jugé leur sens.`,
