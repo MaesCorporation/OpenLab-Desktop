@@ -21,6 +21,11 @@ test(say('sans compte, rien ne se lit ni ne s’écrit', 'without an account, no
     ['POST', `/api/records/${key}`],
     ['PUT', `/api/records/${key}/${id}`],
     ['DELETE', `/api/records/${key}/${id}`],
+    ['POST', `/api/records/${key}/${id}/actions/x`],
+    // Nor does it say what exists.
+    ['GET', `/api/records/${key}/999999`],
+    ['DELETE', `/api/records/${key}/999999`],
+    ['GET', '/api/records/nothing'],
     ['POST', '/api/examples'],
   ])
     assert.equal((await ask(one, method, url, method === 'GET' ? undefined : {})).status, 401, `${method} ${url}`);

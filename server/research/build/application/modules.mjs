@@ -76,17 +76,17 @@ const EXAMPLES = {
     { record: { etat: 'Demandée' }, expected: { etat: 'Confirmée', confirmee_le: '2026-06-15' } },
     { record: { etat: 'Partie' }, expected: null },
   ],
-};
-\`\`\`
-${tr('Quand il faut une valeur (une quantité, un montant, une date), « ask » la demande avant :', 'When a value is needed (a quantity, an amount, a date), “ask” asks for it first:')}
-\`\`\`js
-export const action = {
-  ask: { label: 'Combien de places ?', type: 'number', min: 1 },
-  when: () => true,
+};`,
+  asking: `export const action = {
+  ask: { label: 'Combien de places en plus ?', type: 'number', min: 1 },
+  when: (record) => record.etat !== 'Partie',
   run(record, h, value) {
     return { set: { places: (record.places || 0) + value } };
   },
-  cases: [{ record: { places: 2 }, value: 3, expected: { places: 5 } }],
+  cases: [
+    { record: { places: 2, etat: 'Demandée' }, value: 3, expected: { places: 5 } },
+    { record: { places: 2, etat: 'Partie' }, value: 3, expected: null },
+  ],
 };`,
   indicators: `export const indicator = {
   value(h) {
@@ -95,6 +95,8 @@ export const action = {
   cases: [{ others: { reservations: [{ id: 1, arrivee: '2026-06-16' }, { id: 2, arrivee: '2026-07-20' }] }, expected: 1 }],
 };`,
 };
+/** An action that cannot do without an answer of the user: a quantity, an amount, some words. */
+const ASKS = /quantit|montant|somme|nombre|saisi|note\b|texte|combien|ajout|augment|diminu|prolong|report|amount|number|enter|typed|text|add\b|increase|decrease|extend/i;
 const SAYS = () => ({
   rules: tr(
     'Une règle : « check » rend un message simple si la saisie doit être refusée, sinon \'\'. « field » est le champ de cette table à côté duquel dire l’erreur. « cases » : au moins un cas accepté et un cas refusé. La ligne telle qu’elle était avant le changement : h.get(table, record.id), ou null si elle est nouvelle.',
@@ -105,8 +107,8 @@ const SAYS = () => ({
     'A computed value: “value” returns a value of the type asked for, never NaN; null when it cannot be known.'
   ),
   actions: tr(
-    'Une action : « when » dit si le bouton est utile pour cette ligne. « run » rend { set: { champ: valeur } }, seulement les champs qui changent. Une action change seulement sa ligne, jamais une autre table. « ask » (facultatif) demande une valeur avant, reçue dans « value ». Un choix est écrit exactement comme dans la liste. Dans « cases », expected: null veut dire que le bouton n’est pas proposé.',
-    'An action: “when” says whether the button is useful for this line. “run” returns { set: { field: value } }, only the fields that change. An action only changes its own line, never another table. “ask” (optional) asks for a value first, received in “value”. A choice is written exactly as in the list. In “cases”, expected: null means that the button is not offered.'
+    'Une action : « when » dit si le bouton est utile pour cette ligne. « run » rend { set: { champ: valeur } }, seulement les champs qui changent. Une action change seulement sa ligne, jamais une autre table. « ask » (seulement s’il faut une réponse de la personne) est un objet { label, type } à côté de « when » : la réponse arrive dans « value ». Un choix est écrit exactement comme dans la liste. Dans « cases », expected: null veut dire que le bouton n’est pas proposé.',
+    'An action: “when” says whether the button is useful for this line. “run” returns { set: { field: value } }, only the fields that change. An action only changes its own line, never another table. “ask” (only when an answer of the person is needed) is an object { label, type } beside “when”: the answer comes in “value”. A choice is written exactly as in the list. In “cases”, expected: null means that the button is not offered.'
   ),
   indicators: tr('Un chiffre pour l’écran d’accueil : « value » reçoit seulement h.', 'A figure for the first screen: “value” only receives h.'),
 });
@@ -117,12 +119,14 @@ export function askFor(m, sheet, before = null) {
     `- Un seul bloc \`\`\`js, avec « export const ${NAME[m.kind]} = { … }; » et rien d’autre. Court et simple, sans commentaire. Aucun import, aucun accès au réseau, au disque ou à l’écran.
 - Dans une ligne, un lien est l’id (un nombre) de l’autre table, une date est un texte 'AAAA-MM-JJ', une heure un texte 'HH:MM' (ils se comparent avec < et >). Un champ vide vaut null.
 - Aides : h.today ; h.now = l’heure, 'HH:MM' ; h.all(table) ; h.get(table, id), par exemple h.get('chambres', record.chambre)?.prix ; h.linked(table, champ, id) = les lignes de la table dont ce champ lien vaut id ; h.others(table, record) = toutes sauf celle-ci ; h.days('2026-06-10', '2026-06-15') = 5, négatif si la seconde date est avant ; h.minutes('09:00', '10:30') = 90 ; h.addDays(date, n) ; h.overlap(debut1, fin1, debut2, fin2) pour des dates ou des heures ; h.sum(lignes, champ).
+- Un retard se compte jusqu’à h.today tant que ce n’est pas fini, puis jusqu’à la date réelle.
 - Si un champ manque pour suivre la demande à la lettre, fais au plus simple avec ceux qui existent.
 - « cases » : 2 ou 3 petits exemples vérifiés par un programme. Pour eux, h.today vaut '2026-06-15' et h.now '10:00'. « record » et « others » n’ont que les champs utiles, et 3 lignes au plus : elles se comptent d’un coup d’œil. Calcule le résultat attendu avec soin.
 - Seulement les tables et les champs ci-dessus, avec leur nom exact.`,
     `- A single \`\`\`js block, with “export const ${NAME[m.kind]} = { … };” and nothing else. Short and simple, without a comment. No import, no access to the network, the disk or the screen.
 - In a line, a link is the id (a number) of the other table, a date is a text 'YYYY-MM-DD', a time a text 'HH:MM' (they compare with < and >). An empty field is null.
 - Helpers: h.today; h.now = the time, 'HH:MM'; h.all(table); h.get(table, id), for example h.get('chambres', record.chambre)?.prix; h.linked(table, field, id) = the lines of the table whose link field is id; h.others(table, record) = all but this one; h.days('2026-06-10', '2026-06-15') = 5, negative when the second date comes before; h.minutes('09:00', '10:30') = 90; h.addDays(date, n); h.overlap(start1, end1, start2, end2) for dates or times; h.sum(lines, field).
+- A delay is counted up to h.today as long as it is not finished, then up to the real date.
 - When a field is missing to follow the request to the letter, do the simplest thing with those that exist.
 - “cases”: 2 or 3 small examples checked by a program. For them, h.today is '2026-06-15' and h.now '10:00'. “record” and “others” only have the useful fields, and 3 lines at most: they are counted at a glance. Work out the expected result with care.
 - Only the tables and the fields above, with their exact names.`
@@ -135,7 +139,7 @@ export function askFor(m, sheet, before = null) {
     `${tr('Règles :', 'Rules:')}\n${rules}`,
     before?.code
       ? `${tr('Voici ce fichier :', 'Here is this file:')}\n\`\`\`js\n${before.code}\n\`\`\`\n\n${tr('Ce que ses tests disent :', 'What its tests say:')}\n${before.problems.map((p) => `- ${p}`).join('\n')}\n\n${tr('Cherche pourquoi, puis change ce qui est faux : la fonction, ou le cas s’il est mal calculé. Le même fichier échouera encore. Rends le fichier entier.', 'Find out why, then change what is wrong: the function, or the case when it is badly worked out. The same file will fail again. Give the whole file back.')}`
-      : `${tr('Exemple de forme, pour une autre application :', 'Example of the form, for another application:')}\n\`\`\`js\n${EXAMPLES[m.kind]}\n\`\`\``,
+      : `${tr('Exemple de forme, pour une autre application :', 'Example of the form, for another application:')}\n\`\`\`js\n${EXAMPLES[m.kind === 'actions' && ASKS.test(`${m.part.label} ${m.part.how}`) ? 'asking' : m.kind]}\n\`\`\``,
     before && !before.code && `${tr('Le premier essai a échoué deux fois. Repars de zéro, plus simplement : moins de conditions, des cas évidents. Ce qui n’allait pas :', 'A first try failed twice. Start again from nothing, more simply: fewer conditions, obvious cases. What was wrong:')}\n${before.problems.map((p) => `- ${p}`).join('\n')}`,
   ]
     .filter(Boolean)

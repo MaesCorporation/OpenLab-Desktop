@@ -97,9 +97,10 @@ export function openApp({ data, business = made, app = JSON.parse(fs.readFileSyn
       return { choices: db.list(t.key, { size: 500, sort: t.title }).rows.map((r) => ({ id: r.id, label: db.title(t.key, r) })) };
     }
     if (what === 'records') {
+      // Before anything is looked for: a stranger does not even learn what exists.
+      may('read');
       const t = tableFor(a);
       if (method === 'GET' && !b) {
-        may('read');
         const filters = Object.fromEntries(t.fields.map((f) => [f.key, query.get(`is.${f.key}`) ?? '']));
         const asked = Object.fromEntries(['q', 'sort', 'dir', 'page', 'from', 'to', 'day'].map((k) => [k, query.get(k) ?? '']));
         const { rows, total } = db.list(t.key, { ...asked, filters });
@@ -113,7 +114,6 @@ export function openApp({ data, business = made, app = JSON.parse(fs.readFileSyn
       }
       const now = recordFor(t, b);
       if (method === 'GET' && !c) {
-        may('read');
         return {
           record: logic.dress(t, now),
           holds: db.holders(t.key, now.id).map((x) => ({ table: x.table.key, field: x.field.key, total: x.rows.length, rows: logic.dressed(x.table, x.rows.slice(0, 20)) })),

@@ -15,7 +15,8 @@ export function Agenda({ table, title, day, time, go, can }) {
   const { data, error, again } = useAsk(`records/${table.key}?day=${day}&from=${days[0]}&to=${days[6]}&sort=${time || day}&dir=asc`);
   // Its day is already said by its place: here, what it is and what it is linked to.
   const own = table.fields.find((f) => f.key === table.title);
-  const nameOf = (r) => [own.type === 'text' && r._title, ...Object.values(r._labels)].filter(Boolean).join(' · ') || r._title;
+  const named = table.fields.find((f) => f.type === 'text');
+  const nameOf = (r) => [own.type === 'text' && r._title, ...Object.values(r._labels), named && named !== own && r[named.key]].filter(Boolean).slice(0, 3).join(' · ') || r._title;
   return (
     <section data-screen={title}>
       <div className="head">

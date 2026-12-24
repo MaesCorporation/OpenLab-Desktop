@@ -136,12 +136,13 @@ export class Applications {
       },
     });
     signal?.throwIfAborted();
-    // Where it is on this computer is said to nobody, a model least of all: only the place in the project.
+    for (const x of said) if (x.why) x.why = this.plain(name, x.why);
+    return { ok: r.status === 'succeeded', said, output: this.plain(name, r.output || r.message || ''), stopped: r.stopped || '' };
+  }
+  /** Where it is on this computer is said to nobody, a model least of all: only the place in the project. */
+  plain(name, text) {
     const root = this.project(name);
-    const here = [root, pathToFileURL(root).href].flatMap((x) => [`${x}${path.sep}`, `${x}/`]);
-    const plain = (t) => here.reduce((s, x) => s.replaceAll(x, ''), t);
-    for (const x of said) if (x.why) x.why = plain(x.why);
-    return { ok: r.status === 'succeeded', said, output: plain(r.output || r.message || ''), stopped: r.stopped || '' };
+    return [root, pathToFileURL(root).href].flatMap((x) => [`${x}${path.sep}`, `${x}/`]).reduce((s, x) => s.replaceAll(x, ''), text);
   }
 
   /** The packages of a lock file for this computer that are not here yet. */
@@ -259,7 +260,8 @@ export class Applications {
       end.abort();
       const said = await over;
       signal?.throwIfAborted();
-      throw fail(tr(`L’application n’a pas démarré. ${said || log.trim().split('\n').slice(-3).join(' ')}`, `The application did not start. ${said || log.trim().split('\n').slice(-3).join(' ')}`).trim(), 502);
+      const why = said || this.plain(name, log.trim().split('\n').slice(-3).join(' '));
+      throw fail(tr(`L’application n’a pas démarré. ${why}`, `The application did not start. ${why}`).trim(), 502);
     }
 
     let next = 0;

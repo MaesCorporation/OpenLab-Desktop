@@ -174,6 +174,30 @@ describe('a sheet, whatever a model wrote in it', () => {
     expect(actions.map((x) => x.label)).toEqual(['Prolonger']);
   });
 
+  it('a rule goes where its fields are, and one that needs a field that is nowhere is left out', () => {
+    const { rules, indicators } = cleanAppSheet(
+      {
+        tables: [
+          { name: 'visites', one: 'visite', fields: [{ label: 'Jour', type: 'date' }] },
+          { name: 'équipes', one: 'équipe', fields: [{ label: 'Visite', type: 'link', to: 'visites' }, { label: 'Technicien' }] },
+        ],
+        rules: [
+          { table: 'visites', label: 'Un technicien à la fois', uses: ['technicien', 'visites.jour'], how: 'a' },
+          { table: 'visites', label: 'Pas trop de monde', uses: ['jour', 'equipes'], how: 'b' },
+          { table: 'visites', label: 'Avant la fin', uses: ['jour', 'heure_fin'], how: 'c' },
+          { table: 'visites', label: 'Jour ouvré', uses: ['Jour', 'today'], how: 'd' },
+        ],
+        indicators: [{ label: 'Aujourd’hui', type: 'number', uses: ['jour'], how: 'e' }, { label: 'Solde', type: 'money', uses: ['solde'], how: 'f' }],
+      },
+      'x'
+    );
+    expect(rules.map((r) => [r.label, r.table])).toEqual([['Un technicien à la fois', 'equipes'], ['Pas trop de monde', 'equipes'], ['Jour ouvré', 'visites']]);
+    expect(indicators.map((x) => x.label)).toEqual(['Aujourd’hui']);
+    // An action only writes in its own line: it goes where all of it is, or nowhere.
+    const { actions } = cleanAppSheet({ ...LOANS, actions: [{ table: 'matériels', label: 'Rendre', uses: ['suivi'], how: 'a' }, { table: 'prêts', label: 'Réparer', uses: ['suivi', 'etat'], how: 'b' }] }, 'x');
+    expect(actions.map((r) => [r.label, r.table])).toEqual([['Rendre', 'prets']]);
+  });
+
   it('nothing usable: a general sheet, that says so until the user changes it', () => {
     const plain = cleanAppSheet(null, QUESTION);
     expect(plain.plain).toBe(true);
@@ -245,6 +269,7 @@ describe('the business files a model writes', () => {
     ['a choice that is not in the list', action, ACTION.replaceAll("'Rendu'", "'Retourné'"), /Choisissez dans la liste/],
     ['a function that is missing', action, ACTION.replace('run()', 'faire()'), /il manque la fonction run/],
     ['a file that cannot be read', computed, COMPUTED.replace(': 0;', ': ;'), /Unexpected token/],
+    ['a quote inside its own quotes, with its line', rule, RULE.replace("'Le retour est avant la sortie.'", "'Le retour n'est pas possible.'"), /'Le retour n'est pas possible\.'[^]*Unexpected identifier 'est'/],
     ['a value of another kind', computed, COMPUTED.replace(': 0;', ": 'aucun';"), /un nombre attendu, obtenu/],
   ])('%s is told in a few useful words', (_what, file, code, said) => {
     const { failed } = tested(put(sheet, { more: { ...FILES, [file]: code } }), 'business.test.mjs');

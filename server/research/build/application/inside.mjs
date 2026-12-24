@@ -8,6 +8,7 @@ import path from 'node:path';
 import { duplexPair } from 'node:stream';
 import tls from 'node:tls';
 import { pathToFileURL } from 'node:url';
+import vm from 'node:vm';
 import zlib from 'node:zlib';
 
 const base = path.resolve(process.cwd());
@@ -137,6 +138,19 @@ async function build() {
   say({ built: fs.readdirSync(path.join(project, 'dist', 'assets')).length });
   return 0;
 }
+/** The first file of business/ whose words are not a program, and the line where reading stops. */
+function misread() {
+  for (const at of fs.readdirSync(path.join(project, 'business'), { recursive: true }).filter((f) => f.endsWith('.mjs') && !f.startsWith('index'))) {
+    const text = fs.readFileSync(path.join(project, 'business', at), 'utf8');
+    try {
+      new vm.Script(text.replace(/^export /gm, '       '), { filename: 'x' });
+    } catch (err) {
+      const line = Number(/^x:(\d+)/.exec(String(err.stack))?.[1]) || 0;
+      return { file: `business/${at.replaceAll('\\', '/')}`, line, code: (text.split('\n')[line - 1] || '').trim() };
+    }
+  }
+  return null;
+}
 async function test() {
   process.chdir(project);
   const { run } = await import('node:test');
@@ -147,9 +161,8 @@ async function test() {
   try {
     await import(pathToFileURL(path.join(project, 'business', 'index.mjs')).href);
   } catch (err) {
-    const [where, ...lines] = String(err?.stack || err).split('\n');
-    const line = /business[\\/][\w\\/.-]+:\d+/.exec(where)?.[0].replaceAll('\\', '/') || '';
-    say({ test: 'business/index', file: 'business.test.mjs', ok: false, why: `${line && lines[0] ? `${lines[0].trim()} — ` : ''}${err?.message || err}`.slice(0, 700), line });
+    const { file = '', line = '', code = '' } = misread() || {};
+    say({ test: 'business/index', file: 'business.test.mjs', ok: false, why: `${code && `${code} — `}${err?.message || err}`.slice(0, 700), line: file && `${file}:${line}` });
     say({ tests: 1, failed: 1 });
     return 1;
   }

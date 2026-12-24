@@ -23,12 +23,14 @@ const strict = (t, given, id = null) => {
   return new Proxy(whole, { get: (o, k) => (typeof k === 'symbol' || k in o || ['toJSON', 'then'].includes(k) ? o[k] : assert.fail(wrong(k).message)) });
 };
 const world = (others = {}) => {
+  if (Array.isArray(others)) throw new Error(say('« others » s’écrit { nom_de_table: [ lignes ] }.', '“others” is written { table_name: [ lines ] }.'));
   for (const k of Object.keys(others)) if (!table(k)) throw new Error(say(`La table « ${k} » n’existe pas. Tables : ${app.tables.map((t) => t.key).join(', ')}.`, `The table “${k}” does not exist. Tables: ${app.tables.map((t) => t.key).join(', ')}.`));
   const h = helpers((k) => {
     if (!table(k)) throw new Error(say(`La table « ${k} » n’existe pas. Tables : ${app.tables.map((t) => t.key).join(', ')}.`, `The table “${k}” does not exist. Tables: ${app.tables.map((t) => t.key).join(', ')}.`));
-    return (others[k] || []).map((r, i) => strict(table(k), r, r.id ?? i + 1));
+    // One line alone is a list of one.
+    return [others[k] || []].flat().map((r, i) => strict(table(k), r, r.id ?? i + 1));
   }, DAY, '10:00');
-  return new Proxy(h, { get: (o, k) => (k in o ? o[k] : assert.fail(say(`L’aide h.${String(k)} n’existe pas. Aides : ${Object.keys(h).join(', ')}.`, `The helper h.${String(k)} does not exist. Helpers: ${Object.keys(h).join(', ')}.`))) });
+  return new Proxy(h, { get: (o, k) => (k in o ? o[k] : assert.fail(['ask', 'prompt'].includes(k) ? say('Une réponse se demande avec ask: { label, type }, à côté de when. run(record, h, value) la reçoit dans value.', 'An answer is asked for with ask: { label, type }, beside when. run(record, h, value) receives it in value.') : say(`L’aide h.${String(k)} n’existe pas. Aides : ${Object.keys(h).join(', ')}.`, `The helper h.${String(k)} does not exist. Helpers: ${Object.keys(h).join(', ')}.`))) });
 };
 const right = (type, v) =>
   v === null || v === undefined || (['number', 'money'].includes(type) ? typeof v === 'number' && Number.isFinite(v) : type === 'yesno' ? typeof v === 'boolean' || /^(?:oui|non|yes|no|true|false)$/i.test(v) : type === 'date' ? /^\d{4}-\d\d-\d\d$/.test(v) : typeof v === 'string');

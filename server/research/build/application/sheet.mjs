@@ -221,20 +221,38 @@ function screensFrom(given, tables) {
   return out;
 }
 
+/**
+ * Where a rule, a value or an action can really be worked out: the table it was given, or the one that holds its fields, its own
+ * and those of what it is linked to. null: a field is nowhere, or too far; it could only be invented.
+ */
+function placed(on, uses, tables, alone = false) {
+  const key = (u) => {
+    const last = String(u).trim().split('.').at(-1);
+    return tables.some((t) => t.key === last || t.fields.some((f) => f.key === last)) ? last : nameFor(last, new Set(), '_');
+  };
+  const wanted = uses.filter((u) => typeof u === 'string' && !/^(?:id|today|now|h\.\w+)$/.test(u.trim())).map(key);
+  const own = (t) => [t.key, ...t.fields.map((f) => f.key)];
+  const up = (t) => [...own(t), ...t.fields.filter((f) => f.to).flatMap((f) => own(tables.find((x) => x.key === f.to)))];
+  const around = (t) => [...up(t), ...tables.filter((x) => x.fields.some((f) => f.to === t.key)).flatMap(own)];
+  const holds = (names) => wanted.every((w) => names.includes(w));
+  // An action only writes in its own line.
+  if (alone) return [on, ...tables].find((t) => holds(own(t))) || null;
+  if (!on) return holds(tables.flatMap(own)) ? {} : null;
+  return [on, ...tables].find((t) => holds(up(t))) || (holds(around(on)) ? on : null);
+}
+
 /** What the business adds: for each line, the table it speaks of, its name and what it must do, in words. */
-function partsFrom(given, tables, most, { typed = false, table = true } = {}) {
+function partsFrom(given, tables, most, { typed = false, table = true, alone = false } = {}) {
   const seen = new Set();
-  const names = new Set(tables.flatMap((t) => [t.key, ...t.fields.map((f) => f.key), ...t.fields.map((f) => `${t.key}.${f.key}`)]));
-  const known = (u) => names.has(u.trim()) || names.has(nameFor(u, new Set(), '_')) || /^(?:id|today|h\.today)$/.test(u.trim());
   return list(given)
     .map((x) => {
       const on = table && (targetOf(x?.table, tables) || (tables.length === 1 ? tables[0] : null));
       const word = fold(String(x?.type ?? ''));
       const type = VALUE_TYPES.includes(word) ? word : GUESS.find(([k, re]) => VALUE_TYPES.includes(k) && re.test(word))?.[0] || 'text';
       const how = line(x?.how ?? x?.text ?? x?.rule, 300);
-      // Said to use a field that is not there: it could only be invented.
-      if (list(x?.uses).some((u) => typeof u === 'string' && !known(u))) return null;
-      return { ...(on ? { table: on.key } : {}), label: capital(say(x?.label ?? x?.name, 70) || short(how, 60)), how, ...(typed ? { type } : {}) };
+      const place = placed(on, list(x?.uses), tables, alone);
+      if (!place) return null;
+      return { ...(on ? { table: place.key } : {}), label: capital(say(x?.label ?? x?.name, 70) || short(how, 60)), how, ...(typed ? { type } : {}) };
     })
     .filter((x) => x?.label && x.how && (!table || x.table) && !seen.has(fold(`${x.table}${x.label}`)) && seen.add(fold(`${x.table}${x.label}`)))
     .slice(0, most);
@@ -277,7 +295,7 @@ export function cleanAppSheet(raw, question, last = 0, before = null) {
     roles: rolesFrom(r.roles),
     rules: partsFrom(r.rules, tables, MOST.rules),
     computed: keyed(partsFrom(r.computed, tables, MOST.computed, { typed: true }), tables, 'valeur'),
-    actions: keyed(partsFrom(r.actions, tables, MOST.actions).filter((x) => !ADDS.test(x.how)), tables, 'action'),
+    actions: keyed(partsFrom(r.actions, tables, MOST.actions, { alone: true }).filter((x) => !ADDS.test(x.how)), tables, 'action'),
     indicators: partsFrom(r.indicators, tables, MOST.indicators, { typed: true, table: false }),
     out: list(r.out)
       .map((x) => say(x, 160))
