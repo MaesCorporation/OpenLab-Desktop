@@ -190,10 +190,17 @@ describe('a sheet, whatever a model wrote in it', () => {
         ],
         indicators: [{ label: 'Aujourd’hui', type: 'number', uses: ['jour'], how: 'e' }, { label: 'Solde', type: 'money', uses: ['solde'], how: 'f' }],
       },
-      'x'
+      'x',
+      0,
+      null,
+      { proposed: true }
     );
     expect(rules.map((r) => [r.label, r.table])).toEqual([['Un technicien à la fois', 'equipes'], ['Pas trop de monde', 'equipes'], ['Jour ouvré', 'visites']]);
     expect(indicators.map((x) => x.label)).toEqual(['Aujourd’hui']);
+    // Without a list of its fields, the sentence says which table it speaks of; the user's own words stay where they are.
+    const spoken = { ...LOANS, actions: [{ table: 'matériels', label: 'Marquer rendu', how: 'le suivi passe à Rendu' }] };
+    expect(cleanAppSheet(spoken, 'x', 0, null, { proposed: true }).actions[0].table).toBe('prets');
+    expect(cleanAppSheet(spoken, 'x').actions[0].table).toBe('materiels');
     // The same words from the user are kept.
     expect(cleanAppSheet({ ...ONE, rules: [{ table: 'idees', label: 'À moi', how: 'refuser si '.repeat(20) }] }, 'x').rules).toHaveLength(1);
     // An action only writes in its own line: it goes where all of it is, or nowhere.

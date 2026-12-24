@@ -223,6 +223,11 @@ function screensFrom(given, tables) {
   return out;
 }
 
+/** The fields that a sentence names. */
+const fieldsIn = (how, tables) => {
+  const words = new Set(fold(how).match(/[a-z0-9_]+/g) || []);
+  return [...new Set(tables.flatMap((t) => t.fields.map((f) => f.key)))].filter((k) => words.has(k));
+};
 /**
  * Where a rule, a value or an action can really be worked out: the table it was given, or the one that holds its fields, its own
  * and those of what it is linked to. null: a field is nowhere, or too far; it could only be invented.
@@ -244,7 +249,7 @@ function placed(on, uses, tables, alone = false) {
 }
 
 /** What the business adds: for each line, the table it speaks of, its name and what it must do, in words. */
-function partsFrom(given, tables, most, { typed = false, table = true, alone = false } = {}) {
+function partsFrom(given, tables, most, { typed = false, table = true, alone = false, proposed = false } = {}) {
   const seen = new Set();
   return list(given)
     .map((x) => {
@@ -253,8 +258,10 @@ function partsFrom(given, tables, most, { typed = false, table = true, alone = f
       const type = VALUE_TYPES.includes(word) ? word : GUESS.find(([k, re]) => VALUE_TYPES.includes(k) && re.test(word))?.[0] || 'text';
       const how = line(x?.how ?? x?.text ?? x?.rule, 300);
       // What a model needs three sentences to say, it does not manage to write. What the user wrote is always kept.
-      if (Array.isArray(x?.uses) && how.length > LONG) return null;
-      const place = placed(on, list(x?.uses), tables, alone);
+      if (proposed && how.length > LONG) return null;
+      const uses = list(x?.uses);
+      // A model that names no field is still read: its sentence says which table it speaks of.
+      const place = placed(on, uses.length || !proposed ? uses : fieldsIn(how, tables), tables, alone) || (uses.length ? null : on);
       if (!place) return null;
       return { ...(on ? { table: place.key } : {}), label: capital(say(x?.label ?? x?.name, 70) || short(how, 60)), how, ...(typed ? { type } : {}) };
     })
@@ -277,8 +284,9 @@ function keyed(parts, tables, kind) {
  * @param {string} question
  * @param {number} last  the number of the last source
  * @param {any} [before] the sheet of the version in use
+ * @param {{proposed?:boolean}} [o] `proposed`: by a model, and not by the user, whose words stay where they put them
  */
-export function cleanAppSheet(raw, question, last = 0, before = null) {
+export function cleanAppSheet(raw, question, last = 0, before = null, { proposed = false } = {}) {
   const r = raw && typeof raw === 'object' ? raw : {};
   const tables = tablesFrom(r.tables, before?.tables || []);
   const order = orderOf(tables);
@@ -297,9 +305,9 @@ export function cleanAppSheet(raw, question, last = 0, before = null) {
     main: tables.toSorted((a, b) => links(b) - links(a))[0].key,
     screens: screensFrom(r.screens, tables),
     roles: rolesFrom(r.roles),
-    rules: partsFrom(r.rules, tables, MOST.rules),
-    computed: keyed(partsFrom(r.computed, tables, MOST.computed, { typed: true }), tables, 'valeur'),
-    actions: keyed(partsFrom(r.actions, tables, MOST.actions, { alone: true }).filter((x) => !ADDS.test(x.how)), tables, 'action'),
+    rules: partsFrom(r.rules, tables, MOST.rules, { proposed }),
+    computed: keyed(partsFrom(r.computed, tables, MOST.computed, { typed: true, proposed }), tables, 'valeur'),
+    actions: keyed(partsFrom(r.actions, tables, MOST.actions, { alone: true, proposed }).filter((x) => !ADDS.test(x.how)), tables, 'action'),
     indicators: partsFrom(r.indicators, tables, MOST.indicators, { typed: true, table: false }),
     out: list(r.out)
       .map((x) => say(x, 160))
@@ -468,7 +476,7 @@ Answer only in JSON. Example of the form, for another application:`
     (v) => (['rules', 'computed', 'actions', 'indicators'].some((k) => list(v?.[k]).length) ? v : null),
     { sources: false, notes: false, figures: false, maxTokens: 2500, cite: false }
   );
-  return cleanAppSheet({ ...raw, tables: first.tables, screens: first.screens, roles: raw.roles, ...more }, ctx.study.question, last, first);
+  return cleanAppSheet({ ...raw, tables: first.tables, screens: first.screens, roles: raw.roles, ...more }, ctx.study.question, last, first, { proposed: true });
 }
 
 // --- Invented lines ------------------------------------------------------------------------------------------------
