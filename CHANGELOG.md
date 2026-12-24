@@ -8,6 +8,11 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 The database is updated at the first start, after a copy (`pre-v35`). An older OpenLab cannot open it afterwards.
 
 ### Added
+- Studies: a few **optional questions** before the launch, and for each specialist at most one **skill** and one **MCP server** to
+  add. The search sends only the words shown, to the catalogues alone; a server found is called only when you press “Test”.
+- Studies: when a search engine asks to prove you are human, **you choose**: do the check, take another engine for this study, or go
+  on without the web. OpenLab never changes engine by itself.
+- Studies: a report says which sources were planned, asked or answered, from the requests that really left.
 - Studies: **a complete application** from one sentence. You agree to a short sheet; OpenLab then makes a real one, in several
   files, that keeps your data on your computer, tests it, tries it in a window, corrects what fails, and gives its archive,
   its documents and its limits. Open it, stop it, or change its sheet for a new version: your data stay.

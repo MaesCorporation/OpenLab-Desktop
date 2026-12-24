@@ -217,7 +217,10 @@ describe('specialists of a study, with what they can work with', () => {
   afterAll(async () => {
     await app?.dispose();
     await model?.close();
-    for (const s of [catalogue, engine]) (s?.closeAllConnections(), s?.close());
+    for (const s of [catalogue, engine]) {
+      s?.closeAllConnections();
+      s?.close();
+    }
   });
 
   it('three questions with ticks, never in the way: one click still starts', async () => {
