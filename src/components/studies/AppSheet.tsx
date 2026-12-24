@@ -404,7 +404,7 @@ export const AppSheet: React.FC<{
       </div>
       <label className={label}>
         {tx('Façon de construire', 'Way of building')}
-        <select value={s.way || ''} onChange={(e) => setS({ ...s, way: (e.target.value || undefined) as Sheet['way'] })} className={`${field} mt-1.5 !w-auto`} data-testid="app-way">
+        <select value={s.way || ''} onChange={(e) => setS({ ...s, way: (e.target.value || undefined) as Sheet['way'] })} className={`${field} mt-1.5 block !w-auto max-w-full`} data-testid="app-way">
           <option value="">{tx('Choisie par OpenLab, après un court essai du modèle', 'Chosen by OpenLab, after a short trial of the model')}</option>
           <option value="guided">{tx('Pas à pas : OpenLab fait l’ossature', 'Step by step: OpenLab makes the frame')}</option>
           <option value="supple">{tx('Plus souple : le modèle réfléchit davantage', 'More supple: the model thinks more')}</option>
