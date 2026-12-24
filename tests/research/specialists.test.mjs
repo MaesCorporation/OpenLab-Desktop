@@ -1,6 +1,9 @@
 // The specialists of a study: proposed for the question, checked by the code, kept, shared and tried. The fake model
 // proves the mechanism, not the choice.
+import fs from 'node:fs';
+import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setServerLang } from '../../server/i18n.mjs';
 import { cardText, cleanCard, fromMarkdown, missedSteps, sameAs, toMarkdown } from '../../server/research/card.mjs';
 import { experts } from '../../server/research/roles.mjs';
 import { fakeModel, startWithModel, systemOf, until } from '../proactive/helpers.mjs';
@@ -203,6 +206,22 @@ describe('the card of a specialist', () => {
     expect(health.mission).toContain('Jamais de diagnostic');
     expect(law.mission).toContain('Tu ne remplaces pas un avocat');
     expect(finance.mission).toContain('Ne donne pas de conseil d’investissement');
+  });
+
+  it('is never said to be tested either: no measure with and without it was made', () => {
+    const names = ['Juriste testé', 'Expert testé et approuvé', 'Tested lawyer', 'Juriste (vérifié)', 'Testeur de logiciels'].map((name) => cleanCard({ name, mission: 'x' }).name);
+    expect(names).toEqual(['Juriste', 'Expert', 'lawyer', 'Juriste', 'Testeur de logiciels']);
+    expect(cleanCard({ name: 'A', mission: 'Tu es un spécialiste testé et validé.' }).mission).toBe('Tu es un spécialiste.');
+    // Neither in the catalogue, in both languages, nor on the screens that show a specialist.
+    const claims = /(?<!non |pas )(?<!\p{L})testée?s?(?!\p{L})|(?<!not )\btested\b|éprouvé|\bproven\b/iu;
+    for (const lang of ['fr', 'en']) {
+      setServerLang(lang);
+      for (const [id, x] of Object.entries(experts())) expect(JSON.stringify(x), `${id} ${lang}`).not.toMatch(claims);
+    }
+    setServerLang('fr');
+    const screens = path.resolve(import.meta.dirname, '../../src/components/studies');
+    for (const f of ['Advice', 'AddSpecialist', 'Extras', 'KeepSpecialists', 'MySpecialists', 'SpecialistCard'])
+      for (const [, said] of fs.readFileSync(path.join(screens, `${f}.tsx`), 'utf-8').matchAll(/tx\(([^]*?)\)[,;}\s]/g)) expect(said, f).not.toMatch(claims);
   });
 
   it('the catalogue: the thirteen first as they were, six after them, each one with a method that holds', () => {

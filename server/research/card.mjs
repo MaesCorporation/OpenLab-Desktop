@@ -21,11 +21,20 @@ const lines = (v, count, max) =>
     .filter(Boolean)
     .slice(0, count);
 
-/** Nobody checked a diploma: a specialist is never said to be certified. */
+/** Nobody checked a diploma, and no measure was made with and without it: a specialist is never said to be certified nor tested. */
+const PROUD = '(?:certifié|agréé|accrédité|diplômé|testé|éprouvé|validé|vérifié|approuvé)e?s?(?!\\p{L})';
+const PROUD_EN = '(?:certified|accredited|licensed|tested|proven|verified|approved)';
+const TRADE = '(?:experte?s?|spécialistes?|conseill(?:er|ère)s?|professionnel(?:le)?s?)';
 const modest = (s) =>
   s
-    .replace(/(?<!\p{L})(experte?s?|spécialistes?|conseill(?:er|ère)s?|professionnel(?:le)?s?)\s+(?:certifié|agréé|accrédité|diplômé)e?s?(?!\p{L})/giu, '$1')
-    .replace(/\b(?:certified|accredited|licensed)\s+(experts?|specialists?|advis[eo]rs?|professionals?)\b/gi, '$1');
+    .replace(new RegExp(`(?<!\\p{L})(${TRADE})\\s+${PROUD}(?:\\s+et\\s+${PROUD})?`, 'giu'), '$1')
+    .replace(new RegExp(`\\b${PROUD_EN}\\s+(?:and\\s+${PROUD_EN}\\s+)?(experts?|specialists?|advis[eo]rs?|professionals?)\\b`, 'gi'), '$1');
+/** In a name, whatever the trade. */
+const plainName = (s) =>
+  modest(s)
+    .replace(new RegExp(`[\\s(,–-]+${PROUD}\\)?`, 'giu'), '')
+    .replace(new RegExp(`\\b${PROUD_EN}\\b\\s*`, 'gi'), '')
+    .trim();
 
 /** Subjects where a word too many can hurt: these limits are always on the card. */
 const LIMITS = [
@@ -92,7 +101,7 @@ export function cleanCard(raw, { byModel = false } = {}) {
           .replace(/ {2,}/g, ' ')
           .trim()
       : s;
-  const name = modest(line(r.name, 60)).replace(/@/g, ' ').trim();
+  const name = plainName(line(r.name, 60)).replace(/@/g, ' ').trim();
   const mission = modest(said(string(r.mission).trim().slice(0, 1500)));
   const does = modest(said(line(r.does, 160))) || line(mission, 160);
   const gives = modest(said(line(r.gives, 120)));
