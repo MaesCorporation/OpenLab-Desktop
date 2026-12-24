@@ -97,8 +97,8 @@ A : le modèle seul. B : seul avec le skill. C : l’équipe avec ses skills. D 
 | D. C + modérateur, un modèle local de 20B | 13/14 | 15/18 | 105833 | 57 | 191 s | 5 | 12 |
 | Examen, sans spécialiste, un modèle local de 26B | 12/13 | 17/20 | 9646 | 19 | 83 s | 0 | 0 |
 | Examen, avec spécialiste, un modèle local de 26B | 13/13 | 18/20 | 24498 | 41 | 234 s | 0 | 1 |
-| Examen, avec, un modèle local de 26B (2 questions) | 7/7 | 15/16 | 26292 | 29 | 258 s | 0 | 0 |
-| Examen, avec, sans recherches, un modèle local de 26B (2 questions) | 6/7 | 18/20 | 24032 | 28 | 213 s | 0 | 0 |
+| Examen, avec recherches, un modèle local de 26B (2 questions) | 7/7 | 15/16 | 26292 | 29 | 258 s | 0 | 0 |
+| Examen, sans recherches, un modèle local de 26B (2 questions) | 6/7 | 18/20 | 24032 | 28 | 213 s | 0 | 0 |
 
 Lecture :
 
