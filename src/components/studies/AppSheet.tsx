@@ -478,6 +478,22 @@ export const AppSheet: React.FC<{
         />
         <p className={quiet}>{tx('Une chose par ligne.', 'One thing per line.')}</p>
       </Block>
+      {(s.assumed || []).length > 0 && (
+        <div className="space-y-1.5" data-testid="app-assumed">
+          <h3 className={label}>{tx('Supposé par l’équipe, à vérifier', 'Supposed by the team, to be checked')}</h3>
+          <p className={quiet}>{tx('Corrigez ce qui est faux : la fiche sera refaite et remontrée avant la construction.', 'Correct what is wrong: the sheet will be made again and shown to you before anything is built.')}</p>
+          {s.assumed!.map((x, i) => (
+            <input
+              key={i}
+              value={x.what}
+              maxLength={200}
+              aria-label={tx(`Supposition ${i + 1}`, `Supposition ${i + 1}`)}
+              onChange={(e) => setS({ ...s, assumed: s.assumed!.map((y, k) => (k === i ? { what: e.target.value, asked: y.asked ?? y.what } : y)) })}
+              className={field}
+            />
+          ))}
+        </div>
+      )}
       {((s.refused || []).length > 0 || (s.clashes || []).length > 0) && (
         <div className="space-y-1" data-testid="app-refused">
           <h3 className={label}>{tx('Mis de côté : impossible avec ces informations', 'Set aside: not possible with this information')}</h3>

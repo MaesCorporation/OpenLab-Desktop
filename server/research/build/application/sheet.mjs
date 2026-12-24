@@ -351,6 +351,11 @@ export function cleanAppSheet(raw, question, last = 0, before = null, { proposed
   // Said before, and still true: what was set aside stays on the sheet.
   const before2 = list(r.refused).filter((x) => x?.label && x.why && !Object.values(made).flat().some((y) => fold(y.label) === fold(String(x.label))));
   const aside = [...refused, ...before2.map((x) => ({ kind: Object.hasOwn(made, x.kind) ? x.kind : 'rules', label: say(x.label, 70), how: line(x.how, 300), why: say(x.why, 200), ...(x.yours ? { yours: true } : {}) }))].filter((x, i, all) => all.findIndex((y) => fold(y.label) === fold(x.label)) === i).slice(0, 12);
+  // What nobody said: shown to the person, who corrects it before anything is built.
+  const assumed = list(r.assumed, 3)
+    .map((x) => ({ what: say(x?.what ?? x, 200), asked: say(x?.asked, 200) }))
+    .filter((x) => x.what)
+    .map(({ what, asked }) => (asked && fold(asked) !== fold(what) ? { what, asked } : { what }));
   return {
     form: 'application',
     name: say(r.name, 40) || tr('Mon application', 'My application'),
@@ -370,6 +375,7 @@ export function cleanAppSheet(raw, question, last = 0, before = null, { proposed
       .map((x) => say(x, 160))
       .filter(Boolean)
       .slice(0, MOST.out),
+    ...(assumed.length ? { assumed } : {}),
     choices: list(r.choices)
       .map((c) => ({ what: say(c?.what, 160), why: say(c?.why, 240), cites: citesOf(c?.cites ?? c?.source, last) }))
       .filter((c) => c.what)
@@ -422,6 +428,7 @@ export function appSheetText(sheet, { validated = false, auto = false } = {}) {
     bullets(tr('Comptes et rôles', 'Accounts and roles'), sheet.roles.map((r) => `${r.label}${c} ${can[r.can]}`)),
     bullets(tr('Se contredisent', 'Contradict each other'), (sheet.clashes || []).map(clashText)),
     bullets(tr('Proposé, puis écarté par OpenLab', 'Proposed, then set aside by OpenLab'), (sheet.refused || []).map((x) => `${x.label}${c} ${x.why}`)),
+    bullets(tr('Supposé par l’équipe, à vérifier', 'Supposed by the team, to be checked'), (sheet.assumed || []).map((x) => x.what)),
     bullets(tr('Hors périmètre', 'Out of scope'), sheet.out),
     bullets(tr('Les grands choix et leur source', 'The big choices and their source'), sheet.choices.map((x) => `${x.what}${x.why ? `${c} ${x.why.replace(/[\s.]+$/, '')}` : ''}.${cited(x.cites)}`)),
     validated
@@ -470,6 +477,7 @@ const SHAPE = () => ({
   ],
   roles: [],
   out: [tr('Payer en ligne', 'Pay online')],
+  assumed: [tr('Une réservation prend une seule chambre', 'A booking takes a single room')],
   choices: [{ what: tr('Un calendrier', 'A calendar'), why: tr('On cherche d’abord une date.', 'A date is looked for first.'), cites: [1] }],
 });
 const BUSINESS = () => ({
@@ -524,45 +532,107 @@ When none fits: "kind": "other", with "how": one sentence of 20 words at most, a
 const COUNTED = { sources: false, notes: false, figures: false, cite: false };
 const kindsOf = (v) => (['rules', 'computed', 'actions', 'indicators'].some((k) => list(v?.[k]).length) ? v : null);
 
-/** What has no form is judged by examples written before any program, and looked at twice from the data alone. */
+const by = (ctx, role) => ctx.as?.(role) ?? ctx;
+const askedOf = (sheet, part) => `${tablesText(sheet)}\n\n« ${part.label} »${part.table ? ` (${part.table})` : ''} : ${part.how}`;
+/** How an example of each kind says its result, in JSON. */
+export const RESULT = { rules: '"refused": true', computed: '"expected": 3', actions: '"value": 2, "expected": {"champ": "valeur"}', indicators: '"expected": 3' };
+async function firstExamples(ctx, sheet, names, { kind, part }) {
+  const got = await ctx.json(
+    `${askedOf(sheet, part)}\n\n${tr(
+      `Donne 3 petits exemples qui montrent ce que cette phrase veut dire, dont un juste à la limite. Nous sommes le ${DAY}, il est ${NOW}. ${kind === 'rules' ? 'Au moins un accepté et un refusé.' : kind === 'actions' ? '« expected » : les champs qui changent, ou null si le bouton n’est pas proposé.' : ''} Seulement les champs utiles, 3 lignes au plus, les noms exacts des tables et des champs ; un lien est l’id d’une ligne. Réponds seulement en JSON :`,
+      `Give 3 small examples that show what this sentence means, one of them just at the limit. Today is ${DAY}, the time is ${NOW}. ${kind === 'rules' ? 'At least one accepted and one refused.' : kind === 'actions' ? '“expected”: the fields that change, or null when the button is not offered.' : ''} Only the useful fields, 3 lines at most, the exact names of the tables and fields; a link is the id of a line. Answer only in JSON:`
+    )} {"examples":[{${part.table ? '"record":{…},' : ''}"others":{"table":[{"id":1}]},${RESULT[kind]}}]}`,
+    (v) => (list(v?.examples).length ? v.examples : null),
+    { ...COUNTED, maxTokens: 1500 }
+  );
+  return list(got, 4).map((c) => cleanCase(kind, part, names, c)).filter(Boolean);
+}
+/** The same situations worked out again from the data alone, without the first results nor any program: only those that agree stay. */
+export async function secondReading(ctx, sheet, names, { kind, part }, cases) {
+  const shown = dated(cases, kind, part, names).map((c, i) => `${i + 1}. ${JSON.stringify(Object.fromEntries(Object.entries(c).filter(([k]) => !['expected', 'refused'].includes(k))))}`);
+  const second = await ctx.json(
+    `${askedOf(sheet, part)}\n\n${tr(`Nous sommes le ${DAY}, il est ${NOW}. Pour chaque situation, donne le résultat, en lisant les lignes une par une. ${kind === 'rules' ? 'true si c’est refusé, false si c’est accepté.' : kind === 'actions' ? 'Les champs qui changent, ou null si le bouton n’est pas proposé.' : ''} Réponds seulement en JSON : {"results":[…]}, dans l’ordre.`, `Today is ${DAY}, the time is ${NOW}. For each situation, give the result, reading the lines one by one. ${kind === 'rules' ? 'true when it is refused, false when it is accepted.' : kind === 'actions' ? 'The fields that change, or null when the button is not offered.' : ''} Answer only in JSON: {"results":[…]}, in order.`)}\n${shown.join('\n')}`,
+    (v) => (Array.isArray(v?.results) ? v.results : null),
+    { ...COUNTED, maxTokens: 1200 }
+  );
+  return cases.filter((c, i) => {
+    const other = second && i < second.length && cleanCase(kind, part, names, { ...c, expected: second[i], refused: second[i] });
+    return other && JSON.stringify([other.expected, other.refused]) === JSON.stringify([c.expected, c.refused]);
+  });
+}
+
+/**
+ * What has no form is judged by examples written before any program, and looked at twice from the data alone: by the checker,
+ * then by the critic, when they are in the team. Who writes the program never writes its exam.
+ */
 export async function settleJudges(ctx, sheet) {
   const names = namesOf(sheet.tables, sheet.computed);
   const open = ['rules', 'computed', 'actions', 'indicators'].flatMap((kind) => sheet[kind].filter((p) => !p.form && !p.judges).map((part) => ({ kind, part })));
-  for (const { kind, part } of open) {
-    const what = `${tablesText(sheet)}\n\n« ${part.label} »${part.table ? ` (${part.table})` : ''} : ${part.how}`;
-    const form = { rules: '"refused": true', computed: '"expected": 3', actions: '"value": 2, "expected": {"champ": "valeur"}', indicators: '"expected": 3' }[kind];
-    const got = await ctx.json(
-      `${what}\n\n${tr(
-        `Donne 3 petits exemples qui montrent ce que cette phrase veut dire, dont un juste à la limite. Nous sommes le ${DAY}, il est ${NOW}. ${kind === 'rules' ? 'Au moins un accepté et un refusé.' : kind === 'actions' ? '« expected » : les champs qui changent, ou null si le bouton n’est pas proposé.' : ''} Seulement les champs utiles, 3 lignes au plus, les noms exacts des tables et des champs ; un lien est l’id d’une ligne. Réponds seulement en JSON :`,
-        `Give 3 small examples that show what this sentence means, one of them just at the limit. Today is ${DAY}, the time is ${NOW}. ${kind === 'rules' ? 'At least one accepted and one refused.' : kind === 'actions' ? '“expected”: the fields that change, or null when the button is not offered.' : ''} Only the useful fields, 3 lines at most, the exact names of the tables and fields; a link is the id of a line. Answer only in JSON:`
-      )} {"examples":[{${part.table ? '"record":{…},' : ''}"others":{"table":[{"id":1}]},${form}}]}`,
-      (v) => (list(v?.examples).length ? v.examples : null),
-      { ...COUNTED, maxTokens: 1500 }
-    );
-    const cases = list(got, 4).map((c) => cleanCase(kind, part, names, c)).filter(Boolean);
-    if (!cases.length) continue;
-    const shown = dated(cases, kind, part, names).map((c, i) => `${i + 1}. ${JSON.stringify(Object.fromEntries(Object.entries(c).filter(([k]) => !['expected', 'refused'].includes(k))))}`);
-    const second = await ctx.json(
-      `${what}\n\n${tr(`Nous sommes le ${DAY}, il est ${NOW}. Pour chaque situation, donne le résultat, en lisant les lignes une par une. ${kind === 'rules' ? 'true si c’est refusé, false si c’est accepté.' : kind === 'actions' ? 'Les champs qui changent, ou null si le bouton n’est pas proposé.' : ''} Réponds seulement en JSON : {"results":[…]}, dans l’ordre.`, `Today is ${DAY}, the time is ${NOW}. For each situation, give the result, reading the lines one by one. ${kind === 'rules' ? 'true when it is refused, false when it is accepted.' : kind === 'actions' ? 'The fields that change, or null when the button is not offered.' : ''} Answer only in JSON: {"results":[…]}, in order.`)}\n${shown.join('\n')}`,
-      (v) => (Array.isArray(v?.results) ? v.results : null),
-      { ...COUNTED, maxTokens: 1200 }
-    );
-    const kept = cases.filter((c, i) => {
-      const other = second && i < second.length && cleanCase(kind, part, names, { ...c, expected: second[i], refused: second[i] });
-      return other && JSON.stringify([other.expected, other.refused]) === JSON.stringify([c.expected, c.refused]);
-    });
-    if (enough(kind, kept)) part.judges = { how: part.how, list: kept };
+  const [writer, reader] = [by(ctx, 'checker'), by(ctx, 'critic')];
+  const read = async (x, cases) => {
+    const kept = cases.length ? await secondReading(reader, sheet, names, x, cases) : [];
+    if (enough(x.kind, kept)) x.part.judges = { how: x.part.how, list: kept };
+    return kept.length;
+  };
+  // One model after the other rather than back and forth: on a computer, each change of model is a load.
+  let made = 0;
+  let kept = 0;
+  const first = async (x) => {
+    const cases = await firstExamples(writer, sheet, names, x);
+    made += cases.length;
+    return cases;
+  };
+  if (writer.model !== reader.model) {
+    const all = [];
+    for (const x of open) all.push(await first(x));
+    for (const [i, x] of open.entries()) kept += await read(x, all[i]);
+  } else for (const x of open) kept += await read(x, await first(x));
+  if (made) {
+    if (writer !== ctx) writer.say(tr(`J’ai écrit ${made} exemple(s) pour ${open.length} ligne(s) de la fiche, avant tout programme.`, `I wrote ${made} example(s) for ${open.length} line(s) of the sheet, before any program.`));
+    if (reader !== ctx) reader.say(tr(`J’ai recalculé ces exemples à part : ${kept} gardé(s) sur ${made}.`, `I worked these examples out again apart: ${kept} of ${made} kept.`));
   }
   return sheet;
+}
+
+/** What the person corrected among the suppositions: said to the model, that gives only the lines and the fields to change. */
+async function followed(ctx, sheet) {
+  const told = (sheet.assumed || []).filter((x) => x.asked);
+  if (!told.length) return sheet;
+  const lines = (k) => sheet[k].map((p) => `- ${k} « ${p.label} »${p.table ? ` (${p.table})` : ''} : ${p.how}`);
+  const given = await ctx.json(
+    `${tablesText(sheet)}\n\n${LINES.flatMap(lines).join('\n')}\n\n${tr('La personne a corrigé ce qui avait été supposé :', 'The person corrected what had been supposed:')}\n${told.map((x) => `- ${tr('supposé', 'supposed')} : ${x.asked}\n  ${tr('en vrai', 'in fact')} : ${x.what}`).join('\n')}\n\n${tr(
+      'Donne seulement ce qui doit changer dans cette fiche pour suivre ces corrections, sinon des listes vides. « fields » : les champs à ajouter. « gone » : les noms des lignes à retirer. « rules », « computed », « actions », « indicators » : les lignes nouvelles ou changées, avec les champs ci-dessus et ceux que tu ajoutes.',
+      'Give only what must change in this sheet to follow these corrections, otherwise empty lists. “fields”: the fields to add. “gone”: the names of the lines to take out. “rules”, “computed”, “actions”, “indicators”: the new or changed lines, with the fields above and those you add.'
+    )}\n${FORM_KINDS()}\n${tr('Réponds seulement en JSON :', 'Answer only in JSON:')} {"fields":[{"table":"…","label":"…","type":"text"}],"gone":[],"rules":[],"computed":[],"actions":[],"indicators":[]}`,
+    (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null),
+    { ...COUNTED, maxTokens: 1500 }
+  );
+  const next = structuredClone(sheet);
+  for (const f of list(given?.fields, 4)) {
+    const t = next.tables.find((x) => [x.key, fold(x.many), fold(x.one)].includes(fold(String(f?.table ?? ''))));
+    if (t && f.label && !t.fields.some((x) => fold(x.label) === fold(String(f.label)))) t.fields.push(f);
+  }
+  const gone = list(given?.gone).map((x) => fold(String(x)));
+  for (const k of LINES) {
+    const more = list(given?.[k]).filter((x) => x?.label);
+    // A line that the person wrote is theirs: it is neither taken out nor replaced.
+    const mine = (p) => p.asked && p.asked !== p.how;
+    const taken = (p) => gone.includes(fold(p.label)) || more.some((x) => fold(String(x.label)) === fold(p.label));
+    const kept = next[k].filter((p) => mine(p) || !taken(p));
+    next[k] = [...kept, ...more.filter((x) => !kept.some((p) => fold(p.label) === fold(String(x.label))))];
+  }
+  next.assumed = next.assumed.map(({ what }) => ({ what }));
+  return cleanAppSheet(next, ctx.study.question, ctx.sources().at(-1)?.n || 0, sheet, { proposed: true });
 }
 
 const LINES = ['rules', 'computed', 'actions', 'indicators'];
 /** Did the user write or change a sentence whose examples are still to be made? */
 export const sentencesChanged = (sheet, before) =>
+  (sheet.assumed || []).some((x) => x.asked) ||
   LINES.some((k) => sheet[k].some((p) => !p.form && !p.judges && p.asked !== p.how && !before?.[k]?.some((y) => flat(y.how) === flat(p.how) && y.label === p.label && y.table === p.table)));
 /** The sentences of the user, read again: a strict form when one says the same, otherwise new examples. All of it is shown again. */
 export async function rereadSheet(ctx, now) {
-  const sheet = structuredClone(now);
+  const sheet = await followed(ctx, structuredClone(now));
   for (const kind of LINES)
     for (const part of sheet[kind].filter((p) => !p.form && !p.judges && p.asked !== p.how)) {
       const names = namesOf(sheet.tables, sheet.computed.filter((c) => c !== part));
@@ -591,6 +661,7 @@ export async function askAppSheet(ctx) {
 - « screens » : un "home", un "list" par table, et un "agenda" si les dates comptent.
 - « roles » : [] pour une personne seule ou une équipe où tout le monde a les mêmes droits. Sinon 2 ou 3 rôles : {"name":"…","can":"all|write|read"}.
 - « out » : 2 à 4 choses que cette application ne fera pas.
+- « assumed » : 3 choses au plus que tu as supposées sans que le sujet les dise et qui changeraient l’application, une phrase courte chacune ; [] s’il n’y en a pas.
 - « cites » : les numéros des sources du dossier qui justifient le choix ; [] s’il n’y en a pas.
 Réponds seulement en JSON. Exemple complet, pour un tout autre métier :`,
       `Write the construction sheet of a real application, complete but simple, that keeps its data on one computer. It must fit the trade described in the subject: its words, its objects, its states.
@@ -600,6 +671,7 @@ Réponds seulement en JSON. Exemple complet, pour un tout autre métier :`,
 - “screens”: one "home", one "list" per table, and an "agenda" if dates matter.
 - “roles”: [] for one person or a team where everyone has the same rights. Otherwise 2 or 3 roles: {"name":"…","can":"all|write|read"}.
 - “out”: 2 to 4 things this application will not do.
+- “assumed”: 3 things at most that you supposed without the subject saying them and that would change the application, one short sentence each; [] if there is none.
 - “cites”: the numbers of the sources of the file that support the choice; [] if there is none.
 Answer only in JSON. A whole example, for quite another trade:`
     )}\n${JSON.stringify(SHAPE())}`.trim(),

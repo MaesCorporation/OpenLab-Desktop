@@ -6,7 +6,7 @@ import { tr } from '../../../i18n.mjs';
 import { humble } from '../sheet.mjs';
 import { dated } from './cases.mjs';
 import { namesOf } from './forms.mjs';
-import { FORM_KINDS, nameFor, tablesText } from './sheet.mjs';
+import { FORM_KINDS, nameFor, RESULT, tablesText } from './sheet.mjs';
 
 /** What each file exports, by kind. */
 const NAME = { rules: 'rule', computed: 'computed', actions: 'action', indicators: 'indicator' };
@@ -29,7 +29,7 @@ export function modulesOf(sheet) {
   });
 }
 /** What the tests of business/ expect to find, for the files that are there. */
-export const contractFile = (modules) => `${JSON.stringify(modules.map(({ file, kind, part: { table, label, key, type, how }, examples }) => ({ file, kind, table, label, key, type, how, ...(examples ? { examples } : {}) })), null, 2)}\n`;
+export const contractFile = (modules) => `${JSON.stringify(modules.map(({ file, kind, part: { table, label, key, type, how }, examples, more }) => ({ file, kind, table, label, key, type, how, ...(examples ? { examples } : {}), ...(more?.length ? { more } : {}) })), null, 2)}\n`;
 /** business/index.mjs: which files are there, with the names that the sheet gave. */
 export function businessIndex(modules) {
   const of = (kind) => modules.map((m, i) => ({ ...m, as: `part${i + 1}` })).filter((m) => m.kind === kind);
@@ -178,6 +178,13 @@ export function askWho(m, sheet, problem) {
     },
   };
 }
+
+/** The program is right for all its examples: is there a case that breaks it? One at most, and an answer that finds none is a good one. */
+export const askBreak = (m, sheet, code) =>
+  `${tablesText(sheet)}\n\n« ${m.part.label} »${m.table ? ` (${m.table})` : ''} : ${m.part.how}\n\n\`\`\`js\n${code.trim()}\n\`\`\`\n\n${tr(
+    `Ce programme passe ses essais. Cherche le cas qui le casse : une situation permise où il ne donne pas ce que la phrase demande (valeur vide, limite exacte, plusieurs lignes, date égale). Pas de compliment ni d’avis. Nous sommes le 2026-06-15, il est 10:00. Seulement les champs utiles, 3 lignes au plus, les noms exacts ; un lien est l’id d’une ligne. Donne le résultat que la phrase demande, pas celui du programme. Réponds seulement en JSON, un seul exemple :`,
+    `This program passes its trials. Look for the case that breaks it: an allowed situation where it does not give what the sentence asks for (empty value, exact limit, several lines, equal date). No compliment, no opinion. Today is 2026-06-15, the time is 10:00. Only the useful fields, 3 lines at most, the exact names; a link is the id of a line. Give the result that the sentence asks for, not the one of the program. Answer only in JSON, a single example:`
+  )} {"example":{${m.table ? '"record":{…},' : ''}"others":{"table":[{"id":1}]},${RESULT[m.kind]}}} ${tr('ou, si tu n’en trouves pas,', 'or, when you find none,')} {"example":null}`;
 
 /** Another way for a line that failed twice in the same way: no program, only its strict form. */
 export const askForm = (m, sheet) =>

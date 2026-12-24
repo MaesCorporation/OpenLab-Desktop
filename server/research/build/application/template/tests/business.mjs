@@ -46,7 +46,9 @@ const asked = JSON.parse(fs.readFileSync(path.join(root, 'business', 'contract.j
   const place = all.slice(0, i).filter((x) => x.kind === w.kind && x.table === w.table).length;
   const it = (w.table ? business[w.kind][w.table] : business[w.kind])?.[place];
   // Examples that were agreed to on the sheet judge the file; those that the file brings itself do not count then.
-  return { ...w, it: it && w.examples ? { ...it, cases: w.examples } : it, at: w.file.replace('.mjs', '') };
+  // `more`: found afterwards by the team, beside the others.
+  const cases = w.examples || it?.cases;
+  return { ...w, it: it && Array.isArray(cases) ? { ...it, cases: [...cases, ...(w.more || [])] } : it, at: w.file.replace('.mjs', '') };
 });
 /** What a case is made of, as it is told when it fails. */
 const data = ({ record, others }) => [record && `record = ${JSON.stringify(record)}`, others && `others = ${JSON.stringify(others)}`].filter(Boolean).join(' ; ');

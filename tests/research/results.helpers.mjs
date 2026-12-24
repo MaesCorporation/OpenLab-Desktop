@@ -25,7 +25,7 @@ export async function boot(reply, more = {}) {
   const searched = [];
   const model = await fakeModel((r, n, res) => {
     const a = askedOf(r);
-    seen.push({ a, all: r.messages.map((m) => String(m.content)).join('\n') });
+    seen.push({ a, model: r.model, all: r.messages.map((m) => String(m.content)).join('\n') });
     if (/recherches web courtes/.test(a)) return /loyer/i.test(a) ? '1 | loyer local commercial Valenciennes' : 'salle de sport Valenciennes';
     if (/Découpe ce sujet/.test(a)) return 'Combien d’habitants à Valenciennes ? | habitants Valenciennes\nQuel prix d’abonnement ? | prix abonnement salle';
     if (/Compare chaque phrase/.test(a)) return [...a.matchAll(/^(\d+)\. /gm)].map((m) => `${m[1]} : OUI`).join('\n');

@@ -1824,6 +1824,8 @@ export interface AppSheet {
   /** How it is made, when the person chose it. Absent: OpenLab chooses, from a trial of the model. */
   way?: 'guided' | 'supple' | 'free';
   out: string[];
+  /** What the team supposed. `asked`: what it said before the person corrected it. */
+  assumed?: { what: string; asked?: string }[];
   choices: { what: string; why: string; cites: number[] }[];
 }
 /** An application that a study made, and what can be done with it here. */

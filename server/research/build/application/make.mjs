@@ -7,17 +7,17 @@ import JSZip from 'jszip';
 import { holdsSecret } from '../../../proactive/policy.mjs';
 import { getServerLang, tr } from '../../../i18n.mjs';
 import { REGISTRY } from './application.mjs';
-import { documents, levelName, missingOf } from './docs.mjs';
+import { addedText, documents, levelName, missingOf } from './docs.mjs';
 import { askWords, makeFree, ownScreens } from './free.mjs';
 import { freeJourney, journey } from './journey.mjs';
 import { chooseLevel, levelWords, roomOf } from './level.mjs';
 import { MAP } from './map.mjs';
 import { proveFree } from './proof-free.mjs';
 import { prove } from './proof.mjs';
-import { agrees, casesOf, dated, fitExamples } from './cases.mjs';
+import { agrees, casesOf, cleanCase, dated, fitExamples } from './cases.mjs';
 import { cleanForm, formFile, namesOf } from './forms.mjs';
-import { askExamples, askFor, askForm, askTexts, askWho, businessIndex, cleanAppTexts, codeIn, contractFile, faultsIn, modulesOf, signOf } from './modules.mjs';
-import { cleanExamples, settleJudges, tablesText } from './sheet.mjs';
+import { askBreak, askExamples, askFor, askForm, askTexts, askWho, businessIndex, cleanAppTexts, codeIn, contractFile, faultsIn, modulesOf, signOf } from './modules.mjs';
+import { cleanExamples, secondReading, settleJudges, tablesText } from './sheet.mjs';
 import { appJson, freeFiles, migrationFor, skeleton, slugOf, textsFile } from './skeleton.mjs';
 
 /** The same error is corrected this many times, then OpenLab stops and says so. */
@@ -111,6 +111,11 @@ export async function makeApplication(ctx, apps) {
   const later = (k, p) => (p.form || p.judges ? p : { ...p, ...(state().unread?.[k]?.find((x) => x.label === p.label && x.table === p.table) || {}) });
   const names = namesOf(sheet.tables, sheet.computed);
   const modules = modulesOf({ ...sheet, ...Object.fromEntries(['rules', 'computed', 'actions', 'indicators'].map((k) => [k, sheet[k].map((p) => later(k, p))])) });
+  // What the team found after the examples of the sheet, for a file that has not changed since.
+  for (const m of modules) if (state().added?.[m.file]?.mark === m.mark) m.more = state().added[m.file].cases;
+  const critic = ctx.as?.('critic') ?? ctx;
+  const checker = ctx.as?.('checker') ?? ctx;
+  const teamed = critic !== ctx || checker !== ctx;
   const done = () => modules.filter((m) => state().modules?.[m.file]?.mark === m.mark && state().modules[m.file].ok && apps.read(name, m.file) !== null);
   /** business/index.mjs and its contract name only the files that are there: one that fails never takes the others with it. */
   const gather = (list) => {
@@ -243,15 +248,24 @@ export async function makeApplication(ctx, apps) {
       if (!problems.length) {
         write(m.file, content);
         keep({
-          modules: { ...state().modules, [m.file]: { mark: m.mark, ok: true, tries: turn } },
+          modules: { ...state().modules, [m.file]: { mark: m.mark, ok: true, tries: turn, ...(ours.has(content) ? { formed: true } : {}) } },
           fixed: (state().fixed || 0) + (turn ? 1 : 0),
           stopped: (state().stopped || []).filter((s) => s.file !== m.file),
         });
+        if (teamed && !ours.has(content)) (m.rescued ? critic : ctx).say(tr(`J’ai écrit ${m.file} : ses essais passent.`, `I wrote ${m.file}: its trials pass.`));
         return;
       }
       const sign = signOf(problems[0]);
       seen.set(sign, (seen.get(sign) || 0) + 1);
-      if (m.part.form || seen.get(sign) > SAME || turn >= ALL) {
+      const over = m.part.form || m.rescued || seen.get(sign) > SAME || turn >= ALL;
+      // Before giving up for good, one try by the other model of the team.
+      if (over && !m.part.form && !m.rescued && critic.model !== ctx.model && state().level === 'guided') {
+        m.rescued = true;
+        critic.say(tr(`${m.file} : ${turn} corrections n’ont pas suffi. Je l’écris moi-même, une seule fois.`, `${m.file}: ${turn} corrections were not enough. I write it myself, once.`));
+        content = codeIn(await critic.ask(askFor(m, sheet, { code: '', problems }), { ...PLAIN, ...how() }));
+        continue;
+      }
+      if (over) {
         // It stops here: the application is made without this file, that is kept beside, and the level says so.
         gather(done().filter((x) => x.file !== m.file));
         apps.drop(name, m.file);
@@ -279,7 +293,7 @@ export async function makeApplication(ctx, apps) {
         continue;
       }
       const who = !m.examples && askWho(m, sheet, problems[0]);
-      const told = who && who.verdict(await ctx.ask(who.task, { ...PLAIN, judge: true, maxTokens: 900 }));
+      const told = who && who.verdict(await critic.ask(who.task, { ...PLAIN, judge: true, maxTokens: 900 }));
       if (told) problems.unshift(told);
       // Failed twice in the same way: it starts again from nothing, then has one more correction.
       content = codeIn(await ctx.ask(askFor(m, sheet, { code: seen.get(sign) === 2 ? '' : content.trim(), problems }), { ...PLAIN, ...how() }));
@@ -308,6 +322,49 @@ export async function makeApplication(ctx, apps) {
     }
   }
   if (framed) gather(done());
+
+  // --- Read again by the critic: what a model wrote, once everything passes ---
+  /** A case that breaks a file counts only when the checker, who has not seen the program, finds the same result. */
+  async function reviewed() {
+    const list = done().filter((m) => !m.part.form && !state().modules[m.file].formed && state().reviewed?.[m.file] !== sum(apps.read(name, m.file)));
+    const known = (m, c) => [...(m.part.judges?.list || []), ...(state().unread?.[m.kind]?.find((x) => x.label === m.part.label && x.table === m.part.table)?.judges?.list || [])].some((x) => JSON.stringify([x.record, x.others]) === JSON.stringify([c.record, c.others]));
+    const found = [];
+    // All the files with one model, then with the other: on a computer, each change of model is a load.
+    for (const m of list) {
+      const given = await critic.json(askBreak(m, sheet, apps.read(name, m.file)), (v) => (v && typeof v === 'object' && 'example' in v ? v : null), { sources: false, notes: false, figures: false, cite: false, maxTokens: 900 });
+      const c = cleanCase(m.kind, m.part, names, given?.example);
+      if (c && !known(m, c)) found.push({ m, c });
+    }
+    const agreed = [];
+    for (const x of found) if ((await secondReading(checker, sheet, names, x.m, [x.c])).length) agreed.push(x);
+    if (list.length)
+      critic.say(tr(`J’ai relu ${list.length} fichier(s) : ${found.length} cas à risque proposé(s), ${agreed.length} confirmé(s) à part.`, `I read ${list.length} file(s) again: ${found.length} risky case(s) proposed, ${agreed.length} confirmed apart.`));
+    for (const { m, c } of agreed) {
+      const old = apps.read(name, m.file);
+      const more = [...(m.more || []), ...dated([c], m.kind, m.part, names)];
+      const problems = await tryModule({ ...m, more }, old);
+      if (!problems.length) continue;
+      ctx.say(tr(`${m.file} : ce cas casse mon programme, je le corrige une fois. ${problems[0]}`, `${m.file}: this case breaks my program, I correct it once. ${problems[0]}`));
+      const content = codeIn(await ctx.ask(askFor(m, sheet, { code: old.trim(), problems }), { ...PLAIN, ...how() }));
+      const left = await tryModule({ ...m, more }, content);
+      const fixed = !left.length;
+      if (fixed) m.more = more;
+      else write(m.file, old);
+      keep({
+        ...(fixed ? { fixed: (state().fixed || 0) + 1 } : {}),
+        added: { ...state().added, [m.file]: { mark: m.mark, what: m.part.label, cases: fixed ? more : m.more || [], said: JSON.stringify(more.at(-1)), fixed } },
+      });
+      checker.say(
+        fixed
+          ? tr(`${m.file} : corrigé, tous ses essais passent. Cet exemple ajouté n’est pas validé par vous.`, `${m.file}: corrected, all its trials pass. This added example was not validated by you.`)
+          : tr(`${m.file} : la correction ne tient pas (${left[0]}). L’ancienne version est gardée, et ce cas est à vérifier par vous.`, `${m.file}: the correction does not hold (${left[0]}). The version before is kept, and this case is for you to check.`),
+        fixed ? 'status' : 'error'
+      );
+    }
+    gather(done());
+    keep({ reviewed: { ...state().reviewed, ...Object.fromEntries(list.map((m) => [m.file, sum(apps.read(name, m.file))])) } });
+  }
+  if (framed && !closed && critic !== ctx) await reviewed();
 
   if (framed && !closed) await tryAll(false);
   // A model whose trial was nearly right may draw its own first screen on this frame. The frame's one comes back when it fails.
@@ -520,6 +577,7 @@ export function appText(build) {
     appProgress(a)
       .map((l) => `- ${l}`)
       .join('\n'),
+    addedText(a).map((l) => `- ${l}`).join('\n'),
     a.asks?.length > 0 && a.asks.map((x) => `- ${askWords(x)}`).join('\n'),
     a.done && tr('Son archive, son README et ses limites sont remis avec elle. Rien n’a été publié.', 'Its archive, its README and its limits are handed over with it. Nothing was published.'),
   ]

@@ -35,6 +35,14 @@ export function missingOf(a, sheet) {
 }
 export const levelName = (missing) => (missing.length ? tr('Application incomplète', 'Incomplete application') : tr('Application complète locale', 'Complete local application'));
 
+/** The examples that the team added after the sheet: never said to be those of the person. @returns {string[]} */
+export const addedText = (a) =>
+  Object.values(a.added || {}).map((x) =>
+    x.fixed
+      ? tr(`« ${x.what} » : exemple ajouté par l’équipe, non validé par vous, et suivi par l’application : ${x.said}`, `“${x.what}”: example added by the team, not validated by you, and followed by the application: ${x.said}`)
+      : tr(`« ${x.what} » : cas trouvé par l’équipe, non validé par vous, que l’application ne suit pas : ${x.said}`, `“${x.what}”: case found by the team, not validated by you, that the application does not follow: ${x.said}`)
+  );
+
 /** Who says that a line does what it must: said plainly, by name when it is only the model. */
 function judged(sheet, a) {
   const all = ['rules', 'computed', 'actions', 'indicators'].flatMap((k) => sheet[k].map((p) => ({ ...p, unread: a.unread?.[k]?.some((x) => x.label === p.label && x.table === p.table) })));
@@ -45,6 +53,7 @@ function judged(sheet, a) {
     agreed.length && tr(`Écrites par le modèle, et vérifiées avec les exemples de la fiche${a.auto ? ', que personne n’a relus' : ' que vous avez validée'} : ${say(agreed)}.`, `Written by the model, and checked with the examples of the sheet${a.auto ? ', that nobody read' : ' that you validated'}: ${say(agreed)}.`),
     unread.length && tr(`Vérifiées avec des exemples du modèle que vous n’avez pas lus : ${say(unread)}. À relire.`, `Checked with examples of the model that you have not read: ${say(unread)}. To be read again.`),
     alone.length && tr(`Vérifiées seulement avec les cas du modèle qui les a écrites : ${say(alone)}. À relire en premier.`, `Checked only with the cases of the model that wrote them: ${say(alone)}. To be read again first.`),
+    ...addedText(a),
   ].filter(Boolean);
 }
 

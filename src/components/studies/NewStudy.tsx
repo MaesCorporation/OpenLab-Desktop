@@ -203,6 +203,12 @@ export const NewStudy: React.FC<{
     setTeam((l) => (l.some((m) => !m.recipe) ? l : [...base, ...l]));
   }, [catalog]);
   const absent = catalog.base.filter((r) => !team.some((m) => m.role === r.role));
+  /** Two more pairs of eyes on an application: who writes its examples, and who looks for what breaks it. */
+  const making = ticks.ids.includes('application-complete');
+  const SQUAD = ['checker', 'critic'];
+  const squad = SQUAD.every((r) => team.some((m) => m.role === r));
+  const setSquad = (on: boolean) =>
+    setTeam((l) => (on ? [...l, ...catalog.base.filter((r) => SQUAD.includes(r.role) && !l.some((m) => m.role === r.role)).map(withId)] : l.filter((m) => !SQUAD.includes(m.role))));
   const small = absent.length > 0 && team.every((m) => BASE.includes(m.role));
   const modelOf = (m: ResearchDraftMember) => m.model || (m.role === 'researcher' ? light : '');
 
@@ -530,7 +536,21 @@ export const NewStudy: React.FC<{
               )}
             </p>
           )}
-          {freedom.level === 'free' && ticks.ids.includes('application-complete') && (
+          {making && (
+            <div className="space-y-1">
+              <label className="flex items-center gap-2 min-h-6 text-[13px] font-medium text-[var(--text-primary)]">
+                <input type="checkbox" checked={squad} onChange={(ev) => setSquad(ev.target.checked)} className="w-4 h-4 shrink-0 accent-[var(--accent)]" aria-describedby="team-mode" data-testid="team-mode" />
+                {tx('Mode Équipe', 'Team mode')}
+              </label>
+              <p id="team-mode" className="pl-6 text-xs text-[var(--text-secondary)]">
+                {tx(
+                  'Un vérificateur écrit les exemples avant le code, et un critique cherche ce qui casse l’application. Plus long. Vous choisissez le modèle de chacun dans « Spécialistes ».',
+                  'A checker writes the examples before the code, and a critic looks for what breaks the application. Takes longer. You choose the model of each one in “Specialists”.'
+                )}
+              </p>
+            </div>
+          )}
+          {freedom.level === 'free' && making && (
             <p className="text-xs text-[var(--text-secondary)]" data-testid="free-application">
               {tx(
                 'L’application sera construite sans attendre votre accord sur sa fiche. Ses paquets seront téléchargés depuis registry.npmjs.org seulement, dans une boîte fermée.',

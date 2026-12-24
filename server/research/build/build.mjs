@@ -82,7 +82,7 @@ export const build = {
     const kit = {
       step,
       /** The first of these roles who is in the team, else OpenLab. */
-      member: (...roles) => s.team.find((m) => roles.includes(m.role) || roles.includes(m.key))?.key || (roles.length > 1 ? s.team[0].key : 'openlab'),
+      member: (...roles) => roles.map((r) => s.team.find((m) => m.role === r || m.key === r)).find(Boolean)?.key || (roles.length > 1 ? s.team[0].key : 'openlab'),
       write: (section, title, more = {}) => step('section', writer, { section, title, ...more }),
       /** The steps of the team before the report, and the parts of its specialists. */
       team: this._plan(usual).filter((x) => x.kind !== 'section'),
@@ -318,6 +318,15 @@ export const build = {
         return row().report.build || {};
       },
       signal,
+      /** Its model, to know when two members think with the same one. */
+      model: this._model(s, who),
+      /** The same work seen by another member, with its own model. Nobody of this role in the team: this one goes on. */
+      as: (role) => {
+        const other = s.team.find((m) => m.key === role || m.role === role);
+        return other && other.key !== who.key ? this._ctx(id, { ...step, member: other.key }, signal) : ctx;
+      },
+      /** One short line of the journal, under the name of this member. */
+      say: (body, kind = 'status') => this._event(id, kind, { author: who.key, body }),
       apps: this.apps || null,
       secrets: () => this.secrets(),
       /** One line of the journal, while something long is made. */
