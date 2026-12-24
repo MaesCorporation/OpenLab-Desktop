@@ -116,7 +116,7 @@ const few = (names: string[]) =>
   names.length > 5 ? `${names.slice(0, 4).join(', ')} ${tx(`et ${names.length - 4} autres`, `and ${names.length - 4} more`)}` : names.join(', ');
 
 /** Said before a study is deleted: what goes, and what stays. */
-export const leaving = ({ project_id, results: { artifacts, kept, lost } }: Pick<ResearchStudy, 'project_id' | 'results'>) => {
+export const leaving = ({ project_id, application, results: { artifacts, kept, lost } }: Pick<ResearchStudy, 'project_id' | 'results'> & Partial<Pick<ResearchStudy, 'application'>>) => {
   const stays = [...artifacts.map((a) => tx(`« ${a.title} »`, `“${a.title}”`)), ...kept];
   return [
     lost.length
@@ -129,6 +129,11 @@ export const leaving = ({ project_id, results: { artifacts, kept, lost } }: Pick
       (project_id
         ? tx(`Restent dans la Bibliothèque et dans leur projet : ${few(stays)}.`, `These stay in the Library and in their project: ${few(stays)}.`)
         : tx(`Restent dans la Bibliothèque : ${few(stays)}.`, `These stay in the Library: ${few(stays)}.`)),
+    application &&
+      tx(
+        `Le dossier de l’application « ${application.title} » reste sur cet ordinateur si vous y avez écrit des données ; sinon il est effacé aussi.`,
+        `The folder of the application “${application.title}” stays on this computer if you wrote data in it; otherwise it is erased too.`
+      ),
     lost.length > 0 &&
       tx('Pour garder un fichier, annulez, puis choisissez « Garder » à côté de son nom.', 'To keep a file, cancel, then choose “Keep” beside its name.'),
   ]

@@ -152,6 +152,17 @@ const SECRET_VALUE = [
 ];
 export const HIDDEN = '••••';
 
+/** Does this text hold a secret, known or by its form? Stricter than `redactText`: for a file that is about to be given away. */
+export const holdsSecret = (text, known = []) => {
+  const t = String(text ?? '');
+  return (
+    known.some((k) => k && k.length >= 6 && t.includes(k)) ||
+    SECRET_VALUE.some((re) => t.search(re) >= 0) ||
+    /(?:password|passwd|secret|token|api[-_]?key)["']?\s*[=:]\s*["'](?=[^"']*\d)(?=[^"']*[A-Za-z])[^\s"']{14,}["']/i.test(t) ||
+    /^[A-Z_]*(?:PASSWORD|SECRET|TOKEN|API_?KEY)[A-Z_]*\s*=\s*\S+/m.test(t)
+  );
+};
+
 /** Text with anything that looks like a secret, and the known secrets, replaced. */
 export function redactText(text, known = []) {
   let out = String(text ?? '');

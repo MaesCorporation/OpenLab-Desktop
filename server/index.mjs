@@ -24,6 +24,7 @@ import { discoverModels, detectLocalProviders, reasoningLookup } from './ai/cata
 import { levelOf } from './ai/reasoning.mjs';
 import { createResearchRoutes, Research } from './research/research.mjs';
 import { readPage } from './research/pages.mjs';
+import { Applications } from './research/build/application/application.mjs';
 import { PricingService } from './ai/pricing.mjs';
 import { AIRouter } from './ai/router.mjs';
 import { LocalEngine } from './engine/engine.mjs';
@@ -379,6 +380,7 @@ export async function startServer({
   /** Tests: the network of the bases of the studies. */
   basesOptions = {},
   sandboxOptions = {},
+  applicationOptions = {},
   /** Tells the desktop shell whether the agent is paused. */
   onProactiveState = () => {},
   /** Shows a system notification, even with the window closed. */
@@ -918,6 +920,15 @@ export async function startServer({
     ...researchOptions,
   });
   research.made = made;
+  // The applications the studies make: in closed boxes, shown in windows of their own (server/research/build/application).
+  research.apps = new Applications({
+    dataDir: db.dataDir,
+    sandbox,
+    window: hosted ? null : browser,
+    openFolder: hosted ? null : onOpenFolder,
+    onChange: (id) => broadcast({ type: 'research_updated', id }),
+    ...applicationOptions,
+  });
   proactive.setFollow((id, o) => research.followStudy(id, o));
   const library = new Library({
     db,
@@ -936,7 +947,10 @@ export async function startServer({
   });
   library.sweep();
   research.onProject = projectChanged;
-  research.onRemoved = (id) => sandbox.destroyOwner(`study:${id}`).catch(() => {});
+  research.onRemoved = (id, app) => {
+    sandbox.destroyOwner(`study:${id}`).catch(() => {});
+    research.apps.remove(id, app).catch((err) => console.warn('[OpenLab Backend] Application non effacée :', err.message));
+  };
   const researchRoutes = createResearchRoutes(research, { journal: (kind, id) => freedom.journal(kind, id), onTakenBack: () => sandbox.agreed.clear() });
   const sandboxRoutes = createSandboxRoutes({
     sandbox,
@@ -2709,6 +2723,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
     studies.close();
     imports.close();
     await research.close();
+    await research.apps.close();
     await sandbox.close();
     // First: runs in progress are put back in the queue while everything they use still works.
     await proactive.stop();

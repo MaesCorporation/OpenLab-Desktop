@@ -41,6 +41,7 @@ import { JournalPanel, LevelChoice, levelText, LimitFields } from '../agents/Fre
 import { useToolGroups } from '../agents/shared';
 import { toolLabel } from '../proactive/ApprovalCard';
 import { AddSpecialist } from './AddSpecialist';
+import { Application } from './Application';
 import { Build } from './Build';
 import { Coverage } from './Coverage';
 import { Due } from './Due';
@@ -1113,6 +1114,11 @@ export const StudyRun: React.FC<{
         )}
 
         <Build study={study} busy={Boolean(busy)} onStudy={(p) => void act(p)} />
+        {!outcomes && study.application?.done && (
+          <section className={`${card} p-4`} aria-label={tx('Votre application', 'Your application')}>
+            <Application id={study.id} app={study.application} busy={study.status === 'running'} />
+          </section>
+        )}
         <Outcomes study={study} onOpen={onOpen} onRead={study.use.quiet && study.markdown && over ? () => setReport(true) : undefined}>
           <span className="text-xs text-[var(--text-secondary)]" data-testid="outcomes-used">
             {study.cost_unknown ? tx('coût en partie inconnu', 'cost partly unknown') : money(study.spent_usd)} · {duration(elapsed)}

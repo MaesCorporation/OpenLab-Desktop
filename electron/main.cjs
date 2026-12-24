@@ -19,6 +19,7 @@ const crypto = require('crypto');
 const { resolveDataDir } = require('./data-dir.cjs');
 const desktop = require('./desktop.cjs');
 const browser = require('./browser.cjs');
+const appPages = require('./app-pages.cjs');
 const { systemCheck } = require('./system-check.cjs');
 
 /** Product identity: openlab.config.json is the single source of truth. */
@@ -180,7 +181,7 @@ async function startBackend() {
             // the engine stopped meanwhile
           }
         };
-        const answer = msg.op === 'system-check' ? systemCheck(msg.args?.op, msg.args?.message, { headless, systemPreferences }) : browser.handle(String(msg.op), msg.args || {});
+        const answer = String(msg.op).startsWith('app-page:') ? appPages.handle(msg.op, msg.args || {}) : msg.op === 'system-check' ? systemCheck(msg.args?.op, msg.args?.message, { headless, systemPreferences }) : browser.handle(String(msg.op), msg.args || {});
         answer.then(
           (value) => reply({ ok: true, value }),
           (err) => reply({ ok: false, error: err.message, code: err.code || 'error' })
@@ -379,6 +380,8 @@ function createWindow() {
 
   mainWindow.on('closed', () => {
     mainWindow = null;
+    // Their windows go with the one they were opened from.
+    appPages.closeAll();
   });
 
   mainWindow.loadURL(isDev ? DEV_URL : `http://127.0.0.1:${backendPort}/`);
@@ -430,6 +433,7 @@ if (!gotLock) {
   // Not in a test profile: Electron then points the Start menu shortcut of the user at the copy under test.
   if (process.platform === 'win32' && !isolatedProfile) app.setAppUserModelId(APP.appId);
   app.whenReady().then(async () => {
+    appPages.configure({ headless });
     browser.setup({
       headless,
       testPage: (headless && process.env[`${APP.envPrefix}TEST_PAGE`]) || '',

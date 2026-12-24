@@ -278,6 +278,9 @@ export const ticked = {
                 ? 'paused'
                 : 'running';
       } else if (!s.use.quiet && ['failed', 'left'].includes(state) && s.artifact_id) state = 'part';
+      // Made, with something missing that it names itself.
+      const partly = state === 'failed' && made?.report.build && recipe?.part?.(made.report.build);
+      if (partly) state = 'part';
       const over = step ? ['done', 'failed', 'left'].includes(state) : true;
       const files = made && (step || !s.use.quiet || made.report.build) ? this._files(made.id).filter((f) => !f.draft) : [];
       return {
@@ -289,6 +292,8 @@ export const ticked = {
             ? upper(step?.error || made?.steps.find((x) => x.state === 'failed')?.error || '')
             : state === 'left'
               ? later
+              : partly
+                ? upper(step?.error || made.steps.find((x) => x.state === 'failed')?.error || '')
               : state === 'part'
                 ? tr('Des étapes n’ont pas été faites : le rapport le dit.', 'Some steps were not done: the report says so.')
                 : '',
@@ -297,6 +302,7 @@ export const ticked = {
         doing: !over && made ? made.steps.find((x) => x.state === 'running')?.kind || '' : '',
         files,
         page: made && made.report.build ? page(made) : null,
+        application: made ? this._application(made) : null,
         study: made?.id || '',
         due: Boolean(made?.report.living?.due),
       };

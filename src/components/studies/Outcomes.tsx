@@ -7,6 +7,7 @@ import { api } from '../../services/api';
 import { tx } from '../../i18n';
 import { MadeFiles } from '../MadeFiles';
 import { btn, panel } from '../ui';
+import { Application } from './Application';
 import { Build } from './Build';
 import { DueMark } from './Due';
 
@@ -136,6 +137,11 @@ export const Outcomes: React.FC<{
                 </ul>
               )}
               {o.why && <p className={`pl-7 text-[13px] ${o.state === 'failed' ? 'text-[var(--danger)]' : 'text-[var(--text-secondary)]'}`}>{o.why}</p>}
+              {o.application && (
+                <div className="pl-7">
+                  <Application id={o.study} app={o.application} busy={o.state === 'running'} />
+                </div>
+              )}
               {o.files.length > 0 && (
                 <div className="pl-7">
                   <MadeFiles files={o.files} label={o.name} />

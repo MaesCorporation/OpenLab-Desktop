@@ -7,6 +7,7 @@ import { api } from '../../services/api';
 import { tx } from '../../i18n';
 import { ArtifactFrame } from '../ArtifactFrame';
 import { btn, field, panel } from '../ui';
+import { AppSheet } from './AppSheet';
 
 const card = `${panel} bg-[var(--bg-main)]`;
 const label = 'block text-[13px] font-medium text-[var(--text-primary)]';
@@ -300,7 +301,11 @@ const PageCard: React.FC<{ study: ResearchStudy; version: number; onStudy: (p: P
 export const Build: React.FC<{ study: ResearchStudy; busy: boolean; onStudy: (p: Promise<{ study: ResearchStudy }>) => void }> = ({ study, busy, onStudy }) => {
   const b = study.report.build;
   if (!b) return null;
-  if (study.awaiting === 'sheet' && b.sheet)
+  if (study.awaiting === 'sheet' && b.sheet?.form === 'application')
+    return (
+      <AppSheet key={study.id} study={study} sheet={b.sheet} busy={busy} onAgree={(sheet, network) => onStudy(api.changeResearch(study.id, 'sheet', { sheet, network }))} />
+    );
+  if (study.awaiting === 'sheet' && b.sheet && b.sheet.form !== 'application')
     return (
       <SheetCard key={study.id} study={study} sheet={b.sheet} busy={busy} onValidate={(sheet) => onStudy(api.changeResearch(study.id, 'sheet', { sheet }))} />
     );

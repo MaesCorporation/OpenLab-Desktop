@@ -126,6 +126,8 @@ export function cleanSheet(raw, question, last = 0) {
       .map((c) => ({ what: say(c?.what, 160), why: say(c?.why, 240), cites: citesOf(c?.cites ?? c?.source, last) }))
       .filter((c) => c.what)
       .slice(0, 8),
+    // No model gave anything: never built without the user.
+    ...(raw && typeof raw === 'object' ? {} : { plain: true }),
   };
 }
 

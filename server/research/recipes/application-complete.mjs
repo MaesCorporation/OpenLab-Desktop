@@ -1,0 +1,44 @@
+// A complete application, in several files, that runs on the user's computer and keeps their data: a short study, a sheet that
+// the user agrees to, then its making, really tried from the tests to a real window. See build/application/.
+import { appProgress, appText, makeApplication } from '../build/application/make.mjs';
+import { appSheetText, askAppSheet, cleanAppSheet } from '../build/application/sheet.mjs';
+import { askWho, fromSheet } from './prototype-app.mjs';
+import { tr } from '../../i18n.mjs';
+
+export default {
+  id: 'application-complete',
+  name: ['Application complète', 'Complete application'],
+  help: [
+    'Une vraie application pour votre ordinateur, qui garde vos données : une étude courte, une fiche que vous validez, puis sa construction et ses essais.',
+    'A real application for your computer, that keeps your data: a short study, a sheet that you validate, then its construction and its trials.',
+  ],
+  gives: ['Application, archive ZIP, captures', 'Application, ZIP archive, screenshots'],
+  words: {
+    named: /\b(?:application|appli|app|logiciel|software|outil|tool)s? (?:complete?|entiere?|reelle?|vraie?|qui (?:garde|enregistre|sauvegarde))|\b(?:complete|full|real|working) (?:application|app|software|tool)\b|\b(?:vraie?|veritable) (?:petite? )?(?:application|appli|app|logiciel)\b/,
+    over: ['prototype-app'],
+    clear: /\b(?:application|appli|app|logiciel) complete?\b|\b(?:complete|full) (?:application|app|software)\b/,
+  },
+  ask: askWho,
+  specialists: ['designer', 'developer'],
+  level: 'quick',
+  validate: true,
+  limits: [
+    'Une application web locale, pour un seul ordinateur. Elle n’est pas prête à être publiée : ses limites sont écrites avec elle.',
+    'A local web application, for a single computer. It is not ready to be published: its limits are written with it.',
+  ],
+  plan: (_study, kit) => fromSheet(kit, tr('Application', 'Application')),
+  sheet: askAppSheet,
+  sheets: { clean: cleanAppSheet, text: appSheetText },
+  code: {
+    result: (study, kit) => appText(study.report.build) || kit.notDone(),
+    sheet: (study, kit) => (study.report.build?.sheet ? appSheetText(study.report.build.sheet, study.report.build) : kit.notDone()),
+  },
+  progress: (build) => appProgress(build.app),
+  /** Made, and something is missing: said as incomplete, never as ready. */
+  part: (build) => Boolean(build.app?.done && build.app.missing?.length),
+  async build(ctx) {
+    if (!ctx.apps) throw Object.assign(new Error(tr('Les applications ne se construisent pas ici.', 'Applications are not made here.')), { final: true });
+    await makeApplication(ctx, ctx.apps);
+  },
+  checks: [],
+};

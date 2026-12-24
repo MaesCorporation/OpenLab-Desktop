@@ -133,12 +133,13 @@ describe('recipes', () => {
     expect(await ticked()).toEqual(['report']);
     // The three goals only tick for the user, who unticks and ticks what they want.
     await press('[data-goal=build]');
-    await until(async () => (await ticked()).includes('prototype-app'), 'suggested');
-    expect(await ticked()).toEqual(['requirements', 'prototype-app']);
+    await until(async () => (await ticked()).includes('application-complete'), 'suggested');
+    expect(await ticked()).toEqual(['requirements', 'application-complete']);
+    await press('[data-tick=application-complete]');
+    await press('[data-tick=prototype-app]');
     await press('[data-tick=requirements]');
     await press('[data-tick=slides]');
     await until(async () => (await ticked()).join() === 'slides,prototype-app', 'the choice of the user');
-    expect(await app.ev("!!document.querySelector('[data-tick=application-complete]')")).toBe(false);
     await app.mustClick('Annuler');
   });
 

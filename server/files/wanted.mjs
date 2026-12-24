@@ -102,13 +102,15 @@ const QUESTION = /^\s*(?:comment|combien|pourquoi|quand|ou|quel(?:le)?s?|qui|que
 export function wantedResult(asked, recipes) {
   const text = plain(asked).slice(0, 4000);
   const asks = QUESTION.test(text) && !POLITE.test(text);
-  const hits = recipes.flatMap(({ id, words = {} }) => {
+  const found = recipes.flatMap(({ id, words = {} }) => {
     const m = !asks && words.named?.exec(text);
     const before = m ? text.slice(0, m.index) : '';
     const made = Boolean(m) && OBJECT.test(before);
-    if (made || (m && ALONE.test(before))) return [{ id, at: m.index, sure: (made && !WISH.test(before)) || Boolean(words.clear?.test(text)) }];
+    if (made || (m && ALONE.test(before))) return [{ id, at: m.index, over: words.over, clear: Boolean(words.clear?.test(text)), sure: (made && !WISH.test(before)) || Boolean(words.clear?.test(text)) }];
     return words.maybe?.test(text) ? [{ id, at: 9999, sure: false }] : [];
   });
+  // “A complete application” names one thing, not a prototype beside it, unless the prototype is named too.
+  const hits = found.filter((h) => h.clear || !found.some((x) => x.over?.includes(h.id)));
   if (!hits.length) return null;
   const sure = hits.filter((h) => h.sure);
   hits.sort((a, b) => Number(b.sure) - Number(a.sure) || a.at - b.at);

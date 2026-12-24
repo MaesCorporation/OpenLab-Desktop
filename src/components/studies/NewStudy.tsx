@@ -522,6 +522,14 @@ export const NewStudy: React.FC<{
               )}
             </p>
           )}
+          {freedom.level === 'free' && ticks.ids.includes('application-complete') && (
+            <p className="text-xs text-[var(--text-secondary)]" data-testid="free-application">
+              {tx(
+                'L’application sera construite sans attendre votre accord sur sa fiche. Ses paquets seront téléchargés depuis registry.npmjs.org seulement, dans une boîte fermée.',
+                'The application will be built without waiting for your agreement on its sheet. Its packages will be downloaded from registry.npmjs.org only, in a closed box.'
+              )}
+            </p>
+          )}
           {freedom.level === 'free' && <LimitFields id="study-free" time={false} value={freedom} onChange={setFreedom} />}
           <Fold
             id="team"

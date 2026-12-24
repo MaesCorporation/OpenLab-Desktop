@@ -1,0 +1,297 @@
+// The making of an application, from its sheet to its archive. What is the same everywhere is written by the code, the business
+// by a model, one short file at a time, each one tried before the next. Everything made and tried is kept as it goes: taken up
+// after a cut or a budget, nothing is done twice.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import JSZip from 'jszip';
+import { holdsSecret } from '../../../proactive/policy.mjs';
+import { getServerLang, tr } from '../../../i18n.mjs';
+import { REGISTRY } from './application.mjs';
+import { documents, levelName, missingOf } from './docs.mjs';
+import { journey } from './journey.mjs';
+import { askExamples, askFor, askTexts, cleanAppTexts, codeIn, contractFile, faultsIn, modulesOf, signOf } from './modules.mjs';
+import { cleanExamples, tablesText } from './sheet.mjs';
+import { appJson, businessIndex, migrationFor, skeleton, slugOf, textsFile } from './skeleton.mjs';
+
+/** The same error is corrected this many times, then OpenLab stops and says so. */
+export const SAME = 3;
+/** And all errors together, for one file: two errors that call each other never go round for ever. */
+const ALL = 6;
+/** Online, this many files are written at once. */
+const AT_ONCE = 3;
+const sum = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 16);
+const PLAIN = { raw: true, sources: false, notes: false, figures: false };
+
+/** Said by a run in the box: its failures, the useful line only. */
+const failures = (r) =>
+  r.said.filter((x) => x.test && !x.ok).map((x) => `${x.test.replace(/^business\/\S+ \| /, '')}${tr(' : ', ': ')}${x.why}${x.line ? ` (${x.line})` : ''}`);
+/** Its own words when it did not even begin: a file that cannot be read. */
+const crash = (r) => {
+  const lines = r.output.split('\n').filter((l) => l.trim() && !l.startsWith('{') && !/ExperimentalWarning|--trace-warnings|^\s+at |^Node\.js v/.test(l));
+  return lines.slice(0, 6).join('\n').replace(/file:\/\/\S*?(business\/[\w.-]+)/g, '$1').slice(0, 700) || r.stopped || tr('arrêt sans message', 'stopped without a message');
+};
+
+/**
+ * @param {object} ctx   what a recipe works with (build.mjs)
+ * @param {import('./application.mjs').Applications} apps
+ */
+export async function makeApplication(ctx, apps) {
+  const { sheet } = ctx.build;
+  const { id } = ctx.study;
+  const owner = `study:${id}`;
+  const state = () => ctx.build.app || {};
+  const keep = (patch) => ctx.keep({ app: { ...state(), ...patch } });
+  // Being made again: its data are not touched, and nobody writes in them meanwhile.
+  await apps.stop(id);
+
+  const mark = sum(JSON.stringify([sheet, getServerLang()]));
+  const before = state();
+  const name = before.name || `${slugOf(sheet.name)}-${id.replace(/[^a-z0-9]/g, '').slice(0, 8)}`;
+  if (before.mark !== mark) {
+    // A sheet that was changed is a new version: the database goes from what it had to what it needs.
+    const made = before.made || { version: 0, schema: null, migrations: [] };
+    const { sql, schema } = migrationFor(sheet, made.schema);
+    const version = made.version + 1;
+    keep({
+      name,
+      mark,
+      version,
+      schema,
+      migrations: sql ? [...made.migrations, { name: `${String(made.migrations.length + 1).padStart(3, '0')}-version-${version}.sql`, sql }] : made.migrations,
+      made,
+      built: '',
+      tests: null,
+      trial: null,
+      stopped: [],
+      upgrade: '',
+      network: '',
+    });
+  }
+  keep({ auto: Boolean(ctx.build.auto), done: false, missing: [] });
+
+  // --- The files ---
+  const yours = [];
+  /** Written only when it changes. A file the user has changed is put aside, never lost. */
+  const write = (file, content) => {
+    const now = apps.read(name, file);
+    const sums = state().sums || {};
+    if (now === content) {
+      if (sums[file] !== sum(content)) keep({ sums: { ...sums, [file]: sum(content) } });
+      return;
+    }
+    if (now !== null && sums[file] && sums[file] !== sum(now)) {
+      apps.write(name, `changed-by-you/${file}`, now);
+      yours.push(file);
+    }
+    apps.write(name, file, content);
+    keep({ sums: { ...(state().sums || {}), [file]: sum(content) }, files: apps.list(name).length });
+  };
+  const modules = modulesOf(sheet);
+  const done = () => modules.filter((m) => state().modules?.[m.file]?.mark === m.mark && state().modules[m.file].ok && apps.read(name, m.file) !== null);
+  /** business/index.mjs and its contract name only the files that are there: one that fails never takes the others with it. */
+  const gather = (list) => {
+    write('business/index.mjs', businessIndex(list.map((m) => m.file)));
+    write('business/contract.json', contractFile(list));
+  };
+  const files = skeleton(sheet, { version: state().version, migrations: state().migrations });
+  for (const [file, content] of Object.entries(files)) if (!['business/index.mjs', 'web/texts.mjs'].includes(file)) write(file, content);
+  // Files of an earlier version that this one has no use for.
+  for (const file of apps.list(name))
+    if (/^(?:business|tests)\//.test(file) && !(file in files) && file !== 'business/contract.json' && !modules.some((m) => m.file === file)) apps.drop(name, file);
+  gather(done());
+  ctx.tell(tr(`Les fichiers communs sont créés : ${apps.list(name).length}.`, `The common files are made: ${apps.list(name).length}.`));
+
+  const closed = ctx.study.freedom.level === 'read' ? tr('cette étude est en lecture seule.', 'this study is read only.') : await apps.closed();
+  keep({ closed });
+  const box = { owner, title: 'OpenLab', signal: ctx.signal };
+
+  // --- Its words and its examples: data only ---
+  const known = [ctx.study.question, sheet.goal].join(' | ');
+  const about = sum([sheet.name, sheet.goal, tablesText(sheet), JSON.stringify(sheet.rules), getServerLang()].join('\n'));
+  if (state().words !== about) {
+    const texts = cleanAppTexts(await ctx.json(askTexts(sheet), (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null), { sources: false, notes: false, figures: false, maxTokens: 1500, cite: false }), sheet, known);
+    write('web/texts.mjs', textsFile(texts));
+    const examples = cleanExamples(await ctx.json(askExamples(sheet), (v) => (v && typeof v === 'object' ? v : null), { sources: false, notes: false, figures: false, loose: true, maxTokens: 3500, cite: false }), sheet);
+    write('server/examples.json', `${JSON.stringify(examples, null, 1)}\n`);
+    keep({ words: about });
+  }
+
+  // --- Its business: one file, tried, then the next ---
+  /** What is wrong with a file, once it is in its place among the others. @returns {Promise<string[]>} */
+  const tryModule = async (m, content) => {
+    const first = faultsIn(content, m);
+    if (first.length || closed) return first;
+    write(m.file, content);
+    gather([...done().filter((x) => x.file !== m.file), m]);
+    const r = await apps.run(name, 'test', { ...box, files: ['business.test.mjs'], why: tr(`Essayer ${m.file}`, `Try ${m.file}`) });
+    const wrong = failures(r);
+    return wrong.length ? wrong.slice(0, 6) : r.ok ? [] : [crash(r)];
+  };
+  const makeModule = async (m, draft) => {
+    const seen = new Map();
+    let content = draft ?? codeIn(await ctx.ask(askFor(m, sheet), { ...PLAIN, judge: ctx.local, maxTokens: 3500 }));
+    for (let turn = 0; ; turn++) {
+      const problems = await tryModule(m, content);
+      if (!problems.length) {
+        write(m.file, content);
+        keep({
+          modules: { ...state().modules, [m.file]: { mark: m.mark, ok: true, tries: turn } },
+          fixed: (state().fixed || 0) + (turn ? 1 : 0),
+          stopped: (state().stopped || []).filter((s) => s.file !== m.file),
+        });
+        return;
+      }
+      const sign = signOf(problems[0]);
+      seen.set(sign, (seen.get(sign) || 0) + 1);
+      if (seen.get(sign) > SAME || turn >= ALL) {
+        // It stops here: the application is made without this file, that is kept beside, and the level says so.
+        gather(done().filter((x) => x.file !== m.file));
+        apps.drop(name, m.file);
+        write(`drafts/${m.file.replace('business/', '')}.txt`, content);
+        const what = m.parts.map((p) => p.label).join(', ');
+        keep({
+          modules: { ...state().modules, [m.file]: { mark: m.mark, ok: false, tries: turn } },
+          stopped: [...(state().stopped || []).filter((s) => s.file !== m.file), { file: m.file, what, why: problems[0].slice(0, 300), tries: turn }],
+        });
+        ctx.tell(tr(`${m.file} : toujours la même erreur après ${turn} corrections. Arrêt sur ce fichier. ${problems[0]}`, `${m.file}: still the same error after ${turn} corrections. Stopped on this file. ${problems[0]}`), 'error');
+        return;
+      }
+      ctx.tell(tr(`${m.file} : erreur trouvée par les tests, correction ${turn + 1}. ${problems[0]}`, `${m.file}: error found by the tests, correction ${turn + 1}. ${problems[0]}`), 'check');
+      keep({ errors: (state().errors || 0) + 1 });
+      content = codeIn(await ctx.ask(askFor(m, sheet, { code: content.trim(), problems }), { ...PLAIN, judge: ctx.local, maxTokens: 3500 }));
+    }
+  };
+  const left = modules.filter((m) => !done().includes(m));
+  for (let i = 0; i < left.length; i += ctx.local ? 1 : AT_ONCE) {
+    const group = left.slice(i, i + (ctx.local ? 1 : AT_ONCE));
+    // Written side by side online: their files never overlap. Tried one after the other, in the same box.
+    const drafts = group.length > 1 ? await Promise.all(group.map((m) => ctx.ask(askFor(m, sheet), { ...PLAIN, maxTokens: 3500 }).then(codeIn))) : [];
+    for (const [k, m] of group.entries()) await makeModule(m, drafts[k]);
+  }
+  gather(done());
+
+  // --- Everything, really: tests, packages, screens, a window ---
+  if (!closed) {
+    const all = await apps.run(name, 'test', { ...box, why: tr('Tous les tests de l’application', 'All the tests of the application') });
+    const results = all.said.filter((x) => x.test);
+    if (!results.length) throw new Error(tr(`Les tests n’ont pas pu commencer. ${crash(all)}`, `The tests could not begin. ${crash(all)}`));
+    const skipped = results.filter((x) => x.skip !== undefined).length;
+    const failed = results.filter((x) => !x.ok).length;
+    // Stopped before its end: what was not tried is never counted as passed.
+    const cut = !all.said.some((x) => 'tests' in x);
+    keep({
+      tests: {
+        passed: results.length - failed - skipped,
+        failed: failed + Number(cut),
+        skipped,
+        list: [...results.map(({ test, file, ok, skip, why }) => ({ test, file, ok, ...(skip === undefined ? {} : { skip }), ...(why ? { why: why.slice(0, 200) } : {}) })), ...(cut ? [{ test: tr('tous les tests vont à leur fin', 'all the tests go to their end'), ok: false, why: crash(all) }] : [])],
+      },
+    });
+    ctx.tell(tr(`Tests : ${results.length - failed - skipped} réussis, ${failed} en échec.`, `Tests: ${results.length - failed - skipped} passed, ${failed} failed.`), failed ? 'error' : 'check');
+
+    const screens = sum(['web/texts.mjs', ...Object.keys(files).filter((f) => /^(?:web|shared)\/|^package|^vite/.test(f))].map((f) => apps.read(name, f)).join('\0'));
+    if (state().built !== screens || apps.read(name, 'dist/index.html') === null) {
+      keep({ built: '', network: '' });
+      const need = apps.missing(JSON.parse(files['package-lock.json']));
+      const allowed = ctx.build.network !== false;
+      const local = apps.sandbox.localOnly();
+      if (need.length && (!allowed || local))
+        keep({
+          network: allowed
+            ? tr('les écrans n’ont pas été construits : OpenLab est en mode local uniquement, et il manque des paquets à télécharger', 'the screens were not built: OpenLab is in local-only mode, and packages have to be downloaded')
+            : tr(`les écrans n’ont pas été construits : vous n’avez pas autorisé le téléchargement depuis ${REGISTRY}`, `the screens were not built: you did not allow the download from ${REGISTRY}`),
+        });
+      else {
+        ctx.tell(
+          need.length
+            ? tr(`Téléchargement de ${need.length} paquets depuis ${REGISTRY}, et de rien d’autre. Leurs programmes d’installation ne sont pas lancés.`, `Downloading ${need.length} packages from ${REGISTRY}, and nothing else. Their install programs are not run.`)
+            : tr('Les paquets sont déjà sur cet ordinateur : aucun téléchargement.', 'The packages are already on this computer: nothing is downloaded.')
+        );
+        const got = await apps.install(name, { ...box, hosts: need.length ? [REGISTRY] : [], why: tr('Installer les paquets de l’application', 'Install the packages of the application') });
+        const end = got.said.find((x) => 'installed' in x);
+        if (!end) keep({ network: tr(`les paquets n’ont pas pu être installés : ${got.said.find((x) => x.error)?.error || crash(got)}`, `the packages could not be installed: ${got.said.find((x) => x.error)?.error || crash(got)}`) });
+        else {
+          keep({ packages: { count: end.installed, fetched: end.fetched } });
+          const out = await apps.run(name, 'build', { ...box, why: tr('Construire les écrans', 'Build the screens') });
+          if (!out.ok) keep({ network: tr(`les écrans n’ont pas pu être construits : ${out.said.find((x) => x.error)?.error || crash(out)}`, `the screens could not be built: ${out.said.find((x) => x.error)?.error || crash(out)}`).slice(0, 400) });
+          else keep({ built: screens });
+        }
+      }
+    }
+    if (state().built) {
+      // The data of the user first: this version must read them before it takes the place of the other.
+      if (apps.hasData(name)) {
+        const why = await apps
+          .serve(name, { data: apps.trial(name, { copy: true }), signal: ctx.signal })
+          .then((s) => s.stop().then(() => ''))
+          .catch((err) => (ctx.signal.throwIfAborted(), err.message));
+        keep({ upgrade: why });
+      }
+      const seen = await journey({
+        apps,
+        name,
+        app: appJson(sheet, state().version),
+        examples: JSON.parse(apps.read(name, 'server/examples.json')),
+        signal: ctx.signal,
+        onStep: (s) => ctx.tell(`${s.ok ? '✓' : '✗'} ${s.said}${s.why ? tr(` : ${s.why}`, `: ${s.why}`) : ''}`, s.ok ? 'check' : 'error'),
+      });
+      for (const s of seen?.shots || []) apps.write(name, `captures/${s.name}`, s.data);
+      keep({ trial: seen && { steps: seen.steps, problems: seen.problems, buttons: seen.buttons, screens: seen.screens, shots: seen.shots.map((s) => s.name) } });
+      // The first screen and the main list, as they were seen: the others are in the archive.
+      for (const s of (seen?.shots || []).filter((x) => [sheet.screens[0].key, sheet.main].some((k) => x.name === `${k}-${tr('ordinateur', 'computer')}.png` || x.name === `${k}-${tr('telephone', 'phone')}.png`))) ctx.data(s.name, s.data);
+    }
+  }
+
+  // --- What is handed over ---
+  const a = state();
+  for (const [file, content] of Object.entries(documents({ sheet, a, sources: ctx.sources(), date: new Date().toLocaleDateString(tr('fr-FR', 'en-GB')) }))) write(file, content);
+  if (yours.length) ctx.tell(tr(`Vous aviez changé ${yours.join(', ')} : votre version est gardée dans « changed-by-you ».`, `You had changed ${yours.join(', ')}: your version is kept in “changed-by-you”.`));
+  if (!closed) apps.tidy(name);
+  const zip = await archive(apps, name, slugOf(sheet.name), ctx.secrets());
+  ctx.data(`${slugOf(sheet.name)}.zip`, zip);
+  const missing = missingOf(a, sheet);
+  keep({ missing, done: true, files: apps.list(name).length, made: { version: a.version, schema: a.schema, migrations: a.migrations } });
+  if (missing.length)
+    throw Object.assign(new Error(tr(`Application incomplète : ${missing[0]}`, `Incomplete application: ${missing[0]}`).replace(/([^.!?…])$/, '$1.')), { final: true });
+}
+
+/** The archive, looked at one last time: neither packages, nor data, nor anything that looks like a secret. @returns {Promise<Buffer>} */
+export async function archive(apps, name, folder, secrets = []) {
+  const zip = new JSZip();
+  for (const file of apps.list(name)) {
+    const data = fs.readFileSync(apps.file(name, file));
+    if (!file.endsWith('.png') && holdsSecret(data.toString('utf8'), secrets))
+      throw Object.assign(new Error(tr(`« ${file} » contient ce qui ressemble à un secret : l’archive n’a pas été faite.`, `“${file}” holds what looks like a secret: the archive was not made.`)), { final: true });
+    zip.file(`${folder}/${file}`, data);
+  }
+  return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+}
+
+// --- What is said of it ---------------------------------------------------------------------------------------------
+
+/** While it is made and after, one short line each. */
+export function appProgress(a) {
+  if (!a) return [];
+  const n = Object.values(a.modules || {}).filter((m) => m.ok).length;
+  return [
+    a.files > 0 && tr(`${a.files} fichiers créés`, `${a.files} files made`),
+    n > 0 && tr(`${n} fichier${n > 1 ? 's' : ''} métier écrit${n > 1 ? 's' : ''} et essayé${n > 1 ? 's' : ''}`, `${n} business file${n > 1 ? 's' : ''} written and tried`),
+    a.tests && tr(`${a.tests.passed} tests réussis sur ${a.tests.passed + a.tests.failed}`, `${a.tests.passed} of ${a.tests.passed + a.tests.failed} tests passed`),
+    a.errors > 0 && tr(`${a.errors} correction${a.errors > 1 ? 's' : ''} après une erreur trouvée par les tests`, `${a.errors} correction${a.errors > 1 ? 's' : ''} after an error found by the tests`),
+    a.trial && tr(`Essayée dans une vraie fenêtre : ${a.trial.steps.filter((s) => s.ok).length} étapes sur ${a.trial.steps.length}, ${a.trial.buttons} boutons pressés`, `Tried in a real window: ${a.trial.steps.filter((s) => s.ok).length} of ${a.trial.steps.length} steps, ${a.trial.buttons} buttons pressed`),
+    a.trial?.shots.length > 0 && tr(`${a.trial.shots.length} captures d’écran`, `${a.trial.shots.length} screenshots`),
+  ].filter(Boolean);
+}
+/** The application in the report. */
+export function appText(build) {
+  const a = build?.app;
+  if (!a?.files) return '';
+  return [
+    `**${build.sheet.name}** : ${a.done ? levelName(a.missing) : tr('construction en cours', 'being made')}.`,
+    a.missing?.length > 0 && a.missing.map((m) => `- ${m}`).join('\n'),
+    appProgress(a).map((l) => `- ${l}`).join('\n'),
+    a.done && tr('Son archive, son README et ses limites sont remis avec elle. Rien n’a été publié.', 'Its archive, its README and its limits are handed over with it. Nothing was published.'),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}

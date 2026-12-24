@@ -264,22 +264,20 @@ describe('the list to tick', () => {
     'dataset',
     'bibliography',
   ];
-  it('every result of the list has its recipe; the complete application has its place as soon as it exists', () => {
+  it('every result of the list has its recipe', () => {
     const shown = (list) =>
       recipesShown(list)
         .filter((r) => r.place)
         .sort((a, b) => a.place - b.place)
         .map((r) => r.id);
-    expect(shown()).toEqual(wanted.filter((x) => !['report', 'application-complete'].includes(x) || RECIPES.some((r) => r.id === x)));
-    const app = { ...RECIPES.find((r) => r.id === 'project'), id: 'application-complete', name: ['Application complète', 'Complete application'] };
-    expect(shown([...RECIPES.filter((r) => r.id !== app.id), app])).toEqual(wanted.filter((x) => x !== 'report'));
+    expect(shown()).toEqual(wanted.filter((x) => x !== 'report'));
   });
 
   it('a recipe that is only registered is run, shows its own progress, and its failure is said', async () => {
     let broken = true;
     const app = {
-      id: 'application-complete',
-      name: ['Application complète', 'Complete application'],
+      id: 'program',
+      name: ['Programme', 'Program'],
       help: ['', ''],
       gives: ['Archive', 'Archive'],
       level: 'quick',
@@ -294,20 +292,20 @@ describe('the list to tick', () => {
     RECIPES.push(app);
     try {
       const srv = await boot(answers);
-      const id = await srv.begin({ results: [{ id: 'application-complete' }, { id: 'slides' }] });
+      const id = await srv.begin({ results: [{ id: 'program' }, { id: 'slides' }] });
       const s = await srv.reach(id, over);
-      expect(stateOf(s)).toEqual({ 'application-complete': 'failed', slides: 'done' });
-      expect(of(s, 'application-complete')).toMatchObject({
-        name: 'Application complète',
+      expect(stateOf(s)).toEqual({ program: 'failed', slides: 'done' });
+      expect(of(s, 'program')).toMatchObject({
+        name: 'Programme',
         why: 'Les tests ne passent pas.',
         progress: ['1 fichier(s) créé(s)'],
       });
       broken = false;
       await srv.api('POST', `/api/research/${id}/continue`, {});
-      expect(stateOf(await srv.reach(id))).toEqual({ 'application-complete': 'done', slides: 'done' });
+      expect(stateOf(await srv.reach(id))).toEqual({ program: 'done', slides: 'done' });
       // Ticked alone, it is built directly.
-      const one = await srv.study({ results: [{ id: 'application-complete' }] });
-      expect(stateOf(one)).toEqual({ 'application-complete': 'done' });
+      const one = await srv.study({ results: [{ id: 'program' }] });
+      expect(stateOf(one)).toEqual({ program: 'done' });
       expect(namesOf(one)).toEqual(['lisez-moi.md']);
     } finally {
       RECIPES.splice(RECIPES.indexOf(app), 1);

@@ -18,6 +18,9 @@ import { jsonIn } from './json.mjs';
 import { outlineFor, outlines } from './outline.mjs';
 import { cleanSheet, sheetText } from './sheet.mjs';
 
+/** The construction sheet of a prototype; a recipe can have its own. */
+const SHEETS = { clean: cleanSheet, text: sheetText };
+
 /** How long a screen may take to say that it is there, then to try everything. Nobody looking: the study goes on. */
 const SCREEN = { there: 15_000, done: 60_000 };
 const TRIES = 3;
@@ -314,6 +317,10 @@ export const build = {
         return row().report.build || {};
       },
       signal,
+      apps: this.apps || null,
+      secrets: () => this.secrets(),
+      /** One line of the journal, while something long is made. */
+      tell: (body, kind = 'status') => this._event(id, kind, { author: 'openlab', body }),
       local: this.isLocal(this._model(s, who)),
       answer: kit.answer,
       sources: kit.sources,
@@ -415,8 +422,28 @@ export const build = {
     const ctx = this._ctx(id, step, signal);
     const sheet = await this._recipe(ctx.study).sheet(ctx);
     ctx.keep({ sheet, validated: false });
-    this._section(id, 'sheet', { state: 'done', body: sheetText(sheet), assembled: true });
-    this._event(id, 'note', { author: step.member, body: sheetText(sheet) });
+    const { text: words } = this._sheets(ctx.study);
+    this._section(id, 'sheet', { state: 'done', body: words(sheet), assembled: true });
+    this._event(id, 'note', { author: step.member, body: words(sheet) });
+  },
+  _sheets(s) {
+    return this._recipe(s)?.sheets || SHEETS;
+  },
+  /** Total freedom was chosen for this study: what is on the sheet is agreed to, and said. A sheet that holds nothing is still shown. */
+  _agreesAlone(s) {
+    return s.freedom.level === 'free' && Boolean(s.report.build?.sheet) && !s.report.build.sheet.plain;
+  },
+  _agreeAlone(id) {
+    const { sheet } = this._row(id).report.build;
+    this._keep(id, { validated: true, auto: true });
+    this._section(id, 'sheet', { state: 'done', body: this._sheets(this._row(id)).text(sheet, { validated: true, auto: true }), assembled: true });
+    this._event(id, 'status', {
+      author: 'orchestrator',
+      body: tr(
+        'Fiche acceptée sans attendre : vous avez choisi la liberté totale pour cette étude. La construction commence.',
+        'Sheet accepted without waiting: you chose total freedom for this study. The construction begins.'
+      ),
+    });
   },
 
   /** The sheet is there and nobody has validated it: the study waits, without counting the time. */
@@ -424,9 +451,10 @@ export const build = {
     const s = this._row(id);
     if (!s.report.build?.sheet) {
       // The member who had to write it gave nothing: a simple one, to be changed.
-      const sheet = cleanSheet(null, s.question);
+      const { clean, text: words } = this._sheets(s);
+      const sheet = clean(null, s.question);
       this._keep(id, { sheet, validated: false });
-      this._section(id, 'sheet', { state: 'done', body: sheetText(sheet), assembled: true });
+      this._section(id, 'sheet', { state: 'done', body: words(sheet), assembled: true });
     }
     this._tell(
       id,
@@ -439,21 +467,38 @@ export const build = {
     );
     return this._end(id, 'paused', '', 'sheet');
   },
-  validateSheet(id, { sheet } = {}) {
+  /** `network`: may its packages be downloaded? Only a complete application asks. */
+  validateSheet(id, { sheet, network } = {}) {
     const s = this._row(id);
     const now = s.report.build?.sheet;
     if (!now || s.awaiting !== 'sheet') throw fail(tr('Aucune fiche n’attend votre accord.', 'No sheet is waiting for you.'), 409);
-    const agreed = sheet && typeof sheet === 'object' ? cleanSheet({ ...now, ...sheet }, s.question, this.sources(id).at(-1)?.n || 0) : now;
-    this._keep(id, { sheet: agreed, validated: true });
-    this._section(id, 'sheet', { state: 'done', body: sheetText(agreed, { validated: true }), assembled: true });
+    this._agreeOn(id, sheet, { network });
     this._sheetAgreed(id, tr('Fiche validée : la construction commence.', 'Sheet validated: the construction begins.'));
+  },
+
+  _agreeOn(id, sheet, more = {}) {
+    const s = this._row(id);
+    const now = s.report.build.sheet;
+    const { clean, text: words } = this._sheets(s);
+    const agreed = sheet && typeof sheet === 'object' ? clean({ ...now, ...sheet }, s.question, this.sources(id).at(-1)?.n || 0, now) : now;
+    this._keep(id, { sheet: agreed, validated: true, auto: false, ...(typeof more.network === 'boolean' ? { network: more.network } : {}) });
+    this._section(id, 'sheet', { state: 'done', body: words(agreed, { validated: true }), assembled: true });
   },
 
   async _build(id, step, signal) {
     const ctx = this._ctx(id, step, signal);
     const recipe = this._recipe(ctx.study);
     const since = iso();
-    await recipe.build(ctx);
+    try {
+      await recipe.build(ctx);
+    } catch (err) {
+      // What it made is handed over all the same: the reason goes with it.
+      if (err.final) {
+        if (recipe.code?.result) this._section(id, 'result', { state: 'done', body: recipe.code.result(ctx.study, this._kit(ctx.study)) || '', assembled: true });
+        await this._handOver(id, since, tr(`${said(recipe.name)} : ce qui est fait est gardé.`, `${said(recipe.name)}: what is made is kept.`));
+      }
+      throw err;
+    }
     signal.throwIfAborted();
     const wrong = [];
     for (const check of recipe.checks || []) wrong.push(...((await check(ctx)) || []));
@@ -600,6 +645,34 @@ export const build = {
       report_json: JSON.stringify({ ...this._row(id).report, from: { ms: s.elapsed_ms, usd: s.spent_usd } }),
     });
     this.start(id, tr('La page vient d’être essayée : elle est corrigée.', 'The page was just tried: it is being corrected.'));
+  },
+
+  // --- An application that was made ---
+
+  /** What the user does with it: open it, stop it, see its folder, or change its sheet for a new version. */
+  async application(id, { do: what, sheet, network } = {}) {
+    const s = this._row(id);
+    const { app, sheet: now } = s.report.build || {};
+    if (!this.apps || !app?.name) throw fail(tr('Cette étude n’a pas d’application.', 'This study has no application.'), 404);
+    if (what === 'stop') return this.apps.stop(id);
+    if (what === 'folder') return this.apps.show(app.name);
+    if (this.running.has(id) || this.running.has(this._leader(id)))
+      throw fail(tr('L’application est en train d’être construite : attendez la fin.', 'The application is being made: wait until it is done.'), 409);
+    if (what === 'open') {
+      if (!app.built) throw fail(tr('Ses écrans ne sont pas construits : rien à ouvrir encore.', 'Its screens are not built: nothing to open yet.'), 409);
+      return this.apps.open(id, { name: app.name, title: now.name });
+    }
+    if (what !== 'change') throw fail(tr('Demande inconnue.', 'Unknown request.'));
+    if (!['done', 'stopped'].includes(s.status)) throw fail(tr('Cette étude n’est pas terminée.', 'This study is not finished.'), 409);
+    this._agreeOn(id, sheet, { network });
+    this._steps(id, (all) => all.map((x) => (x.kind === 'build' ? { ...x, state: 'waiting', tries: 0, error: '' } : x)));
+    this._set(id, {
+      status: 'paused',
+      finished_at: '',
+      max_minutes: s.max_minutes && Math.max(s.max_minutes, Math.ceil(s.elapsed_ms / 60_000) + 60),
+      report_json: JSON.stringify({ ...this._row(id).report, from: { ms: s.elapsed_ms, usd: s.spent_usd } }),
+    });
+    return this.start(id, tr('Fiche changée : une nouvelle version se construit. Vos données sont gardées.', 'Sheet changed: a new version is being made. Your data are kept.'));
   },
 
   /** What a recipe always says of its limits. */

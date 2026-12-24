@@ -36,12 +36,10 @@ describe('the results to tick', () => {
     expect(html).not.toContain('recipe-doubt');
     expect(wordsOf(html)).toMatch(/Comprendre\s+Décider\s+Construire|Understand\s+Decide\s+Build/);
   });
-  it('the complete application has its box as soon as its recipe exists, and none before', () => {
+  it('the complete application has its box beside the prototype, and none when its recipe is not there', () => {
     const without = recipes.filter((r) => r.id !== 'application-complete');
     expect(boxes(draw('list', '', without))).not.toContain('application-complete');
-    const fake = { ...RECIPES.find((r) => r.id === 'project'), id: 'application-complete', name: ['Application complète', 'Complete application'] };
-    const list = recipesShown([...RECIPES.filter((r) => r.id !== fake.id), fake]);
-    const all = boxes(draw('list', '', list));
+    const all = boxes(draw('list'));
     expect(all[all.indexOf('prototype-app') + 1]).toBe('application-complete');
   });
 });

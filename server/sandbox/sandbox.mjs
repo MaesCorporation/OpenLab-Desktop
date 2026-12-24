@@ -491,6 +491,33 @@ export class Sandbox {
     }
   }
 
+  /**
+   * A step in the making of an application (server/research/build/application): install, build, test. In its own folder, with
+   * these hosts only and only when they are given: the user agreed to them on its sheet. Never without the walls.
+   */
+  async project({ owner, name, folder, args, hosts = [], why, code, limits, signal, heard }) {
+    if (!this.settings().enabled) throw fail(tr('Le bac à sable est désactivé dans Paramètres › Bac à sable.', 'The sandbox is turned off in Settings › Sandbox.'), 403);
+    const state = await this.check();
+    if (!state.ok) throw fail(tr(`Bac à sable indisponible. ${state.why || ''}`, `No sandbox. ${state.why || ''}`), 409);
+    return this._launch({
+      box: this.boxOf(folder),
+      owner,
+      folder,
+      state,
+      program: nodePath(),
+      args,
+      allowed: () => (this.localOnly() ? [] : hosts),
+      more: limits,
+      signal,
+      heard,
+      row: { author: name, why, language: 'javascript', code },
+    });
+  }
+  /** The box of a folder that lives longer than a run. */
+  boxOf(folder) {
+    return crypto.createHash('sha256').update(`project:${folder}`).digest('hex').slice(0, 20);
+  }
+
   async _launch({ box, owner, folder, state, program, args, reads, vars, allowed, hide = [], more, signal, heard: listener, row }) {
     const { conversationId = '', run, agentId = '', author = '', model = '', why = '', language, code } = row;
     const limits = { ...this.settings().limits, ...more };

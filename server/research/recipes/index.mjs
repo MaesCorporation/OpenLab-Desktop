@@ -3,7 +3,8 @@
 //
 //   id           never changed: studies keep it
 //   name, help   [French, English]; `gives`: what is handed over, in a few words
-//   words        how a request names it (server/files/wanted.mjs), without accents: named, clear, maybe
+//   words        how a request names it (server/files/wanted.mjs), without accents: named, clear, maybe; `over`: the recipes it stands for when both are
+//                named by the same words
 //   ask          two questions at most, for the launch screen: { id, text: [fr, en], hint?: [fr, en] }
 //   specialists  roles of the catalogue put in the team; the user can take them out
 //   level        how far the search goes, unless the user chooses
@@ -15,6 +16,9 @@
 //   limits       [French, English], always said to the user
 //   facts        true: made from the facts of the study (facts.mjs), and never from its sources
 //   file         [French, English]: the name of its Word and PDF, when it has words of its own beside its files
+//   sheets       { clean(raw, question, lastSource, before), text(sheet, build) }: its own construction sheet, when it is not the one
+//                of a prototype (build/sheet.mjs)
+//   part(build)  true: made, but something in it is missing; shown as incomplete, with the reason
 //   progress(build) => string[]  what it says of its own work while it is made and after, one short line each, from what it kept
 //                with ctx.keep: files made, tests, errors corrected. Shown under its name on the screen of the study.
 // Ticked at the launch (ticked.mjs): alone, it is the study itself and works from the sources; with others, a small study made
@@ -31,6 +35,7 @@ const ORDER = [
   'detailed-report',
   'comparison',
   'prototype-app',
+  'application-complete',
   'site',
   'business-plan',
   'financial-model',

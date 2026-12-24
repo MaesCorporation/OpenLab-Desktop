@@ -1729,6 +1729,7 @@ export interface SheetField {
 }
 /** The construction sheet of a prototype, validated before anything is built. */
 export interface BuildSheet {
+  form?: undefined;
   name: string;
   goal: string;
   who: string;
@@ -1737,6 +1738,51 @@ export interface BuildSheet {
   data: { one: string; many: string; fields: SheetField[] };
   screens: { id?: string; title: string; kind: string; why?: string; cites?: number[] }[];
   choices: { what: string; why: string; cites: number[] }[];
+}
+export interface AppTable {
+  key: string;
+  one: string;
+  many: string;
+  fields: { key?: string; label: string; type: 'text' | 'long' | 'number' | 'money' | 'date' | 'time' | 'yesno' | 'choice' | 'link'; choices?: string[]; to?: string; required?: boolean; min?: number; max?: number }[];
+}
+/** A rule, a computed value, an action or a figure of an application: its name, and how it is worked out. */
+export interface AppPart {
+  key?: string;
+  table?: string;
+  label: string;
+  how: string;
+  type?: 'text' | 'number' | 'money' | 'date' | 'time' | 'yesno';
+}
+/** The construction sheet of a complete application. */
+export interface AppSheet {
+  form: 'application';
+  name: string;
+  goal: string;
+  who: string;
+  /** Nothing came from the model: a general sheet. */
+  plain?: boolean;
+  tables: AppTable[];
+  screens: { key: string; title: string; kind: 'home' | 'list' | 'agenda'; table?: string }[];
+  roles: { key?: string; label: string; can: 'all' | 'write' | 'read' }[];
+  rules: AppPart[];
+  computed: AppPart[];
+  actions: AppPart[];
+  indicators: AppPart[];
+  out: string[];
+  choices: { what: string; why: string; cites: number[] }[];
+}
+/** An application that a study made, and what can be done with it here. */
+export interface MadeApplication {
+  title: string;
+  version: number;
+  done: boolean;
+  /** Start, data kept and tests were proved. Otherwise `missing` says why. */
+  complete: boolean;
+  missing: string[];
+  ready: boolean;
+  running: boolean;
+  window: boolean;
+  folder: boolean;
 }
 /** One of the results that were ticked, where it stands and what it gave. */
 export interface ResearchOutcome {
@@ -1751,6 +1797,7 @@ export interface ResearchOutcome {
   doing: string;
   files: MadeFile[];
   page: { title: string } | null;
+  application: MadeApplication | null;
   /** The study that makes it: this one, or a small one of its own. '': not begun. */
   study: string;
   due: boolean;
@@ -1888,7 +1935,7 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   /** `light`: the model of the searches and of the reading, when there are two. `check`: read again at the end, even without a checker. */
   use: { web: boolean; project: boolean; about?: number; light?: string; check?: boolean; bases?: string[]; recipe?: RecipeChoice; from?: { title: string }; ticked?: string[]; quiet?: boolean; led?: string };
   steps: ResearchStep[];
-  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean; inner?: boolean }[]; claims?: ResearchClaim[]; checks?: ReportCheck[]; coverage?: ResearchCoverage; from?: { ms: number; usd: number }; build?: { sheet?: BuildSheet; validated?: boolean; artifact_id?: string; version?: number; trial?: { state: 'wait' | 'late' | 'done'; n: number; problems?: string[] } | null; missing?: string[] }; living?: ResearchLiving };
+  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean; inner?: boolean }[]; claims?: ResearchClaim[]; checks?: ReportCheck[]; coverage?: ResearchCoverage; from?: { ms: number; usd: number }; build?: { sheet?: BuildSheet | AppSheet; validated?: boolean; artifact_id?: string; version?: number; trial?: { state: 'wait' | 'late' | 'done'; n: number; problems?: string[] } | null; missing?: string[] }; living?: ResearchLiving };
   events: ResearchEvent[];
   sources: ResearchSource[];
   files: { name: string; author: string; size: number; at: string }[];
@@ -1898,6 +1945,7 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   made_from: { id: string; title: string; recipe: string; status: ResearchSummary['status']; awaiting: ResearchSummary['awaiting']; missing: string[]; due: boolean }[];
   /** The results ticked at the launch. null: a study launched without a choice, as before. */
   outcomes: ResearchOutcome[] | null;
+  application: MadeApplication | null;
   home: { id: string; title: string; status: ResearchSummary['status']; searches: boolean; points: { ask: string; done?: boolean; facts: number[] }[] } | null;
   markdown: string;
   /** The same report, with the signs around each sentence that can be opened. Absent before a report was checked. */

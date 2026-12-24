@@ -244,10 +244,28 @@ export class Research {
       results: this.results(id),
       made_from: this._madeFrom(id),
       outcomes: this.outcomes(id),
+      application: this._application(s),
       // Where a point it lacks is searched: the study it comes from, when it is still there.
       home: s.from_id ? this._homeOf(s) : null,
       markdown: unmarked(marked),
       ...(s.report.checks?.length ? { marked } : {}),
+    };
+  }
+
+  /** The application it made, as the screen needs it. null: none. */
+  _application(s) {
+    const { app, sheet } = s.report.build || {};
+    if (!app?.name) return null;
+    return {
+      title: sheet.name,
+      version: app.version,
+      done: Boolean(app.done),
+      complete: Boolean(app.done && !app.missing.length),
+      missing: app.missing || [],
+      ready: Boolean(app.built && app.done),
+      running: Boolean(this.apps?.running(s.id)),
+      window: Boolean(this.apps?.window),
+      folder: Boolean(this.apps?.openFolder),
     };
   }
 
@@ -527,7 +545,7 @@ export class Research {
       this.sql.prepare('DELETE FROM research WHERE id = ?').run(id);
     });
     for (const k of this.shown.keys()) if (k.startsWith(`${id}:`)) this.shown.delete(k);
-    this.onRemoved?.(id);
+    this.onRemoved?.(id, s.report.build?.app?.name || '');
     this.onChange(id);
     this.onProject?.(s.project_id);
   }
@@ -736,7 +754,10 @@ export class Research {
       const next = s.steps.filter((x) => x.state === 'waiting' && !x.held);
       // Only what the user must validate is left.
       if (!next.length && s.steps.some((x) => x.state === 'waiting')) return this._end(id, 'paused', '', 'sheet');
-      if (next[0]?.gate && !s.report.build?.validated) return this._waitsForSheet(id);
+      if (next[0]?.gate && !s.report.build?.validated) {
+        if (!this._agreesAlone(s)) return this._waitsForSheet(id);
+        this._agreeAlone(id);
+      }
       // Only the limits the user chose. They can be moved at any time: each clock then counts again.
       const clock = () => {
         const now = this._row(id);
@@ -976,6 +997,8 @@ export class Research {
       const fault =
         mine.signal.reason === 'stuck'
           ? { kind: 'stuck', text: tr('Plus aucun mot depuis longtemps.', 'Not a word for a long time.'), detail: '' }
+          : err.final
+            ? { kind: 'other', text: err.message, detail: '' }
           : plainFault(err, { local });
       const said = /[.!?…]$/.test(fault.text) ? fault.text : `${fault.text.replace(/^./, (c) => c.toUpperCase())}.`;
       const about = { author: step.member, data: { fault: fault.kind, ...(fault.detail ? { detail: redactText(fault.detail, this.secrets()).slice(0, 600) } : {}) } };
@@ -983,7 +1006,8 @@ export class Research {
       // Its server may be starting again: asked for before the next try, so that this one is not lost too.
       if (local && fault.kind !== 'stuck') await this._recovers(this._model(s, member), whole);
       // A local model that cut off gets a second chance, with half as much again to read: that is often what was missing.
-      if (tries < (local && worthLess(fault.kind) ? 2 : 1)) {
+      // `final`: it was already tried as often as it is worth.
+      if (!err.final && tries < (local && worthLess(fault.kind) ? 2 : 1)) {
         this._step(id, step.id, { state: 'waiting', tries: tries + 1, short: true, tight: Math.min(2, (step.tight || 0) + (worthLess(fault.kind) ? 1 : 0)) });
         // What was too much for one is too much for the next: those who follow start with less.
         if (local && worthLess(fault.kind)) this._set(id, { report_json: JSON.stringify({ ...this._row(id).report, tight: 1 }) });
@@ -1293,6 +1317,7 @@ export function createResearchRoutes(research, { journal = () => ({ spent: 0, ac
       onTakenBack();
     } else if (action === 'sheet') research.validateSheet(id, p);
     else if (action === 'tried') research.onScreen(id, p);
+    else if (action === 'application') await research.application(id, p);
     else if (action === 'project') research.setProject(id, p.project_id);
     else if (action === 'document') await research.addDocument(id, p);
     else if (action === 'settle') research.settle(id, p);
