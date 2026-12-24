@@ -1,0 +1,175 @@
+# Études : ce qui a été mesuré / Studies: what was measured
+
+[Français](#français) · [English](#english) · [Question par question / Question by question](#questions)
+
+## Français
+
+24 décembre 2026, application Windows empaquetée, modèles locaux, recherches web réelles, un seul passage par question. Coût : 0.
+
+**La question.** Une équipe fait-elle mieux qu’un seul modèle qui reçoit les mêmes pages ? **La réponse : non, pas ici.** La petite équipe proposée par défaut (un chercheur, un rédacteur, une relecture) n’est nettement meilleure sur aucune mesure. Elle consomme plus du double de tokens. Les cinq rôles en consomment onze fois plus que le modèle seul, sans couvrir plus de sous-questions.
+
+<!-- figures:fr -->
+
+**Les 20 questions, modèle de 4 milliards de paramètres**
+
+|  | Sous-questions couvertes | Faits attendus retrouvés par le code | Phrases soutenues | Fausses ou absentes de la source | Pas clair | Soutenues, sans la marque « non vérifié » | Appels | Tokens par question | Durée | Échecs |
+| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+| Un modèle seul | 43,5/66 (66 %) | 30/53 (57 %) | 48/59 (81 %, 70 à 89) | 8 | 3 | 48/59 (81 %) | 1,0 | 4 509 | 8 s | 0/20 |
+| Petite équipe (défaut) | 37/66 (56 %) | 35/53 (66 %) | 31/46 (67 %, 53 à 79) | 12 | 3 | 22/28 (79 %) | 6,9 | 10 643 | 21 s | 0/20 |
+
+**Les 5 questions chiffrées, même modèle**
+
+|  | Sous-questions couvertes | Faits attendus retrouvés par le code | Phrases soutenues | Fausses ou absentes de la source | Pas clair | Soutenues, sans la marque « non vérifié » | Appels | Tokens par question | Durée | Échecs |
+| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+| Un modèle seul | 9/16 (56 %) | 6/10 (60 %) | 27/35 (77 %, 61 à 88) | 6 | 2 | 27/35 (77 %) | 1,0 | 5 970 | 10 s | 0/5 |
+| Petite équipe (défaut) | 8,5/16 (53 %) | 6/10 (60 %) | 21/29 (72 %, 54 à 85) | 6 | 2 | 19/25 (76 %) | 7,2 | 12 440 | 24 s | 0/5 |
+| Cinq rôles | 9/16 (56 %) | 8/10 (80 %) | 32/49 (65 %, 51 à 77) | 13 | 4 | 23/31 (74 %) | 16,4 | 67 017 | 98 s | 0/5 |
+
+**8 questions, modèle de 9 milliards de paramètres**
+
+|  | Sous-questions couvertes | Faits attendus retrouvés par le code | Phrases soutenues | Fausses ou absentes de la source | Pas clair | Soutenues, sans la marque « non vérifié » | Appels | Tokens par question | Durée | Échecs |
+| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+| Un modèle seul | 19,5/30 (65 %) | 17/27 (63 %) | 21/24 (88 %, 69 à 96) | 2 | 1 | 21/24 (88 %) | 1,0 | 4 398 | 17 s | 0/8 |
+| Petite équipe (défaut) | 18/30 (60 %) | 17/27 (63 %) | 15/19 (79 %, 57 à 91) | 3 | 1 | 15/17 (88 %) | 7,9 | 16 637 | 54 s | 0/8 |
+
+- Les 20 questions, modèle de 4 milliards de paramètres : le modèle seul couvre plus de sous-questions 10 fois, l’équipe 4 fois, égalité 6 fois.
+- 8 questions, modèle de 9 milliards de paramètres : le modèle seul couvre plus de sous-questions 3 fois, l’équipe 1 fois, égalité 4 fois.
+- Petite équipe (défaut), 4B : sur 19 phrases factuelles marquées « non vérifié » par l’application, 9 étaient pourtant soutenues.
+- Cinq rôles, 4B : sur 18 phrases factuelles marquées « non vérifié » par l’application, 9 étaient pourtant soutenues.
+- Petite équipe (défaut), 9B : sur 2 phrases factuelles marquées « non vérifié » par l’application, 0 étaient pourtant soutenues.
+- Graine du tirage : 20261224.
+
+<!-- /figures -->
+
+**Comment lire.** « Un modèle seul » : un appel, avec les passages que le code choisit dans les pages trouvées par l’équipe. Il ne cherche rien : ses tokens et sa durée ne comptent ni la recherche ni la lecture. Entre parenthèses : la part, puis l’intervalle à 95 %. Les intervalles se recouvrent : l’écart de soutien n’est pas prouvé. Le code cherche les faits attendus par leurs mots et leurs chiffres ; sur ce point, avec le petit modèle, l’équipe est devant.
+
+**Qui a jugé.** Un modèle a lu les passages, pas une personne. Les phrases étaient mélangées, sans le nom de leur mode. Les sous-questions ont été notées sur les rapports entiers : leur forme trahit souvent le mode. La case « jugées à la main » du plan reste donc ouverte.
+
+**Les échecs.**
+
+- Aucun mode n’a vu le total faux du devis A, ni calculé juste la consommation d’électricité (`0,92 MWh` au milieu de kWh). Aucun n’a dit que l’appel à projets était terminé.
+- La relecture finale retire ou marque aussi des phrases vraies : avec le petit modèle, près d’une marque « non vérifié » sur deux est à tort. C’est la première chose à améliorer.
+- Loi de Nouvelle-Zélande, modèle de 9 milliards : les deux modes la disent en vigueur, alors qu’elle est abrogée. Une source trouvée le disait dans son titre.
+- Électricité, modèle de 9 milliards : des parts de 2025 données pour 2023, dans les deux modes.
+- Un tableau « calculé » avait des chiffres à la place des titres. Pas corrigé.
+- Deux fautes trouvées ainsi ont été corrigées, puis tout a été mesuré de nouveau : une année inventée dans les questions (« en 2024 »), et une année écrite « 2 023 » dans un tableau. Le premier passage, noté sur les sous-questions seulement, allait dans le même sens.
+
+**La décision.** Le plan dit de retirer l’équipe du réglage par défaut si elle ne fait pas nettement mieux. Le réglage n’a pas changé, pour deux raisons : l’écart n’est pas prouvé, et « un modèle seul » n’existe pas dans l’application, seulement dans ce banc d’essai. Il manque : le jugement d’une personne, un second passage, un modèle en ligne, et un vrai mode seul qui cherche lui-même.
+
+**Pas fait.** La comparaison avec Local Deep Research (LDR) : il n’est pas installé ici, et c’est un gros téléchargement. Commandes tirées de sa documentation, jamais lancées ici :
+
+```bash
+docker run -d -p 8080:8080 --name searxng searxng/searxng
+python -m venv ldr && ldr/Scripts/pip install local-deep-research   # Linux, macOS : ldr/bin/pip
+export LDR_LLM_PROVIDER=ollama LDR_LLM_OLLAMA_URL=http://localhost:11434 LDR_LLM_MODEL=qwen3.5:4b
+export LDR_SEARCH_ENGINE_WEB_SEARXNG_DEFAULT_PARAMS_INSTANCE_URL=http://localhost:8080
+ldr/Scripts/python -m local_deep_research.web.app                   # puis http://localhost:5000
+```
+
+Y poser les 20 questions de `cases.json`, garder chaque rapport, puis le noter comme les autres. SearXNG doit accepter le format JSON.
+
+**Refaire la mesure, et vos questions secrètes.** Écrivez-les dans un fichier hors de ce dépôt, sans le montrer à l’outil qui écrit le code : `[{ "id": "secret-1", "question": "…", "level": "balanced", "documents": [] }]`. Les documents vont dans un dossier `documents` à côté.
+
+```bash
+export OPENLAB_E2E_BINARY=<application>
+node tests/bench/run.mjs --url http://127.0.0.1:11434 --model <modèle> --team small --case all --out <dossier>/team-4b
+node tests/bench/run.mjs --url http://127.0.0.1:11434 --model <modèle> --team small --file <vos questions> --out <hors du dépôt>
+node tests/bench/alone.mjs --from <dossier>/team-4b --url http://127.0.0.1:11434 --model <modèle> --out <dossier>/alone-4b
+node tests/bench/sample.mjs --from <dossier> --modes alone-4b=60,team-4b=60 --out <dossier>/judged/draw-4b
+node tests/bench/report.mjs --from <dossier>
+```
+
+**Juger vous-même.** `sample.mjs` écrit `to-judge.csv`, qui s’ouvre dans un tableur : une phrase par ligne, ses passages, une colonne vide pour le verdict. L’ordre est tiré au sort : les 60 premières lignes donnent déjà un avis.
+
+## English
+
+24 December 2026, packaged Windows application, local models, real web searches, one run per question. Cost: 0.
+
+**The question.** Does a team do better than one model given the same pages? **The answer: no, not here.** The small team offered by default (a researcher, a writer, a final check) is clearly better on no measure. It uses more than twice the tokens. The five roles use eleven times more than one model alone, without covering more sub-questions.
+
+<!-- figures:en -->
+
+**The 20 questions, 4-billion-parameter model**
+
+|  | Sub-questions covered | Expected facts found by the code | Sentences supported | False or missing from the source | Unclear | Supported, without the mark “not verified” | Calls | Tokens per question | Time | Failures |
+| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+| One model alone | 43.5/66 (66%) | 30/53 (57%) | 48/59 (81%, 70 to 89) | 8 | 3 | 48/59 (81%) | 1.0 | 4,509 | 8 s | 0/20 |
+| Small team (default) | 37/66 (56%) | 35/53 (66%) | 31/46 (67%, 53 to 79) | 12 | 3 | 22/28 (79%) | 6.9 | 10,643 | 21 s | 0/20 |
+
+**The 5 figure questions, same model**
+
+|  | Sub-questions covered | Expected facts found by the code | Sentences supported | False or missing from the source | Unclear | Supported, without the mark “not verified” | Calls | Tokens per question | Time | Failures |
+| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+| One model alone | 9/16 (56%) | 6/10 (60%) | 27/35 (77%, 61 to 88) | 6 | 2 | 27/35 (77%) | 1.0 | 5,970 | 10 s | 0/5 |
+| Small team (default) | 8.5/16 (53%) | 6/10 (60%) | 21/29 (72%, 54 to 85) | 6 | 2 | 19/25 (76%) | 7.2 | 12,440 | 24 s | 0/5 |
+| Five roles | 9/16 (56%) | 8/10 (80%) | 32/49 (65%, 51 to 77) | 13 | 4 | 23/31 (74%) | 16.4 | 67,017 | 98 s | 0/5 |
+
+**8 questions, 9-billion-parameter model**
+
+|  | Sub-questions covered | Expected facts found by the code | Sentences supported | False or missing from the source | Unclear | Supported, without the mark “not verified” | Calls | Tokens per question | Time | Failures |
+| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+| One model alone | 19.5/30 (65%) | 17/27 (63%) | 21/24 (88%, 69 to 96) | 2 | 1 | 21/24 (88%) | 1.0 | 4,398 | 17 s | 0/8 |
+| Small team (default) | 18/30 (60%) | 17/27 (63%) | 15/19 (79%, 57 to 91) | 3 | 1 | 15/17 (88%) | 7.9 | 16,637 | 54 s | 0/8 |
+
+- The 20 questions, 4-billion-parameter model: one model alone covers more sub-questions 10 times, the team 4 times, equal 6 times.
+- 8 questions, 9-billion-parameter model: one model alone covers more sub-questions 3 times, the team 1 times, equal 4 times.
+- Small team (default), 4B: of 19 factual sentences marked “not verified” by the application, 9 were supported all the same.
+- Five roles, 4B: of 18 factual sentences marked “not verified” by the application, 9 were supported all the same.
+- Small team (default), 9B: of 2 factual sentences marked “not verified” by the application, 0 were supported all the same.
+- Seed of the draw: 20261224.
+
+<!-- /figures -->
+
+**How to read this.** “One model alone”: one call, with the passages the code picks from the pages the team found. It searches nothing: its tokens and time count neither the search nor the reading. In brackets: the share, then the 95% interval. The intervals overlap: the gap in supported sentences is not proved. The code looks for the expected facts by their words and figures; on that count, with the small model, the team is ahead.
+
+**Who judged.** A model read the passages, not a person. The sentences were mixed, without the name of their mode. The sub-questions were marked on whole reports, whose shape often gives the mode away. The box “judged by hand” of the plan therefore stays open.
+
+**The failures.**
+
+- No mode saw the wrong total of quote A, nor added up the electricity correctly (`0.92 MWh` among kWh). None said that the call for projects was closed.
+- The final check also removes or marks true sentences: with the small model, about one “not verified” mark in two is wrong. This is the first thing to improve.
+- New Zealand law, 9-billion-parameter model: both modes say it is in force, though it was repealed. One of the sources said so in its title.
+- Electricity, 9-billion-parameter model: shares of 2025 given for 2023, in both modes.
+- One “worked out” table had figures in the place of its headings. Not fixed.
+- Two faults found this way were fixed, then everything was measured again: a year made up in the questions (“in 2024”), and a year written “2 023” in a table. The first run, marked on the sub-questions only, pointed the same way.
+
+**The decision.** The plan says to take the team out of the default if it is not clearly better. The default has not changed, for two reasons: the gap is not proved, and “one model alone” does not exist in the application, only in this bench. Still missing: the judgement of a person, a second run, an online model, and a real mode with one model that searches by itself.
+
+**Not done.** The comparison with Local Deep Research (LDR): it is not installed here, and it is a large download. The commands, taken from its documentation and never run here, are in the French part.
+
+**To run it again, and your secret questions.** Write them in a file outside this repository, and do not show it to the tool that writes the code: `[{ "id": "secret-1", "question": "…", "level": "balanced", "documents": [] }]`, then `run.mjs --file <your questions> --out <outside the repository>`. The other commands are in the French part and at the top of each script.
+
+**To judge for yourself.** `sample.mjs` writes `to-judge.csv`, which opens in a spreadsheet: one sentence per line, its passages, an empty column for the verdict. The order is random: the first 60 lines already give an opinion.
+
+## Questions
+
+Sous-questions couvertes, sur le nombre posé. / Sub-questions covered, out of those asked.
+
+<!-- figures:questions -->
+
+|  | Seul / Alone, 4B | Équipe / Team, 4B | Cinq rôles / Five roles, 4B | Seul / Alone, 9B | Équipe / Team, 9B |
+| --- | --: | --: | --: | --: | --: |
+| `simple` | 3/3 | 3/3 |  |  |  |
+| `figures` | 1/4 | 2/4 | 3,5/4 | 1/4 | 1/4 |
+| `comparison` | 4/4 | 3/4 |  | 4/4 | 3,5/4 |
+| `documents` | 2/4 | 3/4 |  | 3,5/4 | 4/4 |
+| `english-sources` | 3/3 | 2/3 |  |  |  |
+| `health-app` | 1/3 | 0,5/3 |  |  |  |
+| `roof-quotes` | 1/4 | 1,5/4 |  | 2,5/4 | 2,5/4 |
+| `gym` | 1,5/4 | 0,5/4 | 1/4 | 1,5/4 | 1,5/4 |
+| `grant` | 2/4 | 2,5/4 |  |  |  |
+| `used-bikes` | 1/3 | 1/3 |  |  |  |
+| `telework` | 2,5/3 | 1/3 |  |  |  |
+| `ai-pc` | 2,5/3 | 2/3 | 2/3 |  |  |
+| `volunteers` | 2/3 | 1/3 |  |  |  |
+| `ai-act` | 3/3 | 2/3 |  |  |  |
+| `lille` | 1,5/2 | 1,5/2 | 1,5/2 |  |  |
+| `births` | 2,5/3 | 2,5/3 | 1/3 | 2,5/3 | 1,5/3 |
+| `electricity-bill` | 1/3 | 1/3 |  |  |  |
+| `walking-trial` | 2,5/3 | 2,5/3 |  |  |  |
+| `basic-income` | 4/4 | 3/4 |  | 3,5/4 | 3,5/4 |
+| `nz-tobacco` | 2,5/3 | 1,5/3 |  | 1/3 | 0,5/3 |
+
+<!-- /figures -->
+
+Les questions, ce qu’une bonne réponse contient, le piège et la source : `cases.json`. / The questions, what a good answer holds, the trap and the source: `cases.json`.

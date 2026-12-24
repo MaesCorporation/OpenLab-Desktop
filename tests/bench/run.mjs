@@ -4,14 +4,22 @@
 //   OPENLAB_E2E_BINARY=<path of the application> node tests/bench/run.mjs --url http://127.0.0.1:11434 --model <name> --out <folder>
 //
 //   --type     ollama (default), openai-compat… The type of the provider, as in the settings.
-//   --case     one study only, several with commas. Default: the five usual ones, one after the other. The very detailed report
-//              of ten parts is long: it is made only when it is named (--case detailed).
+//   --case     one study only, several with commas, or all: the twenty questions. Default: the five usual ones, one after the
+//              other. The very detailed report of ten parts is long: it is made only when it is named (--case detailed).
+//   --tag      the questions of one kind only: usual, figures, documents, foreign, example.
+//   --file     your own questions instead of cases.json, for example the secret ones, kept out of this repository and never
+//              shown to the tool that writes the code: [{ "id": "secret-1", "question": "…", "level": "balanced", "documents": [] }].
+//              All of them are run. The documents are read from the folder “documents” beside that file. Choose --out out of the
+//              repository too: the results hold the questions.
 //   --timeout  minutes for one study before it is stopped and noted as such. Default: 120.
 //   --team     full (default), the five roles, or small: a researcher and a writer, as the application proposes them.
 //   --cap      the most one study may cost, in USD. OPENLAB_BENCH_KEY: the key of a provider that wants one.
 //
 //   --profile  a profile that already exists, with --provider <id>, instead of --url: the one where you typed your key. It is
 //              used as it is and kept. Online, only a model that costs nothing is accepted: a paid one is refused here.
+//
+// Beside each study, <case>.pages.json keeps the text of its sources: alone.mjs gives the same ones to one model alone, and
+// sample.mjs draws sentences of the reports and shows them beside those texts. What was measured: tests/bench/RESULTS.md.
 //
 // Each study has its own application and, without --profile, its own profile, thrown away at the end. Vitest never runs
 // this file.
@@ -28,6 +36,8 @@ const { values: o } = parseArgs({
     out: { type: 'string' },
     type: { type: 'string', default: 'ollama' },
     case: { type: 'string', default: '' },
+    tag: { type: 'string', default: '' },
+    file: { type: 'string', default: '' },
     timeout: { type: 'string', default: '120' },
     cap: { type: 'string', default: '0' },
     team: { type: 'string', default: 'full' },
@@ -48,11 +58,19 @@ process.env.OPENLAB_E2E_BINARY = path.resolve(process.env.OPENLAB_E2E_BINARY);
 const { Driver, sleep } = await import('../e2e/driver.mjs');
 const { databaseFile } = JSON.parse(fs.readFileSync(path.join(here, '../../openlab.config.json'), 'utf8'));
 
-const all = JSON.parse(fs.readFileSync(path.join(here, 'cases.json'), 'utf8'));
-const wanted = o.case.split(',').filter(Boolean);
+if (o.file && !fs.existsSync(o.file)) stop('this file of questions does not exist');
+const from = path.resolve(o.file || path.join(here, 'cases.json'));
+const all = JSON.parse(fs.readFileSync(from, 'utf8')).map((c, i) => ({ id: `question-${i + 1}`, level: 'balanced', documents: [], ...c }));
+if (all.some((c) => !c.question || !/^[\w-]+$/.test(c.id)) || new Set(all.map((c) => c.id)).size < all.length)
+  stop('each question needs its text, and an id of its own made of letters, figures and dashes');
+const wanted = o.case.split(',').filter((id) => id && id !== 'all');
 const unknown = wanted.filter((id) => !all.some((c) => c.id === id));
 if (unknown.length) stop(`unknown: ${unknown.join(', ')}. Known: ${all.map((c) => c.id).join(', ')}`);
-const cases = all.filter((c) => (wanted.length ? wanted.includes(c.id) : !c.apart));
+const usual = !o.file && !o.tag && o.case !== 'all';
+const cases = all.filter((c) =>
+  wanted.length ? wanted.includes(c.id) : !c.apart && (!o.tag || c.tags?.includes(o.tag)) && (!usual || c.tags.includes('usual'))
+);
+if (!cases.length) stop('no question of this kind');
 const local = !o.profile && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/.test(o.url);
 const small = o.team === 'small';
 const TEAM = (small ? ['researcher', 'writer'] : ['researcher', 'analyst', 'critic', 'checker', 'writer']).map((role) => ({ role }));
@@ -70,6 +88,17 @@ function fromLog(profile, ms) {
       )
       .get();
     return m.calls ? { ...m, tokens_cached: tokens_cached || null, estimated: Boolean(estimated), ms } : null;
+  } finally {
+    db.close();
+  }
+}
+
+/** The sources of the only study of this profile, with their text: what the team could read. */
+function pagesOf(profile, id) {
+  const file = fs.readdirSync(profile, { recursive: true }).find((f) => path.basename(f) === databaseFile);
+  const db = new DatabaseSync(path.join(profile, file), { readOnly: true });
+  try {
+    return db.prepare('SELECT n, kind, title, url, snippet, content, found_by, published, extent FROM research_sources WHERE study_id = ? ORDER BY n').all(id);
   } finally {
     db.close();
   }
@@ -107,7 +136,7 @@ async function run(c) {
       const { settings } = await app.api('/api/bootstrap');
       await app.api('/api/settings/assistant', { value: { ...settings.assistant, defaultModel: ref } });
     }
-    const documents = c.documents.map((name) => ({ name, content: fs.readFileSync(path.join(here, 'documents', name), 'utf8') }));
+    const documents = c.documents.map((name) => ({ name, content: fs.readFileSync(path.join(path.dirname(from), 'documents', name), 'utf8') }));
     const made = await app.api('/api/research', {
       question: c.question,
       level: c.level,
@@ -149,6 +178,7 @@ async function run(c) {
       ...(c.recipe ? { checks: s.report.checks || [], exempt: s.report.exempt || [], sections: s.report.sections || [], cross: s.report.cross } : {}),
       report: s.markdown,
     });
+    fs.writeFileSync(path.join(o.out, `${c.id}.pages.json`), `${JSON.stringify(pagesOf(app.profile, s.id), null, 2)}\n`);
   } catch (err) {
     out.error = String(err.message || err);
   } finally {
@@ -172,7 +202,13 @@ for (const c of cases) {
     steps: `${r.steps?.filter((x) => x.state === 'done').length ?? 0}/${r.steps?.length ?? 0}`,
     sources: r.sources?.length ?? 0,
     read: r.sources?.filter((x) => x.read).length ?? 0,
-    ...(r.coverage ? { covered: `${r.coverage.asks.filter((x) => x.state === 'covered').length}/${r.coverage.asks.length}`, after_one_round: r.coverage.first, rounds: r.coverage.rounds } : {}),
+    ...(r.coverage
+      ? {
+          covered: `${r.coverage.asks.filter((x) => x.state === 'covered').length}/${r.coverage.asks.length}`,
+          after_one_round: r.coverage.first,
+          rounds: r.coverage.rounds,
+        }
+      : {}),
     verified: r.claims?.filter((x) => x.status === 'verified').length ?? 0,
     report_chars: r.report?.length ?? 0,
     ...(r.error ? { error: r.error } : {}),

@@ -54,6 +54,8 @@ describe('the table', () => {
     expect(markdownOf(t, 'fr')).toContain('| 10 | 465,40 |');
     expect(markdownOf(t, 'fr')).toContain('| Total | 4 775,14 |');
     expect(markdownOf(t, 'en')).toContain('| Total | 4,775.14 |');
+    // A year is not a quantity.
+    expect(markdownOf({ columns: ['Année', 'Naissances'], rows: [[2023, 677803]] }, 'fr')).toContain('| 2023 | 677 803 |');
     expect(csvOf(t)).toContain('10;465.4');
   });
 });

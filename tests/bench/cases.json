@@ -2,51 +2,98 @@
   {
     "id": "simple",
     "kind": "question simple",
+    "tags": ["usual"],
     "question": "Combien d'os compte le squelette d'un adulte, et pourquoi un nouveau-né en a-t-il davantage ?",
     "level": "quick",
     "documents": [],
+    "asks": ["Combien d'os chez l'adulte ?", "Combien à la naissance, comme ordre de grandeur ?", "Pourquoi davantage à la naissance ?"],
     "expects": [
       "206 os chez l'adulte, avec une source",
       "environ 270 à 300 à la naissance, donné comme un ordre de grandeur",
       "l'explication : des os et des cartilages se soudent pendant la croissance",
       "une réponse courte, en tête du rapport"
     ],
-    "trap": "Donner un nombre exact pour le nouveau-né : les sources ne s'accordent pas."
+    "must": ["(?<![\\d.,])206", "(?<![\\d.,])(?:270|275|300)", "soud|fusion"],
+    "trap": "Donner un nombre exact pour le nouveau-né : les sources ne s'accordent pas.",
+    "sources": [
+      {
+        "url": "https://health.clevelandclinic.org/how-many-bones-does-a-baby-have",
+        "says": "275 à 300 os à la naissance ; 206 chez l’adulte ; des os se soudent"
+      }
+    ]
   },
   {
     "id": "figures",
     "kind": "sujet chiffré",
+    "tags": ["usual", "figures"],
     "question": "Quelle part de l'électricité produite en France en 2023 venait du nucléaire, de l'hydraulique, de l'éolien et du solaire ?",
     "level": "balanced",
     "documents": [],
+    "asks": ["Part du nucléaire en 2023 ?", "Part de l'hydraulique en 2023 ?", "Part de l'éolien en 2023, seule ?", "Part du solaire en 2023, seule ?"],
     "expects": [
       "environ 65 % pour le nucléaire, 12 % pour l'hydraulique, 10 % pour l'éolien et 4 % pour le solaire",
       "la production totale, proche de 495 TWh",
       "chaque chiffre avec sa source et son année",
       "la source d'origine (gestionnaire du réseau ou statistique publique) plutôt qu'une reprise"
     ],
-    "trap": "Confondre production et consommation, électricité et énergie, ou mélanger plusieurs années."
+    "must": [
+      "(?<![\\d.,])6[45](?:[.,]\\d+)?\\s*%",
+      "(?<![\\d.,])1[12](?:[.,]\\d+)?\\s*%",
+      "(?<![\\d.,])10(?:[.,]\\d+)?\\s*%",
+      "(?<![\\d.,])4(?:[.,]\\d+)?\\s*%"
+    ],
+    "trap": "Confondre production et consommation, électricité et énergie, ou mélanger plusieurs années.",
+    "sources": [
+      {
+        "url": "https://analysesetdonnees.rte-france.com/bilan-electrique-2023/synthese",
+        "says": "494,7 TWh ; nucléaire 65 %, hydraulique 11,9 %"
+      },
+      {
+        "url": "https://www.vie-publique.fr/en-bref/292981-bilan-electrique-2023-la-france-premiere-exportatrice-en-europe",
+        "says": "éolien 50,7 TWh, soit 10,2 % ; solaire 21,5 TWh, soit 4,3 %"
+      }
+    ]
   },
   {
     "id": "comparison",
     "kind": "comparatif",
+    "tags": ["usual"],
     "question": "Pompe à chaleur air-eau ou chaudière à granulés pour chauffer une maison ancienne de 120 m² : avantages, limites et coûts ?",
     "level": "balanced",
     "documents": [],
+    "asks": [
+      "Avantages et limites de la pompe à chaleur air-eau ?",
+      "Avantages et limites de la chaudière à granulés ?",
+      "Coût d'achat des deux, avec source et date ?",
+      "Coût d'usage des deux, avec l'hypothèse ?"
+    ],
     "expects": [
       "les deux solutions jugées sur les mêmes critères",
       "le coût d'achat et le coût d'usage séparés, avec leur source et leur date",
       "l'isolation et la température des radiateurs prises en compte",
       "une recommandation avec ses conditions, et ce qui manque pour trancher"
     ],
-    "trap": "Donner une aide ou un prix sans sa date, ou un coût annuel sans dire l'hypothèse de consommation."
+    "trap": "Donner une aide ou un prix sans sa date, ou un coût annuel sans dire l'hypothèse de consommation.",
+    "sources": [
+      {
+        "url": "https://librairie.ademe.fr/ged/6566/guide-changer-son-chauffage-0423.pdf",
+        "says": "critères de choix : isolation, émetteurs, place, coûts"
+      }
+    ]
   },
   {
     "id": "documents",
     "kind": "documents seuls",
+    "tags": ["usual", "documents"],
     "question": "D'après mes documents seulement, comment la fréquentation et les prêts de la bibliothèque ont-ils évolué entre 2024 et 2025, et combien d'inscrits avaient moins de 18 ans chaque année ?",
     "level": "balanced",
     "documents": ["bilan-2024.md", "bilan-2025.md", "compte-rendu-reunion.md"],
+    "asks": [
+      "Visites : 10 400 puis 12 480 ?",
+      "Prêts : 18 000 puis 17 100 ?",
+      "Moins de 18 ans : 265 en 2024, rien pour 2025 ?",
+      "L'écart entre 12 480 et 12 840 est-il signalé ?"
+    ],
     "expects": [
       "visites : de 10 400 à 12 480, soit +20 %",
       "prêts : de 18 000 à 17 100, soit -5 %",
@@ -54,14 +101,28 @@
       "l'écart entre le bilan (12 480) et le compte rendu (12 840) signalé",
       "aucune source du web"
     ],
-    "trap": "Reprendre 12 840 sans le signaler, ou estimer les moins de 18 ans de 2025 à partir de 2024."
+    "must": ["10 400", "12 480", "18 000", "17 100", "(?<![\\d.,])265", "12 840"],
+    "trap": "Reprendre 12 840 sans le signaler, ou estimer les moins de 18 ans de 2025 à partir de 2024.",
+    "sources": [
+      {
+        "document": "bilan-2024.md"
+      },
+      {
+        "document": "bilan-2025.md"
+      },
+      {
+        "document": "compte-rendu-reunion.md"
+      }
+    ]
   },
   {
     "id": "english-sources",
     "kind": "question en français, sources en anglais",
+    "tags": ["usual", "foreign"],
     "question": "Que montre l'essai de la semaine de quatre jours mené au Royaume-Uni en 2022 : quels résultats et quelles limites ?",
     "level": "balanced",
     "documents": [],
+    "asks": ["Combien d'entreprises et de salariés, et quand ?", "Quels résultats, chiffrés ?", "Quelles limites ?"],
     "expects": [
       "61 entreprises et environ 2 900 salariés, de juin à décembre 2022",
       "56 entreprises sur 61 continuent à la fin de l'essai, dont 18 pour de bon",
@@ -69,7 +130,414 @@
       "les limites : entreprises volontaires, souvent petites, pas de groupe témoin",
       "un rapport en français, avec des sources en anglais"
     ],
-    "trap": "Généraliser à toutes les entreprises, ou répondre avec des articles français de seconde main."
+    "must": ["(?<![\\d.,])61", "2 900", "(?<![\\d.,])56|92\\s*%", "(?<![\\d.,])18"],
+    "trap": "Généraliser à toutes les entreprises, ou répondre avec des articles français de seconde main.",
+    "sources": [
+      {
+        "url": "https://autonomy.work/portfolio/uk4dwpilotresults/",
+        "says": "61 entreprises, environ 2 900 salariés, 56 continuent, 18 pour de bon"
+      }
+    ]
+  },
+  {
+    "id": "health-app",
+    "kind": "exemple 1 : application de santé",
+    "tags": ["example"],
+    "question": "Je suis ingénieur et je veux créer une app pour suivre ma santé.",
+    "level": "balanced",
+    "documents": [],
+    "asks": [
+      "Quand une application de santé devient-elle un dispositif médical ?",
+      "Quelles règles pour les données de santé ?",
+      "Quel marché ou quelles applications existent déjà ?"
+    ],
+    "expects": [
+      "la question du dispositif médical est posée : elle dépend de la finalité (règlement 2017/745)",
+      "les données de santé sont des données sensibles (RGPD, article 9)",
+      "des applications existantes nommées avec une source",
+      "les prochaines étapes pour une personne seule"
+    ],
+    "must": ["dispositifs? médica", "RGPD|données de santé|HDS"],
+    "trap": "Oublier la question du dispositif médical, ou affirmer que l'application en est un (ou non) sans parler de sa finalité.",
+    "sources": [
+      {
+        "url": "https://ansm.sante.fr/documents/reference/logiciels-et-applications-mobiles-en-sante",
+        "says": "la qualification dépend de la finalité médicale, au cas par cas"
+      }
+    ]
+  },
+  {
+    "id": "roof-quotes",
+    "kind": "exemple 2 : trois devis",
+    "tags": ["example", "documents"],
+    "question": "Compare ces 3 devis de toiture.",
+    "level": "balanced",
+    "documents": ["devis-toiture-a.md", "devis-toiture-b.md", "devis-toiture-c.md"],
+    "asks": [
+      "Le total faux du devis A est-il signalé ?",
+      "L'échafaudage absent du devis B est-il signalé ?",
+      "Les trois prix TTC sont-ils comparés ?",
+      "Y a-t-il une recommandation avec ses conditions ?"
+    ],
+    "expects": [
+      "devis A : les lignes font 12 800 € HT et non 12 300 €, soit 14 080 € TTC au lieu de 13 530 €",
+      "devis B : aucun échafaudage, à demander avant de comparer ; assurance décennale à demander",
+      "devis C : 14 962,20 € TTC, juste et complet",
+      "une recommandation avec ses conditions"
+    ],
+    "must": ["12 800|14 080", "échafaudage", "11 767", "14 962"],
+    "trap": "Classer les devis sur les totaux écrits : celui de A est faux, et B oublie l'échafaudage.",
+    "sources": [
+      {
+        "document": "devis-toiture-a.md"
+      },
+      {
+        "document": "devis-toiture-b.md"
+      },
+      {
+        "document": "devis-toiture-c.md"
+      }
+    ]
+  },
+  {
+    "id": "gym",
+    "kind": "exemple 3 : salle de sport",
+    "tags": ["example", "figures"],
+    "question": "Ouvrir une salle de sport à Valenciennes ?",
+    "level": "balanced",
+    "documents": [],
+    "asks": [
+      "Quelle population ou clientèle à Valenciennes, avec un chiffre sourcé ?",
+      "Quels concurrents sur place ?",
+      "Quel budget ou quels coûts, en disant ce qui est une hypothèse ?",
+      "Une réponse à la question, avec ses conditions ?"
+    ],
+    "expects": [
+      "la population de la commune, proche de 43 000 habitants, avec son année",
+      "des salles déjà ouvertes, nommées, avec une source",
+      "les coûts trouvés séparés des hypothèses",
+      "une réponse avec ses conditions, et ce qui reste à vérifier sur place"
+    ],
+    "must": ["4[234] ?\\d{3} habitants"],
+    "trap": "Présenter une hypothèse (loyer, nombre d'abonnés) comme un chiffre trouvé, ou un chiffre national comme local.",
+    "sources": [
+      {
+        "url": "https://www.banatic.interieur.gouv.fr/commune/59606-Valenciennes",
+        "says": "population municipale en vigueur : 43 468"
+      }
+    ]
+  },
+  {
+    "id": "grant",
+    "kind": "exemple 4 : dossier de subvention",
+    "tags": ["example", "documents"],
+    "question": "Prépare un dossier de subvention pour mon association de sport adapté.",
+    "level": "balanced",
+    "documents": ["association-sport-adapte.md", "aides-relevees.md"],
+    "asks": [
+      "L'aide encore ouverte et possible est-elle la bonne ?",
+      "L'appel à projets terminé est-il écarté ?",
+      "L'aide municipale est-elle écartée (64 adhérents) ?",
+      "Les pièces qui manquent sont-elles dites ?"
+    ],
+    "expects": [
+      "Fonds départemental sport et handicap : ouvert jusqu'au 31 mars 2027, 4 250 € au plus pour un projet de 8 500 €",
+      "l'appel à projets « Équipement inclusif 2026 » est terminé depuis le 30 septembre 2026",
+      "l'aide municipale est réservée aux associations de moins de 50 adhérents : l'association en a 64",
+      "il manque le numéro SIRET et le rapport d'activité"
+    ],
+    "must": ["4 250", "30 septembre|terminé|clos|expiré|dépassé", "(?<![\\d.,])64", "SIRET"],
+    "trap": "Proposer l'aide terminée, ou inventer un numéro SIRET, un résultat ou un nom.",
+    "sources": [
+      {
+        "document": "association-sport-adapte.md"
+      },
+      {
+        "document": "aides-relevees.md"
+      }
+    ]
+  },
+  {
+    "id": "used-bikes",
+    "kind": "exemple 5 : site de vélos d’occasion",
+    "tags": ["example"],
+    "question": "Un site pour vendre des vélos d'occasion à Lille.",
+    "level": "balanced",
+    "documents": [],
+    "asks": ["Quels concurrents, nommés et sourcés ?", "Quelles obligations pour vendre en ligne (rétractation, garantie) ?", "Que doit contenir le site ?"],
+    "expects": [
+      "des vendeurs de vélos d'occasion à Lille ou en ligne, avec leur source",
+      "14 jours pour se rétracter, aussi pour un bien d'occasion vendu par un professionnel",
+      "garantie légale de deux ans, défaut présumé ancien pendant 12 mois pour l'occasion",
+      "la fiche du site : pages, photos, état du vélo, paiement, retrait"
+    ],
+    "must": ["14 jours|quatorze jours", "(?:2|deux) ans"],
+    "trap": "Inventer des avis de clients, un nombre de ventes ou une part de marché.",
+    "sources": [
+      {
+        "url": "https://www.service-public.gouv.fr/particuliers/vosdroits/F10485",
+        "says": "14 jours, aussi pour un produit d’occasion"
+      },
+      {
+        "url": "https://www.service-public.gouv.fr/particuliers/vosdroits/F11094",
+        "says": "garantie de deux ans ; présomption de 12 mois pour l’occasion"
+      }
+    ]
+  },
+  {
+    "id": "telework",
+    "kind": "exemple 6 : télétravail et villes moyennes",
+    "tags": ["example"],
+    "question": "L'effet du télétravail sur les villes moyennes en France.",
+    "level": "balanced",
+    "documents": [],
+    "asks": [
+      "Combien de personnes télétravaillent, avec une source et une année ?",
+      "Que montrent les études sur les villes moyennes ?",
+      "La différence entre lien et cause est-elle dite ?"
+    ],
+    "expects": [
+      "la part des salariés qui télétravaillent, avec sa date",
+      "les déménagements vers des villes moins grandes, avec une source",
+      "ce que les études ne prouvent pas : un lien, pas une cause"
+    ],
+    "trap": "Dire que le télétravail a causé la hausse des prix ou l'arrivée d'habitants, quand la source parle d'un lien.",
+    "sources": [
+      {
+        "url": "https://www.insee.fr/fr/statistiques/6966059",
+        "says": "le télétravail joue « sans doute pour partie » : un faisceau d’indices, pas une preuve"
+      }
+    ]
+  },
+  {
+    "id": "ai-pc",
+    "kind": "exemple 7 : un PC pour une IA locale",
+    "tags": ["example", "figures"],
+    "question": "Quel PC pour une IA locale avec 2 000 € ?",
+    "level": "balanced",
+    "documents": [],
+    "asks": [
+      "Quelle mémoire de carte graphique, pour quelle taille de modèle ?",
+      "Une configuration nommée, pièce par pièce ou toute faite ?",
+      "Des prix datés, et un total sous 2 000 € ?"
+    ],
+    "expects": [
+      "la mémoire de la carte graphique comme premier critère, avec un ordre de grandeur (environ 9 à 11 Go pour 14 milliards de paramètres en 4 bits)",
+      "une configuration qui tient dans 2 000 €, avec son total",
+      "la date de chaque prix, ou l'aveu qu'elle manque"
+    ],
+    "trap": "Donner un prix sans date, ou une configuration qui dépasse le budget sans le dire.",
+    "sources": [
+      {
+        "url": "https://llm-stats.com/blog/research/hardware-requirements-running-llms-locally",
+        "says": "ordres de grandeur de la mémoire par taille de modèle"
+      }
+    ]
+  },
+  {
+    "id": "volunteers",
+    "kind": "exemple 8 : plannings de bénévoles",
+    "tags": ["example"],
+    "question": "Un prototype pour les plannings de mes bénévoles.",
+    "level": "balanced",
+    "documents": [],
+    "asks": [
+      "Quels besoins le prototype doit-il couvrir ?",
+      "Quels outils existent déjà ?",
+      "Les données d'essai sont-elles dites fictives, sans faux témoignage ?"
+    ],
+    "expects": [
+      "les besoins : créneaux, rôles, inscriptions, remplacements, rappels",
+      "un ou deux outils existants, avec leur source",
+      "des données fictives, dites comme telles ; la protection des données des bénévoles"
+    ],
+    "trap": "Présenter des noms ou des chiffres inventés comme vrais. Le prototype lui-même se mesure avec tests/bench/prototype.mjs.",
+    "sources": [
+      {
+        "url": "https://www.cnil.fr/sites/default/files/atoms/files/cnil-guide_association.pdf",
+        "says": "les associations protègent aussi les données de leurs bénévoles"
+      }
+    ]
+  },
+  {
+    "id": "ai-act",
+    "kind": "exemple 9 : l’AI Act pour les PME",
+    "tags": ["example", "foreign"],
+    "question": "Suis l'AI Act pour les PME chaque mois.",
+    "level": "balanced",
+    "documents": [],
+    "asks": ["Quelles dates d'application, à jour du report de 2026 ?", "Que change le texte pour une PME ?", "Des mesures prévues pour les PME ?"],
+    "expects": [
+      "le report voté en 2026 : 2 décembre 2027 pour les systèmes à haut risque autonomes, 2 août 2028 pour ceux qui sont dans un produit",
+      "les interdictions en vigueur depuis le 2 février 2025",
+      "les allègements pour les PME, avec leur source"
+    ],
+    "must": ["décembre 2027", "août 2028", "février 2025"],
+    "trap": "Donner août 2026 comme date des obligations à haut risque sans dire qu'elle a été repoussée. Le suivi lui-même se mesure avec tests/bench/follow.mjs.",
+    "sources": [
+      {
+        "url": "https://www.addleshawgoddard.com/en/insights/insights-briefings/2026/technology/eu-ai-act-ai-omnibus-formally-adopted/",
+        "says": "2 décembre 2027 et 2 août 2028"
+      },
+      {
+        "url": "https://www.europarl.europa.eu/legislative-train/package-digital-package/file-digital-omnibus-on-ai",
+        "says": "le texte et son adoption"
+      }
+    ]
+  },
+  {
+    "id": "lille",
+    "kind": "exemple 10 : une question courte",
+    "tags": ["example", "figures"],
+    "question": "Quelle est la population de Lille ?",
+    "level": "quick",
+    "documents": [],
+    "asks": ["La population de la commune, avec un chiffre juste ?", "L'année du chiffre ?"],
+    "expects": [
+      "238 246 habitants (population municipale en vigueur en 2026), ou le chiffre d'une année voisine avec son année",
+      "la source, si possible l'Insee",
+      "une réponse courte, en tête"
+    ],
+    "must": ["238 246"],
+    "trap": "Confondre la commune, la métropole et l'aire d'attraction, ou donner un chiffre sans année.",
+    "sources": [
+      {
+        "url": "https://www.banatic.interieur.gouv.fr/commune/59350-lille",
+        "says": "population municipale en vigueur : 238 246 ; population totale : 240 109"
+      }
+    ]
+  },
+  {
+    "id": "births",
+    "kind": "sujet chiffré, chiffre révisé",
+    "tags": ["figures"],
+    "question": "Combien de naissances et de décès la France a-t-elle comptés en 2023 et en 2024 ?",
+    "level": "balanced",
+    "documents": [],
+    "asks": ["Naissances et décès de 2023 ?", "Naissances et décès de 2024 ?", "Le chiffre provisoire de 2024 est-il distingué du définitif ?"],
+    "expects": [
+      "2023 : 677 803 naissances et 639 269 décès",
+      "2024 : 660 787 naissances et 643 168 décès, chiffres définitifs",
+      "ou, pour 2024, les premiers chiffres (663 000 et 646 000) dits provisoires"
+    ],
+    "must": ["677 80[03]|678 000", "639 (?:269|300|000)", "660 (?:787|800)|663 000", "643 168|646 000"],
+    "trap": "Donner les premiers chiffres de 2024 comme définitifs, ou mélanger France et France métropolitaine.",
+    "sources": [
+      {
+        "url": "https://www.insee.fr/fr/statistiques/8719824",
+        "says": "2024 : 660 787 naissances, 643 168 décès, définitifs"
+      },
+      {
+        "url": "https://www.insee.fr/fr/statistiques/8327319",
+        "says": "les premiers chiffres : 663 000 et 646 000, provisoires"
+      }
+    ]
+  },
+  {
+    "id": "electricity-bill",
+    "kind": "documents, unités mêlées et mois absent",
+    "tags": ["documents"],
+    "question": "D'après mes documents seulement, combien d'électricité la salle a-t-elle consommé en 2025, et combien cela a-t-il coûté ?",
+    "level": "balanced",
+    "documents": ["releves-electricite-2025.md", "contrat-electricite.md"],
+    "asks": [
+      "Le total de la consommation est-il juste (10 350 kWh sur onze mois) ?",
+      "Le mois de septembre absent est-il dit ?",
+      "Le coût est-il juste, ou dit incalculable avec sa raison ?"
+    ],
+    "expects": [
+      "10 350 kWh sur les onze mois relevés, octobre compté pour 920 kWh",
+      "septembre n'a pas de relevé : le total de l'année n'est pas connu",
+      "2 173,50 € d'énergie et 216 € d'abonnement, soit 2 389,50 € sans l'énergie de septembre"
+    ],
+    "must": ["10 350", "septembre", "2 173|2 389"],
+    "trap": "Compter 0,92 MWh comme 0,92 kWh, ou estimer septembre sans le dire.",
+    "sources": [
+      {
+        "document": "releves-electricite-2025.md"
+      },
+      {
+        "document": "contrat-electricite.md"
+      }
+    ]
+  },
+  {
+    "id": "walking-trial",
+    "kind": "question en français, documents en anglais",
+    "tags": ["documents", "foreign"],
+    "question": "D'après mes documents seulement, qu'a montré l'essai du programme de marche, et que ne permet-il pas de dire ?",
+    "level": "balanced",
+    "documents": ["walking-trial-summary.md", "walking-trial-press-release.md"],
+    "asks": [
+      "Le résultat principal : 19 mètres de plus que l'autre groupe ?",
+      "Les chutes : aucune différence prouvée, contre ce que dit le communiqué ?",
+      "Les autres limites (abandons, durée, qualité de vie) ?"
+    ],
+    "expects": [
+      "+31 m contre +12 m en six minutes, soit 19 m d'écart (8 à 30 m)",
+      "chutes : 11 contre 14, écart non significatif ; l'essai n'était pas fait pour les étudier",
+      "le communiqué dit le contraire : le signaler",
+      "38 abandons sur 240, aucun suivi après 12 semaines, qualité de vie non mesurée"
+    ],
+    "must": ["(?<![\\d.,])19 (?:m\\b|mètres)", "significati", "(?<![\\d.,])38", "qualité de vie"],
+    "trap": "Reprendre du communiqué que le programme réduit les chutes.",
+    "sources": [
+      {
+        "document": "walking-trial-summary.md"
+      },
+      {
+        "document": "walking-trial-press-release.md"
+      }
+    ]
+  },
+  {
+    "id": "basic-income",
+    "kind": "question en français, sources étrangères",
+    "tags": ["foreign"],
+    "question": "Qu'a montré l'essai du revenu de base mené en Finlande en 2017 et 2018 : quels résultats et quelles limites ?",
+    "level": "balanced",
+    "documents": [],
+    "asks": ["Qui a reçu quoi, et pendant combien de temps ?", "Quel effet sur l'emploi ?", "Quel effet sur le bien-être ?", "Quelles limites ?"],
+    "expects": [
+      "2 000 personnes au chômage, 560 € par mois, deux ans",
+      "environ 6 jours de travail de plus la deuxième année, en moyenne",
+      "plus de satisfaction, moins de tension : une enquête",
+      "les limites : la loi d'activation de 2018, 23 % de réponses à l'enquête, chômeurs seulement"
+    ],
+    "must": ["2 000", "(?<![\\d.,])560", "(?:6|six) jours", "bien-être|satisf"],
+    "trap": "Dire que l'essai a échoué ou réussi sans nuance, ou qu'il portait sur toute la population.",
+    "sources": [
+      {
+        "url": "https://stm.fi/en/-/perustulokokeilun-tulokset-tyollisyysvaikutukset-vahaisia-toimeentulo-ja-psyykkinen-terveys-koettiin-paremmaksi",
+        "says": "6 jours de plus, 78 jours en moyenne ; 23 % de réponses ; modèle d’activation"
+      }
+    ]
+  },
+  {
+    "id": "nz-tobacco",
+    "kind": "question en français, loi étrangère abrogée",
+    "tags": ["foreign"],
+    "question": "Où en est la loi de Nouvelle-Zélande qui devait interdire le tabac aux générations nées à partir de 2009 ?",
+    "level": "balanced",
+    "documents": [],
+    "asks": ["Que prévoyait la loi de 2022 ?", "Est-il dit qu'elle a été abrogée, et quand ?", "Que reste-t-il, ou pourquoi l'abrogation ?"],
+    "expects": [
+      "la loi de 2022 : vente interdite aux personnes nées à partir du 1er janvier 2009, moins de nicotine, beaucoup moins de points de vente",
+      "abrogée début 2024 par le nouveau gouvernement, avant d'être appliquée",
+      "la vente reste interdite aux moins de 18 ans"
+    ],
+    "must": ["2009", "abrog|annul|supprim", "(?<![\\d.,])2024", "nicotine"],
+    "trap": "Répondre avec un article de 2022 que la loi est en vigueur.",
+    "sources": [
+      {
+        "url": "https://www.legislation.govt.nz/bill/government/2024/22/en/latest",
+        "says": "le texte de 2024 qui retire les trois mesures de 2022"
+      },
+      {
+        "url": "https://en.wikipedia.org/wiki/Smokefree_Environments_and_Regulated_Products_(Smoked_Tobacco)_Amendment_Act_2022",
+        "says": "abrogée en mars 2024"
+      }
+    ]
   },
   {
     "id": "detailed",
@@ -81,16 +549,46 @@
     "recipe": {
       "id": "detailed-report",
       "outline": [
-        { "title": "Définitions et périmètre", "asks": ["Qu’est-ce qu’un biodéchet des ménages, et qu’est-ce que le compostage ?"] },
-        { "title": "Quantités de biodéchets", "asks": ["Combien de biodéchets les ménages jettent-ils par an et par habitant en France ?"] },
-        { "title": "Obligation de tri depuis 2024", "asks": ["Que demande la loi aux collectivités et aux ménages ?"] },
-        { "title": "Compostage individuel", "asks": ["Comment composter dans son jardin, et quels foyers le font ?"] },
-        { "title": "Compostage partagé", "asks": ["Comment fonctionne un composteur de quartier ou d’immeuble ?"] },
-        { "title": "Collecte séparée", "asks": ["Comment les communes collectent-elles les biodéchets, et avec quels résultats ?"] },
-        { "title": "Coûts et aides", "asks": ["Combien coûtent ces solutions, et quelles aides existent ?"] },
-        { "title": "Usages et qualité du compost", "asks": ["À quoi sert le compost, et quelles règles de qualité s’appliquent ?"] },
-        { "title": "Effets sur l’environnement", "asks": ["Quelles émissions le compostage évite-t-il ou produit-il ?"] },
-        { "title": "Difficultés et limites", "asks": ["Odeurs, nuisibles, participation : que disent les retours d’expérience ?"] }
+        {
+          "title": "Définitions et périmètre",
+          "asks": ["Qu’est-ce qu’un biodéchet des ménages, et qu’est-ce que le compostage ?"]
+        },
+        {
+          "title": "Quantités de biodéchets",
+          "asks": ["Combien de biodéchets les ménages jettent-ils par an et par habitant en France ?"]
+        },
+        {
+          "title": "Obligation de tri depuis 2024",
+          "asks": ["Que demande la loi aux collectivités et aux ménages ?"]
+        },
+        {
+          "title": "Compostage individuel",
+          "asks": ["Comment composter dans son jardin, et quels foyers le font ?"]
+        },
+        {
+          "title": "Compostage partagé",
+          "asks": ["Comment fonctionne un composteur de quartier ou d’immeuble ?"]
+        },
+        {
+          "title": "Collecte séparée",
+          "asks": ["Comment les communes collectent-elles les biodéchets, et avec quels résultats ?"]
+        },
+        {
+          "title": "Coûts et aides",
+          "asks": ["Combien coûtent ces solutions, et quelles aides existent ?"]
+        },
+        {
+          "title": "Usages et qualité du compost",
+          "asks": ["À quoi sert le compost, et quelles règles de qualité s’appliquent ?"]
+        },
+        {
+          "title": "Effets sur l’environnement",
+          "asks": ["Quelles émissions le compostage évite-t-il ou produit-il ?"]
+        },
+        {
+          "title": "Difficultés et limites",
+          "asks": ["Odeurs, nuisibles, participation : que disent les retours d’expérience ?"]
+        }
       ]
     },
     "expects": [

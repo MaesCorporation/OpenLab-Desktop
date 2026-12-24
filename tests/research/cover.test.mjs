@@ -110,6 +110,15 @@ describe('the table, by the code alone', () => {
     expect(siteOf({ url: 'https://fr.a.org/x' })).toBe('a.org');
   });
 
+  it('takes out a year that the subject does not give, and keeps the one it gives', () => {
+    const [a] = asksIn('Quelle est la population de Lille en 2024 ? | population Lille 2024', 3, 'Quelle est la population de Lille ?').asks;
+    expect(a.q).toBe('Quelle est la population de Lille ?');
+    const [b] = asksIn('Combien de naissances en France en 2023 ? | naissances 2023', 3, 'Combien de naissances en France en 2023 ?').asks;
+    expect(b.q).toBe('Combien de naissances en France en 2023 ?');
+    const [c] = asksIn('Quel PC en 2000 euros ? | pc ia', 3, 'Quel PC pour une IA avec 2 000 euros ?').asks;
+    expect(c.q).toContain('2000 euros');
+  });
+
   it('stops when all is answered, when nothing new comes, or at its rounds', () => {
     const open = [{ state: 'partial' }];
     expect(stopOf({ asks: [{ state: 'covered' }], round: 1, rounds: 3, idle: 0 })).toBe('covered');
@@ -221,6 +230,10 @@ describe('a study searches until it has its answers', () => {
         expect.stringMatching(/^Tour de recherche 2 : 2 question/),
       ])
     );
+    // A model believes it is still the year it was trained: each call that writes searches is told which one it is.
+    const calls = words(box.asked, /recherches? web courtes/);
+    expect(calls).toHaveLength(2);
+    for (const { a } of calls) expect(a).toContain(`Nous sommes en ${new Date().getFullYear()} : n’ajoute aucune année`);
   });
 
   it('with a model online a few searches go at once, with a local one they take turns', async () => {

@@ -60,6 +60,8 @@ The database is updated at the first start, after a copy (`pre-v35`). An older O
 - Sessions of code are in Code, no longer among the recent chats of the sidebar.
 
 ### Fixed
+- Studies: a year that the subject does not give is taken out of the questions a model writes (“population of Lille in 2024”, asked in 2026), and a year in a worked out table is written 2023, not “2 023”.
+- Measured: `tests/bench/RESULTS.md`: twenty questions, one model alone against the team, failures included.
 - A study with a local model goes on when the server cuts off or closes the connection: local requests wait for each
   other, a shorter one is tried, then the part is said “Not treated” and the report is still made. “Continue the study”
   only does what is missing, and then removes that mention.

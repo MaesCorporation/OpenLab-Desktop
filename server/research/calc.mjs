@@ -102,7 +102,12 @@ const shown = (c, lang) =>
 /** Money and shares keep the same number of decimals all along a column. */
 export function markdownOf(table, lang) {
   const decimals = table.columns.map((_, k) => table.rows.some((r) => typeof r[k] === 'number' && !Number.isInteger(r[k])));
-  const cell = (c, k) => (typeof c === 'number' && decimals[k] ? shown(Number.isInteger(c) ? c + 1e-9 : c, lang) : shown(c, lang));
+  // A year is a name, not a quantity: 2023, never “2 023”.
+  const years = table.columns.map((c) => /^(?:ann[ée]es?|years?)$/i.test(c.trim()));
+  const cell = (c, k) => {
+    if (typeof c === 'number' && years[k] && Number.isInteger(c)) return String(c);
+    return typeof c === 'number' && decimals[k] ? shown(Number.isInteger(c) ? c + 1e-9 : c, lang) : shown(c, lang);
+  };
   const line = (cells) => `| ${cells.join(' | ')} |`;
   return [line(table.columns.map((c) => c.replace(/\|/g, '/'))), line(table.columns.map(() => '---')), ...table.rows.map((r) => line(r.map(cell)))].join('\n');
 }

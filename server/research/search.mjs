@@ -28,6 +28,13 @@ async function each(list, lanes, work) {
   return out;
 }
 
+/** A model believes it is still the year it was trained: “population of Lille” became “population of Lille in 2024” in 2026. */
+const dated = (now = new Date()) =>
+  tr(
+    `Nous sommes en ${now.getFullYear()} : n’ajoute aucune année que le sujet ne donne pas.`,
+    `It is ${now.getFullYear()}: add no year that the subject does not give.`
+  );
+
 /** Methods of Research (research.mjs). */
 export const search = {
   /**
@@ -63,8 +70,8 @@ export const search = {
             id,
             member,
             tr(
-              `Écris ${count} recherches web courtes (3 à 7 mots chacune) pour : ${subject}\nUne par ligne, rien d’autre.`,
-              `Write ${count} short web searches (3 to 7 words each) for: ${subject}\nOne per line, nothing else.`
+              `Écris ${count} recherches web courtes (3 à 7 mots chacune) pour : ${subject}\n${dated()}\nUne par ligne, rien d’autre.`,
+              `Write ${count} short web searches (3 to 7 words each) for: ${subject}\n${dated()}\nOne per line, nothing else.`
             ),
             signal,
             { sources: false, notes: false, figures: false, judge: true, light: true, maxTokens: WRITES.queries }
@@ -246,8 +253,8 @@ export const search = {
         const found = searchesFor(
           await ask(
             tr(
-              `Écris des recherches web courtes (3 à 7 mots chacune), comme on les tape dans un moteur : une par question.\nUne ligne par question, rien d’autre, ainsi :\nle numéro de la question | les mots à chercher\n\n${own.map((a, i) => `${i + 1}. ${a.q}`).join('\n')}`,
-              `Write short web searches (3 to 7 words each), as one types them in an engine: one per question.\nOne line per question, nothing else, like this:\nthe number of the question | the words to search\n\n${own.map((a, i) => `${i + 1}. ${a.q}`).join('\n')}`
+              `Écris des recherches web courtes (3 à 7 mots chacune), comme on les tape dans un moteur : une par question. ${dated()}\nUne ligne par question, rien d’autre, ainsi :\nle numéro de la question | les mots à chercher\n\n${own.map((a, i) => `${i + 1}. ${a.q}`).join('\n')}`,
+              `Write short web searches (3 to 7 words each), as one types them in an engine: one per question. ${dated()}\nOne line per question, nothing else, like this:\nthe number of the question | the words to search\n\n${own.map((a, i) => `${i + 1}. ${a.q}`).join('\n')}`
             )
           ),
           own
@@ -265,8 +272,8 @@ export const search = {
       const { asks, searches } = asksIn(
         await ask(
           tr(
-            `Découpe ce sujet en ${many} : ensemble, leurs réponses répondent au sujet, et à rien d’autre. Une seule chose par question. Reprends les mots du sujet, son lieu et son année. Pour chaque question, des recherches web courtes (3 à 7 mots), comme on les tape dans un moteur : une seule.\nUne ligne par question, rien d’autre, ainsi :\nla question ? | les mots à chercher\n\nLe sujet : ${subject}`,
-            `Split this subject into ${many}: together, their answers answer the subject, and nothing else. One thing only in each question. Use the words of the subject, its place and its year. For each question, short web searches (3 to 7 words), as one types them in an engine: only one.\nOne line per question, nothing else, like this:\nthe question? | the words to search\n\nThe subject: ${subject}`
+            `Découpe ce sujet en ${many} : ensemble, leurs réponses répondent au sujet, et à rien d’autre. Une seule chose par question. Reprends les mots du sujet, son lieu et son année s’il en donne une. ${dated()} Pour chaque question, des recherches web courtes (3 à 7 mots), comme on les tape dans un moteur : une seule.\nUne ligne par question, rien d’autre, ainsi :\nla question ? | les mots à chercher\n\nLe sujet : ${subject}`,
+            `Split this subject into ${many}: together, their answers answer the subject, and nothing else. One thing only in each question. Use the words of the subject, its place and its year if it gives one. ${dated()} For each question, short web searches (3 to 7 words), as one types them in an engine: only one.\nOne line per question, nothing else, like this:\nthe question? | the words to search\n\nThe subject: ${subject}`
           )
         ),
         most,
@@ -288,8 +295,8 @@ export const search = {
         id,
         who,
         tr(
-          `Ces questions n’ont pas encore de réponse sûre :\n${list}\n\nPour chacune, écris deux nouvelles recherches web courtes (3 à 7 mots) : une avec d’autres mots, une en anglais.\nUne ligne par recherche, rien d’autre, ainsi :\nle numéro de la question | la recherche`,
-          `These questions have no sure answer yet:\n${list}\n\nFor each, write two new short web searches (3 to 7 words): one with other words, one in the language of the country it is about, or with other words again.\nOne line per search, nothing else, like this:\nthe number of the question | the search`
+          `Ces questions n’ont pas encore de réponse sûre :\n${list}\n\nPour chacune, écris deux nouvelles recherches web courtes (3 à 7 mots) : une avec d’autres mots, une en anglais. ${dated()}\nUne ligne par recherche, rien d’autre, ainsi :\nle numéro de la question | la recherche`,
+          `These questions have no sure answer yet:\n${list}\n\nFor each, write two new short web searches (3 to 7 words): one with other words, one in the language of the country it is about, or with other words again. ${dated()}\nOne line per search, nothing else, like this:\nthe number of the question | the search`
         ),
         signal,
         { sources: false, notes: false, figures: false, judge: true, light: true, maxTokens: WRITES.queries }

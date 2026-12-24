@@ -93,13 +93,17 @@ const typed = (s) =>
 export function asksIn(answer, max, subject = '') {
   const about = new Set(stems(subject));
   const near = (q) => !about.size || stems(q).filter((w) => about.has(w)).length >= stems(q).length * 0.4;
+  // “Population of Lille in 2026?” when the subject gives no year: a passage without that year would no longer answer.
+  const given = new Set(yearsIn(subject));
+  const undated = (q) => (subject ? q.replace(/\s+(?:en|in)\s+((?:19|20)\d\d)(?!\d|\s*(?:€|\$|%|euros?\b))/gi, (m, y) => (given.has(y) ? m : '')) : q);
   const asks = [];
   const searches = [];
   for (const line of String(answer || '').split('\n')) {
-    const [q, search = ''] = line
+    const [said, search = ''] = line
       .split('|')
       .map((x) => x.replace(/^[\s\-*•\d.)"«]+|["»*\s]+$/g, '').trim())
       .filter(Boolean);
+    const q = said && undated(said);
     if (!q || q.endsWith(':') || q.startsWith('@') || q.length < 6 || q.length > 220 || search.length > 120) continue;
     if (!search) {
       if (q.length < 120) searches.push(typed(q));

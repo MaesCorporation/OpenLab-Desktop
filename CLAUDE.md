@@ -8,7 +8,7 @@ Application Electron, React et Node 24. Base SQLite (`node:sqlite`).
 - Types : `npm run typecheck`
 - Style : `npm run lint`
 - Suite complète : `npm test`, une fois avant la fusion
-- Études de référence, sur une application empaquetée : voir le début de `tests/bench/run.mjs`
+- Études de référence, sur une application empaquetée : voir le début de `tests/bench/run.mjs`. Vingt questions (`cases.json`, `--tag`, `--file` pour des questions secrètes) ; un modèle seul avec les mêmes pages : `alone.mjs` ; phrases tirées au sort à juger : `sample.mjs` ; tableaux de `RESULTS.md` : `report.mjs`, jamais à la main
 
 Deux tests de `tests/research/calc.test.mjs` demandent le Python du bac à sable : `node scripts/python-runtime.cjs`.
 
