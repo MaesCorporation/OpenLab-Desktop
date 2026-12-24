@@ -21,6 +21,7 @@ import { fail, iso, LEVELS, short, text } from './common.mjs';
 import { facts, shownOf } from './facts.mjs';
 import { filing, markOf, projectOfStudy } from './filing.mjs';
 import { follow } from './follow.mjs';
+import { human, PATIENCE } from './human.mjs';
 import { libraryRoutes, sourceLibrary } from './library.mjs';
 import { living } from './living.mjs';
 import { mine, specialistRoutes } from './mine.mjs';
@@ -92,8 +93,11 @@ export class Research {
     tightOf = () => 0,
     /** What is known of a model: how much it reads at once, whether it calls tools. null: nobody can say (ai/ability.mjs). */
     modelInfo = async () => null,
-    /** The public catalogues of skills and MCP servers: { skills, words, servers, tries }. null: not on this server. */
+    /** The public catalogues of skills and MCP servers: { skills, words, servers, tries }. `tries` calls a server found: only on a click of the user. null: not on this server. */
     catalogue = null,
+    /** The web engines: { chosen, others, release }. How long a human check waits for the user: see human.mjs. */
+    engines = null,
+    checkPatience = PATIENCE,
     /** Between two looks at a local server that starts again. */
     breath = 2000,
     approvals = null,
@@ -123,6 +127,8 @@ export class Research {
       tightOf,
       modelInfo,
       catalogue,
+      engines,
+      checkPatience,
       breath,
       /** Local models take turns, whatever the study: see _turn. */
       turn: Promise.resolve(),
@@ -137,12 +143,16 @@ export class Research {
     /** The sources in front of the team, and in which order: see _shown. */
     this.shown = new Map();
     this.running = new Map();
+    /** The web searches under way, by study: a choice of the user stops them (human.mjs). */
+    this.asking = new Map();
     /** The results whose documents are being updated: see living.mjs. */
     this.updating = new Map();
     /** Trials of specialists: their results until the card is kept, and those under way. */
     this.tried = new Map();
     this.trying = new Map();
     this.advising = null;
+    /** The servers offered for a team: only these can be tried (advice.mjs). */
+    this.offered = new Map();
     // Closed in the middle of a study: it waits for the user, it does not start again by itself.
     for (const { id } of this.sql.prepare("SELECT id FROM research WHERE status = 'running'").all()) {
       this._set(id, { status: 'paused', steps_json: JSON.stringify(this._row(id).steps.map((s) => (s.state === 'running' ? { ...s, state: 'waiting' } : s))) });
@@ -476,7 +486,10 @@ export class Research {
         report_json: JSON.stringify({ ...s.report, sections: this._sections(s).map((x) => ({ ...x, state: 'waiting', body: '' })) }),
       });
       this._event(id, 'plan', { author: 'orchestrator', body: this._planText(s, steps) });
-    } else this._event(id, 'status', { author: 'user', body: said || tr('L’étude reprend.', 'The study goes on.') });
+    } else {
+      this._checkAgain(id);
+      this._event(id, 'status', { author: 'user', body: said || tr('L’étude reprend.', 'The study goes on.') });
+    }
     // What waited for a sheet is looked at again.
     if (s.steps.some((x) => x.held)) this._steps(id, (all) => all.map((x) => (x.held ? { ...x, held: false } : x)));
     this._set(id, { status: 'running', awaiting: '', note: '' });
@@ -1292,7 +1305,7 @@ export class Research {
   }
 }
 
-Object.assign(Research.prototype, team, moderator, able, seek, trades, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, ticked, living, build, sourceLibrary, follow);
+Object.assign(Research.prototype, team, moderator, able, human, seek, trades, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, ticked, living, build, sourceLibrary, follow);
 
 /** Routes under /api/research. Reading is for every client; the rest too, like a chat. */
 export function createResearchRoutes(research, { journal = () => ({ spent: 0, actions: [] }), onTakenBack = () => {} } = {}) {
@@ -1324,7 +1337,7 @@ export function createResearchRoutes(research, { journal = () => ({ spent: 0, ac
       return extra === 'test' ? bases.test(action) : extra ? null : bases.save(action, p);
     }
     if (id === 'specialist' && method === 'POST') return { specialist: await research.describe(await body()) };
-    if (id === 'advice' && method === 'POST') return action === 'extras' ? research.extras(await body()) : research.advise(await body());
+    if (id === 'advice' && method === 'POST') return action === 'extras' ? research.extras(await body()) : action === 'test' ? research.testServer(await body()) : research.advise(await body());
     if (id === 'recipe' && method === 'POST') return research.proposeRecipe(await body());
     if (id === 'recipes') return recipeRoutes(research, { method, id: action, action: extra, body });
     if (id === 'outline' && method === 'POST') return research.outline(await body());
@@ -1354,6 +1367,7 @@ export function createResearchRoutes(research, { journal = () => ({ spent: 0, ac
     if (action === 'start') research.start(research._inHand(id, action));
     else if (action === 'continue') research.goOn(id, p);
     else if (action === 'extend') research.extend(id, p);
+    else if (action === 'check') research.answerCheck(id, p);
     else if (action === 'retry') research.retry(id, p);
     else if (action === 'pause') research.pause(research._inHand(id, action));
     else if (action === 'stop') await research.stop(id);

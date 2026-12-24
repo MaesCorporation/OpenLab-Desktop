@@ -511,6 +511,9 @@ export const StudyRun: React.FC<{
   const written = sections.filter((s) => s.state === 'done' && !s.missing).length;
   const halted = study.status === 'paused' && !study.awaiting && study.steps.some((x) => x.state === 'done');
   const made = madeIn(study);
+  // A check nobody answered can still be answered while the study is not over.
+  const asks = study.report.human?.at(-1);
+  const check = asks && !asks.over && (!asks.end || asks.end === 'none') && ['running', 'paused'].includes(study.status) ? asks : null;
   // Studies made before the files were joined to the journal.
   const oldFiles = study.files.filter((f) => !made.some((m) => m.name === f.name));
   const lead = running ? 'running' : over ? (undone ? 'partial' : 'done') : 'waiting';
@@ -612,10 +615,18 @@ export const StudyRun: React.FC<{
                 .split('\n')
                 .map((q) => `« ${q} »`)
                 .join(', ')}{' '}
-              · {tx(`${e.data.results} résultats`, `${e.data.results} results`)}
+              · {e.data.state === 'unsent' ? tx('non envoyée', 'not sent') : e.data.state === 'failed' ? tx('sans réponse', 'no answer') : tx(`${e.data.results} résultats`, `${e.data.results} results`)}
               {e.data.bases && (
                 <span className="block text-xs" data-testid="search-bases">
-                  {tx('Demandé à', 'Asked')} : {e.data.bases.map((b) => `${b.name} (${b.results})`).join(', ')}
+                  {/* « A répondu » only when a real answer came: see SearchState. */}
+                  {[
+                    [tx('Ont répondu', 'Answered'), e.data.bases.filter((b) => (b.state || (b.error ? 'failed' : 'answered')) === 'answered').map((b) => `${b.name} (${b.results})`)],
+                    [tx('Interrogées, sans réponse', 'Asked, no answer'), e.data.bases.filter((b) => (b.state || (b.error ? 'failed' : 'answered')) === 'failed').map((b) => b.name)],
+                    [tx('Prévues, non interrogées', 'Planned, not asked'), e.data.bases.filter((b) => b.state === 'unsent').map((b) => b.name)],
+                  ]
+                    .filter(([, names]) => names.length)
+                    .map(([what, names]) => `${what}${tx('\u00a0: ', ': ')}${(names as string[]).join(', ')}`)
+                    .join(' · ')}
                 </span>
               )}
               {[e.data.error, ...(e.data.bases || []).filter((b) => b.id !== 'web').map((b) => b.error)].filter(Boolean).map((t) => (
@@ -1133,6 +1144,33 @@ export const StudyRun: React.FC<{
           onOpen={onOpen}
           onAct={act}
         />
+
+        {check && (
+          <div className={`${card} !border-[var(--warning)] p-4 space-y-3`} role="status" data-testid="study-check">
+            <p className="text-[13px] text-[var(--text-primary)]">
+              <span className="font-semibold">{tx(`${check.name} demande de prouver que vous êtes humain.`, `${check.name} asks to prove that you are human.`)}</span>{' '}
+              {check.end === 'none'
+                ? tx('Sans réponse de votre part, l’étude continue avec ce qu’elle a, sans nouvelle recherche web.', 'Without an answer from you, the study goes on with what it has, without a new web search.')
+                : tx('Que voulez-vous faire ? Sans réponse dans cinq minutes, l’étude continue avec ce qu’elle a.', 'What do you want to do? Without an answer in five minutes, the study goes on with what it has.')}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => void api.showBrowser().catch((e) => setError(e.message || String(e)))} className={btn.primary} data-testid="check-open">
+                {tx('Faire la vérification', 'Do the check')}
+              </button>
+              <button type="button" disabled={Boolean(busy)} onClick={() => act(api.changeResearch(id, 'check', { choice: 'done' }))} className={btn.secondary} data-testid="check-done">
+                {tx('C’est fait', 'It is done')}
+              </button>
+              {check.others.map((x) => (
+                <button key={x.id} type="button" disabled={Boolean(busy)} onClick={() => act(api.changeResearch(id, 'check', { choice: 'other', engine: x.id }))} className={btn.secondary} data-testid="check-other">
+                  {tx(`Utiliser ${x.name} pour cette étude`, `Use ${x.name} for this study`)}
+                </button>
+              ))}
+              <button type="button" disabled={Boolean(busy)} onClick={() => act(api.changeResearch(id, 'check', { choice: 'without' }))} className={btn.ghost} data-testid="check-without">
+                {tx('Continuer sans le web', 'Go on without the web')}
+              </button>
+            </div>
+          </div>
+        )}
 
         {near && (
           <div className={`${card} !border-[var(--warning)] p-4 flex flex-wrap items-center justify-between gap-3`} role="status" data-testid="study-near">

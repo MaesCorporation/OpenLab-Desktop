@@ -43,7 +43,7 @@ import { makeFile } from './files/write.mjs';
 import { limitsOf, refusedSize, wrongSizes } from './files/size.mjs';
 import { wantedFiles } from './files/wanted.mjs';
 import { BrowserLogins } from './browser/logins.mjs';
-import { engineName, swapped } from './connectors/websearch.mjs';
+import { engineName, plainEngine } from './connectors/websearch.mjs';
 import { Bases } from './research/sources/index.mjs';
 import { userFolders, userTools } from './research/sources/_mine.mjs';
 import { SEARCH_TOOL } from './ai/toolguard.mjs';
@@ -52,7 +52,7 @@ import { SkillText } from './skills/text.mjs';
 import { LocalRAGStore } from './rag/vectorStore.mjs';
 import { parseNaturalSchedule, previewSchedule, systemTimezone, upcoming } from './scheduler/cron.mjs';
 import { setServerLang, tr } from './i18n.mjs';
-import { counted, searchMcp, searchSkills, translate, tryServer } from './catalog.mjs';
+import { searchMcp, searchSkills, translate, tryServer } from './catalog.mjs';
 import { instructionsForLang } from './builtin-labels.mjs';
 import { extractDocumentText } from './rag/extract.mjs';
 import { Originals } from './storage/originals.mjs';
@@ -727,40 +727,19 @@ export async function startServer({
 
   /** Values that must never be written in clear: journal, notifications, requests for consent. */
   const secretValues = () => [...db.listProviders().map((p) => p.api_key), ...mcpManager.secretValues(), ...connectors.searchKeys(), ...db.secretValues(), ...browserLogins.secretValues(), ...bases.keys()].filter(Boolean);
-  /** The engines that asked to prove one is human, and until when another one takes their place: no check is ever passed. */
-  const humanChecks = new Map();
-  /** The web search of the studies: the engine the user chose, with its rules, its price and its journal. */
-  const studySearch = async (query, { signal }) => {
+  /**
+   * The web search of the studies: the engine the user chose, with its rules, its price and its journal. `instead`: another
+   * one they chose for this study. `sent`: a request really left, whatever came back.
+   */
+  const studySearch = async (query, { signal, instead = null }) => {
     let costUsd = 0;
-    const ask = async (instead = null) => {
-      const out = await executeUnifiedTool('connector_web_search', { query }, { signal, onCost: (usd) => (costUsd += usd), instead });
-      return { results: out?.results || [], costUsd, error: out?.status === 'error' ? out.message : '' };
-    };
-    const chosen = connectors.searchEngine();
-    const rests = (id) => (humanChecks.get(id) || 0) > Date.now();
-    const checked = (id, err) => {
-      if (err.code !== 'page_check' || signal?.aborted) return false;
-      humanChecks.set(id, Date.now() + 15 * 60_000);
-      return true;
-    };
-    const others = connectors.insteadOfCheck().filter((x) => !rests(x.id));
-    let fault = null;
-    if (!others.length || !rests(chosen))
-      try {
-        return await ask();
-      } catch (err) {
-        if (!checked(chosen, err)) throw err;
-        fault = err;
-      }
-    for (const x of others)
-      try {
-        return { ...(await ask(x.use)), instead: swapped(chosen, x.id) };
-      } catch (err) {
-        if (signal?.aborted) throw err;
-        checked(x.id, err);
-      }
-    if (fault) throw fault;
-    return ask();
+    let sent = false;
+    try {
+      const out = await executeUnifiedTool('connector_web_search', { query }, { signal, onCost: (usd) => (costUsd += usd), onSent: () => (sent = true), instead });
+      return { results: out?.results || [], costUsd, error: out?.status === 'error' ? out.message : '', sent };
+    } catch (err) {
+      throw Object.assign(err, { sent: sent && !['config', 'no_browser', 'blocked'].includes(err.code) });
+    }
   };
   // Where the studies search besides the web: one file per base (server/research/sources), and those of the user.
   const bases = new Bases({
@@ -937,10 +916,14 @@ export async function startServer({
           skills: async (q) => (await searchSkills(searchFetch || fetch, { q })).items,
           words: (ref) => skills.packages.readsAsWords({ input: ref }),
           servers: async (q) => (await searchMcp(searchFetch || fetch, { q }, { counts: false })).items,
-          counts: (list) => counted(searchFetch || fetch, list),
           tries: (m) => tryServer(guardedRequest, m),
         },
     tightOf: (id) => (fits.has(id) && fits.get(id) !== 'fits' ? 1 : 0),
+    engines: {
+      chosen: () => ({ id: connectors.searchEngine(), name: plainEngine(connectors.searchEngine()) }),
+      others: () => connectors.insteadOfCheck().map((x) => ({ ...x, name: plainEngine(x.id) })),
+      release: () => void browser?.ask('release', {}).catch(() => {}),
+    },
     alive: async (id) => {
       const p = db.listProviders().find((x) => x.id === id.split(':')[0]);
       if (!p || !isLocalModel(db, id)) return true;
@@ -1033,6 +1016,8 @@ export async function startServer({
         return '';
       }
     })();
+    // A search page asks to prove one is human: the studies that are searching say it at once.
+    if (event.type === 'check') research.humanCheck();
     if (event.type === 'download') {
       const mb = Number(event.size) > 0 ? ` (${(Number(event.size) / 1e6).toFixed(1)} Mo)` : '';
       const program = /\.(exe|msi|bat|cmd|ps1|vbs|js|jar|scr|com|dmg|pkg|app|sh|apk|appimage|deb|rpm)$/i.test(String(event.filename));

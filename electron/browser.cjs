@@ -454,6 +454,7 @@ async function search({ engine = look.engine, query, maxResults = 6, test = fals
   let blocked = results.length ? '' : page.blocked;
   // A check asked by the engine: the user is shown the page and does it, the search waits for them, then goes on.
   if (blocked === 'check' && !headless && !test) {
+    tell({ type: 'check', url: page.url });
     const again = await waitForUser(
       searchTab,
       tx(
@@ -839,6 +840,10 @@ async function handle(op, args = {}) {
       return { closed: closeTab(Number(args.tab)) };
     case 'control':
       return { control };
+    // The user answered elsewhere: the page they were asked to look at waits no more.
+    case 'release':
+      control = 'agent';
+      return true;
     case 'say':
       say(args.text);
       return true;

@@ -362,6 +362,40 @@ describe('what is offered for the team', () => {
     expect(srv.mcpManager.listServers().filter((s) => /legal/.test(s.name))).toEqual([]);
   });
 
+  it('a server found is called on its own click only, by the number it was offered with; never in local-only mode', async () => {
+    const sent = [];
+    const called = [];
+    const web = async (u) => {
+      const url = String(u);
+      sent.push(new URL(url).host);
+      const remote = {
+        server: {
+          name: 'io.ex/law',
+          description: 'Legal texts and law',
+          version: '1.0.0',
+          remotes: [{ type: 'streamable-http', url: 'https://mcp.law.example/mcp' }],
+        },
+        _meta: { 'io.modelcontextprotocol.registry/official': { status: 'active', isLatest: true } },
+      };
+      return { ok: true, status: 200, json: async () => (url.includes('clawhub.ai') ? { results: [] } : { servers: [remote] }) };
+    };
+    const { api, srv } = await boot(undefined, { searchFetch: web });
+    srv.research.catalogue.tries = async (m) => (called.push(m.url), { state: 'answers', tools: 3 });
+    const out = await api('POST', '/api/research/advice/extras', { question: SECRET, team: [LAW], online: true });
+    const { entry, answer } = out.found.law.mcp;
+    expect([entry.url, answer]).toEqual(['https://mcp.law.example/mcp', 'untested']);
+    expect(called).toEqual([]);
+    // The catalogues and nobody else: not even npm.
+    expect([...new Set(sent)].sort()).toEqual(['clawhub.ai', 'registry.modelcontextprotocol.io']);
+    expect((await api('POST', '/api/research/advice/test', { id: 'https://elsewhere.example', url: 'https://elsewhere.example' })).status_code).toBe(404);
+    expect(called).toEqual([]);
+    expect(await api('POST', '/api/research/advice/test', { id: entry.id })).toMatchObject({ answer: 'answers', tools: 3 });
+    expect(called).toEqual(['https://mcp.law.example/mcp']);
+    await api('POST', '/api/settings/privacy', { value: { localOnlyMode: true } });
+    expect((await api('POST', '/api/research/advice/test', { id: entry.id })).status_code).toBe(403);
+    expect(called).toHaveLength(1);
+  });
+
   it('local-only mode: no catalogue is called from any screen', async () => {
     const sent = [];
     const { api } = await boot(undefined, { searchFetch: async (u) => (sent.push(String(u)), { ok: true, status: 200, json: async () => ({}) }) });

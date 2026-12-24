@@ -1563,7 +1563,8 @@ export interface ResearchExtra {
   ref?: string;
   url?: string;
   tools?: number;
-  answer?: 'key' | 'answers' | 'untested';
+  /** `answers`, `silent`: only once the user pressed « Tester ». */
+  answer?: 'key' | 'answers' | 'untested' | 'silent';
   entry?: CatalogMcp;
 }
 export interface ResearchExtras {
@@ -1862,7 +1863,18 @@ export interface ResearchEvent {
   author: string;
   target: string;
   body: string;
-  data: { tool?: string; ok?: boolean; fault?: string; detail?: string; sources?: number[]; event?: number; status?: 'open' | 'settled'; by?: string; decision?: string; results?: number; error?: string; bases?: { id: string; name: string; results: number; error: string }[]; claims?: ResearchClaim[]; run_id?: string; trace?: AnswerTrace; files?: MadeFile[] };
+  data: { tool?: string; ok?: boolean; fault?: string; detail?: string; sources?: number[]; event?: number; status?: 'open' | 'settled'; by?: string; decision?: string; results?: number; error?: string; state?: SearchState; bases?: { id: string; name: string; results: number; error: string; state?: SearchState }[]; claims?: ResearchClaim[]; run_id?: string; trace?: AnswerTrace; files?: MadeFile[] };
+}
+/** What a real request proved: it left and an answer came, it left for nothing, or it never left. */
+export type SearchState = 'answered' | 'failed' | 'unsent';
+/** A search engine asked to prove one is human. `end`: what the user chose, or `none`. */
+export interface HumanCheck {
+  engine: string;
+  name: string;
+  others: { id: string; name: string }[];
+  at: number;
+  end?: 'done' | 'other' | 'without' | 'none';
+  over?: boolean;
 }
 export interface ResearchClaim {
   text: string;
@@ -1975,7 +1987,7 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   /** `light`: the model of the searches and of the reading, when there are two. `check`: read again at the end, even without a checker. */
   use: { web: boolean; project: boolean; about?: number; light?: string; check?: boolean; bases?: string[]; recipe?: RecipeChoice; from?: { title: string }; ticked?: string[]; quiet?: boolean; led?: string };
   steps: ResearchStep[];
-  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean; inner?: boolean }[]; claims?: ResearchClaim[]; checks?: ReportCheck[]; coverage?: ResearchCoverage; from?: { ms: number; usd: number }; build?: { sheet?: BuildSheet | AppSheet; validated?: boolean; artifact_id?: string; version?: number; trial?: { state: 'wait' | 'late' | 'done'; n: number; problems?: string[] } | null; missing?: string[] }; living?: ResearchLiving };
+  report: { human?: HumanCheck[]; sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean; inner?: boolean }[]; claims?: ResearchClaim[]; checks?: ReportCheck[]; coverage?: ResearchCoverage; from?: { ms: number; usd: number }; build?: { sheet?: BuildSheet | AppSheet; validated?: boolean; artifact_id?: string; version?: number; trial?: { state: 'wait' | 'late' | 'done'; n: number; problems?: string[] } | null; missing?: string[] }; living?: ResearchLiving };
   events: ResearchEvent[];
   sources: ResearchSource[];
   files: { name: string; author: string; size: number; at: string }[];

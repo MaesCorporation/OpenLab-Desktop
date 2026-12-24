@@ -15,6 +15,9 @@ export const isTable = (l) => /^\s*\|.*\|\s*$/.test(l);
 /** The most a member may write, in tokens, for what nobody reads as it is. The report has its own room. */
 export const WRITES = { queries: 1000, note: 3000, verdicts: 2000 };
 
+/** Of several searches in one place, what may be said: one answer is enough to say that it answered. */
+export const bestState = (list) => ['answered', 'failed', 'unsent'].find((x) => list.includes(x)) || 'unsent';
+
 /** How far a study goes. `seeks`: the most searches one specialist makes by itself, if its model can (able.mjs). */
 export const LEVELS = {
   quick: { rounds: 1, asks: 3, queries: 2, expertQueries: 1, pages: 3, claims: 6, exchanges: 1, seeks: 2, think: 'none' },

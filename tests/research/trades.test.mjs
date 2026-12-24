@@ -224,7 +224,11 @@ describe('in a report', () => {
     expect(general).toBeGreaterThanOrEqual(0);
     expect(s.sources.some((x) => x.url.includes('copie.example'))).toBe(false);
     const said = checks(s);
-    expect(said).toMatch(/Légifrance \(recherche web limitée à son site\).*EUR-Lex \(recherche web limitée à son site, rien trouvé\)/);
+    // What the web engine gave of a site, never « the site was asked »: it was not.
+    expect(said).toMatch(
+      /Légifrance \(1 page\(s\) de ce site trouvée\(s\) par le moteur web\).*EUR-Lex \(aucune page de ce site rendue par le moteur web : non vérifiable\)/
+    );
+    expect(said).not.toMatch(/interrogé/);
     expect(said).toMatch(/\*\*Calcul à revoir\*\* : « 45 dossiers sur 180, soit 30 % » donne 25\.0 %, et non 30 %\. Le texte n’a pas été corrigé/);
     expect(said).toMatch(/« article L\. 123-4 du code du travail » : retrouvée et ouverte ; \*\*abrogé\*\*, d’après sa page/);
     expect(said).toMatch(/« article L\. 999-9 du code du travail » : \*\*introuvable\*\*/);
@@ -238,6 +242,21 @@ describe('in a report', () => {
     const { s } = await boot({ search: (q) => (q.startsWith('site:') ? [] : null) });
     expect(checks(s)).not.toContain('introuvable');
     expect(checks(s)).toContain('la recherche n’a rendu aucune page de son site de référence');
+  });
+
+  it('no request left, or it came back empty-handed: each one has its own words', async () => {
+    const down = await boot({
+      search: () => {
+        throw Object.assign(new Error('Le moteur est en panne.'), { status: 502 });
+      },
+    });
+    expect(checks(down.s)).toContain('Légifrance (recherche web sans réponse : Le moteur est en panne)');
+    const kept = await boot({
+      search: () => {
+        throw Object.assign(new Error('Mode local.'), { status: 502, sent: false });
+      },
+    });
+    expect(checks(kept.s)).toContain('Légifrance (prévu, non interrogé : Mode local)');
   });
 
   it('a reference that is only in a document of the user is not sent', async () => {

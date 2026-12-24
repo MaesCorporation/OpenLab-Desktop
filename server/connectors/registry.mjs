@@ -278,9 +278,9 @@ export class ConnectorRegistry {
   }
 
   /**
-   * What can take the place of a page that asks to prove one is human, for a study: the instance of the user when its
-   * address is set, then the engines of the browser that make no profile. Neither a key nor a price, so neither Brave nor
-   * Tavily; Google and Bing only when the user chose them. Nothing in local-only mode.
+   * What the user may choose for one study when a page asks to prove one is human: their own instance when its address is
+   * set, then the engines of the browser that make no profile. Neither a key nor a price. Nothing in local-only mode.
+   * Never taken without them (research/human.mjs).
    */
   insteadOfCheck() {
     const cfg = this._webSearchConfig();
@@ -291,7 +291,7 @@ export class ConnectorRegistry {
   }
 
   /** One search for a model. What it reads is always explicit: never an empty list without a word. */
-  async search(query, { signal, conversationId = '', agentId = '', runId = '', spentUsd = 0, onCost = () => {}, run = null, instead = null } = {}) {
+  async search(query, { signal, conversationId = '', agentId = '', runId = '', spentUsd = 0, onCost = () => {}, onSent = () => {}, run = null, instead = null } = {}) {
     const cfg = { ...this._webSearchConfig(), ...instead };
     const name = engineName(engineId(cfg));
     const started = Date.now();
@@ -301,6 +301,7 @@ export class ConnectorRegistry {
     try {
       const why = price > 0 ? this.overBudget(price + spentUsd, { agentId, run }) : '';
       if (why) throw new SearchError('budget', tr(`Recherche non envoyée : ${why}.`, `Search not sent: ${why}.`));
+      onSent();
       const out = await webSearch(query, cfg, { fetchImpl: this.fetchImpl, browser: this.browser, signal, onlyPrivate: isLocalOnly(this.db) });
       if (price > 0) {
         onCost(price);

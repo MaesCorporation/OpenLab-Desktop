@@ -113,14 +113,8 @@ export const engineName = (id) =>
       )
     : { tavily: 'Tavily', brave: 'Brave', searxng: 'SearXNG', duckduckgo: 'DuckDuckGo' }[id] || id;
 
-/** An engine asked to prove one is human, another one took its place: said in the activity of a study and in its report. */
-const plainName = (id) => BROWSER_ENGINES[String(id).split(':')[1]] || engineName(id);
-export const swapped = (from, to) =>
-  tr(
-    `${plainName(from)} a demandé une vérification humaine, qu’OpenLab ne passe pas : des recherches ont été faites avec ${plainName(to)} à la place.`,
-    `${plainName(from)} asked for a human check, which OpenLab does not pass: some searches were made with ${plainName(to)} instead.`
-  );
-export const isSwap = (text) => /a demandé une vérification humaine, qu’OpenLab|asked for a human check, which OpenLab/.test(String(text || ''));
+/** « Google », for somebody who chooses: the browser that opens it says nothing to them. */
+export const plainEngine = (id) => BROWSER_ENGINES[String(id).split(':')[1]] || engineName(id);
 
 /**
  * A search that could not be done, and why.

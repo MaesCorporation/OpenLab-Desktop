@@ -6,7 +6,7 @@ import type { ResearchDraftMember, ResearchExtra, ResearchExtras, Skill } from '
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
 import { useAppStore } from '../../store/appStore';
-import { Catalog, ServerPreview } from '../Catalog';
+import { Catalog, hostOf, ServerPreview } from '../Catalog';
 import { useSkillAdd } from '../skills/useSkillAdd';
 import { btn } from '../ui';
 import { BASE } from './shared';
@@ -69,7 +69,9 @@ const said = (x: ResearchExtra) =>
     : x.answer === 'key'
       ? tx('externe, non testé, demande une clé', 'external, not tested, asks for a key')
       : x.answer === 'answers'
-        ? tx(`externe, ${x.tools} outil(s) de lecture`, `external, ${x.tools} read-only tool(s)`)
+        ? tx(`externe, répond avec ${x.tools} outil(s) de lecture`, `external, answers with ${x.tools} read-only tool(s)`)
+        : x.answer === 'silent'
+          ? tx('externe, n’a pas répondu, ou n’a rien à lire', 'external, did not answer, or has nothing to read')
         : tx('externe, non testé', 'external, not tested');
 
 /** Under a specialist: one line for its skill, one for its server. Nothing to say, nothing shown. */
@@ -80,7 +82,9 @@ export const ExtraLines: React.FC<{ member: ResearchDraftMember; extras: Extras;
   const [done, setDone] = useState('');
   const [starting, setStarting] = useState(false);
   const mine = member.skills || [];
-  const { skill, mcp } = extras.of(member);
+  const [trial, setTrial] = useState<{ id: string; busy: boolean; answer?: 'key' | 'answers' | 'silent'; tools?: number } | null>(null);
+  const { skill, mcp: found } = extras.of(member);
+  const mcp = found && trial?.answer && trial.id === found.entry?.id ? { ...found, answer: trial.answer, tools: trial.tools } : found;
   const stopped = Boolean(member.mcp && extras.stopped(member.mcp.id));
   const attach = (id: string, name: string) => onChange({ skills: [...mine.filter((s) => s.id !== id), { id, name }].slice(0, MOST) });
   const add = useSkillAdd((id, all: Skill[]) => {
@@ -92,6 +96,17 @@ export const ExtraLines: React.FC<{ member: ResearchDraftMember; extras: Extras;
       return setNote(tx('Installé, mais pas attaché : il ne contient pas que du texte, ou il lui manque quelque chose.', 'Installed, but not attached: it holds more than text, or lacks something.'));
     attach(id, s.name);
   });
+  /** The only way a server that is not installed is contacted: this click, with its name and its address beside it. */
+  const test = async (id: string) => {
+    setTrial({ id, busy: true });
+    setNote('');
+    try {
+      setTrial({ id, busy: false, ...(await api.testOfferedServer(id)) });
+    } catch (e: any) {
+      setTrial(null);
+      setNote(e.message || String(e));
+    }
+  };
   const start = async () => {
     setStarting(true);
     setNote('');
@@ -148,6 +163,27 @@ export const ExtraLines: React.FC<{ member: ResearchDraftMember; extras: Extras;
           </>
         )}
       {served && !looking && row('MCP', served.name, said(served), adds(served.name, () => (served.id ? onChange({ mcp: { id: served.id, name: served.name } }) : setLooking(true))), served.summary)}
+      {served?.entry?.kind === 'remote' && !looking && (
+        <p className="leading-6 break-words" data-testid="extra-remote">
+          {tx('Service à distance\u00a0: ', 'Remote service: ')}
+          <span className="text-[var(--text-primary)]">{hostOf(served.entry.url)}</span>
+          {served.answer === 'untested' && (
+            <>
+              {' ·\u00a0'}
+              <button
+                type="button"
+                onClick={() => void test(served.entry!.id)}
+                disabled={trial?.busy}
+                aria-label={tx(`Tester ${served.name} : appelle ${hostOf(served.entry.url)}`, `Test ${served.name}: calls ${hostOf(served.entry.url)}`)}
+                className={link}
+                data-testid="extra-test"
+              >
+                {trial?.busy ? tx('Test…', 'Testing…') : tx('Tester', 'Test')}
+              </button>
+            </>
+          )}
+        </p>
+      )}
       {served?.entry && looking && (
         <ServerPreview
           m={served.entry}
@@ -202,8 +238,8 @@ export const TeamExtras: React.FC<{ extras: Extras }> = ({ extras }) => {
       {!extras.far && (
         <p data-testid="extras-contacts">
           {tx(
-            'Ensuite, OpenLab lit jusqu’à 3 skills par spécialiste (ClawHub, GitHub), demande à npm combien de fois les serveurs trouvés sont téléchargés, et appelle ceux qui sont à distance pour voir s’ils répondent. Votre sujet n’est envoyé à personne, et rien n’est installé.',
-            'Then OpenLab reads up to 3 skills per specialist (ClawHub, GitHub), asks npm how often the servers found are downloaded, and calls the remote ones to see whether they answer. Your subject is sent to nobody, and nothing is installed.'
+            'OpenLab lit ensuite jusqu’à 3 skills par spécialiste chez ClawHub, ou chez GitHub s’ils y sont gardés. Aucun serveur trouvé n’est contacté\u00a0: vous pourrez en tester un d’un clic. Votre sujet n’est envoyé à personne, et rien n’est installé.',
+            'OpenLab then reads up to 3 skills per specialist from ClawHub, or from GitHub when they are kept there. No server found is contacted: you can test one with a click. Your subject is sent to nobody, and nothing is installed.'
           )}
         </p>
       )}

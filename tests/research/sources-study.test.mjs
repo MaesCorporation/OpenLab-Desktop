@@ -82,9 +82,9 @@ it('asks the bases announced, says which one is down, and keeps what each source
   expect(urls.every((u) => !/S1|%5B/.test(u))).toBe(true);
   const search = s.events.find((e) => e.kind === 'search');
   expect(search.data.bases).toEqual([
-    { id: 'web', name: 'Le web', results: 2, error: '' },
-    { id: 'hal', name: 'HAL', results: 2, error: '' },
-    { id: 'crossref', name: 'Crossref', results: 0, error: 'Crossref est en panne pour l’instant.' },
+    { id: 'web', name: 'Le web', results: 2, error: '', state: 'answered' },
+    { id: 'hal', name: 'HAL', results: 2, error: '', state: 'answered' },
+    { id: 'crossref', name: 'Crossref', results: 0, error: 'Crossref est en panne pour l’instant.', state: 'failed' },
   ]);
   // The same page found twice is one source; the summary of HAL is not taken for the whole text.
   const by = (t) => s.sources.find((x) => x.title === t);
@@ -98,6 +98,27 @@ it('asks the bases announced, says which one is down, and keeps what each source
   });
   expect(s.sources.find((x) => x !== by('Télétravail et territoires'))).toMatchObject({ published: '2023', extent: 'read' });
   expect(s.steps.every((x) => x.state === 'done')).toBe(true);
+});
+
+it('a base announced and never asked is said to be so: never « asked », never « without an answer »', async () => {
+  const urls = [];
+  const { run, api, research } = await boot({
+    request: async (url) => (urls.push(String(url)), /archives-ouvertes/.test(url) ? answer(HAL) : answer('', { status: 503 })),
+  });
+  // Resting after a failure a moment before: this study sends it nothing.
+  await research.bases.search('crossref', 'télétravail');
+  urls.length = 0;
+  const s = await run({ level: 'balanced', use: { web: true, bases: ['hal', 'crossref'] } });
+  expect(urls.some((u) => /crossref/.test(u))).toBe(false);
+  const { bases } = s.events.find((e) => e.kind === 'search').data;
+  expect(bases.map((b) => [b.name, b.state])).toEqual([
+    ['Le web', 'answered'],
+    ['HAL', 'answered'],
+    ['Crossref', 'unsent'],
+  ]);
+  const { markdown } = (await api('GET', `/api/research/${s.id}`)).study;
+  expect(markdown).toContain('Prévue(s) avant le lancement, mais pas interrogée(s) : Crossref.');
+  expect(markdown).not.toContain('Source(s) qui n’ont pas toujours répondu');
 });
 
 it('without a base announced, the web alone is asked, as before', async () => {

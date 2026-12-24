@@ -130,13 +130,26 @@ describe('asking', () => {
     });
     const first = await b.search('one', 'a');
     expect(first.error).toBe('Une : trop de demandes pour l’instant.');
-    expect(await b.search('one', 'b')).toEqual(first);
+    expect(first.state).toBe('failed');
+    // Nothing left the second time: the same words, and it is not said to have been asked.
+    expect(await b.search('one', 'b')).toEqual({ ...first, state: 'unsent' });
     expect(n).toBe(1);
     expect((await b.list()).bases[0]).toMatchObject({ last_error: first.error, last_error_at: expect.stringContaining('20') });
     // Changing a setting gives it another chance.
     await b.save('one', { enabled: true });
     await b.search('one', 'c');
     expect(n).toBe(2);
+  });
+
+  it('says it answered only when a request left and an answer came', async () => {
+    const by = (search, more) => bases(async () => answer({ t: 'x' }), { sources: [one({ search, ...more })] });
+    const state = async (b, o) => (await b.search('one', 'a', o)).state;
+    expect(await state(await by(async (q, { get }) => (await get('https://un.exemple/'), [])))).toBe('answered');
+    expect(await state(await by(async () => []))).toBe('unsent'); // it gave up before asking: no key, not its country
+    expect(await state(await by(async () => { throw new Error('x'); }))).toBe('unsent');
+    const web = (more) => ({ web: async () => ({ results: [], ...more }) });
+    expect(await state(await by((q, { web }) => web(q).then((r) => r.results)), web({}))).toBe('answered');
+    expect(await state(await by((q, { web }) => web(q).then((r) => r.results)), web({ sent: false }))).toBe('unsent');
   });
 
   it('gives up on a base that is too slow, and stops with the study', async () => {

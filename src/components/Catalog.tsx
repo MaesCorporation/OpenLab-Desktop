@@ -45,7 +45,7 @@ const PAGE = 12;
 const note = 'text-xs text-[var(--text-secondary)]';
 const tag =
   'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[var(--radius-control)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]';
-const hostOf = (url = '') => {
+export const hostOf = (url = '') => {
   try {
     return new URL(url).host;
   } catch {

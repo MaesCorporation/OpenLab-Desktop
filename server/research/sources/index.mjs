@@ -340,11 +340,13 @@ export class Bases {
 
   /**
    * One question to one base. Only a stopped study throws: anything else is an error in words, with no result.
-   * @returns {Promise<{results:object[], error:string, costUsd:number}>}
+   * `state`: `answered` (a request left and an answer came), `failed` (it left, no usable answer), `unsent` (none left: turned
+   * off, resting after a failure, local-only mode). Only the first may be said to have been asked and to have answered.
+   * @returns {Promise<{results:object[], error:string, costUsd:number, state:'answered'|'failed'|'unsent'}>}
    */
   async search(id, q, { signal = new AbortController().signal, limit = 3, about = '', web = this.web, test = false } = {}) {
     await this.ready;
-    const none = (error) => ({ results: [], error, costUsd: 0 });
+    const none = (error, state = 'unsent') => ({ results: [], error, costUsd: 0, state });
     const x = this._known().find((k) => k.src.id === id);
     if (!x) return none('');
     const name = say(x.src.name);
@@ -355,23 +357,35 @@ export class Bases {
     if (rest && rest.until > Date.now()) return none(rest.error);
     const limited = AbortSignal.any([signal, AbortSignal.timeout(id === 'web' ? 7 * 60_000 : x.src.wait || WAIT)]);
     let costUsd = 0;
-    let note = ''; // it worked, but not as the settings say
+    // The folders and the tools of the user make no request that is seen here.
+    let sent = Boolean(x.src.own);
     const ask = async (words) => {
       const out = await within(
         limited,
         Promise.resolve(
           x.src.search(words, {
-            get: this._getter(x, limited),
+            get: this._getter(x, limited, () => (sent = true)),
             limit,
             signal: limited,
             key: x.row?.key_enc ? this.db._readKey(x.row.key_enc) : '',
             options: x.options,
             lang: getServerLang(),
             about, // the question of the study, whole
-            keep: (what, hours, make) => this._keep(`${id}:${what}`, hours, make),
-            web: (words) => web(words, { signal: limited }),
+            // What is kept is an answer that came before.
+            keep: async (what, hours, make) => {
+              const kept = await this._keep(`${id}:${what}`, hours, make);
+              sent = true;
+              return kept;
+            },
+            web: async (words) => {
+              const got = await web(words, { signal: limited }).catch((err) => {
+                sent = err.sent !== false;
+                throw err;
+              });
+              sent = got?.sent !== false;
+              return got;
+            },
             cost: (usd) => (costUsd += usd),
-            told: (said) => (note ||= said),
             files: this.files,
             mcp: this.mcp,
           })
@@ -388,7 +402,7 @@ export class Bases {
       const main = fewer(q);
       if (!results.length && id !== 'web' && !x.src.own && words(q).length > 3 && main) results = await ask(main);
       if (id !== 'web') this._write(id, { last_ok: iso(), last_error: '', last_error_at: '' });
-      return { results, error: note, costUsd };
+      return { results, error: '', costUsd, state: sent ? 'answered' : 'unsent' };
     } catch (err) {
       if (signal.aborted) throw err;
       const error = id === 'web' && !err?.status ? plainFault(err).text : this._words(err, name);
@@ -396,7 +410,7 @@ export class Bases {
         this._write(id, { last_error: error, last_error_at: iso() });
         this.rests.set(id, { until: Date.now() + (err.rest || REST), error });
       }
-      return { ...none(error), costUsd };
+      return { ...none(error, sent ? 'failed' : 'unsent'), costUsd };
     }
   }
 
@@ -455,7 +469,7 @@ export class Bases {
   }
 
   /** `get(url, { headers, method, body, as, max, timeout })`: JSON, or text with `as: 'text'`. One at a time, with the delay of the base. */
-  _getter({ src, options }, signal) {
+  _getter({ src, options }, signal, onSent = () => {}) {
     const name = say(src.name);
     const lane = this.lanes.get(src.id) || { last: Promise.resolve(), free: 0 };
     this.lanes.set(src.id, lane);
@@ -474,6 +488,7 @@ export class Bases {
     const send = async (url, o) => {
       let at = url;
       for (let hop = 0; hop < 3; hop++) {
+        onSent();
         const res = await this.request(at, {
           method: o.method || 'GET',
           headers: { 'User-Agent': AGENT, Accept: o.as === 'text' ? '*/*' : 'application/json', ...(o.headers || {}) },

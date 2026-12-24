@@ -2,7 +2,7 @@
 import { getServerLang, tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
 import { missedSteps, stepsAsk } from './card.mjs';
-import { iso, LEVELS, WRITES } from './common.mjs';
+import { bestState, iso, LEVELS, WRITES } from './common.mjs';
 import { answered, asksIn, coverageOf, documentGaps, gapText, passagesText, plainAsks, searchesFor, stopOf } from './cover.mjs';
 import { rank, wordsOf } from './rank.mjs';
 import { firstPass } from './review.mjs';
@@ -119,20 +119,22 @@ export const search = {
       const asked = await Promise.all(
         general.map(async (base) => {
           const all = [];
+          const states = [];
           let error = '';
           const mine = base === 'web' ? queries : queries.slice(0, s.level === 'quick' ? 1 : 2);
           await each(mine, local || base !== 'web' ? 1 : LANES, async (q) => {
             signal.throwIfAborted();
-            const r = await this.bases.search(base, q, { signal, limit: base === 'web' ? 5 : most, about: s.question, web: this.search });
+            const r = await this.bases.search(base, q, { signal, limit: base === 'web' ? 5 : most, about: s.question, web: this._webOf(id) });
             if (r.costUsd) this.sql.prepare('UPDATE research SET spent_usd = spent_usd + ? WHERE id = ?').run(r.costUsd, id);
             return { q, r };
           }).then((done) => {
             for (const { q, r } of done) {
               all.push(...r.results.map((x, i) => ({ ...x, rank: i, for: q })));
               error ||= r.error;
+              states.push(r.state);
             }
           });
-          return { base, all, error };
+          return { base, all, error, state: bestState(states) };
         })
       );
       // The best of each base last: that is what a member with little room is given to read.
@@ -151,16 +153,20 @@ export const search = {
       results = got.length;
       errors.push(...asked.filter((a) => a.base === 'web' && a.error).map((a) => a.error));
       o.error = errors[0] || '';
+      // Nothing left: these words were not searched, and may be later.
+      const state = bestState([...asked.map((a) => a.state), ...(led.state ? [led.state] : [])]);
+      if (state === 'unsent') o.done = [];
       if (queries.length)
         this._event(id, 'search', {
           author: member.key,
           body: queries.join('\n'),
           data: {
-            queries: queries.map((q) => q.toLowerCase()),
+            state,
+            queries: state === 'unsent' ? [] : queries.map((q) => q.toLowerCase()),
             results,
             error: errors[0] || '',
             // Where the question went, and what each one answered.
-            ...(several ? { bases: asked.map((a) => ({ id: a.base, name: this.bases.nameOf(a.base), results: a.all.length, error: a.error })) } : {}),
+            ...(several ? { bases: asked.map((a) => ({ id: a.base, name: this.bases.nameOf(a.base), results: a.all.length, error: a.error, state: a.state })) } : {}),
           },
         });
     }
@@ -374,7 +380,7 @@ export const search = {
       const turn = (x) => more.filter((m) => m.ask === x.ask).indexOf(x);
       const next = [...more, ...fallback].sort((a, b) => turn(a) - turn(b)).slice(0, MORE);
       const before = JSON.stringify(mineOf(c).map((a) => [a.state, a.cites]));
-      const searched = new Set(this.events(id).flatMap((e) => (e.data.bases || []).map((b) => b.id)));
+      const searched = new Set(this.events(id).flatMap((e) => (e.data.bases || []).filter((b) => b.state !== 'unsent').map((b) => b.id)));
       const find = {
         queries: next.map((x) => x.q),
         prefer: (s.use.bases || []).filter((b) => !searched.has(b)),

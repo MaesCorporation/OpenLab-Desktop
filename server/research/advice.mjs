@@ -287,18 +287,14 @@ why: why it is useful here, one sentence. miss: what the study would miss withou
       const serverFor = async (words) => {
         // The registry looks for one word in the names: each word is asked for, and they are compared together.
         const lists = await Promise.all(words.map((w) => once(`m ${w}`, () => this.catalogue.servers(w))));
-        let list = fitting([...new Map(lists.flat().map((m) => [m.id, m])).values()], words, 2).filter((m) => !added(m));
-        // npm is asked only for what fits, and only when there is something to sort.
-        if (list.length > 1) list = fitting(await this.catalogue.counts(list), words, 2);
-        let key = null;
-        for (const m of list.slice(0, 3)) {
-          const said = m.kind === 'remote' ? await this.catalogue.tries(m) : { state: m.fields.some((f) => f.required) ? 'key' : 'untested' };
-          const offer = said && { state: 'outside', name: m.name, summary: m.description, answer: said.state, tools: said.tools || 0, entry: m };
-          // One that can be used as it is, before one that asks for a key.
-          if (offer && said.state !== 'key') return offer;
-          key ||= offer;
+        const list = fitting([...new Map(lists.flat().map((m) => [m.id, m])).values()], words, 2).filter((m) => !added(m));
+        // None of them is contacted here. One that can be used as it is, before one that asks for a key.
+        const asks = (m) => m.fields.some((f) => f.required);
+        const m = list.find((x) => !asks(x)) || list[0];
+        if (m) {
+          this.offered.set(m.id, m);
+          return { state: 'outside', name: m.name, summary: m.description, answer: asks(m) ? 'key' : 'untested', tools: 0, entry: m };
         }
-        if (key) return key;
         return null;
       };
       await Promise.all(
@@ -310,5 +306,17 @@ why: why it is useful here, one sentence. miss: what the study would miss withou
     }
     // Which servers run now: one that was added stopped must be started, wherever its card is.
     return { can, words: [...new Set(members.flatMap((m) => m.words))], found, errors: [...errors], running: servers.filter((s) => s.status === 'running').map((s) => s.id) };
+  },
+
+  /**
+   * One remote server that was offered, called because the user pressed its button, which names it and its address. Only
+   * then: it is asked for the list of its tools, and nothing is added.
+   */
+  async testServer({ id }) {
+    if (!this.catalogue || this.bases.localOnly()) throw fail(tr('Mode local uniquement, ou serveur sans catalogue : rien n’est envoyé.', 'Local-only mode, or a server without a catalogue: nothing is sent.'), 403);
+    const m = this.offered.get(String(id));
+    if (!m || m.kind !== 'remote') throw fail(tr('Ce serveur n’a pas été proposé : cherchez de nouveau.', 'This server was not offered: search again.'), 404);
+    const said = await this.catalogue.tries(m);
+    return { answer: said?.state || 'silent', tools: said?.tools || 0 };
   },
 };

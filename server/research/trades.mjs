@@ -5,7 +5,7 @@
 // These are sources and checks of a report. OpenLab gives no legal, medical or financial opinion, and certifies nothing.
 import { getServerLang, tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
-import { iso, short, WRITES } from './common.mjs';
+import { bestState, iso, short, WRITES } from './common.mjs';
 import { lawsIn, speaksOfLaw, statusIn, studiesIn, sumsOf } from './proofs.mjs';
 import { roleOf } from './roles.mjs';
 import { citations, fold, linked } from './text.mjs';
@@ -65,13 +65,13 @@ export const trades = {
     const bases = [];
     const ask = async (base, words) => {
       signal.throwIfAborted();
-      const r = await this.bases.search(base, words, { signal, limit: base === 'web' ? 6 : EACH, about: s.question, web: this.search });
+      const r = await this.bases.search(base, words, { signal, limit: base === 'web' ? 6 : EACH, about: s.question, web: this._webOf(id) });
       if (r.costUsd) this.sql.prepare('UPDATE research SET spent_usd = spent_usd + ? WHERE id = ?').run(r.costUsd, id);
       return r;
     };
     for (const f of first) {
       const on = f.base && this.bases.choose({ question: q, prefer: [f.base], among: s.use.bases || [], web: false }).includes(f.base);
-      let r = { results: [], error: '' };
+      let r = { results: [], error: '', state: 'unsent' };
       let how = 'none';
       if (on) {
         how = 'base';
@@ -86,9 +86,9 @@ export const trades = {
         sent.push(limited);
         r = { ...r, results: r.results.filter((x) => within(x.url, f.site)).slice(0, EACH) };
       }
-      if (how === 'none') told.push({ name: f.name, how, results: 0, error: '' });
+      if (how === 'none') told.push({ name: f.name, how, results: 0, error: '', state: 'unsent' });
       else {
-        told.push({ name: f.name, how, results: r.results.length, error: r.error });
+        told.push({ name: f.name, how, results: r.results.length, error: r.error, state: r.state });
         out.push(...r.results.map((x, i) => ({ ...x, rank: i, for: q, first: f.name })));
       }
     }
@@ -109,10 +109,13 @@ export const trades = {
     this._tradeSet(id, member.key, {
       first: told.map((t) => {
         const old = before.find((b) => b.name === t.name);
-        return old ? { ...t, how: t.how === 'none' ? old.how : t.how, results: t.results + old.results } : t;
+        if (!old) return t;
+        // What was proved once stays: how it answered then, not how it was silent later.
+        const state = bestState([t.state, old.state]);
+        return { ...(t.state === state ? t : old), results: t.results + old.results };
       }),
     });
-    return { results: out, bases };
+    return { results: out, bases, state: bestState(told.map((t) => t.state)) };
   },
 
   /** A web page found by a specialist out of its reference sites. The name of that specialist, or ''. */
@@ -292,7 +295,7 @@ export const trades = {
     const on = where.base && this.bases.choose({ question: ref.text, prefer: [where.base], among: s.use.bases || [], web: false }).includes(where.base);
     let r = on ? await this.bases.search(where.base, ref.text, { signal, limit: 5, about: s.question }) : { results: [], error: '' };
     if (!r.results.length && s.use.web)
-      r = await this.bases.search('web', `site:${where.site} ${ref.text}`, { signal, limit: 6, about: s.question, web: this.search });
+      r = await this.bases.search('web', `site:${where.site} ${ref.text}`, { signal, limit: 6, about: s.question, web: this._webOf(id) });
     if (r.costUsd) this.sql.prepare('UPDATE research SET spent_usd = spent_usd + ? WHERE id = ?').run(r.costUsd, id);
     const there = r.results.filter((x) => within(x.url, where.site));
     const right = there.filter((x) => speaksOfLaw(ref, x));
@@ -333,17 +336,21 @@ export const trades = {
       const t = s.report.trades?.[m.key] || {};
       const lines = [];
       if (t.first?.length) {
-        const how = (f) =>
-          f.how === 'none'
-            ? tr('non consulté, le web est coupé pour cette étude', 'not asked, the web is off for this study')
-            : [
-                f.how === 'base' ? tr('sa base', 'its base') : tr('recherche web limitée à son site', 'web search limited to its site'),
-                f.error || (f.results ? '' : tr('rien trouvé', 'nothing found')),
-              ]
-                .filter(Boolean)
-                .join(', ');
+        // Only what a real request proved: planned, asked without an answer, answered, or impossible to tell.
+        const how = (f) => {
+          const base = f.how === 'base';
+          const why = f.error ? `${tr(' :', ':')} ${f.error.replace(/[.\s]+$/, '')}` : '';
+          if (f.how === 'none') return tr('non interrogé, le web est coupé pour cette étude', 'not asked, the web is off for this study');
+          if (f.state === 'unsent') return `${tr('prévu, non interrogé', 'planned, not asked')}${why}`;
+          if (f.state === 'failed')
+            return `${base ? tr('sa base a été interrogée, sans réponse', 'its base was asked, no answer') : tr('recherche web sans réponse', 'web search without an answer')}${why}`;
+          if (base) return tr(`sa base a répondu, ${f.results} résultat(s)`, `its base answered, ${f.results} result(s)`);
+          return f.results
+            ? tr(`${f.results} page(s) de ce site trouvée(s) par le moteur web`, `${f.results} page(s) of this site found by the web engine`)
+            : tr('aucune page de ce site rendue par le moteur web : non vérifiable', 'no page of this site given by the web engine: not verifiable');
+        };
         lines.push(
-          `${tr('Sites de référence interrogés en premier', 'Reference sites asked first')}${colon} ${t.first.map((f) => `${f.name} (${how(f)})`).join(' ; ')}.`
+          `${tr('Sites de référence cherchés avant le reste du web', 'Reference sites searched before the rest of the web')}${colon} ${t.first.map((f) => `${f.name} (${how(f)})`).join(' ; ')}.`
         );
       }
       const away = sources.filter((x) => this._elsewhere(s, x) === m.name);

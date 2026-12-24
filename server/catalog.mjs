@@ -177,7 +177,7 @@ export async function searchMcp(fetchImpl, { q = '', sort = '', cursor = '' } = 
 }
 
 /** The servers with the downloads npm knows of their packages. */
-export async function counted(fetchImpl, items) {
+async function counted(fetchImpl, items) {
   const npm = (m) => (m.kind === 'npm' ? m.package.slice(0, m.package.lastIndexOf('@')) : '');
   const known = await npmDownloads(fetchImpl, items.map(npm).filter(Boolean));
   return items.map((m) => (npm(m) ? { ...m, downloads: known.get(npm(m)) ?? null } : m));
