@@ -186,6 +186,7 @@ describe('a sheet, whatever a model wrote in it', () => {
           { table: 'visites', label: 'Pas trop de monde', uses: ['jour', 'equipes'], how: 'b' },
           { table: 'visites', label: 'Avant la fin', uses: ['jour', 'heure_fin'], how: 'c' },
           { table: 'visites', label: 'Jour ouvré', uses: ['Jour', 'today'], how: 'd' },
+          { table: 'visites', label: 'Bien trop long', uses: ['jour'], how: 'refuser si '.repeat(20) },
         ],
         indicators: [{ label: 'Aujourd’hui', type: 'number', uses: ['jour'], how: 'e' }, { label: 'Solde', type: 'money', uses: ['solde'], how: 'f' }],
       },
@@ -193,6 +194,8 @@ describe('a sheet, whatever a model wrote in it', () => {
     );
     expect(rules.map((r) => [r.label, r.table])).toEqual([['Un technicien à la fois', 'equipes'], ['Pas trop de monde', 'equipes'], ['Jour ouvré', 'visites']]);
     expect(indicators.map((x) => x.label)).toEqual(['Aujourd’hui']);
+    // The same words from the user are kept.
+    expect(cleanAppSheet({ ...ONE, rules: [{ table: 'idees', label: 'À moi', how: 'refuser si '.repeat(20) }] }, 'x').rules).toHaveLength(1);
     // An action only writes in its own line: it goes where all of it is, or nowhere.
     const { actions } = cleanAppSheet({ ...LOANS, actions: [{ table: 'matériels', label: 'Rendre', uses: ['suivi'], how: 'a' }, { table: 'prêts', label: 'Réparer', uses: ['suivi', 'etat'], how: 'b' }] }, 'x');
     expect(actions.map((r) => [r.label, r.table])).toEqual([['Rendre', 'prets']]);

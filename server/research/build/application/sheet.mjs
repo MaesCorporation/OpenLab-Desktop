@@ -87,6 +87,8 @@ const listOf = (label, t) => {
   const flat = (x) => ` ${fold(x).replace(/[^a-z0-9]+/g, ' ').trim()} `;
   return fold(t.one) !== fold(t.many) && flat(label).includes(flat(t.many));
 };
+/** The longest way to say one single idea, in characters. */
+const LONG = 170;
 const boundOf = (v) => (v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
 
 /** @param {any} given  @param {any[]} before the tables of the version in use: their names never change */
@@ -250,6 +252,8 @@ function partsFrom(given, tables, most, { typed = false, table = true, alone = f
       const word = fold(String(x?.type ?? ''));
       const type = VALUE_TYPES.includes(word) ? word : GUESS.find(([k, re]) => VALUE_TYPES.includes(k) && re.test(word))?.[0] || 'text';
       const how = line(x?.how ?? x?.text ?? x?.rule, 300);
+      // What a model needs three sentences to say, it does not manage to write. What the user wrote is always kept.
+      if (Array.isArray(x?.uses) && how.length > LONG) return null;
       const place = placed(on, list(x?.uses), tables, alone);
       if (!place) return null;
       return { ...(on ? { table: place.key } : {}), label: capital(say(x?.label ?? x?.name, 70) || short(how, 60)), how, ...(typed ? { type } : {}) };
@@ -447,7 +451,7 @@ Dis ce qui la rend vraiment utile à ce métier, avec ces tables et ces champs s
 - « computed » : 1 à 3 valeurs que l’application calcule seule pour une ligne d’une table (un retard en jours, un reste, un total, une disponibilité). type : "number", "money", "text", "date" ou "yesno".
 - « actions » : 1 à 3 boutons qui font avancer une ligne en un clic (changer son état et mettre la date du jour, ajouter une quantité). Une action ne change que sa propre ligne. Le nom commence par un verbe.
 - « indicators » : 2 ou 3 chiffres de l’écran d’accueil, qui disent quoi faire aujourd’hui. Pas seulement « nombre de … ».
-« uses » : les champs qui servent, avec leur nom exact pris ci-dessus. S’il manque un champ pour le faire, propose autre chose. « how » dit en une phrase courte et précise comment, avec une seule idée, avec ces champs et les mots exacts des choix ; un seuil est un nombre écrit là. « label » : 2 à 6 mots, comme sur un bouton ou un titre. Rien qui demande Internet, un e-mail, un fichier ou un paiement.
+« uses » : les champs qui servent, avec leur nom exact pris ci-dessus. S’il manque un champ pour le faire, propose autre chose. « how » dit comment en une phrase de 20 mots au plus, avec une seule condition, avec ces champs et les mots exacts des choix ; un seuil est un nombre écrit là. « label » : 2 à 6 mots, comme sur un bouton ou un titre. Rien qui demande Internet, un e-mail, un fichier ou un paiement.
 Réponds seulement en JSON. Exemple de forme, pour une autre application :`,
       `Here is the application “${first.name}”. Goal: ${first.goal}
 Its tables and their fields:
@@ -458,7 +462,7 @@ Say what makes it really useful for this trade, with these tables and these fiel
 - “computed”: 1 to 3 values the application works out by itself for a line of a table (days late, what is left, a total, an availability). type: "number", "money", "text", "date" or "yesno".
 - “actions”: 1 to 3 buttons that move a line forward in one click (change its state and put today's date, add a quantity). An action only changes its own line. The name begins with a verb.
 - “indicators”: 2 or 3 figures of the first screen, that say what to do today. Not only “number of …”.
-“uses”: the fields that serve, with their exact names taken above. When a field is missing to do it, propose something else. “how” says in one short and precise sentence how, with a single idea, with these fields and the exact words of the choices; a threshold is a number written there. “label”: 2 to 6 words, as on a button or a title. Nothing that needs the Internet, an e-mail, a file or a payment.
+“uses”: the fields that serve, with their exact names taken above. When a field is missing to do it, propose something else. “how” says how in one sentence of 20 words at most, with a single condition, with these fields and the exact words of the choices; a threshold is a number written there. “label”: 2 to 6 words, as on a button or a title. Nothing that needs the Internet, an e-mail, a file or a payment.
 Answer only in JSON. Example of the form, for another application:`
     ) + `\n${JSON.stringify(BUSINESS())}`,
     (v) => (['rules', 'computed', 'actions', 'indicators'].some((k) => list(v?.[k]).length) ? v : null),
