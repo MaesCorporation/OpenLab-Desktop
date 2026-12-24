@@ -8,6 +8,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 The database is updated at the first start, after a copy (`pre-v35`). An older OpenLab cannot open it afterwards.
 
 ### Added
+- Studies: the sheet of an application is written for someone who never made one: a short summary first, everyday words, the exact
+  fields, rules and technical choices behind “See the detail”, and “Build my application” always in view.
 - Studies: a few **optional questions** before the launch, and for each specialist at most one **skill** and one **MCP server** to
   add. The search sends only the words shown, to the catalogues alone; a server found is called only when you press “Test”.
 - Studies: when a search engine asks to prove you are human, **you choose**: do the check, take another engine for this study, or go

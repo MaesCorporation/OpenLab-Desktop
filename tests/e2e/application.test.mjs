@@ -101,7 +101,8 @@ describe('a complete application', () => {
     await press('[data-testid=study-next]');
     await press('[data-testid=study-launch]');
     await has('[data-testid=app-sheet]', 60_000);
-    expect(await text('[data-testid=app-sheet]')).toMatch(/registry\.npmjs\.org/);
+    // The technical choices are behind « See the detail », closed.
+    expect(await app.ev("document.querySelector('[data-testid=app-sheet]').textContent")).toMatch(/registry\.npmjs\.org/);
     await shots('fiche');
     // Read first, changed only by who wants to.
     for (const part of ['tables', 'rules']) await press(`[data-testid=app-${part}] button`);

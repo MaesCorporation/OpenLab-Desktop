@@ -1797,6 +1797,10 @@ export interface AppPart {
   form?: object;
   /** Examples to agree to, in plain words. They judge what is built. */
   says?: string[];
+  /** The sentence the person wrote, before it was read again: `says` then starts by saying it. */
+  was?: string;
+  /** No sure example was found: the person is asked to check the sentence. */
+  asked?: boolean;
 }
 /** The construction sheet of a complete application. */
 export interface AppSheet {
