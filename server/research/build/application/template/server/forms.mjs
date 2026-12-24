@@ -119,7 +119,7 @@ export function ruleOf(spec) {
     const r = reader(spec, w.h);
     const me = w.line;
     if (form.kind === 'order') {
-      const [a, b] = [r.get(table, me, form.first), r.get(table, me, form.then)];
+      const [a, b] = [r.get(table, me, form.first), r.get(table, me, form.next)];
       return !none(a) && !none(b) && (form.same ? b < a : b <= a);
     }
     if (form.kind === 'refuse') return r.all(table, me, form.when);

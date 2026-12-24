@@ -145,7 +145,7 @@ function build(kind, form, table, names) {
   });
 
   if (f.kind === 'order')
-    for (const n of [-1, 0, 1]) rule(n < 0 || (n === 0 && !f.same), (w, me) => (w.put(me, f.first, step(typeOf(f.first), 0)), w.put(me, f.then, step(typeOf(f.first), n))));
+    for (const n of [-1, 0, 1]) rule(n < 0 || (n === 0 && !f.same), (w, me) => (w.put(me, f.first, step(typeOf(f.first), 0)), w.put(me, f.next, step(typeOf(f.first), n))));
   if (f.kind === 'refuse') {
     rule(true, (w, me) => w.arrange(me, yes(f.when)));
     for (const x of flips(f.when)) rule(false, (w, me) => w.arrange(me, x));
@@ -227,7 +227,7 @@ function build(kind, form, table, names) {
     value(1, at(-1, null));
     value(0, at(0, null));
     value(0, at(3, null));
-    if (f.done) value(3, at(-5, -2)), value(0, at(-2, -2));
+    if (f.done) { value(3, at(-5, -2)); value(0, at(-2, -2)); }
     if (!names.find(table, f.planned).field?.required) value(0, at(null, null));
     for (const x of flips(f.when)) value(0, at(-4, null, x));
   }
@@ -287,7 +287,7 @@ function build(kind, form, table, names) {
     };
     const simple = (w, r, text) => {
       const c = condition(text);
-      const right = (c.right?.split(' | ') || []).map((x) => (/^today/.test(x) ? Number(x.slice(5) || 0) : x === 'now' ? NOW : x.startsWith('@') ? w.now(r, x.slice(1)) : typeof w.now(r, c.path) === 'number' ? Number(x) : x));
+      const right = (c.right?.split(' | ') || []).map((x) => (x.startsWith('today') ? Number(x.slice(5) || 0) : x === 'now' ? NOW : x.startsWith('@') ? w.now(r, x.slice(1)) : typeof w.now(r, c.path) === 'number' ? Number(x) : x));
       return meets(w.now(r, c.path) ?? (names.find(names.tableOf(r.table), c.path).type === 'yesno' ? false : null), { op: c.op, right });
     };
     const sums = terms.some(([x]) => typeof x === 'object');

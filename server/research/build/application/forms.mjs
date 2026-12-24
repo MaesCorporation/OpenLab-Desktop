@@ -168,10 +168,10 @@ const vague = (fr, en) => new Unfit(tr(fr, en), true);
 /** `beside`: the field near which a refusal is said. */
 const CLEAN = {
   order(names, t, g) {
-    const [a, b] = [g.first, g.then].map((x) => names.need(t, x, COMPARED));
+    const [a, b] = [g.first, g.next].map((x) => names.need(t, x, COMPARED));
     const sort = (x) => (NUMBERS.includes(x) ? 'number' : x);
     if (a.path === b.path || sort(a.type) !== sort(b.type)) throw new Unfit(tr(`« ${a.label} » et « ${b.label} » ne se comparent pas`, `“${a.label}” and “${b.label}” cannot be compared`));
-    return { first: a.path, then: b.path, same: g.same === true, beside: b.through.length ? '' : b.path };
+    return { first: a.path, next: b.path, same: g.same === true, beside: b.through.length ? '' : b.path };
   },
   refuse(names, t, g) {
     const when = cleanConditions(names, t, g.when);
@@ -358,7 +358,7 @@ export function wordsOf(form, table, names) {
   const both = () => iff(table, f.when, tr(' ; on ne regarde que les lignes où ', '; only the lines looked at are those where '));
   switch (f.kind) {
     case 'order': {
-      const [a, b] = [f.first, f.then].map((x) => name(table, x));
+      const [a, b] = [f.first, f.next].map((x) => name(table, x));
       return f.same ? tr(`${b} ne peut pas être avant ${a} ; égal, c’est accepté`, `${b} cannot be before ${a}; equal is accepted`) : tr(`${b} doit être après ${a} ; égal, c’est refusé`, `${b} must be after ${a}; equal is refused`);
     }
     case 'refuse':

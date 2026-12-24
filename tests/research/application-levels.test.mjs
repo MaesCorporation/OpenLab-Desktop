@@ -15,7 +15,7 @@ afterEach(async () => {
 });
 const APP = 'application-complete';
 const BUSINESS = {
-  rules: [{ table: 'prêts', label: 'Retour après sortie', kind: 'order', first: 'sortie', then: 'retour_prevu', same: true }, { table: 'prêts', label: 'Un prêt à la fois', kind: 'once', same: ['materiel'], when: ['suivi = Sorti'] }],
+  rules: [{ table: 'prêts', label: 'Retour après sortie', kind: 'order', first: 'sortie', next: 'retour_prevu', same: true }, { table: 'prêts', label: 'Un prêt à la fois', kind: 'once', same: ['materiel'], when: ['suivi = Sorti'] }],
   computed: [{ table: 'prêts', label: 'Jours de retard', type: 'number', kind: 'late', planned: 'retour_prevu', when: ['suivi = Sorti'] }],
   actions: [{ table: 'prêts', label: 'Marquer rendu', kind: 'set', when: ['suivi = Sorti'], set: { suivi: 'Rendu' } }],
   indicators: [{ label: 'Prêts en retard', type: 'number', kind: 'count', of: 'prets', when: ['suivi = Sorti', 'retour_prevu < today'] }],

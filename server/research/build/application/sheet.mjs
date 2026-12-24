@@ -470,7 +470,7 @@ const SHAPE = () => ({
 const BUSINESS = () => ({
   rules: [
     { table: 'reservations', label: tr('Une chambre, une réservation à la fois', 'A room, one booking at a time'), kind: 'apart', same: ['chambre'], from: 'arrivee', to: 'depart', when: [`etat != ${tr('Partie', 'Left')}`] },
-    { table: 'reservations', label: tr('Départ après arrivée', 'Departure after arrival'), kind: 'order', first: 'arrivee', then: 'depart', same: false },
+    { table: 'reservations', label: tr('Départ après arrivée', 'Departure after arrival'), kind: 'order', first: 'arrivee', next: 'depart', same: false },
   ],
   computed: [{ table: 'reservations', label: tr('Nuits', 'Nights'), type: 'number', kind: 'between', from: 'arrivee', to: 'depart' }],
   actions: [{ table: 'reservations', label: tr('Confirmer', 'Confirm'), kind: 'set', when: [`etat = ${tr('Demandée', 'Asked')}`], set: { etat: tr('Confirmée', 'Confirmed') } }],
@@ -481,7 +481,7 @@ export const FORM_KINDS = () =>
   tr(
     `Chaque ligne a « label » (2 à 6 mots), « table » et une « kind » prise dans cette liste, avec ses champs :
 rules, ce que l’application refuse :
-- order : une date, une heure ou un nombre vient après un autre. {first, then, same: true si égal est permis}
+- order : une date, une heure ou un nombre vient après un autre. {first, next, same: true si égal est permis}
 - apart : deux lignes ne se croisent pas dans le temps. {same: [champs identiques], from, to, when}
 - once : pas deux lignes pareilles. {same: [champs identiques], when}
 - most : un total ne dépasse pas une limite. {same: [lien], of: champ additionné ou 1 pour compter les lignes, max: nombre ou lien.champ, when}
@@ -499,7 +499,7 @@ Une condition est un texte : "etat = Sorti | Rendu", "etat != Rendu", "retour < 
 Si aucune ne convient : "kind": "other", avec "how" : une phrase de 20 mots au plus, une seule idée, et ce qui est refusé si c’est une règle.`,
     `Each line has “label” (2 to 6 words), “table” and a “kind” taken from this list, with its fields:
 rules, what the application refuses:
-- order: a date, a time or a number comes after another. {first, then, same: true when equal is allowed}
+- order: a date, a time or a number comes after another. {first, next, same: true when equal is allowed}
 - apart: two lines do not cross in time. {same: [identical fields], from, to, when}
 - once: never two lines alike. {same: [identical fields], when}
 - most: a total does not exceed a limit. {same: [link], of: field added up or 1 to count the lines, max: number or link.field, when}

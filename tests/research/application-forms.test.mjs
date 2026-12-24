@@ -39,7 +39,7 @@ const TABLES = [
 const OUT = 'etat = Sorti';
 const PARTS = {
   rules: [
-    { table: 'prêts', label: 'Fin après début', kind: 'order', first: 'debut', then: 'fin_prevue' },
+    { table: 'prêts', label: 'Fin après début', kind: 'order', first: 'debut', next: 'fin_prevue' },
     // “Do not lend more than there is”, where a loan has no quantity: each one counts for one.
     { table: 'prêts', label: 'Pas plus que le stock', kind: 'most', same: ['objet'], max: 'objet.quantite', when: [OUT] },
     // Two ideas in one sentence, once: “only for a loan that is back, and never once it is paid”.
@@ -117,7 +117,7 @@ describe('the lines a small model could not build', () => {
     const { refused, rules, actions } = sheetOf({
       rules: [
         { table: 'prêts', label: 'Quantité disponible', kind: 'refuse', when: [] },
-        { table: 'prêts', label: 'Heure réelle', kind: 'order', first: 'debut', then: 'heure_reelle' },
+        { table: 'prêts', label: 'Heure réelle', kind: 'order', first: 'debut', next: 'heure_reelle' },
         { table: 'prêts', label: 'Mauvais état', kind: 'refuse', when: ['etat = Perdu'] },
       ],
       actions: [{ table: 'prêts', label: 'Noter une sortie', how: 'ajouter une ligne Sorti au prêt' }],
@@ -134,7 +134,7 @@ describe('the lines a small model could not build', () => {
     expect(missingOf({ tests: { failed: 0 }, built: 'x', trial: { problems: [] } }, mine)).toEqual([expect.stringMatching(/« Noter une sortie » n’est pas dans l’application/)]);
   });
   it('two rules that no line can follow together are seen before anything is built', () => {
-    const rule = (label, first, then) => ({ table: 'prêts', label, kind: 'order', first, then });
+    const rule = (label, first, next) => ({ table: 'prêts', label, kind: 'order', first, next });
     const both = sheetOf({ rules: [rule('A', 'debut', 'fin_prevue'), rule('B', 'fin_prevue', 'debut')] });
     expect(both.clashes).toBeUndefined(); // an empty date follows both
     const strict = structuredClone(TABLES);

@@ -59,7 +59,7 @@ export function wrongImports(file, code) {
   for (const [, alone, named] of code.matchAll(/^\s*(?:import\s*['"]([^'"]+)['"]|(?:import|export)\b[^'";=]*?\bfrom\s*['"]([^'"]+)['"])/gm)) {
     const from = alone || named;
     if (/^\.{1,2}\//.test(from)) continue;
-    if (/^web\//.test(file) ? /^react(?:-dom)?(?:\/[\w-]+)?$/.test(from) : NODE.includes(from.replace(/^node:/, ''))) continue;
+    if (file.startsWith('web/') ? /^react(?:-dom)?(?:\/[\w-]+)?$/.test(from) : NODE.includes(from.replace(/^node:/, ''))) continue;
     out.push(tr(`${file} : « ${from} » n’est pas disponible ici`, `${file}: “${from}” is not available here`));
   }
   return out;
