@@ -597,9 +597,9 @@ export const NewStudy: React.FC<{
             <div className="grid sm:grid-cols-3 gap-2">
               {(
                 [
-                  ['quick', tx('Rapide', 'Quick'), tx('Quelques sources, un premier avis.', 'A few sources, a first opinion.')],
-                  ['balanced', tx('Équilibré', 'Balanced'), tx('Plus de sources, vérifiées une à une.', 'More sources, checked one by one.')],
-                  ['deep', tx('Approfondi', 'Thorough'), tx('Beaucoup de sources et d’échanges. Le plus long.', 'Many sources and exchanges. The longest.')],
+                  ['quick', tx('Rapide', 'Quick'), tx('Un tour de recherche, un premier avis.', 'One round of searches, a first opinion.')],
+                  ['balanced', tx('Équilibré', 'Balanced'), tx('Plus de sources, vérifiées une à une. Un 2e tour pour ce qui reste sans réponse.', 'More sources, checked one by one. A 2nd round for what has no answer.')],
+                  ['deep', tx('Approfondi', 'Thorough'), tx('Beaucoup de sources et d’échanges, jusqu’à 3 tours. Le plus long.', 'Many sources and exchanges, up to 3 rounds. The longest.')],
                 ] as const
               ).map(([id, name, help]) => (
                 <label key={id} className={`${panel} p-3 cursor-pointer text-[13px] ${level === id ? '!border-[var(--accent)]' : ''}`}>

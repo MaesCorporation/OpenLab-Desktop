@@ -40,7 +40,9 @@ const reply = async (r) => {
   if (system.startsWith('Tu es Conseiller potager.')) return 'Des radis.';
   if (system.startsWith('Réponds à la question, brièvement')) return 'Je ne sais pas.';
   const who = /Tu es ([^,]+),/.exec(r.messages.map((m) => m.content).join('\n'))?.[1] || '';
-  if (/recherches web courtes/.test(asked)) return 'petites entreprises réseaux sociaux région';
+  if (/la question \? \| les mots à chercher/.test(asked) && /commerces de proximité/.test(asked))
+    return 'Combien de commerces de proximité publient chaque semaine ? | commerces réseaux sociaux région\nQuel est le prix d’une prestation sur les réseaux sociaux ? | prix prestation réseaux sociaux';
+  if (/recherches? web courtes/.test(asked)) return 'petites entreprises réseaux sociaux région';
   if (who === 'Chercheur')
     return '- 42 % des commerces de la région publient chaque semaine [S1].\n- Une prestation coûte 350 euros par mois en moyenne [S2].\n- Aucun chiffre par ville n’a été trouvé.';
   if (who === 'Finance' && busy) await busy;
@@ -248,7 +250,15 @@ describe('studies', () => {
     expect(await text('[data-testid=time-card]')).toMatch(/sans limite · \d+ étapes? sur \d+/);
     expect(await app.ev("document.querySelector('[data-testid=team] [data-member=analyst]').innerText")).toMatch(/En cours\s+depuis \d+ s/);
     expect(await text('[data-testid=report-card]')).toMatch(/Rapport en construction[\s\S]*Ce qui est établi[\s\S]*À venir/);
+    // Before the report: the questions, where each one stands, and the passage found for it with its source.
+    const table = await text('[data-testid=coverage]');
+    expect(table).toMatch(/Première réponse, en attendant le rapport[\s\S]*0 sur 2 avec leur réponse/);
+    expect(table).toMatch(/publient chaque semaine \?\s+« En 2025, 42 % des commerces[^»]*» \[1\]\s+À confirmer\s+page non lue/);
+    expect(await text('[data-testid=journal]')).toMatch(/Tour de recherche 1 : 0 question\(s\) sur 2[\s\S]*OpenLab cherche encore/);
     expect(await app.ev(AUDIT)).toEqual([]);
+    await app.ev("document.querySelector('[data-testid=coverage]').scrollIntoView({ block: 'center' }); true");
+    await app.shot2('b6-etude-questions');
+    await app.ev("document.querySelector('[data-testid=study-run]').scrollTo(0, 0); true");
     await app.shot2('b6-etude-en-cours');
     hold = null;
     release();
@@ -267,10 +277,13 @@ describe('studies', () => {
     await press('[data-testid=settle]');
     await until(async () => (await text('[data-testid=journal]')).includes('Tranché'), 'settled');
     await app.shot('b7-etude-terminee');
+    // The report is there: the first answer has left its place to it, the questions stay.
+    expect(await text('[data-testid=coverage]')).toMatch(/^Questions de l’étude/);
+    expect(await text('[data-testid=coverage]')).not.toContain('« En 2025');
     await press('[data-testid=open-report]');
     await has('[data-testid=study-report]');
     const report = await text('[data-testid=study-report]');
-    for (const t of ['En bref', 'Ce qui est établi', 'Finance', 'Désaccords dans l’équipe', 'Sources', 'Limites de cette étude']) expect(report).toContain(t);
+    for (const t of ['En bref', 'Ce qui est établi', 'Finance', 'Désaccords dans l’équipe', 'Questions encore ouvertes, et ce qui a été cherché', 'Sources', 'Limites de cette étude']) expect(report).toContain(t);
     expect(await app.ev("[...document.querySelectorAll('[data-testid=study-report] a')].map((a) => a.href)")).toContain('https://insee.invalid/commerces');
     expect(await app.ev(AUDIT)).toEqual([]);
     await app.shot('b8-rapport');

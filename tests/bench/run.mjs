@@ -143,8 +143,10 @@ async function run(c) {
       steps: s.steps.map((x) => ({ kind: x.kind, member: x.member, state: x.state })),
       errors: s.events.filter((e) => e.kind === 'error').map((e) => ({ body: e.body, ...(e.data.detail ? { detail: e.data.detail } : {}) })),
       sources: s.sources.map((x) => ({ n: x.n, kind: x.kind, title: x.title, url: x.url, read: x.was_read, status: x.status })),
+      // Which questions have their answer, and after how many rounds: decided by the code of the application.
+      ...(s.report.coverage ? { coverage: s.report.coverage } : {}),
       claims: (s.report.claims || []).map((x) => ({ text: x.text, status: x.status, why: x.why })),
-      ...(c.recipe ? { checks: s.report.checks || [], sections: s.report.sections || [], cross: s.report.cross } : {}),
+      ...(c.recipe ? { checks: s.report.checks || [], exempt: s.report.exempt || [], sections: s.report.sections || [], cross: s.report.cross } : {}),
       report: s.markdown,
     });
   } catch (err) {
@@ -170,6 +172,7 @@ for (const c of cases) {
     steps: `${r.steps?.filter((x) => x.state === 'done').length ?? 0}/${r.steps?.length ?? 0}`,
     sources: r.sources?.length ?? 0,
     read: r.sources?.filter((x) => x.read).length ?? 0,
+    ...(r.coverage ? { covered: `${r.coverage.asks.filter((x) => x.state === 'covered').length}/${r.coverage.asks.length}`, after_one_round: r.coverage.first, rounds: r.coverage.rounds } : {}),
     verified: r.claims?.filter((x) => x.status === 'verified').length ?? 0,
     report_chars: r.report?.length ?? 0,
     ...(r.error ? { error: r.error } : {}),

@@ -27,6 +27,13 @@ The database is updated at the first start, after a copy (`pre-v35`). An older O
 - Catalogues of skills and MCP servers are sorted by relevance, downloads, stars or date, with more pages, and a
   description is translated when asked.
 - A first plugin is written for you in a folder of yours.
+- **A study searches until it has its answers.** It splits the subject into questions and shows a table: answer found, to
+  confirm, sources disagree, no answer. OpenLab decides it from exact passages, never a model. Only what is open is searched
+  again, 1 to 3 rounds by level; a first answer with its source comes before the report, and what stays open is said with
+  the searches made. An instruction given on the way is always answered, or refused with the reason.
+- **Every fact of a report has its verdict**, the general ones too, written with neither a source nor a figure. OpenLab finds
+  their passage and adds the number of the source once it is confirmed; “more than half” is compared with the checked
+  figure. Links, introductions, advice and opinions said as such need none.
 - **A study gives what you ask for**: a very detailed report whose outline you can change, a prototype that is really shown
   and tried before it is given, a comparison, slides, requirements, a data set. In doubt, one question. Each part of a long
   report is searched, written and checked apart, and its searches always carry the subject.
@@ -45,6 +52,8 @@ The database is updated at the first start, after a copy (`pre-v35`). An older O
 - A study with a local model goes on when the server cuts off or closes the connection: local requests wait for each
   other, a shorter one is tried, then the part is said “Not treated” and the report is still made. “Continue the study”
   only does what is missing, and then removes that mention.
+- Verdicts that a local model wrote as “1. : YES” were not read: ten sentences at a time stayed unchecked. A true fact
+  followed by a remark (“which does not match…”) is no longer refused with it.
 - Faults are said in plain words; the exact message is folded under them.
 - The browser uses the search engine of the settings in its address bar too, and starts a search again by itself once you
   have passed a check.

@@ -21,6 +21,8 @@ import { cleanSheet, sheetText } from './sheet.mjs';
 const SCREEN = { there: 15_000, done: 60_000 };
 const TRIES = 3;
 /** The searches of one part. */
+/** Each part of a very detailed report searches until it has its answers, whatever the level. */
+const PART_ROUNDS = 3;
 const QUERIES = { quick: 1, balanced: 2, deep: 3 };
 /** The words that carry the subject of a part, found in a source: fewer than this, it is about something else. */
 const NEAR = 2;
@@ -193,7 +195,16 @@ export const build = {
     const query = `${part.title}. ${part.asks.join(' ')}`;
     const before = this.sources(id).at(-1)?.n || 0;
     const topic = subjectOf(s.question);
-    await this._find(id, this._memberOf(id, step), `${part.title} (${short(topic, 120)}). ${part.asks.join(' ')}`, QUERIES[s.level] || 1, signal, topic);
+    const asks = (part.asks.length ? part.asks : [part.title]).map((q) => ({ q, ...(wordsOf(q).length < 3 ? { about: `${part.title} ${short(topic, 60)}` } : {}) }));
+    await this._rounds(id, this._memberOf(id, step), {
+      part: step.part,
+      asks,
+      subject: `${part.title} (${short(topic, 120)}). ${part.asks.join(' ')}`,
+      topic,
+      count: QUERIES[s.level] || 1,
+      rounds: PART_ROUNDS,
+      signal,
+    });
     const all = this.sources(id, { withText: true });
     const near = this._near(all, query);
     const own = (x) => x.kind === 'document' && x.found_by === 'user';

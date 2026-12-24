@@ -98,10 +98,15 @@ export const verdictText = ({ verdict, why }: Pick<ReportCheck, 'verdict' | 'why
     : verdict === 'contradicted'
       ? [
           tx('Contredite', 'Contradicted'),
-          tx(
-            'Le vérificateur, un modèle, a lu ce passage : il dit autre chose. La phrase a été retirée du rapport.',
-            'The checker, a model, read this passage: it says something else. The sentence was taken out of the report.'
-          ),
+          why === 'quantity'
+            ? tx(
+                'OpenLab a comparé cette quantité avec le chiffre vérifié : elle dit autre chose. La phrase a été retirée du rapport.',
+                'OpenLab compared this quantity with the checked figure: it says something else. The sentence was taken out of the report.'
+              )
+            : tx(
+                'Le vérificateur, un modèle, a lu ce passage : il dit autre chose. La phrase a été retirée du rapport.',
+                'The checker, a model, read this passage: it says something else. The sentence was taken out of the report.'
+              ),
         ]
       : verdict === 'found'
         ? [
@@ -135,6 +140,15 @@ export const verdictText = ({ verdict, why }: Pick<ReportCheck, 'verdict' | 'why
                 'Le vérificateur, un modèle, n’a pas donné le même avis sur ce chiffre selon la phrase. À vous de lire ce passage.',
                 'The checker, a model, did not judge this figure the same way in each sentence. Read this passage yourself.'
               ),
+              nowhere: tx(
+                'Cette phrase n’a pas de source, et OpenLab n’a trouvé aucun passage qui en parle.',
+                'This sentence has no source, and OpenLab found no passage that speaks of it.'
+              ),
+              unjudged: tx(
+                'OpenLab a trouvé ce passage, mais aucun modèle ne l’a comparé avec la phrase.',
+                'OpenLab found this passage, but no model compared it with the sentence.'
+              ),
+              quantity: '',
               computed: '',
               '': '',
             }[why],

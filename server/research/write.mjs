@@ -6,8 +6,9 @@ import { getServerLang, tr } from '../i18n.mjs';
 import { csvOf, markdownOf } from './calc.mjs';
 import { missedSteps } from './card.mjs';
 import { isTable, iso } from './common.mjs';
+import { answered, openText, stateName } from './cover.mjs';
 import { finder, NO_FACTS, NOTHING } from './review.mjs';
-import { citations, claimsOf, linked, page, plainMath, seal, tidyPart, unmarked, withoutDisputed } from './text.mjs';
+import { aboutFile, citations, claimsOf, linked, mapSentences, page, plainOf, plainMath, seal, tidyPart, unmarked, withoutDisputed } from './text.mjs';
 
 /** What stands in the place of a part nobody could do. Never "nothing to report". */
 const NOT_DONE = () => ({
@@ -51,6 +52,7 @@ export const write = {
     // same file, with the sources somebody used.
     const work = this.events(id).filter((e) => ['note', 'answer', 'disagreement'].includes(e.kind) && (!own || e.author === own.key));
     const only = [...new Set(work.flatMap((e) => citations(e.body)))];
+    const open = (s.report.coverage?.asks || []).filter((a) => a.state && !answered(a)).map((a) => `- ${a.q} (${stateName(a.state)}, ${a.why})`);
     const before = s.parent_id && step.section === 'changes' ? this._previous(s.parent_id) : '';
     const what = {
       facts: tr(
@@ -62,8 +64,8 @@ export const write = {
         `Write the part “Estimates and opinions”: what the team infers or estimates, saying so.\n${no}`
       ),
       unknown: tr(
-        `Écris la partie « Ce qu’on ne sait pas » : ce que les sources ne disent pas, et ce qu’il faudrait vérifier. Quelques lignes.\n${no}`,
-        `Write the part “What is not known”: what the sources do not say, and what should be checked. A few lines.\n${no}`
+        `Écris la partie « Ce qu’on ne sait pas » : ce que les sources ne disent pas, et ce qu’il faudrait vérifier. Quelques lignes, sans répéter ce qui est établi.\n${[...open, no].filter(Boolean).join('\n')}`,
+        `Write the part “What is not known”: what the sources do not say, and what should be checked. A few lines, without repeating what is established.\n${[...open, no].filter(Boolean).join('\n')}`
       ),
       brief: tr(
         `Écris « En bref » : la réponse à la question en trois à cinq phrases, avec les sources. N’emploie que les chiffres confirmés ci-dessous ; si la réponse manque, dis-le.\n${ok || '(aucune affirmation confirmée)'}`,
@@ -87,7 +89,9 @@ export const write = {
     this._section(id, step.section, { state: 'writing' });
     // A specialist who had no time to work: nobody writes in their name.
     const absent = step.section.startsWith('by-') && this._undone(id, step.section.slice(3));
-    const who = absent ? { key: 'openlab', name: 'OpenLab' } : this._memberOf(id, step);
+    // Who searched and who writes, nobody else to give an opinion: what is not known comes from the table, without a call.
+    const listed = step.section === 'unknown' && this._lacks(id) !== null;
+    const who = absent || listed ? { key: 'openlab', name: 'OpenLab' } : this._memberOf(id, step);
     const body =
       who.key === 'openlab'
         ? this._assembled(id, step.section)
@@ -109,6 +113,20 @@ export const write = {
       clean = [clean, this._assembled(id, 'facts')].filter(Boolean).join('\n\n');
     this._section(id, step.section, { state: 'done', body: clean });
     this._compare(id);
+  },
+
+  /** What a small team says it did not find, word for word: what the table of the questions does not tell by itself. null: a larger team. */
+  _lacks(id) {
+    const s = this._row(id);
+    if (!s.report.coverage?.asks.length || s.use.recipe || s.team.some((m) => !['researcher', 'writer', 'checker'].includes(m.key))) return null;
+    const out = [];
+    for (const e of this.events(id).filter((e) => ['note', 'answer'].includes(e.kind) && !e.data?.refused))
+      mapSentences(e.body, (raw) => {
+        const said = raw.replace(/\*\*/g, '').trim();
+        if (out.length < 4 && said.length > 25 && aboutFile(plainOf(said)) && !/[:：]$/.test(said) && !out.includes(said)) out.push(said);
+        return raw;
+      });
+    return out;
   },
 
   /** What the user gets at the end: the files they asked for, then the report itself, in Word and PDF. */
@@ -241,6 +259,8 @@ export const write = {
     if (key === 'facts')
       return list(claims.filter((c) => c.status === 'verified')) || NO_FACTS()[s.report.claims ? 'none' : this._onPause(id) ? 'paused' : 'ended'];
     if (key === 'unknown') {
+      const lacks = this._lacks(id);
+      if (lacks && s.report.claims) return lacks.map((l) => `- ${l}`).join('\n') || (openText(s.report.coverage) ? '' : NOTHING());
       const wrong = claims
         .filter((c) => c.status === 'contradicted')
         .map((c) => ({ ...c, text: tr(`La source dit autre chose que : « ${c.text} »`, `The source says otherwise than: “${c.text}”`) }));
@@ -302,7 +322,10 @@ export const write = {
     const events = this.events(s.id);
     const mark = tr('non vérifié', 'not verified');
     const name = (k) => (k === 'user' ? tr('vous', 'you') : s.team.find((m) => m.key === k)?.name || k);
-    const order = [...parts.filter((x) => x.key === 'brief'), ...parts.filter((x) => x.key !== 'brief')].filter((x) => x.body || x.notes);
+    // What is still open is said with the searches that were made for it.
+    const open = linked(openText(s.report.coverage || {}), sources);
+    const looked = open && `${tr('Questions encore ouvertes, et ce qui a été cherché :', 'Questions still open, and what was searched:')}\n\n${open}`;
+    const order = [...parts.filter((x) => x.key === 'brief'), ...parts.filter((x) => x.key !== 'brief')].filter((x) => x.body || x.notes || (x.key === 'unknown' && open));
     const fights = events.filter((e) => e.kind === 'disagreement');
     const out = [`# ${s.title}`, `*${s.question.replace(/\s+/g, ' ').slice(0, 400)}*`];
     const known = this._known(s);
@@ -313,7 +336,7 @@ export const write = {
     const said = (body, code) => (code ? linked(body, sources) : seal(cleared(body), sources, mark, known, find, marked));
     const noted = (notes = '') => linked(marked ? notes : unmarked(notes), sources);
     for (const x of order) {
-      out.push([`## ${x.title}`, x.body && said(x.body, x.code), noted(x.notes)].filter(Boolean).join('\n\n'));
+      out.push([`## ${x.title}`, x.body && said(x.body, x.code), noted(x.notes), x.key === 'unknown' && looked].filter(Boolean).join('\n\n'));
       if (x.key === 'brief' && figures)
         out.push(`## ${tr('Chiffres calculés', 'Worked out figures')}\n\n${this._figuresNote(s, figures)}\n\n${markdownOf(figures, getServerLang())}`);
     }
@@ -366,7 +389,7 @@ export const write = {
     const later = s.team
       .filter((m) => left.some((x) => x.member === m.key) && !s.steps.some((x) => x.member === m.key && x.state === 'done'))
       .map((m) => m.name);
-    const alone = (s.report.checks || []).filter((c) => c.read.length && !c.said).length;
+    const alone = (s.report.checks || []).filter((c) => c.read.length && !c.said && !c.general).length;
     const limits = [
       s.note,
       this._recipeLimit(s),
@@ -407,7 +430,7 @@ export const write = {
         'Models that agree with each other prove nothing: only the sources count.'
       ),
     ].filter(Boolean);
-    out.push(`## ${tr('Limites de cette étude', 'Limits of this study')}\n\n${limits.map((l) => `- ${l}`).join('\n')}`);
+    out.push(`## ${tr('Limites de cette étude', 'Limits of this study')}\n\n${limits.map((l) => `- ${l}`).join('\n')}${looked && !order.some((x) => x.key === 'unknown') ? `\n\n${looked}` : ''}`);
     return out.join('\n\n');
   },
 

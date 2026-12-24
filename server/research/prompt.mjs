@@ -144,6 +144,7 @@ export const prompt = {
    * @param {object} [o]
    * @param {boolean} [o.judge]  only a word on what it is shown, without a tool and with the least thinking
    * @param {string} [o.about]  a precise request: the passages that speak of it are given with it
+   * @param {(size:number) => string} [o.passages]  the passages already chosen, in the place of those that `about` would find
    * @param {number[]} [o.only]  the sources useful to this request
    * @param {string} [o.by]  the notes of this member only
    * @param {boolean} [o.shared]  other calls will read the same file: worth writing in a cache that is paid for
@@ -152,7 +153,7 @@ export const prompt = {
    */
   async _ask(id, member, task, signal, o = {}) {
     const { sources = true, notes = true, box = false, wanted = [], figures = true, again = false, keep = false, judge = false } = o;
-    const { about = '', only = null, by = '', shared = false, light = false, raw = false } = o;
+    const { about = '', only = null, by = '', shared = false, light = false, raw = false, passages: chosen = null } = o;
     let { maxTokens = 4000 } = o;
     const s = this._row(id);
     const model = (light && s.use.light) || this._model(s, member);
@@ -235,7 +236,7 @@ export const prompt = {
     // The same extract from one call to the next: it depends on the subject, never on what is asked.
     const mine = (x) => `[S${x.n}] ${x.title}\n${excerptFor({ text: s.question, figures: [] }, x, Math.max(room.source, Math.floor(room.own / own.length)))}`;
     const cards = sources ? [...own.map(mine), ...shown.map((x) => cardText(cardOf(x, s.question, room.source)))].join('\n\n') : '';
-    const passages = sources && about ? passagesFor(list, about, room.about, cards) : '';
+    const passages = chosen ? chosen(room.about * 2) : sources && about ? passagesFor(list, about, room.about, cards) : '';
     const said = notes ? this._notes(id, by, room.notes) : '';
     const table = figures ? this._row(id).report.figures : null;
     const compared = figures ? this._row(id).report.table : null;

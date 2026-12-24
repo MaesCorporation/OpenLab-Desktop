@@ -113,12 +113,15 @@ export function rank(items, query, { now = new Date() } = {}) {
     items.map((x) => `${x.title || ''} ${x.title || ''} ${(x.content || x.snippet || '').slice(0, 6000)}`)
   );
   const top = Math.max(...words) || 1;
+  // Asked about a year: the page that has it in its title or its address is about it.
+  const years = String(query).match(/(?<!\d)(?:19|20)\d\d(?!\d)/g) || [];
   return items
     .map((x, i) => {
       const date = dateOf(x, now);
       const age = date ? now.getFullYear() - Number(date.slice(0, 4)) : null;
       const fresh = age === null ? 0 : age <= 1 ? 0.15 : age <= 3 ? 0.05 : age > 8 ? -0.1 : 0;
-      return { x, i, score: words[i] / top + (KINDS[kindOf(x.url)] || 0) + fresh + (x.prior || 0) * 0.4 };
+      const about = years.some((y) => `${x.title} ${x.url}`.includes(y)) ? 0.2 : 0;
+      return { x, i, score: words[i] / top + (KINDS[kindOf(x.url)] || 0) + fresh + about + (x.prior || 0) * 0.4 };
     })
     .sort((a, b) => b.score - a.score || a.i - b.i)
     .map(({ x }) => x);

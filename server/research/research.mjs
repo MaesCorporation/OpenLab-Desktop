@@ -34,6 +34,8 @@ const clamp = (v, min, max, def) => (Number.isFinite(Number(v)) && v !== '' && v
 
 const RESERVE = 0.7;
 const LATE = ['section', 'verify', 'changes', 'proof', 'cross', 'sheet', 'build', 'try', 'fix'];
+/** What the user adds is in the short parts of the report: those already written are written again. */
+const REWRITTEN = (x) => (x.kind === 'section' && ['facts', 'brief'].includes(x.section) && !['waiting', 'running'].includes(x.state) ? { ...x, state: 'waiting' } : x);
 /** Of the time left once the reserve is reached: checking must leave some to the summary, the summary to the rest. */
 const SHARES = { verify: 0.35, brief: 0.6 };
 /** No research goes further than this part of the time, however slow the models are. */
@@ -622,11 +624,13 @@ export class Research {
       s.team.find((m) => m.key === (to || named?.to)) || s.team.find((m) => m.key === 'analyst') || s.team.find((m) => m.key !== 'writer') || s.team[0];
     this._event(id, 'user', { author: 'user', target: target.key, body });
     if (['done', 'stopped'].includes(s.status)) this._reopen(id);
+    // The report is being written: what was already written from the file is written again with the answer.
+    else this._steps(id, (all) => all.map(REWRITTEN));
     this._insert(id, { kind: 'answer', member: target.key, from: 'user', ask: body, search: target.key === 'researcher' });
   }
   /** After the end, one more question: only the answer and the report's short part are done again. */
   _reopen(id) {
-    this._steps(id, (all) => all.map((x) => (x.kind === 'section' && ['facts', 'brief'].includes(x.section) ? { ...x, state: 'waiting' } : x)));
+    this._steps(id, (all) => all.map(REWRITTEN));
     const s = this._row(id);
     if (s.cap_usd > 0 && s.spent_usd >= s.cap_usd)
       throw fail(tr('Le budget de cette étude est dépensé.', 'The budget of this study is spent.'), 409);
@@ -641,6 +645,17 @@ export class Research {
       const next = { id: crypto.randomBytes(4).toString('hex'), state: 'waiting', ...step };
       return at < 0 ? [...all, next] : [...all.slice(0, at), next, ...all.slice(at)];
     });
+  }
+
+  /** What the user asked during the study is never left without a word: not done, and why. `steps`: those that will not be done. */
+  _refused(id, steps, why) {
+    for (const x of steps.filter((x) => x.from === 'user'))
+      this._event(id, 'answer', {
+        author: 'orchestrator',
+        target: 'user',
+        body: tr(`Consigne non appliquée : « ${short(x.ask, 200)} » Raison : ${why}`, `Instruction not applied: “${short(x.ask, 200)}” Reason: ${why}`),
+        data: { refused: true },
+      });
   }
 
   /** The user settles a disagreement. */
@@ -712,6 +727,11 @@ export class Research {
             ? tr('Le budget maximum approche', 'The maximum budget is close')
             : '';
       if (why && next.some((x) => !LATE.includes(x.kind))) {
+        this._refused(
+          id,
+          next.filter((x) => !LATE.includes(x.kind)),
+          tr(`${why.toLowerCase()}. Prolongez l’étude pour lui donner son tour.`, `${why.toLowerCase()}. Extend the study to give it its turn.`)
+        );
         // The summary first: if the time ends in the middle, the most useful part is written.
         this._steps(id, (all) => {
           const left = all.map((x) => (x.state === 'waiting' && !LATE.includes(x.kind) ? { ...x, state: 'skipped' } : x));
@@ -866,6 +886,7 @@ export class Research {
         if (step.kind === 'verify') await this._verify(id, { ...step, member: 'openlab' }, whole);
         if (step.kind === 'section') this._section(id, step.section, { state: 'done', body: this._assembled(id, step.section), assembled: true });
         this._step(id, step.id, { state: 'skipped' });
+        this._refused(id, [step], tr(`${who} n’a pas fini dans le temps restant.`, `${who} did not finish in the time left.`));
         return this._event(id, 'status', {
           author: 'orchestrator',
           body: tr(`${who} n’a pas fini dans le temps restant : l’équipe passe à la suite.`, `${who} did not finish in the time left: the team moves on.`),
@@ -893,6 +914,7 @@ export class Research {
         });
       } else {
         this._step(id, step.id, { state: 'failed', error: said });
+        this._refused(id, [step], tr(`${who} n’a pas pu répondre. ${said}`, `${who} could not answer. ${said}`));
         if (step.kind === 'section') this._section(id, step.section, { state: 'done', body: this._assembled(id, step.section) });
         // Nobody checked: OpenLab compares by itself what it can.
         if (step.kind === 'verify' && step.member !== 'openlab') await this._verify(id, { ...step, member: 'openlab' }, whole);
@@ -986,17 +1008,28 @@ export class Research {
 
   async _answer(id, step, signal) {
     const who = this._memberOf(id, step);
-    if (step.search) await this._find(id, who, step.ask, 1, signal);
+    const unable = step.search && !this._searches(this._row(id));
+    if (step.search) await this._find(id, who, step.ask, 1, signal).then(() => this._covers(id));
     await this._bring(id, who, step.ask, signal);
     const from =
       step.from === 'user' ? tr('L’utilisateur', 'The user') : this._row(id).team.find((m) => m.key === step.from)?.name || tr('L’équipe', 'The team');
     const body = await this._ask(
       id,
       who,
-      tr(
-        `${from} te demande : ${step.ask}\nRéponds précisément et brièvement, avec les sources. Si le dossier ne permet pas de répondre, dis-le.`,
-        `${from} asks you: ${step.ask}\nAnswer precisely and briefly, with the sources. If the file does not allow an answer, say so.`
-      ),
+      [
+        tr(
+          `${from} te demande : ${step.ask}\nRéponds précisément et brièvement, avec les sources. Si le dossier ne permet pas de répondre, dis-le.`,
+          `${from} asks you: ${step.ask}\nAnswer precisely and briefly, with the sources. If the file does not allow an answer, say so.`
+        ),
+        step.from === 'user' &&
+          tr(
+            'Si c’est une consigne et non une question, dis d’abord en une phrase si tu l’appliques, ou pourquoi tu ne le peux pas.',
+            'If it is an instruction and not a question, first say in one sentence whether you apply it, or why you cannot.'
+          ),
+        unable && tr('Aucune recherche n’est possible : cette étude ne lit que les documents donnés. Dis-le.', 'No search is possible: this study only reads the documents given. Say so.'),
+      ]
+        .filter(Boolean)
+        .join('\n'),
       signal,
       { box: true, keep: true, about: step.ask, shared: true }
     );
@@ -1006,6 +1039,11 @@ export class Research {
   /** Nothing more is asked from a model: the parts of the report that are left are put together from the file. */
   _close(id, note) {
     const s = this._row(id);
+    this._refused(
+      id,
+      s.steps.filter((x) => ['waiting', 'running'].includes(x.state)),
+      note || tr('l’étude s’est terminée avant.', 'the study ended before.')
+    );
     this._set(id, { steps_json: JSON.stringify(s.steps.map((x) => (['waiting', 'running'].includes(x.state) ? { ...x, state: 'skipped' } : x))), note });
     for (const x of s.report.sections || [])
       if (x.state !== 'done') this._section(id, x.key, { state: 'done', body: this._assembled(id, x.key), assembled: true });

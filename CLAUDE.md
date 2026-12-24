@@ -17,7 +17,8 @@ Deux tests de `tests/research/calc.test.mjs` demandent le Python du bac à sable
 - Études : `server/research/` et `src/components/studies/`
   - `research.mjs` : création, déroulement, routes. La classe `Research` reçoit les méthodes des fichiers suivants.
   - `team.mjs` : l'équipe. `prompt.mjs` : ce que lit un membre et l'appel à son modèle. `search.mjs` : recherche et lecture.
-  - `calc.mjs` : chiffres calculés. `verify.mjs` : contrôle avec les sources. `review.mjs` : relecture du rapport, phrase par phrase. `write.mjs` : rapport et fichiers remis.
+  - `calc.mjs` : chiffres calculés. `verify.mjs` : contrôle avec les sources. `review.mjs` : relecture du rapport, phrase par phrase ; `general.mjs` : les phrases sans source ni chiffre (dispensées, comparées ou envoyées à la relecture avec un passage trouvé par le code). `write.mjs` : rapport et fichiers remis.
+  - `cover.mjs` : les questions d’une étude et ce qui y répond, décidé par le code (`report.coverage`). La boucle est `_rounds` dans `search.mjs` : un tour, le tableau, puis un tour pour ce qui reste ouvert, un seul appel court à chaque fois. Tours par niveau : `LEVELS` (`common.mjs`). Pour essayer une règle, la rejouer sur de vraies pages enregistrées.
   - `rank.mjs` : tri sans modèle (BM25, date, type de site). `cards.mjs` : fiche d’une source, faite par le code. `edits.mjs` : appliquer seulement les lignes changées.
   - Un message commence toujours par le commun (règles, sujet, sources, notes) et finit par le rôle et la demande : ne rien mettre de variable au début, le cache en dépend. Marques de cache : `server/ai/cache.mjs`.
   - `filing.mjs` : le projet d’une étude et de ses résultats ; un artéfact fait par une étude porte `message_id: markOf(id)`, rien d’autre à dire.

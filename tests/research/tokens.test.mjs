@@ -70,7 +70,8 @@ describe('the beginning of the messages', () => {
     const { model, lead } = await boot();
     await lead();
     const all = parts(model);
-    expect(all).toHaveLength(4);
+    // “What is not known” of so small a team comes from the table of the questions, without a call.
+    expect(all).toHaveLength(3);
     expect(new Set(all.map(beginning)).size).toBe(1);
     expect(new Set(all.map((r) => r.messages[0].content)).size).toBe(1);
     const order = ['# Sujet', '# Sources du dossier', '# Travail de l’équipe', '# Ton rôle', '# Ce qu’on te demande'].map((t) => whole(all[0]).indexOf(t));
@@ -124,7 +125,7 @@ describe('only what is useful', () => {
     const { model, lead } = await boot({ results: 5 });
     const s = await lead({ level: 'balanced', team: ['researcher', 'finance', 'writer'].map((role) => ({ role })) });
     const read = s.sources.filter((x) => x.was_read).map((x) => x.n);
-    const summary = model.seen.find((r) => /Résume en cinq/.test(askedOf(r)));
+    const summary = model.seen.find((r) => /Réponds aux questions numérotées/.test(askedOf(r)));
     for (const n of read.filter((x) => x <= 5)) expect(beginning(summary)).toContain(`[S${n}] Page`);
     const [finance, ...others] = parts(model);
     expect(askedOf(finance)).toContain('« Finance »');
@@ -152,7 +153,7 @@ describe('two models', () => {
     const s = await lead({ use: { web: true, light: 'fake:light' }, team: ['researcher', 'finance', 'writer'].map((role) => ({ role })) });
     const by = (re) => [...new Set(model.seen.filter((r) => re.test(askedOf(r))).map((r) => r.model))];
     expect(by(/recherches web courtes/)).toEqual(['light']);
-    expect(by(/Résume en cinq/)).toEqual(['light']);
+    expect(by(/Réponds aux questions numérotées/)).toEqual(['light']);
     expect(by(/donne ta partie/)).toEqual(['m']);
     expect(by(/Écris/)).toEqual(expect.arrayContaining(['m']));
     expect([...new Set(parts(model).map((r) => r.model))]).toEqual(['m']);

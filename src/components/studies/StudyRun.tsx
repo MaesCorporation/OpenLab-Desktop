@@ -42,6 +42,7 @@ import { useToolGroups } from '../agents/shared';
 import { toolLabel } from '../proactive/ApprovalCard';
 import { AddSpecialist } from './AddSpecialist';
 import { Build } from './Build';
+import { Coverage } from './Coverage';
 import { KeepSpecialists } from './KeepSpecialists';
 import { leaving } from './Filing';
 import { filesToDocuments } from './NewStudy';
@@ -1152,6 +1153,8 @@ export const StudyRun: React.FC<{
           )}
           {reportCard}
         </div>
+
+        <Coverage study={study} />
 
         <section className={`${card} p-4`} data-testid="sources" aria-label={tx('Sources entrantes', 'Incoming sources')}>
           <h2>

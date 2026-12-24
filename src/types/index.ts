@@ -1714,12 +1714,20 @@ export interface ResearchSummary {
   /** Over, and someone could not work. */
   undone?: boolean;
 }
+/** The questions of a study and what answers them, decided by the code from the sources kept. `said`: exact passages. */
+export interface ResearchCoverage {
+  asks: { q: string; part?: string; searches: string[]; state?: 'none' | 'partial' | 'covered' | 'disputed'; why?: string; cites?: number[]; said?: { n: number; text: string }[] }[];
+  /** How many rounds of searches were made, for the study or for each part. */
+  rounds: Record<string, number>;
+  /** The documents of the user that do not give the same figure. */
+  gaps?: { a: { n: number; text: string }; b: { n: number; text: string } }[];
+}
 /** A sentence of the report beside its source. `verdict`: found by the code, confirmed or contradicted by a model. */
 export interface ReportCheck {
   text: string;
   cites: number[];
   verdict: 'found' | 'confirmed' | 'contradicted' | 'unverified';
-  why: '' | 'none' | 'computed' | 'unread' | 'figure' | 'words' | 'language' | 'absent' | 'disagree';
+  why: '' | 'none' | 'computed' | 'unread' | 'figure' | 'words' | 'language' | 'absent' | 'disagree' | 'nowhere' | 'unjudged' | 'quantity';
   /** What was read of each source: 600 characters at most. */
   read: { n: number; text: string }[];
 }
@@ -1738,7 +1746,7 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   /** `light`: the model of the searches and of the reading, when there are two. `check`: read again at the end, even without a checker. */
   use: { web: boolean; project: boolean; about?: number; light?: string; check?: boolean; bases?: string[]; recipe?: RecipeChoice };
   steps: ResearchStep[];
-  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean }[]; claims?: ResearchClaim[]; checks?: ReportCheck[]; from?: { ms: number; usd: number }; build?: { sheet?: BuildSheet; validated?: boolean; artifact_id?: string; version?: number; trial?: { state: 'wait' | 'late' | 'done'; n: number; problems?: string[] } | null } };
+  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean }[]; claims?: ResearchClaim[]; checks?: ReportCheck[]; coverage?: ResearchCoverage; from?: { ms: number; usd: number }; build?: { sheet?: BuildSheet; validated?: boolean; artifact_id?: string; version?: number; trial?: { state: 'wait' | 'late' | 'done'; n: number; problems?: string[] } | null } };
   events: ResearchEvent[];
   sources: ResearchSource[];
   files: { name: string; author: string; size: number; at: string }[];

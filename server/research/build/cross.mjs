@@ -8,7 +8,8 @@ import { citations, fold, mapSentences, plainOf } from '../text.mjs';
 const UNIT = /(\d[\d\s\u00a0\u202f.,]*)\s*(%|€|\$|£|[\p{L}²³]+)?/gu;
 /** The figures of a sentence with what they count: “12 %” and “12 salles” are not one figure. */
 const unitOf = (u = '') => (/[%€$£²³]/.test(u) ? u : wordsOf(u)[0]?.replace(/s$/, '') || '');
-const measured = (s) => [...plainOf(s).matchAll(UNIT)].flatMap((m) => numbersIn(m[1]).map((n) => ({ n, unit: unitOf(m[2]) })));
+// “En 2024, 41 %”: two figures, not one.
+const measured = (s) => [...plainOf(s).replace(/(\d)[,.]\s+(?=\d)/g, '$1 ; ').matchAll(UNIT)].flatMap((m) => numbersIn(m[1]).map((n) => ({ n, unit: unitOf(m[2]) })));
 const isYear = ({ n, unit }) => Number.isInteger(n) && n >= 1900 && n <= 2100 && !unit;
 const read = (part, raw) => {
   const text = plainOf(raw);
@@ -39,6 +40,9 @@ function apart(a, b) {
     return like.length > 0 && like.every((g) => g.n !== f.n) && !a.figures.some((h) => h.unit === f.unit && like.some((g) => g.n === h.n));
   });
 }
+
+/** Two passages on the same subject that do not give the same figure. */
+export const disagree = (a, b) => apart(read(null, a), read(null, b));
 
 const PART_NUMBER = /\s*(?:\(\s*)?(?:,\s*)?\b(?:voir|cf\.?|see)\s+(?:aussi\s+|also\s+)?(?:la\s+|the\s+)?(?:partie|part|section)\s+(?:n°\s*)?(\d{1,2})\s*\)?/giu;
 const PART_NAME =

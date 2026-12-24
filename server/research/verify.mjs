@@ -50,6 +50,7 @@ export const verify = {
 
   /** The claims against the text of their sources. The code has the last word on figures. */
   async _verify(id, step, signal) {
+    this._covers(id); // everyone has searched: the table is the one of the report
     const s = this._row(id);
     const who = this._memberOf(id, step);
     const all = this.sources(id, { withText: true });
@@ -79,8 +80,8 @@ export const verify = {
         .join('\n');
       const aboutClaims = (list) =>
         tr(
-          `Pour chaque affirmation, dis si le texte de sa source la confirme. Une ligne chacune : « 1 : OUI », « 1 : NON, raison » ou « 1 : ABSENT » si le texte n’en parle pas.\n\n${shown(list)}`,
-          `For each claim, say whether the text of its source confirms it. One line each: “1: YES”, “1: NO, reason” or “1: MISSING” if the text does not mention it.\n\n${shown(list)}`
+          `Pour chaque affirmation, dis si le texte de sa source la confirme. Une ligne chacune : « 1 : OUI », « 1 : NON, raison » ou « 1 : ABSENT » si le texte n’en parle pas. Juge le fait seul : une remarque ajoutée après lui ne change pas la réponse.\n\n${shown(list)}`,
+          `For each claim, say whether the text of its source confirms it. One line each: “1: YES”, “1: NO, reason” or “1: MISSING” if the text does not mention it. Judge the fact alone: a remark added after it does not change the answer.\n\n${shown(list)}`
         );
       const aboutFights =
         fights &&
@@ -128,7 +129,7 @@ export const verify = {
           }
       }
       for (const l of body.split('\n')) {
-        const v = /^[\s>*\-•]*(\d{1,2})\**\s*[:.)\-–]\s*\**\s*(OUI|YES|NON|NO|ABSENT|MISSING)\b\**[\s,:.\-–]*(.*)$/i.exec(l);
+        const v = /^[\s>*\-•]*(\d{1,2})[\s*:.)\-–]*[:.)\-–]\s*\**\s*(OUI|YES|NON|NO|ABSENT|MISSING)\b\**[\s,:.\-–]*(.*)$/i.exec(l);
         if (v)
           verdicts.set(Number(v[1]), { said: /^(oui|yes)$/i.test(v[2]) ? 'yes' : /^(non|no)$/i.test(v[2]) ? 'no' : 'missing', why: v[3].trim().slice(0, 300) });
         const d = /^[\s>*\-•]*D\s*(\d{1,2})\**\s*[:.)\-–]\s*\**\s*(TRANCH[ÉE]|SETTLED|OUVERT|OPEN)(?![a-zà-ÿ])\**[\s,:.\-–]*(.*)$/i.exec(l);

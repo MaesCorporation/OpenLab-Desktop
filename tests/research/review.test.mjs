@@ -7,7 +7,7 @@ import { MessageMarkdown } from '../../src/components/MessageMarkdown.tsx';
 import { SENTENCES, sentenceParts } from '../../src/components/studies/Passage.tsx';
 import { fakeModel, startWithModel, until } from '../proactive/helpers.mjs';
 import { setServerLang } from '../../server/i18n.mjs';
-import { agreed, firstPass, verdictsIn } from '../../server/research/review.mjs';
+import { agreed, firstPass, verdictsIn, withoutRemark } from '../../server/research/review.mjs';
 import { claimsOf, langOf, mapSentences, readings, seal } from '../../server/research/text.mjs';
 
 const open = [];
@@ -222,6 +222,8 @@ describe('one fact has one outcome', () => {
       unknown: 'La source indique une baisse de 71 % des facteurs de burn-out [S1]. On ignore le coût de l’essai.',
       pages: [PAGE],
       review: no(ALONE, INFERRED),
+      // With someone more than who searches and who writes, a model writes this part.
+      team: ['researcher', 'analyst', 'checker', 'writer'],
       p: asked,
     });
     const s = await done();
@@ -454,6 +456,12 @@ describe('what the code does alone', () => {
   });
   it('reads the verdicts as models write them, and gives none when in doubt', () => {
     const said = (t) => [...verdictsIn(t, 10)];
+    // As a local 9B model writes them: ten sentences were left without a verdict.
+    expect(said('1. : OUI\n2. : ABSENT\n3) - NON')).toEqual([
+      [1, 'yes'],
+      [2, 'missing'],
+      [3, 'no'],
+    ]);
     expect(said('1 : OUI\n**2** : NON, il dit 18 %\n3. ABSENT\n- 4: YES')).toEqual([
       [1, 'yes'],
       [2, 'no'],
@@ -498,4 +506,15 @@ describe('on the screen', () => {
     expect(h.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ')).toBe('Un fait. Un autre.');
     expect(h).not.toMatch(/[⟦⟧]/);
   });
+});
+
+it('a remark at the end of a fact is not shown to the checker; another fact is', () => {
+  expect(withoutRemark('89 % des foyers trient leurs déchets, ce qui ne correspond pas à la part nationale.')).toBe('89 % des foyers trient leurs déchets.');
+  expect(withoutRemark('12 % of homes compost, which remains low.')).toBe('12 % of homes compost.');
+  for (const t of [
+    'La ville a 20 salles, ce qui représente une salle par quartier.',
+    'Le tri progresse, ce qui reste loin des 34 % visés.',
+    'La salle ouvre le soir, ce qui réduit la file du matin.',
+  ])
+    expect(withoutRemark(t)).toBe(t);
 });
