@@ -11,7 +11,7 @@ import { MoneyField } from '../MoneyField';
 import { ModelPicker } from '../ModelPicker';
 import { ReasoningPicker } from '../ReasoningPicker';
 import { btn, field, panel, Screen } from '../ui';
-import { LevelChoice, levelText, LimitFields, noFreedom } from '../agents/Freedom';
+import { LevelChoice, levelText, noFreedom } from '../agents/Freedom';
 import { adjustable, levelLabel } from '../../lib/reasoning';
 import { AddSpecialist } from './AddSpecialist';
 import { Advice, type Answers, preciseOf, Questions, useAdvice } from './Advice';
@@ -538,7 +538,6 @@ export const NewStudy: React.FC<{
               )}
             </p>
           )}
-          {freedom.level === 'free' && <LimitFields id="study-free" time={false} value={freedom} onChange={setFreedom} />}
           <Fold
             id="team"
             title={tx('Spécialistes', 'Specialists')}

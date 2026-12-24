@@ -37,7 +37,7 @@ import { SandboxCard } from '../SandboxCard';
 import { MadeFiles } from '../MadeFiles';
 import { TraceBlock } from '../TraceBlock';
 import { btn, field, panel } from '../ui';
-import { JournalPanel, LevelChoice, levelText, LimitFields } from '../agents/Freedom';
+import { JournalPanel, LevelChoice, levelText } from '../agents/Freedom';
 import { useToolGroups } from '../agents/shared';
 import { toolLabel } from '../proactive/ApprovalCard';
 import { AddSpecialist } from './AddSpecialist';
@@ -338,7 +338,6 @@ const FreedomDialog: React.FC<{
             onChange={(level) => setF({ ...f, level })}
           />
         )}
-        {!over && f.level === 'free' && <LimitFields id="run-free" time={false} value={f} onChange={setF} />}
         <JournalPanel kind="study" id={study.id} freedom={study.freedom} rules={study.team.filter((m) => m.level === 'free').length} onTakenBack={onReload} />
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className={btn.secondary}>
