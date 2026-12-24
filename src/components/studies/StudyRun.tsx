@@ -1211,6 +1211,8 @@ export const StudyRun: React.FC<{
                     {[
                       s.base || (s.kind === 'web' ? hostOf(s.url) : tx('Document', 'Document')),
                       s.published && tx(`publié ${s.published}`, `published ${s.published}`),
+                      (s.library_id || 0) > 0 && tx('de votre bibliothèque', 'from your library'),
+                      s.read_at && tx(`lue le ${s.read_at.slice(0, 10)}`, `read on ${s.read_at.slice(0, 10)}`),
                       s.extent === 'summary' && tx('résumé seulement', 'summary only'),
                       nameOf(study.team, s.found_by),
                       s.kind === 'web' && !s.was_read && tx('extrait seulement', 'extract only'),

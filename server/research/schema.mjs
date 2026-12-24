@@ -179,4 +179,70 @@ export const RESEARCH_MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 40,
+    name: 'research_library',
+    up(db) {
+      const has = db
+        .prepare('PRAGMA table_info(research_sources)')
+        .all()
+        .some((c) => c.name === 'library_id');
+      // The item of the library a source was taken from, when it was. -1: the user took it out.
+      if (!has) db.exec('ALTER TABLE research_sources ADD COLUMN library_id INTEGER DEFAULT 0');
+      // Empty at first: old studies feed it only when the user asks. `private`: a document the user gave. `given`: handed to
+      // that study by the user, which is what lets its project read it. `project_id`: that of a deleted study.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS library_sources (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          private INTEGER NOT NULL DEFAULT 0,
+          key TEXT NOT NULL,
+          hash TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          title TEXT NOT NULL,
+          url TEXT DEFAULT '',
+          doi TEXT DEFAULT '',
+          base TEXT DEFAULT '',
+          published TEXT DEFAULT '',
+          read_at TEXT NOT NULL,
+          extent TEXT DEFAULT '',
+          content TEXT NOT NULL,
+          card TEXT DEFAULT '',
+          collection TEXT DEFAULT '',
+          tags TEXT DEFAULT '',
+          kept INTEGER NOT NULL DEFAULT 0,
+          shared INTEGER NOT NULL DEFAULT 0,
+          vector TEXT DEFAULT '',
+          vector_model TEXT DEFAULT '',
+          at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_library_key ON library_sources(private, key);
+        CREATE INDEX IF NOT EXISTS idx_library_hash ON library_sources(private, hash);
+        CREATE TABLE IF NOT EXISTS library_uses (
+          source_id INTEGER NOT NULL,
+          study_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          doc_title TEXT DEFAULT '',
+          given INTEGER NOT NULL DEFAULT 0,
+          gone INTEGER NOT NULL DEFAULT 0,
+          project_id TEXT DEFAULT '',
+          at TEXT NOT NULL,
+          PRIMARY KEY (source_id, study_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_library_uses ON library_uses(study_id);
+        CREATE VIRTUAL TABLE IF NOT EXISTS library_fts USING fts5(
+          title, content, content='library_sources', content_rowid='id', tokenize='unicode61 remove_diacritics 2'
+        );
+        CREATE TRIGGER IF NOT EXISTS library_fts_in AFTER INSERT ON library_sources BEGIN
+          INSERT INTO library_fts(rowid, title, content) VALUES (new.id, new.title, new.content);
+        END;
+        CREATE TRIGGER IF NOT EXISTS library_fts_out AFTER DELETE ON library_sources BEGIN
+          INSERT INTO library_fts(library_fts, rowid, title, content) VALUES ('delete', old.id, old.title, old.content);
+        END;
+        CREATE TRIGGER IF NOT EXISTS library_fts_change AFTER UPDATE OF title, content ON library_sources BEGIN
+          INSERT INTO library_fts(library_fts, rowid, title, content) VALUES ('delete', old.id, old.title, old.content);
+          INSERT INTO library_fts(rowid, title, content) VALUES (new.id, new.title, new.content);
+        END;
+      `);
+    },
+  },
 ];

@@ -44,6 +44,10 @@ export const search = {
     if (s.use.project && s.project_id)
       for (const h of await this.rag.queryProject(s.project_id, subject.slice(0, 1000), 4))
         found.push(this._source(id, { kind: 'document', title: h.filename, content: h.content }, member.key));
+    // What was read before and speaks of the question, before going to the web.
+    const reused = await this._fromLibrary(id, subject, member.key);
+    found.push(...reused);
+    const spared = reused.filter((x) => x.kind === 'web').length;
     const bases = this.bases.choose({
       question: `${subject}\n${s.question}`,
       prefer: [...(member.sources || []), ...(o.prefer || [])],
@@ -160,7 +164,13 @@ export const search = {
       fresh.filter((f) => f.url && !f.full && (!f.has || f.read)).map((f) => ({ ...f, prior: (f.prior || 0) + Math.min(3, hits(f) - 1) * 0.5 })),
       asked
     ).sort((a, b) => order(a) - order(b));
-    const size = o.pages || Math.max(member.key === 'researcher' || member.key === 'openlab' ? 2 : 1, Math.min(budget, count + 1));
+    // A page taken from the library is one less to open.
+    const size = o.pages
+      ? Math.max(1, o.pages - spared)
+      : Math.max(
+          member.key === 'researcher' || member.key === 'openlab' ? Math.max(1, 2 - spared) : Math.max(0, 1 - spared),
+          Math.min(budget, count + 1 - spared)
+        );
     if (o.queries) {
       // The best ones of all, then the best one of each search: one question does not take all the room.
       const best = new Set(open.slice(0, Math.ceil(size / 2)));

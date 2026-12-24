@@ -1,6 +1,6 @@
 // Studies: a team of experts for one subject, a sourced report at the end. Then the team goes away.
 import React, { useCallback, useEffect, useState } from 'react';
-import { BookOpen, ChartNoAxesColumn, Plus, Users } from 'lucide-react';
+import { BookOpen, ChartNoAxesColumn, Library, Plus, Users } from 'lucide-react';
 import type { Agent, AIModel, Project, ResearchCatalog, ResearchSummary } from '../../types';
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
@@ -10,6 +10,7 @@ import { DueMark } from './Due';
 import { MySpecialists } from './MySpecialists';
 import { MyRecipes } from './MyRecipes';
 import { NewStudy } from './NewStudy';
+import { SourceLibrary } from './SourceLibrary';
 import { duration, money, statusLabel } from './shared';
 import { StudyRun } from './StudyRun';
 
@@ -71,7 +72,7 @@ export function useStudies() {
   return studies;
 }
 
-/** What is on the screen: the list (''), a new study ('new', with its project), the specialists the user keeps ('specialists'), or one study. */
+/** What is on the screen: the list (''), a new study ('new', with its project), the specialists the user keeps ('specialists'), the library of sources ('library'), or one study. */
 export interface StudyPlace {
   id: string;
   projectId?: string;
@@ -112,6 +113,7 @@ export const StudiesView: React.FC<{
     );
   if (place.id === 'specialists' && catalog)
     return <MySpecialists catalog={catalog} onCatalog={setCatalog} models={models} onBack={() => onPlace({ id: '' })} />;
+  if (place.id === 'library') return <SourceLibrary onBack={() => onPlace({ id: '' })} onStudy={(id) => onPlace({ id })} />;
   if (place.id === 'recipes' && catalog)
     return (
       <MyRecipes
@@ -122,7 +124,7 @@ export const StudiesView: React.FC<{
         onTry={(recipeId) => onPlace({ id: 'new', recipeId })}
       />
     );
-  if (place.id && !['new', 'specialists', 'recipes'].includes(place.id))
+  if (place.id && !['new', 'specialists', 'recipes', 'library'].includes(place.id))
     return (
       <StudyRun
         key={place.id}
@@ -157,6 +159,9 @@ export const StudiesView: React.FC<{
           </button>
           <button type="button" onClick={() => onPlace({ id: 'recipes' })} className={btn.secondary} data-testid="my-recipes-open">
             <BookOpen className="w-4 h-4" aria-hidden="true" /> {tx('Mes recettes', 'My recipes')}
+          </button>
+          <button type="button" onClick={() => onPlace({ id: 'library' })} className={btn.secondary} data-testid="library-open">
+            <Library className="w-4 h-4" aria-hidden="true" /> {tx('Bibliothèque de sources', 'Source library')}
           </button>
           {studies?.length ? create : null}
         </>

@@ -442,4 +442,34 @@ describe('studies', () => {
     expect((await app.api(`/api/research/specialists/${specialists[0].id}/export`)).file.content).toContain('nom: Conseiller potager');
     await app.shot2('b13-mes-specialistes');
   }, 120_000);
+
+  it('the library of sources keeps what was read, says where it was used, and deletes on request', async () => {
+    const count = (sel) => app.ev(`document.querySelectorAll(${JSON.stringify(sel)}).length`);
+    const made = await app.api('/api/research', {
+      question: 'Que dit la note sur les jardins partagés du quartier ?',
+      team: [{ role: 'researcher' }],
+      level: 'quick',
+      documents: [{ name: 'note-jardins.txt', content: 'Les jardins partagés du quartier ouvrent le samedi matin. '.repeat(8) }],
+    });
+    await until(async () => (await app.api(`/api/research/${made.study.id}`)).study.status === 'done', 'done', 60_000);
+    // A fresh screen: the study list, wherever the last test left the section.
+    await app.send('Page.reload');
+    await app.ready();
+    await app.mustClick('Études', NAV);
+    await press('[data-testid=library-open]');
+    await has('[data-testid=library-item]');
+    const shown = await text('[data-testid=source-library]');
+    expect(shown).toContain('note-jardins.txt');
+    expect(shown).toContain('Privé : reste dans son projet');
+    expect(shown).toContain('Utilisé dans ces études');
+    expect(await app.ev(AUDIT)).toEqual([]);
+    await app.shot2('b14-bibliotheque');
+    const before = await count('[data-testid=library-item]');
+    await press('[data-testid=library-item] [aria-label^="Supprimer"]');
+    await has('[role=alertdialog]');
+    expect(await text('[role=alertdialog]')).toContain('Ces études gardent leur copie');
+    expect(await app.ev(AUDIT)).toEqual([]);
+    await app.ev("[...document.querySelectorAll('[role=alertdialog] button')].at(-1).click(); true");
+    await until(async () => (await count('[data-testid=library-item]')) === before - 1, 'deleted');
+  }, 120_000);
 });

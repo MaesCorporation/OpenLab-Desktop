@@ -18,6 +18,7 @@ import { figures } from './calc.mjs';
 import { fail, iso, LEVELS, short, text } from './common.mjs';
 import { facts, shownOf } from './facts.mjs';
 import { filing, markOf, projectOfStudy } from './filing.mjs';
+import { libraryRoutes, sourceLibrary } from './library.mjs';
 import { living } from './living.mjs';
 import { mine, specialistRoutes } from './mine.mjs';
 import { myRecipes, recipeRoutes } from './my-recipes.mjs';
@@ -206,7 +207,7 @@ export class Research {
   sources(id, { withText = false } = {}) {
     return this.sql
       .prepare(
-        `SELECT n, kind, title, url, snippet, ${withText ? 'content' : "content != '' AS was_read"}, found_by, status, at, base, published, read_at, extent, doi FROM research_sources WHERE study_id = ? ORDER BY n`
+        `SELECT n, kind, title, url, snippet, ${withText ? 'content' : "content != '' AS was_read"}, found_by, status, at, base, published, read_at, extent, doi, library_id FROM research_sources WHERE study_id = ? ORDER BY n`
       )
       .all(id);
   }
@@ -285,13 +286,16 @@ export class Research {
     doi ||= /doi\.org\//i.test(url) ? doiOf(url) : '';
     const extent = content && typeof full === 'boolean' ? (full ? 'full' : 'summary') : '';
     const same = this.sql
-      .prepare('SELECT n, title, url, doi, length(content) > 0 AS known FROM research_sources WHERE study_id = ? ORDER BY n')
+      .prepare('SELECT n, title, url, doi, base, length(content) > 0 AS known FROM research_sources WHERE study_id = ? ORDER BY n')
       .all(id)
       .find((x) => (url ? x.url === url || (key && x.url && addressKey(x.url) === key) : !x.url && x.title === title) || (doi && x.doi === doi));
     if (same) {
       // A summary never takes the place of a page that was read.
       if (content && !(extent && same.known))
-        this.sql.prepare('UPDATE research_sources SET content = ?, extent = ?, read_at = ? WHERE study_id = ? AND n = ?').run(content, extent, iso(), id, same.n);
+        this.sql
+          .prepare('UPDATE research_sources SET content = ?, extent = ?, read_at = ?, base = ? WHERE study_id = ? AND n = ?')
+          // A text that a source of the user gave stays marked as theirs: the library never keeps it.
+          .run(content, extent, iso(), this._userBase(base) ? base : same.base, id, same.n);
       if (date || doi)
         this.sql
           .prepare("UPDATE research_sources SET published = COALESCE(NULLIF(published, ''), ?), doi = COALESCE(NULLIF(doi, ''), ?) WHERE study_id = ? AND n = ?")
@@ -502,6 +506,7 @@ export class Research {
     const s = this._row(id);
     // The report, the prototypes and the files that were kept are the user's: they stay.
     this.store.tx(() => {
+      this._libraryForget(s);
       this._leave(s);
       this.sql.prepare('DELETE FROM research WHERE id = ?').run(id);
     });
@@ -866,6 +871,16 @@ export class Research {
       steps_json: JSON.stringify(s.steps.map((x) => (x.state === 'running' ? { ...x, state: 'waiting' } : x))),
     });
     if (live) live.since = Date.now();
+    this._libraryRead(id);
+  }
+
+  /** What it read goes to the library. Never a reason for a study to fail. */
+  _libraryRead(id) {
+    try {
+      this._libraryKeep(id);
+    } catch (err) {
+      console.warn('[Étude]', err.message);
+    }
   }
 
   /** @param {false | (() => number)} share how long it may still take, in ms; false for as long as the study */
@@ -1084,6 +1099,7 @@ export class Research {
     s = this._row(id);
     let version = 1;
     // The files and the page of a result are what was asked for: no report beside them, unless it has words of its own.
+    this._libraryRead(id);
     if (this.markdown(s) && this._reports(s)) {
       const art = this.store.upsertArtifact({
         id: s.artifact_id || crypto.randomUUID(),
@@ -1149,7 +1165,7 @@ export class Research {
   }
 }
 
-Object.assign(Research.prototype, team, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, living, build);
+Object.assign(Research.prototype, team, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, living, build, sourceLibrary);
 
 /** Routes under /api/research. Reading is for every client; the rest too, like a chat. */
 export function createResearchRoutes(research, { journal = () => ({ spent: 0, actions: [] }), onTakenBack = () => {} } = {}) {
@@ -1169,6 +1185,7 @@ export function createResearchRoutes(research, { journal = () => ({ spent: 0, ac
       return { study: research.get(made) };
     }
     if (id === 'roles' && get) return research.catalog();
+    if (id === 'library') return libraryRoutes(research, { method, id: action, body });
     if (id === 'sources') {
       const { bases } = research;
       if (get && !action) return bases.list();

@@ -1602,6 +1602,36 @@ export interface ResearchRecipe {
   mine?: string[];
   sources?: string[];
 }
+/** The library of sources (server/research/library.mjs). */
+export interface LibraryItem {
+  id: number;
+  kind: 'web' | 'document';
+  title: string;
+  url: string;
+  base: string;
+  published: string;
+  read_at: string;
+  card: string;
+  collection: string;
+  tags: string;
+  private: boolean;
+  kept: boolean;
+  shared: boolean;
+  valid: boolean;
+  reliability: '' | 'official' | 'scientific' | 'press' | 'commercial' | 'unknown';
+  doaj: boolean;
+  uses: { id: string; title: string }[];
+}
+export interface SourceLibraryView {
+  offer: boolean;
+  meaning: boolean;
+  meaningReady: boolean;
+  total: number;
+  collections: string[];
+  items: LibraryItem[];
+  added?: number;
+}
+
 /** A recipe as data (server/research/recipe-file.mjs): what is kept, exported and imported. */
 export interface ResearchSharedRecipe {
   name: string;
@@ -1742,6 +1772,8 @@ export interface ResearchSource {
   published?: string;
   read_at?: string;
   extent?: '' | 'read' | 'full' | 'summary';
+  /** Above 0: taken from the library of sources, not read again. */
+  library_id?: number;
   doi?: string;
 }
 /** Where a study can search besides the web (server/research/sources). */
