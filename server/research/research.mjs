@@ -3,7 +3,8 @@
 // OpenLab conducts. Each member is one call to a model, with a role, the shared file and what was asked of it; the
 // members never talk outside of the journal. OpenLab itself runs the searches, reads the pages, numbers the
 // sources and compares the sentences with them: a source is never written by a model. The members have no tool
-// (an invited agent keeps its reading tools), so nothing can be sent, changed or deleted by a study.
+// (an invited agent keeps its reading tools, a specialist can ask for a search: seek.mjs), so nothing can be sent, changed
+// or deleted by a study.
 //
 // Here: creating a study, its run and its routes. The rest of the class is in team.mjs, prompt.mjs, search.mjs, calc.mjs,
 // verify.mjs, write.mjs, review.mjs, facts.mjs, ticked.mjs, living.mjs, advice.mjs, mine.mjs and build/build.mjs (recipes), each one a set of methods added to it below.
@@ -12,6 +13,7 @@ import { cleanFreedom } from '../agents/freedom.mjs';
 import { plainFault, worthLess } from '../ai/plain.mjs';
 import { tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
+import { able } from './able.mjs';
 import { advice, cleanPrecise } from './advice.mjs';
 import { build } from './build/build.mjs';
 import { figures } from './calc.mjs';
@@ -22,14 +24,17 @@ import { follow } from './follow.mjs';
 import { libraryRoutes, sourceLibrary } from './library.mjs';
 import { living } from './living.mjs';
 import { mine, specialistRoutes } from './mine.mjs';
+import { moderator } from './moderate.mjs';
 import { myRecipes, recipeRoutes } from './my-recipes.mjs';
 import { prompt } from './prompt.mjs';
 import { finder, review } from './review.mjs';
 import { BASE } from './roles.mjs';
 import { search } from './search.mjs';
+import { seek } from './seek.mjs';
 import { addressKey, doiOf } from './sources/index.mjs';
 import { team } from './team.mjs';
 import { HELD, ticked } from './ticked.mjs';
+import { trades } from './trades.mjs';
 import { addressed, citations, seal, subjectOf, unmarked, withoutDisputed } from './text.mjs';
 import { verify } from './verify.mjs';
 import { write } from './write.mjs';
@@ -85,8 +90,8 @@ export class Research {
     alive = async () => true,
     /** 1 when a local model fills the memory of this computer: its members read and write less from the start. */
     tightOf = () => 0,
-    /** What is known of a model: { context, tools }; nothing known, the careful values are used. */
-    canOf = () => ({}),
+    /** What is known of a model: how much it reads at once, whether it calls tools. null: nobody can say (ai/ability.mjs). */
+    modelInfo = async () => null,
     /** The public catalogues of skills and MCP servers: { skills, words, servers, tries }. null: not on this server. */
     catalogue = null,
     /** Between two looks at a local server that starts again. */
@@ -116,7 +121,7 @@ export class Research {
       silence,
       alive,
       tightOf,
-      canOf,
+      modelInfo,
       catalogue,
       breath,
       /** Local models take turns, whatever the study: see _turn. */
@@ -359,6 +364,8 @@ export class Research {
     if (precise.length) use.precise = precise;
     // The report is read again with its sources by a model, even without a checker in the team.
     if (p.use?.check === true) use.check = true;
+    // For the measures only (tests/bench/run.mjs): the specialists do not search by themselves.
+    if (p.use?.seek === false) use.seek = false;
     // Only those announced before the launch, never others: a client that says nothing gets the web alone.
     const bases = given && ONLY_MINE.test(String(p.question)) ? [] : await this.bases.clean(p.use?.bases);
     if (bases.length) use.bases = bases;
@@ -782,6 +789,27 @@ export class Research {
         const end = now.max_minutes > 0 ? now.max_minutes * 60_000 : Infinity;
         return { spent, end, at: (part) => from.ms + (end - from.ms) * part - spent, money: now.cap_usd > 0 && now.spent_usd >= now.cap_usd };
       };
+      if (this._moderatesNow(s)) {
+        const late = new AbortController();
+        const stop = this._clock(live, () => clock().at(WORK_UNTIL), () => late.abort('time'));
+        try {
+          await this._moderate(id, signal, late.signal);
+        } finally {
+          stop();
+        }
+        continue;
+      }
+      // All is written, nothing was handed over yet: the checks of each specialist (trades.mjs).
+      if ((!next.length || ['hand', 'result'].includes(next[0].kind)) && !live.point && this._tradesDue(s).length) {
+        const late = new AbortController();
+        const stop = this._clock(live, () => clock().at(1), () => late.abort('time'));
+        try {
+          await this._trades(id, signal, late.signal, () => !clock().money);
+        } finally {
+          stop();
+        }
+        continue;
+      }
       if (!next.length && live.point) return this._backToRest(id);
       if (!next.length && (s.use.results || (s.use.quiet && !this._reports(s)))) {
         // Its report, when there is one, was read again and handed over by its own steps.
@@ -1064,12 +1092,15 @@ export class Research {
     this._event(id, kind, { author: member.key, target, body: rest || body, data: { sources: citations(rest) } });
     if (!canAsk) return;
     const all = this._row(id).steps.filter((x) => x.kind === 'answer' && x.from !== 'user');
+    // A moderator says who answers: what they ask each other waits for its choice (moderate.mjs).
+    const held = this._moderated(s);
     for (const a of asks) {
       const mine = all.filter((x) => x.from === member.key).length;
       if (all.length >= LEVELS[s.level].exchanges || mine >= 2 || ['writer', 'checker'].includes(a.to)) break;
-      this._event(id, 'instruction', { author: member.key, target: a.to, body: a.text });
+      this._event(id, 'instruction', { author: member.key, target: a.to, body: a.text, ...(held ? { data: { held: true } } : {}) });
       const step = { kind: 'answer', member: a.to, from: member.key, ask: a.text, search: a.to === 'researcher' };
       all.push(step);
+      if (held) continue;
       // Each specialist does its own work before anyone answers a colleague: if the time ends, nobody is left out.
       this._insert(id, step, (x) => x.kind !== 'work' || BASE.includes(x.member));
     }
@@ -1131,10 +1162,11 @@ export class Research {
   async _answer(id, step, signal) {
     const who = this._memberOf(id, step);
     const unable = step.search && !this._searches(this._row(id));
-    if (step.search) await this._find(id, who, step.ask, 1, signal).then(() => this._covers(id));
+    if (step.search) await this._find(id, who, step.ask, 1, signal, '', { guard: step.from !== 'user' }).then(() => this._covers(id));
     await this._bring(id, who, step.ask, signal);
+    const seek = await this._seeker(id, who, signal);
     const from =
-      step.from === 'user' ? tr('L’utilisateur', 'The user') : this._row(id).team.find((m) => m.key === step.from)?.name || tr('L’équipe', 'The team');
+      step.from === 'user' ? tr('L’utilisateur', 'The user') : step.from === 'orchestrator' ? tr('Le modérateur', 'The moderator') : this._row(id).team.find((m) => m.key === step.from)?.name || tr('L’équipe', 'The team');
     const body = await this._ask(
       id,
       who,
@@ -1153,8 +1185,9 @@ export class Research {
         .filter(Boolean)
         .join('\n'),
       signal,
-      { box: true, keep: true, about: step.ask, shared: true }
+      { box: true, keep: true, about: step.ask, shared: true, seek }
     );
+    if (seek) this._covers(id);
     this._note(id, who, body, 'answer', { target: step.from, canAsk: false });
   }
 
@@ -1259,7 +1292,7 @@ export class Research {
   }
 }
 
-Object.assign(Research.prototype, team, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, ticked, living, build, sourceLibrary, follow);
+Object.assign(Research.prototype, team, moderator, able, seek, trades, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, ticked, living, build, sourceLibrary, follow);
 
 /** Routes under /api/research. Reading is for every client; the rest too, like a chat. */
 export function createResearchRoutes(research, { journal = () => ({ spent: 0, actions: [] }), onTakenBack = () => {} } = {}) {

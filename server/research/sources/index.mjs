@@ -22,6 +22,7 @@ import { getServerLang, tr } from '../../i18n.mjs';
 import { redactText } from '../../proactive/policy.mjs';
 import { guardedRequest, isPrivateHostUrl } from '../../security/netguard.mjs';
 import { fail, iso, text } from '../common.mjs';
+import { roleOf } from '../roles.mjs';
 import { addressKey, day, doiOf, fewer, flat, list, words } from './_help.mjs';
 import { KINDS } from './_own.mjs';
 
@@ -318,7 +319,8 @@ export class Bases {
   async propose({ question, team = [] }) {
     await this.ready;
     if (this.localOnly()) return { proposed: [], others: [], localOnly: true };
-    const prefer = team.flatMap((m) => list(m?.sources).map(String));
+    // Those of its specialists, and those a specialist of the catalogue asks first: said before the launch like the others.
+    const prefer = team.flatMap((m) => [...list(m?.sources).map(String), ...list(roleOf(m?.role)?.first).flatMap((f) => f.base || [])]);
     const ids = new Set([...this.choose({ question: text(question, 4000), prefer }), ...prefer]);
     const shown = this._known()
       .filter((x) => x.on && x.src.id !== 'web')

@@ -330,7 +330,8 @@ export const prompt = {
     if (agent) level = steps[Math.min(steps.indexOf(level), steps.indexOf(agent.freedom.level))];
     if (!agent) tools = this._toolsOf(member, level, box);
     if (judge || raw || fromFile) tools = [];
-    const able = this.canOf(model);
+    const info = (await this.modelInfo(model)) || {};
+    const able = { context: info.context, tools: info.supportsTools };
     if (member.mcp && !judge && !raw && !fromFile && !o.wording) tools = [...tools, ...this._served(id, member, able, again)];
     if (level === 'read') tools = tools.filter((t) => classifyTool(t.name, {}, t) === 'read');
     if (tools.length && !agent)
@@ -350,6 +351,11 @@ export const prompt = {
           'You can make a real file with sandbox_file (Excel, Word, PDF, CSV) and run a program with sandbox_run in a closed box, shared by the whole team. Use them when a calculation, a table, a chart or a document really helps. The files made are handed to the user. Give a computed figure only after reading it in the result.'
         )
       );
+    }
+    // The searches a specialist asks for by itself (seek.mjs).
+    if (o.seek) {
+      tools = [...tools.filter((t) => t.name !== 'connector_web_search'), ...o.seek.tools];
+      role.push(o.seek.told);
     }
     // Only when it works: a verdict, a program or a change of wording needs no advice.
     const advised = member.skills?.length && !judge && !raw && !o.wording ? this._advised(id, member, adviceRoom(short || again ? 0 : able.context, local)) : '';
@@ -429,6 +435,7 @@ export const prompt = {
                 box: `study:${id}`,
                 author: member.name,
                 studyId: id,
+                ...(o.seek ? { own: o.seek.own } : {}),
                 member: { key: member.key, name: member.name, level, perms: { ...withoutAlways(agent?.perms), ...member.perms } },
                 // An address can carry the user's documents away.
                 egress: ({ name, args }) =>
@@ -486,6 +493,8 @@ export const prompt = {
         c.name === 'sandbox_run' && (/"run_id":\s*"([0-9a-f-]{36})"/.exec(typeof c.output === 'string' ? c.output : JSON.stringify(c.output || ''))?.[1] || '');
       if (ran) this._event(id, 'run', { author: member.key, data: { run_id: ran } });
     }
+    o.seek?.after(out);
+    if (o.seek && out.truncated) this._strained(id, member, 'cut');
     // Shown with the next thing this member writes down.
     if (out.trace) this.traces.set(`${id}:${member.key}`, { ...out.trace, model, tools: out.toolCalls || [] });
     const cost = out.cost?.costUsd;
@@ -515,6 +524,7 @@ export const prompt = {
       });
     if (!rest.trim()) {
       if (again) throw new Error(tr('réponse vide', 'empty answer'));
+      if (o.seek && !out.truncated) this._strained(id, member, 'empty');
       return this._ask(
         id,
         member,

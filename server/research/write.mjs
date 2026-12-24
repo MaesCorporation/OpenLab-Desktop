@@ -465,6 +465,14 @@ export const write = {
         out.push(`## ${tr('Chiffres calculés', 'Worked out figures')}\n\n${this._figuresNote(s, figures)}\n\n${markdownOf(figures, getServerLang())}`);
     }
     const kept = new Set(order.flatMap((x) => citations(cleared(x.body))));
+    // An opinion against the others that has a source is never left out, whoever wrote the report (moderate.mjs).
+    const apart = this._minority(s, events);
+    if (apart.length)
+      out.push(
+        `## ${tr('Avis minoritaires avec une source', 'Minority opinions with a source')}\n\n${apart
+          .map((o) => `- **${name(o.by)}**${tr(' :', ':')} ${seal(`${o.text} ${o.cites.map((n) => `[S${n}]`).join('')}`, sources, mark, known, find)}`)
+          .join('\n')}`
+      );
     if (fights.length)
       out.push(
         `## ${tr('Désaccords dans l’équipe', 'Disagreements in the team')}\n\n${fights
@@ -479,6 +487,8 @@ export const write = {
           })
           .join('\n')}`
       );
+    const own = this._tradeText(s, sources);
+    if (own) out.push(own);
     const status = { checked: tr('vérifiée', 'checked'), doubtful: tr('à vérifier', 'to be checked'), added: '' };
     // A result names the sources of what it says; the others were not opened again for it.
     const named = s.from_id && order.some((x) => citations(x.body).length) ? sources.filter((x) => kept.has(x.n)) : sources;
@@ -489,6 +499,7 @@ export const write = {
             (x) =>
               `- [${x.n}] ${x.url ? `[${x.title.replace(/[[\]]/g, '')}](${x.url})` : x.title}${[
                 x.base && x.base !== 'web' ? this.bases.nameOf(x.base) : x.kind === 'document' && tr('votre document', 'your document'),
+                this._elsewhere(s, x) && tr(`hors des sites de référence de ${this._elsewhere(s, x)}`, `out of the reference sites of ${this._elsewhere(s, x)}`),
                 x.published && tr(`publié ${x.published}`, `published ${x.published}`),
                 x.extent === 'summary' && tr('résumé seulement', 'summary only'),
                 status[x.status],
@@ -536,6 +547,13 @@ export const write = {
         tr(
           `L’étude est en pause : ce rapport est provisoire, ${left.length} étape(s) restent à faire.`,
           `The study is paused: this report is provisional, ${left.length} step(s) are left to do.`
+        ),
+      ...this._soughtTexts(s),
+      this._strainText(s),
+      s.report.moderator?.over === 'failed' &&
+        tr(
+          'Le modérateur n’a pas donné de réponse utilisable : l’étude a suivi l’ordre simple d’OpenLab.',
+          'The moderator gave no usable answer: the study followed OpenLab’s simple order.'
         ),
       later.length && tr(`N’ont pas encore travaillé : ${later.join(', ')}.`, `Have not worked yet: ${later.join(', ')}.`),
       s.report.silent &&

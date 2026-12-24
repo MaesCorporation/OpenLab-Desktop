@@ -20,6 +20,7 @@ import { WebSocketServer } from 'ws';
 
 import { LocalDB } from './db.mjs';
 import { money } from './ai/money.mjs';
+import { abilityLookup } from './ai/ability.mjs';
 import { discoverModels, detectLocalProviders, reasoningLookup } from './ai/catalog.mjs';
 import { levelOf } from './ai/reasoning.mjs';
 import { createResearchRoutes, Research } from './research/research.mjs';
@@ -671,6 +672,8 @@ export async function startServer({
       const id = opts.conversationId || /^chat:(.+)$/.exec(opts.run?.box || '')?.[1] || '';
       return media.look({ messages: db.getConversation(id)?.messages || [], args, model: opts.model, signal: opts.signal, conversationId: id });
     }
+    // The searches of a specialist, in a study: they belong to that call alone.
+    if (opts.run?.studyId && Object.hasOwn(opts.run.own || {}, name)) return opts.run.own[name](args);
     if (name === DELEGATE_TOOL && opts.run?.delegate) return opts.run.delegate(args, opts);
     // Asked in its conversation: the specialists of an agent work there too.
     if (name === DELEGATE_TOOL && agent?.helpers?.some((h) => h.on))
@@ -918,8 +921,6 @@ export async function startServer({
   // Studies led by a team (server/research): OpenLab searches and reads by itself, the models only write.
   /** Does each local model fit in the memory of this computer? Known once the models were listed. */
   const fits = new Map();
-  /** The room and the tools each model says it has, known at the same time. */
-  const able = new Map();
   const research = new Research({
     db,
     router: aiRouter,
@@ -929,7 +930,7 @@ export async function startServer({
     extract: extractDocumentText,
     defaultModel: (agent) => (agent ? agents.defaultFor(agent) : agents.defaultFor({ locality: 'any' })),
     isLocal: (id) => isLocalModel(db, id),
-    canOf: (id) => able.get(id) || {},
+    modelInfo: abilityLookup({ providers: () => db.listProviders(), pricing, engine: () => localEngine.models(), localOnly: () => isLocalOnly(db) }),
     catalogue: hosted
       ? null
       : {
@@ -1570,7 +1571,6 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           const { models, providers: providerStatus } = await discoverModels(db.listProviders(), pricing, { localOnly: isLocalOnly(db), seen });
           const builtIn = localEngine.models();
           // Will each local model run well on this computer? Computed here, sent nowhere.
-          for (const m of [...builtIn, ...models]) able.set(m.fullId, { context: m.context, tools: m.supportsTools });
           for (const m of [...builtIn, ...models])
             if (m.isLocal) {
               m.fit = await localEngine.fit(m.sizeBytes);

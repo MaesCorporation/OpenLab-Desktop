@@ -44,6 +44,8 @@ export const search = {
    * @param {string[]} [o.prefer]  the bases to ask first
    * @param {number[]} [o.retry]  sources found before and not read yet, that can be opened now
    * @param {number} [o.pages]  how many pages to open, whatever was read before
+   * @param {boolean} [o.guard]  the request comes from a model that read the file: see `_public`
+   * Given back too: `o.found`, the numbers of what was found, and `o.error`, why the web gave nothing.
    */
   async _find(id, member, subject, count, signal, topic = '', o = {}) {
     const s = this._row(id);
@@ -62,6 +64,7 @@ export const search = {
       web: s.use.web,
     });
     const several = bases.some((b) => b !== 'web');
+    let ahead = false;
     if (bases.length) {
       let queries = o.queries || [];
       if (!o.queries && member.key !== 'openlab')
@@ -101,14 +104,20 @@ export const search = {
       queries = fresh(queries).slice(0, count);
       // In one more round, nothing new to ask is nothing to search.
       if (!queries.length && !o.queries?.length) queries = fresh([subject]);
+      // Asked by somebody who read the documents of the user: nothing of them leaves with it (private.mjs).
+      if (o.guard) queries = this._public(id, queries, member.key);
       const errors = [];
       let results = 0;
       o.done = queries;
+      // The reference sites of a specialist before the rest of the web (trades.mjs).
+      const led = o.queries ? { results: [], bases: [] } : await this._firstSources(id, member, queries, signal);
+      ahead = led.results.length > 0;
+      const general = bases.filter((b) => !led.bases.includes(b));
       const local = member.key !== 'openlab' && this.isLocal(this._model(s, member));
       const most = local ? 1 : EACH[s.level];
       // Each base goes at its own pace: one that is slow or down holds back none of the others.
       const asked = await Promise.all(
-        bases.map(async (base) => {
+        general.map(async (base) => {
           const all = [];
           let error = '';
           const mine = base === 'web' ? queries : queries.slice(0, s.level === 'quick' ? 1 : 2);
@@ -129,18 +138,19 @@ export const search = {
       // The best of each base last: that is what a member with little room is given to read.
       const got = asked.flatMap((a) => a.all);
       if (several) got.sort((a, b) => b.rank - a.rank);
-      for (const { snippet, content, ...x } of got) {
+      for (const { snippet, content, ...x } of [...led.results, ...got]) {
         const clean = (t) => redactText(t, this.secrets());
         found.push({
           ...this._source(id, { ...x, kind: x.url ? 'web' : 'document', snippet: clean(snippet), content: clean(content) }, member.key),
           ...x,
           has: Boolean(content),
           snippet: snippet || content || '',
-          prior: Math.max(0, 1 - x.rank / 5),
+          prior: Math.max(0, 1 - x.rank / 5) + (x.first ? 1 : 0),
         });
       }
       results = got.length;
       errors.push(...asked.filter((a) => a.base === 'web' && a.error).map((a) => a.error));
+      o.error = errors[0] || '';
       if (queries.length)
         this._event(id, 'search', {
           author: member.key,
@@ -176,7 +186,7 @@ export const search = {
       ? Math.max(1, o.pages - spared)
       : Math.max(
           member.key === 'researcher' || member.key === 'openlab' ? Math.max(1, 2 - spared) : Math.max(0, 1 - spared),
-          Math.min(budget, count + 1 - spared)
+          Math.min(budget, count + 1 + (ahead ? 1 : 0) - spared)
         );
     if (o.queries) {
       // The best ones of all, then the best one of each search: one question does not take all the room.
@@ -201,6 +211,7 @@ export const search = {
           left--;
         }
     }
+    o.found = [...new Set(found.map((f) => f.n))];
     const added = fresh.filter((f) => !f.again);
     if (added.length) this._event(id, 'source', { author: member.key, body: '', data: { sources: added.map((f) => f.n) } });
     return found.length;
@@ -454,6 +465,7 @@ export const search = {
       'Si un tableau de données ou un script aide vraiment, écris-le dans un bloc ```csv fichier=nom.csv.',
       'If a data table or a script really helps, write it in a ```csv file=name.csv block.'
     );
+    const seek = await this._seeker(id, who, signal);
     const body = await this._ask(
       id,
       who,
@@ -475,8 +487,10 @@ export const search = {
         .filter(Boolean)
         .join('\n'),
       signal,
-      { box: true, keep: true, shared: true, about: BASE.includes(who.key) ? step.ask || '' : `${who.name} ${who.does} ${step.ask || ''}` }
+      { box: true, keep: true, shared: true, seek, about: BASE.includes(who.key) ? step.ask || '' : `${who.name} ${who.does} ${step.ask || ''}` }
     );
+    // What it found by itself can answer a question too.
+    if (seek) this._covers(id);
     this._note(id, who, body);
     const missed = who.method?.length ? missedSteps(who.method, body) : [];
     if (missed.length)
