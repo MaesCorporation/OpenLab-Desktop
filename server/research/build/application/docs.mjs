@@ -188,8 +188,11 @@ export function documents({ sheet, a, sources, date }) {
   if (free) {
     const at = readme.findIndex((x) => x.startsWith(`## ${tr('Vos données', 'Your data')}`));
     readme[at + 1] = tr('Elles sont dans le dossier `data/`, et ne quittent pas cet ordinateur. Copiez ce dossier, application arrêtée, pour en garder une copie : rien ne le fait à votre place.', 'They are in the folder `data/`, and do not leave this computer. Copy this folder, application stopped, to keep a copy: nothing does it for you.');
+    // Without packages, nothing is installed nor built.
+    const dev = readme.indexOf(code('npm test\nnpm ci --ignore-scripts\nnpm run build'));
+    if (!a.packages && dev >= 0) readme[dev] = code('npm test');
     architecture.splice(1, architecture.length, plan?.idea || '', list((plan?.files || []).map((f) => `\`${f.path}\`${c()} ${f.does}${f.exports ? ` (${f.exports})` : ''}`)));
-    decisions.splice(-1, 1, list([tr('L’architecture, les écrans et le code ont été choisis et écrits par le modèle. OpenLab a fourni `app.json`, `package.json` et `server/start.mjs`, puis a prouvé le résultat.', 'The architecture, the screens and the code were chosen and written by the model. OpenLab gave `app.json`, `package.json` and `server/start.mjs`, then proved the result.')]));
+    decisions.splice(-1, 1, list([tr('L’architecture, les écrans et le code ont été choisis et écrits par le modèle. OpenLab a fourni `package.json`, puis a prouvé le résultat de l’extérieur, par la carte `openlab.json`.', 'The architecture, the screens and the code were chosen and written by the model. OpenLab gave `package.json`, then proved the result from outside, through the map `openlab.json`.')]));
   }
   if (a.proof) tests.push(`## ${tr('De l’extérieur, par OpenLab', 'From outside, by OpenLab')}\n\n${list([...a.proof.steps.map((x) => `${x.ok ? '✓' : '✗'} ${x.said}${x.why ? ` — ${x.why}` : ''}`), ...(a.proof.untried.length ? [tr(`Pas essayé ainsi : ${a.proof.untried.join(', ')}`, `Not tried this way: ${a.proof.untried.join(', ')}`)] : [])])}`);
   if (a.power) decisions.push(`## ${tr('Façon de construire', 'Way of building')}\n\n${list([`${levelWords(a.power.level)}${c()} ${a.power.why}`, ...(a.downs || []).map((x) => `${levelWords(x.from)} → ${levelWords(x.to)}${c()} ${x.why}`)])}`);

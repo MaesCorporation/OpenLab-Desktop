@@ -1,7 +1,7 @@
 // A complete application, in several files, that runs on the user's computer and keeps their data: a short study, a sheet that
 // the user agrees to, then its making, really tried from the tests to a real window. See build/application/.
 import { appProgress, appText, makeApplication } from '../build/application/make.mjs';
-import { appSheetText, askAppSheet, cleanAppSheet } from '../build/application/sheet.mjs';
+import { appSheetText, askAppSheet, cleanAppSheet, sentencesChanged } from '../build/application/sheet.mjs';
 import { askWho, fromSheet } from './prototype-app.mjs';
 import { tr } from '../../i18n.mjs';
 
@@ -28,7 +28,7 @@ export default {
   ],
   plan: (_study, kit) => fromSheet(kit, tr('Application', 'Application')),
   sheet: askAppSheet,
-  sheets: { clean: cleanAppSheet, text: appSheetText },
+  sheets: { clean: cleanAppSheet, text: appSheetText, changed: sentencesChanged },
   code: {
     result: (study, kit) => appText(study.report.build) || kit.notDone(),
     sheet: (study, kit) => (study.report.build?.sheet ? appSheetText(study.report.build.sheet, study.report.build) : kit.notDone()),

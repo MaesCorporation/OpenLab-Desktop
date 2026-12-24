@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { probeScript } from '../../../artifact/probe.mjs';
 import { tr } from '../../../i18n.mjs';
 import { cleanTrial, trialProblems } from '../app.mjs';
+import { MAP, sameAs, toOwn, visitor } from './map.mjs';
 
 export const SIZES = { computer: [1280, 800], phone: [390, 844] };
 const MAX_ROWS = 3;
@@ -253,7 +254,7 @@ export async function journey({ apps, name, app, examples, signal, onStep = () =
 
 // --- An application whose screens are the model's --------------------------------------------------------------------------
 
-/** Runs in the page, with nothing but what any person sees: words, named fields, a button that sends. */
+/** Runs in the page: words, and the fields and the button that the map names. */
 function anyHand() {
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
   const wait = async (what, find, ms = 8000) => {
@@ -263,67 +264,43 @@ function anyHand() {
     }
     throw new Error(`${what}: ${document.body.innerText.trim().slice(0, 160)}`);
   };
-  const go = async (to) => {
-    window.location.hash = `/${to}`;
-    await pause(300);
-  };
-  const call = (path, method = 'GET', body = undefined) => fetch(`/api/${path}`, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) }).then((r) => r.json());
-  const named = (k) => document.querySelector(`[name="${k}"]`);
+  const at = (sel) => document.querySelector(sel);
   const set = (el, v) => {
     if (el.type === 'checkbox') return el.checked !== Boolean(v) && el.click();
+    if (el.type === 'radio') return [...document.querySelectorAll('input[type=radio]')].find((x) => x.name === el.name && x.value === String(v))?.click();
     const proto = { TEXTAREA: HTMLTextAreaElement, SELECT: HTMLSelectElement }[el.tagName] || HTMLInputElement;
     Object.getOwnPropertyDescriptor(proto.prototype, 'value').set.call(el, String(v));
     el.dispatchEvent(new Event('input', { bubbles: true }));
     return el.dispatchEvent(new Event('change', { bubbles: true }));
   };
-  const send = () => (document.querySelector('form button[type=submit], form input[type=submit]') || document.querySelector('form button'))?.click();
   window.trialHand = {
-    call,
     ready: () => wait('first screen', () => document.body.innerText.trim().length > 5),
-    enter: async (name, password) => {
-      set(await wait('name', () => named('name')), name);
-      set(await wait('password', () => named('password')), password);
-      send();
-      await wait('signed in', async () => (await fetch('/api/home')).ok);
+    /** The fields that are not there, by name. */
+    lacks: async (fields, submit) => {
+      await wait('form', () => at(submit)).catch(() => {});
+      return [...Object.entries(fields).filter(([, sel]) => !at(sel)).map(([k]) => k), ...(at(submit) ? [] : ['submit'])];
     },
-    /** Sent empty, then filled in. @returns {Promise<string>} what is wrong */
-    add: async (key, values, required) => {
-      const total = async () => (await call(`records/${key}`)).total;
-      const before = await total();
-      await go('');
-      await go(`${key}/new`);
-      await wait('form', () => Object.keys(values).every(named));
-      if (required) {
-        const form = document.querySelector('form');
-        form.noValidate = true;
-        send();
-        await pause(400);
-        if ((await total()) !== before) return 'accepted empty';
-        await go('');
-        await go(`${key}/new`);
-        await wait('form', () => Object.keys(values).every(named));
-      }
-      for (const [k, v] of Object.entries(values)) set(named(k), v);
+    send: async (values, submit) => {
+      for (const [sel, v] of values) set(await wait(sel, () => at(sel)), v);
       await pause(100);
-      send();
-      await wait('saved', async () => (await total()) === before + 1);
-      return '';
+      const form = at(submit).closest('form');
+      if (form) form.noValidate = true;
+      at(submit).click();
+      await pause(600);
     },
-    shows: async (to, words) => {
-      await go('');
-      await go(to);
-      await wait(`« ${words} »`, () => document.body.innerText.includes(words));
-    },
-    look: async (to) => {
-      await go(to);
+    shows: (words) => wait('text', () => document.body.innerText.includes(words) || [...document.querySelectorAll('input, textarea')].some((x) => x.value.includes(words))).then(() => true),
+    look: async () => {
       await pause(500);
       window.scrollTo(0, 0);
       return document.body.innerText.trim() ? Math.max(0, document.documentElement.scrollWidth - window.innerWidth) : 9999;
     },
   };
 }
-/** The same journey for an application of any shape: opened, refused empty, written in, found again after a restart, looked at. */
-export async function freeJourney({ apps, name, app, signal, onStep = () => {} }) {
+/**
+ * The same journey for an application of any shape, through its map: opened, refused empty, written in on the screen, found on the
+ * screen and in its data, there again after a restart, looked at everywhere, every button pressed.
+ */
+export async function freeJourney({ apps, name, app, map, signal, onStep = () => {} }) {
   if (!apps.window) return null;
   const steps = [];
   const shots = [];
@@ -348,40 +325,99 @@ export async function freeJourney({ apps, name, app, signal, onStep = () => {} }
     return one.ok;
   };
   const secret = crypto.randomUUID();
-  const open = async () => {
+  const who = tr('Essai', 'Trial');
+  const person = visitor(server.url, map);
+  const goTo = async (to) => {
+    // Another page, or another place of the same one: a whole address always works.
+    await page.run(`window.location.href = ${JSON.stringify(to).replace(/</g, '\\u003c')}; true`).catch(() => {});
+    await new Promise((r) => setTimeout(r, 500));
     await page.run(`(${anyHand.toString()})(); true`);
     await page.run(call('ready'));
   };
-  // A table that needs no other one, with a name to look for.
-  const first = app.tables.find((t) => t.key === app.order[0]);
-  const text = first.fields.find((f) => f.type === 'text');
-  const word = `${tr('Essai', 'Trial')} ${crypto.randomInt(10_000, 99_999)}`;
-  const values = Object.fromEntries(first.fields.filter((f) => f.type !== 'link' && (f.required || f === text)).map((f) => [f.key, f === text ? word : f.type === 'choice' ? f.choices[0] : f.type === 'date' ? dayIn(0) : f.type === 'time' ? '10:00' : f.type === 'yesno' ? true : ['number', 'money'].includes(f.type) ? Math.max(f.min ?? 1, 1) : word]));
+  const enter = async () => {
+    const s = map.accounts.screen;
+    await goTo(s.url);
+    await page.run(call('send', [[s.name, who], [s.password, secret]], s.submit));
+  };
+  const word = () => `${who} ${crypto.randomInt(100_000, 999_999)}`;
+  const ids = {};
+  const words = {};
+  /** What a person writes in this form: what is required, a name and the dates. */
+  const entry = (t) => {
+    const nth = (f) => t.fields.filter((x) => x.type === f.type).indexOf(f);
+    const plain = { link: (f) => ids[f.to], choice: (f) => f.choices[0], date: (f) => dayIn(nth(f)), time: (f) => `1${nth(f)}:00`, yesno: () => true, number: (f) => Math.max(f.min ?? 1, 1), money: (f) => Math.max(f.min ?? 1, 1) };
+    return Object.fromEntries(t.fields.filter((f) => (f.type === 'link' ? ids[f.to] : f.required || ['text', 'date'].includes(f.type))).map((f) => [f.key, (plain[f.type] || word)(f)]));
+  };
   try {
     const there = await step('open', tr('ouvrir l’application', 'open the application'), async () => {
       page = await apps.page(server.url, { width: SIZES.computer[0], height: SIZES.computer[1] });
-      await open();
+      await goTo('/');
     });
     if (there) {
-      if (app.roles.length) await step('enter', tr('créer le premier compte et entrer', 'create the first account and come in'), async () => void (await page.run(call('enter', tr('Essai', 'Trial'), secret))));
-      await step('create', tr(`refuser un formulaire vide, puis créer (${first.one})`, `refuse an empty form, then create (${first.one})`), () => page.run(call('add', first.key, values, first.fields.some((f) => f.required))));
-      if (text) await step('find', tr('le voir dans sa liste', 'see it in its list'), async () => void (await page.run(call('shows', first.key, word))));
-      await step('restart', tr('arrêter le serveur, le relancer, et retrouver ses données', 'stop the server, start it again, and find the data'), async () => {
+      if (app.roles.length)
+        await step('enter', tr('entrer avec un compte, sur l’écran', 'come in with an account, on the screen'), async () => {
+          if (!(await person.account('first', who, secret))) return tr('le premier compte n’est pas créé', 'the first account is not made');
+          await enter();
+          return '';
+        });
+      for (const key of app.order) {
+        const t = app.tables.find((x) => x.key === key);
+        const m = map.tables[key];
+        await step(`create-${key}`, tr(`${t.many} : refuser un formulaire vide, écrire sur l’écran, retrouver dans la liste`, `${t.many}: refuse an empty form, write on the screen, find it in the list`), async () => {
+          const values = entry(t);
+          await goTo(m.formScreen);
+          const lacks = await page.run(call('lacks', m.inputs, m.submit));
+          if (lacks.length) return tr(`${lacks.join(', ')} : pas sur l’écran, contrairement à ce que dit ${MAP}`, `${lacks.join(', ')}: not on the screen, unlike what ${MAP} says`);
+          const before = (await person.lines(t)).ids || [];
+          if (t.fields.some((f) => f.required && f.type !== 'yesno')) {
+            await page.run(call('send', [], m.submit)).catch(() => {});
+            if ((await person.lines(t)).ids?.length !== before.length) return tr('un formulaire vide est accepté', 'an empty form is accepted');
+            await goTo(m.formScreen);
+          }
+          await page.run(call('send', Object.entries(values).map(([k, v]) => [m.inputs[k], toOwn(t.fields.find((f) => f.key === k), m.fields[k], v)]), m.submit)).catch(() => {});
+          let id;
+          for (let n = 0; n < 40 && !id; n++) {
+            id = (await person.lines(t)).ids?.find((x) => !before.includes(x));
+            if (!id) await new Promise((r) => setTimeout(r, 150));
+          }
+          if (!id) return tr('ce qui est écrit sur l’écran n’est pas gardé', 'what is written on the screen is not kept');
+          ids[key] = id;
+          const got = await person.read(t, id);
+          const wrong = t.fields.find((f) => f.key in values && !sameAs(f, m.fields[f.key], got?.[m.fields[f.key].name], values[f.key]));
+          if (wrong) return tr(`« ${wrong.label} » écrit sur l’écran n’est pas ce qui est gardé`, `“${wrong.label}” written on the screen is not what is kept`);
+          const text = t.fields.find((f) => f.type === 'text');
+          if (!text) return '';
+          words[key] = values[text.key];
+          await goTo(m.listScreen);
+          await page.run(call('shows', words[key]));
+          return '';
+        });
+      }
+      await step('restart', tr('arrêter le serveur, le relancer, et retrouver ses données sur l’écran', 'stop the server, start it again, and find the data on the screen'), async () => {
         await server.stop();
         server = await apps.serve(name, { data, port, signal });
         await page.load();
-        await open();
-        if (app.roles.length && !(await page.run(`fetch('/api/home').then((r) => r.ok)`))) await page.run(call('enter', tr('Essai', 'Trial'), secret));
-        if (text) await page.run(call('shows', first.key, word));
-        else if (!((await page.run(call('call', `records/${first.key}`))).total > 0)) return tr('données perdues', 'data lost');
-        return '';
+        if (app.roles.length) {
+          await person.account('enter', who, secret);
+          await enter().catch(() => {});
+        }
+        for (const [key, id] of Object.entries(ids)) {
+          const t = app.tables.find((x) => x.key === key);
+          if (!(await person.read(t, id))) return tr(`données perdues dans « ${t.many} »`, `data lost in “${t.many}”`);
+          if (!words[key]) continue;
+          await goTo(map.tables[key].listScreen);
+          await page.run(call('shows', words[key]));
+        }
+        return Object.keys(ids).length ? '' : tr('rien n’avait été écrit', 'nothing had been written');
       });
       const wide = [];
       await step('look', tr('regarder chaque écran, sur ordinateur et sur téléphone', 'look at each screen, on a computer and on a phone'), async () => {
+        const views = [[app.screens[0].key, '/', app.screens[0].title], ...app.tables.flatMap((t) => [[t.key, map.tables[t.key].listScreen, t.many], [`${t.key}-new`, map.tables[t.key].formScreen, tr(`formulaire, ${t.one}`, `form, ${t.one}`)]])];
         for (const [how, [w, h]] of Object.entries(SIZES)) {
           await page.size(w, h);
-          for (const [file, to, title] of [[app.screens[0].key, '', app.screens[0].title], ...app.tables.map((t) => [t.key, t.key, t.many]), [`${first.key}-new`, `${first.key}/new`, tr('formulaire', 'form')]]) {
-            const by = await page.run(call('look', to));
+          for (const [file, to, title] of views) {
+            await goTo(to);
+            const by = await page.run(call('look'));
             if (by > 1) wide.push(by === 9999 ? tr(`« ${title} » est vide`, `“${title}” is empty`) : tr(`« ${title} » dépasse de ${by} pixels à ${w} de large`, `“${title}” is ${by} pixels too wide at ${w}`));
             shots.push({ name: `${file}-${how === 'phone' ? tr('telephone', 'phone') : tr('ordinateur', 'computer')}.png`, data: await page.shot() });
           }
@@ -389,7 +425,7 @@ export async function freeJourney({ apps, name, app, signal, onStep = () => {} }
         return wide.join(' ; ');
       });
       await step('press', tr('presser chaque bouton, à la largeur d’un téléphone', 'press every button, at the width of a phone'), async () => {
-        await page.run(call('look', ''));
+        await goTo('/');
         await page.run(`${probeScript} true`);
         tried = cleanTrial(await page.run(pressAll, 90_000));
         // Its screens have the names the model chose: only its errors and its dead buttons count.

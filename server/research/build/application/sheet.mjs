@@ -7,6 +7,7 @@ import { short } from '../../common.mjs';
 import { fold } from '../../text.mjs';
 import { citesOf, provisional, say } from '../json.mjs';
 import { ACCENTS } from '../sheet.mjs';
+import { askForm } from './modules.mjs';
 import { caseWords, casesOf, clashesOf, cleanCase, dated, DAY, enough, NOW } from './cases.mjs';
 import { cleanForm, flat, namesOf, wordsOf } from './forms.mjs';
 
@@ -284,7 +285,8 @@ function partsFrom(kind, given, tables, most, { names, refused, typed = false, t
         const part = { ...(t && table ? { table: t.key } : {}), label, how: words, ...(typed ? { type: resultOf(r.form, type) } : {}), form: r.form, ...(r.beside ? { beside: r.beside } : {}) };
         const cases = casesOf(kind, part, own);
         if (!cases) break;
-        return { ...part, says: cases.slice(0, 6).map((c) => caseWords(kind, part, own, c)) };
+        const was = say(x?.was, 300);
+        return { ...part, ...(was ? { was } : {}), says: [...(was ? [yours(was)] : []), ...cases.slice(0, 6).map((c) => caseWords(kind, part, own, c))] };
       }
       if (why && proposed) return no(x, why);
       if (!label || !how) return null;
@@ -298,12 +300,15 @@ function partsFrom(kind, given, tables, most, { names, refused, typed = false, t
       const part = { ...(on ? { table: place.key } : {}), label, how, ...(typed ? { type } : {}) };
       // Agreed examples stay with the words they were made for.
       const list2 = x?.judges?.how === how ? list(x.judges.list).map((c) => cleanCase(kind, part, own, c)).filter(Boolean) : [];
-      return enough(kind, list2) ? { ...part, judges: { how, list: list2 }, says: list2.map((c) => caseWords(kind, part, own, c)) } : part;
+      if (enough(kind, list2)) return { ...part, judges: { how, list: list2 }, says: list2.map((c) => caseWords(kind, part, own, c)) };
+      // Read again already, without any sure example: it is said there, and not asked for ever.
+      return x?.asked === how ? { ...part, asked: how, says: [tr('aucun exemple sûr n’a été trouvé : dites cette phrase autrement, ou relisez ce point en premier dans l’application', 'no sure example was found: say this sentence otherwise, or check this point first in the application')] } : part;
     })
     .filter((x) => x && !seen.has(fold(`${x.table}${x.label}`)) && seen.add(fold(`${x.table}${x.label}`)));
   for (const x of parts.slice(most)) no(x, tr(`pas plus de ${most} à la fois`, `no more than ${most} at once`));
   return parts.slice(0, most);
 }
+const yours = (was) => tr(`votre phrase : ${was}`, `your sentence: ${was}`);
 /** The kind of what a form gives back is known: a model does not choose it. */
 const resultOf = (form, type) => ({ late: 'number', between: 'number', test: 'yesno', words: 'text', count: 'number' })[form.kind] || (type === 'money' ? 'money' : 'number');
 /** To add a line is what the form does already: a button cannot do it on another line. */
@@ -551,8 +556,30 @@ export async function settleJudges(ctx, sheet) {
   return sheet;
 }
 
+const LINES = ['rules', 'computed', 'actions', 'indicators'];
+/** Did the user write or change a sentence whose examples are still to be made? */
+export const sentencesChanged = (sheet, before) =>
+  LINES.some((k) => sheet[k].some((p) => !p.form && !p.judges && p.asked !== p.how && !before?.[k]?.some((y) => flat(y.how) === flat(p.how) && y.label === p.label && y.table === p.table)));
+/** The sentences of the user, read again: a strict form when one says the same, otherwise new examples. All of it is shown again. */
+export async function rereadSheet(ctx, now) {
+  const sheet = structuredClone(now);
+  for (const kind of LINES)
+    for (const part of sheet[kind].filter((p) => !p.form && !p.judges && p.asked !== p.how)) {
+      const names = namesOf(sheet.tables, sheet.computed.filter((c) => c !== part));
+      const given = await ctx.json(askForm({ kind, part, table: part.table }, sheet), (v) => (v && typeof v === 'object' ? v : null), { ...COUNTED, maxTokens: 900 });
+      const table = part.table && names.tableOf(part.table);
+      const r = cleanForm(kind, given, table, names);
+      const read = r.form && { ...part, ...r };
+      if (read && casesOf(kind, read, names)) Object.assign(part, r, { was: part.how, how: wordsOf(r.form, table, names) });
+    }
+  await settleJudges(ctx, sheet);
+  for (const kind of LINES) for (const p of sheet[kind]) if (!p.form && !p.judges) p.asked = p.how;
+  return cleanAppSheet(sheet, ctx.study.question, ctx.sources().at(-1)?.n || 0, now);
+}
+
 /** Two short requests: the data and the screens, then what the business does with them, once their exact names are known. */
 export async function askAppSheet(ctx) {
+  if (ctx.build.reread) return rereadSheet(ctx, ctx.build.sheet);
   const last = ctx.sources().at(-1)?.n || 0;
   const wish = [ctx.answer('who') && tr(`Pour : ${ctx.answer('who')}.`, `For: ${ctx.answer('who')}.`), ctx.answer('must') && tr(`Indispensable : ${ctx.answer('must')}.`, `Must have: ${ctx.answer('must')}.`)].filter(Boolean).join(' ');
   const raw = await ctx.json(

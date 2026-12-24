@@ -6,6 +6,9 @@
 //   --model   makes the nine ideas, OpenLab choosing the level
 //   --big     as many times as wanted: makes the ideas of --same, once at the free level, once at the small one (`guided`)
 //   --same    the ideas of the big ones, by name, separated by commas (default: the first three)
+//   --compare one idea, by name: --model makes it guided, each --big makes it free, and RESUME.md puts them side by side
+//   --type    ollama (default), or an online provider for the --big ones: its key is read in OPENLAB_BENCH_KEY, given to
+//             OpenLab only, never written here; only ids that end in `:free` are taken
 //   --only    these ideas only, by name, for all; --question: another sentence (its name is then `own`)
 //   --way     forces a level for --model: guided, supple or free
 //   --cut     OpenLab is closed as soon as a first business file is made, then opened again: nothing must be made twice
@@ -42,11 +45,22 @@ const { values: o } = parseArgs({
     only: { type: 'string', default: '' },
     question: { type: 'string', default: '' },
     way: { type: 'string', default: '' },
+    compare: { type: 'string', default: '' },
+    type: { type: 'string', default: 'ollama' },
     cut: { type: 'boolean', default: false },
     timeout: { type: 'string', default: '90' },
   },
 });
-if (!o.url || !(o.model || o.big.length) || !o.out || !fs.existsSync(process.env.OPENLAB_E2E_BINARY || '')) {
+const online = o.type !== 'ollama';
+if (online && (!process.env.OPENLAB_BENCH_KEY || !o.big.length || o.big.some((m) => !m.endsWith(':free')))) {
+  console.error('An online provider needs OPENLAB_BENCH_KEY, and --big ids that end in ":free": nothing else is ever sent.');
+  process.exit(1);
+}
+if (o.compare && (!Object.hasOwn(IDEAS, o.compare) || !o.model || !o.big.length)) {
+  console.error('--compare needs the name of an idea, --model and --big.');
+  process.exit(1);
+}
+if ((!o.url && (o.model || !online)) || !(o.model || o.big.length) || !o.out || !fs.existsSync(process.env.OPENLAB_E2E_BINARY || '')) {
   console.error('--url, --model or --big, --out and OPENLAB_E2E_BINARY are needed: see the top of tests/bench/application.mjs');
   process.exit(1);
 }
@@ -59,7 +73,9 @@ fs.mkdirSync(out, { recursive: true });
 
 const wanted = (names) => (o.question ? { own: o.question } : Object.fromEntries(Object.entries(IDEAS).filter(([k]) => (o.only || names || k).split(',').includes(k))));
 const slug = (s) => s.replace(/[^a-z0-9]+/gi, '-');
-const runs = [
+const runs = o.compare
+  ? [{ model: o.model, way: 'guided', idea: o.compare, question: IDEAS[o.compare] }, ...o.big.map((model) => ({ model, way: 'free', idea: o.compare, question: IDEAS[o.compare] }))].map((r) => ({ ...r, folder: path.join(out, slug(r.model), r.way, r.idea) }))
+  : [
   ...(o.model ? Object.entries(wanted('')).map(([idea, question]) => ({ model: o.model, way: o.way, idea, question })) : []),
   ...o.big.flatMap((model) => ['free', 'guided'].flatMap((way) => Object.entries(wanted(o.same)).map(([idea, question]) => ({ model, way, idea, question })))),
 ].map((r) => ({ ...r, folder: path.join(out, slug(r.model), r.way || 'auto', r.idea) }));
@@ -101,14 +117,33 @@ function resume() {
     const mine = runs.filter((r) => `${r.model}|${r.way || 'auto'}` === g).map(read);
     return `- ${g.replace('|', ', niveau ')} : ${mine.filter((s) => s?.complete).length} complète(s) sur ${mine.filter(Boolean).length} finie(s), ${mine.length} prévue(s)`;
   });
-  fs.writeFileSync(path.join(out, 'RESUME.md'), `# Applications complètes : série\n\nVersion mesurée : ${now}. Écrit par tests/bench/application.mjs, le ${new Date().toISOString().slice(0, 16)}.\n\n${groups.join('\n')}\n\n| Modèle | Niveau demandé → obtenu | Idée | Résultat | Démarre | Données gardées | Tests | Fenêtre | Lignes abandonnées | Corrections · temps · tokens | Raison |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n${lines.join('\n')}\n`);
+  // The same idea, side by side.
+  const sides = runs.map((r) => ({ r, s: read(r) }));
+  const row = (title, f) => `| ${title} | ${sides.map(({ s }) => (s?.done ? cell(f(s) ?? '-') : 'à faire')).join(' | ')} |`;
+  const beside = o.compare
+    ? `## Même idée : ${o.compare}\n\n| | ${sides.map(({ r }) => `${cell(r.model)}, ${r.way}`).join(' | ')} |\n| --- |${' --- |'.repeat(sides.length)}\n${[
+        row('Résultat', (s) => (s.complete ? 'complète' : `incomplète : ${s.why}`)),
+        row('Niveau à la fin', (s) => [s.level, ...(s.downs || []).map((d) => `${d.from} → ${d.to} : ${d.why}`)].join(' ; ')),
+        row('Fichiers créés', (s) => `${s.files}, dont ${s.by_model ?? '?'} écrits par le modèle`),
+        row('Lignes de la fiche réussies', (s) => s.lines && `${s.lines.passed}/${s.lines.of}`),
+        row('Preuve de l’extérieur', (s) => s.outside && `${s.outside.passed}/${s.outside.of}`),
+        row('Tests', (s) => s.tests && `${s.tests.passed}/${s.tests.passed + s.tests.failed}`),
+        row('Parcours en fenêtre', (s) => s.window?.steps),
+        row('Données gardées', (s) => (s.kept ? 'oui' : 'non')),
+        row('Corrections', (s) => s.corrections),
+        row('Durée', (s) => `${Math.round((s.seconds?.total || 0) / 60)} min`),
+        row('Tokens lus et écrits', (s) => `${s.measure?.tokens_in ?? 0} et ${s.measure?.tokens_out ?? 0}`),
+      ].join('\n')}\n\n`
+    : '';
+  fs.writeFileSync(path.join(out, 'RESUME.md'), `# Applications complètes : série\n\n${beside}Version mesurée : ${now}. Écrit par tests/bench/application.mjs, le ${new Date().toISOString().slice(0, 16)}.\n\n${groups.join('\n')}\n\n| Modèle | Niveau demandé → obtenu | Idée | Résultat | Démarre | Données gardées | Tests | Fenêtre | Lignes abandonnées | Corrections · temps · tokens | Raison |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n${lines.join('\n')}\n`);
 }
 
 // --- One application -------------------------------------------------------------------------------------------------------------
 
 let app = null;
 let loaded = '';
-const unload = (model) => fetch(`${o.url}/api/generate`, { method: 'POST', body: JSON.stringify({ model, keep_alive: 0 }) }).then((r) => r.text()).catch(() => {});
+const away = (model) => online && o.big.includes(model);
+const unload = async (model) => !away(model) && fetch(`${o.url}/api/generate`, { method: 'POST', body: JSON.stringify({ model, keep_alive: 0 }) }).then((r) => r.text()).catch(() => {});
 /** OpenLab, opened with this model. One model at a time on the graphics card. */
 async function opened(model) {
   if (app && loaded === model) return;
@@ -118,7 +153,11 @@ async function opened(model) {
   loaded = model;
   await app.start();
   await app.welcome();
-  const saved = await app.api('/api/providers', { id: 'bench', name: 'Bench', type: 'ollama', base_url: o.url, enabled: true, config: { kind: 'local' } });
+  const known = (await app.api('/api/bootstrap')).providers?.find((p) => p.type === o.type);
+  if (away(model) && !known) throw new Error(`--type ${o.type}: OpenLab has no such provider`);
+  const saved = await app.api('/api/providers', away(model)
+    ? { id: 'bench', name: 'Bench', type: o.type, base_url: known.base_url, enabled: true, api_key: process.env.OPENLAB_BENCH_KEY }
+    : { id: 'bench', name: 'Bench', type: 'ollama', base_url: o.url, enabled: true, config: { kind: 'local' } });
   if (saved.error) throw new Error(saved.error);
   const { settings } = await app.api('/api/bootstrap');
   await app.api('/api/settings/assistant', { value: { ...settings.assistant, defaultModel: `bench:${model}` } });
@@ -189,6 +228,9 @@ async function make({ model, way, question, folder }) {
     dropped: [...(a.stopped || []).map((y) => y.what), ...(s.report.build?.sheet?.refused || []).filter((y) => y.yours).map((y) => y.label)],
     set_aside: (s.report.build?.sheet?.refused || []).map((y) => `${y.label} : ${y.why}`),
     by_code: ['rules', 'computed', 'actions', 'indicators'].flatMap((k) => (s.report.build?.sheet?.[k] || []).map((y) => Boolean(y.form))).filter(Boolean).length,
+    by_model: a.level === 'free' ? a.free?.done?.length : (s.report.build?.sheet ? ['rules', 'computed', 'actions', 'indicators'].flatMap((k) => s.report.build.sheet[k]).filter((y) => !y.form).length : 0) + (a.own?.length || 0),
+    // The lines of the sheet, one by one: those that were agreed to and really hold.
+    lines: s.report.build?.sheet && a.proof && ((all) => ({ of: all.length, passed: all.filter((l) => a.proof.steps.some((y) => y.ok && y.said === `« ${l.label} »`)).length }))(['rules', 'computed', 'actions', 'indicators'].flatMap((k) => s.report.build.sheet[k])),
     outside: a.proof && { passed: a.proof.steps.filter((y) => y.ok).length, of: a.proof.steps.length, untried: a.proof.untried },
     files: a.files,
     business: Object.fromEntries(Object.entries(a.modules || {}).map(([k, m]) => [k, m.ok ? m.tries : 'stopped'])),
@@ -212,7 +254,7 @@ try {
       s = await make(r);
     } catch (err) {
       // Said, and made again at the next start; the others go on with a fresh OpenLab.
-      s = { complete: false, why: `essai interrompu : ${String(err.message).slice(0, 200)}` };
+      s = { complete: false, why: `essai interrompu : ${String(err.message).replaceAll(process.env.OPENLAB_BENCH_KEY || '\0', '••••').slice(0, 200)}` };
       fs.mkdirSync(r.folder, { recursive: true });
       fs.writeFileSync(path.join(r.folder, 'summary.json'), JSON.stringify(s, null, 2));
       await app?.dispose().catch(() => {});

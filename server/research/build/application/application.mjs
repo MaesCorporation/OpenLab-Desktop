@@ -182,12 +182,14 @@ export class Applications {
     const rel = `.openlab/trial/${crypto.randomBytes(4).toString('hex')}`;
     const to = path.join(this.dir(name), ...rel.split('/'));
     fs.mkdirSync(to, { recursive: true });
-    const own = path.join(this.project(name), 'data', 'app.db');
-    if (copy && fs.existsSync(own)) fs.copyFileSync(own, path.join(to, 'app.db'));
+    const own = path.join(this.project(name), 'data');
+    // Whatever its database is called; the copies of the past days stay where they are.
+    if (copy && fs.existsSync(own)) fs.cpSync(own, to, { recursive: true, filter: (f) => f !== path.join(own, 'backups') && !fs.lstatSync(f).isSymbolicLink() });
     return rel;
   }
   hasData(name) {
-    return fs.existsSync(path.join(this.project(name), 'data', 'app.db'));
+    const own = path.join(this.project(name), 'data');
+    return fs.existsSync(own) && fs.readdirSync(own).length > 0;
   }
 
   // --- Running it ---------------------------------------------------------------------------------------------
@@ -196,7 +198,7 @@ export class Applications {
    * Starts its server in the box, and a door on this computer that leads to it.
    * @returns {Promise<{url:string, stop:() => Promise<void>, over:Promise<string>, log:() => string}>}
    */
-  async serve(name, { data = 'application/data', port = 0, signal } = {}) {
+  async serve(name, { data = 'application/data', port = 0, signal, clock = '' } = {}) {
     const why = await this.closed();
     if (why) throw fail(why, 409);
     this._prepare(name);
@@ -235,7 +237,7 @@ export class Applications {
       door: this.sandbox.door,
       container: this.sandbox._container(this.sandbox.boxOf(folder)),
       program: nodePath(),
-      args: ['.openlab/inside.mjs', 'serve', data],
+      args: ['.openlab/inside.mjs', 'serve', data, ...(clock ? [clock] : [])],
       limits: SERVE,
       allowed: () => [],
       signal: signal ? AbortSignal.any([signal, end.signal]) : end.signal,
