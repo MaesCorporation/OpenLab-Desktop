@@ -34,6 +34,9 @@ The database is updated at the first start, after a copy (`pre-v35`). An older O
 - **Every fact of a report has its verdict**, the general ones too, written with neither a source nor a figure. OpenLab finds
   their passage and adds the number of the source once it is confirmed; “more than half” is compared with the checked
   figure. Links, introductions, advice and opinions said as such need none.
+- **One study, several results.** From a finished study: a business plan, slides, a prototype, a site and more, with the same
+  figures and no new search. OpenLab keeps the facts of the study, each checked, not verified or a hypothesis, and puts the
+  figures itself in Word, Excel, PowerPoint, PDF and pages. What a result lacks is named, and searched alone if you ask.
 - **A study gives what you ask for**: a very detailed report whose outline you can change, a prototype that is really shown
   and tried before it is given, a comparison, slides, requirements, a data set. In doubt, one question. Each part of a long
   report is searched, written and checked apart, and its searches always carry the subject.

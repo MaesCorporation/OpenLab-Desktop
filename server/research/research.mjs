@@ -6,7 +6,7 @@
 // (an invited agent keeps its reading tools), so nothing can be sent, changed or deleted by a study.
 //
 // Here: creating a study, its run and its routes. The rest of the class is in team.mjs, prompt.mjs, search.mjs, calc.mjs,
-// verify.mjs, write.mjs, review.mjs, advice.mjs, mine.mjs and build/build.mjs (recipes), each one a set of methods added to it below.
+// verify.mjs, write.mjs, review.mjs, facts.mjs, advice.mjs, mine.mjs and build/build.mjs (recipes), each one a set of methods added to it below.
 import crypto from 'node:crypto';
 import { cleanFreedom } from '../agents/freedom.mjs';
 import { plainFault, worthLess } from '../ai/plain.mjs';
@@ -16,6 +16,7 @@ import { advice } from './advice.mjs';
 import { build } from './build/build.mjs';
 import { figures } from './calc.mjs';
 import { fail, iso, LEVELS, short, text } from './common.mjs';
+import { facts, shownOf } from './facts.mjs';
 import { filing, markOf, projectOfStudy } from './filing.mjs';
 import { mine, specialistRoutes } from './mine.mjs';
 import { prompt } from './prompt.mjs';
@@ -33,7 +34,7 @@ export { LEVELS };
 const clamp = (v, min, max, def) => (Number.isFinite(Number(v)) && v !== '' && v !== null ? Math.max(min, Math.min(max, Number(v))) : def);
 
 const RESERVE = 0.7;
-const LATE = ['section', 'verify', 'changes', 'proof', 'cross', 'sheet', 'build', 'try', 'fix'];
+const LATE = ['point', 'section', 'verify', 'changes', 'proof', 'cross', 'sheet', 'build', 'try', 'fix'];
 /** What the user adds is in the short parts of the report: those already written are written again. */
 const REWRITTEN = (x) => (x.kind === 'section' && ['facts', 'brief'].includes(x.section) && !['waiting', 'running'].includes(x.state) ? { ...x, state: 'waiting' } : x);
 /** Of the time left once the reserve is reached: checking must leave some to the summary, the summary to the rest. */
@@ -156,7 +157,7 @@ export class Research {
   list({ projectId } = {}) {
     return this.sql
       .prepare(
-        `SELECT id, project_id, title, status, awaiting, level, spent_usd, cost_unknown, cap_usd, elapsed_ms, created_at, finished_at, updated_at, team_json, steps_json LIKE '%"state":"skipped"%' OR steps_json LIKE '%"state":"failed"%' AS undone FROM research ${projectId ? 'WHERE project_id = ?' : ''} ORDER BY updated_at DESC LIMIT 200`
+        `SELECT id, project_id, from_id, json_extract(use_json, '$.from.title') AS from_title, title, status, awaiting, level, spent_usd, cost_unknown, cap_usd, elapsed_ms, created_at, finished_at, updated_at, team_json, steps_json LIKE '%"state":"skipped"%' OR steps_json LIKE '%"state":"failed"%' AS undone FROM research ${projectId ? 'WHERE project_id = ?' : ''} ORDER BY updated_at DESC LIMIT 200`
       )
       .all(...(projectId ? [projectId] : []))
       .map(({ team_json, ...r }) => ({ ...r, cost_unknown: Boolean(r.cost_unknown), undone: Boolean(r.undone), team: JSON.parse(team_json).map((m) => m.name) }));
@@ -232,6 +233,9 @@ export class Research {
       sources: this.sources(id).map((x) => ({ ...x, was_read: Boolean(x.was_read), base: x.base && x.base !== 'web' ? this.bases.nameOf(x.base) : '' })),
       files: this.sql.prepare('SELECT name, author, length(content) AS size, at FROM research_files WHERE study_id = ? ORDER BY at').all(id),
       results: this.results(id),
+      made_from: this._madeFrom(id),
+      // Where a point it lacks is searched: the study it comes from, when it is still there.
+      home: s.from_id ? this._homeOf(s) : null,
       markdown: unmarked(marked),
       ...(s.report.checks?.length ? { marked } : {}),
     };
@@ -421,12 +425,13 @@ export class Research {
       this._set(id, {
         steps_json: JSON.stringify(steps),
         started_at: iso(),
-        report_json: JSON.stringify({ sections: this._sections(s).map((x) => ({ ...x, state: 'waiting', body: '' })) }),
+        report_json: JSON.stringify({ ...s.report, sections: this._sections(s).map((x) => ({ ...x, state: 'waiting', body: '' })) }),
       });
       this._event(id, 'plan', { author: 'orchestrator', body: this._planText(s, steps) });
     } else this._event(id, 'status', { author: 'user', body: said || tr('L’étude reprend.', 'The study goes on.') });
     this._set(id, { status: 'running', awaiting: '', note: '' });
     const live = { controller: new AbortController(), since: Date.now(), clocks: new Set(), steps: new Map() };
+    live.point = this._row(id).steps.every((x) => x.state !== 'waiting' || x.kind === 'point') && s.steps.some((x) => x.kind === 'point' && x.state === 'waiting');
     this.running.set(id, live);
     live.done = this._drive(id, live, fresh)
       .catch((err) => this._end(id, 'paused', redactText(plainFault(err).text, this.secrets())))
@@ -469,6 +474,8 @@ export class Research {
     await live?.done;
     const s = this._row(id);
     if (['done', 'stopped'].includes(s.status)) return;
+    // Only one point was searched: the report was already there.
+    if (s.report.rest) return this._backToRest(id);
     const note = tr('Étude arrêtée par vous : le rapport ne contient que ce qui était fait.', 'Study stopped by you: the report only has what was done.');
     // As at a limit: what is done is given in Word and PDF too. OpenLab makes them, no model is asked.
     if (s.steps.some((x) => x.state === 'done')) {
@@ -608,6 +615,8 @@ export class Research {
   /** The same question to the same team, later: the report says what changed. */
   async relaunch(id) {
     const s = this._row(id);
+    // A result is made again from the facts as they are now.
+    if (s.from_id) return this.makeResult(id, { recipe: s.use.recipe });
     const next = await this.create({ ...s, project_id: projectOfStudy(this.sql, id), title: s.title, parent_id: id, use: s.use });
     for (const d of this.sources(id, { withText: true }).filter((x) => x.kind === 'document' && x.found_by === 'user')) this._source(next, d, 'user');
     this.start(next);
@@ -693,6 +702,7 @@ export class Research {
         const end = now.max_minutes > 0 ? now.max_minutes * 60_000 : Infinity;
         return { spent, end, at: (part) => from.ms + (end - from.ms) * part - spent, money: now.cap_usd > 0 && now.spent_usd >= now.cap_usd };
       };
+      if (!next.length && live.point) return this._backToRest(id);
       if (!next.length) {
         const room = () => clock().spent < clock().end && !clock().money;
         const late = new AbortController();
@@ -767,6 +777,11 @@ export class Research {
             s.team.find((m) => m.key === x.member)
           )
         );
+      if (first.kind !== 'point' && live.point) {
+        // The user asked for more meanwhile: this study now ends like any other.
+        live.point = false;
+        this._set(id, { report_json: JSON.stringify({ ...s.report, rest: undefined }) });
+      }
       const group = first.kind === 'work' && online(first) ? next.slice(0, next.findIndex((x) => x.kind !== 'work' || !online(x)) >>> 0).slice(0, 3) : [first];
       const late = used >= until(RESERVE) && (SHARES[first.section] || SHARES[first.kind] || 0);
       const share = LATE.includes(first.kind) ? late && (() => (clock().end - clock().spent) * late) : () => clock().at(WORK_UNTIL);
@@ -872,6 +887,7 @@ export class Research {
         build: this._build,
         try: this._try,
         fix: this._fix,
+        point: this._point,
       }[step.kind];
       await act.call(this, id, step, signal);
       const row = this._row(id);
@@ -1059,7 +1075,8 @@ export class Research {
     if (live) live.since = Date.now();
     s = this._row(id);
     let version = 1;
-    if (this.markdown(s)) {
+    // The files and the page of a result are what was asked for: no report beside them, unless it has words of its own.
+    if (this.markdown(s) && this._reports(s)) {
       const art = this.store.upsertArtifact({
         id: s.artifact_id || crypto.randomUUID(),
         conversation_id: '',
@@ -1095,17 +1112,21 @@ export class Research {
       author: 'orchestrator',
       body: [
         said,
-        partial
-          ? tr(
-              'Rapport partiel : des étapes n’ont pas été faites. « Continuer l’étude » les fait, sans refaire le reste. Il est aussi dans la Bibliothèque.',
-              'Partial report: some steps were not done. “Continue the study” does them, without doing the rest again. It is also in the Library.'
-            )
-          : version > 1
+        !this._reports(s)
+          ? partial
+            ? tr('Ce résultat n’a pas pu être fini. « Continuer l’étude » le reprend.', 'This result could not be finished. “Continue the study” takes it up again.')
+            : tr('Le résultat est prêt. Aucune recherche n’a été faite : tout vient des faits de l’étude.', 'The result is ready. No search was made: everything comes from the facts of the study.')
+          : partial
             ? tr(
-                `Le rapport est prêt, version ${version}. Les versions d’avant restent dans la Bibliothèque.`,
-                `The report is ready, version ${version}. The earlier ones stay in the Library.`
+                'Rapport partiel : des étapes n’ont pas été faites. « Continuer l’étude » les fait, sans refaire le reste. Il est aussi dans la Bibliothèque.',
+                'Partial report: some steps were not done. “Continue the study” does them, without doing the rest again. It is also in the Library.'
               )
-            : tr('Le rapport est prêt. Il est aussi dans la Bibliothèque.', 'The report is ready. It is also in the Library.'),
+            : version > 1
+              ? tr(
+                  `Le rapport est prêt, version ${version}. Les versions d’avant restent dans la Bibliothèque.`,
+                  `The report is ready, version ${version}. The earlier ones stay in the Library.`
+                )
+              : tr('Le rapport est prêt. Il est aussi dans la Bibliothèque.', 'The report is ready. It is also in the Library.'),
       ]
         .filter(Boolean)
         .join('\n\n'),
@@ -1120,7 +1141,7 @@ export class Research {
   }
 }
 
-Object.assign(Research.prototype, team, advice, mine, prompt, search, figures, verify, write, review, filing, build);
+Object.assign(Research.prototype, team, advice, mine, prompt, search, figures, verify, write, review, filing, facts, build);
 
 /** Routes under /api/research. Reading is for every client; the rest too, like a chat. */
 export function createResearchRoutes(research, { journal = () => ({ spent: 0, actions: [] }), onTakenBack = () => {} } = {}) {
@@ -1164,6 +1185,7 @@ export function createResearchRoutes(research, { journal = () => ({ spent: 0, ac
       if (!action) return { study: research.get(id) };
       if (action === 'report') return { markdown: research.markdown(research._row(id)), html: research.html(id) };
       if (action === 'files' && extra) return research.file(id, extra);
+      if (action === 'facts') return { facts: research.facts(id).map((f) => ({ ...f, shown: shownOf(f) })) };
       if (action === 'page') return { page: research.pageMade(id) };
       if (action === 'journal') return journal('study', research._row(id).id);
       if (action === 'trace' && extra) return { trace: research.trace(id, extra) };
@@ -1173,6 +1195,8 @@ export function createResearchRoutes(research, { journal = () => ({ spent: 0, ac
     if (method !== 'POST') return null;
     if (action === 'relaunch') return { study: research.get(await research.relaunch(id)) };
     const p = await body(40 * 1024 * 1024);
+    if (action === 'result') return { study: research.get(await research.makeResult(id, p)) };
+    if (action === 'point') return { study: research.get(research.searchPoint(id, p)) };
     if (action === 'start') research.start(id);
     else if (action === 'continue') research.goOn(id, p);
     else if (action === 'extend') research.extend(id, p);

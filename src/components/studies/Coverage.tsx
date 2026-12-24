@@ -15,7 +15,7 @@ const STATES = () => ({
   none: { icon: Circle, tone: 'text-[var(--text-secondary)]', name: tx('Sans réponse', 'No answer') },
 });
 
-const Cite: React.FC<{ n: number; study: ResearchStudy }> = ({ n, study }) => {
+export const Cite: React.FC<{ n: number; study: ResearchStudy }> = ({ n, study }) => {
   const s = study.sources.find((x) => x.n === n);
   const look = 'inline-flex items-center justify-center min-w-6 min-h-6 px-1 text-xs';
   return s?.url ? (

@@ -9,6 +9,7 @@ import { fail, iso, short, text } from '../common.mjs';
 import { markOf } from '../filing.mjs';
 import { bm25, rank, wordsOf } from '../rank.mjs';
 import { recipeOf, RECIPES, said } from '../recipes/index.mjs';
+import { mapWords, quotedMarks } from '../facts.mjs';
 import { finder, firstPass } from '../review.mjs';
 import { citations, mapSentences, subjectOf } from '../text.mjs';
 import { cleanTrial, plainFill, pageOf, repair, staticProblems, trialProblems } from './app.mjs';
@@ -26,6 +27,14 @@ const PART_ROUNDS = 3;
 const QUERIES = { quick: 1, balanced: 2, deep: 3 };
 /** The words that carry the subject of a part, found in a source: fewer than this, it is about something else. */
 const NEAR = 2;
+
+/** The work of a study that a result made from its facts never does again. */
+const SEARCHED = ['search', 'work', 'calc', 'critique', 'verify', 'proof'];
+/** A plan without its searches, nor the usual parts of a report: the result, and what is written of it. */
+function fromFacts({ sections, steps }) {
+  const left = steps.filter((x) => !SEARCHED.includes(x.kind) && (x.kind !== 'section' || x.part));
+  return { steps: left, sections: sections.filter((x) => x.code || left.some((y) => y.section === x.key)) };
+}
 
 /** Methods of Research (research.mjs). */
 export const build = {
@@ -146,7 +155,18 @@ export const build = {
   /** null for a study without a recipe: it then goes exactly as it always did. */
   _recipePlan(s) {
     const recipe = this._recipe(s);
-    return recipe ? recipe.plan(s, this._kit(s)) : null;
+    if (!recipe) return null;
+    const plan = recipe.plan(s, this._kit(s));
+    return s.from_id ? fromFacts(plan) : plan;
+  },
+  /** The recipes that can start from the facts of a study: not a report whose every part has its own searches. */
+  _resultRecipe(id) {
+    const r = recipeOf(String(id || ''));
+    return r && !r.outline ? r : null;
+  },
+  /** A result with words of its own beside its files is given as a report too. */
+  _reports(s) {
+    return !s.from_id || (s.report.sections || []).some((x) => !x.code);
   },
 
   /** A part that a recipe makes by the code, or puts together. undefined: not one of its own. */
@@ -222,6 +242,8 @@ export const build = {
 
   /** A part just written, sentence by sentence with its sources. */
   async _proof(id, step, signal) {
+    // The whole report, before something is made from its facts.
+    if (step.all) return this._review(id, signal);
     const x = this._row(id).report.sections.find((p) => p.key === step.part);
     if (!x?.body || x.missing || x.unsourced) return;
     await this._review(id, signal, () => true, step.part);
@@ -264,7 +286,14 @@ export const build = {
     const kit = this._kit(s);
     const row = () => this._row(id);
     const mark = tr('non vérifié', 'not verified');
+    // From the facts: the code puts the figures, in the words, in the files and in the pages.
+    const byFacts = this._byFacts(s, step);
     const ctx = {
+      byFacts,
+      facts: () => (byFacts ? this.facts(id) : []),
+      /** The marks of a text, and its figures. `loose`: invented examples, where only the marks count. */
+      settle: (words, o) => (byFacts ? this._factual(id, String(words ?? ''), o) : String(words ?? '')),
+      assume: (list, whole) => this._assume(id, list, whole),
       get study() {
         return row();
       },
@@ -277,10 +306,12 @@ export const build = {
       sources: kit.sources,
       ask: (task, o = {}) => this._ask(id, who, task, signal, o),
       /** One request, and once more when nothing could be read in the answer. `read`: null refuses it. */
-      json: async (task, read, o = {}) => {
+      json: async (task, given, o = {}) => {
+        // `marks`: the recipe reads them itself.
+        const read = byFacts && !o.marks ? (v) => given(mapWords(v, (t) => ctx.settle(t, { bare: true, loose: o.loose, cite: o.cite }))) : given;
         let more = '';
         for (let n = 0; n < 2; n++) {
-          const out = read(jsonIn(await this._ask(id, who, `${task}${more}`, signal, { judge: ctx.local, ...o, raw: true })));
+          const out = read(jsonIn(quotedMarks(await this._ask(id, who, `${task}${more}`, signal, { judge: ctx.local, ...o, raw: true }))));
           if (out) return out;
           more = tr(
             '\n\nTa réponse précédente n’a pas pu être lue. Donne seulement le JSON demandé, complet, sans rien autour.',
@@ -303,7 +334,9 @@ export const build = {
         ctx.keep({ artifact_id: art.id, version: art.current_version || 1 });
       },
       /** A file handed over. @returns {Promise<Buffer>} */
-      give: async (name, content, options) => {
+      give: async (name, words, options) => {
+        // The last look: no mark ever leaves in a file.
+        const content = words.includes('{{') ? ctx.settle(words, { cite: false }) : words;
         const { data } = await makeFile(name, content, options);
         ctx.data(name, data);
         return data;
@@ -331,6 +364,7 @@ export const build = {
       },
       /** A figure that its source does not hold is marked, a source that does not exist is taken out. */
       checked: (md) => {
+        if (byFacts) return ctx.settle(md);
         const now = row();
         const sources = kit.sources();
         const real = new Set(sources.map((x) => x.n));
@@ -410,6 +444,13 @@ export const build = {
     signal.throwIfAborted();
     const wrong = [];
     for (const check of recipe.checks || []) wrong.push(...((await check(ctx)) || []));
+    if (ctx.build.unknown?.length)
+      wrong.push(
+        tr(
+          `Chiffre(s) demandé(s) par le modèle et absent(s) de l’étude : ${ctx.build.unknown.join(', ')}. L’endroit le dit.`,
+          `Figure(s) the model asked for that the study does not have: ${ctx.build.unknown.join(', ')}. The place says so.`
+        )
+      );
     if (wrong.length) ctx.keep({ wrong: [...(ctx.build.wrong || []), ...wrong] });
     if (recipe.code?.result) this._section(id, 'result', { state: 'done', body: recipe.code.result(ctx.study, this._kit(ctx.study)) || '', assembled: true });
     await this._handOver(id, since, tr(`${said(recipe.name)} : fait.`, `${said(recipe.name)}: made.`), wrong);

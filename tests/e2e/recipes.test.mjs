@@ -51,6 +51,19 @@ const reply = (r) => {
   if (/fiche de construction/.test(last)) return JSON.stringify(SHEET);
   if (/textes courts/.test(last)) return '{"screens":[{"id":"s1","intro":"Vos outils, à portée de main.","button":"Voir les outils"}]}';
   if (/Invente 8/.test(last)) return '{"rows":[["Perceuse","2026-03-02","Libre"],["Échelle","2026-03-05","Prêté"],["Scie","2026-03-07","Libre"]]}';
+  if (/lignes du budget/.test(last))
+    return JSON.stringify({
+      start: [{ name: 'Outils de départ', price: 1500, why: 'Vingt outils courants' }],
+      monthly: [{ name: 'Assurance', price: 40, why: 'Pour les prêts' }],
+      sales: [{ name: 'Adhésion', price: 5, quantity: 30, why: 'Un petit prix' }],
+      missing: ['Quel est le prix d’une assurance pour des outils prêtés ?'],
+    });
+  if (/business plan court/.test(last)) {
+    const share = /(F\d+) = 42 %/.exec(asked)?.[1];
+    return ['En résumé', 'Le projet et ses clients', 'Le marché et la concurrence', 'Se faire connaître et vendre', 'Les étapes', 'Les risques']
+      .map((t, i) => `## ${t}\n${i === 2 ? `Déjà {{fait:${share}}} des voisins prêtent leurs outils.` : 'Un atelier où chacun emprunte ce qui lui manque.'}`)
+      .join('\n\n');
+  }
   return 'En 2025, 42 % des voisins de la région prêtent leurs outils [S1].';
 };
 const begin = async (question) => {
@@ -177,5 +190,46 @@ describe('recipes', () => {
     // The prototype is an artifact of its own, beside the report.
     const { artifacts } = await app.api('/api/artifacts');
     expect(artifacts.some((a) => a.title === 'Outils prêtés')).toBe(true);
+  }, 180_000);
+
+  it('another result is made from the study, with the same figures and no search, then one point alone is searched', async () => {
+    const first = await app.ev("document.querySelector('[data-testid=study-run] h1').innerText");
+    await has('[data-testid=results]');
+    await press('[data-testid=facts] > summary');
+    await until(() => app.ev("document.querySelectorAll('[data-testid=facts] li[data-status]').length > 0"), 'facts');
+    expect(await text('[data-testid=facts]')).toMatch(/Vérifié\s+42 % · /);
+    await press('[data-testid=result-new]');
+    await has('[data-testid=result-choice]');
+    expect(await text('[data-testid=result-choice]')).toMatch(/Site[^]*Business plan[^]*Présentation/);
+    expect(await app.ev(AUDIT)).toEqual([]);
+    await app.ev("document.querySelector('[data-testid=results]').scrollIntoView(); true");
+    await app.shot2('r7-autre-resultat');
+    await press('[data-testid=result-create]');
+    await has('[data-testid=result-of]');
+    await until(async () => (await status()) === 'done', 'result', 60_000);
+    await has('[data-testid=missing]');
+    expect(await text('[data-testid=study-run]')).toContain('Aucune recherche n’a été faite');
+    expect(await text('[data-testid=report-card]')).toMatch(/business-plan\.docx[^]*budget\.xlsx|budget\.xlsx[^]*business-plan\.docx/);
+    await press('[data-testid=facts] > summary');
+    await until(() => app.ev("document.querySelectorAll('[data-testid=facts] li[data-status=hypothesis]').length > 5"), 'hypotheses');
+    expect(await app.ev(AUDIT)).toEqual([]);
+    await app.ev("document.querySelector('[data-testid=result-of]').scrollIntoView(); true");
+    await app.shot2('r8-resultat');
+    await press('[data-testid=open-report]');
+    await has('[data-testid=study-report]');
+    const report = await text('[data-testid=study-report]');
+    for (const w of ['42 % ', '1 500 € (hypothèse)', '110 € par mois', 'Hypothèses, à vérifier']) expect(report).toContain(w);
+    expect(report).not.toMatch(/\{\{|F\d+/);
+    await app.mustClick('Fermer', "document.querySelector('[data-testid=study-report]')");
+    await press('[data-testid=search-point]');
+    await until(async () => /Aucun chiffre trouvé|fait\(s\) trouvé/.test(await text('[data-testid=missing]')), 'the point', 60_000);
+    await press('[data-testid=open-home]');
+    await until(() => app.ev(`document.querySelector('[data-testid=study-run] h1')?.innerText === ${JSON.stringify(first)}`), 'the study');
+    expect(await text('[data-testid=results-made]')).toContain('Business plan');
+    expect(await status()).toBe('done');
+    // In the list, a result says where it comes from.
+    await press('[data-testid=studies-back]');
+    await has('[data-testid=study-list]');
+    expect(await text('[data-testid=study-list]')).toContain('Fait à partir de «');
   }, 180_000);
 });

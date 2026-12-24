@@ -231,6 +231,8 @@ export const review = {
   /** The verdict of the code for each sentence of the report. What a model said of an unchanged one is kept. */
   _compare(id) {
     const s = this._row(id);
+    // Made from the facts: each figure was put, or marked, by the code (facts.mjs).
+    if (s.from_id) return [];
     const sources = this.sources(id, { withText: true });
     const file = { sources, known: this._known(s), own: new Set(numbersIn(s.question)), lang: getServerLang() };
     const before = new Map((s.report.checks || []).filter((c) => c.said).map((c) => [c.key, c.said]));

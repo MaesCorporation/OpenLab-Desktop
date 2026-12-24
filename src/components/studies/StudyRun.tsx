@@ -43,6 +43,7 @@ import { toolLabel } from '../proactive/ApprovalCard';
 import { AddSpecialist } from './AddSpecialist';
 import { Build } from './Build';
 import { Coverage } from './Coverage';
+import { Results } from './Results';
 import { KeepSpecialists } from './KeepSpecialists';
 import { leaving } from './Filing';
 import { filesToDocuments } from './NewStudy';
@@ -870,7 +871,8 @@ export const StudyRun: React.FC<{
                   className={btn.secondary}
                   data-testid="study-relaunch"
                 >
-                  <RotateCcw className="w-4 h-4" aria-hidden="true" /> {tx('Relancer pour voir ce qui a changé', 'Run again to see what changed')}
+                  <RotateCcw className="w-4 h-4" aria-hidden="true" />{' '}
+                  {study.from_id ? tx('Refaire avec les faits d’aujourd’hui', 'Make again with the facts of today') : tx('Relancer pour voir ce qui a changé', 'Run again to see what changed')}
                 </button>
                 <Sure
                   label={tx('Supprimer', 'Delete')}
@@ -902,6 +904,27 @@ export const StudyRun: React.FC<{
         )}
 
         <Build study={study} busy={Boolean(busy)} onStudy={(p) => void act(p)} />
+        <Results
+          study={study}
+          catalog={catalog}
+          busy={Boolean(busy)}
+          onOpen={onOpen}
+          onAct={async (p) => {
+            // The answer can be another study: this screen stays on its own until the other one is opened.
+            setBusy('x');
+            setError('');
+            try {
+              const r = await p;
+              if (r.study.id === id) put(r.study);
+              return r.study;
+            } catch (e: any) {
+              setError(e.message || String(e));
+              return null;
+            } finally {
+              setBusy('');
+            }
+          }}
+        />
 
         {near && (
           <div className={`${card} !border-[var(--warning)] p-4 flex flex-wrap items-center justify-between gap-3`} role="status" data-testid="study-near">

@@ -24,7 +24,9 @@ export const StudyList: React.FC<{ studies: ResearchSummary[]; projects: Project
         >
           <span className="min-w-0 flex-1 basis-72">
             <span className="block text-sm font-medium text-[var(--text-primary)] truncate">{s.title}</span>
-            <span className="block text-xs text-[var(--text-secondary)] truncate">{s.team.join(', ')}</span>
+            <span className="block text-xs text-[var(--text-secondary)] truncate">
+              {s.from_title ? tx(`Fait à partir de « ${s.from_title} »`, `Made from “${s.from_title}”`) : s.team.join(', ')}
+            </span>
           </span>
           <span className="text-xs text-[var(--text-secondary)]">
             {[projects.find((p) => p.id === s.project_id)?.name, money(s.spent_usd), duration(s.elapsed_ms), fmtDate(s.updated_at)].filter(Boolean).join(' · ')}

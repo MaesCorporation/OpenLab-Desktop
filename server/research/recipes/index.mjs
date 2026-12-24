@@ -13,13 +13,29 @@
 //   build(ctx)   makes the files or the artifact, once the search and the check are done
 //   checks       [(ctx) => string[]]  done by the code after `build`: what is wrong, in plain words. Said in the report.
 //   limits       [French, English], always said to the user
+//   facts        true: made from the facts of the study (facts.mjs), and never from its sources
+//   later        true: offered only once a study is finished, to make another result from it
+// Made from a finished study, any of them but a report by parts works from the facts: `ctx.byFacts`.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { getServerLang } from '../../i18n.mjs';
 
 /** The order of the screen; one that is not named here comes after. */
-const ORDER = ['detailed-report', 'comparison', 'prototype-app', 'one-page', 'slides', 'requirements', 'dashboard', 'dataset', 'project', 'bibliography'];
+const ORDER = [
+  'detailed-report',
+  'comparison',
+  'prototype-app',
+  'site',
+  'business-plan',
+  'one-page',
+  'slides',
+  'requirements',
+  'dashboard',
+  'dataset',
+  'project',
+  'bibliography',
+];
 const place = (r) => (ORDER.includes(r.id) ? ORDER.indexOf(r.id) : ORDER.length);
 
 /** Every file of the folder that is a recipe. Works inside app.asar too, as for the sources. */
@@ -56,5 +72,6 @@ export const recipesShown = () =>
     level: r.level || '',
     outline: Boolean(r.outline),
     validate: Boolean(r.validate),
+    later: Boolean(r.later),
     limits: said(r.limits),
   }));

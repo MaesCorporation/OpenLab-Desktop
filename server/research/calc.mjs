@@ -363,7 +363,7 @@ export const figures = {
     const f = s.report.figures;
     const own = numbersIn(s.question);
     // `table`: what a recipe read in the documents, or found in the text of the sources, and added up.
-    const worked = [...(f && !f.copied && f.status !== 'differs' ? figuresOf(f) : []), ...(s.report.table?.known || [])];
+    const worked = [...(f && !f.copied && f.status !== 'differs' ? figuresOf(f) : []), ...(s.report.table?.known || []), ...(s.from_id ? this.facts(s.id).flatMap((x) => (x.value === null ? [] : [x.value, Math.abs(x.value)])) : [])];
     // "5,190" in English is read as 5.19.
     return new Set([...own, ...worked, ...(getServerLang() === 'en' ? worked.filter((n) => n >= 1000).map((n) => n / 1000) : [])]);
   },

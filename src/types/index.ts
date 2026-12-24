@@ -1594,7 +1594,23 @@ export interface ResearchRecipe {
   level: ResearchLevel | '';
   outline: boolean;
   validate: boolean;
+  /** Offered only once a study is finished. */
+  later?: boolean;
   limits: string;
+}
+/** A fact of a study (server/research/facts.mjs). `value`: null for a sentence without a figure; `shown`: with its unit. */
+export interface ResearchFact {
+  n: number;
+  label: string;
+  value: number | null;
+  unit: string;
+  shown: string;
+  date: string;
+  sources: number[];
+  passage: string;
+  status: 'checked' | 'unverified' | 'hypothesis';
+  why: string;
+  version: number;
 }
 export interface OutlinePart {
   title: string;
@@ -1625,7 +1641,7 @@ export interface BuildSheet {
 }
 export interface ResearchStep {
   id: string;
-  kind: 'search' | 'work' | 'answer' | 'calc' | 'critique' | 'reply' | 'verify' | 'section' | 'proof' | 'cross' | 'sheet' | 'build' | 'try' | 'fix';
+  kind: 'search' | 'work' | 'answer' | 'calc' | 'critique' | 'reply' | 'verify' | 'section' | 'proof' | 'cross' | 'sheet' | 'build' | 'try' | 'fix' | 'point';
   member: string;
   state: 'waiting' | 'running' | 'done' | 'skipped' | 'failed';
   error?: string;
@@ -1713,6 +1729,9 @@ export interface ResearchSummary {
   team: string[];
   /** Over, and someone could not work. */
   undone?: boolean;
+  /** The study a result was made from. */
+  from_id?: string;
+  from_title?: string | null;
 }
 /** The questions of a study and what answers them, decided by the code from the sources kept. `said`: exact passages. */
 export interface ResearchCoverage {
@@ -1744,14 +1763,17 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   measure: { calls: number; tokens_in: number; tokens_cached: number | null; tokens_out: number; estimated: boolean; ms: number } | null;
   team: ResearchMember[];
   /** `light`: the model of the searches and of the reading, when there are two. `check`: read again at the end, even without a checker. */
-  use: { web: boolean; project: boolean; about?: number; light?: string; check?: boolean; bases?: string[]; recipe?: RecipeChoice };
+  use: { web: boolean; project: boolean; about?: number; light?: string; check?: boolean; bases?: string[]; recipe?: RecipeChoice; from?: { title: string } };
   steps: ResearchStep[];
-  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean }[]; claims?: ResearchClaim[]; checks?: ReportCheck[]; coverage?: ResearchCoverage; from?: { ms: number; usd: number }; build?: { sheet?: BuildSheet; validated?: boolean; artifact_id?: string; version?: number; trial?: { state: 'wait' | 'late' | 'done'; n: number; problems?: string[] } | null } };
+  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean }[]; claims?: ResearchClaim[]; checks?: ReportCheck[]; coverage?: ResearchCoverage; from?: { ms: number; usd: number }; build?: { sheet?: BuildSheet; validated?: boolean; artifact_id?: string; version?: number; trial?: { state: 'wait' | 'late' | 'done'; n: number; problems?: string[] } | null; missing?: string[] } };
   events: ResearchEvent[];
   sources: ResearchSource[];
   files: { name: string; author: string; size: number; at: string }[];
   /** `kept`: files the user kept; `lost`: those that go away with the study. */
   results: { artifacts: { id: string; title: string; type: Artifact['type'] }[]; kept: string[]; lost: string[] };
+  /** The results made from this study; `home`: for a result, the study it comes from, when it is still there. */
+  made_from: { id: string; title: string; recipe: string; status: ResearchSummary['status']; awaiting: ResearchSummary['awaiting']; missing: string[] }[];
+  home: { id: string; title: string; status: ResearchSummary['status']; searches: boolean; points: { ask: string; done?: boolean; facts: number[] }[] } | null;
   markdown: string;
   /** The same report, with the signs around each sentence that can be opened. Absent before a report was checked. */
   marked?: string;

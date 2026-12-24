@@ -121,6 +121,26 @@ const Outline: React.FC<{ parts: OutlinePart[] | undefined; busy: boolean; onCha
   );
 };
 
+/** The two questions of a recipe, at most. */
+export const RecipeAsks: React.FC<{ recipe: ResearchRecipe; choice: RecipeChoice; onChange: (c: RecipeChoice) => void }> = ({ recipe, choice, onChange }) =>
+  recipe.ask.length > 0 ? (
+    <div className="grid gap-3 sm:grid-cols-2">
+      {recipe.ask.map((q) => (
+        <label key={q.id} className="block text-[13px] font-medium text-[var(--text-primary)]">
+          {q.text} <span className="font-normal text-[var(--text-secondary)]">{tx('(facultatif)', '(optional)')}</span>
+          <input
+            value={choice.answers[q.id] || ''}
+            maxLength={300}
+            placeholder={q.hint}
+            onChange={(e) => onChange({ ...choice, answers: { ...choice.answers, [q.id]: e.target.value } })}
+            className={`${field} mt-1.5`}
+            data-testid={`recipe-ask-${q.id}`}
+          />
+        </label>
+      ))}
+    </div>
+  ) : null;
+
 export const RecipePicker: React.FC<{
   recipes: ResearchRecipe[];
   choice: RecipeChoice | null;
@@ -174,11 +194,13 @@ export const RecipePicker: React.FC<{
           data-testid="recipe-choice"
         >
           <option value="">{tx('Rapport d’étude (Word, PDF)', 'Study report (Word, PDF)')}</option>
-          {recipes.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.name} ({r.gives})
-            </option>
-          ))}
+          {recipes
+            .filter((r) => !r.later)
+            .map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name} ({r.gives})
+              </option>
+            ))}
         </select>
       </label>
       {recipe && choice && (
@@ -186,23 +208,7 @@ export const RecipePicker: React.FC<{
           <p className="text-xs text-[var(--text-secondary)]">
             {recipe.help} {recipe.limits}
           </p>
-          {recipe.ask.length > 0 && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {recipe.ask.map((q) => (
-                <label key={q.id} className="block text-[13px] font-medium text-[var(--text-primary)]">
-                  {q.text} <span className="font-normal text-[var(--text-secondary)]">{tx('(facultatif)', '(optional)')}</span>
-                  <input
-                    value={choice.answers[q.id] || ''}
-                    maxLength={300}
-                    placeholder={q.hint}
-                    onChange={(e) => onChange({ ...choice, answers: { ...choice.answers, [q.id]: e.target.value } })}
-                    className={`${field} mt-1.5`}
-                    data-testid={`recipe-ask-${q.id}`}
-                  />
-                </label>
-              ))}
-            </div>
-          )}
+          <RecipeAsks recipe={recipe} choice={choice} onChange={onChange} />
           {recipe.outline && <Outline parts={choice.outline} busy={busy && !choice.outline} onChange={(outline) => onChange({ ...choice, outline })} />}
         </>
       )}

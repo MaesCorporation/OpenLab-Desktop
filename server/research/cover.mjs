@@ -35,7 +35,7 @@ const NEEDS = [
     /\b(?:quelle part|parts? (?:de|du|des|d)\b|pourcentage|proportion|taux|share of|what share|percentage|rate of)/,
     (t) => /\d\s*(?:%|pour ?cent\b|per ?cent\b)/i.test(t.replace(GROWTH, ' ')),
   ],
-  [/\b(?:cout|coute|prix|tarif|montant|budget|cost|price|how much does)/, (t) => /\d\s*(?:€|\$|£|euros?\b|dollars?\b|k€)|(?:€|\$|£)\s*\d/i.test(t)],
+  [/\b(?:cout|coute|prix|tarif|montant|budget|loyers?\b|salaires?\b|cost|price|rents?\b|salary\b|how much does)/, (t) => /\d\s*(?:€|\$|£|euros?\b|dollars?\b|k€)|(?:€|\$|£)\s*\d/i.test(t)],
   [/\b(?:combien|nombre (?:de|d)\b|quantite|how many|how much|number of)/, (t) => /\d/.test(t.replace(/(?<!\d)(?:19|20)\d\d(?!\d)/g, ' '))],
   [/\b(?:quand|quelle date|depuis quand|when)\b/, (t) => yearsIn(t).length > 0],
 ];

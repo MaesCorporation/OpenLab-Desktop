@@ -2,17 +2,20 @@
 // interface. Either way the code looks at what comes out before and after it is really shown.
 import { tr } from '../../i18n.mjs';
 import { applyEdits, editsOf } from '../edits.mjs';
+import { shownOf } from '../facts.mjs';
 import { fold } from '../text.mjs';
 import { provisional } from './json.mjs';
 import { actionsOf, ACCENTS, boasts, cleanRecords, cleanSheet, KINDS } from './sheet.mjs';
 import { cleanTexts, pageOf, SAMPLE } from './template.mjs';
 
 /** The construction sheet, from the short study. A model that answers nothing usable leaves a simple sheet, to be changed. */
-export async function askSheet(ctx) {
+export async function askSheet(ctx, { site = false } = {}) {
   const kinds = Object.entries(KINDS())
     .map(([k, v]) => `"${k}" (${v})`)
     .join(', ');
   const wish = [
+    site &&
+      tr('C’est un site : ses écrans sont ses pages, dont une d’informations.', 'It is a website: its screens are its pages, one of them for information.'),
     ctx.answer('who') && tr(`Pour : ${ctx.answer('who')}.`, `For: ${ctx.answer('who')}.`),
     ctx.answer('must') && tr(`Indispensable : ${ctx.answer('must')}.`, `Must have: ${ctx.answer('must')}.`),
   ]
@@ -36,22 +39,64 @@ Answer only in JSON:
 {"name":"short name","goal":"one sentence","who":"for whom","site":false,"accent":"blue|green|violet|orange|teal","data":{"one":"singular noun","many":"plural noun","fields":[{"label":"…","type":"text"},{"label":"…","type":"choice","choices":["…","…"]}]},"screens":[{"title":"…","kind":"list","why":"…","cites":[1]}],"choices":[{"what":"…","why":"…","cites":[2]}]}`
       ).trim(),
       (v) => (Array.isArray(v?.screens) && v.screens.length ? v : null),
-      { about: ctx.study.question, maxTokens: 3000 }
+      { about: ctx.study.question, maxTokens: 3000, cite: false }
     )
     .then((raw) => cleanSheet(raw, ctx.study.question, last));
 }
+
+/** The numbers of the sources in a page, and which ones they are on the screen that informs. */
+function sourced(ctx, sheet, texts) {
+  if (!ctx.byFacts) return texts;
+  const used = new Set();
+  // Only the screens that show them have points.
+  const shows = (i) => ['home', 'info'].includes(sheet.screens[i].kind);
+  const plain = (t) => t.replace(/\[S(\d+)\]/g, (_all, n) => (used.add(Number(n)), `[${n}]`));
+  const out = texts.map((t, i) => ({
+    ...t,
+    intro: plain(t.intro),
+    button: t.button.replace(/\s*\[S\d+\]/g, ''),
+    points: shows(i) ? t.points.map((p) => ({ title: plain(p.title), text: plain(p.text) })) : [],
+  }));
+  const names = ctx
+    .sources()
+    .filter((x) => used.has(x.n))
+    .map((x) => `[${x.n}] ${x.title}`)
+    .join(' ; ');
+  if (!names) return out;
+  const at = ['info', 'home'].map((k) => sheet.screens.findIndex((s) => s.kind === k)).find((i) => i >= 0);
+  if (at === undefined) out[0].intro = `${out[0].intro} Sources : ${names}`;
+  else out[at].points.push({ title: 'Sources', text: names });
+  return out;
+}
+/** The marks of facts in a program: their value in plain words, that close no string. */
+const inCode = (ctx, code) =>
+  ctx.byFacts
+    ? code.replace(/\{\{\s*(?:faits?|facts?|manque|missing)\s*:[^{}\n]*\}\}/gi, (m) =>
+        ctx
+          .settle(m, { loose: true })
+          .replace(/\[S(\d+)\]/g, '[$1]')
+          .replace(/['"`]/g, '’')
+      )
+    : code;
 
 /** What a local model fills: words and sample lines. Whatever it answers, there is something right to show. */
 export async function fill(ctx, sheet) {
   const kinds = KINDS();
   const plain = { sources: false, notes: false, figures: false };
+  // From the facts of a study: its figures can be shown, with their source, and nothing else.
+  const real = ctx.byFacts
+    ? tr(
+        '\nLes « points » donnent d’abord les faits de l’étude utiles à la personne qui s’en sert. Ne présente jamais comme sûr un fait marqué « hypothèse » ou « non vérifié ».',
+        '\nThe “points” give first the facts of the study that help the person who uses it. Never give as sure a fact marked “hypothesis” or “not verified”.'
+      )
+    : '';
   const texts = await ctx.json(
-    tr(
+    `${tr(
       `Écris les textes courts d’un prototype, « ${sheet.name} ». But : ${sheet.goal}\nPour chaque écran : « intro », une phrase simple qui dit ce qu’on y fait ; « button », 1 à 3 mots pour son bouton principal ; « points », 2 à 4 informations utiles, seulement pour un écran d’accueil ou d’informations.\nN’invente ni avis, ni client, ni chiffre, ni promesse.\nÉcrans : ${sheet.screens.map((s) => `${s.id} = ${s.title} (${kinds[s.kind]})`).join(' ; ')}\nRéponds seulement en JSON : {"screens":[{"id":"s1","intro":"…","button":"…","points":[{"title":"…","text":"…"}]}]}`,
       `Write the short texts of a prototype, “${sheet.name}”. Goal: ${sheet.goal}\nFor each screen: “intro”, one simple sentence that says what is done there; “button”, 1 to 3 words for its main button; “points”, 2 to 4 useful pieces of information, only for a home or information screen.\nInvent no review, client, figure or promise.\nScreens: ${sheet.screens.map((s) => `${s.id} = ${s.title} (${kinds[s.kind]})`).join('; ')}\nAnswer only in JSON: {"screens":[{"id":"s1","intro":"…","button":"…","points":[{"title":"…","text":"…"}]}]}`
-    ),
+    )}${real}`,
     (v) => (Array.isArray(v?.screens) ? v.screens : null),
-    { ...plain, maxTokens: 2000 }
+    { ...plain, facts: true, maxTokens: 2000 }
   );
   const records = await ctx.json(
     tr(
@@ -59,9 +104,16 @@ export async function fill(ctx, sheet) {
       `Invent 8 realistic examples of “${sheet.data.many}” for a prototype: ordinary names, never a real person nor a real brand.\nEach line is a list, in this order: ${sheet.data.fields.map((f) => `${f.label} (${f.choices ? f.choices.join(' / ') : { text: 'text', number: 'number', date: 'YYYY-MM-DD', yesno: 'true or false' }[f.type]})`).join(', ')}\nAnswer only in JSON: {"rows":[["…","…"]]}`
     ),
     (v) => (Array.isArray(v) ? v : Array.isArray(v?.rows) ? v.rows : null),
-    { ...plain, maxTokens: 2500 }
+    { ...plain, loose: true, maxTokens: 2500 }
   );
-  return { texts: cleanTexts(texts, sheet, ctx.study.question), records: cleanRecords(records, sheet.data) };
+  const known = [
+    ctx.study.question,
+    ...ctx
+      .facts()
+      .filter((f) => f.value !== null)
+      .map(shownOf),
+  ].join(' | ');
+  return { texts: sourced(ctx, sheet, cleanTexts(texts, sheet, known)), records: cleanRecords(records, sheet.data) };
 }
 /** The same without a model: what is always right. */
 export const plainFill = (sheet, question) => ({ texts: cleanTexts(null, sheet, question), records: cleanRecords(null, sheet.data) });
@@ -99,9 +151,9 @@ const RULES = () =>
 export async function writeCode(ctx, sheet) {
   const answer = await ctx.ask(
     `${tr('Écris le prototype décrit par cette fiche, validée par l’utilisateur.', 'Write the prototype described by this sheet, validated by the user.')}\n${JSON.stringify({ name: sheet.name, goal: sheet.goal, who: sheet.who, accent: ACCENTS[sheet.accent], screens: sheet.screens.map(({ title, kind }) => ({ title, kind })), data: sheet.data, actions: actionsOf(sheet) }, null, 1)}\n\n${RULES()}\n- ${tr('Langue de la page : français.', 'Language of the page: English.')}`,
-    { raw: true, sources: false, notes: false, figures: false, maxTokens: 16_000 }
+    { raw: true, sources: false, notes: false, figures: false, facts: true, maxTokens: 16_000 }
   );
-  return codeIn(answer);
+  return codeIn(inCode(ctx, answer));
 }
 
 /** What is wrong before anything is shown. The template never needs it. */
@@ -192,7 +244,7 @@ export async function repair(ctx, code, problems) {
       { raw: true, sources: false, notes: false, figures: false, maxTokens: 6000 }
     );
     const out = applyEdits(code, editsOf(answer));
-    if (out.ok) return out.text;
+    if (out.ok) return inCode(ctx, out.text);
     refused = {
       none: tr('Ta réponse précédente n’avait aucun bloc.', 'Your previous answer had no block.'),
       empty: tr(

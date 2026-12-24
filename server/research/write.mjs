@@ -134,6 +134,7 @@ export const write = {
     this._codeParts(id);
     if (!this.made) return;
     const s = this._row(id);
+    if (!this._reports(s)) return;
     const owner = `study:${id}`;
     const own = this.sources(id)
       .filter((x) => x.kind === 'document')
@@ -148,12 +149,12 @@ export const write = {
       official.add(name);
     };
     // The table of the report, and no other: the files hold the same figures.
-    const figures = s.report.figures;
+    const figures = s.from_id ? null : s.report.figures;
     const tables = /\bcsv\b/i.test(s.question) ? ['xlsx', 'csv'] : ['xlsx'];
     if (figures) for (const ext of tables) await give(named(ext, tr('chiffres', 'figures')), csvOf(figures));
     // The report is itself the Word and the PDF of the study.
     const covered = new Set(['docx', 'pdf', ...(figures ? ['xlsx', 'csv'] : [])]);
-    const owed = asked.filter((f) => !covered.has(f.ext) && !there().some((n) => n.endsWith(`.${f.ext}`)));
+    const owed = (s.from_id ? [] : asked).filter((f) => !covered.has(f.ext) && !there().some((n) => n.endsWith(`.${f.ext}`)));
     const who = s.team.find((m) => m.role === 'analyst') || s.team.find((m) => m.role === 'finance') || s.team.find((m) => m.key === 'writer') || s.team[0];
     if (owed.length && canAsk && who && s.freedom.level !== 'read') {
       const names = owed.map((f) => f.name || `.${f.ext}`).join(', ');
@@ -356,9 +357,11 @@ export const write = {
           .join('\n')}`
       );
     const status = { checked: tr('vérifiée', 'checked'), doubtful: tr('à vérifier', 'to be checked'), added: '' };
+    // A result names the sources of what it says; the others were not opened again for it.
+    const named = s.from_id && order.some((x) => citations(x.body).length) ? sources.filter((x) => kept.has(x.n)) : sources;
     if (sources.length)
       out.push(
-        `## Sources\n\n${sources
+        `## Sources\n\n${named
           .map(
             (x) =>
               `- [${x.n}] ${x.url ? `[${x.title.replace(/[[\]]/g, '')}](${x.url})` : x.title}${[
@@ -370,7 +373,7 @@ export const write = {
                   (kept.has(x.n)
                     ? tr('contestée, gardée : son texte en parle bien', 'disputed, kept: its text does speak of it')
                     : tr('contestée, retirée du texte du rapport', 'disputed, taken out of the text of the report')),
-                x.kind === 'web' && !x.content && tr('page non lue, extrait de recherche seulement', 'page not read, search extract only'),
+                x.kind === 'web' && !x.content && !s.from_id && tr('page non lue, extrait de recherche seulement', 'page not read, search extract only'),
               ]
                 .filter(Boolean)
                 .map((t) => ` · ${t}`)
@@ -393,6 +396,12 @@ export const write = {
     const limits = [
       s.note,
       this._recipeLimit(s),
+      s.from_id &&
+        tr(
+          `Fait à partir des faits de l’étude « ${s.use.from.title} », sans nouvelle recherche.`,
+          `Made from the facts of the study “${s.use.from.title}”, without a new search.`
+        ),
+      ...this._factLimits(s),
       alone > 0 &&
         tr(
           `${alone} phrase(s) avec une source n’ont été contrôlées que par OpenLab : aucun modèle n’a jugé leur sens.`,

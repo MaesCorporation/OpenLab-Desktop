@@ -12,9 +12,11 @@ export function slidesIn(text) {
     if (h)
       out.push({
         title: h[1]
-          .replace(/^(?:diapo(?:sitive)?|slide)\s*\d+\s*[:.–-]\s*/i, '')
+          .replace(/^(?:diapo(?:sitive)?|slide|titre|title)\s*\d+\s*[:.–-]\s*/i, '')
           .replace(/\*/g, '')
-          .trim(),
+          .trim()
+          // “1. The market”: the slide has its number already.
+          .replace(/^\d{1,2}\s*[.)]\s+(?=\p{L})/u, ''),
         lines: [],
       });
     else if (l.trim() && out.length) out.at(-1).lines.push(l.trim());

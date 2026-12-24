@@ -57,6 +57,8 @@ export const filing = {
         .prepare("UPDATE artifacts SET project_id = ? WHERE (id = ? OR message_id = ?) AND COALESCE(project_id, '') IN ('', ?)")
         .run(to || null, s.artifact_id, markOf(id), from);
       if (from) moveKept(this.sql, id, from, to);
+      // The results made from it follow it, except one the user put elsewhere.
+      for (const r of this.sql.prepare("SELECT id FROM research WHERE from_id = ? AND COALESCE(project_id, '') = ?").all(id, from)) this.setProject(r.id, to);
       this.store.logProject(from, 'team_study_removed', s.title, id);
       this.store.logProject(to, 'team_study_added', s.title, id);
     });

@@ -22,7 +22,8 @@ describe('the launch screen', () => {
   it('keeps the usual report first, and lists every recipe', () => {
     const html = picker({});
     expect(html).toMatch(/<option value="" selected="">(?:Rapport d’étude|Study report)/);
-    for (const r of recipes) expect(html).toContain(`value="${r.id}"`);
+    // The site has its place once a study is finished: before, it is asked for under the name of the prototype.
+    for (const r of recipes) expect(html.includes(`value="${r.id}"`)).toBe(!r.later);
     expect(html).not.toContain('recipe-doubt');
   });
   it('asks one question when there is a doubt', () => {

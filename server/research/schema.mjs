@@ -124,4 +124,43 @@ export const RESEARCH_MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 38,
+    name: 'research_facts',
+    up(db) {
+      const has = db
+        .prepare('PRAGMA table_info(research)')
+        .all()
+        .some((c) => c.name === 'from_id');
+      // The study a result was made from, when it is one.
+      if (!has) db.exec("ALTER TABLE research ADD COLUMN from_id TEXT DEFAULT ''");
+      // `n` is said F12 and never given twice in a study. `value` is empty for a fact without a figure. `before_json`: its
+      // earlier versions; `deps_json`: the numbers of the facts it was added up from.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS research_facts (
+          study_id TEXT NOT NULL,
+          n INTEGER NOT NULL,
+          key TEXT DEFAULT '',
+          label TEXT NOT NULL,
+          value REAL,
+          unit TEXT DEFAULT '',
+          date TEXT DEFAULT '',
+          sources_json TEXT NOT NULL DEFAULT '[]',
+          passage TEXT DEFAULT '',
+          status TEXT NOT NULL,
+          origin TEXT DEFAULT '',
+          how TEXT DEFAULT '',
+          why TEXT DEFAULT '',
+          deps_json TEXT NOT NULL DEFAULT '[]',
+          version INTEGER NOT NULL DEFAULT 1,
+          before_json TEXT NOT NULL DEFAULT '[]',
+          gone INTEGER NOT NULL DEFAULT 0,
+          at TEXT NOT NULL,
+          PRIMARY KEY (study_id, n),
+          FOREIGN KEY (study_id) REFERENCES research(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_research_from ON research(from_id);
+      `);
+    },
+  },
 ];

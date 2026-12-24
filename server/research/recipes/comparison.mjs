@@ -4,7 +4,7 @@ import { getServerLang, tr } from '../../i18n.mjs';
 import { numbersIn } from '../../projects/studies.mjs';
 import { citesOf, say } from '../build/json.mjs';
 import { errorsOf, groupLines, isQuote, marked, quoteOf } from '../build/quotes.mjs';
-import { figures, figuresIn } from '../text.mjs';
+import { citations, figures, figuresIn } from '../text.mjs';
 
 const money = (n) =>
   n
@@ -114,19 +114,40 @@ async function fromSources(ctx) {
         `For “${option}”, give the value of each criterion, only if a source of the file gives it, with the number of that source. Short: a figure with its unit, or six words at most. Otherwise leave "".\nCriteria: ${criteria.map((c, i) => `${i + 1}. ${c.name}${c.unit ? ` (${c.unit})` : ''}`).join('; ')}\nAnswer only in JSON: {"values":[{"n":1,"value":"…","source":"S2"}]}`
       ),
       (v) => (Array.isArray(v?.values) ? v.values : null),
-      { notes: false, about: `${option} ${criteria.map((c) => c.name).join(' ')}` }
+      // Its marks are read below, each beside the source given for it.
+      { notes: false, marks: true, about: `${option} ${criteria.map((c) => c.name).join(' ')}` }
     );
     values.push(
       criteria.map((_c, i) => {
         const x = (got || []).find((g) => Number(g?.n) === i + 1);
-        const value = say(x?.value, 80);
-        if (!value || /^(?:n\/?a|inconnu|unknown|none|aucun|-|\?)$/i.test(value)) return { text: none, n: NaN, ok: false };
-        const cites = citesOf(x.source, sources.at(-1)?.n || 0);
+        const from = citesOf(x?.source, sources.at(-1)?.n || 0)
+          .map((n) => ` [S${n}]`)
+          .join('');
+        const value = say(ctx.byFacts && say(x?.value, 80) ? ctx.settle(`${x.value}${from}`, { bare: true }) : x?.value, 120);
+        if (
+          !value ||
+          /^(?:n\/?a|inconnu|unknown|none|aucun|-|\?|non (?:sp[ée]cifi|pr[ée]cis|trouv|renseign|disponible|indiqu)\p{L}*|not (?:specified|found|available|given))$/iu.test(
+            value
+          )
+        )
+          return { text: none, n: NaN, ok: false };
+        const cites = ctx.byFacts ? citations(value) : citesOf(x.source, sources.at(-1)?.n || 0);
         const read = sources.filter((s) => cites.includes(s.n));
         // The code looks for the figure in the text of the source: nobody is taken at their word.
         const nums = numbersIn(value);
         const ok = read.length > 0 && figuresIn(nums.length ? nums : figures(value), read) === true;
-        return { text: `${value}${cites.map((n) => ` [S${n}]`).join('')}${ok ? '' : ` (${doubt})`}`, n: ok && nums.length === 1 ? nums[0] : NaN, ok, nums };
+        // Put by the code from a fact: its source and its state are there already.
+        const told = citations(value);
+        const state = /\((?:hypothèse|hypothesis|non vérifié|not verified)\)/.test(value);
+        return {
+          text: `${value}${cites
+            .filter((n) => !told.includes(n))
+            .map((n) => ` [S${n}]`)
+            .join('')}${ok || state ? '' : ` (${doubt})`}`,
+          n: ok && nums.length === 1 ? nums[0] : NaN,
+          ok,
+          nums,
+        };
       })
     );
   }

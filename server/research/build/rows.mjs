@@ -3,6 +3,7 @@
 import { sheetsOf } from '../../files/write.mjs';
 import { tr } from '../../i18n.mjs';
 import { numbersIn } from '../../projects/studies.mjs';
+import { statusName } from '../facts.mjs';
 import { figuresIn } from '../text.mjs';
 import { citesOf, say } from './json.mjs';
 
@@ -27,8 +28,15 @@ export function tableOfText(content) {
   return best && { ...best, rows: best.rows.slice(0, 2000) };
 }
 
+/** The facts as a table, one line each. */
+export const factTable = (known) => ({
+  columns: [tr('Fait', 'Fact'), tr('Valeur', 'Value'), tr('Unité', 'Unit'), 'Date', tr('État', 'State'), 'Source'],
+  rows: known.map((f) => [f.label, f.value, f.unit, f.date, statusName(f.status), f.sources.map((n) => `S${n}`).join(' ')]),
+  from: 'facts',
+});
+
 /**
- * @returns {Promise<{columns:string[], rows:(string|number)[][], from:'program'|'document'|'sources', name?:string, sources?:number[][], checked?:boolean[]} | null>}
+ * @returns {Promise<{columns:string[], rows:(string|number)[][], from:'program'|'facts'|'document'|'sources', name?:string, sources?:number[][], checked?:boolean[]} | null>}
  */
 export async function askTable(ctx, what) {
   const { figures } = ctx.study.report;
@@ -40,6 +48,9 @@ export async function askTable(ctx, what) {
     .filter(({ t }) => t)
     .sort((a, b) => b.t.rows.length - a.t.rows.length)[0];
   if (own) return { ...own.t, from: 'document', name: own.x.title, n: own.x.n };
+  // From the facts of a study, they are the table: no model copies them.
+  const known = ctx.facts().filter((f) => f.value !== null);
+  if (known.length) return factTable(known);
   const sources = ctx.sources();
   const last = sources.at(-1)?.n || 0;
   if (!last) return null;
@@ -96,9 +107,11 @@ export const markdownTable = ({ columns, rows }) => [columns, columns.map(() => 
 export const originOf = (t) =>
   t.from === 'program'
     ? tr('Chiffres calculés par un programme, dans la boîte fermée.', 'Figures worked out by a program, in the closed box.')
-    : t.from === 'document'
-      ? tr(`Données de votre document « ${t.name} » [S${t.n}].`, `Data of your document “${t.name}” [S${t.n}].`)
-      : tr(
-          `Données relevées dans les sources : ${t.checked.filter(Boolean).length} ligne(s) sur ${t.rows.length} retrouvée(s) par OpenLab, les autres sont marquées « non vérifié ».`,
-          `Data taken from the sources: ${t.checked.filter(Boolean).length} line(s) out of ${t.rows.length} found by OpenLab, the others are marked “not verified”.`
-        );
+    : t.from === 'facts'
+      ? tr('Faits de l’étude, tels que son rapport les a vérifiés.', 'Facts of the study, as its report checked them.')
+      : t.from === 'document'
+        ? tr(`Données de votre document « ${t.name} » [S${t.n}].`, `Data of your document “${t.name}” [S${t.n}].`)
+        : tr(
+            `Données relevées dans les sources : ${t.checked.filter(Boolean).length} ligne(s) sur ${t.rows.length} retrouvée(s) par OpenLab, les autres sont marquées « non vérifié ».`,
+            `Data taken from the sources: ${t.checked.filter(Boolean).length} line(s) out of ${t.rows.length} found by OpenLab, the others are marked “not verified”.`
+          );
