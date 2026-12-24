@@ -960,6 +960,14 @@ export const StudyRun: React.FC<{
             {tx('Études', 'Studies')}
           </button>
           <span aria-hidden="true">›</span>
+          {study.home && (
+            <>
+              <button type="button" onClick={() => onOpen(study.home!.id)} className="min-h-6 min-w-0 truncate hover:text-[var(--text-primary)] hover:underline" data-testid="crumb-home">
+                {study.home.title}
+              </button>
+              <span aria-hidden="true">›</span>
+            </>
+          )}
           <span className="truncate text-[var(--text-primary)]">{study.title}</span>
         </nav>
         <header className="flex flex-wrap items-start justify-between gap-3">

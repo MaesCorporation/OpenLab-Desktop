@@ -53,6 +53,26 @@ const reply = async (r) => {
       .filter((l) => /^\d+\. /.test(l))
       .map((l) => `${l.split('.')[0]} : OUI`)
       .join('\n');
+  if (/fiche de construction/.test(last))
+    return JSON.stringify({
+      name: 'Outils prêtés',
+      goal: 'Savoir qui a emprunté quel outil.',
+      data: {
+        one: 'outil',
+        many: 'outils',
+        fields: [
+          { label: 'Nom', type: 'text' },
+          { label: 'Retour', type: 'date' },
+        ],
+      },
+      screens: [
+        { title: 'Accueil', kind: 'home' },
+        { title: 'Outils', kind: 'list' },
+        { title: 'Ajouter', kind: 'form' },
+      ],
+    });
+  if (/textes courts/.test(last)) return '{"screens":[{"id":"s1","intro":"Vos outils, à portée de main.","button":"Voir les outils"}]}';
+  if (/Invente 8/.test(last)) return '{"rows":[["Perceuse","2026-03-02"],["Échelle","2026-03-05"],["Scie","2026-03-07"]]}';
   if (/lignes du budget/.test(last))
     return JSON.stringify({
       start: [{ name: 'Outils de départ', price: 1500, why: 'Vingt outils courants' }],
@@ -192,6 +212,33 @@ describe('several results from one sentence', () => {
     for (const f of ['rapport.docx', 'modele-financier.xlsx', 'presentation.pptx']) expect(files.map((x) => x.name)).toContain(f);
     expect(app.errors).toEqual([]);
   }, 120_000);
+
+  it('a prototype among them waits for its sheet alone, is tried on the same screen, and no report is made', async () => {
+    await press('[data-testid=studies-back]');
+    await press('[data-testid=new-study-button]');
+    await app.fill('#st-q', 'Prêter des outils dans une résidence');
+    for (const id of ['report', 'slides', 'prototype-app']) await press(`[data-tick=${id}]`);
+    await until(async () => (await ticked()).join() === 'slides,prototype-app', 'two ticks');
+    await press('[data-testid=study-next]');
+    await press('[data-testid=study-launch]');
+    await has('[data-testid=outcome-sheet]');
+    expect(await states()).toEqual({ slides: 'done', 'prototype-app': 'sheet' });
+    expect(await app.ev("!!document.querySelector('[data-testid=report-card]')")).toBe(false);
+    await shots('6-une-fiche');
+    await press('[data-testid=outcome-sheet]');
+    await press('[data-testid=sheet-validate]');
+    // Back to the study, that shows the page and tries it.
+    await press('[data-testid=crumb-home]');
+    await has('[data-testid=outcomes]');
+    await until(async () => (await states())['prototype-app'] === 'done' && (await status()) === 'done', 'built and tried', 90_000);
+    const { studies } = await app.api('/api/research');
+    const { study } = await app.api(`/api/research/${studies.find((x) => !x.from_id && /Prêter des outils/.test(x.title)).id}`);
+    const made = (await app.api(`/api/research/${study.outcomes[1].study}`)).study;
+    expect(made.report.build.trial).toMatchObject({ state: 'done' });
+    expect(study.artifact_id).toBe('');
+    expect(await text('[data-testid=outcome-page]')).toContain('Outils prêtés');
+    expect(app.errors).toEqual([]);
+  }, 180_000);
 
   it('says the same in English', async () => {
     await speak('en');

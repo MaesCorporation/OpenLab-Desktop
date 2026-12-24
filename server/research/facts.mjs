@@ -514,8 +514,16 @@ export function settle(md, facts, { own = new Set(), bare = false, loose = false
   const single = (s) => s.replace(/(\ue000.\ue001)((?:\s*\[S\d+\])*)(?:\s*\(\s*\1\s*\)|\s*\1)/gu, '$1$2');
   // At the end of a sentence that says it already, a mark is there as one cites a source.
   const last = (s) => s.replace(/(?<=\p{L}{3}) (\ue000.\ue001)(?=(?:\s*\[S\d+\])*[\s.!?]*$)/u, (all, mark, at) => (s.slice(0, at).includes(mark) ? '' : all));
+  // “The rent is 800 € (hypothesis) {{F21}}, {{F22}}.”: marks lined up at the end, as one cites. What the sentence has said goes.
+  const tail = (s) =>
+    s.replace(/([)\]\d%€$£\ue001]\s*)((?:\ue000.\ue001(?:\s*\[S\d+\])*[\s,;]*)+)([\s.!?]*)$/u, (all, before, list, close, at) => {
+      const said = s.slice(0, at + before.length);
+      const marks = list.match(/\ue000.\ue001(?:\s*\[S\d+\])*/gu);
+      const left = marks.filter((m, i) => !said.includes(m.slice(0, 3)) && marks.findIndex((x) => x.slice(0, 3) === m.slice(0, 3)) === i);
+      return left.length === marks.length ? all : `${before.trimEnd()}${left.length ? ` ${left.join(' ')}` : ''}${close}`;
+    });
   const each = (s) => {
-    const ready = last(single(byHand(sourced(s))));
+    const ready = last(single(tail(byHand(sourced(s)))));
     const done = put(ready);
     // Two facts have the same figure: which one is said here is kept, for the day one of them changes (living.mjs).
     for (const f of inIt(ready)) if (f.value !== null && numbers.some((x) => x !== f && alike(x, f))) out.twins.add(`${f.n}|${plainOf(done).slice(0, 200)}`);

@@ -41,7 +41,12 @@ async function compare(out) {
   for (const n of files) texts.set(n, (await toMarkdown(fs.readFileSync(path.join(out, n)), path.basename(n))).replace(/[\s\u00a0\u202f]/g, ''));
   const table = sums.map((f) => {
     const forms = [String(f.value), String(f.value).replace('.', ','), f.value.toFixed(2).replace('.', ',')];
-    return { label: f.label, value: f.value, unit: f.unit, in: files.filter((n) => forms.some((x) => new RegExp(`(?<![\\d.,])${x.replace(/\./g, '\\$&')}(?![\\d]|[.,]\\d)`).test(texts.get(n)))) };
+    return {
+      label: f.label,
+      value: f.value,
+      unit: f.unit,
+      in: files.filter((n) => forms.some((x) => new RegExp(`(?<![\\d.,])${x.replace(/\./g, '\\$&')}(?![\\d]|[.,]\\d)`).test(texts.get(n)))),
+    };
   });
   const books = {};
   for (const n of files.filter((x) => x.endsWith('.xlsx'))) {
@@ -109,7 +114,14 @@ try {
     await sleep(2000);
   }
   fs.writeFileSync(path.join(out, 'study.json'), JSON.stringify(s, null, 2));
-  const summary = { status: s.status, note: s.note, seconds: Math.round((Date.now() - from) / 1000), measure: s.measure, sources: s.sources.length, results: {} };
+  const summary = {
+    status: s.status,
+    note: s.note,
+    seconds: Math.round((Date.now() - from) / 1000),
+    measure: s.measure,
+    sources: s.sources.length,
+    results: {},
+  };
   for (const x of s.outcomes) {
     const folder = path.join(out, x.id);
     fs.rmSync(folder, { recursive: true, force: true });
@@ -123,7 +135,13 @@ try {
       ready_after_s: seen[x.id].at,
       files: x.files.map((f) => f.name),
       ...(small && small !== s
-        ? { ...small.measure, wrong: small.report.build?.wrong || [], missing: small.report.build?.missing || [], stray: small.report.build?.stray || [], errors: small.events.filter((e) => e.kind === 'error').map((e) => e.body) }
+        ? {
+            ...small.measure,
+            wrong: small.report.build?.wrong || [],
+            missing: small.report.build?.missing || [],
+            stray: small.report.build?.stray || [],
+            errors: small.events.filter((e) => e.kind === 'error').map((e) => e.body),
+          }
         : { errors: s.events.filter((e) => e.kind === 'error').map((e) => e.body) }),
     };
   }

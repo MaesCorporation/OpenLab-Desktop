@@ -29,6 +29,10 @@ const SUMS = () => {
 };
 export const round = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 const MARK = /\{\{[^{}]*?F?\s?(\d{1,4})\s*\}\}/i;
+/** The same mark without its braces, as small models write it: “F1” is a fact, never one euro. */
+const BARE = /^\W*(?:(?:fait|fact)\s*:\s*)?F\s?(\d{1,4})\W*$/i;
+/** Money that is received is not a cost. */
+const AID = /^(?:aides?|primes?|subventions?|grants?|subsid(?:y|ies))(?![\p{L}])(?!\s+(?:comptable|ménag|soign|à domicile))/iu;
 const PERIOD = { month: /^(?:mois|months?)$/i, year: /^(?:ans?|année|years?)$/i };
 
 /** The money of the plan: the one of the facts, else the usual one of the language. */
@@ -51,21 +55,22 @@ export function periodOf(f, group) {
 
 /**
  * One line of the budget as a model wrote it, read by the code. A fact is taken only for what it is: an amount, in the right
- * unit, that speaks of this line.
+ * unit, that speaks of this line. `money`: the currency of the budget; an amount in another one is refused.
  * @returns {{name:string, why:string, price:object, quantity:object, amount:number} | {name:string, refused:string} | null}
  */
-export function lineOf(raw, group, facts) {
+export function lineOf(raw, group, facts, money = '') {
   const name = say(String(raw?.name ?? '').replace(MARK, ''), 70);
   if (!name) return null;
   const why = say(String(raw?.why ?? '').replace(new RegExp(MARK, 'gi'), ''), 200);
   const part = (v) => {
-    const n = MARK.exec(String(v ?? ''))?.[1];
+    const n = (MARK.exec(String(v ?? '')) || BARE.exec(String(v ?? '')))?.[1];
     if (n) return { fact: facts.find((f) => f.n === Number(n)) || null };
     const [f] = figuresOf(`${String(v ?? '')} €`.replace(/€\s*€/, '€'));
     const value = typeof v === 'number' ? v : (f?.value ?? Number(String(v ?? '').replace(/[^\d.-]/g, '') || NaN));
     return Number.isFinite(value) ? { value } : null;
   };
   const refuse = (why) => ({ name, refused: why });
+  if (group !== 'sales' && AID.test(name)) return refuse(tr('une aide se reçoit : ce n’est pas une dépense', 'an aid is received: it is not a cost'));
   let price = part(raw.price ?? raw.amount);
   let quantity = raw.quantity === undefined || raw.quantity === '' || raw.quantity === null ? { value: 1 } : part(raw.quantity);
   if (!price) return refuse(tr('aucun montant', 'no amount'));
@@ -82,6 +87,8 @@ export function lineOf(raw, group, facts) {
     const { base, scale, per } = unitOf(f.unit);
     if (!isMoney(f.unit) || scale > 1000) return refuse(tr(`${shownOf(f)} n’est pas un prix`, `${shownOf(f)} is not a price`));
     if (!speaksOf(`${name} ${why}`, f.label)) return refuse(tr(`${shownOf(f)} parle d’autre chose`, `${shownOf(f)} speaks of something else`));
+    // Dollars are never added to euros: the rate is not known here.
+    if (money && base !== money) return refuse(tr(`${shownOf(f)} : une autre monnaie que celle du budget`, `${shownOf(f)}: another currency than the budget`));
     if (f.how === 'sum') return refuse(tr(`${shownOf(f)} est déjà un total`, `${shownOf(f)} is already a total`));
     const kinds = per.split(' ').filter(Boolean);
     by = periodOf(f, group);
@@ -123,13 +130,13 @@ const TASK = (money) =>
   tr(
     `Prépare les lignes du budget de ce projet, pour la première année. OpenLab fait toutes les additions : n’écris aucun total.
 - « start » : 3 à 8 dépenses de départ. « monthly » : 3 à 8 dépenses de chaque mois. « sales » : 1 à 4 ventes de chaque mois.
-- « price » : si un fait ci-dessus donne ce prix précis, écris son repère entre guillemets, "{{fait:F…}}". Sinon, écris un nombre raisonnable en ${money} : ce sera une hypothèse, montrée comme telle.
+- « price » : si un fait ci-dessus donne ce prix précis en ${money}, écris son repère entre guillemets, "{{fait:F…}}". Sinon, écris un nombre raisonnable en ${money} : ce sera une hypothèse, montrée comme telle.
 - « quantity » : combien de fois. Pour une vente, le nombre de clients ou d’abonnés qui paient ce mois-là, jamais 1 par habitude ; pour une dépense, 1 le plus souvent. « why » : en dix mots, d’où vient ce choix.
 - « missing » : 1 à 4 informations précises à chercher pour remplacer les hypothèses les plus lourdes, chacune en une question courte.
 Réponds seulement en JSON : {"start":[{"name":"…","price":1000,"quantity":1,"why":"…"}],"monthly":[{"name":"…","price":100,"quantity":1,"why":"…"}],"sales":[{"name":"…","price":10,"quantity":50,"why":"…"}],"missing":["…"]}`,
     `Prepare the lines of the budget of this project, for the first year. OpenLab does all the sums: write no total.
 - “start”: 3 to 8 starting costs. “monthly”: 3 to 8 costs of each month. “sales”: 1 to 4 sales of each month.
-- “price”: if a fact above gives this very price, write its mark between quotes, "{{fact:F…}}". Otherwise write a reasonable number in ${money}: it will be a hypothesis, shown as such.
+- “price”: if a fact above gives this very price in ${money}, write its mark between quotes, "{{fact:F…}}". Otherwise write a reasonable number in ${money}: it will be a hypothesis, shown as such.
 - “quantity”: how many times. For a sale, the number of customers or members who pay that month, never 1 by habit; for a cost, usually 1. “why”: in ten words, where this choice comes from.
 - “missing”: 1 to 4 precise pieces of information to search, to replace the heaviest hypotheses, each as a short question.
 Answer only in JSON: {"start":[{"name":"…","price":1000,"quantity":1,"why":"…"}],"monthly":[{"name":"…","price":100,"quantity":1,"why":"…"}],"sales":[{"name":"…","price":10,"quantity":50,"why":"…"}],"missing":["…"]}`
@@ -181,7 +188,7 @@ export async function makeBudget(ctx, { reuse = false } = {}) {
           Object.keys(groups).map((g) => {
             const list = (Array.isArray(v?.[g]) ? v[g] : [])
               // Its words go by the code too; its amounts are read just after.
-              .map((l) => l && lineOf({ ...l, name: ctx.settle(l.name, { bare: true, cite: false }), why: ctx.settle(l.why, { bare: true }) }, g, facts))
+              .map((l) => l && lineOf({ ...l, name: ctx.settle(l.name, { bare: true, cite: false }), why: ctx.settle(l.why, { bare: true }) }, g, facts, money))
               .filter(Boolean);
             return [g, list.filter((l, i) => list.findIndex((x) => fold(x.name) === fold(l.name)) === i).slice(0, 10)];
           })

@@ -467,7 +467,9 @@ export class Research {
       calc: tr('calcule les chiffres avec un programme, refait une seconde fois à part', 'works out the figures with a program, done a second time apart'),
       critique: tr('attaque les conclusions', 'attacks the conclusions'),
       verify: tr('compare les affirmations aux sources', 'compares the claims with the sources'),
-      section: tr('écrit le rapport', 'writes the report'),
+      section: s.use.quiet
+        ? tr('résume ce qui est établi, pour les résultats demandés', 'sums up what is established, for the results asked for')
+        : tr('écrit le rapport', 'writes the report'),
       proof: tr('contrôle chaque partie dès qu’elle est écrite', 'checks each part as soon as it is written'),
       cross: tr('compare les parties entre elles', 'compares the parts with each other'),
       sheet: tr('écrit la fiche de construction, que vous validez', 'writes the construction sheet, that you validate'),

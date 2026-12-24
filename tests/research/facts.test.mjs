@@ -226,6 +226,10 @@ describe('the marks in a text', () => {
     expect(read('12 000 € [S5]')).toBe('12 000 € (hypothèse)');
     expect(read('Il faut {{fait:F5}} pour couvrir les dépenses {{fait:F5}}.')).toBe('Il faut 12 000 € (hypothèse) pour couvrir les dépenses.');
     expect(read('Il faut {{fait:F5}} au départ ({{fait:F5}}).')).toBe('Il faut 12 000 € (hypothèse) au départ.');
+    // Lined up at the end, after a figure the sentence has just said.
+    expect(read('Le budget est de 12 000 € (hypothèse) {{fait:F5}}.')).toBe('Le budget est de 12 000 € (hypothèse).');
+    expect(read('Un départ de 12 000 € et 24,99 € par mois {{fait:F5}}, {{fait:F3}}.')).toBe('Un départ de 12 000 € (hypothèse) et 24,99 € par mois [S7].');
+    expect(read('Entre {{fait:F5}} et {{fait:F3}}.')).toBe('Entre 12 000 € (hypothèse) et 24,99 € par mois [S7].');
     expect(read('Une niche peut trouver sa place [S9].')).toBe('Une niche peut trouver sa place.');
     expect(read('Les habitants trient [S2].')).toBe('Les habitants trient [S2].');
     expect(settle('Une perte de 700 €.', [fact(9, -700, '€', { status: 'hypothesis', how: 'sum' })]).text).toBe('Une perte de 700 € (hypothèse).');
@@ -271,6 +275,18 @@ describe('the budget of a business plan', () => {
     expect(lineOf({ name: 'Assurance', price: '{{fait:F9}}' }, 'monthly', facts).refused).toBeTruthy();
     expect(lineOf({ name: 'Machines', price: '1 200 €', quantity: '3' }, 'start', facts)).toMatchObject({ amount: 3600 });
     expect(lineOf({ name: '', price: 3 }, 'start', facts)).toBeNull();
+  });
+  it('a mark without its braces is still a fact, never its number in euros; an aid is not a cost', () => {
+    const facts = [fact(1, 18, '€', { label: 'Une déviation de roue coûte 18 €.' })];
+    for (const price of ['F1', 'fait:F1', '{fait:F1}', '"F1"']) expect(lineOf({ name: 'Déviation de roue', price, quantity: 15 }, 'sales', facts)).toMatchObject({ amount: 270 });
+    expect(lineOf({ name: 'Déviation de roue', price: 'F7', quantity: 15 }, 'sales', facts).refused).toMatch(/n’existe pas/);
+    expect(lineOf({ name: 'Aide « Coup de pouce »', price: 50 }, 'start', facts).refused).toMatch(/pas une dépense/);
+    expect(lineOf({ name: 'Aide à domicile', price: 50 }, 'monthly', facts).amount).toBe(50);
+  });
+  it('an amount in another currency is refused, never added as if it were the same', () => {
+    const facts = [fact(1, 300000, '$', { label: 'L’achat d’un local commercial coûte 300 000 $.' })];
+    for (const price of ['{{fait:F1}}', 300000]) expect(lineOf({ name: 'Achat du local commercial', price }, 'start', facts, '€').refused).toMatch(/autre monnaie/);
+    expect(lineOf({ name: 'Achat du local commercial', price: '{{fait:F1}}' }, 'start', facts, '$').amount).toBe(300000);
   });
   it('is added up by the code', () => {
     const l = (amount) => ({ amount });
