@@ -10,6 +10,8 @@
 //   --type    ollama (default), or an online provider for the --big ones: its key is read in OPENLAB_BENCH_KEY, given to
 //             OpenLab only, never written here; only ids that end in `:free` are taken
 //   --only    these ideas only, by name, for all; --question: another sentence (its name is then `own`)
+//   --team    another model, for a checker and a critic added to the team: the same ideas as --model alone, in a folder of
+//             their own (application.mjs run twice with the same --only, once without --team, then once with it)
 //   --way     forces a level for --model: guided, supple or free
 //   --cut     OpenLab is closed as soon as a first business file is made, then opened again: nothing must be made twice
 //   --timeout minutes for one application (default: 90)
@@ -35,6 +37,11 @@ const IDEAS = {
   salles: 'Une application pour qu’une mairie de village réserve sa salle des fêtes et son terrain sans jamais les donner deux fois',
   recettes: 'Une application pour qu’une cantine d’école prévoie ses menus de la semaine et repère les plats qui contiennent un allergène',
 };
+/** Only when --only names them: beside `stock` and `salles`, the four requests where one model alone is compared with the team. */
+const ASKED = {
+  depenses: 'Une application pour suivre les dépenses d’une famille, par catégorie, avec un budget à ne pas dépasser chaque mois',
+  clients: 'Une application pour qu’une graphiste indépendante suive ses clients, ses devis et qui relancer cette semaine',
+};
 const { values: o } = parseArgs({
   options: {
     url: { type: 'string' },
@@ -45,6 +52,7 @@ const { values: o } = parseArgs({
     only: { type: 'string', default: '' },
     question: { type: 'string', default: '' },
     way: { type: 'string', default: '' },
+    team: { type: 'string', default: '' },
     compare: { type: 'string', default: '' },
     type: { type: 'string', default: 'ollama' },
     cut: { type: 'boolean', default: false },
@@ -71,14 +79,14 @@ fs.mkdirSync(out, { recursive: true });
 
 // --- What is made, and what is already there ---------------------------------------------------------------------------------
 
-const wanted = (names) => (o.question ? { own: o.question } : Object.fromEntries(Object.entries(IDEAS).filter(([k]) => (o.only || names || k).split(',').includes(k))));
+const wanted = (names) => (o.question ? { own: o.question } : Object.fromEntries(Object.entries(o.only ? { ...IDEAS, ...ASKED } : IDEAS).filter(([k]) => (o.only || names || k).split(',').includes(k))));
 const slug = (s) => s.replace(/[^a-z0-9]+/gi, '-');
 const runs = o.compare
   ? [{ model: o.model, way: 'guided', idea: o.compare, question: IDEAS[o.compare] }, ...o.big.map((model) => ({ model, way: 'free', idea: o.compare, question: IDEAS[o.compare] }))].map((r) => ({ ...r, folder: path.join(out, slug(r.model), r.way, r.idea) }))
   : [
   ...(o.model ? Object.entries(wanted('')).map(([idea, question]) => ({ model: o.model, way: o.way, idea, question })) : []),
   ...o.big.flatMap((model) => ['free', 'guided'].flatMap((way) => Object.entries(wanted(o.same)).map(([idea, question]) => ({ model, way, idea, question })))),
-].map((r) => ({ ...r, folder: path.join(out, slug(r.model), r.way || 'auto', r.idea) }));
+].map((r) => ({ ...r, folder: path.join(out, `${slug(r.model)}${o.team ? `-team-${slug(o.team)}` : ''}`, r.way || 'auto', r.idea) }));
 const read = (r) => {
   try {
     return JSON.parse(fs.readFileSync(path.join(r.folder, 'summary.json'), 'utf8'));
@@ -135,7 +143,7 @@ function resume() {
         row('Tokens lus et écrits', (s) => `${s.measure?.tokens_in ?? 0} et ${s.measure?.tokens_out ?? 0}`),
       ].join('\n')}\n\n`
     : '';
-  fs.writeFileSync(path.join(out, 'RESUME.md'), `# Applications complètes : série\n\n${beside}Version mesurée : ${now}. Écrit par tests/bench/application.mjs, le ${new Date().toISOString().slice(0, 16)}.\n\n${groups.join('\n')}\n\n| Modèle | Niveau demandé → obtenu | Idée | Résultat | Démarre | Données gardées | Tests | Fenêtre | Lignes abandonnées | Corrections · temps · tokens | Raison |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n${lines.join('\n')}\n`);
+  fs.writeFileSync(path.join(out, o.team ? 'RESUME-team.md' : 'RESUME.md'), `# Applications complètes : série\n\n${beside}Version mesurée : ${now}. Écrit par tests/bench/application.mjs, le ${new Date().toISOString().slice(0, 16)}.\n\n${groups.join('\n')}\n\n| Modèle | Niveau demandé → obtenu | Idée | Résultat | Démarre | Données gardées | Tests | Fenêtre | Lignes abandonnées | Corrections · temps · tokens | Raison |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n${lines.join('\n')}\n`);
 }
 
 // --- One application -------------------------------------------------------------------------------------------------------------
@@ -175,7 +183,7 @@ async function make({ model, way, question, folder }) {
   fs.mkdirSync(folder, { recursive: true });
   const from = Date.now();
   const at = () => Math.round((Date.now() - from) / 1000);
-  const made = await app.api('/api/research', { question, level: 'quick', team: ['researcher', 'designer', 'developer', 'writer'].map((role) => ({ role })), use: { web: true }, results: [{ id: 'application-complete' }] });
+  const made = await app.api('/api/research', { question, level: 'quick', team: ['researcher', 'designer', 'developer', 'writer'].map((role) => ({ role })).concat(o.team ? ['checker', 'critic'].map((role) => ({ role, model: `bench:${o.team}` })) : []), use: { web: true }, results: [{ id: 'application-complete' }] });
   if (made.error) throw new Error(made.error);
   const { id } = made.study;
   let s;
