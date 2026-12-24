@@ -176,11 +176,12 @@ export const sumsOf = (md, lang = 'fr') => {
 
 // --- References ----------------------------------------------------------------------------------------------
 
+/** Where the name of a code ends: a mark, or a word that is in the name of none. */
 const END =
-  '(?=\\s*[,.;:()\\[\\]\\n]|\\s(?:et|ou|qui|que|pour|sur|dispose|prévoit|impose|interdit|fixe|définit|est|sont|permet|exige|and|or|which|that|provides|requires|is|are)(?!\\p{L})|$)';
+  '(?=\\s*[,.;:()\\[\\]\\n]|\\s[sn][’\']|\\s(?:ne|a|ont|dit|donne|oblige|dans|en|par|avec|sans|selon|depuis|et|ou|qui|que|pour|sur|dispose|prévoit|impose|interdit|fixe|définit|est|sont|permet|exige|and|or|which|that|provides|requires|is|are)(?!\\p{L})|$)';
 const EU = /RGPD|GDPR|\((?:UE|EU|CE|EC)\)|\d+\/(?:CE|UE|EC|EU)(?!\p{L})/iu;
 const ARTICLE = new RegExp(
-  `(?:articles?|art\\.)\\s+(?<number>(?:[LRD]\\.?\\s?\\*?\\s?)?\\d+(?:[-‑]\\d+)*)(?:\\s?(?:bis|ter|quater))?\\s+(?:du|de la|de l['’]|of the|of)\\s*(?<of>code\\s+[\\p{L}'’ -]{3,70}?|RGPD|GDPR|(?:règlement|directive|regulation)\\s*(?:\\((?:UE|EU|CE|EC)\\)\\s*)?(?:n°\\s*)?\\d+/\\d+)${END}`,
+  `(?:articles?|art\\.)\\s+(?<number>(?:[LRD]\\.?\\s?\\*?\\s?)?\\d+(?:[-‑]\\d+)*)(?:\\s?(?:bis|ter|quater))?\\s+(?:du|de la|de l['’]|of the|of)\\s*(?<of>code\\s+[\\p{L}'’ -]{3,70}?${END}|RGPD(?!\\p{L})|GDPR(?!\\p{L})|(?:règlement|directive|regulation)\\s*(?:\\((?:UE|EU|CE|EC)\\)\\s*)?(?:n°\\s*)?\\d+/\\d+)`,
   'giu'
 );
 const TEXT = /(?:loi|décret|ordonnance|arrêté)\s+n°\s?(?<number>\d{2,4}[-‑]\d+)/giu;
