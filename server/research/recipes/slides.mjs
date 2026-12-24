@@ -1,4 +1,5 @@
 // Slides: as many as asked, counted in the file. The last one gives the sources, written by OpenLab.
+import { themeOf } from '../../files/slides.mjs';
 import { countAsked, countIn } from '../../files/size.mjs';
 import { tr } from '../../i18n.mjs';
 import { citations } from '../text.mjs';
@@ -37,7 +38,12 @@ export default {
     maybe: /\b(?:fai[st]e?s?|prepare[rz]?|cree[rz]?|make|create|prepare)\b[^.?!]{0,30}\bpresentation\b/,
   },
   ask: [
-    { id: 'count', text: ['Combien de diapositives ?', 'How many slides?'], hint: [`${USUAL} si vous ne dites rien`, `${USUAL} if you say nothing`] },
+    // One question for both: a recipe never asks more than two.
+    {
+      id: 'count',
+      text: ['Combien de diapositives, et quelles couleurs ?', 'How many slides, and which colours?'],
+      hint: [`${USUAL} en violet si vous ne dites rien. Aussi : océan, terre`, `${USUAL} in violet if you say nothing. Also: ocean, earth`],
+    },
     {
       id: 'reader',
       text: ['Pour quel public ?', 'For which audience?'],
@@ -98,7 +104,7 @@ export default {
       .filter(Boolean)
       .join('\n\n');
     const file = tr('presentation.pptx', 'slides.pptx');
-    const data = await ctx.give(file, deck, { slides: count });
+    const data = await ctx.give(file, deck, { slides: count, theme: themeOf(ctx.answer('count')) });
     ctx.keep({
       count,
       is: data ? await countIn(file, data) : 0,
