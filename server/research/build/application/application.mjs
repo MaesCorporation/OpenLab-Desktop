@@ -260,7 +260,9 @@ export class Applications {
       end.abort();
       const said = await over;
       signal?.throwIfAborted();
-      const why = said || this.plain(name, log.trim().split('\n').slice(-3).join(' '));
+      // The error and its place, not the inside of Node: this is what has to be corrected.
+      const useful = log.split(/\r?\n/).filter((l) => l.trim() && !/^\s+at |^\s*\^+\s*$|^Node\.js v|^node:|ExperimentalWarning|--trace-warnings/.test(l));
+      const why = said || this.plain(name, useful.slice(0, 5).join(' ')).replace(/file:\/\/\/\S*?\/application\//g, '').slice(0, 500);
       throw fail(tr(`L’application n’a pas démarré. ${why}`, `The application did not start. ${why}`).trim(), 502);
     }
 

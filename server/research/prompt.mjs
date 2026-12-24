@@ -502,7 +502,10 @@ export const prompt = {
       .prepare('UPDATE research SET spent_usd = spent_usd + ?, cost_unknown = MAX(cost_unknown, ?) WHERE id IN (?, ?)')
       .run(cost || 0, cost === null || cost === undefined ? 1 : 0, id, this._purse(id));
     for (const x of searchReport(out.toolCalls)?.sources || []) this._source(id, { title: x.title, url: x.url }, member.key);
-    const words = redactText(spoken(out.text), this.secrets());
+    // Cut for lack of room: who asked may want to know, and to give more.
+    o.ended?.(Boolean(out.truncated));
+    // In a program, “token = …” is a name like another: only the real keys of the user are hidden there. The archive is looked at again.
+    const words = o.code ? this.secrets().filter((x) => String(x).length > 5).reduce((t, x) => t.replaceAll(String(x), '••••'), spoken(out.text)) : redactText(spoken(out.text), this.secrets());
     const { files, rest: plain } = raw ? { files: [], rest: words } : filesOf(tidyCites(plainMath(words), this.sources(id).length));
     const rest = byFacts && !raw ? this._factual(id, plain, { bare: true }) : plain;
     for (const f of files)

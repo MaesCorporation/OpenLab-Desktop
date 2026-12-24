@@ -250,3 +250,155 @@ export async function journey({ apps, name, app, examples, signal, onStep = () =
     await server.stop().catch(() => {});
   }
 }
+
+// --- An application whose screens are the model's --------------------------------------------------------------------------
+
+/** Runs in the page, with nothing but what any person sees: words, named fields, a button that sends. */
+function anyHand() {
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (what, find, ms = 8000) => {
+    for (const end = Date.now() + ms; Date.now() < end; await pause(50)) {
+      const v = await find();
+      if (v) return v;
+    }
+    throw new Error(`${what}: ${document.body.innerText.trim().slice(0, 160)}`);
+  };
+  const go = async (to) => {
+    window.location.hash = `/${to}`;
+    await pause(300);
+  };
+  const call = (path, method = 'GET', body = undefined) => fetch(`/api/${path}`, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) }).then((r) => r.json());
+  const named = (k) => document.querySelector(`[name="${k}"]`);
+  const set = (el, v) => {
+    if (el.type === 'checkbox') return el.checked !== Boolean(v) && el.click();
+    const proto = { TEXTAREA: HTMLTextAreaElement, SELECT: HTMLSelectElement }[el.tagName] || HTMLInputElement;
+    Object.getOwnPropertyDescriptor(proto.prototype, 'value').set.call(el, String(v));
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    return el.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const send = () => (document.querySelector('form button[type=submit], form input[type=submit]') || document.querySelector('form button'))?.click();
+  window.trialHand = {
+    call,
+    ready: () => wait('first screen', () => document.body.innerText.trim().length > 5),
+    enter: async (name, password) => {
+      set(await wait('name', () => named('name')), name);
+      set(await wait('password', () => named('password')), password);
+      send();
+      await wait('signed in', async () => (await fetch('/api/home')).ok);
+    },
+    /** Sent empty, then filled in. @returns {Promise<string>} what is wrong */
+    add: async (key, values, required) => {
+      const total = async () => (await call(`records/${key}`)).total;
+      const before = await total();
+      await go('');
+      await go(`${key}/new`);
+      await wait('form', () => Object.keys(values).every(named));
+      if (required) {
+        const form = document.querySelector('form');
+        form.noValidate = true;
+        send();
+        await pause(400);
+        if ((await total()) !== before) return 'accepted empty';
+        await go('');
+        await go(`${key}/new`);
+        await wait('form', () => Object.keys(values).every(named));
+      }
+      for (const [k, v] of Object.entries(values)) set(named(k), v);
+      await pause(100);
+      send();
+      await wait('saved', async () => (await total()) === before + 1);
+      return '';
+    },
+    shows: async (to, words) => {
+      await go('');
+      await go(to);
+      await wait(`« ${words} »`, () => document.body.innerText.includes(words));
+    },
+    look: async (to) => {
+      await go(to);
+      await pause(500);
+      window.scrollTo(0, 0);
+      return document.body.innerText.trim() ? Math.max(0, document.documentElement.scrollWidth - window.innerWidth) : 9999;
+    },
+  };
+}
+/** The same journey for an application of any shape: opened, refused empty, written in, found again after a restart, looked at. */
+export async function freeJourney({ apps, name, app, signal, onStep = () => {} }) {
+  if (!apps.window) return null;
+  const steps = [];
+  const shots = [];
+  const data = apps.trial(name);
+  let server = await apps.serve(name, { data, signal });
+  const { port } = server;
+  let page = null;
+  let tried = { buttons: 0, screens: [] };
+  const step = async (key, said, work) => {
+    signal?.throwIfAborted();
+    const one = { key, said, ok: false };
+    try {
+      const why = await work();
+      one.ok = !why;
+      if (why) one.why = why;
+    } catch (err) {
+      signal?.throwIfAborted();
+      one.why = String(err.message).replace(/^Error invoking remote method.*?: /, '').slice(0, 300);
+    }
+    steps.push(one);
+    onStep(one);
+    return one.ok;
+  };
+  const secret = crypto.randomUUID();
+  const open = async () => {
+    await page.run(`(${anyHand.toString()})(); true`);
+    await page.run(call('ready'));
+  };
+  // A table that needs no other one, with a name to look for.
+  const first = app.tables.find((t) => t.key === app.order[0]);
+  const text = first.fields.find((f) => f.type === 'text');
+  const word = `${tr('Essai', 'Trial')} ${crypto.randomInt(10_000, 99_999)}`;
+  const values = Object.fromEntries(first.fields.filter((f) => f.type !== 'link' && (f.required || f === text)).map((f) => [f.key, f === text ? word : f.type === 'choice' ? f.choices[0] : f.type === 'date' ? dayIn(0) : f.type === 'time' ? '10:00' : f.type === 'yesno' ? true : ['number', 'money'].includes(f.type) ? Math.max(f.min ?? 1, 1) : word]));
+  try {
+    const there = await step('open', tr('ouvrir l’application', 'open the application'), async () => {
+      page = await apps.page(server.url, { width: SIZES.computer[0], height: SIZES.computer[1] });
+      await open();
+    });
+    if (there) {
+      if (app.roles.length) await step('enter', tr('créer le premier compte et entrer', 'create the first account and come in'), async () => void (await page.run(call('enter', tr('Essai', 'Trial'), secret))));
+      await step('create', tr(`refuser un formulaire vide, puis créer (${first.one})`, `refuse an empty form, then create (${first.one})`), () => page.run(call('add', first.key, values, first.fields.some((f) => f.required))));
+      if (text) await step('find', tr('le voir dans sa liste', 'see it in its list'), async () => void (await page.run(call('shows', first.key, word))));
+      await step('restart', tr('arrêter le serveur, le relancer, et retrouver ses données', 'stop the server, start it again, and find the data'), async () => {
+        await server.stop();
+        server = await apps.serve(name, { data, port, signal });
+        await page.load();
+        await open();
+        if (app.roles.length && !(await page.run(`fetch('/api/home').then((r) => r.ok)`))) await page.run(call('enter', tr('Essai', 'Trial'), secret));
+        if (text) await page.run(call('shows', first.key, word));
+        else if (!((await page.run(call('call', `records/${first.key}`))).total > 0)) return tr('données perdues', 'data lost');
+        return '';
+      });
+      const wide = [];
+      await step('look', tr('regarder chaque écran, sur ordinateur et sur téléphone', 'look at each screen, on a computer and on a phone'), async () => {
+        for (const [how, [w, h]] of Object.entries(SIZES)) {
+          await page.size(w, h);
+          for (const [file, to, title] of [[app.screens[0].key, '', app.screens[0].title], ...app.tables.map((t) => [t.key, t.key, t.many]), [`${first.key}-new`, `${first.key}/new`, tr('formulaire', 'form')]]) {
+            const by = await page.run(call('look', to));
+            if (by > 1) wide.push(by === 9999 ? tr(`« ${title} » est vide`, `“${title}” is empty`) : tr(`« ${title} » dépasse de ${by} pixels à ${w} de large`, `“${title}” is ${by} pixels too wide at ${w}`));
+            shots.push({ name: `${file}-${how === 'phone' ? tr('telephone', 'phone') : tr('ordinateur', 'computer')}.png`, data: await page.shot() });
+          }
+        }
+        return wide.join(' ; ');
+      });
+      await step('press', tr('presser chaque bouton, à la largeur d’un téléphone', 'press every button, at the width of a phone'), async () => {
+        await page.run(call('look', ''));
+        await page.run(`${probeScript} true`);
+        tried = cleanTrial(await page.run(pressAll, 90_000));
+        // Its screens have the names the model chose: only its errors and its dead buttons count.
+        return trialProblems(tried, { screens: [] }).problems.join(' ; ');
+      });
+    }
+    return { steps, shots, buttons: tried.buttons, screens: tried.screens.length, problems: steps.filter((s) => !s.ok).map((s) => `${s.said}${tr(' : ', ': ')}${s.why}`) };
+  } finally {
+    await page?.close();
+    await server.stop().catch(() => {});
+  }
+}

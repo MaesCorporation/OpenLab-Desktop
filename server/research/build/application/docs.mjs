@@ -2,6 +2,7 @@
 // the only words of a model are those of the sheet, that the user agreed to.
 import { tr } from '../../../i18n.mjs';
 import { citesOf } from '../json.mjs';
+import { levelWords } from './level.mjs';
 import { modulesOf } from './modules.mjs';
 import { PACKAGES } from './skeleton.mjs';
 import { appSheetText, clashText, inWords } from './sheet.mjs';
@@ -16,6 +17,10 @@ export function missingOf(a, sheet) {
   for (const x of (sheet.refused || []).filter((y) => y.yours)) out.push(tr(`« ${x.label} » n’est pas dans l’application : ${x.why}`, `“${x.label}” is not in the application: ${x.why}`));
   for (const x of sheet.clashes || []) out.push(clashText(x));
   for (const s of a.stopped || []) out.push(tr(`« ${s.what} » ne marche pas après ${s.tries} corrections, et n’est pas dans l’application. Changez la fiche pour le dire plus simplement ou le retirer`, `“${s.what}” does not work after ${s.tries} corrections, and is not in the application. Change the sheet to say it more simply or to take it out`));
+  if (a.stuck) out.push(a.stuck);
+  for (const x of (a.proof?.steps || []).filter((y) => !y.ok)) out.push(tr(`essayée de l’extérieur, ${x.said} : ${x.why}`, `tried from outside, ${x.said}: ${x.why}`));
+  // Elsewhere, the examples were already run on the business file itself.
+  if (a.level === 'free' && a.proof?.untried.length) out.push(tr(`pas vérifié par OpenLab : ${a.proof.untried.join(', ')}`, `not checked by OpenLab: ${a.proof.untried.join(', ')}`));
   if (a.closed) out.push(tr(`rien n’a pu être essayé : ${a.closed}`, `nothing could be tried: ${a.closed}`));
   else if (!a.tests) out.push(tr('les tests n’ont pas été lancés', 'the tests were not run'));
   else if (a.tests.failed) out.push(tr(`${a.tests.failed} test(s) en échec : ${a.tests.list.filter((t) => !t.ok).map((t) => t.test).slice(0, 3).join(' ; ')}`, `${a.tests.failed} failed test(s): ${a.tests.list.filter((t) => !t.ok).map((t) => t.test).slice(0, 3).join('; ')}`));
@@ -178,6 +183,16 @@ export function documents({ sheet, a, sources, date }) {
       tr('un essai par les vraies personnes, avec de vraies quantités de données.', 'a trial by the real people, with real amounts of data.'),
     ]),
   ];
+  const free = a.level === 'free';
+  const plan = a.free?.plan;
+  if (free) {
+    const at = readme.findIndex((x) => x.startsWith(`## ${tr('Vos données', 'Your data')}`));
+    readme[at + 1] = tr('Elles sont dans le dossier `data/`, et ne quittent pas cet ordinateur. Copiez ce dossier, application arrêtée, pour en garder une copie : rien ne le fait à votre place.', 'They are in the folder `data/`, and do not leave this computer. Copy this folder, application stopped, to keep a copy: nothing does it for you.');
+    architecture.splice(1, architecture.length, plan?.idea || '', list((plan?.files || []).map((f) => `\`${f.path}\`${c()} ${f.does}${f.exports ? ` (${f.exports})` : ''}`)));
+    decisions.splice(-1, 1, list([tr('L’architecture, les écrans et le code ont été choisis et écrits par le modèle. OpenLab a fourni `app.json`, `package.json` et `server/start.mjs`, puis a prouvé le résultat.', 'The architecture, the screens and the code were chosen and written by the model. OpenLab gave `app.json`, `package.json` and `server/start.mjs`, then proved the result.')]));
+  }
+  if (a.proof) tests.push(`## ${tr('De l’extérieur, par OpenLab', 'From outside, by OpenLab')}\n\n${list([...a.proof.steps.map((x) => `${x.ok ? '✓' : '✗'} ${x.said}${x.why ? ` — ${x.why}` : ''}`), ...(a.proof.untried.length ? [tr(`Pas essayé ainsi : ${a.proof.untried.join(', ')}`, `Not tried this way: ${a.proof.untried.join(', ')}`)] : [])])}`);
+  if (a.power) decisions.push(`## ${tr('Façon de construire', 'Way of building')}\n\n${list([`${levelWords(a.power.level)}${c()} ${a.power.why}`, ...(a.downs || []).map((x) => `${levelWords(x.from)} → ${levelWords(x.to)}${c()} ${x.why}`)])}`);
   const join = (parts) => `${parts.filter(Boolean).join('\n\n')}\n`;
   return { 'README.md': join(readme), 'ARCHITECTURE.md': join(architecture), 'DECISIONS.md': join(decisions), 'TESTS.md': join(tests), 'LIMITS.md': join(limits) };
 }

@@ -322,6 +322,8 @@ export const build = {
       /** One line of the journal, while something long is made. */
       tell: (body, kind = 'status') => this._event(id, kind, { author: 'openlab', body }),
       local: this.isLocal(this._model(s, who)),
+      /** What is known of its model: what it reads at once, and whether it calls tools. null: nobody can say. */
+      power: () => Promise.resolve(this.modelInfo?.(this._model(row(), who))).catch(() => null),
       answer: kit.answer,
       sources: kit.sources,
       ask: (task, o = {}) => this._ask(id, who, task, signal, o),

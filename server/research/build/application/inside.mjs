@@ -159,7 +159,7 @@ async function test() {
   let passed = 0;
   // A file of business/ that cannot be read: said with its line, and nothing else is tried.
   try {
-    await import(pathToFileURL(path.join(project, 'business', 'index.mjs')).href);
+    if (fs.existsSync(path.join(project, 'business', 'index.mjs'))) await import(pathToFileURL(path.join(project, 'business', 'index.mjs')).href);
   } catch (err) {
     const { file = '', line = '', code = '' } = misread() || {};
     say({ test: 'business/index', file: 'business.test.mjs', ok: false, why: `${code && `${code} — `}${err?.message || err}`.slice(0, 700), line: file && `${file}:${line}` });
