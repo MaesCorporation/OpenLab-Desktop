@@ -8,8 +8,11 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 The database is updated at the first start, after a copy (`pre-v35`). An older OpenLab cannot open it afterwards.
 
 ### Added
+- Studies: **a complete application** from one sentence. You agree to a short sheet; OpenLab then makes a real one, in several
+  files, that keeps your data on your computer, tests it, tries it in a window, corrects what fails, and gives its archive,
+  its documents and its limits. Open it, stop it, or change its sheet for a new version: your data stay.
 - Studies: **tick what you want to receive**, right after your sentence: report, comparison, business plan, financial Excel,
-  slides, requirements, prototype, site, dashboard, data, bibliography. One search, the same figures everywhere, each result
+  slides, requirements, prototype, complete application, site, dashboard, data, bibliography. One search, the same figures everywhere, each result
   given as soon as it is ready, and nothing you did not tick. One that fails says why, and only it is made again.
 - Studies: **a financial Excel that recalculates**, with its hypotheses marked. The launch fits one screen, the team and the
   sources are one click away, and a time that was never measured with your model is not guessed.

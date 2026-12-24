@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { tr } from '../../../i18n.mjs';
 import { nodePath, runBoxed } from '../../../sandbox/platform.mjs';
 import { fail } from '../../common.mjs';
@@ -135,7 +136,12 @@ export class Applications {
       },
     });
     signal?.throwIfAborted();
-    return { ok: r.status === 'succeeded', said, output: r.output || r.message || '', stopped: r.stopped || '' };
+    // Where it is on this computer is said to nobody, a model least of all: only the place in the project.
+    const root = this.project(name);
+    const here = [root, pathToFileURL(root).href].flatMap((x) => [`${x}${path.sep}`, `${x}/`]);
+    const plain = (t) => here.reduce((s, x) => s.replaceAll(x, ''), t);
+    for (const x of said) if (x.why) x.why = plain(x.why);
+    return { ok: r.status === 'succeeded', said, output: plain(r.output || r.message || ''), stopped: r.stopped || '' };
   }
 
   /** The packages of a lock file for this computer that are not here yet. */

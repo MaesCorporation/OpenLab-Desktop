@@ -80,10 +80,14 @@ export const LOANS_BUSINESS = {
   actions: [{ table: 'prêts', label: 'Marquer rendu', how: 'suivi devient Rendu' }],
   indicators: [{ label: 'Prêts en retard', type: 'number', how: 'prêts sortis dont retour_prevu est passé' }],
 };
-export const RULES = `export const rules = [{ name: 'Retour après sortie', field: 'retour_prevu', check(record) { return record.sortie && record.retour_prevu && record.retour_prevu < record.sortie ? 'Le retour est avant la sortie.' : ''; }, cases: [{ record: { sortie: '2026-06-10', retour_prevu: '2026-06-12' }, refused: false }, { record: { sortie: '2026-06-10', retour_prevu: '2026-06-02' }, refused: true }] }];`;
-export const COMPUTED = `export const computed = [{ key: 'jours_de_retard', label: 'Jours de retard', type: 'number', value(record, h) { return record.suivi === 'Sorti' && record.retour_prevu && record.retour_prevu < h.today ? h.days(record.retour_prevu, h.today) : 0; }, cases: [{ record: { suivi: 'Sorti', retour_prevu: '2026-06-10' }, expected: 5 }] }];`;
-export const ACTIONS = `export const actions = [{ key: 'marquer_rendu', label: 'Marquer rendu', when: (record) => record.suivi === 'Sorti', run() { return { set: { suivi: 'Rendu' } }; }, cases: [{ record: { suivi: 'Sorti' }, expected: { suivi: 'Rendu' } }] }];`;
-export const FIGURES = `export const indicators = [{ label: 'Prêts en retard', type: 'number', value(h) { return h.all('prets').filter((p) => p.suivi === 'Sorti' && p.retour_prevu && p.retour_prevu < h.today).length; }, cases: [{ others: { prets: [{ suivi: 'Sorti', retour_prevu: '2026-06-01' }, { suivi: 'Rendu', retour_prevu: '2026-06-01' }] }, expected: 1 }] }];`;
+/** One file for each line of the sheet, as a model writes it. */
+export const FILES = {
+  'business/rules/prets_retour_apres_sortie.mjs': `export const rule = { field: 'retour_prevu', check(record) { return record.sortie && record.retour_prevu && record.retour_prevu < record.sortie ? 'Le retour est avant la sortie.' : ''; }, cases: [{ record: { sortie: '2026-06-10', retour_prevu: '2026-06-12' }, refused: false }, { record: { sortie: '2026-06-10', retour_prevu: '2026-06-02' }, refused: true }] };`,
+  'business/computed/prets_jours_de_retard.mjs': `export const computed = { value(record, h) { return record.suivi === 'Sorti' && record.retour_prevu && record.retour_prevu < h.today ? h.days(record.retour_prevu, h.today) : 0; }, cases: [{ record: { suivi: 'Sorti', retour_prevu: '2026-06-10' }, expected: 5 }] };`,
+  'business/actions/prets_marquer_rendu.mjs': `export const action = { when: (record) => record.suivi === 'Sorti', run() { return { set: { suivi: 'Rendu' } }; }, cases: [{ record: { suivi: 'Sorti' }, expected: { suivi: 'Rendu' } }] };`,
+  'business/indicators/prets_en_retard.mjs': `export const indicator = { value(h) { return h.all('prets').filter((p) => p.suivi === 'Sorti' && p.retour_prevu && p.retour_prevu < h.today).length; }, cases: [{ others: { prets: [{ suivi: 'Sorti', retour_prevu: '2026-06-01' }, { suivi: 'Rendu', retour_prevu: '2026-06-01' }] }, expected: 1 }] };`,
+};
+export const [RULE, COMPUTED, ACTION, FIGURE] = Object.values(FILES);
 const js = (code) => `Voici le fichier :\n\`\`\`js\n${code}\n\`\`\``;
 
 /** @param {(file:string, asked:string, n:number) => string|undefined} [change] another answer for a file of business/ */
@@ -100,6 +104,6 @@ export function applicationAnswers(change = () => undefined) {
     n[file] = (n[file] || 0) + 1;
     const other = change(file, a, n[file]);
     if (other !== undefined) return typeof other === 'string' && other.startsWith('export') ? js(other) : other;
-    return js(file.includes('rules') ? RULES : file.includes('computed') ? COMPUTED : file.includes('actions') ? ACTIONS : FIGURES);
+    return js(FILES[file]);
   };
 }

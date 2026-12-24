@@ -157,6 +157,28 @@ describe('a complete application', () => {
     await press('[data-testid=app-open]');
     const two = await page();
     await until(() => two.ev("location.hash = '/materiels', !!document.querySelector('[data-total=\"1\"]') && document.body.innerText.includes('Échelle double')"), 'the data');
+    // The screens of the application itself: names, contrast, size of the targets, at both widths, with its examples.
+    await two.ev("fetch('/api/examples', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then((r) => r.status)");
+    const wrong = [];
+    for (const [w, h] of [[1280, 800], [390, 844]]) {
+      await two.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+      for (const [name, to] of [['accueil', ''], ['liste', 'prets'], ['fiche', 'materiels/1'], ['formulaire', 'prets/new'], ['agenda', 'agenda']]) {
+        await two.ev(`location.hash = '/${to}'; true`);
+        await sleep(700);
+        wrong.push(...(await two.ev(AUDIT)).map((x) => `${name} ${w}: ${x}`));
+        if ((await two.ev('document.documentElement.scrollWidth - innerWidth')) > 1) wrong.push(`${name} ${w}: too wide`);
+        if (process.env.OPENLAB_E2E_SHOTS) fs.writeFileSync(path.join(process.env.OPENLAB_E2E_SHOTS, `app-${name}-${w}.png`), Buffer.from((await two.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+      }
+    }
+    expect(wrong).toEqual([]);
+    // By the keyboard alone: the first stop leads to the content, and a dialog is left with Escape.
+    await two.ev("location.hash = '/materiels/1'; true");
+    await until(() => two.ev("!!document.querySelector('[data-do=remove]')"), 'the record');
+    await two.ev("document.querySelector('[data-do=remove]').focus(); document.querySelector('[data-do=remove]').click(); true");
+    await until(() => two.ev("!!document.querySelector('dialog[open]')"), 'the question');
+    for (const type of ['rawKeyDown', 'keyUp']) await two.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await until(() => two.ev("!document.querySelector('dialog[open]') && document.activeElement?.dataset.do === 'remove'"), 'left, and the focus is back');
+    await two.ev("fetch('/api/examples', { method: 'DELETE' }).then((r) => r.status)");
     two.close();
   }, 120_000);
 

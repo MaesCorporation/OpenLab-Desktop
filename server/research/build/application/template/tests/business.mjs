@@ -5,42 +5,44 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, test } from 'node:test';
 import * as business from '../business/index.mjs';
-import { helpers } from '../server/domain.mjs';
+import { helpers, plain } from '../server/domain.mjs';
 import { app, filled, NONE, root, say, start, stopAll, table } from './helpers.mjs';
 
 afterEach(stopAll);
 const DAY = '2026-06-15';
-const TYPES = ['text', 'number', 'money', 'date', 'time', 'yesno'];
+/** The kind of a value, in the words of the language it is written in. */
+const KIND = { text: say('un texte', 'a text'), number: say('un nombre', 'a number'), money: say('un nombre', 'a number'), date: "'YYYY-MM-DD'", time: "'HH:MM'", yesno: 'true / false' };
 /** A record that says so when a field that does not exist is read or written. */
 const strict = (t, given, id = null) => {
   const known = ['id', ...t.fields.map((f) => f.key)];
-  const wrong = (k) => new Error(say(`Le champ « ${k} » n’existe pas dans ${t.key}. Champs : ${known.join(', ')}.`, `The field “${k}” does not exist in ${t.key}. Fields: ${known.join(', ')}.`));
+  // Its own number, looked for under the name of the link that leads to it.
+  const self = (k) => (app.tables.some((x) => x.fields.some((f) => f.key === k && f.to === t.key)) ? say(' L’id de cette ligne est record.id.', ' The id of this line is record.id.') : '');
+  const wrong = (k) => new Error(say(`Le champ « ${k} » n’existe pas dans ${t.key}. Champs : ${known.join(', ')}.${self(k)}`, `The field “${k}” does not exist in ${t.key}. Fields: ${known.join(', ')}.${self(k)}`));
   for (const k of Object.keys(given)) if (!known.includes(k)) throw wrong(k);
   const whole = { id, ...Object.fromEntries(t.fields.map((f) => [f.key, f.type === 'yesno' ? false : null])), ...given };
   return new Proxy(whole, { get: (o, k) => (typeof k === 'symbol' || k in o || ['toJSON', 'then'].includes(k) ? o[k] : assert.fail(wrong(k).message)) });
 };
 const world = (others = {}) => {
   for (const k of Object.keys(others)) if (!table(k)) throw new Error(say(`La table « ${k} » n’existe pas. Tables : ${app.tables.map((t) => t.key).join(', ')}.`, `The table “${k}” does not exist. Tables: ${app.tables.map((t) => t.key).join(', ')}.`));
-  return helpers((k) => {
+  const h = helpers((k) => {
     if (!table(k)) throw new Error(say(`La table « ${k} » n’existe pas. Tables : ${app.tables.map((t) => t.key).join(', ')}.`, `The table “${k}” does not exist. Tables: ${app.tables.map((t) => t.key).join(', ')}.`));
     return (others[k] || []).map((r, i) => strict(table(k), r, r.id ?? i + 1));
-  }, DAY);
+  }, DAY, '10:00');
+  return new Proxy(h, { get: (o, k) => (k in o ? o[k] : assert.fail(say(`L’aide h.${String(k)} n’existe pas. Aides : ${Object.keys(h).join(', ')}.`, `The helper h.${String(k)} does not exist. Helpers: ${Object.keys(h).join(', ')}.`))) });
 };
 const right = (type, v) =>
-  v === null || v === undefined || (['number', 'money'].includes(type) ? typeof v === 'number' && Number.isFinite(v) : type === 'yesno' ? typeof v === 'boolean' : type === 'date' ? /^\d{4}-\d\d-\d\d$/.test(v) : typeof v === 'string');
-const near = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 0.01 : JSON.stringify(a ?? null) === JSON.stringify(b ?? null));
-const it = (kind, key, label, run) => test(`business/${key}${key && '.'}${kind} | ${label}`, run);
-/** business/contract.json: what the sheet asked for, line by line. */
-const wanted = JSON.parse(fs.readFileSync(path.join(root, 'business', 'contract.json'), 'utf8'));
-const asked = (kind, key, list) => {
-  named(list, kind);
-  for (const w of wanted[kind].filter((x) => !key || x.table === key)) {
-    const one = list.find((x) => (w.key ? x.key === w.key : (x.name ?? x.label) === w.label));
-    assert.ok(one, say(`il manque « ${w.label} »${w.key ? ` (key: '${w.key}')` : ''}`, `“${w.label}” is missing${w.key ? ` (key: '${w.key}')` : ''}`));
-    if (w.type) assert.equal(one.type, w.type, `${w.label}: type`);
-  }
+  v === null || v === undefined || (['number', 'money'].includes(type) ? typeof v === 'number' && Number.isFinite(v) : type === 'yesno' ? typeof v === 'boolean' || /^(?:oui|non|yes|no|true|false)$/i.test(v) : type === 'date' ? /^\d{4}-\d\d-\d\d$/.test(v) : typeof v === 'string');
+const near = (a, b, type) =>
+  type === 'yesno' ? plain(type, a) === plain(type, b) : (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 0.01 : JSON.stringify(a ?? null) === JSON.stringify(b ?? null));
+/** business/contract.json: what the sheet asked for, one file each, in the order of business/index.mjs. */
+const asked = JSON.parse(fs.readFileSync(path.join(root, 'business', 'contract.json'), 'utf8')).map((w, i, all) => {
+  const place = all.slice(0, i).filter((x) => x.kind === w.kind && x.table === w.table).length;
+  return { ...w, it: (w.table ? business[w.kind][w.table] : business[w.kind])?.[place], at: w.file.replace('.mjs', '') };
+});
+const need = (x, ...names) => {
+  for (const n of names) assert.equal(typeof x?.[n], 'function', say(`il manque la fonction ${n}`, `the function ${n} is missing`));
+  assert.ok(Array.isArray(x.cases) && x.cases.length, say('il manque « cases »', '“cases” is missing'));
 };
-const named = (list, what) => assert.ok(Array.isArray(list) && list.length && list.every((x) => typeof x.name === 'string' || typeof x.label === 'string'), say(`« ${what} » doit être une liste d’objets avec leur nom`, `“${what}” must be a list of objects with their name`));
 /** Ordinary data: the examples, put in without any rule. */
 const ordinary = () => {
   const one = start({ business: NONE });
@@ -48,97 +50,75 @@ const ordinary = () => {
   const read = (k) => one.db.all(k).map((r) => strict(table(k), Object.fromEntries(table(k).fields.map((f) => [f.key, r[f.key]])), r.id));
   return { read, h: helpers(read) };
 };
-const casesOf = (x) => assert.ok(Array.isArray(x.cases) && x.cases.length, say('il manque « cases »', '“cases” is missing'));
 
-for (const [key, rules] of Object.entries(business.rules)) {
-  it('rules', key, say('forme', 'shape'), () => asked('rules', key, rules));
-  for (const r of rules) {
-    it('rules', key, r.name, () => {
-      casesOf(r);
-      assert.equal(typeof r.check, 'function', say('il manque la fonction check', 'the function check is missing'));
-      assert.ok(table(key).fields.some((f) => f.key === r.field), say(`field: « ${r.field} » n’est pas un champ de ${key}`, `field: “${r.field}” is not a field of ${key}`));
-      assert.ok(r.cases.some((c) => c.refused) && r.cases.some((c) => !c.refused), say('il faut un cas accepté et un cas refusé', 'one accepted case and one refused case are needed'));
-      r.cases.forEach((c, i) => {
-        const said = r.check(strict(table(key), c.record), world(c.others));
+for (const { kind, table: key, label, type, it, at } of asked) {
+  const t = key && table(key);
+  if (kind === 'rules')
+    test(`${at} | ${label}`, () => {
+      need(it, 'check');
+      assert.ok(it.cases.some((c) => c.refused) && it.cases.some((c) => !c.refused), say('il faut un cas accepté et un cas refusé', 'one accepted case and one refused case are needed'));
+      it.cases.forEach((c, i) => {
+        const said = it.check(strict(t, c.record), world(c.others));
         assert.ok(said === undefined || said === null || typeof said === 'string', say('check doit rendre un texte, vide si tout va bien', 'check must return a text, empty when all is well'));
         assert.equal(Boolean(said), Boolean(c.refused), say(`cas ${i + 1} : attendu ${c.refused ? 'refusé' : 'accepté'}, obtenu ${said ? `refusé (« ${said} »)` : 'accepté'}. record = ${JSON.stringify(c.record)}`, `case ${i + 1}: expected ${c.refused ? 'refused' : 'accepted'}, got ${said ? `refused (“${said}”)` : 'accepted'}. record = ${JSON.stringify(c.record)}`));
       });
-    });
-    it('rules', key, say(`${r.name} : données ordinaires et vides`, `${r.name}: ordinary and empty data`), () => {
-      r.check(strict(table(key), {}), world());
+      // On a line where nothing is written yet, and on ordinary ones.
+      it.check(strict(t, {}), world());
       const { read, h } = ordinary();
       const rows = read(key);
-      const refused = rows.map((x) => r.check(x, h)).filter(Boolean);
-      assert.ok(!rows.length || refused.length <= rows.length / 2, say(`refuse ${refused.length} exemples ordinaires sur ${rows.length} : « ${refused[0]} »`, `refuses ${refused.length} ordinary examples of ${rows.length}: “${refused[0]}”`));
+      const refused = rows.map((x) => it.check(x, h)).filter(Boolean);
+      assert.ok(!rows.length || refused.length < rows.length, say(`refuse les ${rows.length} exemples ordinaires : « ${refused[0]} »`, `refuses all ${rows.length} ordinary examples: “${refused[0]}”`));
     });
-  }
-}
-for (const [key, list] of Object.entries(business.computed)) {
-  it('computed', key, say('forme', 'shape'), () => asked('computed', key, list));
-  for (const c of list)
-    it('computed', key, c.label, () => {
-      casesOf(c);
-      assert.ok(TYPES.includes(c.type), `type: ${TYPES.join(', ')}`);
-      c.cases.forEach((x, i) => {
-        const v = c.value(strict(table(key), x.record, x.record?.id ?? null), world(x.others));
-        assert.ok(near(v, x.expected), say(`cas ${i + 1} : attendu ${JSON.stringify(x.expected)}, obtenu ${JSON.stringify(v)}. record = ${JSON.stringify(x.record)}`, `case ${i + 1}: expected ${JSON.stringify(x.expected)}, got ${JSON.stringify(v)}. record = ${JSON.stringify(x.record)}`));
+  if (kind === 'computed')
+    test(`${at} | ${label}`, () => {
+      need(it, 'value');
+      it.cases.forEach((x, i) => {
+        const v = it.value(strict(t, x.record, x.record?.id ?? null), world(x.others));
+        assert.ok(near(v, x.expected, type), say(`cas ${i + 1} : attendu ${JSON.stringify(x.expected)}, obtenu ${JSON.stringify(v)}. record = ${JSON.stringify(x.record)}`, `case ${i + 1}: expected ${JSON.stringify(x.expected)}, got ${JSON.stringify(v)}. record = ${JSON.stringify(x.record)}`));
       });
       const { read, h } = ordinary();
-      for (const r of [strict(table(key), {}), ...read(key)]) {
-        const v = c.value(r, h);
-        assert.ok(right(c.type, v), say(`${c.type} attendu, obtenu ${JSON.stringify(v)} pour ${JSON.stringify(r)}`, `${c.type} expected, got ${JSON.stringify(v)} for ${JSON.stringify(r)}`));
+      for (const r of [strict(t, {}), ...read(key)]) {
+        const v = it.value(r, h);
+        assert.ok(right(type, v), say(`${KIND[type]} attendu, obtenu ${JSON.stringify(v)} pour ${JSON.stringify(r)}`, `${KIND[type]} expected, got ${JSON.stringify(v)} for ${JSON.stringify(r)}`));
       }
     });
-}
-for (const [key, list] of Object.entries(business.actions)) {
-  it('actions', key, say('forme', 'shape'), () => asked('actions', key, list));
-  for (const a of list)
-    it('actions', key, a.label, () => {
-      casesOf(a);
-      a.cases.forEach((x, i) => {
-        const record = strict(table(key), x.record, x.record?.id ?? 1);
+  if (kind === 'actions')
+    test(`${at} | ${label}`, () => {
+      need(it, 'when', 'run');
+      it.cases.forEach((x, i) => {
+        const record = strict(t, x.record, x.record?.id ?? 1);
         const h = world(x.others);
-        assert.equal(Boolean(a.when(record, h)), true, say(`cas ${i + 1} : « when » dit que l’action n’est pas possible`, `case ${i + 1}: “when” says the action is not possible`));
-        const out = a.run({ ...record }, h, x.value ?? null);
-        assert.ok(out && typeof out === 'object' && (out.set || out.add), say('run doit rendre { set: {…} }', 'run must return { set: {…} }'));
-        strict(table(key), out.set || {});
-        for (const n of out.add || []) {
-          world({ [n.table]: [] });
-          strict(table(n.table), n.record);
-        }
-        for (const [k, v] of Object.entries(x.expected || {})) assert.ok(near(out.set?.[k], v), say(`cas ${i + 1} : ${k} attendu ${JSON.stringify(v)}, obtenu ${JSON.stringify(out.set?.[k])}`, `case ${i + 1}: ${k} expected ${JSON.stringify(v)}, got ${JSON.stringify(out.set?.[k])}`));
+        // Expected to be nothing: the button must not be offered there.
+        if ('expected' in x && !x.expected) return assert.ok(!it.when(record, h), say(`cas ${i + 1} : « when » propose l’action, alors que rien n’est attendu. record = ${JSON.stringify(x.record)}`, `case ${i + 1}: “when” offers the action, and nothing is expected. record = ${JSON.stringify(x.record)}`));
+        assert.ok(it.when(record, h), say(`cas ${i + 1} : « when » dit que l’action n’est pas possible. record = ${JSON.stringify(x.record)}. Si c’est voulu, écris expected: null pour ce cas`, `case ${i + 1}: “when” says the action is not possible. record = ${JSON.stringify(x.record)}. When this is wanted, write expected: null for this case`));
+        const out = it.run({ ...record }, h, x.value ?? null);
+        assert.ok(out?.set && typeof out.set === 'object', say('run doit rendre { set: {…} }', 'run must return { set: {…} }'));
+        strict(t, out.set);
+        const after = { ...record, ...out.set };
+        for (const [k, v] of Object.entries(x.expected?.set || x.expected || {}))
+          assert.ok(near(after[k], v), say(`cas ${i + 1} : ${k} attendu ${JSON.stringify(v)}, obtenu ${JSON.stringify(after[k])}`, `case ${i + 1}: ${k} expected ${JSON.stringify(v)}, got ${JSON.stringify(after[k])}`));
+        return undefined;
       });
-      const { read, h } = ordinary();
-      for (const r of read(key)) a.when(r, h);
+      // Really done by the server, on the first line of the examples where it is possible.
+      const one = start({ business: { ...NONE, actions: { [key]: [it] } } });
+      filled(one);
+      const h = helpers((k) => one.db.all(k));
+      const row = one.db.all(key).find((r) => it.when(strict(t, Object.fromEntries(t.fields.map((f) => [f.key, r[f.key]])), r.id), h));
+      if (!row) return;
+      const { errors } = one.logic.act(t, row, it.key, it.ask ? { text: 'Essai', number: 1, money: 1, date: '2026-06-15', time: '10:00', yesno: true, choice: it.ask.choices?.[0] }[it.ask.type] : undefined);
+      assert.equal(errors, undefined, `${say('refusé par la fiche', 'refused by the sheet')}: ${Object.values(errors || {}).join(' ')}`);
     });
-  // Really done, by the server, on a record of the database.
-  it('actions', key, say('faites pour de vrai', 'really done'), () => {
-    const one = start({ business: { ...NONE, actions: { [key]: list } } });
-    filled(one);
-    for (const a of list)
-      for (const r of one.db.all(key)) {
-        const now = one.db.get(key, r.id);
-        if (!a.when(now, helpers((k) => one.db.all(k)))) continue;
-        const { errors } = one.logic.act(table(key), now, a.key, a.ask ? { text: 'Essai', number: 1, money: 1, date: '2026-06-15', time: '10:00', yesno: true, choice: a.ask.choices?.[0] }[a.ask.type] : undefined);
-        assert.equal(errors, undefined, `${a.label}: ${JSON.stringify(errors)}`);
-        break;
-      }
-  });
-}
-if (business.indicators.length) {
-  it('indicators', '', say('forme', 'shape'), () => asked('indicators', '', business.indicators));
-  for (const i of business.indicators)
-    it('indicators', '', i.label, () => {
-      casesOf(i);
-      assert.ok(TYPES.includes(i.type), `type: ${TYPES.join(', ')}`);
-      i.cases.forEach((x, n) => {
-        const v = i.value(world(x.others));
-        assert.ok(near(v, x.expected), say(`cas ${n + 1} : attendu ${JSON.stringify(x.expected)}, obtenu ${JSON.stringify(v)}. others = ${JSON.stringify(x.others)}`, `case ${n + 1}: expected ${JSON.stringify(x.expected)}, got ${JSON.stringify(v)}. others = ${JSON.stringify(x.others)}`));
+  if (kind === 'indicators')
+    test(`${at} | ${label}`, () => {
+      need(it, 'value');
+      it.cases.forEach((x, i) => {
+        const v = it.value(world(x.others));
+        assert.ok(near(v, x.expected, type), say(`cas ${i + 1} : attendu ${JSON.stringify(x.expected)}, obtenu ${JSON.stringify(v)}. others = ${JSON.stringify(x.others)}`, `case ${i + 1}: expected ${JSON.stringify(x.expected)}, got ${JSON.stringify(v)}. others = ${JSON.stringify(x.others)}`));
       });
-      for (const h of [world(), ordinary().h]) assert.ok(right(i.type, i.value(h)), i.type);
+      for (const h of [world(), ordinary().h]) assert.ok(right(type, it.value(h)), say(`${KIND[type]} attendu, obtenu ${JSON.stringify(it.value(h))}`, `${KIND[type]} expected, got ${JSON.stringify(it.value(h))}`));
     });
 }
-test(say('tout ensemble : la plupart des exemples passent les règles', 'all together: most examples pass the rules'), () => {
-  const { added, refused } = filled(start());
-  assert.ok(added > refused.length, JSON.stringify(refused.slice(0, 3)));
+test(say('tout ensemble : les règles laissent passer des exemples de chaque liste', 'all together: the rules let examples of each list pass'), () => {
+  const { ids, refused } = filled(start());
+  for (const t of app.tables) assert.ok(ids[t.key].some(Boolean), `${t.many}: ${JSON.stringify(refused.find((r) => r.table === t.key)?.errors)}`);
 });

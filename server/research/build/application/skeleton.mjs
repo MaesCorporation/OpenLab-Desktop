@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getServerLang, tr } from '../../../i18n.mjs';
 import { ACCENTS } from '../sheet.mjs';
+import { businessIndex } from './modules.mjs';
 import { wordsFile } from './words.mjs';
 
 const folder = path.join(import.meta.dirname, 'template');
@@ -122,18 +123,6 @@ export const appJson = (sheet, version) => ({
 const json = (v) => `${JSON.stringify(v, null, 2)}\n`;
 const html = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** business/index.mjs: which files of business/ are there. */
-export function businessIndex(files) {
-  const of = (kind) => files.map((f) => /^business\/([a-z0-9_]+)\.(rules|computed|actions)\.mjs$/.exec(f)).filter((m) => m?.[2] === kind);
-  const all = ['rules', 'computed', 'actions'];
-  const lines = all.flatMap((kind) => of(kind).map(([, key]) => `import { ${kind} as ${key}_${kind} } from './${key}.${kind}.mjs';`));
-  const figures = files.includes('business/indicators.mjs');
-  return `// What the business adds, gathered: one file for each subject. Written by the code.
-${lines.join('\n')}${lines.length ? '\n' : ''}${figures ? "import { indicators as figures } from './indicators.mjs';\n" : ''}
-${all.map((kind) => `export const ${kind} = {${of(kind).map(([, key]) => ` ${key}: ${key}_${kind},`).join('')} };`).join('\n')}
-export const indicators = ${figures ? 'figures' : '[]'};
-`;
-}
 /** The words of the screens: data only, written by the code from what a model answered. */
 export const textsFile = (texts) => `// The sentences of the screens that speak of this business. Invented by a model from the sheet, and yours to change.\nexport const texts = ${JSON.stringify(texts, null, 2)};\n`;
 

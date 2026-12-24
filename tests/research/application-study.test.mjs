@@ -7,7 +7,7 @@ import JSZip from 'jszip';
 import { wantedResult } from '../../server/files/wanted.mjs';
 import { RECIPES } from '../../server/research/recipes/index.mjs';
 import { setServerLang } from '../../server/i18n.mjs';
-import { applicationAnswers, COMPUTED, RULES, without } from './application.helpers.mjs';
+import { applicationAnswers, COMPUTED, FILES, RULE, without } from './application.helpers.mjs';
 import { answers, boot, setDown } from './results.helpers.mjs';
 
 afterEach(async () => {
@@ -16,6 +16,7 @@ afterEach(async () => {
   setServerLang('fr');
 });
 const APP = 'application-complete';
+const [RULE_FILE, COMPUTED_FILE, ACTION_FILE, FIGURE_FILE] = Object.keys(FILES);
 /** A page that answers what a real one would, without a window. */
 const start = async (change, o = {}) => {
   const box = without(o);
@@ -29,7 +30,7 @@ const start = async (change, o = {}) => {
     return srv.reach(id);
   };
   const root = (s) => srv.research.apps.project(s.report.build.app.name);
-  const asked = (file) => srv.seen.filter((x) => new RegExp(`Écris le fichier business/${file.replace(/\./g, '\\.')}`).test(x.a));
+  const asked = (file) => srv.seen.filter((x) => x.a.includes(`Écris le fichier ${file}`));
   return { ...srv, box, begin, agree, root, asked };
 };
 const outcome = (s) => s.outcomes.find((o) => o.id === APP);
@@ -47,10 +48,10 @@ describe('a complete application, from one sentence', () => {
     const s = await srv.agree(id, { sheet: { ...waiting.report.build.sheet, name: 'Prêts du club' }, network: true });
     const { app } = s.report.build;
     expect(app.tests).toMatchObject({ failed: 0 });
-    expect(app.tests.passed).toBeGreaterThan(20);
+    expect(app.tests.passed).toBe(19);
     expect(Object.values(app.modules).every((m) => m.ok && !m.tries)).toBe(true);
     // One request for each business file, and the registry of npm only for the packages.
-    for (const f of ['prets.rules.mjs', 'prets.computed.mjs', 'prets.actions.mjs', 'indicators.mjs']) expect(srv.asked(f), f).toHaveLength(1);
+    for (const f of Object.keys(FILES)) expect(srv.asked(f), f).toHaveLength(1);
     expect(srv.box.runs.filter((r) => r.hosts.length).map((r) => [r.what, r.hosts])).toEqual([['install', ['registry.npmjs.org']]]);
     expect(s.events.some((e) => /Téléchargement de \d+ paquets depuis registry\.npmjs\.org, et de rien d’autre/.test(e.body))).toBe(true);
     // No real window here: it is never called complete.
@@ -61,7 +62,7 @@ describe('a complete application, from one sentence', () => {
     expect(outcome(s).files.map((f) => f.name)).toEqual(['prets-du-club.zip']);
     const zip = await JSZip.loadAsync(srv.file(id, 'prets-du-club.zip'));
     const names = Object.keys(zip.files).map((n) => n.replace('prets-du-club/', ''));
-    for (const n of ['README.md', 'ARCHITECTURE.md', 'DECISIONS.md', 'TESTS.md', 'LIMITS.md', '.env.example', 'package-lock.json', 'dist/index.html', 'server/migrations/001-version-1.sql', 'tests/server.test.mjs', 'business/prets.rules.mjs']) expect(names, n).toContain(n);
+    for (const n of ['README.md', 'ARCHITECTURE.md', 'DECISIONS.md', 'TESTS.md', 'LIMITS.md', '.env.example', 'package-lock.json', 'dist/index.html', 'server/migrations/001-version-1.sql', 'tests/server.test.mjs', RULE_FILE]) expect(names, n).toContain(n);
     expect(names.some((n) => /node_modules|^data\/|\.db$/.test(n))).toBe(false);
     expect(await zip.file('prets-du-club/LIMITS.md').async('string')).toMatch(/incomplète/);
     // Its own cases were not asked to a model for the common part.
@@ -72,38 +73,41 @@ describe('a complete application, from one sentence', () => {
     const srv = await start((file, a, n) => (file.includes('computed') && n === 1 ? COMPUTED.replaceAll('retour_prevu', 'date_retour') : undefined));
     const id = await srv.begin();
     const s = await srv.agree(id);
-    const [first, second] = srv.asked('prets.computed.mjs');
-    expect(first.a).not.toMatch(/ce que ses tests disent/);
+    const [first, second] = srv.asked(COMPUTED_FILE);
+    expect(first.a).not.toMatch(/Ce que ses tests disent/);
     expect(second.a).toMatch(/Le champ « date_retour » n’existe pas dans prets\. Champs : id, materiel, emprunteur, sortie, retour_prevu, suivi/);
     expect(second.a).not.toMatch(/\bat \S+ \(|node:internal|inside\.mjs/);
-    expect(srv.asked('prets.computed.mjs')).toHaveLength(2);
+    expect(srv.asked(COMPUTED_FILE)).toHaveLength(2);
     expect(s.report.build.app).toMatchObject({ errors: 1, fixed: 1, stopped: [], tests: { failed: 0 } });
     expect(outcome(s).progress).toContain('1 correction après une erreur trouvée par les tests');
   }, 60_000);
 
   it('the same error three times corrected and still there: it stops, says so, keeps the rest; “continue” takes up only that file', async () => {
     let good = false;
-    const srv = await start((file) => (file.includes('rules') && !good ? RULES.replace("'Le retour est avant la sortie.'", "''") : undefined));
+    const srv = await start((file) => (file.includes('rules') && !good ? RULE.replace("'Le retour est avant la sortie.'", "''") : undefined));
     const id = await srv.begin();
     const s = await srv.agree(id);
     // Asked once, then corrected three times: no silent loop, and no other try behind.
-    expect(srv.asked('prets.rules.mjs')).toHaveLength(4);
+    expect(srv.asked(RULE_FILE)).toHaveLength(4);
+    // Failed twice: once from nothing, then corrected again.
+    expect(srv.asked(RULE_FILE).map((x) => /Ce que ses tests disent/.test(x.a))).toEqual([false, true, false, true]);
+    expect(srv.asked(RULE_FILE)[2].a).toMatch(/Repars de zéro, plus simplement/);
     const { app } = s.report.build;
-    expect(app.stopped).toMatchObject([{ file: 'business/prets.rules.mjs', what: 'Retour après sortie' }]);
+    expect(app.stopped).toMatchObject([{ file: RULE_FILE, what: 'Retour après sortie' }]);
     expect(app.tests.failed).toBe(0);
-    expect(outcome(s)).toMatchObject({ state: 'part', why: expect.stringMatching(/business\/prets\.rules\.mjs n’a pas pu être corrigé \(Retour après sortie\)/) });
+    expect(outcome(s)).toMatchObject({ state: 'part', why: expect.stringMatching(/« Retour après sortie » ne marche pas après 3 corrections/) });
     expect(s.events.some((e) => e.kind === 'error' && /toujours la même erreur après 3 corrections/.test(e.body))).toBe(true);
     // Kept beside, and not part of the application.
-    expect(fs.existsSync(path.join(srv.root(s), 'drafts', 'prets.rules.mjs.txt'))).toBe(true);
-    expect(fs.existsSync(path.join(srv.root(s), 'business', 'prets.rules.mjs'))).toBe(false);
-    expect(fs.readFileSync(path.join(srv.root(s), 'LIMITS.md'), 'utf8')).toMatch(/prets\.rules\.mjs/);
+    expect(fs.existsSync(path.join(srv.root(s), 'drafts', 'rules-prets_retour_apres_sortie.mjs.txt'))).toBe(true);
+    expect(fs.existsSync(path.join(srv.root(s), RULE_FILE))).toBe(false);
+    expect(fs.readFileSync(path.join(srv.root(s), 'LIMITS.md'), 'utf8')).toMatch(/Retour après sortie/);
 
     good = true;
     await srv.api('POST', `/api/research/${id}/continue`, {});
     const again = await srv.reach(id);
     expect(again.report.build.app.stopped).toEqual([]);
-    expect(srv.asked('prets.rules.mjs')).toHaveLength(5);
-    for (const f of ['prets.computed.mjs', 'prets.actions.mjs', 'indicators.mjs']) expect(srv.asked(f), f).toHaveLength(1);
+    expect(srv.asked(RULE_FILE)).toHaveLength(5);
+    for (const f of [COMPUTED_FILE, ACTION_FILE, FIGURE_FILE]) expect(srv.asked(f), f).toHaveLength(1);
     expect(srv.seen.filter((x) => /Invente des exemples réalistes/.test(x.a))).toHaveLength(1);
   }, 60_000);
 
@@ -119,12 +123,12 @@ describe('a complete application, from one sentence', () => {
     stop = () => void srv.api('POST', `/api/research/${id}/pause`, {});
     await srv.api('POST', `/api/research/${id}/sheet`, {});
     const cut = await srv.reach(id, (s) => s.status === 'paused' && !s.awaiting);
-    expect(Object.keys(cut.report.build.app.modules)).toEqual(['business/prets.rules.mjs', 'business/prets.computed.mjs']);
+    expect(Object.keys(cut.report.build.app.modules)).toEqual([RULE_FILE, COMPUTED_FILE]);
     stop = 'over';
     await srv.api('POST', `/api/research/${id}/start`, {});
     const s = await srv.reach(id);
     expect(s.report.build.app.tests.failed).toBe(0);
-    for (const f of ['prets.rules.mjs', 'prets.computed.mjs']) expect(srv.asked(f), f).toHaveLength(1);
+    for (const f of [RULE_FILE, COMPUTED_FILE]) expect(srv.asked(f), f).toHaveLength(1);
     expect(srv.seen.filter((x) => /Écris les petites phrases/.test(x.a))).toHaveLength(1);
   }, 60_000);
 

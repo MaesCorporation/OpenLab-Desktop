@@ -93,6 +93,7 @@ function hand() {
       await go(to);
       await wait('screen', () => at('[data-screen]') && ![...document.querySelectorAll('main [role=status]')].some((x) => x.innerText.endsWith('…')));
       await pause(250);
+      window.scrollTo(0, 0);
       return Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
     },
   };

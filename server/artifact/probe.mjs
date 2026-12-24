@@ -10,7 +10,8 @@ function probe() {
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
   const seen = (el) => {
     const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+    // Put out of the page on purpose, for the keyboard only: nobody can press it there.
+    return r.width > 0 && r.height > 0 && r.right > 0 && getComputedStyle(el).visibility !== 'hidden';
   };
   const textOf = (el) => (el.getAttribute('aria-label') || el.innerText || el.value || el.title || '').replace(/\s+/g, ' ').trim();
   let acted = 0;

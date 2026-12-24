@@ -8,11 +8,12 @@ const dayOf = (v) => Date.parse(`${String(v ?? '').slice(0, 10)}T00:00:00Z`);
 export const today = (now = new Date()) => new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 
 /** What a business function can ask. The tables are read once for each request. */
-export function helpers(read, day = today()) {
+export function helpers(read, day = today(), now = new Date().toTimeString().slice(0, 5)) {
   const seen = new Map();
   const all = (key) => seen.get(key) || seen.set(key, read(key)).get(key);
   return {
     today: day,
+    now,
     all,
     get: (key, id) => all(key).find((r) => r.id === Number(id)) || null,
     /** The records of a table whose link points to this one. */
@@ -21,17 +22,29 @@ export function helpers(read, day = today()) {
     others: (key, record) => all(key).filter((r) => r.id !== record.id),
     /** Whole days from a to b; 0 when one of them is missing. */
     days: (a, b) => (Number.isNaN(dayOf(a)) || Number.isNaN(dayOf(b)) ? 0 : Math.round((dayOf(b) - dayOf(a)) / DAY)),
+    /** Minutes from one time to another of the same day; 0 when one of them is missing. */
+    minutes: (a, b) => {
+      const at = (t) => (/^\d\d:\d\d/.test(t || '') ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)) : Number.NaN);
+      return Number.isNaN(at(a)) || Number.isNaN(at(b)) ? 0 : at(b) - at(a);
+    },
     addDays: (a, n) => (Number.isNaN(dayOf(a)) ? null : new Date(dayOf(a) + n * DAY).toISOString().slice(0, 10)),
-    /** Do two periods share a day? An end that is not known goes on for ever. */
-    overlap: (a1, a2, b1, b2) => Boolean(a1 && b1) && a1 <= (b2 || '9999') && b1 <= (a2 || '9999'),
+    /** Do two periods meet? Days are counted whole, times are not: one can begin when the other ends. An end not known goes on. */
+    overlap: (a1, a2, b1, b2) => {
+      if (!a1 || !b1) return false;
+      if (a1 === b1) return true;
+      const before = (x, y) => (String(x).includes(':') ? x < y : x <= y);
+      return before(a1, b2 || '99:99:99') && before(b1, a2 || '99:99:99');
+    },
     sum: (list, field) => list.reduce((n, r) => n + (Number(typeof field === 'function' ? field(r) : r[field]) || 0), 0),
   };
 }
 
-const plain = (type, v) => {
+/** A value of a business file, of the kind it says it is. Yes and no can be said in words. */
+export const plain = (type, v) => {
   if (v === undefined || v === null || Number.isNaN(v)) return null;
   if (['number', 'money'].includes(type)) return Number.isFinite(Number(v)) ? Math.round(Number(v) * 100) / 100 : null;
-  return type === 'yesno' ? Boolean(v) : String(v).slice(0, 300);
+  if (type === 'yesno') return typeof v === 'string' ? /^(?:oui|yes|true|vrai)$/i.test(v.trim()) : Boolean(v);
+  return String(v).slice(0, 300);
 };
 
 /** @param {{db:object, business:object, day?:() => string}} p */
@@ -72,7 +85,7 @@ export function domain({ db, business, day = () => today() }) {
       const h = ask();
       return rows.map((r) => self.dress(table, r, h));
     },
-    /** Everything an action changes is checked like a form, and is done entirely or not at all. */
+    /** What an action changes is checked like a form. */
     act(table, record, key, value) {
       const h = ask();
       const action = (business.actions[table.key] || []).find((a) => a.key === key);
@@ -84,22 +97,10 @@ export function domain({ db, business, day = () => today() }) {
         given = r.record.value;
       }
       const out = safe(action.label, () => action.run({ ...record }, h, given), null);
-      if (!out) return { errors: { _: words.failed } };
-      try {
-        return db.tx(() => {
-          for (const x of [{ table: table.key, record: { ...record, ...out.set }, id: record.id }, ...(out.add || []).map((a) => ({ table: a.table, record: a.record }))]) {
-            const to = db.tableOf(x.table);
-            const r = to ? self.accept(to, x.record, x.id ? record : null) : { errors: { _: words.failed } };
-            if (Object.keys(r.errors).length) throw Object.assign(new Error('refused'), { errors: { _: Object.values(r.errors).join(' ') } });
-            if (x.id) db.change(x.table, x.id, r.record);
-            else db.add(x.table, r.record);
-          }
-          return { record: db.get(table.key, record.id) };
-        });
-      } catch (err) {
-        if (err.errors) return { errors: err.errors };
-        throw err;
-      }
+      if (!out?.set) return { errors: { _: words.failed } };
+      const r = self.accept(table, { ...record, ...out.set }, record);
+      const why = Object.values(r.errors).join(' ');
+      return why ? { errors: { _: why } } : { record: db.change(table.key, record.id, r.record) };
     },
     figures() {
       const h = ask();

@@ -82,13 +82,18 @@ const targetOf = (words, tables) => {
   const names = (t) => [t.key, t.one, t.many].map((x) => fold(x).replace(/[^a-z0-9]+/g, ' ').trim());
   return tables.find((t) => names(t).includes(w)) || tables.find((t) => names(t).some((n) => n.length > 3 && (n.startsWith(w) || w.startsWith(n)))) || null;
 };
+/** Do these words name several lines of a table, where one would be linked? */
+const listOf = (label, t) => {
+  const flat = (x) => ` ${fold(x).replace(/[^a-z0-9]+/g, ' ').trim()} `;
+  return fold(t.one) !== fold(t.many) && flat(label).includes(flat(t.many));
+};
 const boundOf = (v) => (v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
 
 /** @param {any} given  @param {any[]} before the tables of the version in use: their names never change */
 function tablesFrom(given, before) {
   const keys = new Set();
   const usable = list(given)
-    .map((t) => ({ raw: t, one: lower(say(t?.one ?? t?.name ?? t?.many, 30)), many: lower(say(t?.many ?? t?.name ?? t?.one, 30)) }))
+    .map((t) => ({ raw: t, one: lower(say(t?.one ?? t?.name ?? t?.many, 30)), many: lower(say(t?.name ?? t?.many ?? t?.one, 30)) }))
     .filter((t) => t.one && list(t.raw.fields).length)
     .slice(0, MOST.tables);
   const source = usable.length ? usable : plainTables().map((t) => ({ raw: t, one: t.one, many: t.many }));
@@ -98,7 +103,7 @@ function tablesFrom(given, before) {
     return { ...t, same, key: same?.key };
   });
   for (const t of tables) t.key ??= nameFor(t.many, keys, 'table');
-  return tables.map((t) => {
+  const made = tables.map((t) => {
     const seen = new Set();
     const names = new Set((t.same?.fields || []).map((f) => f.key));
     const fields = list(t.raw.fields, 30)
@@ -127,6 +132,8 @@ function tablesFrom(given, before) {
         };
       })
       .filter((f) => f.label && !seen.has(fold(f.label)) && seen.add(fold(f.label)))
+      // “The bookings” of a room are not something to fill in: they are read from the other side.
+      .filter((f) => !f.to || !listOf(f.label, tables.find((x) => x.key === f.to)))
       // The number that the database gives to each record is not something to fill in.
       .filter((f) => !(/^(?:id|identifiant|identifier|n°|numero)$/.test(fold(f.label)) && ['number', 'text'].includes(f.type)))
       .slice(0, MOST.fields)
@@ -142,6 +149,16 @@ function tablesFrom(given, before) {
     if (title.type === 'yesno') delete title.required;
     return { key: t.key, one: t.one, many: t.many, title: title.key, fields };
   });
+  // Two tables that lead to each other say the same link twice. The one that names what it leads to is kept: the other side is
+  // a list (« history »), that the application shows by itself.
+  const names = (f, t) => fold(f.label).includes(fold(t.one));
+  for (const a of made)
+    for (const f of a.fields.filter((x) => x.type === 'link' && x.to !== a.key)) {
+      const b = made.find((t) => t.key === f.to);
+      const back = b.fields.find((x) => x.to === a.key);
+      if (back && !names(f, b) && names(back, a) && a.fields.length > 1 && a.title !== f.key) a.fields = a.fields.filter((x) => x !== f);
+    }
+  return made;
 }
 /** Those that others lead to come first. A circle of links is opened: one of them is no longer required. */
 export function orderOf(tables) {
@@ -207,21 +224,29 @@ function screensFrom(given, tables) {
 /** What the business adds: for each line, the table it speaks of, its name and what it must do, in words. */
 function partsFrom(given, tables, most, { typed = false, table = true } = {}) {
   const seen = new Set();
+  const names = new Set(tables.flatMap((t) => [t.key, ...t.fields.map((f) => f.key), ...t.fields.map((f) => `${t.key}.${f.key}`)]));
+  const known = (u) => names.has(u.trim()) || names.has(nameFor(u, new Set(), '_')) || /^(?:id|today|h\.today)$/.test(u.trim());
   return list(given)
     .map((x) => {
       const on = table && (targetOf(x?.table, tables) || (tables.length === 1 ? tables[0] : null));
       const word = fold(String(x?.type ?? ''));
       const type = VALUE_TYPES.includes(word) ? word : GUESS.find(([k, re]) => VALUE_TYPES.includes(k) && re.test(word))?.[0] || 'text';
       const how = line(x?.how ?? x?.text ?? x?.rule, 300);
-      return { ...(on ? { table: on.key } : {}), label: capital(say(x?.label ?? x?.name, 50) || short(how, 48)), how, ...(typed ? { type } : {}) };
+      // Said to use a field that is not there: it could only be invented.
+      if (list(x?.uses).some((u) => typeof u === 'string' && !known(u))) return null;
+      return { ...(on ? { table: on.key } : {}), label: capital(say(x?.label ?? x?.name, 70) || short(how, 60)), how, ...(typed ? { type } : {}) };
     })
-    .filter((x) => x.label && x.how && (!table || x.table) && !seen.has(fold(`${x.table}${x.label}`)) && seen.add(fold(`${x.table}${x.label}`)))
+    .filter((x) => x?.label && x.how && (!table || x.table) && !seen.has(fold(`${x.table}${x.label}`)) && seen.add(fold(`${x.table}${x.label}`)))
     .slice(0, most);
 }
+/** To add a line is what the form does already: a button cannot do it on another line. */
+const ADDS = /\b(?:ajout\w*|cr[ée]+\w*|enregistr\w*|add\w*|creat\w*|record\w*)\s+(?:une?|a|an|the|la)?\s*(?:nouvelle\s+|new\s+)?(?:ligne|line|entr[ée]e de|row|entry)\b/i;
 /** The names the code gives to what is computed and to the actions: never the one of a field of the same table. */
 function keyed(parts, tables, kind) {
+  const said = (x) => tables.find((t) => t.key === x.table).fields.some((f) => fold(f.label) === fold(x.label));
   const taken = new Map(tables.map((t) => [t.key, new Set(t.fields.map((f) => f.key))]));
-  return parts.map((x) => ({ key: nameFor(x.label, taken.get(x.table), kind), ...x }));
+  // What is already written in a field is not computed beside it, under the same name.
+  return parts.filter((x) => kind !== 'valeur' || !said(x)).map((x) => ({ key: nameFor(x.label, taken.get(x.table), kind), ...x }));
 }
 
 /**
@@ -252,7 +277,7 @@ export function cleanAppSheet(raw, question, last = 0, before = null) {
     roles: rolesFrom(r.roles),
     rules: partsFrom(r.rules, tables, MOST.rules),
     computed: keyed(partsFrom(r.computed, tables, MOST.computed, { typed: true }), tables, 'valeur'),
-    actions: keyed(partsFrom(r.actions, tables, MOST.actions), tables, 'action'),
+    actions: keyed(partsFrom(r.actions, tables, MOST.actions).filter((x) => !ADDS.test(x.how)), tables, 'action'),
     indicators: partsFrom(r.indicators, tables, MOST.indicators, { typed: true, table: false }),
     out: list(r.out)
       .map((x) => say(x, 160))
@@ -320,18 +345,48 @@ export function appSheetText(sheet, { validated = false, auto = false } = {}) {
 
 // --- Asking for it ------------------------------------------------------------------------------------------------
 
-const SHAPE = {
-  name: '…', goal: '…', who: '…', accent: 'blue|green|violet|orange|teal',
-  tables: [{ one: '…', many: '…', fields: [{ label: '…', type: 'text', required: true }, { label: '…', type: 'choice', choices: ['…', '…'] }, { label: '…', type: 'link', to: '…' }] }],
-  screens: [{ title: '…', kind: 'home' }, { title: '…', kind: 'agenda', table: '…' }, { title: '…', kind: 'list', table: '…' }],
-  roles: [], out: ['…'], choices: [{ what: '…', why: '…', cites: [1] }],
-};
-const BUSINESS = {
-  rules: [{ table: '…', label: '…', how: '…' }],
-  computed: [{ table: '…', label: '…', type: 'number', how: '…' }],
-  actions: [{ table: '…', label: '…', how: '…' }],
-  indicators: [{ label: '…', type: 'number', how: '…' }],
-};
+/** A whole example, of another trade: a small model follows it far better than a form to fill. */
+const SHAPE = () => ({
+  name: tr('Chambres du gîte', 'Rooms of the inn'),
+  goal: tr('Savoir quelle chambre est libre, et qui arrive.', 'Know which room is free, and who arrives.'),
+  who: tr('la personne qui tient le gîte', 'the person who runs the inn'),
+  accent: 'teal',
+  tables: [
+    {
+      name: tr('chambres', 'rooms'),
+      one: tr('chambre', 'room'),
+      fields: [
+        { label: tr('Nom', 'Name'), type: 'text', required: true },
+        { label: tr('Lits', 'Beds'), type: 'number', min: 1 },
+        { label: tr('Prix de la nuit', 'Price of a night'), type: 'money' },
+      ],
+    },
+    {
+      name: tr('réservations', 'bookings'),
+      one: tr('réservation', 'booking'),
+      fields: [
+        { label: tr('Chambre', 'Room'), type: 'link', to: tr('chambres', 'rooms'), required: true },
+        { label: tr('Voyageur', 'Guest'), type: 'text', required: true },
+        { label: tr('Arrivée', 'Arrival'), type: 'date', required: true },
+        { label: tr('Départ', 'Departure'), type: 'date', required: true },
+        { label: tr('État', 'State'), type: 'choice', choices: [tr('Demandée', 'Asked'), tr('Confirmée', 'Confirmed'), tr('Partie', 'Left')] },
+      ],
+    },
+  ],
+  screens: [
+    { title: tr('Accueil', 'Home'), kind: 'home' },
+    { title: tr('Calendrier', 'Calendar'), kind: 'agenda', table: tr('réservations', 'bookings') },
+  ],
+  roles: [],
+  out: [tr('Payer en ligne', 'Pay online')],
+  choices: [{ what: tr('Un calendrier', 'A calendar'), why: tr('On cherche d’abord une date.', 'A date is looked for first.'), cites: [1] }],
+});
+const BUSINESS = () => ({
+  rules: [{ table: 'reservations', label: tr('Une chambre, une réservation à la fois', 'A room, one booking at a time'), uses: ['chambre', 'arrivee', 'depart'], how: tr('refuser si une autre ligne de reservations a la même chambre et une période arrivee-depart qui se croise', 'refuse when another line of reservations has the same chambre and a period arrivee-depart that crosses') }],
+  computed: [{ table: 'reservations', label: tr('Nuits', 'Nights'), type: 'number', uses: ['arrivee', 'depart'], how: tr('jours de arrivee à depart', 'days from arrivee to depart') }],
+  actions: [{ table: 'reservations', label: tr('Confirmer', 'Confirm'), uses: ['etat'], how: tr('possible si etat vaut Demandée ; etat devient Confirmée', 'possible when etat is Demandée; etat becomes Confirmée') }],
+  indicators: [{ label: tr('Arrivées aujourd’hui', 'Arrivals today'), type: 'number', uses: ['arrivee'], how: tr('nombre de reservations dont arrivee est aujourd’hui', 'number of reservations whose arrivee is today') }],
+});
 
 /** Two short requests: the data and the screens, then what the business does with them, once their exact names are known. */
 export async function askAppSheet(ctx) {
@@ -340,22 +395,24 @@ export async function askAppSheet(ctx) {
   const raw = await ctx.json(
     `${wish}\n${tr(
       `Écris la fiche de construction d’une vraie application, complète mais simple, qui garde ses données sur un ordinateur. Elle doit coller au métier décrit dans le sujet : ses mots, ses objets, ses états.
-- « tables » : 2 à 4 sortes de choses à garder, chacune avec 3 à 7 champs utiles. Une chose réelle par table (par exemple les objets, les personnes, puis ce qui les relie).
-- Types de champ : "text", "long", "number", "money", "date", "time", "yesno", "choice" (avec "choices", par exemple les états par lesquels on passe), "link" (vers une autre table, avec "to" = son « many »). "min" et "max" possibles pour un nombre.
+- « tables » : 2 ou 3 sortes de choses à garder (4 au plus), chacune avec 3 à 7 champs utiles. « name » est le nom de ces choses au pluriel, « one » le même nom au singulier. Une chose réelle par table (par exemple les objets, les personnes, puis ce qui les relie).
+- Un lien va de la ligne qui dépend vers celle dont elle dépend : une réservation a un lien vers sa chambre. La chambre n’a pas de champ « réservations » : l’application les montre toute seule.
+- Types de champ : "text", "long", "number", "money", "date", "time", "yesno", "choice" (avec "choices", par exemple les états par lesquels on passe), "link" (vers une autre table, avec "to" = son « name »). "min" et "max" possibles pour un nombre. Ce qui dure a deux champs, son début et sa fin. Pas de photo, de fichier, de carte ni de signature : seulement ces types.
 - « screens » : un "home", un "list" par table, et un "agenda" si les dates comptent.
 - « roles » : [] pour une personne seule ou une équipe où tout le monde a les mêmes droits. Sinon 2 ou 3 rôles : {"name":"…","can":"all|write|read"}.
 - « out » : 2 à 4 choses que cette application ne fera pas.
 - « cites » : les numéros des sources du dossier qui justifient le choix ; [] s’il n’y en a pas.
-Réponds seulement en JSON, de cette forme :`,
+Réponds seulement en JSON. Exemple complet, pour un tout autre métier :`,
       `Write the construction sheet of a real application, complete but simple, that keeps its data on one computer. It must fit the trade described in the subject: its words, its objects, its states.
-- “tables”: 2 to 4 kinds of things to keep, each with 3 to 7 useful fields. One real thing per table (for example the objects, the people, then what links them).
-- Types of field: "text", "long", "number", "money", "date", "time", "yesno", "choice" (with "choices", for example the states gone through), "link" (to another table, with "to" = its “many”). "min" and "max" are possible for a number.
+- “tables”: 2 or 3 kinds of things to keep (4 at most), each with 3 to 7 useful fields. “name” is the plural name of these things, “one” the same name in the singular. One real thing per table (for example the objects, the people, then what links them).
+- A link goes from the line that depends to the one it depends on: a booking has a link to its room. The room has no field “bookings”: the application shows them by itself.
+- Types of field: "text", "long", "number", "money", "date", "time", "yesno", "choice" (with "choices", for example the states gone through), "link" (to another table, with "to" = its “name”). "min" and "max" are possible for a number. What lasts has two fields, its start and its end. No photo, file, map nor signature: these types only.
 - “screens”: one "home", one "list" per table, and an "agenda" if dates matter.
 - “roles”: [] for one person or a team where everyone has the same rights. Otherwise 2 or 3 roles: {"name":"…","can":"all|write|read"}.
 - “out”: 2 to 4 things this application will not do.
 - “cites”: the numbers of the sources of the file that support the choice; [] if there is none.
-Answer only in JSON, in this form:`
-    )}\n${JSON.stringify(SHAPE)}`.trim(),
+Answer only in JSON. A whole example, for quite another trade:`
+    )}\n${JSON.stringify(SHAPE())}`.trim(),
     (v) => (list(v?.tables).some((t) => list(t?.fields).length) ? v : null),
     { about: ctx.study.question, maxTokens: 3500, cite: false }
   );
@@ -368,24 +425,24 @@ Ses tables et leurs champs :
 ${tablesText(first)}
 
 Dis ce qui la rend vraiment utile à ce métier, avec ces tables et ces champs seulement :
-- « rules » : 1 à 4 règles qui empêchent une vraie erreur du métier (deux fois la même chose en même temps, une fin avant le début, plus que ce qu’il y a). Pas « champ obligatoire ».
-- « computed » : 1 à 4 valeurs que l’application calcule seule pour une ligne d’une table (un retard en jours, un reste, un total, une disponibilité). type : "number", "money", "text", "date" ou "yesno".
-- « actions » : 1 à 3 boutons qui font avancer une ligne en un clic (changer son état et mettre la date du jour, ajouter une quantité). Le nom commence par un verbe.
-- « indicators » : 2 à 4 chiffres de l’écran d’accueil, qui disent quoi faire aujourd’hui. Pas seulement « nombre de … ».
-« how » dit en une phrase précise comment, avec les noms exacts des champs. Rien qui demande Internet, un e-mail ou un paiement.
-Réponds seulement en JSON, de cette forme :`,
+- « rules » : 1 à 3 règles qui empêchent une vraie erreur du métier (deux fois la même chose en même temps, une date avant une autre, plus que ce qu’il y a), avec des champs qui existent. Pas « champ obligatoire ».
+- « computed » : 1 à 3 valeurs que l’application calcule seule pour une ligne d’une table (un retard en jours, un reste, un total, une disponibilité). type : "number", "money", "text", "date" ou "yesno".
+- « actions » : 1 à 3 boutons qui font avancer une ligne en un clic (changer son état et mettre la date du jour, ajouter une quantité). Une action ne change que sa propre ligne. Le nom commence par un verbe.
+- « indicators » : 2 ou 3 chiffres de l’écran d’accueil, qui disent quoi faire aujourd’hui. Pas seulement « nombre de … ».
+« uses » : les champs qui servent, avec leur nom exact pris ci-dessus. S’il manque un champ pour le faire, propose autre chose. « how » dit en une phrase courte et précise comment, avec une seule idée, avec ces champs et les mots exacts des choix ; un seuil est un nombre écrit là. « label » : 2 à 6 mots, comme sur un bouton ou un titre. Rien qui demande Internet, un e-mail, un fichier ou un paiement.
+Réponds seulement en JSON. Exemple de forme, pour une autre application :`,
       `Here is the application “${first.name}”. Goal: ${first.goal}
 Its tables and their fields:
 ${tablesText(first)}
 
 Say what makes it really useful for this trade, with these tables and these fields only:
-- “rules”: 1 to 4 rules that prevent a real mistake of the trade (the same thing twice at the same time, an end before the start, more than there is). Not “required field”.
-- “computed”: 1 to 4 values the application works out by itself for a line of a table (days late, what is left, a total, an availability). type: "number", "money", "text", "date" or "yesno".
-- “actions”: 1 to 3 buttons that move a line forward in one click (change its state and put today's date, add a quantity). The name begins with a verb.
-- “indicators”: 2 to 4 figures of the first screen, that say what to do today. Not only “number of …”.
-“how” says in one precise sentence how, with the exact names of the fields. Nothing that needs the Internet, an e-mail or a payment.
-Answer only in JSON, in this form:`
-    ) + `\n${JSON.stringify(BUSINESS)}`,
+- “rules”: 1 to 3 rules that prevent a real mistake of the trade (the same thing twice at the same time, a date before another, more than there is), with fields that exist. Not “required field”.
+- “computed”: 1 to 3 values the application works out by itself for a line of a table (days late, what is left, a total, an availability). type: "number", "money", "text", "date" or "yesno".
+- “actions”: 1 to 3 buttons that move a line forward in one click (change its state and put today's date, add a quantity). An action only changes its own line. The name begins with a verb.
+- “indicators”: 2 or 3 figures of the first screen, that say what to do today. Not only “number of …”.
+“uses”: the fields that serve, with their exact names taken above. When a field is missing to do it, propose something else. “how” says in one short and precise sentence how, with a single idea, with these fields and the exact words of the choices; a threshold is a number written there. “label”: 2 to 6 words, as on a button or a title. Nothing that needs the Internet, an e-mail, a file or a payment.
+Answer only in JSON. Example of the form, for another application:`
+    ) + `\n${JSON.stringify(BUSINESS())}`,
     (v) => (['rules', 'computed', 'actions', 'indicators'].some((k) => list(v?.[k]).length) ? v : null),
     { sources: false, notes: false, figures: false, maxTokens: 2500, cite: false }
   );

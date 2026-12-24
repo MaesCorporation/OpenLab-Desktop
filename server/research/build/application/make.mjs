@@ -9,9 +9,9 @@ import { getServerLang, tr } from '../../../i18n.mjs';
 import { REGISTRY } from './application.mjs';
 import { documents, levelName, missingOf } from './docs.mjs';
 import { journey } from './journey.mjs';
-import { askExamples, askFor, askTexts, cleanAppTexts, codeIn, contractFile, faultsIn, modulesOf, signOf } from './modules.mjs';
+import { askExamples, askFor, askTexts, businessIndex, cleanAppTexts, codeIn, contractFile, faultsIn, modulesOf, signOf } from './modules.mjs';
 import { cleanExamples, tablesText } from './sheet.mjs';
-import { appJson, businessIndex, migrationFor, skeleton, slugOf, textsFile } from './skeleton.mjs';
+import { appJson, migrationFor, skeleton, slugOf, textsFile } from './skeleton.mjs';
 
 /** The same error is corrected this many times, then OpenLab stops and says so. */
 export const SAME = 3;
@@ -28,7 +28,7 @@ const failures = (r) =>
 /** Its own words when it did not even begin: a file that cannot be read. */
 const crash = (r) => {
   const lines = r.output.split('\n').filter((l) => l.trim() && !l.startsWith('{') && !/ExperimentalWarning|--trace-warnings|^\s+at |^Node\.js v/.test(l));
-  return lines.slice(0, 6).join('\n').replace(/file:\/\/\S*?(business\/[\w.-]+)/g, '$1').slice(0, 700) || r.stopped || tr('arrêt sans message', 'stopped without a message');
+  return lines.slice(0, 6).join('\n').slice(0, 700) || r.stopped || tr('arrêt sans message', 'stopped without a message');
 };
 
 /**
@@ -90,7 +90,7 @@ export async function makeApplication(ctx, apps) {
   const done = () => modules.filter((m) => state().modules?.[m.file]?.mark === m.mark && state().modules[m.file].ok && apps.read(name, m.file) !== null);
   /** business/index.mjs and its contract name only the files that are there: one that fails never takes the others with it. */
   const gather = (list) => {
-    write('business/index.mjs', businessIndex(list.map((m) => m.file)));
+    write('business/index.mjs', businessIndex(list));
     write('business/contract.json', contractFile(list));
   };
   const files = skeleton(sheet, { version: state().version, migrations: state().migrations });
@@ -129,7 +129,7 @@ export async function makeApplication(ctx, apps) {
   };
   const makeModule = async (m, draft) => {
     const seen = new Map();
-    let content = draft ?? codeIn(await ctx.ask(askFor(m, sheet), { ...PLAIN, judge: ctx.local, maxTokens: 3500 }));
+    let content = draft ?? codeIn(await ctx.ask(askFor(m, sheet), { ...PLAIN, judge: ctx.local, maxTokens: 2500 }));
     for (let turn = 0; ; turn++) {
       const problems = await tryModule(m, content);
       if (!problems.length) {
@@ -147,25 +147,25 @@ export async function makeApplication(ctx, apps) {
         // It stops here: the application is made without this file, that is kept beside, and the level says so.
         gather(done().filter((x) => x.file !== m.file));
         apps.drop(name, m.file);
-        write(`drafts/${m.file.replace('business/', '')}.txt`, content);
-        const what = m.parts.map((p) => p.label).join(', ');
+        write(`drafts/${m.file.split('/').slice(1).join('-')}.txt`, content);
         keep({
           modules: { ...state().modules, [m.file]: { mark: m.mark, ok: false, tries: turn } },
-          stopped: [...(state().stopped || []).filter((s) => s.file !== m.file), { file: m.file, what, why: problems[0].slice(0, 300), tries: turn }],
+          stopped: [...(state().stopped || []).filter((s) => s.file !== m.file), { file: m.file, what: m.part.label, why: problems[0].slice(0, 300), tries: turn }],
         });
         ctx.tell(tr(`${m.file} : toujours la même erreur après ${turn} corrections. Arrêt sur ce fichier. ${problems[0]}`, `${m.file}: still the same error after ${turn} corrections. Stopped on this file. ${problems[0]}`), 'error');
         return;
       }
       ctx.tell(tr(`${m.file} : erreur trouvée par les tests, correction ${turn + 1}. ${problems[0]}`, `${m.file}: error found by the tests, correction ${turn + 1}. ${problems[0]}`), 'check');
       keep({ errors: (state().errors || 0) + 1 });
-      content = codeIn(await ctx.ask(askFor(m, sheet, { code: content.trim(), problems }), { ...PLAIN, judge: ctx.local, maxTokens: 3500 }));
+      // Failed twice in the same way: it starts again from nothing, then has one more correction.
+      content = codeIn(await ctx.ask(askFor(m, sheet, { code: seen.get(sign) === 2 ? '' : content.trim(), problems }), { ...PLAIN, judge: ctx.local, maxTokens: 2500 }));
     }
   };
   const left = modules.filter((m) => !done().includes(m));
   for (let i = 0; i < left.length; i += ctx.local ? 1 : AT_ONCE) {
     const group = left.slice(i, i + (ctx.local ? 1 : AT_ONCE));
     // Written side by side online: their files never overlap. Tried one after the other, in the same box.
-    const drafts = group.length > 1 ? await Promise.all(group.map((m) => ctx.ask(askFor(m, sheet), { ...PLAIN, maxTokens: 3500 }).then(codeIn))) : [];
+    const drafts = group.length > 1 ? await Promise.all(group.map((m) => ctx.ask(askFor(m, sheet), { ...PLAIN, maxTokens: 2500 }).then(codeIn))) : [];
     for (const [k, m] of group.entries()) await makeModule(m, drafts[k]);
   }
   gather(done());

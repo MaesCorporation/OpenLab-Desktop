@@ -79,7 +79,9 @@ export function openDb({ folder, migrations, app }) {
       const t = tableOf(key);
       const f = fieldOf(t, t.title);
       const name = f.type === 'link' ? (depth < 3 && record[f.key] ? self.title(f.to, self.get(f.to, record[f.key]), depth + 1) : '') : show(f, record[f.key]);
-      const day = f.type === 'text' ? null : t.fields.find((x) => x.type === 'date' && x !== f && record[x.key]);
+      // A date tells two bookings of one room apart; what it is linked to may have said one already.
+      const told = f.type === 'link' && fieldOf(tableOf(f.to), tableOf(f.to).title).type !== 'text';
+      const day = f.type === 'text' || told ? null : t.fields.find((x) => x.type === 'date' && x !== f && record[x.key]);
       return [name, day && show(day, record[day.key])].filter(Boolean).join(', ') || `${t.one} ${record.id}`;
     },
     /** Search, filters and sort are done by the database; every value goes through a parameter, every name through app.json. */

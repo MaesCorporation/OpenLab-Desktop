@@ -23,8 +23,8 @@ export function App() {
   useEffect(() => {
     const on = () => {
       setPlace(here());
+      document.getElementById('main')?.focus({ preventScroll: true });
       window.scrollTo(0, 0);
-      document.getElementById('main')?.focus();
     };
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);

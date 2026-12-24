@@ -92,11 +92,21 @@ async function install() {
   for (const p of list) {
     const file = path.join(kept, nameOf(p.sum));
     let data = fs.existsSync(file) ? fs.readFileSync(file) : null;
-    if (!data || !right(data, p.sum)) {
-      try {
-        data = await download(p.url);
-      } catch (err) {
-        say({ error: err.message, refused: Boolean(err.refused), at: p.at });
+    if (data && !right(data, p.sum)) data = null;
+    if (!data) {
+      // A connection that drops is tried again; a refusal is not.
+      let why = null;
+      for (let turn = 0; turn < 3 && !data; turn++) {
+        try {
+          data = await download(p.url);
+        } catch (err) {
+          why = err;
+          if (err.refused) break;
+          await new Promise((r) => setTimeout(r, 500 * (turn + 1)));
+        }
+      }
+      if (!data) {
+        say({ error: why.message, refused: Boolean(why.refused), at: p.at });
         return 1;
       }
       if (!right(data, p.sum)) {
@@ -133,6 +143,16 @@ async function test() {
   const files = (rest.length ? rest : fs.readdirSync(path.join(project, 'tests')).filter((f) => f.endsWith('.test.mjs'))).map((f) => path.join(project, 'tests', path.basename(f)));
   let failed = 0;
   let passed = 0;
+  // A file of business/ that cannot be read: said with its line, and nothing else is tried.
+  try {
+    await import(pathToFileURL(path.join(project, 'business', 'index.mjs')).href);
+  } catch (err) {
+    const [where, ...lines] = String(err?.stack || err).split('\n');
+    const line = /business[\\/][\w\\/.-]+:\d+/.exec(where)?.[0].replaceAll('\\', '/') || '';
+    say({ test: 'business/index', file: 'business.test.mjs', ok: false, why: `${line && lines[0] ? `${lines[0].trim()} — ` : ''}${err?.message || err}`.slice(0, 700), line });
+    say({ tests: 1, failed: 1 });
+    return 1;
+  }
   // In this same program: a box does not let one Node speak to another everywhere.
   for await (const e of run({ files, isolation: 'none', concurrency: 1 })) {
     if (!['test:pass', 'test:fail'].includes(e.type) || e.data.details?.type === 'suite') continue;
@@ -145,7 +165,7 @@ async function test() {
       file: file && path.basename(file),
       ok: e.type === 'test:pass',
       ...(skip === undefined ? {} : { skip: String(skip) }),
-      ...(e.type === 'test:fail' ? { why: String(why?.message ?? why).slice(0, 700), line: /business[\\/][\w.-]+:\d+/.exec(String(why?.stack || ''))?.[0]?.replace('\\', '/') || '' } : {}),
+      ...(e.type === 'test:fail' ? { why: String(why?.message ?? why).split('\n\n')[0].slice(0, 700), line: /business[\\/][\w\\/.-]+:\d+/.exec(String(why?.stack || ''))?.[0]?.replaceAll('\\', '/') || '' } : {}),
     });
   }
   say({ tests: passed + failed, failed });

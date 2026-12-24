@@ -60,6 +60,8 @@ p {
   margin: 0 0 12px;
 }
 a {
+  display: inline-block;
+  min-height: 24px;
   color: var(--accent);
 }
 .quiet {
@@ -230,6 +232,9 @@ button.plain {
 .held {
   margin-top: 32px;
 }
+.held > p {
+  margin-top: 12px;
+}
 .held > h2 {
   margin-bottom: 12px;
 }
@@ -365,6 +370,7 @@ textarea {
   color: #24292f;
   font-size: 13px;
   font-weight: 500;
+  white-space: nowrap;
   vertical-align: middle;
 }
 .t0 {

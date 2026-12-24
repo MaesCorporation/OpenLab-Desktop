@@ -2,6 +2,7 @@
 // the only words of a model are those of the sheet, that the user agreed to.
 import { tr } from '../../../i18n.mjs';
 import { citesOf } from '../json.mjs';
+import { modulesOf } from './modules.mjs';
 import { PACKAGES } from './skeleton.mjs';
 import { appSheetText, inWords } from './sheet.mjs';
 
@@ -12,7 +13,7 @@ const code = (s) => `\`\`\`\n${s}\n\`\`\``;
 /** Is it a complete local application? Only when everything was proved in this very run. @returns {string[]} what is missing */
 export function missingOf(a, sheet) {
   const out = [];
-  for (const s of a.stopped || []) out.push(tr(`${s.file} n’a pas pu être corrigé (${s.what}) : ${s.why}`, `${s.file} could not be corrected (${s.what}): ${s.why}`));
+  for (const s of a.stopped || []) out.push(tr(`« ${s.what} » ne marche pas après ${s.tries} corrections, et n’est pas dans l’application. Changez la fiche pour le dire plus simplement ou le retirer`, `“${s.what}” does not work after ${s.tries} corrections, and is not in the application. Change the sheet to say it more simply or to take it out`));
   if (a.closed) out.push(tr(`rien n’a pu être essayé : ${a.closed}`, `nothing could be tried: ${a.closed}`));
   else if (!a.tests) out.push(tr('les tests n’ont pas été lancés', 'the tests were not run'));
   else if (a.tests.failed) out.push(tr(`${a.tests.failed} test(s) en échec : ${a.tests.list.filter((t) => !t.ok).map((t) => t.test).slice(0, 3).join(' ; ')}`, `${a.tests.failed} failed test(s): ${a.tests.list.filter((t) => !t.ok).map((t) => t.test).slice(0, 3).join('; ')}`));
@@ -32,7 +33,8 @@ export function documents({ sheet, a, sources, date }) {
   const missing = missingOf(a, sheet);
   const dead = new Set((a.stopped || []).map((s) => s.file));
   const packages = PACKAGES();
-  const words = (kind) => sheet[kind].filter((x) => !dead.has(kind === 'indicators' ? 'business/indicators.mjs' : `business/${x.table}.${kind}.mjs`));
+  const live = modulesOf(sheet).filter((m) => !dead.has(m.file));
+  const words = (kind) => live.filter((m) => m.kind === kind).map((m) => m.part);
   const nameOf = (key) => sheet.tables.find((t) => t.key === key)?.many;
   const part = (x) => `**${x.label}**${x.table ? ` (${nameOf(x.table)})` : ''}${c()} ${inWords(x.how, sheet.tables)}`;
   const section = (title, lines) => (lines.length ? `## ${title}\n\n${list(lines)}` : '');
@@ -147,6 +149,7 @@ export function documents({ sheet, a, sources, date }) {
     list([
       tr('Les cas qui vérifient `business/` ont été écrits par le même modèle que les règles : relisez les règles qui comptent pour vous.', 'The cases that check `business/` were written by the same model as the rules: read again the rules that matter to you.'),
       tr(`Essayée sur ${{ win32: 'Windows', darwin: 'Mac', linux: 'Linux' }[process.platform] || process.platform} seulement.`, `Tried on ${{ win32: 'Windows', darwin: 'Mac', linux: 'Linux' }[process.platform] || process.platform} only.`),
+      tr('Dans OpenLab, elle tourne dans une boîte fermée, sans réseau. Lancée hors d’OpenLab, elle a les mêmes droits que vous sur cet ordinateur, comme tout programme.', 'In OpenLab, it runs in a closed box, without a network. Started outside OpenLab, it has the same rights as you on this computer, like any program.'),
       tr('Faite pour quelques milliers de lignes par liste, pas pour des millions.', 'Made for a few thousand lines per list, not for millions.'),
       tr('Un seul ordinateur : pas de partage entre plusieurs postes, pas d’accès depuis un téléphone.', 'A single computer: not shared between several, not reached from a phone.'),
       tr('Les données ne sont pas chiffrées : qui ouvre votre session de l’ordinateur peut lire le fichier.', 'The data are not encrypted: whoever opens your session on the computer can read the file.'),

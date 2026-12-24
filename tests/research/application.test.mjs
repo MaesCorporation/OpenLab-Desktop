@@ -4,18 +4,19 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setServerLang } from '../../server/i18n.mjs';
 import { holdsSecret } from '../../server/proactive/policy.mjs';
 import { Applications } from '../../server/research/build/application/application.mjs';
 import { documents, levelName, missingOf } from '../../server/research/build/application/docs.mjs';
 import { archive } from '../../server/research/build/application/make.mjs';
-import { codeIn, contractFile, faultsIn, modulesOf, signOf } from '../../server/research/build/application/modules.mjs';
+import { businessIndex, codeIn, contractFile, faultsIn, modulesOf, signOf } from '../../server/research/build/application/modules.mjs';
 import { appSheetText, cleanAppSheet, cleanExamples, nameFor } from '../../server/research/build/application/sheet.mjs';
-import { businessIndex, migrationFor, skeleton, slugOf } from '../../server/research/build/application/skeleton.mjs';
+import { migrationFor, skeleton, slugOf } from '../../server/research/build/application/skeleton.mjs';
 import JSZip from 'jszip';
 import { tempDir } from '../security/helpers.mjs';
-import { ACTIONS, COMPUTED, FIGURES, LOANS, LOANS_BUSINESS, RULES, without } from './application.helpers.mjs';
+import { ACTION, COMPUTED, FIGURE, FILES, LOANS, LOANS_BUSINESS, RULE, without } from './application.helpers.mjs';
 
 afterEach(() => setServerLang('fr'));
 const QUESTION = 'Une application pour suivre les prêts de matériel';
@@ -27,9 +28,9 @@ function put(sheet, { more = {}, name = 'essai', dir = tempDir(), schema = null,
   const step = migrationFor(sheet, schema);
   const list = [...migrations, ...(step.sql ? [{ name: `${String(migrations.length + 1).padStart(3, '0')}.sql`, sql: step.sql }] : [])];
   const files = { ...skeleton(sheet, { version: list.length, migrations: list }), 'server/examples.json': JSON.stringify(cleanExamples(null, sheet)), ...more };
-  const own = Object.keys(more).filter((f) => f.startsWith('business/'));
+  const own = modulesOf(sheet).filter((m) => m.file in more);
   files['business/index.mjs'] = businessIndex(own);
-  files['business/contract.json'] ??= contractFile(modulesOf(sheet).filter((m) => own.includes(m.file)));
+  files['business/contract.json'] = contractFile(own);
   for (const [f, content] of Object.entries(files)) a.write(name, f, content);
   return { a, dir, name, files, schema: step.schema, migrations: list, root: a.project(name) };
 }
@@ -156,6 +157,23 @@ describe('a sheet, whatever a model wrote in it', () => {
     expect(tested(put(sheet)).failed).toEqual([]);
   });
 
+  it('the same link is not said from both sides, and a field is not computed again beside itself', () => {
+    const sheet = cleanAppSheet(
+      {
+        tables: [
+          { name: 'clients', one: 'client', fields: [{ label: 'Nom' }, { label: 'Historique', type: 'link', to: 'visites' }, { label: 'Visites prévues', type: 'link', to: 'visites' }] },
+          { name: 'visites', one: 'visite', fields: [{ label: 'Client', type: 'link', to: 'clients' }, { label: 'Reste à payer', type: 'money' }] },
+        ],
+        computed: [{ table: 'visites', label: 'Reste à payer', type: 'money', how: 'reste_a_payer' }, { table: 'visites', label: 'En retard', type: 'yesno', uses: ['heure_fin'], how: 'heure_fin passée' }, { table: 'clients', label: 'Dû', type: 'money', uses: ['reste_a_payer'], how: 'somme' }],
+      },
+      'x'
+    );
+    expect(sheet.tables.map((t) => t.fields.map((f) => f.key))).toEqual([['nom'], ['client', 'reste_a_payer']]);
+    expect(sheet.computed.map((x) => x.label)).toEqual(['Dû']);
+    const actions = cleanAppSheet({ ...LOANS, actions: [{ table: 'prêts', label: 'Noter une sortie', how: 'ajouter une ligne dans prets avec la date du jour' }, { table: 'prêts', label: 'Prolonger', how: 'ajouter 7 jours à retour_prevu' }] }, 'x').actions;
+    expect(actions.map((x) => x.label)).toEqual(['Prolonger']);
+  });
+
   it('nothing usable: a general sheet, that says so until the user changes it', () => {
     const plain = cleanAppSheet(null, QUESTION);
     expect(plain.plain).toBe(true);
@@ -213,31 +231,44 @@ describe('a new version', () => {
 
 describe('the business files a model writes', () => {
   const sheet = cleanAppSheet({ ...LOANS, ...LOANS_BUSINESS }, QUESTION);
-  const good = { 'business/prets.rules.mjs': RULES, 'business/prets.computed.mjs': COMPUTED, 'business/prets.actions.mjs': ACTIONS, 'business/indicators.mjs': FIGURES };
+  const [rule, computed, action, figure] = Object.keys(FILES);
   it('right ones pass', () => {
-    expect(modulesOf(sheet).map((m) => m.file)).toEqual(Object.keys(good));
-    expect(tested(put(sheet, { more: good }), 'business.test.mjs').failed).toEqual([]);
+    expect(modulesOf(sheet).map((m) => m.file)).toEqual(Object.keys(FILES));
+    expect(tested(put(sheet, { more: FILES }), 'business.test.mjs').failed).toEqual([]);
   });
   it.each([
-    ['a field that does not exist', 'business/prets.computed.mjs', COMPUTED.replaceAll('record.retour_prevu', 'record.date_retour'), /« date_retour » n’existe pas dans prets\. Champs : id, materiel/],
-    ['a table that does not exist', 'business/indicators.mjs', FIGURES.replace("h.all('prets')", "h.all('emprunts')"), /« emprunts » n’existe pas/],
-    ['a wrong result', 'business/prets.computed.mjs', COMPUTED.replace('expected: 5', 'expected: 6'), /cas 1 : attendu 6, obtenu 5/],
-    ['a rule that refuses nothing', 'business/prets.rules.mjs', RULES.replace("'Le retour est avant la sortie.'", "''"), /cas 2 : attendu refusé, obtenu accepté/],
-    ['a rule that refuses ordinary lines', 'business/prets.rules.mjs', RULES.replace('record.sortie &&', "record.emprunteur ? 'Non.' : record.sortie &&"), /refuse \d exemples ordinaires sur/],
-    ['a choice that is not in the list', 'business/prets.actions.mjs', ACTIONS.replaceAll("'Rendu'", "'Retourné'"), /Choisissez dans la liste/],
-    ['a line of the sheet that is forgotten', 'business/prets.actions.mjs', ACTIONS.replace("key: 'marquer_rendu'", "key: 'rendre'"), /il manque « Marquer rendu »/],
-    ['a value of another kind', 'business/prets.computed.mjs', COMPUTED.replace(': 0;', ": 'aucun';"), /number attendu, obtenu/],
+    ['a field that does not exist', computed, COMPUTED.replaceAll('record.retour_prevu', 'record.date_retour'), /« date_retour » n’existe pas dans prets\. Champs : id, materiel/],
+    ['a table that does not exist', figure, FIGURE.replace("h.all('prets')", "h.all('emprunts')"), /« emprunts » n’existe pas/],
+    ['a wrong result', computed, COMPUTED.replace('expected: 5', 'expected: 6'), /cas 1 : attendu 6, obtenu 5/],
+    ['a rule that refuses nothing', rule, RULE.replace("'Le retour est avant la sortie.'", "''"), /cas 2 : attendu refusé, obtenu accepté/],
+    ['a rule that refuses ordinary lines', rule, RULE.replace('record.sortie &&', "record.emprunteur ? 'Non.' : record.sortie &&"), /refuse les \d exemples ordinaires/],
+    ['a choice that is not in the list', action, ACTION.replaceAll("'Rendu'", "'Retourné'"), /Choisissez dans la liste/],
+    ['a function that is missing', action, ACTION.replace('run()', 'faire()'), /il manque la fonction run/],
+    ['a file that cannot be read', computed, COMPUTED.replace(': 0;', ': ;'), /Unexpected token/],
+    ['a value of another kind', computed, COMPUTED.replace(': 0;', ": 'aucun';"), /un nombre attendu, obtenu/],
   ])('%s is told in a few useful words', (_what, file, code, said) => {
-    const { failed } = tested(put(sheet, { more: { ...good, [file]: code } }), 'business.test.mjs');
+    const { failed } = tested(put(sheet, { more: { ...FILES, [file]: code } }), 'business.test.mjs');
     expect(failed.join('\n')).toMatch(said);
+  });
+  it('the helpers they are given count as a person would', async () => {
+    const { helpers } = await import(pathToFileURL(path.join(put(sheet).root, 'server', 'domain.mjs')).href);
+    const h = helpers(() => [{ id: 1, n: 2 }, { id: 2, n: null }], '2026-06-15', '10:00');
+    expect([h.days('2026-06-10', '2026-06-15'), h.days(null, '2026-06-15'), h.minutes('09:15', '10:00'), h.addDays('2026-02-28', 1), h.sum(h.all('x'), 'n')]).toEqual([5, 0, 45, '2026-03-01', 2]);
+    // Days are counted whole; a time can begin when the other ends, and two that begin together meet.
+    expect(h.overlap('2026-06-01', '2026-06-03', '2026-06-03', '2026-06-04')).toBe(true);
+    expect(h.overlap('09:00', '10:00', '10:00', '11:00')).toBe(false);
+    expect(h.overlap('09:00', '10:00', '09:30', '11:00')).toBe(true);
+    expect(h.overlap('14:00', '14:00', '14:00', '14:00')).toBe(true);
+    expect(h.overlap('2026-06-01', null, '2027-01-01', null)).toBe(true);
+    expect(h.overlap(null, null, '2027-01-01', null)).toBe(false);
   });
   it('what a business file never needs is refused before it runs', () => {
     const m = modulesOf(sheet)[0];
-    expect(faultsIn(RULES, m)).toEqual([]);
-    for (const bad of ["import fs from 'node:fs';", 'process.exit(1);', "fetch('http://x');", 'const d = new Date();', 'globalThis.x = 1;', 'while (true) {}', "''.constructor;"]) expect(faultsIn(`${RULES}\n${bad}`, m), bad).toHaveLength(1);
+    expect(faultsIn(RULE, m)).toEqual([]);
+    for (const bad of ["import fs from 'node:fs';", 'process.exit(1);', "fetch('http://x');", 'const d = new Date();', 'globalThis.x = 1;', 'while (true) {}', "''.constructor;"]) expect(faultsIn(`${RULE}\n${bad}`, m), bad).toHaveLength(1);
     // A word in a message is not code.
-    expect(faultsIn(RULES.replace('Le retour est', 'Import : le retour est'), m)).toEqual([]);
-    expect(codeIn(`Voici.\n\`\`\`js\n${RULES}\n\`\`\`\nVoilà.`)).toBe(`${RULES}\n`);
+    expect(faultsIn(RULE.replace('Le retour est', 'Import : le retour est'), m)).toEqual([]);
+    expect(codeIn(`Voici.\n\`\`\`js\n${RULE}\n\`\`\`\nVoilà.`)).toBe(`${RULE}\n`);
     expect(signOf('cas 1 : attendu 6, obtenu 5. record = {"a":1}')).toBe(signOf('cas 2 : attendu 7, obtenu 3. record = {}'));
   });
 });
@@ -264,7 +295,7 @@ describe('what is handed over', () => {
     expect(docs['README.md']).toMatch(/npm start[^]*Marquer rendu/);
     expect(docs['LIMITS.md']).toMatch(/Ce qui manque pour la publier/);
     expect(Object.values(docs).join('\n')).not.toMatch(/prête? pour la production/i);
-    const less = documents({ sheet, a: { ...proved, tests: null, trial: null, stopped: [{ file: 'business/prets.actions.mjs', what: 'Marquer rendu', why: 'x' }] }, sources: [], date: 'x' });
+    const less = documents({ sheet, a: { ...proved, tests: null, trial: null, stopped: [{ file: 'business/actions/prets_marquer_rendu.mjs', what: 'Marquer rendu', why: 'x', tries: 3 }] }, sources: [], date: 'x' });
     expect(less['README.md']).toContain('Application incomplète');
     // What does not work is not announced.
     expect(less['README.md']).not.toContain('**Marquer rendu**');
