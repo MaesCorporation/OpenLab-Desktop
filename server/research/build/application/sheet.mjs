@@ -246,7 +246,7 @@ function placed(on, uses, tables, alone = false) {
   const around = (t) => [...up(t), ...tables.filter((x) => x.fields.some((f) => f.to === t.key)).flatMap(own)];
   const holds = (names) => wanted.every((w) => names.includes(w));
   // An action only writes in its own line.
-  if (alone) return [on, ...tables].find((t) => holds(own(t))) || null;
+  if (alone) return on || wanted.length ? [on, ...tables].find((t) => t && holds(own(t))) || null : null;
   if (!on) return holds(tables.flatMap(own)) ? {} : null;
   return [on, ...tables].find((t) => holds(up(t))) || (holds(around(on)) ? on : null);
 }
@@ -297,7 +297,7 @@ function partsFrom(kind, given, tables, most, { names, refused, typed = false, t
       // A model that names no field is still read: its sentence says which table it speaks of.
       const place = placed(on, uses.length || !proposed ? uses : fieldsIn(how, tables), tables, alone) || (uses.length ? null : on);
       if (!place || (table && !place.key)) return no(x, NOTHING());
-      const part = { ...(on ? { table: place.key } : {}), label, how, ...(typed ? { type } : {}) };
+      const part = { ...(table && place.key ? { table: place.key } : {}), label, how, ...(typed ? { type } : {}) };
       // Agreed examples stay with the words they were made for.
       const list2 = x?.judges?.how === how ? list(x.judges.list).map((c) => cleanCase(kind, part, own, c)).filter(Boolean) : [];
       if (enough(kind, list2)) return { ...part, judges: { how, list: list2 }, says: list2.map((c) => caseWords(kind, part, own, c)) };

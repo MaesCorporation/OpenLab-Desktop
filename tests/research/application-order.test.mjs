@@ -1,4 +1,5 @@
 // The judge of an application chooses its own values: they must follow the sheet, or a right application is said to be wrong.
+import { cleanAppSheet } from '../../server/research/build/application/sheet.mjs';
 import { expect, it } from 'vitest';
 import { namesOf } from '../../server/research/build/application/forms.mjs';
 import { inOrder } from '../../server/research/build/application/proof.mjs';
@@ -22,4 +23,10 @@ it('reads “objets.id” on a loan as the object it is linked to, and nothing w
   expect(namesOf(one).find(one[1], 'objet.id').path).toBe('objet');
   const two = [objets, prets('pris', 'rendu')];
   expect(namesOf(two).find(two[1], 'objets.id')).toBe(null);
+});
+
+it('an action that names no table goes where its field is, or is set aside: the sheet never falls with it', () => {
+  const read = (how) => cleanAppSheet({ tables: [{ name: 'tissus', one: 'tissu', fields: [{ label: 'Nom', type: 'text' }] }, { name: 'clients', one: 'client', fields: [{ label: 'Email', type: 'text' }] }], actions: [{ label: 'Bouton', kind: 'other', how }] }, 'q', 0, null, { proposed: true });
+  expect(read('vider email').actions).toMatchObject([{ table: 'clients' }]);
+  expect(read('faire un geste utile')).toMatchObject({ actions: [], refused: [{ kind: 'actions', label: 'Bouton' }] });
 });
