@@ -78,6 +78,17 @@ describe('what a model writes around it', () => {
     expect(settle('1 : 300, 2 : 316, 3 : 332, 10 : 466, 11 : 490, 12 : 521')).toBe('*Voir*');
     expect(settle('Suite\n```csv\n1;300\n2;316\n3;332\n```\nfin')).toBe('Suite\n\nfin');
   });
+  it('a sentence that answers with its source stays, even beside the table', () => {
+    const visits = { columns: ['Année', 'Visites', 'Prêts'], rows: [['2024', 10400, 18000], ['2025', 12480, 17100], ['Évolution %', 20, -5]] };
+    const pages = [{ content: 'Visites : 10 400. Prêts : 18 000. Visites : 12 480. Prêts : 17 100.' }];
+    const settled = (md) =>
+      settleTables(md, { known: new Set(), table: visits, see: 'Voir', mark: 'non vérifié', inSources: (n, t) => t.includes('[S1]') && figuresIn(n, pages) === true });
+    const said = 'Les visites passent de 10 400 à 12 480 [S1], soit +20 %, et les prêts de 18 000 à 17 100 [S1].';
+    expect(settled(said)).toBe(said);
+    // Without its source, or with a figure that is nowhere, it gives way to the table.
+    expect(settled(said.replaceAll(' [S1]', ''))).toBe('*Voir*');
+    expect(settled(said.replace('12 480', '12 530'))).toBe('*Voir*');
+  });
   it('another table stays with its source, is marked without, and is never established', () => {
     const other = (cite) => `| Poste | Coût |\n|---|---|\n| Four | 1 200 ${cite} |`;
     expect(settle(other('[S1]'))).toBe(other('[S1]'));
