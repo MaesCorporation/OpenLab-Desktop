@@ -2,6 +2,7 @@
 // made again without a model, and the pages it read are read again. What matters in a page is the sentences that speak of
 // the subject, without their dates: an advertisement or a date line that moves is not a change. Nothing new: no call to a
 // model. Something new: only the parts that stand on what changed are written again, and « What changed » comes first.
+import { isSwap } from '../connectors/websearch.mjs';
 import { getServerLang, tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
 import { speaksOfIt } from './library.mjs';
@@ -168,7 +169,7 @@ export const follow = {
         const r = await this.bases.search(base, q, { signal, limit: base === 'web' ? 5 : 3, about: s.question, web: this.search });
         if (r.costUsd) this.sql.prepare('UPDATE research SET spent_usd = spent_usd + ? WHERE id = ?').run(r.costUsd, id);
         searches++;
-        error ||= r.error;
+        if (!isSwap(r.error)) error ||= r.error;
         for (const x of r.results) {
           const key = x.url && (addressKey(x.url) || x.url);
           if (!key || known.has(key)) continue;

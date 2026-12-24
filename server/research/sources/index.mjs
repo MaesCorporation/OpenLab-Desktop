@@ -353,6 +353,7 @@ export class Bases {
     if (rest && rest.until > Date.now()) return none(rest.error);
     const limited = AbortSignal.any([signal, AbortSignal.timeout(id === 'web' ? 7 * 60_000 : x.src.wait || WAIT)]);
     let costUsd = 0;
+    let note = ''; // it worked, but not as the settings say
     const ask = async (words) => {
       const out = await within(
         limited,
@@ -368,6 +369,7 @@ export class Bases {
             keep: (what, hours, make) => this._keep(`${id}:${what}`, hours, make),
             web: (words) => web(words, { signal: limited }),
             cost: (usd) => (costUsd += usd),
+            told: (said) => (note ||= said),
             files: this.files,
             mcp: this.mcp,
           })
@@ -384,7 +386,7 @@ export class Bases {
       const main = fewer(q);
       if (!results.length && id !== 'web' && !x.src.own && words(q).length > 3 && main) results = await ask(main);
       if (id !== 'web') this._write(id, { last_ok: iso(), last_error: '', last_error_at: '' });
-      return { results, error: '', costUsd };
+      return { results, error: note, costUsd };
     } catch (err) {
       if (signal.aborted) throw err;
       const error = id === 'web' && !err?.status ? plainFault(err).text : this._words(err, name);

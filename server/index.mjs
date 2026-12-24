@@ -42,7 +42,7 @@ import { makeFile } from './files/write.mjs';
 import { limitsOf, refusedSize, wrongSizes } from './files/size.mjs';
 import { wantedFiles } from './files/wanted.mjs';
 import { BrowserLogins } from './browser/logins.mjs';
-import { engineName } from './connectors/websearch.mjs';
+import { engineName, swapped } from './connectors/websearch.mjs';
 import { Bases } from './research/sources/index.mjs';
 import { userFolders, userTools } from './research/sources/_mine.mjs';
 import { SEARCH_TOOL } from './ai/toolguard.mjs';
@@ -724,11 +724,40 @@ export async function startServer({
 
   /** Values that must never be written in clear: journal, notifications, requests for consent. */
   const secretValues = () => [...db.listProviders().map((p) => p.api_key), ...mcpManager.secretValues(), ...connectors.searchKeys(), ...db.secretValues(), ...browserLogins.secretValues(), ...bases.keys()].filter(Boolean);
+  /** The engines that asked to prove one is human, and until when another one takes their place: no check is ever passed. */
+  const humanChecks = new Map();
   /** The web search of the studies: the engine the user chose, with its rules, its price and its journal. */
   const studySearch = async (query, { signal }) => {
     let costUsd = 0;
-    const out = await executeUnifiedTool('connector_web_search', { query }, { signal, onCost: (usd) => (costUsd += usd) });
-    return { results: out?.results || [], costUsd, error: out?.status === 'error' ? out.message : '' };
+    const ask = async (instead = null) => {
+      const out = await executeUnifiedTool('connector_web_search', { query }, { signal, onCost: (usd) => (costUsd += usd), instead });
+      return { results: out?.results || [], costUsd, error: out?.status === 'error' ? out.message : '' };
+    };
+    const chosen = connectors.searchEngine();
+    const rests = (id) => (humanChecks.get(id) || 0) > Date.now();
+    const checked = (id, err) => {
+      if (err.code !== 'page_check' || signal?.aborted) return false;
+      humanChecks.set(id, Date.now() + 15 * 60_000);
+      return true;
+    };
+    const others = connectors.insteadOfCheck().filter((x) => !rests(x.id));
+    let fault = null;
+    if (!others.length || !rests(chosen))
+      try {
+        return await ask();
+      } catch (err) {
+        if (!checked(chosen, err)) throw err;
+        fault = err;
+      }
+    for (const x of others)
+      try {
+        return { ...(await ask(x.use)), instead: swapped(chosen, x.id) };
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        checked(x.id, err);
+      }
+    if (fault) throw fault;
+    return ask();
   };
   // Where the studies search besides the web: one file per base (server/research/sources), and those of the user.
   const bases = new Bases({

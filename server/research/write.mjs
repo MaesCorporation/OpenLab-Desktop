@@ -1,5 +1,6 @@
 // The report: its parts, the files handed over with it, and the page OpenLab writes around what the team wrote.
 import { plainFault } from '../ai/plain.mjs';
+import { isSwap } from '../connectors/websearch.mjs';
 import { wantedFiles } from '../files/wanted.mjs';
 import { makeFile } from '../files/write.mjs';
 import { getServerLang, tr } from '../i18n.mjs';
@@ -508,7 +509,8 @@ export const write = {
     const idle = s.team
       .filter((m) => s.steps.some((x) => x.member === m.key) && !s.steps.some((x) => x.member === m.key && !['skipped', 'failed'].includes(x.state)))
       .map((m) => m.name);
-    const failed = events.filter((e) => e.kind === 'search' && e.data.error);
+    const failed = events.filter((e) => e.kind === 'search' && e.data.error && !isSwap(e.data.error));
+    const swaps = [...new Set(events.filter((e) => e.kind === 'search' && isSwap(e.data.error)).map((e) => e.data.error))];
     // A base that did not answer took nothing from the others, but the reader must know it.
     const silent = [...new Set(events.filter((e) => e.kind === 'search').flatMap((e) => (e.data.bases || []).filter((b) => b.error && b.id !== 'web').map((b) => b.name)))];
     const left = waits ? s.steps.filter((x) => x.kind !== 'result' && x.state === 'waiting') : [];
@@ -557,6 +559,7 @@ export const write = {
       ...this._skillLines(s),
       silent.length && tr(`Source(s) qui n’ont pas toujours répondu : ${silent.join(', ')}.`, `Source(s) that did not always answer: ${silent.join(', ')}.`),
       failed.length && tr(`${failed.length} recherche(s) ont échoué : ${failed[0].data.error}`, `${failed.length} search(es) failed: ${failed[0].data.error}`),
+      ...swaps,
       !sources.length && tr('Aucune source : ce rapport n’est que l’avis des modèles.', 'No source: this report is only the opinion of the models.'),
       tr(
         'Des modèles d’accord entre eux ne prouvent rien : seules les sources comptent.',
