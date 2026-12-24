@@ -1611,6 +1611,42 @@ export interface ResearchFact {
   status: 'checked' | 'unverified' | 'hypothesis';
   why: string;
   version: number;
+  /** Its value before the last change, as it is read; '' when it never changed. */
+  was: string;
+  /** `sum`: a total, worked out by the code from other facts. */
+  how: string;
+}
+/** A figure that a document says and that is not the same now. */
+export interface ResearchDueChange {
+  n: number;
+  label: string;
+  old: string;
+  now: string;
+  version: number;
+  sum: boolean;
+  status: ResearchFact['status'];
+  why: string;
+  sources: number[];
+  date: string;
+}
+/** Place by place, what an update would do. `asks`: the user changed the same place, or the code is not sure. */
+export interface ResearchDifference {
+  count: number;
+  changes: ResearchDueChange[];
+  lost: string[];
+  files: {
+    name: string;
+    kind: 'file' | 'page' | 'screen';
+    version: number;
+    broken: boolean;
+    places: { where: string; before: string; after: string; read: boolean }[];
+    asks: { id: string; where: string; mine: string; now: string; why: 'hand' | 'doubt' }[];
+  }[];
+}
+/** `due`: a figure it says changed. `last`: what its last update left to the user. */
+export interface ResearchLiving {
+  due?: { count: number; changes: ResearchDueChange[]; files: { name: string; kind: string; count: number }[] } | null;
+  last?: { at: string; read: string[]; mended?: string[]; notes: string[]; lost: string[] };
 }
 export interface OutlinePart {
   title: string;
@@ -1732,6 +1768,8 @@ export interface ResearchSummary {
   /** The study a result was made from. */
   from_id?: string;
   from_title?: string | null;
+  /** A figure it says changed: it can be updated. */
+  due?: boolean;
 }
 /** The questions of a study and what answers them, decided by the code from the sources kept. `said`: exact passages. */
 export interface ResearchCoverage {
@@ -1765,14 +1803,14 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   /** `light`: the model of the searches and of the reading, when there are two. `check`: read again at the end, even without a checker. */
   use: { web: boolean; project: boolean; about?: number; light?: string; check?: boolean; bases?: string[]; recipe?: RecipeChoice; from?: { title: string } };
   steps: ResearchStep[];
-  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean }[]; claims?: ResearchClaim[]; checks?: ReportCheck[]; coverage?: ResearchCoverage; from?: { ms: number; usd: number }; build?: { sheet?: BuildSheet; validated?: boolean; artifact_id?: string; version?: number; trial?: { state: 'wait' | 'late' | 'done'; n: number; problems?: string[] } | null; missing?: string[] } };
+  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean }[]; claims?: ResearchClaim[]; checks?: ReportCheck[]; coverage?: ResearchCoverage; from?: { ms: number; usd: number }; build?: { sheet?: BuildSheet; validated?: boolean; artifact_id?: string; version?: number; trial?: { state: 'wait' | 'late' | 'done'; n: number; problems?: string[] } | null; missing?: string[] }; living?: ResearchLiving };
   events: ResearchEvent[];
   sources: ResearchSource[];
   files: { name: string; author: string; size: number; at: string }[];
   /** `kept`: files the user kept; `lost`: those that go away with the study. */
   results: { artifacts: { id: string; title: string; type: Artifact['type'] }[]; kept: string[]; lost: string[] };
   /** The results made from this study; `home`: for a result, the study it comes from, when it is still there. */
-  made_from: { id: string; title: string; recipe: string; status: ResearchSummary['status']; awaiting: ResearchSummary['awaiting']; missing: string[] }[];
+  made_from: { id: string; title: string; recipe: string; status: ResearchSummary['status']; awaiting: ResearchSummary['awaiting']; missing: string[]; due: boolean }[];
   home: { id: string; title: string; status: ResearchSummary['status']; searches: boolean; points: { ask: string; done?: boolean; facts: number[] }[] } | null;
   markdown: string;
   /** The same report, with the signs around each sentence that can be opened. Absent before a report was checked. */

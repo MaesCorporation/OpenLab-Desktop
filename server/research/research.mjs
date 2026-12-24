@@ -6,7 +6,7 @@
 // (an invited agent keeps its reading tools), so nothing can be sent, changed or deleted by a study.
 //
 // Here: creating a study, its run and its routes. The rest of the class is in team.mjs, prompt.mjs, search.mjs, calc.mjs,
-// verify.mjs, write.mjs, review.mjs, facts.mjs, advice.mjs, mine.mjs and build/build.mjs (recipes), each one a set of methods added to it below.
+// verify.mjs, write.mjs, review.mjs, facts.mjs, living.mjs, advice.mjs, mine.mjs and build/build.mjs (recipes), each one a set of methods added to it below.
 import crypto from 'node:crypto';
 import { cleanFreedom } from '../agents/freedom.mjs';
 import { plainFault, worthLess } from '../ai/plain.mjs';
@@ -18,6 +18,7 @@ import { figures } from './calc.mjs';
 import { fail, iso, LEVELS, short, text } from './common.mjs';
 import { facts, shownOf } from './facts.mjs';
 import { filing, markOf, projectOfStudy } from './filing.mjs';
+import { living } from './living.mjs';
 import { mine, specialistRoutes } from './mine.mjs';
 import { prompt } from './prompt.mjs';
 import { finder, review } from './review.mjs';
@@ -121,6 +122,8 @@ export class Research {
     /** The sources in front of the team, and in which order: see _shown. */
     this.shown = new Map();
     this.running = new Map();
+    /** The results whose documents are being updated: see living.mjs. */
+    this.updating = new Map();
     /** Trials of specialists: their results until the card is kept, and those under way. */
     this.tried = new Map();
     this.trying = new Map();
@@ -157,10 +160,10 @@ export class Research {
   list({ projectId } = {}) {
     return this.sql
       .prepare(
-        `SELECT id, project_id, from_id, json_extract(use_json, '$.from.title') AS from_title, title, status, awaiting, level, spent_usd, cost_unknown, cap_usd, elapsed_ms, created_at, finished_at, updated_at, team_json, steps_json LIKE '%"state":"skipped"%' OR steps_json LIKE '%"state":"failed"%' AS undone FROM research ${projectId ? 'WHERE project_id = ?' : ''} ORDER BY updated_at DESC LIMIT 200`
+        `SELECT id, project_id, from_id, json_extract(use_json, '$.from.title') AS from_title, COALESCE(json_type(report_json, '$.living.due'), 'null') = 'object' AS due, title, status, awaiting, level, spent_usd, cost_unknown, cap_usd, elapsed_ms, created_at, finished_at, updated_at, team_json, steps_json LIKE '%"state":"skipped"%' OR steps_json LIKE '%"state":"failed"%' AS undone FROM research ${projectId ? 'WHERE project_id = ?' : ''} ORDER BY updated_at DESC LIMIT 200`
       )
       .all(...(projectId ? [projectId] : []))
-      .map(({ team_json, ...r }) => ({ ...r, cost_unknown: Boolean(r.cost_unknown), undone: Boolean(r.undone), team: JSON.parse(team_json).map((m) => m.name) }));
+      .map(({ team_json, ...r }) => ({ ...r, cost_unknown: Boolean(r.cost_unknown), undone: Boolean(r.undone), due: Boolean(r.due), team: JSON.parse(team_json).map((m) => m.name) }));
   }
 
   /** The whole thinking and the calls behind an event: read only when someone opens them. */
@@ -434,6 +437,7 @@ export class Research {
     live.point = this._row(id).steps.every((x) => x.state !== 'waiting' || x.kind === 'point') && s.steps.some((x) => x.kind === 'point' && x.state === 'waiting');
     this.running.set(id, live);
     live.done = this._drive(id, live, fresh)
+      .then(() => void setImmediate(() => this._follow(id)))
       .catch((err) => this._end(id, 'paused', redactText(plainFault(err).text, this.secrets())))
       .finally(() => {
         this.running.delete(id);
@@ -484,10 +488,11 @@ export class Research {
       await this._deliver(id, AbortSignal.timeout(60_000), false).catch(() => {});
     }
     this._finish(id, 'stopped', note);
+    void this._follow(id);
   }
   async close() {
     const all = [...this.running.values()];
-    for (const l of [...all.map((x) => x.controller), ...this.trying.values(), ...(this.advising ? [this.advising] : [])]) l.abort('close');
+    for (const l of [...all.map((x) => x.controller), ...this.trying.values(), ...this.updating.values(), ...(this.advising ? [this.advising] : [])]) l.abort('close');
     await Promise.allSettled(all.map((l) => l.done));
   }
   async remove(id) {
@@ -1069,6 +1074,8 @@ export class Research {
   _finish(id, status, note = '') {
     const live = this.running.get(id);
     let s = this._row(id);
+    // Its report was written again, from what the sources say.
+    if (s.report.living?.applied) this._living(id, { applied: {} });
     this._set(id, { status }); // over: what is missing is said to be missing, not on pause
     this._close(id, note);
     this._set(id, { awaiting: '', finished_at: iso(), elapsed_ms: s.elapsed_ms + (live ? Date.now() - live.since : 0) });
@@ -1141,7 +1148,7 @@ export class Research {
   }
 }
 
-Object.assign(Research.prototype, team, advice, mine, prompt, search, figures, verify, write, review, filing, facts, build);
+Object.assign(Research.prototype, team, advice, mine, prompt, search, figures, verify, write, review, filing, facts, living, build);
 
 /** Routes under /api/research. Reading is for every client; the rest too, like a chat. */
 export function createResearchRoutes(research, { journal = () => ({ spent: 0, actions: [] }), onTakenBack = () => {} } = {}) {
@@ -1185,7 +1192,8 @@ export function createResearchRoutes(research, { journal = () => ({ spent: 0, ac
       if (!action) return { study: research.get(id) };
       if (action === 'report') return { markdown: research.markdown(research._row(id)), html: research.html(id) };
       if (action === 'files' && extra) return research.file(id, extra);
-      if (action === 'facts') return { facts: research.facts(id).map((f) => ({ ...f, shown: shownOf(f) })) };
+      if (action === 'facts') return { facts: research.facts(id).map((f) => ({ ...f, shown: shownOf(f), was: f.before.length ? shownOf({ ...f, ...f.before.at(-1) }) : '' })) };
+      if (action === 'update') return { difference: await research.difference(id) };
       if (action === 'page') return { page: research.pageMade(id) };
       if (action === 'journal') return journal('study', research._row(id).id);
       if (action === 'trace' && extra) return { trace: research.trace(id, extra) };
@@ -1218,6 +1226,9 @@ export function createResearchRoutes(research, { journal = () => ({ spent: 0, ac
     else if (action === 'project') research.setProject(id, p.project_id);
     else if (action === 'document') await research.addDocument(id, p);
     else if (action === 'settle') research.settle(id, p);
+    else if (action === 'fact') await research.changeFact(id, p);
+    else if (action === 'update') await research.updateResult(id, p);
+    else if (action === 'keep-old') await research.keepOld(id);
     else return null;
     return { study: research.get(id) };
   };

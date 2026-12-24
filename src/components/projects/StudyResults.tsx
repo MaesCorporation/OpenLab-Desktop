@@ -20,7 +20,7 @@ export const StudyResults: React.FC<{
   onOpenArtifact: (a: Artifact) => void;
 }> = ({ projectId, studies, artifacts, version, onOpenStudy, onOpenArtifact }) => {
   const [files, setFiles] = useState<LibraryFile[]>([]);
-  const states = studies.map((s) => s.id + s.status).join();
+  const states = studies.map((s) => `${s.id}${s.status}${s.due}`).join();
   useEffect(() => {
     let here = true;
     const load = () =>

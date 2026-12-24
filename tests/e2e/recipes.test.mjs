@@ -227,6 +227,36 @@ describe('recipes', () => {
     await until(() => app.ev(`document.querySelector('[data-testid=study-run] h1')?.innerText === ${JSON.stringify(first)}`), 'the study');
     expect(await text('[data-testid=results-made]')).toContain('Business plan');
     expect(await status()).toBe('done');
+    // A figure changes: the result that says it is marked, it shows what would change, and is updated when asked.
+    if (!(await app.ev("document.querySelector('[data-testid=facts]').open"))) await press('[data-testid=facts] > summary');
+    await until(() => app.ev("document.querySelectorAll('[data-testid=fact-change]').length > 0"), 'facts to change');
+    await app.ev("document.querySelector('[data-testid=fact-change][aria-label*=\"Outils de départ\"]').click(); true");
+    await has('[data-testid=fact-edit]');
+    await app.fill('[data-testid=fact-edit] input[inputmode=decimal]', '1 800');
+    await app.fill('[data-testid=fact-edit] input:not([inputmode])', 'Devis du magasin');
+    expect(await app.ev(AUDIT)).toEqual([]);
+    await app.ev("document.querySelector('[data-testid=fact-edit]').scrollIntoView({ block: 'center' }); true");
+    await app.shot2('r9-changer-un-fait');
+    await press('[data-testid=fact-save]');
+    await until(async () => /À mettre à jour/.test(await text('[data-testid=results-made]')), 'the result is marked');
+    await press('[data-testid=results-made] button');
+    await has('[data-testid=due]');
+    expect(await text('[data-testid=due]')).toMatch(/1 500 €[^]*1 800 €[^]*Devis du magasin/);
+    await press('[data-testid=due-see]');
+    await has('[data-testid=difference]');
+    expect(await text('[data-testid=difference]')).toMatch(/budget\.xlsx|business-plan\.docx/);
+    expect(await app.ev(AUDIT)).toEqual([]);
+    await app.ev("document.querySelector('[data-testid=due]').scrollIntoView(); true");
+    await app.shot2('r10-a-mettre-a-jour');
+    await press('[data-testid=due-update]');
+    await until(() => app.ev("!document.querySelector('[data-testid=due]')"), 'updated', 60_000);
+    await press('[data-testid=open-report]');
+    await has('[data-testid=study-report]');
+    expect(await text('[data-testid=study-report]')).toContain('1 800 € (hypothèse)');
+    expect(await text('[data-testid=study-report]')).not.toContain('1 500 € (hypothèse)');
+    await app.mustClick('Fermer', "document.querySelector('[data-testid=study-report]')");
+    await press('[data-testid=open-home]');
+    await until(() => app.ev(`document.querySelector('[data-testid=study-run] h1')?.innerText === ${JSON.stringify(first)}`), 'the study again');
     // In the list, a result says where it comes from.
     await press('[data-testid=studies-back]');
     await has('[data-testid=study-list]');

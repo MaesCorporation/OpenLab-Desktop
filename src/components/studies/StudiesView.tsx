@@ -6,6 +6,7 @@ import { api } from '../../services/api';
 import { tx } from '../../i18n';
 import { fmtDate } from '../proactive/RunCard';
 import { btn, EmptyState, Screen } from '../ui';
+import { DueMark } from './Due';
 import { MySpecialists } from './MySpecialists';
 import { NewStudy } from './NewStudy';
 import { duration, money, statusLabel } from './shared';
@@ -28,6 +29,7 @@ export const StudyList: React.FC<{ studies: ResearchSummary[]; projects: Project
               {s.from_title ? tx(`Fait à partir de « ${s.from_title} »`, `Made from “${s.from_title}”`) : s.team.join(', ')}
             </span>
           </span>
+          {s.due && <DueMark />}
           <span className="text-xs text-[var(--text-secondary)]">
             {[projects.find((p) => p.id === s.project_id)?.name, money(s.spent_usd), duration(s.elapsed_ms), fmtDate(s.updated_at)].filter(Boolean).join(' · ')}
           </span>

@@ -12,7 +12,7 @@ const GROUPS = () => ({
   monthly: { title: tr('Dépenses de chaque mois', 'Costs of each month'), total: tr('Total des dépenses par mois', 'Total of the costs per month') },
   sales: { title: tr('Ventes de chaque mois', 'Sales of each month'), total: tr('Total des ventes par mois', 'Total of the sales per month') },
 });
-const round = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+export const round = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 const MARK = /\{\{[^{}]*?F?\s?(\d{1,4})\s*\}\}/i;
 const PERIOD = { month: /^(?:mois|months?)$/i, year: /^(?:ans?|année|years?)$/i };
 
@@ -24,6 +24,15 @@ export const currencyOf = (facts) => {
     (getServerLang() === 'en' ? '$' : '€')
   );
 };
+
+/** By how much a price is divided for a budget by the month. “The yearly rent is 200 €/m²”: the period can be in the words. */
+export function periodOf(f, group) {
+  const kinds = unitOf(f.unit).per.split(' ').filter(Boolean);
+  const yearly =
+    kinds.some((k) => PERIOD.year.test(k)) ||
+    (!kinds.some((k) => PERIOD.month.test(k)) && /\b(?:annuel(?:le)?s?|par an|annual|yearly|per year)\b/i.test(f.label));
+  return yearly && group !== 'start' ? 12 : 1;
+}
 
 /**
  * One line of the budget as a model wrote it, read by the code. A fact is taken only for what it is: an amount, in the right
@@ -60,11 +69,7 @@ export function lineOf(raw, group, facts) {
     if (!speaksOf(`${name} ${why}`, f.label)) return refuse(tr(`${shownOf(f)} parle d’autre chose`, `${shownOf(f)} speaks of something else`));
     if (f.how === 'sum') return refuse(tr(`${shownOf(f)} est déjà un total`, `${shownOf(f)} is already a total`));
     const kinds = per.split(' ').filter(Boolean);
-    // “The yearly rent is 200 €/m²”: the period can be in the words.
-    const yearly =
-      kinds.some((k) => PERIOD.year.test(k)) ||
-      (!kinds.some((k) => PERIOD.month.test(k)) && /\b(?:annuel(?:le)?s?|par an|annual|yearly|per year)\b/i.test(f.label));
-    if (yearly && group !== 'start') by = 12;
+    by = periodOf(f, group);
     if (kinds.some((k) => !PERIOD.year.test(k) && !PERIOD.month.test(k) && !/^(?:HT|TTC|net|brut)$/i.test(k)) && !('fact' in quantity) && quantity.value === 1)
       return refuse(tr(`${shownOf(f)} : il manque la quantité`, `${shownOf(f)}: the quantity is missing`));
     Object.assign(price, { value: f.value * scale, base });
@@ -82,7 +87,10 @@ export function lineOf(raw, group, facts) {
 /** Worked out by the code, from the lines. `null`: it means nothing here. */
 export function sumsOf(lines) {
   const total = (g) => round(lines[g].reduce((n, l) => n + l.amount, 0));
-  const [start, monthly, sales] = ['start', 'monthly', 'sales'].map(total);
+  return outcomeOf(...['start', 'monthly', 'sales'].map(total));
+}
+/** What three totals give. */
+export function outcomeOf(start, monthly, sales) {
   const result = round(sales - monthly);
   return {
     start,
@@ -257,21 +265,27 @@ export default {
             unit,
             why: own.has(part.value) ? tr('Donné par vous.', 'Given by you.') : l.why,
             how: 'guess',
+            given: own.has(part.value),
           });
         };
         guess(l.price, 'price', l.quantity.value === 1 && !('fact' in l.quantity) ? `${money}${per}` : money);
         if (l.quantity.value !== 1 || 'fact' in l.quantity) guess(l.quantity, 'quantity', '');
       }
     const seen = ctx.assume(guesses);
+    // What the user changed by hand in the study stays, whatever the model supposes this time.
+    for (const l of Object.values(lines).flat()) {
+      for (const part of [l.price, l.quantity]) part.value = seen.find((f) => f.key === part.key)?.value ?? part.value;
+      l.amount = round((l.price.value * l.quantity.value) / l.by);
+    }
     const sure = (part) => part.fact || seen.find((f) => f.key === part.key);
     const state = (l) => {
       const all = [sure(l.price), l.quantity.value !== 1 && sure(l.quantity)].filter(Boolean).map((f) => f.status);
       return all.includes(GUESS) ? GUESS : all.includes(UNSURE) ? UNSURE : CHECKED;
     };
     const sums = sumsOf(lines);
-    const from = (...gs) => [
-      ...new Set(gs.flatMap((g) => lines[g].flatMap((l) => [sure(l.price), l.quantity.value !== 1 && sure(l.quantity)].filter(Boolean).map((f) => f.n)))),
-    ];
+    // Line by line, a price then its quantity: the same facts add up to the same total again when one of them changes (living.mjs).
+    const from = (...gs) =>
+      gs.flatMap((g) => lines[g].flatMap((l) => [sure(l.price), l.quantity.value !== 1 && sure(l.quantity)].filter(Boolean).map((f) => f.n)));
     const worst = (...gs) => (gs.some((g) => lines[g].some((l) => state(l) !== CHECKED)) ? GUESS : CHECKED);
     const month = tr(' par mois', ' per month');
     const rows = [

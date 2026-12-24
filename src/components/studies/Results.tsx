@@ -1,12 +1,13 @@
 // What a finished study can still give: its facts, one line each, and the results made from them, without a new search. On a
 // result: the study it comes from, and what it lacks, searched one point at a time.
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Check, CircleDot, FilePlus2, Lightbulb, Loader2, Search } from 'lucide-react';
+import { ArrowLeft, Check, CircleDot, FilePlus2, Lightbulb, Loader2, Pencil, Search } from 'lucide-react';
 import type { RecipeChoice, ResearchCatalog, ResearchFact, ResearchStudy } from '../../types';
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
-import { btn, panel } from '../ui';
+import { btn, field, panel } from '../ui';
 import { Cite } from './Coverage';
+import { DueMark } from './Due';
 import { RecipeAsks } from './Recipe';
 import { statusLabel } from './shared';
 
@@ -18,8 +19,86 @@ const STATES = () => ({
 });
 const FIRST = 12;
 
+/** Another value for a fact, with where it comes from: written by the user, or taken from another fact of the study. */
+const FactEdit: React.FC<{ fact: ResearchFact; facts: ResearchFact[]; busy: boolean; onSave: (body: object) => Promise<string>; onClose: () => void }> = ({
+  fact,
+  facts,
+  busy,
+  onSave,
+  onClose,
+}) => {
+  const [value, setValue] = useState('');
+  const [why, setWhy] = useState('');
+  const [by, setBy] = useState('');
+  const [error, setError] = useState('');
+  const others = facts.filter((f) => f.n !== fact.n && f.value !== null && f.how !== 'sum' && f.unit === fact.unit && f.unit && f.value !== fact.value);
+  const id = `fact-${fact.n}`;
+  return (
+    <form
+      className="mt-2 space-y-2 max-w-md"
+      data-testid="fact-edit"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void onSave(by ? { n: fact.n, by: Number(by) } : { n: fact.n, value, why }).then(setError);
+      }}
+    >
+      {others.length > 0 && (
+        <div>
+          <label htmlFor={`${id}-by`} className="block text-xs text-[var(--text-secondary)]">
+            {tx('Reprendre un fait de l’étude', 'Take a fact of the study')}
+          </label>
+          <select id={`${id}-by`} value={by} onChange={(e) => setBy(e.target.value)} className={field}>
+            <option value="">{tx('Non, j’écris la valeur', 'No, I write the value')}</option>
+            {others.map((f) => (
+              <option key={f.n} value={f.n}>
+                {f.shown} · {f.label.slice(0, 80)}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {!by && (
+        <>
+          <div>
+            <label htmlFor={`${id}-value`} className="block text-xs text-[var(--text-secondary)]">
+              {tx('Nouvelle valeur', 'New value')} {fact.unit && `(${fact.unit})`}
+            </label>
+            <input id={`${id}-value`} value={value} onChange={(e) => setValue(e.target.value)} inputMode="decimal" autoFocus className={field} />
+          </div>
+          <div>
+            <label htmlFor={`${id}-why`} className="block text-xs text-[var(--text-secondary)]">
+              {tx('D’où vient-elle ? (devis, page, votre choix)', 'Where does it come from? (quote, page, your choice)')}
+            </label>
+            <input id={`${id}-why`} value={why} onChange={(e) => setWhy(e.target.value)} maxLength={300} className={field} />
+          </div>
+        </>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" disabled={busy || !(by || (value.trim() && why.trim()))} className={btn.primary} data-testid="fact-save">
+          {busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />} {tx('Enregistrer', 'Save')}
+        </button>
+        <button type="button" onClick={onClose} className={btn.secondary}>
+          {tx('Annuler', 'Cancel')}
+        </button>
+      </div>
+      <p className="text-xs text-[var(--text-secondary)]">
+        {tx(
+          'Les résultats qui l’utilisent seront signalés. Aucun ne change sans votre accord.',
+          'The results that use it will be marked. None changes without your agreement.'
+        )}
+      </p>
+      {error && (
+        <p role="alert" className="text-[13px] text-[var(--danger)]">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+};
+
 /** The facts, read when they are opened. */
-const Facts: React.FC<{ study: ResearchStudy }> = ({ study }) => {
+const Facts: React.FC<Pick<Props, 'study' | 'busy' | 'onAct'>> = ({ study, busy, onAct }) => {
+  const [edited, setEdited] = useState(0);
   const [facts, setFacts] = useState<ResearchFact[] | null>(null);
   const [error, setError] = useState('');
   const [all, setAll] = useState(false);
@@ -72,6 +151,11 @@ const Facts: React.FC<{ study: ResearchStudy }> = ({ study }) => {
                     {f.label}
                     {f.date && <span className="text-xs text-[var(--text-secondary)]"> ({f.date})</span>}
                     {f.why && <span className="block text-xs text-[var(--text-secondary)]">{f.why}</span>}
+                    {f.was && f.was !== f.shown && (
+                      <span className="block text-xs text-[var(--text-secondary)]">
+                        {tx('Avant :', 'Before:')} {f.was}
+                      </span>
+                    )}
                     {f.passage && (
                       <details className="text-xs text-[var(--text-secondary)]">
                         <summary
@@ -83,11 +167,42 @@ const Facts: React.FC<{ study: ResearchStudy }> = ({ study }) => {
                         <blockquote className="border-l-2 border-[var(--border-subtle)] pl-3 whitespace-pre-line">{f.passage}</blockquote>
                       </details>
                     )}
+                    {edited === f.n && (
+                      <FactEdit
+                        fact={f}
+                        facts={facts}
+                        busy={busy}
+                        onClose={() => setEdited(0)}
+                        onSave={async (body) => {
+                          let failed = '';
+                          const saved = await onAct(
+                            api.changeResearch(study.id, 'fact', body).catch((e) => {
+                              failed = e.message || String(e);
+                              return api.getResearch(study.id);
+                            })
+                          );
+                          if (saved && !failed) setEdited(0);
+                          return failed;
+                        }}
+                      />
+                    )}
                   </span>
-                  <span>
+                  <span className="flex items-center gap-1">
                     {f.sources.map((n) => (
                       <Cite key={n} n={n} study={study} />
                     ))}
+                    {f.value !== null && f.how !== 'sum' && edited !== f.n && (
+                      <button
+                        type="button"
+                        onClick={() => setEdited(f.n)}
+                        className={btn.icon}
+                        title={tx('Changer cette valeur', 'Change this value')}
+                        aria-label={tx(`Changer cette valeur : ${f.shown}, ${f.label}`, `Change this value: ${f.shown}, ${f.label}`)}
+                        data-testid="fact-change"
+                      >
+                        <Pencil className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    )}
                   </span>
                 </li>
               );
@@ -231,7 +346,7 @@ export const Results: React.FC<Props> = (props) => {
           )}
         </p>
         <Missing {...props} points={missing} />
-        <Facts study={study} />
+        <Facts study={study} busy={busy} onAct={onAct} />
       </section>
     );
   const recipes = (catalog?.recipes || []).filter((r) => !r.outline);
@@ -315,7 +430,9 @@ export const Results: React.FC<Props> = (props) => {
                 onClick={() => onOpen(r.id)}
                 className="w-full min-h-6 py-2 flex flex-wrap items-center justify-between gap-2 text-left text-[13px] text-[var(--text-primary)] hover:underline"
               >
-                <span>{nameOf(r.recipe)}</span>
+                <span className="flex flex-wrap items-center gap-x-3">
+                  {nameOf(r.recipe)} {r.due && <DueMark />}
+                </span>
                 <span className="text-xs text-[var(--text-secondary)]">
                   {r.awaiting === 'sheet' ? tx('Fiche à valider', 'Sheet to validate') : statusLabel(r.status)}
                   {r.missing.length > 0 && ` · ${tx(`${r.missing.length} point(s) à chercher`, `${r.missing.length} point(s) to search`)}`}
@@ -325,7 +442,7 @@ export const Results: React.FC<Props> = (props) => {
           ))}
         </ul>
       )}
-      <Facts study={study} />
+      <Facts study={study} busy={busy} onAct={onAct} />
     </section>
   );
 };

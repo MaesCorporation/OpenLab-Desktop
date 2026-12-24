@@ -175,6 +175,7 @@ export const prompt = {
    * @param {string} [o.by]  the notes of this member only
    * @param {boolean} [o.shared]  other calls will read the same file: worth writing in a cache that is paid for
    * @param {boolean} [o.raw]  its words as they are: JSON or a program, that the usual tidying would break
+   * @param {boolean} [o.wording]  sentences whose words alone change: nothing of the facts nor of the sources is given
    * @param {boolean} [o.light]  simple work: for the light model, when the user chose one
    */
   async _ask(id, member, task, signal, o = {}) {
@@ -202,7 +203,7 @@ export const prompt = {
     const agent = member.agent_id ? this.agents.raw(member.agent_id) : null;
     const team = s.team.map((m) => `- ${m.name} : ${m.does}`).join('\n');
     // A result made from the facts: they take the place of the sources, and the summary the place of the notes.
-    const byFacts = this._byFacts(s, member.step);
+    const byFacts = !o.wording && this._byFacts(s, member.step);
     const known = byFacts ? this.facts(id) : [];
     let system = [
       tr(

@@ -19,7 +19,7 @@ export const statusName = (status) =>
 
 // --- A figure and its unit ----------------------------------------------------------------------------------------
 
-const NUMBER = /(?<![\p{L}\p{N}.,])[-−]?\d+(?:[ \u00a0\u202f]\d{3}(?!\d))*(?:[.,]\d+)*/gu;
+export const NUMBER = /(?<![\p{L}\p{N}.,])[-−]?\d+(?:[ \u00a0\u202f]\d{3}(?!\d))*(?:[.,]\d+)*/gu;
 const PER =
   '(?:\\s?/\\s?|\\s+(?:par|per)\\s+)(?:m²|m2|mois|ans?|année|personnes?|habitants?|ménages?|jours?|semaines?|heures?|séances?|months?|years?|person|household|days?|weeks?|hours?|sessions?)';
 const PERS = new RegExp(`^(?:${PER}){1,2}(?![\\p{L}\\p{N}])`, 'iu');
@@ -115,14 +115,14 @@ export function written(value, unit = '') {
 }
 export const shownOf = (f) => (f.value === null ? f.label : written(f.value, f.unit));
 
-const near = (a, b) => Math.abs(a - b) <= Math.abs(a) * 1e-9;
+export const near = (a, b) => Math.abs(a - b) <= Math.abs(a) * 1e-9;
 /** Is it the same quantity? A unit can be shorter in one of the two: “29 €” beside “29 € par mois”. */
-function alike(a, b) {
+export function alike(a, b) {
   const [x, y] = [unitOf(a.unit), unitOf(b.unit)];
   return near(a.value * x.scale, b.value * y.scale) && fold(x.base) === fold(y.base) && (!x.per || !y.per || fold(x.per) === fold(y.per));
 }
 /** The words two sentences share, from 0 to 1. */
-function shared(a, b) {
+export function shared(a, b) {
   const cut = (s) =>
     new Set(
       wordsOf(s)
@@ -254,6 +254,27 @@ export function once(list) {
   return out.map((f) => ({ ...f, key: f.key || '' }));
 }
 
+/** What made the version that follows: the user, or the code that added a total up again. The study itself says nothing. */
+export const HAND = 'hand';
+export const COUNT = 'count';
+export const byHand = (f) => f.before.at(-1)?.next === HAND;
+/** A fact as the report gave it, or as it was in one of its versions. */
+export function asMade(f, version = 0) {
+  if (version) return version === f.version ? f : { ...f, ...f.before.find((b) => b.version === version) };
+  let i = f.before.length;
+  while (i > 0 && f.before[i - 1].next) i--;
+  return i < f.before.length ? { ...f, ...f.before[i] } : f;
+}
+const KEPT = ['version', 'value', 'unit', 'status', 'sources', 'date', 'at', 'label', 'why', 'passage'];
+/** Another version of a fact, with the one before kept. */
+export const changed = (f, patch, next, at) => ({
+  ...f,
+  ...patch,
+  version: f.version + 1,
+  at,
+  before: [...f.before, { ...Object.fromEntries(KEPT.map((k) => [k, f[k]])), next }].slice(-20),
+});
+
 /**
  * The facts as they are now, with the numbers they had: the same fact keeps its own when the study goes on. Another value,
  * another unit or another state is another version, and the earlier ones are kept. A number is never given twice.
@@ -262,7 +283,8 @@ export function merged(before, now, at = iso()) {
   const left = [...before];
   const bare = (s) => fold(plainOf(s).replace(NUMBER, ' ')).replace(/\s+/g, ' ');
   const take = (test) => {
-    const i = left.findIndex(test);
+    // What the user changed by hand is known again by what the report said, and stays as the user wants it.
+    const i = left.findIndex((g) => test(asMade(g)));
     return i < 0 ? null : left.splice(i, 1)[0];
   };
   const kin = (f, g) => f.sources.some((n) => g.sources.includes(n)) || (!f.sources.length && !g.sources.length);
@@ -282,14 +304,21 @@ export function merged(before, now, at = iso()) {
   const kept = now.map((f) => {
     const g = found.get(f);
     if (!g) return { ...f, n: ++last, version: 1, before: [], gone: false, at };
-    const changed = g.value !== f.value || g.unit !== f.unit || g.status !== f.status;
+    if (byHand(g) && !f.given) return { ...g, gone: false };
+    const other = g.value !== f.value || g.unit !== f.unit || g.status !== f.status;
     const { value, unit, status, version, sources, date } = g;
     return {
       ...g,
       ...f,
       n: g.n,
       gone: false,
-      ...(changed ? { version: version + 1, before: [...g.before, { version, value, unit, status, sources, date, at: g.at }].slice(-20), at } : {}),
+      ...(other
+        ? {
+            version: version + 1,
+            before: [...g.before, { version, value, unit, status, sources, date, at: g.at, ...(f.given ? { next: HAND } : {}) }].slice(-20),
+            at,
+          }
+        : {}),
     };
   });
   // Out of the report now: not given any more, and its number stays its own.
@@ -315,11 +344,11 @@ const lacks = /^\s*(?:manque|missing|à trouver|to find)\s*:?\s*(.{3,200}?)\s*$/
  * @param {object[]} facts  as in the table: `n`, `value`, `unit`, `status`, `sources`, `label`
  * @param {{own?:Set<number>, bare?:boolean, loose?:boolean, cite?:boolean}} [o]
  *   own: figures the user gave; bare: “F12” alone is a mark too; loose: only the marks, a figure written by hand is left
- * @returns {{text:string, used:number[], unknown:string[], missing:string[], stray:string[]}}
+ * @returns {{text:string, used:number[], unknown:string[], missing:string[], stray:string[], twins:string[]}} twins: “12|the sentence”
  */
 export function settle(md, facts, { own = new Set(), bare = false, loose = false, cite = true } = {}) {
   const by = new Map(facts.map((f) => [f.n, f]));
-  const out = { used: new Set(), unknown: new Set(), missing: new Set(), stray: new Set() };
+  const out = { used: new Set(), unknown: new Set(), missing: new Set(), stray: new Set(), twins: new Set() };
   const numbers = facts.filter((f) => f.value !== null);
   const marks = (ids, all) =>
     ids
@@ -485,7 +514,13 @@ export function settle(md, facts, { own = new Set(), bare = false, loose = false
   const single = (s) => s.replace(/(\ue000.\ue001)((?:\s*\[S\d+\])*)(?:\s*\(\s*\1\s*\)|\s*\1)/gu, '$1$2');
   // At the end of a sentence that says it already, a mark is there as one cites a source.
   const last = (s) => s.replace(/(?<=\p{L}{3}) (\ue000.\ue001)(?=(?:\s*\[S\d+\])*[\s.!?]*$)/u, (all, mark, at) => (s.slice(0, at).includes(mark) ? '' : all));
-  const each = (s) => put(last(single(byHand(sourced(s)))));
+  const each = (s) => {
+    const ready = last(single(byHand(sourced(s))));
+    const done = put(ready);
+    // Two facts have the same figure: which one is said here is kept, for the day one of them changes (living.mjs).
+    for (const f of inIt(ready)) if (f.value !== null && numbers.some((x) => x !== f && alike(x, f))) out.twins.add(`${f.n}|${plainOf(done).slice(0, 200)}`);
+    return done;
+  };
   let fence = false;
   const line = (l) => {
     if (/^\s*```/.test(l)) fence = !fence;
@@ -609,7 +644,7 @@ export const facts = {
       ...fromPoints(coverage, sources),
     ];
     const now = merged(before, once(found));
-    if (JSON.stringify(now) !== JSON.stringify(before.map((f) => ({ ...f })))) this._keepFacts(id, now);
+    if (JSON.stringify(now) !== JSON.stringify(before)) this._keepFacts(id, now);
     return this._kept(id).filter((f) => !f.gone);
   },
   /** A report written before each sentence had its verdict: compared now, by the code, and nothing in it changes. */
@@ -661,6 +696,9 @@ export const facts = {
     const own = new Set([s.question, ...Object.values(s.use.recipe?.answers || {})].flatMap((t) => numbersIn(t)));
     const { text, ...seen } = settle(words, this.facts(id), { own, ...o });
     const b = s.report.build || {};
+    // Read a second time, its figure is written: the mark of the model, the first time, said better which fact it was.
+    const told = new Set((b.twins || []).map((t) => t.slice(t.indexOf('|'))));
+    seen.twins = seen.twins.filter((t) => !told.has(t.slice(t.indexOf('|'))));
     const add = Object.fromEntries(
       Object.entries(seen)
         .map(([k, list]) => [k, [...new Set([...(b[k] || []), ...list])]])
@@ -763,6 +801,7 @@ export const facts = {
           awaiting: s.awaiting,
           at: s.finished_at || s.created_at,
           missing: s.report.build?.missing || [],
+          due: Boolean(s.report.living?.due),
         };
       });
   },

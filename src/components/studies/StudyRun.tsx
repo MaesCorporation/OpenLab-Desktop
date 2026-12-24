@@ -43,6 +43,7 @@ import { toolLabel } from '../proactive/ApprovalCard';
 import { AddSpecialist } from './AddSpecialist';
 import { Build } from './Build';
 import { Coverage } from './Coverage';
+import { Due } from './Due';
 import { Results } from './Results';
 import { KeepSpecialists } from './KeepSpecialists';
 import { leaving } from './Filing';
@@ -460,7 +461,8 @@ export const StudyRun: React.FC<{
     setError('');
     try {
       const r = await p;
-      put(r.study);
+      // The answer can be another study: this screen stays on its own until the other one is opened.
+      if (r.study.id === id) put(r.study);
       return r.study;
     } catch (e: any) {
       setError(e.message || String(e));
@@ -904,26 +906,13 @@ export const StudyRun: React.FC<{
         )}
 
         <Build study={study} busy={Boolean(busy)} onStudy={(p) => void act(p)} />
+        <Due study={study} busy={Boolean(busy)} onAct={act} />
         <Results
           study={study}
           catalog={catalog}
           busy={Boolean(busy)}
           onOpen={onOpen}
-          onAct={async (p) => {
-            // The answer can be another study: this screen stays on its own until the other one is opened.
-            setBusy('x');
-            setError('');
-            try {
-              const r = await p;
-              if (r.study.id === id) put(r.study);
-              return r.study;
-            } catch (e: any) {
-              setError(e.message || String(e));
-              return null;
-            } finally {
-              setBusy('');
-            }
-          }}
+          onAct={act}
         />
 
         {near && (
