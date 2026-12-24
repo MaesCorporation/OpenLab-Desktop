@@ -369,6 +369,8 @@ export const write = {
           })
           .join('\n')}`
       );
+    const own = this._tradeText(s, sources);
+    if (own) out.push(own);
     const status = { checked: tr('vérifiée', 'checked'), doubtful: tr('à vérifier', 'to be checked'), added: '' };
     // A result names the sources of what it says; the others were not opened again for it.
     const named = s.from_id && order.some((x) => citations(x.body).length) ? sources.filter((x) => kept.has(x.n)) : sources;
@@ -379,6 +381,7 @@ export const write = {
             (x) =>
               `- [${x.n}] ${x.url ? `[${x.title.replace(/[[\]]/g, '')}](${x.url})` : x.title}${[
                 x.base && x.base !== 'web' ? this.bases.nameOf(x.base) : x.kind === 'document' && tr('votre document', 'your document'),
+                this._elsewhere(s, x) && tr(`hors des sites de référence de ${this._elsewhere(s, x)}`, `out of the reference sites of ${this._elsewhere(s, x)}`),
                 x.published && tr(`publié ${x.published}`, `published ${x.published}`),
                 x.extent === 'summary' && tr('résumé seulement', 'summary only'),
                 status[x.status],

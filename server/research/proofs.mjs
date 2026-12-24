@@ -1,0 +1,265 @@
+// What the code can check by itself in the work of a specialist: totals and percentages worked out again, the references
+// it names, and whether a text of law is in force when its page says so. Texts in, findings out: nothing is corrected.
+import { doiOf, flat } from './sources/_help.mjs';
+
+const SPACES = /[\s\u00a0\u202f]/g;
+const bare = (s) =>
+  String(s ?? '')
+    .replace(/\[\s*S?\d+(?:\s*[,;]\s*S?\d+)*\s*\](?:\([^)]*\))?/gi, ' ')
+    .replace(/\*|`/g, '')
+    .replace(/[ \u00a0\u202f]+/g, ' ')
+    .trim();
+
+/** One figure as it is written. null when it can be read in two ways. */
+function numberOf(written, lang) {
+  const t = String(written).replace(SPACES, '').replace('−', '-');
+  const marks = t.match(/[.,]/g) || [];
+  let n = t;
+  if (new Set(marks).size === 2)
+    n = t
+      .split(marks.at(-1) === '.' ? ',' : '.')
+      .join('')
+      .replace(marks.at(-1), '.');
+  else if (marks.length > 1) n = t.replace(/[.,]/g, '');
+  else if (marks[0] === ',') n = lang === 'en' && /^[-+]?\d{1,3},\d{3}$/.test(t) ? t.replace(',', '') : t.replace(',', '.');
+  else if (marks[0] === '.' && lang !== 'en' && /^[-+]?[1-9]\d{0,2}\.\d{3}$/.test(t)) return null;
+  const value = Number(n);
+  return Number.isFinite(value) ? { n: value, d: (/\.(\d+)$/.exec(n)?.[1] || '').length } : null;
+}
+/** A cell that holds one figure and its unit, nothing else. */
+function cellOf(cell, lang) {
+  const t = bare(cell);
+  const m = /^[^\d]{0,3}?([-−+]?\d[\d\s\u00a0\u202f.,]*\d|[-−+]?\d)\s*([^\d\s.,]{0,8})$/.exec(t);
+  const v = m && numberOf(m[1], lang);
+  return v ? { ...v, pc: m[2].startsWith('%') } : null;
+}
+const half = (d) => 0.5 * 10 ** -d;
+const said = (n) => String(Math.round(n * 1e4) / 1e4);
+
+function tablesOf(md) {
+  const out = [];
+  let rows = [];
+  for (const l of [...String(md).split('\n'), '']) {
+    if (/^\s*\|.*\|\s*$/.test(l))
+      rows.push(
+        l
+          .trim()
+          .slice(1, -1)
+          .split('|')
+          .map((c) => c.trim())
+      );
+    else {
+      if (rows.length > 2 && rows[1].every((c) => /^:?-+:?$/.test(c))) out.push({ head: rows[0].map(bare), body: rows.slice(2) });
+      rows = [];
+    }
+  }
+  return out;
+}
+
+const TOTAL = /^(?:total|totaux|somme|sum|ensemble)(?!\p{L})/iu;
+const PART = /^(?:sous[- ]total|sub[- ]?total)/i;
+/** Columns that nobody adds up. */
+const NEVER = /unit|moyen|average|mean|taux|\brate|ann[ée]e|\byear|^n°|\brang|\brank|prix (?:au|par)|price per|date/i;
+const COUNT = /quantit|\bqt[ée]\b|\bqty\b|^nombre/i;
+const EACH = /prix unitaire|\bp\.? ?u\.?(?![\p{L}])|unit price|price per unit/iu;
+const AMOUNT = /^(?:total|montant|co[uû]t total|amount)/i;
+
+function inTables(md, lang) {
+  const out = [];
+  for (const { head, body } of tablesOf(md)) {
+    const cells = body.map((r) => r.map((c) => cellOf(c, lang)));
+    const label = (i) => bare(body[i][0]);
+    const at = (re) => head.findIndex((h, k) => k > 0 && re.test(h));
+    let from = 0;
+    body.forEach((row, i) => {
+      if (!TOTAL.test(label(i))) return;
+      const above = body.map((_r, k) => k).filter((k) => k >= from && k < i && !PART.test(label(k)));
+      from = i + 1;
+      row.forEach((_c, k) => {
+        const stated = cells[i][k];
+        if (!k || !stated || NEVER.test(head[k] || '')) return;
+        const list = above.map((r) => cells[r][k]);
+        // A cell that cannot be read: nothing is said of this column.
+        if (list.length < 2 || list.some((v) => !v)) return;
+        const real = list.reduce((n, v) => n + v.n, 0);
+        const exact = !stated.pc && [stated, ...list].every((v) => !v.d);
+        const near = exact ? 0.5 : [stated, ...list].reduce((n, v) => n + half(v.d), 0);
+        const ok = Math.abs(real - stated.n) <= near + 1e-9;
+        out.push({ kind: 'total', ok, text: `${label(i)}, ${head[k]}`, said: said(stated.n), real: said(real) });
+        // The shares beside it, when there is one column of shares and this one only.
+        const shares = head.flatMap((h, c) => (c > 0 && c !== k && /%|\bpart\b|\bshare\b/i.test(h) ? [c] : []));
+        if (!ok || shares.length !== 1 || cells[i].filter((v, c) => c > 0 && v && c !== shares[0]).length !== 1 || !stated.n || stated.pc) return;
+        for (const r of above) {
+          const share = cells[r][shares[0]];
+          if (!share) continue;
+          const pc = (cells[r][k].n / stated.n) * 100;
+          out.push({
+            kind: 'share',
+            ok: Math.abs(pc - share.n) <= half(share.d) + 0.05,
+            text: `${label(r)}, ${head[shares[0]]}`,
+            said: `${said(share.n)} %`,
+            real: `${pc.toFixed(share.d || 1)} %`,
+          });
+        }
+      });
+    });
+    const [q, p, t] = [at(COUNT), at(EACH), at(AMOUNT)];
+    if (q > 0 && p > 0 && t > 0)
+      cells.forEach((r, i) => {
+        if (!r[q] || !r[p] || !r[t] || TOTAL.test(label(i))) return;
+        const real = r[q].n * r[p].n;
+        out.push({
+          kind: 'total',
+          ok: Math.abs(real - r[t].n) <= half(r[t].d) + 1e-9,
+          text: `${label(i)}, ${head[t]}`,
+          said: said(r[t].n),
+          real: said(real),
+        });
+      });
+  }
+  return out;
+}
+
+const NUM = '[-−+]?(?:\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+|\\d+)(?:[.,]\\d+)*';
+const SCALE = '(?:\\s*(millions?|milliards?|billions?))?';
+const ABOUT = "(?<about>environ|près de|autour de|à peu près|about|around|nearly|almost|≈|~)?\\s*(?:une? |of |de |d['’])?";
+const UNIT = "(?: ?(?!%)[\\p{L}€$£²³/'’-]+){0,3}";
+const OUT_OF = new RegExp(
+  `(?<![\\d.,/])(?<x>${NUM})(?<xs>${SCALE})${UNIT} (?:sur|out of)(?: un total de| a total of)? (?<y>${NUM})(?<ys>${SCALE})(?!\\s*%)[^.;\\n%]{0,40}?(?:soit|représent\\w*|\\(|=|,|i\\.e\\.|or)\\s*${ABOUT}(?<p>${NUM})\\s*%`,
+  'giu'
+);
+const FROM_TO = new RegExp(
+  `(?<!\\p{L})(?:de|from) (?<x>${NUM})(?<xs>${SCALE})${UNIT} (?:à|to) (?<y>${NUM})(?<ys>${SCALE})(?!\\s*%)(?<more>[^.;\\n%]{0,60}?(?:soit|\\(|hausse|baisse|augment\\w*|diminu\\w*|progress\\w*|recul\\w*|increase\\w*|decrease\\w*|rise|fall|up|down)[^.;\\n%\\d]{0,20}?)\\s*${ABOUT}(?<p>${NUM})\\s*%`,
+  'giu'
+);
+const scaleOf = (s) => (/^\s*milliard|^\s*billion/i.test(s || '') ? 1e9 : /^\s*million/i.test(s || '') ? 1e6 : 1);
+
+function inSentences(md, lang) {
+  const out = [];
+  const year = (v) => Number.isInteger(v.n) && v.n >= 1900 && v.n <= 2100;
+  for (const line of String(md).split('\n')) {
+    if (/^\s*\|/.test(line)) continue;
+    const t = bare(line);
+    for (const [re, work] of [
+      [OUT_OF, (x, y) => (x / y) * 100],
+      [FROM_TO, (x, y) => ((y - x) / x) * 100],
+    ])
+      for (const m of t.matchAll(re)) {
+        const g = m.groups;
+        const [x, y, p] = [g.x, g.y, g.p].map((v) => numberOf(v, lang));
+        if (!x || !y || !p || !x.n || !y.n || (year(x) && year(y))) continue;
+        let [xs, ys] = [scaleOf(g.xs), scaleOf(g.ys)];
+        // “From 3 to 4 million”: the word is said once for both.
+        if (xs === 1 && ys > 1) xs = ys;
+        else if (ys === 1 && xs > 1) ys = xs;
+        const real = work(x.n * xs, y.n * ys);
+        const loose = (v, s) => (v.d || s > 1 ? half(v.d) / Math.abs(v.n) : 0);
+        const near = g.about ? 1.5 : half(p.d);
+        const blur = (Math.abs(real) + (re === FROM_TO ? 100 : 0)) * (loose(x, xs) + loose(y, ys));
+        out.push({
+          kind: 'share',
+          ok: Math.abs(Math.abs(real) - Math.abs(p.n)) <= near + blur + 1e-9,
+          text: m[0].slice(0, 200),
+          said: `${said(p.n)} %`,
+          real: `${real.toFixed(Math.max(1, p.d))} %`,
+        });
+      }
+  }
+  return out;
+}
+
+/** Totals and percentages, worked out again from the figures beside them. @returns {{kind:string, ok:boolean, text:string, said:string, real:string}[]} */
+export const sumsOf = (md, lang = 'fr') => {
+  const seen = new Set();
+  return [...inTables(md, lang), ...inSentences(md, lang)].filter((x) => !seen.has(`${x.text}|${x.said}`) && seen.add(`${x.text}|${x.said}`));
+};
+
+// --- References ----------------------------------------------------------------------------------------------
+
+const END =
+  '(?=\\s*[,.;:()\\[\\]\\n]|\\s(?:et|ou|qui|que|pour|sur|dispose|prévoit|impose|interdit|fixe|définit|est|sont|permet|exige|and|or|which|that|provides|requires|is|are)(?!\\p{L})|$)';
+const EU = /RGPD|GDPR|\((?:UE|EU|CE|EC)\)|\d+\/(?:CE|UE|EC|EU)(?!\p{L})/iu;
+const ARTICLE = new RegExp(
+  `(?:articles?|art\\.)\\s+(?<number>(?:[LRD]\\.?\\s?\\*?\\s?)?\\d+(?:[-‑]\\d+)*)(?:\\s?(?:bis|ter|quater))?\\s+(?:du|de la|de l['’]|of the|of)\\s*(?<of>code\\s+[\\p{L}'’ -]{3,70}?|RGPD|GDPR|(?:règlement|directive|regulation)\\s*(?:\\((?:UE|EU|CE|EC)\\)\\s*)?(?:n°\\s*)?\\d+/\\d+)${END}`,
+  'giu'
+);
+const TEXT = /(?:loi|décret|ordonnance|arrêté)\s+n°\s?(?<number>\d{2,4}[-‑]\d+)/giu;
+const TEXT_EU = /(?:règlement|directive|regulation)\s*(?:\((?:UE|EU|CE|EC)\)\s*)?(?:n°\s*)?(?<number>\d+\/\d+)(?:\/(?:CE|UE|EC|EU))?/giu;
+
+const tight = (n) =>
+  n
+    .replace(/[\s.*]/g, '')
+    .replace(/‑/g, '-')
+    .toUpperCase();
+
+/** The articles and texts of law a work names. `of`: the code or the regulation an article belongs to. */
+export function lawsIn(md) {
+  const t = bare(String(md).replace(/\n/g, ' \n ')).replace(/ ?\n ?/g, '\n');
+  const out = [];
+  const add = (text, number, of) => {
+    const x = { kind: 'law', text: bare(text), number: tight(number), of: bare(of || ''), eu: EU.test(text) || number.includes('/') };
+    if (!out.some((o) => o.number === x.number && flat(o.of) === flat(x.of))) out.push(x);
+  };
+  for (const m of t.matchAll(ARTICLE)) add(m[0], m.groups.number, m.groups.of);
+  for (const re of [TEXT, TEXT_EU]) for (const m of t.matchAll(re)) if (!out.some((o) => o.of.includes(m.groups.number))) add(m[0], m.groups.number, '');
+  return out;
+}
+
+const NAME = "\\p{Lu}[\\p{L}'’-]+";
+/** The studies a work names: a DOI, a number of PubMed or of a trial, or authors with a year. */
+export function studiesIn(md) {
+  const t = bare(md);
+  const out = [];
+  const add = (x) => !out.some((o) => o.kind === x.kind && flat(o.text) === flat(x.text)) && out.push(x);
+  for (const m of t.matchAll(/\b10\.\d{4,9}\/[^\s"<>?#]+/gi)) if (doiOf(m[0])) add({ kind: 'doi', text: doiOf(m[0]) });
+  for (const m of t.matchAll(/\bPMID\s*:?\s*(\d{5,9})\b/gi)) add({ kind: 'pmid', text: m[1] });
+  for (const m of t.matchAll(/\bNCT\d{8}\b/g)) add({ kind: 'trial', text: m[0] });
+  for (const m of t.matchAll(new RegExp(`(${NAME}) (?:et al\\.?|et coll\\.?|and colleagues),?\\s*\\(?((?:19|20)\\d\\d)`, 'gu')))
+    add({ kind: 'authors', text: `${m[1]} et al., ${m[2]}`, name: m[1], year: m[2] });
+  return out;
+}
+
+/** The places of a text where this article, or this text of law, is named. */
+export function placesOf(ref, text) {
+  const t = String(text || '');
+  const [, letter, digits] = /^([LRD]?)(.+)$/.exec(ref.number);
+  const body = digits.replace(/[-/]/g, (c) => (c === '-' ? '[-‑]' : '/'));
+  const re = letter
+    ? new RegExp(`(?<!\\p{L})${letter}\\.?\\s?\\*?\\s?${body}(?![\\d]|[-‑]\\d)`, 'giu')
+    : ref.of
+      ? new RegExp(`(?:article|art\\.)\\s+${body}(?![\\d]|[-‑]\\d)`, 'giu')
+      : new RegExp(`(?<![\\d/-])${body}(?![\\d/]|[-‑]\\d)`, 'giu');
+  return [...t.matchAll(re)].map((m) => m.index);
+}
+/** Does this page speak of this very text: its number, and the code or the regulation it belongs to? */
+export function speaksOfLaw(ref, { title = '', url = '', content = '', snippet = '' }) {
+  const all = `${title}\n${content || snippet}`;
+  if (!placesOf(ref, all).length) return false;
+  if (!ref.of) return true;
+  if (/RGPD|GDPR/i.test(ref.of)) return /RGPD|GDPR|2016\/679/i.test(`${all} ${url}`);
+  const number = /\d+\/\d+/.exec(ref.of)?.[0];
+  if (number) return all.includes(number);
+  // “Code civil dit”: a word too many was taken with the name. It is tried again without its last ones.
+  const there = flat(all);
+  const name = flat(ref.of).split(' ');
+  for (let n = name.length; n >= 2; n--)
+    if (!/^(?:de|du|des|la|le|les|l'?|d'?|et)$/.test(name[n - 1]) && there.includes(name.slice(0, n).join(' '))) return true;
+  return false;
+}
+
+const REPEALED =
+  /abrog[ée]e?s?(?:\s+(?:par|depuis|le|au|à compter)|\))|(?:version|article|texte|loi|décret)\s+abrog|plus en vigueur|no longer in force|repealed by|was repealed/i;
+const IN_FORCE =
+  /version en vigueur (?:depuis|au)|en vigueur depuis|toujours en vigueur|currently in force|(?:statut juridique|legal status)[^.]{0,60}(?:en vigueur|in force)/i;
+/**
+ * In force or repealed, only when the page says it beside the text itself. '' when it does not, or says both.
+ * @returns {'force'|'repealed'|''}
+ */
+export function statusIn(ref, { title = '', content = '' }) {
+  const own = placesOf(ref, title).length > 0;
+  const near = placesOf(ref, content).map((i) => content.slice(Math.max(0, i - 60), i + 300));
+  const parts = own ? [title, content.slice(0, 1500), ...near.slice(0, 12)] : near.slice(0, 12);
+  const gone = parts.some((p) => REPEALED.test(p));
+  const there = parts.some((p) => IN_FORCE.test(p.replace(REPEALED, ' ')));
+  return gone === there ? '' : gone ? 'repealed' : 'force';
+}

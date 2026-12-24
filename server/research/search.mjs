@@ -64,6 +64,7 @@ export const search = {
       web: s.use.web,
     });
     const several = bases.some((b) => b !== 'web');
+    let ahead = false;
     if (bases.length) {
       let queries = o.queries || [];
       if (!o.queries && member.key !== 'openlab')
@@ -108,11 +109,15 @@ export const search = {
       const errors = [];
       let results = 0;
       o.done = queries;
+      // The reference sites of a specialist before the rest of the web (trades.mjs).
+      const led = o.queries ? { results: [], bases: [] } : await this._firstSources(id, member, queries, signal);
+      ahead = led.results.length > 0;
+      const general = bases.filter((b) => !led.bases.includes(b));
       const local = member.key !== 'openlab' && this.isLocal(this._model(s, member));
       const most = local ? 1 : EACH[s.level];
       // Each base goes at its own pace: one that is slow or down holds back none of the others.
       const asked = await Promise.all(
-        bases.map(async (base) => {
+        general.map(async (base) => {
           const all = [];
           let error = '';
           const mine = base === 'web' ? queries : queries.slice(0, s.level === 'quick' ? 1 : 2);
@@ -133,14 +138,14 @@ export const search = {
       // The best of each base last: that is what a member with little room is given to read.
       const got = asked.flatMap((a) => a.all);
       if (several) got.sort((a, b) => b.rank - a.rank);
-      for (const { snippet, content, ...x } of got) {
+      for (const { snippet, content, ...x } of [...led.results, ...got]) {
         const clean = (t) => redactText(t, this.secrets());
         found.push({
           ...this._source(id, { ...x, kind: x.url ? 'web' : 'document', snippet: clean(snippet), content: clean(content) }, member.key),
           ...x,
           has: Boolean(content),
           snippet: snippet || content || '',
-          prior: Math.max(0, 1 - x.rank / 5),
+          prior: Math.max(0, 1 - x.rank / 5) + (x.first ? 1 : 0),
         });
       }
       results = got.length;
@@ -181,7 +186,7 @@ export const search = {
       ? Math.max(1, o.pages - spared)
       : Math.max(
           member.key === 'researcher' || member.key === 'openlab' ? Math.max(1, 2 - spared) : Math.max(0, 1 - spared),
-          Math.min(budget, count + 1 - spared)
+          Math.min(budget, count + 1 + (ahead ? 1 : 0) - spared)
         );
     if (o.queries) {
       // The best ones of all, then the best one of each search: one question does not take all the room.

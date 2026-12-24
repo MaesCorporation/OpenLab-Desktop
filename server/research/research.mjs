@@ -34,6 +34,7 @@ import { seek } from './seek.mjs';
 import { addressKey, doiOf } from './sources/index.mjs';
 import { team } from './team.mjs';
 import { HELD, ticked } from './ticked.mjs';
+import { trades } from './trades.mjs';
 import { addressed, citations, seal, subjectOf, unmarked, withoutDisputed } from './text.mjs';
 import { verify } from './verify.mjs';
 import { write } from './write.mjs';
@@ -784,6 +785,17 @@ export class Research {
         }
         continue;
       }
+      // All is written, nothing was handed over yet: the checks of each specialist (trades.mjs).
+      if ((!next.length || ['hand', 'result'].includes(next[0].kind)) && !live.point && this._tradesDue(s).length) {
+        const late = new AbortController();
+        const stop = this._clock(live, () => clock().at(1), () => late.abort('time'));
+        try {
+          await this._trades(id, signal, late.signal, () => !clock().money);
+        } finally {
+          stop();
+        }
+        continue;
+      }
       if (!next.length && live.point) return this._backToRest(id);
       if (!next.length && (s.use.results || (s.use.quiet && !this._reports(s)))) {
         // Its report, when there is one, was read again and handed over by its own steps.
@@ -1264,7 +1276,7 @@ export class Research {
   }
 }
 
-Object.assign(Research.prototype, team, moderator, able, seek, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, ticked, living, build, sourceLibrary, follow);
+Object.assign(Research.prototype, team, moderator, able, seek, trades, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, ticked, living, build, sourceLibrary, follow);
 
 /** Routes under /api/research. Reading is for every client; the rest too, like a chat. */
 export function createResearchRoutes(research, { journal = () => ({ spent: 0, actions: [] }), onTakenBack = () => {} } = {}) {

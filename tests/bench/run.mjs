@@ -14,6 +14,9 @@
 //   --timeout  minutes for one study before it is stopped and noted as such. Default: 120.
 //   --team     full (default), the five roles, or small: a researcher and a writer, as the application proposes them.
 //   --with     specialists of the catalogue to add to this team, by their id: --with law,health.
+//              Their examination is exams.json: --file tests/bench/exams.json --tag law, once with --with law and once without,
+//              same model, then versus.mjs. Its expected facts are to be read again by the user first; until a specialist
+//              does better on them, nothing says that it was tested.
 //   --seek     on (default) or off: may the specialists search by themselves (server/research/seek.mjs)? The same questions
 //              with --with law --seek on, then --seek off, in two folders: versus.mjs puts them side by side.
 //   --lead     rules (default) or model: with two specialists, the model then moderates the exchanges (moderate.mjs). Its

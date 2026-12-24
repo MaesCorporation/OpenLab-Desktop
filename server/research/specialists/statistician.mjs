@@ -15,4 +15,17 @@ export default () => ({
   ],
   limits: tr('Ne conclus pas au-delà des données du dossier.', 'Do not conclude beyond the data of the file.'),
   aka: ['statisticienne', 'statistiques', 'statistics', 'data scientist'],
+  // Read by the code only (trades.mjs): the sites asked first, what is checked by itself, what is read again in its work.
+  first: [
+    { name: 'Insee', site: 'insee.fr', base: 'insee' },
+    { name: 'Eurostat', site: 'ec.europa.eu/eurostat', base: 'eurostat' },
+  ],
+  proofs: ['sums', 'studies'],
+  review: [
+    tr('Chaque chiffre a son année, son unité et sa source', 'Each figure has its year, its unit and its source'),
+    tr('La population comptée et la taille de l’échantillon sont dites', 'The population counted and the size of the sample are said'),
+    tr('Un pourcentage dit de quoi il est la part', 'A percentage says what it is a share of'),
+    tr('Points et pourcentages ne sont pas confondus', 'Points and percentages are not mixed up'),
+    tr('Un lien n’est pas donné comme une cause', 'A link is not given as a cause'),
+  ],
 });

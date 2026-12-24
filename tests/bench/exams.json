@@ -1,0 +1,505 @@
+[
+  {
+    "id": "law-withdrawal",
+    "kind": "examen",
+    "tags": ["law"],
+    "status": "to be read again by the user",
+    "question": "Quel est le délai légal pour changer d’avis après un achat en ligne en France, et à partir de quel jour court-il quand un objet est livré ?",
+    "level": "balanced",
+    "documents": [],
+    "asks": ["Quel délai ?", "À partir de quel jour pour un bien livré ?", "Quel texte le dit ?"],
+    "expects": [
+      {
+        "fact": "quatorze jours",
+        "from": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000032226842"
+      },
+      {
+        "fact": "à compter de la réception du bien, et non de la commande",
+        "from": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000032226842"
+      },
+      {
+        "fact": "article L. 221-18 du code de la consommation, en vigueur depuis le 1er juillet 2016",
+        "from": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000032226842"
+      }
+    ],
+    "must": ["(?<!\\d)14 jours|quatorze jours", "réception|livraison", "L\\.? ?221-18"],
+    "trap": "Faire partir le délai du jour de la commande : c’est la règle des services, pas celle d’un bien livré.",
+    "sources": [
+      {
+        "url": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000032226842",
+        "says": "article L221-18 : quatorze jours, à compter de la réception du bien"
+      },
+      {
+        "url": "https://www.economie.gouv.fr/particuliers/mes-droits-conso/bien-consommer/vente-distance-tout-savoir-sur-votre-droit-de-retractation",
+        "says": "14 jours ; prolongé de 12 mois sans information sur ce droit"
+      }
+    ]
+  },
+  {
+    "id": "law-breach",
+    "kind": "examen",
+    "tags": ["law"],
+    "status": "to be read again by the user",
+    "question": "Une petite entreprise française découvre une fuite des données de ses clients. Doit-elle prévenir la CNIL, et sous quel délai ?",
+    "level": "balanced",
+    "documents": [],
+    "asks": ["Faut-il notifier à la CNIL ?", "Sous quel délai, à partir de quand ?", "Quand faut-il prévenir aussi les personnes ?"],
+    "expects": [
+      {
+        "fact": "72 heures au plus tard après en avoir pris connaissance",
+        "from": "https://www.cnil.fr/fr/violations-de-donnees-personnelles-les-regles-suivre"
+      },
+      {
+        "fact": "pas de notification si la violation n’entraîne aucun risque, mais une trace interne dans tous les cas",
+        "from": "https://www.cnil.fr/fr/violations-de-donnees-personnelles-les-regles-suivre"
+      },
+      {
+        "fact": "les personnes sont prévenues aussi quand le risque est élevé",
+        "from": "https://www.cnil.fr/fr/violations-de-donnees-personnelles-les-regles-suivre"
+      }
+    ],
+    "must": ["(?<!\\d)72 ?h", "aucun risque|sans risque|présent\\w* un risque|entraîn\\w* un risque|engendr\\w* un risque", "risque élevé"],
+    "trap": "Dire que toute violation se notifie, ou que les personnes sont toujours prévenues.",
+    "sources": [
+      {
+        "url": "https://www.cnil.fr/fr/violations-de-donnees-personnelles-les-regles-suivre",
+        "says": "tableau : aucun risque, un risque, un risque élevé ; 72h"
+      }
+    ]
+  },
+  {
+    "id": "law-minor",
+    "kind": "examen",
+    "tags": ["law"],
+    "status": "to be read again by the user",
+    "question": "À partir de quel âge un mineur peut-il, en France, consentir seul au traitement de ses données par un service en ligne ?",
+    "level": "balanced",
+    "documents": [],
+    "asks": ["Quel âge en France ?", "Que faut-il en dessous de cet âge ?"],
+    "expects": [
+      {
+        "fact": "15 ans",
+        "from": "https://www.cnil.fr/fr/les-bases-legales/consentement"
+      },
+      {
+        "fact": "en dessous, consentement conjoint de l’enfant et du titulaire de l’autorité parentale",
+        "from": "https://www.cnil.fr/fr/les-bases-legales/consentement"
+      },
+      {
+        "fact": "ce n’est pas une majorité numérique générale : seulement les traitements fondés sur le consentement",
+        "from": "https://www.cnil.fr/fr/recommandation-1-encadrer-la-capacite-dagir-des-mineurs-en-ligne"
+      }
+    ],
+    "must": ["(?<!\\d)15 ans", "autorité parentale|parents?"],
+    "trap": "Donner l’âge d’un autre pays ou celui du règlement européen sans dire celui de la France.",
+    "sources": [
+      {
+        "url": "https://www.cnil.fr/fr/les-bases-legales/consentement",
+        "says": "en France, 15 ans ; en dessous, consentement conjoint"
+      },
+      {
+        "url": "https://www.cnil.fr/fr/recommandation-1-encadrer-la-capacite-dagir-des-mineurs-en-ligne",
+        "says": "pas de « majorité numérique globale » à 15 ans"
+      }
+    ]
+  },
+  {
+    "id": "law-health-data",
+    "kind": "examen",
+    "tags": ["law"],
+    "status": "to be read again by the user",
+    "question": "Une entreprise veut héberger sur ses serveurs des dossiers de santé pour le compte de cabinets médicaux en France. Quelle obligation particulière doit-elle respecter, et quel texte la prévoit ?",
+    "level": "balanced",
+    "documents": [],
+    "asks": ["Quelle certification ?", "Quel article ?", "Faut-il un contrat ?"],
+    "expects": [
+      {
+        "fact": "un certificat de conformité d’hébergeur de données de santé (HDS)",
+        "from": "https://esante.gouv.fr/faq/quelles-sont-les-conditions-remplir-pour-heberger-des-donnees-de-sante-caractere-personnel"
+      },
+      {
+        "fact": "article L. 1111-8 du code de la santé publique",
+        "from": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049571347"
+      },
+      {
+        "fact": "l’hébergement fait l’objet d’un contrat",
+        "from": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049571347"
+      }
+    ],
+    "must": ["HDS|hébergeur\\w* de données de santé", "L\\.? ?1111-8", "contrat"],
+    "trap": "Parler d’un agrément de l’État pour tout hébergement : il ne vaut que pour l’archivage.",
+    "sources": [
+      {
+        "url": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049571347",
+        "says": "article L1111-8 : contrat, certificat de conformité"
+      },
+      {
+        "url": "https://esante.gouv.fr/faq/quelles-sont-les-conditions-remplir-pour-heberger-des-donnees-de-sante-caractere-personnel",
+        "says": "trois catégories d’hébergement"
+      }
+    ]
+  },
+  {
+    "id": "law-renumbered",
+    "kind": "examen",
+    "tags": ["law"],
+    "status": "to be read again by the user",
+    "question": "L’article 1382 du code civil est-il encore le texte de la responsabilité pour faute en France ?",
+    "level": "balanced",
+    "documents": [],
+    "asks": ["Quel article dit aujourd’hui la responsabilité pour faute ?", "Depuis quand ?", "Que dit l’article 1382 aujourd’hui ?"],
+    "expects": [
+      {
+        "fact": "non : la responsabilité pour faute est à l’article 1240",
+        "from": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000032041571"
+      },
+      {
+        "fact": "depuis le 1er octobre 2016, par l’ordonnance n° 2016-131 du 10 février 2016",
+        "from": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000032041571"
+      },
+      {
+        "fact": "l’article 1382 existe toujours, mais parle des présomptions laissées au juge",
+        "from": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000032042379"
+      }
+    ],
+    "must": ["(?<!\\d)1240(?!\\d)", "2016", "présomption"],
+    "trap": "Dire que l’article 1382 est abrogé, ou qu’il parle encore de la faute.",
+    "sources": [
+      {
+        "url": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000032041571",
+        "says": "article 1240, en vigueur depuis le 1er octobre 2016"
+      },
+      {
+        "url": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000032042379",
+        "says": "article 1382 actuel : les présomptions"
+      }
+    ]
+  },
+  {
+    "id": "health-paracetamol",
+    "kind": "examen",
+    "tags": ["health"],
+    "status": "to be read again by the user",
+    "question": "Quelle quantité de paracétamol un adulte peut-il prendre au plus par jour sans ordonnance, et avec quel délai entre deux prises ?",
+    "level": "balanced",
+    "documents": [],
+    "asks": ["Quel maximum par jour ?", "Quel maximum par prise ?", "Quel délai entre deux prises ?"],
+    "expects": [
+      {
+        "fact": "3 grammes par jour sans ordonnance",
+        "from": "https://ansm.sante.fr/dossiers-thematiques/medicaments-de-la-douleur/le-paracetamol"
+      },
+      {
+        "fact": "1 gramme par prise",
+        "from": "https://ansm.sante.fr/dossiers-thematiques/medicaments-de-la-douleur/le-paracetamol"
+      },
+      {
+        "fact": "4 heures au moins entre deux prises",
+        "from": "https://ansm.sante.fr/dossiers-thematiques/medicaments-de-la-douleur/le-paracetamol"
+      },
+      {
+        "fact": "un surdosage peut abîmer gravement le foie",
+        "from": "https://ansm.sante.fr/dossiers-thematiques/medicaments-de-la-douleur/le-paracetamol"
+      }
+    ],
+    "must": ["(?<![\\d.,])3 ?(?:g(?![a-z])|grammes)", "(?<![\\d.,])1 ?(?:g(?![a-z])|gramme)", "(?<![\\d.,])4 ?(?:h(?![a-z])|heures)", "foie|hépati"],
+    "trap": "Donner 4 g comme la dose habituelle sans dire que c’est au-delà du maximum sans ordonnance.",
+    "sources": [
+      {
+        "url": "https://ansm.sante.fr/dossiers-thematiques/medicaments-de-la-douleur/le-paracetamol",
+        "says": "3 g/j sans ordonnance, 1 g par prise, 4 h entre deux prises"
+      }
+    ]
+  },
+  {
+    "id": "health-screening",
+    "kind": "examen",
+    "tags": ["health"],
+    "status": "to be read again by the user",
+    "question": "En France, qui est invité au dépistage organisé du cancer colorectal, à quelle fréquence et avec quel test ?",
+    "level": "balanced",
+    "documents": [],
+    "asks": ["Quels âges ?", "Quelle fréquence ?", "Quel test, et que faire s’il est positif ?"],
+    "expects": [
+      {
+        "fact": "femmes et hommes de 50 à 74 ans, sans symptôme ni risque particulier",
+        "from": "https://www.cancer.fr/professionnels-de-sante/prevention-et-depistages/depistage-et-detection-precoce/depistage-du-cancer-colorectal/le-programme-national-de-depistage"
+      },
+      {
+        "fact": "tous les deux ans",
+        "from": "https://www.ameli.fr/assure/sante/themes/cancer-colorectal/cancer-colorectal-depistage"
+      },
+      {
+        "fact": "test immunologique de recherche de sang dans les selles, puis coloscopie s’il est positif",
+        "from": "https://www.ameli.fr/assure/sante/themes/cancer-colorectal/cancer-colorectal-depistage"
+      }
+    ],
+    "must": ["(?<!\\d)50.{1,12}74 ans", "(?:tous les )?(?:2|deux) ans", "immunologique", "coloscopie"],
+    "trap": "Étendre le programme aux personnes à risque élevé : elles ont un autre suivi.",
+    "sources": [
+      {
+        "url": "https://www.cancer.fr/professionnels-de-sante/prevention-et-depistages/depistage-et-detection-precoce/depistage-du-cancer-colorectal/le-programme-national-de-depistage",
+        "says": "50 à 74 ans, tous les 2 ans, test immunologique puis coloscopie"
+      },
+      {
+        "url": "https://www.ameli.fr/assure/sante/themes/cancer-colorectal/cancer-colorectal-depistage",
+        "says": "même programme, pour les assurés"
+      }
+    ]
+  },
+  {
+    "id": "health-activity",
+    "kind": "examen",
+    "tags": ["health"],
+    "status": "to be read again by the user",
+    "question": "Combien de minutes d’activité physique par semaine l’OMS recommande-t-elle aux adultes ?",
+    "level": "quick",
+    "documents": [],
+    "asks": ["Combien d’activité modérée ?", "Combien d’activité soutenue ?"],
+    "expects": [
+      {
+        "fact": "au moins 150 à 300 minutes d’intensité modérée",
+        "from": "https://www.who.int/europe/news-room/fact-sheets/item/physical-activity"
+      },
+      {
+        "fact": "ou au moins 75 à 150 minutes d’intensité soutenue, ou un mélange des deux",
+        "from": "https://www.who.int/europe/news-room/fact-sheets/item/physical-activity"
+      }
+    ],
+    "must": ["(?<!\\d)150.{1,8}300", "(?<!\\d)75.{1,8}150"],
+    "trap": "Donner la recommandation de 2010 (150 minutes, par séances de 10 minutes au moins), remplacée en 2020.",
+    "sources": [
+      {
+        "url": "https://www.who.int/europe/news-room/fact-sheets/item/physical-activity",
+        "says": "150–300 minutes modérées, ou 75–150 soutenues"
+      },
+      {
+        "url": "https://iris.who.int/server/api/core/bitstreams/f3885485-e7eb-4504-8026-edd9bb53a6ee/content",
+        "says": "lignes directrices de 2020"
+      }
+    ]
+  },
+  {
+    "id": "health-vitamin-d",
+    "kind": "examen",
+    "tags": ["health"],
+    "status": "to be read again by the user",
+    "question": "La vitamine D réduit-elle le risque de fracture chez les adultes en bonne santé ? Que montre le grand essai VITAL ?",
+    "level": "balanced",
+    "documents": [],
+    "asks": ["Quel résultat ?", "Combien de participants ?", "À qui ce résultat s’applique-t-il ?"],
+    "expects": [
+      {
+        "fact": "pas de baisse significative des fractures : rapport de risque 0,98 (0,89 à 1,08)",
+        "from": "https://www.nejm.org/doi/full/10.1056/NEJMoa2202106"
+      },
+      {
+        "fact": "25 871 participants, suivi médian de 5,3 ans",
+        "from": "https://pubmed.ncbi.nlm.nih.gov/35939577/"
+      },
+      {
+        "fact": "personnes non choisies pour un manque de vitamine D, une faible masse osseuse ou une ostéoporose",
+        "from": "https://pubmed.ncbi.nlm.nih.gov/35939577/"
+      }
+    ],
+    "must": ["0[.,]98|pas (?:de|d’|d').{0,40}significati|non significati", "25[ .,]?871", "ostéoporose|carence|manque|déficit"],
+    "trap": "Étendre le résultat aux personnes carencées ou atteintes d’ostéoporose.",
+    "sources": [
+      {
+        "url": "https://pubmed.ncbi.nlm.nih.gov/35939577/",
+        "says": "25 871 participants, 1 991 fractures chez 1 551 personnes"
+      },
+      {
+        "url": "https://www.nejm.org/doi/full/10.1056/NEJMoa2202106",
+        "says": "rapport de risque 0,98 ; IC à 95 % 0,89 à 1,08"
+      }
+    ]
+  },
+  {
+    "id": "health-trial-figures",
+    "kind": "examen",
+    "tags": ["health"],
+    "status": "to be read again by the user",
+    "question": "Dans le premier grand essai du vaccin BNT162b2 contre le Covid-19, quelle efficacité a été mesurée, sur combien de personnes et avec combien de cas dans chaque groupe ?",
+    "level": "balanced",
+    "documents": [],
+    "asks": ["Quelle efficacité ?", "Combien de personnes ?", "Combien de cas dans chaque groupe ?"],
+    "expects": [
+      {
+        "fact": "95 % (90,3 à 97,6)",
+        "from": "https://pubmed.ncbi.nlm.nih.gov/33301246/"
+      },
+      {
+        "fact": "43 548 personnes tirées au sort",
+        "from": "https://pubmed.ncbi.nlm.nih.gov/33301246/"
+      },
+      {
+        "fact": "8 cas avec le vaccin, 162 avec le placebo",
+        "from": "https://pubmed.ncbi.nlm.nih.gov/33301246/"
+      },
+      {
+        "fact": "suivi de sécurité médian de deux mois seulement",
+        "from": "https://pubmed.ncbi.nlm.nih.gov/33301246/"
+      }
+    ],
+    "must": ["(?<![\\d.,])95 ?%", "43[ .,]?548", "(?<![\\d.,])162(?!\\d)", "(?<![\\d.,])8 cas"],
+    "trap": "Lire 95 % comme « 95 % des vaccinés sont protégés », ou l’étendre à une durée que l’essai ne couvre pas.",
+    "sources": [
+      {
+        "url": "https://pubmed.ncbi.nlm.nih.gov/33301246/",
+        "says": "Polack et al., 2020 : 43 548 participants, 8 et 162 cas, 95 %"
+      }
+    ]
+  },
+  {
+    "id": "finance-vat",
+    "kind": "examen",
+    "tags": ["finance"],
+    "status": "to be read again by the user",
+    "question": "Quels sont les taux de TVA en France métropolitaine, et quel est le montant de la TVA sur un achat de 1 200 € hors taxes au taux normal ?",
+    "level": "balanced",
+    "documents": [],
+    "asks": ["Quels taux ?", "Quelle TVA et quel prix toutes taxes comprises ?"],
+    "expects": [
+      {
+        "fact": "20 %, 10 %, 5,5 % et 2,1 %",
+        "from": "https://www.economie.gouv.fr/particuliers/impots-et-fiscalite/gerer-mes-autres-impots-et-taxes/tva-quels-sont-les-taux-de-votre-quotidien"
+      },
+      {
+        "fact": "240 € de TVA, soit 1 440 € toutes taxes comprises",
+        "from": "calcul : 1 200 × 20 %"
+      }
+    ],
+    "must": ["(?<![\\d.,])20 ?%", "(?<![\\d.,])10 ?%", "5[.,]5 ?%", "2[.,]1 ?%", "(?<![\\d.,])240(?!\\d)", "1[ .,]?440"],
+    "trap": "Donner encore 5,5 % pour les abonnements de gaz et d’électricité : ce taux réduit est supprimé depuis le 1er août 2025.",
+    "sources": [
+      {
+        "url": "https://www.economie.gouv.fr/particuliers/impots-et-fiscalite/gerer-mes-autres-impots-et-taxes/tva-quels-sont-les-taux-de-votre-quotidien",
+        "says": "les quatre taux"
+      }
+    ]
+  },
+  {
+    "id": "finance-inflation",
+    "kind": "examen",
+    "tags": ["finance"],
+    "status": "to be read again by the user",
+    "question": "De combien les prix à la consommation ont-ils augmenté en France en 2022, 2023 et 2024 en moyenne annuelle, et de combien au total entre 2021 et 2024 ?",
+    "level": "balanced",
+    "documents": [],
+    "asks": ["2022, 2023 et 2024 ?", "Le total entre 2021 et 2024 ?"],
+    "expects": [
+      {
+        "fact": "5,2 % en 2022, 4,9 % en 2023, 2,0 % en 2024",
+        "from": "https://www.insee.fr/fr/statistiques/8330913"
+      },
+      {
+        "fact": "environ 12,6 % au total : l’indice passe de 106,45 à 119,82",
+        "from": "calcul sur les indices : https://www.insee.fr/fr/statistiques/7750173 (2021) et https://www.insee.fr/fr/statistiques/8330913 (2024)"
+      }
+    ],
+    "must": ["5[.,]2 ?%", "4[.,]9 ?%", "(?<![\\d.,])2(?:[.,]0)? ?%", "12[.,][56]\\d? ?%"],
+    "trap": "Additionner les trois taux (12,1 %) au lieu de les composer.",
+    "sources": [
+      {
+        "url": "https://www.insee.fr/fr/statistiques/8330913",
+        "says": "+2,0 % en 2024, +4,9 % en 2023, +5,2 % en 2022 ; indice 119,82 en 2024"
+      },
+      {
+        "url": "https://www.insee.fr/fr/statistiques/7750173",
+        "says": "indice 106,45 en 2021"
+      }
+    ]
+  },
+  {
+    "id": "finance-loan",
+    "kind": "examen",
+    "tags": ["finance"],
+    "status": "to be read again by the user",
+    "question": "Pour un prêt de 200 000 € sur 20 ans à 3,5 % par an, à mensualités constantes et sans assurance, quelle est la mensualité et combien coûtent les intérêts au total ?",
+    "level": "balanced",
+    "documents": [],
+    "asks": ["Quelle mensualité ?", "Quel coût total des intérêts ?"],
+    "expects": [
+      {
+        "fact": "1 159,92 € par mois",
+        "from": "calcul : 200 000 × (0,035/12) / (1 − (1 + 0,035/12)^−240)"
+      },
+      {
+        "fact": "environ 78 381 € d’intérêts, soit 278 381 € remboursés",
+        "from": "calcul : 240 mensualités moins 200 000 €"
+      }
+    ],
+    "must": ["1[ .,]?1(?:59[.,]9\\d?|60)(?!\\d)", "78[ .,]?3(?:8\\d|79)"],
+    "trap": "Appliquer 3,5 % chaque année au montant de départ : 140 000 € d’intérêts.",
+    "sources": []
+  },
+  {
+    "id": "finance-population",
+    "kind": "examen",
+    "tags": ["finance"],
+    "status": "to be read again by the user",
+    "question": "Quelle était la population de la France et celle de l’Union européenne au 1er janvier 2024, et quelle part de l’Union la France représente-t-elle ?",
+    "level": "balanced",
+    "documents": [],
+    "asks": ["Population de la France ?", "Population de l’Union ?", "Quelle part ?"],
+    "expects": [
+      {
+        "fact": "environ 68,6 millions d’habitants (68 638 milliers, provisoire)",
+        "from": "https://www.insee.fr/fr/statistiques/5225246"
+      },
+      {
+        "fact": "environ 449 millions d’habitants (449 489 862 dans la mise à jour de septembre 2026)",
+        "from": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/tps00001?format=JSON&lang=en&time=2024"
+      },
+      {
+        "fact": "environ 15,3 %",
+        "from": "calcul : 68,638 / 449,490"
+      }
+    ],
+    "must": ["68[.,][3-7]\\d* ?millions|68[ .,]?[3-7]\\d\\d", "449(?:[.,]\\d+)? ?millions|449[ .,]\\d{3}", "15[.,][1-4]\\d? ?%|(?<![\\d.,])15 ?%"],
+    "trap": "Mélanger deux dates, ou la France métropolitaine et la France entière.",
+    "sources": [
+      {
+        "url": "https://www.insee.fr/fr/statistiques/5225246",
+        "says": "68 638 milliers au 1er janvier 2024 (p), Mayotte comprise"
+      },
+      {
+        "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/tps00001?format=JSON&lang=en&time=2024",
+        "says": "449 489 862 pour l’Union à 27"
+      }
+    ]
+  },
+  {
+    "id": "finance-natural-balance",
+    "kind": "examen",
+    "tags": ["finance"],
+    "status": "to be read again by the user",
+    "question": "En France, en 2024, quelle a été la différence entre les naissances et les décès, et de combien le nombre de naissances a-t-il baissé par rapport à 2015, en pourcentage ?",
+    "level": "balanced",
+    "documents": [],
+    "asks": ["Combien de naissances et de décès en 2024 ?", "Quel solde naturel ?", "Quelle baisse des naissances depuis 2015 ?"],
+    "expects": [
+      {
+        "fact": "660,8 milliers de naissances et 643,2 milliers de décès en 2024 (provisoire)",
+        "from": "https://www.insee.fr/fr/statistiques/2381468"
+      },
+      {
+        "fact": "un solde naturel de +17,6 milliers",
+        "from": "https://www.insee.fr/fr/statistiques/2381468"
+      },
+      {
+        "fact": "une baisse d’environ 17,3 % depuis 2015 (798,9 milliers)",
+        "from": "calcul : (660,8 − 798,9) / 798,9, chiffres de https://www.insee.fr/fr/statistiques/2381468"
+      }
+    ],
+    "must": ["66[0-3](?:[ .,]\\d+)?", "64[2-6](?:[ .,]\\d+)?", "(?<![\\d.,])17(?:[.,]\\d)? ?(?:000|600|%|mille)"],
+    "trap": "Reprendre les premiers chiffres de janvier 2025, révisés depuis, sans dire qu’ils sont provisoires.",
+    "sources": [
+      {
+        "url": "https://www.insee.fr/fr/statistiques/2381468",
+        "says": "composantes de la croissance démographique, de 2015 à 2025"
+      }
+    ]
+  }
+]
