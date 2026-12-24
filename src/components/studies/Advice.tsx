@@ -5,6 +5,7 @@ import type { ResearchAdvice, ResearchDraftMember, ResearchProposal, ResearchQue
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
 import { btn, panel } from '../ui';
+import { ExtraLines, type useExtras } from './Extras';
 import { CardFields, CardMore } from './SpecialistCard';
 
 export type AdviceState = { busy: boolean; said: string; proposals: ResearchProposal[]; questions: ResearchQuestion[] };
@@ -81,7 +82,8 @@ export const Advice: React.FC<{
   onChange: (i: number, p: ResearchProposal | null) => void;
   taken: (m: ResearchDraftMember) => boolean;
   onAccept: (m: ResearchDraftMember) => void;
-}> = ({ state, onChange, taken, onAccept }) => {
+  extras: ReturnType<typeof useExtras>;
+}> = ({ state, onChange, taken, onAccept, extras }) => {
   const [open, setOpen] = useState(-1);
   if (state.busy)
     return (
@@ -151,14 +153,23 @@ export const Advice: React.FC<{
                 <div className="space-y-1.5 pt-1">
                   <p>{p.member.mission}</p>
                   <CardMore card={p.member} />
+                  {p.bases && p.bases.length > 0 && (
+                    <p>
+                      <span className="block font-medium text-[var(--text-primary)]">{tx('Ses sources', 'Its sources')}</span>
+                      {p.bases.join(', ')}
+                    </p>
+                  )}
                 </div>
               </details>
             )}
+            <div className="-mx-3">
+              <ExtraLines member={p.member} extras={extras} onChange={(patch) => onChange(i, { ...p, member: { ...p.member, ...patch } })} />
+            </div>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 disabled={taken(p.member) || !p.member.name.trim() || !p.member.mission.trim()}
-                onClick={() => (onAccept(p.member), onChange(i, null), setOpen(-1))}
+                onClick={() => (onAccept(p.member.sources?.length ? p.member : { ...p.member, sources: p.sources }), onChange(i, null), setOpen(-1))}
                 className={btn.secondary}
                 data-testid="proposal-add"
               >

@@ -27,7 +27,7 @@ export const team = {
     return this.context?.skills?.packages;
   },
 
-  /** What the user attached to a specialist, checked again here: two installed skills at most, and only words. */
+  /** What the user attached to a specialist, checked again here: two installed skills at most, only words, and one MCP server. */
   _given(m) {
     const packs = this._packages();
     const ids = new Set((Array.isArray(m?.skills) ? m.skills : []).slice(0, 10).map((x) => String(x?.id ?? x)));
@@ -36,7 +36,8 @@ export const team = {
       .filter((s) => s && packs.usable(s) && packs.wordsOnly(s))
       .slice(0, 2)
       .map(({ id, name }) => ({ id, name }));
-    return { ...(skills.length ? { skills } : {}) };
+    const server = m?.mcp && this.context?.mcp?.listServers().find((x) => x.id === String(m.mcp.id ?? m.mcp));
+    return { ...(skills.length ? { skills } : {}), ...(server ? { mcp: { id: server.id, name: server.name } } : {}) };
   },
 
   /** What the client sent, cleaned: a role OpenLab knows, a specialist described by the user, or one of their agents. */
@@ -59,6 +60,7 @@ export const team = {
         name: text(m.name, 60) || known.name,
         does: known.does,
         mission: known.mission,
+        ...(known.gives ? { gives: known.gives } : {}),
         ...(known.method ? { method: known.method } : {}),
         ...(known.limits ? { limits: known.limits } : {}),
       };

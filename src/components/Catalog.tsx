@@ -54,7 +54,7 @@ const hostOf = (url = '') => {
 };
 
 /** Everything to know about a server before it is added: where it runs, what leaves, what it asks for. */
-const ServerPreview: React.FC<{ m: CatalogMcp; onAdded: (servers: MCPServer[], name: string) => void; onClose: () => void }> = ({ m, onAdded, onClose }) => {
+export const ServerPreview: React.FC<{ m: CatalogMcp; onAdded: (servers: MCPServer[], name: string) => void; onClose: () => void }> = ({ m, onAdded, onClose }) => {
   const [values, setValues] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);

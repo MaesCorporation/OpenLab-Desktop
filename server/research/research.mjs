@@ -87,6 +87,8 @@ export class Research {
     tightOf = () => 0,
     /** What is known of a model: { context, tools }; nothing known, the careful values are used. */
     canOf = () => ({}),
+    /** The public catalogues of skills and MCP servers: { skills, words, servers, tries }. null: not on this server. */
+    catalogue = null,
     /** Between two looks at a local server that starts again. */
     breath = 2000,
     approvals = null,
@@ -115,6 +117,7 @@ export class Research {
       alive,
       tightOf,
       canOf,
+      catalogue,
       breath,
       /** Local models take turns, whatever the study: see _turn. */
       turn: Promise.resolve(),
@@ -1277,7 +1280,7 @@ export function createResearchRoutes(research, { journal = () => ({ spent: 0, ac
       return extra === 'test' ? bases.test(action) : extra ? null : bases.save(action, p);
     }
     if (id === 'specialist' && method === 'POST') return { specialist: await research.describe(await body()) };
-    if (id === 'advice' && method === 'POST') return research.advise(await body());
+    if (id === 'advice' && method === 'POST') return action === 'extras' ? research.extras(await body()) : research.advise(await body());
     if (id === 'recipe' && method === 'POST') return research.proposeRecipe(await body());
     if (id === 'recipes') return recipeRoutes(research, { method, id: action, action: extra, body });
     if (id === 'outline' && method === 'POST') return research.outline(await body());

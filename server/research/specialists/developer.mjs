@@ -14,5 +14,7 @@ export default () => ({
     tr('Dire les risques et l’entretien', 'Say the risks and the upkeep'),
   ],
   limits: tr('Une durée ou un coût de développement reste une estimation.', 'A development time or cost remains an estimate.'),
+  gives: tr('La solution la plus simple, ses étapes et ses risques.', 'The simplest solution, its steps and its risks.'),
+  words: ['architecture', 'development', 'documentation'],
   aka: ['développeur', 'developpeuse', 'programmeur', 'ingénieur logiciel', 'software developer', 'software engineer', 'programmer'],
 });

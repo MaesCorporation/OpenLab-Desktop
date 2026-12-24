@@ -7,5 +7,7 @@ export default () => ({
     'Propose des pistes concrètes et variées, et dis lesquelles sont inspirées de quoi.',
     'Suggest concrete and varied leads, and say what inspired them.'
   ),
+  gives: tr('Des pistes variées, chacune avec ce qui l’inspire.', 'Varied leads, each with what inspired it.'),
+  words: ['creative', 'brainstorming', 'ideas'],
   aka: ['créatif', 'creative'],
 });

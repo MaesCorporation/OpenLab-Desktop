@@ -123,14 +123,14 @@ export const AddSpecialist: React.FC<{
                 <section className="space-y-2" aria-label={tx('Mes spécialistes', 'My specialists')}>
                   <h3 className="text-xs font-medium text-[var(--text-secondary)]">{tx('Mes spécialistes', 'My specialists')}</h3>
                   <ul className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                    {mine.map(({ id, name, does, mission, method, checks, limits, sources, refs }) => (
+                    {mine.map(({ id, name, does, mission, gives, words, method, checks, limits, sources, refs }) => (
                       <li key={id} className="contents">
                         <button
                           type="button"
                           data-mine={id}
                           disabled={taken.includes(id)}
                           aria-pressed={card?.spec_id === id}
-                          onClick={() => setCard({ role: 'custom', spec_id: id, name, does, mission, method, checks, limits, sources, refs })}
+                          onClick={() => setCard({ role: 'custom', spec_id: id, name, does, mission, gives, words, method, checks, limits, sources, refs })}
                           className={`${tile} ${card?.spec_id === id ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)]'}`}
                         >
                           <Sparkles className="w-5 h-5 text-[var(--accent)]" aria-hidden="true" />

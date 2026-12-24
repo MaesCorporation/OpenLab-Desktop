@@ -379,6 +379,15 @@ export class SkillPackages {
     return level !== 'high' && !scripts.length && !requires.bins.length && !requires.anyBins.length && !requires.env.length && !files.some((f) => ['script', 'code', 'program'].includes(f.kind));
   }
 
+  /** Would it be only words? Its files are read from its source, nothing is kept nor installed. */
+  async readsAsWords(source) {
+    const { files } = await this._read(source);
+    if (!files?.has('SKILL.md')) return false;
+    const skill = parseSkill(files.get('SKILL.md').toString('utf-8'));
+    const { level, scripts } = analyse(files, skill);
+    return this.wordsOnly({ level, scripts, requires: skill.requires, files: [...files].map(([name, buf]) => ({ kind: kindOf(name, buf) })) });
+  }
+
   /** The files are those that were accepted: none changed, none added, none gone. */
   verify(s) {
     const root = path.join(this.dir, s.id);

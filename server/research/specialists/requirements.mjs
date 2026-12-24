@@ -14,5 +14,7 @@ export default () => ({
     tr('Dire ce qui est exclu et ce qui reste à décider', 'Say what is excluded and what is still to decide'),
   ],
   limits: tr('Une hypothèse n’est pas un besoin confirmé : dis-le.', 'An assumption is not a confirmed need: say so.'),
+  gives: tr('Une liste de besoins par priorité, chacun vérifiable.', 'A list of needs by priority, each one checkable.'),
+  words: ['requirements', 'specification', 'acceptance'],
   aka: ['cahier des charges', 'product owner', 'requirements'],
 });

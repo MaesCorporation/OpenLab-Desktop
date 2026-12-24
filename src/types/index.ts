@@ -1503,6 +1503,10 @@ export interface ResearchRole {
   name: string;
   does: string;
   mission: string;
+  /** The result expected of it, in one sentence. */
+  gives?: string;
+  /** English words of its trade, for the public catalogues; never the subject. */
+  words?: string[];
   /** Of a detailed card: 3 to 7 steps, what it checks, where it stops, the kinds of sources it prefers. */
   method?: string[];
   checks?: string[];
@@ -1546,6 +1550,28 @@ export interface ResearchProposal {
   why: string;
   miss: string;
   member: ResearchDraftMember;
+  /** The bases it would search, chosen by the code, and their names. */
+  sources?: string[];
+  bases?: string[];
+}
+/** A skill or an MCP server that a specialist could work with. `outside`: not on this computer yet. */
+export interface ResearchExtra {
+  state: 'installed' | 'outside';
+  name: string;
+  id?: string;
+  summary?: string;
+  ref?: string;
+  url?: string;
+  tools?: number;
+  answer?: 'key' | 'answers' | 'untested';
+  entry?: CatalogMcp;
+}
+export interface ResearchExtras {
+  /** May a search leave this computer? */
+  can: boolean;
+  words: string[];
+  found: Record<string, { skill?: ResearchExtra; mcp?: ResearchExtra }>;
+  errors: string[];
 }
 export interface ResearchAdvice {
   state: 'proposed' | 'none' | 'unusable' | 'silent' | 'no-model';
@@ -1573,6 +1599,8 @@ export interface ResearchDraftMember extends ResearchRole {
   sources?: string[];
   /** Installed skills the user attached to it, two at most: only their words. */
   skills?: { id: string; name: string }[];
+  /** Its MCP server: the read-only tools of this one, and of no other. */
+  mcp?: { id: string; name: string };
 }
 export interface ResearchMember extends ResearchRole {
   key: string;
@@ -1585,6 +1613,7 @@ export interface ResearchMember extends ResearchRole {
   perms?: Record<string, ToolRule>;
   sources?: string[];
   skills?: { id: string; name: string }[];
+  mcp?: { id: string; name: string };
 }
 export interface ResearchCatalog {
   base: ResearchRole[];

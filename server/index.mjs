@@ -51,7 +51,7 @@ import { SkillText } from './skills/text.mjs';
 import { LocalRAGStore } from './rag/vectorStore.mjs';
 import { parseNaturalSchedule, previewSchedule, systemTimezone, upcoming } from './scheduler/cron.mjs';
 import { setServerLang, tr } from './i18n.mjs';
-import { searchMcp, searchSkills, translate } from './catalog.mjs';
+import { searchMcp, searchSkills, translate, tryServer } from './catalog.mjs';
 import { instructionsForLang } from './builtin-labels.mjs';
 import { extractDocumentText } from './rag/extract.mjs';
 import { Originals } from './storage/originals.mjs';
@@ -71,7 +71,7 @@ import { ApprovalStore } from './proactive/approvals.mjs';
 import { AccountManager } from './security/account.mjs';
 import { isPathInside } from './security/paths.mjs';
 import { listenOnFreePort } from './security/ports.mjs';
-import { isPrivateHostUrl } from './security/netguard.mjs';
+import { guardedRequest, isPrivateHostUrl } from './security/netguard.mjs';
 import { scrubPaths } from './security/scrub.mjs';
 import { SecretBox } from './security/secretbox.mjs';
 import { APP, env } from './config.mjs';
@@ -901,6 +901,14 @@ export async function startServer({
     defaultModel: (agent) => (agent ? agents.defaultFor(agent) : agents.defaultFor({ locality: 'any' })),
     isLocal: (id) => isLocalModel(db, id),
     canOf: (id) => able.get(id) || {},
+    catalogue: hosted
+      ? null
+      : {
+          skills: async (q) => (await searchSkills(searchFetch || fetch, { q })).items,
+          words: (ref) => skills.packages.readsAsWords({ input: ref }),
+          servers: async (q) => (await searchMcp(searchFetch || fetch, { q })).items,
+          tries: (m) => tryServer(guardedRequest, m),
+        },
     tightOf: (id) => (fits.has(id) && fits.get(id) !== 'fits' ? 1 : 0),
     alive: async (id) => {
       const p = db.listProviders().find((x) => x.id === id.split(':')[0]);

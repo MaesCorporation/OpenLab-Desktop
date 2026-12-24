@@ -72,15 +72,38 @@ export const prompt = {
         left -= words.length;
         out.push(`## ${name}\n${words}`);
       }
-      if (!this.events(id).some((e) => e.data.skill?.id === skill && e.data.skill.member === member.key && Boolean(e.data.skill.why) === Boolean(why)))
-        this._event(id, 'status', {
-          body: why
-            ? tr(`Skill « ${name} » laissé de côté pour ${member.name} : ${why}.`, `Skill “${name}” left out for ${member.name}: ${why}.`)
-            : tr(`${member.name} travaille avec le skill « ${name} ».`, `${member.name} works with the skill “${name}”.`),
-          data: { skill: { id: skill, name, member: member.key, why } },
-        });
+      this._extraNoted(id, member, { id: skill, name }, why);
     }
     return out.join('\n\n');
+  },
+
+  /**
+   * The tools of the MCP server of this member, and of no other: those that only read, 10 at most and fewer for a model
+   * with little room. `again`: it was given them and said nothing, so it works without.
+   */
+  _served(id, member, able, again) {
+    const { id: server, name } = member.mcp;
+    const all = (this.context?.tools?.({ interactive: false })?.tools || []).filter((t) => t.serverId === server && t.name.startsWith('mcp__') && classifyTool(t.name, {}, t) === 'read');
+    const why =
+      able.tools === false
+        ? tr('son modèle ne sait pas se servir d’outils', 'its model cannot use tools')
+        : again
+          ? tr('son modèle n’a rien répondu avec ses outils', 'its model answered nothing with its tools')
+          : all.length
+            ? ''
+            : tr('le serveur est arrêté, ou n’a aucun outil de lecture seule', 'the server is stopped, or has no read-only tool');
+    this._extraNoted(id, member, { id: server, name, mcp: true }, why);
+    return why ? [] : all.slice(0, able.context >= 32_000 ? 10 : 5);
+  },
+
+  /** Said once in the journal: what a specialist works with, or works without and why. */
+  _extraNoted(id, member, x, why) {
+    if (this.events(id).some((e) => e.data.skill?.id === x.id && e.data.skill.member === member.key && Boolean(e.data.skill.why) === Boolean(why))) return;
+    const what = x.mcp ? tr(`le serveur MCP « ${x.name} »`, `the MCP server “${x.name}”`) : tr(`le skill « ${x.name} »`, `the skill “${x.name}”`);
+    this._event(id, 'status', {
+      body: why ? tr(`${member.name} travaille sans ${what} : ${why}.`, `${member.name} works without ${what}: ${why}.`) : tr(`${member.name} travaille avec ${what}.`, `${member.name} works with ${what}.`),
+      data: { skill: { ...x, member: member.key, why } },
+    });
   },
 
   /** For the report: the skills each specialist really used, and those left out. */
@@ -88,10 +111,18 @@ export const prompt = {
     const seen = this.events(s.id).flatMap((e) => e.data.skill || []);
     return s.team.flatMap((m) => {
       const mine = seen.filter((x) => x.member === m.key);
-      const used = [...new Set(mine.filter((x) => !x.why).map((x) => tr(`« ${x.name} »`, `“${x.name}”`)))].join(', ');
+      const names = (mcp) => [...new Set(mine.filter((x) => !x.why && Boolean(x.mcp) === mcp).map((x) => tr(`« ${x.name} »`, `“${x.name}”`)))].join(', ');
+      const [used, served] = [names(false), names(true)];
       return [
         used && tr(`${m.name} a travaillé avec ce skill installé, écrit par quelqu’un d’autre : ${used}.`, `${m.name} worked with this installed skill, written by someone else: ${used}.`),
-        ...mine.filter((x) => x.why).map((x) => tr(`${m.name} a travaillé sans le skill « ${x.name} » au moins une fois : ${x.why}.`, `${m.name} worked without the skill “${x.name}” at least once: ${x.why}.`)),
+        served &&
+          tr(
+            `${m.name} pouvait lire avec ce serveur MCP externe : ${served}. Ce qu’il en tire n’a pas de source numérotée.`,
+            `${m.name} could read with this external MCP server: ${served}. What comes from it has no numbered source.`
+          ),
+        ...mine
+          .filter((x) => x.why)
+          .map((x) => tr(`${m.name} a travaillé sans ${x.mcp ? 'le serveur MCP' : 'le skill'} « ${x.name} » au moins une fois : ${x.why}.`, `${m.name} worked without the ${x.mcp ? 'MCP server' : 'skill'} “${x.name}” at least once: ${x.why}.`)),
       ].filter(Boolean);
     });
   },
@@ -101,7 +132,8 @@ export const prompt = {
     const all = this.context?.tools?.({ interactive: false })?.tools || [];
     const groups = member.tools ?? (level === 'free' ? null : box ? ['sandbox_'] : []);
     const given = groups === null ? all : all.filter((t) => groups.some((g) => t.name === g || (g.endsWith('_') && t.name.startsWith(g))));
-    return given.filter((t) => !OWN_LISTS.test(t.name) && (box || !t.name.startsWith('sandbox_')));
+    // Its own server alone, through `_served`: the more tools, the more a small model gets them wrong.
+    return given.filter((t) => !(member.mcp && t.name.startsWith('mcp__')) && !OWN_LISTS.test(t.name) && (box || !t.name.startsWith('sandbox_')));
   },
 
   /** Waits for a local server that starts again after it cut off: a breath, then until it answers, a minute at most. */
@@ -298,6 +330,8 @@ export const prompt = {
     if (agent) level = steps[Math.min(steps.indexOf(level), steps.indexOf(agent.freedom.level))];
     if (!agent) tools = this._toolsOf(member, level, box);
     if (judge || raw || fromFile) tools = [];
+    const able = this.canOf(model);
+    if (member.mcp && !judge && !raw && !fromFile && !o.wording) tools = [...tools, ...this._served(id, member, able, again)];
     if (level === 'read') tools = tools.filter((t) => classifyTool(t.name, {}, t) === 'read');
     if (tools.length && !agent)
       role.push(
@@ -318,7 +352,6 @@ export const prompt = {
       );
     }
     // Only when it works: a verdict, a program or a change of wording needs no advice.
-    const able = this.canOf(model);
     const advised = member.skills?.length && !judge && !raw && !o.wording ? this._advised(id, member, adviceRoom(short || again ? 0 : able.context, local)) : '';
     const list = byFacts ? [] : this.sources(id, { withText: true });
     // What the user joined is always there, first and with more room: pages found later must not push it out.

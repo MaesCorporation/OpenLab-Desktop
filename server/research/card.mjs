@@ -95,6 +95,8 @@ export function cleanCard(raw, { byModel = false } = {}) {
   const name = modest(line(r.name, 60)).replace(/@/g, ' ').trim();
   const mission = modest(said(string(r.mission).trim().slice(0, 1500)));
   const does = modest(said(line(r.does, 160))) || line(mission, 160);
+  const gives = modest(said(line(r.gives, 120)));
+  const trade = lines(r.words, 3, 20).filter((w) => /^[a-z][a-z-]{2,19}$/.test(w));
   const method = lines(r.method, byModel ? STEPS.max : 20, 90).map(said);
   const checks = lines(r.checks, 5, 90).map(said);
   const always = LIMITS.filter(([re, fr, en]) => re.test(`${name} ${does} ${mission}`) && !string(r.limits).includes(fr) && !string(r.limits).includes(en));
@@ -105,6 +107,8 @@ export function cleanCard(raw, { byModel = false } = {}) {
     name,
     does,
     mission,
+    ...(gives ? { gives } : {}),
+    ...(trade.length ? { words: trade } : {}),
     ...(method.length && !(byModel && method.length < STEPS.min) ? { method } : {}),
     ...(checks.length ? { checks } : {}),
     ...(limits ? { limits } : {}),
@@ -139,6 +143,7 @@ export function checkCard(card) {
 const cardWords = (c) =>
   [
     c.mission || c.does || '',
+    c.gives && `${tr('Résultat attendu de toi : ', 'Result expected of you: ')}${c.gives}`,
     c.method?.length && `${tr('Ta méthode :', 'Your method:')}\n${c.method.map((x, i) => `${i + 1}. ${x}`).join('\n')}`,
     c.checks?.length && `${tr('Tes contrôles : ', 'Your checks: ')}${c.checks.join(' ; ')}`,
     c.limits && `${tr('Tes limites : ', 'Your limits: ')}${c.limits}`,
@@ -212,6 +217,7 @@ const KEYS = {
   name: ['nom', 'name'],
   does: ['fait', 'does'],
   mission: ['mission'],
+  gives: ['resultat', 'résultat', 'result'],
   method: ['methode', 'méthode', 'method'],
   checks: ['controles', 'contrôles', 'checks'],
   limits: ['limites', 'limits'],
@@ -238,6 +244,7 @@ export function toMarkdown(card, { cases = [], documents = [] } = {}) {
     openlab: 'specialist',
     [k('name')]: card.name,
     [k('does')]: card.does,
+    ...(card.gives ? { [k('gives')]: card.gives } : {}),
     ...(card.method ? { [k('method')]: card.method } : {}),
     ...(card.checks ? { [k('checks')]: card.checks } : {}),
     ...(card.limits ? { [k('limits')]: card.limits } : {}),

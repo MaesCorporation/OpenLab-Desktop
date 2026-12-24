@@ -1,4 +1,6 @@
 // The catalogue of the specialists: one file each. To add one, write its file and put it at the end of this list.
+// `gives`: the result expected of it, in one sentence. `words`: two or three English words of its trade, for the public
+// catalogues of skills and MCP servers; never the subject of a study.
 // `aka`: other names people give it, so that nothing is created twice. Never sent to a model.
 import environment from './environment.mjs';
 import finance from './finance.mjs';
