@@ -23,11 +23,11 @@ import { redactText } from '../../proactive/policy.mjs';
 import { guardedRequest, isPrivateHostUrl } from '../../security/netguard.mjs';
 import { fail, iso, text } from '../common.mjs';
 import { roleOf } from '../roles.mjs';
-import { addressKey, day, doiOf, fewer, flat, list, words } from './_help.mjs';
+import { addressKey, day, doiAt, doiOf, fewer, flat, list, words } from './_help.mjs';
 import { KINDS } from './_own.mjs';
 import { roomFor } from '../rank.mjs';
 
-export { addressKey, doiOf };
+export { addressKey, doiAt, doiOf };
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const AGENT = 'OpenLab (desktop research application)';
@@ -443,7 +443,7 @@ export class Bases {
       full: Boolean(content && r.full),
       read: web(r.read),
       date: day(r.date),
-      doi: doiOf(r.doi || (/doi\.org\//i.test(r.url || '') ? r.url : '')),
+      doi: r.doi ? doiOf(r.doi) : doiAt(r.url),
       authors: list(r.authors)
         .map((a) => text(a, 80))
         .filter(Boolean)

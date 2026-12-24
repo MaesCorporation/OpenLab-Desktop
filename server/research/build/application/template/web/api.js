@@ -4,7 +4,8 @@ import { words } from '../shared/words.mjs';
 export async function ask(path, { method = 'GET', body } = {}) {
   let res;
   try {
-    res = await fetch(`/api/${path}`, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) });
+    // Each part of the address is a name or a number, never a way out of /api/.
+    res = await fetch(`/api/${path.split('/').map(encodeURIComponent).join('/')}`, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) });
   } catch {
     throw Object.assign(new Error(words.noServer), { status: 0 });
   }

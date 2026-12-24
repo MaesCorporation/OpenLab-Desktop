@@ -46,13 +46,16 @@ export function userFolders({ allowed, extract }) {
       const out = [];
       for (const at of files) {
         signal?.throwIfAborted();
+        let file = null;
         try {
-          const { mtimeMs, size } = await fs.promises.stat(at);
-          if (size > MOST_BYTES) continue;
           allowed(at);
+          // Opened once: what is measured is what is read.
+          file = await fs.promises.open(at);
+          const { mtimeMs, size } = await file.stat();
+          if (size > MOST_BYTES) continue;
           let doc = known.get(at);
           if (doc?.mtimeMs !== mtimeMs) {
-            const { text = '' } = await extract({ filename: path.basename(at), data: await fs.promises.readFile(at) });
+            const { text = '' } = await extract({ filename: path.basename(at), data: await file.readFile() });
             doc = { mtimeMs, text: text.slice(0, WORDS), cut: text.length > WORDS };
             if (known.size >= MOST_FILES) known.delete(known.keys().next().value);
             known.set(at, doc);
@@ -66,6 +69,8 @@ export function userFolders({ allowed, extract }) {
             });
         } catch {
           // Protected, damaged or gone meanwhile: the other files are read.
+        } finally {
+          await file?.close();
         }
       }
       return out;

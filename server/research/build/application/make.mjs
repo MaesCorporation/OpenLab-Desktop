@@ -420,7 +420,7 @@ export async function makeApplication(ctx, apps) {
     });
     ctx.tell(tr(`Tests : ${results.length - failed - skipped} réussis, ${failed} en échec.`, `Tests: ${results.length - failed - skipped} passed, ${failed} failed.`), failed ? 'error' : 'check');
 
-    const screens = sum(['web/texts.mjs', ...apps.list(name).filter((f) => (free ? !/^(?:drafts|captures|changed-by-you)\/|\.md$/.test(f) && !(bundled && f.startsWith(`${map.build.to}/`)) : /^(?:web|shared)\/|^package|^vite/.test(f)))].map((f) => apps.read(name, f)).join('\0'));
+    const screens = sum(['web/texts.mjs', ...apps.list(name).filter((f) => (free ? !/^(?:drafts|captures|changed-by-you)\//.test(f) && !f.endsWith('.md') && !(bundled && f.startsWith(`${map.build.to}/`)) : /^(?:web|shared)\/|^package|^vite/.test(f)))].map((f) => apps.read(name, f)).join('\0'));
     if (state().built !== screens || apps.read(name, shown) === null) keep({ built: bundled ? '' : screens, network: '' });
     if (!state().built) {
       const need = apps.missing(JSON.parse(apps.read(name, 'package-lock.json')));

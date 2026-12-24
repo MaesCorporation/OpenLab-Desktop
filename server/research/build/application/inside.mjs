@@ -93,7 +93,12 @@ async function install() {
   let fetched = 0;
   for (const p of list) {
     const file = path.join(kept, nameOf(p.sum));
-    let data = fs.existsSync(file) ? fs.readFileSync(file) : null;
+    let data = null;
+    try {
+      data = fs.readFileSync(file);
+    } catch {
+      // not there yet
+    }
     if (data && !right(data, p.sum)) data = null;
     if (!data) {
       // A connection that drops is tried again; a refusal is not.

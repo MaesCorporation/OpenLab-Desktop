@@ -106,6 +106,14 @@ export const day = (v) => {
 };
 
 /** « 10.1234/abc », from a DOI or its address. '' when there is none. */
+/** The DOI of an address of doi.org itself; '' for any other site, even one that names it. */
+export const doiAt = (url) => {
+  try {
+    return /^(?:[a-z0-9-]+\.)?doi\.org$/i.test(new URL(String(url)).hostname) ? doiOf(url) : '';
+  } catch {
+    return '';
+  }
+};
 export const doiOf = (v) =>
   /\b10\.\d{4,9}\/[^\s"<>?#]+/i
     .exec(decodeURIComponentSafe(v))?.[0]

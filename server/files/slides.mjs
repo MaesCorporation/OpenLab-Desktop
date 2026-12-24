@@ -137,7 +137,7 @@ function tableXml(rows, wide = WIDE) {
 /** A cell that is one figure and its unit, else null: « 1 200 € », « 12,5 % ». A year alone is a date. */
 const FIGURE = /^[^\d\p{L}-]{0,2}(-?\d[\d\s\u00a0\u202f.,]*)\s*([%€$£]|\p{L}{0,12}|(?:k|M|Md)\s?€)?$/u;
 function figureOf(cell) {
-  const m = FIGURE.exec(String(cell ?? '').replaceAll('**', '').trim());
+  const m = FIGURE.exec(String(cell ?? '').replaceAll('**', '').trim().slice(0, 40));
   if (!m) return null;
   let digits = m[1].replace(/[\s\u00a0\u202f]/g, '');
   // The last mark parts the decimals, unless three figures follow it: « 1,200 » is one thousand two hundred.

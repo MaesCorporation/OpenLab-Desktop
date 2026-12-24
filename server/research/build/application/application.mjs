@@ -165,9 +165,17 @@ export class Applications {
     fs.mkdirSync(this.packages, { recursive: true });
     for (const sum of sums) {
       const [from, to] = [path.join(beside, nameOfPackage(sum)), path.join(this.packages, nameOfPackage(sum))];
-      if (fs.existsSync(to) || !fs.existsSync(from) || !fs.lstatSync(from).isFile()) continue;
-      const data = fs.readFileSync(from);
-      if (`sha512-${crypto.createHash('sha512').update(data).digest('base64')}` === sum) fs.writeFileSync(to, data);
+      // What is looked at is what is read: the file is opened once, never through a link, and one that is there stays.
+      let at = null;
+      try {
+        at = fs.openSync(from, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+        const data = fs.fstatSync(at).isFile() ? fs.readFileSync(at) : null;
+        if (data && `sha512-${crypto.createHash('sha512').update(data).digest('base64')}` === sum) fs.writeFileSync(to, data, { flag: 'wx' });
+      } catch (err) {
+        if (!['ENOENT', 'EEXIST', 'ELOOP'].includes(err.code)) throw err;
+      } finally {
+        if (at !== null) fs.closeSync(at);
+      }
     }
     fs.rmSync(beside, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     return r;

@@ -31,7 +31,7 @@ const plain = (s) => s.replace(/\s+/g, ' ').trim();
 
 /** In a text of law, the article a place belongs to: « within two working days » is nothing without it. '' elsewhere. */
 export function articlesOf(text) {
-  const heads = [...text.matchAll(/^[^\S\n]*(Article\s+(?:premier|[A-Z]?\.?\s?\d+[\d.-]*(?:\s(?:bis|ter|quater))?))[^\S\n]*$/gm)].map((m) => ({ at: m.index, name: plain(m[1]) }));
+  const heads = [...text.matchAll(/^[^\S\n]*(Article\s+(?:premier|[A-Z]?\.?\s?\d[\d.-]*(?:\s(?:bis|ter|quater))?))[^\S\n]*$/gm)].map((m) => ({ at: m.index, name: plain(m[1]) }));
   if (heads.length < 5) return () => '';
   // A piece where another article begins already names it.
   return ({ at, text: words }) => (heads.some((h) => h.at > at && h.at < at + words.length) ? '' : heads.findLast((h) => h.at <= at)?.name || '');

@@ -32,7 +32,7 @@ import { finder, review } from './review.mjs';
 import { BASE } from './roles.mjs';
 import { search } from './search.mjs';
 import { seek } from './seek.mjs';
-import { addressKey, doiOf } from './sources/index.mjs';
+import { addressKey, doiAt } from './sources/index.mjs';
 import { team } from './team.mjs';
 import { HELD, ticked } from './ticked.mjs';
 import { trades } from './trades.mjs';
@@ -327,7 +327,7 @@ export class Research {
   /** A source is written here only, from what OpenLab really received. The same address, or the same DOI, is one source. */
   _source(id, { kind = 'web', title, url = '', snippet = '', content = '', base = '', date = '', doi = '', full }, by) {
     const key = url && addressKey(url);
-    doi ||= /doi\.org\//i.test(url) ? doiOf(url) : '';
+    doi ||= doiAt(url);
     const extent = content && typeof full === 'boolean' ? (full ? 'full' : 'summary') : '';
     const same = this.sql
       .prepare('SELECT n, title, url, doi, base, length(content) > 0 AS known FROM research_sources WHERE study_id = ? ORDER BY n')
