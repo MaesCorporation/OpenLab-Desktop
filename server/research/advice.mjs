@@ -249,7 +249,7 @@ why: why it is useful here, one sentence. miss: what the study would miss withou
     const cards = experts();
     const members = (Array.isArray(team) ? team : [])
       .slice(0, 14)
-      .map((m) => ({ key: text(m?.key, 120), words: Object.hasOwn(cards, String(m?.role)) ? cards[m.role].words || [] : tradeWords(m?.words, text(question, 4000)) }))
+      .map((m) => ({ key: text(m?.key, 120), words: Object.hasOwn(cards, String(m?.role)) ? cards[m.role].words || [] : tradeWords(m?.words, String(question || '')) }))
       .filter((m) => m.key && m.words.length);
     const can = Boolean(this.catalogue) && !this.bases.localOnly();
     const packs = this._packages();
@@ -287,7 +287,9 @@ why: why it is useful here, one sentence. miss: what the study would miss withou
       const serverFor = async (words) => {
         // The registry looks for one word in the names.
         for (const w of words) {
-          const list = fitting(await once(`m ${w}`, () => this.catalogue.servers(w)), words).filter((m) => !added(m));
+          let list = fitting(await once(`m ${w}`, () => this.catalogue.servers(w)), words).filter((m) => !added(m));
+          // npm is asked only for what fits, and only when there is something to sort.
+          if (list.length > 1) list = fitting(await this.catalogue.counts(list), words);
           for (const m of list.slice(0, 3)) {
             const said = m.kind === 'remote' ? await this.catalogue.tries(m) : { state: m.fields.some((f) => f.required) ? 'key' : 'untested' };
             if (said) return { state: 'outside', name: m.name, answer: said.state, tools: said.tools || 0, entry: m };

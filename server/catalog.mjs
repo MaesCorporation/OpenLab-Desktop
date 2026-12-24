@@ -3,6 +3,7 @@
 // Nothing here is ever called safe; the source and its own figures are shown as they are, and a figure that a source does
 // not give is not shown.
 import { tr } from './i18n.mjs';
+import { headersFor, HELLO, linkOf, replyFinder, replyIn } from './mcp/http.mjs';
 
 const CLAWHUB = 'https://clawhub.ai';
 const MCP_REGISTRY = 'https://registry.modelcontextprotocol.io';
@@ -128,9 +129,10 @@ async function npmDownloads(fetchImpl, names) {
 /**
  * MCP servers from the official registry, latest active versions only, that OpenLab can run without a command
  * typed by the user: a remote server (an address), or an npm package started with npx.
+ * @param {{counts?:boolean}} o  `counts` false: npm is not asked, see `counted`
  * @returns {Promise<{items:object[], next:string}>}
  */
-export async function searchMcp(fetchImpl, { q = '', sort = '', cursor = '' } = {}) {
+export async function searchMcp(fetchImpl, { q = '', sort = '', cursor = '' } = {}, { counts = true } = {}) {
   const data = await getJson(
     fetchImpl,
     `${MCP_REGISTRY}/v0/servers?${new URLSearchParams({ search: String(q).trim().slice(0, 100), limit: '60', version: 'latest', ...(cursor ? { cursor: String(cursor).slice(0, 500) } : {}) })}`
@@ -166,17 +168,19 @@ export async function searchMcp(fetchImpl, { q = '', sort = '', cursor = '' } = 
       out.push({
         ...base,
         kind: 'npm',
-        npm: pkg.identifier,
         package: `${pkg.identifier}@${pkg.version || s.version || 'latest'}`,
         fields: (pkg.environmentVariables || []).map(field),
       });
   }
-  const known = await npmDownloads(
-    fetchImpl,
-    out.filter((m) => m.npm).map((m) => m.npm)
-  );
-  const items = out.map(({ npm, ...m }) => (npm ? { ...m, downloads: known.get(npm) ?? null } : m));
+  const items = counts ? await counted(fetchImpl, out) : out;
   return { items: sorted(items, sort), next: text(data.metadata?.nextCursor, 500) };
+}
+
+/** The servers with the downloads npm knows of their packages. */
+export async function counted(fetchImpl, items) {
+  const npm = (m) => (m.kind === 'npm' ? m.package.slice(0, m.package.lastIndexOf('@')) : '');
+  const known = await npmDownloads(fetchImpl, items.map(npm).filter(Boolean));
+  return items.map((m) => (npm(m) ? { ...m, downloads: known.get(npm(m)) ?? null } : m));
 }
 
 /**
@@ -198,20 +202,27 @@ export function fitting(items, words) {
  */
 export async function tryServer(request, m) {
   if (m.fields.some((f) => f.required)) return { state: 'key' };
-  const say = (id, method, params) =>
-    request(m.url, {
+  // Eight seconds for each message, whatever the server sends meanwhile.
+  const say = async (id, method, params, link) => {
+    const finder = replyFinder(id);
+    const res = await request(m.url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
-      body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
+      headers: headersFor(link),
+      body: JSON.stringify({ jsonrpc: '2.0', ...(id ? { id } : {}), method, ...(params ? { params } : {}) }),
       timeoutMs: 8000,
+      signal: AbortSignal.timeout(8000),
+      until: (chunk) => id > 0 && finder.push(chunk),
     });
+    return { status: res.status, headers: res.headers, reply: finder.reply || replyIn(await res.text(), id) };
+  };
   try {
-    const hello = await say(1, 'initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'openlab-desktop', version: '1.0.0' } });
+    const hello = await say(1, 'initialize', HELLO);
     if ([401, 403].includes(hello.status)) return { state: 'key' };
     if (hello.status !== 200) return null;
-    const said = await (await say(2, 'tools/list', {})).text();
-    const json = JSON.parse(said.startsWith('data:') ? said.split('\n')[0].slice(5) : said);
-    const tools = (json.result?.tools || []).filter((t) => t.annotations?.readOnlyHint === true).length;
+    const link = linkOf(hello.headers, hello.reply?.result);
+    await say(0, 'notifications/initialized', null, link).catch(() => {});
+    const { reply } = await say(2, 'tools/list', {}, link);
+    const tools = (reply?.result?.tools || []).filter((t) => t.annotations?.readOnlyHint === true).length;
     return tools ? { state: 'answers', tools } : null;
   } catch {
     return null;

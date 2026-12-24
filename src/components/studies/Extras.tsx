@@ -184,9 +184,17 @@ export const TeamExtras: React.FC<{ extras: Extras }> = ({ extras }) => {
         </button>
       )}
       <p data-testid="extras-words">
-        {extras.far ? tx('Mots envoyés à ClawHub et au registre MCP : ', 'Words sent to ClawHub and the MCP registry: ') : tx('Seront envoyés à ClawHub et au registre MCP, seulement ces mots : ', 'Will be sent to ClawHub and the MCP registry, only these words: ')}
-        {extras.words}. {!extras.far && tx('Les serveurs à distance trouvés sont appelés une fois, pour voir s’ils répondent.', 'The remote servers found are called once, to see whether they answer.')}
+        {extras.far ? tx('Mots envoyés à ClawHub et au registre MCP : ', 'Words sent to ClawHub and the MCP registry: ') : tx('Seuls ces mots partiront, vers ClawHub et le registre MCP : ', 'Only these words will be sent, to ClawHub and the MCP registry: ')}
+        {extras.words}.
       </p>
+      {!extras.far && (
+        <p data-testid="extras-contacts">
+          {tx(
+            'OpenLab lira ensuite jusqu’à 3 skills par spécialiste (ClawHub, GitHub), demandera à npm les téléchargements des serveurs trouvés, et appellera les serveurs à distance trouvés pour lister leurs outils. Le sujet ne part nulle part.',
+            'OpenLab will then read up to 3 skills per specialist (ClawHub, GitHub), ask npm for the downloads of the servers found, and call the remote servers found to list their tools. The subject is sent to none of them.'
+          )}
+        </p>
+      )}
       {none && <p role="status">{tx('Rien à proposer avec ces mots.', 'Nothing to suggest with these words.')}</p>}
       {extras.far?.errors.map((e) => (
         <p key={e} role="alert" className="text-[var(--warning)]">

@@ -1,8 +1,10 @@
 // Remote MCP servers over Streamable HTTP: a reply sent as events, the session, and what a server may do wrong.
 import http from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
+import { tryServer } from '../../server/catalog.mjs';
 import { MCPManager } from '../../server/mcp/manager.mjs';
 import { replyFinder, replyIn } from '../../server/mcp/http.mjs';
+import { guardedRequest } from '../../server/security/netguard.mjs';
 
 const open = [];
 afterEach(async () => {
@@ -93,6 +95,15 @@ describe('a remote MCP server', () => {
     await expect(m._rpcHttp(rt, server, 'down', {})).rejects.toThrow(/HTTP 500/);
     await expect(m._rpcHttp(rt, server, 'silent', {}, 200)).rejects.toThrow(/Timeout MCP/);
     await expect(m._rpcHttp(rt, server, 'long', {})).rejects.toThrow(/trop longue|too long/);
+  });
+
+  it('is tried before it is offered: never an address of this network, and nothing sent but the protocol', async () => {
+    const far = await remote({ hang: true });
+    const found = { url: far.url, fields: [] };
+    expect(await tryServer(guardedRequest, found)).toBeNull();
+    expect(far.seen).toEqual([]);
+    expect(await tryServer((url, o) => guardedRequest(url, { ...o, allowPrivate: true }), found)).toEqual({ state: 'answers', tools: 1 });
+    expect(Object.keys(far.seen[0].headers).sort()).toEqual(['accept', 'connection', 'content-type', 'host', 'transfer-encoding']);
   });
 
   it('reads events cut anywhere, and only the reply to its own request', () => {

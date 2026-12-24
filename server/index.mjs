@@ -51,7 +51,7 @@ import { SkillText } from './skills/text.mjs';
 import { LocalRAGStore } from './rag/vectorStore.mjs';
 import { parseNaturalSchedule, previewSchedule, systemTimezone, upcoming } from './scheduler/cron.mjs';
 import { setServerLang, tr } from './i18n.mjs';
-import { searchMcp, searchSkills, translate, tryServer } from './catalog.mjs';
+import { counted, searchMcp, searchSkills, translate, tryServer } from './catalog.mjs';
 import { instructionsForLang } from './builtin-labels.mjs';
 import { extractDocumentText } from './rag/extract.mjs';
 import { Originals } from './storage/originals.mjs';
@@ -906,7 +906,8 @@ export async function startServer({
       : {
           skills: async (q) => (await searchSkills(searchFetch || fetch, { q })).items,
           words: (ref) => skills.packages.readsAsWords({ input: ref }),
-          servers: async (q) => (await searchMcp(searchFetch || fetch, { q })).items,
+          servers: async (q) => (await searchMcp(searchFetch || fetch, { q }, { counts: false })).items,
+          counts: (list) => counted(searchFetch || fetch, list),
           tries: (m) => tryServer(guardedRequest, m),
         },
     tightOf: (id) => (fits.has(id) && fits.get(id) !== 'fits' ? 1 : 0),
@@ -2098,6 +2099,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         // Catalogues: reading public directories. Installing still goes through the skill preview or the MCP settings.
         if (pathname === '/api/catalog/skills' && req.method === 'GET') {
           if (hosted) throw httpError(403, tr('Le catalogue est désactivé sur un serveur.', 'The catalogue is turned off on a server.'));
+          if (isLocalOnly(db)) throw httpError(403, tr('Mode local uniquement : rien n’est envoyé aux catalogues.', 'Local-only mode: nothing is sent to the catalogues.'));
           return sendJson(res, 200, await searchSkills(searchFetch || fetch, Object.fromEntries(urlObj.searchParams)));
         }
         if (pathname === '/api/catalog/translate' && req.method === 'POST') {
@@ -2107,6 +2109,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         }
         if (pathname === '/api/catalog/mcp' && req.method === 'GET') {
           if (hosted) throw httpError(403, tr('Le catalogue est désactivé sur un serveur.', 'The catalogue is turned off on a server.'));
+          if (isLocalOnly(db)) throw httpError(403, tr('Mode local uniquement : rien n’est envoyé aux catalogues.', 'Local-only mode: nothing is sent to the catalogues.'));
           return sendJson(res, 200, await searchMcp(searchFetch || fetch, Object.fromEntries(urlObj.searchParams)));
         }
         if (pathname === '/api/mcp' && req.method === 'POST') {
