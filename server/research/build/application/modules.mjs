@@ -146,6 +146,32 @@ export function askFor(m, sheet, before = null) {
     .join('\n\n');
 }
 
+/**
+ * A result that is not the one the case expects: which of the two is wrong? Asked apart, from the data alone, without the
+ * program: a small model often writes the right function and counts badly in its own example.
+ * @returns {null | {task:string, verdict:(answer:string) => string}}
+ */
+export function askWho(m, sheet, problem) {
+  const [, n, wanted, got, data] = /(?:cas|case) (\d+)[^:]*: (?:attendu|expected) (.+?), (?:obtenu|got) (.+?)\. ((?:record|others) = .*)$/s.exec(problem) || [];
+  if (!data) return null;
+  const plain = (x) => x.replace(/ \([«“].*$/s, '');
+  const [a, b] = [plain(wanted), plain(got)];
+  const what = { rules: tr('Cette saisie est-elle acceptée ou refusée ?', 'Is this entry accepted or refused?') }[m.kind] || tr('Quel est le résultat ?', 'What is the result?');
+  return {
+    task: tr(
+      `${tablesText(sheet)}\n\n« ${m.part.label} » : ${m.part.how}\nExemple, un jour où nous sommes le 2026-06-15 à 10:00 :\n${data}\n\n${what} L’un dit ${a}, l’autre ${b}. Lis les lignes une par une, sans programme, en quelques mots chacune. Termine par une ligne « RÉPONSE : » suivie de ${a} ou de ${b}.`,
+      `${tablesText(sheet)}\n\n“${m.part.label}”: ${m.part.how}\nExample, on a day that is 2026-06-15 at 10:00:\n${data}\n\n${what} One says ${a}, the other ${b}. Read the lines one by one, without a program, in a few words each. End with a line “ANSWER:” followed by ${a} or ${b}.`
+    ),
+    verdict: (answer) => {
+      const last = [...String(answer).matchAll(/(?:R[ÉE]PONSE|ANSWER)\s*:\s*\**\s*([^\n*]+)/gi)].at(-1)?.[1].trim().replace(/[.\s«»“”]+$/g, '') || '';
+      const same = (x) => last.replace(/["']/g, '').toLowerCase() === x.replace(/["']/g, '').toLowerCase();
+      if (same(b)) return tr(`Vérifié à part : le cas ${n} est mal calculé, son bon résultat est ${b}. Garde la fonction, corrige ce cas.`, `Checked apart: case ${n} is badly worked out, its right result is ${b}. Keep the function, correct this case.`);
+      if (same(a)) return tr(`Vérifié à part : le cas ${n} est juste, c’est la fonction qui se trompe.`, `Checked apart: case ${n} is right, the function is wrong.`);
+      return '';
+    },
+  };
+}
+
 /** The file in an answer: its longest block of code. */
 export function codeIn(answer) {
   const text = String(answer ?? '');

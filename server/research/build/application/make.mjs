@@ -9,7 +9,7 @@ import { getServerLang, tr } from '../../../i18n.mjs';
 import { REGISTRY } from './application.mjs';
 import { documents, levelName, missingOf } from './docs.mjs';
 import { journey } from './journey.mjs';
-import { askExamples, askFor, askTexts, businessIndex, cleanAppTexts, codeIn, contractFile, faultsIn, modulesOf, signOf } from './modules.mjs';
+import { askExamples, askFor, askTexts, askWho, businessIndex, cleanAppTexts, codeIn, contractFile, faultsIn, modulesOf, signOf } from './modules.mjs';
 import { cleanExamples, tablesText } from './sheet.mjs';
 import { appJson, migrationFor, skeleton, slugOf, textsFile } from './skeleton.mjs';
 
@@ -157,6 +157,9 @@ export async function makeApplication(ctx, apps) {
       }
       ctx.tell(tr(`${m.file} : erreur trouvée par les tests, correction ${turn + 1}. ${problems[0]}`, `${m.file}: error found by the tests, correction ${turn + 1}. ${problems[0]}`), 'check');
       keep({ errors: (state().errors || 0) + 1 });
+      const who = askWho(m, sheet, problems[0]);
+      const told = who && who.verdict(await ctx.ask(who.task, { ...PLAIN, judge: ctx.local, maxTokens: 900 }));
+      if (told) problems.unshift(told);
       // Failed twice in the same way: it starts again from nothing, then has one more correction, and takes time to think.
       content = codeIn(await ctx.ask(askFor(m, sheet, { code: seen.get(sign) === 2 ? '' : content.trim(), problems }), { ...PLAIN, judge: ctx.local, ...(seen.get(sign) > 1 ? { think: 'high', maxTokens: 6000 } : { maxTokens: 2500 }) }));
     }

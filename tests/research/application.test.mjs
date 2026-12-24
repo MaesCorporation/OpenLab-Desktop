@@ -11,7 +11,7 @@ import { holdsSecret } from '../../server/proactive/policy.mjs';
 import { Applications } from '../../server/research/build/application/application.mjs';
 import { documents, levelName, missingOf } from '../../server/research/build/application/docs.mjs';
 import { archive } from '../../server/research/build/application/make.mjs';
-import { businessIndex, codeIn, contractFile, faultsIn, modulesOf, signOf } from '../../server/research/build/application/modules.mjs';
+import { askWho, businessIndex, codeIn, contractFile, faultsIn, modulesOf, signOf } from '../../server/research/build/application/modules.mjs';
 import { appSheetText, cleanAppSheet, cleanExamples, nameFor } from '../../server/research/build/application/sheet.mjs';
 import { migrationFor, skeleton, slugOf } from '../../server/research/build/application/skeleton.mjs';
 import JSZip from 'jszip';
@@ -274,6 +274,20 @@ describe('the business files a model writes', () => {
   ])('%s is told in a few useful words', (_what, file, code, said) => {
     const { failed } = tested(put(sheet, { more: { ...FILES, [file]: code } }), 'business.test.mjs');
     expect(failed.join('\n')).toMatch(said);
+  });
+  it('a case and a function that disagree are told apart from the data alone', () => {
+    const m = modulesOf(sheet).find((x) => x.kind === 'computed');
+    const { failed } = tested(put(sheet, { more: { ...FILES, [m.file]: COMPUTED.replace('expected: 5', 'expected: 6') } }), 'business.test.mjs');
+    const who = askWho(m, sheet, failed[0]);
+    expect(who.task).toMatch(/Jours de retard[^]*record = \{"suivi":"Sorti","retour_prevu":"2026-06-10"\}[^]*L’un dit 6, l’autre 5/);
+    expect(who.task).not.toContain('export const');
+    expect(who.verdict('Du 10 au 15, cela fait cinq jours.\n**RÉPONSE : 5**')).toMatch(/cas 1 est mal calculé, son bon résultat est 5/);
+    expect(who.verdict('RÉPONSE : 6.')).toMatch(/cas 1 est juste/);
+    expect(who.verdict('Je ne sais pas.')).toBe('');
+    const rule = modulesOf(sheet)[0];
+    const refused = tested(put(sheet, { more: { ...FILES, [rule.file]: RULE.replace('refused: false', 'refused: true').replace("retour_prevu: '2026-06-02' }, refused: true", "retour_prevu: '2026-06-02' }, refused: false") } }), 'business.test.mjs').failed[0];
+    expect(askWho(rule, sheet, refused).verdict('RÉPONSE : accepté')).toMatch(/est mal calculé, son bon résultat est accepté/);
+    expect(askWho(m, sheet, 'Le champ « x » n’existe pas.')).toBe(null);
   });
   it('the helpers they are given count as a person would', async () => {
     const { helpers } = await import(pathToFileURL(path.join(put(sheet).root, 'server', 'domain.mjs')).href);

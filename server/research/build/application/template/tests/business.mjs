@@ -46,6 +46,8 @@ const asked = JSON.parse(fs.readFileSync(path.join(root, 'business', 'contract.j
   const place = all.slice(0, i).filter((x) => x.kind === w.kind && x.table === w.table).length;
   return { ...w, it: (w.table ? business[w.kind][w.table] : business[w.kind])?.[place], at: w.file.replace('.mjs', '') };
 });
+/** What a case is made of, as it is told when it fails. */
+const data = ({ record, others }) => [record && `record = ${JSON.stringify(record)}`, others && `others = ${JSON.stringify(others)}`].filter(Boolean).join(' ; ');
 const need = (x, ...names) => {
   for (const n of names) assert.equal(typeof x?.[n], 'function', say(`il manque la fonction ${n}`, `the function ${n} is missing`));
   assert.ok(Array.isArray(x.cases) && x.cases.length, say('il manque « cases »', '“cases” is missing'));
@@ -67,7 +69,7 @@ for (const { kind, table: key, label, type, it, at } of asked) {
       it.cases.forEach((c, i) => {
         const said = it.check(strict(t, c.record), world(c.others));
         assert.ok(said === undefined || said === null || typeof said === 'string', say('check doit rendre un texte, vide si tout va bien', 'check must return a text, empty when all is well'));
-        assert.equal(Boolean(said), Boolean(c.refused), say(`cas ${i + 1} : attendu ${c.refused ? 'refusé' : 'accepté'}, obtenu ${said ? `refusé (« ${said} »)` : 'accepté'}. record = ${JSON.stringify(c.record)}`, `case ${i + 1}: expected ${c.refused ? 'refused' : 'accepted'}, got ${said ? `refused (“${said}”)` : 'accepted'}. record = ${JSON.stringify(c.record)}`));
+        assert.equal(Boolean(said), Boolean(c.refused), say(`cas ${i + 1} : attendu ${c.refused ? 'refusé' : 'accepté'}, obtenu ${said ? `refusé (« ${said} »)` : 'accepté'}. ${data(c)}`, `case ${i + 1}: expected ${c.refused ? 'refused' : 'accepted'}, got ${said ? `refused (“${said}”)` : 'accepted'}. ${data(c)}`));
       });
       // On a line where nothing is written yet, and on ordinary ones.
       it.check(strict(t, {}), world());
@@ -81,7 +83,7 @@ for (const { kind, table: key, label, type, it, at } of asked) {
       need(it, 'value');
       it.cases.forEach((x, i) => {
         const v = it.value(strict(t, x.record, x.record?.id ?? null), world(x.others));
-        assert.ok(near(v, x.expected, type), say(`cas ${i + 1} : attendu ${JSON.stringify(x.expected)}, obtenu ${JSON.stringify(v)}. record = ${JSON.stringify(x.record)}`, `case ${i + 1}: expected ${JSON.stringify(x.expected)}, got ${JSON.stringify(v)}. record = ${JSON.stringify(x.record)}`));
+        assert.ok(near(v, x.expected, type), say(`cas ${i + 1} : attendu ${JSON.stringify(x.expected)}, obtenu ${JSON.stringify(v)}. ${data(x)}`, `case ${i + 1}: expected ${JSON.stringify(x.expected)}, got ${JSON.stringify(v)}. ${data(x)}`));
       });
       const { read, h } = ordinary();
       for (const r of [strict(t, {}), ...read(key)]) {
@@ -120,7 +122,7 @@ for (const { kind, table: key, label, type, it, at } of asked) {
       need(it, 'value');
       it.cases.forEach((x, i) => {
         const v = it.value(world(x.others));
-        assert.ok(near(v, x.expected, type), say(`cas ${i + 1} : attendu ${JSON.stringify(x.expected)}, obtenu ${JSON.stringify(v)}. others = ${JSON.stringify(x.others)}`, `case ${i + 1}: expected ${JSON.stringify(x.expected)}, got ${JSON.stringify(v)}. others = ${JSON.stringify(x.others)}`));
+        assert.ok(near(v, x.expected, type), say(`cas ${i + 1} : attendu ${JSON.stringify(x.expected)}, obtenu ${JSON.stringify(v)}. ${data(x)}`, `case ${i + 1}: expected ${JSON.stringify(x.expected)}, got ${JSON.stringify(v)}. ${data(x)}`));
       });
       for (const h of [world(), ordinary().h]) assert.ok(right(type, it.value(h)), say(`${KIND[type]} attendu, obtenu ${JSON.stringify(it.value(h))}`, `${KIND[type]} expected, got ${JSON.stringify(it.value(h))}`));
     });

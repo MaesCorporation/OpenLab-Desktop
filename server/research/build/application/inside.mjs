@@ -178,7 +178,7 @@ async function test() {
       file: file && path.basename(file),
       ok: e.type === 'test:pass',
       ...(skip === undefined ? {} : { skip: String(skip) }),
-      ...(e.type === 'test:fail' ? { why: String(why?.message ?? why).split('\n\n')[0].slice(0, 700), line: /business[\\/][\w\\/.-]+:\d+/.exec(String(why?.stack || ''))?.[0]?.replaceAll('\\', '/') || '' } : {}),
+      ...(e.type === 'test:fail' ? { why: String(why?.message ?? why).split('\n\n')[0].slice(0, 1200), line: /business[\\/][\w\\/.-]+:\d+/.exec(String(why?.stack || ''))?.[0]?.replaceAll('\\', '/') || '' } : {}),
     });
   }
   say({ tests: passed + failed, failed });
