@@ -120,6 +120,8 @@ describe('a complete application', () => {
     await until(async () => /fichiers créés/.test(await text('[data-testid=outcome-progress]')), 'its progress', 60_000);
     await shots('en-cours');
     await has('[data-testid=application]', 240_000);
+    // The application is shown a moment before its archive.
+    await until(async () => /prets-du-club\.zip/.test(await text('[data-testid=outcomes]')), 'its archive', 60_000);
     const said = await text('[data-testid=outcomes]');
     expect(said).toMatch(/Application complète locale · version 1/);
     expect(said).toMatch(/1 correction après une erreur trouvée par les tests/);
