@@ -231,6 +231,8 @@ describe('the marks in a text', () => {
     expect(read('Les habitants trient [S2].')).toBe('Les habitants trient [S2].');
     expect(settle('Une perte de 700 €.', [fact(9, -700, '€', { status: 'hypothesis', how: 'sum' })]).text).toBe('Une perte de 700 € (hypothèse).');
     expect(put('89 %')).toBe('89 % [S2]');
+    const total = [fact(9, 88500, '€', { label: 'Total des dépenses de départ', status: 'hypothesis', how: 'sum', sources: [] })];
+    expect(settle('L’investissement est de 88 500 €.', total).text).toBe('L’investissement est de 88 500 € (hypothèse).');
   });
   it('going through it twice changes nothing', () => {
     const text = 'Il coûte {{fait:F3}}, avec {{fait:F5}} au départ et 250 clients.\n\n| {{fait:F6}} | 89 % des déchets |\n\n- {{fait:F8}}';

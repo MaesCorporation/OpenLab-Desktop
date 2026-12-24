@@ -402,6 +402,8 @@ export function settle(md, facts, { own = new Set(), bare = false, loose = false
       const best =
         sharing(same.filter((x) => meant.has(x))) ||
         sharing(same.filter((x) => x.sources.some((n) => cited.includes(n)) || speaksOf(words, x.label))) ||
+        // An amount as large and precise as a total of the plan is that total, whatever it is called.
+        same.find((x) => x.how === 'sum' && isMoney(x.unit) && Math.abs(x.value) >= 1000) ||
         // A cell with nothing but a figure: its fact, when no other one has it.
         (alone && exact.length === 1 && (f.unit || f.value >= 1000 || !Number.isInteger(f.value)) ? exact[0] : null);
       // “A loss of 500 €” for a result of -500 €: right in its words, and it keeps its state.
