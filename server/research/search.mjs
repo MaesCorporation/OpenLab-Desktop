@@ -4,7 +4,7 @@ import { redactText } from '../proactive/policy.mjs';
 import { missedSteps, stepsAsk } from './card.mjs';
 import { bestState, iso, LEVELS, WRITES } from './common.mjs';
 import { answered, asksIn, coverageOf, documentGaps, gapText, passagesText, plainAsks, searchesFor, stopOf } from './cover.mjs';
-import { rank, wordsOf } from './rank.mjs';
+import { kindOf, rank, roomFor, wordsOf } from './rank.mjs';
 import { firstPass } from './review.mjs';
 import { BASE } from './roles.mjs';
 import { citations, mapSentences } from './text.mjs';
@@ -209,12 +209,16 @@ export const search = {
       o.opened.push(...pages.map((f) => f.n));
       const read = await Promise.allSettled(pages.map(async (f) => ({ n: f.n, had: f.has, ...(await this.read(f.read || f.url, { signal })) })));
       signal.throwIfAborted();
-      for (const r of read)
+      for (const [i, r] of read.entries())
         if (r.status === 'fulfilled' && r.value.text.length > (r.value.had ? 2000 : 200)) {
           this.sql
             .prepare("UPDATE research_sources SET content = ?, extent = 'read', read_at = ? WHERE study_id = ? AND n = ?")
-            .run(redactText(r.value.text, this.secrets()).slice(0, 60_000), iso(), id, r.value.n);
+            .run(redactText(r.value.text, this.secrets()).slice(0, roomFor(pages[i].url)), iso(), id, r.value.n);
           left--;
+        } else if (!pages[i].has && kindOf(pages[i].url) === 'official') {
+          // Said at the head of the report, as long as nothing else gave its text (write.mjs).
+          const { report } = this._row(id);
+          this._set(id, { report_json: JSON.stringify({ ...report, unread: [...new Set([...(report.unread || []), pages[i].n])] }) });
         }
     }
     o.found = [...new Set(found.map((f) => f.n))];

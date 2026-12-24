@@ -29,6 +29,19 @@ export function piecesOf(text) {
 
 const plain = (s) => s.replace(/\s+/g, ' ').trim();
 
+/** In a text of law, the article a place belongs to: « within two working days » is nothing without it. '' elsewhere. */
+export function articlesOf(text) {
+  const heads = [...text.matchAll(/^[^\S\n]*(Article\s+(?:premier|[A-Z]?\.?\s?\d+[\d.-]*(?:\s(?:bis|ter|quater))?))[^\S\n]*$/gm)].map((m) => ({ at: m.index, name: plain(m[1]) }));
+  if (heads.length < 5) return () => '';
+  // A piece where another article begins already names it.
+  return ({ at, text: words }) => (heads.some((h) => h.at > at && h.at < at + words.length) ? '' : heads.findLast((h) => h.at <= at)?.name || '');
+}
+const under = (name, words) => (name && !words.startsWith(name) ? `(${name}) ${words}` : words);
+/** A piece cut in the middle of a sentence takes the next one with it. `take(i)`: false when it has no room. */
+const whole = (pieces, i, take) => {
+  for (let k = i; take(k) && k + 1 < pieces.length && k < i + 2 && !/[.!?…:;|»”]$/.test(pieces[k].text) && pieces[k + 1].n === pieces[k].n; ) k++;
+};
+
 /** The pieces that speak most of the subject, in the order of the page, within `size` characters. */
 function chosen(pieces, subject, hint, size) {
   const said = bm25(
@@ -43,29 +56,33 @@ function chosen(pieces, subject, hint, size) {
   const [a, b] = [Math.max(...said) || 1, Math.max(...near) || 1];
   const seen = new Set();
   let left = size;
-  return pieces
+  const kept = new Set();
+  const take = (i) => {
+    const key = plain(pieces[i].text).toLowerCase();
+    if (kept.has(i)) return true;
+    if (seen.has(key) || pieces[i].text.length > left) return false;
+    seen.add(key);
+    kept.add(i);
+    left -= pieces[i].text.length;
+    return true;
+  };
+  pieces
     .map((p, i) => {
       const about = said[i] / a + (near[i] / b) * 0.6;
       // A figure where the subject is spoken of; a line of a menu has no end of sentence.
-      return { ...p, score: (about + (about && figures(p.text).length ? 0.4 : 0)) * (/[.!?…:;|]/.test(p.text) ? 1 : 0.6) };
+      return { i, at: p.at, score: (about + (about && figures(p.text).length ? 0.4 : 0)) * (/[.!?…:;|]/.test(p.text) ? 1 : 0.6) };
     })
     .sort((x, y) => y.score - x.score || x.at - y.at)
-    .filter((p) => {
-      const key = plain(p.text).toLowerCase();
-      if (seen.has(key) || p.text.length > left) return false;
-      seen.add(key);
-      left -= p.text.length;
-      return true;
-    })
-    .sort((x, y) => x.at - y.at)
-    .map((p) => p.text);
+    .forEach((p) => whole(pieces, p.i, take));
+  return [...kept].sort((x, y) => x - y).map((i) => pieces[i]);
 }
 
 /** @returns {{n:number, title:string, url:string, date:string, limits:string[], passages:string[]}} */
 export function cardOf(source, subject, size = 600) {
   const { n, title, url = '', kind, content = '', snippet = '' } = source;
   const text = content || snippet;
-  const passages = text.length <= size ? [text].filter(Boolean) : chosen(piecesOf(text), subject, `${title} ${snippet}`, size);
+  const article = articlesOf(text);
+  const passages = text.length <= size ? [text].filter(Boolean) : chosen(piecesOf(text), subject, `${title} ${snippet}`, size).map((p) => under(article(p), p.text));
   return {
     n,
     title,
@@ -92,7 +109,10 @@ export const cardText = (c) =>
  */
 export function passagesFor(sources, request, size, shown = '') {
   const there = plain(shown);
-  const all = sources.flatMap((x) => piecesOf(x.content || '').map((p) => ({ n: x.n, text: plain(p.text) })));
+  const all = sources.flatMap((x) => {
+    const article = articlesOf(x.content || '');
+    return piecesOf(x.content || '').map((p) => ({ n: x.n, text: plain(p.text), of: article(p) }));
+  });
   const scores = bm25(
     request,
     all.map((p) => p.text)
@@ -100,11 +120,22 @@ export function passagesFor(sources, request, size, shown = '') {
   const top = Math.max(0, ...scores);
   if (!top) return '';
   let left = size;
-  const kept = all
-    .map((p, i) => ({ ...p, i, score: scores[i] }))
+  const kept = new Set();
+  const take = (i) => {
+    const { text } = all[i];
+    if (kept.has(i)) return true;
+    if (there.includes(text) || text.length > left) return false;
+    kept.add(i);
+    left -= text.length;
+    return true;
+  };
+  scores
+    .map((score, i) => ({ i, score }))
     .filter((p) => p.score >= top / 2)
     .sort((a, b) => b.score - a.score || a.i - b.i)
-    .filter((p) => !there.includes(p.text) && p.text.length <= left && ((left -= p.text.length), true))
-    .sort((a, b) => a.i - b.i);
-  return kept.map((p) => `[S${p.n}] ${p.text}`).join('\n');
+    .forEach((p) => whole(all, p.i, take));
+  return [...kept]
+    .sort((a, b) => a - b)
+    .map((i) => `[S${all[i].n}] ${under(all[i].of, all[i].text)}`)
+    .join('\n');
 }

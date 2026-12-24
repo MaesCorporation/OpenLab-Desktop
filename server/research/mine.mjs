@@ -8,6 +8,7 @@ import { checkAnswer } from '../projects/studies.mjs';
 import { chunkText, cosineSimilarity, embedText } from '../rag/vectorStore.mjs';
 import { cardText, checkCard, cleanCard, cleanCases, fromMarkdown, toMarkdown, TRIALS } from './card.mjs';
 import { fail, iso, text } from './common.mjs';
+import { roomFor } from './rank.mjs';
 
 const MAX_DOCS = 5;
 /** Pages of its references opened in one study: the others stay listed, unread. */
@@ -170,13 +171,13 @@ export const mine = {
     if (who.refs?.length && this._row(id).use.web) {
       const pages = who.refs.map((r) => ({ url: r.url, ...this._source(id, { title: r.title, url: r.url }, who.key) })).filter((r) => r.isNew);
       added.push(...pages.map((p) => p.n));
-      const read = await Promise.allSettled(pages.slice(0, READ_REFS).map(async (p) => ({ n: p.n, ...(await this.read(p.url, { signal })) })));
+      const read = await Promise.allSettled(pages.slice(0, READ_REFS).map(async (p) => ({ n: p.n, url: p.url, ...(await this.read(p.url, { signal })) })));
       signal.throwIfAborted();
       for (const r of read)
         if (r.status === 'fulfilled' && r.value.text?.length > 200)
           this.sql
             .prepare('UPDATE research_sources SET content = ? WHERE study_id = ? AND n = ?')
-            .run(redactText(r.value.text, this.secrets()).slice(0, 60_000), id, r.value.n);
+            .run(redactText(r.value.text, this.secrets()).slice(0, roomFor(r.value.url)), id, r.value.n);
     }
     if (added.length) this._event(id, 'source', { author: who.key, body: '', data: { sources: added } });
   },

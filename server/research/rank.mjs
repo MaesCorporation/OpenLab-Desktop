@@ -100,6 +100,11 @@ export function kindOf(url = '') {
   if (is(/(?:^|\.)(?:reddit|quora|facebook|instagram|tiktok|pinterest|youtube|x|twitter|linkedin)\.com$|(?:^|\.)youtu\.be$|^forum\.|\.forum/)) return 'open';
   return '';
 }
+/**
+ * How much of a page is kept, in characters. A text of law is kept whole: its article 22 is far beyond the first ones, and only
+ * the passages that speak of the question are given to a model (cards.mjs).
+ */
+export const roomFor = (url) => (kindOf(url) === 'official' ? 1_500_000 : 60_000);
 const KINDS = { official: 0.3, study: 0.3, reference: 0.15, open: -0.4 };
 
 /**

@@ -6,7 +6,7 @@ import { getServerLang, tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
 import { speaksOfIt } from './library.mjs';
 import { piecesOf } from './cards.mjs';
-import { dateOf, wordsOf } from './rank.mjs';
+import { dateOf, roomFor, wordsOf } from './rank.mjs';
 import { citations, figures } from './text.mjs';
 import { addressKey } from './sources/index.mjs';
 import { fail } from './common.mjs';
@@ -178,7 +178,7 @@ export const follow = {
       }
     const read = async (url) => {
       try {
-        return redactText((await this.read(url, { signal })).text, this.secrets()).slice(0, 60_000);
+        return redactText((await this.read(url, { signal })).text, this.secrets()).slice(0, roomFor(url));
       } catch (err) {
         signal.throwIfAborted();
         error ||= err.message;

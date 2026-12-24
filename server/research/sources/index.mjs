@@ -25,6 +25,7 @@ import { fail, iso, text } from '../common.mjs';
 import { roleOf } from '../roles.mjs';
 import { addressKey, day, doiOf, fewer, flat, list, words } from './_help.mjs';
 import { KINDS } from './_own.mjs';
+import { roomFor } from '../rank.mjs';
 
 export { addressKey, doiOf };
 
@@ -433,7 +434,7 @@ export class Bases {
     const title = text(String(r?.title ?? '').replace(/\s+/g, ' '), 200);
     if (!title) return null;
     const web = (u) => (/^https?:\/\//i.test(String(u || '')) ? String(u).slice(0, 2000) : '');
-    const content = text(r.content, 60_000);
+    const content = text(r.content, roomFor(r.url));
     return {
       title,
       url: web(r.url),

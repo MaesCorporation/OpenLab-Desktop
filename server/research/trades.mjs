@@ -9,6 +9,7 @@ import { bestState, iso, short, WRITES } from './common.mjs';
 import { lawsIn, speaksOfLaw, statusIn, studiesIn, sumsOf } from './proofs.mjs';
 import { roleOf } from './roles.mjs';
 import { citations, fold, linked } from './text.mjs';
+import { roomFor } from './rank.mjs';
 
 /** Pages opened to check the references of one specialist. */
 const OPENED = { quick: 3, balanced: 6, deep: 12 };
@@ -186,7 +187,7 @@ export const trades = {
       if (text.length > 200)
         this.sql
           .prepare("UPDATE research_sources SET content = ?, extent = 'read', read_at = ? WHERE study_id = ? AND n = ?")
-          .run(redactText(text, this.secrets()).slice(0, 60_000), iso(), id, n);
+          .run(redactText(text, this.secrets()).slice(0, roomFor(source.url)), iso(), id, n);
     } catch (err) {
       signal.throwIfAborted();
       why = String(err.message || err);

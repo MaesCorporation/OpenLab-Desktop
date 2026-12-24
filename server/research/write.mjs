@@ -465,6 +465,12 @@ export const write = {
     const subject = s.question.replace(/\s+/g, ' ').trim();
     const out = [`# ${s.title}`, ...(subject === s.title.trim() ? [] : [`*${subject.slice(0, 400)}*`])];
     if (s.use.precise?.length) out.push(`**${tr('Demande précisée avant l’étude', 'Request made precise before the study')}**\n\n${preciseLines(s.use.precise)}`);
+    // An official text that could not be read is said first: what is missing there is not what does not exist.
+    const unread = sources.filter((x) => s.report.unread?.includes(x.n) && !x.content);
+    if (unread.length)
+      out.push(
+        `**${tr('Textes officiels non lus', 'Official texts not read')}**${tr(' :', ':')} ${tr('ces pages n’ont pas pu être ouvertes, ce rapport ne s’appuie donc pas sur leur texte.', 'these pages could not be opened, so this report does not rely on their text.')}\n\n${unread.map((x) => `- [${x.title.replace(/[[\]]/g, '')}](${x.url})`).join('\n')}`
+      );
     const known = this._known(s);
     const figures = s.report.figures;
     const disputed = s.report.disputed || [];

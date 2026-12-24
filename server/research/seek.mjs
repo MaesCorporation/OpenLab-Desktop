@@ -10,6 +10,7 @@ import { iso } from './common.mjs';
 import { answered } from './cover.mjs';
 import { guardOf } from './private.mjs';
 import { BASE, experts, roles } from './roles.mjs';
+import { roomFor } from './rank.mjs';
 
 export const SEARCH = 'study_search';
 export const READ = 'study_read';
@@ -198,7 +199,7 @@ export const seek = {
           if (used().reads >= can.searches) return `${tr('Tu as ouvert toutes les pages permises.', 'You opened all the pages allowed.')} ${enough}`;
           this._soughtSet(id, member, (m) => ({ reads: m.reads + 1 }));
           const text = await this.read(page.url, { signal }).then(
-            (r) => redactText(r.text, this.secrets()).slice(0, 60_000),
+            (r) => redactText(r.text, this.secrets()).slice(0, roomFor(page.url)),
             () => ''
           );
           signal.throwIfAborted();
