@@ -30,7 +30,11 @@ export function piecesOf(text) {
 const plain = (s) => s.replace(/\s+/g, ' ').trim();
 
 /** Where each article of a text of law begins. */
-const headsOf = (text) => [...text.matchAll(/^[^\S\n]*(Article\s+(?:premier|[A-Z]?\.?\s?\d[\d.-]*(?:\s(?:bis|ter|quater))?))[^\S\n]*$/gm)].map((m) => ({ at: m.index, name: plain(m[1]) }));
+const headsOf = (text) =>
+  [...text.matchAll(/^[^\S\n]*(Article\s+(?:premier|[A-Z]?\.?\s?\d[\d.-]*(?:\s(?:bis|ter|quater))?))[^\S\n]*$/gm)].map((m) => ({
+    at: m.index,
+    name: plain(m[1]),
+  }));
 /** In a text of law, the article a place belongs to: « within two working days » is nothing without it. '' elsewhere. */
 export function articlesOf(text) {
   const heads = headsOf(text);
@@ -41,11 +45,13 @@ export function articlesOf(text) {
 const under = (name, words) => (name && !words.startsWith(name) ? `(${name}) ${words}` : words);
 /** A piece cut in the middle of a sentence takes the next one with it. `take(i)`: false when it has no room. */
 const whole = (pieces, i, take) => {
-  for (let k = i; take(k) && k + 1 < pieces.length && k < i + 2 && !/[.!?…:;|»”]$/.test(pieces[k].text) && pieces[k + 1].n === pieces[k].n; ) k++;
+  for (let k = i; take(k) && k + 1 < pieces.length && k < i + 2 && !/[.!?…:;|»”]$/.test(pieces[k].text) && pieces[k + 1].n === pieces[k].n;) k++;
 };
 
-const ASKS_WHEN = /\bdelais?\b|\bquand\b|\bcombien de (?:temps|jours|mois)\b|\becheances?\b|\bdeadlines?\b|\bhow (?:long|soon|fast)\b|\btime ?(?:limits?|frames?)\b|\bwhen\b/;
-const A_TIME = /(?<![\p{L}\d])(?:\d{1,3}|une?|deux|trois|quatre|cinq|six|sept|huit|dix|quinze|trente|one|two|three|four|five|seven|eight|ten|fifteen|thirty)\s(?:heures?|jours?|semaines?|mois|ans?|annees?|hours?|(?:working |business |calendar )?days?|weeks?|months?|years?)(?!\p{L})/u;
+const ASKS_WHEN =
+  /\bdelais?\b|\bquand\b|\bcombien de (?:temps|jours|mois)\b|\becheances?\b|\bdeadlines?\b|\bhow (?:long|soon|fast)\b|\btime ?(?:limits?|frames?)\b|\bwhen\b/;
+const A_TIME =
+  /(?<![\p{L}\d])(?:\d{1,3}|une?|deux|trois|quatre|cinq|six|sept|huit|dix|quinze|trente|one|two|three|four|five|seven|eight|ten|fifteen|thirty)\s(?:heures?|jours?|semaines?|mois|ans?|annees?|hours?|(?:working |business |calendar )?days?|weeks?|months?|years?)(?!\p{L})/u;
 const flat = (x) => plain(x.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase());
 /**
  * A long text of law answers in one article, found by its title and its words; its introduction says the same words everywhere
@@ -55,15 +61,26 @@ export function lawPassages(text, subject, size) {
   const heads = headsOf(text);
   if (heads.length < 5) return [];
   // An amended or annexed text can repeat a number: only what has a body counts.
-  const all = heads.map((h, i) => ({ ...h, body: text.slice(h.at, heads[i + 1]?.at ?? Math.min(text.length, h.at + 20_000)) })).filter((a) => a.body.length > 120);
+  const all = heads
+    .map((h, i) => ({ ...h, body: text.slice(h.at, heads[i + 1]?.at ?? Math.min(text.length, h.at + 20_000)) }))
+    .filter((a) => a.body.length > 120);
   if (!all.length) return [];
-  const words = bm25(subject, all.map((a) => a.body));
-  const titles = bm25(subject, all.map((a) => a.body.split('\n').slice(1, 4).join(' ').slice(0, 250)));
+  const words = bm25(
+    subject,
+    all.map((a) => a.body)
+  );
+  const titles = bm25(
+    subject,
+    all.map((a) => a.body.split('\n').slice(1, 4).join(' ').slice(0, 250))
+  );
   const [w, t] = [Math.max(...words) || 1, Math.max(...titles) || 1];
   if (w === 1 && t === 1 && !words.some(Boolean)) return [];
   const best = all.map((a, i) => ({ a, score: words[i] / w + titles[i] / t })).sort((x, y) => y.score - x.score || x.a.at - y.a.at)[0].a;
   const pieces = piecesOf(best.body);
-  const said = bm25(subject, pieces.map((p) => p.text));
+  const said = bm25(
+    subject,
+    pieces.map((p) => p.text)
+  );
   const top = Math.max(...said) || 1;
   const when = ASKS_WHEN.test(flat(subject));
   const kept = new Set();
@@ -126,7 +143,9 @@ export function cardOf(source, subject, size = 600) {
   const law = text.length > 20_000 ? lawPassages(text, subject, size * 3) : [];
   const passages = law.length
     ? law
-    : text.length <= size ? [text].filter(Boolean) : chosen(piecesOf(text), subject, `${title} ${snippet}`, size).map((p) => under(article(p), p.text));
+    : text.length <= size
+      ? [text].filter(Boolean)
+      : chosen(piecesOf(text), subject, `${title} ${snippet}`, size).map((p) => under(article(p), p.text));
   return {
     n,
     title,

@@ -229,3 +229,17 @@ Sous-questions couvertes, sur le nombre posé. / Sub-questions covered, out of t
 <!-- /figures -->
 
 Les questions, ce qu’une bonne réponse contient, le piège et la source : `cases.json`. / The questions, what a good answer holds, the trap and the source: `cases.json`.
+
+## Une application : un modèle seul, ou l'équipe (24 décembre 2026)
+
+Quatre demandes, un essai chacune, même version de l'application. Seul : un modèle local 9B fait tout. Équipe : le même 9B écrit, un modèle local 20B tient le vérificateur et le critique. `node tests/bench/application.mjs --only stock,salles,depenses,clients`, puis avec `--team`.
+
+| Demande | Seul | Tokens | Équipe | Tokens |
+| --- | --- | --- | --- | --- |
+| Inventaire | complète, 9/9 gestes | 48 279 | complète, 9/9 | 57 771 |
+| Réservations | incomplète, 10/10 (une ligne abandonnée) | 55 461 | complète, 10/10 | 51 936 |
+| Dépenses | complète, 9/9 | 47 960 | complète, 10/10 | 66 172 |
+| Clients | incomplète, 9/9 (une ligne abandonnée) | 56 677 | complète, 9/9 | 64 177 |
+| **Total** | **2 sur 4** | **208 377** | **4 sur 4** | **240 056** (1,15 fois) |
+
+Limites : un seul essai par demande, et la fiche change à chaque essai. Pendant ces quatre essais, le critique n'a proposé aucun cas qui casse et n'a corrigé aucun fichier : l'écart peut venir en partie de fiches plus simples. À refaire sur plus de demandes avant d'en faire le réglage de départ.
