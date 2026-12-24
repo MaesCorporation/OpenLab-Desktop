@@ -80,7 +80,9 @@ export function fromTemplate(template) {
 /** The level that will be sent: the one asked when the model knows it, else '' (nothing is sent). */
 export function fitLevel(asked, r) {
   // What OpenLab asks for itself, for a few lines to fill in: the smallest one this model has.
-  if (asked === 'least') return ['none', 'minimal', 'low'].find((l) => r?.levels.includes(l)) || '';
+  // “None” for a model that always thinks: the smallest too. With nothing sent it would think as much as it does by itself,
+  // and spend on it the room of its answer.
+  if (asked === 'least' || (asked === 'none' && r && !r.levels.includes('none'))) return ['none', 'minimal', 'low'].find((l) => r?.levels.includes(l)) || '';
   const level = levelOf(asked);
   if (!level || !r) return '';
   if (r.levels.includes(level)) return level;
