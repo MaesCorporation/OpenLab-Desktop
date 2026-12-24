@@ -127,6 +127,10 @@ export const verdictText = ({ verdict, why }: Pick<ReportCheck, 'verdict' | 'why
               none: tx('Aucune source n’est citée pour cette phrase.', 'No source is cited for this sentence.'),
               unread: tx('Le texte de la source n’a pas pu être lu.', 'The text of the source could not be read.'),
               figure: tx('Le chiffre n’est pas dans le passage qui parle de ce sujet.', 'The figure is not in the passage that speaks of this subject.'),
+              places: tx(
+                'Les chiffres sont à plusieurs endroits des sources, et aucun modèle n’a confirmé la phrase.',
+                'The figures are in several places of the sources, and no model confirmed the sentence.'
+              ),
               words: tx('Le passage le plus proche ne parle pas vraiment de cela.', 'The closest passage does not really speak of this.'),
               language: tx(
                 'La source est dans une autre langue, et aucun modèle ne l’a comparée avec la phrase.',

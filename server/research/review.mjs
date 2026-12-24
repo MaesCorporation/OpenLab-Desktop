@@ -6,7 +6,8 @@ import { plainFault } from '../ai/plain.mjs';
 import { getServerLang, tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
 import { numbersIn } from '../projects/studies.mjs';
-import { agrees, followsOn, needsNone, pagesOf, passageFor, quantityOf, saidIn } from './general.mjs';
+import { agrees, denied, flat, followsOn, needsNone, pagesOf, passageFor, quantityOf, saidIn } from './general.mjs';
+import { wordsOf } from './rank.mjs';
 import { roles } from './roles.mjs';
 import { aboutFile, citations, excerptFor, figures, fold, langOf, mapSentences, plainOf, readings, tidyPart, wordsIn } from './text.mjs';
 
@@ -35,7 +36,59 @@ const withoutLeads = (md) => {
   return lines.filter((l, i) => !(/^[^#|].*:\s*\**\s*$/.test(l) && next(i).startsWith('#'))).join('\n');
 };
 
-/** The passage of each source that speaks most of a sentence: one when it is enough, else two shorter ones. */
+/** Between two words: half of a figure is another figure. */
+const whole = (text, from, to) =>
+  text
+    .slice(Math.max(0, from), to)
+    .replace(from > 0 ? /^\S*\s+/ : '', '')
+    .replace(to < text.length ? /\s+\S*$/ : '', '')
+    .trim();
+const stemsOf = (s) => [
+  ...new Set(
+    wordsOf(s)
+      .filter((w) => !/^\d+$/.test(w))
+      .map((w) => w.slice(0, 6))
+  ),
+];
+/** Words of a report about itself, and units: they do not say what a figure is about. */
+const ABOUT_US = new Set(
+  stemsOf(
+    'équipe team estime estimates note notes indique indicates selon according source sources consultées consulted donnée data dossier file chiffre figure soit environ about respectivement respectively twh gwh mwh kwh'
+  )
+);
+const UNIT = [/^\s*(?:%|pour ?cent|per ?cent)/i, /^\s*(?:€|euros?\b)/i];
+const NUMBER = /(?<![\p{L}\p{N}.,])\d+(?:[ \u00a0\u202f]\d{3}(?!\d))*(?:[.,]\d+)*/gu;
+/**
+ * Where a source gives one figure of a sentence: with its unit, beside half of the words that go with it in the sentence.
+ * @returns {{n:number, text:string, figures:number[]}|null}
+ */
+function placeOf(text, n, sources, few = false) {
+  const at = (t) => [...t.matchAll(NUMBER)].filter((m) => readings(m[0]).has(n));
+  const clause = text.split(/[,;:](?!\d)|\s(?:tandis que|alors que|mais|while|whereas|but)\s/i).find((c) => at(c).length);
+  const words = stemsOf(clause || '').filter((w) => !ABOUT_US.has(w));
+  // `few`: in a source the sentence cites, one word is enough when it says no more: “the hydraulic one, 12 %”.
+  const least = few && words.length === 2 ? 1 : Math.max(2, words.length / 2);
+  if (words.length < 2) return null;
+  const [mine] = at(clause);
+  const unit = UNIT.find((re) => re.test(clause.slice(mine.index + mine[0].length)));
+  let best = null;
+  for (const x of sources) {
+    const page = x.content || x.snippet || '';
+    for (const m of at(page)) {
+      if (unit && !unit.test(page.slice(m.index + m[0].length, m.index + m[0].length + 12))) continue;
+      const near = whole(page, m.index - PASSAGE / 4, m.index + PASSAGE / 4);
+      const there = new Set(stemsOf(near));
+      const same = words.filter((w) => there.has(w)).length;
+      if (same >= least && same > (best?.same || 0)) best = { n: x.n, text: near, figures: [n], same };
+    }
+  }
+  return best && { n: best.n, text: best.text, figures: best.figures };
+}
+
+/**
+ * The passages of the cited sources that speak most of a sentence: one when it holds every figure, else the best of each
+ * source, three at most.
+ */
 function passagesFor(text, nums, cited) {
   const has = (passage) => {
     const there = readings(passage);
@@ -44,12 +97,10 @@ function passagesFor(text, nums, cited) {
     return (n) => there.has(n) || [1e6, 1e9].some((k) => said.has(n * k) && there.has(n * k));
   };
   const read = (x, size) => {
-    const whole = x.content || x.snippet;
+    const page = x.content || x.snippet;
     const cut = excerptFor({ text, figures: nums }, x, size);
-    // Whole words only: half of a figure is another figure.
-    const passage = (
-      whole.length <= size ? cut : cut.replace(whole.startsWith(cut) ? '' : /^\S*\s+/, '').replace(whole.endsWith(cut) ? '' : /\s+\S*$/, '')
-    ).trim();
+    const from = page.indexOf(cut);
+    const passage = whole(page, from, from + cut.length);
     return { n: x.n, text: passage, figures: nums.filter(has(passage)), words: wordsIn(text, passage) !== false };
   };
   const all = (size) =>
@@ -57,9 +108,11 @@ function passagesFor(text, nums, cited) {
       .filter((x) => x.content || x.snippet)
       .map((x) => read(x, size))
       .sort((a, b) => b.figures.length - a.figures.length || Number(b.words) - Number(a.words));
-  const whole = all(PASSAGE).slice(0, 1);
-  if (!whole.length || whole[0].figures.length === nums.length || cited.length < 2) return whole;
-  return all(PASSAGE / 2).slice(0, 2);
+  const [best, ...more] = all(PASSAGE);
+  if (!best) return [];
+  if (!more.length || (nums.length && best.figures.length === nums.length)) return [best];
+  // Without a figure, nothing says that one source is enough: “in March for A, in April for C” takes both.
+  return nums.length ? all(PASSAGE / 2).slice(0, 3) : [best, ...all(PASSAGE / 2).filter((r) => r.n !== best.n)].slice(0, 3);
 }
 
 /**
@@ -83,16 +136,32 @@ export function firstPass(raw, { sources, known, own, lang }, strict = false) {
   }
   // The user's own figures given back with a source beside them prove nothing: the source must have them.
   const must = nums.every((n) => own.has(n)) ? nums : nums.filter((n) => !known.has(n));
-  const read = passagesFor(text, must, cited);
-  const key = crypto
-    .createHash('sha256')
-    .update(JSON.stringify([text, read.map((r) => r.text)]))
-    .digest('hex')
-    .slice(0, 24);
-  const found = { ...out, key, read: read.map(({ n, text }) => ({ n, text })) };
+  // Every figure helps to find the passage, those a program worked out included; only `must` is asked of it.
+  const read = passagesFor(text, nums, cited);
+  const seen = (read) => {
+    const key = crypto
+      .createHash('sha256')
+      .update(JSON.stringify([text, read.map((r) => r.text)]))
+      .digest('hex')
+      .slice(0, 24);
+    return { ...out, key, read: read.map(({ n, text }) => ({ n, text })) };
+  };
+  const found = seen(read);
   if (!read.length) return { ...found, verdict: 'unverified', why: 'unread' };
-  if (!must.every((n) => read.some((r) => r.figures.includes(n)))) return { ...found, verdict: 'unverified', why: 'figure' };
-  if (read.some((r) => r.words)) return { ...found, verdict: 'found', why: '' };
+  const lost = must.filter((n) => !read.some((r) => r.figures.includes(n)));
+  if (lost.length) {
+    // Elsewhere in the same sources, or in one other source of the study, whose number the sentence should have had. The
+    // code only brings the places together: without a yes of the model, the sentence stays not verified.
+    const near = lost.map((n) => placeOf(text, n, cited, true));
+    const other = lost.filter((_n, i) => !near[i]);
+    const from = other.length && !denied(flat(text)) && sources.filter((x) => !cited.includes(x)).find((x) => other.every((n) => placeOf(text, n, [x])));
+    if (lost.length > 2 || (other.length && !from)) return { ...found, verdict: 'unverified', why: 'figure' };
+    const places = [...near.filter(Boolean), ...other.map((n) => placeOf(text, n, [from]))];
+    return { ...seen([...read, ...places]), ...(from ? { add: from.n } : {}), verdict: 'unverified', why: 'places' };
+  }
+  // “The sources give no…”: finding the same words in one of them proves nothing.
+  const about = !nums.length && denied(flat(text)) && /\b(?:sources?|dossier|documents?|extraits?|file|extracts?)\b/.test(flat(text));
+  if (!about && read.some((r) => r.words)) return { ...found, verdict: 'found', why: '' };
   // The words of two languages are not the same: only a model can compare them.
   const other = read.some((r) => ![lang, ''].includes(langOf(r.text)));
   return { ...found, verdict: 'unverified', why: other ? 'language' : 'words' };
@@ -105,7 +174,7 @@ export function firstPass(raw, { sources, known, own, lang }, strict = false) {
  *   sure: the sentences found or confirmed; all: every checked one; before: the check of the sentence just before
  * @returns {{exempt:string}|object}
  */
-export function generalPass(text, why, { sure, all, before, pages }) {
+export function generalPass(text, why, { sure, all, before, pages, few = 0 }) {
   if (why) return { exempt: why };
   const out = { text, cites: [], read: [], general: true };
   const said = saidIn(text, all);
@@ -116,7 +185,7 @@ export function generalPass(text, why, { sure, all, before, pages }) {
       : { ...out, verdict: said.verdict, why: said.why, from: said.cites, read: said.read };
   const wrong = against(text, { sure, before });
   if (wrong) return { ...out, ...wrong };
-  const passage = passageFor(text, pages());
+  const passage = passageFor(text, pages(), few);
   if (!passage) return { ...out, verdict: 'unverified', why: 'nowhere' };
   const key = crypto
     .createHash('sha256')
@@ -124,6 +193,15 @@ export function generalPass(text, why, { sure, all, before, pages }) {
     .digest('hex')
     .slice(0, 24);
   return { ...out, key, read: [{ n: passage.n, text: passage.text }], close: passage.close, verdict: 'unverified', why: 'unjudged' };
+}
+const DATE =
+  /\b\d{1,2}(?:er)? (?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre|january|february|march|april|may|june|july|august|september|october|november|december) \d{4}\b/g;
+/** Is this passage the one of the figures of a sentence, before any of its words? Never for a sentence that denies. */
+function pointsAt(text, nums, passage) {
+  const [t, there] = [flat(text), flat(passage)];
+  if (denied(t)) return false;
+  const dates = t.match(DATE) || [];
+  return dates.length ? dates.every((d) => there.includes(d)) : nums.some((n) => !Number.isInteger(n) || (n >= 10_000 && n % 1000 !== 0));
 }
 /** “More than half” where a checked sentence says 48 %: the code compares, no model is asked. */
 function against(text, { sure, before }) {
@@ -268,7 +346,15 @@ export const review = {
             const there = readings(p.whole());
             return nums.every((n) => there.has(n));
           });
-          const found = held.length && (known.get(text) || generalPass(text, '', { sure, all: [], before: null, pages: () => held }));
+          // Its date, or a figure nothing else would have, already says which passage it is: two words with it are enough.
+          const sharp = held.filter((p) => pointsAt(text, nums, p.whole()));
+          const found =
+            held.length &&
+            (known.get(text) ||
+              [
+                generalPass(text, '', { sure, all: [], before: null, pages: () => held }),
+                sharp.length && generalPass(text, '', { sure, all: [], before: null, pages: () => sharp, few: 2 }),
+              ].find((c) => c && c.read?.length));
           if (found && found.read.length && found.verdict !== 'contradicted') all.set(id, judged({ ...found, at: sources.length }, before.get(found.key)));
           [why, last] = ['', null];
           return raw;
@@ -427,7 +513,7 @@ export const review = {
           return '';
         }
         // The number of the passage found for a sentence without a source: given by OpenLab, once a model confirmed it.
-        if (c?.add && c.verdict === 'confirmed' && !citations(raw).length) return (out++, raw.replace(/\s*([.!…]?)\s*$/, ` [S${c.add}]$1`));
+        if (c?.add && c.verdict === 'confirmed' && !citations(raw).includes(c.add)) return (out++, raw.replace(/\s*([.!…]?)\s*$/, ` [S${c.add}]$1`));
         const weak = c?.verdict === 'unverified' && c.why !== 'language' && (x.key === 'facts' || (x.key === 'brief' && c.general));
         if (!c || (c.verdict !== 'contradicted' && !weak)) return raw;
         out++;

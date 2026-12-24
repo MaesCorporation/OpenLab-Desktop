@@ -1954,7 +1954,7 @@ export interface ReportCheck {
   text: string;
   cites: number[];
   verdict: 'found' | 'confirmed' | 'contradicted' | 'unverified';
-  why: '' | 'none' | 'computed' | 'unread' | 'figure' | 'words' | 'language' | 'absent' | 'disagree' | 'nowhere' | 'unjudged' | 'quantity';
+  why: '' | 'none' | 'computed' | 'unread' | 'figure' | 'places' | 'words' | 'language' | 'absent' | 'disagree' | 'nowhere' | 'unjudged' | 'quantity';
   /** What was read of each source: 600 characters at most. */
   read: { n: number; text: string }[];
 }

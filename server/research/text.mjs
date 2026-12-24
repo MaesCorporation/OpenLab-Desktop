@@ -256,17 +256,24 @@ export function excerptFor(claim, source, size = 700) {
   const text = source.content || source.snippet || '';
   if (text.length <= size) return text;
   const low = fold(text);
-  let best = { at: 0, score: -1 };
+  // Windows that say as much one after the other: the middle one, so that what was looked for is not at the edge.
+  const step = Math.max(1, Math.floor(size / 4));
+  let best = { at: 0, end: 0, score: 0 };
   const words = fold(claim.text)
     .split(/[^a-z0-9]+/)
     .filter((w) => w.length > 3);
-  for (let at = 0; at < text.length; at += Math.floor(size / 2)) {
+  for (let at = 0; at < text.length; at += step) {
     const w = low.slice(at, at + size);
     const near = claim.figures.length ? readings(text.slice(at, at + size)) : null;
-    const score = words.filter((x) => w.includes(x)).length + claim.figures.filter((f) => near.has(f)).length * 4;
-    if (score > best.score) best = { at, score };
+    // The same word in another language, or with another ending, often begins the same way.
+    const score =
+      words.reduce((sum, x) => sum + (w.includes(x) ? 1 : x.length > 5 && w.includes(x.slice(0, 5)) ? 0.5 : 0), 0) +
+      claim.figures.filter((f) => near.has(f)).length * 4;
+    if (score > best.score) best = { at, end: at, score };
+    else if (score === best.score && at === best.end + step) best.end = at;
   }
-  return text.slice(best.at, best.at + size);
+  const from = best.score ? Math.min(Math.round((best.at + best.end) / 2), text.length - size) : 0;
+  return text.slice(from, from + size);
 }
 
 const SCALES = [

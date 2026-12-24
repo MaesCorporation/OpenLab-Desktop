@@ -5,7 +5,7 @@ import { aboutFile, fold } from './text.mjs';
 import { piecesOf } from './cards.mjs';
 import { bm25, wordsOf } from './rank.mjs';
 
-const flat = (s) => fold(s).replace(/[’]/g, "'").replace(/\s+/g, ' ');
+export const flat = (s) => fold(s).replace(/[’]/g, "'").replace(/\s+/g, ' ');
 const stems = (s) => [
   ...new Set(
     wordsOf(s)
@@ -99,7 +99,7 @@ const GROWS = /(?:hausse|progress|augment|croissance|bond|baisse|recul|chut|dimi
 /** The words that say the quantity, not what is counted. */
 const SAYING =
   /\b(?:plus|moins|davantage|pres|proche|de la|moitie|tiers|quarts?|deux|trois|plupart|majorite|minorite|majoritairement|grande|large|petite|faible|double|triple|half|thirds?|quarters?|most|majority|minority|vast|small|doubled|tripled|nearly|almost|over)\b/g;
-const denied = (t) =>
+export const denied = (t) =>
   /\bn(?:e |')(?:[\w']+ ){1,3}?(?:pas|plus|aucun|jamais|guere)\b|\bn(?:e |')\w+ encore\b|\b(?:sans|not|without|never|no longer|none)\b|n't\b/.test(t);
 
 /** @returns {{range:number[], growth:boolean}|null} */
@@ -162,10 +162,13 @@ export const pagesOf = (sources) =>
     });
 
 const NEAR = 30;
-/** The passage that speaks most of a sentence, with what is around it; null when none holds half of its words. */
-export function passageFor(text, pages) {
+/**
+ * The passage that speaks most of a sentence, with what is around it; null when none holds half of its words.
+ * @param {number} [few]  how many words are enough, when the figures of the sentence already point at these pages
+ */
+export function passageFor(text, pages, few = 0) {
   const mine = stems(text);
-  const least = Math.max(2, Math.ceil(mine.length / 2));
+  const least = few || Math.max(2, Math.ceil(mine.length / 2));
   const close = pages
     .map((p) => ({ p, same: mine.filter((w) => p.words.has(w)).length }))
     .filter((x) => x.same >= Math.max(2, least - 2))
