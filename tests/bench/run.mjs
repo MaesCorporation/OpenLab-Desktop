@@ -25,6 +25,7 @@
 //              specialist of --with. alone.mjs takes the same option.
 //   --until    write: the study stops once everybody has searched, before anything is checked or written. alone.mjs --search then
 //              writes the report in one call: the specialists search, a single writer.
+//   --judge    another model of the same provider for the judge, who joins the team (tests/bench/juge.mjs says which one).
 //   --solo     one writer writes the whole report in one call, checked as usual.
 //   --level    the same level for every question (quick, balanced, deep), instead of the one of each question.
 //   --think    how much each member thinks (none, low, medium, high, on), as the user can set it. Default: the application chooses.
@@ -65,6 +66,7 @@ const { values: o } = parseArgs({
     skill: { type: 'string', default: '' },
     level: { type: 'string', default: '' },
     until: { type: 'string', default: '' },
+    judge: { type: 'string', default: '' },
     solo: { type: 'boolean', default: false },
     think: { type: 'string', default: '' },
     profile: { type: 'string', default: '' },
@@ -112,7 +114,9 @@ const small = o.team === 'small';
 const BASE = ['researcher', 'analyst', 'critic', 'checker', 'writer'];
 /** A question can name its own specialists: `with` in the file of questions. */
 const teamOf = (c) =>
-  (small ? ['researcher', 'writer'] : BASE).concat(o.with.split(',').filter(Boolean), (o.with === '' && c.with) || []).map((role) => ({ role }));
+  (small ? ['researcher', ...(o.judge ? ['checker'] : []), 'writer'] : BASE)
+    .concat(o.with.split(',').filter(Boolean), (o.with === '' && c.with) || [])
+    .map((role) => ({ role }));
 
 /** Before the field `measure` (1.3.0 and older): the usage log of the profile, which holds this study only. */
 function fromLog(profile, ms) {
@@ -199,7 +203,12 @@ async function run(c) {
       level: c.level,
       documents,
       ...(c.recipe ? { recipe: c.recipe } : {}),
-      team: teamOf(c).map((m) => ({ ...m, model: ref, ...(o.think ? { reasoning: o.think } : {}), ...(skills && !BASE.includes(m.role) ? { skills } : {}) })),
+      team: teamOf(c).map((m) => ({
+        ...m,
+        model: o.judge && m.role === 'checker' ? ref.replace(o.model, o.judge) : ref,
+        ...(o.think ? { reasoning: o.think } : {}),
+        ...(skills && !BASE.includes(m.role) ? { skills } : {}),
+      })),
       ...(o.lead === 'model' ? { orchestrator: 'model', orchestrator_model: ref } : {}),
       use: {
         web: !documents.length,
