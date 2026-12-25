@@ -136,9 +136,12 @@ export class ContextBuilder {
 
     // Those of the conversation, or all those of the agent.
     const documents = [];
+    /** What is the user's own in all this: a study never lets a search carry it away. */
+    const own = [];
     const wanted = open ? [] : projectId ? [projectId] : agent?.project_ids || [];
     for (const project of db.listProjects().filter((p) => wanted.includes(p.id))) {
       if (project.system_prompt) parts.push(`\n[Projet "${project.name}" - Instructions]\n${project.system_prompt}`);
+      own.push(project.system_prompt, project.goal);
       if (project.goal) parts.push(`\n[Projet "${project.name}" - Objectif]\n${project.goal}`);
       const hits = capability(db, 'ragEnabled') ? await this.rag.queryProject(project.id, query, wanted.length > 1 ? 2 : 4) : [];
       if (hits.length) {
@@ -147,6 +150,7 @@ export class ContextBuilder {
             hits.map((h) => `--- ${h.filename} ---\n${h.content}`).join('\n\n') +
             `\n[Fin des extraits] Quand tu t'appuies sur un document, nomme-le. Si la réponse n'est pas dans ces extraits, dis-le.`
         );
+        for (const h of hits) own.push(h.content);
         for (const h of hits) documents.push({ id: h.document_id, title: h.filename, excerpt: clip(h.content, 1200) });
       }
       sensitive ||= Boolean(project.system_prompt || project.goal || hits.length);
@@ -173,7 +177,7 @@ export class ContextBuilder {
 
     if (remember && this.memory) {
       const m = this.memory.context({ query, projectId, cloud, agentId: agent?.id || '', shared: agent?.shared_memory ?? true });
-      if (m.text) parts.push(`\n${m.text}`);
+      if (m.text) (parts.push(`\n${m.text}`), own.push(m.text));
       sensitive ||= m.sensitive;
     }
 
@@ -202,6 +206,6 @@ export class ContextBuilder {
       if (unavailable.length) parts.push(`[Outils indisponibles ici] ${unavailable.map((u) => `${u.name} (${u.reason})`).join(', ')}`);
     }
     if (tools.some((t) => t.name === DELEGATE_TOOL)) parts.push(delegateGuide(agent?.helpers?.filter((h) => h.on)));
-    return { systemPrompt: parts.filter(Boolean).join('\n'), tools, unavailable, skills, sensitive, searchBlocked, documents };
+    return { systemPrompt: parts.filter(Boolean).join('\n'), tools, unavailable, skills, sensitive, searchBlocked, documents, own: own.filter(Boolean) };
   }
 }

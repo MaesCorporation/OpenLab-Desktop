@@ -49,7 +49,7 @@ export const delegateGuide = (helpers = []) =>
  */
 export function createDelegate({ db, router, context, queue, egress, media = null }) {
   /** @returns {Promise<{status:'done'|'failed', result?:string, error?:string, tools_used?:string[]}>} */
-  return async function delegate(parent, args, { signal, run = null, conversationId = '', since = '', maxCostUsd = 0, maxSearches = null, onSpent = () => {} } = {}) {
+  return async function delegate(parent, args, { signal, run = null, conversationId = '', since = '', maxCostUsd = 0, maxSearches = null, onSpent = () => {}, onRead = () => {} } = {}) {
     const cfg = proactivity(db).delegation;
     const task = String(args?.task || '').trim().slice(0, 8000);
     if (!task) throw new Error(tr('Consigne requise.', 'Instruction required.'));
@@ -96,11 +96,13 @@ export function createDelegate({ db, router, context, queue, egress, media = nul
           box: Sandbox.owner({ conversationId, run }),
           author: helper?.name || '',
           egress: ({ name, args: a }) => egress(name, a),
+          // The same barrier as who it works for; it cannot ask, hence it does without.
+          ...(run?.shield ? { shield: run.shield } : {}),
           ask: () => ({ allowed: false, reason: tr('Un assistant ne peut pas demander d’accord. Rends ce que tu as, et dis ce qui manque.', 'A helper cannot ask for consent. Return what you have, and say what is missing.') }),
         },
         onEvent: (ev) => {
           if (ev.type === 'tool_run') open.set(ev.id, step({ type: 'tool', name: ev.name, input: ev.args }));
-          else if (ev.type === 'tool_result') open.get(ev.id)?.(ev.isError ? 'failed' : 'succeeded', { output: ev.output });
+          else if (ev.type === 'tool_result') onRead(ev), open.get(ev.id)?.(ev.isError ? 'failed' : 'succeeded', { output: ev.output });
         },
       });
       onSpent({ costUsd: res.cost.costUsd || 0, searches: searchReport(res.toolCalls)?.searches || 0 });

@@ -40,6 +40,7 @@ import { bilan } from './bilan.mjs';
 import { path as pathOf } from './path.mjs';
 import { readers } from './readers.mjs';
 import { guest } from './guest.mjs';
+import { shield } from './shield.mjs';
 import { trades } from './trades.mjs';
 import { addressed, citations, seal, subjectOf, unmarked, withoutDisputed } from './text.mjs';
 import { verify } from './verify.mjs';
@@ -1351,7 +1352,7 @@ export class Research {
   }
 }
 
-Object.assign(Research.prototype, team, moderator, able, human, seek, guest, trades, readers, bilan, pathOf, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, ticked, living, build, sourceLibrary, follow);
+Object.assign(Research.prototype, team, moderator, able, human, seek, guest, shield, trades, readers, bilan, pathOf, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, ticked, living, build, sourceLibrary, follow);
 
 /** Routes under /api/research. Reading is for every client; the rest too, like a chat. */
 export function createResearchRoutes(research, { journal = () => ({ spent: 0, actions: [] }), onTakenBack = () => {} } = {}) {

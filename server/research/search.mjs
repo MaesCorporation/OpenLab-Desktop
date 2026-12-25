@@ -106,7 +106,7 @@ export const search = {
       // In one more round, nothing new to ask is nothing to search.
       if (!queries.length && !o.queries?.length) queries = fresh([subject]);
       // Asked by somebody who read the documents of the user: nothing of them leaves with it (private.mjs).
-      if (o.guard) queries = this._public(id, queries, member.key);
+      if (o.guard || member.agent_id) queries = this._public(id, queries, member.key);
       const errors = [];
       let results = 0;
       o.done = queries;

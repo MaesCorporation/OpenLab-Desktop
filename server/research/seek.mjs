@@ -57,7 +57,8 @@ export const seek = {
     const s = this._row(id);
     const all = this.sources(id, { withText: true });
     const theirs = (x) => x.kind === 'document' || this._userBase(x.base || '');
-    const own = all.filter(theirs).map((x) => `${x.title}\n${x.content || x.snippet}`);
+    // Its documents, and what the agents of the user know or read of theirs.
+    const own = [...all.filter(theirs).map((x) => `${x.title}\n${x.content || x.snippet}`), ...(this.privates?.get(id) || [])];
     const secrets = this.secrets();
     const hidden = (q) => redactText(q, secrets) !== q;
     if (!own.length) return hidden;

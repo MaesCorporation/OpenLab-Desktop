@@ -4,7 +4,7 @@
 // of the level, never the same instruction twice, nothing more once an exchange brought nothing. An answer that cannot be
 // read gives back the simple order: the colleagues answer each other, as without a moderator.
 import { tr } from '../i18n.mjs';
-import { LEVELS, short, WRITES } from './common.mjs';
+import { gapsIn, LEVELS, short, WRITES } from './common.mjs';
 import { wordsOf } from './rank.mjs';
 import { BASE } from './roles.mjs';
 import { claimsOf, fold, wordsIn } from './text.mjs';
@@ -76,6 +76,9 @@ export const moderator = {
     const started = (kinds) => s.steps.some((x) => kinds.includes(x.kind) && x.state !== 'waiting');
     return (
       this._moderated(s) &&
+      // One turn, and only for something missing or doubtful that a new search can settle: talking more brings nothing.
+      !s.report.moderator?.turns &&
+      this.events(s.id).some((e) => (e.kind === 'note' && gapsIn(e.body).length > 0) || (e.kind === 'instruction' && e.data.held)) &&
       s.steps.some((x) => x.kind === 'work' && x.state === 'done') &&
       s.steps.some((x) => x.state === 'waiting') &&
       !s.steps.some((x) => x.state === 'waiting' && ['search', 'work', 'answer'].includes(x.kind)) &&
@@ -154,6 +157,7 @@ export const moderator = {
         .map((e) =>
           tr(`${name(e.author)} demande à @${name(e.target)} : ${short(e.body, 120)}`, `${name(e.author)} asks @${name(e.target)}: ${short(e.body, 120)}`)
         ),
+      ...notes.flatMap((e) => gapsIn(e.body).map((g) => tr(`Manque ou doute de @${name(e.author)} : ${short(g, 160)}`, `Missing or doubtful for @${name(e.author)}: ${short(g, 160)}`))),
       ...now.asked.map((a) => tr(`Déjà demandé à @${name(a.to)} : ${short(a.text, 120)}`, `Already asked to @${name(a.to)}: ${short(a.text, 120)}`)),
     ].join('\n');
     const room = Math.min(NOTES_MAX, size);
@@ -208,7 +212,8 @@ export const moderator = {
       );
     this._moderatorSet(id, { asked: [...now.asked, { to: turn.next, text: turn.ask }] });
     this._event(id, 'instruction', { author: 'orchestrator', target: turn.next, body: turn.ask });
-    this._insert(id, { kind: 'answer', member: turn.next, from: 'orchestrator', ask: turn.ask, search: turn.next === 'researcher' });
+    this._insert(id, { kind: 'answer', member: turn.next, from: 'orchestrator', ask: turn.ask, search: true });
+    this._moderatorSet(id, { over: 'done' });
   },
 
   /**

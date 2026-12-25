@@ -71,3 +71,18 @@ export function unsourced(note) {
   }
   return out.slice(0, 5);
 }
+
+/** What a note says is missing or doubtful: its third and fourth parts, when they are not “nothing”. */
+export function gapsIn(note) {
+  const out = [];
+  let on = false;
+  for (const line of String(note || '').split('\n')) {
+    const bare = line.replace(/[*#_]/g, '').trim();
+    const title = /^(?:\d\s*[.)]\s*)?(trouvé|found|passage|exemples|examples|pas trouvé|not found|doute|doubt)s?(?!\p{L})[^:]{0,40}:?\s*(.*)$/iu.exec(bare);
+    const named = title && (/^\d\s*[.)]/.test(bare) || bare.includes(':') || !title[2]);
+    if (named) on = /^(?:pas trouvé|not found|doute|doubt)$/i.test(title[1]);
+    const said = (named ? title[2] : bare).replace(/^[-•\s]+/, '').trim();
+    if (on && said.length > 8 && !/^(?:rien|aucune?|nothing|none|néant)(?!\p{L})/iu.test(said) && !said.startsWith('@')) out.push(short(said, 200));
+  }
+  return out.slice(0, 6);
+}

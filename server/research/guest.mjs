@@ -143,6 +143,8 @@ export const guest = {
     const outside = Boolean(s.use.web || s.use.bases?.length);
     let tools = plain ? [] : ctx.tools.filter((t) => t.name !== 'connector_web_search' && (outside || !WEB.test(t.name)));
     if (block) tools = toolsOf(block.kind, block.helper ? helperOnly(block.helper, tools) : tools);
+    // Its memory and its documents: no search of the study may carry them away.
+    this._heard(id, ctx.own || []);
     return { ctx, tools };
   },
 
@@ -279,6 +281,7 @@ export const guest = {
       ...opts,
       maxCostUsd: purse.cap_usd > 0 ? Math.max(0.000001, purse.cap_usd - purse.spent_usd) : 0,
       maxSearches: seek ? seek.left() : 0,
+      onRead: (e) => this._overheard(id, e),
       onSpent: ({ costUsd, searches }) => {
         spent(costUsd);
         if (searches) this._soughtSet(id, member, (m) => ({ searches: m.searches + searches }));
