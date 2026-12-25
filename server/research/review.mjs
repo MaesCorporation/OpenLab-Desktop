@@ -496,6 +496,8 @@ export const review = {
     const who = this._memberOf(id, { member: 'checker' });
     if (who.key === 'checker') return who;
     const s = this._row(id);
+    // Chosen to judge, and for nothing else: it does no sum again and reads no note, as a member of the team would.
+    if (s.use.judge) return { key: 'openlab', ...roles().checker, model: s.use.judge };
     return s.use.check ? { key: 'openlab', ...roles().checker, model: s.team.find((m) => m.key === 'writer')?.model || '' } : null;
   },
 

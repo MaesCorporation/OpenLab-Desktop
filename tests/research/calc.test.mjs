@@ -1,6 +1,7 @@
 // The figures of a study: one table, worked out by a program and done again apart, the same in the report and its files.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeModel, startWithModel, until } from '../proactive/helpers.mjs';
+import { verify } from '../../server/research/verify.mjs';
 import { assumed, copied, csvOf, differences, markdownOf, programIn, settleTables, tableOf, toCompute } from '../../server/research/calc.mjs';
 import { figuresIn, plainMath, seal, supports, withoutDisputed } from '../../server/research/text.mjs';
 import { figuresOf } from '../../server/research/calc.mjs';
@@ -88,6 +89,21 @@ describe('what a model writes around it', () => {
     // Without its source, or with a figure that is nowhere, it gives way to the table.
     expect(settled(said.replaceAll(' [S1]', ''))).toBe('*Voir*');
     expect(settled(said.replace('12 480', '12 530'))).toBe('*Voir*');
+  });
+  it('in a study, a right sentence is never replaced: worked out from its sources, or without one in the short answer', () => {
+    const table = { columns: ['Indicateur', '2024', '2025', 'Évolution'], rows: [['Visites', 10400, 12480, 2080], ['Prêts', 18000, 17100, -900], ['Total', 22880, 35100, '']] };
+    const pages = [
+      { n: 1, content: 'Bilan 2024. Visites : 10 400. Prêts : 18 000. Inscrits : 812, dont 265 de moins de 18 ans.' },
+      { n: 2, content: 'Bilan 2025. Visites : 12 480. Prêts : 17 100. Inscrits : 846.' },
+    ];
+    const me = { _row: () => ({ report: { figures: table } }), sources: () => pages, _known: () => new Set() };
+    const settled = (md) => verify._settled.call(me, 1, md, true);
+    for (const said of [
+      '* Prêts : tombés de 18 000 en 2024 à 17 100 en 2025, soit une baisse de 900 [S1], [S2].',
+      'Les visites passent de 10 400 à 12 480, soit 2 080 de plus, et les inscrits de 812 à 846.',
+    ])
+      expect(settled(said)).toBe(said);
+    expect(settled('Le total est de 22 900 en 2024, 35 150 en 2025, et 17 400 prêts.')).toContain('Voir « Chiffres calculés »');
   });
   it('another table stays with its source, is marked without, and is never established', () => {
     const other = (cite) => `| Poste | Coût |\n|---|---|\n| Four | 1 200 ${cite} |`;

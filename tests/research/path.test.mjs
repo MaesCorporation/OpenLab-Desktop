@@ -79,3 +79,15 @@ it('one writer: what a source does not say is marked where it stands, never move
   expect(told.findIndex((x) => /^Non retrouvée dans sa source : « La ville a trois piscines[^»]*» \[S1\]$/.test(x))).toBeGreaterThan(told.findIndex((x) => x.startsWith('Contredite')));
   expect(s.bilan.text).toContain('trois piscines');
 }, 40_000);
+
+it('a judge that was chosen only judges: no other member, no other step, and only it is asked about the sentences', async () => {
+  const whole = '## En bref\nValenciennes compte des habitants [S1].\n\n## Ce qui est établi\nUn abonnement a un prix [S2].\n\n## Estimations et avis\nLe marché semble porteur.\n\n## Ce qu’on ne sait pas\nLe loyer exact.';
+  const srv = await boot((a, r, n, res) => (/Écris le rapport entier/.test(a) ? whole : answers(a, r, n, res)));
+  const plain = await srv.get(await srv.begin({ use: { web: true, check: true, solo: true } }));
+  const s = await srv.reach(await srv.begin({ use: { web: true, check: true, solo: true, judge: 'fake:arbiter' } }));
+  expect(s.team.map((m) => m.role)).not.toContain('checker');
+  expect(s.steps.map((x) => [x.kind, x.member])).toEqual(plain.steps.map((x) => [x.kind, x.member]));
+  const by = (re) => new Set(srv.seen.filter((x) => re.test(x.a)).map((x) => x.model));
+  expect(by(/Compare chaque phrase/)).toContain('arbiter');
+  expect(by(/Écris le rapport entier/)).not.toContain('arbiter');
+}, 60_000);

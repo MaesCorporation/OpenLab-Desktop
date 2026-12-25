@@ -2040,7 +2040,7 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   bilan?: { done: string[]; missing: string[]; unproved: string[]; cost: string[]; text: string } | null;
   team: ResearchMember[];
   /** `light`: the model of the searches and of the reading, when there are two. `check`: read again at the end, even without a checker. */
-  use: { web: boolean; project: boolean; about?: number; light?: string; check?: boolean; bases?: string[]; recipe?: RecipeChoice; from?: { title: string }; ticked?: string[]; quiet?: boolean; led?: string };
+  use: { web: boolean; project: boolean; about?: number; light?: string; check?: boolean; /** The model that only judges the report. */ judge?: string; bases?: string[]; recipe?: RecipeChoice; from?: { title: string }; ticked?: string[]; quiet?: boolean; led?: string };
   steps: ResearchStep[];
   report: { human?: HumanCheck[]; sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean; inner?: boolean }[]; claims?: ResearchClaim[]; checks?: ReportCheck[]; coverage?: ResearchCoverage; from?: { ms: number; usd: number }; build?: { sheet?: BuildSheet | AppSheet; validated?: boolean; artifact_id?: string; version?: number; trial?: { state: 'wait' | 'late' | 'done'; n: number; problems?: string[] } | null; missing?: string[]; changed?: string[]; note?: string }; living?: ResearchLiving };
   events: ResearchEvent[];

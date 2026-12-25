@@ -385,6 +385,8 @@ export class Research {
     if (precise.length) use.precise = precise;
     // The report is read again with its sources by a model, even without a checker in the team.
     if (p.use?.check === true) use.check = true;
+    const judge = text(p.use?.judge, 300);
+    if (judge) use.judge = judge;
     // The beginner and the contradictor read what is made (readers.mjs).
     if (p.use?.readers === true) use.readers = true;
     // One writer for the whole report, in one call (write.mjs).

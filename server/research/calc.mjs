@@ -149,8 +149,8 @@ export function settleTables(md, { known, table, inSources, strict = false, see,
       const strange = numbers.filter((n) => !known.has(n) && Math.abs(n) > 12);
       // A sentence that gives them with their source is an answer, not a second table: what it takes from nowhere else is in
       // the table as it is.
-      const cited = strange.filter((n) => inSources([n], lines[i]));
-      const answer = cited.length > 0 && strange.every((n) => cited.includes(n) || cells.includes(n));
+      const cited = strange.filter((n) => inSources([n], lines[i], true));
+      const answer = cited.length > 0 && strange.every((n) => cited.includes(n) || cells.some((c) => Math.abs(c) === Math.abs(n)));
       if (table && !answer && strange.length >= 3 && strange.filter(near).length >= strange.length / 2) point();
       else out.push(lines[i]);
       continue;

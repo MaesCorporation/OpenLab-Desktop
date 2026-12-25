@@ -4,7 +4,7 @@ import { getServerLang, tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
 import { settleTables } from './calc.mjs';
 import { LEVELS, WRITES } from './common.mjs';
-import { firstPass } from './review.mjs';
+import { firstPass, workedOut } from './review.mjs';
 import { addressed, citations, claimsOf, excerptFor, figuresIn } from './text.mjs';
 
 /** Methods of Research (research.mjs). */
@@ -224,9 +224,14 @@ export const verify = {
       strict,
       mark,
       see: tr('Voir « Chiffres calculés ».', 'See “Worked out figures”.'),
-      inSources: (numbers, text) => {
-        const cited = sources.filter((x) => citations(text).includes(x.n));
-        return cited.length > 0 && figuresIn(numbers, cited) === true;
+      // A sentence, not a table: its figures are looked for in everything that was read, since the judge looks at its own source
+      // afterwards; and “from 18,000 to 17,100, 900 fewer” says where its 900 comes from.
+      inSources: (numbers, text, sentence = false) => {
+        const cited = sentence ? sources : sources.filter((x) => citations(text).includes(x.n));
+        if (!cited.length) return false;
+        if (figuresIn(numbers, cited) === true) return true;
+        const read = cited.map((x) => x.content || x.snippet || '').join('\n');
+        return sentence && numbers.every((n) => workedOut(n, text, read));
       },
     });
   },

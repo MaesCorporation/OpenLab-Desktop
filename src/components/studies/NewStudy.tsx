@@ -301,7 +301,8 @@ export const NewStudy: React.FC<{
     setTeam((l) => {
       const rest = l.filter((m) => m.role !== 'checker');
       const checker = catalog.base.find((x) => x.role === 'checker');
-      return id && checker ? [...rest, { ...withId(checker), model: id }] : rest;
+      // For an application, it writes the examples too: a member of the team. Elsewhere it only judges the report (use.judge).
+      return id && checker && making ? [...rest, { ...withId(checker), model: id }] : rest;
     });
   };
   useEffect(() => void api.researchJudges().then(setJudges, () => {}), []);
@@ -459,6 +460,7 @@ export const NewStudy: React.FC<{
           check: true,
           // One writer, one call: measured with this team only. With an analyst or a contradictor, their notes are read as before.
           ...(team.every((m) => ['researcher', 'writer', 'checker'].includes(m.role)) ? { solo: true } : {}),
+          ...(judge && !team.some((m) => m.role === 'checker') ? { judge } : {}),
           ...(start ? { readers: true } : {}),
           ...(start?.entry === 'project' ? { path: pathFor(question) } : {}),
           bases: asked.map((b) => b.id),
