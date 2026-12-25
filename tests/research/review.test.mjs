@@ -7,7 +7,7 @@ import { MessageMarkdown } from '../../src/components/MessageMarkdown.tsx';
 import { SENTENCES, sentenceParts } from '../../src/components/studies/Passage.tsx';
 import { fakeModel, startWithModel, until } from '../proactive/helpers.mjs';
 import { setServerLang } from '../../server/i18n.mjs';
-import { agreed, firstPass, verdictsIn, withoutRemark, judged } from '../../server/research/review.mjs';
+import { agreed, firstPass, verdictsIn, withoutRemark, judged, refused, secondly, widerFor } from '../../server/research/review.mjs';
 import { claimsOf, langOf, mapSentences, readings, seal } from '../../server/research/text.mjs';
 
 const open = [];
@@ -191,7 +191,9 @@ describe('one fact has one outcome', () => {
       p: asked,
     });
     const s = await done();
-    expect(reviews()).toHaveLength(1);
+    // The one that was refused is read once more, with a wider passage: the reader stands by its answer.
+    expect(reviews()).toHaveLength(2);
+    expect(linesOf(reviews()[1]).map(([, x]) => x)).toEqual([bare(ALONE)]);
     expect([ALONE, SUMMARY, INFERRED].map((x) => verdictOf(s, x))).toEqual(Array(3).fill(expect.objectContaining({ verdict: 'unverified', why: 'disagree' })));
     // The other figure of the same source has no disagreement: it stays.
     expect(verdictOf(s, OTHER).verdict).toBe('confirmed');
@@ -242,6 +244,40 @@ describe('one fact has one outcome', () => {
     const far = { ...check(ALONE, 'contradicted'), cites: [2] };
     expect(agreed([check(SUMMARY, 'confirmed'), far])[0].verdict).toBe('confirmed');
     expect(agreed([check(SUMMARY, 'confirmed'), check(ALONE, 'contradicted')], new Set([71]))[0].verdict).toBe('confirmed');
+  });
+});
+
+describe('a second look, wider, for the sentences that were refused', () => {
+  const filler = 'Le devis détaille chaque poste avec sa quantité et son prix. '.repeat(120);
+  const page = { n: 1, content: `Devis A pour la toiture, 110 m². ${filler} Total TTC du devis A : 13 530 €. ${filler}` };
+  const first = (text, said, why = 'figure') => ({ text, cites: [1], read: [{ n: 1, text: page.content.slice(0, 600) }], key: 'k', said, verdict: said === 'no' ? 'contradicted' : 'unverified', why, ...(why === 'figure' ? { lost: [13530] } : {}) });
+
+  it('a sentence said by the second passage loses its mark', () => {
+    const c = first('Le devis A coûte 13 530 € TTC.', 'yes');
+    expect(refused(c)).toBe(true);
+    const read = widerFor(c.text, [page]);
+    expect(read[0].text).toContain('13 530 €');
+    expect(read[0].text.length).toBeLessThan(4000);
+    expect(secondly(c, { said: 'yes', read })).toMatchObject({ verdict: 'confirmed' });
+    // Asked twice at most.
+    expect(refused(secondly(c, { said: 'missing', read }))).toBe(false);
+  });
+  it('a wrong figure stays marked, even when the reader says yes', () => {
+    const c = first('Le devis A coûte 14 530 € TTC.', 'yes');
+    expect(secondly({ ...c, lost: [14530] }, { said: 'yes', read: widerFor(c.text, [page]) }).verdict).toBe('unverified');
+  });
+  it('a doubt, a silence or another no change nothing', () => {
+    const c = first('Le devis A comprend la dépose.', 'no', '');
+    const read = widerFor(c.text, [page]);
+    for (const said of ['no', 'missing', undefined]) expect(secondly(c, { said, read }).verdict).toBe('contradicted');
+  });
+  it('without any source in the file, there is nothing to look at again: it stays marked', () => {
+    expect(refused({ text: 'x', cites: [], read: [], said: 'yes', verdict: 'unverified', why: 'none' })).toBe(false);
+    expect(widerFor('x', [])).toEqual([]);
+  });
+  it('a fall of 2.8 % is the figure −2.8 %', () => {
+    const read = [{ n: 1, text: 'soit une baisse de 2,8 % par rapport à 2023' }];
+    expect(judged({ text: 'Les naissances reculent (-2,8 %).', cites: [1], read, lost: [-2.8], verdict: 'unverified', why: 'figure' }, 'yes').verdict).toBe('confirmed');
   });
 });
 
@@ -333,14 +369,15 @@ describe('the model that judges', () => {
   it('is asked by batches of ten, without a tool, and never twice for the same sentence', async () => {
     const { reviews, get, done, srv, id } = await lead({ facts: many, brief: `${TRUE_FR} Les petites entreprises de la région vendent peu en ligne [S1].` });
     const s = await done();
-    expect(reviews().map((r) => linesOf(r).length)).toEqual([10, 10, 5]);
+    // By ten, then by four for those that were refused: twice at most.
+    expect(reviews().map((r) => linesOf(r).length)).toEqual([10, 10, 5, 4, 4, 4, 4, 4, 3]);
     expect(reviews().every((r) => !r.tools?.length)).toBe(true);
     // Counted with the other calls of the study.
     expect(s.measure.calls).toBeGreaterThan(3);
     // One more question: the facts and the summary are written again, in the same words. Nothing is judged again.
     await srv.api('POST', `/api/research/${id}/say`, { text: 'Et pour les plus petites ?' });
     await until(async () => (await get()).events.filter((e) => e.kind === 'report').length === 2, 'second report', 20_000);
-    expect(reviews()).toHaveLength(3);
+    expect(reviews()).toHaveLength(9);
     const again = await done();
     expect(again.report.checks.map((c) => c.verdict)).toEqual(s.report.checks.map((c) => c.verdict));
   }, 40_000);
@@ -381,7 +418,7 @@ describe('the model that judges', () => {
     expect(paused.report.checks.filter((c) => c.said)).toHaveLength(10);
     await srv.api('POST', `/api/research/${id}/start`, {});
     const s = await done();
-    expect(reviews().map((r) => linesOf(r).length)).toEqual([10, 10, 10, 3]);
+    expect(reviews().map((r) => linesOf(r).length)).toEqual([10, 10, 10, 3, 4, 4, 4, 4, 4, 3]);
     expect(s.report.checks.every((c) => c.said)).toBe(true);
     expect((await get()).markdown).not.toContain('contrôlées que par OpenLab');
   }, 40_000);
@@ -430,7 +467,10 @@ it('a study in English is judged in English', async () => {
     facts: '- The average shop spends 1,500 euros on its website [S1].\n- Most of the owners are unhappy with their website [S1].',
     brief: 'Here is the answer.',
     pages: [ENGLISH],
-    review: () => '1: YES\n2: NO, the owners are satisfied',
+    review: (q) =>
+      linesOf(q)
+        .map(([n, x]) => `${n}: ${x.includes('unhappy') ? 'NO, the owners are satisfied' : 'YES'}`)
+        .join('\n'),
   });
   const s = await done();
   expect(askedOf(reviews()[0])).toContain('ABSENT: the passage does not speak of it.');

@@ -14,6 +14,8 @@ import { aboutFile, citations, excerptFor, figures, fold, langOf, mapSentences, 
 /** What the checker reads of a source for one sentence, and how many sentences it judges at once. */
 const PASSAGE = 600;
 const BATCH = 10;
+/** Fewer at once when each one comes with a long passage. */
+const FEW = 4;
 
 export const NOTHING = () => tr('Rien à signaler dans le dossier.', 'Nothing to report in the file.');
 
@@ -94,7 +96,7 @@ function passagesFor(text, nums, cited) {
     const there = readings(passage);
     const said = readings(text);
     // “1.5 million” in the sentence, “1,500,000” in the source.
-    return (n) => there.has(n) || [1e6, 1e9].some((k) => said.has(n * k) && there.has(n * k));
+    return (n) => gives(there, n) || [1e6, 1e9].some((k) => said.has(n * k) && there.has(n * k));
   };
   const read = (x, size) => {
     const page = x.content || x.snippet;
@@ -240,6 +242,9 @@ for (const [n, words] of [
 ])
   NAMED.push([n, new RegExp(`(?<![\\p{L}-])(?:${words})(?![\\p{L}-])`, 'iu')]);
 
+/** “−2.8 %” in the sentence, “down 2.8 %” in the source: the way it goes is for the reader to judge. */
+const gives = (there, n) => there.has(n) || there.has(-n);
+
 /**
  * Is a figure that the passages do not give worked out from two that they do give, and that the sentence gives as well?
  * “From 18,000 to 17,100, 900 fewer”, “265 out of 812, 32.6 %”: the code does the sum again, to the last digit written.
@@ -261,8 +266,44 @@ export function workedOut(n, text, passages) {
 const held = (c, nums) => {
   const passages = c.read.map((r) => r.text).join('\n');
   const there = readings(passages);
-  return nums.every((n) => there.has(n) || workedOut(n, c.text, passages));
+  return nums.every((n) => gives(there, n) || workedOut(n, c.text, passages));
 };
+
+const WIDE = 3600;
+/**
+ * What a sentence that was refused is compared with, a second time: each short source whole, and the two best places of a long
+ * one. What says it may stand further down the same page: a total at the foot of a quote, the end of a paragraph.
+ * @returns {{n:number, text:string}[]}
+ */
+export function widerFor(text, cited) {
+  const nums = figures(text);
+  const all = cited.filter((x) => x.content || x.snippet).slice(0, 3);
+  const size = Math.floor(WIDE / (all.length || 1));
+  return all.map((x) => {
+    const page = x.content || x.snippet;
+    if (page.length <= size) return { n: x.n, text: page };
+    const half = Math.floor(size / 2);
+    const first = excerptFor({ text, figures: nums }, x, half);
+    const at = page.indexOf(first);
+    // The second place is looked for outside the first one.
+    const rest = [page.slice(0, at), page.slice(at + first.length)].filter((t) => t.length > 80).map((t) => excerptFor({ text, figures: nums }, { content: t }, half));
+    const score = (t) => nums.filter((n) => gives(readings(t), n)).length * 4 + stemsOf(text).filter((w) => new Set(stemsOf(t)).has(w)).length;
+    const second = rest.sort((a, b) => score(b) - score(a))[0] || '';
+    const both = [first, second].filter(Boolean).sort((a, b) => page.indexOf(a) - page.indexOf(b)).map((t) => whole(page, page.indexOf(t), page.indexOf(t) + t.length));
+    return { n: x.n, text: both.join(' […] ') };
+  });
+}
+/** Is it worth a second look? Refused by a model, or for a figure, while its sources are there to be read. */
+export const refused = (c) => Boolean(c.said && !c.second && !c.general && c.cites?.length && c.read?.length && c.why !== 'quantity' && ['contradicted', 'unverified'].includes(c.verdict));
+/**
+ * The second verdict, from the wider passages. Only a yes changes something, and every figure must be there: a doubt stays one.
+ * @param {{said:string, read:{n:number, text:string}[]}} second
+ */
+export function secondly(c, second) {
+  const looked = { ...c, second: { said: second.said || '', read: second.read } };
+  if (second.said !== 'yes' || !held({ ...c, read: second.read }, figures(c.text))) return looked;
+  return { ...looked, read: second.read, verdict: 'confirmed', why: '' };
+}
 
 /** What the model said of a sentence, with what the code saw: a figure that is not in the passage stays not verified. */
 export function judged(c, said) {
@@ -360,7 +401,7 @@ export const withoutRemark = (text) =>
     '.'
   );
 
-const task = (list) => {
+export const task = (list) => {
   const shown = (label) =>
     list.map((c, i) => `${i + 1}. ${withoutRemark(c.text)}\n   ${label} ${c.read.map((r) => r.text.replace(/\s+/g, ' ')).join(' […] ')}`).join('\n\n');
   return tr(
@@ -379,13 +420,15 @@ export const review = {
     const sources = this.sources(id, { withText: true });
     const file = { sources, known: this._known(s), own: new Set(numbersIn(s.question)), lang: getServerLang() };
     const before = new Map((s.report.checks || []).filter((c) => c.said).map((c) => [c.key, c.said]));
+    const seconds = new Map((s.report.checks || []).filter((c) => c.second).map((c) => [c.key, c.second]));
+    const again = (c) => (seconds.has(c.key) && refused(c) ? secondly(c, seconds.get(c.key)) : c);
     const all = new Map();
     const own = Object.values(NO_FACTS());
     // “What is not known” affirms nothing.
     for (const x of (s.report.sections || []).filter((x) => x.body && !x.missing && !x.code && x.key !== 'unknown'))
       mapSentences(x.body, (raw) => {
         const c = firstPass(raw, file, x.key === 'facts' && !own.includes(x.body));
-        if (c && !all.has(idOf(c.text, c.cites))) all.set(idOf(c.text, c.cites), judged(c, before.get(c.key)));
+        if (c && !all.has(idOf(c.text, c.cites))) all.set(idOf(c.text, c.cites), again(judged(c, before.get(c.key))));
         return raw;
       });
     // Then what has neither a source nor a figure, beside all that was just checked.
@@ -519,6 +562,26 @@ export const review = {
           ),
           data: { fault: fault.kind, ...(fault.detail ? { detail: redactText(fault.detail, this.secrets()).slice(0, 600) } : {}) },
         });
+        break;
+      }
+    }
+    // Those that were refused, once more, with more of their sources in front of the reader.
+    const sources = this.sources(id, { withText: true });
+    const twice = checks
+      .map((c, i) => ({ c, i }))
+      .filter(({ c, i }) => refused(c) && (!here || here.has(i)))
+      .map((x) => ({ ...x, read: widerFor(x.c.text, sources.filter((y) => x.c.cites.includes(y.n))) }))
+      // Nothing more to read: the same answer would come.
+      .filter(({ c, read }) => read.some((r) => r.text.length > 1.2 * (c.read.find((y) => y.n === r.n)?.text.length || 0)));
+    for (let k = 0; k < twice.length && room() && !signal.aborted; k += FEW) {
+      const list = twice.slice(k, k + FEW);
+      try {
+        const body = await this._ask(id, who, task(list.map(({ c, read }) => ({ ...c, read }))), signal, { sources: false, notes: false, figures: false, judge: true, maxTokens: 2000 });
+        const said = verdictsIn(body, list.length);
+        list.forEach(({ c, i, read }, n) => (checks[i] = secondly(c, { said: said.get(n + 1), read })));
+        this._set(id, { report_json: JSON.stringify({ ...this._row(id).report, checks: agreed(checks, known) }) });
+      } catch {
+        // No second opinion: the first one stays.
         break;
       }
     }
