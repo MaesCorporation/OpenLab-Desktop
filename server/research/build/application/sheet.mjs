@@ -502,8 +502,8 @@ export const FORM_KINDS = () =>
   tr(
     `Chaque ligne a « label » (2 à 6 mots), « table » et une « kind » prise dans cette liste, avec ses champs :
 rules, ce que l’application refuse :
-- order : une date, une heure ou un nombre vient après un autre. {first, next, same: true si égal est permis}
-- apart : deux lignes ne se croisent pas dans le temps. {same: [champs identiques], from, to, when}
+- order : une date, une heure ou un nombre vient après un autre. {first, next, same: true si égal est permis} ; avec une date et une heure : first: ["date", "heure"], next: ["date", "heure"]
+- apart : deux lignes ne se croisent pas dans le temps. {same: [champs identiques], from, to, when} ; avec une date et une heure : from: ["date", "heure"], to: ["date", "heure"]
 - once : pas deux lignes pareilles. {same: [champs identiques], when}
 - most : un total ne dépasse pas une limite. {same: [lien], of: champ additionné ou 1 pour compter les lignes, max: nombre ou lien.champ, when}
 - locked : ce qui ne change plus. {once: [conditions], field}
@@ -520,8 +520,8 @@ Une condition est un texte : "etat = Sorti | Rendu", "etat != Rendu", "retour < 
 Si aucune ne convient : "kind": "other", avec "how" : une phrase de 20 mots au plus, une seule idée, et ce qui est refusé si c’est une règle.`,
     `Each line has “label” (2 to 6 words), “table” and a “kind” taken from this list, with its fields:
 rules, what the application refuses:
-- order: a date, a time or a number comes after another. {first, next, same: true when equal is allowed}
-- apart: two lines do not cross in time. {same: [identical fields], from, to, when}
+- order: a date, a time or a number comes after another. {first, next, same: true when equal is allowed}; with a date and a time: first: ["date", "time"], next: ["date", "time"]
+- apart: two lines do not cross in time. {same: [identical fields], from, to, when}; with a date and a time: from: ["date", "time"], to: ["date", "time"]
 - once: never two lines alike. {same: [identical fields], when}
 - most: a total does not exceed a limit. {same: [link], of: field added up or 1 to count the lines, max: number or link.field, when}
 - locked: what no longer changes. {once: [conditions], field}

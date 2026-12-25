@@ -199,6 +199,7 @@ async function workshop(t, need) {
     if (!(await t.has('[data-testid=app-open]:not([disabled])'))) throw new Error('rien à ouvrir');
     await t.press('[data-testid=app-open]');
     await t.until(async () => (await t.study()).application.running, 'son ouverture', 2);
+    await t.until(async () => t.has('[data-testid=app-stop]'), 'le bouton « Arrêter »', 1);
     await t.press('[data-testid=app-stop]');
   });
   await t.step('demander un changement en une phrase', async () => {

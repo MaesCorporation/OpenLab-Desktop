@@ -3,13 +3,90 @@
 // and what worked before must still work: otherwise the version before is put back, and it is said.
 import { tr } from '../../../i18n.mjs';
 import { askReal, realText } from './real.mjs';
-import { by, patched, settleJudges, tablesText } from './sheet.mjs';
+import { fold } from '../../text.mjs';
+import { agrees } from './cases.mjs';
+import { namesOf } from './forms.mjs';
+import { by, cleanAppSheet, MOST, patched, settleJudges, tablesText } from './sheet.mjs';
 
 /** How many times a gap is corrected before the version in use is kept as it is. */
 export const TURNS = 3;
 
+const PERSON = /membre|personne|client|adherent|emprunteur|demandeur|participant|employe|locataire|patient|member|person|customer|user/;
+const DEAD = /annul|refus|termin|rendu|archiv|cancel|reject|closed|returned/;
+/** Every strict rule that the fields of a table make possible, the usual ones first. */
+function possible(t, sheet) {
+  const of = (...types) => t.fields.filter((f) => types.includes(f.type));
+  const pair = (l) => (l.length < 2 ? null : /\b(?:fin|end|retour|return)\b/.test(fold(l[0].label)) && !/\b(?:fin|end|retour|return)\b/.test(fold(l[1].label)) ? [l[1], l[0]] : [l[0], l[1]]);
+  const [days, hours] = [pair(of('date')), pair(of('time'))];
+  const at = (i) => (days && hours ? [days[i].key, hours[i].key] : (days || hours)?.[i].key);
+  const out = [];
+  const add = (label, form) => out.push({ table: t.key, label: label.slice(0, 70), ...form });
+  if (days || hours) {
+    const label = tr('La fin vient après le début', 'The end comes after the start');
+    for (const same of [false, true]) add(label, { kind: 'order', first: at(0), next: at(1), same });
+    if (days && hours) for (const same of [true, false]) add(label, { kind: 'order', first: days[0].key, next: days[1].key, same });
+  }
+  const links = of('link').filter((f) => f.to !== t.key).sort((a, b) => Number(PERSON.test(fold(a.label))) - Number(PERSON.test(fold(b.label))));
+  const state = t.fields.find((f) => f.type === 'choice' && f.choices.some((x) => DEAD.test(fold(x))));
+  const live = state ? [[state.choices.filter((x) => DEAD.test(fold(x))).map((x) => `${state.key} != ${x}`)].flat(), []] : [[]];
+  for (const l of links) {
+    const label = tr(`${l.label} : une seule fois à la fois`, `${l.label}: one at a time`);
+    if (days || hours) for (const when of live) for (const [from, to] of [[at(0), at(1)], ...(days && hours ? [[days[0].key, days[1].key]] : [])]) add(label, { kind: 'apart', same: [l.key], from, to, when });
+    const parent = sheet.tables.find((x) => x.key === l.to);
+    for (const max of parent.fields.filter((f) => ['money', 'number'].includes(f.type)))
+      for (const mine of [...of('money'), ...of('number')].filter((f) => f.type === max.type).map((f) => f.key).concat(max.type === 'number' ? [1] : []))
+        for (const when of live) add(tr(`« ${max.label} » à ne pas dépasser`, `“${max.label}” not to be exceeded`), { kind: 'most', same: [l.key], of: mine, max: `${l.key}.${max.key}`, when });
+  }
+  return out;
+}
+/**
+ * Before any model: is there a strict rule that settles this case, and goes against no other one? The cases themselves say it.
+ * A rule that refuses what is ordinary goes, and what it alone protected from is protected again.
+ * @returns {object|null} the sheet
+ */
+export function solved(sheet, c, question = '') {
+  const t = sheet.tables.find((x) => x.key === c.table);
+  if (!t) return null;
+  const read = (rules) => cleanAppSheet({ ...structuredClone(sheet), rules }, question, 0, sheet, { proposed: true });
+  const names = (s) => s.real.filter((x) => !x.gap || x.meant).map((x) => x.said);
+  const fine = names(sheet);
+  const every = possible(t, sheet);
+  const stops = (rule, x) => rule.form && rule.table === x.table && !agrees('rules', rule, namesOf(sheet.tables, sheet.computed), { record: x.record, others: x.others, refused: false });
+  const cases = sheet.real.filter((x) => !x.cannot && !x.meant && x.table === c.table);
+  let rules = structuredClone(sheet.rules);
+  const gone = c.refused ? [] : rules.filter((r) => stops(r, c));
+  rules = rules.filter((r) => !gone.includes(r));
+  const open = [...(c.refused ? [c] : []), ...cases.filter((x) => x.refused && x !== c && gone.some((r) => stops(r, x)) && !rules.some((r) => stops(r, x)))];
+  let now = read(rules);
+  // The rule that goes was there for a reason: the same kind of rule, the right way round, takes its place.
+  for (const old of gone) {
+    const twin = every
+      .filter((x) => x.kind === old.form.kind)
+      .map((x) => read([...now.rules, x]))
+      .find((next) => names(next).length > names(now).length && names(now).every((y) => names(next).includes(y)));
+    if (twin) now = twin;
+  }
+  for (const x of open) {
+    if (!now.real.find((y) => y.said === x.said)?.gap) continue;
+    for (const rule of every) {
+      if (now.rules.length >= MOST.rules) break;
+      const next = read([...now.rules.filter((r) => r.label !== rule.label), rule]);
+      if (next.rules.length <= now.rules.length && !next.rules.some((r) => r.label === rule.label)) continue;
+      const kept = names(next);
+      if (kept.includes(x.said) && names(now).every((y) => kept.includes(y))) {
+        now = next;
+        break;
+      }
+    }
+  }
+  const end = names(now);
+  return end.includes(c.said) && fine.every((x) => end.includes(x)) ? now : null;
+}
+
 /** One try on the sheet. @returns {Promise<{sheet?:object, why?:string}>} */
 export async function mendSheet(ctx, sheet, c, before = '') {
+  const found = !before && solved(sheet, c, ctx.study.question);
+  if (found) return { sheet: found };
   const task = [
     tr('Un cas réel ne se passe pas comme il faut :', 'A real case does not go as it must:'),
     `- ${realText(c)}${c.words ? `\n  ${c.words}` : ''}`,

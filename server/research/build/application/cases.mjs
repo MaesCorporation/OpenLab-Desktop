@@ -144,7 +144,11 @@ function build(kind, form, table, names) {
     return { ...w.told(me, true), expected: other === undefined ? expected : other };
   });
 
-  if (f.kind === 'order')
+  if (f.kind === 'order' && f.firstTime)
+    // The same day, the hour decides; the day before, it is refused whatever the hour.
+    for (const [day, n] of [[0, -1], [0, 0], [0, 1], [-1, 1], [1, -1]])
+      rule(day < 0 || (day === 0 && (n < 0 || (n === 0 && !f.same))), (w, me) => (w.put(me, f.first, 0), w.put(me, f.firstTime, step('time', 0)), w.put(me, f.next, day), w.put(me, f.nextTime, step('time', n))));
+  else if (f.kind === 'order')
     for (const n of [-1, 0, 1]) rule(n < 0 || (n === 0 && !f.same), (w, me) => (w.put(me, f.first, step(typeOf(f.first), 0)), w.put(me, f.next, step(typeOf(f.first), n))));
   if (f.kind === 'refuse') {
     rule(true, (w, me) => w.arrange(me, yes(f.when)));
@@ -187,8 +191,8 @@ function build(kind, form, table, names) {
       for (const x of flips(f.when)) two(false, { other: x });
     }
     if (f.kind === 'apart') {
-      const type = typeOf(f.from);
-      const set = (from, to) => ({ more: (w, me, b) => [[me, 0, 4], [b, from, to]].forEach(([r, x, y]) => (w.put(r, f.from, step(type, x)), w.put(r, f.to, step(type, y)))) });
+      const type = f.fromTime ? 'time' : typeOf(f.from);
+      const set = (from, to) => ({ more: (w, me, b) => [[me, 0, 4], [b, from, to]].forEach(([r, x, y]) => (f.fromTime ? (w.put(r, f.from, 0), w.put(r, f.fromTime, step(type, x)), w.put(r, f.to, 0), w.put(r, f.toTime, step(type, y))) : (w.put(r, f.from, step(type, x)), w.put(r, f.to, step(type, y))))) });
       two(true, set(2, 6));
       two(false, set(6, 8));
       // On the same day, one still holds the thing; at the same hour, it is free again.

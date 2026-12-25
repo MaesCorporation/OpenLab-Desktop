@@ -108,6 +108,9 @@ const after = (h, table, record) => {
 };
 const alike = (a, b, r, table, same) => same.every((p) => !none(r.get(table, a, p)) && String(r.get(table, a, p)) === String(r.get(table, b, p)));
 
+/** A day alone, or a day and its hour. Without an hour, nothing can be compared. */
+const moment = (day, time, both) => (!both ? day : none(day) || none(time) ? null : `${day}T${time}`);
+
 /**
  * @param {{table:string, form:object, field?:string, message:string, cases:object[], links:object, values:object, fields:string[]}} spec
  *   `fields`: those of the table, for a line that no longer changes at all
@@ -119,7 +122,7 @@ export function ruleOf(spec) {
     const r = reader(spec, w.h);
     const me = w.line;
     if (form.kind === 'order') {
-      const [a, b] = [r.get(table, me, form.first), r.get(table, me, form.next)];
+      const [a, b] = [moment(r.get(table, me, form.first), form.firstTime && me[form.firstTime], form.firstTime), moment(r.get(table, me, form.next), form.nextTime && me[form.nextTime], form.nextTime)];
       return !none(a) && !none(b) && (form.same ? b < a : b <= a);
     }
     if (form.kind === 'refuse') return r.all(table, me, form.when);
@@ -132,7 +135,7 @@ export function ruleOf(spec) {
     if (!r.all(table, me, form.when)) return false;
     const others = w.h.all(table).filter((x) => x.id !== me.id && alike(me, x, r, table, form.same) && r.all(table, x, form.when));
     if (form.kind === 'once') return others.length > 0;
-    if (form.kind === 'apart') return others.some((x) => h.overlap(x[form.from], x[form.to], me[form.from], me[form.to]));
+    if (form.kind === 'apart') return others.some((x) => h.overlap(...[x, me].flatMap((l) => [moment(l[form.from], form.fromTime && l[form.fromTime], form.fromTime), moment(l[form.to], form.toTime && l[form.toTime], form.toTime)])));
     if (form.kind === 'most') {
       const max = typeof form.max === 'number' ? form.max : r.get(table, me, form.max);
       if (none(max) || form.same.some((p) => none(r.get(table, me, p)))) return false;

@@ -199,6 +199,27 @@ export function situations(sheet) {
   return out;
 }
 
+const CROSSES = /chevauch|en meme temps|au meme moment|deja (?:occupe|reserve|prise?|loue|prete)|overlap|same time|already (?:booked|taken|occupied|reserved)/;
+/**
+ * A case written by a model whose words say that two lines cross, while its dates and hours say that they do not, is wrong by
+ * itself: the code sees it, no opinion is needed.
+ */
+function honest(c, sheet) {
+  if (!c.refused || c.cannot || !CROSSES.test(fold(c.said))) return true;
+  const t = sheet.tables.find((x) => x.key === c.table);
+  const [days, hours] = ['date', 'time'].map((k) => t.fields.filter((f) => f.type === k).slice(0, 2).map((f) => f.key));
+  if (days.length + hours.length < 2 || (days.length < 2 && hours.length < 2)) return true;
+  const span = (r) => {
+    const at = (i) => `${String(1000 + (r[days[Math.min(i, days.length - 1)]] ?? 0))} ${hours.length > 1 ? (r[hours[i]] ?? '') : ''}`;
+    return [at(0), at(1)];
+  };
+  const [a, b] = span(c.record);
+  return (c.others[c.table] || []).some((r) => {
+    const [x, y] = span(r);
+    return hours.length > 1 ? a < y && x < b : a <= y && x <= b;
+  });
+}
+
 /** The request and the fields, never the rules. */
 const ground = (ctx, tablesText) =>
   [
@@ -249,6 +270,7 @@ Answer only in JSON. Example of the form, for an inn:`
   const cases = list(given)
     .map((x) => cleanReal(x, names))
     .filter(Boolean)
+    .filter((c) => honest(c, sheet))
     .slice(0, MOST_REAL);
   /** What must happen, situation by situation, by someone who is given no result. */
   const judge = async (who, l, compared) => {

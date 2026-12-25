@@ -165,6 +165,15 @@ const cleanTerm = (names, t, given) => {
   const lines = cleanLines(names, t, given);
   return { sum: [undefined, 'count', 1].includes(given.sum) ? 1 : cleanAmount(names, names.tableOf(lines.of), given.sum), ...lines };
 };
+/** A day and an hour taken together: ["start day", "start time"]. null: a single field. */
+function moment(names, t, given) {
+  const l = Array.isArray(given) ? given : typeof given === 'string' && given.includes('+') ? given.split('+') : null;
+  if (!l || l.length !== 2) return null;
+  const f = l.map((x) => own(names.need(t, x, ['date', 'time'])));
+  const [day, time] = [f.find((x) => x.type === 'date'), f.find((x) => x.type === 'time')];
+  if (!day || !time) throw new Unfit(tr('il faut une date et une heure ensemble', 'it needs a date and a time together'));
+  return { day: day.path, time: time.path };
+}
 const own = (f) => {
   if (f.through.length || f.value) throw new Unfit(tr(`« ${f.label} » n’est pas un champ de cette liste`, `“${f.label}” is not a field of this list`));
   return f;
@@ -174,6 +183,8 @@ const vague = (fr, en) => new Unfit(tr(fr, en), true);
 /** `beside`: the field near which a refusal is said. */
 const CLEAN = {
   order(names, t, g) {
+    const [first, next] = [moment(names, t, g.first), moment(names, t, g.next)];
+    if (first && next) return { first: first.day, firstTime: first.time, next: next.day, nextTime: next.time, same: g.same === true, beside: next.day };
     const [a, b] = [g.first, g.next].map((x) => names.need(t, x, COMPARED));
     const sort = (x) => (NUMBERS.includes(x) ? 'number' : x);
     if (a.path === b.path || sort(a.type) !== sort(b.type)) throw new Unfit(tr(`« ${a.label} » et « ${b.label} » ne se comparent pas`, `“${a.label}” and “${b.label}” cannot be compared`));
@@ -191,6 +202,12 @@ const CLEAN = {
     return { same, when: cleanConditions(names, t, g.when), beside: same[0] };
   },
   apart(names, t, g) {
+    const [start, end] = [moment(names, t, g.from), moment(names, t, g.to)];
+    if (start && end) {
+      if (start.day === end.day && start.time === end.time) throw new Unfit(tr('il faut un début et une fin', 'it needs a start and an end'));
+      const days = [start.day, end.day];
+      return { same: list(g.same).slice(0, 4).map((x) => own(names.need(t, x)).path).filter((x) => !days.includes(x)), from: start.day, fromTime: start.time, to: end.day, toTime: end.time, when: cleanConditions(names, t, g.when), beside: start.day };
+    }
     const [from, to] = [g.from, g.to].map((x) => own(names.need(t, x, ['date', 'time'])));
     if (from.type !== to.type || from.path === to.path) throw new Unfit(tr('il faut un début et une fin de la même sorte', 'it needs a start and an end of the same kind'));
     const same = list(g.same).slice(0, 4).map((x) => own(names.need(t, x)).path);
@@ -364,7 +381,7 @@ export function wordsOf(form, table, names) {
   const both = () => iff(table, f.when, tr(' ; on ne regarde que les lignes où ', '; only the lines looked at are those where '));
   switch (f.kind) {
     case 'order': {
-      const [a, b] = [f.first, f.next].map((x) => name(table, x));
+      const [a, b] = [[f.first, f.firstTime], [f.next, f.nextTime]].map(([x, h]) => name(table, x) + (h ? ` ${tr('et', 'and')} ${name(table, h)}` : ''));
       return f.same ? tr(`${b} ne peut pas être avant ${a} ; égal, c’est accepté`, `${b} cannot be before ${a}; equal is accepted`) : tr(`${b} doit être après ${a} ; égal, c’est refusé`, `${b} must be after ${a}; equal is refused`);
     }
     case 'refuse':
@@ -372,7 +389,7 @@ export function wordsOf(form, table, names) {
     case 'once':
       return tr(`refusé si une autre ligne a le même ${same}`, `refused when another line has the same ${same}`) + both();
     case 'apart':
-      return tr(`refusé si une autre ligne${same && ` avec le même ${same}`} se croise, de ${name(table, f.from)} à ${name(table, f.to)}`, `refused when another line${same && ` with the same ${same}`} crosses, from ${name(table, f.from)} to ${name(table, f.to)}`) + both();
+      return tr(`refusé si une autre ligne${same && ` avec le même ${same}`} se croise, de ${name(table, f.from)}${f.fromTime ? ` et ${name(table, f.fromTime)}` : ''} à ${name(table, f.to)}${f.toTime ? ` et ${name(table, f.toTime)}` : ''}`, `refused when another line${same && ` with the same ${same}`} crosses, from ${name(table, f.from)} to ${name(table, f.to)}`) + both();
     case 'most': {
       const max = typeof f.max === 'number' ? String(f.max) : name(table, f.max);
       const what = f.of === 1 ? tr(`le nombre de ${table.many} (chaque ligne compte pour 1)`, `the number of ${table.many} (each line counts for 1)`) : tr(`le total de ${amount(table, f.of)}`, `the total of ${amount(table, f.of)}`);
