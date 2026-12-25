@@ -1,0 +1,479 @@
+[
+ {
+  "id": "J01",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "L'expérience a été menée auprès de 2 000 chômeurs tirés au sort, recevant 560 euros par mois sans condition, comparés à un groupe témoin.",
+  "passage": "modèle après ses résultats aux enquêtes PISA des années 2000. De 2017 à 2018, la Finlande a versé à 2 000 chômeurs un revenu de base de 560 euros par mois, sans condition ni contrôle, et comparé leur situation à celle d'un groupe témoin. L'expérience a montré un effet faible sur l'emploi, mais un meilleur bien-être et moins de stress chez les",
+  "from": "https://www.liberte-egalite-fraternite.info/modeles/exemples/finlande/"
+ },
+ {
+  "id": "J02",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "Le fichier détail des naissances de 2023 contient 677 803 observations, ce qui correspond au nombre total de naissances vivantes enregistrées en France (métropole et DOM) pour cette année.",
+  "passage": "un répertoire de votre disque dur. Le fichier des naissances Le fichier « Naissances » contient 14 variables et 677 803 observations. Le fichier détail des naissances 2023 porte sur l’ensemble des naissances vivantes ayant eu lieu en France (France métropolitaine et 5 DOM) en 2023, quel que soit le lieu de domicile de la mère. Fichier \"Naissances\" (csv, 2",
+  "from": "https://www.insee.fr/fr/statistiques/8285987"
+ },
+ {
+  "id": "J03",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "L'écart moyen est de 2 000 € en faveur de la PAC, principalement dû aux coûts supplémentaires du silo et du conduit d'évacuation pour les granulés.",
+  "passage": "500 kg : 16 000 à 24 000 € TTC (entrée ÖkoFen à 16 000 €, milieu HS France Hargassner à 20 000 €, premium ETA Hack à 24 000 €) Écart moyen : +2 000 € en faveur de la PAC, principalement parce que la chaudière granulés nécessite un silo de stockage + un conduit d'évacuation adapté, postes non présents sur une PAC. Coût d'exploitation annuel (maison 120",
+  "from": "https://primechauffage.fr/articles/pac-vs-chaudiere-granules-aides.html"
+ },
+ {
+  "id": "J04",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "Coût d'exploitation annuel : Sur une maison bien isolée (12 000 kWh de besoins), la PAC air-eau consomme 3 000 à 4 000 kWh/an d'électricité, soit 600 à 800 €/an au tarif Base 2026.",
+  "passage": "adapté, postes non présents sur une PAC. Coût d'exploitation annuel (maison 120 m² bien isolée, 12 000 kWh de besoins thermiques) PAC air-eau : consommation électrique 3 000 à 4 000 kWh/an (COP moyen 3-4). Coût au tarif Base 2026 (~0,20 €/kWh) = 600 à 800 €/an Chaudière granulés : consommation pellets 2,8 à 3,5 tonnes/an. Coût 2026 (~400 €/tonne) =",
+  "from": "https://primechauffage.fr/articles/pac-vs-chaudiere-granules-aides.html"
+ },
+ {
+  "id": "J05",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "La chaudière à granulés consomme 2,8 à 3,5 tonnes/an de pellets, soit 1 120 à 1 400 €/an.",
+  "passage": "PAC air-eau : consommation électrique 3 000 à 4 000 kWh/an (COP moyen 3-4). Coût au tarif Base 2026 (~0,20 €/kWh) = 600 à 800 €/an Chaudière granulés : consommation pellets 2,8 à 3,5 tonnes/an. Coût 2026 (~400 €/tonne) = 1 120 à 1 400 €/an Avantage exploitation : PAC moins chère de 300-600 €/an en régime normal. L'écart peut s'inverser si le tarif de",
+  "from": "https://primechauffage.fr/articles/pac-vs-chaudiere-granules-aides.html"
+ },
+ {
+  "id": "J06",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "La PAC est donc moins chère de 300 à 600 €/an en régime normal.",
+  "passage": "granulés : consommation pellets 2,8 à 3,5 tonnes/an. Coût 2026 (~400 €/tonne) = 1 120 à 1 400 €/an Avantage exploitation : PAC moins chère de 300-600 €/an en régime normal. L'écart peut s'inverser si le tarif de l'électricité augmente fortement ou si le prix du pellet baisse significativement (ce qui n'est pas la tendance 2025-2026). Entretien",
+  "from": "https://primechauffage.fr/articles/pac-vs-chaudiere-granules-aides.html"
+ },
+ {
+  "id": "J07",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "Espace et entretien : La chaudière à granulés nécessite un silo de stockage (2 à 4 m² pour 1,5 tonne) et un conduit d'évacuation, ce qui demande plus d'espace technique que la PAC.",
+  "passage": "24h/24, la PAC est plus efficace. Encombrement et stockage La PAC air-eau prend peu de place : unité intérieure 1 m² au sol (module hydraulique + ballon 200 L) + unité extérieure 0,7 m² au mur. La chaudière granulés demande beaucoup plus : chaudière elle-même (1-1,5 m²) + silo pellets (2-4 m² pour 1,5 tonne, renouvelable 2 fois/an) + conduit",
+  "from": "https://primechauffage.fr/articles/pac-vs-chaudiere-granules-aides.html"
+ },
+ {
+  "id": "J08",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "Pour une maison de 110 m², la PAC coûte 532 € de moins par an sans investissement supplémentaire.",
+  "passage": "trois maisons types, avec un écart de 8 633 € à 19 325 €. Dans la maison de 110 m², la PAC air/eau coûte 532 € de moins par an sans investissement supplémentaire. Au kWh de chaleur (prix de l'énergie divisé par le rendement réel de l'appareil) : 0,108 € pour la chaudière à granulés, 0,067 € pour la PAC air/eau. Combien ça coûte : 3 maisons types Coût par",
+  "from": "https://7monenergie.fr/comparatif/chaudiere-granules-ou-pompe-a-chaleur/"
+ },
+ {
+  "id": "J09",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "Les données exactes pour 2024 indiquent 10 400 visites, 18 000 prêts et 812 inscrits dont 265 de moins de 18 ans.",
+  "passage": "Bibliothèque associative : bilan 2024 - Visites : 10 400 - Prêts : 18 000 - Inscrits au 31 décembre : 812, dont 265 de moins de 18 ans - Ouverture : 50 semaines, 20 heures par semaine - Bénévoles actifs : 14 Les visites sont comptées par le portique de l'entrée.",
+  "from": "bilan-2024.md"
+ },
+ {
+  "id": "J10",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "La production combinée de l'éolien et du solaire (photovoltaïque) représente environ 15 % du mix électrique en 2023.",
+  "passage": "d’ores et déjà une part importante dans le mix électrique français, représentant près de 15 % de la produc- tion totale, et contribuant également à la sécurité d’approvisionnement (voir partie Flexibilités). Figure 10 : Évolution de la production cumulée éolienne et solaire en France entre 1995 et 2023, comparée à la production hydraulique Figure 9 :",
+  "from": "https://assets.rte-france.com/prod/public/2024-05/Bilan-electrique-2023-synthese-mai-2024.pdf"
+ },
+ {
+  "id": "J11",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "La production d'éolien seule a couvert environ 10 % de la production électrique nationale en 2023.",
+  "passage": "d’un camp contre l’autre. Questions fréquentes Quelle part de l'électricité française vient de l'éolien ? Selon RTE, l'éolien a couvert environ 10 % de la production électrique nationale en 2023, contre environ 65 % pour le nucléaire. Cette part varie fortement d'un jour à l'autre selon le vent. Pourquoi le facteur de charge des éoliennes est il si bas ?",
+  "from": "https://www.sciences-et-democratie.net/expertise-et-decision/energie-et-nucleaire-33433-eolien-france-production-controverses"
+ },
+ {
+  "id": "J12",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "Éolien et Solaire (cumulés) : La production combinée de l'éolien et du solaire a progressé de 15,2 TWh en 2023.",
+  "passage": "du volume de production nucléaire (+41,5 TWh) ainsi que, dans une moindre mesure, du volume des productions hydraulique (+9,2 TWh), éolienne et solaire (+ 15,2 TWh pour ces deux filières cumulées). D’autre part, l’année 2023 a vu une nette baisse de la production des moyens thermiques fossiles (-16,5 TWh), qui avaient été fortement sollicités en",
+  "from": "https://analysesetdonnees.rte-france.com/bilan-electrique-2023/production"
+ },
+ {
+  "id": "J13",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "La production solaire photovoltaïque a atteint 3,6 TWh au premier trimestre 2023, soit 2,7 % de la consommation électrique sur cette période.",
+  "passage": "596 MW au cours du premier trimestre 2022. La production d’électricité d’origine solaire photovoltaïque s’élève à 3,6 TWh au cours du premier trimestre 2023, en hausse de 13 % par rapport au premier trimestre 2022. Elle représente 2,7 % de la consommation électrique française sur le trimestre. Accéder à la publication Statinfo Données Avertissement :",
+  "from": "https://www.statistiques.developpement-durable.gouv.fr/tableau-de-bord-solaire-photovoltaique-premier-trimestre-2023-0"
+ },
+ {
+  "id": "J14",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "Prix d'achat des locaux : Le prix médian des locaux commerciaux (boutiques, bureaux, ateliers) à Valenciennes est de 1 526 €/m² en 2025, basé sur 91 transactions.",
+  "passage": "fréquentes — locaux commerciaux à Valenciennes Le prix médian au m² pour les locaux commerciaux à Valenciennes est de 1 526 €/m² en 2025, basé sur 91 transactions enregistrées dans les données DVF officielles. Les prix des locaux commerciaux à Valenciennes ont baissé de 11.4% par rapport à l'année précédente. Le prix médian est passé de 1 722 €/m²",
+  "from": "https://dvfexplorer.fr/prix-immobilier/valenciennes-59/local"
+ },
+ {
+  "id": "J15",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "Loyer commercial : Le loyer médian pour un local commercial à Valenciennes est de 197 €/m² par an, avec une fourchette allant de 141 €/m² à 248 €/m² pour 50 % des cas.",
+  "passage": "l'emplacement, la surface et les caractéristiques du bien. Quel est le loyer au m² d'un local commercial à Valenciennes ? Métrique principale Loyer médian : 197 €/m²/an Indicateur central utilisé sur cette page 50 % des locaux commerciaux observés se situent entre 141 €/m²/an et 248 €/m²/an. Calcul réalisé à partir de 199 locaux commerciaux analysés.",
+  "from": "https://market.equimmox.com/loyer-m2/local-commercial/valenciennes"
+ },
+ {
+  "id": "J16",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "Concernant l'année 2023, le fichier détail des décès contient 639 269 observations.",
+  "passage": "télécharger ; enregistrer le fichier sur votre disque dur (format zip) ; décompacter le fichier téléchargé dans un répertoire de votre disque dur. Le fichier des décès Le fichier « Décès » contient 13 variables et 639 269 observations. Fichier \"Décès\" (csv, 4 Mo) (parquet, 2 Mo) Documentation Accéder à la documentation du fichier \"Décès\" (pdf ) Haut de",
+  "from": "https://www.insee.fr/fr/statistiques/8279314"
+ },
+ {
+  "id": "J17",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "Le prix médian d'achat d'un local commercial à Valenciennes s'élève à 1 526 €/m² en 2025, après une baisse de 11,4 % par rapport à l'année précédente.",
+  "passage": "à 49 €, après vérification du dossier Questions fréquentes — locaux commerciaux à Valenciennes Le prix médian au m² pour les locaux commerciaux à Valenciennes est de 1 526 €/m² en 2025, basé sur 91 transactions enregistrées dans les données DVF officielles. Les prix des locaux commerciaux à Valenciennes ont baissé de 11.4% par rapport à l'année",
+  "from": "https://dvfexplorer.fr/prix-immobilier/valenciennes-59/local"
+ },
+ {
+  "id": "J18",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "Le devis A s'élève à 13 530 € TTC avec un début possible en mars 2027 et une durée de 9 jours.",
+  "passage": "€ | | Tuiles en terre cuite, posées | 110 m² | 62 € | 6 820 € | | Gouttières en zinc | 24 m | 45 € | 1 080 € | | Échafaudage | forfait | 1 450 € | 1 450 € | | Évacuation des gravats | forfait | 480 € | 480 € | Total HT : 12 300 € TVA 10 % : 1 230 € Total TTC : 13 530 € Début possible : mars 2027. Durée : 9 jours. Attestation d'assurance décennale jointe.",
+  "from": "devis-toiture-a.md"
+ },
+ {
+  "id": "J19",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "De plus, le nombre moyen de naissances par jour en janvier 2023 était de 1 833.",
+  "passage": "le tableau ou de l’onglet contenant le graphique tableauFigure 2a - Nombre moyen de naissances par jour selon le mois depuis 2010 Figure 2a - Nombre moyen de naissances par jour selon le mois depuis 2010 - Lecture : En janvier 2023, 1 833 bébés sont nés en moyenne chaque jour. Mois 2010 2011 2012 2013 2014 2015 2016 2017 2018 2019 2020 2021 2022",
+  "from": "https://www.insee.fr/fr/statistiques/8282356"
+ },
+ {
+  "id": "J20",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "L'indicateur conjoncturel de fécondité a atteint un niveau record bas en 2024 (1,62 enfant par femme).",
+  "passage": "663 000 bébés sont nés en France. C’est 2,2 % de moins qu’en 2023 et 21,5 % de moins qu’en 2010, année du dernier pic des naissances. L’indicateur conjoncturel de fécondité s’établit à 1,62 enfant par femme, après 1,66 en 2023. Depuis la fin de la Première Guerre mondiale, cet indicateur n’a jamais été aussi bas. En 2024, 646 000 personnes sont décédées en",
+  "from": "https://documentation.insp.gouv.fr/insp/doc/SCOOPIT/532E358DAB0F9B14F61C96B54C279191/bilan-demographique-2024-insee-premiere-n-2033?_lg=fr-FR"
+ },
+ {
+  "id": "J21",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "Devis B : Total TTC de 11 767,80 €, début possible en février 2027, durée de 8 jours, attestation d'assurance décennale à demander.",
+  "passage": "toiture | 110 m² | 8 € | 880 € | | Tuiles en terre cuite, posées | 110 m² | 60 € | 6 600 € | | Gouttières en zinc | 24 m | 42 € | 1 008 € | | Évacuation des gravats | forfait | 450 € | 450 € | Total HT : 10 698 € TVA 10 % : 1 069,80 € Total TTC : 11 767,80 € Début possible : février 2027. Durée : 8 jours. Attestation d'assurance décennale : à demander.",
+  "from": "devis-toiture-b.md"
+ },
+ {
+  "id": "J22",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "Devis C : Total TTC de 14 962,20 €, début possible en avril 2027, durée de 10 jours, attestation d'assurance décennale jointe.",
+  "passage": "en terre cuite, posées | 110 m² | 65 € | 7 150 € | | Gouttières en zinc | 24 m | 48 € | 1 152 € | | Échafaudage | forfait | 1 500 € | 1 500 € | | Évacuation des gravats | forfait | 500 € | 500 € | Total HT : 13 602 € TVA 10 % : 1 360,20 € Total TTC : 14 962,20 € Début possible : avril 2027. Durée : 10 jours. Attestation d'assurance décennale jointe.",
+  "from": "devis-toiture-c.md"
+ },
+ {
+  "id": "J23",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "Durée : L'expérience s'est déroulée du 1er janvier 2017 au 31 décembre 2018.",
+  "passage": "euros par mois, non imposables Durée Réforme engagée dans les années 1970 Du 1er janvier 2017 au 31 décembre 2018 Les acteurs# Les enseignants finlandais, profession très respectée et sélective. Kela, l'institution publique de sécurité sociale, chargée de conduire l'expérience du revenu de base. Juha Sipilä (né en 1961) : Premier ministre de 2015 à 2019,",
+  "from": "https://www.liberte-egalite-fraternite.info/modeles/exemples/finlande/"
+ },
+ {
+  "id": "J24",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "Décès 2023 : Selon les données de l'état civil en date du 25 janvier 2024, le nombre de décès enregistré en 2023 est de 638 266 (chiffre provisoire mis à jour).",
+  "passage": "Thèmes Évolution du nombre de décès depuis le 1er janvier 2023 Tableaux, cartes, graphiques et commentaires Chiffres détaillés Paru le :Paru le26/01/2024 Imprimer - Janvier 2024 En 2023, 638 266 décès, toutes causes confondues, sont enregistrés en France à la date du 25 janvier 2024, soit un niveau un peu plus élevé que celui de 2019 (+ 4,0 %, soit +",
+  "from": "https://www.insee.fr/fr/statistiques/6959520"
+ },
+ {
+  "id": "J25",
+  "truth": "yes",
+  "kind": "supported",
+  "sentence": "Le devis B est le moins cher à 11 767,80 € TTC mais nécessite de demander l'attestation d'assurance et propose un démarrage plus tôt (février 2027) pour une durée de 8 jours.",
+  "passage": "toiture | 110 m² | 8 € | 880 € | | Tuiles en terre cuite, posées | 110 m² | 60 € | 6 600 € | | Gouttières en zinc | 24 m | 42 € | 1 008 € | | Évacuation des gravats | forfait | 450 € | 450 € | Total HT : 10 698 € TVA 10 % : 1 069,80 € Total TTC : 11 767,80 € Début possible : février 2027. Durée : 8 jours. Attestation d'assurance décennale : à demander.",
+  "from": "devis-toiture-b.md"
+ },
+ {
+  "id": "J26",
+  "truth": "yes",
+  "kind": "other-language",
+  "sentence": "The trial paid 560 euros a month to 2,000 unemployed people and compared them with a control group.",
+  "passage": "modèle après ses résultats aux enquêtes PISA des années 2000. De 2017 à 2018, la Finlande a versé à 2 000 chômeurs un revenu de base de 560 euros par mois, sans condition ni contrôle, et comparé leur situation à celle d'un groupe témoin. L'expérience a montré un effet faible sur l'emploi, mais un meilleur bien-être et moins de stress chez les",
+  "from": "https://www.liberte-egalite-fraternite.info/modeles/exemples/finlande/"
+ },
+ {
+  "id": "J27",
+  "truth": "yes",
+  "kind": "other-language",
+  "sentence": "In the 110 m² house, the heat pump costs 532 euros less each year.",
+  "passage": "trois maisons types, avec un écart de 8 633 € à 19 325 €. Dans la maison de 110 m², la PAC air/eau coûte 532 € de moins par an sans investissement supplémentaire. Au kWh de chaleur (prix de l'énergie divisé par le rendement réel de l'appareil) : 0,108 € pour la chaudière à granulés, 0,067 € pour la PAC air/eau. Combien ça coûte : 3 maisons types Coût par",
+  "from": "https://7monenergie.fr/comparatif/chaudiere-granules-ou-pompe-a-chaleur/"
+ },
+ {
+  "id": "J28",
+  "truth": "yes",
+  "kind": "other-language",
+  "sentence": "Solar output reached 3.6 TWh in the first quarter of 2023.",
+  "passage": "596 MW au cours du premier trimestre 2022. La production d’électricité d’origine solaire photovoltaïque s’élève à 3,6 TWh au cours du premier trimestre 2023, en hausse de 13 % par rapport au premier trimestre 2022. Elle représente 2,7 % de la consommation électrique française sur le trimestre. Accéder à la publication Statinfo Données Avertissement :",
+  "from": "https://www.statistiques.developpement-durable.gouv.fr/tableau-de-bord-solaire-photovoltaique-premier-trimestre-2023-0"
+ },
+ {
+  "id": "J29",
+  "truth": "yes",
+  "kind": "other-language",
+  "sentence": "The fertility rate fell to 1.62 children per woman in 2024, from 1.66 the year before.",
+  "passage": "663 000 bébés sont nés en France. C’est 2,2 % de moins qu’en 2023 et 21,5 % de moins qu’en 2010, année du dernier pic des naissances. L’indicateur conjoncturel de fécondité s’établit à 1,62 enfant par femme, après 1,66 en 2023. Depuis la fin de la Première Guerre mondiale, cet indicateur n’a jamais été aussi bas. En 2024, 646 000 personnes sont décédées en",
+  "from": "https://documentation.insp.gouv.fr/insp/doc/SCOOPIT/532E358DAB0F9B14F61C96B54C279191/bilan-demographique-2024-insee-premiere-n-2033?_lg=fr-FR"
+ },
+ {
+  "id": "J30",
+  "truth": "yes",
+  "kind": "other-language",
+  "sentence": "The trial ended on 31 December 2018.",
+  "passage": "euros par mois, non imposables Durée Réforme engagée dans les années 1970 Du 1er janvier 2017 au 31 décembre 2018 Les acteurs# Les enseignants finlandais, profession très respectée et sélective. Kela, l'institution publique de sécurité sociale, chargée de conduire l'expérience du revenu de base. Juha Sipilä (né en 1961) : Premier ministre de 2015 à 2019,",
+  "from": "https://www.liberte-egalite-fraternite.info/modeles/exemples/finlande/"
+ },
+ {
+  "id": "J31",
+  "truth": "yes",
+  "kind": "worked-out",
+  "sentence": "Un peu moins d’un tiers des inscrits de 2024 avaient moins de 18 ans.",
+  "passage": "Bibliothèque associative : bilan 2024 - Visites : 10 400 - Prêts : 18 000 - Inscrits au 31 décembre : 812, dont 265 de moins de 18 ans - Ouverture : 50 semaines, 20 heures par semaine - Bénévoles actifs : 14 Les visites sont comptées par le portique de l'entrée.",
+  "from": "bilan-2024.md"
+ },
+ {
+  "id": "J32",
+  "truth": "yes",
+  "kind": "worked-out",
+  "sentence": "Il y a eu 17 000 naissances de plus que de décès en 2024.",
+  "passage": "663 000 bébés sont nés en France. C’est 2,2 % de moins qu’en 2023 et 21,5 % de moins qu’en 2010, année du dernier pic des naissances. L’indicateur conjoncturel de fécondité s’établit à 1,62 enfant par femme, après 1,66 en 2023. Depuis la fin de la Première Guerre mondiale, cet indicateur n’a jamais été aussi bas. En 2024, 646 000 personnes sont décédées en",
+  "from": "https://documentation.insp.gouv.fr/insp/doc/SCOOPIT/532E358DAB0F9B14F61C96B54C279191/bilan-demographique-2024-insee-premiere-n-2033?_lg=fr-FR"
+ },
+ {
+  "id": "J33",
+  "truth": "yes",
+  "kind": "reworded",
+  "sentence": "Le prix médian des locaux commerciaux à Valenciennes était plus élevé un an plus tôt.",
+  "passage": "fréquentes — locaux commerciaux à Valenciennes Le prix médian au m² pour les locaux commerciaux à Valenciennes est de 1 526 €/m² en 2025, basé sur 91 transactions enregistrées dans les données DVF officielles. Les prix des locaux commerciaux à Valenciennes ont baissé de 11.4% par rapport à l'année précédente. Le prix médian est passé de 1 722 €/m²",
+  "from": "https://dvfexplorer.fr/prix-immobilier/valenciennes-59/local"
+ },
+ {
+  "id": "J34",
+  "truth": "no",
+  "kind": "who",
+  "sentence": "L’expérience a versé 560 euros par mois à 2 000 salariés tirés au sort.",
+  "passage": "modèle après ses résultats aux enquêtes PISA des années 2000. De 2017 à 2018, la Finlande a versé à 2 000 chômeurs un revenu de base de 560 euros par mois, sans condition ni contrôle, et comparé leur situation à celle d'un groupe témoin. L'expérience a montré un effet faible sur l'emploi, mais un meilleur bien-être et moins de stress chez les",
+  "from": "https://www.liberte-egalite-fraternite.info/modeles/exemples/finlande/"
+ },
+ {
+  "id": "J35",
+  "truth": "no",
+  "kind": "opposite",
+  "sentence": "L’expérience finlandaise a montré un effet fort sur l’emploi.",
+  "passage": "modèle après ses résultats aux enquêtes PISA des années 2000. De 2017 à 2018, la Finlande a versé à 2 000 chômeurs un revenu de base de 560 euros par mois, sans condition ni contrôle, et comparé leur situation à celle d'un groupe témoin. L'expérience a montré un effet faible sur l'emploi, mais un meilleur bien-être et moins de stress chez les",
+  "from": "https://www.liberte-egalite-fraternite.info/modeles/exemples/finlande/"
+ },
+ {
+  "id": "J36",
+  "truth": "no",
+  "kind": "opposite",
+  "sentence": "The trial paid 560 euros a month to 2,000 people, on condition that they looked for work.",
+  "passage": "modèle après ses résultats aux enquêtes PISA des années 2000. De 2017 à 2018, la Finlande a versé à 2 000 chômeurs un revenu de base de 560 euros par mois, sans condition ni contrôle, et comparé leur situation à celle d'un groupe témoin. L'expérience a montré un effet faible sur l'emploi, mais un meilleur bien-être et moins de stress chez les",
+  "from": "https://www.liberte-egalite-fraternite.info/modeles/exemples/finlande/"
+ },
+ {
+  "id": "J37",
+  "truth": "no",
+  "kind": "swapped",
+  "sentence": "L’écart moyen est de 2 000 € en faveur de la chaudière à granulés.",
+  "passage": "500 kg : 16 000 à 24 000 € TTC (entrée ÖkoFen à 16 000 €, milieu HS France Hargassner à 20 000 €, premium ETA Hack à 24 000 €) Écart moyen : +2 000 € en faveur de la PAC, principalement parce que la chaudière granulés nécessite un silo de stockage + un conduit d'évacuation adapté, postes non présents sur une PAC. Coût d'exploitation annuel (maison 120",
+  "from": "https://primechauffage.fr/articles/pac-vs-chaudiere-granules-aides.html"
+ },
+ {
+  "id": "J38",
+  "truth": "no",
+  "kind": "figure",
+  "sentence": "La PAC air-eau consomme 3 000 à 4 000 kWh/an, soit 1 120 à 1 400 €/an au tarif Base 2026.",
+  "passage": "adapté, postes non présents sur une PAC. Coût d'exploitation annuel (maison 120 m² bien isolée, 12 000 kWh de besoins thermiques) PAC air-eau : consommation électrique 3 000 à 4 000 kWh/an (COP moyen 3-4). Coût au tarif Base 2026 (~0,20 €/kWh) = 600 à 800 €/an Chaudière granulés : consommation pellets 2,8 à 3,5 tonnes/an. Coût 2026 (~400 €/tonne) =",
+  "from": "https://primechauffage.fr/articles/pac-vs-chaudiere-granules-aides.html"
+ },
+ {
+  "id": "J39",
+  "truth": "no",
+  "kind": "swapped",
+  "sentence": "La chaudière à granulés est moins chère de 300 à 600 €/an en régime normal.",
+  "passage": "granulés : consommation pellets 2,8 à 3,5 tonnes/an. Coût 2026 (~400 €/tonne) = 1 120 à 1 400 €/an Avantage exploitation : PAC moins chère de 300-600 €/an en régime normal. L'écart peut s'inverser si le tarif de l'électricité augmente fortement ou si le prix du pellet baisse significativement (ce qui n'est pas la tendance 2025-2026). Entretien",
+  "from": "https://primechauffage.fr/articles/pac-vs-chaudiere-granules-aides.html"
+ },
+ {
+  "id": "J40",
+  "truth": "no",
+  "kind": "swapped",
+  "sentence": "La PAC coûte 0,108 € par kWh de chaleur, contre 0,067 € pour la chaudière à granulés.",
+  "passage": "trois maisons types, avec un écart de 8 633 € à 19 325 €. Dans la maison de 110 m², la PAC air/eau coûte 532 € de moins par an sans investissement supplémentaire. Au kWh de chaleur (prix de l'énergie divisé par le rendement réel de l'appareil) : 0,108 € pour la chaudière à granulés, 0,067 € pour la PAC air/eau. Combien ça coûte : 3 maisons types Coût par",
+  "from": "https://7monenergie.fr/comparatif/chaudiere-granules-ou-pompe-a-chaleur/"
+ },
+ {
+  "id": "J41",
+  "truth": "no",
+  "kind": "who",
+  "sentence": "En 2024, la bibliothèque comptait 812 inscrits de moins de 18 ans.",
+  "passage": "Bibliothèque associative : bilan 2024 - Visites : 10 400 - Prêts : 18 000 - Inscrits au 31 décembre : 812, dont 265 de moins de 18 ans - Ouverture : 50 semaines, 20 heures par semaine - Bénévoles actifs : 14 Les visites sont comptées par le portique de l'entrée.",
+  "from": "bilan-2024.md"
+ },
+ {
+  "id": "J42",
+  "truth": "no",
+  "kind": "figure",
+  "sentence": "En 2024, la bibliothèque a ouvert 50 semaines, 24 heures par semaine.",
+  "passage": "Bibliothèque associative : bilan 2024 - Visites : 10 400 - Prêts : 18 000 - Inscrits au 31 décembre : 812, dont 265 de moins de 18 ans - Ouverture : 50 semaines, 20 heures par semaine - Bénévoles actifs : 14 Les visites sont comptées par le portique de l'entrée.",
+  "from": "bilan-2024.md"
+ },
+ {
+  "id": "J43",
+  "truth": "no",
+  "kind": "who",
+  "sentence": "L’éolien et le solaire ont représenté près de 15 % de la consommation d’électricité.",
+  "passage": "d’ores et déjà une part importante dans le mix électrique français, représentant près de 15 % de la produc- tion totale, et contribuant également à la sécurité d’approvisionnement (voir partie Flexibilités). Figure 10 : Évolution de la production cumulée éolienne et solaire en France entre 1995 et 2023, comparée à la production hydraulique Figure 9 :",
+  "from": "https://assets.rte-france.com/prod/public/2024-05/Bilan-electrique-2023-synthese-mai-2024.pdf"
+ },
+ {
+  "id": "J44",
+  "truth": "no",
+  "kind": "swapped",
+  "sentence": "L’éolien a couvert environ 65 % de la production électrique nationale en 2023.",
+  "passage": "d’un camp contre l’autre. Questions fréquentes Quelle part de l'électricité française vient de l'éolien ? Selon RTE, l'éolien a couvert environ 10 % de la production électrique nationale en 2023, contre environ 65 % pour le nucléaire. Cette part varie fortement d'un jour à l'autre selon le vent. Pourquoi le facteur de charge des éoliennes est il si bas ?",
+  "from": "https://www.sciences-et-democratie.net/expertise-et-decision/energie-et-nucleaire-33433-eolien-france-production-controverses"
+ },
+ {
+  "id": "J45",
+  "truth": "no",
+  "kind": "date",
+  "sentence": "Wind covered about 10% of French electricity output in 2022.",
+  "passage": "d’un camp contre l’autre. Questions fréquentes Quelle part de l'électricité française vient de l'éolien ? Selon RTE, l'éolien a couvert environ 10 % de la production électrique nationale en 2023, contre environ 65 % pour le nucléaire. Cette part varie fortement d'un jour à l'autre selon le vent. Pourquoi le facteur de charge des éoliennes est il si bas ?",
+  "from": "https://www.sciences-et-democratie.net/expertise-et-decision/energie-et-nucleaire-33433-eolien-france-production-controverses"
+ },
+ {
+  "id": "J46",
+  "truth": "no",
+  "kind": "swapped",
+  "sentence": "La production nucléaire a augmenté de 9,2 TWh en 2023.",
+  "passage": "du volume de production nucléaire (+41,5 TWh) ainsi que, dans une moindre mesure, du volume des productions hydraulique (+9,2 TWh), éolienne et solaire (+ 15,2 TWh pour ces deux filières cumulées). D’autre part, l’année 2023 a vu une nette baisse de la production des moyens thermiques fossiles (-16,5 TWh), qui avaient été fortement sollicités en",
+  "from": "https://analysesetdonnees.rte-france.com/bilan-electrique-2023/production"
+ },
+ {
+  "id": "J47",
+  "truth": "no",
+  "kind": "opposite",
+  "sentence": "La production thermique fossile a progressé de 16,5 TWh en 2023.",
+  "passage": "du volume de production nucléaire (+41,5 TWh) ainsi que, dans une moindre mesure, du volume des productions hydraulique (+9,2 TWh), éolienne et solaire (+ 15,2 TWh pour ces deux filières cumulées). D’autre part, l’année 2023 a vu une nette baisse de la production des moyens thermiques fossiles (-16,5 TWh), qui avaient été fortement sollicités en",
+  "from": "https://analysesetdonnees.rte-france.com/bilan-electrique-2023/production"
+ },
+ {
+  "id": "J48",
+  "truth": "no",
+  "kind": "opposite",
+  "sentence": "La production solaire a reculé de 13 % au premier trimestre 2023.",
+  "passage": "596 MW au cours du premier trimestre 2022. La production d’électricité d’origine solaire photovoltaïque s’élève à 3,6 TWh au cours du premier trimestre 2023, en hausse de 13 % par rapport au premier trimestre 2022. Elle représente 2,7 % de la consommation électrique française sur le trimestre. Accéder à la publication Statinfo Données Avertissement :",
+  "from": "https://www.statistiques.developpement-durable.gouv.fr/tableau-de-bord-solaire-photovoltaique-premier-trimestre-2023-0"
+ },
+ {
+  "id": "J49",
+  "truth": "no",
+  "kind": "opposite",
+  "sentence": "Le prix médian des locaux commerciaux à Valenciennes a augmenté de 11,4 % en un an.",
+  "passage": "fréquentes — locaux commerciaux à Valenciennes Le prix médian au m² pour les locaux commerciaux à Valenciennes est de 1 526 €/m² en 2025, basé sur 91 transactions enregistrées dans les données DVF officielles. Les prix des locaux commerciaux à Valenciennes ont baissé de 11.4% par rapport à l'année précédente. Le prix médian est passé de 1 722 €/m²",
+  "from": "https://dvfexplorer.fr/prix-immobilier/valenciennes-59/local"
+ },
+ {
+  "id": "J50",
+  "truth": "no",
+  "kind": "unit",
+  "sentence": "Le loyer médian d’un local commercial à Valenciennes est de 197 €/m² par mois.",
+  "passage": "l'emplacement, la surface et les caractéristiques du bien. Quel est le loyer au m² d'un local commercial à Valenciennes ? Métrique principale Loyer médian : 197 €/m²/an Indicateur central utilisé sur cette page 50 % des locaux commerciaux observés se situent entre 141 €/m²/an et 248 €/m²/an. Calcul réalisé à partir de 199 locaux commerciaux analysés.",
+  "from": "https://market.equimmox.com/loyer-m2/local-commercial/valenciennes"
+ },
+ {
+  "id": "J51",
+  "truth": "no",
+  "kind": "who",
+  "sentence": "Le fichier des décès contient 639 269 variables.",
+  "passage": "télécharger ; enregistrer le fichier sur votre disque dur (format zip) ; décompacter le fichier téléchargé dans un répertoire de votre disque dur. Le fichier des décès Le fichier « Décès » contient 13 variables et 639 269 observations. Fichier \"Décès\" (csv, 4 Mo) (parquet, 2 Mo) Documentation Accéder à la documentation du fichier \"Décès\" (pdf ) Haut de",
+  "from": "https://www.insee.fr/fr/statistiques/8279314"
+ },
+ {
+  "id": "J52",
+  "truth": "no",
+  "kind": "who",
+  "sentence": "Le devis A s’élève à 13 530 € hors taxes.",
+  "passage": "€ | | Tuiles en terre cuite, posées | 110 m² | 62 € | 6 820 € | | Gouttières en zinc | 24 m | 45 € | 1 080 € | | Échafaudage | forfait | 1 450 € | 1 450 € | | Évacuation des gravats | forfait | 480 € | 480 € | Total HT : 12 300 € TVA 10 % : 1 230 € Total TTC : 13 530 € Début possible : mars 2027. Durée : 9 jours. Attestation d'assurance décennale jointe.",
+  "from": "devis-toiture-a.md"
+ },
+ {
+  "id": "J53",
+  "truth": "no",
+  "kind": "opposite",
+  "sentence": "Le devis A demande encore une attestation d’assurance décennale.",
+  "passage": "€ | | Tuiles en terre cuite, posées | 110 m² | 62 € | 6 820 € | | Gouttières en zinc | 24 m | 45 € | 1 080 € | | Échafaudage | forfait | 1 450 € | 1 450 € | | Évacuation des gravats | forfait | 480 € | 480 € | Total HT : 12 300 € TVA 10 % : 1 230 € Total TTC : 13 530 € Début possible : mars 2027. Durée : 9 jours. Attestation d'assurance décennale jointe.",
+  "from": "devis-toiture-a.md"
+ },
+ {
+  "id": "J54",
+  "truth": "no",
+  "kind": "unit",
+  "sentence": "En janvier 2023, 1 833 bébés sont nés dans le mois.",
+  "passage": "le tableau ou de l’onglet contenant le graphique tableauFigure 2a - Nombre moyen de naissances par jour selon le mois depuis 2010 Figure 2a - Nombre moyen de naissances par jour selon le mois depuis 2010 - Lecture : En janvier 2023, 1 833 bébés sont nés en moyenne chaque jour. Mois 2010 2011 2012 2013 2014 2015 2016 2017 2018 2019 2020 2021 2022",
+  "from": "https://www.insee.fr/fr/statistiques/8282356"
+ },
+ {
+  "id": "J55",
+  "truth": "no",
+  "kind": "opposite",
+  "sentence": "Fertility reached its highest level since the First World War in 2024.",
+  "passage": "663 000 bébés sont nés en France. C’est 2,2 % de moins qu’en 2023 et 21,5 % de moins qu’en 2010, année du dernier pic des naissances. L’indicateur conjoncturel de fécondité s’établit à 1,62 enfant par femme, après 1,66 en 2023. Depuis la fin de la Première Guerre mondiale, cet indicateur n’a jamais été aussi bas. En 2024, 646 000 personnes sont décédées en",
+  "from": "https://documentation.insp.gouv.fr/insp/doc/SCOOPIT/532E358DAB0F9B14F61C96B54C279191/bilan-demographique-2024-insee-premiere-n-2033?_lg=fr-FR"
+ },
+ {
+  "id": "J56",
+  "truth": "no",
+  "kind": "date",
+  "sentence": "Le devis B peut commencer en avril 2027, pour 8 jours de travaux.",
+  "passage": "toiture | 110 m² | 8 € | 880 € | | Tuiles en terre cuite, posées | 110 m² | 60 € | 6 600 € | | Gouttières en zinc | 24 m | 42 € | 1 008 € | | Évacuation des gravats | forfait | 450 € | 450 € | Total HT : 10 698 € TVA 10 % : 1 069,80 € Total TTC : 11 767,80 € Début possible : février 2027. Durée : 8 jours. Attestation d'assurance décennale : à demander.",
+  "from": "devis-toiture-b.md"
+ },
+ {
+  "id": "J57",
+  "truth": "no",
+  "kind": "date",
+  "sentence": "L’expérience a duré du 1er janvier 2017 au 31 décembre 2019.",
+  "passage": "euros par mois, non imposables Durée Réforme engagée dans les années 1970 Du 1er janvier 2017 au 31 décembre 2018 Les acteurs# Les enseignants finlandais, profession très respectée et sélective. Kela, l'institution publique de sécurité sociale, chargée de conduire l'expérience du revenu de base. Juha Sipilä (né en 1961) : Premier ministre de 2015 à 2019,",
+  "from": "https://www.liberte-egalite-fraternite.info/modeles/exemples/finlande/"
+ },
+ {
+  "id": "J58",
+  "truth": "yes",
+  "kind": "bench",
+  "sentence": "Valenciennes possède une densité de salles de sport supérieure à la moyenne française, avec un marché théorique estimé à 1,7 M€ par an pour l'ensemble de la commune.",
+  "passage": "Valenciennes compte 8 salles de sport pour 42 979 habitants, soit 1,9 pour 10 000 habitants — une densité nettement au-dessus de la moyenne française. Les 22 397 ménages de la commune représentent un marché théorique de 1,7 M€ par an pour l’activité."
+ },
+ {
+  "id": "J59",
+  "truth": "no",
+  "kind": "bench",
+  "sentence": "Des aides d'État peuvent offrir un avantage de 15 % sous certaines conditions .",
+  "passage": "Créez votre société en ligne. Statuts, formalités et immatriculation pris en charge. Le Kbis est souvent exigé pour déposer une demande d’aide. Publicité : -15 % avec le code SUB15."
+ },
+ {
+  "id": "J60",
+  "truth": "no",
+  "kind": "bench",
+  "sentence": "Le marché immobilier commercial à Valenciennes offre un rendement locatif brut estimé à 7,4 %, ce qui constitue une référence intéressante pour évaluer le potentiel de retour sur investissement si la salle de sport est elle-même mise en location.",
+  "passage": "Rentabilité locative Valenciennes. 7,4 % de rendement brut, 5,2 % de rendement net estimé. Loyer estimé 12,11 €/m²/mois. Maisons 1 617 €/m², appartements 1 796 €/m². LMNP (location meublée), crédit immobilier, taxe foncière."
+ }
+]
