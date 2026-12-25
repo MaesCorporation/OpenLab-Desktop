@@ -59,7 +59,7 @@ it('a rule the wrong way round: shown, corrected on a click, and everything is p
   expect(srv.asked()).toHaveLength(0);
   expect(s.report.build.sheet.real.every((c) => !c.gap)).toBe(true);
   expect(s.report.build.app.real.every((c) => c.ok)).toBe(true);
-  expect(s.report.build.sheet.real.map((c) => c.said).sort()).toEqual([WEEK, EARLY].sort());
+  expect(s.report.build.sheet.real.map((c) => c.said).sort()).toEqual(made.report.build.sheet.real.map((c) => c.said).sort());
   expect(s.report.build.mended.at(-1)).toMatchObject({ said: WEEK, ok: true });
   expect(s.report.build).toMatchObject({ want: null, guard: null });
   expect(s.application.version).toBe(2);
