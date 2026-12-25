@@ -396,7 +396,7 @@ export function wordsOf(form, table, names) {
     case 'most': {
       const max = typeof f.max === 'number' ? String(f.max) : name(table, f.max);
       const what = f.of === 1 ? tr(`le nombre de ${table.many} (chaque ligne compte pour 1)`, `the number of ${table.many} (each line counts for 1)`) : tr(`le total de ${amount(table, f.of)}`, `the total of ${amount(table, f.of)}`);
-      const month = f.month ? tr(`, dans le mois de ${name(table, f.month)},`, `, in the month of ${name(table, f.month)},`) : '';
+      const month = f.month ? tr(`${same ? '' : ','} dans le mois de ${name(table, f.month)},`, `${same ? '' : ','} in the month of ${name(table, f.month)},`) : '';
       return tr(`${what}${same && `, pour le même ${same},`}${month} ne dépasse pas ${max}`, `${what}${same && `, for the same ${same},`}${month} does not exceed ${max}`) + both();
     }
     case 'locked': {

@@ -2,6 +2,7 @@
 // Each step says what it did, and a picture is kept. Nothing is called good that was not played.
 //
 //   OPENLAB_E2E_BINARY=<application> node tests/bench/parcours.mjs --url http://127.0.0.1:11434 --model <name> --out <folder>
+//        [--clicks 1]  how many gaps are corrected at each place
 //        [--only salles,budget,jouet,boulangerie,sante,limites] [--minutes 45]
 import fs from 'node:fs';
 import http from 'node:http';
@@ -15,6 +16,7 @@ const { values: o } = parseArgs({
     out: { type: 'string' },
     only: { type: 'string', default: '' },
     minutes: { type: 'string', default: '45' },
+    clicks: { type: 'string', default: '1' },
   },
 });
 process.env.OPENLAB_E2E_BINARY = path.resolve(process.env.OPENLAB_E2E_BINARY || '');
@@ -26,6 +28,15 @@ const NEEDS = {
   boulangerie: ['Un business plan pour une boulangerie', 'deep'],
   sante: ['Une appli pour suivre sa santé : étude, business plan, présentation, puis maquette', 'project'],
 };
+// Requests that were never used while the code was written: --only livres,heures…
+Object.assign(NEEDS, {
+  livres: ['Gérer les emprunts de livres d’une petite bibliothèque de quartier', 'atelier'],
+  heures: ['Suivre les heures de bénévolat de chaque personne d’un club', 'atelier'],
+  toilettage: ['Planifier les rendez-vous d’un salon de toilettage pour chiens', 'atelier'],
+  vehicules: ['Suivre l’entretien de mes véhicules et ce que cela me coûte', 'atelier'],
+  traiteur: ['Organiser les commandes d’un petit traiteur et leurs livraisons', 'atelier'],
+  frais: ['Suivre les notes de frais d’une équipe, avec un plafond par mois et par personne', 'atelier'],
+});
 fs.mkdirSync(o.out, { recursive: true });
 
 function tour(name) {
@@ -161,7 +172,7 @@ async function workshop(t, need) {
     }))
   )
     return;
-  if (await t.has('[data-testid=app-real] [data-do=mend]'))
+  for (let n = 0; n < Number(o.clicks) && (await t.has('[data-testid=app-real] [data-do=mend]')); n++)
     await t.step('un écart sur la fiche : « Corriger »', async () => {
       await t.press('[data-testid=app-real] [data-do=mend]');
       // The code may find the rule at once: what counts is what it says at the end.
@@ -188,7 +199,7 @@ async function workshop(t, need) {
     }))
   )
     return;
-  if (await t.has('[data-testid=app-gaps] [data-do=mend]'))
+  for (let n = 0; n < Number(o.clicks) && (await t.has('[data-testid=app-gaps] [data-do=mend]')); n++)
     await t.step('un écart après la construction : « Corriger »', async () => {
       await t.press('[data-testid=app-gaps] [data-do=mend]');
       await sleep(4000);
