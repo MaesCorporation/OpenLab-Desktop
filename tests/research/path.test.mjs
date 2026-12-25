@@ -72,4 +72,10 @@ it('one writer: what a source does not say is marked where it stands, never move
   expect(s.markdown.match(/trois piscines/g)).toHaveLength(1);
   expect(s.markdown.split('\n').filter((l) => l.includes('(non vérifié)')).join(' | ').match(/\*\(non vérifié\)\*/g), s.markdown).toHaveLength(1);
   expect(s.markdown).not.toMatch(/Retiré du rapport|Non confirmé par la source/);
+  // The page at the end names them, the contradicted one first, with where to look.
+  const told = s.bilan.unproved;
+  expect(told[0]).toMatch(/^2 phrases sur \d+ à vérifier/);
+  expect(told.findIndex((x) => /^Contredite par sa source : « Le prix baisse[^»]*» \[S2\]$/.test(x))).toBeGreaterThan(0);
+  expect(told.findIndex((x) => /^Non retrouvée dans sa source : « La ville a trois piscines[^»]*» \[S1\]$/.test(x))).toBeGreaterThan(told.findIndex((x) => /^Contredite/.test(x)));
+  expect(s.bilan.text).toContain('trois piscines');
 }, 40_000);

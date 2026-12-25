@@ -82,9 +82,18 @@ export const bilan = {
     for (const a of (app ? [] : s.report.coverage?.asks || []).filter((x) => !answered(x))) missing.push(tr(`Sans réponse sûre : ${a.q}`, `Without a sure answer: ${a.q}`));
     for (const x of s.steps.filter((y) => ['failed', 'skipped'].includes(y.state) && !(app && y.kind === 'build')))
       missing.push(`${tr('Étape non faite', 'Step not done')}${tr(' : ', ': ')}${x.title || s.team.find((m) => m.key === x.member)?.name || x.kind}`);
-    const weak = checks.filter((c) => c.verdict === 'unverified');
-    for (const c of weak.slice(0, 5)) unproved.push(c.text.slice(0, 220));
-    if (weak.length > 5) unproved.push(tr(`et ${weak.length - 5} autres phrases, marquées dans le document`, `and ${weak.length - 5} other sentences, marked in the document`));
+    // Each sentence that its source does not say, with where to look; what the source says otherwise comes first.
+    const rank = (c) => (c.verdict === 'contradicted' ? 0 : c.cites.length ? 1 : 2);
+    const lost = checks.filter((c) => ['contradicted', 'unverified'].includes(c.verdict)).sort((a, b) => rank(a) - rank(b));
+    const why = (c) =>
+      c.verdict === 'contradicted'
+        ? tr('Contredite par sa source', 'Contradicted by its source')
+        : c.cites.length
+          ? tr('Non retrouvée dans sa source', 'Not found in its source')
+          : tr('Sans source', 'Without a source');
+    if (lost.length) unproved.unshift(tr(`${many(lost.length, 'phrase', 'phrases')} sur ${checks.length} à vérifier avant de s’en servir`, `${lost.length} of ${checks.length} ${lost.length > 1 ? 'sentences' : 'sentence'} to check before using them`));
+    for (const c of lost.slice(0, 8)) unproved.push(`${why(c)}${tr(' : ', ': ')}${tr(`« ${c.text.slice(0, 220)} »`, `“${c.text.slice(0, 220)}”`)}${c.cites.map((n) => ` [S${n}]`).join('')}`);
+    if (lost.length > 8) unproved.push(tr(`et ${lost.length - 8} autres, signalées dans le document`, `and ${lost.length - 8} others, told in the document`));
     if ((s.report.beginner || app?.beginner?.remarks)?.length) unproved.push(tr('Facile à comprendre : seul un modèle l’a relu en débutant, pas une personne.', 'Easy to understand: only a model read it as a beginner, not a person.'));
     const spending = this._spending(s);
     const names = [...new Set(spending.map((x) => x.model))];
