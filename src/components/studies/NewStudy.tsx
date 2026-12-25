@@ -26,7 +26,7 @@ import { LevelChoice, levelText, noFreedom } from '../agents/Freedom';
 import { adjustable, levelLabel } from '../../lib/reasoning';
 import { AddSpecialist } from './AddSpecialist';
 import { Advice, type Answers, preciseOf, Questions, useAdvice } from './Advice';
-import { ENTRIES, type Entry, MAKES, onlyCoder, pathFor, resultsFor, spareModel } from './entries';
+import { ENTRIES, type Entry, MAKES, onlyCoder, pathFor, resultsFor, spareModel, weakest } from './entries';
 import { WhoLine, WhoPanel, type Worker } from './WhoWorks';
 import { ExtraLines, TeamExtras, useExtras } from './Extras';
 import { newName, type Place, ProjectChoice, unplaced } from './Filing';
@@ -344,7 +344,18 @@ export const NewStudy: React.FC<{
         ...(m.agent_id && ['writer', 'developer'].includes(m.role)
           ? { place: cardOf(m.role)?.name || '', onBack: () => putAgent(m.role as 'writer' | 'developer') }
           : {}),
-        ...(m.agent_id ? { lacks: lacks.find((x) => x.agent_id === m.agent_id)?.items } : {}),
+        lacks: [
+          ...(m.agent_id ? lacks.find((x) => x.agent_id === m.agent_id)?.items || [] : []),
+          ...(['writer', 'developer'].includes(m.role) && weakest(m.model || main, [...team.map((x) => modelOf(x) || main), judge].filter(Boolean), models)
+            ? [
+                {
+                  name: tx('Son modèle', 'Its model'),
+                  reason: tx('c’est le plus petit de l’équipe, pour le travail le plus difficile', 'it is the smallest of the team, for the hardest work'),
+                  fix: tx('Donnez-lui votre meilleur modèle.', 'Give it your best model.'),
+                },
+              ]
+            : []),
+        ],
         id: m.id,
         name: m.name,
         does: m.does || '',

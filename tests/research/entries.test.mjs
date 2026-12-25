@@ -1,6 +1,6 @@
 // Where the words of a need lead: the person sees the choice, and can change it.
 import { expect, it } from 'vitest';
-import { back, entryFor, entryOf, onlyCoder, pathFor, resultsFor, spareModel } from '../../src/components/studies/entries.ts';
+import { back, entryFor, entryOf, onlyCoder, pathFor, resultsFor, spareModel, weakest } from '../../src/components/studies/entries.ts';
 
 it('the need, in the words of the person, points to an entry', () => {
   const to = (id, list) => list.forEach((x) => expect([x, entryFor(x)]).toEqual([x, id]));
@@ -60,4 +60,13 @@ it('the only agent that codes is suggested; none or several, nothing is guessed'
   expect(onlyCoder([a('1', 'Léo', 'Développeur web'), a('2', 'dev', '', 'archived')])).toBe('1');
   expect(onlyCoder([a('1', 'dev'), a('2', 'codeur')])).toBe('');
   expect(onlyCoder([a('2', 'Jardinier', 'Suivre mes devoirs')])).toBe('');
+});
+
+it('who writes or codes with the smallest model of the team: seen', () => {
+  const models = [{ fullId: 'a', isLocal: true, sizeBytes: 5 }, { fullId: 'b', isLocal: true, sizeBytes: 9 }, { fullId: 'c', isLocal: false }];
+  expect(weakest('a', ['b', 'b'], models)).toBe(true);
+  expect(weakest('b', ['a'], models)).toBe(false);
+  expect(weakest('a', ['a'], models)).toBe(false);
+  // Online, nobody can compare.
+  expect(weakest('c', ['a', 'b'], models)).toBe(false);
 });

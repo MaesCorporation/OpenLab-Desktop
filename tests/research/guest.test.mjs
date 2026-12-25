@@ -158,7 +158,7 @@ describe('a whole agent in a study', () => {
     expect(s.events.some((e) => /a confié un travail à Botaniste/.test(e.body))).toBe(true);
     // The skill that is not set up: told once, with how to settle it, and never given.
     expect(said).not.toContain('Texte caché.');
-    const told = s.events.filter((e) => /n’a pas tout ce qu’il a d’habitude/.test(e.body));
+    const told = s.events.filter((e) => /À savoir sur Jardinier dans cette étude/.test(e.body));
     expect(told).toHaveLength(1);
     expect(told[0].body).toMatch(/Skill a-regler : à configurer.*Plug-ins › Skills/);
     // The members of OpenLab have nothing of that.
@@ -183,6 +183,23 @@ describe('a whole agent in a study', () => {
     const file = await b.ok('POST', '/api/research/agents', { team: team(a), question: 'Une haie', use: { web: true }, recipe: 'shared:x' });
     expect(file.agents[0].items.find((x) => x.name === 'Tous ses outils').reason).toMatch(/la recette vient d’un fichier/);
   }, 30_000);
+
+  it('too many skills, or many tools for a small model: said, and nothing is taken away', async () => {
+    const b = await boot(undefined, { modelInfo: async () => ({ context: 64_000, supportsTools: true, sizeBytes: 6e9 }) });
+    const many = Array.from({ length: 20 }, (_x, i) => ({ ...MCP[0], name: `mcp__plantes__t${i}` }));
+    vi.spyOn(b.srv.research.context.mcp, 'getAllActiveTools').mockReturnValue(many);
+    const skill_ids = [];
+    for (const n of ['un', 'deux', 'trois', 'quatre']) skill_ids.push(await b.install(skill(n, `Conseil ${n}.`)));
+    const a = await b.agentOf({ skill_ids });
+    const { agents } = await b.ok('POST', '/api/research/agents', { team: team(a), question: 'Une haie', use: { web: true } });
+    expect(agents[0].items.map((x) => x.name)).toEqual(expect.arrayContaining(['4 skills à la fois', expect.stringMatching(/^\d+ outils$/)]));
+    await b.study({ team: team(a) });
+    const said = his(b).map(whole).join('\n');
+    for (const n of ['un', 'deux', 'trois', 'quatre']) expect(said).toContain(`Conseil ${n}.`);
+    // One search only: the one of the study, never beside its own.
+    expect(his(b).flatMap(toolsOf)).toContain('study_search');
+    expect(his(b).flatMap(toolsOf)).not.toContain('connector_web_search');
+  }, 40_000);
 
   it('a block that asks waits for the user; a refusal stops it there', async () => {
     const b = await boot();

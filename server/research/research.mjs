@@ -392,6 +392,8 @@ export class Research {
     if (p.use?.readers === true) use.readers = true;
     // The lead gives the missions, and does not moderate: the choice of the screen, when the user made none.
     if (p.use?.plan_only === true) use.plan_only = true;
+    // For the measures only: more pages in front of the writer.
+    if (Number(p.use?.room) > 16_000) use.room = Math.min(60_000, Number(p.use.room));
     // One writer for the whole report, in one call (write.mjs).
     if (p.use?.solo === true) use.solo = true;
     // A project: what comes after the study, in order. Each step waits for a click (path.mjs).

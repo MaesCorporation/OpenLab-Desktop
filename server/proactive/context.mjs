@@ -177,7 +177,10 @@ export class ContextBuilder {
 
     if (remember && this.memory) {
       const m = this.memory.context({ query, projectId, cloud, agentId: agent?.id || '', shared: agent?.shared_memory ?? true });
-      if (m.text) (parts.push(`\n${m.text}`), own.push(m.text));
+      if (m.text) {
+        parts.push(`\n${m.text}`);
+        own.push(m.text);
+      }
       sensitive ||= m.sensitive;
     }
 

@@ -28,7 +28,7 @@ export function abilityLookup({ providers, pricing, engine = () => [], localOnly
     const old = kept.get(fullId);
     if (old && Date.now() - old.at < KEEP) return old.value;
     const m = await ask(fullId).catch(() => null);
-    const value = m ? { context: m.context || null, supportsTools: m.supportsTools ?? null } : null;
+    const value = m ? { context: m.context || null, supportsTools: m.supportsTools ?? null, ...(m.sizeBytes ? { sizeBytes: m.sizeBytes } : {}) } : null;
     // A server that did not answer is asked again next time.
     if (value) kept.set(fullId, { at: Date.now(), value });
     return value;

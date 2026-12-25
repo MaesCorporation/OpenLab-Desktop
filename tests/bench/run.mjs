@@ -27,6 +27,7 @@
 //   --until    write: the study stops once everybody has searched, before anything is checked or written. alone.mjs --search then
 //              writes the report in one call: the specialists search, a single writer.
 //   --judge    another model of the same provider, that only judges the report (tests/bench/juge.mjs says which one).
+//   --room     characters of the pages in front of the only writer: 16000 by default, 60000 at most, when its model has the room.
 //   --solo     one writer writes the whole report in one call, checked as usual.
 //   --level    the same level for every question (quick, balanced, deep), instead of the one of each question.
 //   --think    how much each member thinks (none, low, medium, high, on), as the user can set it. Default: the application chooses.
@@ -68,6 +69,7 @@ const { values: o } = parseArgs({
     level: { type: 'string', default: '' },
     until: { type: 'string', default: '' },
     judge: { type: 'string', default: '' },
+    room: { type: 'string', default: '' },
     solo: { type: 'boolean', default: false },
     think: { type: 'string', default: '' },
     profile: { type: 'string', default: '' },
@@ -217,6 +219,7 @@ async function run(c) {
         ...(small ? { check: true } : {}),
         ...(o.seek === 'off' ? { seek: false } : {}),
         ...(o.solo ? { solo: true } : {}),
+        ...(o.room ? { room: Number(o.room) } : {}),
         ...(o.lead === 'missions' ? { plan_only: true } : {}),
         ...(o.judge ? { judge: ref.replace(o.model, o.judge) } : {}),
       },

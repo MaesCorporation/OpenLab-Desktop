@@ -107,3 +107,14 @@ export function onlyCoder(agents: { id: string; name: string; mission: string; s
   const able = agents.filter((a) => a.status !== 'archived' && (codes.test(a.name) || codes.test(a.mission.split('\n')[0])));
   return able.length === 1 ? able[0].id : '';
 }
+
+/** Is the model of this member the smallest of the team, when it writes or codes? Compared only between models of this computer. */
+export function weakest(model: string, others: string[], models: Pick<AIModel, 'fullId' | 'isLocal' | 'sizeBytes'>[]): boolean {
+  const size = (id: string) => models.find((m) => m.fullId === id && m.isLocal)?.sizeBytes || 0;
+  const mine = size(model);
+  const theirs = others
+    .filter((id) => id !== model)
+    .map(size)
+    .filter(Boolean);
+  return mine > 0 && theirs.length > 0 && theirs.every((n) => n > mine);
+}

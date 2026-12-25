@@ -102,7 +102,10 @@ export function createDelegate({ db, router, context, queue, egress, media = nul
         },
         onEvent: (ev) => {
           if (ev.type === 'tool_run') open.set(ev.id, step({ type: 'tool', name: ev.name, input: ev.args }));
-          else if (ev.type === 'tool_result') onRead(ev), open.get(ev.id)?.(ev.isError ? 'failed' : 'succeeded', { output: ev.output });
+          else if (ev.type === 'tool_result') {
+            onRead(ev);
+            open.get(ev.id)?.(ev.isError ? 'failed' : 'succeeded', { output: ev.output });
+          }
         },
       });
       onSpent({ costUsd: res.cost.costUsd || 0, searches: searchReport(res.toolCalls)?.searches || 0 });

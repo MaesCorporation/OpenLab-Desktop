@@ -20,7 +20,7 @@ export interface Worker {
   /** The agent that took it: what it does, and the way back. */
   place?: string;
   onBack?: () => void;
-  /** What this agent will not have here. */
+  /** What this agent will not have here, and what is worth knowing of its model. */
   lacks?: AgentLack['items'];
 }
 
@@ -48,8 +48,8 @@ export const WhoLine: React.FC<{ workers: Worker[]; models: AIModel[]; open: boo
       {lacking.length > 0 && (
         <span className="w-full text-xs text-[var(--warning)]" role="status" data-testid="who-lacks">
           {tx(
-            `Il manquera quelque chose à : ${lacking.map((w) => w.name).join(', ')}. Le détail est dans « Voir ».`,
-            `Something will be missing for: ${lacking.map((w) => w.name).join(', ')}. See the details under “See”.`
+            `À regarder avant de lancer : ${lacking.map((w) => w.name).join(', ')}. Le détail est dans « Voir ».`,
+            `To look at before starting: ${lacking.map((w) => w.name).join(', ')}. See the details under “See”.`
           )}
         </span>
       )}
@@ -80,6 +80,12 @@ export const WhoPanel: React.FC<{
         <div>
           <h2 className="text-base font-semibold text-[var(--text-primary)]">{tx('Qui fait le travail', 'Who does the work')}</h2>
           <p className="text-[13px] text-[var(--text-secondary)]">{tx('Tout est déjà réglé.', 'Everything is already set.')}</p>
+          <p className="text-xs text-[var(--text-secondary)]">
+            {tx(
+              'Conseil : votre meilleur modèle pour le chef et pour qui rédige ou code. Un modèle plus léger suffit pour chercher.',
+              'Advice: your best model for the lead and for who writes or codes. A lighter one is enough to search.'
+            )}
+          </p>
         </div>
         <button ref={close} type="button" onClick={onClose} aria-label={tx('Fermer', 'Close')} className={btn.icon}>
           <X className="w-4 h-4" aria-hidden="true" />

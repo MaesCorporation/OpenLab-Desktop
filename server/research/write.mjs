@@ -224,13 +224,14 @@ export const write = {
     );
   },
 
-  /** How many characters of the pages the only writer reads: more for an online model that has the room. */
-  async _passagesRoom(model) {
+  /** How many characters of the pages the only writer reads. `asked`: for a measure, when its model has the room. */
+  async _passagesRoom(model, asked = 0) {
     const least = 16_000;
-    if (this.isLocal(model)) return least;
+    // More pages did not do better when it was measured: only the bench asks for more (tests/bench/RESULTS.md).
+    if (!(asked > least)) return least;
     const { context = 0 } = (await this.modelInfo(model)) || {};
     // Three characters a token, and a third of the room for the rest: the notes, the rules and the answer.
-    return Math.max(least, Math.min(60_000, (context || 0) * 2));
+    return Math.max(least, Math.min(asked, 60_000, (context || 0) * 2));
   },
 
   /**
@@ -248,7 +249,7 @@ export const write = {
       const read = all.filter((x) => x.content);
       const lines = all.filter((x) => !x.content).reduce((n, x) => n + x.snippet.length, 0);
       const who = this._memberOf(id, step);
-      const room = await this._passagesRoom(this._model(s, who));
+      const room = await this._passagesRoom(this._model(s, who), s.use.room);
       const size = Math.max(600, Math.min(room / 4, Math.floor((room - lines) / (read.length || 1))));
       // What the agents found is in their notes: without them their work would be lost.
       const notes = s.team.some((m) => !['researcher', 'writer', 'checker'].includes(m.key));

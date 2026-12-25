@@ -114,6 +114,12 @@ export const FIELDS = {
 const WEB = /^(connector_web_search$|connector_http_fetch$|browser_)/;
 const holds = (list, name) => list.some((k) => name === k || (k.endsWith('_') && name.startsWith(k)));
 
+/** Beyond these, an agent chooses badly more often. Said, never decided for the user. */
+const MANY_SKILLS = 3;
+const MANY_TOOLS = 15;
+/** The file of a small model of this computer, in bytes. */
+const SMALL = 10e9;
+
 /** Methods of Research. */
 export const guest = {
   /** Wired by the server: hands work to a helper of an agent (proactive/delegate.mjs). null: not here. */
@@ -216,6 +222,21 @@ export const guest = {
         tr('l’équipe de cette étude lit seulement', 'the team of this study only reads'),
         tr('Options › Liberté de l’équipe', 'Options › Freedom of the team')
       );
+    // Too much at once: nothing is taken away, the user decides.
+    const active = ctx.skills.length;
+    if (active > MANY_SKILLS)
+      add(
+        tr(`${active} skills à la fois`, `${active} skills at once`),
+        tr(`un petit ensemble ciblé, ${MANY_SKILLS} au plus, fait mieux`, `a small focused set, ${MANY_SKILLS} at most, does better`),
+        tr('Rien n’est retiré : c’est votre choix, dans sa fiche.', 'Nothing is taken away: it is your choice, in its card.')
+      );
+    const small = (info?.context > 0 && info.context <= 16_384) || (this.isLocal(model) && info?.sizeBytes > 0 && info.sizeBytes < SMALL);
+    if (small && info?.supportsTools !== false && ctx.tools.length > MANY_TOOLS)
+      add(
+        tr(`${ctx.tools.length} outils`, `${ctx.tools.length} tools`),
+        tr(`beaucoup pour un petit modèle comme ${name}, qui peut prendre le mauvais`, `many for a small model like ${name}, which can take the wrong one`),
+        tr('Donnez-lui moins d’outils dans sa fiche, ou un modèle plus grand.', 'Give it fewer tools in its card, or a larger model.')
+      );
     if (!this.delegate && agent.helpers.some((h) => h.on))
       add(tr('Ses sous-agents', 'Its sub-agents'), tr('indisponibles sur ce serveur', 'not available on this server'));
     return out;
@@ -267,7 +288,7 @@ export const guest = {
     if (items.length)
       this._event(id, 'status', {
         author: member.key,
-        body: `${tr(`${member.name} n’a pas tout ce qu’il a d’habitude :`, `${member.name} does not have all it usually has:`)}\n${items.map((x) => `- ${x.name}${tr(' : ', ': ')}${x.reason}.${x.fix ? ` ${x.fix}` : ''}`).join('\n')}`,
+        body: `${tr(`À savoir sur ${member.name} dans cette étude :`, `About ${member.name} in this study:`)}\n${items.map((x) => `- ${x.name}${tr(' : ', ': ')}${x.reason}.${x.fix ? ` ${x.fix}` : ''}`).join('\n')}`,
       });
   },
 
