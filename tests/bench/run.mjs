@@ -23,6 +23,8 @@
 //              plan is accepted at once: nobody is there to read it.
 //   --skill    the folder of a skill made of words only: it is installed in the profile, as a user would, and given to each
 //              specialist of --with. alone.mjs takes the same option.
+//   --until    write: the study stops once everybody has searched, before anything is checked or written. alone.mjs --search then
+//              writes the report in one call: the specialists search, a single writer.
 //   --level    the same level for every question (quick, balanced, deep), instead of the one of each question.
 //   --think    how much each member thinks (none, low, medium, high, on), as the user can set it. Default: the application chooses.
 //   --cap      the most one study may cost, in USD. OPENLAB_BENCH_KEY: the key of a provider that wants one.
@@ -61,6 +63,7 @@ const { values: o } = parseArgs({
     lead: { type: 'string', default: 'rules' },
     skill: { type: 'string', default: '' },
     level: { type: 'string', default: '' },
+    until: { type: 'string', default: '' },
     think: { type: 'string', default: '' },
     profile: { type: 'string', default: '' },
     provider: { type: 'string', default: '' },
@@ -80,11 +83,18 @@ const { Driver, sleep } = await import('../e2e/driver.mjs');
 const { databaseFile } = JSON.parse(fs.readFileSync(path.join(here, '../../openlab.config.json'), 'utf8'));
 
 if (!['on', 'off'].includes(o.seek) || !['rules', 'model'].includes(o.lead)) stop('--seek is on or off, --lead is rules or model');
+if (o.until && o.until !== 'write') stop('--until is write');
 if (o.level && !['quick', 'balanced', 'deep'].includes(o.level)) stop('--level is quick, balanced or deep');
 if (o.skill && (!fs.existsSync(path.join(o.skill, 'SKILL.md')) || !o.with)) stop('--skill is a folder with a SKILL.md, and goes with --with');
 if (o.file && !fs.existsSync(o.file)) stop('this file of questions does not exist');
 const from = path.resolve(o.file || path.join(here, 'cases.json'));
-const all = JSON.parse(fs.readFileSync(from, 'utf8')).map((c, i) => ({ id: `question-${i + 1}`, level: 'balanced', documents: [], ...c, ...(o.level ? { level: o.level } : {}) }));
+const all = JSON.parse(fs.readFileSync(from, 'utf8')).map((c, i) => ({
+  id: `question-${i + 1}`,
+  level: 'balanced',
+  documents: [],
+  ...c,
+  ...(o.level ? { level: o.level } : {}),
+}));
 if (all.some((c) => !c.question || !/^[\w-]+$/.test(c.id)) || new Set(all.map((c) => c.id)).size < all.length)
   stop('each question needs its text, and an id of its own made of letters, figures and dashes');
 const wanted = o.case.split(',').filter((id) => id && id !== 'all');
@@ -98,9 +108,9 @@ if (!cases.length) stop('no question of this kind');
 const local = !o.profile && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/.test(o.url);
 const small = o.team === 'small';
 const BASE = ['researcher', 'analyst', 'critic', 'checker', 'writer'];
-const TEAM = (small ? ['researcher', 'writer'] : BASE)
-  .concat(o.with.split(',').filter(Boolean))
-  .map((role) => ({ role }));
+/** A question can name its own specialists: `with` in the file of questions. */
+const teamOf = (c) =>
+  (small ? ['researcher', 'writer'] : BASE).concat(o.with.split(',').filter(Boolean), (o.with === '' && c.with) || []).map((role) => ({ role }));
 
 /** Before the field `measure` (1.3.0 and older): the usage log of the profile, which holds this study only. */
 function fromLog(profile, ms) {
@@ -149,7 +159,15 @@ async function run(c) {
   }
   const ref = `${o.profile ? o.provider : 'bench'}:${o.model}`;
   const started = Date.now();
-  const out = { case: c.id, question: c.question, level: c.level, model: o.model, at: new Date().toISOString(), ended: 'error' };
+  const out = {
+    case: c.id,
+    question: c.question,
+    level: c.level,
+    model: o.model,
+    ...(c.must ? { must: c.must } : {}),
+    at: new Date().toISOString(),
+    ended: 'error',
+  };
   try {
     await app.start();
     if (!o.profile) await app.welcome();
@@ -176,7 +194,7 @@ async function run(c) {
       level: c.level,
       documents,
       ...(c.recipe ? { recipe: c.recipe } : {}),
-      team: TEAM.map((m) => ({ ...m, model: ref, ...(o.think ? { reasoning: o.think } : {}), ...(skills && !BASE.includes(m.role) ? { skills } : {}) })),
+      team: teamOf(c).map((m) => ({ ...m, model: ref, ...(o.think ? { reasoning: o.think } : {}), ...(skills && !BASE.includes(m.role) ? { skills } : {}) })),
       ...(o.lead === 'model' ? { orchestrator: 'model', orchestrator_model: ref } : {}),
       use: { web: !documents.length, ...(small ? { check: true } : {}), ...(o.seek === 'off' ? { seek: false } : {}) },
       // Free online: the smallest cap all the same, should a price appear on the way.
@@ -193,6 +211,15 @@ async function run(c) {
         await app.api(`/api/research/${s.id}/stop`, {}, 'POST');
         s = await read();
         break;
+      }
+      // What the search alone took, whoever writes afterwards: read when the last of those who search is done.
+      if (!out.search && s.steps.length && s.steps.every((x) => !['search', 'work'].includes(x.kind) || ['done', 'failed', 'skipped'].includes(x.state))) {
+        out.search = s.measure;
+        if (o.until) {
+          await app.api(`/api/research/${s.id}/stop`, {}, 'POST');
+          s = await read();
+          break;
+        }
       }
       if (s.awaiting === 'plan') await app.api(`/api/research/${s.id}/start`, {}, 'POST');
       await sleep(2000);
@@ -245,6 +272,7 @@ for (const c of cases) {
     status: r.status || '',
     ...(o.with ? { with: o.with } : {}),
     ...r.measure,
+    ...(r.search ? { search_tokens: (r.search.tokens_in || 0) + (r.search.tokens_out || 0), search_ms: r.search.ms } : {}),
     steps: `${r.steps?.filter((x) => x.state === 'done').length ?? 0}/${r.steps?.length ?? 0}`,
     sources: r.sources?.length ?? 0,
     read: r.sources?.filter((x) => x.read).length ?? 0,

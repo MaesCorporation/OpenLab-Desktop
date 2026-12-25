@@ -5,14 +5,18 @@
 //
 //   --skill    the folder of a skill (SKILL.md): its words are added to the request, under the same warning as in the application.
 //   --think    none (default), low, medium, high or on: the same as the team it is compared with.
+//   --search   what the search took is added (tokens, calls, time): run.mjs notes it. With a folder made with --until write, this
+//              is “the specialists search, a single call writes”.
 //
 // The code chooses the passages of each page that was read, as it does for the team (cards.mjs), up to 16 000 characters in all:
 // more than any single call of the team receives. Same temperature, no thinking, as the team of a small local model. Two
-// things are in favour of the model alone: the pages were found with the searches of the team, and those calls are not counted.
+// things are in favour of the model alone: the pages were found with the searches of the team, and those calls are not counted
+// (unless --search).
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { cardOf, cardText } from '../../server/research/cards.mjs';
+import { factsFound } from './sentences.mjs';
 
 const { values: o } = parseArgs({
   options: {
@@ -23,6 +27,7 @@ const { values: o } = parseArgs({
     case: { type: 'string', default: '' },
     skill: { type: 'string', default: '' },
     think: { type: 'string', default: 'none' },
+    search: { type: 'boolean', default: false },
   },
 });
 if (!o.from || !o.url || !o.model || !o.out) {
@@ -30,7 +35,12 @@ if (!o.from || !o.url || !o.model || !o.out) {
   process.exit(1);
 }
 // The title and the description are for the person who installs it: the application gives only the body.
-const advice = o.skill ? fs.readFileSync(path.join(o.skill, 'SKILL.md'), 'utf8').replace(/^---[\s\S]*?\n---\s*/, '').trim() : '';
+const advice = o.skill
+  ? fs
+      .readFileSync(path.join(o.skill, 'SKILL.md'), 'utf8')
+      .replace(/^---[\s\S]*?\n---\s*/, '')
+      .trim()
+  : '';
 const think = { none: false, on: true }[o.think] ?? o.think;
 const ALL = 16_000;
 const EACH = 4000;
@@ -101,10 +111,21 @@ for (const file of fs.readdirSync(o.from).filter((f) => f.endsWith('.pages.json'
   } catch (err) {
     Object.assign(out, { ended: 'error', status: 'failed', error: String(err.message || err) });
   }
+  if (o.search && out.measure && study.search) for (const k of ['calls', 'tokens_in', 'tokens_out', 'ms']) out.measure[k] += study.search[k] || 0;
   // Beside its answer, what it was given: sample.mjs reads them there.
   fs.copyFileSync(path.join(o.from, file), path.join(o.out, file));
   fs.writeFileSync(path.join(o.out, `${id}.json`), `${JSON.stringify(out, null, 2)}\n`);
-  summary[id] = { ended: out.ended, status: out.status, ...out.measure, report_chars: out.report?.length ?? 0, ...(out.error ? { error: out.error } : {}) };
+  summary[id] = {
+    ended: out.ended,
+    status: out.status,
+    ...out.measure,
+    report_chars: out.report?.length ?? 0,
+    ...(study.must ? { found: factsFound(out.report || '', study.must), musts: study.must.length } : {}),
+    ...(out.error ? { error: out.error } : {}),
+  };
   console.log(`${id} ${JSON.stringify(summary[id])}`);
-  fs.writeFileSync(path.join(o.out, 'summary.json'), `${JSON.stringify({ model: o.model, team: 'alone', skill: Boolean(advice), think: o.think, at: out.at, cases: summary }, null, 2)}\n`);
+  fs.writeFileSync(
+    path.join(o.out, 'summary.json'),
+    `${JSON.stringify({ model: o.model, team: 'alone', skill: Boolean(advice), think: o.think, at: out.at, cases: summary }, null, 2)}\n`
+  );
 }

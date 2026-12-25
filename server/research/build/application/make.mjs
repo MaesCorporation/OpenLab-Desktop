@@ -366,7 +366,8 @@ export async function makeApplication(ctx, apps) {
     gather(done());
     keep({ reviewed: { ...state().reviewed, ...Object.fromEntries(list.map((m) => [m.file, sum(apps.read(name, m.file))])) } });
   }
-  if (framed && !closed && critic !== ctx) await reviewed();
+  // Asleep unless it is asked for: see `hunt` in application.mjs.
+  if (apps.hunt && framed && !closed && critic !== ctx) await reviewed();
 
   if (framed && !closed) await tryAll(false);
   // A model whose trial was nearly right may draw its own first screen on this frame. The frame's one comes back when it fails.

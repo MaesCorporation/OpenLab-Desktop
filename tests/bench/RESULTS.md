@@ -243,3 +243,25 @@ Quatre demandes, un essai chacune, même version de l'application. Seul : un mod
 | **Total** | **2 sur 4** | **208 377** | **4 sur 4** | **240 056** (1,15 fois) |
 
 Limites : un seul essai par demande. « Complète » ne veut pas dire juste : la fiche « Réservations » de l'équipe demande une date de début après la date de fin, et refuse donc les réservations normales ; ni le vérificateur ni le critique ne l'ont vu, car ils ne relisent pas les règles à forme stricte. La limite de budget de « Dépenses » manque des deux côtés. Le critique n'a proposé aucun cas qui casse. L'équipe n'est donc pas prouvée : à refaire sur plus de demandes avant d'en faire le réglage de départ.
+
+## Quatre montages, huit questions, deux passages (25 décembre 2026)
+
+Même modèle local de 9 milliards de paramètres, code du jour, mêmes questions que la mesure du 24. A : un appel sur les pages de la petite équipe. C : la petite équipe. E : avec deux spécialistes qui cherchent, puis un seul appel qui rédige (`run.mjs --until write`, puis `alone.mjs --search`). F : un agent seul, la discussion de l’application avec ses outils (`own.mjs`). La recherche est comptée partout. Un modèle local de 26B a lu toutes les phrases sans savoir d’où elles venaient (`judge.mjs`) ; aucune personne ne les a jugées.
+
+| Montage | Faits attendus | Sous-questions | Phrases soutenues, parmi celles qui ont une source | Tokens | Durée | Échecs |
+| --- | --: | --: | --: | --: | --: | --: |
+| A, passage 1 | 20/27 | 26,5/30 | 71/79 (90 %) | 67 772 | 300 s | 0 |
+| A, passage 2 | 24/27 | 27,5/30 | 74/81 (91 %) | 66 391 | 297 s | 0 |
+| C, passage 1 | 21/27 | 25,5/30 | 83/97 (86 %) | 160 605 | 612 s | 0 |
+| C, passage 2 | 18/27 | 26/30 | 95/107 (89 %) | 141 655 | 461 s | 0 |
+| E, passage 1 | 21/27 | 25,5/30 | 69/81 (85 %) | 164 767 | 712 s | 0 |
+| E, passage 2 | 22/27 | 27,5/30 | 72/84 (86 %) | 159 249 | 658 s | 0 |
+| F, passage 1 | 14/27 | 19,5/22 | 28/41 (68 %) | 318 725 | 484 s | 2 |
+| F, passage 2 | 15/27 | 24/30 | 50/77 (65 %) | 1 101 618 | 876 s | 0 |
+
+- Règle : un montage devient le réglage par défaut s’il fait au moins aussi bien que C sur les faits et les phrases, aux deux passages, avec moins de tokens. Aucun n’y arrive : A manque un fait au passage 1, E n’est pas devant sur les phrases, F est derrière partout. Aucun réglage n’a changé.
+- A est le plus près : 44 faits sur 54 contre 39, 91 % de phrases soutenues contre 87 %, 2,3 fois moins de tokens.
+- F répond parfois sans chercher, avec des adresses inventées. Les tokens de ses deux échecs (délai dépassé) ne sont pas comptés.
+- « Non vérifié » dans C : 37 phrases avec source, dont 28 soutenues d’après le juge. Le code écartait le « oui » du vérificateur quand un chiffre venait d’une soustraction ou d’un pourcentage, ou était écrit en lettres, et marquait une phrase confirmée parce qu’une autre, avec un chiffre de plus, était contredite. Rejoué sur les mêmes réponses : 8 marques à tort en moins, aucune phrase fausse libérée. Plusieurs des 20 autres sont justes : le chiffre n’est pas dans la source, et le juge ne l’a pas vu.
+- Verdicts illisibles : 1 sur 226. Un schéma JSON n’a donc pas été essayé.
+- Applications : la recherche d’un cas qui casse, par le critique, n’a rien trouvé en 5 relectures. Elle dort (`OPENLAB_HUNT=1` la réveille).

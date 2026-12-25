@@ -13,7 +13,7 @@ const BLIND = COMPUTED.replace("record.suivi === 'Sorti' && ", '');
 const BREAKS = { record: { suivi: 'Rendu', retour_prevu: '2026-06-10' }, expected: 0 };
 const FOUR = ['designer', 'developer', 'checker', 'critic'].map((role) => ({ role, model: `fake:${role}` }));
 
-const start = async ({ change, checked = 0, team = FOUR, more = () => undefined } = {}) => {
+const start = async ({ change, checked = 0, team = FOUR, hunt = true, more = () => undefined } = {}) => {
   const box = without();
   const app = applicationAnswers(change);
   const reply = (a, r, n, res) => {
@@ -24,7 +24,7 @@ const start = async ({ change, checked = 0, team = FOUR, more = () => undefined 
     if (/Cherche le cas qui le casse/.test(a)) return JSON.stringify({ example: /« Jours de retard »/.test(a) ? BREAKS : null });
     return app(a) ?? answers(a, r, n, res);
   };
-  const srv = await boot(reply, { applicationOptions: box.options });
+  const srv = await boot(reply, { applicationOptions: { ...box.options, hunt } });
   const id = await srv.begin({ question: 'Une application pour suivre les prêts de matériel d’une association', results: [{ id: 'application-complete' }], team: [{ role: 'researcher' }, { role: 'writer' }, ...team] });
   const waiting = await srv.reach(id, (s) => s.awaiting === 'sheet');
   const agree = async (body = {}) => {
@@ -113,4 +113,11 @@ it('what was supposed is shown; corrected by the person, the sheet follows it an
   expect(now.indicators).toEqual([]);
   expect(now.rules).toHaveLength(1);
   expect((await srv.agree()).report.build.app.tests.failed).toBe(0);
+}, 60_000);
+
+it('the search for a case that breaks a file sleeps unless it is asked for', async () => {
+  const srv = await start({ hunt: false });
+  await srv.agree({ network: true });
+  expect(srv.asked(COMPUTED_FILE)).toHaveLength(1);
+  expect(srv.seen.some((x) => /Cherche le cas qui le casse/.test(x.a))).toBe(false);
 }, 60_000);

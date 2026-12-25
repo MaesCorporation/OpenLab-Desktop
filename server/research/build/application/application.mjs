@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { env } from '../../../config.mjs';
 import { tr } from '../../../i18n.mjs';
 import { nodePath, runBoxed } from '../../../sandbox/platform.mjs';
 import { fail } from '../../common.mjs';
@@ -31,8 +32,9 @@ export class Applications {
    * @param {(id:string) => void} p.onChange  an application was opened, stopped or has ended
    * @param {(p:object) => Promise<object>} [p.launch]  runs a program in a box: only the tests give another one
    */
-  constructor({ dataDir, sandbox, window = null, openFolder = null, onChange = () => {}, launch = runBoxed }) {
-    Object.assign(this, { sandbox, window, openFolder, onChange, launch });
+  constructor({ dataDir, sandbox, window = null, openFolder = null, onChange = () => {}, launch = runBoxed, hunt = env('HUNT') === '1' }) {
+    // hunt: the critic looks for a case that breaks each file. Asleep: in five readings it never changed anything (RESULTS.md).
+    Object.assign(this, { sandbox, window, openFolder, onChange, launch, hunt });
     this.root = path.join(dataDir, 'applications');
     this.packages = path.join(this.root, '.packages');
     /** Those that run now: id of the study → { url, stop, over }. */
