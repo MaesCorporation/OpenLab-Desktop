@@ -91,14 +91,35 @@ describe('real cases in the application', () => {
 });
 
 describe('who writes the cases', () => {
-  it('never sees the rules, and keeps only what a second reading finds again', async () => {
+  it('never sees the rules, judges what the fields make possible, and keeps only what both agree on', async () => {
     const s = sheetOf([order('fin', 'debut')], undefined);
     const asked = [];
-    const model = (answer) => ({ json: async (task, clean) => (asked.push(task), clean(answer)) });
-    const ctx = { study: { question: 'Réserver des salles sans doublon' }, answer: () => '' };
-    const kept = await askReal(ctx, s, { writer: model({ cases: CASES }), reader: model({ refused: [false, true, null] }), tablesText: tablesText(s) });
-    expect(kept.map((c) => c.said)).toEqual(['Réserver de 10 h à 12 h', 'Finir avant de commencer']);
+    const good = (task) =>
+      Object.fromEntries(
+        [...task.matchAll(/^(\d+)\. .*?(\{.*)$/gm)].map(([, n, x]) => {
+          const { ligne, ['déjà là']: there } = JSON.parse(x);
+          const over = (there.reservations || []).some((y) => y.debut < ligne.fin && ligne.debut < y.fin);
+          return [n, !ligne.debut ? 'pas sûr' : ligne.fin <= ligne.debut || over ? 'refuser' : 'accepter'];
+        })
+      );
+    const model = (id, unsure) => ({
+      model: id,
+      json: async (task, clean) => {
+        asked.push(task);
+        const v = /Écris 4 à/.test(task) ? { cases: [{ ...CASES[0], refused: true }] } : { ...good(task), ...unsure };
+        return clean(v);
+      },
+    });
+    const ctx = { study: { question: 'Réserver des salles sans doublon' }, answer: () => '', model: 'a' };
+    const cases = await askReal(ctx, s, { writer: model('a'), reader: model('b'), tablesText: tablesText(s) });
+    expect(cases.filter((c) => c.refused).map((c) => c.said)).toEqual(['réservation : « Fin » avant « Début »', 'réservation : même salle, en partie au même moment qu’une autre']);
+    // The case that the first one judged wrongly is not kept.
+    expect(cases.map((c) => c.said)).not.toContain(CASES[0].said);
     for (const task of asked) expect(task).not.toMatch(/Horaires dans l’ordre|doit être après/);
-    expect(asked[1]).not.toMatch(/→ (?:refusé|accepté)/);
+    const found = cleanAppSheet({ ...s, real: cases }, 'x').real.filter((c) => c.gap).map((c) => c.said);
+    expect(found).toHaveLength(4);
+    // One voice against: the lines that cross are not kept. A start before its end needs nobody.
+    const doubt = await askReal({ ...ctx, model: 'c', json: async (task, clean) => clean({ 1: 'pas sûr', 2: 'pas sûr', 3: 'pas sûr' }) }, s, { writer: model('a'), reader: model('b'), tablesText: tablesText(s) });
+    expect(doubt.map((c) => [c.said, c.refused])).toEqual([['réservation : « Fin » avant « Début »', true], ['réservation : « Fin » après « Début »', false]]);
   });
 });

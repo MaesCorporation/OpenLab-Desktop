@@ -4,10 +4,11 @@
 // application, is shown to the person. Nothing is corrected because of it, and the application is not complete.
 import { tr } from '../../../i18n.mjs';
 import { say } from '../json.mjs';
-import { agrees, caseWords, cleanCase, DAY, NOW } from './cases.mjs';
+import { agrees, caseWords, cleanCase, DAY, dated, NOW } from './cases.mjs';
+import { fold } from '../../text.mjs';
 import { namesOf } from './forms.mjs';
 
-export const MOST_REAL = 8;
+export const MOST_REAL = 10;
 const list = (v) => (Array.isArray(v) ? v : []);
 const none = (v) => v === null || v === undefined || v === '';
 const asPart = (c) => ({ table: c.table, label: '' });
@@ -36,7 +37,7 @@ const beyond = (t, r) => t.fields.some((f) => typeof r[f.key] === 'number' && ['
 
 /**
  * The cases of a sheet, each with its words and, when the code can already tell, what the sheet would do otherwise (`gap`).
- * A rule that refuses something ordinary is wrong: it is not counted among those that protect from the rest.
+ * A rule that refuses everything ordinary is wrong: it is not counted among those that protect from the rest.
  */
 export function realOf(given, sheet) {
   const names = namesOf(sheet.tables, sheet.computed);
@@ -50,7 +51,13 @@ export function realOf(given, sheet) {
     .slice(0, MOST_REAL);
   const rules = (c) => sheet.rules.filter((r) => r.table === c.table);
   const stops = (r, c) => r.form && !agrees('rules', r, names, { record: c.record, others: c.others, refused: false });
-  const wrong = new Set(all.filter((c) => !c.cannot && !c.refused).flatMap((c) => rules(c).filter((r) => stops(r, c))));
+  const plain = all.filter((c) => !c.cannot && !c.refused);
+  const wrong = new Set(
+    sheet.rules.filter((r) => {
+      const mine = plain.filter((c) => c.table === r.table);
+      return mine.length > 0 && mine.every((c) => stops(r, c));
+    })
+  );
   return all.map((c) => {
     if (c.cannot) return { ...c, gap: tr(`la fiche ne permet pas de le dire : ${c.cannot}`, `the sheet has no way to say it: ${c.cannot}`) };
     const by = rules(c).find((r) => stops(r, c) && (!c.refused || !wrong.has(r)));
@@ -101,6 +108,75 @@ export async function playReal(sheet, live, after) {
             ? tr('l’application le refuse', 'the application refuses it')
             : tr('l’application l’accepte', 'the application accepts it');
     out.push({ said: c.said, ok: !why && !c.gap, ...(why || c.gap ? { why: why || c.gap } : {}) });
+  }
+  return out;
+}
+
+const STARTS = /\b(?:debut|start|begin)/;
+const ENDS = /\b(?:fin|end)\b/;
+const LIMITS = /budget|plafond|limit|maxi?\b|maximum|stock|capacit|dispon|availab|restant|remaining|quantit|places|seats/;
+/**
+ * Situations that the fields alone make possible, whatever the rules say: an end before its start, two lines that cross on the
+ * same thing, one just after the other, an amount over the one it depends on. A small model does not think of them by itself;
+ * it can say what must happen. `sure`: what no trade does otherwise (a start named so comes before its end), said by the code.
+ */
+export function situations(sheet) {
+  const out = [];
+  const tableOf = (key) => sheet.tables.find((t) => t.key === key);
+  const plain = (f) =>
+    f.type === 'choice' ? f.choices[0] : ['number', 'money'].includes(f.type) ? Math.min(f.max ?? 1, Math.max(f.min ?? 1, 1)) : f.type === 'date' ? 1 : f.type === 'time' ? '09:00' : f.type === 'yesno' ? false : `${f.label} A`;
+  const row = (t, more = {}) => ({ ...Object.fromEntries(t.fields.filter((f) => f.type !== 'link' && (f.required || f.type === 'choice')).map((f) => [f.key, plain(f)])), ...more });
+  for (const t of sheet.tables) {
+    const links = t.fields.filter((f) => f.type === 'link' && f.to !== t.key);
+    // What it depends on, and what that depends on in its turn.
+    const others = {};
+    const parent = (key, deep = 0) => {
+      if (others[key] || deep > 3) return;
+      const p = tableOf(key);
+      const up = p.fields.filter((f) => f.type === 'link' && f.to !== key);
+      others[key] = [{ id: 1, ...row(p), ...Object.fromEntries(up.map((f) => [f.key, 1])) }];
+      for (const f of up) parent(f.to, deep + 1);
+    };
+    for (const f of links) parent(f.to);
+    const base = row(t, Object.fromEntries(links.map((f) => [f.key, 1])));
+    const add = (said, more, before = [], sure = undefined) =>
+      out.push({ ...(sure === undefined ? {} : { sure }),  said: `${t.one}${tr(' : ', ': ')}${said}`.slice(0, 160), table: t.key, record: { ...base, ...more }, others: { ...structuredClone(others), ...(before.length ? { [t.key]: before.map((b, i) => ({ id: i + 1, ...base, ...b })) } : {}) } });
+    const pair = (type) => {
+      const [a, b] = t.fields.filter((f) => f.type === type);
+      if (!b) return a ? [a] : [];
+      return ENDS.test(fold(a.label)) && STARTS.test(fold(b.label)) ? [b, a] : [a, b];
+    };
+    const named = ([a, b]) => STARTS.test(fold(a.label)) && ENDS.test(fold(b.label));
+    const [days, hours] = [pair('date'), pair('time')];
+    const two = hours.length === 2 ? hours : days.length === 2 ? days : null;
+    if (two) {
+      const [from, to] = two;
+      const at = two === hours ? (n) => `${String(10 + n).padStart(2, '0')}:00` : (n) => 1 + n;
+      // The same day everywhere: only the hours tell the lines apart.
+      const day = two === hours ? Object.fromEntries(days.map((f) => [f.key, 1])) : {};
+      const span = (a, b) => ({ ...day, [from.key]: at(a), [to.key]: at(b) });
+      const q = (f) => tr(`« ${f.label} »`, `“${f.label}”`);
+      add(tr(`${q(to)} après ${q(from)}`, `${q(to)} after ${q(from)}`), span(0, 2), [], named(two) ? false : undefined);
+      add(tr(`${q(to)} avant ${q(from)}`, `${q(to)} before ${q(from)}`), span(2, 0), [], named(two) ? true : undefined);
+      if (two === hours && days.length === 2) add(tr(`${q(days[1])} avant ${q(days[0])}`, `${q(days[1])} before ${q(days[0])}`), { ...span(0, 2), [days[0].key]: 3, [days[1].key]: 1 }, [], named(days) ? true : undefined);
+      if (links.length) {
+        const on = links[0].label.toLowerCase();
+        add(tr(`même ${on}, en partie au même moment qu’une autre`, `same ${on}, partly at the same time as another one`), span(1, 3), [span(0, 2)]);
+        add(tr(`même ${on}, bien après une autre`, `same ${on}, well after another one`), span(5, 7), [span(0, 2)]);
+      }
+    }
+    // An amount beside the one of what it depends on: a budget, a stock, a number of places.
+    const mine = t.fields.find((f) => f.type === 'money') || t.fields.find((f) => f.type === 'number');
+    for (const l of links) {
+      const p = tableOf(l.to);
+      const limit = mine && p.fields.find((f) => f.type === mine.type && LIMITS.test(fold(f.label)));
+      if (!limit) continue;
+      const cap = { ...others, [p.key]: others[p.key].map((x) => ({ ...x, [limit.key]: 100 })) };
+      const words = [mine.label, `${limit.label} (${p.one})`];
+      out.push({ sure: false, said: `${t.one}${tr(' : ', ': ')}${tr(`« ${words[0]} » en dessous de « ${words[1]} »`, `“${words[0]}” under “${words[1]}”`)}`.slice(0, 160), table: t.key, record: { ...base, [mine.key]: 40 }, others: structuredClone(cap) });
+      out.push({ said: `${t.one}${tr(' : ', ': ')}${tr(`« ${words[0]} » au-dessus de « ${words[1]} »`, `“${words[0]}” over “${words[1]}”`)}`.slice(0, 160), table: t.key, record: { ...base, [mine.key]: 140 }, others: structuredClone(cap) });
+      break;
+    }
   }
   return out;
 }
@@ -156,18 +232,51 @@ Answer only in JSON. Example of the form, for an inn:`
     .map((x) => cleanReal(x, names))
     .filter(Boolean)
     .slice(0, MOST_REAL);
-  if (!cases.length) return [];
-  const shown = cases.map((c, i) => `${i + 1}. ${c.cannot ? c.said : caseWords('rules', asPart(c), names, c).replace(/ → [^→]*$/, '')}`);
-  const second = await reader.json(
-    `${known}\n\n${tr(
-      `Pour chaque situation, dis ce qu’une bonne application de ce métier doit faire quand on enregistre cette ligne, d’après la demande et le bon sens : true si elle doit la refuser, false si elle doit l’accepter, null si on ne peut pas en être sûr. Compare les dates et les heures une par une.\n${shown.join('\n')}\nRéponds seulement en JSON :`,
-      `For each situation, say what a good application of this trade must do when this line is saved, from the request and common sense: true if it must refuse it, false if it must accept it, null if one cannot be sure. Compare the dates and the times one by one.\n${shown.join('\n')}\nAnswer only in JSON:`
-    )} {"refused":[true,false]}`,
-    (v) => (Array.isArray(v?.refused) ? v.refused : null),
-    { ...o, maxTokens: 800 }
-  );
-  const kept = cases.filter((c, i) => second?.[i] === c.refused);
+  /** What must happen, situation by situation, by someone who is given no result. */
+  const judge = async (who, l, compared) => {
+    if (!l.length) return [];
+    const shown = l.map((c, i) => {
+      if (c.cannot) return `${i + 1}. ${c.said}`;
+      const [x] = dated([{ record: c.record, others: c.others }], 'rules', asPart(c), names);
+      // What the code compared is said in words: a small model reads that far better than two dates.
+      return `${i + 1}. ${i < compared ? `${c.said}. ` : ''}${JSON.stringify({ [tr('enregistrer dans', 'save in')]: c.table, [tr('ligne', 'line')]: x.record, [tr('déjà là', 'already there')]: x.others })}`;
+    });
+    const got = await who.json(
+      `${known}\n\n${tr(
+        `Pour chaque situation, dis ce qu’une bonne application de ce métier doit faire quand on enregistre cette ligne, d’après la demande et le bon sens. Beaucoup de ces lignes sont fausses exprès : cherche l’erreur de chacune (une fin avant son début, une chose prise deux fois au même moment, une limite dépassée). « pourquoi » : l’erreur en 10 mots au plus, ou « aucune ». « dit » : "refuser" si c’est une erreur évidente ou un interdit de la demande, "accepter" si aucune erreur, "pas sûr" si la demande ne permet pas de le dire. Ne tiens pas compte des noms inventés.\n${shown.join('\n')}\nRéponds seulement en JSON, une clé par numéro :`,
+        `For each situation, say what a good application of this trade must do when this line is saved, from the request and common sense. Many of these lines are wrong on purpose: look for the mistake of each (an end before its start, a thing taken twice at the same time, a limit exceeded). “why”: the mistake in 10 words at most, or “none”. “says”: "refuse" if it is an obvious mistake or a ban of the request, "accept" if there is no mistake, "not sure" if the request does not allow to say. Do not mind invented names.\n${shown.join('\n')}\nAnswer only in JSON, one key for each number:`
+      )} ${tr('{"1":{"pourquoi":"…","dit":"…"}}', '{"1":{"why":"…","says":"…"}}')}`,
+      (v) => (v && typeof v === 'object' && Object.keys(v).some((k) => /^\d+$/.test(k)) ? v : null),
+      { ...o, maxTokens: 2500 }
+    );
+    return l.map((_c, i) => {
+      const x = got?.[i + 1];
+      const said = String(x?.dit ?? x?.says ?? (typeof x === 'string' ? x : '')).trim();
+      return /^refus/i.test(said) ? true : /^accept/i.test(said) ? false : null;
+    });
+  };
+  const made = situations(sheet)
+    .map((x) => {
+      const c = cleanReal({ ...x, refused: Boolean(x.sure) }, names);
+      return c && { c, sure: x.sure };
+    })
+    .filter(Boolean)
+    .slice(0, 14);
+  const sure = made.filter((x) => x.sure !== undefined).map((x) => x.c);
+  const own = made.filter((x) => x.sure === undefined).map((x) => x.c);
+  const all = [...own, ...cases];
+  // One voice for each model of the team: a case is kept when nobody sees it otherwise. Who builds can only say no.
+  const voices = [reader, writer, ctx].filter((x, i, l) => l.findIndex((y) => y.model === x.model) === i);
+  const said = [];
+  for (const x of voices) said.push(await judge(x, all, own.length));
+  const agree = all.flatMap((c, i) => {
+    const wanted = i < own.length ? said[0][i] : c.refused;
+    return wanted !== null && said.every((v) => v[i] === wanted) ? [{ ...c, refused: wanted }] : [];
+  });
+  const kept = [...sure, ...agree];
   if (writer !== ctx || reader !== ctx)
-    reader.say?.(tr(`J’ai relu les cas réels à part : ${kept.length} gardé(s) sur ${cases.length}.`, `I read the real cases again apart: ${kept.length} of ${cases.length} kept.`));
-  return kept;
+    reader.say?.(tr(`J’ai relu les cas réels à part : ${kept.length} gardé(s) sur ${all.length + sure.length}.`, `I read the real cases again apart: ${kept.length} of ${all.length + sure.length} kept.`));
+  // What must be refused first: that is where a wrong sheet shows. An ordinary case is always kept beside.
+  const [no, yes] = [kept.filter((c) => c.refused), kept.filter((c) => !c.refused)];
+  return [...no.slice(0, MOST_REAL - Math.min(4, yes.length)), ...yes].slice(0, MOST_REAL);
 }
