@@ -48,6 +48,7 @@ describe('real cases on the sheet', () => {
     expect(s.real.find((c) => c.said.startsWith('Réserver')).gap).toContain('Horaires dans l’ordre');
     expect(gaps(s)).toContain('Deux réservations qui se chevauchent');
     expect(gaps(s)).toContain('Finir avant de commencer');
+    expect(s.real.find((c) => c.said.startsWith('Deux')).gap).toMatch(/^(?:rien sur la fiche|seule « Horaires)/);
     const missing = realMissing(s, []);
     expect(missing).toHaveLength(3);
   });
@@ -85,6 +86,9 @@ describe('real cases in the application', () => {
     expect(realMissing(s, unplayed)).toHaveLength(3);
     expect(realMissing({ ...s, real: [] }, [])).toHaveLength(1);
     expect(realMissing({ ...s, real: undefined }, undefined)).toEqual([]);
+    // One kind of case only: it could accept everything.
+    const only = { ...s, real: s.real.filter((c) => !c.refused) };
+    expect(realMissing(only, right)).toEqual([expect.stringMatching(/^aucun cas à refuser/)]);
     const a = { tests: { failed: 0, list: [] }, built: 'x', trial: { problems: [] }, proof: { steps: [], untried: [] }, real: open };
     expect(missingOf(a, s)).toHaveLength(2);
   });

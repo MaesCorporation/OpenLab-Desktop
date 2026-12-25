@@ -62,8 +62,12 @@ export function realOf(given, sheet) {
     if (c.cannot) return { ...c, gap: tr(`la fiche ne permet pas de le dire : ${c.cannot}`, `the sheet has no way to say it: ${c.cannot}`) };
     const by = rules(c).find((r) => stops(r, c) && (!c.refused || !wrong.has(r)));
     const never = beyond(names.tableOf(c.table), c.record);
+    const only = c.refused && !by && rules(c).find((r) => stops(r, c));
     const gap = c.refused
-      ? !by && !never && rules(c).every((r) => r.form) && tr('rien sur la fiche ne le refuse', 'nothing on the sheet refuses it')
+      ? !by &&
+        !never &&
+        rules(c).every((r) => r.form) &&
+        (only ? tr(`seule « ${only.label} » le refuse, et elle refuse aussi les cas ordinaires`, `only “${only.label}” refuses it, and it refuses the ordinary cases too`) : tr('rien sur la fiche ne le refuse', 'nothing on the sheet refuses it'))
       : by
         ? tr(`« ${by.label} » le refuse`, `“${by.label}” refuses it`)
         : never && tr('un champ le refuse', 'a field refuses it');
@@ -79,12 +83,20 @@ export const realText = (c) =>
 export function realMissing(sheet, played) {
   if (!sheet.real) return [];
   if (!sheet.real.length) return [tr('aucun cas réel n’a pu être écrit : essayez vous-même ce qu’elle doit accepter et refuser', 'no real case could be written: try by yourself what it must accept and refuse')];
-  return sheet.real.flatMap((c) => {
+  // Cases of one kind only prove little: an application that accepts everything would pass them.
+  const lacks = [true, false].filter((no) => !sheet.real.some((c) => c.refused === no));
+  const thin = lacks.map((no) =>
+    no
+      ? tr('aucun cas à refuser n’a mis les modèles d’accord : essayez vous-même ce qu’elle doit interdire', 'no case to refuse was agreed on by the models: try by yourself what it must forbid')
+      : tr('aucun cas à accepter n’a mis les modèles d’accord : essayez vous-même une saisie ordinaire', 'no case to accept was agreed on by the models: try an ordinary entry by yourself')
+  );
+  const wrong = sheet.real.flatMap((c) => {
     const p = played?.find((x) => x.said === c.said);
     if (p?.ok) return [];
     const why = c.gap || p?.why || tr('n’a pas pu être joué', 'could not be played');
     return [tr(`cas réel « ${c.said} » (${c.refused ? 'à refuser' : 'à accepter'}) : ${why}`, `real case “${c.said}” (${c.refused ? 'to be refused' : 'to be accepted'}): ${why}`)];
   });
+  return [...wrong, ...thin];
 }
 
 /** Plays every case. `live` gives true (refused), false (accepted) or null (could not be set up). */
