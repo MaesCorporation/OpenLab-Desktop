@@ -3,6 +3,9 @@ import fs from 'node:fs';
 import { vi } from 'vitest';
 import { fakeModel, startWithModel, until } from '../proactive/helpers.mjs';
 
+/** The shared machines that build on GitHub are several times slower: they are given more time, and check the same things. */
+export const SLOW = process.env.CI ? 3 : 1;
+
 const open = [];
 export async function setDown() {
   for (const close of open.splice(0)) await close();
@@ -52,7 +55,7 @@ export async function boot(reply, more = {}) {
   );
   const get = async (id) => (await srv.api('GET', `/api/research/${id}`)).study;
   const reach = async (id, what = (s) => s.status === 'done') => {
-    await until(async () => what(await get(id)), 'study', 25_000).catch(async (err) => {
+    await until(async () => what(await get(id)), 'study', 25_000 * SLOW).catch(async (err) => {
       const s = await get(id);
       throw new Error(`${err.message} ${s.status} ${JSON.stringify(s.steps.map((x) => [x.kind, x.state, x.error]))} ${s.note}`);
     });

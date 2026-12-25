@@ -8,7 +8,7 @@ import { wantedResult } from '../../server/files/wanted.mjs';
 import { RECIPES } from '../../server/research/recipes/index.mjs';
 import { setServerLang } from '../../server/i18n.mjs';
 import { applicationAnswers, COMPUTED, FILES, RULE, without } from './application.helpers.mjs';
-import { answers, boot, setDown } from './results.helpers.mjs';
+import { answers, boot, setDown, SLOW } from './results.helpers.mjs';
 
 afterEach(async () => {
   await setDown();
@@ -71,7 +71,7 @@ describe('a complete application, from one sentence', () => {
     expect(await zip.file('prets-du-club/LIMITS.md').async('string')).toMatch(/incomplète/);
     // Its own cases were not asked to a model for the common part.
     expect(srv.seen.some((x) => /validate\.mjs|server\/app\.mjs/.test(x.a))).toBe(false);
-  }, 60_000);
+  }, 60_000 * SLOW);
 
   it('an error found by the tests goes back with the useful line only, and is corrected', async () => {
     const srv = await start((file, a, n) => (file.includes('computed') && n === 1 ? COMPUTED.replaceAll('retour_prevu', 'date_retour') : undefined));
@@ -84,7 +84,7 @@ describe('a complete application, from one sentence', () => {
     expect(srv.asked(COMPUTED_FILE)).toHaveLength(2);
     expect(s.report.build.app).toMatchObject({ errors: 1, fixed: 1, stopped: [], tests: { failed: 0 } });
     expect(outcome(s).progress).toContain('1 correction après une erreur trouvée par les tests');
-  }, 60_000);
+  }, 60_000 * SLOW);
 
   it('the same error three times corrected and still there: it stops, says so, keeps the rest; “continue” takes up only that file', async () => {
     let good = false;
@@ -113,7 +113,7 @@ describe('a complete application, from one sentence', () => {
     expect(srv.asked(RULE_FILE)).toHaveLength(5);
     for (const f of [COMPUTED_FILE, ACTION_FILE, FIGURE_FILE]) expect(srv.asked(f), f).toHaveLength(1);
     expect(srv.seen.filter((x) => /Invente des exemples réalistes/.test(x.a))).toHaveLength(1);
-  }, 60_000);
+  }, 60_000 * SLOW);
 
   it('cut in the middle, then taken up: no file already made and tried is asked again', async () => {
     let stop = null;
@@ -134,7 +134,7 @@ describe('a complete application, from one sentence', () => {
     expect(s.report.build.app.tests.failed).toBe(0);
     for (const f of [RULE_FILE, COMPUTED_FILE]) expect(srv.asked(f), f).toHaveLength(1);
     expect(srv.seen.filter((x) => /Écris les petites phrases/.test(x.a))).toHaveLength(1);
-  }, 60_000);
+  }, 60_000 * SLOW);
 
   it('the network refused, or local-only mode: said plainly, the files are kept, and the packages are never asked for', async () => {
     const srv = await start();
@@ -150,7 +150,7 @@ describe('a complete application, from one sentence', () => {
     const other = await local.agree(await local.begin(), { network: true });
     expect(outcome(other).why).toMatch(/mode local uniquement/);
     expect(local.box.runs.some((r) => r.what === 'install')).toBe(false);
-  }, 60_000);
+  }, 60_000 * SLOW);
 
   it('no closed box on this computer: nothing that a model wrote is run', async () => {
     const srv = await start(undefined, { closed: 'pas de boîte' });
@@ -158,7 +158,7 @@ describe('a complete application, from one sentence', () => {
     expect(srv.box.runs).toEqual([]);
     expect(outcome(s)).toMatchObject({ state: 'part', why: expect.stringMatching(/rien n’a pu être essayé/) });
     expect(outcome(s).files).toHaveLength(1);
-  }, 60_000);
+  }, 60_000 * SLOW);
 
   it('total freedom: the sheet is agreed to by itself, and said; for a prototype too. An empty one still waits', async () => {
     const srv = await start();
@@ -174,7 +174,7 @@ describe('a complete application, from one sentence', () => {
     const id = await empty.begin({ freedom: { level: 'free' }, results: [{ id: APP }] });
     const held = await empty.reach(id, (x) => x.awaiting === 'sheet');
     expect(held.report.build.sheet.plain).toBe(true);
-  }, 60_000);
+  }, 60_000 * SLOW);
 
   it('ticked with others: from the facts of the study, without another search', async () => {
     const srv = await start();
@@ -189,7 +189,7 @@ describe('a complete application, from one sentence', () => {
     expect(outcome(s)).toMatchObject({ state: 'part', files: [{ name: 'prets-de-materiel.zip' }] });
     expect(s.outcomes.find((o) => o.id === 'report').state).toBe('done');
     expect(outcome(s).progress.length).toBeGreaterThan(2);
-  }, 60_000);
+  }, 60_000 * SLOW);
 });
 
 describe('what the request says', () => {
@@ -240,5 +240,5 @@ describe('an application that is used', () => {
     await srv.api('DELETE', `/api/research/${id}`);
     await vi.waitFor(() => expect(srv.research.apps.running(id)).toBe(false), 5000);
     expect(fs.existsSync(path.join(root, 'data', 'app.db'))).toBe(true);
-  }, 90_000);
+  }, 90_000 * SLOW);
 });

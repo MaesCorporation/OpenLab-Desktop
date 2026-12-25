@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { limited, solved } from '../../server/research/build/application/mend.mjs';
 import { cleanAppSheet } from '../../server/research/build/application/sheet.mjs';
 import { applicationAnswers, LOANS, LOANS_BUSINESS, REAL, without } from './application.helpers.mjs';
-import { answers, boot, setDown } from './results.helpers.mjs';
+import { answers, boot, setDown, SLOW } from './results.helpers.mjs';
 
 afterEach(async () => {
   await setDown();
@@ -63,7 +63,7 @@ it('a rule the wrong way round: shown, corrected on a click, and everything is p
   expect(s.report.build.mended.at(-1)).toMatchObject({ said: WEEK, ok: true });
   expect(s.report.build).toMatchObject({ want: null, guard: null });
   expect(s.application.version).toBe(2);
-}, 90_000);
+}, 90_000 * SLOW);
 
 it('what the code cannot find goes to the developer, with this case and its part of the sheet only', async () => {
   const srv = await start([REFUSED], true);
@@ -76,7 +76,7 @@ it('what the code cannot find goes to the developer, with this case and its part
   expect(task).not.toContain(WEEK);
   expect(s.report.build.sheet.rules.map((r) => r.label)).toContain('Pas de matériel à réparer');
   expect(s.report.build.mended.at(-1)).toMatchObject({ said: BROKEN.said, ok: true });
-}, 90_000);
+}, 90_000 * SLOW);
 
 it('three tries that do not hold: the version before is put back, and it is said', async () => {
   // Nothing that can be used, three times.
@@ -91,7 +91,7 @@ it('three tries that do not hold: the version before is put back, and it is said
   expect(s.report.build.mended.at(-1)).toMatchObject({ said: BROKEN.said, ok: false });
   expect(s.events.some((e) => /La version d’avant est gardée/.test(e.body))).toBe(true);
   expect(srv.research.apps.list(made.report.build.app.name).map((f) => [f, srv.research.apps.read(made.report.build.app.name, f)])).toEqual(files);
-}, 90_000);
+}, 90_000 * SLOW);
 
 it('“it is meant”: the case is accepted by the person, no model is asked, and nothing is built', async () => {
   const srv = await start();
@@ -104,7 +104,7 @@ it('“it is meant”: the case is accepted by the person, no model is asked, an
   expect(s.application.missing.filter((m) => m.includes('cas réel'))).toEqual([]);
   expect(s.application.version).toBe(1);
   expect(s.report.sections.find((x) => x.key === 'sheet').body).toMatch(/C’est voulu : accepté par vous/);
-}, 60_000);
+}, 60_000 * SLOW);
 
 it('on the sheet, before anything is built: the same two answers', async () => {
   const srv = await start();
@@ -113,7 +113,7 @@ it('on the sheet, before anything is built: the same two answers', async () => {
   expect(s.report.build.sheet.real.every((c) => !c.gap)).toBe(true);
   expect(s.report.build.changed.join(' ')).toMatch(/Ajouté : « La fin vient après le début »[^]*Retiré : « Dates dans l’ordre »/);
   expect(s.report.build.app).toBeUndefined();
-}, 30_000);
+}, 30_000 * SLOW);
 
 it('a change asked for in one sentence: shown first, then built, and what was typed before is still there', async () => {
   const NOTE = { fields: [{ table: 'prêts', label: 'Caution', type: 'money' }] };
@@ -137,7 +137,7 @@ it('a change asked for in one sentence: shown first, then built, and what was ty
   const kept = await fetch(`${again.url}api/records/materiels`).then((r) => r.json());
   expect(JSON.stringify(kept)).toContain('Perceuse de Camille');
   await again.stop();
-}, 90_000);
+}, 90_000 * SLOW);
 
 describe('amounts and limits, found by the code alone', () => {
   const at = (label, type, more = {}) => ({ label, type, ...more });
