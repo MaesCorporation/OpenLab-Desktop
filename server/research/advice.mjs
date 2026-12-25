@@ -180,7 +180,7 @@ export const advice = {
     if (!used)
       return base(
         'no-model',
-        tr('Aucun modèle pour proposer des spécialistes : voici l’équipe de base.', 'No model to suggest specialists: here is the basic team.')
+        tr('Aucun modèle pour proposer des agents : voici l’équipe de base.', 'No model to suggest agents: here is the basic team.')
       );
     const known = [
       ...Object.entries(experts()).map(([role, r]) => ({ id: role, role, ...r })),
@@ -240,7 +240,7 @@ why: why it is useful here, one sentence. miss: what the study would miss withou
       return base(
         'silent',
         tr(
-          `Le modèle n’a pas pu proposer de spécialiste : voici l’équipe de base.${why}`,
+          `Le modèle n’a pas pu proposer d’agent : voici l’équipe de base.${why}`,
           `The model could not suggest a specialist: here is the basic team.${why}`
         )
       );
@@ -258,7 +258,7 @@ why: why it is useful here, one sentence. miss: what the study would miss withou
     if (!proposals.length)
       return base(
         'none',
-        tr('Aucun spécialiste à ajouter pour ce sujet : l’équipe de base suffit.', 'No specialist to add for this subject: the basic team is enough.'),
+        tr('Aucun agent à ajouter pour ce sujet : l’équipe de base suffit.', 'No agent to add for this subject: the basic team is enough.'),
         questions
       );
     // Where it would search, among the bases that exist: found by the code, with the words of its own card.
@@ -270,7 +270,7 @@ why: why it is useful here, one sentence. miss: what the study would miss withou
     // More than a name: sites or checks of its own, or a base that the others do not ask.
     const brings = (p) => Boolean(p.bases.length || p.member.refs?.length || p.member.spec_id || tradeOf(p.member) || p.member.role === 'requirements');
     const useful = proposals.filter(brings);
-    if (!useful.length) return base('none', tr('Aucun spécialiste n’apporterait de source ou de contrôle en plus.', 'No specialist would bring one more source or check.'), questions);
+    if (!useful.length) return base('none', tr('Aucun agent n’apporterait de source ou de contrôle en plus.', 'No agent would bring one more source or check.'), questions);
     return { state: 'proposed', said: '', proposals: useful, questions };
   },
 

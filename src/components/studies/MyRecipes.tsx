@@ -122,7 +122,7 @@ const Editor: React.FC<{
             const proposed = list.find((c) => c.id === m.suggestion);
             return (
               <label key={key} className="block text-[13px] text-[var(--text-primary)]">
-                {m.kind === 'source' ? tx('Source', 'Source') : tx('Spécialiste', 'Specialist')} « {m.name} »
+                {m.kind === 'source' ? tx('Source', 'Source') : tx('Agent', 'Agent')} « {m.name} »
                 {proposed && <span className={note}> {tx(`(proposé : ${proposed.name})`, `(proposed: ${proposed.name})`)}</span>}
                 <select
                   value={swap[key] ?? '?'}
@@ -234,7 +234,7 @@ const Editor: React.FC<{
           data-testid="recipe-facts"
         />
       </label>
-      {boxes('specialists', people, tx('Spécialistes mis dans l’équipe', 'Specialists put in the team'))}
+      {boxes('specialists', people, tx('Agents mis dans l’équipe', 'Agents put in the team'))}
       {boxes('sources', sources, tx('Sources cochées au lancement, en plus du web', 'Sources ticked at the launch, besides the web'))}
       <fieldset className={`${panel} p-4 space-y-2`}>
         <legend className={`${label} px-1`}>{tx('Format et contrôles', 'Format and checks')}</legend>

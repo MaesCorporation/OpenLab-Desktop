@@ -219,7 +219,7 @@ describe('in a report', () => {
     await until(async () => (await get()).status === 'done', 'done', 20_000);
     return { s: await get(), searched, opened, model };
   }
-  const checks = (s) => s.markdown.split('## Contrôles propres aux spécialistes')[1].split('\n## ')[0];
+  const checks = (s) => s.markdown.split('## Contrôles propres aux agents')[1].split('\n## ')[0];
 
   it('a rewriting that loses a citation is refused, and the mistake stays told', async () => {
     const { s } = await boot({

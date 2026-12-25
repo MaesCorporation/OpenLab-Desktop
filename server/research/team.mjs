@@ -140,7 +140,7 @@ export const team = {
   async describe({ text: wish, model, document }) {
     const [doc] = document ? await this._docsOf([document]) : [];
     const w = text(wish, 200) || (doc ? short(doc.name.replace(/\.\w+$/, '').replace(/[_-]+/g, ' '), 100) : '');
-    if (w.length < (doc ? 1 : 5)) throw fail(tr('Dites en une phrase de quel spécialiste vous avez besoin.', 'Say in one sentence which specialist you need.'));
+    if (w.length < (doc ? 1 : 5)) throw fail(tr('Dites en une phrase de quel agent vous avez besoin.', 'Say in one sentence which agent you need.'));
     const plain = {
       role: 'custom',
       name:
@@ -150,7 +150,7 @@ export const team = {
             ''
           ),
           40
-        ) || tr('Spécialiste', 'Specialist'),
+        ) || tr('Agent', 'Agent'),
       does: w,
       mission: tr(
         `Apporte ce que sait un spécialiste de ce sujet : ${w}. Appuie-toi sur les sources du dossier et dis tes limites.`,

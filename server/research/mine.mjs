@@ -35,7 +35,7 @@ const mark = (card, cases, docs) =>
 export const mine = {
   _specRow(id) {
     const r = this.sql.prepare('SELECT * FROM research_specialists WHERE id = ?').get(String(id || ''));
-    if (!r) throw fail(tr('Spécialiste introuvable.', 'Specialist not found.'), 404);
+    if (!r) throw fail(tr('Agent introuvable.', 'Agent not found.'), 404);
     return { ...r, card: JSON.parse(r.card_json), docs: JSON.parse(r.documents_json), trial: JSON.parse(r.trial_json) };
   },
   _hasSpec(id) {
@@ -125,7 +125,7 @@ export const mine = {
   /** Pages a search really found for this specialist. The words come from its card, never an address. */
   async findRefs(raw) {
     const card = cleanCard(raw);
-    if (!card.name) throw fail(tr('Donnez d’abord un nom à ce spécialiste.', 'First give this specialist a name.'));
+    if (!card.name) throw fail(tr('Donnez d’abord un nom à cet agent.', 'First give this agent a name.'));
     const r = await this.search(
       `${card.name} ${card.does}`
         .replace(/[.…:;]/g, ' ')

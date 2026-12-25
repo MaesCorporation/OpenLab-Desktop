@@ -862,7 +862,7 @@ export const StudyRun: React.FC<{
           </button>
           {!over && (
             <button type="button" onClick={() => setAdding(true)} className={btn.secondary} data-testid="run-add-specialist">
-              <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter un spécialiste', 'Add a specialist')}
+              <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter un agent', 'Add an agent')}
             </button>
           )}
         </div>
@@ -1351,7 +1351,7 @@ export const StudyRun: React.FC<{
         </div>
 
         {outcomes ? (
-          <section className={card} aria-label={tx('Spécialistes et sources', 'Specialists and sources')}>
+          <section className={card} aria-label={tx('Agents et sources', 'Agents and sources')}>
             <button
               type="button"
               onClick={() => (setDetailed(!detailed), localStorage.setItem('openlab.study.details', detailed ? 'closed' : 'open'))}
@@ -1360,7 +1360,7 @@ export const StudyRun: React.FC<{
               data-testid="study-details"
             >
               <ChevronDown className={`w-4 h-4 shrink-0 text-[var(--text-secondary)] ${detailed ? '' : '-rotate-90'}`} aria-hidden="true" />
-              <span className="font-semibold text-[var(--text-primary)]">{tx('Spécialistes et sources', 'Specialists and sources')}</span>
+              <span className="font-semibold text-[var(--text-primary)]">{tx('Agents et sources', 'Agents and sources')}</span>
               <span className="text-xs text-[var(--text-secondary)]">
                 {study.team.map((m) => m.name).join(', ')} · {tx(`${study.sources.length} source(s)`, `${study.sources.length} source(s)`)}
               </span>

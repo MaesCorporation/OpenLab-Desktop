@@ -129,7 +129,7 @@ export function cleanCard(raw, { byModel = false } = {}) {
 
 /** What a card needs to work in a study. */
 export function usable(card) {
-  if (!card.name || !card.mission) throw fail(tr('Un spécialiste a besoin d’un nom et d’une mission.', 'A specialist needs a name and a mission.'));
+  if (!card.name || !card.mission) throw fail(tr('Un agent a besoin d’un nom et d’une mission.', 'An agent needs a name and a mission.'));
   const n = card.method?.length || 0;
   if (n && (n < STEPS.min || n > STEPS.max))
     throw fail(tr('Une méthode a de 3 à 7 étapes. Laissez-la vide pour une fiche simple.', 'A method has 3 to 7 steps. Leave it empty for a simple card.'));
@@ -280,7 +280,7 @@ export function fromMarkdown(source) {
   if (!front || typeof front !== 'object' || Array.isArray(front))
     throw fail(
       tr(
-        'Ce fichier n’est pas la fiche d’un spécialiste : il lui faut un en-tête avec un nom.',
+        'Ce fichier n’est pas la fiche d’un agent : il lui faut un en-tête avec un nom.',
         'This file is not the card of a specialist: it needs a header with a name.'
       )
     );
@@ -293,6 +293,6 @@ export function fromMarkdown(source) {
     else if (!TOLD.includes(k.toLowerCase())) ignored.push(line(k, 40));
   }
   const card = cleanCard({ ...found, mission: string(found.mission).trim() || m[2] });
-  if (!card.name || !card.mission) throw fail(tr('Un spécialiste a besoin d’un nom et d’une mission.', 'A specialist needs a name and a mission.'));
+  if (!card.name || !card.mission) throw fail(tr('Un agent a besoin d’un nom et d’une mission.', 'An agent needs a name and a mission.'));
   return { card, cases: cleanCases(found.cases), ignored: ignored.slice(0, 20) };
 }

@@ -33,7 +33,7 @@ export const KeepSpecialists: React.FC<{
   return (
     <section
       className={`${panel} bg-[var(--bg-main)] p-4 space-y-2`}
-      aria-label={tx('Garder les spécialistes créés', 'Keep the specialists created')}
+      aria-label={tx('Garder les agents créés', 'Keep the agents created')}
       data-testid="keep-specialists"
     >
       <div className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--text-primary)]">

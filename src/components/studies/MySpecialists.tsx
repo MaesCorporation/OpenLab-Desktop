@@ -344,7 +344,7 @@ const Editor: React.FC<{
           className={btn.primary}
           data-testid="spec-save"
         >
-          <Save className="w-4 h-4" aria-hidden="true" /> {tx('Garder ce spécialiste', 'Keep this specialist')}
+          <Save className="w-4 h-4" aria-hidden="true" /> {tx('Garder cet agent', 'Keep this agent')}
         </button>
       </div>
     </div>
@@ -398,9 +398,9 @@ export const MySpecialists: React.FC<{ catalog: ResearchCatalog; onCatalog: (c: 
       title={
         editing
           ? editing.draft.id
-            ? tx('Modifier un spécialiste', 'Change a specialist')
-            : tx('Nouveau spécialiste', 'New specialist')
-          : tx('Mes spécialistes', 'My specialists')
+            ? tx('Modifier un agent', 'Change an agent')
+            : tx('Nouvel agent', 'New agent')
+          : tx('Mes agents d’étude', 'My study agents')
       }
       context={
         editing
@@ -415,7 +415,7 @@ export const MySpecialists: React.FC<{ catalog: ResearchCatalog; onCatalog: (c: 
       }
       actions={
         <button type="button" onClick={editing ? () => setEditing(null) : onBack} className={btn.secondary} data-testid="specialists-back">
-          <ArrowLeft className="w-4 h-4" aria-hidden="true" /> {editing ? tx('Mes spécialistes', 'My specialists') : tx('Études', 'Studies')}
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" /> {editing ? tx('Mes agents d’étude', 'My study agents') : tx('Études', 'Studies')}
         </button>
       }
       width="max-w-5xl"
@@ -436,7 +436,7 @@ export const MySpecialists: React.FC<{ catalog: ResearchCatalog; onCatalog: (c: 
         <>
           <section className={`${panel} p-4 space-y-3`} aria-label={tx('En créer un', 'Create one')}>
             <label htmlFor="my-spec-wish" className={label}>
-              {tx('De quel spécialiste avez-vous besoin ?', 'Which specialist do you need?')}
+              {tx('De quel agent avez-vous besoin ?', 'Which agent do you need?')}
             </label>
             <div className="flex flex-wrap gap-2">
               <input
@@ -466,7 +466,7 @@ export const MySpecialists: React.FC<{ catalog: ResearchCatalog; onCatalog: (c: 
               })}
               <select
                 value=""
-                aria-label={tx('Partir d’un spécialiste existant', 'Start from an existing specialist')}
+                aria-label={tx('Partir d’un agent existant', 'Start from an existing agent')}
                 onChange={(e) => {
                   const x = catalog.experts.find((r) => r.role === e.target.value);
                   if (x) edit({ ...EMPTY, ...x, role: 'custom' });
@@ -474,7 +474,7 @@ export const MySpecialists: React.FC<{ catalog: ResearchCatalog; onCatalog: (c: 
                 className={`${field} !w-auto`}
                 data-testid="my-spec-model"
               >
-                <option value="">{tx('d’un spécialiste existant…', 'an existing specialist…')}</option>
+                <option value="">{tx('d’un agent existant…', 'an existing agent…')}</option>
                 {catalog.experts.map((x) => (
                   <option key={x.role} value={x.role}>
                     {x.name}
@@ -566,7 +566,7 @@ export const MySpecialists: React.FC<{ catalog: ResearchCatalog; onCatalog: (c: 
               ))}
             </ul>
           ) : (
-            <EmptyState title={tx('Aucun spécialiste gardé pour le moment', 'No specialist kept yet')} />
+            <EmptyState title={tx('Aucun agent gardé pour le moment', 'No agent kept yet')} />
           )}
         </>
       )}

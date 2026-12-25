@@ -44,7 +44,7 @@ export const AddSpecialist: React.FC<{
   ] as const;
   const ideas = [
     tx('Un expert pour un dossier de subvention', 'An expert for a grant application'),
-    tx('Un spécialiste du recrutement en logistique', 'A specialist in logistics recruitment'),
+    tx('Un agent qui connaît le recrutement en logistique', 'An agent who knows logistics recruitment'),
     tx('Un conseil pour sécuriser mon site web', 'Advice to secure my website'),
   ];
 
@@ -87,7 +87,7 @@ export const AddSpecialist: React.FC<{
         <header className="flex items-start justify-between gap-3 p-5 pb-3">
           <div>
             <h2 id="add-spec" className="text-lg font-semibold text-[var(--text-primary)]">
-              {tx('Ajouter un spécialiste', 'Add a specialist')}
+              {tx('Ajouter un agent', 'Add an agent')}
             </h2>
             <p className="text-[13px] text-[var(--text-secondary)]">
               {tx(
@@ -120,8 +120,8 @@ export const AddSpecialist: React.FC<{
           {way === 'list' && (
             <>
               {mine.length > 0 && (
-                <section className="space-y-2" aria-label={tx('Mes spécialistes', 'My specialists')}>
-                  <h3 className="text-xs font-medium text-[var(--text-secondary)]">{tx('Mes spécialistes', 'My specialists')}</h3>
+                <section className="space-y-2" aria-label={tx('Mes agents d’étude', 'My study agents')}>
+                  <h3 className="text-xs font-medium text-[var(--text-secondary)]">{tx('Mes agents d’étude', 'My study agents')}</h3>
                   <ul className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                     {mine.map(({ id, name, does, mission, gives, words, method, checks, limits, sources, refs }) => (
                       <li key={id} className="contents">
@@ -144,6 +144,7 @@ export const AddSpecialist: React.FC<{
                   </ul>
                 </section>
               )}
+              <h3 className="text-xs font-medium text-[var(--text-secondary)]">{tx('Agents prêts à l’emploi', 'Ready-made agents')}</h3>
               <ul className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 {(more ? experts : experts.slice(0, 8)).map((x) => {
                   const Icon = EXPERT_ICON[x.role] || Sparkles;
@@ -212,7 +213,7 @@ export const AddSpecialist: React.FC<{
             {way === 'sentence' && (
               <div className="space-y-2">
                 <label htmlFor="spec-wish" className="block text-sm font-medium text-[var(--text-primary)]">
-                  {tx('De quel spécialiste avez-vous besoin ?', 'Which specialist do you need?')}
+                  {tx('De quel agent avez-vous besoin ?', 'Which agent do you need?')}
                 </label>
                 <textarea
                   id="spec-wish"
@@ -262,7 +263,7 @@ export const AddSpecialist: React.FC<{
                   <div className="p-3">
                     {card.role === 'custom' ? (
                       <input
-                        aria-label={tx('Nom du spécialiste', 'Name of the specialist')}
+                        aria-label={tx('Nom de l’agent', 'Name of the agent')}
                         value={card.name}
                         maxLength={60}
                         onChange={(ev) => setCard({ ...card, name: ev.target.value })}
