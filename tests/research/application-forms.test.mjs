@@ -7,6 +7,7 @@ import { setServerLang } from '../../server/i18n.mjs';
 import { Applications } from '../../server/research/build/application/application.mjs';
 import { agrees, caseWords, casesOf, dated, fitExamples } from '../../server/research/build/application/cases.mjs';
 import { missingOf } from '../../server/research/build/application/docs.mjs';
+import { inOrder } from '../../server/research/build/application/proof.mjs';
 import { formFile, namesOf } from '../../server/research/build/application/forms.mjs';
 import { askFor, businessIndex, contractFile, modulesOf } from '../../server/research/build/application/modules.mjs';
 import { cleanAppSheet, cleanExamples } from '../../server/research/build/application/sheet.mjs';
@@ -187,4 +188,39 @@ it('in English, the same forms and the same results', () => {
   for (const { kind, part } of allOf(sheet)) expect(casesOf(kind, part, names)?.length, part.label).toBeGreaterThan(0);
   expect(sheet.rules[0].how).toBe('“fin prévue” must be after “début”; equal is refused');
   expect(caseWords('rules', sheet.rules[0], names, casesOf('rules', sheet.rules[0], names)[0])).toMatch(/yesterday\) → refused$/);
+});
+
+describe('a day and its hour taken together', () => {
+  const TABLES = [
+    { name: 'salles', one: 'salle', fields: [{ label: 'Nom', type: 'text', required: true }] },
+    { name: 'réservations', one: 'réservation', fields: [{ label: 'Salle', type: 'link', to: 'salles', required: true }, ...['Date de début', 'Date de fin'].map((label) => ({ label, type: 'date', required: true })), ...['Heure de début', 'Heure de fin'].map((label) => ({ label, type: 'time', required: true }))] },
+  ];
+  const START = ['date_de_debut', 'heure_de_debut'];
+  const END = ['date_de_fin', 'heure_de_fin'];
+  const sheet = (rules) => cleanAppSheet({ name: 'Salles', tables: TABLES, rules }, 'x', 0, null, { proposed: true });
+  const RULES = [
+    { table: 'reservations', label: 'Fin après début', kind: 'order', first: START, next: END, same: false },
+    { table: 'reservations', label: 'Une salle à la fois', kind: 'apart', same: ['salle'], from: START, to: END },
+  ];
+  it('the same day, the hour decides; over the night, the day does', () => {
+    const s = sheet(RULES);
+    expect(s.rules.map((r) => r.form.kind)).toEqual(['order', 'apart']);
+    const names = namesOf(s.tables, []);
+    const at = (d1, h1, d2, h2) => ({ salle: 1, date_de_debut: d1, heure_de_debut: h1, date_de_fin: d2, heure_de_fin: h2 });
+    const refused = (i, record, before) => !agrees('rules', s.rules[i], names, { record, others: { salles: [{ id: 1 }], reservations: before ? [{ id: 9, ...before }] : [] }, refused: false });
+    expect([refused(0, at(1, '10:00', 1, '12:00')), refused(0, at(1, '12:00', 1, '10:00')), refused(0, at(1, '22:00', 2, '02:00')), refused(0, at(2, '10:00', 1, '12:00'))]).toEqual([false, true, false, true]);
+    const night = at(1, '22:00', 2, '02:00');
+    expect([refused(1, at(2, '01:00', 2, '03:00'), night), refused(1, at(2, '02:00', 2, '04:00'), night), refused(1, at(1, '10:00', 1, '12:00'), night)]).toEqual([true, false, false]);
+  });
+  it('the lines that OpenLab writes to try an application follow it too', () => {
+    const s = sheet(RULES);
+    const body = { date_de_debut: '2026-06-15', heure_de_debut: '09:00', date_de_fin: '2026-06-15', heure_de_fin: '09:00' };
+    inOrder(body, {}, s.rules, 'reservations');
+    expect(`${body.date_de_fin}T${body.heure_de_fin}` > `${body.date_de_debut}T${body.heure_de_debut}`).toBe(true);
+  });
+  it('two conditions in one are two, and what is not a value is not kept as one', () => {
+    const one = sheet([{ table: 'salles', label: 'Pas de vide', kind: 'refuse', when: ["nom = Salle X' AND nom != Autre"] }]);
+    expect(one.rules[0].form.when).toHaveLength(2);
+    expect(sheet([{ table: 'salles', label: 'Faux', kind: 'refuse', when: ['nom = X OR (nom = Y)'] }]).rules.every((r) => !r.form)).toBe(true);
+  });
 });

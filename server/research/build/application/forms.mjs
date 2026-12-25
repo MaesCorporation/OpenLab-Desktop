@@ -125,7 +125,7 @@ function cleanCondition(names, t, text) {
       return `@${names.need(t, w).path}`;
     }
     if (f.type === 'choice') throw new Unfit(tr(`« ${w} » n’est pas un choix de « ${f.label} »`, `“${w}” is not a choice of “${f.label}”`), true);
-    if (f.type === 'text' && !w.startsWith('@')) return w;
+    if (f.type === 'text' && !w.startsWith('@') && !/[<>=()]|\b(?:AND|OR)\b/.test(w)) return w;
     throw lost(w, t);
   };
   if (!['=', '!='].includes(op)) {
@@ -135,7 +135,8 @@ function cleanCondition(names, t, text) {
   return `${f.path} ${op} ${right.split('|').filter((x) => x.trim()).map(one).join(' | ')}`;
 }
 /** All must hold; a list inside holds when one of its conditions does. */
-const cleanConditions = (names, t, given) => list(given).slice(0, 6).map((c) => (Array.isArray(c) ? c.map((x) => cleanCondition(names, t, x)) : cleanCondition(names, t, c)));
+/** “a = 1 AND b = 2” is two conditions, not a value. */
+const cleanConditions = (names, t, given) => list(given).flatMap((c) => (typeof c === 'string' ? c.split(/\s+(?:AND|ET|&&)\s+/) : [c])).slice(0, 6).map((c) => (Array.isArray(c) ? c.map((x) => cleanCondition(names, t, x)) : cleanCondition(names, t, c)));
 
 // --- Forms ----------------------------------------------------------------------------------------------------------
 

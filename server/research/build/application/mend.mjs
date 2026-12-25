@@ -55,7 +55,9 @@ export function solved(sheet, c, question = '') {
   const stops = (rule, x) => rule.form && rule.table === x.table && !agrees('rules', rule, namesOf(sheet.tables, sheet.computed), { record: x.record, others: x.others, refused: false });
   const cases = sheet.real.filter((x) => !x.cannot && !x.meant && x.table === c.table);
   let rules = structuredClone(sheet.rules);
-  const gone = c.refused ? [] : rules.filter((r) => stops(r, c));
+  // One that refuses everything ordinary goes too: beside the right one, nothing would be accepted any more.
+  const ordinary = cases.filter((x) => !x.refused);
+  const gone = rules.filter((r) => (!c.refused && stops(r, c)) || (r.table === c.table && ordinary.length > 1 && ordinary.every((x) => stops(r, x))));
   rules = rules.filter((r) => !gone.includes(r));
   const open = [...(c.refused ? [c] : []), ...cases.filter((x) => x.refused && x !== c && gone.some((r) => stops(r, x)) && !rules.some((r) => stops(r, x)))];
   let now = read(rules);

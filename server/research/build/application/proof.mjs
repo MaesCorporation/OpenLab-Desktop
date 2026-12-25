@@ -28,6 +28,14 @@ export function inOrder(body, row, rules, table) {
   const forms = (rules || []).filter((r) => r.table === table && r.form?.kind === 'order').map((r) => r.form);
   for (let n = 0; n < forms.length; n++)
     for (const f of forms) {
+      if (f.nextTime) {
+        // The same day is enough, as long as the hour comes after; what the case gives itself is left alone.
+        const [a, b, h1, h2] = [body[f.first], body[f.next], body[f.firstTime], body[f.nextTime]];
+        if ([a, b, h1, h2].some((v) => typeof v !== 'string') || `${b}T${h2}` > `${a}T${h1}`) continue;
+        if (row[f.next] === undefined) body[f.next] = later(a);
+        else if (row[f.nextTime] === undefined && b === a) body[f.nextTime] = later(h1);
+        continue;
+      }
       if (row[f.next] !== undefined || typeof body[f.first] !== typeof body[f.next] || body[f.first] === undefined) continue;
       if (body[f.next] <= body[f.first]) body[f.next] = later(body[f.first]);
     }
