@@ -44,6 +44,7 @@ export function sentencesOf(report, also = []) {
             .join('')
         )
         .replaceAll(MARK, '⚑')
+        .replaceAll('*(contredit par sa source)*', '⚑')
         .replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '')
         .replace(/^#+\s.*$/, '')
         .replace(/\*\*/g, '')

@@ -448,7 +448,7 @@ export function mapSentences(md, change, other = (line) => line) {
 export const plainOf = (s) =>
   String(s)
     .replace(CITE, ' ')
-    .replace(/\*\((?:non vérifié|not verified)\)\*/g, ' ')
+    .replace(/\*\((?:non vérifié|not verified|contredit par sa source|contradicted by its source)\)\*/g, ' ')
     .replace(/\*\*|`/g, '')
     .replace(/\s+/g, ' ')
     .replace(/ +([.,])/g, '$1')

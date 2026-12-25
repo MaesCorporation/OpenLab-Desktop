@@ -545,10 +545,34 @@ export const review = {
    * The parts of the report once their verdicts are applied: what a source contradicts is taken out; what is established
    * keeps only what holds, and what has no source there is an opinion. `notes`: what “What is not known” says of it.
    */
+  /**
+   * A report written in one call keeps every sentence where it is: what its source does not say is marked, never moved nor taken
+   * out. The person reads the whole answer, and sees at once what to be careful with.
+   */
+  _marked(parts, find) {
+    const weak = tr('non vérifié', 'not verified');
+    const wrong = tr('contredit par sa source', 'contradicted by its source');
+    return parts.map((x) => {
+      if (!x.body || x.missing || x.code || x.key === 'unknown') return x;
+      const body = mapSentences(x.body, (raw) => {
+        const c = find(raw);
+        if (!c || raw.includes(`*(${weak})*`)) return raw;
+        // Before the full stop: it stays with its sentence.
+        const put = (w) => raw.replace(/\s*([.!?…]?)(\s*)$/, ` *(${w})*$1$2`);
+        if (c.verdict === 'contradicted') return put(wrong);
+        // An opinion, where opinions are, owes nothing to a source.
+        if (c.verdict === 'unverified' && c.why !== 'language' && !(c.general && x.key === 'estimates')) return put(weak);
+        return c.add && c.verdict === 'confirmed' && !citations(raw).includes(c.add) ? raw.replace(/\s*([.!…]?)\s*$/, ` [S${c.add}]$1`) : raw;
+      });
+      return body === x.body ? x : { ...x, body };
+    });
+  },
+
   _checked(s) {
     const parts = s.report.sections || [];
     if (!s.report.checks?.length) return parts;
     const find = finder(s.report.checks);
+    if (s.report.solo) return this._marked(parts, find);
     const known = this._known(s);
     const notes = new Map();
     const moved = [];

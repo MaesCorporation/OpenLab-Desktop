@@ -54,3 +54,22 @@ it('one writer: one call for the whole report, cut in its parts, then checked li
   expect(s.report.sections.every((x) => x.state === 'done' && x.body)).toBe(true);
   expect(srv.seen.some((x) => /Compare chaque phrase/.test(x.a))).toBe(true);
 }, 40_000);
+
+it('one writer: what a source does not say is marked where it stands, never moved nor taken out', async () => {
+  const lines = ['Valenciennes compte des habitants [S1].', 'La ville a trois piscines [S1].', 'Le prix baisse chaque année [S2].'];
+  const whole = `## En bref\n${lines[0]}\n\n## Ce qui est établi\n${lines.join(' ')}\n\n## Estimations et avis\nLe marché semble porteur.\n\n## Ce qu’on ne sait pas\nLe loyer exact.`;
+  const srv = await boot((a, r, n, res) => (/Écris le rapport entier/.test(a) ? whole : answers(a, r, n, res)));
+  const id = await srv.begin({ use: { web: true, check: true, solo: true } });
+  await srv.reach(id);
+  // The verdicts of a careful reader, whatever the fake one said.
+  const row = srv.research._row(id);
+  const checks = row.report.checks.map((c) => (c.text.includes('piscines') ? { ...c, verdict: 'unverified', why: 'absent' } : c.text.includes('baisse') ? { ...c, verdict: 'contradicted', why: '' } : c));
+  srv.research._set(id, { report_json: JSON.stringify({ ...row.report, checks }) });
+  const s = await srv.get(id);
+  const facts = s.report.sections.find((x) => x.key === 'facts').body;
+  expect(facts).toMatch(/trois piscines \[S1\] \*\(non vérifié\)\*\.[^]*baisse chaque année \[S2\] \*\(contredit par sa source\)\*\./);
+  // Once each in the document, with one mark only.
+  expect(s.markdown.match(/trois piscines/g)).toHaveLength(1);
+  expect(s.markdown.split('\n').filter((l) => l.includes('(non vérifié)')).join(' | ').match(/\*\(non vérifié\)\*/g), s.markdown).toHaveLength(1);
+  expect(s.markdown).not.toMatch(/Retiré du rapport|Non confirmé par la source/);
+}, 40_000);
