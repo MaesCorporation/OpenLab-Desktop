@@ -1,7 +1,8 @@
 // A study reads pages that anyone may have written, and an agent of the user brings its memory, its documents and its tools.
 // What it may do alone is what the user set in its own card: the same rules as at home (agents/freedom.mjs), neither more nor
 // less. What the code holds here, whatever a page says: no search of the study carries away what is the user's own, who writes
-// or codes has no tool that goes out, and an address that is not one of the sources is taken out of what is written.
+// or codes has no tool that goes out unless its card always allows it, and an address that is not one of the sources is taken out of what is written.
+import { ruleOf } from '../agents/freedom.mjs';
 import { tr } from '../i18n.mjs';
 import { readsPrivateData } from '../proactive/policy.mjs';
 import { classifyTool } from '../security/policy.mjs';
@@ -10,8 +11,14 @@ const OUTSIDE = /^(?:connector_http_fetch$|connector_web_search$|browser_|mcp__|
 /** The steps where the team looks for things; in the others someone writes or codes. */
 const SEEKS = new Set(['search', 'work', 'answer', 'reply', 'critique']);
 
-/** The tools of who writes or codes: the box, and what reads here. Nothing that goes out. */
-export const homeOnly = (tools) => tools.filter((t) => t.name.startsWith('sandbox_') || (!OUTSIDE.test(t.name) && classifyTool(t.name, {}, t) === 'read'));
+/**
+ * The tools of who writes or codes: the box, and what reads here. One that goes out only when the user always allowed it to
+ * this agent, in its card.
+ */
+export const homeOnly = (tools, perms = {}) =>
+  tools.filter(
+    (t) => ruleOf(perms, t.name).rule === 'always' || t.name.startsWith('sandbox_') || (!OUTSIDE.test(t.name) && classifyTool(t.name, {}, t) === 'read')
+  );
 export const seeks = (kind) => SEEKS.has(kind);
 
 /** Addresses the study did not read nor was given are taken out: an address can carry anything. The words stay. */

@@ -370,7 +370,7 @@ export const prompt = {
       role.push(o.seek.told);
     }
     // Who writes or codes has nothing that goes out: a page it read could ask for it.
-    if (member.step?.kind && !seeks(member.step.kind)) tools = homeOnly(tools);
+    if (member.step?.kind && !seeks(member.step.kind)) tools = homeOnly(tools, agent?.perms);
     // Only when it works: a verdict, a program or a change of wording needs no advice.
     const advised = member.skills?.length && !judge && !raw && !o.wording ? this._advised(id, member, adviceRoom(short || again ? 0 : able.context, local)) : '';
     const list = byFacts ? [] : this.sources(id, { withText: true });
