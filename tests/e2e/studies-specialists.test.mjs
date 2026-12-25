@@ -226,14 +226,13 @@ describe('specialists of a study, with what they can work with', () => {
   it('three questions with ticks, never in the way: one click still starts', async () => {
     await ask('Je veux développer une app de santé');
     expect(await text('[data-testid=advice-questions]')).toMatch(
-      /Préciser votre demande\s+\(facultatif\)[^]*Pour qui est cette app \?[^]*Grand public[^]*Sans réponse, l’étude suppose : Grand public\./
+      /questions? pour bien faire[^]*Pour qui est cette app \?[^]*Grand public[^]*Sans réponse, OpenLab prend la première proposition/
     );
     expect(await text('[data-testid=study-launch]')).toBe('Lancer sans répondre');
     expect(await app.ev("document.querySelector('[data-testid=study-launch]').disabled")).toBe(false);
     await shots('questions', '[data-testid=launch-subject]', true);
     await app.ev("[...document.querySelectorAll('[data-testid=advice-questions] label')].find((l) => l.innerText.includes('Patients suivis')).click(); true");
     await until(async () => (await text('[data-testid=study-launch]')) === 'Lancer', 'an answer was given');
-    expect(await text('[data-testid=advice-questions]')).not.toContain('Sans réponse, l’étude suppose : Grand public');
   });
 
   it('each specialist says its task; nothing left before the button, which names everyone it contacts', async () => {

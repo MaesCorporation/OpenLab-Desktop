@@ -99,4 +99,5 @@ export const recipesShown = (list = RECIPES) =>
     validate: Boolean(r.validate),
     place: TICKS.indexOf(r.id) + 1,
     limits: said(r.limits),
+    ...(r.suggests ? { suggests: r.suggests.map((x) => ({ role: x.role, why: said(x.why) })) } : {}),
   }));

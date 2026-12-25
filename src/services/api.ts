@@ -2,7 +2,7 @@ import { tx } from '../i18n';
 import type {
   Attachment,
   OutlinePart,
-  ResearchAdvice,
+  ResearchAdvice, ResearchQuestion,
   ResearchBaseBrief,
   ResearchBases,
   ResearchCatalog,
@@ -712,7 +712,8 @@ export const api = {
   describeRecipe: (text: string, model: string) => post<RecipeDraft>('/api/research/recipes/describe', { text, model }),
   recipeFromStudy: (study: string) => post<RecipeDraft>('/api/research/recipes/from-study', { study }),
   describeSpecialist: (text: string, model: string, document?: object) => post<{ specialist: ResearchDraftMember }>('/api/research/specialist', { text, model, document }),
-  adviseTeam: (body: { question: string; documents: string[]; model: string; asked?: string[] }) => post<ResearchAdvice>('/api/research/advice', body),
+  adviseTeam: (body: { question: string; documents: string[]; model: string; asked?: string[]; gives?: string }) => post<ResearchAdvice>('/api/research/advice', body),
+  askMoreResearch: (body: { question: string; model: string; answered: { q: string; a: string }[] }) => post<{ questions: ResearchQuestion[] }>('/api/research/advice/more', body),
   researchExtras: (body: { question: string; team: { key: string; role: string; words?: string[] }[]; online: boolean }) => post<ResearchExtras>('/api/research/advice/extras', body),
   testOfferedServer: (id: string) => post<{ answer: 'key' | 'answers' | 'silent'; tools: number }>('/api/research/advice/test', { id }),
   saveSpecialist: (card: { id?: string; name: string; mission: string; cases: SpecialistCase[] }) => post<{ specialists: ResearchSpecialist[]; id: string }>(`/api/research/specialists${card.id ? `/${card.id}` : ''}`, card),

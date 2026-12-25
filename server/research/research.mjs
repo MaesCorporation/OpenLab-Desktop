@@ -1358,7 +1358,7 @@ export function createResearchRoutes(research, { journal = () => ({ spent: 0, ac
       return extra === 'test' ? bases.test(action) : extra ? null : bases.save(action, p);
     }
     if (id === 'specialist' && method === 'POST') return { specialist: await research.describe(await body()) };
-    if (id === 'advice' && method === 'POST') return action === 'extras' ? research.extras(await body()) : action === 'test' ? research.testServer(await body()) : research.advise(await body());
+    if (id === 'advice' && method === 'POST') return action === 'extras' ? research.extras(await body()) : action === 'test' ? research.testServer(await body()) : action === 'more' ? research.askMore(await body()) : research.advise(await body());
     if (id === 'recipe' && method === 'POST') return research.proposeRecipe(await body());
     if (id === 'recipes') return recipeRoutes(research, { method, id: action, action: extra, body });
     if (id === 'outline' && method === 'POST') return research.outline(await body());

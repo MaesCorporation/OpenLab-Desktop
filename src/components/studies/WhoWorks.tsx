@@ -1,85 +1,134 @@
-// Who does the work, in one line that is always there: automatic, or the models that were chosen. “Change” opens one choice for
-// each part of the work.
-import React, { useId, useState } from 'react';
-import type { AIModel } from '../../types';
+// Who does the work: one line on the launch screen, and a panel beside it with a card for each member. Everything already has a
+// good value. Who could help more is suggested there, with the reason: nobody joins without a click.
+import React, { useEffect, useRef } from 'react';
+import { X } from 'lucide-react';
+import type { AIModel, ResearchDraftMember, ResearchProposal } from '../../types';
 import { tx } from '../../i18n';
 import { ModelPicker } from '../ModelPicker';
-import { btn, panel } from '../ui';
+import { btn } from '../ui';
 
-export interface Part {
+export interface Worker {
   id: string;
   name: string;
   does: string;
-  value: string;
-  onChange: (id: string) => void;
+  model: string;
+  onModel: (id: string) => void;
+  /** Only who was added by the person can leave. */
+  onRemove?: () => void;
 }
 
-export const WhoWorks: React.FC<{ parts: Part[]; models: AIModel[]; auto: string }> = ({ parts, models, auto }) => {
-  const [open, setOpen] = useState(false);
-  const id = useId();
+export const WhoLine: React.FC<{ workers: Worker[]; models: AIModel[]; open: boolean; onOpen: (open: boolean) => void }> = ({
+  workers,
+  models,
+  open,
+  onOpen,
+}) => {
+  const chosen = workers.filter((w) => w.model);
   const nameOf = (v: string) => models.find((m) => m.fullId === v)?.name || v.split(':').slice(1).join(':');
-  const chosen = parts.filter((p) => p.value);
   return (
-    <section className={open ? `${panel} p-4 space-y-3` : ''} data-testid="who-works">
-      <p className="flex flex-wrap items-center gap-x-1.5 text-[13px] text-[var(--text-primary)]">
-        <span className="text-[var(--text-secondary)]">{tx('Qui fait le travail :', 'Who does the work:')}</span>
-        <span className="font-medium" data-testid="who-works-line">
-          {chosen.length ? chosen.map((p) => `${p.name.toLowerCase()} ${nameOf(p.value)}`).join(', ') : tx('automatique', 'automatic')}
-        </span>
-        <span aria-hidden="true">·</span>
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={id}
-          onClick={() => setOpen(!open)}
-          className="min-h-6 underline underline-offset-2 hover:text-[var(--accent)]"
-          data-testid="who-works-change"
-        >
-          {open ? tx('Fermer', 'Close') : tx('Changer', 'Change')}
-        </button>
-      </p>
-      {open && (
-        <div id={id} className="space-y-3">
-          <p className="text-xs text-[var(--text-secondary)]">
-            {auto
-              ? tx(`Automatique : ${nameOf(auto)} fait tout.`, `Automatic: ${nameOf(auto)} does everything.`)
-              : tx('Automatique : le même modèle fait tout.', 'Automatic: the same model does everything.')}
-          </p>
-          <ul className="divide-y divide-[var(--border-subtle)]">
-            {parts.map((p) => (
-              <li key={p.id} className="grid items-center gap-x-6 gap-y-2 py-3 first:pt-0 last:pb-0 sm:grid-cols-[14rem_1fr]">
-                <span>
-                  <span className="block text-[13px] font-medium text-[var(--text-primary)]">{p.name}</span>
-                  <span className="block text-xs text-[var(--text-secondary)]">{p.does}</span>
-                </span>
-                <span className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1">
-                    <ModelPicker
-                      bare
-                      testId={p.id}
-                      label={p.name}
-                      models={models}
-                      value={p.value}
-                      onChange={p.onChange}
-                      empty={{ label: tx('Automatique', 'Automatic') }}
-                    />
-                  </span>
-                  {p.value && (
-                    <button
-                      type="button"
-                      onClick={() => p.onChange('')}
-                      className={btn.ghost}
-                      aria-label={tx(`${p.name} : revenir à automatique`, `${p.name}: back to automatic`)}
-                    >
-                      {tx('Automatique', 'Automatic')}
-                    </button>
-                  )}
-                </span>
-              </li>
-            ))}
-          </ul>
+    <p className="flex flex-wrap items-center gap-x-1.5 text-[13px] text-[var(--text-primary)]" data-testid="who-works">
+      <span className="text-[var(--text-secondary)]">{tx('Qui fait le travail :', 'Who does the work:')}</span>
+      <span className="font-medium" data-testid="who-works-line">
+        {chosen.length ? chosen.map((w) => `${w.name} ${nameOf(w.model)}`).join(', ') : tx('automatique', 'automatic')}
+      </span>
+      <span aria-hidden="true">·</span>
+      <button type="button" aria-expanded={open} onClick={() => onOpen(!open)} className="min-h-6 underline underline-offset-2" data-testid="who-works-open">
+        {open ? tx('Fermer', 'Close') : tx('Voir', 'See')}
+      </button>
+    </p>
+  );
+};
+
+export const WhoPanel: React.FC<{
+  workers: Worker[];
+  models: AIModel[];
+  busy: boolean;
+  said: string;
+  proposals: ResearchProposal[];
+  onAccept: (m: ResearchDraftMember, i: number) => void;
+  onOther: () => void;
+  onClose: () => void;
+}> = ({ workers, models, busy, said, proposals, onAccept, onOther, onClose }) => {
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => close.current?.focus(), []);
+  return (
+    <aside
+      className="fixed right-0 top-11 bottom-0 z-20 w-[26rem] max-w-full overflow-y-auto border-l border-[var(--border-subtle)] bg-[var(--bg-main)] p-6 space-y-5 shadow-[-12px_0_24px_-16px_rgb(0_0_0/0.18)]"
+      aria-label={tx('Qui fait le travail', 'Who does the work')}
+      data-testid="who-panel"
+      onKeyDown={(e) => e.key === 'Escape' && !e.defaultPrevented && onClose()}
+    >
+      <header className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold text-[var(--text-primary)]">{tx('Qui fait le travail', 'Who does the work')}</h2>
+          <p className="text-[13px] text-[var(--text-secondary)]">{tx('Tout est déjà réglé.', 'Everything is already set.')}</p>
         </div>
-      )}
-    </section>
+        <button ref={close} type="button" onClick={onClose} aria-label={tx('Fermer', 'Close')} className={btn.icon}>
+          <X className="w-4 h-4" aria-hidden="true" />
+        </button>
+      </header>
+      <ul className="divide-y divide-[var(--border-subtle)] rounded-[var(--radius-panel,12px)] border border-[var(--border-subtle)]">
+        {workers.map((w) => (
+          <li key={w.id} className="flex items-center gap-3 px-4 py-3" data-worker={w.name}>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13px] font-semibold text-[var(--text-primary)]">{w.name}</span>
+              <span className="block text-xs text-[var(--text-secondary)]">{w.does}</span>
+              {w.onRemove && (
+                <button type="button" onClick={w.onRemove} className="min-h-6 text-xs underline text-[var(--text-secondary)]">
+                  {tx('Retirer', 'Remove')}
+                </button>
+              )}
+            </span>
+            <ModelPicker
+              small
+              label={w.name}
+              models={models}
+              value={w.model}
+              onChange={w.onModel}
+              empty={{ label: tx('Automatique', 'Automatic') }}
+              testId={`model-${w.id}`}
+            />
+          </li>
+        ))}
+      </ul>
+      <section className="space-y-2" aria-label={tx('Proposé pour ce besoin', 'Suggested for this need')} data-testid="who-suggested">
+        <h3 className="text-[13px] font-semibold text-[var(--text-primary)]">{tx('Proposé pour ce besoin', 'Suggested for this need')}</h3>
+        {proposals.map((p, i) => (
+          <div
+            key={p.member.name}
+            className="flex items-center gap-3 rounded-[var(--radius-panel,12px)] border border-dashed border-[var(--border-strong)] px-4 py-3"
+            data-suggested={p.member.name}
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13px] font-semibold text-[var(--text-primary)]">{p.member.name}</span>
+              <span className="block text-xs text-[var(--text-secondary)] break-words">{p.why}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => onAccept(p.member, i)}
+              className={btn.secondary}
+              aria-label={tx(`Ajouter ${p.member.name}`, `Add ${p.member.name}`)}
+            >
+              {tx('Ajouter', 'Add')}
+            </button>
+          </div>
+        ))}
+        {(busy || !proposals.length) && (
+          <p className="text-[13px] text-[var(--text-secondary)]" role="status">
+            {busy
+              ? tx('Je regarde qui pourrait aider…', 'Looking for who could help…')
+              : said || tx('Personne d’autre n’est nécessaire.', 'Nobody else is needed.')}
+          </p>
+        )}
+      </section>
+      <button
+        type="button"
+        onClick={onOther}
+        className="min-h-6 text-[13px] underline underline-offset-2 text-[var(--text-primary)]"
+        data-testid="add-specialist-open"
+      >
+        {tx('Choisir un autre spécialiste', 'Choose another specialist')}
+      </button>
+    </aside>
   );
 };

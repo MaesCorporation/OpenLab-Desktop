@@ -45,3 +45,11 @@ it('without its default model, a study takes one that is there and free, never a
   expect(spareModel([paid])).toBe('');
   expect(spareModel([])).toBe('');
 });
+
+it('after “Back”, a question goes to Deep Search again, whatever the entry was before', () => {
+  const at = back({ need: 'Gérer les réservations', entry: 'atelier', own: false });
+  // What the first screen then does with new words: the choice of the person, else their words.
+  const shown = (need, own = at.entry || '') => own || entryFor(need);
+  expect(shown('Gérer les réservations')).toBe('atelier');
+  expect(shown('Que dois-je respecter pour vendre un jouet en ligne ?')).toBe('deep');
+});

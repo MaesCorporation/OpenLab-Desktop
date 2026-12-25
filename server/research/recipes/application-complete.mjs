@@ -21,7 +21,9 @@ export default {
     clear: /\b(?:application|appli|app|logiciel) complete?\b|\b(?:complete|full) (?:application|app|software)\b/,
   },
   ask: askWho,
-  specialists: ['requirements', 'designer', 'developer'],
+  specialists: ['designer', 'developer'],
+  // Suggested on the launch screen, with this reason; it joins on a click.
+  suggests: [{ role: 'requirements', why: ['Redit votre besoin avec vos mots et dit ce qui ne sera pas fait, avant de construire.', 'Says your need again in your words and what will not be done, before building.'] }],
   level: 'quick',
   validate: true,
   limits: [

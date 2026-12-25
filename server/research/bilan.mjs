@@ -72,6 +72,9 @@ export const bilan = {
       else missing.push(`${x.name}${x.why ? `${tr(' : ', ': ')}${x.why}` : ''}`);
     }
     if (!outcomes.length && !app && s.artifact_id) done.push(tr('Rapport', 'Report'));
+    // What nobody said, and that it had to take for granted.
+    for (const x of (s.use.precise || []).filter((y) => y.assumed)) unproved.push(tr(`Supposé, faute de réponse : ${x.q} ${x.a}`, `Supposed, without an answer: ${x.q} ${x.a}`));
+    for (const x of sheet?.assumed || []) unproved.push(tr(`Supposé : ${x.what}`, `Supposed: ${x.what}`));
     const checks = s.report.checks || [];
     const good = checks.filter((c) => ['confirmed', 'found'].includes(c.verdict)).length;
     if (checks.length) done.push(tr(`${good} phrases sur ${checks.length} retrouvées dans leur source`, `${good} of ${checks.length} sentences found in their source`));

@@ -2,7 +2,17 @@
 // have a sensible default, and stay one click away.
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, Loader2, Paperclip, Play, Plus, Trash2, Workflow, X } from 'lucide-react';
-import type { Agent, AIModel, Project, ResearchBaseBrief, ResearchCatalog, ResearchDraftMember, ResearchLevel, ResearchStudy } from '../../types';
+import type {
+  Agent,
+  AIModel,
+  Project,
+  ResearchBaseBrief,
+  ResearchCatalog,
+  ResearchDraftMember,
+  ResearchLevel,
+  ResearchQuestion,
+  ResearchStudy,
+} from '../../types';
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
 import { useAppStore } from '../../store/appStore';
@@ -16,7 +26,7 @@ import { adjustable, levelLabel } from '../../lib/reasoning';
 import { AddSpecialist } from './AddSpecialist';
 import { Advice, type Answers, preciseOf, Questions, useAdvice } from './Advice';
 import { ENTRIES, type Entry, resultsFor, spareModel } from './entries';
-import { WhoWorks } from './WhoWorks';
+import { WhoLine, WhoPanel, type Worker } from './WhoWorks';
 import { ExtraLines, TeamExtras, useExtras } from './Extras';
 import { newName, type Place, ProjectChoice, unplaced } from './Filing';
 import { outlineReady, REPORT, TickList, useTicks, Wanted } from './Recipe';
@@ -162,13 +172,16 @@ export const NewStudy: React.FC<{
   const [place, setPlace] = useState<Place>({ kind: projectId ? 'existing' : 'none', id: projectId, name: null });
   const project = place.kind === 'existing' ? place.id : '';
   /** `recipe`: who came with the kind of result, and goes with it. */
-  const [team, setTeam] = useState<(ResearchDraftMember & { id: string; recipe?: boolean; judge?: boolean })[]>([]);
+  const [team, setTeam] = useState<(ResearchDraftMember & { id: string; recipe?: boolean; added?: boolean })[]>([]);
   const [model, setModel] = useState('');
   /** For the searches and the reading of the sources; empty: one model does everything. */
   const [light, setLight] = useState('');
-  /** Who writes or builds, and who checks; empty: OpenLab decides, with the model of the study. */
-  const [maker, setMaker] = useState('');
+  /** Who checks, when the person chose it: it then joins the team. Otherwise the model that writes reads its work again. */
   const [judge, setJudge] = useState('');
+  const [who, setWho] = useState(false);
+  /** The questions were left aside; a second series was asked for. */
+  const [skipped, setSkipped] = useState(false);
+  const [second, setSecond] = useState<ResearchQuestion[] | null>(null);
   const [orchestrator, setOrchestrator] = useState<'rules' | 'model'>('rules');
   const [lead, setLead] = useState('');
   // No limit of its own: a study goes to its end, unless the user wants to hold its time or its cost.
@@ -191,7 +204,7 @@ export const NewStudy: React.FC<{
   /** Specialists proposed for the subject, unless the user prefers to choose alone. */
   const advice = useAdvice();
   const [answers, setAnswers] = useState<Answers>({});
-  const questions = advice.state?.questions || [];
+  const questions = skipped ? [] : [...(advice.state?.questions || []), ...(second || [])];
   const withId = (m: ResearchDraftMember) => ({ ...m, id: crypto.randomUUID() });
   /** What it must give. */
   const ticks = useTicks(
@@ -278,18 +291,44 @@ export const NewStudy: React.FC<{
         : l.filter((m) => !SQUAD.includes(m.role))
     );
   const small = absent.length > 0 && team.every((m) => BASE.includes(m.role));
-  const modelOf = (m: ResearchDraftMember) => m.model || (m.role === 'researcher' ? light : ['checker', 'critic'].includes(m.role) ? judge : maker);
-  /** Checking with a model of its own needs someone who checks. */
+  const modelOf = (m: ResearchDraftMember) => m.model || (m.role === 'researcher' ? light : '');
   const setChecks = (id: string) => {
     setJudge(id);
-    const wanted = making ? SQUAD : ['checker'];
-    setTeam((l) =>
-      id
-        ? [...l, ...catalog.base.filter((r) => wanted.includes(r.role) && !l.some((m) => m.role === r.role)).map((r) => ({ ...withId(r), judge: true }))]
-        : l.filter((m) => !m.judge)
-    );
+    setTeam((l) => {
+      const rest = l.filter((m) => m.role !== 'checker');
+      const checker = catalog.base.find((x) => x.role === 'checker');
+      return id && checker ? [...rest, { ...withId(checker), model: id }] : rest;
+    });
   };
-
+  const workers: Worker[] = [
+    ...team
+      .filter((m) => m.role !== 'checker')
+      .map((m) => ({
+        id: m.id,
+        name: m.name,
+        does: m.does || '',
+        model: m.role === 'researcher' ? light : m.model || '',
+        onModel: (v: string) => (m.role === 'researcher' ? setLight(v) : setTeam((l) => l.map((x) => (x.id === m.id ? { ...x, model: v } : x)))),
+        ...(m.added ? { onRemove: () => setTeam((l) => l.filter((x) => x.id !== m.id)) } : {}),
+      })),
+    {
+      id: 'checker',
+      name: catalog.base.find((x) => x.role === 'checker')?.name || tx('Vérificateur', 'Checker'),
+      does: catalog.base.find((x) => x.role === 'checker')?.does || '',
+      model: judge,
+      onModel: setChecks,
+    },
+  ];
+  // From the engine: the ones its recipe names, then those the model thought of for this very subject.
+  const suggested = [
+    ...[recipe, ...after]
+      .flatMap((x) => x?.suggests || [])
+      .flatMap((x) => {
+        const card = catalog.experts.find((y) => y.role === x.role);
+        return card ? [{ kind: 'existing' as const, why: x.why, miss: '', member: card }] : [];
+      }),
+    ...(advice.state?.proposals || []),
+  ].filter((p, i, all) => !team.some((m) => m.name === p.member.name) && all.findIndex((x) => x.member.name === p.member.name) === i);
   useEffect(() => {
     if (step !== 1) return;
     let here = true;
@@ -380,12 +419,20 @@ export const NewStudy: React.FC<{
     setBusy(true);
     setError('');
     try {
+      // Once, and only if something was answered: an answer may open a point that matters.
+      if (start && !skipped && !second && questions.some((x) => answers[x.q]?.length)) {
+        const more = await api
+          .askMoreResearch({ question, model: main, answered: preciseOf(questions, answers).filter((x) => !x.assumed) })
+          .catch(() => ({ questions: [] }));
+        setSecond(more.questions);
+        if (more.questions.length) return setBusy(false);
+      }
       const { study } = await api.createResearch({
         question,
         project_id: project,
         new_project: newName(place, question),
         documents,
-        team: team.map(({ id: _i, recipe: _r, judge: _j, ...m }) => ({ ...m, model: modelOf(m) || model || spare })),
+        team: team.map(({ id: _i, recipe: _r, added: _j, ...m }) => ({ ...m, model: modelOf(m) || model || spare })),
         results: ticks.choices(recipes),
         orchestrator,
         orchestrator_model: lead || model || spare,
@@ -401,7 +448,7 @@ export const NewStudy: React.FC<{
           check: true,
           ...(start ? { readers: true } : {}),
           bases: asked.map((b) => b.id),
-          precise: preciseOf(questions, answers),
+          precise: preciseOf([...(advice.state?.questions || []), ...(second || [])], skipped ? {} : answers),
         },
       });
       onStarted(study);
@@ -418,7 +465,15 @@ export const NewStudy: React.FC<{
         question,
         documents.map((d) => d.name),
         main,
-        [...after, recipe].flatMap((r) => r?.ask || []).map((a) => a.text)
+        start ? [] : [...after, recipe].flatMap((r) => r?.ask || []).map((a) => a.text),
+        !start
+          ? ''
+          : start.entry === 'atelier'
+            ? tx(
+                'Une application web gratuite, pour un seul ordinateur, construite par OpenLab. Le format, le budget et la technique sont fixés.',
+                'A free web application, for a single computer, built by OpenLab. The format, the budget and the technique are set.'
+              )
+            : tx('Un document écrit avec ses sources, en Word et en PDF.', 'A written document with its sources, in Word and PDF.')
       );
     else advice.forget();
   };
@@ -436,16 +491,14 @@ export const NewStudy: React.FC<{
     <Screen
       title={start ? ENTRIES().find((x) => x.id === start.entry)?.name || '' : tx('Nouvelle étude', 'New study')}
       context={
-        start
-          ? start.entry === 'atelier'
-            ? tx('Vous validez d’abord une fiche simple. Rien n’est construit avant.', 'You first agree to a simple sheet. Nothing is built before that.')
-            : tx('Des réponses avec leurs preuves, et des documents prêts.', 'Answers with their proofs, and documents that are ready.')
+        start && step === 1
+          ? question
           : tx(
               'Écrivez votre idée ou votre question et cochez ce que vous voulez recevoir. Une équipe cherche, vérifie, puis le prépare.',
               'Write your idea or your question and tick what you want to receive. A team searches, checks, then prepares it.'
             )
       }
-      width="max-w-5xl"
+      width={who ? 'max-w-5xl xl:max-w-none lg:pr-[25rem]' : 'max-w-5xl'}
       testId="new-study"
     >
       {(!start || step === 0) && (
@@ -563,17 +616,49 @@ export const NewStudy: React.FC<{
 
       {step === 1 && (
         <div className="space-y-4" data-testid="step-launch">
-          <p className="text-[13px] text-[var(--text-primary)]" data-testid="launch-subject">
-            {question}
-            {documents.length > 0 && (
-              <span className="block text-xs text-[var(--text-secondary)]">
-                Documents{tx(' : ', ': ')}
-                {documents.map((d) => d.name).join(', ')}
-              </span>
-            )}
-          </p>
-          <Wanted recipes={recipes} ticks={ticks} question={question} documents={documents.map((d) => d.name)} model={main} onBack={() => setStep(0)} />
-          {questions.length > 0 && <Questions one={Boolean(start)} questions={questions} answers={answers} onChange={setAnswers} />}
+          {(!start || documents.length > 0) && (
+            <p className="text-[13px] text-[var(--text-primary)]" data-testid="launch-subject">
+              {question}
+              {documents.length > 0 && (
+                <span className="block text-xs text-[var(--text-secondary)]">
+                  Documents{tx(' : ', ': ')}
+                  {documents.map((d) => d.name).join(', ')}
+                </span>
+              )}
+            </p>
+          )}
+          {start ? (
+            <section className={`${panel} p-4 space-y-1`} data-testid="will-get">
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">{tx('Ce que vous recevrez', 'What you will receive')}</h2>
+              {ticks.ids.map((id) => {
+                const r = recipes.find((x) => x.id === (id === REPORT ? ticks.form.id : id));
+                return (
+                  <p key={id} className="text-[13px] text-[var(--text-primary)]" data-wanted={id}>
+                    {id === REPORT
+                      ? tx('Une réponse claire avec ses sources, en Word et en PDF', 'A clear answer with its sources, in Word and PDF')
+                      : id === 'application-complete'
+                        ? tx('Une application prête à ouvrir sur votre ordinateur', 'An application ready to open on your computer')
+                        : `${r?.name}${tx(' : ', ': ')}${r?.gives}`}
+                  </p>
+                );
+              })}
+            </section>
+          ) : (
+            <Wanted recipes={recipes} ticks={ticks} question={question} documents={documents.map((d) => d.name)} model={main} onBack={() => setStep(0)} />
+          )}
+          {start && !skipped && advice.state?.busy && (
+            <p className="flex items-center gap-2 text-[13px] text-[var(--text-secondary)]" role="status" data-testid="questions-busy">
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />{' '}
+              {tx(
+                'Je lis votre demande pour voir s’il me manque quelque chose. Vous pouvez déjà lancer.',
+                'Reading your request to see if something is missing. You can already start.'
+              )}
+            </p>
+          )}
+          {questions.length > 0 && (
+            <Questions questions={questions} answers={answers} onChange={setAnswers} onSkip={start ? () => setSkipped(true) : undefined} />
+          )}
+          {start && used && <WhoLine workers={workers} models={models} open={who} onOpen={setWho} />}
           {start && !used && (
             <div className={`${panel} p-4 space-y-2`} data-testid="study-no-model">
               <p className="text-[13px] text-[var(--text-primary)]">
@@ -607,9 +692,12 @@ export const NewStudy: React.FC<{
             </div>
           )}
           <Optional on={Boolean(start)}>
+            {start && (
+              <Wanted recipes={recipes} ticks={ticks} question={question} documents={documents.map((d) => d.name)} model={main} onBack={() => setStep(0)} />
+            )}
             <div className={`${panel} p-4 grid gap-4 md:grid-cols-2`}>
               <div className="space-y-1.5">
-                <ModelPicker testId="study-model" label={tx('Modèle', 'Model')} models={models} value={model} onChange={setModel} empty="default" />
+                {!start && <ModelPicker testId="study-model" label={tx('Modèle', 'Model')} models={models} value={model} onChange={setModel} empty="default" />}
                 {used && (
                   <p className="text-xs text-[var(--text-secondary)]" data-testid="study-model-where">
                     {used.isLocal
@@ -693,7 +781,7 @@ export const NewStudy: React.FC<{
                 )}
               </p>
             )}
-            {making && (
+            {!start && making && (
               <div className="space-y-1">
                 <label className="flex items-center gap-2 min-h-6 text-[13px] font-medium text-[var(--text-primary)]">
                   <input
@@ -722,252 +810,267 @@ export const NewStudy: React.FC<{
                 )}
               </p>
             )}
-            <Fold
-              id="team"
-              title={tx('Spécialistes', 'Specialists')}
-              value={[
-                team.map((m) => m.name).join(', '),
-                advice.state?.busy
-                  ? tx('propositions en cours…', 'suggestions on their way…')
-                  : advice.state?.proposals.length
-                    ? tx(`${advice.state.proposals.length} proposé(s)`, `${advice.state.proposals.length} suggested`)
-                    : '',
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-              open={fold === 'team'}
-              onOpen={setFold}
-            >
-              <div className="space-y-4" data-testid="step-team">
-                <ul className="grid grid-cols-[repeat(auto-fill,minmax(15.5rem,1fr))] gap-2.5" data-testid="team-cards">
-                  <MemberCard
-                    id="orchestrator"
-                    testId="orchestrator"
-                    open={tuned === 'orchestrator'}
-                    onOpen={setTuned}
-                    face={<Workflow className="w-8 h-8 p-1.5 rounded-full bg-[var(--bg-surface-hover)] text-[var(--accent)] shrink-0" aria-hidden="true" />}
-                    name={tx('Orchestrateur', 'Orchestrator')}
-                    does={tx('Répartit le travail et suit l’avancement.', 'Splits the work and follows the progress.')}
-                    facts={[orchestrator === 'rules' ? tx('ordre d’OpenLab, gratuit', 'OpenLab’s order, free') : nameOf(lead || main)]}
-                  />
-                  {team.map((m) => {
-                    const Icon = EXPERT_ICON[m.role];
-                    const own = models.find((x) => x.fullId === (m.model || main));
-                    return (
-                      <MemberCard
-                        key={m.id}
-                        id={m.id}
-                        role={m.role}
-                        open={tuned === m.id}
-                        onOpen={setTuned}
-                        face={
-                          Icon ? (
-                            <Icon className="w-8 h-8 p-1.5 rounded-full bg-[var(--bg-surface-hover)] text-[var(--accent)] shrink-0" aria-hidden="true" />
-                          ) : (
-                            <Face name={m.name} />
-                          )
-                        }
-                        name={m.name}
-                        does={m.does}
-                        facts={[
-                          modelOf(m) ? nameOf(modelOf(m)) : tx('modèle de l’équipe', 'model of the team'),
-                          adjustable(own) && m.reasoning ? tx(`réflexion : ${levelLabel(m.reasoning)}`, `thinking: ${levelLabel(m.reasoning)}`) : '',
-                          m.level && m.level !== freedom.level ? levelText(m.level)[0].toLowerCase() : '',
-                        ]}
-                        onRemove={() => (setTeam(team.filter((x) => x.id !== m.id)), tuned === m.id && setTuned(''))}
-                      >
-                        <ExtraLines member={m} extras={extras} onChange={(patch) => change(m.id, patch)} />
-                      </MemberCard>
-                    );
-                  })}
-                </ul>
-                {(tuned === 'orchestrator' || team.some((m) => m.id === tuned)) && (
-                  <section className={`${panel} !border-[var(--accent)] p-4 space-y-3`} data-testid="member-settings" aria-label={tx('Réglages', 'Settings')}>
-                    <header className="flex items-center gap-3">
-                      <h2 className="flex-1 text-[13px] font-semibold text-[var(--text-primary)]">
-                        {tx('Réglages de', 'Settings of')}{' '}
-                        {tuned === 'orchestrator' ? tx('l’orchestrateur', 'the orchestrator') : team.find((m) => m.id === tuned)!.name}
-                      </h2>
-                      <button type="button" onClick={() => setTuned('')} aria-label={tx('Fermer les réglages', 'Close the settings')} className={btn.icon}>
-                        <X className="w-4 h-4" aria-hidden="true" />
-                      </button>
-                    </header>
-                    {tuned === 'orchestrator' ? (
-                      <div className="grid gap-4 md:grid-cols-2">
-                        <label className="space-y-1.5">
-                          <span className={label}>{tx('Comment il répartit', 'How it splits')}</span>
-                          <select
-                            value={orchestrator}
-                            onChange={(ev) => setOrchestrator(ev.target.value as 'rules' | 'model')}
-                            aria-label={tx('Type d’orchestrateur', 'Kind of orchestrator')}
-                            className={field}
-                          >
-                            <option value="rules">
-                              {tx('Simple : ordre d’OpenLab, gratuit et prévisible', 'Simple: OpenLab’s order, free and predictable')}
-                            </option>
-                            <option value="model">{tx('Un modèle écrit le plan, vous le voyez avant', 'A model writes the plan, you see it first')}</option>
-                          </select>
+            {!start && (
+              <Fold
+                id="team"
+                title={tx('Spécialistes', 'Specialists')}
+                value={[
+                  team.map((m) => m.name).join(', '),
+                  advice.state?.busy
+                    ? tx('propositions en cours…', 'suggestions on their way…')
+                    : advice.state?.proposals.length
+                      ? tx(`${advice.state.proposals.length} proposé(s)`, `${advice.state.proposals.length} suggested`)
+                      : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+                open={fold === 'team'}
+                onOpen={setFold}
+              >
+                <div className="space-y-4" data-testid="step-team">
+                  <div className="max-w-md">
+                    <ModelPicker
+                      testId="study-light-model"
+                      label={tx('Modèle léger, pour chercher et lire les sources (facultatif)', 'Light model, to search and read the sources (optional)')}
+                      models={models}
+                      value={light}
+                      onChange={setLight}
+                      empty={{ label: tx('Le même pour tout', 'The same for everything') }}
+                    />
+                  </div>
+                  <ul className="grid grid-cols-[repeat(auto-fill,minmax(15.5rem,1fr))] gap-2.5" data-testid="team-cards">
+                    <MemberCard
+                      id="orchestrator"
+                      testId="orchestrator"
+                      open={tuned === 'orchestrator'}
+                      onOpen={setTuned}
+                      face={<Workflow className="w-8 h-8 p-1.5 rounded-full bg-[var(--bg-surface-hover)] text-[var(--accent)] shrink-0" aria-hidden="true" />}
+                      name={tx('Orchestrateur', 'Orchestrator')}
+                      does={tx('Répartit le travail et suit l’avancement.', 'Splits the work and follows the progress.')}
+                      facts={[orchestrator === 'rules' ? tx('ordre d’OpenLab, gratuit', 'OpenLab’s order, free') : nameOf(lead || main)]}
+                    />
+                    {team.map((m) => {
+                      const Icon = EXPERT_ICON[m.role];
+                      const own = models.find((x) => x.fullId === (m.model || main));
+                      return (
+                        <MemberCard
+                          key={m.id}
+                          id={m.id}
+                          role={m.role}
+                          open={tuned === m.id}
+                          onOpen={setTuned}
+                          face={
+                            Icon ? (
+                              <Icon className="w-8 h-8 p-1.5 rounded-full bg-[var(--bg-surface-hover)] text-[var(--accent)] shrink-0" aria-hidden="true" />
+                            ) : (
+                              <Face name={m.name} />
+                            )
+                          }
+                          name={m.name}
+                          does={m.does}
+                          facts={[
+                            modelOf(m) ? nameOf(modelOf(m)) : tx('modèle de l’équipe', 'model of the team'),
+                            adjustable(own) && m.reasoning ? tx(`réflexion : ${levelLabel(m.reasoning)}`, `thinking: ${levelLabel(m.reasoning)}`) : '',
+                            m.level && m.level !== freedom.level ? levelText(m.level)[0].toLowerCase() : '',
+                          ]}
+                          onRemove={() => (setTeam(team.filter((x) => x.id !== m.id)), tuned === m.id && setTuned(''))}
+                        >
+                          <ExtraLines member={m} extras={extras} onChange={(patch) => change(m.id, patch)} />
+                        </MemberCard>
+                      );
+                    })}
+                  </ul>
+                  {(tuned === 'orchestrator' || team.some((m) => m.id === tuned)) && (
+                    <section className={`${panel} !border-[var(--accent)] p-4 space-y-3`} data-testid="member-settings" aria-label={tx('Réglages', 'Settings')}>
+                      <header className="flex items-center gap-3">
+                        <h2 className="flex-1 text-[13px] font-semibold text-[var(--text-primary)]">
+                          {tx('Réglages de', 'Settings of')}{' '}
+                          {tuned === 'orchestrator' ? tx('l’orchestrateur', 'the orchestrator') : team.find((m) => m.id === tuned)!.name}
+                        </h2>
+                        <button type="button" onClick={() => setTuned('')} aria-label={tx('Fermer les réglages', 'Close the settings')} className={btn.icon}>
+                          <X className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      </header>
+                      {tuned === 'orchestrator' ? (
+                        <div className="grid gap-4 md:grid-cols-2">
+                          <label className="space-y-1.5">
+                            <span className={label}>{tx('Comment il répartit', 'How it splits')}</span>
+                            <select
+                              value={orchestrator}
+                              onChange={(ev) => setOrchestrator(ev.target.value as 'rules' | 'model')}
+                              aria-label={tx('Type d’orchestrateur', 'Kind of orchestrator')}
+                              className={field}
+                            >
+                              <option value="rules">
+                                {tx('Simple : ordre d’OpenLab, gratuit et prévisible', 'Simple: OpenLab’s order, free and predictable')}
+                              </option>
+                              <option value="model">{tx('Un modèle écrit le plan, vous le voyez avant', 'A model writes the plan, you see it first')}</option>
+                            </select>
+                            {orchestrator === 'model' && (
+                              <span className="block text-xs text-[var(--text-secondary)]">
+                                {tx(
+                                  'Plus cher, et il peut mal répartir : le budget et la durée le limitent aussi.',
+                                  'Costlier, and it may split badly: the budget and the time limit it too.'
+                                )}
+                              </span>
+                            )}
+                          </label>
                           {orchestrator === 'model' && (
-                            <span className="block text-xs text-[var(--text-secondary)]">
-                              {tx(
-                                'Plus cher, et il peut mal répartir : le budget et la durée le limitent aussi.',
-                                'Costlier, and it may split badly: the budget and the time limit it too.'
-                              )}
-                            </span>
-                          )}
-                        </label>
-                        {orchestrator === 'model' && (
-                          <ModelPicker
-                            label={tx('Son modèle', 'Its model')}
-                            models={models}
-                            value={lead}
-                            onChange={setLead}
-                            empty={{ label: tx('Celui de l’équipe', 'The one of the team') }}
-                          />
-                        )}
-                      </div>
-                    ) : (
-                      team
-                        .filter((m) => m.id === tuned)
-                        .map((m) => (
-                          <div key={m.id} className="grid gap-4 md:grid-cols-2">
                             <ModelPicker
                               label={tx('Son modèle', 'Its model')}
                               models={models}
-                              value={m.model || ''}
-                              onChange={(v) => change(m.id, { model: v })}
+                              value={lead}
+                              onChange={setLead}
                               empty={{ label: tx('Celui de l’équipe', 'The one of the team') }}
                             />
-                            <ReasoningPicker
-                              model={models.find((x) => x.fullId === (m.model || main))}
-                              value={m.reasoning || ''}
-                              onChange={(reasoning) => change(m.id, { reasoning })}
-                            />
-                          </div>
-                        ))
-                    )}
-                  </section>
-                )}
-                {advice.state && (
-                  <Advice
-                    state={advice.state}
-                    onChange={advice.change}
-                    taken={(m) => team.some((x) => (m.spec_id ? x.spec_id === m.spec_id : m.role !== 'custom' && x.role === m.role))}
-                    onAccept={(m) => setTeam((l) => [...l, withId(m)])}
-                    extras={extras}
-                  />
-                )}
-                <TeamExtras extras={extras} />
-                <div className="flex flex-wrap items-center gap-2">
-                  <button type="button" onClick={() => setAdding(true)} className={btn.secondary} data-testid="add-specialist-open">
-                    <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter un spécialiste', 'Add a specialist')}
-                  </button>
-                  {absent.length > 0 && (
-                    <button
-                      type="button"
-                      // In the usual order, with what was already set for those who are there.
-                      onClick={() =>
-                        setTeam((l) => [...catalog.base.map((r) => l.find((m) => m.role === r.role) || withId(r)), ...l.filter((m) => !BASE.includes(m.role))])
-                      }
-                      className={btn.secondary}
-                      data-testid="add-all-roles"
-                    >
-                      <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter tous les rôles', 'Add every role')}
-                    </button>
+                          )}
+                        </div>
+                      ) : (
+                        team
+                          .filter((m) => m.id === tuned)
+                          .map((m) => (
+                            <div key={m.id} className="grid gap-4 md:grid-cols-2">
+                              <ModelPicker
+                                label={tx('Son modèle', 'Its model')}
+                                models={models}
+                                value={m.model || ''}
+                                onChange={(v) => change(m.id, { model: v })}
+                                empty={{ label: tx('Celui de l’équipe', 'The one of the team') }}
+                              />
+                              <ReasoningPicker
+                                model={models.find((x) => x.fullId === (m.model || main))}
+                                value={m.reasoning || ''}
+                                onChange={(reasoning) => change(m.id, { reasoning })}
+                              />
+                            </div>
+                          ))
+                      )}
+                    </section>
                   )}
-                  {catalog.teams.length > 0 && (
-                    <select
-                      value=""
-                      aria-label={tx('Reprendre une équipe enregistrée', 'Use a saved team')}
-                      onChange={(ev) => setTeam((catalog.teams.find((t) => t.id === ev.target.value)?.team || []).map(withId))}
-                      className={`${field} !w-auto`}
-                      data-testid="saved-teams"
-                    >
-                      <option value="">{tx('Reprendre une équipe…', 'Use a saved team…')}</option>
+                  {advice.state && (
+                    <Advice
+                      state={advice.state}
+                      onChange={advice.change}
+                      taken={(m) => team.some((x) => (m.spec_id ? x.spec_id === m.spec_id : m.role !== 'custom' && x.role === m.role))}
+                      onAccept={(m) => setTeam((l) => [...l, withId(m)])}
+                      extras={extras}
+                    />
+                  )}
+                  <TeamExtras extras={extras} />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" onClick={() => setAdding(true)} className={btn.secondary} data-testid="add-specialist-open">
+                      <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter un spécialiste', 'Add a specialist')}
+                    </button>
+                    {absent.length > 0 && (
+                      <button
+                        type="button"
+                        // In the usual order, with what was already set for those who are there.
+                        onClick={() =>
+                          setTeam((l) => [
+                            ...catalog.base.map((r) => l.find((m) => m.role === r.role) || withId(r)),
+                            ...l.filter((m) => !BASE.includes(m.role)),
+                          ])
+                        }
+                        className={btn.secondary}
+                        data-testid="add-all-roles"
+                      >
+                        <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter tous les rôles', 'Add every role')}
+                      </button>
+                    )}
+                    {catalog.teams.length > 0 && (
+                      <select
+                        value=""
+                        aria-label={tx('Reprendre une équipe enregistrée', 'Use a saved team')}
+                        onChange={(ev) => setTeam((catalog.teams.find((t) => t.id === ev.target.value)?.team || []).map(withId))}
+                        className={`${field} !w-auto`}
+                        data-testid="saved-teams"
+                      >
+                        <option value="">{tx('Reprendre une équipe…', 'Use a saved team…')}</option>
+                        {catalog.teams.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                  {small && (
+                    <p className="text-xs text-[var(--text-secondary)]" data-testid="small-team">
+                      {tx(
+                        'Une petite équipe suffit souvent, et va plus vite. À la fin, un modèle relit le rapport phrase par phrase avec ses sources. Ajoutez des rôles ou des spécialistes si le sujet le demande.',
+                        'A small team is often enough, and goes faster. At the end, a model reads the report again with its sources, sentence by sentence. Add roles or specialists if the subject needs them.'
+                      )}
+                    </p>
+                  )}
+                  <details>
+                    <summary className="min-h-6 text-xs text-[var(--text-secondary)] cursor-pointer w-fit">
+                      {tx('Garder cette équipe pour une prochaine étude', 'Keep this team for a next study')}
+                    </summary>
+                    <div className="flex flex-wrap items-center gap-2 pt-2">
+                      <input
+                        value={teamName}
+                        maxLength={80}
+                        onChange={(ev) => setTeamName(ev.target.value)}
+                        aria-label={tx('Nom de l’équipe', 'Name of the team')}
+                        placeholder={tx('Mon équipe', 'My team')}
+                        className={`${field} !w-56`}
+                      />
+                      <button
+                        type="button"
+                        disabled={!teamName.trim() || !team.length}
+                        className={btn.secondary}
+                        onClick={async () => {
+                          try {
+                            onCatalog({
+                              ...catalog,
+                              teams: (
+                                await api.saveResearchTeam(
+                                  teamName,
+                                  team.map(({ id: _i, ...m }) => m)
+                                )
+                              ).teams,
+                            });
+                            setTeamName('');
+                          } catch (err: any) {
+                            setError(err.message || String(err));
+                          }
+                        }}
+                      >
+                        {tx('Enregistrer', 'Save')}
+                      </button>
                       {catalog.teams.map((t) => (
-                        <option key={t.id} value={t.id}>
+                        <span key={t.id} className="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)]">
                           {t.name}
-                        </option>
+                          <button
+                            type="button"
+                            aria-label={tx(`Oublier l’équipe ${t.name}`, `Forget the team ${t.name}`)}
+                            className={btn.icon}
+                            onClick={async () => onCatalog({ ...catalog, teams: (await api.deleteResearchTeam(t.id)).teams })}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        </span>
                       ))}
-                    </select>
+                    </div>
+                  </details>
+                  {after.some((r) => r.specialists.length > 0) && (
+                    <p className="text-xs text-[var(--text-secondary)]" data-testid="with-results">
+                      {tx('Viennent avec leur résultat :', 'Come with their result:')}{' '}
+                      {after
+                        .filter((r) => r.specialists.length)
+                        .map(
+                          (r) =>
+                            `${catalog.experts
+                              .filter((x) => r.specialists.includes(x.role))
+                              .map((x) => x.name)
+                              .join(', ')} (${r.name})`
+                        )
+                        .join(' ; ')}
+                    </p>
                   )}
                 </div>
-                {small && (
-                  <p className="text-xs text-[var(--text-secondary)]" data-testid="small-team">
-                    {tx(
-                      'Une petite équipe suffit souvent, et va plus vite. À la fin, un modèle relit le rapport phrase par phrase avec ses sources. Ajoutez des rôles ou des spécialistes si le sujet le demande.',
-                      'A small team is often enough, and goes faster. At the end, a model reads the report again with its sources, sentence by sentence. Add roles or specialists if the subject needs them.'
-                    )}
-                  </p>
-                )}
-                <details>
-                  <summary className="min-h-6 text-xs text-[var(--text-secondary)] cursor-pointer w-fit">
-                    {tx('Garder cette équipe pour une prochaine étude', 'Keep this team for a next study')}
-                  </summary>
-                  <div className="flex flex-wrap items-center gap-2 pt-2">
-                    <input
-                      value={teamName}
-                      maxLength={80}
-                      onChange={(ev) => setTeamName(ev.target.value)}
-                      aria-label={tx('Nom de l’équipe', 'Name of the team')}
-                      placeholder={tx('Mon équipe', 'My team')}
-                      className={`${field} !w-56`}
-                    />
-                    <button
-                      type="button"
-                      disabled={!teamName.trim() || !team.length}
-                      className={btn.secondary}
-                      onClick={async () => {
-                        try {
-                          onCatalog({
-                            ...catalog,
-                            teams: (
-                              await api.saveResearchTeam(
-                                teamName,
-                                team.map(({ id: _i, ...m }) => m)
-                              )
-                            ).teams,
-                          });
-                          setTeamName('');
-                        } catch (err: any) {
-                          setError(err.message || String(err));
-                        }
-                      }}
-                    >
-                      {tx('Enregistrer', 'Save')}
-                    </button>
-                    {catalog.teams.map((t) => (
-                      <span key={t.id} className="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)]">
-                        {t.name}
-                        <button
-                          type="button"
-                          aria-label={tx(`Oublier l’équipe ${t.name}`, `Forget the team ${t.name}`)}
-                          className={btn.icon}
-                          onClick={async () => onCatalog({ ...catalog, teams: (await api.deleteResearchTeam(t.id)).teams })}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                </details>
-                {after.some((r) => r.specialists.length > 0) && (
-                  <p className="text-xs text-[var(--text-secondary)]" data-testid="with-results">
-                    {tx('Viennent avec leur résultat :', 'Come with their result:')}{' '}
-                    {after
-                      .filter((r) => r.specialists.length)
-                      .map(
-                        (r) =>
-                          `${catalog.experts
-                            .filter((x) => r.specialists.includes(x.role))
-                            .map((x) => x.name)
-                            .join(', ')} (${r.name})`
-                      )
-                      .join(' ; ')}
-                  </p>
-                )}
-              </div>
-            </Fold>
+              </Fold>
+            )}
             <Fold
               id="sources"
               title="Sources"
@@ -1124,43 +1227,6 @@ export const NewStudy: React.FC<{
               </div>
             </Fold>
           </Optional>
-          {(!start || used) && (
-            <WhoWorks
-              models={models}
-              auto={main}
-              parts={[
-                {
-                  id: 'study-light-model',
-                  name: tx('Recherche', 'Search'),
-                  does: tx('Cherche et lit les sources.', 'Searches and reads the sources.'),
-                  value: light,
-                  onChange: setLight,
-                },
-                making
-                  ? {
-                      id: 'study-maker-model',
-                      name: tx('Développement', 'Development'),
-                      does: tx('Écrit la fiche et construit l’application.', 'Writes the sheet and builds the application.'),
-                      value: maker,
-                      onChange: setMaker,
-                    }
-                  : {
-                      id: 'study-maker-model',
-                      name: tx('Rédaction', 'Writing'),
-                      does: tx('Écrit le document.', 'Writes the document.'),
-                      value: maker,
-                      onChange: setMaker,
-                    },
-                {
-                  id: 'study-judge-model',
-                  name: tx('Vérification', 'Checking'),
-                  does: tx('Relit et cherche les erreurs.', 'Reads again and looks for the mistakes.'),
-                  value: judge,
-                  onChange: setChecks,
-                },
-              ]}
-            />
-          )}
         </div>
       )}
 
@@ -1192,11 +1258,29 @@ export const NewStudy: React.FC<{
             data-testid="study-launch"
           >
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" aria-hidden="true" />}{' '}
-            {questions.length && !questions.some((x) => answers[x.q]?.length) ? tx('Lancer sans répondre', 'Start without answering') : tx('Lancer', 'Start')}
+            {!start && questions.length && !questions.some((x) => answers[x.q]?.length)
+              ? tx('Lancer sans répondre', 'Start without answering')
+              : tx('Lancer', 'Start')}
           </button>
         )}
       </div>
 
+      {who && step === 1 && (
+        <WhoPanel
+          workers={workers}
+          models={models}
+          busy={Boolean(advice.state?.busy)}
+          said={advice.state?.said || ''}
+          proposals={suggested}
+          onAccept={(m) => {
+            setTeam((l) => [...l, { ...withId(m), added: true }]);
+            const at = advice.state?.proposals.findIndex((x) => x.member.name === m.name) ?? -1;
+            if (at >= 0) advice.change(at, null);
+          }}
+          onOther={() => setAdding(true)}
+          onClose={() => setWho(false)}
+        />
+      )}
       {adding && (
         <AddSpecialist
           experts={catalog.experts}
@@ -1209,7 +1293,7 @@ export const NewStudy: React.FC<{
           taken={team.flatMap((m) => [m.role, m.agent_id || '', m.spec_id || '']).filter((k) => k && !['custom', 'agent'].includes(k))}
           onClose={() => setAdding(false)}
           onAdd={(m) => {
-            setTeam([...team, withId(m)]);
+            setTeam([...team, { ...withId(m), added: true }]);
             setAdding(false);
           }}
         />

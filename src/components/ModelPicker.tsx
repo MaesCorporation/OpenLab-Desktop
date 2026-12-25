@@ -6,7 +6,7 @@ import { tx } from '../i18n';
 import { costOf, missingModel, modelLabel, providerLabel, whereLabel } from '../lib/models';
 import { useAppStore } from '../store/appStore';
 import { ModelPanel } from './ModelPanel';
-import { field } from './ui';
+import { btn, field } from './ui';
 
 interface Props {
   label: string;
@@ -19,6 +19,8 @@ interface Props {
   testId?: string;
   /** Its name is read aloud, not shown: a table already says it. */
   bare?: boolean;
+  /** As wide as its words, with the name alone: for a list of members. */
+  small?: boolean;
 }
 
 /** Its name, then who runs it, where, and whether it is free; or why it cannot be used now. */
@@ -40,7 +42,7 @@ function useModelText(models: AIModel[]) {
   };
 }
 
-export const ModelPicker: React.FC<Props> = ({ label, models, value, onChange, where = 'any', empty, testId, bare = false }) => {
+export const ModelPicker: React.FC<Props> = ({ label, models, value, onChange, where = 'any', empty, testId, bare = false, small = false }) => {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
@@ -55,8 +57,8 @@ export const ModelPicker: React.FC<Props> = ({ label, models, value, onChange, w
         : tx('Aucun modèle par défaut : choisissez-en un', 'No default model: choose one')
       : empty.label;
   return (
-    <div className="space-y-1.5" data-testid={testId}>
-      <span id={id} className={bare ? 'sr-only' : 'block text-[13px] font-medium text-[var(--text-primary)]'}>
+    <div className={small ? 'shrink-0' : 'space-y-1.5'} data-testid={testId}>
+      <span id={id} className={bare || small ? 'sr-only' : 'block text-[13px] font-medium text-[var(--text-primary)]'}>
         {label}
       </span>
       <button
@@ -66,11 +68,13 @@ export const ModelPicker: React.FC<Props> = ({ label, models, value, onChange, w
         aria-expanded={open}
         aria-labelledby={`${id} ${id}-value`}
         onClick={() => setOpen(true)}
-        className={`${field} flex items-center gap-2.5 text-left`}
+        className={small ? `${btn.secondary} max-w-44` : `${field} flex items-center gap-2.5 text-left`}
       >
-        <Cpu className="w-4 h-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-        <span id={`${id}-value`} className="flex-1 min-w-0" data-testid={testId && `${testId}-value`}>
-          {shown ? (
+        {!small && <Cpu className="w-4 h-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />}
+        <span id={`${id}-value`} className={small ? 'min-w-0 truncate' : 'flex-1 min-w-0'} data-testid={testId && `${testId}-value`}>
+          {small ? (
+            shown?.name || none
+          ) : shown ? (
             <>
               <span className="block text-[13px] break-words">{shown.name}</span>
               <span className="block text-xs text-[var(--text-secondary)] break-words">
@@ -81,7 +85,7 @@ export const ModelPicker: React.FC<Props> = ({ label, models, value, onChange, w
           ) : (
             <span className="text-[13px] text-[var(--text-secondary)]">{none}</span>
           )}
-          {shown?.problem && <span className="block text-xs text-[var(--warning)]">{shown.problem}</span>}
+          {!small && shown?.problem && <span className="block text-xs text-[var(--warning)]">{shown.problem}</span>}
         </span>
         <ChevronDown className="w-4 h-4 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
       </button>

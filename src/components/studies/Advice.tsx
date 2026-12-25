@@ -4,7 +4,7 @@ import { Check, Loader2, Pencil, Plus, X } from 'lucide-react';
 import type { ResearchAdvice, ResearchDraftMember, ResearchProposal, ResearchQuestion } from '../../types';
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
-import { btn, panel } from '../ui';
+import { btn, field, panel } from '../ui';
 import { ExtraLines, type useExtras } from './Extras';
 import { CardFields, CardMore } from './SpecialistCard';
 
@@ -14,14 +14,14 @@ export type AdviceState = { busy: boolean; said: string; proposals: ResearchProp
 export function useAdvice() {
   const [state, setState] = useState<AdviceState | null>(null);
   const asked = useRef('');
-  const ask = async (question: string, documents: string[], model: string, shown: string[] = []) => {
-    const key = JSON.stringify([question.trim(), documents, model, shown]);
+  const ask = async (question: string, documents: string[], model: string, shown: string[] = [], gives = '') => {
+    const key = JSON.stringify([question.trim(), documents, model, shown, gives]);
     if (asked.current === key) return;
     asked.current = key;
     setState({ busy: true, said: '', proposals: [], questions: [] });
     let r: ResearchAdvice;
     try {
-      r = await api.adviseTeam({ question, documents, model, asked: shown });
+      r = await api.adviseTeam({ question, documents, model, asked: shown, gives });
     } catch (e: any) {
       r = {
         state: 'silent',
@@ -41,42 +41,74 @@ export function useAdvice() {
 }
 
 export type Answers = Record<string, string[]>;
-/** What goes with the launch: the answers, and a hypothesis for each question left aside. */
+/** What goes with the launch: the answers, and a hypothesis for each question left aside. Without one to suppose, it is not said. */
 export const preciseOf = (questions: ResearchQuestion[], answers: Answers) =>
-  questions.map(({ q, answers: all }) => ({ q, a: (answers[q] || []).join(', ') || all[0], assumed: !answers[q]?.length }));
+  questions.flatMap(({ q, answers: all }) => {
+    const a = (answers[q] || []).filter((x) => x.trim()).join(', ');
+    return a || all[0] ? [{ q, a: a || all[0], assumed: !a }] : [];
+  });
 
-/** Three questions at most, always optional. */
-/** `one`: one question at a time, the next one once this one has its answer. */
-export const Questions: React.FC<{ questions: ResearchQuestion[]; answers: Answers; onChange: (a: Answers) => void; one?: boolean }> = ({ questions, answers, onChange, one }) => (
-  <section className={`${panel} p-4 space-y-3`} aria-label={tx('Préciser votre demande', 'Make your request precise')} data-testid="advice-questions">
-    <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-      {tx('Préciser votre demande', 'Make your request precise')}{' '}
-      <span className="font-normal text-[var(--text-secondary)]">{tx('(facultatif)', '(optional)')}</span>
-    </h2>
-    {questions.slice(0, one ? questions.filter((x) => answers[x.q]?.length).length + 1 : undefined).map(({ q, answers: all }) => {
-      const given = answers[q] || [];
-      return (
-        <fieldset key={q} className="space-y-1">
-          <legend className="text-[13px] font-medium text-[var(--text-primary)]">{q}</legend>
-          <div className="flex flex-wrap gap-x-5 gap-y-1">
-            {all.map((a) => (
-              <label key={a} className="flex items-center gap-2 min-h-6 text-[13px] text-[var(--text-primary)] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={given.includes(a)}
-                  onChange={(e) => onChange({ ...answers, [q]: e.target.checked ? all.filter((x) => x === a || given.includes(x)) : given.filter((x) => x !== a) })}
-                  className="accent-[var(--accent)]"
-                />
-                {a}
-              </label>
-            ))}
-          </div>
-          {!given.length && <p className="text-xs text-[var(--text-secondary)]">{tx(`Sans réponse, l’étude suppose : ${all[0]}.`, `Without an answer, the study supposes: ${all[0]}.`)}</p>}
-        </fieldset>
-      );
-    })}
-  </section>
-);
+/** A few questions, always optional: answers to tick, one's own words, or nothing. */
+export const Questions: React.FC<{ questions: ResearchQuestion[]; answers: Answers; onChange: (a: Answers) => void; onSkip?: () => void }> = ({ questions, answers, onChange, onSkip }) => {
+  /** The questions answered with one's own words. */
+  const [own, setOwn] = useState<string[]>([]);
+  return (
+    <section className={`${panel} p-4 space-y-4`} aria-label={tx('Questions', 'Questions')} data-testid="advice-questions">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+          {questions.length > 1 ? tx(`${questions.length} questions pour bien faire`, `${questions.length} questions to do it well`) : tx('Une question pour bien faire', 'One question to do it well')}
+        </h2>
+        {onSkip && (
+          <button type="button" onClick={onSkip} className="min-h-6 text-[13px] underline underline-offset-2 text-[var(--text-secondary)]" data-testid="questions-skip">
+            {tx('Passer', 'Skip')}
+          </button>
+        )}
+      </div>
+      {questions.map(({ q, answers: all }) => {
+        const given = answers[q] || [];
+        const said = given.find((x) => !all.includes(x)) || '';
+        const free = !all.length || own.includes(q) || Boolean(said);
+        const put = (list: string[]) => onChange({ ...answers, [q]: list });
+        return (
+          <fieldset key={q} className="space-y-2">
+            <legend className="text-[13px] text-[var(--text-primary)]">{q}</legend>
+            {all.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {all.map((a) => (
+                  <label
+                    key={a}
+                    className={`inline-flex items-center min-h-9 px-4 rounded-full border cursor-pointer text-[13px] focus-within:ring-2 focus-within:ring-[var(--accent)] ${given.includes(a) ? 'border-[var(--text-primary)] bg-[var(--text-primary)] text-[var(--bg-main)]' : 'border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[var(--border-strong)]'}`}
+                  >
+                    <input type="checkbox" checked={given.includes(a)} onChange={(e) => put(e.target.checked ? [...given, a] : given.filter((x) => x !== a))} className="sr-only" />
+                    {a}
+                  </label>
+                ))}
+                {!free && (
+                  <button type="button" onClick={() => setOwn([...own, q])} className="inline-flex items-center min-h-9 px-4 rounded-full border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] hover:border-[var(--border-strong)]">
+                    {tx('Autre', 'Other')}
+                  </button>
+                )}
+              </div>
+            )}
+            {free && (
+              <input
+                value={said}
+                maxLength={300}
+                onChange={(e) => put([...given.filter((x) => all.includes(x)), ...(e.target.value ? [e.target.value] : [])])}
+                placeholder={tx('Votre réponse', 'Your answer')}
+                aria-label={q}
+                className={field}
+              />
+            )}
+          </fieldset>
+        );
+      })}
+      {questions.some((x) => x.answers.length && !answers[x.q]?.length) && (
+        <p className="text-xs text-[var(--text-secondary)]">{tx('Sans réponse, OpenLab prend la première proposition et l’écrit dans le bilan.', 'Without an answer, OpenLab takes the first suggestion and writes it in the summary.')}</p>
+      )}
+    </section>
+  );
+};
 
 export const Advice: React.FC<{
   state: AdviceState;

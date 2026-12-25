@@ -1644,6 +1644,8 @@ export interface ResearchRecipe {
   validate: boolean;
   /** Its place among the results to tick at the launch, from 1; 0: under them. */
   place?: number;
+  /** Who could help with this kind of result, and why: joins on a click. */
+  suggests?: { role: string; why: string }[];
   limits: string;
   /** A recipe of the user or from a file, with the specialists of their own and the sources it names. */
   shared?: boolean;

@@ -187,7 +187,7 @@ export function play(name, sheet) {
 }
 
 // --- The models ---------------------------------------------------------------------------------------------------------------
-function models() {
+function models(question) {
   const used = { calls: 0, in: 0, out: 0, ms: 0, silent: 0 };
   const member = (model) => ({
     model,
@@ -202,7 +202,7 @@ function models() {
             model,
             stream: false,
             think: /gpt-oss/.test(model) ? 'low' : false,
-            messages: [{ role: 'user', content: task }],
+            messages: [{ role: 'user', content: `# Sujet\n${question}\n\n# Ce qu’on te demande\n${task}` }],
             options: { temperature: 0.3, num_ctx: 16_384, num_predict: Math.max(2000, maxTokens * 2) },
           }),
           signal: AbortSignal.timeout(6 * 60_000),
@@ -227,7 +227,7 @@ function models() {
 }
 
 async function one(name) {
-  const { used, member } = models();
+  const { used, member } = models(REQUESTS[name].ask);
   const [first, second] = [member(o.model), member(o.second || o.model)];
   const roles = { checker: second, critic: second, ...(o.manager ? { requirements: { ...first, role: 'pm' } } : {}) };
   const ctx = {
