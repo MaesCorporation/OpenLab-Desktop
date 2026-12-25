@@ -121,7 +121,7 @@ export const preciseLines = (list = []) =>
 /** Methods of Research (research.mjs). */
 export const advice = {
   /** One question to a model, outside of a study. A local one waits for its turn, like a member. */
-  async _once({ system, content, model, signal, temperature = 0.2, maxTokens = 2500 }) {
+  async _once({ system, content, model, signal, temperature = 0.2, maxTokens = 2500, reasoning = 'none' }) {
     const free = this.isLocal(model) ? await this._turn(signal) : () => {};
     try {
       const out = await this.router.streamChat({
@@ -131,7 +131,7 @@ export const advice = {
         fullModelId: model,
         temperature,
         maxTokens,
-        reasoningEffort: 'none',
+        reasoningEffort: reasoning,
         interactive: false,
         source: 'study',
         abortSignal: signal,

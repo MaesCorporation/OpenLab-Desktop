@@ -1,8 +1,9 @@
 // A new study, in two screens: the subject with the results to receive, then the launch. The team, the sources and the limits
 // have a sensible default, and stay one click away.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, Loader2, Paperclip, Play, Plus, Trash2, Workflow, X } from 'lucide-react';
 import type {
+  ResearchJudges,
   Agent,
   AIModel,
   Project,
@@ -26,6 +27,7 @@ import { adjustable, levelLabel } from '../../lib/reasoning';
 import { AddSpecialist } from './AddSpecialist';
 import { Advice, type Answers, preciseOf, Questions, useAdvice } from './Advice';
 import { ENTRIES, type Entry, pathFor, resultsFor, spareModel } from './entries';
+import { JudgeTest } from './JudgeTest';
 import { WhoLine, WhoPanel, type Worker } from './WhoWorks';
 import { ExtraLines, TeamExtras, useExtras } from './Extras';
 import { newName, type Place, ProjectChoice, unplaced } from './Filing';
@@ -178,6 +180,8 @@ export const NewStudy: React.FC<{
   const [light, setLight] = useState('');
   /** Who checks, when the person chose it: it then joins the team. Otherwise the model that writes reads its work again. */
   const [judge, setJudge] = useState('');
+  const [judges, setJudges] = useState<ResearchJudges>({ model: '', results: {} });
+  const usual = useRef(false);
   const [who, setWho] = useState(false);
   /** The questions were left aside; a second series was asked for. */
   const [skipped, setSkipped] = useState(false);
@@ -300,6 +304,13 @@ export const NewStudy: React.FC<{
       return id && checker ? [...rest, { ...withId(checker), model: id }] : rest;
     });
   };
+  useEffect(() => void api.researchJudges().then(setJudges, () => {}), []);
+  // The judge chosen after a test joins each new study, once: what the person changes afterwards stays.
+  useEffect(() => {
+    if (usual.current || !judges.model || !team.length || !catalog.base.length || !models.some((m) => m.fullId === judges.model)) return;
+    usual.current = true;
+    if (!judge && !team.some((m) => m.role === 'checker')) setChecks(judges.model);
+  }, [judges, team, catalog, models]);
   const workers: Worker[] = [
     ...team
       .filter((m) => m.role !== 'checker')
@@ -1299,7 +1310,17 @@ export const NewStudy: React.FC<{
           }}
           onOther={() => setAdding(true)}
           onClose={() => setWho(false)}
-        />
+        >
+          <JudgeTest
+            models={models}
+            judges={judges}
+            onJudges={setJudges}
+            onChoose={(id) => {
+              usual.current = true;
+              setChecks(id);
+            }}
+          />
+        </WhoPanel>
       )}
       {adding && (
         <AddSpecialist

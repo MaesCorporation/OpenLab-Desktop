@@ -76,6 +76,6 @@ it('one writer: what a source does not say is marked where it stands, never move
   const told = s.bilan.unproved;
   expect(told[0]).toMatch(/^2 phrases sur \d+ à vérifier/);
   expect(told.findIndex((x) => /^Contredite par sa source : « Le prix baisse[^»]*» \[S2\]$/.test(x))).toBeGreaterThan(0);
-  expect(told.findIndex((x) => /^Non retrouvée dans sa source : « La ville a trois piscines[^»]*» \[S1\]$/.test(x))).toBeGreaterThan(told.findIndex((x) => /^Contredite/.test(x)));
+  expect(told.findIndex((x) => /^Non retrouvée dans sa source : « La ville a trois piscines[^»]*» \[S1\]$/.test(x))).toBeGreaterThan(told.findIndex((x) => x.startsWith('Contredite')));
   expect(s.bilan.text).toContain('trois piscines');
 }, 40_000);

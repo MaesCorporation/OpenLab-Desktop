@@ -70,6 +70,7 @@ import type {
   SourcesData,
   SpecialistCase,
   SpecialistRef,
+  ResearchJudges,
   SpecialistTrial,
   Study,
   TelegramStatus,
@@ -723,6 +724,10 @@ export const api = {
   importSpecialist: (content: string) => post<{ card: Omit<ResearchRole, 'role'>; cases: SpecialistCase[]; found: SpecialistRef[]; ignored: string[] }>('/api/research/specialists/import', { content }),
   findSpecialistRefs: (card: object) => post<{ found: SpecialistRef[]; error: string }>('/api/research/specialists/sources', card),
   trySpecialist: (body: object) => post<{ trial: SpecialistTrial }>('/api/research/specialists/trial', body),
+  researchJudges: () => request<ResearchJudges>('/api/research/judges'),
+  chooseJudge: (model: string) => post<ResearchJudges>('/api/research/judges', { model }),
+  testJudge: (model: string, key: string) => post<ResearchJudges>('/api/research/judges/test', { model, key }),
+  stopJudgeTest: (key: string) => post<{ ok: boolean }>('/api/research/judges/stop', { key }),
   stopSpecialistTrial: (key: string) => post<{ ok: boolean }>('/api/research/specialists/stop', { key }),
   saveResearchTeam: (name: string, team: ResearchDraftMember[]) => post<{ teams: ResearchCatalog['teams'] }>('/api/research/teams', { name, team }),
   // Where the studies search, besides the web

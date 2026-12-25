@@ -2,7 +2,7 @@
 // worked out from them, never stored: an old study has its entry too, and nothing is converted.
 import { Hammer, Search, Waypoints } from 'lucide-react';
 import { tx } from '../../i18n';
-import type { AIModel } from '../../types';
+import type { AIModel, JudgeResult } from '../../types';
 
 export type Entry = 'atelier' | 'deep' | 'project';
 /** What is built, rather than read. */
@@ -34,13 +34,17 @@ export const ENTRIES = () => [
     icon: Waypoints,
     name: tx('Le Projet', 'The Project'),
     does: tx('Mener une idée étape par étape', 'Take an idea step by step'),
-    plain: tx('Une étude, puis un business plan, puis une présentation. Vous validez avant chaque étape.', 'A study, then a business plan, then slides. You agree before each step.'),
+    plain: tx(
+      'Une étude, puis un business plan, puis une présentation. Vous validez avant chaque étape.',
+      'A study, then a business plan, then slides. You agree before each step.'
+    ),
   },
 ];
 export const entryIcon = { atelier: Hammer, deep: Search, project: Waypoints };
 
 /** `path`: a study that is the start of a project. */
-export const entryOf = (results: string[] = []): Entry => (results.includes('path') ? 'project' : results.some((id) => MAKES.includes(id)) ? 'atelier' : 'deep');
+export const entryOf = (results: string[] = []): Entry =>
+  results.includes('path') ? 'project' : results.some((id) => MAKES.includes(id)) ? 'atelier' : 'deep';
 
 const flat = (s: string) =>
   s
@@ -94,4 +98,28 @@ export function spareModel(models: Pick<AIModel, 'fullId' | 'isLocal' | 'fit' | 
   const rank = (m: (typeof here)[0]) => (m.fit?.verdict === 'fits' ? 2 : m.fit ? 0 : 1);
   const local = here.sort((a, b) => rank(b) - rank(a) || (b.sizeBytes || 0) - (a.sizeBytes || 0))[0];
   return (local || able.find((m) => !m.isLocal && m.hasKey && m.priceIn === 0 && m.priceOut === 0 && !m.priceRequest))?.fullId || '';
+}
+
+/** The models of this computer that can be tested as a judge. */
+export const testable = <T extends Pick<AIModel, 'fullId' | 'isLocal' | 'fit'>>(models: T[]): T[] =>
+  models.filter((m) => m.isLocal && m.fit?.verdict !== 'too-big' && !NOT_A_WRITER.test(m.fullId));
+
+/** Fewest false sentences accepted, then fewest wrong refusals, then the fastest. One that left many sentences aside is not proposed. */
+export function bestJudge(results: Record<string, JudgeResult>, among: string[]): string {
+  const able = among.filter((id) => results[id] && results[id].unjudged <= 6);
+  const by = (a: JudgeResult, b: JudgeResult) => a.false_accepted - b.false_accepted || a.refused + a.unjudged - (b.refused + b.unjudged) || a.ms - b.ms;
+  return able.sort((a, b) => by(results[a], results[b]))[0] || '';
+}
+
+export function judgeText(r: JudgeResult): string {
+  const many = (n: number, one: string, more: string) => `${n} ${n > 1 ? more : one}`;
+  const s = Math.round(r.ms / 1000);
+  return [
+    tx(many(r.false_accepted, 'erreur grave', 'erreurs graves'), many(r.false_accepted, 'serious mistake', 'serious mistakes')),
+    tx(`${r.refused} refus à tort`, many(r.refused, 'wrong refusal', 'wrong refusals')),
+    r.unjudged ? tx(`${r.unjudged} sans réponse`, `${r.unjudged} without an answer`) : '',
+    s < 90 ? tx(`${s} secondes`, `${s} seconds`) : `${Math.round(s / 60)} min`,
+  ]
+    .filter(Boolean)
+    .join(', ');
 }
