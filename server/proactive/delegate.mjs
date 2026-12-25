@@ -96,8 +96,6 @@ export function createDelegate({ db, router, context, queue, egress, media = nul
           box: Sandbox.owner({ conversationId, run }),
           author: helper?.name || '',
           egress: ({ name, args: a }) => egress(name, a),
-          // The same barrier as who it works for; it cannot ask, hence it does without.
-          ...(run?.shield ? { shield: run.shield } : {}),
           ask: () => ({ allowed: false, reason: tr('Un assistant ne peut pas demander d’accord. Rends ce que tu as, et dis ce qui manque.', 'A helper cannot ask for consent. Return what you have, and say what is missing.') }),
         },
         onEvent: (ev) => {

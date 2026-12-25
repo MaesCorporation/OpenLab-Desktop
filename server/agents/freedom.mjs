@@ -136,6 +136,13 @@ export class Freedom {
     if (studyId) {
       const s = this.study(studyId);
       if (!s) return null;
+      // An agent of the user in a study: its own card decides, read again at each call; the study can only lower its level.
+      const guest = member?.agent_id && this.agent(member.agent_id);
+      if (guest) {
+        const f = cleanFreedom(guest.freedom);
+        const level = member.level && RANK[member.level] < RANK[f.level] ? member.level : f.level;
+        return { kind: 'agent', id: guest.id, name: guest.name, freedom: { ...f, level }, perms: { ...member.perms, ...guest.perms }, folders: guest.folders, confirm: Boolean(guest.options?.confirm) };
+      }
       const f = cleanFreedom(s.freedom);
       return { kind: 'study', id: studyId, name: member?.name || s.title, freedom: member?.level ? { ...f, level: member.level } : f, perms: member?.perms || {}, folders: null };
     }

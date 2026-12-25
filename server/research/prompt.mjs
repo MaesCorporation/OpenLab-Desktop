@@ -1,10 +1,10 @@
 // What a member is given to read, and the call to its model: turns of the local models, silence, tools, money, files.
 import { callOptions } from '../agents/options.mjs';
-import { permOf, withoutAlways } from '../agents/spec.mjs';
+import { permOf } from '../agents/spec.mjs';
 import { searchReport } from '../connectors/report.mjs';
 import { tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
-import { classifyTool } from '../security/policy.mjs';
+import { askedEachTime, classifyTool } from '../security/policy.mjs';
 import { csvOf } from './calc.mjs';
 import { cardText as personText } from './card.mjs';
 import { cardOf, cardText, passagesFor } from './cards.mjs';
@@ -323,9 +323,10 @@ export const prompt = {
     const fromFile = Boolean(s.use.recipe?.shared);
     if (fromFile) system = `${system}\n\n${FROM_FILE()}`;
     let tools = [];
+    let home = null;
     if (agent) {
       const plain = Boolean(judge || raw || fromFile);
-      const home = await this._atHome(id, agent, { query: `${s.question}\n${task}`, model, local, plain, block: o.block });
+      home = await this._atHome(id, agent, { query: `${s.question}\n${task}`, model, local, plain, block: o.block });
       const { ctx } = home;
       if (!judge) this._tellLack(id, member, agent, { ctx, model, info: await this.modelInfo(model) });
       // Its own words come with its role, at the end: what comes first is the same for the whole team (the cache depends on it).
@@ -337,7 +338,8 @@ export const prompt = {
     // How far this member goes alone: its own level, else the one of the study; a guest never beyond its own.
     const steps = ['read', 'ask', 'free'];
     let level = member.level || s.freedom.level;
-    if (agent) level = steps[Math.min(steps.indexOf(level), steps.indexOf(agent.freedom.level))];
+    // An agent of the user goes by its own card. Only what was chosen for it in this study, or a study that only reads, lowers it.
+    if (agent) level = member.level || level === 'read' ? steps[Math.min(steps.indexOf(level), steps.indexOf(agent.freedom.level))] : agent.freedom.level;
     if (!agent) tools = this._toolsOf(member, level, box);
     if (judge || raw || fromFile) tools = [];
     const info = (await this.modelInfo(model)) || {};
@@ -450,16 +452,19 @@ export const prompt = {
                 box: `study:${id}`,
                 author: member.name,
                 studyId: id,
-                shield: (call) => this._shielded(id, call),
                 ...(o.seek ? { own: o.seek.own } : {}),
                 ...(agent && this.delegate ? { delegate: (args, opts) => this._entrust(id, member, agent, model, o.seek, args, opts) } : {}),
-                member: { key: member.key, name: member.name, level, perms: { ...withoutAlways(agent?.perms), ...asWeb(withoutAlways(agent?.perms)), ...member.perms } },
+                member: { key: member.key, name: member.name, level, ...(agent ? { agent_id: agent.id } : {}), perms: { ...agent?.perms, ...asWeb(agent?.perms), ...member.perms } },
                 // An address can carry the user's documents away.
                 egress: ({ name, args }) =>
-                  level !== 'free' && /^(connector_http_fetch|mcp__)/.test(name) && (s.use.project || own.length > 0) && Boolean(this.egressHost(name, args)),
-                ask: async ({ name, args, toolClass, why }) => {
+                  // An agent that knows the user's data asks before an address of its own, as at home, unless its card allows it.
+                  (agent ? Boolean(home?.ctx.sensitive || this.privates?.get(id)?.length || own.length) : level !== 'free' && /^(connector_http_fetch|mcp__)/.test(name) && (s.use.project || own.length > 0)) &&
+                  Boolean(this.egressHost(name, args)),
+                ask: async ({ name, args, toolClass, executionMode, why }) => {
                   if (o.block && !o.block.alone)
                     return { allowed: false, reason: tr('Cette étape se fait en même temps qu’une autre : elle ne peut pas demander d’accord.', 'This step runs at the same time as another one: it cannot ask for consent.') };
+                  // Allowed for good at home: here too.
+                  if (agent && executionMode !== 'Demander' && !askedEachTime(name, args) && this.approvals?.useGrant?.({ tool: name, args, scope: { agentId: agent.id } })) return { allowed: true };
                   if (!this.approvals) return { allowed: false, reason: tr('Personne ne peut donner cet accord ici.', 'Nobody can give this consent here.') };
                   const asks = tr(`${member.name}, dans l’étude « ${s.title} ».`, `${member.name}, in the study “${s.title}”.`);
                   const said = await this.approvals.request(

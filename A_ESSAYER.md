@@ -17,4 +17,4 @@ Sans elle, vos données sont mises à jour (une copie est faite avant) et l'Open
 4. **Un Projet jusqu'au business plan.** Études › Le Projet › votre idée › Lancer › « Business plan ».
    Vous devez voir : Word, PDF et Excel, avec les chiffres de l'étude.
 5. **Mon agent complet dans Études.** Donnez à un de vos agents un skill et un sous-agent. Dans Voir, ligne Rédacteur, « Choisir un autre agent » › Depuis mes agents.
-   Vous devez voir : son nom dans l'équipe, en orange ce qui lui manque, et un accord demandé avant tout envoi.
+   Vous devez voir : son nom dans l'équipe, en orange ce qui lui manque, et les mêmes demandes d'accord que chez lui.

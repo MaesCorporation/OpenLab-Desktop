@@ -38,7 +38,7 @@ export const FIELDS = {
     max_searches: yes('never more than at home, nor than the study allows'),
     flow: yes('its blocks are played for its own work; when it writes or codes they guide it, as in a conversation'),
     helpers: yes('it can hand work to them'),
-    perms: yes('its permissions, without the lasting ones that a study cannot use alone'),
+    perms: yes('its permissions, the lasting ones too'),
     options: yes('see below'),
     status: yes('an archived agent is refused; a paused one works, because it was asked'),
     proactivity: no('when it wakes up by itself: a study is asked for'),
@@ -80,7 +80,7 @@ export const FIELDS = {
     scenarios: no('its exam questions'),
   },
   freedom: {
-    level: yes('the lower of its own and the one of the study'),
+    level: yes('its own; lower when it was lowered in this study, or when the study only reads'),
     minutes: yes('the longest time of one of its calls'),
     hosts: yes('checked when a tool is called'),
     recipients: yes('checked when a tool is called'),

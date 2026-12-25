@@ -329,9 +329,6 @@ export class AIRouter {
     // What the user decided for this agent or this study. A tool forbidden to all, or a conversation held tighter, still counts.
     const own = permissions[name] === 'deny' ? undefined : this.freedom?.({ name, args, toolClass, conversationId, run });
     if (own?.decision === 'deny') return { allowed: false, ruled: true, reason: own.reason };
-    // A study that has read pages from outside asks for what would leave or change something, whatever was allowed for good.
-    const shield = permissions[name] === 'deny' || executionMode === 'Plan' ? '' : run?.shield?.({ name, args, toolClass }) || '';
-    if (shield) return run.ask({ callId, name, args, toolClass, executionMode, why: shield });
     if (own?.decision === 'allow' && executionMode === 'Auto') return { allowed: true, free: own.reason };
     const saved = own?.decision === 'ask' ? 'ask' : permissions[name];
     let decision = decide({ mode: executionMode, toolClass, permission: eachTime && saved === 'always' ? undefined : saved });
@@ -398,7 +395,7 @@ export class AIRouter {
       if (!def || /^(browser_|delegate_task$|media_look$)/.test(name)) break;
       const args = await this.prepareArgs(name, safeJson(tc.function.arguments), { conversationId, run });
       const toolClass = classifyTool(name, args, def);
-      if (toolClass !== 'read' || askedEachTime(name, args) || run?.egress?.({ name, args, toolClass }) || run?.shield?.({ name, args, toolClass })) break;
+      if (toolClass !== 'read' || askedEachTime(name, args) || run?.egress?.({ name, args, toolClass })) break;
       const own = this.freedom?.({ name, args, toolClass, conversationId, run, quiet: true });
       if ((own && own.decision !== 'allow') || decide({ mode, toolClass, permission: permissions[name] }) !== 'allow') break;
       if (started.some((s) => s.name === name && JSON.stringify(s.args) === JSON.stringify(args))) continue;
