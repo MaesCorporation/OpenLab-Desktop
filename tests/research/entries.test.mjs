@@ -1,6 +1,6 @@
 // Where the words of a need lead: the person sees the choice, and can change it.
 import { expect, it } from 'vitest';
-import { back, bestJudge, entryFor, entryOf, oneWriter, pathFor, resultsFor, spareModel, testable } from '../../src/components/studies/entries.ts';
+import { back, entryFor, entryOf, oneWriter, pathFor, resultsFor, spareModel } from '../../src/components/studies/entries.ts';
 
 it('the need, in the words of the person, points to an entry', () => {
   const to = (id, list) => list.forEach((x) => expect([x, entryFor(x)]).toEqual([x, id]));
@@ -52,16 +52,6 @@ it('after “Back”, a question goes to Deep Search again, whatever the entry w
   const shown = (need, own = at.entry || '') => own || entryFor(need);
   expect(shown('Gérer les réservations')).toBe('atelier');
   expect(shown('Que dois-je respecter pour vendre un jouet en ligne ?')).toBe('deep');
-});
-
-it('the judge that is proposed: fewest false sentences accepted, whatever its size; one that answered badly is not', () => {
-  const r = (false_accepted, refused, unjudged, ms) => ({ false_accepted, refused, unjudged, ms });
-  const results = { big: r(2, 0, 0, 10), small: r(1, 5, 0, 90), mute: r(0, 0, 40, 5), twin: r(1, 5, 0, 50) };
-  expect(bestJudge(results, ['big', 'small', 'mute'])).toBe('small');
-  expect(bestJudge(results, ['small', 'twin'])).toBe('twin');
-  expect(bestJudge(results, ['mute', 'unknown'])).toBe('');
-  const m = (fullId, isLocal, verdict) => ({ fullId, isLocal, fit: verdict ? { verdict } : undefined });
-  expect(testable([m('a', true, 'fits'), m('b', false), m('c', true, 'too-big'), m('nomic-embed', true, 'fits')]).map((x) => x.fullId)).toEqual(['a']);
 });
 
 it('one writer for the usual team and for specialists who search; whoever brings something else keeps its own part', () => {

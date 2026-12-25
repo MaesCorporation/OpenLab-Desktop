@@ -2,7 +2,7 @@
 // worked out from them, never stored: an old study has its entry too, and nothing is converted.
 import { Hammer, Search, Waypoints } from 'lucide-react';
 import { tx } from '../../i18n';
-import type { AIModel, JudgeResult, ResearchDraftMember } from '../../types';
+import type { AIModel, ResearchDraftMember } from '../../types';
 
 export type Entry = 'atelier' | 'deep' | 'project';
 /** What is built, rather than read. */
@@ -100,30 +100,6 @@ export function spareModel(models: Pick<AIModel, 'fullId' | 'isLocal' | 'fit' | 
   return (local || able.find((m) => !m.isLocal && m.hasKey && m.priceIn === 0 && m.priceOut === 0 && !m.priceRequest))?.fullId || '';
 }
 
-/** The models of this computer that can be tested as a judge. */
-export const testable = <T extends Pick<AIModel, 'fullId' | 'isLocal' | 'fit'>>(models: T[]): T[] =>
-  models.filter((m) => m.isLocal && m.fit?.verdict !== 'too-big' && !NOT_A_WRITER.test(m.fullId));
-
-/** Fewest false sentences accepted, then fewest wrong refusals, then the fastest. One that left many sentences aside is not proposed. */
-export function bestJudge(results: Record<string, JudgeResult>, among: string[]): string {
-  const able = among.filter((id) => results[id] && results[id].unjudged <= 6);
-  const by = (a: JudgeResult, b: JudgeResult) => a.false_accepted - b.false_accepted || a.refused + a.unjudged - (b.refused + b.unjudged) || a.ms - b.ms;
-  return able.sort((a, b) => by(results[a], results[b]))[0] || '';
-}
-
-export function judgeText(r: JudgeResult): string {
-  const many = (n: number, one: string, more: string) => `${n} ${n > 1 ? more : one}`;
-  const s = Math.round(r.ms / 1000);
-  return [
-    tx(many(r.false_accepted, 'erreur grave', 'erreurs graves'), many(r.false_accepted, 'serious mistake', 'serious mistakes')),
-    tx(`${r.refused} refus à tort`, many(r.refused, 'wrong refusal', 'wrong refusals')),
-    r.unjudged ? tx(`${r.unjudged} sans réponse`, `${r.unjudged} without an answer`) : '',
-    s < 90 ? tx(`${s} secondes`, `${s} seconds`) : `${Math.round(s / 60)} min`,
-  ]
-    .filter(Boolean)
-    .join(', ');
-}
-
 /**
  * One writer for the whole report: measured with the usual team, and with specialists of the catalogue who search the web
  * (tests/bench/RESULTS.md). Who brings something else keeps its own part: an analyst, a contradictor, an agent, a specialist of
@@ -132,6 +108,5 @@ export function judgeText(r: JudgeResult): string {
 export const oneWriter = (team: ResearchDraftMember[], web: boolean, catalogue: string[]): boolean =>
   team.every(
     (m) =>
-      ['researcher', 'writer', 'checker'].includes(m.role) ||
-      (web && catalogue.includes(m.role) && !m.agent_id && !m.spec_id && !m.skills?.length && !m.mcp)
+      ['researcher', 'writer', 'checker'].includes(m.role) || (web && catalogue.includes(m.role) && !m.agent_id && !m.spec_id && !m.skills?.length && !m.mcp)
   );

@@ -48,9 +48,7 @@ export const WhoPanel: React.FC<{
   onAccept: (m: ResearchDraftMember, i: number) => void;
   onOther: () => void;
   onClose: () => void;
-  /** Under the members: how to know which model judges well. */
-  children?: React.ReactNode;
-}> = ({ children, workers, models, busy, said, proposals, onAccept, onOther, onClose }) => {
+}> = ({ workers, models, busy, said, proposals, onAccept, onOther, onClose }) => {
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => close.current?.focus(), []);
   return (
@@ -101,7 +99,6 @@ export const WhoPanel: React.FC<{
       >
         {tx('Choisir un autre spécialiste', 'Choose another specialist')}
       </button>
-      {children}
       <section className="space-y-2" aria-label={tx('Proposé pour ce besoin', 'Suggested for this need')} data-testid="who-suggested">
         <h3 className="text-[13px] font-semibold text-[var(--text-primary)]">{tx('Proposé pour ce besoin', 'Suggested for this need')}</h3>
         {proposals.map((p, i) => (

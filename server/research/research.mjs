@@ -39,7 +39,6 @@ import { HELD, ticked } from './ticked.mjs';
 import { bilan } from './bilan.mjs';
 import { path as pathOf } from './path.mjs';
 import { readers } from './readers.mjs';
-import { exam, judgeRoutes } from './exam.mjs';
 import { trades } from './trades.mjs';
 import { addressed, citations, seal, subjectOf, unmarked, withoutDisputed } from './text.mjs';
 import { verify } from './verify.mjs';
@@ -1337,7 +1336,7 @@ export class Research {
   }
 }
 
-Object.assign(Research.prototype, team, moderator, able, human, seek, trades, exam, readers, bilan, pathOf, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, ticked, living, build, sourceLibrary, follow);
+Object.assign(Research.prototype, team, moderator, able, human, seek, trades, readers, bilan, pathOf, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, ticked, living, build, sourceLibrary, follow);
 
 /** Routes under /api/research. Reading is for every client; the rest too, like a chat. */
 export function createResearchRoutes(research, { journal = () => ({ spent: 0, actions: [] }), onTakenBack = () => {} } = {}) {
@@ -1373,7 +1372,6 @@ export function createResearchRoutes(research, { journal = () => ({ spent: 0, ac
     if (id === 'recipe' && method === 'POST') return research.proposeRecipe(await body());
     if (id === 'recipes') return recipeRoutes(research, { method, id: action, action: extra, body });
     if (id === 'outline' && method === 'POST') return research.outline(await body());
-    if (id === 'judges') return judgeRoutes(research, { method, action, body });
     if (id === 'specialists') return specialistRoutes(research, { method, id: action, action: extra, body });
     if (id === 'teams') {
       if (method === 'POST') return { teams: research.saveTeam(await body()) };

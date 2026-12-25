@@ -1525,23 +1525,6 @@ export interface SpecialistCase {
   check: 'contains' | 'absent' | 'equals' | 'number';
   expected: string;
 }
-/** What a model did when it was tested as a judge: sixty sentences whose true answer is known. */
-export interface JudgeResult {
-  at: string;
-  right: number;
-  /** False sentences it accepted: the serious mistake. */
-  false_accepted: number;
-  refused: number;
-  unjudged: number;
-  falses: number;
-  trues: number;
-  ms: number;
-}
-/** `model`: the judge of the next studies, '' when none was chosen. */
-export interface ResearchJudges {
-  model: string;
-  results: Record<string, JudgeResult>;
-}
 /** The same questions with the specialist and without it, compared by the code. */
 export interface SpecialistTrial {
   at: string;
