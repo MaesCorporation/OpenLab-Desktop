@@ -184,7 +184,7 @@ const vague = (fr, en) => new Unfit(tr(fr, en), true);
 /** `beside`: the field near which a refusal is said. */
 const CLEAN = {
   order(names, t, g) {
-    const [first, next] = [moment(names, t, g.first), moment(names, t, g.next)];
+    const [first, next] = [moment(names, t, g.firstTime ? [g.first, g.firstTime] : g.first), moment(names, t, g.nextTime ? [g.next, g.nextTime] : g.next)];
     if (first && next) return { first: first.day, firstTime: first.time, next: next.day, nextTime: next.time, same: g.same === true, beside: next.day };
     const [a, b] = [g.first, g.next].map((x) => names.need(t, x, COMPARED));
     const sort = (x) => (NUMBERS.includes(x) ? 'number' : x);
@@ -203,7 +203,7 @@ const CLEAN = {
     return { same, when: cleanConditions(names, t, g.when), beside: same[0] };
   },
   apart(names, t, g) {
-    const [start, end] = [moment(names, t, g.from), moment(names, t, g.to)];
+    const [start, end] = [moment(names, t, g.fromTime ? [g.from, g.fromTime] : g.from), moment(names, t, g.toTime ? [g.to, g.toTime] : g.to)];
     if (start && end) {
       if (start.day === end.day && start.time === end.time) throw new Unfit(tr('il faut un début et une fin', 'it needs a start and an end'));
       const days = [start.day, end.day];

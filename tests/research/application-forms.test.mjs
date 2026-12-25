@@ -205,6 +205,9 @@ describe('a day and its hour taken together', () => {
   it('the same day, the hour decides; over the night, the day does', () => {
     const s = sheet(RULES);
     expect(s.rules.map((r) => r.form.kind)).toEqual(['order', 'apart']);
+    // Read again, as each time it is shown, kept or agreed to: the hour is still there.
+    const again = cleanAppSheet(structuredClone(s), 'x');
+    expect(again.rules).toEqual(s.rules);
     const names = namesOf(s.tables, []);
     const at = (d1, h1, d2, h2) => ({ salle: 1, date_de_debut: d1, heure_de_debut: h1, date_de_fin: d2, heure_de_fin: h2 });
     const refused = (i, record, before) => !agrees('rules', s.rules[i], names, { record, others: { salles: [{ id: 1 }], reservations: before ? [{ id: 9, ...before }] : [] }, refused: false });
