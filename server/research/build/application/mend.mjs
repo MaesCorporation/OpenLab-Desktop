@@ -47,7 +47,9 @@ function possible(t, sheet, question = '') {
  * A rule that refuses what is ordinary goes, and what it alone protected from is protected again.
  * @returns {object|null} the sheet
  */
-export function solved(sheet, c, question = '') {
+export function solved(given, c, question = '') {
+  // To ask for its correction is to say that it is not meant.
+  const sheet = { ...given, real: given.real.map((x) => (x.said === c.said ? { ...x, meant: undefined } : x)) };
   const t = sheet.tables.find((x) => x.key === c.table);
   if (!t) return null;
   const read = (rules) => cleanAppSheet({ ...structuredClone(sheet), rules }, question, 0, sheet, { proposed: true });
