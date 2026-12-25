@@ -93,6 +93,14 @@ export const WhoPanel: React.FC<{
           </li>
         ))}
       </ul>
+      <button
+        type="button"
+        onClick={onOther}
+        className="min-h-6 text-[13px] underline underline-offset-2 text-[var(--text-primary)]"
+        data-testid="add-specialist-open"
+      >
+        {tx('Choisir un autre spécialiste', 'Choose another specialist')}
+      </button>
       {children}
       <section className="space-y-2" aria-label={tx('Proposé pour ce besoin', 'Suggested for this need')} data-testid="who-suggested">
         <h3 className="text-[13px] font-semibold text-[var(--text-primary)]">{tx('Proposé pour ce besoin', 'Suggested for this need')}</h3>
@@ -124,14 +132,6 @@ export const WhoPanel: React.FC<{
           </p>
         )}
       </section>
-      <button
-        type="button"
-        onClick={onOther}
-        className="min-h-6 text-[13px] underline underline-offset-2 text-[var(--text-primary)]"
-        data-testid="add-specialist-open"
-      >
-        {tx('Choisir un autre spécialiste', 'Choose another specialist')}
-      </button>
     </aside>
   );
 };
