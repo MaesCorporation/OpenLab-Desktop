@@ -58,7 +58,7 @@ const reply = async (r) => {
         };
   }
   if (who === 'Contradicteur') return 'DÉSACCORD @Analyste : publier chaque semaine ne prouve pas que les ventes augmentent [S1].';
-  if (who === 'Vérificateur')
+  if (who === 'Juge')
     return asked
       .split('\n')
       .filter((l) => /^\d+\. /.test(l))

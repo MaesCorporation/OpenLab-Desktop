@@ -126,7 +126,7 @@ describe('a whole study with figures', () => {
       const own = says(who, task, r);
       if (own !== undefined) return own;
       if (/programme JavaScript/.test(task)) return program(0.05);
-      if (who === 'Vérificateur') return '1 : OUI';
+      if (who === 'Juge') return '1 : OUI';
       if (/Ce qui est établi/.test(task))
         return 'Le mois 3 donne 332 €.\n\n| Mois | Ventes |\n|---|---|\n| 1 | 300 |\n| 10 | 466 |\n| 12 | 521 |\n\nLe mois 10 donne 465,40 €.';
       return 'Le mois 12 atteint 513,10 €.';
@@ -154,7 +154,7 @@ describe('a whole study with figures', () => {
     expect(s.report.figures).toMatchObject({ status: 'twice', by: 'analyst', second: 'checker', copied: false });
     expect(s.report.figures.rows.at(-1)).toEqual(['Total', 4775.14]);
     // The second program is written without the figures of the first.
-    const second = asked.find((a) => a.who === 'Vérificateur' && /programme JavaScript/.test(a.task));
+    const second = asked.find((a) => a.who === 'Juge' && /programme JavaScript/.test(a.task));
     expect(second.all).not.toContain('330.75');
     // One table in the report, the right one; the wrong figures of the writer are gone.
     expect(s.markdown.match(/^\| ?-+/gm)).toHaveLength(1);
@@ -179,13 +179,13 @@ describe('a whole study with figures', () => {
   });
   it('asks a checker that says nothing another way, then tells it', { timeout: 90_000 }, async () => {
     const { s, asked } = await study((who, task) =>
-      who === 'Vérificateur' && !/programme JavaScript/.test(task)
+      who === 'Juge' && !/programme JavaScript/.test(task)
         ? ''
         : who === 'Contradicteur'
           ? 'DÉSACCORD @Analyste : la hausse de 5 % n’est pas prouvée.'
           : undefined
     );
-    expect(asked.filter((a) => a.who === 'Vérificateur' && /désaccord/i.test(a.task)).length).toBeGreaterThan(2);
+    expect(asked.filter((a) => a.who === 'Juge' && /désaccord/i.test(a.task)).length).toBeGreaterThan(2);
     expect(s.markdown).toContain('n’a pas répondu à tout, même relancé autrement');
     expect(s.markdown).toContain('Non tranché : à vous de juger.');
   });

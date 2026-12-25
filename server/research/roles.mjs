@@ -36,7 +36,7 @@ export const roles = () => ({
     ),
   },
   checker: {
-    name: tr('Vérificateur', 'Checker'),
+    name: tr('Juge', 'Judge'),
     does: tr('Contrôle chaque affirmation importante contre les sources réelles.', 'Checks each important claim against the real sources.'),
     mission: tr(
       'Compare chaque affirmation au texte de sa source. Dis oui seulement si la source le dit.',

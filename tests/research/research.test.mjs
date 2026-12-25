@@ -45,7 +45,7 @@ const script =
     if (who === 'Analyste')
       return 'La majorité n’a donc pas de site [S1]. Le marché vaut 9 000 000 euros [S1].\n@Chercheur : trouve les prix des sites vitrines.';
     if (who === 'Contradicteur') return 'DÉSACCORD @Analyste : le chiffre est régional, il ne dit rien de chaque ville [S1].';
-    if (who === 'Vérificateur')
+    if (who === 'Juge')
       return asked
         .split('\n')
         .filter((l) => /^\d+\. /.test(l))
@@ -248,7 +248,7 @@ describe('the user leads', () => {
       ['le chiffre vaut pour la région seulement [S1]', 'settled'],
     ]) {
       const verdict = (asked) => (/désaccord/i.test(asked) ? `D1 : TRANCHÉ, ${said}` : undefined);
-      const { make, done } = await boot(script({ Vérificateur: verdict }));
+      const { make, done } = await boot(script({ Juge: verdict }));
       const s = await done(await make());
       expect(s.events.find((e) => e.kind === 'disagreement').data.status || 'open').toBe(status);
     }
@@ -363,11 +363,11 @@ describe('limits', () => {
   };
 
   it('on a loaded computer, a slow check never takes the time of the summary', async () => {
-    const s = await loaded(['Vérificateur']);
+    const s = await loaded(['Juge']);
     expect(s.elapsed_ms).toBeLessThan(603_000);
     const brief = s.markdown.split('## En bref')[1].split('\n## ')[0];
     expect(brief).not.toMatch(/assemblé par OpenLab|Trop tard/);
-    expect(s.events.map((e) => e.body).join('\n')).toContain('Vérificateur n’a pas fini dans le temps restant');
+    expect(s.events.map((e) => e.body).join('\n')).toContain('Juge n’a pas fini dans le temps restant');
     expect(s.markdown).toContain('Partie non traitée : l’étude s’est arrêtée avant ce travail.');
   }, 40_000);
 
@@ -384,7 +384,7 @@ describe('limits', () => {
   });
 
   it('when even the summary is too slow, OpenLab puts together a real one: what was found, and what was not covered', async () => {
-    const s = await loaded(['Vérificateur', 'Rédacteur']);
+    const s = await loaded(['Juge', 'Rédacteur']);
     const brief = s.markdown.split('## En bref')[1].split('\n## ')[0];
     expect(brief).toContain('Résumé assemblé par OpenLab');
     expect(brief).toMatch(/Ce que les sources confirment|Relevé par l’équipe/);
@@ -416,7 +416,7 @@ describe('limits', () => {
     const { srv, make, get, done } = await boot((b) => {
       const who = whoOf(b);
       said.push(who);
-      if (slow && ['Finance', 'Analyste', 'Vérificateur', 'Rédacteur'].includes(who)) return new Promise((r) => setTimeout(() => r('Trop tard [S1].'), 30_000));
+      if (slow && ['Finance', 'Analyste', 'Juge', 'Rédacteur'].includes(who)) return new Promise((r) => setTimeout(() => r('Trop tard [S1].'), 30_000));
       return answers(b);
     });
     const id = await make({ team: [...TEAM, { role: 'finance' }] });
@@ -487,7 +487,7 @@ describe('the orchestrator and the team', () => {
       () => 'NOM : Conseiller aides\nFAIT : Trouve les aides aux entreprises.\nMISSION : Cherche les aides publiques. Dis leurs limites.'
     );
     const roles = await api('GET', '/api/research/roles');
-    expect(roles.base.map((r) => r.name)).toEqual(['Chercheur', 'Analyste', 'Contradicteur', 'Vérificateur', 'Rédacteur']);
+    expect(roles.base.map((r) => r.name)).toEqual(['Chercheur', 'Analyste', 'Contradicteur', 'Juge', 'Rédacteur']);
     expect(roles.experts.slice(0, 8).map((r) => r.name)).toEqual([
       'Environnement',
       'Finance',
@@ -622,7 +622,7 @@ describe('no limit but the user’s', () => {
 
   it('before a chosen limit it warns, and one click gives their turn back to those it had left out', async () => {
     let hold = true;
-    const { srv, make, get, done } = await boot(holding((who) => hold && ['Finance', 'Vérificateur'].includes(who)));
+    const { srv, make, get, done } = await boot(holding((who) => hold && ['Finance', 'Juge'].includes(who)));
     const id = await make({ team: SIX });
     await working(get, id, 'Finance');
     srv.db.db.prepare('UPDATE research SET elapsed_ms = 330000 WHERE id = ?').run(id);
@@ -635,7 +635,7 @@ describe('no limit but the user’s', () => {
     await done(id, 'paused');
     srv.db.db.prepare('UPDATE research SET elapsed_ms = 425000 WHERE id = ?').run(id);
     await srv.api('POST', `/api/research/${id}/start`, {});
-    await working(get, id, 'Vérificateur');
+    await working(get, id, 'Juge');
     hold = false;
     await srv.api('POST', `/api/research/${id}/extend`, { minutes: 30 });
     const s = await done(id);

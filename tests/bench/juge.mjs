@@ -39,7 +39,7 @@ export function marked(pairs, said) {
   return out;
 }
 
-async function ask(o, model, text) {
+async function ask(o, model, text, tries = 0) {
   const local = /\/\/(127\.0\.0\.1|localhost)/.test(o.url);
   const messages = [{ role: 'user', content: text }];
   const res = await fetch(local ? `${o.url}/api/chat` : `${o.url}/chat/completions`, {
@@ -59,7 +59,14 @@ async function ask(o, model, text) {
     signal: AbortSignal.timeout(5 * 60_000),
   });
   const r = await res.json();
-  if (!res.ok || r.error) throw Object.assign(new Error(r.error?.message || r.error || `HTTP ${res.status}`), { limit: res.status === 429 });
+  // A free model shared by everybody is often busy: asked again three times at most. The quota of the day ends the examination.
+  const why = r.error?.metadata?.raw || r.error?.message || r.error || `HTTP ${res.status}`;
+  if (!res.ok || r.error) {
+    const day = /per-day|daily/i.test(String(why));
+    if (res.status !== 429 || day || tries >= 3) throw Object.assign(new Error(String(why)), { limit: res.status === 429 });
+    await new Promise((ok) => setTimeout(ok, 15_000 * (tries + 1)));
+    return ask(o, model, text, tries + 1);
+  }
   return local
     ? { text: r.message.content, tokens: (r.prompt_eval_count || 0) + (r.eval_count || 0) }
     : { text: r.choices[0].message.content || '', tokens: (r.usage?.prompt_tokens || 0) + (r.usage?.completion_tokens || 0) };

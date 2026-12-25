@@ -171,7 +171,7 @@ describe('a small team', () => {
     const s = await lead({ use: { web: true, check: true } });
     const reviews = model.seen.filter((r) => /Compare chaque phrase/.test(askedOf(r)));
     expect(reviews.length).toBeGreaterThan(0);
-    expect(reviews.every((r) => whoOf(r) === 'Vérificateur' && !r.tools?.length)).toBe(true);
+    expect(reviews.every((r) => whoOf(r) === 'Juge' && !r.tools?.length)).toBe(true);
     expect(s.report.checks.filter((c) => c.verdict === 'confirmed').length).toBeGreaterThan(0);
     // Before that, no model compares the claims: the code finds the words and the figures.
     expect(model.seen.some((r) => /dis si le texte de sa source la confirme/.test(askedOf(r)))).toBe(false);

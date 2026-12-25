@@ -78,7 +78,7 @@ async function lead({
     if (/Ce qui est établi|What is established/.test(asked)) return typeof facts === 'function' ? facts() : facts;
     if (/Estimations et avis/.test(asked)) return estimates;
     if (/Ce qu’on ne sait pas/.test(asked)) return unknown;
-    return whoOf(r) === 'Vérificateur' ? '' : 'Rien de plus.';
+    return whoOf(r) === 'Juge' ? '' : 'Rien de plus.';
   });
   const srv = await startWithModel(model, {
     researchOptions: {

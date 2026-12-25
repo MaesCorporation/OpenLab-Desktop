@@ -93,7 +93,7 @@ export const verdictText = ({ verdict, why }: Pick<ReportCheck, 'verdict' | 'why
   verdict === 'confirmed'
     ? [
         tx('Confirmée', 'Confirmed'),
-        tx('Le vérificateur, un modèle, a lu ce passage : il dit la même chose.', 'The checker, a model, read this passage: it says the same thing.'),
+        tx('Le juge, un modèle, a lu ce passage : il dit la même chose.', 'The judge, a model, read this passage: it says the same thing.'),
       ]
     : verdict === 'contradicted'
       ? [
@@ -104,8 +104,8 @@ export const verdictText = ({ verdict, why }: Pick<ReportCheck, 'verdict' | 'why
                 'OpenLab compared this quantity with the checked figure: it says something else. The sentence was taken out of the report.'
               )
             : tx(
-                'Le vérificateur, un modèle, a lu ce passage : il dit autre chose. La phrase a été retirée du rapport.',
-                'The checker, a model, read this passage: it says something else. The sentence was taken out of the report.'
+                'Le juge, un modèle, a lu ce passage : il dit autre chose. La phrase a été retirée du rapport.',
+                'The judge, a model, read this passage: it says something else. The sentence was taken out of the report.'
               ),
         ]
       : verdict === 'found'
@@ -136,13 +136,10 @@ export const verdictText = ({ verdict, why }: Pick<ReportCheck, 'verdict' | 'why
                 'La source est dans une autre langue, et aucun modèle ne l’a comparée avec la phrase.',
                 'The source is in another language, and no model compared it with the sentence.'
               ),
-              absent: tx(
-                'Le vérificateur, un modèle, a lu ce passage : il n’en parle pas.',
-                'The checker, a model, read this passage: it does not speak of it.'
-              ),
+              absent: tx('Le juge, un modèle, a lu ce passage : il n’en parle pas.', 'The judge, a model, read this passage: it does not speak of it.'),
               disagree: tx(
-                'Le vérificateur, un modèle, n’a pas donné le même avis sur ce chiffre selon la phrase. À vous de lire ce passage.',
-                'The checker, a model, did not judge this figure the same way in each sentence. Read this passage yourself.'
+                'Le juge, un modèle, n’a pas donné le même avis sur ce chiffre selon la phrase. À vous de lire ce passage.',
+                'The judge, a model, did not judge this figure the same way in each sentence. Read this passage yourself.'
               ),
               nowhere: tx(
                 'Cette phrase n’a pas de source, et OpenLab n’a trouvé aucun passage qui en parle.',

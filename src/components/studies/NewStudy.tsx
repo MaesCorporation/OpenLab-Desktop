@@ -313,7 +313,7 @@ export const NewStudy: React.FC<{
       })),
     {
       id: 'checker',
-      name: catalog.base.find((x) => x.role === 'checker')?.name || tx('Vérificateur', 'Checker'),
+      name: catalog.base.find((x) => x.role === 'checker')?.name || tx('Juge', 'Judge'),
       does: catalog.base.find((x) => x.role === 'checker')?.does || '',
       model: judge,
       onModel: setChecks,
@@ -816,8 +816,8 @@ export const NewStudy: React.FC<{
                 </label>
                 <p id="team-mode" className="pl-6 text-xs text-[var(--text-secondary)]">
                   {tx(
-                    'Un vérificateur écrit les exemples avant le code, et un contradicteur relit la fiche avant la construction. Plus long. Vous choisissez le modèle de chacun dans « Spécialistes ».',
-                    'A checker writes the examples before the code, and a contradictor reads the sheet before it is built. Takes longer. You choose the model of each one in “Specialists”.'
+                    'Un juge écrit les exemples avant le code, et un contradicteur relit la fiche avant la construction. Plus long. Vous choisissez le modèle de chacun dans « Spécialistes ».',
+                    'A judge writes the examples before the code, and a contradictor reads the sheet before it is built. Takes longer. You choose the model of each one in “Specialists”.'
                   )}
                 </p>
               </div>
