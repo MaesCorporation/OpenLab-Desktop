@@ -48,11 +48,14 @@ test(say('la recherche, le tri et les filtres', 'search, sort and filters'), asy
   const { all } = await enter(one);
   filled(one);
   const rows = one.db.all(named.key);
-  const word = fold(String(rows[0][named.title])).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2)[0] || fold(rows[0][named.title]);
-  const found = await ask(one, 'GET', `/api/records/${named.key}?q=${encodeURIComponent(word.toUpperCase())}`, undefined, all);
-  assert.ok(found.json.rows.some((r) => r.id === rows[0].id), word);
-  assert.equal((await ask(one, 'GET', `/api/records/${named.key}?q=zzqxj`, undefined, all)).json.total, 0);
-  const sorted = (await ask(one, 'GET', `/api/records/${named.key}?sort=${named.title}&dir=asc`, undefined, all)).json.rows.map((r) => fold(r[named.title]));
+  // Without a name to look for, an amount or a day is only sorted.
+  if (table(named.key).fields.find((f) => f.key === named.title).type === 'text') {
+    const word = fold(String(rows[0][named.title])).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2)[0] || fold(rows[0][named.title]);
+    const found = await ask(one, 'GET', `/api/records/${named.key}?q=${encodeURIComponent(word.toUpperCase())}`, undefined, all);
+    assert.ok(found.json.rows.some((r) => r.id === rows[0].id), word);
+    assert.equal((await ask(one, 'GET', `/api/records/${named.key}?q=zzqxj`, undefined, all)).json.total, 0);
+  }
+  const sorted = (await ask(one, 'GET', `/api/records/${named.key}?sort=${named.title}&dir=asc`, undefined, all)).json.rows.map((r) => (typeof r[named.title] === 'number' ? r[named.title] : fold(r[named.title])));
   assert.deepEqual(sorted, [...sorted].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
   for (const t of app.tables)
     for (const f of t.fields.filter((x) => ['choice', 'link'].includes(x.type))) {

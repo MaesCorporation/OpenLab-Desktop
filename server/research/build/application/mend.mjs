@@ -26,6 +26,7 @@ function possible(t, sheet) {
     for (const same of [false, true]) add(label, { kind: 'order', first: at(0), next: at(1), same });
     if (days && hours) for (const same of [true, false]) add(label, { kind: 'order', first: days[0].key, next: days[1].key, same });
   }
+  for (const f of of('money', 'number')) add(tr(`« ${f.label} » jamais en dessous de zéro`, `“${f.label}” never below zero`), { kind: 'refuse', when: [`${f.key} < 0`] });
   const links = of('link').filter((f) => f.to !== t.key).sort((a, b) => Number(PERSON.test(fold(a.label))) - Number(PERSON.test(fold(b.label))));
   const state = t.fields.find((f) => f.type === 'choice' && f.choices.some((x) => DEAD.test(fold(x))));
   const live = state ? [[state.choices.filter((x) => DEAD.test(fold(x))).map((x) => `${state.key} != ${x}`)].flat(), []] : [[]];

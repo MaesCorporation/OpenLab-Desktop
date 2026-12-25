@@ -164,8 +164,16 @@ async function workshop(t, need) {
   if (await t.has('[data-testid=app-real] [data-do=mend]'))
     await t.step('un écart sur la fiche : « Corriger »', async () => {
       await t.press('[data-testid=app-real] [data-do=mend]');
-      await t.until(async () => (await t.study()).awaiting !== 'sheet', 'la correction commence', 2);
-      await t.until(async () => t.has('[data-testid=app-agree]'), 'la fiche corrigée', 15);
+      // The code may find the rule at once: what counts is what it says at the end.
+      await t.until(
+        async () => {
+          const b = (await t.study()).report.build;
+          return !b.want && (b.changed?.length > 0 || b.note);
+        },
+        'la fiche corrigée',
+        15
+      );
+      await sleep(1500);
       return `${await t.text('[data-testid=sheet-changed]')} ${await t.text('[data-testid=sheet-note]')}`;
     });
   if (
@@ -256,18 +264,21 @@ async function project(t, need) {
     if (!(await t.has('[data-testid=path-next]'))) break;
     const name = await t.text('[data-testid=path-next]');
     const ok = await t.step(name, async () => {
-      const before = (await t.study()).id;
+      const { path: was } = await t.study();
+      const at = async () => (await t.study()).path.steps.find((x) => x.recipe === was.next);
       await t.press('[data-testid=path-next]');
-      await t.until(async () => (await t.study()).id !== before, 'le départ', 2);
-      await t.until(async () => (await over(t)) || (await t.study()).awaiting === 'sheet', name);
-      if ((await t.study()).awaiting === 'sheet') {
+      const stood = async (l) => l.includes((await at()).state);
+      await t.until(async () => !(await stood(['waiting'])), 'le départ', 2);
+      await t.until(async () => stood(['done', 'part', 'failed', 'sheet']), name);
+      if (await stood(['sheet'])) {
         await sleep(1500);
         await t.app.shot(`sante-fiche-${n}`);
         await t.press('[data-testid=sheet-validate], [data-testid=app-agree]');
         await sleep(3000);
-        await t.until(() => over(t), name);
+        await t.until(async () => stood(['done', 'part', 'failed']), name);
       }
-      const s = await t.study();
+      if (await stood(['failed'])) throw new Error('étape pas aboutie');
+      const s = (await t.app.api(`/api/research/${(await at()).id}`)).study;
       return `${s.path.steps.map((x) => `${x.name} : ${x.state}`).join(', ')} ; ${s.results.kept.join(', ')} ${s.events
         .filter((e) => e.kind === 'error')
         .map((e) => e.body)
@@ -278,7 +289,7 @@ async function project(t, need) {
   await t.step('corriger un chiffre : les étapes qui le disent sont signalées', async () => {
     const s = await t.study();
     const home = s.path.steps[0].id;
-    const { facts } = await t.app.api(`/api/research/${s.id}/facts`);
+    const { facts } = await t.app.api(`/api/research/${s.path.steps[1].id}/facts`);
     for (const f of facts.filter((x) => typeof x.value === 'number').slice(0, 12)) {
       await t.app.api(`/api/research/${home}/fact`, { n: f.n, value: f.value * 2 + 1, why: 'Vérifié' });
       const due = (await t.study()).path.steps.filter((x) => x.due).map((x) => x.name);

@@ -203,6 +203,13 @@ export async function journey({ apps, name, app, examples, signal, onStep = () =
       });
     }
     await step('delete', tr(`supprimer (${main.one})`, `delete (${main.one})`), async () => ((await page.run(call('remove', main.key, gone.id))) ? '' : tr('toujours là', 'still there')));
+    /** Without a name to look for: how many lines there are, everywhere. */
+    const held = async () => {
+      let n = 0;
+      for (const key of app.order) n += (await page.run(call('call', `records/${key}`, 'GET'))).total || 0;
+      return n;
+    };
+    const before = hasName ? 0 : await held();
     await step('restart', tr('arrêter le serveur, le relancer, et retrouver ses données', 'stop the server, start it again, and find the data'), async () => {
       await server.stop();
       server = await apps.serve(name, { data, port, signal });
@@ -210,7 +217,7 @@ export async function journey({ apps, name, app, examples, signal, onStep = () =
       await open();
       const lost = await page.run(call('call', `records/${main.key}/${gone.id}`, 'GET'));
       if (lost.record) return tr('ce qui était supprimé est revenu', 'what was deleted came back');
-      if (!hasName) return (await page.run(call('call', `records/${app.order[0]}`, 'GET'))).total > 0 || app.tables.length === 1 ? '' : tr('données perdues', 'data lost');
+      if (!hasName) return (await held()) >= before ? '' : tr('données perdues', 'data lost');
       return (await page.run(call('find', named.key, said))) === 1 ? '' : tr('données perdues', 'data lost');
     });
 
