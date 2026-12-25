@@ -155,7 +155,7 @@ export function firstPass(raw, { sources, known, own, lang }, strict = false) {
     const near = lost.map((n) => placeOf(text, n, cited, true));
     const other = lost.filter((_n, i) => !near[i]);
     const from = other.length && !denied(flat(text)) && sources.filter((x) => !cited.includes(x)).find((x) => other.every((n) => placeOf(text, n, [x])));
-    if (lost.length > 2 || (other.length && !from)) return { ...found, verdict: 'unverified', why: 'figure' };
+    if (lost.length > 2 || (other.length && !from)) return { ...found, lost, verdict: 'unverified', why: 'figure' };
     const places = [...near.filter(Boolean), ...other.map((n) => placeOf(text, n, [from]))];
     return { ...seen([...read, ...places]), ...(from ? { add: from.n } : {}), verdict: 'unverified', why: 'places' };
   }
@@ -210,6 +210,60 @@ function against(text, { sure, before }) {
   return c ? { verdict: 'contradicted', why: 'quantity', from: c.cites, read: c.read } : null;
 }
 
+/** “Seven percent” is a figure too. Up to twenty, then the tens, in the two languages of the application. */
+const NAMED = [
+  ['deux', 'two'],
+  ['trois', 'three'],
+  ['quatre', 'four'],
+  ['cinq', 'five'],
+  ['six', 'six'],
+  ['sept', 'seven'],
+  ['huit', 'eight'],
+  ['neuf', 'nine'],
+  ['dix', 'ten'],
+  ['onze', 'eleven'],
+  ['douze', 'twelve'],
+  ['treize', 'thirteen'],
+  ['quatorze', 'fourteen'],
+  ['quinze', 'fifteen'],
+  ['seize', 'sixteen'],
+  ['dix-sept', 'seventeen'],
+  ['dix-huit', 'eighteen'],
+  ['dix-neuf', 'nineteen'],
+  ['vingt', 'twenty'],
+].map((words, i) => [i + 2, new RegExp(`(?<![\\p{L}-])(?:${words.join('|')})(?![\\p{L}-])`, 'iu')]);
+for (const [n, words] of [
+  [30, 'trente|thirty'],
+  [40, 'quarante|forty'],
+  [50, 'cinquante|fifty'],
+  [60, 'soixante|sixty'],
+])
+  NAMED.push([n, new RegExp(`(?<![\\p{L}-])(?:${words})(?![\\p{L}-])`, 'iu')]);
+
+/**
+ * Is a figure that the passages do not give worked out from two that they do give, and that the sentence gives as well?
+ * “From 18,000 to 17,100, 900 fewer”, “265 out of 812, 32.6 %”: the code does the sum again, to the last digit written.
+ */
+export function workedOut(n, text, passages) {
+  if (NAMED.some(([k, re]) => k === n && re.test(passages))) return true;
+  const there = readings(passages);
+  const base = [...readings(text)].filter((x) => x !== n && x > 0 && there.has(x));
+  const v = Math.abs(n);
+  const near = (x) => Math.abs(Math.abs(x) - v) <= 0.5 / 10 ** (String(v).split('.')[1]?.length || 0) + 1e-9;
+  const share = new RegExp(`(?<![\\d.,])${String(v).replace('.', '[.,]')}\\s*(?:%|pour ?cent|per ?cent)`, 'i').test(text);
+  return base.some((a, i) =>
+    base.some(
+      (b, k) => k !== i && (share ? near((a / b) * 100) || near(((a - b) / b) * 100) : Math.abs(a - b - v) < 1e-6 || (k > i && Math.abs(a + b - v) < 1e-6))
+    )
+  );
+}
+/** Every figure of a sentence is in what was read, or worked out from it. */
+const held = (c, nums) => {
+  const passages = c.read.map((r) => r.text).join('\n');
+  const there = readings(passages);
+  return nums.every((n) => there.has(n) || workedOut(n, c.text, passages));
+};
+
 /** What the model said of a sentence, with what the code saw: a figure that is not in the passage stays not verified. */
 export function judged(c, said) {
   if (!said || c.why === 'quantity') return c;
@@ -217,7 +271,7 @@ export function judged(c, said) {
   if (c.general && said === 'yes') return { ...c, said, verdict: 'confirmed', why: '', add: c.read[0].n };
   if (said === 'no' && !(c.general && !c.close)) return { ...c, said, verdict: 'contradicted', why: '' };
   if (said !== 'yes') return { ...c, said, verdict: 'unverified', why: 'absent' };
-  return c.why === 'figure' ? { ...c, said } : { ...c, said, verdict: 'confirmed', why: '' };
+  return c.why === 'figure' && !held(c, c.lost || figures(c.text)) ? { ...c, said } : { ...c, said, verdict: 'confirmed', why: '' };
 }
 
 /** The facts of a sentence that can be told by the code: a figure and its source. */
@@ -243,6 +297,8 @@ const apart = (wrong, right, n) => {
 /**
  * The same figure from the same source is one fact, whatever the words around it: it has one outcome. When a model
  * contradicts it here and not there, nothing is sure any more: not verified, everywhere. `same`: the facts in question.
+ * But when the contradicted sentence gives a figure of its own as well, that one may be what is wrong: a sentence that was
+ * confirmed, and whose figures are all in its passage, stays.
  */
 export function agreed(checks, known = new Set()) {
   const facts = checks.map((c) => factsOf(c.text, c.cites, known));
@@ -251,7 +307,16 @@ export function agreed(checks, known = new Set()) {
     if (wrong.verdict !== 'contradicted') return;
     checks.forEach((c, j) => {
       if (c.verdict === 'contradicted') return;
-      for (const f of facts[i].filter((x) => facts[j].includes(x))) if (!apart(wrong, c, Number(f.split('@')[0]))) for (const k of [i, j]) same[k].add(f);
+      const more = figures(wrong.text).some((n) => !known.has(n) && !figures(c.text).includes(n));
+      const stays =
+        more &&
+        c.verdict === 'confirmed' &&
+        held(
+          c,
+          figures(c.text).filter((n) => !known.has(n))
+        );
+      for (const f of facts[i].filter((x) => facts[j].includes(x)))
+        if (!apart(wrong, c, Number(f.split('@')[0]))) for (const k of stays ? [i] : [i, j]) same[k].add(f);
     });
   });
   return checks.map((c, i) => (same[i].size ? { ...c, verdict: 'unverified', why: 'disagree', same: [...same[i]] } : c));
@@ -470,7 +535,10 @@ export const review = {
       .filter(([n]) => n)
       .map(([n, words]) => words(n));
     const what = only ? tr(`« ${only.title} » relue`, `“${only.title}” read again`) : tr('Rapport relu', 'Report read again');
-    this._event(id, 'check', { author: who.key, body: `${what}${tr(' :', ':')} ${said.join(', ') || tr('aucune phrase à contrôler', 'no sentence to check')}.` });
+    this._event(id, 'check', {
+      author: who.key,
+      body: `${what}${tr(' :', ':')} ${said.join(', ') || tr('aucune phrase à contrôler', 'no sentence to check')}.`,
+    });
   },
 
   /**
@@ -569,7 +637,9 @@ export const review = {
             ? tr('Le contrôle ne s’accorde pas sur ce chiffre, donné comme non vérifié :', 'The check does not agree on this figure, given as not verified:')
             : c.verdict === 'contradicted'
               ? tr('Retiré du rapport, la source dit autre chose :', 'Taken out of the report, the source says otherwise:')
-              : tr('Non confirmé par la source citée :', 'Not confirmed by the source cited:')
+              : c.why === 'absent'
+                ? tr('Pas clair dans la source citée, à vérifier :', 'Not clear in the source cited, to be checked:')
+                : tr('Non confirmé par la source citée :', 'Not confirmed by the source cited:')
         } ⟦${c.i}⟧${tr(`« ${c.text} »`, `“${c.text}”`)}⟦/⟧ ${(c.cites.length ? c.cites : c.from || c.read.map((r) => r.n)).map((n) => `[S${n}]`).join(' ')}`;
       // A fact written in several ways is said once.
       const told = new Set();

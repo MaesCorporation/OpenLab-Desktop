@@ -7,7 +7,7 @@ import { MessageMarkdown } from '../../src/components/MessageMarkdown.tsx';
 import { SENTENCES, sentenceParts } from '../../src/components/studies/Passage.tsx';
 import { fakeModel, startWithModel, until } from '../proactive/helpers.mjs';
 import { setServerLang } from '../../server/i18n.mjs';
-import { agreed, firstPass, verdictsIn, withoutRemark } from '../../server/research/review.mjs';
+import { agreed, firstPass, verdictsIn, withoutRemark, judged } from '../../server/research/review.mjs';
 import { claimsOf, langOf, mapSentences, readings, seal } from '../../server/research/text.mjs';
 
 const open = [];
@@ -242,6 +242,34 @@ describe('one fact has one outcome', () => {
     const far = { ...check(ALONE, 'contradicted'), cites: [2] };
     expect(agreed([check(SUMMARY, 'confirmed'), far])[0].verdict).toBe('confirmed');
     expect(agreed([check(SUMMARY, 'confirmed'), check(ALONE, 'contradicted')], new Set([71]))[0].verdict).toBe('confirmed');
+  });
+});
+
+describe('a mark “not verified” that was wrong', () => {
+  const read = [
+    { n: 1, text: 'Bilan 2024 : prêts 18 000, inscrits 812, dont 265 de moins de 18 ans.' },
+    { n: 2, text: 'Bilan 2025 : prêts 17 100. Seven percent of Kiwis smoke.' },
+  ];
+  const lost = (text, n) => judged({ text, cites: [1, 2], read, lost: [n], verdict: 'unverified', why: 'figure' }, 'yes').verdict;
+  it('a difference, a share and a figure written in letters are done again by the code', () => {
+    expect(lost('Les prêts baissent de 900, de 18 000 à 17 100.', 900)).toBe('confirmed');
+    expect(lost('265 inscrits sur 812 sont mineurs, soit 32,6 %.', 32.6)).toBe('confirmed');
+    expect(lost('Le taux de fumeurs reste à 7 %.', 7)).toBe('confirmed');
+  });
+  it('a wrong sum, or an invented figure, stays marked whatever the model says', () => {
+    expect(lost('Les prêts baissent de 800, de 18 000 à 17 100.', 800)).toBe('unverified');
+    expect(lost('265 inscrits sur 812 sont mineurs, soit 38,6 %.', 38.6)).toBe('unverified');
+    expect(lost('Les prêts baissent de 900.', 900)).toBe('unverified');
+    expect(lost('Le taux de fumeurs reste à 9 %.', 9)).toBe('unverified');
+    expect(judged({ text: 'x', cites: [1], read, lost: [900], verdict: 'unverified', why: 'figure' }, 'no').verdict).toBe('contradicted');
+  });
+  it('a sentence confirmed is not marked because another one adds a wrong figure to it', () => {
+    const check = (text, verdict) => ({ text, cites: [1, 2], read, verdict, said: verdict === 'confirmed' ? 'yes' : 'no', why: '' });
+    const right = check('Les prêts passent de 18 000 à 17 100.', 'confirmed');
+    const out = agreed([right, check('Les prêts passent de 18 000 à 17 100, et les visites montent de 3 080.', 'contradicted')]);
+    expect(out.map((c) => c.verdict)).toEqual(['confirmed', 'unverified']);
+    // Nothing more in the contradicted one: which of the two is right is not known.
+    expect(agreed([right, check('Les ventes passent de 18 000 à 17 100.', 'contradicted')]).map((c) => c.verdict)).toEqual(['unverified', 'unverified']);
   });
 });
 
