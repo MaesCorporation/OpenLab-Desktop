@@ -15,6 +15,11 @@ export default () => ({
   ],
   limits: tr('Une durée ou un coût de développement reste une estimation.', 'A development time or cost remains an estimate.'),
   gives: tr('La solution la plus simple, ses étapes et ses risques.', 'The simplest solution, its steps and its risks.'),
+  first: [
+    { name: 'MDN', site: 'developer.mozilla.org' },
+    { name: 'Node.js', site: 'nodejs.org' },
+    { name: 'OSV', site: 'osv.dev', base: 'osv' },
+  ],
   words: ['architecture', 'development', 'documentation'],
   aka: ['développeur', 'developpeuse', 'programmeur', 'ingénieur logiciel', 'software developer', 'software engineer', 'programmer'],
 });

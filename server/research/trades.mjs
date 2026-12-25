@@ -86,9 +86,11 @@ export const trades = {
         how = 'base';
         bases.push(f.base);
         r = await ask(f.base, q);
-        sent.push(`${q} (${f.name})`);
+        if (r.state !== 'unsent') sent.push(`${q} (${f.name})`);
       }
-      if (!r.results.length && s.use.web) {
+      // A base that found nothing to ask in these words (OSV without the name of a package): its site would only give noise.
+      const idle = on && r.state === 'unsent' && !r.error;
+      if (!r.results.length && s.use.web && !idle) {
         how = 'site';
         const limited = `site:${f.site} ${q}`;
         r = await ask('web', limited);
@@ -157,7 +159,8 @@ export const trades = {
     for (const { m, last } of this._tradesDue(this._row(id))) {
       const s = this._row(id);
       const card = tradeOf(m);
-      const part = (s.report.sections || []).find((x) => x.key === `by-${m.key}` && x.body && !x.missing);
+      const mine = s.use.solo ? 'facts' : `by-${m.key}`;
+      const part = (s.report.sections || []).find((x) => x.key === mine && x.body && !x.missing);
       const work = part?.body || this._allSaid(id, m.key) || '';
       const proofs = card.proofs || [];
       const found = { at: last, sums: null, refs: null, review: null, reader: '' };

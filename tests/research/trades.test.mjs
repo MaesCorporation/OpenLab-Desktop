@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TESTS, testsOf, lawsIn, speaksOfLaw, statusIn, studiesIn, sumsOf } from '../../server/research/proofs.mjs';
 import { quoteIn, pointsIn, within } from '../../server/research/trades.mjs';
 import { experts } from '../../server/research/roles.mjs';
+import { packagesIn } from '../../server/research/sources/osv.mjs';
+import { answer, bases } from './sources/helpers.mjs';
 import { fakeModel, startWithModel, until } from '../proactive/helpers.mjs';
 
 const open = [];
@@ -154,12 +156,13 @@ describe('in a report', () => {
     'L’article L. 999-9 du code du travail impose une amende.',
     '45 dossiers sur 180, soit 30 %, sont refusés.',
   ].join('\n\n');
-  async function boot({ fixed = null, read, search, doc } = {}) {
+  async function boot({ fixed = null, read, search, doc, solo = false, role = 'law', bases } = {}) {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const searched = [];
     const opened = [];
     const model = await fakeModel((r) => {
       const all = r.messages.map((m) => m.content).join('\n');
+      if (/Écris le rapport entier/.test(all)) return `## En bref\nDeux mois [S1].\n\n## Ce qui est établi\n${NOTE}\n\n## Estimations et avis\nAucun avis.\n\n## Ce qu’on ne sait pas\nLe pays.`;
       if (/recherches? web courtes/.test(all)) return 'délai recours salarié';
       if (/avec sa liste de contrôle/.test(all)) return '1 : OUI\n2 : NON, le pays manque';
       if (/Compare chaque phrase/.test(all)) return [...all.matchAll(/^(\d+)\. /gm)].map((m) => `${m[1]} : OUI`).join('\n');
@@ -206,8 +209,8 @@ describe('in a report', () => {
       question: 'Quel délai pour un recours au travail ?',
       level: 'quick',
       start: false,
-      team: ['researcher', 'law', 'writer'].map((role) => ({ role })),
-      use: { web: true, seek: false },
+      team: ['researcher', role, 'writer'].map((role) => ({ role })),
+      use: { web: true, seek: false, ...(solo ? { solo } : {}), ...(bases ? { bases } : {}) },
     });
     if (error) throw new Error(error);
     if (doc) await srv.api('POST', `/api/research/${study.id}/document`, doc);
@@ -249,6 +252,22 @@ describe('in a report', () => {
     expect(part).toContain('45 dossiers sur 180, soit 25 %');
     expect(checks(s)).toMatch(/\*\*Corrigé après ce contrôle\*\* : «[^»]*30 %[^»]*» est devenu «[^»]*25 %/);
     expect(checks(s)).not.toMatch(/n’a pas pu être corrigé/);
+  }, 30_000);
+
+  it('one writer: the specialist has no part of its own, and what it finds wrong is corrected in the common one', async () => {
+    const lines = (all) => all.split('sans rien ajouter d’autre :').at(-1).split('\n').filter((l) => /^\d+\. /.test(l));
+    const { s, model } = await boot({ solo: true, fixed: (all) => lines(all).map((l) => l.replace('30 %', '25 %')).join('\n') });
+    expect(s.report.sections.map((x) => x.key)).not.toContain('by-law');
+    expect(model.seen.filter((x) => x.messages.some((m) => /Écris le rapport entier/.test(m.content)))).toHaveLength(1);
+    expect(s.report.sections.find((x) => x.key === 'facts').body).toContain('soit 25 %');
+    expect(checks(s)).toMatch(/Légifrance \(1 page/);
+  }, 30_000);
+
+  it('a base with nothing to ask is not replaced by pages of its site', async () => {
+    const { s, searched } = await boot({ role: 'security', bases: ['osv'] });
+    expect(searched.some((q) => q.startsWith('site:cert.ssi.gouv.fr'))).toBe(true);
+    expect(searched.some((q) => q.startsWith('site:osv.dev'))).toBe(false);
+    expect(Object.values(s.report.trades || {}).flatMap((t) => t.first || []).find((f) => f.name === 'OSV')).toMatchObject({ state: 'unsent', results: 0 });
   }, 30_000);
 
   it('its reference sites first, look-alikes dropped; a wrong percentage, an unknown article and a repealed one are told, and the text stays', async () => {
@@ -353,5 +372,42 @@ describe('what a trade always asks of a line', () => {
     expect(quoteIn('« La vente est interdite », sans texte', work)).toBe('- La vente est interdite [S2].');
     expect(quoteIn('« La vente est autorisée partout », faux', work)).toBe('');
     expect(quoteIn('le pays manque', work)).toBe('');
+  });
+});
+
+describe('the reference sites of the cards, and their bases', () => {
+  it('three at most for each card, each one a site and not an address', () => {
+    const cards = Object.values(experts()).filter((c) => c.first);
+    expect(cards.length).toBeGreaterThanOrEqual(19);
+    for (const c of cards) {
+      expect(c.first.length).toBeLessThanOrEqual(3);
+      for (const f of c.first) {
+        expect(f.name).toBeTruthy();
+        expect(f.site).toMatch(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[\w-]+)*$/i);
+        expect(within(`https://www.${f.site}/x`, f.site)).toBe(true);
+      }
+    }
+  });
+  it('OSV is sent the name of a package and its version, never a sentence', async () => {
+    expect(packagesIn('failles connues du paquet npm sharp 0.30.0 pour Marie Dupont')).toEqual([{ name: 'sharp', version: '0.30.0', ecosystem: 'npm' }]);
+    expect(packagesIn('vulnerabilities of @babel/core@7.1.0')).toEqual([{ name: '@babel/core', version: '7.1.0', ecosystem: 'npm' }]);
+    expect(packagesIn('le paquet pypi « requests » est-il sûr ?')).toEqual([{ name: 'requests', version: '', ecosystem: 'PyPI' }]);
+    expect(packagesIn('comment protéger une application web contre le vol de session')).toEqual([]);
+    const sent = [];
+    const b = await bases(async (url, o) => (sent.push(o.body), answer({})));
+    expect(await b.search('osv', 'comment protéger une application web', { test: true })).toMatchObject({ results: [], error: '', state: 'unsent' });
+    expect(sent).toEqual([]);
+  });
+  it.each([
+    ['osv', 'paquet npm minimist 1.2.0', {}],
+    ['entreprises', 'boulangerie martin', { results: [] }],
+  ])('%s: an empty answer gives nothing, one that never comes is a failure and no more', async (id, q, empty) => {
+    const none = await bases(async () => answer(empty));
+    expect(await none.search(id, q, { test: true })).toMatchObject({ results: [], error: '', state: 'answered' });
+    const silent = await bases(() => new Promise(() => {}));
+    silent.all = silent.all.map((x) => ({ ...x, wait: 60 }));
+    const r = await silent.search(id, q, { test: true });
+    expect(r).toMatchObject({ results: [], state: 'failed' });
+    expect(r.error).toBeTruthy();
   });
 });

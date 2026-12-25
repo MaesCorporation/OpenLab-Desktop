@@ -13,7 +13,14 @@ export default () => ({
     tr('Écrire des questions neutres', 'Write neutral questions'),
   ],
   limits: tr('Tu prépares l’enquête : tu n’as interrogé personne.', 'You prepare the survey: you have asked nobody.'),
-  gives: tr('Une enquête prête à mener : qui, quelles questions, combien de réponses.', 'A survey ready to carry out: whom, which questions, how many answers.'),
+  gives: tr(
+    'Une enquête prête à mener : qui, quelles questions, combien de réponses.',
+    'A survey ready to carry out: whom, which questions, how many answers.'
+  ),
+  first: [
+    { name: 'GOV.UK Service Manual', site: 'gov.uk/service-manual' },
+    { name: 'Pew Research Center', site: 'pewresearch.org' },
+  ],
   words: ['survey', 'interview', 'questionnaire'],
   aka: ['enquêteur', 'enquêtrice', 'field researcher', 'surveyor'],
 });

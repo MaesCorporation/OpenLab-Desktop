@@ -30,7 +30,8 @@ export const team = {
   /** What the user attached to a specialist, checked again here: two installed skills at most, only words, and one MCP server. */
   _given(m) {
     const packs = this._packages();
-    const ids = new Set((Array.isArray(m?.skills) ? m.skills : []).slice(0, 10).map((x) => String(x?.id ?? x)));
+    // Three at most: a few short ones do better than many (https://neurips.cc/virtual/2026/poster/139353).
+    const ids = new Set((Array.isArray(m?.skills) ? m.skills : []).slice(0, 3).map((x) => String(x?.id ?? x)));
     const skills = [...ids]
       .map((id) => packs?.get(id))
       .filter((s) => s && packs.usable(s) && packs.wordsOnly(s))

@@ -14,6 +14,11 @@ export default () => ({
   ],
   limits: tr('Un avis de conception ne remplace pas un essai avec de vraies personnes.', 'A design opinion does not replace a trial with real people.'),
   gives: tr('Le parcours, écran par écran, avec ce qui le rend lisible.', 'The journey, screen by screen, with what makes it readable.'),
+  first: [
+    { name: 'W3C WAI', site: 'w3.org/WAI' },
+    { name: 'RGAA', site: 'accessibilite.numerique.gouv.fr' },
+    { name: 'Système de design de l’État', site: 'design.numerique.gouv.fr' },
+  ],
   words: ['design', 'wireframe', 'accessibility'],
   aka: ['designer', 'design', 'ux', 'ui', 'ux designer', 'ui designer', 'ergonome', 'design interface'],
 });

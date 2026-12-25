@@ -469,7 +469,8 @@ export class Research {
   _sections(s) {
     const planned = this._recipePlan(s);
     if (planned) return planned.sections;
-    const own = s.team.filter((m) => !BASE.includes(m.key)).slice(0, 5);
+    // One writer for the whole report: the specialists search, and look at what it says of their trade (trades.mjs).
+    const own = s.use.solo ? [] : s.team.filter((m) => !BASE.includes(m.key)).slice(0, 5);
     return [
       { key: 'facts', title: tr('Ce qui est établi', 'What is established') },
       ...own.map((m) => ({ key: `by-${m.key}`, title: m.name })),

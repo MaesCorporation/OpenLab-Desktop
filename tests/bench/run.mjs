@@ -191,6 +191,9 @@ async function run(c) {
       skills = [kept.id];
     }
     const documents = c.documents.map((name) => ({ name, content: fs.readFileSync(path.join(path.dirname(from), 'documents', name), 'utf8') }));
+    // The bases that the screen would propose, with those the specialists ask first.
+    const bases =
+      o.with && !documents.length ? (await app.api('/api/research/sources/choice', { question: c.question, team: teamOf(c) })).proposed.map((b) => b.id) : [];
     const made = await app.api('/api/research', {
       question: c.question,
       level: c.level,
@@ -198,7 +201,13 @@ async function run(c) {
       ...(c.recipe ? { recipe: c.recipe } : {}),
       team: teamOf(c).map((m) => ({ ...m, model: ref, ...(o.think ? { reasoning: o.think } : {}), ...(skills && !BASE.includes(m.role) ? { skills } : {}) })),
       ...(o.lead === 'model' ? { orchestrator: 'model', orchestrator_model: ref } : {}),
-      use: { web: !documents.length, ...(small ? { check: true } : {}), ...(o.seek === 'off' ? { seek: false } : {}), ...(o.solo ? { solo: true } : {}) },
+      use: {
+        web: !documents.length,
+        ...(bases.length ? { bases } : {}),
+        ...(small ? { check: true } : {}),
+        ...(o.seek === 'off' ? { seek: false } : {}),
+        ...(o.solo ? { solo: true } : {}),
+      },
       // Free online: the smallest cap all the same, should a price appear on the way.
       cap_usd: Number(o.cap) || (o.profile ? 0.01 : 0),
     });

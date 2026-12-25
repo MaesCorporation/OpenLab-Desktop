@@ -8,6 +8,11 @@ export default () => ({
     'Say what is feasible, with which tools, at what cost and with what risks. Cite official documentation.'
   ),
   gives: tr('Ce qui est faisable, avec quels outils et à quel coût.', 'What is feasible, with which tools and at what cost.'),
+  first: [
+    { name: 'RFC Editor', site: 'rfc-editor.org' },
+    { name: 'MDN', site: 'developer.mozilla.org' },
+    { name: 'endoflife.date', site: 'endoflife.date' },
+  ],
   words: ['software', 'feasibility', 'technology'],
   aka: ['informaticien', 'informatique', 'computing'],
 });

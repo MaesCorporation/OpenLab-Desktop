@@ -8,6 +8,11 @@ export default () => ({
     'Look at occupations, pay, training and procedures, with public sources.'
   ),
   gives: tr('Les métiers, les salaires et les démarches, avec leur date.', 'The occupations, pay and procedures, with their date.'),
+  first: [
+    { name: 'France Travail', site: 'francetravail.org' },
+    { name: 'Onisep', site: 'onisep.fr' },
+    { name: 'Dares', site: 'dares.travail-emploi.gouv.fr' },
+  ],
   words: ['recruitment', 'careers', 'salary'],
   aka: ['recruteur', 'recruiter'],
 });
