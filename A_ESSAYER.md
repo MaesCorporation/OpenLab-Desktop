@@ -1,10 +1,12 @@
 # À essayer sur votre PC
 
-Fermez OpenLab, puis lancez la version d'essai (elle utilise vos données ; une copie de la base est faite avant sa mise à jour) :
+Dans PowerShell, depuis ce dossier. La première ligne garde vos vraies données à l'écart (profil d'essai vide : ajoutez-y un modèle) :
 
 ```powershell
-npm start
+$env:OPENLAB_USER_DATA_DIR = "$HOME\OpenLab-essai"; npm start
 ```
+
+Sans elle, vos données sont mises à jour (une copie est faite avant) et l'OpenLab installé ne pourra plus les ouvrir.
 
 1. **Une recherche avec 3 agents.** Études › « Que dois-je respecter pour vendre un jouet en ligne ? » › Voir › « Choisir un autre agent », trois fois › Lancer.
    Vous devez voir : le plan du chef avant le départ, une note par agent dans le fil, puis un seul rapport, sans partie par agent.
