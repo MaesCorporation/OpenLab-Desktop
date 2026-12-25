@@ -1,18 +1,30 @@
 // Studies: a team of experts for one subject, a sourced report at the end. Then the team goes away.
 import React, { useCallback, useEffect, useState } from 'react';
-import { BookOpen, ChartNoAxesColumn, Library, Plus, Users } from 'lucide-react';
 import type { Agent, AIModel, Project, ResearchCatalog, ResearchSummary } from '../../types';
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
 import { fmtDate } from '../proactive/RunCard';
-import { btn, EmptyState, Screen } from '../ui';
+import { Screen } from '../ui';
 import { DueMark } from './Due';
+import { ENTRIES, type Entry, entryIcon, entryOf } from './entries';
 import { MySpecialists } from './MySpecialists';
 import { MyRecipes } from './MyRecipes';
 import { NewStudy } from './NewStudy';
 import { SourceLibrary } from './SourceLibrary';
 import { duration, money, statusLabel } from './shared';
+import { Start } from './Start';
 import { StudyRun } from './StudyRun';
+
+const EntryMark: React.FC<{ results?: string[] }> = ({ results }) => {
+  const id = entryOf(results);
+  const Icon = entryIcon[id];
+  const name = ENTRIES().find((e) => e.id === id)?.name;
+  return (
+    <span className="inline-flex items-center gap-1.5 w-28 text-xs text-[var(--text-secondary)]" data-entry-of={id}>
+      <Icon className="w-4 h-4 shrink-0" aria-hidden="true" /> {name}
+    </span>
+  );
+};
 
 /** The list, whole or for one project. */
 export const StudyList: React.FC<{ studies: ResearchSummary[]; projects: Project[]; onOpen: (id: string) => void }> = ({ studies, projects, onOpen }) => (
@@ -25,6 +37,7 @@ export const StudyList: React.FC<{ studies: ResearchSummary[]; projects: Project
           data-study={s.id}
           className="w-full text-left flex flex-wrap items-center gap-x-4 gap-y-1 px-2 py-3 rounded-[var(--radius-control)] hover:bg-[var(--bg-surface)]"
         >
+          <EntryMark results={s.gives} />
           <span className="min-w-0 flex-1 basis-72">
             <span className="block text-sm font-medium text-[var(--text-primary)] truncate">{s.title}</span>
             <span className="block text-xs text-[var(--text-secondary)] truncate">
@@ -79,6 +92,9 @@ export interface StudyPlace {
   /** A recipe to try in a new study, or a study to make a recipe from. */
   recipeId?: string;
   from?: string;
+  /** What the person wrote on the first screen, and the way in. */
+  need?: string;
+  entry?: Entry;
 }
 
 export const StudiesView: React.FC<{
@@ -107,7 +123,8 @@ export const StudiesView: React.FC<{
         projects={projects}
         projectId={place.projectId}
         recipeId={place.recipeId}
-        onCancel={() => onPlace({ id: '' })}
+        start={place.need && place.entry ? { need: place.need, entry: place.entry } : undefined}
+        onCancel={() => onPlace({ id: '', need: place.need, entry: place.entry })}
         onStarted={(s) => onPlace({ id: s.id })}
       />
     );
@@ -140,41 +157,15 @@ export const StudiesView: React.FC<{
         onTask={onTask}
       />
     );
-  const create = (
-    <button type="button" onClick={() => onPlace({ id: 'new' })} className={btn.primary} data-testid="new-study-button">
-      <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Nouvelle étude', 'New study')}
-    </button>
-  );
   return (
-    <Screen
-      title={tx('Études', 'Studies')}
-      context={tx(
-        'Réunissez des experts pour étudier un sujet. Ils travaillent ensemble et vous rendent un rapport sourcé.',
-        'Bring experts together to study a subject. They work together and give you a sourced report.'
-      )}
-      actions={
-        <>
-          <button type="button" onClick={() => onPlace({ id: 'specialists' })} className={btn.secondary} data-testid="my-specialists-open">
-            <Users className="w-4 h-4" aria-hidden="true" /> {tx('Mes spécialistes', 'My specialists')}
-          </button>
-          <button type="button" onClick={() => onPlace({ id: 'recipes' })} className={btn.secondary} data-testid="my-recipes-open">
-            <BookOpen className="w-4 h-4" aria-hidden="true" /> {tx('Mes recettes', 'My recipes')}
-          </button>
-          <button type="button" onClick={() => onPlace({ id: 'library' })} className={btn.secondary} data-testid="library-open">
-            <Library className="w-4 h-4" aria-hidden="true" /> {tx('Bibliothèque de sources', 'Source library')}
-          </button>
-          {studies?.length ? create : null}
-        </>
-      }
-      width="max-w-5xl"
-      testId="studies"
-    >
-      {studies &&
-        (studies.length ? (
+    <Screen title={tx('Études', 'Studies')} width="max-w-5xl" testId="studies">
+      <Start need={place.need} entry={place.entry} onGo={(need, entry) => onPlace({ id: 'new', need, entry })} onPlace={(id) => onPlace({ id })} />
+      {studies && studies.length > 0 && (
+        <section className="space-y-1 pt-2" aria-label={tx('Vos travaux', 'Your work')}>
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">{tx('Vos travaux', 'Your work')}</h2>
           <StudyList studies={studies} projects={projects} onOpen={(id) => onPlace({ id })} />
-        ) : (
-          <EmptyState icon={<ChartNoAxesColumn className="w-7 h-7" />} title={tx('Aucune étude pour le moment', 'No study yet')} action={create} />
-        ))}
+        </section>
+      )}
     </Screen>
   );
 };

@@ -21,7 +21,7 @@ const GOALS = (recipes: ResearchRecipe[]): [string, string, string[]][] => [
 ];
 
 /** What must be received: ticked by the user, or suggested by the words of the subject as long as the user has touched nothing. */
-export function useTicks(first = '') {
+export function useTicks(first = '', keep: (guessed: string[]) => string[] = (l) => (l.length ? l : [REPORT])) {
   const [ids, setIds] = useState<string[]>([REPORT]);
   const [form, setForm] = useState<RecipeChoice>({ id: first || REPORT, answers: {} });
   /** The answers to the questions of the recipes, by question: two of them can ask the same one. */
@@ -39,7 +39,7 @@ export function useTicks(first = '') {
     const next = [...new Set(sure.map((id) => (id === 'detailed-report' ? REPORT : id)))];
     setDoubt(!sure.length && r?.wanted ? r.wanted.recipes : []);
     setForm({ id: sure.includes('detailed-report') ? 'detailed-report' : REPORT, answers: {} });
-    suggested.current = next.length ? next : [REPORT];
+    suggested.current = keep(next);
     setIds(suggested.current);
   };
   const touch = () => {

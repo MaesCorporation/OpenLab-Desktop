@@ -185,10 +185,10 @@ export class Research {
   list({ projectId } = {}) {
     return this.sql
       .prepare(
-        `SELECT id, project_id, from_id, json_extract(use_json, '$.from.title') AS from_title, COALESCE(json_type(report_json, '$.living.due'), 'null') = 'object' AS due, title, status, awaiting, level, spent_usd, cost_unknown, cap_usd, elapsed_ms, created_at, finished_at, updated_at, team_json, steps_json LIKE '%"state":"skipped"%' OR steps_json LIKE '%"state":"failed"%' AS undone FROM research ${projectId ? 'WHERE project_id = ?' : ''} ORDER BY updated_at DESC LIMIT 200`
+        `SELECT id, project_id, from_id, json_extract(use_json, '$.from.title') AS from_title, json_extract(use_json, '$.ticked') AS ticked, json_extract(use_json, '$.recipe.id') AS recipe, COALESCE(json_type(report_json, '$.living.due'), 'null') = 'object' AS due, title, status, awaiting, level, spent_usd, cost_unknown, cap_usd, elapsed_ms, created_at, finished_at, updated_at, team_json, steps_json LIKE '%"state":"skipped"%' OR steps_json LIKE '%"state":"failed"%' AS undone FROM research ${projectId ? 'WHERE project_id = ?' : ''} ORDER BY updated_at DESC LIMIT 200`
       )
       .all(...(projectId ? [projectId] : []))
-      .map(({ team_json, ...r }) => ({ ...r, cost_unknown: Boolean(r.cost_unknown), undone: Boolean(r.undone), due: Boolean(r.due), team: JSON.parse(team_json).map((m) => m.name) }));
+      .map(({ team_json, ticked, recipe, ...r }) => ({ ...r, gives: [...new Set([...JSON.parse(ticked || '[]'), recipe].filter(Boolean))], cost_unknown: Boolean(r.cost_unknown), undone: Boolean(r.undone), due: Boolean(r.due), team: JSON.parse(team_json).map((m) => m.name) }));
   }
 
   /** The whole thinking and the calls behind an event: read only when someone opens them. */

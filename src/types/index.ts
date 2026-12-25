@@ -1972,6 +1972,8 @@ export interface ResearchSummary {
   from_title?: string | null;
   /** A figure it says changed: it can be updated. */
   due?: boolean;
+  /** The kinds of results it gives, by their recipe. */
+  gives?: string[];
 }
 /** The questions of a study and what answers them, decided by the code from the sources kept. `said`: exact passages. */
 export interface ResearchCoverage {
