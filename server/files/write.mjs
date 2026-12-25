@@ -3,7 +3,7 @@
 import zlib from 'node:zlib';
 import JSZip from 'jszip';
 import { tr } from '../i18n.mjs';
-import { calculate, calculateAll, cleanFormula, columnName } from './formulas.mjs';
+import { calculateAll, cleanFormula, columnName } from './formulas.mjs';
 import { extOf, readCsv } from './preview.mjs';
 
 const MAX_TEXT = 2_000_000;
@@ -273,6 +273,7 @@ const ALIKE = {
   '✓': 'x',
   '✔': 'x',
   '●': '•',
+  '█': '|', // the bars of a chart
   '\u200b': '',
   '\ufe0f': '',
 };
@@ -490,7 +491,7 @@ export const thinText = (text) => String(text).replace(/[^\p{L}\p{N}]+/gu, '').l
  * @param {{pages?:number, slides?:number}} [asked] the most pages, or the number of slides, that the user wants
  * @returns {Promise<{data:Buffer, about:object}>} `about`: what the file really holds, read by code
  */
-export async function makeFile(name, content, { pages: most = 0, slides: count = 0 } = {}) {
+export async function makeFile(name, content, { pages: most = 0, slides: count = 0, theme = '' } = {}) {
   const ext = extOf(name);
   const text = typeof content === 'string' ? content : JSON.stringify(content ?? '', null, 2);
   if (!text.trim())
@@ -507,8 +508,10 @@ export async function makeFile(name, content, { pages: most = 0, slides: count =
     const sheets = sheetsOf(text).map((s) => ({ name: s.name, rows: s.rows.map((r) => r.map(cellOf)) }));
     if (!sheets.length) throw fail(tr('Aucun tableau dans « content » : écris des lignes de CSV.', 'No table in “content”: write lines of CSV.'));
     // A formula that would not work is given back to the model, with how to write it.
-    const wrong = sheets.flatMap((s) =>
-      calculate(s.rows).flatMap((row, r) =>
+    // One sheet can read another one: they are worked out together.
+    const solved = calculateAll(sheets);
+    const wrong = solved.flatMap((s) =>
+      s.rows.flatMap((row, r) =>
         row.flatMap((v, c) =>
           typeof v === 'string' && /^=[\p{L}(]/u.test(v)
             ? [[r, c, v]]
@@ -531,8 +534,8 @@ export async function makeFile(name, content, { pages: most = 0, slides: count =
       );
     }
     if (ext === 'xlsx') {
-      const results = sheets.flatMap((s) =>
-        calculate(s.rows).flatMap((row, r) => row.flatMap((v, c) => (v && typeof v === 'object' ? [`${columnName(c)}${r + 1} = ${v.value}`] : [])))
+      const results = solved.flatMap((s) =>
+        s.rows.flatMap((row, r) => row.flatMap((v, c) => (v && typeof v === 'object' ? [`${columnName(c)}${r + 1} = ${v.value}`] : [])))
       );
       return {
         data: await writeXlsx(sheets),
@@ -553,7 +556,7 @@ export async function makeFile(name, content, { pages: most = 0, slides: count =
   if (ext === 'docx') return { data: await writeDocx(blocksOf(text)), thin: thinText(text), about: { blocks: blocksOf(text).length } };
   if (ext === 'pptx') {
     const { slideText, writePptx } = await import('./slides.mjs');
-    const { data, slides } = await writePptx(blocksOf(slideText(text)), count);
+    const { data, slides } = await writePptx(blocksOf(slideText(text)), count, theme);
     return { data, thin: thinText(text), about: { slides } };
   }
   if (ext === 'pdf') {

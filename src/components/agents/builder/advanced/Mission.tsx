@@ -1,15 +1,15 @@
 // What it does and how it speaks. AGENT.md and SOUL.md say the same thing, at the bottom.
 import React, { useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Ban, Braces, FileText, LayoutList, MessageCircle, Plus, ScrollText, ShieldAlert, Target, UserRound, X } from 'lucide-react';
 import type { AgentOptions } from '../../../../types';
 import { api } from '../../../../services/api';
 import { tx } from '../../../../i18n';
 import { btn, field } from '../../../ui';
-import { Label, MissionFields, PersonalityField } from '../../AgentFields';
+import { Label, MissionField, NameFields, PersonalityField } from '../../AgentFields';
 import type { TabProps } from '../shared';
-import { MarkdownFile } from './files';
+import { FileLink } from './files';
 import type { SectionProps } from './types';
-import { Fold, Group, Lines, note, Setting } from './ui';
+import { Group, Lines, note, Setting } from './ui';
 
 const MAX_SYSTEM = 8000;
 const LANGUAGES = [
@@ -31,7 +31,8 @@ export const useOptions = ({ spec, set }: TabProps) => {
   const o = spec.options;
   return { o, change: (patch: Partial<AgentOptions>) => set({ options: { ...o, ...patch } }) };
 };
-export const count = (n: number, one: string, many: string) => (n ? `${n} ${n > 1 ? many : one}` : tx('aucun', 'none'));
+/** `none`: « aucun », or « aucune » for a feminine word. */
+export const count = (n: number, one: string, many: string, none = tx('aucun', 'none')) => (n ? `${n} ${n > 1 ? many : one}` : none);
 
 const System: React.FC<SectionProps> = ({ spec, set, agentId }) => {
   const [shown, setShown] = useState('');
@@ -40,6 +41,8 @@ const System: React.FC<SectionProps> = ({ spec, set, agentId }) => {
     <Group
       id="system"
       testId="adv-system"
+      icon={ScrollText}
+      value={spec.system.trim().split('\n')[0] || tx('aucune', 'none')}
       title={tx('Consigne système', 'System instructions')}
       help={tx('Son rôle, sa conduite. S’ajoute à sa mission.', 'Its role, its conduct. Added to its mission.')}
     >
@@ -92,11 +95,37 @@ export const Mission: React.FC<SectionProps> = (p) => {
   const example = (i: number, patch: object) => change({ examples: o.examples.map((v, k) => (k === i ? { ...v, ...patch } : v)) });
   return (
     <>
-      <Group title={tx('Qui il est', 'Who it is')}>
-        <MissionFields draft={spec} set={set} />
+      <Group
+        id="who"
+        icon={UserRound}
+        title={tx('Qui il est', 'Who it is')}
+        help={tx('Son nom et son image.', 'Its name and its picture.')}
+        value={spec.name || tx('sans nom', 'unnamed')}
+        warn={!spec.name.trim()}
+      >
+        <NameFields draft={spec} set={set} />
+      </Group>
+      <Group
+        id="mission"
+        icon={Target}
+        title={tx('Mission', 'Mission')}
+        help={tx('Ce qu’il fait pour vous.', 'What it does for you.')}
+        value={spec.mission.split('\n')[0] || tx('à écrire', 'to be written')}
+        warn={!spec.mission.trim()}
+      >
+        <MissionField draft={spec} set={set} />
       </Group>
       <System {...p} />
-      <Group title={tx('Façon de parler', 'Way of speaking')}>
+      <Group
+        id="speaking"
+        icon={MessageCircle}
+        title={tx('Façon de parler', 'Way of speaking')}
+        help={tx('Personnalité, ton et langue des réponses.', 'Personality, tone and language of the answers.')}
+        value={
+          [o.tone, spec.personality.split('\n')[0], LANGUAGES.find(([c]) => c === o.language)?.[1] || o.language].filter(Boolean).join(' · ') ||
+          tx('la façon habituelle', 'the usual way')
+        }
+      >
         <PersonalityField draft={spec} set={set} />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Label setting="tone" label={tx('Ton', 'Tone')}>
@@ -139,11 +168,12 @@ export const Mission: React.FC<SectionProps> = (p) => {
           </Setting>
         </div>
       </Group>
-      <div className="pt-1">
-        <Fold
+        <Group
           id="never"
+          icon={Ban}
+          help={tx('Interdits absolus, sans exception.', 'Absolute prohibitions, without exception.')}
           title={tx('Règles à ne jamais enfreindre', 'Rules never to break')}
-          value={count(o.never.length, tx('règle', 'rule'), tx('règles', 'rules'))}
+          value={count(o.never.length, tx('règle', 'rule'), tx('règles', 'rules'), tx('aucune', 'none'))}
         >
           <Lines
             value={o.never}
@@ -153,11 +183,13 @@ export const Mission: React.FC<SectionProps> = (p) => {
             placeholder={tx('N’invente jamais un prix', 'Never invent a price')}
           />
           <p className={note}>{tx('Une par ligne. Elles passent avant tout le reste.', 'One for each line. They come before everything else.')}</p>
-        </Fold>
-        <Fold
+        </Group>
+        <Group
           id="limits"
+          icon={ShieldAlert}
+          help={tx('Ce qu’il évite dans sa façon d’être.', 'What it avoids in the way it behaves.')}
           title={tx('Limites de comportement', 'Limits of behaviour')}
-          value={count(o.limits.length, tx('limite', 'limit'), tx('limites', 'limits'))}
+          value={count(o.limits.length, tx('limite', 'limit'), tx('limites', 'limits'), tx('aucune', 'none'))}
         >
           <Lines
             value={o.limits}
@@ -169,8 +201,12 @@ export const Mission: React.FC<SectionProps> = (p) => {
           <p className={note}>
             {tx('Une par ligne : ce qu’il ne fait pas dans sa façon d’être.', 'One for each line: what it does not do in the way it behaves.')}
           </p>
-        </Fold>
-        <Fold id="format" title={tx('Format de réponse', 'Answer format')} value={o.format ? o.format.split('\n')[0] : tx('libre', 'free')}>
+        </Group>
+        <Group
+          id="format"
+          icon={LayoutList}
+          help={tx('La forme de ses réponses.', 'The shape of its answers.')}
+          title={tx('Format de réponse', 'Answer format')} value={o.format ? o.format.split('\n')[0] : tx('libre', 'free')}>
           <textarea
             rows={3}
             maxLength={600}
@@ -181,11 +217,13 @@ export const Mission: React.FC<SectionProps> = (p) => {
             placeholder={tx('Un tableau, puis une phrase de conclusion', 'A table, then one sentence to conclude')}
             className={field}
           />
-        </Fold>
-        <Fold
+        </Group>
+        <Group
           id="variables"
+          icon={Braces}
+          help={tx('Des mots remplacés par leur valeur.', 'Words replaced by their value.')}
           title={tx('Variables réutilisables', 'Reusable variables')}
-          value={count(o.variables.length, tx('variable', 'variable'), tx('variables', 'variables'))}
+          value={count(o.variables.length, tx('variable', 'variable'), tx('variables', 'variables'), tx('aucune', 'none'))}
         >
           {o.variables.map((v, i) => (
             <div key={i} className="flex flex-wrap items-center gap-2" data-testid="variable">
@@ -230,9 +268,11 @@ export const Mission: React.FC<SectionProps> = (p) => {
             )}{' '}
             {tx('Jamais de mot de passe ici : ils restent dans le coffre.', 'Never a password here: they stay in the vault.')}
           </p>
-        </Fold>
-        <Fold
+        </Group>
+        <Group
           id="examples"
+          icon={FileText}
+          help={tx('Une demande, et la réponse attendue.', 'A request, and the answer expected.')}
           title={tx('Exemples de bonnes réponses', 'Examples of good answers')}
           value={count(o.examples.length, tx('exemple', 'example'), tx('exemples', 'examples'))}
         >
@@ -284,24 +324,8 @@ export const Mission: React.FC<SectionProps> = (p) => {
           >
             <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter un exemple', 'Add an example')}
           </button>
-        </Fold>
-      </div>
-      <div className="pt-5 space-y-3">
-        <MarkdownFile
-          file="AGENT"
-          help={tx(
-            'Son nom, sa mission, ses règles, ses variables et ses exemples. Ce texte ne donne aucune permission.',
-            'Its name, its mission, its rules, its variables and its examples. This text gives no permission.'
-          )}
-        />
-        <MarkdownFile
-          file="SOUL"
-          help={tx(
-            'Sa personnalité, son ton, sa langue et ses limites de comportement. Ce texte ne donne aucune permission.',
-            'Its personality, its tone, its language and its limits of behaviour. This text gives no permission.'
-          )}
-        />
-      </div>
+        </Group>
+      <FileLink files={['AGENT', 'SOUL']} />
     </>
   );
 };

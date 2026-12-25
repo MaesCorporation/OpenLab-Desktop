@@ -1,7 +1,7 @@
 import { keepOriginals } from './lib/attachments';
 import { ChartNoAxesColumn, Bot, Brain, Clock, FolderKanban, Inbox, Layers, MessageCircleDashed, MessageSquare, PanelLeft, Pause, Play, Plug, Plus, Settings, Upload } from 'lucide-react';
 import { isAutoRead, speak, stopSpeaking } from './lib/speech';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import { applyAppearance } from './theme/theme';
 import { getLang, setLang, tx, useTx } from './i18n';
 import { levelOf } from './lib/reasoning';
@@ -16,7 +16,6 @@ import type {
   AppSettings,
   Artifact,
   Attachment,
-  CodeDiffProposal,
   Connector,
   Conversation,
   MCPServer,
@@ -37,7 +36,12 @@ import { WelcomeView } from './components/WelcomeView';
 import { ChatView } from './components/ChatView';
 import type { MediaProgress } from './components/MediaSteps';
 import { ArtifactPanel } from './components/ArtifactPanel';
-import { CodeModeView } from './components/CodeModeView';
+import { CodeSide } from './components/code/CodeSide';
+import { CodeHeader } from './components/code/CodeHeader';
+import { CodeCards } from './components/code/CodeCards';
+import { CodeEditor } from './components/code/CodeEditor';
+import { useCode } from './components/code/useCode';
+import { baseName, placeCards } from './lib/code';
 import { ProjectsView } from './components/projects/ProjectsView';
 import { interrupt, voiceDelta, voiceDone, voiceFailed, voiceOn, wireVoice } from './lib/voiceChat';
 import { addFromCatalog } from './components/agents/CatalogView';
@@ -81,7 +85,11 @@ export function App() {
   /** Chat or Code: the switch always leads to the conversation screen, where the code tools are. */
   const changeMode = (m: typeof mode) => {
     setMode(m);
-    if (m === 'code') setActiveView('chat');
+    if (m === mode) return void (m === 'code' && setActiveView('chat'));
+    // A chat stays a chat, a session of code stays one: each mode starts on its own ground.
+    const open = conversations.find((c) => c.id === activeConvIdRef.current);
+    if (open && (open.mode === 'code') !== (m === 'code')) void openConversation(null);
+    else if (m === 'code') setActiveView('chat');
   };
   const [mode, setMode] = useState<AppMode>('chat');
 
@@ -129,7 +137,7 @@ export function App() {
   const [mcpServers, setMcpServers] = useState<MCPServer[]>([]);
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [skills, setSkills] = useState<Skill[]>([]);
-  const [pluginsTab, setPluginsTab] = useState<{ tab: 'mcp' | 'connectors' | 'skills'; n: number }>({ tab: 'mcp', n: 0 });
+  const [pluginsTab, setPluginsTab] = useState<{ tab: 'mcp' | 'connectors' | 'skills'; n: number }>({ tab: 'connectors', n: 0 });
   const [searchesVersion, setSearchesVersion] = useState(0);
   useEffect(() => appStore.set({ connectors, skills }), [connectors, skills]);
   const [tasks, setTasks] = useState<ScheduledTask[]>([]);
@@ -186,7 +194,6 @@ export function App() {
       cancelled = true;
     };
   }, [needsPairing, authVersion]);
-  const [pendingDiffs, setPendingDiffs] = useState<CodeDiffProposal[]>([]);
 
   /** The screen of the studies, and a conclusion that becomes a task. */
   const [studyPlace, setStudyPlace] = useState<StudyPlace>({ id: '' });
@@ -337,8 +344,13 @@ export function App() {
   // "Download a model" in the model picker.
   useEffect(() => {
     const open = () => setSettingsModal({ open: true, tab: 'models' });
+    const providers = () => setSettingsModal({ open: true, tab: 'billing' });
     window.addEventListener('openlab:open-local-models', open);
-    return () => window.removeEventListener('openlab:open-local-models', open);
+    window.addEventListener('openlab:open-settings', providers);
+    return () => {
+      window.removeEventListener('openlab:open-local-models', open);
+      window.removeEventListener('openlab:open-settings', providers);
+    };
   }, []);
 
   // "Import from ChatGPT or Claude": from the settings, the projects, the palette or the welcome.
@@ -524,10 +536,8 @@ export function App() {
           setPairingNotice(tx('Cet appareil a été déconnecté depuis l’ordinateur.', 'This device was disconnected from the computer.'));
           setNeedsPairing(true);
         }
-      } else if (msg.type === 'code_diff_proposed') {
-        setPendingDiffs((prev) => [...prev, msg.proposal]);
-      } else if (msg.type === 'code_diff_resolved') {
-        setPendingDiffs((prev) => prev.map((d) => (d.id === msg.id ? { ...d, status: msg.status } : d)));
+      } else if (msg.type === 'code_session') {
+        window.dispatchEvent(new Event('openlab:code-session'));
       } else if (msg.type === 'plugin_call') {
         handlePluginCall(msg);
       } else if (msg.type === 'plugins_updated') {
@@ -589,6 +599,14 @@ export function App() {
 
   const agentsRef = useRef<Agent[]>([]);
   agentsRef.current = agents;
+  /** The folder of the Code mode. Saved first: what is read next is read in it. */
+  const openFolder = async (folder: string) => {
+    const now = settingsRef.current?.codeWorkspace;
+    if (now?.activeFolder === folder) return;
+    const next = { ...now, activeFolder: folder } as AppSettings['codeWorkspace'];
+    await api.saveSetting('codeWorkspace', next);
+    setSettings((prev) => prev && { ...prev, codeWorkspace: next });
+  };
   const openConversation = async (id: string | null, pushHistory = true) => {
     setActiveView('chat');
     if (voiceOn()) interrupt();
@@ -612,6 +630,8 @@ export function App() {
       setMessages(res.conversation.messages || []);
       setImportedFrom(res.conversation.imported || null);
       if (res.conversation.mode) setMode(res.conversation.mode);
+      // A session of code takes its folder back.
+      if (res.conversation.mode === 'code' && res.conversation.folder) void openFolder(res.conversation.folder);
       if (res.conversation.project_id !== undefined) setSelectedProjectId(res.conversation.project_id);
       const own = res.conversation.agent_id && agentsRef.current.find((a) => a.id === res.conversation.agent_id);
       if (own) {
@@ -837,6 +857,12 @@ export function App() {
 
   const activeConv = conversations.find((c) => c.id === activeConvId);
   const activeAgent = (activeConv?.agent_id && agents.find((a) => a.id === activeConv.agent_id)) || null;
+  const inCode = mode === 'code' && !activeAgent;
+  const codeFolder = settings?.codeWorkspace?.activeFolder || '';
+  const code = useCode(inCode && activeView === 'chat', activeConvId, codeFolder);
+  const [codeSide, setCodeSide] = useState(() => localStorage.getItem('openlab.code.side') !== 'off' && window.innerWidth >= 900);
+  useEffect(() => localStorage.setItem('openlab.code.side', codeSide ? 'on' : 'off'), [codeSide]);
+  const codeCards = useMemo(() => placeCards(messages, inCode ? code.session : null, isStreaming), [messages, inCode, code.session, isStreaming]);
   // What is on the screen is read, unless the user is elsewhere.
   const unreadHere = activeView === 'chat' ? activeConv?.unread || 0 : 0;
   useEffect(() => {
@@ -990,7 +1016,7 @@ export function App() {
         onNewAgent={newAgent}
         engine={{ connected: wsConnected, paused, running, model: currentModel?.name || '', isLocal: currentModel?.isLocal !== false, localOnly: settings?.privacy?.localOnlyMode === true }}
         onTogglePause={togglePause}
-        conversations={conversations}
+        conversations={conversations.filter((c) => c.mode !== 'code')}
         activityCount={approvals.filter((a) => a.runId).length + proposed + attention}
         activeConversationId={activeConvId}
         onSelectConversation={(id) => openConversation(id)}
@@ -1068,16 +1094,31 @@ export function App() {
         <Notices notices={notices} />
 
         <div className="flex-1 flex min-h-0 overflow-hidden">
-          {/* Code Mode Explorer Sidebar */}
-          {activeView === 'chat' && mode === 'code' && (
-            <CodeModeView
-              activeFolder={settings?.codeWorkspace?.activeFolder || ''}
-              onChangeFolder={(folder) => settings && handleUpdateSetting('codeWorkspace', { ...settings.codeWorkspace, activeFolder: folder })}
-              pendingDiffs={pendingDiffs}
-              onResolveDiff={async (id, approved) => {
-                if (approved) await api.approveDiff(id);
-                else await api.rejectDiff(id);
+          {activeView === 'chat' && inCode && codeSide && (
+            <CodeSide
+              conversations={conversations}
+              activeId={activeConvId}
+              folder={codeFolder}
+              busy={new Set(Object.values(streams).flatMap((x) => (x.convId ? [x.convId] : [])))}
+              onOpen={(id) => void openConversation(id)}
+              onNew={async (folder) => {
+                if (folder) await openFolder(folder);
+                void openConversation(null);
               }}
+              onFolder={async (folder) => {
+                await openFolder(folder);
+                void openConversation(null);
+              }}
+              onChange={async (id, patch) => {
+                await api.updateConversation(id, patch);
+                setConversations((await api.listConversations()).conversations);
+              }}
+              onDelete={async (id) => {
+                await api.deleteConversation(id);
+                setConversations((prev) => prev.filter((c) => c.id !== id));
+                if (activeConvId === id) void openConversation(null, false);
+              }}
+              onFile={(path) => code.setOpen({ path })}
             />
           )}
 
@@ -1110,10 +1151,21 @@ export function App() {
                   {tx(`Importée de ${importedFrom.source === 'claude' ? 'Claude' : 'ChatGPT'} le ${new Date(importedFrom.at).toLocaleDateString('fr-FR')}`, `Imported from ${importedFrom.source === 'claude' ? 'Claude' : 'ChatGPT'} on ${new Date(importedFrom.at).toLocaleDateString('en-US')}`)}
                 </p>
               )}
+              {inCode && (
+                <CodeHeader
+                  code={code}
+                  title={conversations.find((c) => c.id === activeConvId)?.title || ''}
+                  streaming={isStreaming}
+                  side={codeSide}
+                  onSide={() => setCodeSide(!codeSide)}
+                  onNew={() => void openConversation(null)}
+                />
+              )}
               {activeAgent && <AgentChatHeader agent={activeAgent} open={agentPanel} onToggle={() => setAgentPanel(!agentPanel)} />}
               <div className="flex-1 flex min-h-0 min-w-0">
                 {messages.length === 0 && !isStreaming && !activeAgent ? (
                   <WelcomeView
+                    title={inCode ? (codeFolder ? tx(`Que faire dans ${baseName(codeFolder)} ?`, `What to do in ${baseName(codeFolder)}?`) : tx('Ouvrez un dossier pour commencer', 'Open a folder to start')) : undefined}
                     nickname={settings?.profile?.nickname || ''}
                     onSend={(text, files, ids, eyes) => void handleSend(text, files, ids, undefined, undefined, eyes)}
                     isStreaming={isStreaming}
@@ -1163,12 +1215,14 @@ export function App() {
                       if (activeConvId && !activeAgent) api.updateConversation(activeConvId, { project_id: pid }).catch((e) => setNotices((n) => [...n, { id: `move-${Date.now()}`, level: 'error', message: e.message }]));
                     }}
                     skills={skills}
+                    under={inCode ? (key) => <CodeCards placed={codeCards.get(key)} code={code} /> : undefined}
                   />
                 )}
               </div>
-              {mode === 'code' && !activeAgent && <TerminalPanel folder={settings?.codeWorkspace?.activeFolder || ''} />}
+              {inCode && <TerminalPanel folder={codeFolder} sessionId={activeConvId || ''} testCommand={code.info.testCommand} />}
             </div>
           )}
+          {activeView === 'chat' && inCode && <CodeEditor code={code} />}
 
           {activeView === 'chat' && activeAgent && agentPanel && (
             <AgentSidePanel
@@ -1252,6 +1306,8 @@ export function App() {
                 setActiveArtifact(art);
               }}
               onDelete={async (art) => setArtifacts((await api.deleteArtifact(art.id)).artifacts)}
+              favorites={settings?.library?.favorites}
+              onFavorites={(favorites) => void handleUpdateSetting('library', { favorites })}
             />
           )}
 

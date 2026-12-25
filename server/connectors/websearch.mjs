@@ -113,6 +113,9 @@ export const engineName = (id) =>
       )
     : { tavily: 'Tavily', brave: 'Brave', searxng: 'SearXNG', duckduckgo: 'DuckDuckGo' }[id] || id;
 
+/** « Google », for somebody who chooses: the browser that opens it says nothing to them. */
+export const plainEngine = (id) => BROWSER_ENGINES[String(id).split(':')[1]] || engineName(id);
+
 /**
  * A search that could not be done, and why.
  *   config, invalid_key, quota, refused, blocked, budget: the same call fails again

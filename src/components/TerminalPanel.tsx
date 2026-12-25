@@ -13,8 +13,9 @@ const MAX_LINES = 4000;
 /**
  * Code mode terminal. Commands typed here are run by you, in the workspace folder,
  * never by the model. Each command is its own process; `cd` changes the folder.
+ * What it said is kept with the session, as a card of the conversation.
  */
-export const TerminalPanel: React.FC<{ folder: string }> = ({ folder }) => {
+export const TerminalPanel: React.FC<{ folder: string; sessionId?: string; testCommand?: string }> = ({ folder, sessionId = '', testCommand = '' }) => {
   const [open, setOpen] = useState(false);
   const [lines, setLines] = useState<Line[]>([]);
   const [input, setInput] = useState('');
@@ -29,10 +30,10 @@ export const TerminalPanel: React.FC<{ folder: string }> = ({ folder }) => {
   useEffect(() => {
     if (!open || !folder) return;
     api
-      .getTerminal()
+      .getTerminal(sessionId)
       .then((r) => setCwd(r.cwd))
       .catch(() => {});
-  }, [open, folder]);
+  }, [open, folder, sessionId]);
 
   useEffect(() => {
     outRef.current?.scrollTo({ top: outRef.current.scrollHeight });
@@ -42,7 +43,10 @@ export const TerminalPanel: React.FC<{ folder: string }> = ({ folder }) => {
   // "Run the tests", clicked in the code view: the command shows here, with its output, as if typed.
   const runRef = useRef<(given?: string) => void>(() => {});
   useEffect(() => {
-    const on = (e: Event) => runRef.current(String((e as CustomEvent).detail || ''));
+    const on = (e: Event) => {
+      setOpen(true);
+      runRef.current(String((e as CustomEvent).detail || ''));
+    };
     window.addEventListener('openlab:run-command', on);
     return () => window.removeEventListener('openlab:run-command', on);
   }, []);
@@ -74,7 +78,7 @@ export const TerminalPanel: React.FC<{ folder: string }> = ({ folder }) => {
     abortRef.current = ctrl;
     try {
       await api.streamTerminal(
-        command,
+        { command, sessionId, tests: command === testCommand },
         (ev) => {
           if (ev.type === 'start') setRunningId(ev.id);
           else if (ev.type === 'out') push('out', ev.data);
@@ -129,7 +133,7 @@ export const TerminalPanel: React.FC<{ folder: string }> = ({ folder }) => {
         <div className="h-64 flex flex-col">
           {!folder ? (
             <p className="px-3 py-4 text-xs text-[var(--text-muted)]">
-              {tx('Choisissez d’abord un dossier de travail dans le panneau Code.', 'First choose a working folder in the Code panel.')}
+              {tx('Ouvrez d’abord un dossier, à gauche.', 'First open a folder, on the left.')}
             </p>
           ) : (
             <>
@@ -199,7 +203,7 @@ export const TerminalPanel: React.FC<{ folder: string }> = ({ folder }) => {
                   }
                   aria-label={tx('Commande du terminal', 'Terminal command')}
                   spellCheck={false}
-                  className="flex-1 bg-transparent font-mono-code text-[11px] text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none"
+                  className="flex-1 min-h-6 bg-transparent font-mono-code text-[11px] text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none"
                 />
               </div>
             </>

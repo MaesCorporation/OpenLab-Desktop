@@ -1,9 +1,11 @@
 // The few shapes the sections of the Advanced page are made of. `data-setting` is where the search leads.
 import React, { useEffect, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { field } from '../../../ui';
+import { Block, useBlocks } from '../blocks';
+import { note } from './note';
 
-export const note = 'text-xs text-[var(--text-secondary)]';
+export { note };
 
 export const Setting: React.FC<{ id: string; className?: string; children: React.ReactNode }> = ({ id, className = '', children }) => (
   <div data-setting={id} className={className}>
@@ -11,26 +13,37 @@ export const Setting: React.FC<{ id: string; className?: string; children: React
   </div>
 );
 
-/** One subject of a section, under a thin line. */
+/** One subject of a section: a block that opens, or always there when it is `fixed` or not in a list of blocks. */
 export const Group: React.FC<{
   title: string;
+  id: string;
   help?: React.ReactNode;
-  id?: string;
+  /** What is set in it, seen while it is closed. */
+  value?: React.ReactNode;
+  icon?: LucideIcon;
   testId?: string;
   action?: React.ReactNode;
+  fixed?: boolean;
+  warn?: boolean;
+  lazy?: boolean;
   children: React.ReactNode;
-}> = ({ title, help, id, testId, action, children }) => (
-  <section data-setting={id} data-testid={testId} className={`py-5 first:pt-0 last:pb-0 border-b border-[var(--border-subtle)] last:border-0`}>
-    <header className="mb-3 flex flex-wrap items-start gap-x-3 gap-y-1.5">
-      <div className="flex-1 min-w-48">
-        <h3 className="text-[13px] font-semibold text-[var(--text-primary)]">{title}</h3>
-        {help && <p className={note}>{help}</p>}
-      </div>
-      {action}
-    </header>
-    <div className="space-y-4">{children}</div>
-  </section>
-);
+}> = ({ fixed, ...p }) => {
+  const blocks = useBlocks();
+  if (blocks && !fixed) return <Block {...p} />;
+  const { title, help, id, testId, action, children } = p;
+  return (
+    <section data-setting={id} data-testid={testId} className={blocks ? 'px-1 pt-1 pb-3' : 'py-5 first:pt-0 last:pb-0 border-b border-[var(--border-subtle)] last:border-0'}>
+      <header className="mb-3 flex flex-wrap items-start gap-x-3 gap-y-1.5">
+        <div className="flex-1 min-w-48">
+          <h3 className="text-[13px] font-semibold text-[var(--text-primary)]">{title}</h3>
+          {help && <p className={note}>{help}</p>}
+        </div>
+        {action}
+      </header>
+      <div className="space-y-4">{children}</div>
+    </section>
+  );
+};
 
 /** How much of a whole is used. */
 export const Bar: React.FC<{ value: number; max: number; label: string; bad?: boolean }> = ({ value, max, label, bad }) => (
@@ -44,32 +57,6 @@ export const Bar: React.FC<{ value: number; max: number; label: string; bad?: bo
   >
     <div className={`h-full ${bad ? 'bg-[var(--danger)]' : 'bg-[var(--accent)]'}`} style={{ width: `${max ? Math.min(100, (100 * value) / max) : 0}%` }} />
   </div>
-);
-
-/** A subject that stays closed until it is wanted: its line says what is set. */
-export const Fold: React.FC<{
-  title: string;
-  value?: React.ReactNode;
-  id?: string;
-  testId?: string;
-  open?: boolean;
-  onOpen?: (open: boolean) => void;
-  children: React.ReactNode;
-}> = ({ title, value, id, testId, open, onOpen, children }) => (
-  <details
-    data-setting={id}
-    data-testid={testId}
-    open={open}
-    onToggle={(e) => e.target === e.currentTarget && onOpen?.(e.currentTarget.open)}
-    className={`group/fold border-b border-[var(--border-subtle)] last:border-0`}
-  >
-    <summary className="flex items-center gap-3 py-3.5 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-      <ChevronRight className="w-4 h-4 shrink-0 text-[var(--text-secondary)] group-open/fold:rotate-90" aria-hidden="true" />
-      <h3 className="text-[13px] font-semibold text-[var(--text-primary)]">{title}</h3>
-      <span className={`ml-auto min-w-0 truncate ${note}`}>{value}</span>
-    </summary>
-    <div className="pb-5 pl-7 space-y-4">{children}</div>
-  </details>
 );
 
 /** A name and its help on the left, one control on the right. */

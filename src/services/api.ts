@@ -1,7 +1,14 @@
 import { tx } from '../i18n';
 import type {
   Attachment,
+  OutlinePart,
+  ResearchAdvice, ResearchQuestion,
+  ResearchBaseBrief,
+  ResearchBases,
   ResearchCatalog,
+  ResearchExtras,
+  ResearchDifference,
+  ResearchFact,
   FilePreviewData,
   FileAbout,
   FileModel,
@@ -11,6 +18,12 @@ import type {
   SandboxBox,
   SandboxRun,
   SandboxState,
+  ResearchRole,
+  ResearchSpecialist,
+  ResearchSharedRecipe,
+  ResearchRecipe,
+  SourceLibraryView,
+  RecipeDraft,
   ResearchStudy,
   ResearchSummary,
   Agent,
@@ -55,6 +68,9 @@ import type {
   SkillSource,
   SkillText,
   SourcesData,
+  SpecialistCase,
+  SpecialistRef,
+  SpecialistTrial,
   Study,
   TelegramStatus,
   ToolApproval,
@@ -63,6 +79,9 @@ import type {
   WorkspaceStatus,
   UpcomingRun,
   TableChanges,
+  CodeChange,
+  CodeInfo,
+  CodeSession,
 } from '../types';
 // REST + WebSocket client. The UI is always served from the backend's own origin
 // (packaged app, remote web UI) or through the Vite dev proxy, so every call is
@@ -500,8 +519,9 @@ export const api = {
   searchProjectKnowledge: (projectId: string, q: string) =>
     request<{ results: Array<{ filename: string; score: number; content: string }> }>(`/api/projects/${projectId}/search?q=${encodeURIComponent(q)}`),
 
-  catalogSkills: (q: string) => request<{ items: CatalogSkill[] }>(`/api/catalog/skills?q=${encodeURIComponent(q)}`),
-  catalogMcp: (q: string) => request<{ items: CatalogMcp[] }>(`/api/catalog/mcp?q=${encodeURIComponent(q)}`),
+  catalogSkills: (ask: { q: string; sort: string; cursor?: string; source?: string }) => request<{ items: CatalogSkill[]; next: string }>(`/api/catalog/skills?${new URLSearchParams({ q: ask.q, sort: ask.sort, cursor: ask.cursor || '', source: ask.source || '' })}`),
+  translate: (text: string) => post<{ text: string }>('/api/catalog/translate', { text }),
+  catalogMcp: (ask: { q: string; sort: string; cursor?: string }) => request<{ items: CatalogMcp[]; next: string }>(`/api/catalog/mcp?${new URLSearchParams({ q: ask.q, sort: ask.sort, cursor: ask.cursor || '' })}`),
   saveMCP: (srv: any) => request<{ servers: any[] }>('/api/mcp', { method: 'POST', body: JSON.stringify(srv) }),
   deleteMCP: (id: string) => request<{ servers: any[] }>(`/api/mcp/${id}`, { method: 'DELETE' }),
   startMCP: (id: string) => request<{ servers: any[] }>(`/api/mcp/${id}/start`, { method: 'POST' }),
@@ -622,6 +642,9 @@ export const api = {
   agentFiles: (spec: object, texts: Record<string, string>, versions: Record<string, string> | null) => post<AgentFiles>('/api/proactive/agents/files', { spec, texts, versions }),
   /** The fields a text stands for: nothing is saved. */
   readAgentFile: (spec: object, key: string, text: string) => post<{ spec: Partial<Agent>; problems: string[] }>('/api/proactive/agents/files', { spec, key, text }),
+  /** What texts from elsewhere would change. Nothing is taken yet. */
+  lookAtFiles: (items: { before: string; text: string }[]) => post<{ items: { lines: DiffLine[] | null; both: string; secret: boolean }[] }>('/api/proactive/agents/look', { items }),
+  agentArchive: (spec: object, texts: Record<string, string>, memories: string) => post<{ name: string; dataBase64: string }>('/api/proactive/agents/archive', { spec, texts, memories }),
   settleAgentFile: (id: string, key: string, keep: 'mine' | 'theirs') => post<AgentDetail>(`/api/proactive/agents/${id}/settle`, { key, keep }),
   agentKnobs: (spec: object) => post<AgentKnobs>('/api/proactive/agents/knobs', { spec }),
   compareAgent: (id: string, from: number, to: number) => post<AgentComparison>(`/api/proactive/agents/${id}/compare`, { from, to }),
@@ -665,13 +688,51 @@ export const api = {
   getResearch: (id: string) => request<{ study: ResearchStudy }>(`/api/research/${id}`),
   researchRoles: () => request<ResearchCatalog>('/api/research/roles'),
   createResearch: (body: object) => post<{ study: ResearchStudy }>('/api/research', body),
-  changeResearch: (id: string, action: 'start' | 'continue' | 'extend' | 'retry' | 'pause' | 'stop' | 'relaunch' | 'say' | 'member' | 'model' | 'freedom' | 'project' | 'document' | 'settle', body: object = {}) => post<{ study: ResearchStudy }>(`/api/research/${id}/${action}`, body),
+  changeResearch: (id: string, action: 'start' | 'continue' | 'extend' | 'check' | 'retry' | 'pause' | 'stop' | 'relaunch' | 'say' | 'member' | 'keep' | 'model' | 'freedom' | 'project' | 'document' | 'settle' | 'sheet' | 'tried' | 'application' | 'result' | 'point' | 'fact' | 'update' | 'keep-old', body: object = {}) => post<{ study: ResearchStudy }>(`/api/research/${id}/${action}`, body),
   deleteResearch: (id: string) => request<{ ok: boolean }>(`/api/research/${id}`, { method: 'DELETE' }),
   researchReport: (id: string) => request<{ markdown: string; html: string }>(`/api/research/${id}/report`),
+  researchFacts: (id: string) => request<{ facts: ResearchFact[] }>(`/api/research/${id}/facts`),
+  researchDifference: (id: string) => request<{ difference: ResearchDifference }>(`/api/research/${id}/update`),
+  researchPage: (id: string) => request<{ page: { title: string; kind: Artifact['type']; content: string; version: number } }>(`/api/research/${id}/page`),
+  sourceLibrary: () => request<SourceLibraryView>('/api/research/library'),
+  searchLibrary: (body: { q: string; offer?: boolean; meaning?: boolean; feed?: boolean }) => post<SourceLibraryView>('/api/research/library', body),
+  saveLibraryItem: (id: number, body: { q?: string; collection?: string; tags?: string; kept?: boolean; shared?: boolean }) =>
+    post<SourceLibraryView>(`/api/research/library/${id}`, body),
+  removeLibraryItem: (id: number) => request<SourceLibraryView>(`/api/research/library/${id}`, { method: 'DELETE' }),
+  proposeRecipe: (question: string) => post<{ wanted: { recipe: string; recipes: string[]; sure: boolean; all?: string[] } | null }>('/api/research/recipe', { question }),
+  proposeOutline: (body: { question: string; documents: string[]; model: string }) => post<{ parts: OutlinePart[]; by: 'model' | 'plain' }>('/api/research/outline', body),
   researchTrace: (id: string, event: number) => request<{ trace: AnswerTrace }>(`/api/research/${id}/trace/${event}`),
   researchFile: (id: string, name: string) => request<{ name: string; content: string }>(`/api/research/${id}/files/${encodeURIComponent(name)}`),
-  describeSpecialist: (text: string, model: string) => post<{ specialist: ResearchDraftMember }>('/api/research/specialist', { text, model }),
+  myRecipes: () => request<{ recipes: (ResearchSharedRecipe & { id: string })[]; shown: ResearchRecipe[]; sources?: { id: string; name: string }[] }>('/api/research/recipes'),
+  saveRecipe: (recipe: ResearchSharedRecipe & { id?: string }) => post<{ id: string }>(`/api/research/recipes${recipe.id ? `/${recipe.id}` : ''}`, recipe),
+  duplicateRecipe: (id: string) => post<{ id: string }>(`/api/research/recipes/${id}/duplicate`, {}),
+  deleteRecipe: (id: string) => request<{ recipes: unknown[] }>(`/api/research/recipes/${id}`, { method: 'DELETE' }),
+  exportRecipe: (id: string) => request<{ file: { name: string; content: string } }>(`/api/research/recipes/${id}/export`),
+  importRecipe: (content: string) => post<RecipeDraft>('/api/research/recipes/import', { content }),
+  describeRecipe: (text: string, model: string) => post<RecipeDraft>('/api/research/recipes/describe', { text, model }),
+  recipeFromStudy: (study: string) => post<RecipeDraft>('/api/research/recipes/from-study', { study }),
+  describeSpecialist: (text: string, model: string, document?: object) => post<{ specialist: ResearchDraftMember }>('/api/research/specialist', { text, model, document }),
+  adviseTeam: (body: { question: string; documents: string[]; model: string; asked?: string[]; gives?: string }) => post<ResearchAdvice>('/api/research/advice', body),
+  askMoreResearch: (body: { question: string; model: string; answered: { q: string; a: string }[] }) => post<{ questions: ResearchQuestion[] }>('/api/research/advice/more', body),
+  researchExtras: (body: { question: string; team: { key: string; role: string; words?: string[] }[]; online: boolean }) => post<ResearchExtras>('/api/research/advice/extras', body),
+  testOfferedServer: (id: string) => post<{ answer: 'key' | 'answers' | 'silent'; tools: number }>('/api/research/advice/test', { id }),
+  saveSpecialist: (card: { id?: string; name: string; mission: string; cases: SpecialistCase[] }) => post<{ specialists: ResearchSpecialist[]; id: string }>(`/api/research/specialists${card.id ? `/${card.id}` : ''}`, card),
+  duplicateSpecialist: (id: string) => post<{ specialists: ResearchSpecialist[]; id: string }>(`/api/research/specialists/${id}/duplicate`, {}),
+  deleteSpecialist: (id: string) => request<{ specialists: ResearchSpecialist[] }>(`/api/research/specialists/${id}`, { method: 'DELETE' }),
+  exportSpecialist: (id: string) => request<{ file: { name: string; content: string } }>(`/api/research/specialists/${id}/export`),
+  importSpecialist: (content: string) => post<{ card: Omit<ResearchRole, 'role'>; cases: SpecialistCase[]; found: SpecialistRef[]; ignored: string[] }>('/api/research/specialists/import', { content }),
+  findSpecialistRefs: (card: object) => post<{ found: SpecialistRef[]; error: string }>('/api/research/specialists/sources', card),
+  trySpecialist: (body: object) => post<{ trial: SpecialistTrial }>('/api/research/specialists/trial', body),
+  stopSpecialistTrial: (key: string) => post<{ ok: boolean }>('/api/research/specialists/stop', { key }),
   saveResearchTeam: (name: string, team: ResearchDraftMember[]) => post<{ teams: ResearchCatalog['teams'] }>('/api/research/teams', { name, team }),
+  // Where the studies search, besides the web
+  researchBases: () => request<ResearchBases>('/api/research/sources'),
+  saveResearchBase: (id: string, body: { enabled?: boolean; key?: string; options?: Record<string, string> }) => post<ResearchBases>(`/api/research/sources/${id}`, body),
+  testResearchBase: (id: string) => post<ResearchBases & { ok: boolean; message: string }>(`/api/research/sources/${id}/test`, {}),
+  addResearchBase: (body: { kind: string; address: string; name?: string; words?: string }) => post<ResearchBases>('/api/research/sources', body),
+  removeResearchBase: (id: string) => request<ResearchBases>(`/api/research/sources/${id}`, { method: 'DELETE' }),
+  chooseResearchBases: (question: string, team: { sources?: string[] }[]) =>
+    post<{ proposed: ResearchBaseBrief[]; others: ResearchBaseBrief[]; localOnly: boolean }>('/api/research/sources/choice', { question, team }),
   deleteResearchTeam: (id: string) => request<{ teams: ResearchCatalog['teams'] }>(`/api/research/teams/${id}`, { method: 'DELETE' }),
   // Closed boxes for programs, and the files kept from them
   sandbox: () => request<SandboxState>('/api/sandbox'),
@@ -717,14 +778,17 @@ export const api = {
   resolveApproval: (id: string, decision: 'allow' | 'deny', grant?: GrantRequest) =>
     request<{ ok: boolean }>(`/api/tools/approvals/${id}`, { method: 'POST', body: JSON.stringify({ decision, grant }) }),
 
-  codeInfo: () => request<{ branch: string; testCommand: string }>('/api/code/info'),
+  codeInfo: () => request<CodeInfo>('/api/code/info'),
   getCodeTree: (folder?: string) => request<{ folder: string; tree: any[] }>(`/api/code/tree${folder ? `?folder=${encodeURIComponent(folder)}` : ''}`),
-  readCodeFile: (path: string) => request<{ path: string; content: string }>(`/api/code/file?path=${encodeURIComponent(path)}`),
-  approveDiff: (id: string) => request(`/api/code/diff/${id}/approve`, { method: 'POST' }),
-  rejectDiff: (id: string) => request(`/api/code/diff/${id}/reject`, { method: 'POST' }),
+  readCodeFile: (path: string) => request<{ path: string; content: string; whole: boolean }>(`/api/code/file?path=${encodeURIComponent(path)}`),
+  saveCodeFile: (body: { path: string; content: string; was: string; sessionId: string }) => post<{ change: CodeChange | null }>('/api/code/file', body),
+  codeSession: (id: string) => request<CodeSession>(`/api/code/session/${id}`),
+  settleChange: (id: string, act: 'approve' | 'reject' | 'undo') => post<{ change: CodeChange }>(`/api/code/diff/${id}/${act}`, {}),
 
   // Plugins (API v2)
   listPlugins: () => request<{ plugins: any[]; safeMode: boolean }>('/api/plugins'),
+  /** Writes a first plugin in a new folder of the one chosen. */
+  createPlugin: (path: string, name: string) => post<{ path: string }>('/api/plugins/create', { path, name }),
   previewPlugin: (source: { type: 'github'; repo: string } | { type: 'folder'; path: string }) =>
     request<any>('/api/plugins/preview', { method: 'POST', body: JSON.stringify({ source }) }),
   installPlugin: (token: string) => request<{ plugin: any; plugins: any[] }>('/api/plugins/install', { method: 'POST', body: JSON.stringify({ token }) }),
@@ -737,14 +801,14 @@ export const api = {
   setPluginStorage: (id: string, data: unknown) =>
     request<{ ok: boolean }>(`/api/plugins/${encodeURIComponent(id)}/storage`, { method: 'POST', body: JSON.stringify({ data }) }),
 
-  getTerminal: () => request<{ cwd: string }>('/api/code/terminal'),
+  getTerminal: (session = '') => request<{ cwd: string }>(`/api/code/terminal?session=${encodeURIComponent(session)}`),
   killTerminal: (id: string) => request<{ ok: boolean }>('/api/code/terminal/kill', { method: 'POST', body: JSON.stringify({ id }) }),
   /** Runs a user command in the Code workspace; output arrives as events. */
-  async streamTerminal(command: string, onEvent: (ev: any) => void, signal?: AbortSignal): Promise<void> {
+  async streamTerminal(body: { command: string; sessionId: string; tests: boolean }, onEvent: (ev: any) => void, signal?: AbortSignal): Promise<void> {
     const res = await fetch('/api/code/terminal/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      body: JSON.stringify({ command }),
+      body: JSON.stringify(body),
       signal,
     });
     if (!res.ok || !res.body) throw new Error(`Terminal : HTTP ${res.status}`);

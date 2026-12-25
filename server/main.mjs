@@ -14,6 +14,20 @@ import { APP, env } from './config.mjs';
 
 const parentPort = process.parentPort;
 
+/** In the tests of the packaged app only (electron/main.cjs): the public catalogues are asked of a server of this computer. */
+function standIn(base) {
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(base || '')) return;
+  const real = globalThis.fetch;
+  const hosts = ['clawhub.ai', 'registry.modelcontextprotocol.io', 'api.npmjs.org', 'api.github.com', 'raw.githubusercontent.com'];
+  globalThis.fetch = async (url, o) => {
+    const u = URL.parse(String(url?.url || url));
+    if (!hosts.includes(u?.host)) return real(url, o);
+    // Made again without its address: an answer that comes from another site is refused, and must stay so.
+    const res = await real(`${base}/${u.host}${u.pathname}${u.search}`, o);
+    return new Response(res.body, { status: res.status, headers: res.headers });
+  };
+}
+
 if (parentPort) {
   let instance = null;
   // OpenLab's browser lives in the main process of the app: asked by message, answered by number.
@@ -47,8 +61,10 @@ if (parentPort) {
       parentPort.postMessage({ type: 'browser-need-result', id: msg.id, value: value ?? null });
     } else if (msg.type === 'init') {
       try {
+        const { catalogStandIn, ...options } = msg.options || {};
+        standIn(catalogStandIn);
         instance = await startServer({
-          ...(msg.options || {}),
+          ...options,
           onProactiveState: (state) => parentPort.postMessage({ type: 'proactive', state }),
           onNotification: (notification) => parentPort.postMessage({ type: 'notification', notification }),
           onOpenFolder: (folder) => parentPort.postMessage({ type: 'open-folder', folder }),

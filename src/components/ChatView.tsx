@@ -54,6 +54,8 @@ interface ChatViewProps {
   skills: Skill[];
   /** The agent of this conversation. */
   agent?: Agent | null;
+  /** What goes under a message, or under the answer being written (« end »): the cards of a Code session. */
+  under?: (messageId: string) => React.ReactNode;
 }
 
 export const ChatView: React.FC<ChatViewProps> = ({
@@ -82,6 +84,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onSelectProject,
   skills,
   agent = null,
+  under,
 }) => {
   const bottomRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -177,11 +180,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     <div className="group">
                       {m.attachments && m.attachments.length > 0 && <MessageAttachments attachments={m.attachments} />}
                       {m.content && (
-                        <div className="w-fit ml-auto bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] px-4 py-2.5 rounded-2xl text-[15px] whitespace-pre-wrap">
+                        <div className="w-fit ml-auto bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] px-4 py-2.5 rounded-2xl text-[15px] whitespace-pre-wrap [overflow-wrap:anywhere]">
                           {m.content}
                         </div>
                       )}
                       <MadeFiles files={m.meta?.files} label={tx('Vos fichiers joints, modifiés ici', 'Your joined files, changed here')} />
+                      {under?.(m.id)}
                       {!isStreaming && (
                         <div className={`mt-1 justify-end ${ACTIONS}`}>
                           <button onClick={() => setEditing({ id: m.id, text: m.content })} className={ACTION}>
@@ -205,6 +209,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       <TruthBox claims={m.meta?.unconfirmed} />
                       <MessageSources message={m} advice={adviceId === m.id} />
                       <WhyLine message={m} />
+                      {under?.(m.id)}
 
                       {/* Footer metadata */}
                       <div className={`mt-2 ${ACTIONS}`}>
@@ -284,6 +289,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     <span>{tx('Réflexion en cours…', 'Thinking…')}</span>
                   </div>
                 )}
+                {under?.('end')}
               </div>
             </div>
           )}

@@ -1,6 +1,6 @@
 // Trying it before relying on it, and measuring it the same way at each version. The code compares: no model gives a mark.
 import React, { useEffect, useState } from 'react';
-import { Lock, Play, Plus, Square, X } from 'lucide-react';
+import { ClipboardList, FlaskConical, Lock, Play, Plus, Snowflake, Square, Trophy, X } from 'lucide-react';
 import type { AgentCase, AgentEvaluation } from '../../../../types';
 import { api } from '../../../../services/api';
 import { tx } from '../../../../i18n';
@@ -9,7 +9,7 @@ import { btn, field } from '../../../ui';
 import { MessageMarkdown } from '../../../MessageMarkdown';
 import { Trial } from '../SimpleTab';
 import { chip } from './Brain';
-import { MarkdownFile } from './files';
+import { FileLink } from './files';
 import { useOptions } from './Mission';
 import type { SectionProps } from './types';
 import { Bar, Group, note } from './ui';
@@ -28,6 +28,8 @@ const Scenarios: React.FC<SectionProps> = (p) => {
   return (
     <Group
       id="scenarios"
+      icon={ClipboardList}
+      value={list.length ? tx(`${list.length} question(s)`, `${list.length} question(s)`) : tx('aucun', 'none')}
       title={tx('Scénarios de test', 'Test scenarios')}
       help={tx('Une question, et ce que la réponse doit contenir.', 'A question, and what the answer must contain.')}
     >
@@ -126,9 +128,11 @@ const Frozen: React.FC<SectionProps> = ({ agentId, spec, dirty }) => {
           }
         });
   return (
-    <div data-testid="adv-eval" className="py-5 border-b border-[var(--border-subtle)]">
+    <div data-testid="adv-eval" className="space-y-2.5">
       <Group
         id="frozen"
+        icon={Snowflake}
+        value={last ? tx(`${last.ok} sur ${last.total}`, `${last.ok} out of ${last.total}`) : evaluation ? tx('gelée', 'frozen') : tx('pas encore', 'not yet')}
         title={tx('Étude gelée', 'Frozen set')}
         help={tx(
           'Les scénarios figés, posés à l’identique à chaque version enregistrée. Le code compare, aucun modèle ne note.',
@@ -231,7 +235,13 @@ const Frozen: React.FC<SectionProps> = ({ agentId, spec, dirty }) => {
           </p>
         )}
       </Group>
-      <Group id="marks" title={tx('Résultats par version', 'Results by version')}>
+      <Group
+        id="marks"
+        icon={Trophy}
+        title={tx('Résultats par version', 'Results by version')}
+        help={tx('La même étude, version après version.', 'The same set, version after version.')}
+        value={marks.length ? tx(`${marks.length} version(s) mesurée(s)`, `${marks.length} version(s) measured`) : tx('aucun', 'none')}
+      >
         {marks.length ? (
           <table className="w-full text-[13px] text-[var(--text-primary)]">
             <thead>
@@ -269,6 +279,8 @@ export const Quality: React.FC<SectionProps> = (p) => {
     <>
       <Group
         id="trial"
+        icon={FlaskConical}
+        value={trial ? tx('essai fini', 'trial done') : tx('pas encore essayé', 'not tried yet')}
         title={tx('Essai réel', 'Real trial')}
         help={tx(
           'Il travaille pour de vrai avec les réglages affichés, en bac à sable : rien n’est envoyé, payé ni supprimé, et rien n’est gardé.',
@@ -304,22 +316,14 @@ export const Quality: React.FC<SectionProps> = (p) => {
       {agentId ? (
         <Frozen {...p} />
       ) : (
-        <p className={`pt-5 ${note}`}>
+        <p className={`px-1 ${note}`}>
           {tx(
             'L’étude gelée et la comparaison des versions s’ouvrent une fois l’agent créé.',
             'The frozen set and the comparison of versions open once the agent is created.'
           )}
         </p>
       )}
-      <div className="pt-5">
-        <MarkdownFile
-          file="TESTS"
-          help={tx(
-            'Les mêmes scénarios, écrits en Markdown : une question en titre, puis ce que la réponse doit contenir.',
-            'The same scenarios, written in Markdown: a question as a title, then what the answer must contain.'
-          )}
-        />
-      </div>
+      <FileLink files={['TESTS']} />
     </>
   );
 };

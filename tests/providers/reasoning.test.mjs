@@ -70,6 +70,10 @@ describe('the level that is sent', () => {
     expect(fitLevel('high', null)).toBe('');
     expect(fitLevel('high', onOff)).toBe('on');
     expect(fitLevel('low', onOff)).toBe('none');
+    // A model that always thinks is asked to think as little as it can, not left to its own default.
+    expect(fitLevel('none', three)).toBe('low');
+    expect(fitLevel('none', { levels: ['on'], default: null })).toBe('');
+    expect(fitLevel('none', null)).toBe('');
   });
 
   it.each([

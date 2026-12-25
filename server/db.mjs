@@ -14,7 +14,9 @@ import { API_MIGRATIONS } from './api/schema.mjs';
 import { BROWSER_MIGRATIONS } from './browser/schema.mjs';
 import { AGENT_MIGRATIONS } from './agents/schema.mjs';
 import { SANDBOX_MIGRATIONS } from './sandbox/schema.mjs';
+import { CODE_MIGRATIONS } from './code/schema.mjs';
 import { RESEARCH_MIGRATIONS } from './research/schema.mjs';
+import { projectOfStudy, studyOf } from './research/filing.mjs';
 import { ACCOUNT_MIGRATIONS } from './security/schema.mjs';
 
 /** Standalone/dev default. The desktop app always passes its own folder (userData/openlab). */
@@ -229,7 +231,7 @@ MIGRATIONS.push({
   },
 });
 
-MIGRATIONS.push(...PROACTIVE_MIGRATIONS, ...PROJECT_MIGRATIONS, ...IMPORT_MIGRATIONS, ...API_MIGRATIONS, ...BROWSER_MIGRATIONS, ...AGENT_MIGRATIONS, ...ACCOUNT_MIGRATIONS, ...RESEARCH_MIGRATIONS, ...SANDBOX_MIGRATIONS);
+MIGRATIONS.push(...PROACTIVE_MIGRATIONS, ...PROJECT_MIGRATIONS, ...IMPORT_MIGRATIONS, ...API_MIGRATIONS, ...BROWSER_MIGRATIONS, ...AGENT_MIGRATIONS, ...ACCOUNT_MIGRATIONS, ...RESEARCH_MIGRATIONS, ...SANDBOX_MIGRATIONS, ...CODE_MIGRATIONS);
 
 // Each part of OpenLab brings its own: they run in the order of their numbers, not of this list.
 MIGRATIONS.sort((a, b) => a.version - b.version);
@@ -876,6 +878,8 @@ export class LocalDB {
       const plain = this._readKey(r.api_key);
       if (plain) upd.run(this.vaultBox.encrypt(plain), r.id);
     }
+    for (const b of this.db.prepare("SELECT id, key_enc FROM research_bases WHERE key_enc != '' AND key_enc NOT LIKE 'enc:v2:%'").all())
+      this.db.prepare('UPDATE research_bases SET key_enc = ? WHERE id = ?').run(this.vaultBox.encrypt(this._readKey(b.key_enc)), b.id);
   }
 
   /** Back to the OS-protected key (account removed). */
@@ -890,11 +894,15 @@ export class LocalDB {
       for (const k of Object.keys(cfg.apiKeysEnc || {})) cfg.apiKeysEnc[k] = this.secretBox.encrypt(this._readKey(cfg.apiKeysEnc[k]));
       this.db.prepare('UPDATE connectors SET config_json = ? WHERE id = ?').run(JSON.stringify(cfg), c.id);
     }
+    // Those of the sources of the studies too.
+    for (const b of this.db.prepare("SELECT id, key_enc FROM research_bases WHERE key_enc LIKE 'enc:v2:%'").all())
+      this.db.prepare('UPDATE research_bases SET key_enc = ? WHERE id = ?').run(this.secretBox.encrypt(this._readKey(b.key_enc)), b.id);
   }
 
   /** Forgotten password and recovery code: these keys are unrecoverable, drop them. */
   deleteVaultProviderKeys() {
     this.db.prepare("UPDATE providers SET api_key = '' WHERE api_key LIKE 'enc:v2:%'").run();
+    this.db.prepare("UPDATE research_bases SET key_enc = '' WHERE key_enc LIKE 'enc:v2:%'").run();
   }
 
   /** Internal use only (router, catalog): API keys are decrypted. Never send this to a client. */
@@ -942,7 +950,7 @@ export class LocalDB {
          WHERE c.hidden = 0 ORDER BY c.pinned DESC, c.updated_at DESC LIMIT ?`
       )
       .all(limit)
-      .map((c) => ({ ...c, pinned: Boolean(c.pinned) }));
+      .map((c) => ({ ...c, pinned: Boolean(c.pinned), archived: Boolean(c.archived) }));
   }
 
   /** Everything in it was seen by the user. @returns {boolean} false when it already was */
@@ -963,7 +971,7 @@ export class LocalDB {
         attachments: JSON.parse(m.attachments_json || '[]'),
         meta: m.meta_json ? JSON.parse(m.meta_json) : null,
       }));
-    return { ...conv, pinned: Boolean(conv.pinned), messages };
+    return { ...conv, pinned: Boolean(conv.pinned), archived: Boolean(conv.archived), messages };
   }
 
   createConversation(data) {
@@ -971,8 +979,8 @@ export class LocalDB {
     const id = data.id || crypto.randomUUID();
     this.db
       .prepare(
-        `INSERT INTO conversations (id, title, project_id, mode, model, provider, reasoning_effort, execution_mode, icon_type, pinned, agent_id, hidden, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO conversations (id, title, project_id, mode, model, provider, reasoning_effort, execution_mode, icon_type, pinned, agent_id, hidden, folder, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
@@ -987,6 +995,7 @@ export class LocalDB {
         data.pinned ? 1 : 0,
         data.agent_id || '',
         data.hidden ? 1 : 0,
+        data.folder || '',
         now,
         now
       );
@@ -1001,7 +1010,7 @@ export class LocalDB {
     if (patch.project_id !== undefined && (patch.project_id || null) !== (existing.project_id || null)) this._moveConversation(existing, patch.project_id || null);
     this.db
       .prepare(
-        `UPDATE conversations SET title = ?, project_id = ?, mode = ?, model = ?, provider = ?, reasoning_effort = ?, execution_mode = ?, icon_type = ?, pinned = ?, updated_at = ? WHERE id = ?`
+        `UPDATE conversations SET title = ?, project_id = ?, mode = ?, model = ?, provider = ?, reasoning_effort = ?, execution_mode = ?, icon_type = ?, pinned = ?, folder = ?, archived = ?, updated_at = ? WHERE id = ?`
       )
       .run(
         patch.title ?? existing.title,
@@ -1013,8 +1022,10 @@ export class LocalDB {
         patch.execution_mode ?? existing.execution_mode,
         patch.icon_type ?? existing.icon_type,
         patch.pinned !== undefined ? (patch.pinned ? 1 : 0) : existing.pinned,
+        patch.folder ?? existing.folder ?? '',
+        patch.archived !== undefined ? (patch.archived ? 1 : 0) : existing.archived || 0,
         // Pinning or filing is not activity: the conversation keeps its place in time.
-        ['pinned', 'project_id'].includes(Object.keys(patch).join()) ? existing.updated_at : now,
+        ['pinned', 'project_id', 'archived', 'folder'].includes(Object.keys(patch).join()) ? existing.updated_at : now,
         id
       );
     return this.getConversation(id);
@@ -1039,6 +1050,7 @@ export class LocalDB {
         if (conv.project_id) this.logProject(conv.project_id, 'conversation_deleted', conv.title, id);
       }
       this.db.prepare('DELETE FROM messages_fts WHERE conversation_id = ?').run(id);
+      for (const table of ['code_changes', 'code_runs']) this.db.prepare(`DELETE FROM ${table} WHERE conversation_id = ?`).run(id);
       this.db.prepare('DELETE FROM conversations WHERE id = ?').run(id);
     });
   }
@@ -1137,7 +1149,12 @@ export class LocalDB {
 
   // --- Artifacts ---
   listArtifacts() {
-    const rows = this.db.prepare('SELECT * FROM artifacts ORDER BY updated_at DESC').all();
+    const rows = this.db
+      .prepare(
+        `SELECT a.*, r.id AS study_id, r.title AS study_title FROM artifacts a
+         LEFT JOIN research r ON r.artifact_id = a.id OR 'study:' || r.id = a.message_id ORDER BY a.updated_at DESC`
+      )
+      .all();
     return rows.map((a) => ({
       ...a,
       versions: this.db
@@ -1177,7 +1194,7 @@ export class LocalDB {
       return this.getArtifact(existing.id);
     } else {
       const id = art.id || crypto.randomUUID();
-      const projectId = art.project_id || this.db.prepare('SELECT project_id FROM conversations WHERE id = ?').get(art.conversation_id || '')?.project_id || null;
+      const projectId = art.project_id || this.db.prepare('SELECT project_id FROM conversations WHERE id = ?').get(art.conversation_id || '')?.project_id || projectOfStudy(this.db, studyOf(art.message_id)) || null;
       this.db
         .prepare(
           'INSERT INTO artifacts (id, conversation_id, message_id, title, type, language, current_version, created_at, updated_at, project_id) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)'
@@ -1260,6 +1277,7 @@ export class LocalDB {
   deleteProject(id) {
     this.tx(() => {
       for (const table of ['conversations', 'artifacts', 'scheduled_tasks']) this.db.prepare(`UPDATE ${table} SET project_id = NULL WHERE project_id = ?`).run(id);
+      this.db.prepare("UPDATE research SET project_id = '' WHERE project_id = ?").run(id);
       for (const a of this.db.prepare('SELECT id, project_ids_json FROM agents').all()) {
         const ids = JSON.parse(a.project_ids_json || '[]');
         if (ids.includes(id)) this.db.prepare('UPDATE agents SET project_ids_json = ? WHERE id = ?').run(JSON.stringify(ids.filter((x) => x !== id)), a.id);

@@ -1,101 +1,73 @@
 // What it can use, tool by tool. The switches decide; TOOLS.md only holds notes.
 import React from 'react';
-import type { ToolRule } from '../../../../types';
+import { Gauge, ShieldAlert } from 'lucide-react';
 import { tx } from '../../../../i18n';
 import { field } from '../../../ui';
 import { Check } from '../../AgentFields';
-import { ListField, RuleSelect } from '../../Freedom';
-import { useToolGroups } from '../../shared';
+import { ListField } from '../../Freedom';
+import { kindValue, ToolChoice, ToolPresets, ToolSummary, useToolKinds } from '../../ToolChoices';
 import { Switch } from '../shared';
-import { MarkdownFile } from './files';
+import { FileLink } from './files';
 import { useOptions } from './Mission';
 import type { SectionProps } from './types';
 import { Group, note, Num, Row } from './ui';
 
-/** The groups of tools of an agent, and what changes them. */
-export function useTools({ spec, set }: Pick<SectionProps, 'spec' | 'set'>) {
-  const groups = useToolGroups() || [];
-  return {
-    groups,
-    has: (id: string) => spec.tools === null || spec.tools.includes(id),
-    give: (id: string, on: boolean) => {
-      const now = spec.tools === null ? groups.map((g) => g.id) : spec.tools;
-      set({ tools: on ? [...now, id] : now.filter((x) => x !== id) });
-    },
-    rule: (id: string, v: ToolRule | '') => {
-      const { [id]: _, ...rest } = spec.perms;
-      set({ perms: v ? { ...rest, [id]: v } : rest });
-    },
-  };
-}
-
-export const ToolRow: React.FC<{ id: string; label: string; help: string; tools: ReturnType<typeof useTools>; spec: SectionProps['spec'] }> = ({
-  id,
-  label,
-  help,
-  tools,
-  spec,
-}) => (
-  <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5" data-tool={id} data-setting={`tool:${id}`}>
-    <span className="flex-1 min-w-40">
-      <span className="block text-[13px] text-[var(--text-primary)]">{label}</span>
-      <span className={`block ${note}`}>{help}</span>
-    </span>
-    {tools.has(id) && (
-      <RuleSelect
-        value={spec.perms[id]}
-        onChange={(v) => tools.rule(id, v)}
-        label={label}
-        level={spec.freedom.level}
-        files={id === 'connector_fs_'}
-        reads={spec.execution_mode !== 'Demander' && ['connector_web_search', 'connector_sqlite_query'].includes(id)}
-      />
-    )}
-    <Switch on={tools.has(id)} onChange={(on) => tools.give(id, on)} label={label} />
-  </li>
-);
-
 export const Tools: React.FC<SectionProps> = (p) => {
   const { spec, set } = p;
   const { o, change } = useOptions(p);
-  const tools = useTools(p);
+  const { groups, kinds } = useToolKinds();
+  const known = groups.map((g) => g.id);
   return (
     <>
       <Group
         id="tools"
+        fixed
         testId="adv-tools-list"
         title={tx('Outils et permissions', 'Tools and permissions')}
         help={tx(
-          'Une permission donnée ici vaut pour cet agent seulement, et se révoque en un clic. Un paiement suit toujours le plafond et les sites choisis dans Liberté.',
-          'A permission given here is for this agent only, and is revoked in one click. A payment always follows the cap and the sites chosen in Freedom.'
+          'Pour cet agent seulement. Un paiement suit toujours le plafond et les sites choisis dans Liberté.',
+          'For this agent only. A payment always follows the cap and the sites chosen in Freedom.'
         )}
       >
-        <ul className="divide-y divide-[var(--border-subtle)]" aria-label={tx('Outils', 'Tools')}>
-          {tools.groups
-            .filter((g) => !g.id.startsWith('mcp__'))
-            .map((g) => (
-              <ToolRow key={g.id} {...g} tools={tools} spec={spec} />
-            ))}
-          {tools.groups.length > 0 && !tools.groups.some((g) => g.id === 'connector_shell_exec') && (
-            <li className="py-2.5" data-setting="tool:connector_shell_exec">
-              <span className="block text-[13px] text-[var(--text-primary)]">{tx('Lancer des commandes', 'Run commands')}</span>
-              <span className={`block ${note}`}>
-                {tx(
-                  'Coupé pour tout OpenLab. S’ouvre dans Plug-ins › Connecteurs, puis se règle ici.',
-                  'Turned off for the whole of OpenLab. Opened in Plug-ins › Connectors, then set here.'
-                )}
-              </span>
-            </li>
-          )}
-        </ul>
-        <Check
-          checked={spec.tools === null}
-          onChange={(on) => set({ tools: on ? null : tools.groups.map((g) => g.id) })}
-          label={tx('Tous, y compris ceux que vous ajouterez', 'All of them, also those you add later')}
-          help={tx('À réserver à un agent de confiance.', 'For an agent you trust.')}
-        />
+        <ToolSummary draft={spec} groups={groups} />
+        <ToolPresets draft={spec} set={set} agentId={p.agentId || 'new'} />
       </Group>
-      <Group title={tx('Garde-fous', 'Safeguards')}>
+      {kinds.map((k) => (
+        <Group key={k.id} id={k.id} icon={k.icon} title={k.title} help={k.help} value={kindValue(spec, k.list)}>
+          <ul className="-my-3 divide-y divide-[var(--border-subtle)]" aria-label={k.title}>
+            {k.list.map((g) => (
+              <ToolChoice key={g.id} group={g} draft={spec} set={set} known={known} />
+            ))}
+            {k.id === 'tools-code' && groups.length > 0 && !known.includes('connector_shell_exec') && (
+              <li className="py-3" data-setting="tool:connector_shell_exec">
+                <span className="block text-[13px] text-[var(--text-primary)]">{tx('Lancer des commandes', 'Run commands')}</span>
+                <span className={`block ${note}`}>
+                  {tx(
+                    'Coupé pour tout OpenLab. S’ouvre dans Plug-ins › Connecteurs, puis se règle ici.',
+                    'Turned off for the whole of OpenLab. Opened in Plug-ins › Connectors, then set here.'
+                  )}
+                </span>
+              </li>
+            )}
+            {!k.list.length && k.id !== 'tools-code' && <li className={`py-3 ${note}`}>{tx('Aucun outil de ce genre n’est en marche.', 'No tool of this kind is on.')}</li>}
+          </ul>
+          {k.id === 'tools-links' && (
+            <Check
+              checked={spec.tools === null}
+              onChange={(on) => set({ tools: on ? null : known })}
+              label={tx('Tous les outils, y compris ceux que vous ajouterez', 'All the tools, also those you add later')}
+              help={tx('À réserver à un agent de confiance.', 'For an agent you trust.')}
+            />
+          )}
+        </Group>
+      ))}
+      <Group
+        id="safeguards"
+        icon={ShieldAlert}
+        title={tx('Garde-fous', 'Safeguards')}
+        help={tx('Ce qu’il ne fait jamais sans vous.', 'What it never does without you.')}
+        value={`${o.confirm ? tx('Confirmation activée', 'Confirmation on') : tx('Confirmation selon sa liberté', 'Confirmation by its freedom')} · ${tx('Sites interdits', 'Forbidden sites')}${tx(' :', ':')} ${o.blocked_sites.length || tx('aucun', 'none')}`}
+      >
         <Row
           id="confirm"
           label={tx('Confirmer les actions irréversibles', 'Confirm what cannot be undone')}
@@ -124,7 +96,17 @@ export const Tools: React.FC<SectionProps> = (p) => {
           )}
         />
       </Group>
-      <Group title={tx('Rythme', 'Pace')}>
+      <Group
+        id="pace"
+        icon={Gauge}
+        title={tx('Rythme', 'Pace')}
+        help={tx('Essais, délais et nombre de recherches.', 'Tries, delays and number of searches.')}
+        value={[
+          o.together ? tx('En même temps', 'At the same time') : tx('L’une après l’autre', 'One after the other'),
+          tx(`${o.tries} essai${o.tries > 1 ? 's' : ''}`, `${o.tries} ${o.tries > 1 ? 'tries' : 'try'}`),
+          tx(`${spec.max_searches} recherches au plus`, `${spec.max_searches} searches at most`),
+        ].join(' · ')}
+      >
         <Row
           id="together"
           label={tx('Plusieurs lectures', 'Several readings')}
@@ -170,15 +152,7 @@ export const Tools: React.FC<SectionProps> = (p) => {
           <Num value={spec.max_searches || null} onChange={(v) => set({ max_searches: v || 5 })} min={1} max={20} testId="agent-max-searches" />
         </Row>
       </Group>
-      <div className="pt-5">
-        <MarkdownFile
-          file="TOOLS"
-          help={tx(
-            'Vos notes sur ses outils : chemins utiles, habitudes, avertissements. Les permissions se règlent plus haut, jamais dans ce texte.',
-            'Your notes on its tools: useful paths, habits, warnings. The permissions are set above, never in this text.'
-          )}
-        />
-      </div>
+      <FileLink files={['TOOLS']} />
     </>
   );
 };

@@ -5,6 +5,8 @@ import { Composer } from './Composer';
 import type { AIModel, Attachment, Project, Skill } from '../types';
 
 interface WelcomeViewProps {
+  /** Instead of the greeting. */
+  title?: string;
   nickname: string;
   onSend: (text: string, attachments: Attachment[], explicitSkillIds: string[], eyes?: string) => void;
   isStreaming: boolean;
@@ -40,7 +42,7 @@ export const WelcomeView: React.FC<WelcomeViewProps> = (props) => {
         <div className="flex items-center gap-3.5 mb-8">
           <OpenLabLogo size={36} />
           <h1 className="font-editorial text-[34px] sm:text-[38px] font-normal tracking-tight text-[var(--text-primary)]">
-            {greeting}
+            {props.title || greeting}
           </h1>
         </div>
 

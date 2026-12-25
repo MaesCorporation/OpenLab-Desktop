@@ -60,8 +60,8 @@ export class ContextBuilder {
    * @param {(name:string, args?:object) => string} deps.blocked reason a tool may not run now, or ''
    * @param {import('./memory.mjs').MemoryStore|null} [deps.memory]
    */
-  constructor({ db, rag, skills, mcp, connectors, plugins, blocked, memory = null, agents = null }) {
-    Object.assign(this, { db, rag, skills, mcp, connectors, plugins, blocked, memory, agents });
+  constructor({ db, rag, skills, mcp, connectors, plugins, blocked, memory = null, agents = null, code = null }) {
+    Object.assign(this, { db, rag, skills, mcp, connectors, plugins, blocked, memory, agents, code });
   }
 
   /** Model of a run: its own, else its project's, else the default one. */
@@ -117,7 +117,7 @@ export class ContextBuilder {
    *   `documents`: the extracts of the project that were given to the model
    *   `sensitive`: the context holds the user's own data (documents, memories, project)
    */
-  async build({ query, projectId = null, skillIds = [], interactive = true, mode = 'chat', artifactsOf = null, previous = [], remember = true, cloud = true, extraTools = [], agent = null, audience = 'private', channel = false, onSkill = () => {} }) {
+  async build({ query, projectId = null, skillIds = [], interactive = true, mode = 'chat', artifactsOf = null, previous = [], remember = true, cloud = true, extraTools = [], agent = null, audience = 'private', channel = false, conversationId = '', onSkill = () => {} }) {
     const { db } = this;
     const open = audience === 'group';
     if (open) remember = false;
@@ -187,8 +187,7 @@ export class ContextBuilder {
     }
 
     if (mode === 'code') {
-      const folder = db.getSetting('codeWorkspace', {})?.activeFolder;
-      parts.push(`\n[Mode Code Actif] Dossier de travail: ${folder || 'Non défini'}. Utilise code_read_file et code_propose_edit pour inspecter et modifier les fichiers.`);
+      parts.push(`\n${this.code.brief(conversationId)}`);
     }
 
     parts.push(`\n${today(new Date(), agent?.options?.zone)}`);

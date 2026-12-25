@@ -35,6 +35,12 @@ const READ = new RegExp(
   'iu'
 );
 
+/** “Fais une présentation de 5 diapos”, or these words alone: slides are asked for, though no kind of file is named. */
+const DECK = '(?:pr[ée]sentation|diaporama|slide ?deck|deck|presentation)';
+const FEW = '(?:\\s+(?!(?:sur|about|on|pour|for|of|de|du|des|d|comment|how)(?![\\p{L}\\p{N}]))[\\p{L}\\p{N}’\'-]+){0,3}';
+const SLIDES_MADE = new RegExp(`${MAKE.source}(?:[- ](?:moi|nous|me|us))?${FEW}\\s+(?:${DECK}(?=[^.;\\n]{0,40}\\s(?:diapositives?|diapos?|slides?)(?!\\p{L}))|(?:diapositives?|diapos?|slides?)(?!\\p{L})|[\\p{L}\\d]+-slide\\s+${DECK})`, 'iu');
+const SLIDES_ALONE = new RegExp(`^\\s*(?:une|un|a|the)?\\s*${DECK}\\s+(?:de|of|en|in|with|avec)\\s+[\\p{L}\\d]+\\s+(?:diapositives?|diapos?|slides?)(?!\\p{L})`, 'iu');
+
 /**
  * @param {string} asked the user's own words
  * @param {string[]} known files already joined: they are read, not made
@@ -43,7 +49,8 @@ const READ = new RegExp(
  */
 export function wantedFiles(asked, known = []) {
   const text = String(asked || '').slice(0, 4000);
-  const start = MAKE.exec(text);
+  const deck = !known.some((n) => /\.pptx?$/i.test(n)) && (SLIDES_MADE.test(text) || SLIDES_ALONE.test(text));
+  const start = MAKE.exec(text) || (deck && { index: 0 });
   if (!start) return [];
   const rest = text.slice(start.index);
   const have = new Set(known.map((n) => n.toLowerCase()));
@@ -59,11 +66,60 @@ export function wantedFiles(asked, known = []) {
       !known.some((n) => n.toLowerCase().endsWith(`.${ext}`)) &&
       new RegExp(`(?:${word(ARTICLE)}|,)\\s*(?:${w})(?![\\p{L}\\p{N}]|\\.\\p{L})`, 'iu').test(rest.replace(NAME, ' '))
   ).map(([ext]) => ({ name: '', ext }));
+  if (deck && ![...named, ...said].some((f) => f.ext === 'pptx')) said.push({ name: '', ext: 'pptx' });
   // The length said is the one of a file that is made: with one of this kind already joined, it could be about that one.
   return [...named, ...said].slice(0, 10).map((f) => {
     const count = known.some((n) => n.toLowerCase().endsWith(`.${f.ext}`)) ? 0 : countAsked(text, f.ext);
     return count ? { ...f, count } : f;
   });
+}
+
+// --- What a study must give, in plain words ---
+
+const plain = (s) =>
+  String(s ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/’/g, "'")
+    .toLowerCase();
+const VERBS =
+  '(?:fai(?:s|re|tes)|cree[rsz]?|genere[rsz]?|produi(?:s|re|sez)|prepare[rsz]?|developpe[rsz]?|construi(?:s|re|sez)|concevoir|concois|redige[rsz]?|ecri(?:s|re|vez)|donne[rsz]?|make|create|build|generate|develop|design|write|prepare|produce|give)';
+/** From the verb to its object, nothing else: not “fais un rapport sur la création d'une application”. */
+const OBJECT = new RegExp(`(?:^|[^\\p{L}])${VERBS}(?:[- ](?:moi|nous|me|us))?(?:\\s+(?!(?:sur|about|on|pour|for|of|de|du|des|d|comment|how)(?![\\p{L}\\p{N}]))[\\p{L}\\p{N}'-]+){0,4}\\s+(?:[dl]')?$`, 'u');
+const ALONE = /^\s*(?:(?:un|une|le|la|les|mon|ma|a|an|the|my)\s+)?(?:(?:petite?|simple|small)\s+)?$/;
+const WISH = /\b(?:je (?:veux|voudrais|souhaite|cherche)|j'aimerais|i (?:want|need|wish)|i(?: would|'d) like)\b/;
+const POLITE = /\b(?:peux-tu|pouvez-vous|pourrais-tu|pourriez-vous|tu peux|can you|could you|please)\b/;
+const QUESTION = /^\s*(?:comment|combien|pourquoi|quand|ou|quel(?:le)?s?|qui|que|faut-il|est-ce|vaut-il|how|what|why|when|where|which|who|should|is it|are)(?![\p{L}-])/u;
+
+/**
+ * Which result does this request want? The words that name a result are in the file of each recipe
+ * (server/research/recipes): `named`, looked for as what is to be made, `clear`, that cannot mean anything else, and `maybe`.
+ * @param {string} asked
+ * @param {{id:string, words?:{named?:RegExp, clear?:RegExp, maybe?:RegExp}}[]} recipes
+ * @returns {{recipe:string, recipes:string[], sure:boolean, all?:string[]} | null} `recipe`: only when there is no doubt. Else one
+ *   question is asked, between `recipes` and the usual report. `all`: several are named without a doubt. null: a study like any other.
+ */
+export function wantedResult(asked, recipes) {
+  const text = plain(asked).slice(0, 4000);
+  const asks = QUESTION.test(text) && !POLITE.test(text);
+  const found = recipes.flatMap(({ id, words = {} }) => {
+    const m = !asks && words.named?.exec(text);
+    const before = m ? text.slice(0, m.index) : '';
+    const made = Boolean(m) && OBJECT.test(before);
+    if (made || (m && ALONE.test(before))) return [{ id, at: m.index, over: words.over, clear: Boolean(words.clear?.test(text)), sure: (made && !WISH.test(before)) || Boolean(words.clear?.test(text)) }];
+    return words.maybe?.test(text) ? [{ id, at: 9999, sure: false }] : [];
+  });
+  // “A complete application” names one thing, not a prototype beside it, unless the prototype is named too.
+  const hits = found.filter((h) => h.clear || !found.some((x) => x.over?.includes(h.id)));
+  if (!hits.length) return null;
+  const sure = hits.filter((h) => h.sure);
+  hits.sort((a, b) => Number(b.sure) - Number(a.sure) || a.at - b.at);
+  return {
+    recipe: sure.length === 1 ? sure[0].id : '',
+    recipes: hits.map((h) => h.id).slice(0, 3),
+    sure: sure.length === 1,
+    ...(sure.length > 1 ? { all: sure.map((h) => h.id) } : {}),
+  };
 }
 
 /** What each tool that can make files said of them. */

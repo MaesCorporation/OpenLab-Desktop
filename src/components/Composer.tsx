@@ -2,7 +2,7 @@ import { useT, tx } from '../i18n';
 import { Slot } from '../extensions/registry';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUp, AudioLines, ChevronDown, Cpu, Folder, Headphones, Loader2, Mic, MicOff, Plus, Sparkles, Square, X, Zap } from 'lucide-react';
-import { ModelList } from './ModelList';
+import { ModelPanel } from './ModelPanel';
 import { ReasoningPicker } from './ReasoningPicker';
 import { adjustable, levelLabel } from '../lib/reasoning';
 import { api, getCredentials } from '../services/api';
@@ -78,7 +78,6 @@ export const Composer: React.FC<ComposerProps> = ({
   const [dictation, setDictation] = useState<'idle' | 'starting' | 'recording' | 'transcribing'>('idle');
   const [dictationError, setDictationError] = useState('');
   const { autoRead } = useSpeech();
-  const [modelFilter, setModelFilter] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const recordingRef = useRef<Recording | null>(null);
   const dictationTimer = useRef<number | undefined>(undefined);
@@ -258,9 +257,6 @@ export const Composer: React.FC<ComposerProps> = ({
     []
   );
 
-  const filteredModels = models.filter(
-    (m) => m.name.toLowerCase().includes(modelFilter.toLowerCase()) || m.providerName.toLowerCase().includes(modelFilter.toLowerCase())
-  );
 
   return (
     <div className="w-full max-w-3xl mx-auto">
@@ -563,34 +559,22 @@ ${t}`
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-surface)] border border-transparent hover:border-[var(--border-subtle)] transition-colors"
             >
               <Cpu className="w-3.5 h-3.5 text-[var(--accent)]" />
-              <span className="text-[var(--text-primary)] font-medium max-w-[160px] truncate">{activeModelObj.name}</span>
+              <span className="text-[var(--text-primary)] font-medium max-w-[260px] truncate" title={activeModelObj.name}>
+                {activeModelObj.name}
+              </span>
               {adjustable(activeModelObj as AIModel) && <span className="text-[var(--text-muted)]">/ {levelLabel((activeModelObj as AIModel).reasoning!.levels.includes(reasoningEffort) ? reasoningEffort : '')}</span>}
               <ChevronDown className="w-3 h-3" />
             </button>
 
             {showModelMenu && (
-              <div className="absolute bottom-full right-0 mb-1.5 w-80 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl shadow-2xl p-2 z-50">
-                <input
-                  type="text"
-                  value={modelFilter}
-                  aria-label={tx('Rechercher un modèle', 'Search a model')}
-                  onChange={(e) => setModelFilter(e.target.value)}
-                  placeholder={tx('Rechercher un modèle ou un fournisseur…', 'Search a model or a provider…')}
-                  className="w-full px-2.5 py-1.5 mb-2 text-xs bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
-                />
-                <div className="px-1 pb-2 mb-1.5 border-b border-[var(--bg-surface-hover)]">
-                  <ReasoningPicker model={models.find((m) => m.fullId === selectedModel)} value={reasoningEffort} onChange={onChangeEffort} />
-                </div>
-                <ModelList
-                  models={models}
-                  selectedModel={selectedModel}
-                  filter={modelFilter}
-                  onSelect={(id) => {
-                    onSelectModel(id);
-                    setShowModelMenu(false);
-                  }}
-                />
-              </div>
+              <ModelPanel
+                title={tx('Modèle de cette discussion', 'Model of this chat')}
+                models={models}
+                value={selectedModel}
+                onChange={(id) => id && onSelectModel(id)}
+                onClose={() => setShowModelMenu(false)}
+                extra={<ReasoningPicker model={models.find((m) => m.fullId === selectedModel)} value={reasoningEffort} onChange={onChangeEffort} />}
+              />
             )}
           </div>
 

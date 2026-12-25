@@ -71,6 +71,10 @@ export interface AIModel {
   priceIn: number | null;
   priceOut: number | null;
   priceCacheRead?: number | null;
+  /** USD for each request, whatever its length: a model at zero by token is not free with it. */
+  priceRequest?: number;
+  /** The longest answer, in tokens, when its provider says it. */
+  maxOutput?: number | null;
   priceSource: 'local' | 'override' | 'openrouter' | 'openrouter-reference' | 'unknown';
   supportsReasoning?: boolean | null;
   /** The thinking levels this model really has; null when it has none or does not say. */
@@ -272,6 +276,10 @@ export interface Conversation {
   execution_mode: 'Auto' | 'Demander' | 'Plan';
   icon_type: 'chat' | 'project' | 'task' | 'code' | 'agent';
   pinned: boolean;
+  /** Code: put away, still whole. */
+  archived?: boolean;
+  /** Code: the folder it works in. */
+  folder?: string;
   agent_id?: string;
   agent_name?: string | null;
   agent_avatar?: string | null;
@@ -297,7 +305,11 @@ export interface Artifact {
   conversation_id: string;
   project_id?: string | null;
   origin_title?: string;
+  /** `study:…` when a study made it. */
   message_id?: string;
+  /** The study it comes from, while it exists. */
+  study_id?: string | null;
+  study_title?: string | null;
   title: string;
   type: 'html' | 'react' | 'svg' | 'mermaid';
   language: string;
@@ -735,6 +747,9 @@ export interface ScheduledTask {
   max_cost_usd?: number;
   notify_policy?: 'changes' | 'always' | 'errors' | 'never';
   agent_id?: string;
+  /** The study this task follows, and the time of each check in minutes (0: a money limit only). */
+  study_id?: string;
+  study_minutes?: number;
 }
 
 /** First run of a task on a given day, and how many there are that day. */
@@ -857,15 +872,46 @@ export interface GrantRequest {
   maxUses?: number;
 }
 
-export interface CodeDiffProposal {
+/** A file changed in a Code session: proposed by its agent, or written by the user in the editor. */
+export interface CodeChange {
   id: string;
-  relativePath: string;
-  fullPath: string;
-  oldContent: string;
-  newContent: string;
+  path: string;
   summary: string;
-  diff: Array<{ type: 'context' | 'add' | 'remove'; line: number; text: string }>;
-  status: 'pending' | 'approved' | 'rejected';
+  author: 'agent' | 'you';
+  /** The file did not exist before. */
+  created: boolean;
+  /** Null: too long to be compared. */
+  lines: DiffLine[] | null;
+  added: number;
+  removed: number;
+  status: 'pending' | 'approved' | 'rejected' | 'undone' | 'replaced';
+  at: string;
+  resolvedAt: string;
+}
+export interface CodeRun {
+  id: string;
+  kind: 'tests' | 'command';
+  author: 'agent' | 'you';
+  command: string;
+  code: number;
+  output: string;
+  ms: number;
+  at: string;
+}
+export interface CodeSession {
+  folder: string;
+  exists: boolean;
+  changes: CodeChange[];
+  runs: CodeRun[];
+}
+/** The open folder: what Git says of it, and how its tests are run. */
+export interface CodeInfo {
+  folder: string;
+  exists: boolean;
+  branch: string;
+  testCommand: string;
+  changed: number;
+  commit: { hash: string; subject: string; at: string } | null;
 }
 
 export interface ProactivitySettings {
@@ -1060,6 +1106,7 @@ export interface AgentFile {
   path: string;
   helper: string;
   exists: boolean;
+  updatedAt: string | null;
   text: string;
   saved: string | null;
   /** What saving would change in it. */
@@ -1189,6 +1236,7 @@ export interface WorkspaceFile {
   content: string;
   hash: string;
   problem: string;
+  updatedAt?: string | null;
 }
 
 export interface ChannelStatus {
@@ -1331,6 +1379,8 @@ export interface TelegramStatus {
 }
 
 export interface AppSettings {
+  /** What the user marked in the Library: « file:… », « artifact:… », « task:… ». */
+  library?: { favorites: string[] };
   profile: {
     fullName: string;
     nickname: string;
@@ -1415,8 +1465,15 @@ export interface CatalogSkill {
   name: string;
   summary: string;
   owner: string;
+  source: 'clawhub' | 'github';
   official: boolean;
-  downloads: number;
+  /** null: the source does not say. */
+  downloads: number | null;
+  stars: number | null;
+  updatedAt: string;
+  topics: string[];
+  /** Its own catalogue has a doubt about it. */
+  doubt: boolean;
   url: string;
 }
 
@@ -1427,6 +1484,10 @@ export interface CatalogMcp {
   description: string;
   version: string;
   website: string;
+  owner: string;
+  updatedAt: string;
+  downloads: number | null;
+  stars: number | null;
   kind: 'remote' | 'npm';
   transport?: 'http' | 'sse';
   url?: string;
@@ -1442,9 +1503,94 @@ export interface ResearchRole {
   name: string;
   does: string;
   mission: string;
+  /** The result expected of it, in one sentence. */
+  gives?: string;
+  /** English words of its trade, for the public catalogues; never the subject. */
+  words?: string[];
+  /** Of a detailed card: 3 to 7 steps, what it checks, where it stops, the kinds of sources it prefers. */
+  method?: string[];
+  checks?: string[];
+  limits?: string;
+  sources?: string[];
+  refs?: SpecialistRef[];
+}
+/** A page a search found and the user validated. */
+export interface SpecialistRef {
+  title: string;
+  url: string;
+  found?: string;
+}
+export interface SpecialistCase {
+  question: string;
+  check: 'contains' | 'absent' | 'equals' | 'number';
+  expected: string;
+}
+/** The same questions with the specialist and without it, compared by the code. */
+export interface SpecialistTrial {
+  at: string;
+  model: string;
+  with: number;
+  without: number;
+  total: number;
+  verdict: 'better' | 'same' | 'worse' | 'incomplete';
+  costUsd: number | null;
+  answers: Record<'with' | 'without', { ok: boolean; answer: string; error: string }>[];
+}
+/** One of “My specialists”. */
+export interface ResearchSpecialist extends Omit<ResearchRole, 'role'> {
+  id: string;
+  documents: { name: string; size: number }[];
+  cases: SpecialistCase[];
+  trial: SpecialistTrial | null;
+  created_at: string;
+  updated_at: string;
+}
+export interface ResearchProposal {
+  kind: 'existing' | 'created';
+  why: string;
+  miss: string;
+  member: ResearchDraftMember;
+  /** The bases it would search, chosen by the code, and their names. */
+  sources?: string[];
+  bases?: string[];
+}
+/** A skill or an MCP server that a specialist could work with. `outside`: not on this computer yet. */
+export interface ResearchExtra {
+  state: 'installed' | 'outside';
+  name: string;
+  id?: string;
+  summary?: string;
+  ref?: string;
+  url?: string;
+  tools?: number;
+  /** `answers`, `silent`: only once the user pressed « Tester ». */
+  answer?: 'key' | 'answers' | 'untested' | 'silent';
+  entry?: CatalogMcp;
+}
+export interface ResearchExtras {
+  /** May a search leave this computer? */
+  can: boolean;
+  words: string[];
+  found: Record<string, { skill?: ResearchExtra; mcp?: ResearchExtra }>;
+  errors: string[];
+  /** The MCP servers that run now. */
+  running: string[];
+}
+export interface ResearchAdvice {
+  state: 'proposed' | 'none' | 'unusable' | 'silent' | 'no-model';
+  said: string;
+  proposals: ResearchProposal[];
+  questions?: ResearchQuestion[];
+}
+/** Asked before the launch, only when the answer changes the result; the first answer is the one supposed without a word. */
+export interface ResearchQuestion {
+  q: string;
+  answers: string[];
 }
 export interface ResearchDraftMember extends ResearchRole {
   agent_id?: string;
+  /** One of “My specialists”. */
+  spec_id?: string;
   model?: string;
   reasoning?: string;
   /** Its own level; none: the one of the study. */
@@ -1452,26 +1598,287 @@ export interface ResearchDraftMember extends ResearchRole {
   /** Groups of tools given to it; none: the box. */
   tools?: string[];
   perms?: Record<string, ToolRule>;
+  /** The bases it prefers. */
+  sources?: string[];
+  /** Installed skills the user attached to it, two at most: only their words. */
+  skills?: { id: string; name: string }[];
+  /** Its MCP server: the read-only tools of this one, and of no other. */
+  mcp?: { id: string; name: string };
 }
 export interface ResearchMember extends ResearchRole {
   key: string;
   agent_id?: string;
+  spec_id?: string;
   model: string;
   reasoning: string;
   level?: FreedomLevel | '';
   tools?: string[];
   perms?: Record<string, ToolRule>;
+  sources?: string[];
+  skills?: { id: string; name: string }[];
+  mcp?: { id: string; name: string };
 }
 export interface ResearchCatalog {
   base: ResearchRole[];
   experts: ResearchRole[];
+  mine?: ResearchSpecialist[];
   teams: { id: string; name: string; team: ResearchDraftMember[] }[];
+  recipes?: ResearchRecipe[];
   /** Seconds a step really takes with a model on this computer, from the last studies. */
   pace?: Record<string, number>;
+  /** Seconds each kind of result really took, by `recipe|model`. */
+  timed?: Record<string, number>;
+  /** What a call of a study reads and writes, measured here. null: too few of them. */
+  tokens?: { read: number; wrote: number } | null;
+}
+/** A kind of result (server/research/recipes). */
+export interface ResearchRecipe {
+  id: string;
+  name: string;
+  help: string;
+  gives: string;
+  ask: { id: string; text: string; hint: string }[];
+  specialists: string[];
+  level: ResearchLevel | '';
+  outline: boolean;
+  validate: boolean;
+  /** Its place among the results to tick at the launch, from 1; 0: under them. */
+  place?: number;
+  /** Who could help with this kind of result, and why: joins on a click. */
+  suggests?: { role: string; why: string }[];
+  limits: string;
+  /** A recipe of the user or from a file, with the specialists of their own and the sources it names. */
+  shared?: boolean;
+  mine?: string[];
+  sources?: string[];
+}
+/** The library of sources (server/research/library.mjs). */
+export interface LibraryItem {
+  id: number;
+  kind: 'web' | 'document';
+  title: string;
+  url: string;
+  base: string;
+  published: string;
+  read_at: string;
+  card: string;
+  collection: string;
+  tags: string;
+  private: boolean;
+  kept: boolean;
+  shared: boolean;
+  valid: boolean;
+  reliability: '' | 'official' | 'scientific' | 'press' | 'commercial' | 'unknown';
+  doaj: boolean;
+  uses: { id: string; title: string }[];
+}
+export interface SourceLibraryView {
+  offer: boolean;
+  meaning: boolean;
+  meaningReady: boolean;
+  total: number;
+  collections: string[];
+  items: LibraryItem[];
+  added?: number;
+}
+
+/** A recipe as data (server/research/recipe-file.mjs): what is kept, exported and imported. */
+export interface ResearchSharedRecipe {
+  name: string;
+  description: string;
+  language: 'fr' | 'en';
+  questions: { text: string; hint?: string }[];
+  parts: { title: string; asks: string[] }[];
+  facts: string[];
+  specialists: string[];
+  sources: string[];
+  format: 'report' | 'slides';
+  checks: string[];
+  version: string;
+  author: string;
+}
+/** A recipe before it is kept: what it names and is not here, and what was left out of a study. */
+export interface RecipeDraft {
+  id?: string;
+  recipe: ResearchSharedRecipe;
+  missing: { kind: 'specialist' | 'source'; name: string; suggestion: string }[];
+  left: string[];
+}
+/** A fact of a study (server/research/facts.mjs). `value`: null for a sentence without a figure; `shown`: with its unit. */
+export interface ResearchFact {
+  n: number;
+  label: string;
+  value: number | null;
+  unit: string;
+  shown: string;
+  date: string;
+  sources: number[];
+  passage: string;
+  status: 'checked' | 'unverified' | 'hypothesis';
+  why: string;
+  version: number;
+  /** Its value before the last change, as it is read; '' when it never changed. */
+  was: string;
+  /** `sum`: a total, worked out by the code from other facts. */
+  how: string;
+}
+/** A figure that a document says and that is not the same now. */
+export interface ResearchDueChange {
+  n: number;
+  label: string;
+  old: string;
+  now: string;
+  version: number;
+  sum: boolean;
+  status: ResearchFact['status'];
+  why: string;
+  sources: number[];
+  date: string;
+}
+/** Place by place, what an update would do. `asks`: the user changed the same place, or the code is not sure. */
+export interface ResearchDifference {
+  count: number;
+  changes: ResearchDueChange[];
+  lost: string[];
+  files: {
+    name: string;
+    kind: 'file' | 'page' | 'screen';
+    version: number;
+    broken: boolean;
+    places: { where: string; before: string; after: string; read: boolean }[];
+    asks: { id: string; where: string; mine: string; now: string; why: 'hand' | 'doubt' }[];
+  }[];
+}
+/** `due`: a figure it says changed. `last`: what its last update left to the user. */
+export interface ResearchLiving {
+  due?: { count: number; changes: ResearchDueChange[]; files: { name: string; kind: string; count: number }[] } | null;
+  last?: { at: string; read: string[]; mended?: string[]; notes: string[]; lost: string[] };
+}
+export interface OutlinePart {
+  title: string;
+  asks: string[];
+}
+/** What the user chose on the launch screen. */
+export interface RecipeChoice {
+  id: string;
+  answers: Record<string, string>;
+  outline?: OutlinePart[];
+}
+export interface SheetField {
+  key?: string;
+  label: string;
+  type: 'text' | 'number' | 'date' | 'yesno' | 'choice';
+  choices?: string[];
+}
+/** The construction sheet of a prototype, validated before anything is built. */
+export interface BuildSheet {
+  form?: undefined;
+  name: string;
+  goal: string;
+  who: string;
+  site: boolean;
+  accent: string;
+  data: { one: string; many: string; fields: SheetField[] };
+  screens: { id?: string; title: string; kind: string; why?: string; cites?: number[] }[];
+  choices: { what: string; why: string; cites: number[] }[];
+}
+export interface AppTable {
+  key: string;
+  one: string;
+  many: string;
+  fields: { key?: string; label: string; type: 'text' | 'long' | 'number' | 'money' | 'date' | 'time' | 'yesno' | 'choice' | 'link'; choices?: string[]; to?: string; required?: boolean; min?: number; max?: number }[];
+}
+/** A rule, a computed value, an action or a figure of an application: its name, and how it is worked out. */
+export interface AppPart {
+  key?: string;
+  table?: string;
+  label: string;
+  how: string;
+  type?: 'text' | 'number' | 'money' | 'date' | 'time' | 'yesno';
+  /** Carried out by common code: only the server reads what is in it. */
+  form?: object;
+  /** Examples to agree to, in plain words. They judge what is built. */
+  says?: string[];
+  /** The sentence the person wrote, before it was read again: `says` then starts by saying it. */
+  was?: string;
+  /** No sure example was found: the person is asked to check the sentence. */
+  asked?: boolean;
+}
+/** The construction sheet of a complete application. */
+export interface AppSheet {
+  form: 'application';
+  name: string;
+  goal: string;
+  who: string;
+  /** Nothing came from the model: a general sheet. */
+  plain?: boolean;
+  tables: AppTable[];
+  screens: { key: string; title: string; kind: 'home' | 'list' | 'agenda'; table?: string }[];
+  roles: { key?: string; label: string; can: 'all' | 'write' | 'read' }[];
+  rules: AppPart[];
+  computed: AppPart[];
+  actions: AppPart[];
+  indicators: AppPart[];
+  /** Proposed, then set aside: it cannot be built from these data. */
+  refused?: { label: string; how: string; why: string }[];
+  /** Two rules that no line can follow together. */
+  clashes?: { a: string; b: string }[];
+  /** How it is made, when the person chose it. Absent: OpenLab chooses, from a trial of the model. */
+  way?: 'guided' | 'supple' | 'free';
+  out: string[];
+  /** What the team supposed. `asked`: what it said before the person corrected it. */
+  assumed?: { what: string; asked?: string }[];
+  /** The need said again by the product manager. */
+  need?: string;
+  /** What the contradictor doubts, before anything is built. */
+  remarks?: { where: string; what: string }[];
+  /** What it must accept or refuse, written without seeing the rules. `gap`: the sheet does otherwise. */
+  real?: { said: string; refused: boolean; words?: string; gap?: string; meant?: boolean }[];
+  choices: { what: string; why: string; cites: number[] }[];
+}
+/** An application that a study made, and what can be done with it here. */
+export interface MadeApplication {
+  title: string;
+  version: number;
+  done: boolean;
+  /** Start, data kept and tests were proved. Otherwise `missing` says why. */
+  complete: boolean;
+  missing: string[];
+  /** Real cases that did not go as they must: to be corrected, or meant by the person. */
+  gaps: { said: string; refused: boolean; why?: string }[];
+  /** What someone who discovers its screens did not understand: said by a model, not by a person. */
+  beginner?: { where: string; what: string }[];
+  /** What came of the last correction or change. */
+  mended?: { said?: string; ok: boolean; why?: string; changed?: string[] };
+  ready: boolean;
+  running: boolean;
+  window: boolean;
+  folder: boolean;
+}
+/** One of the results that were ticked, where it stands and what it gave. */
+export interface ResearchOutcome {
+  /** `report` for the usual report, else the id of its recipe. */
+  id: string;
+  name: string;
+  state: 'waiting' | 'running' | 'sheet' | 'paused' | 'done' | 'part' | 'failed' | 'left';
+  why: string;
+  /** What its recipe says of its own work, one line each. */
+  progress: string[];
+  /** The kind of step it is at. */
+  doing: string;
+  files: MadeFile[];
+  page: { title: string } | null;
+  application: MadeApplication | null;
+  /** The study that makes it: this one, or a small one of its own. '': not begun. */
+  study: string;
+  due: boolean;
 }
 export interface ResearchStep {
   id: string;
-  kind: 'search' | 'work' | 'answer' | 'calc' | 'critique' | 'reply' | 'verify' | 'section';
+  kind: 'search' | 'work' | 'answer' | 'calc' | 'critique' | 'reply' | 'verify' | 'section' | 'change' | 'proof' | 'cross' | 'sheet' | 'build' | 'try' | 'fix' | 'point' | 'hand' | 'result';
+  /** The result this step makes, and its name. */
+  result?: string;
+  title?: string;
   member: string;
   state: 'waiting' | 'running' | 'done' | 'skipped' | 'failed';
   error?: string;
@@ -1486,7 +1893,18 @@ export interface ResearchEvent {
   author: string;
   target: string;
   body: string;
-  data: { tool?: string; ok?: boolean; detail?: string; sources?: number[]; event?: number; status?: 'open' | 'settled'; by?: string; decision?: string; results?: number; error?: string; claims?: ResearchClaim[]; run_id?: string; trace?: AnswerTrace; files?: MadeFile[] };
+  data: { tool?: string; ok?: boolean; fault?: string; detail?: string; sources?: number[]; event?: number; status?: 'open' | 'settled'; by?: string; decision?: string; results?: number; error?: string; state?: SearchState; bases?: { id: string; name: string; results: number; error: string; state?: SearchState }[]; claims?: ResearchClaim[]; run_id?: string; trace?: AnswerTrace; files?: MadeFile[] };
+}
+/** What a real request proved: it left and an answer came, it left for nothing, or it never left. */
+export type SearchState = 'answered' | 'failed' | 'unsent';
+/** A search engine asked to prove one is human. `end`: what the user chose, or `none`. */
+export interface HumanCheck {
+  engine: string;
+  name: string;
+  others: { id: string; name: string }[];
+  at: number;
+  end?: 'done' | 'other' | 'without' | 'none';
+  over?: boolean;
 }
 export interface ResearchClaim {
   text: string;
@@ -1505,13 +1923,51 @@ export interface ResearchSource {
   found_by: string;
   status: 'added' | 'checked' | 'doubtful';
   at: string;
+  /** The base it comes from, when it is not the web; its date; when its text was read, and whether it is only a summary. */
+  base?: string;
+  published?: string;
+  read_at?: string;
+  extent?: '' | 'read' | 'full' | 'summary';
+  /** Above 0: taken from the library of sources, not read again. */
+  library_id?: number;
+  doi?: string;
 }
+/** Where a study can search besides the web (server/research/sources). */
+export interface ResearchBase {
+  id: string;
+  name: string;
+  family: string;
+  about: string;
+  privacy: string;
+  /** Added by the user: '' for those of OpenLab. */
+  own: '' | 'rss' | 'site' | 'folder' | 'mcp';
+  where?: string;
+  words?: string;
+  key: { name: string; url: string; optional: boolean; has: boolean } | null;
+  options: { id: string; label: string; placeholder: string; value: string }[];
+  on: boolean;
+  /** Its key or its address is not filled in yet. */
+  missing: boolean;
+  /** Written from its documentation only: nobody has tried it for real yet. */
+  untried: boolean;
+  last_ok: string;
+  last_error: string;
+  last_error_at: string;
+}
+export interface ResearchBases {
+  bases: ResearchBase[];
+  /** Read-only tools of the MCP servers that are running. */
+  tools: { name: string; label: string }[];
+  localOnly: boolean;
+}
+export type ResearchBaseBrief = Pick<ResearchBase, 'id' | 'name' | 'about' | 'privacy' | 'family'>;
 export interface ResearchSummary {
   id: string;
   project_id: string;
   title: string;
   status: 'draft' | 'running' | 'paused' | 'stopped' | 'done';
-  awaiting: '' | 'plan';
+  /** The plan of a model, or the construction sheet of a prototype. */
+  awaiting: '' | 'plan' | 'sheet';
   level: ResearchLevel;
   spent_usd: number;
   cost_unknown: boolean;
@@ -1523,6 +1979,30 @@ export interface ResearchSummary {
   team: string[];
   /** Over, and someone could not work. */
   undone?: boolean;
+  /** The study a result was made from. */
+  from_id?: string;
+  from_title?: string | null;
+  /** A figure it says changed: it can be updated. */
+  due?: boolean;
+  /** The kinds of results it gives, by their recipe. */
+  gives?: string[];
+}
+/** The questions of a study and what answers them, decided by the code from the sources kept. `said`: exact passages. */
+export interface ResearchCoverage {
+  asks: { q: string; part?: string; searches: string[]; state?: 'none' | 'partial' | 'covered' | 'disputed'; why?: string; cites?: number[]; said?: { n: number; text: string }[] }[];
+  /** How many rounds of searches were made, for the study or for each part. */
+  rounds: Record<string, number>;
+  /** The documents of the user that do not give the same figure. */
+  gaps?: { a: { n: number; text: string }; b: { n: number; text: string } }[];
+}
+/** A sentence of the report beside its source. `verdict`: found by the code, confirmed or contradicted by a model. */
+export interface ReportCheck {
+  text: string;
+  cites: number[];
+  verdict: 'found' | 'confirmed' | 'contradicted' | 'unverified';
+  why: '' | 'none' | 'computed' | 'unread' | 'figure' | 'places' | 'words' | 'language' | 'absent' | 'disagree' | 'nowhere' | 'unjudged' | 'quantity';
+  /** What was read of each source: 600 characters at most. */
+  read: { n: number; text: string }[];
 }
 export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   freedom: Freedom;
@@ -1533,14 +2013,33 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   note: string;
   artifact_id: string;
   started_at: string;
+  /** What its models read (`tokens_in`, the cache included) and wrote. `tokens_cached`: only when the provider gives it. */
+  measure: { calls: number; tokens_in: number; tokens_cached: number | null; tokens_out: number; estimated: boolean; ms: number } | null;
+  /** Where its tokens went, by member and by step. */
+  spending?: { who: string; step: string; model: string; calls: number; read: number; cached: number; wrote: number; thought: number; ms: number; estimated: boolean }[];
+  /** The steps of the project it belongs to; null outside a project. */
+  path?: { need: string; steps: { recipe: string; name: string; state: 'waiting' | 'running' | 'sheet' | 'done' | 'part' | 'failed'; id: string; due: boolean }[]; next: string } | null;
+  /** The page at the end, written by the code; null as long as it is not finished. */
+  bilan?: { done: string[]; missing: string[]; unproved: string[]; cost: string[]; text: string } | null;
   team: ResearchMember[];
-  use: { web: boolean; project: boolean; about?: number };
+  /** `light`: the model of the searches and of the reading, when there are two. `check`: read again at the end, even without a checker. */
+  use: { web: boolean; project: boolean; about?: number; light?: string; check?: boolean; /** The model that only judges the report. */ judge?: string; bases?: string[]; recipe?: RecipeChoice; from?: { title: string }; ticked?: string[]; quiet?: boolean; led?: string };
   steps: ResearchStep[];
-  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean }[]; claims?: ResearchClaim[]; from?: { ms: number; usd: number } };
+  report: { human?: HumanCheck[]; sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean; inner?: boolean }[]; claims?: ResearchClaim[]; checks?: ReportCheck[]; coverage?: ResearchCoverage; from?: { ms: number; usd: number }; build?: { sheet?: BuildSheet | AppSheet; validated?: boolean; artifact_id?: string; version?: number; trial?: { state: 'wait' | 'late' | 'done'; n: number; problems?: string[] } | null; missing?: string[]; changed?: string[]; note?: string }; living?: ResearchLiving };
   events: ResearchEvent[];
   sources: ResearchSource[];
   files: { name: string; author: string; size: number; at: string }[];
+  /** `kept`: files the user kept; `lost`: those that go away with the study. */
+  results: { artifacts: { id: string; title: string; type: Artifact['type'] }[]; kept: string[]; lost: string[] };
+  /** The results made from this study; `home`: for a result, the study it comes from, when it is still there. */
+  made_from: { id: string; title: string; recipe: string; status: ResearchSummary['status']; awaiting: ResearchSummary['awaiting']; missing: string[]; due: boolean }[];
+  /** The results ticked at the launch. null: a study launched without a choice, as before. */
+  outcomes: ResearchOutcome[] | null;
+  application: MadeApplication | null;
+  home: { id: string; title: string; status: ResearchSummary['status']; searches: boolean; points: { ask: string; done?: boolean; facts: number[] }[] } | null;
   markdown: string;
+  /** The same report, with the signs around each sentence that can be opened. Absent before a report was checked. */
+  marked?: string;
 }
 
 /** One paragraph of a slide: sizes in points, colours as the file gives them. */

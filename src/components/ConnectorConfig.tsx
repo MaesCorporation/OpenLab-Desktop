@@ -3,6 +3,7 @@ import { FolderPlus, X } from 'lucide-react';
 import type { Connector } from '../types';
 import { api } from '../services/api';
 import { WebSearchConfig } from './WebSearchConfig';
+import { StudySources } from './studies/StudySources';
 
 import { tx } from '../i18n';
 interface ConnectorConfigProps {
@@ -34,13 +35,13 @@ export const ConnectorConfig: React.FC<ConnectorConfigProps> = ({ connector, onU
       save({ ...connector.config, allowedPaths: [...roots, trimmed] });
     };
     return (
-      <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
-        <div className="text-[11px] text-[var(--text-muted)]">
+      <div className="space-y-2">
+        <div className="text-xs text-[var(--text-muted)]">
           {tx('Dossiers accessibles au modèle', 'Folders the model can access')}{' '}
           {roots.length === 0 && tx('(aucun : le connecteur ne peut rien lire)', '(none: the connector cannot read anything)')}
         </div>
         {roots.map((r) => (
-          <div key={r} className="flex items-center gap-2 text-[11px] font-mono-code text-[var(--text-primary)]">
+          <div key={r} className="flex items-center gap-2 text-xs font-mono-code text-[var(--text-primary)]">
             <span className="truncate flex-1" title={r}>
               {r}
             </span>
@@ -70,7 +71,7 @@ export const ConnectorConfig: React.FC<ConnectorConfigProps> = ({ connector, onU
               onChange={(e) => setManualPath(e.target.value)}
               placeholder={tx('Chemin absolu du dossier', 'Absolute folder path')}
               aria-label={tx('Chemin absolu du dossier à autoriser', 'Absolute path of the folder to allow')}
-              className="flex-1 min-w-0 px-2 py-1 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-[11px] font-mono-code"
+              className="flex-1 min-w-0 px-2 py-1 rounded-lg bg-[var(--bg-main)] border border-[var(--border-subtle)] text-xs font-mono-code"
             />
             <button
               onClick={() => {
@@ -83,7 +84,7 @@ export const ConnectorConfig: React.FC<ConnectorConfigProps> = ({ connector, onU
             </button>
           </div>
         )}
-        {error && <p className="text-[11px] text-[var(--danger)]">{error}</p>}
+        {error && <p className="text-xs text-[var(--danger)]">{error}</p>}
       </div>
     );
   }
@@ -98,14 +99,14 @@ export const ConnectorConfig: React.FC<ConnectorConfigProps> = ({ connector, onU
     };
     const allowPrivate = connector.config.allowPrivateNetwork === true;
     return (
-      <div className="pt-2 space-y-1.5 border-t border-[var(--border-subtle)]">
+      <div className="space-y-1.5">
         {(
           [
             ['read', tx('Lire des adresses (GET)', 'Read addresses (GET)')],
             ['write', tx('Envoyer des données (POST, PUT, DELETE), avec votre accord', 'Send data (POST, PUT, DELETE), with your consent')],
           ] as const
         ).map(([key, label]) => (
-          <label key={key} className="flex items-start gap-2 text-[11px] text-[var(--text-secondary)] cursor-pointer">
+          <label key={key} className="flex items-start gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
             <input
               type="checkbox"
               checked={connector.permissions[key] !== false}
@@ -115,32 +116,40 @@ export const ConnectorConfig: React.FC<ConnectorConfigProps> = ({ connector, onU
             <span>{label}</span>
           </label>
         ))}
-        <label className="flex items-start gap-2 text-[11px] text-[var(--text-secondary)] cursor-pointer">
-          <input
-            type="checkbox"
-            checked={allowPrivate}
-            onChange={(e) => save({ ...connector.config, allowPrivateNetwork: e.target.checked })}
-            className="mt-0.5 accent-[var(--accent)]"
-          />
-          <span>
-            {tx(
-              'Autoriser l’accès au réseau local et à cet ordinateur (déconseillé : un contenu piégé pourrait viser vos appareils internes).',
-              'Allow access to the local network and this computer (not recommended: booby-trapped content could target your internal devices).'
-            )}
-          </span>
-        </label>
-        {error && <p className="text-[11px] text-[var(--danger)]">{error}</p>}
+        <details open={allowPrivate}>
+          <summary className="py-1 cursor-pointer text-xs text-[var(--text-secondary)]">{tx('Option sensible : réseau local', 'Sensitive option: local network')}</summary>
+          <label className="flex items-start gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={allowPrivate}
+              onChange={(e) => save({ ...connector.config, allowPrivateNetwork: e.target.checked })}
+              className="mt-0.5 accent-[var(--accent)]"
+            />
+            <span>
+              {tx(
+                'Autoriser l’accès au réseau local et à cet ordinateur (déconseillé : un contenu piégé pourrait viser vos appareils internes).',
+                'Allow access to the local network and this computer (not recommended: booby-trapped content could target your internal devices).'
+              )}
+            </span>
+          </label>
+        </details>
+        {error && <p className="text-xs text-[var(--danger)]">{error}</p>}
       </div>
     );
   }
 
   if (connector.id === 'web_search') {
-    return <WebSearchConfig connector={connector} onUpdate={onUpdate} />;
+    return (
+      <>
+        <WebSearchConfig connector={connector} onUpdate={onUpdate} />
+        <StudySources />
+      </>
+    );
   }
 
   if (connector.id === 'shell') {
     return (
-      <p className="pt-2 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
+      <p className=" text-xs text-[var(--text-muted)]">
         {tx('Chaque commande vous est montrée telle quelle et doit être approuvée avant exécution.', 'Each command is shown to you as is and must be approved before it runs.')}
       </p>
     );

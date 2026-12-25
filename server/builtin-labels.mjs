@@ -73,7 +73,15 @@ function overlay(row, table) {
   return out;
 }
 
-export const localizeConnector = (c) => overlay(c, CONNECTORS);
+/** The text kept in the database speaks of the engine of older versions: what is shown is what is true now. */
+const SEARCH_NOW = [
+  'Cherche avec le navigateur d’OpenLab et le moteur de votre choix, sans clé. SearXNG, Brave et Tavily sont possibles aussi.',
+  'Searches with OpenLab’s browser and the engine you choose, without a key. SearXNG, Brave and Tavily are possible too.',
+];
+export function localizeConnector(c) {
+  const out = overlay(c, CONNECTORS);
+  return c.id === 'web_search' && c.description === CONNECTORS.web_search.description[0] ? { ...out, description: SEARCH_NOW[getServerLang() === 'en' ? 1 : 0] } : out;
+}
 export const localizeSkill = (s) => overlay(s, SKILLS);
 
 /** Before saving a skill the UI sent back: an English seed text goes back to the stored French seed. */

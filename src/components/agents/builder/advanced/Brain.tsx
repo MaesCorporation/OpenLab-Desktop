@@ -1,12 +1,13 @@
 // Which model thinks, and how. A setting its model does not take is said here, before anything is sent.
 import React, { useEffect, useState } from 'react';
-import { Lock } from 'lucide-react';
+import { Cpu, LifeBuoy, ListOrdered, Lock, SlidersHorizontal, StickyNote } from 'lucide-react';
 import type { AgentBlock, AgentKnobs } from '../../../../types';
 import { api } from '../../../../services/api';
 import { tx } from '../../../../i18n';
 import { modelLabel } from '../../../../lib/models';
 import { useAppStore } from '../../../../store/appStore';
 import { ModelPicker } from '../../../ModelPicker';
+import { TemperatureChoice, temperatureText } from '../../../TemperatureChoice';
 import { btn, field } from '../../../ui';
 import { ModelFields, OnlineOnly, SpareFields } from '../../AgentFields';
 import { kindLabel, Switch } from '../shared';
@@ -26,6 +27,8 @@ const Steps: React.FC<SectionProps> = ({ spec, set, models, onOpenBlocks }) => {
     <Group
       id="steps"
       testId="adv-models"
+      icon={ListOrdered}
+      value={own ? tx('choisi étape par étape', 'chosen step by step') : tx('celui de l’agent partout', 'the agent’s everywhere')}
       title={tx('Modèle par étape', 'Model for each step')}
       help={tx('Un modèle local ou en ligne pour chaque bloc.', 'A local or online model for each block.')}
       action={
@@ -49,7 +52,7 @@ const Steps: React.FC<SectionProps> = ({ spec, set, models, onOpenBlocks }) => {
           const m = models.find((x) => x.fullId === id);
           const thinks = b.kind !== 'ask';
           return (
-            <li key={b.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5" data-testid="step-model">
+            <li key={b.id} className="flex flex-wrap items-start gap-x-3 gap-y-2 py-3" data-testid="step-model">
               <span className="w-5 h-5 shrink-0 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] text-[11px] flex items-center justify-center">
                 {i + 1}
               </span>
@@ -62,34 +65,23 @@ const Steps: React.FC<SectionProps> = ({ spec, set, models, onOpenBlocks }) => {
               {!thinks ? (
                 <span className={note}>{tx('sans modèle', 'no model')}</span>
               ) : own ? (
-                <>
-                  <span className="w-48">
-                    <ModelPicker
-                      bare
-                      label={tx(`Modèle de l’étape ${i + 1}`, `Model of step ${i + 1}`)}
-                      models={models}
-                      value={b.model}
-                      onChange={(model) => change(b.id, { model })}
-                      where={spec.locality}
-                      empty="default"
-                    />
-                  </span>
-                  <label className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-                    <input
-                      type="range"
-                      min={0}
-                      max={1.5}
-                      step={0.1}
-                      value={b.temperature ?? spec.options.temperature ?? 0.7}
-                      aria-label={tx(`Température de l’étape ${i + 1}`, `Temperature of step ${i + 1}`)}
-                      onChange={(e) => change(b.id, { temperature: Number(e.target.value) })}
-                      className="w-20 accent-[var(--accent)]"
-                    />
-                    <span className="w-6 text-right">
-                      {(b.temperature ?? spec.options.temperature ?? 0.7).toLocaleString(tx('fr-FR', 'en-US'), { minimumFractionDigits: 1 })}
-                    </span>
-                  </label>
-                </>
+                <div className="basis-full pl-8 space-y-3">
+                  <ModelPicker
+                    bare
+                    label={tx(`Modèle de l’étape ${i + 1}`, `Model of step ${i + 1}`)}
+                    models={models}
+                    value={b.model}
+                    onChange={(model) => change(b.id, { model })}
+                    where={spec.locality}
+                    empty="default"
+                  />
+                  <TemperatureChoice
+                    label={tx(`Style de l’étape ${i + 1}`, `Style of step ${i + 1}`)}
+                    value={b.temperature}
+                    onChange={(temperature) => change(b.id, { temperature })}
+                    usual={tx('Celui de l’agent', 'The agent’s')}
+                  />
+                </div>
               ) : (
                 <span className={`truncate max-w-48 ${note}`}>{m?.name || id.split(':').slice(1).join(':')}</span>
               )}
@@ -130,6 +122,8 @@ export const Brain: React.FC<SectionProps> = (p) => {
     };
   }, [asked]);
 
+  const defaults = useAppStore((s) => s.modelDefaults);
+  const main = spec.model || defaults[spec.locality];
   const nameOf = (id: string) => {
     const m = models.find((x) => x.fullId === id);
     return m ? modelLabel(m) : id.split(':').slice(1).join(':');
@@ -150,13 +144,18 @@ export const Brain: React.FC<SectionProps> = (p) => {
   };
   return (
     <>
-      <Group title={tx('Modèle de l’agent', 'Model of the agent')}>
-        <div data-setting="model">
-          <div data-setting="reasoning">
-            <div data-setting="local">
-              <ModelFields draft={spec} set={set} models={models} />
-              <OnlineOnly draft={spec} set={set} models={models} />
-            </div>
+      <Group
+        id="model"
+        icon={Cpu}
+        title={tx('Modèle de l’agent', 'Model of the agent')}
+        help={tx('Celui qui réfléchit et répond.', 'The one that thinks and answers.')}
+        value={nameOf(main) || tx('à choisir', 'to choose')}
+        warn={!main}
+      >
+        <div data-setting="reasoning">
+          <div data-setting="local">
+            <ModelFields draft={spec} set={set} models={models} />
+            <OnlineOnly draft={spec} set={set} models={models} />
           </div>
         </div>
         <Row
@@ -199,18 +198,38 @@ export const Brain: React.FC<SectionProps> = (p) => {
           </p>
         )}
       </Group>
-      <Group id="spare" title={tx('Modèle de secours', 'Spare model')}>
+      <Group
+        id="spare"
+        icon={LifeBuoy}
+        title={tx('Modèle de secours', 'Spare model')}
+        help={tx('Celui qui prend le relais en cas de panne.', 'The one that takes over when the first fails.')}
+        value={nameOf(spec.fallback_model) || tx('aucun : il attend', 'none: it waits')}
+      >
         <SpareFields draft={spec} set={set} models={models} />
       </Group>
-      <Group title={tx('Réglages fins', 'Finer settings')} help={tx('Vide : le réglage d’origine du modèle.', 'Empty: the original setting of the model.')}>
-        <Row
-          id="temperature"
-          label={tx('Température', 'Temperature')}
-          help={tx('0 : toujours la même réponse. Plus haut : plus varié.', '0: always the same answer. Higher: more varied.')}
-          warn={warning('temperature')}
-        >
-          <Num value={o.temperature} onChange={(temperature) => change({ temperature })} min={0} max={2} step={0.1} testId="opt-temperature" placeholder="—" />
-        </Row>
+      <Group
+        id="fine"
+        icon={SlidersHorizontal}
+        title={tx('Réglages fins', 'Finer settings')}
+        help={tx('Style, longueur et répétition des réponses.', 'Style, length and repetition of the answers.')}
+        value={
+          [
+            o.temperature !== null && temperatureText(o.temperature),
+            o.max_tokens > 0 && tx(`${o.max_tokens} jetons`, `${o.max_tokens} tokens`),
+            o.seed !== null && tx(`graine ${o.seed}`, `seed ${o.seed}`),
+          ]
+            .filter(Boolean)
+            .join(' · ') || tx('ceux du modèle', 'those of the model')
+        }
+      >
+        <Setting id="temperature">
+          <TemperatureChoice value={o.temperature} onChange={(temperature) => change({ temperature })} testId="opt-temperature" />
+          {warning('temperature') && (
+            <p role="status" data-testid="warn-temperature" className="mt-1.5 text-xs text-[var(--warning)]">
+              {warning('temperature')}
+            </p>
+          )}
+        </Setting>
         <Row
           id="max_tokens"
           label={tx('Longueur maximum d’une réponse', 'Longest answer')}
@@ -239,10 +258,12 @@ export const Brain: React.FC<SectionProps> = (p) => {
       <Steps {...p} />
       <Group
         id="model_note"
+        icon={StickyNote}
+        value={o.model_note.split('\n')[0] || tx('aucune', 'none')}
         title={tx('Note sur le modèle', 'Note on the model')}
         help={tx(
-          'Pour vous seulement : jamais envoyée au modèle. Elle est gardée dans AGENT.md, section Mission.',
-          'For you only: never sent to the model. It is kept in AGENT.md, Mission section.'
+          'Pour vous seulement : jamais envoyée au modèle. Elle est gardée dans AGENT.md.',
+          'For you only: never sent to the model. It is kept in AGENT.md.'
         )}
       >
         <textarea

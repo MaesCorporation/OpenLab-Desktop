@@ -10,6 +10,7 @@
 // Libraries are the pinned, hash-checked files of vendor.lock.json.
 
 import { tr } from '../i18n.mjs';
+import { probeScript } from './probe.mjs';
 
 /** CSP for the frame. `origin` is this server's origin as seen by the client. */
 export function artifactFrameCsp(origin) {
@@ -59,6 +60,8 @@ export function artifactFrameHtml(origin) {
     'window.addEventListener("load",function(){var last=0;function s(){var b=document.body;var h=Math.ceil(Math.max(b?b.scrollHeight:0,b?b.getBoundingClientRect().height:0));if(Math.abs(h-last)>2){last=h;parent.postMessage({source:"openlab-artifact",type:"size",height:h},"*")}}s();if(document.body)new ResizeObserver(s).observe(document.body);setTimeout(s,500);setTimeout(s,1500)});<\\/script>';
   // Design comments: the app asks which element is at (x, y); answers with a short description only.
   var pickHook = '<script>window.addEventListener("message",function(e){if(e.source!==parent)return;var d=e.data||{};if(d.type!=="openlab:pick")return;var el=document.elementFromPoint(Number(d.x)||0,Number(d.y)||0);var desc="";if(el){desc=el.tagName.toLowerCase();if(el.id)desc+="#"+el.id;var c=(typeof el.className==="string"?el.className:"").trim().split(/\\\\s+/).filter(Boolean).slice(0,3);if(c.length)desc+="."+c.join(".");var t=(el.innerText||el.textContent||"").trim().replace(/\\\\s+/g," ").slice(0,80);if(t)desc+=" « "+t+" »"}parent.postMessage({source:"openlab-artifact",type:"picked",id:d.id,element:desc},"*")});<\\/script>';
+  // Tries every button and every screen (probe.mjs): put in only when the app asks for it.
+  var tryHook = '<script>' + ${JSON.stringify(probeScript).replace(/<\//g, '<\\/')} + '<\\/script>';
   var base = '<style>html,body{margin:0;min-height:100%;background:#fff;color:#111;font-family:system-ui,sans-serif}</style>';
   // Posted once the content is actually on screen (React root filled, Mermaid SVG drawn…).
   function renderedProbe(kind, check) {
@@ -71,7 +74,8 @@ export function artifactFrameHtml(origin) {
     'return R.createElement.apply(null,["svg",a].concat((node||[]).map(function(c,i){var at=Object.assign({key:i},c[1]);return R.createElement(c[0],at)})))};C.displayName=name;return C}' +
     'Object.keys(I).forEach(function(k){M[k]=mk(k,I[k]);M[k+"Icon"]=M[k]});window.LucideReact=new Proxy(M,{get:function(t,k){return t[k]||mk(String(k),[])}})})();<\\/script>';
 
-  function scriptTag(src) { return '<script src="' + src + '"><\\/script>'; }
+  // crossorigin: without it an error inside a library is told as “Script error.”, and nobody can correct it.
+  function scriptTag(src) { return '<script crossorigin src="' + src + '"><\\/script>'; }
 
   function build(kind, code) {
     if (kind === 'svg') return '<!DOCTYPE html><html><head><meta charset="utf-8">' + base + errorHook + renderedProbe('svg', '!!document.querySelector("svg")') + '</head><body style="display:flex;align-items:center;justify-content:center;min-height:100vh">' + code + '</body></html>';
@@ -128,7 +132,9 @@ export function artifactFrameHtml(origin) {
     if (d.type !== 'openlab:render' || typeof d.code !== 'string') return;
     rendered = true;
     var html = build(d.kind, d.code);
-    html = /<\\/head>/i.test(html) ? html.replace(/<\\/head>/i, pickHook + '</head>') : pickHook + html;
+    var hooks = pickHook + (d.probe ? tryHook : '');
+    // A function: the hooks hold signs that a replacement text would read as its own.
+    html = /<\\/head>/i.test(html) ? html.replace(/<\\/head>/i, function () { return hooks + '</head>'; }) : hooks + html;
     // Inline previews and thumbnails: no inner scrollbar, height follows the content.
     if (d.bare) {
       var bare = '<style>html,body{overflow:hidden!important;min-height:0!important}</style>';

@@ -20,10 +20,12 @@ import { WebSocketServer } from 'ws';
 
 import { LocalDB } from './db.mjs';
 import { money } from './ai/money.mjs';
+import { abilityLookup } from './ai/ability.mjs';
 import { discoverModels, detectLocalProviders, reasoningLookup } from './ai/catalog.mjs';
 import { levelOf } from './ai/reasoning.mjs';
 import { createResearchRoutes, Research } from './research/research.mjs';
 import { readPage } from './research/pages.mjs';
+import { Applications } from './research/build/application/application.mjs';
 import { PricingService } from './ai/pricing.mjs';
 import { AIRouter } from './ai/router.mjs';
 import { LocalEngine } from './engine/engine.mjs';
@@ -41,14 +43,16 @@ import { makeFile } from './files/write.mjs';
 import { limitsOf, refusedSize, wrongSizes } from './files/size.mjs';
 import { wantedFiles } from './files/wanted.mjs';
 import { BrowserLogins } from './browser/logins.mjs';
-import { engineName } from './connectors/websearch.mjs';
+import { engineName, plainEngine } from './connectors/websearch.mjs';
+import { Bases } from './research/sources/index.mjs';
+import { userFolders, userTools } from './research/sources/_mine.mjs';
 import { SEARCH_TOOL } from './ai/toolguard.mjs';
 import { SkillsManager } from './skills/manager.mjs';
 import { SkillText } from './skills/text.mjs';
 import { LocalRAGStore } from './rag/vectorStore.mjs';
 import { parseNaturalSchedule, previewSchedule, systemTimezone, upcoming } from './scheduler/cron.mjs';
 import { setServerLang, tr } from './i18n.mjs';
-import { searchMcp, searchSkills } from './catalog.mjs';
+import { searchMcp, searchSkills, translate, tryServer } from './catalog.mjs';
 import { instructionsForLang } from './builtin-labels.mjs';
 import { extractDocumentText } from './rag/extract.mjs';
 import { Originals } from './storage/originals.mjs';
@@ -56,7 +60,9 @@ import { cleanAttachments, withChanges } from './ai/attachments.mjs';
 import { onlyAsks } from './artifact/extract.mjs';
 import { convertMedia, framesOf } from './media/convert.mjs';
 import { LOOK_TOOL, MediaReader } from './media/look.mjs';
-import { buildFileTree, getCodeModeTools, executeCodeModeTool } from './code/workspace.mjs';
+import { buildFileTree, getCodeModeTools } from './code/workspace.mjs';
+import { CodeSessions } from './code/sessions.mjs';
+import { gitState } from './code/git.mjs';
 import { TerminalSessions } from './code/terminal.mjs';
 import { Tailscale } from './remote/tailscale.mjs';
 import { PluginStore, PluginBridge, pluginFrameCsp, pluginFrameHtml } from './plugins/store.mjs';
@@ -66,7 +72,7 @@ import { ApprovalStore } from './proactive/approvals.mjs';
 import { AccountManager } from './security/account.mjs';
 import { isPathInside } from './security/paths.mjs';
 import { listenOnFreePort } from './security/ports.mjs';
-import { isPrivateHostUrl } from './security/netguard.mjs';
+import { guardedRequest, isPrivateHostUrl } from './security/netguard.mjs';
 import { scrubPaths } from './security/scrub.mjs';
 import { SecretBox } from './security/secretbox.mjs';
 import { APP, env } from './config.mjs';
@@ -153,6 +159,7 @@ function httpError(status, message) {
 
 /** Settings keys a client may write; anything else is refused. */
 const SETTINGS_KEYS = new Set([
+  'library',
   'profile',
   'appearance',
   'assistant',
@@ -371,7 +378,10 @@ export async function startServer({
   proactiveOptions = {},
   /** Tests only: replaces the searches and the pages read by the studies. */
   researchOptions = {},
+  /** Tests: the network of the bases of the studies. */
+  basesOptions = {},
   sandboxOptions = {},
+  applicationOptions = {},
   /** Tells the desktop shell whether the agent is paused. */
   onProactiveState = () => {},
   /** Shows a system notification, even with the window closed. */
@@ -395,7 +405,7 @@ export async function startServer({
   const pairing = new PairingCodes();
   const authFailures = new AuthFailureLimiter();
   const wsClients = new Map(); // ws -> { kind: 'app'|'device', deviceId?, ip }
-  const pendingDiffs = new Map();
+  const code = new CodeSessions({ db, broadcast: (m) => broadcast(m), secrets: () => secretValues() });
   const terminal = new TerminalSessions();
   let tunnelProc = null;
   // Tailscale: encrypted access from the user's own devices (see server/remote/tailscale.mjs).
@@ -580,7 +590,12 @@ export async function startServer({
   if (hosted) sandbox.check().then((r) => r.ok || console.warn('[OpenLab Backend] Bac à sable indisponible, aucun programme ne sera exécuté :', r.why));
   sandbox.sweep().catch((err) => console.warn('[OpenLab Backend] Nettoyage des boîtes impossible :', err.message));
   // The browser window asks for a login the user saved, when the user clicks to fill it in: for that site only.
-  if (browser) browser.serve = async (op, args) => (op === 'login' ? browserLogins.forHost(args?.host) : null);
+  /** What OpenLab's browser takes from the settings: the engine chosen, the language and the theme. */
+  const browserLook = () => ({ engine: connectors._webSearchConfig().browserEngine, language: tr('fr', 'en'), theme: db.getSetting('appearance', {})?.theme || 'dark' });
+  if (browser)
+    browser.serve = async (op, args) =>
+      op === 'login' ? browserLogins.forHost(args?.host) : op === 'has-login' ? Boolean(browserLogins.forHost(args?.host)) : op === 'look' ? browserLook() : null;
+  const tellBrowser = () => void browser?.ask('look', browserLook()).catch(() => {});
   const skillsChanged = () => broadcast({ type: 'skills_updated', skills: skills.listSkills() });
   const skills = new SkillsManager(db, { ...(skillFetch ? { fetchImpl: skillFetch } : {}), secrets: () => secretValues(), revoke: (tool) => approvals.revokeTool(tool), onChange: () => broadcast({ type: 'skill_log_updated' }) });
   skills.packages.sandbox = sandbox;
@@ -657,12 +672,21 @@ export async function startServer({
       const id = opts.conversationId || /^chat:(.+)$/.exec(opts.run?.box || '')?.[1] || '';
       return media.look({ messages: db.getConversation(id)?.messages || [], args, model: opts.model, signal: opts.signal, conversationId: id });
     }
+    // The searches of a specialist, in a study: they belong to that call alone.
+    if (opts.run?.studyId && Object.hasOwn(opts.run.own || {}, name)) return opts.run.own[name](args);
     if (name === DELEGATE_TOOL && opts.run?.delegate) return opts.run.delegate(args, opts);
     // Asked in its conversation: the specialists of an agent work there too.
     if (name === DELEGATE_TOOL && agent?.helpers?.some((h) => h.on))
       return proactive.delegate({ id: `chat:${opts.conversationId}`, agent_id: agent.id, agent, model: opts.model, project_id: opts.projectId || null }, args, opts);
     if (MEMORY_TOOLS.has(name)) return memory.executeTool(name, args, { ...opts, agentId: agent?.id || '', agentName: agent?.name || '', shared: agent?.shared_memory ?? true, projectId: agent?.project_ids[0] || null });
     if (name === SEND_TOOL || name === WRITE_TOOL) return contextBuilder.hands.execute(name, args, { conversationId: opts.conversationId, run: opts.run });
+    // A command of the agent of a Code session, accepted by the user: in the folder of the session, and kept with it.
+    if (name === 'connector_shell_exec' && opts.conversationId && db.getConversation(opts.conversationId)?.mode === 'code') {
+      const since = Date.now();
+      const out = await connectors.executeTool(name, { ...args, cwd: args.cwd || code.folder(opts.conversationId) || undefined }, { ...opts, timeout: 120_000 });
+      code.ran(opts.conversationId, { kind: 'command', author: 'agent', command: String(args.command), code: Number(out.exitCode) || 0, output: `${out.stdout}${out.stderr}`, ms: Date.now() - since });
+      return out;
+    }
     if (name.startsWith('connector_')) return connectors.executeTool(name, args, { ...opts, agentId: agent?.id || '', runId: opts.run?.runId || '' });
     if (name.startsWith('browser_'))
       return browserTools.execute(name, args, {
@@ -696,14 +720,37 @@ export async function startServer({
       return { ...result, ...(await files.told(opts)) };
     }
     if (name.startsWith('code_')) {
-      const codeCfg = db.getSetting('codeWorkspace', {});
-      return executeCodeModeTool(name, args, codeCfg.activeFolder, pendingDiffs, broadcast);
+      return code.execute(name, args, { conversationId: opts.conversationId });
     }
     throw new Error(`Outil inconnu: ${name}`);
   };
 
   /** Values that must never be written in clear: journal, notifications, requests for consent. */
-  const secretValues = () => [...db.listProviders().map((p) => p.api_key), ...mcpManager.secretValues(), ...connectors.searchKeys(), ...db.secretValues(), ...browserLogins.secretValues()].filter(Boolean);
+  const secretValues = () => [...db.listProviders().map((p) => p.api_key), ...mcpManager.secretValues(), ...connectors.searchKeys(), ...db.secretValues(), ...browserLogins.secretValues(), ...bases.keys()].filter(Boolean);
+  /**
+   * The web search of the studies: the engine the user chose, with its rules, its price and its journal. `instead`: another
+   * one they chose for this study. `sent`: a request really left, whatever came back.
+   */
+  const studySearch = async (query, { signal, instead = null }) => {
+    let costUsd = 0;
+    let sent = false;
+    try {
+      const out = await executeUnifiedTool('connector_web_search', { query }, { signal, onCost: (usd) => (costUsd += usd), onSent: () => (sent = true), instead });
+      return { results: out?.results || [], costUsd, error: out?.status === 'error' ? out.message : '', sent };
+    } catch (err) {
+      throw Object.assign(err, { sent: sent && !['config', 'no_browser', 'blocked'].includes(err.code) });
+    }
+  };
+  // Where the studies search besides the web: one file per base (server/research/sources), and those of the user.
+  const bases = new Bases({
+    db,
+    localOnly: () => isLocalOnly(db),
+    web: studySearch,
+    files: userFolders({ allowed: (dir) => connectors._assertFsAllowed(dir), extract: extractDocumentText }),
+    mcp: userTools({ list: () => mcpManager.getAllActiveTools(), call: (name, args, opts) => executeUnifiedTool(name, args, opts) }),
+    secrets: () => secretValues(),
+    ...basesOptions,
+  });
   const approvals = new ApprovalStore({ db, broadcast, secrets: secretValues });
 
   /** Searches the guard answered by itself: written down like the others, as not sent. */
@@ -776,7 +823,7 @@ export async function startServer({
     broadcast({ type: 'agent_message', conversationId, message });
     broadcast({ type: 'conversations_updated' });
   };
-  const contextBuilder = new ContextBuilder({ db, rag, skills, mcp: mcpManager, connectors, plugins, blocked: blockedReason, memory, agents });
+  const contextBuilder = new ContextBuilder({ db, rag, skills, mcp: mcpManager, connectors, plugins, blocked: blockedReason, memory, agents, code });
   const proactive = createProactive({
     db,
     made,
@@ -851,6 +898,8 @@ export async function startServer({
   const projectRoutes = createProjectRoutes({ projects, studies, packages: new ProjectPackages({ db, rag, studies, agents, secrets: secretValues, onChange: projectChanged }) });
 
   // Studies led by a team (server/research): OpenLab searches and reads by itself, the models only write.
+  /** Does each local model fit in the memory of this computer? Known once the models were listed. */
+  const fits = new Map();
   const research = new Research({
     db,
     router: aiRouter,
@@ -860,11 +909,29 @@ export async function startServer({
     extract: extractDocumentText,
     defaultModel: (agent) => (agent ? agents.defaultFor(agent) : agents.defaultFor({ locality: 'any' })),
     isLocal: (id) => isLocalModel(db, id),
-    search: async (query, { signal }) => {
-      let costUsd = 0;
-      const out = await executeUnifiedTool('connector_web_search', { query }, { signal, onCost: (usd) => (costUsd += usd) });
-      return { results: out?.results || [], costUsd, error: out?.status === 'error' ? out.message : '' };
+    modelInfo: abilityLookup({ providers: () => db.listProviders(), pricing, engine: () => localEngine.models(), localOnly: () => isLocalOnly(db) }),
+    catalogue: hosted
+      ? null
+      : {
+          skills: async (q) => (await searchSkills(searchFetch || fetch, { q })).items,
+          words: (ref) => skills.packages.readsAsWords({ input: ref }),
+          servers: async (q) => (await searchMcp(searchFetch || fetch, { q }, { counts: false })).items,
+          tries: (m) => tryServer(guardedRequest, m),
+        },
+    tightOf: (id) => (fits.has(id) && fits.get(id) !== 'fits' ? 1 : 0),
+    engines: {
+      chosen: () => ({ id: connectors.searchEngine(), name: plainEngine(connectors.searchEngine()) }),
+      others: () => connectors.insteadOfCheck().map((x) => ({ ...x, name: plainEngine(x.id) })),
+      release: () => void browser?.ask('release', {}).catch(() => {}),
     },
+    alive: async (id) => {
+      const p = db.listProviders().find((x) => x.id === id.split(':')[0]);
+      if (!p || !isLocalModel(db, id)) return true;
+      const base = p.base_url.replace(/\/$/, '');
+      return (await fetch(p.type === 'ollama' ? `${base}/api/version` : `${base}/models`, { signal: AbortSignal.timeout(2000) })).ok;
+    },
+    bases,
+    search: studySearch,
     read: async (url, opts) => {
       if (isLocalOnly(db)) throw new Error(tr('Mode local uniquement.', 'Local-only mode.'));
       return readPage(url, opts);
@@ -878,6 +945,16 @@ export async function startServer({
     ...researchOptions,
   });
   research.made = made;
+  // The applications the studies make: in closed boxes, shown in windows of their own (server/research/build/application).
+  research.apps = new Applications({
+    dataDir: db.dataDir,
+    sandbox,
+    window: hosted ? null : browser,
+    openFolder: hosted ? null : onOpenFolder,
+    onChange: (id) => broadcast({ type: 'research_updated', id }),
+    ...applicationOptions,
+  });
+  proactive.setFollow((id, o) => research.followStudy(id, o));
   const library = new Library({
     db,
     kept,
@@ -894,7 +971,11 @@ export async function startServer({
     },
   });
   library.sweep();
-  research.onRemoved = (id) => sandbox.destroyOwner(`study:${id}`).catch(() => {});
+  research.onProject = projectChanged;
+  research.onRemoved = (id, app) => {
+    sandbox.destroyOwner(`study:${id}`).catch(() => {});
+    research.apps.remove(id, app).catch((err) => console.warn('[OpenLab Backend] Application non effacée :', err.message));
+  };
   const researchRoutes = createResearchRoutes(research, { journal: (kind, id) => freedom.journal(kind, id), onTakenBack: () => sandbox.agreed.clear() });
   const sandboxRoutes = createSandboxRoutes({
     sandbox,
@@ -935,6 +1016,8 @@ export async function startServer({
         return '';
       }
     })();
+    // A search page asks to prove one is human: the studies that are searching say it at once.
+    if (event.type === 'check') research.humanCheck();
     if (event.type === 'download') {
       const mb = Number(event.size) > 0 ? ` (${(Number(event.size) / 1e6).toFixed(1)} Mo)` : '';
       const program = /\.(exe|msi|bat|cmd|ps1|vbs|js|jar|scr|com|dmg|pkg|app|sh|apk|appimage|deb|rpm)$/i.test(String(event.filename));
@@ -1348,6 +1431,12 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           const body = await readJsonBody(req);
           return sendJson(res, 200, await plugins.preview(body.source));
         }
+        if (pathname === '/api/plugins/create' && req.method === 'POST') {
+          if (hosted) throw httpError(403, tr('Impossible sur un serveur.', 'Not possible on a server.'));
+          const body = await readJsonBody(req);
+          requireFields(body, { path: 'string', name: 'string' });
+          return sendJson(res, 200, plugins.create(body.path, body.name));
+        }
         if (pathname === '/api/plugins/install' && req.method === 'POST') {
           if (safeMode) throw httpError(409, tr('Mode sans échec : installation de plugins désactivée.', 'Safe mode: plugin install is off.'));
           const body = await readJsonBody(req);
@@ -1467,7 +1556,11 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           const { models, providers: providerStatus } = await discoverModels(db.listProviders(), pricing, { localOnly: isLocalOnly(db), seen });
           const builtIn = localEngine.models();
           // Will each local model run well on this computer? Computed here, sent nowhere.
-          for (const m of [...builtIn, ...models]) if (m.isLocal) m.fit = await localEngine.fit(m.sizeBytes);
+          for (const m of [...builtIn, ...models])
+            if (m.isLocal) {
+              m.fit = await localEngine.fit(m.sizeBytes);
+              if (m.fit?.verdict) fits.set(m.fullId, m.fit.verdict);
+            }
           const engine = localEngine.provider();
           return sendJson(res, 200, {
             models: [...builtIn, ...models],
@@ -1520,6 +1613,10 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               tailscale: Boolean(clean.tailscale),
               ...(prev.tailscaleTarget ? { tailscaleTarget: prev.tailscaleTarget } : {}),
             };
+          }
+          if (key === 'library') {
+            const list = Array.isArray(value?.favorites) ? value.favorites : [];
+            value = { favorites: [...new Set(list.filter((k) => typeof k === 'string' && /^(file|artifact|task):[\w-]{1,80}$/.test(k)))].slice(-2000) };
           }
           if (key === 'browser') {
             // Only what is known, cleaned: sites as bare domains, a cap between 5 and 200 actions.
@@ -1713,11 +1810,14 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               reasoning_effort: levelOf(reasoningEffort),
               execution_mode: executionMode || 'Auto',
               icon_type: projectId ? 'project' : 'chat',
+              folder: mode === 'code' ? code.folder('') : '',
             });
           } else {
             const change = {};
             if (reasoningEffort !== undefined && levelOf(reasoningEffort) !== levelOf(conv.reasoning_effort)) change.reasoning_effort = levelOf(reasoningEffort);
             if (conv.messages.length === 0 && !conv.agent_id) change.title = (content || attachments[0]?.name || '').slice(0, 48);
+            // A session from before the folders belongs to the one that is open when it goes on.
+            if (mode === 'code' && conv.mode === 'code' && !conv.folder && code.folder('')) change.folder = code.folder('');
             if (Object.keys(change).length) db.updateConversation(conv.id, change);
           }
 
@@ -1738,6 +1838,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             projectId: conv.project_id,
             skillIds: explicitSkillIds,
             mode,
+            conversationId: conv.id,
             artifactsOf: temporary || (onlyAsks(content, attachments) && !db.listArtifacts().some((a) => a.conversation_id === conv.id)) ? null : conv.id,
             remember: !temporary,
             cloud: !isLocalModel(db, chosenModel),
@@ -2012,11 +2113,18 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         // Catalogues: reading public directories. Installing still goes through the skill preview or the MCP settings.
         if (pathname === '/api/catalog/skills' && req.method === 'GET') {
           if (hosted) throw httpError(403, tr('Le catalogue est désactivé sur un serveur.', 'The catalogue is turned off on a server.'));
-          return sendJson(res, 200, { items: await searchSkills(searchFetch || fetch, urlObj.searchParams.get('q') || '') });
+          if (isLocalOnly(db)) throw httpError(403, tr('Mode local uniquement : rien n’est envoyé aux catalogues.', 'Local-only mode: nothing is sent to the catalogues.'));
+          return sendJson(res, 200, await searchSkills(searchFetch || fetch, Object.fromEntries(urlObj.searchParams)));
+        }
+        if (pathname === '/api/catalog/translate' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          requireFields(body, { text: 'string' });
+          return sendJson(res, 200, { text: await translate({ router: aiRouter, model: agents.defaultFor({ locality: 'any' }), text: body.text, language: tr('fr', 'en') }) });
         }
         if (pathname === '/api/catalog/mcp' && req.method === 'GET') {
           if (hosted) throw httpError(403, tr('Le catalogue est désactivé sur un serveur.', 'The catalogue is turned off on a server.'));
-          return sendJson(res, 200, { items: await searchMcp(searchFetch || fetch, urlObj.searchParams.get('q') || '') });
+          if (isLocalOnly(db)) throw httpError(403, tr('Mode local uniquement : rien n’est envoyé aux catalogues.', 'Local-only mode: nothing is sent to the catalogues.'));
+          return sendJson(res, 200, await searchMcp(searchFetch || fetch, Object.fromEntries(urlObj.searchParams)));
         }
         if (pathname === '/api/mcp' && req.method === 'POST') {
           const body = await readJsonBody(req);
@@ -2065,6 +2173,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         if (pathname.match(/^\/api\/connectors\/[^/]+$/) && req.method === 'POST') {
           const body = await readJsonBody(req);
           connectors.updateConnector(pathname.split('/')[3], body);
+          if (pathname.split('/')[3] === 'web_search') tellBrowser();
           connectorsChanged();
           return sendJson(res, 200, { connectors: connectors.listConnectors() });
         }
@@ -2204,7 +2313,10 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             max_attempts: 'number?',
             max_cost_usd: 'number?',
             execution_mode: 'string?',
+            study_id: 'string?',
+            study_minutes: 'number?',
           });
+          if (body.study_id) research.followable(body.study_id);
           cronScheduler.saveTask(body);
           return sendJson(res, 200, { tasks: cronScheduler.listTasks() });
         }
@@ -2301,17 +2413,26 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         if (hosted && pathname.startsWith('/api/code/terminal')) throw httpError(403, tr('Le terminal est désactivé sur un serveur.', 'The terminal is turned off on a server.'));
         if (pathname === '/api/code/terminal/run' && req.method === 'POST') {
           const body = await readJsonBody(req);
-          const workspace = db.getSetting('codeWorkspace', {}).activeFolder;
+          const session = String(body.sessionId || '');
+          const workspace = code.folder(session);
           res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
           const emit = (ev) => {
             if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`);
           };
           try {
-            const run = terminal.run(workspace, body.command, emit);
+            const since = Date.now();
+            let output = '';
+            let exit = 0;
+            const run = terminal.run(workspace, body.command, (ev) => {
+              if (ev.type === 'out' || ev.type === 'err') output = (output + ev.data).slice(-60_000);
+              if (ev.type === 'exit') exit = ev.code;
+              emit(ev);
+            });
             req.on('close', () => {
               if (run.id && !res.writableEnded) terminal.kill(run.id);
             });
             await run.done;
+            if (run.id) code.ran(session, { kind: body.tests ? 'tests' : 'command', command: String(body.command).trim(), code: exit, output, ms: Date.now() - since });
           } catch (err) {
             emit({ type: 'err', data: `${err.message}\n` });
             emit({ type: 'exit', code: 1 });
@@ -2324,7 +2445,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, { ok: terminal.kill(String(body.id || '')) });
         }
         if (pathname === '/api/code/terminal' && req.method === 'GET') {
-          const workspace = db.getSetting('codeWorkspace', {}).activeFolder;
+          const workspace = code.folder(urlObj.searchParams.get('session') || '');
           return sendJson(res, 200, { cwd: workspace ? terminal.folder(workspace) : '' });
         }
 
@@ -2333,8 +2454,9 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         // The open folder: its Git branch, and the command that runs its tests (read from its own files).
         if (pathname === '/api/code/info' && req.method === 'GET') {
           const folder = db.getSetting('codeWorkspace', {}).activeFolder;
-          if (!folder || !fs.existsSync(folder)) return sendJson(res, 200, { branch: '', testCommand: '' });
-          return sendJson(res, 200, await codeFolderInfo(folder));
+          if (!folder || !fs.existsSync(folder)) return sendJson(res, 200, { folder, exists: false, branch: '', testCommand: '', changed: 0, commit: null });
+          const [info, state] = await Promise.all([codeFolderInfo(folder), gitState(folder)]);
+          return sendJson(res, 200, { folder, exists: true, ...info, ...state });
         }
         if (pathname === '/api/code/tree' && req.method === 'GET') {
           const workspace = db.getSetting('codeWorkspace', {}).activeFolder;
@@ -2343,6 +2465,13 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           if (!isPathInside(workspace, requested))
             return sendJson(res, 403, { error: tr('Dossier hors de l’espace de travail.', 'Folder outside the workspace.') });
           return sendJson(res, 200, { folder: requested, tree: buildFileTree(requested) });
+        }
+        // What a session changed, and what ran in it.
+        if (/^\/api\/code\/session\/[^/]+$/.test(pathname) && req.method === 'GET') return sendJson(res, 200, code.session(pathname.split('/')[4]));
+        // The user's own change, from the editor.
+        if (pathname === '/api/code/file' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          return sendJson(res, 200, { change: code.save({ conversationId: String(body.sessionId || ''), file: String(body.path || ''), content: body.content, was: body.was }) });
         }
         if (pathname === '/api/code/file' && req.method === 'GET') {
           const workspace = db.getSetting('codeWorkspace', {}).activeFolder;
@@ -2354,33 +2483,20 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           try {
             const fd = fs.openSync(filePath, 'r');
             try {
-              if (!fs.fstatSync(fd).isFile()) return sendJson(res, 404, { error: 'Fichier introuvable' });
-              content = fs.readFileSync(fd, 'utf-8').slice(0, 100000);
+              if (!fs.fstatSync(fd).isFile()) return sendJson(res, 404, { error: tr('Fichier introuvable.', 'File not found.') });
+              content = fs.readFileSync(fd, 'utf-8');
             } finally {
               fs.closeSync(fd);
             }
           } catch {
-            return sendJson(res, 404, { error: 'Fichier introuvable' });
+            return sendJson(res, 404, { error: tr('Fichier introuvable.', 'File not found.') });
           }
-          return sendJson(res, 200, { path: filePath, content });
+          if (content.slice(0, 8000).includes('\0')) return sendJson(res, 415, { error: tr('Ce fichier n’est pas du texte.', 'This file is not text.') });
+          // `whole`: false, it is only shown, never saved from what was cut.
+          return sendJson(res, 200, { path: filePath, content: content.slice(0, 400_000), whole: content.length <= 400_000 });
         }
-        if (pathname.match(/^\/api\/code\/diff\/[^/]+\/approve$/) && req.method === 'POST') {
-          const id = pathname.split('/')[4];
-          const prop = pendingDiffs.get(id);
-          if (!prop) return sendJson(res, 404, { error: 'Diff introuvable' });
-          fs.mkdirSync(path.dirname(prop.fullPath), { recursive: true });
-          fs.writeFileSync(prop.fullPath, prop.newContent, 'utf-8');
-          prop.status = 'approved';
-          broadcast({ type: 'code_diff_resolved', id, status: 'approved' });
-          return sendJson(res, 200, { ok: true });
-        }
-        if (pathname.match(/^\/api\/code\/diff\/[^/]+\/reject$/) && req.method === 'POST') {
-          const id = pathname.split('/')[4];
-          const prop = pendingDiffs.get(id);
-          if (prop) prop.status = 'rejected';
-          broadcast({ type: 'code_diff_resolved', id, status: 'rejected' });
-          return sendJson(res, 200, { ok: true });
-        }
+        const settle = pathname.match(/^\/api\/code\/diff\/([\w-]+)\/(approve|reject|undo)$/);
+        if (settle && req.method === 'POST') return sendJson(res, 200, { change: code[settle[2]](settle[1]) });
 
         return sendJson(res, 404, { error: 'Route API introuvable' });
       }
@@ -2636,6 +2752,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
     studies.close();
     imports.close();
     await research.close();
+    await research.apps.close();
     await sandbox.close();
     // First: runs in progress are put back in the queue while everything they use still works.
     await proactive.stop();

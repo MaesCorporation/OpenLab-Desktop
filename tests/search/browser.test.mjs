@@ -166,7 +166,8 @@ describe('in the app', () => {
     const said = tg.sent().at(-1);
     expect(said.text).toContain('Sources :\n• Tarifs et horaires - La tour Eiffel — toureiffel.paris');
     expect(said.entities.map((e) => e.url)).toEqual(['https://www.toureiffel.paris/fr/tarifs-horaires']);
-    expect(browser.asked).toHaveLength(1);
+    // Its window is told the engine chosen, and the search goes to that one: one truth for both.
+    expect(browser.asked).toMatchObject([{ op: 'look', engine: 'bing', language: 'fr' }, { op: 'search', engine: 'bing' }]);
     const [logged] = (await api('GET', '/api/proactive/searches')).searches;
     expect(logged).toMatchObject({ engine: 'browser:bing', query: 'horaires tour eiffel', status: 'ok', results: 1 });
   });

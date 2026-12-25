@@ -1,10 +1,12 @@
 // The skills: those that come from elsewhere, those of OpenLab, and those the user writes.
 import React, { useState } from 'react';
 import { Download, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
-import type { Agent, Skill, SkillChoice, SkillFile, SkillPreviewData, SkillSource } from '../../types';
+import type { Agent, MCPServer, Skill, SkillChoice, SkillFile, SkillPreviewData, SkillSource } from '../../types';
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
-import { SkillCatalog } from '../CatalogList';
+import { Catalog } from '../Catalog';
+import { Fold } from '../plugins/Fold';
+import type { Show } from '../PluginsView';
 import { Check } from '../agents/AgentFields';
 import { Sure } from '../dialog';
 import { btn, EmptyState, field, panel } from '../ui';
@@ -14,10 +16,15 @@ import { FileList, originText, SkillPreview } from './SkillPreview';
 interface Props {
   skills: Skill[];
   agents: Agent[];
+  servers: MCPServer[];
+  /** Words looked for among the skills already there. */
+  query: string;
+  show: Show;
+  onServers: (s: MCPServer[]) => void;
   onUpdate: (s: Skill[]) => void;
 }
 
-export const SkillsTab: React.FC<Props> = ({ skills, agents, onUpdate }) => {
+export const SkillsTab: React.FC<Props> = ({ skills, agents, servers, query, show, onServers, onUpdate }) => {
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState<(Partial<Skill> & { triggersText?: string }) | null>(null);
   const [busy, setBusy] = useState('');
@@ -46,8 +53,13 @@ export const SkillsTab: React.FC<Props> = ({ skills, agents, onUpdate }) => {
   /** One of the skills of a source that holds several. */
   const pick = (c: SkillChoice) => read(choices!.from.type === 'zip' ? { ...choices!.from, dir: c.dir } : { input: c.source! });
 
-  const installed = skills.filter((s) => s.external);
-  const others = skills.filter((s) => !s.external);
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const seen = skills.filter(
+    (s) => (show === 'all' || s.enabled === (show === 'on')) && words.every((w) => `${s.name} ${s.description} ${s.triggers.join(' ')}`.toLowerCase().includes(w))
+  );
+  const installed = seen.filter((s) => s.external);
+  const others = seen.filter((s) => !s.external);
+  const some = skills.some((s) => s.external);
 
   const saveDraft = async () => {
     if (!draft?.name || !draft.instructions) return;
@@ -59,19 +71,6 @@ export const SkillsTab: React.FC<Props> = ({ skills, agents, onUpdate }) => {
 
   return (
     <div className="space-y-5" data-testid="skills">
-      <SkillCatalog onPick={(ref) => read({ input: ref })} busy={Boolean(busy)} />
-      <div className="flex flex-wrap gap-2">
-        <button onClick={() => (setAdding(!adding), setDraft(null))} aria-expanded={adding} data-testid="skill-add" className={btn.primary}>
-          <Download className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Installer un skill', 'Install a skill')}
-        </button>
-        <button onClick={() => (setDraft({ name: '', description: '', instructions: '', triggers: [], enabled: true }), setAdding(false))} className={btn.secondary}>
-          <Plus className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Écrire un skill', 'Write a skill')}
-        </button>
-      </div>
-
-      {adding && (
-        <AddSkillForm busy={busy} onRead={read} />
-      )}
       {error && (
         <p role="alert" data-testid="skill-error" className="text-[13px] text-[var(--danger)]">
           {error}
@@ -95,6 +94,90 @@ export const SkillsTab: React.FC<Props> = ({ skills, agents, onUpdate }) => {
         </section>
       )}
 
+      <section className="space-y-3">
+        <h2 className="text-sm font-medium text-[var(--text-primary)]">{tx('Installés', 'Installed')}</h2>
+        {!some ? (
+          <EmptyState icon={<Sparkles className="w-7 h-7" />} title={tx('Aucun skill installé', 'No skill installed')}>
+            {tx('Un skill apprend un savoir-faire à un agent. Ceux de ClawHub et de GitHub s’installent ici, après que vous les avez lus.', 'A skill teaches an agent how to do something. Those of ClawHub and GitHub are installed here, after you have read them.')}
+          </EmptyState>
+        ) : (
+          installed.map((s) => (
+            <InstalledSkill
+              key={s.id}
+              skill={s}
+              agents={agents}
+              open={fresh === s.id}
+              checking={busy === s.id}
+              onCheck={() => look(s.id, () => api.checkSkill(s.id))}
+              onUpdate={onUpdate}
+              onRemoved={(kept) => setNote(kept ? tx(`Désinstallé. Les fichiers écrits par ses scripts restent dans ${kept}`, `Removed. The files written by its scripts stay in ${kept}`) : tx('Désinstallé.', 'Removed.'))}
+              onError={setError}
+            />
+          ))
+        )}
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-sm font-medium text-[var(--text-primary)]">{tx('D’OpenLab et les vôtres', 'From OpenLab, and yours')}</h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          {others.map((s) => (
+            <div key={s.id} className={`${panel} min-w-0 p-3.5 flex flex-col justify-between gap-2`}>
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-medium text-[var(--text-primary)]">{s.name}</span>
+                  <Switch skill={s} onUpdate={onUpdate} />
+                </div>
+                <p className="text-xs text-[var(--text-secondary)] mt-1.5">{s.description}</p>
+                <div className="flex flex-wrap gap-1 mt-2">
+                  {s.triggers.map((t) => (
+                    <span key={t} className="text-[11px] font-mono-code px-1.5 py-0.5 rounded bg-[var(--bg-main)] text-[var(--accent)]">
+                      {t}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              {!s.is_builtin && (
+                <div className="flex justify-end">
+                  <Sure
+                    label={tx('Supprimer', 'Delete')}
+                    ariaLabel={`${tx('Supprimer', 'Delete')} ${s.name}`}
+                    icon={<Trash2 className="w-3.5 h-3.5" aria-hidden="true" />}
+                    confirm={tx('Supprimer le skill', 'Delete the skill')}
+                    consequence={tx('Ses instructions sont effacées, sans retour possible. Pour l’arrêter un moment, désactivez-le.', 'Its instructions are erased, for good. To stop it for a while, turn it off.')}
+                    onConfirm={async () => onUpdate((await api.deleteSkill(s.id)).skills)}
+                  />
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <Fold testId="skill-catalog" open={!some} title={tx('Trouver un skill', 'Find a skill')} help={tx('ClawHub et GitHub, avec un aperçu complet avant l’installation.', 'ClawHub and GitHub, with a full preview before installing.')}>
+        <Catalog
+          only="skill"
+          servers={servers}
+          skills={skills}
+          onServers={onServers}
+          onSkill={(id, all) => {
+            onUpdate(all);
+            setFresh(id);
+          }}
+        />
+      </Fold>
+      <section className="space-y-3">
+      <div className="flex flex-wrap gap-2">
+        <button onClick={() => (setAdding(!adding), setDraft(null))} aria-expanded={adding} data-testid="skill-add" className={btn.secondary}>
+          <Download className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Depuis une adresse, un dossier ou une archive', 'From an address, a folder or an archive')}
+        </button>
+        <button onClick={() => (setDraft({ name: '', description: '', instructions: '', triggers: [], enabled: true }), setAdding(false))} className={btn.secondary}>
+          <Plus className="w-3.5 h-3.5" aria-hidden="true" /> {tx('Écrire un skill', 'Write a skill')}
+        </button>
+      </div>
+
+      {adding && (
+        <AddSkillForm busy={busy} onRead={read} />
+      )}
       {draft && (
         <div className={`${panel} p-4 space-y-3`}>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -127,63 +210,6 @@ export const SkillsTab: React.FC<Props> = ({ skills, agents, onUpdate }) => {
         </div>
       )}
 
-      <section className="space-y-3">
-        <h2 className="text-sm font-medium text-[var(--text-primary)]">{tx('Installés', 'Installed')}</h2>
-        {installed.length === 0 ? (
-          <EmptyState icon={<Sparkles className="w-7 h-7" />} title={tx('Aucun skill installé', 'No skill installed')}>
-            {tx('Un skill apprend un savoir-faire à un agent. Ceux de ClawHub et de GitHub s’installent ici, après que vous les avez lus.', 'A skill teaches an agent how to do something. Those of ClawHub and GitHub are installed here, after you have read them.')}
-          </EmptyState>
-        ) : (
-          installed.map((s) => (
-            <InstalledSkill
-              key={s.id}
-              skill={s}
-              agents={agents}
-              open={fresh === s.id}
-              checking={busy === s.id}
-              onCheck={() => look(s.id, () => api.checkSkill(s.id))}
-              onUpdate={onUpdate}
-              onRemoved={(kept) => setNote(kept ? tx(`Désinstallé. Les fichiers écrits par ses scripts restent dans ${kept}`, `Removed. The files written by its scripts stay in ${kept}`) : tx('Désinstallé.', 'Removed.'))}
-              onError={setError}
-            />
-          ))
-        )}
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-sm font-medium text-[var(--text-primary)]">{tx('D’OpenLab et les vôtres', 'From OpenLab, and yours')}</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {others.map((s) => (
-            <div key={s.id} className={`${panel} min-w-0 p-4 flex flex-col justify-between gap-3`}>
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-medium text-[var(--text-primary)]">{s.name}</span>
-                  <Switch skill={s} onUpdate={onUpdate} />
-                </div>
-                <p className="text-xs text-[var(--text-secondary)] mt-1.5">{s.description}</p>
-                <div className="flex flex-wrap gap-1 mt-2">
-                  {s.triggers.map((t) => (
-                    <span key={t} className="text-[11px] font-mono-code px-1.5 py-0.5 rounded bg-[var(--bg-main)] text-[var(--accent)]">
-                      {t}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              {!s.is_builtin && (
-                <div className="flex justify-end">
-                  <Sure
-                    label={tx('Supprimer', 'Delete')}
-                    ariaLabel={`${tx('Supprimer', 'Delete')} ${s.name}`}
-                    icon={<Trash2 className="w-3.5 h-3.5" aria-hidden="true" />}
-                    confirm={tx('Supprimer le skill', 'Delete the skill')}
-                    consequence={tx('Ses instructions sont effacées, sans retour possible. Pour l’arrêter un moment, désactivez-le.', 'Its instructions are erased, for good. To stop it for a while, turn it off.')}
-                    onConfirm={async () => onUpdate((await api.deleteSkill(s.id)).skills)}
-                  />
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
       </section>
 
       {preview && (

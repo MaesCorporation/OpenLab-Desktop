@@ -272,9 +272,27 @@ export class ConnectorRegistry {
     searchQuota(cfg, { fetchImpl: this.fetchImpl }).then(tell, () => {});
   }
 
-  /** One search for a model. What it reads is always explicit: never an empty list without a word. */
-  async search(query, { signal, conversationId = '', agentId = '', runId = '', spentUsd = 0, onCost = () => {}, run = null } = {}) {
+  /** The engine chosen, as it is named in the journal. */
+  searchEngine() {
+    return engineId(this._webSearchConfig());
+  }
+
+  /**
+   * What the user may choose for one study when a page asks to prove one is human: their own instance when its address is
+   * set, then the engines of the browser that make no profile. Neither a key nor a price. Nothing in local-only mode.
+   * Never taken without them (research/human.mjs).
+   */
+  insteadOfCheck() {
     const cfg = this._webSearchConfig();
+    if (cfg.engine !== 'browser' || isLocalOnly(this.db)) return [];
+    const own = originOf(cfg.searxngUrl) ? [{ engine: 'searxng' }] : [];
+    const pages = ['duckduckgo', 'startpage'].filter((e) => e !== cfg.browserEngine).map((browserEngine) => ({ engine: 'browser', browserEngine }));
+    return [...own, ...pages].map((x) => ({ id: engineId(x), use: x }));
+  }
+
+  /** One search for a model. What it reads is always explicit: never an empty list without a word. */
+  async search(query, { signal, conversationId = '', agentId = '', runId = '', spentUsd = 0, onCost = () => {}, onSent = () => {}, run = null, instead = null } = {}) {
+    const cfg = { ...this._webSearchConfig(), ...instead };
     const name = engineName(engineId(cfg));
     const started = Date.now();
     const log = (status, extra = {}) =>
@@ -283,6 +301,7 @@ export class ConnectorRegistry {
     try {
       const why = price > 0 ? this.overBudget(price + spentUsd, { agentId, run }) : '';
       if (why) throw new SearchError('budget', tr(`Recherche non envoyée : ${why}.`, `Search not sent: ${why}.`));
+      onSent();
       const out = await webSearch(query, cfg, { fetchImpl: this.fetchImpl, browser: this.browser, signal, onlyPrivate: isLocalOnly(this.db) });
       if (price > 0) {
         onCost(price);
@@ -298,7 +317,8 @@ export class ConnectorRegistry {
         });
       }
       log(out.results.length ? 'ok' : 'empty', { results: out.results.length, costUsd: price || null });
-      if (cfg.health?.ok === false || !cfg.health)
+      // What is shown beside the setting is the state of the engine chosen there.
+      if (!instead && (cfg.health?.ok === false || !cfg.health))
         this._searchHealth({ ok: true, message: '', code: '', engine: cfg.engine, results: out.results.length, latencyMs: Date.now() - started });
       this._quota(cfg, out.quota);
       if (out.results.length) return { status: 'ok', engine: out.engine, query, results: out.results, ...(out.note ? { note: out.note } : {}) };
@@ -315,7 +335,7 @@ export class ConnectorRegistry {
       if (signal?.aborted) throw err;
       const code = err.code || 'error';
       log(['budget', 'blocked', 'page_check'].includes(code) ? 'blocked' : 'error', { detail: err.message });
-      if (!['budget', 'blocked'].includes(code))
+      if (!instead && !['budget', 'blocked'].includes(code))
         this._searchHealth({ ok: false, message: err.message, code, engine: cfg.engine, results: 0, latencyMs: Date.now() - started });
       const then = PERMANENT.has(code) ? tr('Ne réessaie pas.', 'Do not try again.') : tr('Tu peux réessayer une fois.', 'You can try again once.');
       throw Object.assign(err, {
@@ -522,8 +542,8 @@ export class ConnectorRegistry {
       if (!this._getConfig('shell')?.enabled) throw new Error(tr('Connecteur Terminal désactivé.', 'Terminal connector is off.'));
       // Approval is enforced upstream by the execution policy (security/policy.mjs).
       return new Promise((resolve) => {
-        exec(args.command, { cwd: args.cwd || process.cwd(), timeout: 15000, windowsHide: true, signal }, (err, stdout, stderr) => {
-          resolve({ exitCode: err ? err.code || 1 : 0, stdout: stdout.slice(0, 15000), stderr: stderr.slice(0, 5000) });
+        exec(args.command, { cwd: args.cwd || process.cwd(), timeout: opts?.timeout || 15000, windowsHide: true, signal }, (err, stdout, stderr) => {
+          resolve({ exitCode: err ? (Number.isInteger(err.code) && err.code) || 1 : 0, stdout: stdout.slice(0, 15000), stderr: stderr.slice(0, 5000) });
         });
       });
     }

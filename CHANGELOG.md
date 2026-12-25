@@ -3,6 +3,90 @@
 All notable changes are listed here. Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+The database is updated at the first start, after a copy (`pre-v35`). An older OpenLab cannot open it afterwards.
+
+### Added
+- Studies: the sheet of an application is written for someone who never made one: a short summary first, everyday words, the exact
+  fields, rules and technical choices behind “See the detail”, and “Build my application” always in view.
+- Studies: a few **optional questions** before the launch, and for each specialist at most one **skill** and one **MCP server** to
+  add. The search sends only the words shown, to the catalogues alone; a server found is called only when you press “Test”.
+- Studies: when a search engine asks to prove you are human, **you choose**: do the check, take another engine for this study, or go
+  on without the web. OpenLab never changes engine by itself.
+- Studies: a report says which sources were planned, asked or answered, from the requests that really left.
+- Studies: **a complete application** from one sentence. You agree to a short sheet; OpenLab then makes a real one, in several
+  files, that keeps your data on your computer, tests it, tries it in a window, corrects what fails, and gives its archive,
+  its documents and its limits. Open it, stop it, or change its sheet for a new version: your data stay.
+- Studies: **tick what you want to receive**, right after your sentence: report, comparison, business plan, financial Excel,
+  slides, requirements, prototype, complete application, site, dashboard, data, bibliography. One search, the same figures everywhere, each result
+  given as soon as it is ready, and nothing you did not tick. One that fails says why, and only it is made again.
+- Studies: **a financial Excel that recalculates**, with its hypotheses marked. The launch fits one screen, the team and the
+  sources are one click away, and a time that was never measured with your model is not guessed.
+- Studies: **follow a subject**, every day, week or month, from a finished study or from Tasks, with a limit of time or money. OpenLab first looks without a model: nothing new costs nothing. Otherwise only the parts that stand on what changed are written again, “What changed” comes first, documents that say an old figure are marked, and you are told once.
+- **A library of sources.** What a study reads is kept once and offered to the next one before the web, while it is still
+  fresh (prices and news a week, reference texts two years). A document of yours stays in its project unless you say so.
+- **Shared recipes.** Make your own kind of study from a sentence or a finished study (its data taken out, everything shown
+  first), try it, change it, and share it as a file. A recipe is only data: a study that follows one is given no tool.
+- **Code by sessions.** Each session keeps its folder, its conversation, the files its agent changed and the commands that
+  ran; they are listed by folder, searched, pinned, put away and taken up again where they were. The branch, the last
+  commit and what is not committed are in sight.
+  - What the agent wants to change is shown as cards in the conversation, file by file, with the differences. You apply,
+    refuse, or go back. A file changed meanwhile is never overwritten, neither by a change nor by going back.
+  - The tests and the commands are cards too: how many passed, the output one press away, and “Ask for a fix”, which gives
+    the end of the output to the agent. A command of the agent runs in the folder of the session, after your consent.
+  - The agent can list the files of the folder and look for a word in them, and change one passage of a long file.
+  - A file opens beside the conversation, from a card or from the explorer, to be read or changed.
+- **One page for the Markdown files of an agent**: what each is for, its state, size and date, reading, writing, earlier
+  versions, differences. Files or a whole folder are brought in, and when one is already there you keep yours, replace it
+  or merge both. A Markdown file never gives a right.
+- **One same panel to choose a model**, everywhere: free, paid, on this computer, online; by price or context; by the words
+  of the model or of its provider. Free models online are never hidden behind the paid ones. When a provider has none, it
+  says so, with two ways out.
+- The Library has folders by project, agent and study, seven kinds, and favourites.
+- Catalogues of skills and MCP servers are sorted by relevance, downloads, stars or date, with more pages, and a
+  description is translated when asked.
+- A first plugin is written for you in a folder of yours.
+- **A study searches until it has its answers.** It splits the subject into questions and shows a table: answer found, to
+  confirm, sources disagree, no answer. OpenLab decides it from exact passages, never a model. Only what is open is searched
+  again, 1 to 3 rounds by level; a first answer with its source comes before the report, and what stays open is said with
+  the searches made. An instruction given on the way is always answered, or refused with the reason.
+- **Every fact of a report has its verdict**, the general ones too, written with neither a source nor a figure. OpenLab finds
+  their passage and adds the number of the source once it is confirmed; “more than half” is compared with the checked
+  figure. Links, introductions, advice and opinions said as such need none.
+- **One study, several results.** From a finished study: a business plan, slides, a prototype, a site and more, with the same
+  figures and no new search. OpenLab keeps the facts of the study, each checked, not verified or a hypothesis, and puts the
+  figures itself in Word, Excel, PowerPoint, PDF and pages. What a result lacks is named, and searched alone if you ask.
+- **A study stays alive.** Correct a figure, or let the study find another one: the documents that say it are marked “To be
+  updated”, and no other, with the totals worked out again. Update, keep the old value, or see the difference: nothing
+  changes without you. What you wrote by hand in Word, Excel, PowerPoint or a page is kept; the same place waits for your choice.
+- **A study gives what you ask for**: a very detailed report whose outline you can change, a prototype that is really shown
+  and tried before it is given, a comparison, slides, requirements, a data set. In doubt, one question. Each part of a long
+  report is searched, written and checked apart, and its searches always carry the subject.
+- Search of a setting in every level of an agent: it opens the block that holds it.
+
+### Changed
+- The Advanced page of an agent is made of blocks that open one at a time and say in a line what is set in them; the one
+  you left open is remembered for each agent. Medium is made of the same blocks, and Simple is set in place.
+- Permission of a tool: Forbidden, Ask, Always, taken back in one press. Temperature: Precise, Balanced, Creative, or the
+  exact value.
+- Studies: compact cards for the team, the settings of one member at a time under them.
+- The Plug-ins page says what each thing is for, and keeps the technical part folded.
+- Sessions of code are in Code, no longer among the recent chats of the sidebar.
+
+### Fixed
+- Studies: a year that the subject does not give is taken out of the questions a model writes (“population of Lille in 2024”, asked in 2026), and a year in a worked out table is written 2023, not “2 023”.
+- Measured: `tests/bench/RESULTS.md`: twenty questions, one model alone against the team, failures included.
+- A study with a local model goes on when the server cuts off or closes the connection: local requests wait for each
+  other, a shorter one is tried, then the part is said “Not treated” and the report is still made. “Continue the study”
+  only does what is missing, and then removes that mention.
+- Verdicts that a local model wrote as “1. : YES” were not read: ten sentences at a time stayed unchecked. A true fact
+  followed by a remark (“which does not match…”) is no longer refused with it.
+- Faults are said in plain words; the exact message is folded under them.
+- The browser uses the search engine of the settings in its address bar too, and starts a search again by itself once you
+  have passed a check.
+- Models of OpenRouter with a price for each request were said to be free.
+
 ## [1.3.0] — 2026-12-23
 
 The database is updated at the first start, after a copy (`pre-v32`). An older OpenLab cannot open it afterwards.

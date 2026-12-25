@@ -1,6 +1,9 @@
 // Who can be in the team of a study. The five basic roles are always proposed; the experts exist in studies only,
 // never among the agents. Each one says what it does, what it relies on and where it stops.
 import { tr } from '../i18n.mjs';
+import { experts } from './specialists/index.mjs';
+
+export { experts };
 
 export const BASE = ['researcher', 'analyst', 'critic', 'checker', 'writer'];
 
@@ -22,10 +25,10 @@ export const roles = () => ({
     ),
   },
   critic: {
-    name: tr('Critique', 'Critic'),
+    name: tr('Contradicteur', 'Contradictor'),
     does: tr(
-      'Attaque les conclusions, cherche le faux, l’exagéré et le sans source.',
-      'Attacks the conclusions, looks for what is false, exaggerated or without a source.'
+      'Et si c’était faux ? Attaque les hypothèses et les chiffres, signale ce qui n’a pas de source.',
+      'What if it were wrong? Attacks the assumptions and the figures, reports what has no source.'
     ),
     mission: tr(
       'Cherche ce qui est faux, exagéré, trop général ou sans source dans le travail des autres. Sois précis et juste : ne critique que ce qui le mérite.',
@@ -33,7 +36,7 @@ export const roles = () => ({
     ),
   },
   checker: {
-    name: tr('Vérificateur', 'Checker'),
+    name: tr('Juge', 'Judge'),
     does: tr('Contrôle chaque affirmation importante contre les sources réelles.', 'Checks each important claim against the real sources.'),
     mission: tr(
       'Compare chaque affirmation au texte de sa source. Dis oui seulement si la source le dit.',
@@ -48,102 +51,6 @@ export const roles = () => ({
       'Write clearly, for someone new to the subject. Each important fact carries its source. Add nothing that is not in the file.'
     ),
   },
-});
-
-const expert = (name, does, mission) => ({ name, does, mission });
-export const experts = () => ({
-  environment: expert(
-    tr('Environnement', 'Environment'),
-    tr('Climat, énergie, déchets, impact.', 'Climate, energy, waste, impact.'),
-    tr(
-      'Regarde l’impact sur l’environnement, l’énergie et les règles qui s’appliquent. Appuie-toi sur les agences publiques et les études. Donne les ordres de grandeur et leurs limites.',
-      'Look at the impact on the environment, energy and the rules that apply. Rely on public agencies and studies. Give orders of magnitude and their limits.'
-    )
-  ),
-  finance: expert(
-    tr('Finance', 'Finance'),
-    tr('Chiffres, tableaux, budgets et prix.', 'Figures, tables, budgets and prices.'),
-    tr(
-      'Rassemble les chiffres, les prix et les budgets dans des tableaux simples, chacun avec sa source. Ne donne pas de conseil d’investissement personnalisé.',
-      'Gather figures, prices and budgets in simple tables, each with its source. Give no personalised investment advice.'
-    )
-  ),
-  law: expert(
-    tr('Droit et démarches', 'Law and paperwork'),
-    tr('Textes, contrats, démarches.', 'Laws, contracts, procedures.'),
-    tr(
-      'Explique les démarches et les textes, cite les sources officielles. Tu ne remplaces pas un avocat : dis quand il en faut un.',
-      'Explain the procedures and the laws, cite official sources. You do not replace a lawyer: say when one is needed.'
-    )
-  ),
-  health: expert(
-    tr('Santé du quotidien', 'Everyday health'),
-    tr('Prévention, bien-être, informations santé.', 'Prevention, well-being, health information.'),
-    tr(
-      'Donne des informations générales de sources médicales reconnues. Jamais de diagnostic ni de traitement personnalisé : renvoie vers un professionnel.',
-      'Give general information from recognised medical sources. Never a diagnosis or a personal treatment: refer to a professional.'
-    )
-  ),
-  marketing: expert(
-    tr('Marketing', 'Marketing'),
-    tr('Stratégie, contenu, réseaux sociaux.', 'Strategy, content, social networks.'),
-    tr(
-      'Regarde le public, les canaux, les messages et ce que font les concurrents. Distingue une présence d’un résultat mesuré.',
-      'Look at the audience, the channels, the messages and what competitors do. Tell a presence from a measured result.'
-    )
-  ),
-  property: expert(
-    tr('Immobilier', 'Property'),
-    tr('Achat, location, prix, travaux.', 'Buying, renting, prices, works.'),
-    tr(
-      'Regarde les prix, les loyers, les règles et les coûts cachés, avec la date et le lieu de chaque chiffre.',
-      'Look at prices, rents, rules and hidden costs, with the date and place of each figure.'
-    )
-  ),
-  jobs: expert(
-    tr('Emploi', 'Jobs'),
-    tr('Métiers, formation, recrutement.', 'Occupations, training, recruitment.'),
-    tr(
-      'Regarde les métiers, les salaires, les formations et les démarches, avec des sources publiques.',
-      'Look at occupations, pay, training and procedures, with public sources.'
-    )
-  ),
-  security: expert(
-    tr('Cyberdéfense', 'Cyber defence'),
-    tr('Faiblesses, protections, plan de correction.', 'Weaknesses, protections, fixing plan.'),
-    tr(
-      'Analyse défensive, seulement sur ce que l’utilisateur possède ou est autorisé à tester : faiblesses possibles et scénarios d’attaque à partir du dossier, puis détection, corrections et plan priorisé, avec la gravité et les limites. Aucune action contre un tiers, aucun outil offensif lancé.',
-      'Defensive analysis, only on what the user owns or may test: possible weaknesses and attack scenarios from the file, then detection, fixes and a prioritised plan, with severity and limits. No action against a third party, no offensive tool run.'
-    )
-  ),
-  education: expert(
-    tr('Éducation', 'Education'),
-    tr('Apprentissage, programmes, méthodes.', 'Learning, curricula, methods.'),
-    tr('Regarde ce qui aide à apprendre, à quel âge, avec quelles preuves.', 'Look at what helps learning, at what age, with what evidence.')
-  ),
-  technology: expert(
-    tr('Technique et informatique', 'Technology and computing'),
-    tr('Faisabilité, outils, choix techniques.', 'Feasibility, tools, technical choices.'),
-    tr(
-      'Dis ce qui est faisable, avec quels outils, à quel coût et avec quels risques. Cite la documentation officielle.',
-      'Say what is feasible, with which tools, at what cost and with what risks. Cite official documentation.'
-    )
-  ),
-  history: expert(
-    tr('Histoire et contexte', 'History and context'),
-    tr('D’où vient le sujet, ce qui a changé.', 'Where the subject comes from, what changed.'),
-    tr('Donne le contexte utile et les dates, sans anachronisme.', 'Give the useful context and dates, without anachronism.')
-  ),
-  creation: expert(
-    tr('Création', 'Creation'),
-    tr('Idées, formes, exemples.', 'Ideas, forms, examples.'),
-    tr('Propose des pistes concrètes et variées, et dis lesquelles sont inspirées de quoi.', 'Suggest concrete and varied leads, and say what inspired them.')
-  ),
-  language: expert(
-    tr('Langue et traduction', 'Language and translation'),
-    tr('Mots justes, traduction, clarté.', 'Right words, translation, clarity.'),
-    tr('Vérifie les termes, les traductions et les sources en langue étrangère.', 'Check the terms, the translations and foreign-language sources.')
-  ),
 });
 
 export const roleOf = (key) => roles()[key] || experts()[key] || null;

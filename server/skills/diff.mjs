@@ -2,8 +2,8 @@
 const MAX_LINES = 1500;
 const AROUND = 2;
 
-/** @returns {{t:'+'|'-'|' '|'…', text:string}[]|null} null when the files are too long to compare */
-export function diffLines(before, after) {
+/** Every line of both texts, once, in order. */
+function everyLine(before, after) {
   const a = before.replace(/\r\n/g, '\n').split('\n');
   const b = after.replace(/\r\n/g, '\n').split('\n');
   if (a.length > MAX_LINES || b.length > MAX_LINES) return null;
@@ -22,6 +22,16 @@ export function diffLines(before, after) {
     } else if (j >= b.length || (i < a.length && lcs[(i + 1) * w + j] >= lcs[i * w + j + 1])) all.push({ t: '-', text: a[i++] });
     else all.push({ t: '+', text: b[j++] });
   }
+  return all;
+}
+
+/** Both texts in one, nothing lost: what only one of them says stays, for the user to sort out. */
+export const bothTexts = (mine, theirs) => everyLine(mine, theirs)?.map((l) => l.text).join('\n') ?? `${mine.trimEnd()}\n\n${theirs}`;
+
+/** @returns {{t:'+'|'-'|' '|'…', text:string}[]|null} null when the files are too long to compare */
+export function diffLines(before, after) {
+  const all = everyLine(before, after);
+  if (!all) return null;
   const near = new Set();
   all.forEach((l, n) => {
     if (l.t !== ' ') for (let k = n - AROUND; k <= n + AROUND; k++) near.add(k);

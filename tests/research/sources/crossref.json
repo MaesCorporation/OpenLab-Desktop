@@ -1,0 +1,62 @@
+{
+  "recorded": "2026-12-23",
+  "q": "remote work cities",
+  "limit": 2,
+  "calls": [
+    {
+      "url": "https://api.crossref.org/works?query=remote+work+cities&rows=2&select=DOI%2Ctitle%2Cabstract%2CURL%2Cissued%2Cauthor%2Ctype%2Ccontainer-title",
+      "body": {
+        "status": "ok",
+        "message-type": "work-list",
+        "message-version": "1.0.0",
+        "message": {
+          "facets": {},
+          "total-results": 1634656,
+          "items": [
+            {
+              "DOI": "10.2307/j.ctv2ks6vjx.7",
+              "title": ["The Rise of Remote Work and Superstar Cities"],
+              "URL": "https://doi.org/10.2307/j.ctv2ks6vjx.7",
+              "issued": {
+                "date-parts": [[2022, 4, 26]]
+              },
+              "type": "book-chapter",
+              "container-title": ["Going Remote"]
+            },
+            {
+              "DOI": "10.1525/9780520384323-005",
+              "title": ["4 The Rise of Remote Work and Superstar Cities"],
+              "URL": "https://doi.org/10.1525/9780520384323-005",
+              "issued": {
+                "date-parts": [[2022, 4, 26]]
+              },
+              "type": "book-chapter",
+              "container-title": ["Going Remote"]
+            }
+          ],
+          "items-per-page": 2,
+          "query": {
+            "start-index": 0,
+            "search-terms": "remote work cities"
+          }
+        }
+      }
+    }
+  ],
+  "gives": [
+    {
+      "title": "The Rise of Remote Work and Superstar Cities",
+      "url": "https://doi.org/10.2307/j.ctv2ks6vjx.7",
+      "date": "2022-04-26",
+      "full": false,
+      "doi": "10.2307/j.ctv2ks6vjx.7"
+    },
+    {
+      "title": "4 The Rise of Remote Work and Superstar Cities",
+      "url": "https://doi.org/10.1525/9780520384323-005",
+      "date": "2022-04-26",
+      "full": false,
+      "doi": "10.1525/9780520384323-005"
+    }
+  ]
+}

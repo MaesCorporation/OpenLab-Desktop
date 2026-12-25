@@ -13,10 +13,11 @@ import { AgentWarnings } from '../AgentWarnings';
 import { emptyOptions, sourceValue } from '../AgentFields';
 import { templates } from '../templates';
 import { AdvancedPage } from './advanced/AdvancedPage';
-import { sectionOf, type Hold } from './advanced/files';
-import type { SectionId } from './advanced/find';
+import type { Hold } from './advanced/files';
+import type { Entry, SectionId } from './advanced/find';
 import { MediumTab } from './MediumTab';
-import { SimpleTab } from './SimpleTab';
+import { SettingSearch } from './SettingSearch';
+import { SimpleTab, type SimplePart } from './SimpleTab';
 import { emptySpec, fromAgent, fromTemplate, giving, type Level, type Place, type Spec } from './shared';
 
 const toBase64 = (f: File) =>
@@ -26,6 +27,34 @@ const toBase64 = (f: File) =>
     r.onerror = () => reject(r.error);
     r.readAsDataURL(f);
   });
+/** Where each thing that can stop a save is changed, at each level. */
+const WHERE: Record<'name' | 'model' | 'when', { line: SimplePart; place: Place; entry: { id: string; section: SectionId } }> = {
+  name: { line: 'name', place: { id: 'agent', part: 'mission' }, entry: { id: 'who', section: 'mission' } },
+  model: { line: 'model', place: { id: 'agent', part: 'model' }, entry: { id: 'model', section: 'model' } },
+  when: { line: 'task', place: { id: 'trigger', part: 'task' }, entry: { id: 'schedule', section: 'when' } },
+};
+/** The settings that Simple and Medium have too: a search stays there. The others open in Advanced. */
+const IN_SIMPLE: Record<string, SimplePart> = { who: 'name', mission: 'mission', model: 'model', local: 'model', reasoning: 'model', tools: 'tools', shared: 'memory', schedule: 'task', level: 'freedom', day_cap: 'budget' };
+const IN_MEDIUM: Record<string, Place> = {
+  who: { id: 'agent', part: 'mission' },
+  mission: { id: 'agent', part: 'mission' },
+  personality: { id: 'agent', part: 'mission' },
+  model: { id: 'agent', part: 'model' },
+  local: { id: 'agent', part: 'model' },
+  reasoning: { id: 'agent', part: 'model' },
+  spare: { id: 'agent', part: 'model' },
+  tools: { id: 'agent', part: 'tools' },
+  max_searches: { id: 'agent', part: 'tools' },
+  level: { id: 'agent', part: 'freedom' },
+  day_cap: { id: 'agent', part: 'budget' },
+  shared: { id: 'agent', part: 'memory' },
+  projects: { id: 'agent', part: 'memory' },
+  folders: { id: 'agent', part: 'memory' },
+  schedule: { id: 'trigger', part: 'task' },
+  events: { id: 'trigger', part: 'events' },
+  initiative: { id: 'trigger', part: 'by-itself' },
+};
+
 /** With an online model, an agent made from a sentence starts with a small limit. */
 const FIRST_CAP = 1;
 
@@ -99,7 +128,11 @@ export const AgentBuilder: React.FC<{
   const typing = useRef(new Map<string, () => Promise<void>>());
   const hold: Hold = (key, read) => void (read ? typing.current.set(key, read) : typing.current.delete(key));
   const flush = () => Promise.all([...typing.current.values()].map((read) => read()));
-  const [first, setFirst] = useState<SectionId>();
+  const [first, setFirst] = useState<string>();
+  /** A setting to show in Advanced, asked by the search or by what stops a save. */
+  const [goal, setGoal] = useState<Entry | null>(null);
+  /** The line open in Simple. */
+  const [line, setLine] = useState<SimplePart | ''>('');
   const [again, setAgain] = useState(0);
   const [place, setPlace] = useState<Place>({ id: 'agent' });
   const [key] = useState(() => `trial-${Math.random().toString(36).slice(2)}`);
@@ -297,13 +330,21 @@ export const AgentBuilder: React.FC<{
     setError('');
     await flush();
     const spec = now.current;
-    const stop = (message: string, id = 'agent', part?: string) => (setLevel('medium'), setPlace({ id, part }), setError(message));
-    if (!spec.name.trim()) return stop(tx('Donnez-lui un nom.', 'Give it a name.'));
+    // Where it is put right, without leaving the level in use. A block is only written in Medium.
+    const stop = (message: string, what: keyof typeof WHERE | '' = '', block = '') => {
+      if (block) {
+        setLevel('medium');
+        setPlace({ id: block });
+      } else if (what && level === 'simple') setLine(WHERE[what].line);
+      else if (what && level === 'medium') setPlace(WHERE[what].place);
+      else if (what) setGoal({ ...WHERE[what].entry, label: '', words: '' });
+      setError(message);
+    };
+    if (!spec.name.trim()) return stop(tx('Donnez-lui un nom.', 'Give it a name.'), 'name');
     const id = spec.model || defaults[spec.locality];
     if (!id)
       return stop(
         spec.locality === 'local' ? tx('Choisissez un modèle local.', 'Choose a local model.') : tx('Choisissez un modèle.', 'Choose a model.'),
-        'agent',
         'model'
       );
     // Its server answers and does not have it: the agent could never speak. A stopped server is only a wait.
@@ -311,11 +352,10 @@ export const AgentBuilder: React.FC<{
     if (!models.some((m) => m.fullId === id) && providers.find((x) => x.id === id.split(':')[0])?.status === 'online')
       return stop(
         tx(`Le modèle « ${name} » n’est pas installé : choisissez-en un autre.`, `The model “${name}” is not installed: choose another one.`),
-        'agent',
         'model'
       );
     const blank = spec.flow.find((b) => !b.text.trim());
-    if (blank) return stop(tx('Un bloc est vide : écrivez ce qu’il fait, ou retirez-le.', 'A block is empty: write what it does, or remove it.'), blank.id);
+    if (blank) return stop(tx('Un bloc est vide : écrivez ce qu’il fait, ou retirez-le.', 'A block is empty: write what it does, or remove it.'), '', blank.id);
     setBusy(true);
     try {
       const { goal, task, sources, memories, ...fields } = spec;
@@ -324,7 +364,7 @@ export const AgentBuilder: React.FC<{
         const timezone = spec.options.zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
         const p = await api.previewSchedule(task.schedule, timezone);
         if (!p.ok)
-          return stop(p.error || tx('Planification non comprise : utilisez une phrase simple.', 'Schedule not understood: use a simple sentence.'), 'trigger');
+          return stop(p.error || tx('Planification non comprise : utilisez une phrase simple.', 'Schedule not understood: use a simple sentence.'), 'when');
         planned = { name: task.name.trim() || spec.name, prompt: task.prompt, cron_expr: p.cron, timezone };
       }
       if (agentId) {
@@ -358,7 +398,7 @@ export const AgentBuilder: React.FC<{
       // A file was changed on the disk about the same thing: both versions are shown, nothing is written.
       if (e.data?.conflicts?.length) {
         setLevel('advanced');
-        setFirst(sectionOf(e.data.conflicts[0].key));
+        setFirst(e.data.conflicts[0].key);
         setAgain((n) => n + 1);
       }
       setError(e.message || String(e));
@@ -367,6 +407,12 @@ export const AgentBuilder: React.FC<{
     }
   };
 
+  const seek = (e: Entry) => {
+    if (level === 'simple' && IN_SIMPLE[e.id]) return setLine(IN_SIMPLE[e.id]);
+    if (level === 'medium' && IN_MEDIUM[e.id]) return setPlace(IN_MEDIUM[e.id]);
+    setGoal(e);
+    setLevel('advanced');
+  };
   const title = agentId ? tx(`Modifier « ${spec.name} »`, `Change “${spec.name}”`) : tx('Créer un agent', 'Create an agent');
   const examples = [
     tx('Surveille les prix des trains pour Lyon et préviens-moi si ça baisse.', 'Watch train prices to Lyon and tell me when they drop.'),
@@ -617,12 +663,17 @@ export const AgentBuilder: React.FC<{
           />
         )}
 
+        {ready && (made || level !== 'simple') && <SettingSearch made={Boolean(agentId)} onGo={seek} />}
+
         {!ready ? (
           !error && <Loader2 className="w-5 h-5 mx-auto animate-spin text-[var(--text-secondary)]" aria-label={tx('Chargement', 'Loading')} />
         ) : level === 'simple' ? (
           made ? (
             <SimpleTab
               spec={spec}
+              set={set}
+              open={line}
+              onOpen={setLine}
               models={models}
               existing={Boolean(agentId)}
               trial={trial}
@@ -631,7 +682,7 @@ export const AgentBuilder: React.FC<{
               onTest={() => void test()}
               onStop={() => void api.stopTrial(key)}
               onActivate={save}
-              onLevel={(l, part) => (setPlace({ id: 'agent', part }), setLevel(l))}
+              onMore={() => (setPlace({ id: 'agent' }), setLevel('medium'))}
             />
           ) : (
             <div className="py-2 text-[13px] text-[var(--text-secondary)]">
@@ -683,6 +734,8 @@ export const AgentBuilder: React.FC<{
             hold={hold}
             flush={flush}
             first={first}
+            goal={goal}
+            onShown={() => setGoal(null)}
             agentId={agentId}
             agent={agents.find((a) => a.id === agentId)}
             agents={agents}

@@ -1,0 +1,30 @@
+{
+  "recorded": "2026-12-23",
+  "q": "https://example.com",
+  "limit": 2,
+  "calls": [
+    {
+      "url": "https://archive.org/wayback/available?url=https%3A%2F%2Fexample.com",
+      "body": {
+        "url": "https://example.com",
+        "archived_snapshots": {
+          "closest": {
+            "status": "200",
+            "available": true,
+            "url": "http://web.archive.org/web/20261223123227/https://example.com/",
+            "timestamp": "20261223123227"
+          }
+        }
+      }
+    }
+  ],
+  "gives": [
+    {
+      "title": "https://example.com (copie du 2026-12-23)",
+      "url": "https://web.archive.org/web/20261223123227/https://example.com/",
+      "date": "2026-12-23",
+      "full": false,
+      "read": "https://web.archive.org/web/20261223123227/https://example.com/"
+    }
+  ]
+}

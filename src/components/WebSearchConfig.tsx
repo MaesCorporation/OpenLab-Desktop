@@ -77,40 +77,40 @@ export const WebSearchConfig: React.FC<{ connector: Connector; onUpdate: (c: Con
           : tx('Pas encore testé.', 'Not tested yet.');
   const wrong = Boolean(error) || (result ? !result.ok : state?.ready === false);
 
+  const choice = (e: (typeof engines)[number]) => (
+    <label
+      key={e.id}
+      data-engine={e.id}
+      className={`flex items-start gap-2.5 px-3 py-2 rounded-[var(--radius-control)] border cursor-pointer ${engine.id === e.id ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)] hover:bg-[var(--bg-surface)]'}`}
+    >
+      <input type="radio" name="search-engine" value={e.id} checked={engine.id === e.id} onChange={() => save({ engine: e.id })} className="mt-1 accent-[var(--accent)]" />
+      <span className="min-w-0 text-[13px] text-[var(--text-primary)]">
+        {e.label}
+        {ADVICE[e.id] && <span className="ml-2 text-xs text-[var(--accent)]">{ADVICE[e.id]()}</span>}
+        <span className="block text-xs text-[var(--text-secondary)]">
+          {e.about} {e.needsKey ? tx('Clé requise.', 'Key required.') : tx('Sans clé.', 'No key.')} {e.privacy}
+        </span>
+      </span>
+    </label>
+  );
   return (
-    <div className="space-y-4 pt-3 border-t border-[var(--border-subtle)]" data-testid="web-search-config">
+    <div className="space-y-4" data-testid="web-search-config">
       <fieldset className="space-y-1.5">
-        <legend className="text-[13px] font-medium text-[var(--text-primary)] mb-1.5">{tx('Moteur', 'Engine')}</legend>
-        {engines.map((e) => (
-          <label
-            key={e.id}
-            data-engine={e.id}
-            className={`flex items-start gap-2.5 px-3 py-2 rounded-[var(--radius-control)] border cursor-pointer ${engine.id === e.id ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)] hover:bg-[var(--bg-surface)]'}`}
-          >
-            <input
-              type="radio"
-              name="search-engine"
-              value={e.id}
-              checked={engine.id === e.id}
-              onChange={() => save({ engine: e.id })}
-              className="mt-1 accent-[var(--accent)]"
-            />
-            <span className="min-w-0 text-[13px] text-[var(--text-primary)]">
-              {e.label}
-              {ADVICE[e.id] && <span className="ml-2 text-xs text-[var(--accent)]">{ADVICE[e.id]()}</span>}
-              <span className="block text-xs text-[var(--text-secondary)]">
-                {e.about} {e.needsKey ? tx('Clé requise.', 'Key required.') : tx('Sans clé.', 'No key.')} {e.privacy}
-              </span>
-            </span>
-          </label>
-        ))}
+        <legend className="text-[13px] font-medium text-[var(--text-primary)] mb-1.5">{tx('Comment chercher', 'How to search')}</legend>
+        {engines.filter((e) => e.needsBrowser).map(choice)}
+        <details open={!engine.needsBrowser} data-testid="other-engines">
+          <summary className="py-1 cursor-pointer text-xs text-[var(--text-secondary)]">
+            {tx('Autres moteurs, avec une clé ou un serveur à vous', 'Other engines, with a key or a server of yours')}
+          </summary>
+          <div className="pt-1.5 space-y-1.5">{engines.filter((e) => !e.needsBrowser).map(choice)}</div>
+        </details>
       </fieldset>
 
       {engine.needsBrowser &&
         (connector.browserAvailable ? (
           <div className="space-y-1.5">
             <label htmlFor="browser-engine" className="block text-[13px] font-medium text-[var(--text-primary)]">
-              {tx('Moteur ouvert par le navigateur', 'Engine opened by the browser')}
+              {tx('Moteur de recherche', 'Search engine')}
             </label>
             <div className="flex flex-wrap gap-2">
               <select
@@ -135,6 +135,12 @@ export const WebSearchConfig: React.FC<{ connector: Connector; onUpdate: (c: Con
                 {tx('Voir le navigateur', 'Show the browser')}
               </button>
             </div>
+            <p className="text-xs text-[var(--text-secondary)]" data-testid="engine-everywhere">
+              {tx(
+                'Le même partout : discussions, agents, études et barre d’adresse du navigateur. OpenLab n’en change jamais tout seul.',
+                'The same everywhere: chats, agents, studies and the address bar of the browser. OpenLab never changes it by itself.'
+              )}
+            </p>
             <p className="text-xs text-[var(--text-secondary)]">
               {tx(
                 'Un site qui demande une vérification (« je ne suis pas un robot ») arrête la recherche : OpenLab ne la contourne jamais. Vous pouvez la faire vous-même dans le navigateur, ou changer de moteur.',

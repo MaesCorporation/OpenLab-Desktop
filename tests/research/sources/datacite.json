@@ -1,0 +1,320 @@
+{
+  "recorded": "2026-12-23",
+  "q": "urban heat island",
+  "limit": 2,
+  "calls": [
+    {
+      "url": "https://api.datacite.org/dois?query=urban+heat+island&page%5Bsize%5D=2",
+      "body": {
+        "data": [
+          {
+            "id": "10.5281/zenodo.24421063",
+            "type": "dois",
+            "attributes": {
+              "doi": "10.5281/zenodo.24421063",
+              "identifiers": [],
+              "creators": [
+                {
+                  "nameType": "Personal",
+                  "givenName": "Auteur Un",
+                  "familyName": "Auteur Deux",
+                  "name": "Auteur Trois"
+                }
+              ],
+              "titles": [
+                {
+                  "title": "Clima Toolbox: Clima Map, Clima Morph, Clima Compare, Macro Clima, Micro Clima, Room Clima and Clima Budget"
+                }
+              ],
+              "publisher": "Zenodo",
+              "container": {},
+              "publicationYear": 2026,
+              "subjects": [
+                {
+                  "subject": "climate analysis"
+                },
+                {
+                  "subject": "building design"
+                },
+                {
+                  "subject": "thermal comfort"
+                },
+                {
+                  "subject": "UTCI"
+                },
+                {
+                  "subject": "daylight"
+                },
+                {
+                  "subject": "future climate"
+                }
+              ],
+              "contributors": [],
+              "dates": [
+                {
+                  "date": "2026-12-23",
+                  "dateType": "Issued"
+                }
+              ],
+              "language": null,
+              "types": {
+                "schemaOrg": "SoftwareSourceCode",
+                "resourceTypeGeneral": "Software",
+                "citeproc": "article",
+                "bibtex": "misc",
+                "ris": "COMP",
+                "resourceType": ""
+              },
+              "relatedIdentifiers": [
+                {
+                  "relationType": "IsSupplementTo",
+                  "resourceTypeGeneral": "Software",
+                  "relatedIdentifier": "https://github.com/gvnbetti/clima-toolbox/tree/v0.25.0",
+                  "relatedIdentifierType": "URL"
+                },
+                {
+                  "relationType": "HasVersion",
+                  "relatedIdentifier": "10.5281/zenodo.24782333",
+                  "relatedIdentifierType": "DOI"
+                },
+                {
+                  "relationType": "HasVersion",
+                  "relatedIdentifier": "10.5281/zenodo.25545208",
+                  "relatedIdentifierType": "DOI"
+                },
+                {
+                  "relationType": "HasVersion",
+                  "relatedIdentifier": "10.5281/zenodo.25391763",
+                  "relatedIdentifierType": "DOI"
+                },
+                {
+                  "relationType": "HasVersion",
+                  "relatedIdentifier": "10.5281/zenodo.24790506",
+                  "relatedIdentifierType": "DOI"
+                },
+                {
+                  "relationType": "HasVersion",
+                  "relatedIdentifier": "10.5281/zenodo.24421064",
+                  "relatedIdentifierType": "DOI"
+                }
+              ],
+              "relatedItems": [],
+              "sizes": [],
+              "formats": [],
+              "version": "v0.25.0",
+              "rightsList": [
+                {
+                  "rightsIdentifierScheme": "SPDX",
+                  "rightsUri": "https://opensource.org/licenses/MIT",
+                  "schemeUri": "https://spdx.org/licenses/",
+                  "rights": "MIT License",
+                  "rightsIdentifier": "mit"
+                }
+              ],
+              "descriptions": [
+                {
+                  "descriptionType": "Abstract",
+                  "description": "Free, open browser apps for climate analysis and early-stage design. Clima Map finds a weather file for a site; Clima Morph writes the future climate and the urban heat island into a valid EPW file for other simulation tools; Clima Compare sets two weather…"
+                },
+                {
+                  "descriptionType": "Other",
+                  "description": "If you use these tools or their validation, please cite them as below."
+                }
+              ],
+              "geoLocations": [],
+              "fundingReferences": [],
+              "url": "https://zenodo.org/doi/10.5281/zenodo.24421063",
+              "contentUrl": null,
+              "metadataVersion": 8,
+              "schemaVersion": "http://datacite.org/schema/kernel-4",
+              "source": "api",
+              "isActive": true,
+              "state": "findable",
+              "reason": null,
+              "viewCount": 0,
+              "downloadCount": 0,
+              "referenceCount": 0,
+              "citationCount": 0,
+              "partCount": 0,
+              "partOfCount": 0,
+              "versionCount": 9,
+              "versionOfCount": 0,
+              "created": "2026-11-21T14:45:10Z",
+              "registered": "2026-11-21T14:45:11Z",
+              "published": null,
+              "updated": "2026-12-23T21:35:01Z"
+            },
+            "relationships": {
+              "client": {
+                "data": {
+                  "id": "cern.zenodo",
+                  "type": "clients"
+                }
+              }
+            }
+          },
+          {
+            "id": "10.5281/zenodo.25582139",
+            "type": "dois",
+            "attributes": {
+              "doi": "10.5281/zenodo.25582139",
+              "identifiers": [
+                {
+                  "identifier": "oai:zenodo.org:25582139",
+                  "identifierType": "oai"
+                }
+              ],
+              "creators": [
+                {
+                  "nameType": "Personal",
+                  "givenName": "Auteur Un",
+                  "familyName": "Auteur Deux",
+                  "name": "Auteur Trois"
+                }
+              ],
+              "titles": [
+                {
+                  "title": "Clima Toolbox: Clima Map, Clima Morph, Clima Compare, Macro Clima, Micro Clima, Room Clima and Clima Budget"
+                }
+              ],
+              "publisher": "Zenodo",
+              "container": {},
+              "publicationYear": 2026,
+              "subjects": [
+                {
+                  "subject": "climate analysis"
+                },
+                {
+                  "subject": "building design"
+                },
+                {
+                  "subject": "thermal comfort"
+                },
+                {
+                  "subject": "UTCI"
+                },
+                {
+                  "subject": "daylight"
+                },
+                {
+                  "subject": "future climate"
+                }
+              ],
+              "contributors": [],
+              "dates": [
+                {
+                  "date": "2026-12-23",
+                  "dateType": "Issued"
+                }
+              ],
+              "language": null,
+              "types": {
+                "schemaOrg": "SoftwareSourceCode",
+                "resourceTypeGeneral": "Software",
+                "citeproc": "article",
+                "bibtex": "misc",
+                "ris": "COMP",
+                "resourceType": ""
+              },
+              "relatedIdentifiers": [
+                {
+                  "relationType": "IsSupplementTo",
+                  "resourceTypeGeneral": "Software",
+                  "relatedIdentifier": "https://github.com/gvnbetti/clima-toolbox/tree/v0.25.0",
+                  "relatedIdentifierType": "URL"
+                },
+                {
+                  "relationType": "IsVersionOf",
+                  "relatedIdentifier": "10.5281/zenodo.24421063",
+                  "relatedIdentifierType": "DOI"
+                }
+              ],
+              "relatedItems": [],
+              "sizes": [],
+              "formats": [],
+              "version": "v0.25.0",
+              "rightsList": [
+                {
+                  "rightsIdentifierScheme": "SPDX",
+                  "rightsUri": "https://opensource.org/licenses/MIT",
+                  "schemeUri": "https://spdx.org/licenses/",
+                  "rights": "MIT License",
+                  "rightsIdentifier": "mit"
+                }
+              ],
+              "descriptions": [
+                {
+                  "descriptionType": "Abstract",
+                  "description": "Free, open browser apps for climate analysis and early-stage design. Clima Map finds a weather file for a site; Clima Morph writes the future climate and the urban heat island into a valid EPW file for other simulation tools; Clima Compare sets two weather…"
+                },
+                {
+                  "descriptionType": "Other",
+                  "description": "If you use these tools or their validation, please cite them as below."
+                }
+              ],
+              "geoLocations": [],
+              "fundingReferences": [],
+              "url": "https://zenodo.org/doi/10.5281/zenodo.25582139",
+              "contentUrl": null,
+              "metadataVersion": 0,
+              "schemaVersion": "http://datacite.org/schema/kernel-4",
+              "source": "api",
+              "isActive": true,
+              "state": "findable",
+              "reason": null,
+              "viewCount": 0,
+              "downloadCount": 0,
+              "referenceCount": 0,
+              "citationCount": 0,
+              "partCount": 0,
+              "partOfCount": 0,
+              "versionCount": 0,
+              "versionOfCount": 1,
+              "created": "2026-12-23T21:35:01Z",
+              "registered": "2026-12-23T21:35:01Z",
+              "published": null,
+              "updated": "2026-12-23T21:35:01Z"
+            },
+            "relationships": {
+              "client": {
+                "data": {
+                  "id": "cern.zenodo",
+                  "type": "clients"
+                }
+              }
+            }
+          }
+        ],
+        "meta": {
+          "total": 4762,
+          "totalPages": 2381,
+          "page": 1
+        },
+        "links": {
+          "self": "https://api.datacite.org/dois?query=urban+heat+island&page%5Bsize%5D=2",
+          "next": "https://api.datacite.org/dois?page%5Bnumber%5D=2&page%5Bsize%5D=2&query=urban+heat+island"
+        }
+      }
+    }
+  ],
+  "gives": [
+    {
+      "title": "Clima Toolbox: Clima Map, Clima Morph, Clima Compare, Macro Clima, Micro Clima, Room Clima and Clima Budget",
+      "url": "https://zenodo.org/doi/10.5281/zenodo.24421063",
+      "date": "2026-12-23",
+      "full": false,
+      "doi": "10.5281/zenodo.24421063",
+      "authors": ["Auteur Trois"],
+      "content": "Free, open browser apps for climate analysis and early-stage design. Clima Map finds a wea"
+    },
+    {
+      "title": "Clima Toolbox: Clima Map, Clima Morph, Clima Compare, Macro Clima, Micro Clima, Room Clima and Clima Budget",
+      "url": "https://zenodo.org/doi/10.5281/zenodo.25582139",
+      "date": "2026-12-23",
+      "full": false,
+      "doi": "10.5281/zenodo.25582139",
+      "authors": ["Auteur Trois"],
+      "content": "Free, open browser apps for climate analysis and early-stage design. Clima Map finds a wea"
+    }
+  ]
+}

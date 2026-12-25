@@ -8,7 +8,7 @@ import { classifyTool } from '../security/policy.mjs';
 import { tr } from '../i18n.mjs';
 import { searchReport } from '../connectors/report.mjs';
 import { helperOnly } from '../proactive/delegate.mjs';
-import { diffLines } from '../skills/diff.mjs';
+import { bothTexts, diffLines } from '../skills/diff.mjs';
 import { docsOf, fieldsOf, FORMS, holderOf, readDoc, withFields, writeDoc } from './files.mjs';
 import { CHECKS, cleanOptions, callOptions, missingSources, sharedOptions } from './options.mjs';
 import { runFlow, toolsOf } from './flow.mjs';
@@ -497,6 +497,36 @@ export class Builder {
     if (FORMS[doc.kind].head && !fields[FORMS[doc.kind].head]) problems.unshift(tr('Le nom manque : c’est la première ligne, après « # ».', 'The name is missing: it is the first line, after “#”.'));
     if (doc.helper && !fields.mission) problems.unshift(tr('Un sous-agent a besoin d’une mission.', 'A sub-agent needs a mission.'));
     return { spec: this._fields(withFields(a, doc, fields)), problems };
+  }
+
+  /** What texts from elsewhere would change, before anything is taken. @param {{before:string, text:string}[]} items */
+  look(items) {
+    return {
+      items: (Array.isArray(items) ? items : []).slice(0, 60).map((i) => {
+        const now = String(i?.text ?? '').slice(0, 256 * 1024);
+        const before = String(i?.before ?? '').slice(0, 256 * 1024);
+        return { lines: diffLines(before, now), both: bothTexts(before, now), secret: redactText(now, this.secrets()) !== now };
+      }),
+    };
+  }
+
+  /** Every Markdown file of an agent, in one archive. No key, no password: a line that looks like one is hidden. */
+  async archive(spec, texts = {}, memory = null) {
+    const { default: JSZip } = await import('jszip');
+    const mine = this._written(spec);
+    const zip = new JSZip();
+    const plain = (t) => redactText(t, this.secrets());
+    const folder = (n) => n.replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, 60) || 'agent';
+    const file = new Map(docsOf(mine).map((d) => [d.key, FORMS[d.kind].file]));
+    const dirs = new Map();
+    for (const h of mine.helpers) {
+      let name = folder(h.name);
+      while ([...dirs.values()].includes(name)) name += ' 2';
+      dirs.set(h.id, name);
+    }
+    for (const f of this.agents.docs(mine, texts)) zip.file(`${f.helper ? `${tr('sous-agents', 'sub-agents')}/${dirs.get(f.helper)}/` : ''}${file.get(f.key)}`, plain(f.text));
+    if (memory) zip.file('MEMORY.md', plain(memory));
+    return { name: `${folder(mine.name)} - ${tr('fichiers', 'files')}.zip`, dataBase64: (await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })).toString('base64') };
   }
 
   /** What the model of this agent really takes, its steps and its spare included: said before anything is sent. */

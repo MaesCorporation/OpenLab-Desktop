@@ -8,6 +8,7 @@
 // Each provider adapter converts to and from its own wire format.
 import { askSize, sizeHint, stillWrong } from '../files/size.mjs';
 import { unitFacts } from './units.mjs';
+import { markOpenAI, parts, wantsMarks } from './cache.mjs';
 import { askAgain, calledInWords, failedProgram, filesMade, filesReady, madeHere, neverMade, nowThere, owedFiles, programForUser, ranWell, unreadable } from '../files/wanted.mjs';
 import { alreadyRight, amountsIn, askProgram, askTotal, byHand, cellsOf, madeByTool, madeUp, notFrom, noTotal, tableCut } from '../files/total.mjs';
 import { applyReasoning, fitLevel } from './reasoning.mjs';
@@ -17,6 +18,7 @@ import { askedEachTime, classifyTool, decide, filterToolsForMode, PLAN_MODE_INST
 import { isPrivateAddress } from '../security/netguard.mjs';
 import { assertModelAllowed } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
+import { plainFault } from './plain.mjs';
 import { partlyRead, shorterFiles, tokensNeeded, withoutImages } from './attachments.mjs';
 import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
 import { nothingSaid, notDone } from '../connectors/report.mjs';
@@ -123,7 +125,7 @@ export function toAnthropicMessages(messages) {
       if (blocks.length) push('assistant', blocks);
     } else {
       const images = (m.images || []).map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mimeType, data: i.data } }));
-      push('user', [...images, { type: 'text', text: String(m.content ?? '') }]);
+      push('user', [...images, ...parts(String(m.content ?? ''), m.stable)]);
     }
   }
   if (out[0]?.role === 'assistant') out.unshift({ role: 'user', content: [{ type: 'text', text: '(suite)' }] });
@@ -226,25 +228,35 @@ async function* sseLines(res) {
   if (buffer) yield buffer;
 }
 
-async function httpFail(res, label) {
+/** The server stopped in the middle of its answer, and said why. */
+function streamFail(provider, error) {
+  const said = String((typeof error === 'string' ? error : error?.message) || JSON.stringify(error || '')).slice(0, 600);
+  const { text, detail } = plainFault(said, { local: isLocalProvider(provider) });
+  return Object.assign(new Error(`${provider.name}${tr(' :', ':')} ${text}`), { status: 400, providerBody: said, ...(detail ? { detail } : {}) });
+}
+
+async function httpFail(res, provider) {
+  const label = provider.name;
+  const local = isLocalProvider(provider);
   let body = '';
   try {
     body = (await res.text()).slice(0, 600);
   } catch {
     // ignore
   }
-  const hints = {
-    401: tr('clé API invalide ou expirée', 'invalid or expired API key'),
-    403: tr('accès refusé par le fournisseur', 'access denied by the provider'),
-    404: tr('modèle ou point d’accès introuvable', 'model or endpoint not found'),
-    429: tr('quota ou limite de débit atteint', 'quota or rate limit reached'),
-  };
-  const err = new Error(
-    tr(
-      `${label} : erreur ${res.status}${hints[res.status] ? ` (${hints[res.status]})` : ''}. ${body}`,
-      `${label}: error ${res.status}${hints[res.status] ? ` (${hints[res.status]})` : ''}. ${body}`
-    )
-  );
+  // The reason its server gives, when it is a sentence: never JSON, nor an address of this computer.
+  let reason = '';
+  try {
+    const said = JSON.parse(body);
+    reason = String(said.error?.message || (typeof said.error === 'string' ? said.error : '') || said.message || '').replace(/\s+/g, ' ').trim();
+  } catch {
+    reason = /^\s*[<{[]/.test(body) ? '' : body.replace(/\s+/g, ' ').trim();
+  }
+  const { text, kind } = plainFault({ message: `HTTP ${res.status} ${body}`, providerStatus: res.status }, { local: local });
+  // Already said in full: the words of the server, often in English, add nothing.
+  if (kind === 'long' || /[{}]|https?:\/\/|127\.0\.0\.1|localhost|\[::1\]/.test(reason)) reason = '';
+  const err = new Error(`${label}${tr(' :', ':')} ${text}${reason ? ` (${reason.slice(0, 300)})` : ''}`);
+  err.detail = `HTTP ${res.status} ${body}`.trim();
   err.status = res.status >= 500 ? 502 : res.status === 429 ? 429 : 400;
   err.providerStatus = res.status;
   err.providerBody = body;
@@ -461,11 +473,17 @@ export class AIRouter {
     seed = null,
     /** How an agent uses its tools: `{ seconds, tries, together }` (toollimits.mjs). */
     toolLimits = null,
+    /** A long file in a single message, on a local server: it is given the room to read it whole. */
+    roomy = false,
+    /** The rules are the same from one call to the next, like the beginning of a message with `stable` (cache.mjs). */
+    stableSystem = false,
+    /** Where units are looked for, when it is not the last message: a long file has many. */
+    unitsOf = '',
   }) {
     const startMs = Date.now();
     const mode = ['Auto', 'Demander', 'Plan'].includes(executionMode) ? executionMode : 'Auto';
     tools = filterToolsForMode(tools, mode);
-    const facts = [unitFacts(messages.findLast((m) => m.role === 'user')?.content), sizeHint(wanted)].filter(Boolean);
+    const facts = [unitFacts(unitsOf || messages.findLast((m) => m.role === 'user')?.content), sizeHint(wanted)].filter(Boolean);
     if (facts.length) systemPrompt = [systemPrompt, ...facts].filter(Boolean).join('\n\n');
     if (mode === 'Plan') systemPrompt = [systemPrompt, PLAN_MODE_INSTRUCTIONS].filter(Boolean).join('\n\n');
     if (tools?.length) systemPrompt = [systemPrompt, TOOL_DATA_INSTRUCTIONS].filter(Boolean).join('\n\n');
@@ -633,6 +651,8 @@ export class AIRouter {
               onEvent: wrappedEvent,
               abortSignal,
               schema,
+              roomy,
+              stableSystem,
             });
           } catch (err) {
             // The model wrote a call that its own server could not read (Ollama answers 500 before a word is shown): asked again.
@@ -996,7 +1016,7 @@ export class AIRouter {
    * memory, docs.ollama.com/context-length): what does not fit is cut without a word.
    * @returns {Promise<{messages:object[], numCtx?:number}>}
    */
-  async _ollamaFiles({ provider, modelId, systemPrompt, messages, tools, onEvent = () => {}, abortSignal }) {
+  async _ollamaFiles({ provider, modelId, systemPrompt, messages, tools, onEvent = () => {}, abortSignal, refused = false }) {
     const ask = async (path, body) => {
       const res = await fetch(`${provider.base_url.replace(/\/$/, '')}${path}`, {
         ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
@@ -1007,12 +1027,13 @@ export class AIRouter {
     const show = await ask('/api/show', { model: modelId }).catch(() => null);
     if (messages.some((m) => m.files) && show?.capabilities && !show.capabilities.includes('vision')) messages = forTextOnly(messages, modelId);
     const need = tokensNeeded(messages, systemPrompt, tools);
-    if (need <= 4096) return { messages };
+    if (need <= 4096 && !refused) return { messages };
     const loaded = async () => ((await ask('/api/ps').catch(() => null))?.models || []).find((m) => m.model === modelId || m.name === modelId)?.context_length || 0;
     // An empty request loads the model as the user set it up: its own size may be enough.
     const current = (await loaded()) || (await ask('/api/generate', { model: modelId }).catch(() => null), await loaded());
     const key = Object.keys(show?.model_info || {}).find((k) => k.endsWith('.context_length'));
-    const size = [8192, 16384, 32768].find((n) => n >= need) || 32768;
+    // Refused at its present size: our count was short, the next size up is asked for.
+    const size = [8192, 16384, 32768].find((n) => n >= need && !(refused && n <= current)) || 32768;
     const numCtx = Math.max(current, Math.min(size, Number(show?.model_info?.[key]) || size));
     // The long documents first, then what the tools brought back, then the documents again.
     const over = (list) => tokensNeeded(list, systemPrompt, tools) - numCtx;
@@ -1028,11 +1049,13 @@ export class AIRouter {
     return { messages: end.messages, numCtx };
   }
 
-  async _streamOllama({ provider, modelId, systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false }) {
+  async _streamOllama(asked) {
+    const { provider, modelId, systemPrompt, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false, roomy = false, refused = false } = asked;
+    let { messages } = asked;
     let numCtx = 0;
     // Without the room, Ollama drops the oldest messages: a result is left without its call, and some models fail.
     const tight = () => messages.some((m) => m.role === 'tool') && tokensNeeded(messages, systemPrompt, tools) > 4096 + 2048;
-    if (messages.some((m) => m.files) || tight()) ({ messages, numCtx = 0 } = await this._ollamaFiles({ provider, modelId, systemPrompt, messages, tools, onEvent, abortSignal }));
+    if (roomy || refused || messages.some((m) => m.files) || tight()) ({ messages, numCtx = 0 } = await this._ollamaFiles({ provider, modelId, systemPrompt, messages, tools, onEvent, abortSignal, refused }));
     const body = {
       model: modelId,
       messages: toOllamaMessages(messages, systemPrompt),
@@ -1051,7 +1074,12 @@ export class AIRouter {
       body: JSON.stringify(body),
       signal: abortSignal,
     });
-    if (!res.ok) throw await httpFail(res, provider.name);
+    if (!res.ok) {
+      const err = await httpFail(res, provider);
+      // A long message, without any file nor tool, does not fit the size Ollama opens by default: recent versions refuse it.
+      if (!refused && plainFault(err, { local: true }).kind === 'long') return this._streamOllama({ ...asked, refused: true });
+      throw err;
+    }
 
     let text = '';
     const toolCalls = [];
@@ -1065,7 +1093,7 @@ export class AIRouter {
       } catch {
         continue;
       }
-      if (chunk.error) throw Object.assign(new Error(`${provider.name} : ${chunk.error}`), { status: 400 });
+      if (chunk.error) throw streamFail(provider, chunk.error);
       if (chunk.message?.thinking) onEvent({ type: 'thinking', content: chunk.message.thinking });
       if (chunk.message?.content) {
         text += chunk.message.content;
@@ -1084,10 +1112,10 @@ export class AIRouter {
     return { text, toolCalls, usage, truncated };
   }
 
-  async _streamOpenAICompat({ provider, modelId, systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false }) {
+  async _streamOpenAICompat({ provider, modelId, systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false, stableSystem = false }) {
     const body = {
       model: modelId,
-      messages: toOpenAIMessages(messages, systemPrompt),
+      messages: wantsMarks(provider.type, modelId) ? markOpenAI(toOpenAIMessages(messages, systemPrompt), messages, stableSystem) : toOpenAIMessages(messages, systemPrompt),
       stream: true,
       // Final chunk with token usage (OpenAI and most compatible servers; ignored by OpenRouter, which always sends it).
       stream_options: { include_usage: true },
@@ -1117,7 +1145,7 @@ export class AIRouter {
         res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: abortSignal });
       }
     }
-    if (!res.ok) throw await httpFail(res, provider.name);
+    if (!res.ok) throw await httpFail(res, provider);
 
     let text = '';
     const tcMap = new Map();
@@ -1134,7 +1162,7 @@ export class AIRouter {
       } catch {
         continue;
       }
-      if (json.error) throw Object.assign(new Error(`${provider.name} : ${json.error.message || JSON.stringify(json.error)}`), { status: 400 });
+      if (json.error) throw streamFail(provider, json.error);
       // Output limit reached (reasoning tokens count against it on OpenRouter).
       if (json.choices?.[0]?.finish_reason === 'length') truncated = true;
       const delta = json.choices?.[0]?.delta;
@@ -1162,7 +1190,7 @@ export class AIRouter {
     return { text, toolCalls: [...tcMap.values()], usage, truncated };
   }
 
-  async _streamAnthropic({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoning, tools, onEvent, abortSignal, conclude = false }) {
+  async _streamAnthropic({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoning, tools, onEvent, abortSignal, conclude = false, stableSystem = false }) {
     const body = {
       model: modelId,
       max_tokens: maxTokens,
@@ -1171,7 +1199,7 @@ export class AIRouter {
       stream: true,
       messages: toAnthropicMessages(messages),
     };
-    if (systemPrompt) body.system = systemPrompt;
+    if (systemPrompt) body.system = stableSystem ? parts(systemPrompt, [systemPrompt.length]) : systemPrompt;
     if (tools.length) body.tools = tools.map((t) => ({ name: t.name, description: t.description || '', input_schema: schemaOf(t) }));
     if (tools.length && conclude) body.tool_choice = { type: 'none' };
     this._reason(body, provider, modelId, reasoning);
@@ -1182,7 +1210,7 @@ export class AIRouter {
       body: JSON.stringify(body),
       signal: abortSignal,
     });
-    if (!res.ok) throw await httpFail(res, provider.name);
+    if (!res.ok) throw await httpFail(res, provider);
 
     let text = '';
     const toolCalls = [];
@@ -1249,7 +1277,7 @@ export class AIRouter {
       body: JSON.stringify(body),
       signal: abortSignal,
     });
-    if (!res.ok) throw await httpFail(res, provider.name);
+    if (!res.ok) throw await httpFail(res, provider);
 
     let text = '';
     const toolCalls = [];
@@ -1264,7 +1292,7 @@ export class AIRouter {
       } catch {
         continue;
       }
-      if (json.error) throw Object.assign(new Error(`${provider.name} : ${json.error.message}`), { status: 400 });
+      if (json.error) throw streamFail(provider, json.error);
       for (const p of json.candidates?.[0]?.content?.parts || []) {
         if (p.text && !p.thought) {
           text += p.text;

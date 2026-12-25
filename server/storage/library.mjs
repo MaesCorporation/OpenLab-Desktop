@@ -8,6 +8,7 @@ import { compareTables } from '../files/compare.mjs';
 import { extOf, look, preview, SILENT } from '../files/preview.mjs';
 import { tr } from '../i18n.mjs';
 import { extractDocumentText, MAX_DOC_BYTES } from '../rag/extract.mjs';
+import { projectOfStudy } from '../research/filing.mjs';
 
 const fail = (message, status) => Object.assign(new Error(message), { status });
 const MAX_INDEXED = 300_000;
@@ -108,9 +109,9 @@ export class Library {
       if (!c) return f.from === 'kept' ? { ...out, id: '' } : null; // a temporary chat, or a deleted one
       Object.assign(out, { title: c.title, project_id: out.project_id || c.project_id || '', agent_id: c.agent_id || '', hidden: Boolean(c.hidden) });
     } else if (kind === 'study') {
-      const s = this.sql.prepare('SELECT title, project_id FROM research WHERE id = ?').get(id);
+      const s = this.sql.prepare('SELECT title FROM research WHERE id = ?').get(id);
       if (!s) return f.from === 'kept' ? { ...out, id: '' } : null;
-      Object.assign(out, { title: s.title, project_id: out.project_id || s.project_id || '' });
+      Object.assign(out, { title: s.title, project_id: out.project_id || projectOfStudy(this.sql, id) });
     } else if (kind === 'run') {
       const r = this.sql.prepare('SELECT title, conversation_id, project_id FROM agent_runs WHERE id = ?').get(id);
       if (r) {

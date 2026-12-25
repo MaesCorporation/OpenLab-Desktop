@@ -290,6 +290,24 @@ describe('Ollama protocol', () => {
     expect(messages.at(-1).content).toContain('coupé');
   });
 
+  it('asks once more with room when Ollama refuses a long message, and says it in plain words when even that is too short', async () => {
+    const refusal = { status: 400, type: 'application/json', body: JSON.stringify({ error: 'the prompt is longer than the context length currently available to the model; shorten the prompt' }) };
+    const json = (body) => ({ type: 'application/json', body: JSON.stringify(body) });
+    const room = [json({ model_info: { 'llama.context_length': 262144 } }), json({ models: [{ model: 'llama-test', context_length: 4096 }] })];
+    const answer = { type: 'application/x-ndjson', body: ndjson([{ message: { role: 'assistant', content: 'ok' }, done: false }, { message: { role: 'assistant', content: '' }, done: true }]) };
+    mock = await mockServer([refusal, ...room, answer]);
+    db.upsertProvider({ id: 'ollama', name: 'Ollama', type: 'ollama', base_url: mock.url, enabled: true, config: { kind: 'local' } });
+    const ask = () => router().streamChat({ conversationId: 'c', messages: [{ role: 'user', content: 'a test that fails\n'.repeat(300) }], fullModelId: 'ollama:llama-test' });
+    expect((await ask()).text).toBe('ok');
+    expect(mock.requests.at(0).body.options.num_ctx).toBeUndefined();
+    expect(mock.requests.at(-1).body.options.num_ctx).toBeGreaterThan(4096);
+    await mock.close();
+    mock = await mockServer([refusal, ...room, refusal]);
+    db.upsertProvider({ id: 'ollama', name: 'Ollama', type: 'ollama', base_url: mock.url, enabled: true, config: { kind: 'local' } });
+    await expect(ask()).rejects.toThrow(/^Ollama : La demande est trop longue pour ce modèle\.$/);
+    expect(mock.requests).toHaveLength(4);
+  });
+
   it('keeps the assistant tool_calls and the tool result in history; tokens/s from eval_duration', async () => {
     mock = await mockServer([
       {

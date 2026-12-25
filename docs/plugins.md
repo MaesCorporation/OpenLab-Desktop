@@ -37,6 +37,8 @@ OpenLab affiche alors ce que le plugin pourra faire, sa provenance (commit) et l
 
 ## Écrire un plugin
 
+Le plus simple : Plug-ins → **Plugins** → **Créer un plugin**. OpenLab écrit un premier plugin qui marche (un bouton) dans un dossier à vous ; vous le modifiez, puis vous l'installez depuis ce dossier.
+
 Exemple complet : [`examples/plugins/word-tools`](../examples/plugins/word-tools).
 
 `manifest.json` :

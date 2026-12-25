@@ -32,15 +32,15 @@ describe('find a setting', () => {
     expect(find('zzzz')).toEqual([]);
   });
 
-  it('every Markdown file is found, in the section it belongs to', () => {
+  it('every Markdown file is found, in the page that holds them all', () => {
     const at = Object.fromEntries(['AGENT.md', 'SOUL.md', 'TOOLS.md', 'SKILL.md', 'MEMORY.md', 'TESTS.md'].map((f) => [f, first(f)?.section]));
     expect(at).toEqual({
-      'AGENT.md': 'mission',
-      'SOUL.md': 'mission',
-      'TOOLS.md': 'tools',
-      'SKILL.md': 'skills',
-      'MEMORY.md': 'memory',
-      'TESTS.md': 'quality',
+      'AGENT.md': 'files',
+      'SOUL.md': 'files',
+      'TOOLS.md': 'files',
+      'SKILL.md': 'files',
+      'MEMORY.md': 'files',
+      'TESTS.md': 'files',
     });
   });
 
@@ -49,7 +49,7 @@ describe('find a setting', () => {
     const ids = all.map((e) => `${e.section}/${e.id}`);
     expect(new Set(ids).size).toBe(ids.length);
     const known = sections().map((s) => s.id);
-    expect(known).toHaveLength(11);
+    expect(known).toHaveLength(12);
     for (const s of known) expect(all.some((e) => e.section === s)).toBe(true);
     for (const e of all) expect(known).toContain(e.section);
   });

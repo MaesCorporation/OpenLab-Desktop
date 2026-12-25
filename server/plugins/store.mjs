@@ -217,6 +217,55 @@ export class PluginStore {
     return { ok: true };
   }
 
+  /**
+   * A first plugin that works, written in a new folder: its author changes it, then installs it like any other.
+   * @returns {{path:string}} where it was written. Nothing that exists is ever replaced.
+   */
+  create(parent, name) {
+    const title = String(name || '').trim().slice(0, 60);
+    const id =
+      title
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 40) || '';
+    if (!ID.test(id)) throw fail(tr('Donnez-lui un nom avec au moins deux lettres.', 'Give it a name of at least two letters.'));
+    const base = path.resolve(String(parent || ''));
+    if (!parent || !path.isAbsolute(String(parent)) || !fs.existsSync(base) || !fs.statSync(base).isDirectory()) throw fail(tr('Ce dossier est introuvable.', 'This folder cannot be found.'));
+    const dir = path.join(base, id);
+    if (fs.existsSync(dir)) throw fail(tr(`Il y a déjà « ${id} » dans ce dossier : choisissez un autre nom.`, `There is already “${id}” in this folder: choose another name.`));
+    const manifest = {
+      id,
+      name: title,
+      version: '1.0.0',
+      apiVersion: PLUGIN_API_VERSION,
+      description: tr('Un bouton qui insère un texte dans votre message.', 'A button that inserts a text in your message.'),
+      author: '',
+      main: 'plugin.js',
+      files: ['plugin.js'],
+      permissions: { network: [], storage: false, ui: ['composer'] },
+      tools: [],
+      commands: [{ id: 'insert', title }],
+    };
+    validateManifest(manifest);
+    const code = [
+      `// ${tr('Un plugin d’OpenLab. Il tourne dans un cadre isolé et ne parle à OpenLab que par l’objet « openlab ».', 'A plugin of OpenLab. It runs in an isolated frame and only talks to OpenLab through the “openlab” object.')}`,
+      '/* global openlab */',
+      '',
+      `// ${tr('Appelé quand on clique sur son bouton, dans la zone de message. Changez le texte ci-dessous.', 'Called when its button is pressed, in the message box. Change the text below.')}`,
+      "openlab.onCommand('insert', () => {",
+      `  openlab.insertText(${JSON.stringify(tr('Bien à vous,', 'Best regards,'))});`,
+      '});',
+      '',
+    ].join('\n');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    fs.writeFileSync(path.join(dir, 'plugin.js'), code);
+    return { path: dir };
+  }
+
   /** Reads a plugin source (local folder or GitHub) and keeps it for confirmation. */
   async preview(source) {
     let files;

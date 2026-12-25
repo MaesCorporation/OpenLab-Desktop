@@ -1,103 +1,17 @@
 // What it remembers and what it reads. MEMORY.md is a live file: it is saved on its own, at once.
 import React, { useEffect, useState } from 'react';
-import { Download } from 'lucide-react';
+import { BookOpen, Brain, Download, FolderKanban, UserRound } from 'lucide-react';
 import type { AgentDetail, MemoryData } from '../../../../types';
 import { api } from '../../../../services/api';
 import { tx } from '../../../../i18n';
-import { FileEditor } from '../../../memory/FileEditor';
 import { Memories } from '../../../memory/sections';
 import { btn } from '../../../ui';
 import { Check, Choice } from '../../AgentFields';
 import { Switch } from '../shared';
-import { Earlier, FileFold, Seen, type View } from './files';
+import { FileLink } from './files';
 import { useOptions } from './Mission';
 import type { SectionProps } from './types';
-import { Fold, Group, note, Num, Row, saveText, Setting } from './ui';
-
-/** A file of the workspace as it is on the disk. @param kept shown for reference: it is not the agent's */
-const WorkspaceFile: React.FC<{ id: string; path: string; name: string; stamp: number; kept?: string; onSaved?: () => void }> = ({
-  id,
-  path,
-  name,
-  stamp,
-  kept,
-  onSaved,
-}) => {
-  const [view, setView] = useState<View>('see');
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState<string | null>(null);
-  const [off, setOff] = useState('');
-  const [saved, setSaved] = useState(0);
-  const [back, setBack] = useState('');
-  const [error, setError] = useState('');
-  useEffect(() => {
-    if (!open) return;
-    api
-      .openFile(path)
-      .then((f) => (setText(f.content), setOff('')))
-      .catch((e) => setOff(e.message));
-  }, [path, stamp, saved, open]);
-  /** An earlier version is put back like any change: the present one stays in the history. */
-  const restore = async (content: string) => {
-    try {
-      const now = await api.openFile(path);
-      const r = await api.saveFile(path, content, now.hash);
-      if ('conflict' in r) throw new Error(tx('Le fichier vient de changer. Recommencez.', 'The file has just changed. Try again.'));
-      setBack(tx('Version remise en place.', 'Version put back.'));
-      setSaved((n) => n + 1);
-      setView('see');
-      onSaved?.();
-    } catch (e: any) {
-      setError(e.message || String(e));
-    }
-  };
-  return (
-    <FileFold
-      id={id}
-      name={name}
-      state={kept ? tx('le vôtre, pour tous les agents', 'yours, for all agents') : tx('écrit aussi par l’agent', 'also written by the agent')}
-      view={view}
-      onView={setView}
-      open={open}
-      onOpen={setOpen}
-      folder={off ? undefined : () => void api.openFileFolder(path).catch((e) => setError(e.message))}
-    >
-      {kept && <p className={note}>{kept}</p>}
-      {(off || error) && (
-        <p role="alert" className="text-xs text-[var(--danger)]">
-          {off || error}
-        </p>
-      )}
-      {back && (
-        <p role="status" className={note}>
-          {back}
-        </p>
-      )}
-      {!open || off || text === null ? null : view === 'see' ? (
-        <Seen text={text} />
-      ) : view === 'edit' ? (
-        <FileEditor
-          path={path}
-          rows={14}
-          version={stamp + saved}
-          help={tx(
-            'Enregistré tout de suite, avec son propre bouton : l’agent écrit aussi dans ce fichier.',
-            'Saved at once, with its own button: the agent also writes in this file.'
-          )}
-          onSaved={() => (setSaved((n) => n + 1), onSaved?.())}
-        />
-      ) : (
-        <Earlier
-          stamp={saved + stamp}
-          load={async () => (await api.fileHistory(path)).versions}
-          open={(n) => api.fileVersion(path, n)}
-          onBack={(content) => void restore(content)}
-          empty={tx('Une seule version pour l’instant.', 'Only one version so far.')}
-        />
-      )}
-    </FileFold>
-  );
-};
+import { Group, note, Num, Row, saveText, Setting } from './ui';
 
 export const Memory: React.FC<SectionProps> = (p) => {
   const { spec, set, agentId, projects, stamp } = p;
@@ -105,7 +19,6 @@ export const Memory: React.FC<SectionProps> = (p) => {
   const [detail, setDetail] = useState<AgentDetail | null>(null);
   const [error, setError] = useState('');
   const [said, setSaid] = useState('');
-  const [turn, setTurn] = useState(0);
   const load = () =>
     api
       .agent(agentId)
@@ -119,7 +32,6 @@ export const Memory: React.FC<SectionProps> = (p) => {
     try {
       await q;
       await load();
-      setTurn((n) => n + 1);
       return true;
     } catch (e: any) {
       setError(e.message || String(e));
@@ -128,8 +40,17 @@ export const Memory: React.FC<SectionProps> = (p) => {
   };
   const inProjects = projects.filter((x) => spec.project_ids.includes(x.id));
   return (
-    <div>
-      <Group id="shared" title={tx('Ce qu’il sait de vous', 'What it knows about you')}>
+    <>
+      <Group
+        id="shared"
+        icon={UserRound}
+        title={tx('Ce qu’il sait de vous', 'What it knows about you')}
+        help={tx('Mémoire partagée ou à lui seul, et oubli.', 'Shared memory or its own, and forgetting.')}
+        value={[
+          spec.shared_memory ? tx('mémoire partagée', 'shared memory') : tx('la sienne seulement', 'its own only'),
+          o.keep_days ? tx(`oubli après ${o.keep_days} jours`, `forgets after ${o.keep_days} days`) : tx('garde tout', 'keeps everything'),
+        ].join(' · ')}
+      >
         <Choice
           legend={tx('Mémoire', 'Memory')}
           value={spec.shared_memory ? 'shared' : 'own'}
@@ -164,6 +85,8 @@ export const Memory: React.FC<SectionProps> = (p) => {
       </Group>
       <Group
         id="projects"
+        icon={FolderKanban}
+        value={inProjects.map((x) => x.name).join(', ') || tx('aucun', 'none')}
         title={tx('Projets liés', 'Linked projects')}
         help={tx(
           'Il lit leurs documents et suit leurs consignes. Rien d’un autre projet ne lui parvient.',
@@ -206,14 +129,17 @@ export const Memory: React.FC<SectionProps> = (p) => {
       </Group>
       {agentId ? (
         <>
-          <Fold
+          <Group
             id="memories"
+            icon={Brain}
             title={tx('Ce qu’il retient', 'What it remembers')}
+            help={tx('Ses souvenirs, un par un. Vous pouvez les corriger.', 'Its memories, one by one. You can correct them.')}
             value={
-              detail &&
-              (detail.memories.length
-                ? tx(`${detail.memories.length} souvenir(s)`, `${detail.memories.length} memories`)
-                : tx('rien pour l’instant', 'nothing yet'))
+              detail
+                ? detail.memories.length
+                  ? tx(`${detail.memories.length} souvenir(s)`, `${detail.memories.length} memories`)
+                  : tx('rien pour l’instant', 'nothing yet')
+                : ''
             }
           >
             {detail && <Memories memories={detail.memories} projects={projects} act={act} agents={[]} agentId={agentId} />}
@@ -244,44 +170,20 @@ export const Memory: React.FC<SectionProps> = (p) => {
                 </span>
               )}
             </Setting>
-          </Fold>
+          </Group>
           {error && (
             <p role="alert" className="text-xs text-[var(--danger)]">
               {error}
             </p>
           )}
-          <div className="pt-5 space-y-3">
-            <WorkspaceFile id="MEMORY" name="MEMORY.md" path={`agents/${agentId}/MEMORY.md`} stamp={stamp + turn} onSaved={() => void load()} />
-            {spec.shared_memory && (
-              <>
-                {(['USER', 'GOALS'] as const).map((f) => (
-                  <WorkspaceFile
-                    key={f}
-                    id={f}
-                    name={`${f}.md`}
-                    path={`${f}.md`}
-                    stamp={stamp}
-                    kept={
-                      f === 'USER'
-                        ? tx(
-                            'Votre profil, que cet agent lit. Le modifier vaut pour tous vos agents.',
-                            'Your profile, which this agent reads. Changing it is for all your agents.'
-                          )
-                        : tx(
-                            'Vos objectifs, que cet agent lit. Les modifier vaut pour tous vos agents.',
-                            'Your goals, which this agent reads. Changing them is for all your agents.'
-                          )
-                    }
-                  />
-                ))}
-              </>
-            )}
-          </div>
+          <FileLink files={spec.shared_memory ? ['MEMORY', 'USER', 'GOALS'] : ['MEMORY']} />
         </>
       ) : (
         <Group
-          id="file:MEMORY"
-          title={tx('Ses premiers souvenirs · MEMORY.md', 'Its first memories · MEMORY.md')}
+          id="memories"
+          icon={BookOpen}
+          title={tx('Ses premiers souvenirs', 'Its first memories')}
+          value={spec.memories.split('\n').filter((l) => l.trim()).length || tx('aucun', 'none')}
           help={tx('Une ligne par souvenir, gardée à la création de l’agent.', 'One line for each memory, kept when the agent is created.')}
         >
           <textarea
@@ -295,6 +197,6 @@ export const Memory: React.FC<SectionProps> = (p) => {
           />
         </Group>
       )}
-    </div>
+    </>
   );
 };

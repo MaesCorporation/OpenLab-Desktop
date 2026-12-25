@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { type Components, type Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Code2, Copy, Check, Download, Eye, Maximize2, ChevronDown, ChevronRight, Loader2, Layers, Workflow, Image as ImageIcon, FileCode2 } from 'lucide-react';
 import type { Artifact } from '../types';
@@ -156,14 +156,19 @@ interface MessageMarkdownProps {
   artifacts?: Artifact[];
   streaming?: boolean;
   onOpenArtifact?: (art: Artifact, opts?: { fullscreen?: boolean }) => void;
+  /** What a screen adds to the usual reading: the sentences of a study that can be opened. */
+  plugins?: Options['rehypePlugins'];
+  parts?: Components;
 }
 
-export const MessageMarkdown: React.FC<MessageMarkdownProps> = ({ content, artifacts = [], streaming = false, onOpenArtifact }) => {
+export const MessageMarkdown: React.FC<MessageMarkdownProps> = ({ content, artifacts = [], streaming = false, onOpenArtifact, plugins, parts }) => {
   const used = new Set<string>();
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
+      rehypePlugins={plugins}
       components={{
+        ...parts,
         pre({ node, children }) {
           const codeEl: any = (node as any)?.children?.[0];
           const lang = String(codeEl?.properties?.className?.[0] || '').replace(/^language-/, '').toLowerCase();

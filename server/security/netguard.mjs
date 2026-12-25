@@ -120,8 +120,9 @@ export function guardedLookup(hostname, options, callback) {
  * followed. Resolves with { status, headers: Map-like get(), text(), bytes(), cut }.
  * `onlyPrivate`: the address must be on this computer or its network (with `allowPrivate`).
  * `cut`: the answer was longer than maxBytes, and only its beginning is there.
+ * `signal`: the whole time allowed, when `timeoutMs` only counts the silences. `until`: true once enough was read.
  */
-export async function guardedRequest(rawUrl, { method = 'GET', headers = {}, body, timeoutMs = 15000, allowPrivate = false, onlyPrivate = false, maxBytes = 2_000_000 } = {}) {
+export async function guardedRequest(rawUrl, { method = 'GET', headers = {}, body, timeoutMs = 15000, allowPrivate = false, onlyPrivate = false, maxBytes = 2_000_000, signal, until } = {}) {
   const u = await assertPublicUrl(rawUrl, { allowPrivate });
   const ip = u.hostname.replace(/^\[|\]$/g, '');
   if (onlyPrivate && net.isIP(ip) && !isPrivateAddress(ip)) throw Object.assign(new Error(tr(`Accès refusé : ${ip} n’est pas sur votre réseau.`, `Access denied: ${ip} is not on your network.`)), { code: 'EPRIVATE' });
@@ -129,15 +130,19 @@ export async function guardedRequest(rawUrl, { method = 'GET', headers = {}, bod
   return new Promise((resolve, reject) => {
     const req = mod.request(
       u,
-      { method, headers, timeout: timeoutMs, ...(onlyPrivate ? { lookup: privateLookup } : allowPrivate ? {} : { lookup: guardedLookup }) },
+      { method, headers, timeout: timeoutMs, signal, ...(onlyPrivate ? { lookup: privateLookup } : allowPrivate ? {} : { lookup: guardedLookup }) },
       (res) => {
         const chunks = [];
         let size = 0;
         res.on('data', (c) => {
           size += c.length;
           if (size <= maxBytes) chunks.push(c);
+          if (size <= maxBytes && until?.(c)) {
+            done();
+            req.destroy();
+          }
         });
-        res.on('end', () => {
+        const done = () => {
           const data = Buffer.concat(chunks);
           resolve({
             status: res.statusCode,
@@ -146,7 +151,8 @@ export async function guardedRequest(rawUrl, { method = 'GET', headers = {}, bod
             bytes: async () => data,
             cut: size > maxBytes,
           });
-        });
+        };
+        res.on('end', done);
         res.on('error', reject);
       }
     );

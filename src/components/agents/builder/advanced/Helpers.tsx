@@ -1,6 +1,6 @@
 // Who helps it, and in which order the work is done. None by default: it does everything itself.
 import React, { useState } from 'react';
-import { ChevronRight, Trash2, UserPlus } from 'lucide-react';
+import { ChevronRight, GitBranch, Repeat, Trash2, UserPlus, Users } from 'lucide-react';
 import type { AgentBlock, AgentHelper, FreedomLevel, ResearchRole } from '../../../../types';
 import { api } from '../../../../services/api';
 import { tx } from '../../../../i18n';
@@ -11,7 +11,7 @@ import { btn, field, panel } from '../../../ui';
 import { Check, Label } from '../../AgentFields';
 import { useToolGroups } from '../../shared';
 import { download, KIND_ICON, kindLabel, Switch, type Spec } from '../shared';
-import { MarkdownFile } from './files';
+import { FileLink } from './files';
 import { useOptions } from './Mission';
 import type { SectionProps } from './types';
 import { Group, note, Num, Row } from './ui';
@@ -118,12 +118,7 @@ const Helper: React.FC<SectionProps & { h: AgentHelper }> = ({ h, spec, set, mod
                 />
               ))}
           </fieldset>
-          <MarkdownFile
-            file={`${h.id}/AGENT`}
-            label={`${h.name} · AGENT.md`}
-            help={tx('Les fichiers de ce sous-agent, à part de ceux de l’agent principal.', 'The files of this sub-agent, apart from those of the main agent.')}
-          />
-          <MarkdownFile file={`${h.id}/SOUL`} label={`${h.name} · SOUL.md`} />
+          <FileLink files={[`${h.id}/AGENT`, `${h.id}/SOUL`]} />
           <button
             type="button"
             onClick={() =>
@@ -182,6 +177,8 @@ const Graph: React.FC<{ spec: Spec; models: SectionProps['models']; onOpenBlocks
     <Group
       id="graph"
       testId="adv-graph"
+      icon={GitBranch}
+      value={spec.flow.length ? tx(`${spec.flow.length} bloc(s)`, `${spec.flow.length} block(s)`) : tx('aucun bloc', 'no block')}
       title={tx('Graphe des étapes', 'Graph of the steps')}
       help={tx(
         'L’enchaînement des blocs, tel qu’OpenLab le suit : l’un après l’autre, ou deux lectures ensemble.',
@@ -318,6 +315,8 @@ export const Helpers: React.FC<SectionProps> = (p) => {
     <>
       <Group
         id="helpers"
+        icon={Users}
+        value={spec.helpers.filter((h) => h.on).map((h) => h.name).join(', ') || tx('aucun', 'none')}
         title={tx('Sous-agents', 'Sub-agents')}
         help={tx(
           'Il leur confie une partie du travail. Facultatif : sans eux, il fait tout lui-même.',
@@ -354,6 +353,8 @@ export const Helpers: React.FC<SectionProps> = (p) => {
       <Graph spec={spec} models={models} onOpenBlocks={onOpenBlocks} />
       <Group
         id="loops"
+        icon={Repeat}
+        value={decides.length ? tx(`${decides.length} condition(s)`, `${decides.length} condition(s)`) : tx('aucune', 'none')}
         title={tx('Conditions et boucles', 'Conditions and loops')}
         help={tx(
           'Un bloc « Décider » répond oui ou non. Non : le travail s’arrête proprement, ou revient en arrière un nombre de fois fixé.',

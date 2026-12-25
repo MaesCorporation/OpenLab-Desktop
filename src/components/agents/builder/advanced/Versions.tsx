@@ -1,6 +1,6 @@
 // Each save keeps the version before. Two of them can be compared, and one file can go back alone.
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Download, Upload } from 'lucide-react';
+import { CheckCircle2, Download, GitCompare, History, PackageCheck, Upload } from 'lucide-react';
 import type { AgentComparison, AgentVersion } from '../../../../types';
 import { api } from '../../../../services/api';
 import { tx } from '../../../../i18n';
@@ -68,6 +68,8 @@ export const Versions: React.FC<SectionProps & { onImported: (draftId: string) =
         <>
           <Group
             id="versions"
+            icon={History}
+            value={versions.length ? tx(`v${versions[0].n}, ${versions.length} gardée(s)`, `v${versions[0].n}, ${versions.length} kept`) : ''}
             title={tx('Versions', 'Versions')}
             help={tx(
               'Revenir en arrière crée une nouvelle version : rien n’est perdu. Ses permissions restent celles d’aujourd’hui.',
@@ -95,7 +97,13 @@ export const Versions: React.FC<SectionProps & { onImported: (draftId: string) =
               ))}
             </ol>
           </Group>
-          <Group id="compare" testId="adv-compare" title={tx('Comparer deux versions', 'Compare two versions')}>
+          <Group
+            id="compare"
+            testId="adv-compare"
+            icon={GitCompare}
+            title={tx('Comparer deux versions', 'Compare two versions')}
+            help={tx('Ce qui a changé, ligne par ligne.', 'What changed, line by line.')}
+          >
             {versions.length > 1 ? (
               <>
                 <div className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--text-secondary)]">
@@ -160,7 +168,13 @@ export const Versions: React.FC<SectionProps & { onImported: (draftId: string) =
               <p className={note}>{tx('Une seule version pour l’instant.', 'Only one version so far.')}</p>
             )}
           </Group>
-          <Group id="export" testId="adv-export" title={tx('Exporter sans secrets', 'Export without secrets')}>
+          <Group
+            id="export"
+            testId="adv-export"
+            icon={PackageCheck}
+            title={tx('Exporter sans secrets', 'Export without secrets')}
+            help={tx('Un fichier à partager, sans clé ni permission.', 'A file to share, without key or permission.')}
+          >
             <ul className="space-y-2 text-[13px] text-[var(--text-primary)]">
               {[
                 [
@@ -204,12 +218,13 @@ export const Versions: React.FC<SectionProps & { onImported: (draftId: string) =
           </Group>
         </>
       ) : (
-        <p className={`pb-5 ${note}`}>
+        <p className={`px-1 ${note}`}>
           {tx('Les versions et l’export commencent à la création de l’agent.', 'Versions and export start when the agent is created.')}
         </p>
       )}
       <Group
         id="import"
+        icon={Upload}
         title={tx('Importer un agent', 'Import an agent')}
         help={tx(
           'Il arrive toujours comme brouillon, sans permission : rien ne démarre avant votre accord.',

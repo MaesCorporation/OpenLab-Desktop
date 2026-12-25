@@ -1,6 +1,7 @@
 // The figures of a study: one table, worked out by a program and done again apart, the same in the report and its files.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeModel, startWithModel, until } from '../proactive/helpers.mjs';
+import { verify } from '../../server/research/verify.mjs';
 import { assumed, copied, csvOf, differences, markdownOf, programIn, settleTables, tableOf, toCompute } from '../../server/research/calc.mjs';
 import { figuresIn, plainMath, seal, supports, withoutDisputed } from '../../server/research/text.mjs';
 import { figuresOf } from '../../server/research/calc.mjs';
@@ -54,6 +55,8 @@ describe('the table', () => {
     expect(markdownOf(t, 'fr')).toContain('| 10 | 465,40 |');
     expect(markdownOf(t, 'fr')).toContain('| Total | 4 775,14 |');
     expect(markdownOf(t, 'en')).toContain('| Total | 4,775.14 |');
+    // A year is not a quantity.
+    expect(markdownOf({ columns: ['Année', 'Naissances'], rows: [[2023, 677803]] }, 'fr')).toContain('| 2023 | 677 803 |');
     expect(csvOf(t)).toContain('10;465.4');
   });
 });
@@ -75,6 +78,32 @@ describe('what a model writes around it', () => {
     expect(settle(wrong)).toBe('Avant.\n\n*Voir*\n\nAprès.');
     expect(settle('1 : 300, 2 : 316, 3 : 332, 10 : 466, 11 : 490, 12 : 521')).toBe('*Voir*');
     expect(settle('Suite\n```csv\n1;300\n2;316\n3;332\n```\nfin')).toBe('Suite\n\nfin');
+  });
+  it('a sentence that answers with its source stays, even beside the table', () => {
+    const visits = { columns: ['Année', 'Visites', 'Prêts'], rows: [['2024', 10400, 18000], ['2025', 12480, 17100], ['Évolution %', 20, -5]] };
+    const pages = [{ content: 'Visites : 10 400. Prêts : 18 000. Visites : 12 480. Prêts : 17 100.' }];
+    const settled = (md) =>
+      settleTables(md, { known: new Set(), table: visits, see: 'Voir', mark: 'non vérifié', inSources: (n, t) => t.includes('[S1]') && figuresIn(n, pages) === true });
+    const said = 'Les visites passent de 10 400 à 12 480 [S1], soit +20 %, et les prêts de 18 000 à 17 100 [S1].';
+    expect(settled(said)).toBe(said);
+    // Without its source, or with a figure that is nowhere, it gives way to the table.
+    expect(settled(said.replaceAll(' [S1]', ''))).toBe('*Voir*');
+    expect(settled(said.replace('12 480', '12 530'))).toBe('*Voir*');
+  });
+  it('in a study, a right sentence is never replaced: worked out from its sources, or without one in the short answer', () => {
+    const table = { columns: ['Indicateur', '2024', '2025', 'Évolution'], rows: [['Visites', 10400, 12480, 2080], ['Prêts', 18000, 17100, -900], ['Total', 22880, 35100, '']] };
+    const pages = [
+      { n: 1, content: 'Bilan 2024. Visites : 10 400. Prêts : 18 000. Inscrits : 812, dont 265 de moins de 18 ans.' },
+      { n: 2, content: 'Bilan 2025. Visites : 12 480. Prêts : 17 100. Inscrits : 846.' },
+    ];
+    const me = { _row: () => ({ report: { figures: table } }), sources: () => pages, _known: () => new Set() };
+    const settled = (md) => verify._settled.call(me, 1, md, true);
+    for (const said of [
+      '* Prêts : tombés de 18 000 en 2024 à 17 100 en 2025, soit une baisse de 900 [S1], [S2].',
+      'Les visites passent de 10 400 à 12 480, soit 2 080 de plus, et les inscrits de 812 à 846.',
+    ])
+      expect(settled(said)).toBe(said);
+    expect(settled('Le total est de 22 900 en 2024, 35 150 en 2025, et 17 400 prêts.')).toContain('Voir « Chiffres calculés »');
   });
   it('another table stays with its source, is marked without, and is never established', () => {
     const other = (cite) => `| Poste | Coût |\n|---|---|\n| Four | 1 200 ${cite} |`;
@@ -108,12 +137,12 @@ describe('a whole study with figures', () => {
     const model = await fakeModel((r) => {
       const all = String(r.messages.at(-1).content);
       const task = all.split('# Ce qu’on te demande').at(-1);
-      const who = /Tu es ([^,]+),/.exec(String(r.messages[0].content))?.[1] || '';
+      const who = /Tu es ([^,]+),/.exec(r.messages.map((m) => m.content).join('\n'))?.[1] || '';
       asked.push({ who, task, all });
       const own = says(who, task, r);
       if (own !== undefined) return own;
       if (/programme JavaScript/.test(task)) return program(0.05);
-      if (who === 'Vérificateur') return '1 : OUI';
+      if (who === 'Juge') return '1 : OUI';
       if (/Ce qui est établi/.test(task))
         return 'Le mois 3 donne 332 €.\n\n| Mois | Ventes |\n|---|---|\n| 1 | 300 |\n| 10 | 466 |\n| 12 | 521 |\n\nLe mois 10 donne 465,40 €.';
       return 'Le mois 12 atteint 513,10 €.';
@@ -141,7 +170,7 @@ describe('a whole study with figures', () => {
     expect(s.report.figures).toMatchObject({ status: 'twice', by: 'analyst', second: 'checker', copied: false });
     expect(s.report.figures.rows.at(-1)).toEqual(['Total', 4775.14]);
     // The second program is written without the figures of the first.
-    const second = asked.find((a) => a.who === 'Vérificateur' && /programme JavaScript/.test(a.task));
+    const second = asked.find((a) => a.who === 'Juge' && /programme JavaScript/.test(a.task));
     expect(second.all).not.toContain('330.75');
     // One table in the report, the right one; the wrong figures of the writer are gone.
     expect(s.markdown.match(/^\| ?-+/gm)).toHaveLength(1);
@@ -166,13 +195,13 @@ describe('a whole study with figures', () => {
   });
   it('asks a checker that says nothing another way, then tells it', { timeout: 90_000 }, async () => {
     const { s, asked } = await study((who, task) =>
-      who === 'Vérificateur' && !/programme JavaScript/.test(task)
+      who === 'Juge' && !/programme JavaScript/.test(task)
         ? ''
-        : who === 'Critique'
+        : who === 'Contradicteur'
           ? 'DÉSACCORD @Analyste : la hausse de 5 % n’est pas prouvée.'
           : undefined
     );
-    expect(asked.filter((a) => a.who === 'Vérificateur' && /désaccord/i.test(a.task)).length).toBeGreaterThan(2);
+    expect(asked.filter((a) => a.who === 'Juge' && /désaccord/i.test(a.task)).length).toBeGreaterThan(2);
     expect(s.markdown).toContain('n’a pas répondu à tout, même relancé autrement');
     expect(s.markdown).toContain('Non tranché : à vous de juger.');
   });

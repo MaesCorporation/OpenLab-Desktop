@@ -1,0 +1,49 @@
+{
+  "recorded": "built from the documentation, not from a real answer",
+  "q": "expropriation",
+  "limit": 2,
+  "key": "cle-de-test",
+  "calls": [
+    {
+      "url": "https://api.piste.gouv.fr/cassation/judilibre/v1.0/search?query=expropriation&page_size=2&operator=and&sort=score",
+      "sent": {
+        "headers": {
+          "KeyId": "cle-de-test"
+        }
+      },
+      "body": {
+        "page": 0,
+        "page_size": 2,
+        "total": 1,
+        "results": [
+          {
+            "score": 0.68,
+            "highlights": {
+              "motivations": ["le préjudice causé par <em>l'expropriation</em>"]
+            },
+            "id": "5fca7d162a251e6bf9c78514",
+            "jurisdiction": "cc",
+            "chamber": "civ3",
+            "number": "17-18.194",
+            "ecli": "ECLI:FR:CCASS:2018:C301117",
+            "decision_date": "2018-12-20",
+            "type": "arret",
+            "solution": "rejet",
+            "summary": "Le titulaire d'une autorisation temporaire d'occupation est en droit d'obtenir l'indemnisation de son préjudice.",
+            "themes": ["Expropriation pour cause d'utilité publique", "Indemnité"]
+          },
+          {}
+        ]
+      }
+    }
+  ],
+  "gives": [
+    {
+      "title": "Cour de cassation, 2018-12-20, n° 17-18.194",
+      "url": "https://www.courdecassation.fr/decision/5fca7d162a251e6bf9c78514",
+      "date": "2018-12-20",
+      "full": false,
+      "content": "« le préjudice causé par l'expropriation »"
+    }
+  ]
+}

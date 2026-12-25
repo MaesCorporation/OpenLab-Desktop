@@ -76,7 +76,7 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     profile = fs.mkdtempSync(path.join(os.tmpdir(), 'openlab-e2e-'));
     const debugPort = await freePort();
     debugPortRef.value = debugPort;
-    proc = spawn(binary, [`--remote-debugging-port=${debugPort}`], {
+    proc = spawn(binary, [`--remote-debugging-port=${debugPort}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'], {
       env: { [`${APP.envPrefix}LOCALE`]: 'fr-FR', ...process.env, [`${APP.envPrefix}USER_DATA_DIR`]: profile, ELECTRON_ENABLE_LOGGING: '0' },
       stdio: 'ignore',
     });

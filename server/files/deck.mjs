@@ -111,6 +111,13 @@ export async function readDeck({ zip, partOf, unescape }) {
     };
 
     const shapes = [];
+    // The plain coloured shapes that its model puts behind each slide.
+    if (![xml, layout.xml].some((x) => /<p:(?:sld|sldLayout)\s[^>]*showMasterSp="0"/.test(x)))
+      for (const { s, kind } of shapesIn(master.xml)) {
+        const at = kind === 'sp' && !holderOf(s) && placeOf(s);
+        const fill = at && fillOf(/<p:spPr[\s\S]*?<\/p:spPr>/.exec(s)?.[0] || '', theme);
+        if (fill) shapes.push({ x: (at.x / width) * 100, y: (at.y / height) * 100, w: (at.w / width) * 100, h: (at.h / height) * 100, lines: [], fill });
+      }
     for (const { s, kind } of shapesIn(xml)) {
       const holder = holderOf(s);
       // The date, the footer and the number of the page are not its content.

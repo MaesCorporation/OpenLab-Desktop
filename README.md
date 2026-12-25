@@ -32,7 +32,8 @@
   model can update an existing artifact; you can ask it to fix a rendering error.
 - **Library.** Everything you and your agents made — artifacts, documents, notes and task results — with filters
   by type, agent and project.
-- **Code mode.** The open folder, its Git branch, the changes to accept or refuse, and a button that runs the tests.
+- **Code mode.** Sessions by folder: the branch and the last commit, what the agent wants to change file by file, to apply,
+  refuse or take back, the tests and their result, a terminal.
 - **Plug-ins.** A ClawHub skill catalogue and the official MCP registry catalogue, each with a security preview
   before installing.
 - **Real usage and costs.** Tokens (input, cache, output, reasoning) as reported by each provider; prices from your

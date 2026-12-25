@@ -1,0 +1,84 @@
+{
+  "recorded": "2026-12-23",
+  "q": "sort a list of dictionaries",
+  "limit": 2,
+  "calls": [
+    {
+      "url": "https://api.stackexchange.com/2.3/search/advanced?q=sort+a+list+of+dictionaries&site=stackoverflow&order=desc&sort=relevance&answers=1&pagesize=2&filter=withbody",
+      "body": {
+        "items": [
+          {
+            "tags": ["python", "list", "sorting", "dictionary", "data-structures"],
+            "owner": {
+              "reputation": 118,
+              "user_type": "registered",
+              "display_name": "Auteur Un",
+              "link": "https://stackoverflow.com/users/12398/masi"
+            },
+            "is_answered": true,
+            "view_count": 1498241,
+            "protected_date": 1402502697,
+            "accepted_answer_id": 73050,
+            "answer_count": 22,
+            "community_owned_date": 1221575267,
+            "score": 2859,
+            "last_activity_date": 1753290697,
+            "creation_date": 1221575267,
+            "last_edit_date": 1753290269,
+            "question_id": 72899,
+            "content_license": "CC BY-SA 4.0",
+            "link": "https://stackoverflow.com/questions/72899/how-can-i-sort-a-list-of-dictionaries-by-a-value-of-the-dictionary-in-python",
+            "title": "How can I sort a list of dictionaries by a value of the dictionary in Python?",
+            "body": "<p>How do I sort a list of dictionaries by a specific key's value? Given:</p>\n<pre class=\"lang-py prettyprint-override\"><code>[{'name': 'Homer', 'age': 39}, {'name': 'Bart', 'age': 10}]\n</code></pre>\n<p>When sorted by <code>name</code>, it should become:</p>…"
+          },
+          {
+            "tags": ["python", "sorting", "dictionary"],
+            "owner": {
+              "reputation": 42680,
+              "user_type": "registered",
+              "accept_rate": 49,
+              "display_name": "Auteur Deux",
+              "link": "https://stackoverflow.com/users/2786/gern-blanston"
+            },
+            "is_answered": true,
+            "view_count": 5866863,
+            "protected_date": 1340465478,
+            "accepted_answer_id": 613218,
+            "answer_count": 34,
+            "score": 3413,
+            "locked_date": 1558119917,
+            "last_activity_date": 1797813777,
+            "creation_date": 1236214145,
+            "last_edit_date": 1553122251,
+            "question_id": 613183,
+            "content_license": "CC BY-SA 4.0",
+            "link": "https://stackoverflow.com/questions/613183/how-do-i-sort-a-dictionary-by-value",
+            "title": "How do I sort a dictionary by value?",
+            "body": "<p>I have a dictionary of values read from two fields in a database: a string field and a numeric field. The string field is unique, so that is the key of the dictionary.</p>\n\n<p>I can sort on the keys, but how can I sort based on the values?</p>\n\n<p>Note: I…"
+          }
+        ],
+        "has_more": true,
+        "quota_max": 300,
+        "quota_remaining": 299
+      }
+    }
+  ],
+  "gives": [
+    {
+      "title": "How can I sort a list of dictionaries by a value of the dictionary in Python?",
+      "url": "https://stackoverflow.com/questions/72899/how-can-i-sort-a-list-of-dictionaries-by-a-value-of-the-dictionary-in-python",
+      "date": "2008-09-16",
+      "full": false,
+      "read": "https://stackoverflow.com/questions/72899/how-can-i-sort-a-list-of-dictionaries-by-a-value-of-the-dictionary-in-python",
+      "content": "22 réponse(s), dont une acceptée. python, list, sorting, dictionary, data-structures"
+    },
+    {
+      "title": "How do I sort a dictionary by value?",
+      "url": "https://stackoverflow.com/questions/613183/how-do-i-sort-a-dictionary-by-value",
+      "date": "2009-03-05",
+      "full": false,
+      "read": "https://stackoverflow.com/questions/613183/how-do-i-sort-a-dictionary-by-value",
+      "content": "34 réponse(s), dont une acceptée. python, sorting, dictionary"
+    }
+  ]
+}

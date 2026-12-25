@@ -1,7 +1,7 @@
 // Adding someone to the team, in three ways: from a list, in one sentence, or one of the user's agents.
 import React, { useState } from 'react';
 import { Calculator, Eye, FileText, Globe, List, Loader2, MessageSquare, Sparkles, UserPlus, Users, X } from 'lucide-react';
-import type { Agent, AIModel, FreedomLevel, ResearchDraftMember, ResearchLevel, ResearchRole } from '../../types';
+import type { Agent, AIModel, FreedomLevel, ResearchDraftMember, ResearchLevel, ResearchRole, ResearchSpecialist } from '../../types';
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
 import { levelText } from '../agents/Freedom';
@@ -9,12 +9,15 @@ import { AgentAvatar } from '../agents/shared';
 import { useDialog } from '../dialog';
 import { btn, field } from '../ui';
 import { costText, estimate, EXPERT_ICON } from './shared';
+import { CardMore } from './SpecialistCard';
 
 type Way = 'list' | 'sentence' | 'agents';
 const MAX = 200;
 
 export const AddSpecialist: React.FC<{
   experts: ResearchRole[];
+  /** Those the user keeps, shown first. */
+  mine?: ResearchSpecialist[];
   agents: Agent[];
   models: AIModel[];
   model: string;
@@ -26,7 +29,7 @@ export const AddSpecialist: React.FC<{
   taken: string[];
   onAdd: (m: ResearchDraftMember) => void | Promise<void>;
   onClose: () => void;
-}> = ({ experts, agents, models, model, level, freedom, ofAgent, taken, onAdd, onClose }) => {
+}> = ({ experts, mine = [], agents, models, model, level, freedom, ofAgent, taken, onAdd, onClose }) => {
   const ref = useDialog(true, onClose);
   const [way, setWay] = useState<Way>('list');
   const [wish, setWish] = useState('');
@@ -116,6 +119,31 @@ export const AddSpecialist: React.FC<{
 
           {way === 'list' && (
             <>
+              {mine.length > 0 && (
+                <section className="space-y-2" aria-label={tx('Mes spécialistes', 'My specialists')}>
+                  <h3 className="text-xs font-medium text-[var(--text-secondary)]">{tx('Mes spécialistes', 'My specialists')}</h3>
+                  <ul className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    {mine.map(({ id, name, does, mission, gives, words, method, checks, limits, sources, refs }) => (
+                      <li key={id} className="contents">
+                        <button
+                          type="button"
+                          data-mine={id}
+                          disabled={taken.includes(id)}
+                          aria-pressed={card?.spec_id === id}
+                          onClick={() => setCard({ role: 'custom', spec_id: id, name, does, mission, gives, words, method, checks, limits, sources, refs })}
+                          className={`${tile} ${card?.spec_id === id ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)]'}`}
+                        >
+                          <Sparkles className="w-5 h-5 text-[var(--accent)]" aria-hidden="true" />
+                          <span className="block text-sm font-medium text-[var(--text-primary)]">{name}</span>
+                          <span className="block text-xs text-[var(--text-secondary)]">
+                            {taken.includes(id) ? tx('Déjà dans l’équipe', 'Already in the team') : does}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
               <ul className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 {(more ? experts : experts.slice(0, 8)).map((x) => {
                   const Icon = EXPERT_ICON[x.role] || Sparkles;
@@ -249,6 +277,11 @@ export const AddSpecialist: React.FC<{
                     <span className="block font-medium text-[var(--text-primary)]">{tx('Mission', 'Mission')}</span>
                     {card.mission}
                   </p>
+                  {(card.method || card.checks || card.limits) && (
+                    <div className="p-3 space-y-1.5">
+                      <CardMore card={card} />
+                    </div>
+                  )}
                   <div className="p-3">
                     <span className="block font-medium text-[var(--text-primary)] mb-1">
                       {tx('Outils, en lecture par défaut', 'Tools, reading by default')}

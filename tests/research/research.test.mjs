@@ -29,13 +29,14 @@ const search = async (q) => ({
 });
 const read = async (url) => PAGES[url];
 
+/** Who is asked: said at the end of the message, after what is common to all. */
+const whoOf = (r) => /Tu es ([^,]+),/.exec(r.messages.map((m) => m.content).join('\n'))?.[1] || '';
 /** Each member says what its role would; `over` changes some of them. */
 const script =
   (over = {}) =>
   (r) => {
-    const system = String(r.messages[0].content);
     const asked = String(r.messages.at(-1).content).split('# Ce qu’on te demande').at(-1);
-    const who = /Tu es ([^,]+),/.exec(system)?.[1] || '';
+    const who = whoOf(r);
     const custom = over[who]?.(asked, r);
     if (custom !== undefined) return custom;
     if (/recherches web courtes/.test(asked)) return '1. petites entreprises site internet région';
@@ -43,8 +44,8 @@ const script =
     if (who === 'Analyste' && /te contredit/.test(asked)) return 'C’est juste : le chiffre est régional, pas local [S1].';
     if (who === 'Analyste')
       return 'La majorité n’a donc pas de site [S1]. Le marché vaut 9 000 000 euros [S1].\n@Chercheur : trouve les prix des sites vitrines.';
-    if (who === 'Critique') return 'DÉSACCORD @Analyste : le chiffre est régional, il ne dit rien de chaque ville [S1].';
-    if (who === 'Vérificateur')
+    if (who === 'Contradicteur') return 'DÉSACCORD @Analyste : le chiffre est régional, il ne dit rien de chaque ville [S1].';
+    if (who === 'Juge')
       return asked
         .split('\n')
         .filter((l) => /^\d+\. /.test(l))
@@ -247,7 +248,7 @@ describe('the user leads', () => {
       ['le chiffre vaut pour la région seulement [S1]', 'settled'],
     ]) {
       const verdict = (asked) => (/désaccord/i.test(asked) ? `D1 : TRANCHÉ, ${said}` : undefined);
-      const { make, done } = await boot(script({ Vérificateur: verdict }));
+      const { make, done } = await boot(script({ Juge: verdict }));
       const s = await done(await make());
       expect(s.events.find((e) => e.kind === 'disagreement').data.status || 'open').toBe(status);
     }
@@ -314,7 +315,7 @@ describe('limits', () => {
     vi.spyOn(srv.research.router, 'streamChat').mockImplementation(async (p) => {
       const part = /Écris (?:la partie )?« ([^»]+) »/.exec(JSON.stringify(p.messages))?.[1];
       if (part) wrote.push(part.trim());
-      const costUsd = String(p.systemPrompt).includes('Tu es Marketing,') ? costly : 0;
+      const costUsd = JSON.stringify(p.messages).includes('Tu es Marketing,') ? costly : 0;
       if (costUsd) costly = 0;
       return { ...(await real(p)), cost: { costUsd, known: true } };
     });
@@ -362,11 +363,11 @@ describe('limits', () => {
   };
 
   it('on a loaded computer, a slow check never takes the time of the summary', async () => {
-    const s = await loaded(['Vérificateur']);
+    const s = await loaded(['Juge']);
     expect(s.elapsed_ms).toBeLessThan(603_000);
     const brief = s.markdown.split('## En bref')[1].split('\n## ')[0];
     expect(brief).not.toMatch(/assemblé par OpenLab|Trop tard/);
-    expect(s.events.map((e) => e.body).join('\n')).toContain('Vérificateur n’a pas fini dans le temps restant');
+    expect(s.events.map((e) => e.body).join('\n')).toContain('Juge n’a pas fini dans le temps restant');
     expect(s.markdown).toContain('Partie non traitée : l’étude s’est arrêtée avant ce travail.');
   }, 40_000);
 
@@ -383,7 +384,7 @@ describe('limits', () => {
   });
 
   it('when even the summary is too slow, OpenLab puts together a real one: what was found, and what was not covered', async () => {
-    const s = await loaded(['Vérificateur', 'Rédacteur']);
+    const s = await loaded(['Juge', 'Rédacteur']);
     const brief = s.markdown.split('## En bref')[1].split('\n## ')[0];
     expect(brief).toContain('Résumé assemblé par OpenLab');
     expect(brief).toMatch(/Ce que les sources confirment|Relevé par l’équipe/);
@@ -413,9 +414,9 @@ describe('limits', () => {
     const answers = script();
     let slow = true;
     const { srv, make, get, done } = await boot((b) => {
-      const who = /Tu es ([^,]+),/.exec(b.messages[0].content)?.[1];
+      const who = whoOf(b);
       said.push(who);
-      if (slow && ['Finance', 'Analyste', 'Vérificateur', 'Rédacteur'].includes(who)) return new Promise((r) => setTimeout(() => r('Trop tard [S1].'), 30_000));
+      if (slow && ['Finance', 'Analyste', 'Juge', 'Rédacteur'].includes(who)) return new Promise((r) => setTimeout(() => r('Trop tard [S1].'), 30_000));
       return answers(b);
     });
     const id = await make({ team: [...TEAM, { role: 'finance' }] });
@@ -444,7 +445,7 @@ describe('limits', () => {
   }, 40_000);
 
   it('goes on without a member that does not answer, and says it', async () => {
-    const { make, done } = await boot(script({ Critique: () => '' }));
+    const { make, done } = await boot(script({ Contradicteur: () => '' }));
     const s = await done(await make());
     expect(s.steps.find((x) => x.kind === 'critique').state).toBe('failed');
     expect(s.markdown).toContain('1 étape(s) prévue(s) n’ont pas été faites.');
@@ -486,7 +487,7 @@ describe('the orchestrator and the team', () => {
       () => 'NOM : Conseiller aides\nFAIT : Trouve les aides aux entreprises.\nMISSION : Cherche les aides publiques. Dis leurs limites.'
     );
     const roles = await api('GET', '/api/research/roles');
-    expect(roles.base.map((r) => r.name)).toEqual(['Chercheur', 'Analyste', 'Critique', 'Vérificateur', 'Rédacteur']);
+    expect(roles.base.map((r) => r.name)).toEqual(['Chercheur', 'Analyste', 'Contradicteur', 'Juge', 'Rédacteur']);
     expect(roles.experts.slice(0, 8).map((r) => r.name)).toEqual([
       'Environnement',
       'Finance',
@@ -576,13 +577,13 @@ describe('what the code checks by itself', () => {
 });
 
 describe('no limit but the user’s', () => {
-  const asksOf = (model, who) => model.seen.filter((b) => b.messages[0].content.includes(`Tu es ${who},`)).map((b) => String(b.messages.at(-1).content));
+  const asksOf = (model, who) => model.seen.filter((b) => whoOf(b) === who).map((b) => String(b.messages.at(-1).content));
   const SIX = [...TEAM, { role: 'finance' }];
   /** Finance does not answer as long as `held` says so: the rest of the team does. */
   const holding = (held) => {
     const answers = script();
     return (b, n, res) => {
-      const who = /Tu es ([^,]+),/.exec(b.messages[0].content)?.[1];
+      const who = whoOf(b);
       const how = held(who, b);
       if (!how) return answers(b);
       if (how !== true) {
@@ -621,7 +622,7 @@ describe('no limit but the user’s', () => {
 
   it('before a chosen limit it warns, and one click gives their turn back to those it had left out', async () => {
     let hold = true;
-    const { srv, make, get, done } = await boot(holding((who) => hold && ['Finance', 'Vérificateur'].includes(who)));
+    const { srv, make, get, done } = await boot(holding((who) => hold && ['Finance', 'Juge'].includes(who)));
     const id = await make({ team: SIX });
     await working(get, id, 'Finance');
     srv.db.db.prepare('UPDATE research SET elapsed_ms = 330000 WHERE id = ?').run(id);
@@ -634,7 +635,7 @@ describe('no limit but the user’s', () => {
     await done(id, 'paused');
     srv.db.db.prepare('UPDATE research SET elapsed_ms = 425000 WHERE id = ?').run(id);
     await srv.api('POST', `/api/research/${id}/start`, {});
-    await working(get, id, 'Vérificateur');
+    await working(get, id, 'Juge');
     hold = false;
     await srv.api('POST', `/api/research/${id}/extend`, { minutes: 30 });
     const s = await done(id);
@@ -675,7 +676,7 @@ describe('no limit but the user’s', () => {
       { silence: { local: 1500, online: 1500 } }
     );
     const id = await make({ team: SIX });
-    await until(async () => (await get(id)).events.some((e) => e.body.includes('plus aucun mot depuis longtemps')), 'stuck');
+    await until(async () => (await get(id)).events.some((e) => e.body.includes('Plus aucun mot depuis longtemps')), 'stuck');
     await working(get, id, 'Finance');
     await until(async () => times === 2, 'second try');
     const key = (await get(id)).team.find((m) => m.name === 'Finance').key;
@@ -685,6 +686,76 @@ describe('no limit but the user’s', () => {
     expect(asksOf(model, 'Finance').at(-1)).toContain('Va droit au but');
     expect(s.steps.map((x) => x.state).filter((x) => x !== 'done')).toEqual([]);
     expect(s.steps.filter((x) => x.member === key && x.ms > 0 && x.model === 'fake:m').length).toBeGreaterThan(0);
+  }, 40_000);
+
+  it('a local model that cuts off: said in plain words, asked again for less, and the report is made with the rest', async () => {
+    // Word for word what Ollama answers when its engine stops in the middle.
+    const CUT =
+      '{"error":{"code":500,"message":"Post \\"http://127.0.0.1:59644/completion\\": read tcp 127.0.0.1:59650->127.0.0.1:59644: wsarecv: An existing connection was forcibly closed by the remote host.","type":"api_error"}}';
+    const sizes = { Chercheur: [], Finance: [] };
+    let mended = false;
+    let together = 0;
+    let most = 0;
+    const usual = script();
+    const { srv, make, done, get } = await boot(
+      async (b) => {
+        const who = whoOf(b);
+        const asked = String(b.messages.at(-1).content);
+        most = Math.max(most, ++together);
+        await new Promise((r) => setTimeout(r, 15));
+        together--;
+        if (sizes[who] && !/recherches web courtes/.test(asked)) {
+          sizes[who].push([asked.length, b.max_tokens]);
+          // The researcher gets by at its second try; the specialist never, until it is mended.
+          if (who === 'Chercheur' && sizes.Chercheur.length === 1) return { status: 500, body: CUT };
+          if (who === 'Finance' && !mended) return { status: 500, body: CUT };
+          if (who === 'Finance') return 'Le loyer moyen est de 900 euros.';
+        }
+        return usual(b);
+      },
+      { breath: 10 }
+    );
+    const id = await make({ team: SIX });
+    const s = await done(id);
+    // One at a time on this computer, and less to read at each try.
+    expect(most).toBe(1);
+    expect(sizes.Chercheur.slice(0, 2).map((x) => x[1])).toEqual([3000, 2400]);
+    expect(sizes.Finance.map((x) => x[1])).toEqual([2400, 2400, 1200]);
+    const errors = s.events.filter((e) => e.kind === 'error');
+    expect(errors.map((e) => e.body)).toEqual([
+      'Chercheur : Le modèle local a coupé. Nouvel essai, avec une consigne plus courte.',
+      'Finance : Le modèle local a coupé. Nouvel essai, avec une consigne plus courte.',
+      'Finance : Le modèle local a coupé. Nouvel essai, avec une consigne plus courte.',
+      'Finance : Le modèle local a coupé. Sa partie est marquée « Non traité », et le rapport se fait avec le reste. « Continuer l’étude » lui redonnera son tour.',
+    ]);
+    // The exact words of the server are kept for who wants them, never on the screen, in the report, nor in the steps.
+    expect(errors[0].data).toMatchObject({ fault: 'cut' });
+    expect(errors[0].data.detail).toContain('forcibly closed');
+    const { events: _, ...screen } = s;
+    expect(JSON.stringify([screen, s.events.map((e) => e.body)])).not.toMatch(/127\.0\.0\.1|wsarecv|api_error|\\"code\\"/);
+    // The report exists, with the parts that worked, and says which one is missing.
+    expect(s.report.sections.every((x) => x.state === 'done')).toBe(true);
+    expect(s.markdown).toMatch(/## Finance\n\nPartie non traitée/);
+    expect(s.markdown).toContain('42 % des petites entreprises');
+    // Mended: only the missing one works again, then the checking and the summary.
+    mended = true;
+    const before = sizes.Chercheur.length;
+    await srv.api('POST', `/api/research/${id}/continue`, {});
+    await until(async () => (await get(id)).status === 'done' && !/Partie non traitée/.test((await get(id)).markdown), 'continued', 15_000);
+    expect(sizes.Chercheur).toHaveLength(before);
+    expect((await get(id)).events.map((e) => e.body)).toContain('Le loyer moyen est de 900 euros.');
+  }, 60_000);
+
+  it('an error written before in the words of a server is read in plain words too', async () => {
+    const { srv, make, done, get } = await boot(script());
+    const id = await make();
+    await done(id);
+    srv.db.db
+      .prepare('INSERT INTO research_events (study_id, at, kind, author, target, body, data_json) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(id, new Date().toISOString(), 'error', 'researcher', '', 'Histoire n’a pas pu répondre (Ollama (Local) : erreur 500. {"error":"wsarecv: An existing connection was forcibly closed by the remote host. http://127.0.0.1:59644"}). Nouvel essai, avec une consigne plus courte.', '{}');
+    const last = (await get(id)).events.at(-1);
+    expect(last.body).toBe('Histoire : Le modèle local a coupé. Nouvel essai, avec une consigne plus courte.');
+    expect(last.data.detail).toContain('forcibly closed');
   }, 40_000);
 
   it('a model stuck on the last file does not hold a study for ever: the report is given without it', async () => {

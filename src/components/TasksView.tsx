@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Clock, Pause, Plus, Play, Trash2, Pencil, History, Loader2, CheckCircle2, RotateCcw, XCircle } from 'lucide-react';
-import type { Agent, AgentRun, AIModel, AppSettings, Project, ScheduledTask, Skill, UpcomingRun } from '../types';
+import type { Agent, AgentRun, AIModel, AppSettings, Project, ResearchSummary, ScheduledTask, Skill, UpcomingRun } from '../types';
 import { api } from '../services/api';
 import { fmtDate, RunCard } from './proactive/RunCard';
 
 import { tx } from '../i18n';
 import { MoneyField } from './MoneyField';
+import { FOLLOW_MINUTES, FollowLimits } from './studies/Follow';
 import { Sure } from './dialog';
 import { btn, EmptyState, field, panel } from './ui';
 
@@ -60,6 +61,18 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
     onDraft?.();
   }, [draft]);
 
+  // The studies that can be followed, asked for when the form opens.
+  const [studies, setStudies] = useState<ResearchSummary[]>([]);
+  const formOpen = Boolean(editing);
+  useEffect(() => {
+    if (!formOpen || embedded) return;
+    api
+      .listResearch()
+      .then((r) => setStudies(r.studies.filter((s) => !s.from_id && (s.status === 'done' || s.status === 'stopped'))))
+      .catch(() => setStudies([]));
+  }, [formOpen, embedded]);
+  const following = editing?.study_id !== undefined;
+
   // Live preview of the schedule (natural language or cron).
   useEffect(() => {
     if (!editing?.schedule?.trim()) {
@@ -102,6 +115,7 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
   const save = async () => {
     if (!editing) return;
     setError('');
+    if (following && !editing.study_id) return setError(tx('Choisissez l’étude à suivre.', 'Choose the study to follow.'));
     if (!editing.name?.trim() || !editing.prompt?.trim()) return setError(tx('Nom et consigne requis.', 'Name and instruction required.'));
     if (!preview?.ok) return setError(preview?.error || tx('Planification non comprise : utilisez une phrase simple ou une expression cron.', 'Schedule not understood: use a simple sentence or a cron expression.'));
     try {
@@ -206,10 +220,59 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
                 <span className="text-[var(--warning)]">{preview.error || tx('Planification non comprise.', 'Schedule not understood.')}</span>
               ) : null}
             </div>
-            <label className="space-y-1 text-xs text-[var(--text-muted)] block">
-              {tx('Consigne envoyée au modèle', 'Instruction sent to the model')}
-              <textarea value={editing.prompt || ''} onChange={(e) => setEditing({ ...editing, prompt: e.target.value })} rows={4} className={field} />
-            </label>
+            {!embedded && (studies.length > 0 || following) && (
+              <label className="space-y-1 text-xs text-[var(--text-secondary)] block">
+                {tx('Ce que fait la tâche', 'What the task does')}
+                <select
+                  value={following ? 'study' : 'prompt'}
+                  onChange={(e) =>
+                    setEditing(
+                      e.target.value === 'study'
+                        ? { ...editing, study_id: '', study_minutes: FOLLOW_MINUTES, catch_up: true }
+                        : { ...editing, study_id: undefined, study_minutes: undefined, prompt: '' }
+                    )
+                  }
+                  className={field}
+                  data-testid="task-kind"
+                >
+                  <option value="prompt">{tx('Envoyer une consigne', 'Send an instruction')}</option>
+                  <option value="study">{tx('Suivre une étude', 'Follow a study')}</option>
+                </select>
+              </label>
+            )}
+            {following ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="space-y-1 text-xs text-[var(--text-secondary)] block sm:col-span-2">
+                  {tx('Étude suivie', 'Followed study')}
+                  <select
+                    value={editing.study_id || ''}
+                    onChange={(e) => {
+                      const name = `${tx('Suivre', 'Follow')} : ${studies.find((s) => s.id === e.target.value)?.title || ''}`.slice(0, 120);
+                      setEditing({ ...editing, study_id: e.target.value, prompt: name, name: editing.name || name });
+                    }}
+                    className={field}
+                    data-testid="task-study"
+                  >
+                    <option value="">{tx('Choisir', 'Choose')}</option>
+                    {studies.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <FollowLimits
+                  minutes={editing.study_minutes ?? FOLLOW_MINUTES}
+                  usd={editing.max_cost_usd || 0}
+                  onChange={(patch) => setEditing({ ...editing, ...patch })}
+                />
+              </div>
+            ) : (
+              <label className="space-y-1 text-xs text-[var(--text-muted)] block">
+                {tx('Consigne envoyée au modèle', 'Instruction sent to the model')}
+                <textarea value={editing.prompt || ''} onChange={(e) => setEditing({ ...editing, prompt: e.target.value })} rows={4} className={field} />
+              </label>
+            )}
             <details data-testid="task-advanced">
               <summary className="min-h-6 text-xs font-medium text-[var(--text-secondary)] cursor-pointer">{tx('Options avancées', 'Advanced options')}</summary>
               <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -223,6 +286,8 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
                   ))}
                 </select>
               </label>
+              {!following && (
+              <>
               <label className="space-y-1 text-xs text-[var(--text-secondary)]">
                 {tx('Modèle', 'Model')}
                 <select value={editing.model || ''} onChange={(e) => setEditing({ ...editing, model: e.target.value })} className={field}>
@@ -285,6 +350,8 @@ export const TasksView: React.FC<TasksViewProps> = ({ tasks, projects, models, s
                   <MoneyField usd={editing.max_cost_usd || 0} onChange={(max_cost_usd) => setEditing({ ...editing, max_cost_usd })} />
                 </span>
               </label>
+              </>
+              )}
               <label className="space-y-1 text-xs text-[var(--text-secondary)]">
                 {tx('Me prévenir', 'Notify me')}
                 <select

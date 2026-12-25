@@ -53,7 +53,7 @@ export async function openProxy({ allowed, onRequest, lookup = async (h) => (awa
   const expected = `Basic ${Buffer.from(`box:${token}`).toString('base64')}`;
   const sockets = new Set();
 
-  /** The address to connect to, or why not. The name is looked up here, once: it cannot change in between. */
+  /** The addresses to connect to, in the order they were given; null when it is refused. The name is looked up here, once: it cannot change in between. */
   const pass = async (rawHost, port) => {
     const host = clean(rawHost);
     const refuse = (why) => {
@@ -72,7 +72,7 @@ export async function openProxy({ allowed, onRequest, lookup = async (h) => (awa
     // A public name that leads to the private network: agreed to as something else.
     if (!addresses.length || (addresses.some((a) => isPrivateAddress(a)) && !looksPrivate(rule))) return refuse('private');
     onRequest({ host, port, ok: true });
-    return addresses[0];
+    return addresses;
   };
   const known = (req) => {
     const given = Buffer.from(String(req.headers['proxy-authorization'] || ''));
@@ -90,7 +90,7 @@ export async function openProxy({ allowed, onRequest, lookup = async (h) => (awa
       return res.writeHead(400).end();
     }
     const port = Number(u.port) || 80;
-    const address = u.protocol === 'http:' ? await pass(u.hostname, port) : null;
+    const [address] = (u.protocol === 'http:' && (await pass(u.hostname, port))) || [];
     if (!address) return res.writeHead(403, { 'Content-Type': 'text/plain' }).end(DENIED);
     const headers = { ...req.headers };
     for (const h of Object.keys(headers)) if (/^proxy-|^connection$/i.test(h)) delete headers[h];
@@ -109,17 +109,27 @@ export async function openProxy({ allowed, onRequest, lookup = async (h) => (awa
     client.on('error', () => client.destroy());
     if (!known(req)) return client.end('HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="OpenLab"\r\n\r\n');
     const m = /^(.*):(\d+)$/.exec(req.url || '');
-    const address = m ? await pass(m[1], Number(m[2])) : null;
-    if (!address) return client.end(`HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: ${DENIED.length}\r\n\r\n${DENIED}`);
-    const out = net.connect(Number(m[2]), address, () => {
-      client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-      if (head.length) out.write(head);
-      out.pipe(client).pipe(out);
-    });
-    sockets.add(out);
-    out.on('close', () => (sockets.delete(out), client.destroy()));
-    out.on('error', () => client.destroy());
-    client.on('close', () => out.destroy());
+    const addresses = m ? await pass(m[1], Number(m[2])) : null;
+    if (!addresses) return client.end(`HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: ${DENIED.length}\r\n\r\n${DENIED}`);
+    // A site has several addresses, and one of them may not answer: the next one is tried, a few times.
+    const reach = ([address, ...others]) => {
+      let open = false;
+      const out = net.connect(Number(m[2]), address, () => {
+        open = true;
+        client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+        if (head.length) out.write(head);
+        out.pipe(client).pipe(out);
+      });
+      sockets.add(out);
+      out.on('error', () => {});
+      out.on('close', () => {
+        sockets.delete(out);
+        if (!open && others.length && !client.destroyed) reach(others);
+        else client.destroy();
+      });
+      client.on('close', () => out.destroy());
+    };
+    reach(addresses.slice(0, 4));
   });
   server.on('connection', (s) => {
     sockets.add(s);

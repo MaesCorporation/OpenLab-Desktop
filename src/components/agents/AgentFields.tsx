@@ -149,27 +149,35 @@ const Check: React.FC<{ checked: boolean; onChange: (v: boolean) => void; label:
 );
 export { Check };
 
-export const MissionFields: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft, set }) => (
-  <div className="space-y-4">
-    <div className="grid grid-cols-[1fr_6rem] gap-3">
-      <Label setting="name" label={tx('Nom', 'Name')}>
-        <input data-testid="agent-name" value={draft.name} maxLength={80} onChange={(e) => set({ name: e.target.value })} placeholder={tx('Nom de l’agent', 'Name of the agent')} className={field} />
-      </Label>
-      <Label label={tx('Image', 'Picture')}>
-        <input value={draft.avatar} maxLength={4} onChange={(e) => set({ avatar: e.target.value })} placeholder="VE" title={tx('Un emoji ou deux lettres', 'One emoji or two letters')} className={`${field} text-center`} />
-      </Label>
-    </div>
-    <Label setting="mission" label={tx('Mission', 'Mission')} help={tx('Ce qu’il fait pour vous, et ce qu’il ne doit pas faire.', 'What it does for you, and what it must not do.')}>
-      <textarea
-        data-testid="agent-mission"
-        rows={4}
-        value={draft.mission}
-        maxLength={4000}
-        onChange={(e) => set({ mission: e.target.value })}
-        placeholder={tx('Repérer les offres de développeur à Nantes, et me dire lesquelles valent une candidature.', 'Spot developer jobs in Nantes, and tell me which ones are worth applying to.')}
-        className={field}
-      />
+export const NameFields: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft, set }) => (
+  <div className="grid grid-cols-[1fr_6rem] gap-3">
+    <Label setting="name" label={tx('Nom', 'Name')}>
+      <input data-testid="agent-name" value={draft.name} maxLength={80} onChange={(e) => set({ name: e.target.value })} placeholder={tx('Nom de l’agent', 'Name of the agent')} className={field} />
     </Label>
+    <Label label={tx('Image', 'Picture')}>
+      <input value={draft.avatar} maxLength={4} onChange={(e) => set({ avatar: e.target.value })} placeholder="VE" title={tx('Un emoji ou deux lettres', 'One emoji or two letters')} className={`${field} text-center`} />
+    </Label>
+  </div>
+);
+
+export const MissionField: React.FC<Pick<Props, 'draft' | 'set'>> = ({ draft, set }) => (
+  <Label label={tx('Mission', 'Mission')} help={tx('Ce qu’il fait pour vous, et ce qu’il ne doit pas faire.', 'What it does for you, and what it must not do.')}>
+    <textarea
+      data-testid="agent-mission"
+      rows={4}
+      value={draft.mission}
+      maxLength={4000}
+      onChange={(e) => set({ mission: e.target.value })}
+      placeholder={tx('Repérer les offres de développeur à Nantes, et me dire lesquelles valent une candidature.', 'Spot developer jobs in Nantes, and tell me which ones are worth applying to.')}
+      className={field}
+    />
+  </Label>
+);
+
+export const MissionFields: React.FC<Pick<Props, 'draft' | 'set'>> = (props) => (
+  <div className="space-y-4">
+    <NameFields {...props} />
+    <MissionField {...props} />
   </div>
 );
 
@@ -236,7 +244,7 @@ export const BrainFields: React.FC<Pick<Props, 'draft' | 'set' | 'models'>> = (p
 );
 
 /** Skills that fit: suggested by the starting point, chosen, or that speak of the same thing as the mission. */
-function fits(s: Skill, draft: AgentDraft, suggested: string[]) {
+export function fits(s: Skill, draft: AgentDraft, suggested: string[]) {
   if (suggested.includes(s.id) || draft.skill_ids.includes(s.id)) return true;
   if (s.is_builtin) return false; // those of OpenLab are for software work: only on demand
   const said = `${draft.name} ${draft.mission}`.toLowerCase();

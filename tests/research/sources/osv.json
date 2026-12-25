@@ -1,0 +1,133 @@
+{
+  "recorded": "2026-12-25",
+  "q": "faille du paquet npm minimist 1.2.0",
+  "limit": 2,
+  "calls": [
+    {
+      "url": "https://api.osv.dev/v1/query",
+      "sent": {
+        "body": "{\"package\":{\"name\":\"minimist\",\"ecosystem\":\"npm\"},\"version\":\"1.2.0\"}"
+      },
+      "body": {
+        "vulns": [
+          {
+            "id": "GHSA-vh95-rmgr-6w4m",
+            "summary": "Prototype Pollution in minimist",
+            "aliases": ["CVE-2020-7598"],
+            "modified": "2026-03-13T22:11:31.390433Z",
+            "details": "Affected versions of `minimist` are vulnerable to prototype pollution. Arguments are not properly sanitized, allowing an attacker to modify the prototype of `Object`, causing the addition or modification of an existing property that will exist on all objects.  \nParsing the argument `--__proto__.y=Po",
+            "database_specific": {
+              "severity": "MODERATE"
+            },
+            "affected": [
+              {
+                "package": {
+                  "name": "minimist",
+                  "ecosystem": "npm",
+                  "purl": "pkg:npm/minimist"
+                },
+                "ranges": [
+                  {
+                    "type": "SEMVER",
+                    "events": [
+                      {
+                        "introduced": "0"
+                      },
+                      {
+                        "fixed": "0.2.1"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "package": {
+                  "name": "minimist",
+                  "ecosystem": "npm",
+                  "purl": "pkg:npm/minimist"
+                },
+                "ranges": [
+                  {
+                    "type": "SEMVER",
+                    "events": [
+                      {
+                        "introduced": "1.0.0"
+                      },
+                      {
+                        "fixed": "1.2.3"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "GHSA-xvch-5gv4-984h",
+            "summary": "Prototype Pollution in minimist",
+            "aliases": ["CVE-2021-44906"],
+            "modified": "2026-03-13T22:11:59.523514Z",
+            "details": "Minimist prior to 1.2.6 and 0.2.4 is vulnerable to Prototype Pollution via file `index.js`, function `setKey()` (lines 69-95).",
+            "database_specific": {
+              "severity": "CRITICAL"
+            },
+            "affected": [
+              {
+                "package": {
+                  "name": "minimist",
+                  "ecosystem": "npm",
+                  "purl": "pkg:npm/minimist"
+                },
+                "ranges": [
+                  {
+                    "type": "SEMVER",
+                    "events": [
+                      {
+                        "introduced": "1.0.0"
+                      },
+                      {
+                        "fixed": "1.2.6"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "package": {
+                  "name": "minimist",
+                  "ecosystem": "npm",
+                  "purl": "pkg:npm/minimist"
+                },
+                "ranges": [
+                  {
+                    "type": "SEMVER",
+                    "events": [
+                      {
+                        "introduced": "0"
+                      },
+                      {
+                        "fixed": "0.2.4"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "gives": [
+    {
+      "title": "GHSA-vh95-rmgr-6w4m : Prototype Pollution in minimist",
+      "url": "https://osv.dev/vulnerability/GHSA-vh95-rmgr-6w4m",
+      "content": "minimist (npm), 1.2.0"
+    },
+    {
+      "title": "GHSA-xvch-5gv4-984h : Prototype Pollution in minimist",
+      "url": "https://osv.dev/vulnerability/GHSA-xvch-5gv4-984h",
+      "content": "minimist (npm), 1.2.0"
+    }
+  ]
+}

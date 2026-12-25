@@ -4,7 +4,7 @@ import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cleanHost, hostMatches, looksPrivate } from '../../server/sandbox/proxy.mjs';
+import { cleanHost, hostMatches, looksPrivate, openProxy } from '../../server/sandbox/proxy.mjs';
 import { seccompFilter } from '../../server/sandbox/platform.mjs';
 import { which } from '../../server/skills/packages.mjs';
 import { insideName, programOnly, Sandbox } from '../../server/sandbox/sandbox.mjs';
@@ -58,6 +58,29 @@ describe('what a host is', () => {
     expect(hostMatches('*.exemple.fr', 'a.exemple.fr', 443)).toBe(true);
     expect(['192.168.1.1', '10.0.0.2:80', 'box.local', 'localhost:80', 'exemple.fr'].map(looksPrivate)).toEqual([true, true, true, true, false]);
   });
+  it.skipIf(process.platform === 'darwin')('a site with several addresses is reached by the one that answers; one that is not allowed never is', async () => {
+    const there = net.createServer((c) => c.end('bonjour')).listen(0, '127.0.0.1');
+    await new Promise((r) => there.once('listening', r));
+    const { port } = there.address();
+    const tried = [];
+    // Nothing listens on the first two.
+    const lookup = async (h) => (tried.push(h), ['127.0.0.8', '127.0.0.9', '127.0.0.1']);
+    const proxy = await openProxy({ allowed: () => [`site.local:${port}`], onRequest: () => {}, lookup });
+    const ask = (host) =>
+      new Promise((resolve) => {
+        const req = http.request({ host: '127.0.0.1', port: proxy.port, method: 'CONNECT', path: `${host}:${port}`, headers: { 'proxy-authorization': `Basic ${Buffer.from(`box:${proxy.token}`).toString('base64')}` } });
+        req.on('connect', (res, socket, head) => {
+          let said = String(head);
+          socket.on('data', (d) => (said += d)).on('close', () => resolve(`${res.statusCode} ${said}`));
+        });
+        req.on('error', (e) => resolve(e.code)).end();
+      });
+    expect(await ask('site.local')).toBe('200 bonjour');
+    expect(await ask('autre.local')).toMatch(/^403/);
+    expect(tried).toEqual(['site.local']);
+    await proxy.close();
+    there.close();
+  }, 20_000);
   it('a program is freed from the terminal command a model puts around it, and from nothing else', () => {
     for (const c of ['print(1)\nPY', 'print(1)\nEOF\n', "python - <<'PY'\nprint(1)\nPY", 'python3 <<FIN\nprint(1)\nFIN\n', '```python\nprint(1)\n```'])
       expect(programOnly(c, 'python'), c).toBe('print(1)');

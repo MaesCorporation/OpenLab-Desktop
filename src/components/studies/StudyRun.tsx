@@ -1,10 +1,11 @@
 // A study at work: who does what, the shared journal, what comes in, what it costs, and the report being written.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
+import { BookOpen,
   AlertTriangle,
   ArrowUp,
   Check,
   CheckCircle2,
+  ChevronDown,
   Circle,
   Clock,
   Download,
@@ -26,6 +27,7 @@ import {
 } from 'lucide-react';
 import type { Agent, AIModel, Project, ResearchCatalog, ResearchEvent, ResearchMember, ResearchStudy } from '../../types';
 import { api } from '../../services/api';
+import { useAppStore } from '../../store/appStore';
 import { tx } from '../../i18n';
 import { Sure, useDialog } from '../dialog';
 import { MessageMarkdown } from '../MessageMarkdown';
@@ -35,12 +37,24 @@ import { SandboxCard } from '../SandboxCard';
 import { MadeFiles } from '../MadeFiles';
 import { TraceBlock } from '../TraceBlock';
 import { btn, field, panel } from '../ui';
-import { JournalPanel, LevelChoice, levelText, LimitFields } from '../agents/Freedom';
+import { JournalPanel, LevelChoice, levelText } from '../agents/Freedom';
 import { useToolGroups } from '../agents/shared';
 import { toolLabel } from '../proactive/ApprovalCard';
 import { AddSpecialist } from './AddSpecialist';
+import { Application } from './Application';
+import { Build } from './Build';
+import { Coverage } from './Coverage';
+import { Due } from './Due';
+import { Follow } from './Follow';
+import { Outcomes } from './Outcomes';
+import { Results } from './Results';
+import { KeepSpecialists } from './KeepSpecialists';
+import { leaving } from './Filing';
 import { filesToDocuments } from './NewStudy';
-import { about, BASE, duration, Face, memberState, money, nameOf, stateLabel, statusLabel, type MemberState } from './shared';
+import { Passage, SENTENCES, sentenceParts } from './Passage';
+import { Bilan, Spending } from './Bilan';
+import { Path } from './Path';
+import { about, BASE, duration, Face, measureText, memberState, money, nameOf, stateLabel, statusLabel, type MemberState } from './shared';
 
 type Filter = 'all' | 'exchanges' | 'disagreements' | 'checks';
 /** The last version of each file the team made. */
@@ -84,9 +98,24 @@ const Words: React.FC<{ body: string; study: ResearchStudy }> = ({ body, study }
   );
 };
 
+/** « [[3]] »: the number of a source, kept as it is written. */
+const NUMBERS = /\[\[(\d+)\]\]/g;
+/** The text of a report, and its list of sources, which is folded on the screen. */
+const apart = (md: string) => {
+  const title = '\n## Sources\n';
+  const at = md.indexOf(title);
+  if (at < 0) return [md, ''];
+  const after = md.indexOf('\n## ', at + title.length);
+  return [md.slice(0, at) + (after < 0 ? '' : md.slice(after)), md.slice(at + title.length, after < 0 ? undefined : after)];
+};
+
 const Report: React.FC<{ study: ResearchStudy; onClose: () => void; onTask: (d: { name: string; prompt: string }) => void }> = ({ study, onClose, onTask }) => {
   const ref = useDialog(true, onClose);
   const [error, setError] = useState('');
+  const [opened, setOpened] = useState<number>();
+  const checks = study.report.checks || [];
+  const parts = useMemo(() => sentenceParts(setOpened), []);
+  const [told, listed] = apart(study.marked || study.markdown);
   const pdf = async () => {
     setError('');
     try {
@@ -101,6 +130,7 @@ const Report: React.FC<{ study: ResearchStudy; onClose: () => void; onTask: (d: 
   const brief = study.report.sections?.find((s) => s.key === 'brief')?.body || study.question;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      {opened !== undefined && checks[opened] && <Passage check={checks[opened]} sources={study.sources} onClose={() => setOpened(undefined)} />}
       <div
         ref={ref}
         role="dialog"
@@ -111,7 +141,11 @@ const Report: React.FC<{ study: ResearchStudy; onClose: () => void; onTask: (d: 
       >
         <header className="flex flex-wrap items-center gap-2 p-4 border-b border-[var(--border-subtle)]">
           <span className="flex-1 text-sm font-medium text-[var(--text-primary)]">
-            {study.status === 'done' && !study.steps.some((x) => x.state === 'skipped') ? tx('Rapport', 'Report') : tx('Brouillon du rapport', 'Draft of the report')}
+            {study.use.quiet
+              ? tx('Résultat', 'Result')
+              : (study.status === 'done' && !study.steps.some((x) => x.kind !== 'result' && x.state === 'skipped')) || study.steps.some((x) => x.kind === 'hand' && x.state === 'done')
+                ? tx('Rapport', 'Report')
+                : tx('Brouillon du rapport', 'Draft of the report')}
           </span>
           <button type="button" onClick={pdf} className={btn.secondary} data-testid="report-pdf">
             <Download className="w-4 h-4" aria-hidden="true" /> PDF
@@ -136,7 +170,20 @@ const Report: React.FC<{ study: ResearchStudy; onClose: () => void; onTask: (d: 
           </p>
         )}
         <div className="prose-chat prose-doc flex-1 overflow-y-auto p-6" tabIndex={0}>
-          <MessageMarkdown content={study.markdown.replace(/\[\[(\d+)\]\]/g, '[\\[$1\\]]')} />
+          {study.marked && (
+            <p className="text-xs text-[var(--text-secondary)]">
+              {tx('Une phrase soulignée en pointillés s’ouvre : vous lisez le passage de sa source.', 'A sentence with a dotted line opens: you read the passage of its source.')}
+            </p>
+          )}
+          <MessageMarkdown content={told.replace(NUMBERS, '[\\[$1\\]]')} plugins={SENTENCES} parts={parts} />
+          {listed && (
+            <details className="border-t border-[var(--border-subtle)] pt-3" data-testid="report-sources">
+              <summary className="min-h-8 leading-8 cursor-pointer font-semibold text-[var(--text-primary)]">
+                Sources <span className="font-normal text-[var(--text-secondary)]">{study.sources.length}</span>
+              </summary>
+              <MessageMarkdown content={listed.replace(NUMBERS, '[\\[$1\\]]')} />
+            </details>
+          )}
           <MadeFiles files={madeIn(study)} label={tx('Fichiers de l’étude', 'Files of the study')} />
         </div>
         <footer className="flex flex-wrap items-center justify-between gap-2 p-4 border-t border-[var(--border-subtle)]">
@@ -293,7 +340,6 @@ const FreedomDialog: React.FC<{
             onChange={(level) => setF({ ...f, level })}
           />
         )}
-        {!over && f.level === 'free' && <LimitFields id="run-free" time={false} value={f} onChange={setF} />}
         <JournalPanel kind="study" id={study.id} freedom={study.freedom} rules={study.team.filter((m) => m.level === 'free').length} onTakenBack={onReload} />
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className={btn.secondary}>
@@ -319,13 +365,15 @@ const FreedomDialog: React.FC<{
 export const StudyRun: React.FC<{
   id: string;
   catalog: ResearchCatalog | null;
+  onCatalog: (c: ResearchCatalog) => void;
   agents: Agent[];
   models: AIModel[];
   projects: Project[];
   onBack: () => void;
   onOpen: (id: string) => void;
+  onRecipe: (from: string) => void;
   onTask: (d: { name: string; prompt: string }) => void;
-}> = ({ id, catalog, agents, models, projects, onBack, onOpen, onTask }) => {
+}> = ({ id, catalog, onCatalog, agents, models, projects, onBack, onOpen, onRecipe, onTask }) => {
   const [study, setStudy] = useState<ResearchStudy | null>(null);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
@@ -334,6 +382,14 @@ export const StudyRun: React.FC<{
   const [refused, setRefused] = useState<string[]>([]);
   const [steering, setSteering] = useState(false);
   const [report, setReport] = useState(false);
+  /** The list of sources: open while they come in, folded once the study is over, unless the user chose. */
+  const [folded, setFolded] = useState(() => localStorage.getItem('openlab.study.sources') || '');
+  const foldSources = (open: boolean) => {
+    setFolded(open ? 'open' : 'closed');
+    localStorage.setItem('openlab.study.sources', open ? 'open' : 'closed');
+  };
+  /** Who worked and from which sources: one click away when results were ticked. */
+  const [detailed, setDetailed] = useState(() => localStorage.getItem('openlab.study.details') === 'open');
   const [member, setMember] = useState('');
   const [said, setSaid] = useState('');
   const [to, setTo] = useState('');
@@ -344,9 +400,12 @@ export const StudyRun: React.FC<{
   /** When the study was last read, and the time now: the clock goes on between two readings. */
   const [clock, setClock] = useState({ read: 0, now: 0 });
   const end = useRef<HTMLDivElement>(null);
+  /** The small studies of its results: what they do is seen here too. */
+  const led = useRef<string[]>([]);
   const put = (s: ResearchStudy) => {
     const now = Date.now();
     setClock({ read: now, now });
+    led.current = s.outcomes?.map((o) => o.study) || [];
     setStudy(s);
   };
 
@@ -361,7 +420,7 @@ export const StudyRun: React.FC<{
     load();
     // Several events can come at once: one reading is enough.
     const on = (e: Event) => {
-      if ((e as CustomEvent).detail !== id) return;
+      if ((e as CustomEvent).detail !== id && !led.current.includes((e as CustomEvent).detail)) return;
       clearTimeout(wait);
       wait = setTimeout(load, 150);
     };
@@ -375,6 +434,11 @@ export const StudyRun: React.FC<{
     };
   }, [id]);
   const running = study?.status === 'running';
+  const sourcesOpen = folded ? folded === 'open' : running;
+  /** The engine of the settings: a study searches with it, like everything else. */
+  const web = useAppStore((x) => x.connectors).find((c) => c.id === 'web_search');
+  const chosenEngine = web?.engines?.find((e) => e.id === (web.config.engine || 'browser'));
+  const engine = chosenEngine?.needsBrowser ? web?.browserEngines?.find((b) => b.id === (web.config.browserEngine || 'duckduckgo'))?.label || '' : chosenEngine?.label || '';
   useEffect(() => {
     if (!running) return;
     const t = setInterval(() => setClock((c) => ({ ...c, now: Date.now() })), 1000);
@@ -411,7 +475,8 @@ export const StudyRun: React.FC<{
     setError('');
     try {
       const r = await p;
-      put(r.study);
+      // The answer can be another study: this screen stays on its own until the other one is opened.
+      if (r.study.id === id) put(r.study);
       return r.study;
     } catch (e: any) {
       setError(e.message || String(e));
@@ -429,7 +494,7 @@ export const StudyRun: React.FC<{
   const from = study.report.from || { ms: 0, usd: 0 };
   const timeUsed = study.max_minutes > 0 ? (elapsed - from.ms) / (study.max_minutes * 60_000 - from.ms) : 0;
   const moneyUsed = study.cap_usd > 0 ? (study.spent_usd - from.usd) / (study.cap_usd - from.usd) : 0;
-  const mainSteps = study.steps.filter((x) => !['verify', 'section'].includes(x.kind));
+  const mainSteps = study.steps.filter((x) => !['verify', 'section', 'change'].includes(x.kind));
   const lateFor = study.team.filter((m) => mainSteps.some((x) => x.member === m.key && ['waiting', 'running', 'skipped'].includes(x.state))).map((m) => m.name);
   const near = !over && Math.max(timeUsed, moneyUsed) >= 0.5 && lateFor.length > 0;
   const same = study.max_minutes > 0 ? Math.max(10, Math.min(60, Math.round(study.max_minutes / 10) * 5)) : 15;
@@ -445,13 +510,18 @@ export const StudyRun: React.FC<{
   const used = study.cap_usd > 0 ? Math.min(100, Math.round((study.spent_usd / study.cap_usd) * 100)) : 0;
   const sections = study.report.sections || [];
   const written = sections.filter((s) => s.state === 'done' && !s.missing).length;
-  const halted = study.status === 'paused' && study.awaiting !== 'plan' && study.steps.some((x) => x.state === 'done');
+  const halted = study.status === 'paused' && !study.awaiting && study.steps.some((x) => x.state === 'done');
   const made = madeIn(study);
+  // A check nobody answered can still be answered while the study is not over.
+  const asks = study.report.human?.at(-1);
+  const check = asks && !asks.over && (!asks.end || asks.end === 'none') && ['running', 'paused'].includes(study.status) ? asks : null;
   // Studies made before the files were joined to the journal.
   const oldFiles = study.files.filter((f) => !made.some((m) => m.name === f.name));
   const lead = running ? 'running' : over ? (undone ? 'partial' : 'done') : 'waiting';
   const open = study.events.filter((e) => e.kind === 'disagreement' && e.data.status !== 'settled').length;
   const who = study.team.find((m) => m.key === member);
+  const { outcomes } = study;
+  const missing = (outcomes || []).filter((o) => !['done', 'part'].includes(o.state));
 
   /** What this member thought and did for these words, read when it is opened. */
   const told = (e: ResearchEvent) => e.data.trace && <TraceBlock trace={e.data.trace} load={() => api.researchTrace(study.id, e.id).then((r) => r.trace)} />;
@@ -546,15 +616,51 @@ export const StudyRun: React.FC<{
                 .split('\n')
                 .map((q) => `« ${q} »`)
                 .join(', ')}{' '}
-              · {tx(`${e.data.results} résultats`, `${e.data.results} results`)}
-              {e.data.error && <span className="block text-[var(--warning)]">{e.data.error}</span>}
+              · {e.data.state === 'unsent' ? tx('non envoyée', 'not sent') : e.data.state === 'failed' ? tx('sans réponse', 'no answer') : tx(`${e.data.results} résultats`, `${e.data.results} results`)}
+              {e.data.bases && (
+                <span className="block text-xs" data-testid="search-bases">
+                  {/* « A répondu » only when a real answer came: see SearchState. */}
+                  {[
+                    [tx('Ont répondu', 'Answered'), e.data.bases.filter((b) => (b.state || (b.error ? 'failed' : 'answered')) === 'answered').map((b) => `${b.name} (${b.results})`)],
+                    [tx('Interrogées, sans réponse', 'Asked, no answer'), e.data.bases.filter((b) => (b.state || (b.error ? 'failed' : 'answered')) === 'failed').map((b) => b.name)],
+                    [tx('Prévues, non interrogées', 'Planned, not asked'), e.data.bases.filter((b) => b.state === 'unsent').map((b) => b.name)],
+                  ]
+                    .filter(([, names]) => names.length)
+                    .map(([what, names]) => `${what}${tx('\u00a0: ', ': ')}${(names as string[]).join(', ')}`)
+                    .join(' · ')}
+                </span>
+              )}
+              {[e.data.error, ...(e.data.bases || []).filter((b) => b.id !== 'web').map((b) => b.error)].filter(Boolean).map((t) => (
+                <span key={t} className="block text-[var(--warning)]">
+                  {t}
+                </span>
+              ))}
             </p>
           ) : e.kind === 'error' ? (
-            <p className="text-[13px] text-[var(--warning)]">{e.body}</p>
+            <div data-testid="study-error">
+              <p className="text-[13px] text-[var(--warning)]">{e.body}</p>
+              {e.data.detail && (
+                <details>
+                  <summary className="min-h-6 text-xs text-[var(--text-secondary)] cursor-pointer">{tx('Détail technique', 'Technical detail')}</summary>
+                  <code className="block text-[11px] font-mono-code break-all whitespace-pre-wrap text-[var(--text-secondary)]">{e.data.detail}</code>
+                </details>
+              )}
+            </div>
           ) : (
             e.body && <Words body={e.body} study={study} />
           )}
           {(e.kind === 'file' || e.kind === 'report') && <MadeFiles files={e.data.files} />}
+          {e.kind === 'report' && (outcomes || []).some((o) => o.page && o.study !== study.id) && (
+            <div className="flex flex-wrap gap-2 pt-1">
+              {outcomes!
+                .filter((o) => o.page && o.study !== study.id)
+                .map((o) => (
+                  <button key={o.id} type="button" onClick={() => onOpen(o.study)} className={btn.secondary}>
+                    <ExternalLink className="w-4 h-4" aria-hidden="true" /> {tx(`Ouvrir « ${o.page!.title} »`, `Open “${o.page!.title}”`)}
+                  </button>
+                ))}
+            </div>
+          )}
           {e.kind === 'report' && study.markdown && (
             <button type="button" onClick={() => setReport(true)} className={`${btn.secondary} mt-2`} data-testid="open-report-here">
               <ExternalLink className="w-4 h-4" aria-hidden="true" /> {tx('Ouvrir le rapport', 'Open the report')}
@@ -595,11 +701,15 @@ export const StudyRun: React.FC<{
     );
   };
 
-  const reportCard = (
+  /** Those whose own work failed for good: said while the report is still to come. */
+  const lost = [...new Set(study.steps.filter((x) => x.state === 'failed' && x.member !== 'openlab').map((x) => nameOf(study.team, x.member)))];
+  /** The report can be ready while the other results are still being made. */
+  const given = over || Boolean(outcomes?.some((o) => o.study === study.id && ['done', 'part'].includes(o.state)));
+  const reportCard = !study.use.quiet && (
     <section className={`${card} p-4 space-y-3`} data-testid="report-card" aria-label={tx('Rapport', 'Report')}>
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-          {over ? tx('Rapport', 'Report') : tx('Rapport en construction', 'Report in progress')}
+          {given ? tx('Rapport', 'Report') : tx('Rapport en construction', 'Report in progress')}
         </h2>
         <span className="text-xs text-[var(--text-secondary)]">
           {written} / {sections.length}
@@ -647,14 +757,27 @@ export const StudyRun: React.FC<{
         data-testid="open-report"
       >
         <ExternalLink className="w-4 h-4" aria-hidden="true" />{' '}
-        {over ? tx('Ouvrir le rapport', 'Open the report') : tx('Ouvrir le brouillon', 'Open the draft')}
+        {given ? tx('Ouvrir le rapport', 'Open the report') : tx('Ouvrir le brouillon', 'Open the draft')}
       </button>
-      {!study.markdown && (
-        <p className="text-xs text-[var(--text-secondary)]">
-          {tx('Le brouillon s’ouvrira dès la première partie écrite.', 'The draft opens as soon as the first part is written.')}
+      {!given && (
+        <p className="text-xs text-[var(--text-secondary)]" data-testid="report-why">
+          {written
+            ? tx('Vous pouvez déjà lire les parties écrites.', 'You can already read the parts written.')
+            : tx(
+                `Le rapport s’écrit à la fin, quand l’équipe a travaillé : ${study.steps.filter((x) => ['done', 'failed', 'skipped'].includes(x.state)).length} étapes sur ${study.steps.length}.`,
+                `The report is written at the end, once the team has worked: ${study.steps.filter((x) => ['done', 'failed', 'skipped'].includes(x.state)).length} steps out of ${study.steps.length}.`
+              )}
+          {lost.length > 0 && (
+            <span className="block text-[var(--warning)]">
+              {tx(
+                `${lost.join(', ')} : pas de réponse. Le rapport se fera avec le reste, et vous pourrez continuer l’étude ensuite.`,
+                `${lost.join(', ')}: no answer. The report will be made with the rest, and you can continue the study afterwards.`
+              )}
+            </span>
+          )}
         </p>
       )}
-      {made.length > 0 && (
+      {!outcomes && made.length > 0 && (
         <div className="pt-1 border-t border-[var(--border-subtle)]">
           <h3 className="text-xs font-medium text-[var(--text-secondary)] pt-2">{tx('Fichiers de l’étude', 'Files of the study')}</h3>
           <MadeFiles files={made} label={tx('Fichiers de l’étude', 'Files of the study')} />
@@ -680,6 +803,168 @@ export const StudyRun: React.FC<{
     </section>
   );
 
+  const undoneCard = undone && (
+      <div className={`${card} !border-[var(--warning)] p-4 space-y-3`} data-testid="study-undone">
+        <p className="text-[13px] text-[var(--text-primary)]">
+          {outcomes && missing.length > 0
+            ? tx(
+                `Il manque : ${missing.map((o) => o.name).join(', ')}. Ce qui est fait est gardé et n’est pas refait.`,
+                `Missing: ${missing.map((o) => o.name).join(', ')}. What is made is kept and is not done again.`
+              )
+            : idle.length
+            ? tx(
+                `N’ont pas pu travailler : ${idle.join(', ')}. Continuez l’étude : ce qui est fait est gardé, eux seuls travaillent, puis la vérification et la synthèse sont refaites dans une nouvelle version du rapport.`,
+                `Could not work: ${idle.join(', ')}. Continue the study: what is done is kept, only they work, then the checking and the summary are done again in a new version of the report.`
+              )
+            : tx(
+                'Il manque des étapes à cette étude. Continuez-la : ce qui est fait est gardé, seules ces étapes sont faites, puis la vérification et la synthèse sont refaites dans une nouvelle version du rapport.',
+                'Some steps of this study are missing. Continue it: what is done is kept, only these steps are done, then the checking and the summary are done again in a new version of the report.'
+              )}
+        </p>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="space-y-1.5 text-[13px] font-medium text-[var(--text-primary)]">
+            <span className="block">{tx('Temps', 'Time')}</span>
+            <select value={more} onChange={(e) => setMore(Number(e.target.value))} className={`${field} !w-40`} data-testid="study-more">
+              <option value={0}>{tx('Sans limite', 'No limit')}</option>
+              {[15, 30, 60, 120].map((n) => (
+                <option key={n} value={n}>
+                  {tx(`${about(n)} au plus`, `${about(n)} at most`)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1.5 text-[13px] font-medium text-[var(--text-primary)]">
+            <span className="block">{tx('Budget (vide : sans limite)', 'Budget (empty: no limit)')}</span>
+            <MoneyField usd={extra ?? study.cap_usd - from.usd} onChange={setExtra} testId="study-extra" />
+          </label>
+          <div className="flex-1 basis-56">
+            <ModelPicker label={tx('Modèle pour ce qui reste', 'Model for what is left')} models={models} value={other} onChange={setOther} empty={{ label: tx('Le même', 'The same') }} />
+          </div>
+          <button
+            type="button"
+            disabled={Boolean(busy)}
+            onClick={() => act(api.changeResearch(id, 'continue', { minutes: more, usd: extra ?? study.cap_usd - from.usd, model: other }))}
+            className={btn.primary}
+            data-testid="study-continue"
+          >
+            <Play className="w-4 h-4" aria-hidden="true" /> {outcomes && missing.length > 0 ? tx('Continuer ce qui manque', 'Continue what is missing') : tx('Continuer l’étude', 'Continue the study')}
+          </button>
+        </div>
+      </div>
+  );
+  const teamCard = (
+    <section className={`${card} p-4`} aria-label={tx('Équipe', 'Team')} data-testid="team">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <h2 className="text-sm font-semibold text-[var(--text-primary)]">{tx('Équipe', 'Team')}</h2>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => setSteering(true)} className={btn.secondary} data-testid="run-freedom">
+            <ShieldCheck className="w-4 h-4" aria-hidden="true" /> {levelText(study.freedom.level)[0]}
+          </button>
+          {!over && (
+            <button type="button" onClick={() => setAdding(true)} className={btn.secondary} data-testid="run-add-specialist">
+              <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter un spécialiste', 'Add a specialist')}
+            </button>
+          )}
+        </div>
+      </div>
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-3">
+        <li className="flex flex-col items-center text-center gap-1.5 p-2" data-member="orchestrator">
+          <span className="w-10 h-10 rounded-full bg-[var(--bg-surface-hover)] text-[var(--accent)] flex items-center justify-center">
+            <Workflow className="w-5 h-5" aria-hidden="true" />
+          </span>
+          <span className="text-[13px] font-medium text-[var(--text-primary)]">{tx('Orchestrateur', 'Orchestrator')}</span>
+          <State state={lead} />
+        </li>
+        {study.team.map((m) => {
+          const st = memberState(study, m.key);
+          return (
+            <li key={m.key} className="contents">
+              <button
+                type="button"
+                onClick={() => setMember(m.key)}
+                title={m.does}
+                data-member={m.key}
+                data-state={st}
+                className="flex flex-col items-center text-center gap-1.5 p-2 rounded-[var(--radius-control)] hover:bg-[var(--bg-surface)]"
+              >
+                <Face name={m.name} state={st} size={40} />
+                <span className="text-[13px] font-medium text-[var(--text-primary)] break-words max-w-full">{m.name}</span>
+                <State state={st} />
+                {progress(m.key) && <span className="text-xs text-[var(--text-secondary)]">{progress(m.key)}</span>}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+  const foundCards = (
+    <>
+      <Coverage study={study} />
+
+      <section className={`${card} p-4`} data-testid="sources" aria-label={tx('Sources entrantes', 'Incoming sources')}>
+        <h2>
+          <button
+            type="button"
+            onClick={() => foldSources(!sourcesOpen)}
+            aria-expanded={sourcesOpen}
+            aria-controls="study-sources"
+            className="w-full min-h-8 flex items-center gap-2 text-left text-sm font-semibold text-[var(--text-primary)]"
+            data-testid="sources-fold"
+          >
+            <ChevronDown className={`w-4 h-4 shrink-0 text-[var(--text-secondary)] ${sourcesOpen ? '' : '-rotate-90'}`} aria-hidden="true" />
+            {running ? tx('Sources entrantes', 'Incoming sources') : 'Sources'} <span className="font-normal text-[var(--text-secondary)]">{study.sources.length}</span>
+            <span className="ml-auto text-xs font-normal text-[var(--text-secondary)]">{sourcesOpen ? tx('Replier', 'Fold') : tx('Déplier', 'Unfold')}</span>
+          </button>
+        </h2>
+        <ul id="study-sources" hidden={!sourcesOpen} className="mt-2 divide-y divide-[var(--border-subtle)]">
+          {study.sources.map((s) => (
+            <li key={s.n} className="flex items-center gap-3 py-2 text-[13px]">
+              {s.kind === 'web' ? (
+                <Globe className="w-4 h-4 text-[var(--text-secondary)] shrink-0" aria-hidden="true" />
+              ) : (
+                <FileText className="w-4 h-4 text-[var(--text-secondary)] shrink-0" aria-hidden="true" />
+              )}
+              <span className="min-w-0 flex-1">
+                {s.url ? (
+                  <a href={s.url} target="_blank" rel="noreferrer" className="block truncate leading-6 text-[var(--text-primary)] hover:underline">
+                    [{s.n}] {s.title}
+                  </a>
+                ) : (
+                  <span className="block truncate text-[var(--text-primary)]">
+                    [{s.n}] {s.title}
+                  </span>
+                )}
+                <span className="block text-xs text-[var(--text-secondary)]">
+                  {[
+                    s.base || (s.kind === 'web' ? hostOf(s.url) : tx('Document', 'Document')),
+                    s.published && tx(`publié ${s.published}`, `published ${s.published}`),
+                    (s.library_id || 0) > 0 && tx('de votre bibliothèque', 'from your library'),
+                    s.read_at && tx(`lue le ${s.read_at.slice(0, 10)}`, `read on ${s.read_at.slice(0, 10)}`),
+                    s.extent === 'summary' && tx('résumé seulement', 'summary only'),
+                    nameOf(study.team, s.found_by),
+                    s.kind === 'web' && !s.was_read && tx('extrait seulement', 'extract only'),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              </span>
+              <time className="text-xs text-[var(--text-secondary)]">{time(s.at)}</time>
+              <span
+                className={`text-xs w-20 text-right ${s.status === 'checked' ? 'text-[var(--success)]' : s.status === 'doubtful' ? 'text-[var(--warning)]' : 'text-[var(--text-secondary)]'}`}
+              >
+                {s.status === 'checked' ? tx('Vérifiée', 'Checked') : s.status === 'doubtful' ? tx('À vérifier', 'To check') : tx('Ajoutée', 'Added')}
+              </span>
+            </li>
+          ))}
+          {!study.sources.length && (
+            <li className="py-2 text-[13px] text-[var(--text-secondary)]">{tx('Aucune source pour l’instant.', 'No source yet.')}</li>
+          )}
+        </ul>
+      </section>
+    </>
+  );
+
   return (
     <div className="flex-1 min-w-0 overflow-y-auto px-5 sm:px-8 py-5" data-testid="study-run" data-status={study.status}>
       <div className="max-w-[1500px] mx-auto space-y-4">
@@ -688,6 +973,14 @@ export const StudyRun: React.FC<{
             {tx('Études', 'Studies')}
           </button>
           <span aria-hidden="true">›</span>
+          {study.home && (
+            <>
+              <button type="button" onClick={() => onOpen(study.home!.id)} className="min-h-6 min-w-0 truncate hover:text-[var(--text-primary)] hover:underline" data-testid="crumb-home">
+                {study.home.title}
+              </button>
+              <span aria-hidden="true">›</span>
+            </>
+          )}
           <span className="truncate text-[var(--text-primary)]">{study.title}</span>
         </nav>
         <header className="flex flex-wrap items-start justify-between gap-3">
@@ -700,7 +993,7 @@ export const StudyRun: React.FC<{
                   className={`w-2 h-2 rounded-full ${running ? 'bg-[var(--success)]' : over && !undone ? 'bg-[var(--accent)]' : 'bg-[var(--warning)]'}`}
                   aria-hidden="true"
                 />
-                {statusLabel(study.status, undone)}
+                {study.awaiting === 'sheet' ? tx('Fiche à valider', 'Sheet to validate') : statusLabel(study.status, undone)}
               </span>
               {study.started_at && (
                 <span>
@@ -708,6 +1001,11 @@ export const StudyRun: React.FC<{
                     `Lancée le ${new Date(study.started_at).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })}`,
                     `Started ${new Date(study.started_at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}`
                   )}
+                </span>
+              )}
+              {study.use?.web !== false && engine && (
+                <span data-testid="study-engine" title={tx('Celui de Plug-ins › Connecteurs › Recherche web, le même partout.', 'The one of Plug-ins › Connectors › Web search, the same everywhere.')}>
+                  {tx(`Recherche web : ${engine}`, `Web search: ${engine}`)}
                 </span>
               )}
               <label className="inline-flex items-center gap-1">
@@ -740,7 +1038,7 @@ export const StudyRun: React.FC<{
                 <Pause className="w-4 h-4" aria-hidden="true" /> {tx('Interrompre', 'Pause')}
               </button>
             )}
-            {study.status === 'paused' && study.awaiting !== 'plan' && (
+            {study.status === 'paused' && !study.awaiting && (
               <button type="button" onClick={() => act(api.changeResearch(id, 'start'))} className={btn.primary} data-testid="study-resume">
                 <Play className="w-4 h-4" aria-hidden="true" /> {tx('Reprendre', 'Resume')}
               </button>
@@ -773,7 +1071,11 @@ export const StudyRun: React.FC<{
               <Sure
                 label={tx('Arrêter', 'Stop')}
                 icon={<Square className="w-3.5 h-3.5 fill-current" aria-hidden="true" />}
-                consequence={tx('L’équipe s’arrête et le rapport garde seulement ce qui est fait.', 'The team stops and the report only keeps what is done.')}
+                consequence={
+                  outcomes
+                    ? tx('Tout s’arrête. Les résultats déjà faits sont gardés, et vous pourrez continuer ce qui manque.', 'Everything stops. The results already made are kept, and you can continue what is missing.')
+                    : tx('L’équipe s’arrête et le rapport garde seulement ce qui est fait.', 'The team stops and the report only keeps what is done.')
+                }
                 onConfirm={async () => void (await act(api.changeResearch(id, 'stop')))}
               />
             )}
@@ -785,15 +1087,19 @@ export const StudyRun: React.FC<{
                   className={btn.secondary}
                   data-testid="study-relaunch"
                 >
-                  <RotateCcw className="w-4 h-4" aria-hidden="true" /> {tx('Relancer pour voir ce qui a changé', 'Run again to see what changed')}
+                  <RotateCcw className="w-4 h-4" aria-hidden="true" />{' '}
+                  {study.from_id ? tx('Refaire avec les faits d’aujourd’hui', 'Make again with the facts of today') : tx('Relancer pour voir ce qui a changé', 'Run again to see what changed')}
                 </button>
+                {!study.from_id && !study.use.recipe && !study.use.quiet && (study.use.web || study.use.bases?.length) && <Follow study={{ id, title: study.title }} />}
+                {study.status === 'done' && !study.from_id && !study.use.quiet && (
+                  <button type="button" onClick={() => onRecipe(id)} className={btn.secondary} data-testid="study-to-recipe">
+                    <BookOpen className="w-4 h-4" aria-hidden="true" /> {tx('En faire une recette', 'Make a recipe of it')}
+                  </button>
+                )}
                 <Sure
                   label={tx('Supprimer', 'Delete')}
                   icon={<Trash2 className="w-3.5 h-3.5" aria-hidden="true" />}
-                  consequence={tx(
-                    'L’étude et son journal sont effacés. Le rapport reste dans la Bibliothèque.',
-                    'The study and its journal are erased. The report stays in the Library.'
-                  )}
+                  consequence={leaving(study)}
                   onConfirm={async () => (await api.deleteResearch(id), onBack())}
                 />
               </>
@@ -816,6 +1122,61 @@ export const StudyRun: React.FC<{
             <button type="button" onClick={() => act(api.changeResearch(id, 'start'))} className={btn.primary}>
               <Play className="w-4 h-4" aria-hidden="true" /> {tx('Lancer ce plan', 'Run this plan')}
             </button>
+          </div>
+        )}
+
+        <Build study={study} busy={Boolean(busy)} onStudy={(p) => void act(p)} />
+        {!outcomes && study.application?.done && (
+          <section className={`${card} p-4`} aria-label={tx('Votre application', 'Your application')}>
+            <Application id={study.id} app={study.application} busy={study.status === 'running'} />
+          </section>
+        )}
+        <Path
+          study={study}
+          busy={Boolean(busy)}
+          onOpen={onOpen}
+          onNext={(id) => void api.changeResearch(study.path!.steps[0].id, 'result', { recipe: { id, answers: {} } }).then((r) => onOpen(r.study.id)).catch((e) => setError(e.message || String(e)))}
+        />
+        {over && <Bilan study={study} />}
+        <Outcomes study={study} onOpen={onOpen} onRead={study.use.quiet && study.markdown && over ? () => setReport(true) : undefined}>
+          <span className="text-xs text-[var(--text-secondary)]" data-testid="outcomes-used">
+            {study.cost_unknown ? tx('coût en partie inconnu', 'cost partly unknown') : money(study.spent_usd)} · {duration(elapsed)}
+          </span>
+        </Outcomes>
+        {outcomes && undoneCard}
+        <Due study={study} busy={Boolean(busy)} onAct={act} />
+        <Results
+          study={study}
+          catalog={catalog}
+          busy={Boolean(busy)}
+          onOpen={onOpen}
+          onAct={act}
+        />
+
+        {check && (
+          <div className={`${card} !border-[var(--warning)] p-4 space-y-3`} role="status" data-testid="study-check">
+            <p className="text-[13px] text-[var(--text-primary)]">
+              <span className="font-semibold">{tx(`${check.name} demande de prouver que vous êtes humain.`, `${check.name} asks to prove that you are human.`)}</span>{' '}
+              {check.end === 'none'
+                ? tx('Sans réponse de votre part, l’étude continue avec ce qu’elle a, sans nouvelle recherche web.', 'Without an answer from you, the study goes on with what it has, without a new web search.')
+                : tx('Que voulez-vous faire ? Sans réponse dans cinq minutes, l’étude continue avec ce qu’elle a.', 'What do you want to do? Without an answer in five minutes, the study goes on with what it has.')}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => void api.showBrowser().catch((e) => setError(e.message || String(e)))} className={btn.primary} data-testid="check-open">
+                {tx('Faire la vérification', 'Do the check')}
+              </button>
+              <button type="button" disabled={Boolean(busy)} onClick={() => act(api.changeResearch(id, 'check', { choice: 'done' }))} className={btn.secondary} data-testid="check-done">
+                {tx('C’est fait', 'It is done')}
+              </button>
+              {check.others.map((x) => (
+                <button key={x.id} type="button" disabled={Boolean(busy)} onClick={() => act(api.changeResearch(id, 'check', { choice: 'other', engine: x.id }))} className={btn.secondary} data-testid="check-other">
+                  {tx(`Utiliser ${x.name} pour cette étude`, `Use ${x.name} for this study`)}
+                </button>
+              ))}
+              <button type="button" disabled={Boolean(busy)} onClick={() => act(api.changeResearch(id, 'check', { choice: 'without' }))} className={btn.ghost} data-testid="check-without">
+                {tx('Continuer sans le web', 'Go on without the web')}
+              </button>
+            </div>
           </div>
         )}
 
@@ -871,95 +1232,11 @@ export const StudyRun: React.FC<{
             </button>
           </div>
         )}
-        {undone && (
-          <div className={`${card} !border-[var(--warning)] p-4 space-y-3`} data-testid="study-undone">
-            <p className="text-[13px] text-[var(--text-primary)]">
-              {idle.length
-                ? tx(
-                    `N’ont pas pu travailler : ${idle.join(', ')}. Continuez l’étude : ce qui est fait est gardé, eux seuls travaillent, puis la vérification et la synthèse sont refaites dans une nouvelle version du rapport.`,
-                    `Could not work: ${idle.join(', ')}. Continue the study: what is done is kept, only they work, then the checking and the summary are done again in a new version of the report.`
-                  )
-                : tx(
-                    'Il manque des étapes à cette étude. Continuez-la : ce qui est fait est gardé, seules ces étapes sont faites, puis la vérification et la synthèse sont refaites dans une nouvelle version du rapport.',
-                    'Some steps of this study are missing. Continue it: what is done is kept, only these steps are done, then the checking and the summary are done again in a new version of the report.'
-                  )}
-            </p>
-            <div className="flex flex-wrap items-end gap-3">
-              <label className="space-y-1.5 text-[13px] font-medium text-[var(--text-primary)]">
-                <span className="block">{tx('Temps', 'Time')}</span>
-                <select value={more} onChange={(e) => setMore(Number(e.target.value))} className={`${field} !w-40`} data-testid="study-more">
-                  <option value={0}>{tx('Sans limite', 'No limit')}</option>
-                  {[15, 30, 60, 120].map((n) => (
-                    <option key={n} value={n}>
-                      {tx(`${about(n)} au plus`, `${about(n)} at most`)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1.5 text-[13px] font-medium text-[var(--text-primary)]">
-                <span className="block">{tx('Budget (vide : sans limite)', 'Budget (empty: no limit)')}</span>
-                <MoneyField usd={extra ?? study.cap_usd - from.usd} onChange={setExtra} testId="study-extra" />
-              </label>
-              <div className="flex-1 basis-56">
-                <ModelPicker label={tx('Modèle pour ce qui reste', 'Model for what is left')} models={models} value={other} onChange={setOther} empty={{ label: tx('Le même', 'The same') }} />
-              </div>
-              <button
-                type="button"
-                disabled={Boolean(busy)}
-                onClick={() => act(api.changeResearch(id, 'continue', { minutes: more, usd: extra ?? study.cap_usd - from.usd, model: other }))}
-                className={btn.primary}
-                data-testid="study-continue"
-              >
-                <Play className="w-4 h-4" aria-hidden="true" /> {tx('Continuer l’étude', 'Continue the study')}
-              </button>
-            </div>
-          </div>
-        )}
+        {!outcomes && undoneCard}
 
-        <section className={`${card} p-4`} aria-label={tx('Équipe', 'Team')} data-testid="team">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">{tx('Équipe', 'Team')}</h2>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => setSteering(true)} className={btn.secondary} data-testid="run-freedom">
-                <ShieldCheck className="w-4 h-4" aria-hidden="true" /> {levelText(study.freedom.level)[0]}
-              </button>
-              {!over && (
-                <button type="button" onClick={() => setAdding(true)} className={btn.secondary} data-testid="run-add-specialist">
-                  <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter un spécialiste', 'Add a specialist')}
-                </button>
-              )}
-            </div>
-          </div>
-          <ul className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-3">
-            <li className="flex flex-col items-center text-center gap-1.5 p-2" data-member="orchestrator">
-              <span className="w-10 h-10 rounded-full bg-[var(--bg-surface-hover)] text-[var(--accent)] flex items-center justify-center">
-                <Workflow className="w-5 h-5" aria-hidden="true" />
-              </span>
-              <span className="text-[13px] font-medium text-[var(--text-primary)]">{tx('Orchestrateur', 'Orchestrator')}</span>
-              <State state={lead} />
-            </li>
-            {study.team.map((m) => {
-              const st = memberState(study, m.key);
-              return (
-                <li key={m.key} className="contents">
-                  <button
-                    type="button"
-                    onClick={() => setMember(m.key)}
-                    title={m.does}
-                    data-member={m.key}
-                    data-state={st}
-                    className="flex flex-col items-center text-center gap-1.5 p-2 rounded-[var(--radius-control)] hover:bg-[var(--bg-surface)]"
-                  >
-                    <Face name={m.name} state={st} size={40} />
-                    <span className="text-[13px] font-medium text-[var(--text-primary)] break-words max-w-full">{m.name}</span>
-                    <State state={st} />
-                    {progress(m.key) && <span className="text-xs text-[var(--text-secondary)]">{progress(m.key)}</span>}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+        {over && catalog && <KeepSpecialists study={study} catalog={catalog} onCatalog={onCatalog} onStudy={put} />}
+
+        {!outcomes && teamCard}
 
         <div className="grid gap-4 items-start lg:grid-cols-[minmax(0,1fr)_20rem] 2xl:grid-cols-[minmax(0,1fr)_15rem_21rem]">
           <section className={`${card} flex flex-col lg:row-span-3 2xl:row-span-1`} data-testid="journal" aria-label={tx('Journal partagé', 'Shared journal')}>
@@ -1018,7 +1295,11 @@ export const StudyRun: React.FC<{
                 value={said}
                 onChange={(e) => setSaid(e.target.value)}
                 maxLength={2000}
-                placeholder={tx('Poser une question, ou « creusez ce point »…', 'Ask a question, or “dig into this”…')}
+                placeholder={
+                  study.status === 'done'
+                    ? tx('Une question, ou un changement : « raccourcis En bref »…', 'A question, or a change: “shorten In short”…')
+                    : tx('Poser une question, ou « creusez ce point »…', 'Ask a question, or “dig into this”…')
+                }
                 aria-label={tx('Message à l’équipe', 'Message to the team')}
                 className={`${field} !py-1.5`}
                 data-testid="study-say"
@@ -1060,65 +1341,52 @@ export const StudyRun: React.FC<{
               </p>
             </section>
           </div>
+          {study.measure && (
+            <p className="px-1 text-xs text-[var(--text-secondary)]" data-testid="study-measure">
+              {measureText({ ...study.measure, ms: elapsed })}
+            </p>
+          )}
+          {!over && <Spending rows={study.spending} />}
           {reportCard}
         </div>
 
-        <section className={`${card} p-4`} data-testid="sources" aria-label={tx('Sources entrantes', 'Incoming sources')}>
-          <h2 className="text-sm font-semibold text-[var(--text-primary)] mb-2">
-            {tx('Sources entrantes', 'Incoming sources')} <span className="font-normal text-[var(--text-secondary)]">{study.sources.length}</span>
-          </h2>
-          <ul className="divide-y divide-[var(--border-subtle)]">
-            {study.sources.map((s) => (
-              <li key={s.n} className="flex items-center gap-3 py-2 text-[13px]">
-                {s.kind === 'web' ? (
-                  <Globe className="w-4 h-4 text-[var(--text-secondary)] shrink-0" aria-hidden="true" />
-                ) : (
-                  <FileText className="w-4 h-4 text-[var(--text-secondary)] shrink-0" aria-hidden="true" />
-                )}
-                <span className="min-w-0 flex-1">
-                  {s.url ? (
-                    <a href={s.url} target="_blank" rel="noreferrer" className="block truncate leading-6 text-[var(--text-primary)] hover:underline">
-                      [{s.n}] {s.title}
-                    </a>
-                  ) : (
-                    <span className="block truncate text-[var(--text-primary)]">
-                      [{s.n}] {s.title}
-                    </span>
-                  )}
-                  <span className="block text-xs text-[var(--text-secondary)]">
-                    {[
-                      s.kind === 'web' ? hostOf(s.url) : tx('Document', 'Document'),
-                      nameOf(study.team, s.found_by),
-                      s.kind === 'web' && !s.was_read && tx('extrait seulement', 'extract only'),
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </span>
-                </span>
-                <time className="text-xs text-[var(--text-secondary)]">{time(s.at)}</time>
-                <span
-                  className={`text-xs w-20 text-right ${s.status === 'checked' ? 'text-[var(--success)]' : s.status === 'doubtful' ? 'text-[var(--warning)]' : 'text-[var(--text-secondary)]'}`}
-                >
-                  {s.status === 'checked' ? tx('Vérifiée', 'Checked') : s.status === 'doubtful' ? tx('À vérifier', 'To check') : tx('Ajoutée', 'Added')}
-                </span>
-              </li>
-            ))}
-            {!study.sources.length && (
-              <li className="py-2 text-[13px] text-[var(--text-secondary)]">{tx('Aucune source pour l’instant.', 'No source yet.')}</li>
+        {outcomes ? (
+          <section className={card} aria-label={tx('Spécialistes et sources', 'Specialists and sources')}>
+            <button
+              type="button"
+              onClick={() => (setDetailed(!detailed), localStorage.setItem('openlab.study.details', detailed ? 'closed' : 'open'))}
+              aria-expanded={detailed}
+              className="w-full min-h-10 flex flex-wrap items-center gap-2 px-4 py-2 text-left text-sm"
+              data-testid="study-details"
+            >
+              <ChevronDown className={`w-4 h-4 shrink-0 text-[var(--text-secondary)] ${detailed ? '' : '-rotate-90'}`} aria-hidden="true" />
+              <span className="font-semibold text-[var(--text-primary)]">{tx('Spécialistes et sources', 'Specialists and sources')}</span>
+              <span className="text-xs text-[var(--text-secondary)]">
+                {study.team.map((m) => m.name).join(', ')} · {tx(`${study.sources.length} source(s)`, `${study.sources.length} source(s)`)}
+              </span>
+            </button>
+            {detailed && (
+              <div className="space-y-4 px-4 pb-4">
+                {teamCard}
+                {foundCards}
+              </div>
             )}
-          </ul>
-        </section>
+          </section>
+        ) : (
+          foundCards
+        )}
       </div>
 
       {adding && catalog && (
         <AddSpecialist
           experts={catalog.experts}
+          mine={catalog.mine}
           agents={agents.filter((a) => a.status !== 'archived')}
           models={models}
           model=""
           level={study.level}
           freedom={study.freedom.level}
-          taken={study.team.flatMap((m) => (BASE.includes(m.role) ? [] : [m.role === 'agent' ? m.agent_id! : m.role])).filter((k) => k !== 'custom')}
+          taken={study.team.flatMap((m) => (BASE.includes(m.role) ? [] : [m.spec_id || (m.role === 'agent' ? m.agent_id! : m.role)])).filter((k) => k !== 'custom')}
           onClose={() => setAdding(false)}
           onAdd={async (m) => {
             put((await api.changeResearch(id, 'member', m)).study);

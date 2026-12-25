@@ -1,0 +1,41 @@
+{
+  "recorded": "built from the documentation, not from a real answer",
+  "q": "climate",
+  "limit": 2,
+  "key": "cle-de-test",
+  "calls": [
+    {
+      "url": "https://content.guardianapis.com/search?q=climate&page-size=2&order-by=relevance&show-fields=trailText%2CbodyText%2Cbyline&api-key=cle-de-test",
+      "body": {
+        "response": {
+          "status": "ok",
+          "total": 1,
+          "results": [
+            {
+              "id": "environment/2026/exemple",
+              "type": "article",
+              "webPublicationDate": "2026-12-01T08:00:00Z",
+              "webTitle": "A warmer winter",
+              "webUrl": "https://www.theguardian.com/environment/2026/exemple",
+              "fields": {
+                "trailText": "<p>Short</p>",
+                "bodyText": "The winter was 2 degrees warmer.",
+                "byline": "Auteur Un"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "gives": [
+    {
+      "title": "A warmer winter",
+      "url": "https://www.theguardian.com/environment/2026/exemple",
+      "date": "2026-12-01",
+      "full": true,
+      "snippet": "Short",
+      "content": "2 degrees warmer"
+    }
+  ]
+}

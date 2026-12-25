@@ -4,7 +4,7 @@
 //
 // It reads pages through their accessibility tree first (roles, names, stable references), and takes a picture
 // when a page says too little. It never gets past a check that a site asks for, and never types a password.
-const { app, BaseWindow, WebContentsView, ipcMain, session } = require('electron');
+const { app, BaseWindow, WebContentsView, ipcMain, nativeTheme, session } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { ENGINES, readPage, realUrl, isPrivateHost, resolvesPrivate } = require('./browser-pages.cjs');
@@ -15,8 +15,8 @@ const PARTITION = 'persist:openlab-browser';
 const PACE_MS = 1500;
 const ACTION_PAUSE_MS = 350;
 const LOAD_MS = 20_000;
-const TOP = 76; // tab strip and address bar
-const BANNER = 34;
+const TOP = 92; // tab strip and address bar
+const BANNER = 40;
 const MAX_TABS = 12;
 
 const fail = (code, message) => Object.assign(new Error(message), { code });
@@ -37,6 +37,24 @@ let lastSearch = 0;
 /** 'agent': agents may act. 'user': the user took over, agents wait. */
 let control = 'agent';
 let notice = '';
+/** How the app looks and speaks, and the search engine the user chose there: the same here, never another one. */
+let look = { engine: 'duckduckgo', language: 'fr', dark: false };
+const tx = (fr, en) => (look.language === 'en' ? en : fr);
+/** Taken from the app each time the window is shown, and told by it when a setting changes. */
+function setLook(next) {
+  if (!next) return look;
+  const engine = ENGINES[next.engine] ? next.engine : look.engine;
+  // The page of the engine used before would look like the one in use: its tab goes.
+  if (engine !== look.engine && tabs.has(searchTab)) closeTab(searchTab);
+  look = { engine, language: next.language === 'en' ? 'en' : 'fr', dark: next.theme === 'system' ? nativeTheme.shouldUseDarkColors : next.theme === undefined ? look.dark : next.theme !== 'light' };
+  if (win && !win.isDestroyed()) {
+    win.setTitle(tx('OpenLab · Navigateur', 'OpenLab · Browser'));
+    win.setBackgroundColor(look.dark ? '#1c1c1c' : '#f7f7f8');
+  }
+  publish();
+  return look;
+}
+const refreshLook = () => askEngine('look', {}).then(setLook, () => look);
 /** Tells the engine what happened outside its calls: a download asked for, a tab the user closed. */
 let tell = () => {};
 /** Asks the engine for something only it holds: the login the user saved for a site. */
@@ -72,7 +90,12 @@ function browserSession() {
   ses.setUserAgent(app.userAgentFallback.replace(/\s(Electron|OpenLab)\/\S+/gi, ''));
   ses.setPermissionRequestHandler((wc, permission, callback, details) => {
     // Camera, microphone, position, notifications…: refused, and said. The user grants nothing through an agent.
-    say(`${hostOf(details?.requestingUrl || wc.getURL())} a demandé une permission (${permission}) : refusée. OpenLab n’en accorde aucune à un site.`);
+    say(
+      tx(
+        `${hostOf(details?.requestingUrl || wc.getURL())} a demandé une permission (${permission}) : refusée. OpenLab n’en accorde aucune à un site.`,
+        `${hostOf(details?.requestingUrl || wc.getURL())} asked for a permission (${permission}): refused. OpenLab grants none to a site.`
+      )
+    );
     callback(false);
   });
   ses.setPermissionCheckHandler(() => false);
@@ -89,7 +112,12 @@ function browserSession() {
     // Anything else waits for the user's consent, asked by the engine in OpenLab.
     event.preventDefault();
     tell({ type: 'download', url, filename: item.getFilename(), size: item.getTotalBytes(), mime: item.getMimeType() });
-    say(`Téléchargement de « ${item.getFilename()} » : votre accord est demandé dans OpenLab. Rien n’est enregistré avant.`);
+    say(
+      tx(
+        `Téléchargement de « ${item.getFilename()} » : votre accord est demandé dans OpenLab. Rien n’est enregistré avant.`,
+        `Download of “${item.getFilename()}”: your consent is asked for in OpenLab. Nothing is saved before.`
+      )
+    );
   });
   ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
     let u;
@@ -160,7 +188,17 @@ function toolbarPage() {
 
 function getWindow() {
   if (win && !win.isDestroyed()) return win;
-  win = new BaseWindow({ width: 1200, height: 860, minWidth: 640, minHeight: 480, show: false, title: 'OpenLab — Navigateur', backgroundColor: '#171717' });
+  win = new BaseWindow({
+    width: 1200,
+    height: 860,
+    minWidth: 640,
+    minHeight: 480,
+    show: false,
+    title: tx('OpenLab · Navigateur', 'OpenLab · Browser'),
+    backgroundColor: look.dark ? '#1c1c1c' : '#f7f7f8',
+  });
+  // Its own bar says everything: no menu of the system above it.
+  win.removeMenu();
   chrome = new WebContentsView({
     webPreferences: {
       preload: path.join(__dirname, 'browser-ui-preload.cjs'),
@@ -209,13 +247,17 @@ function state() {
     tabs: [...tabs.values()].map((t) => ({
       id: t.id,
       kind: t.kind,
-      title: t.view.webContents.getTitle() || hostOf(t.view.webContents.getURL()) || 'Nouvel onglet',
+      title: t.view.webContents.getTitle() || hostOf(t.view.webContents.getURL()) || tx('Nouvel onglet', 'New tab'),
       url: t.view.webContents.getURL(),
       loading: t.view.webContents.isLoading(),
     })),
     active,
     control,
     notice,
+    canFill: Boolean(tabs.get(active)?.canFill),
+    language: look.language,
+    dark: look.dark,
+    engine: ENGINES[look.engine].label,
     canBack: Boolean(tabs.get(active)?.view.webContents.navigationHistory.canGoBack()),
     canForward: Boolean(tabs.get(active)?.view.webContents.navigationHistory.canGoForward()),
   };
@@ -237,7 +279,7 @@ function newTab(kind) {
   if (tabs.size >= MAX_TABS) {
     // The oldest tab an agent opened makes room; the user's own tabs are never closed for it.
     const old = [...tabs.values()].find((t) => t.kind === 'agent' && t.id !== active);
-    if (!old) throw fail('limit', `Trop d’onglets ouverts (${MAX_TABS}). Fermez-en un.`);
+    if (!old) throw fail('limit', tx(`Trop d’onglets ouverts (${MAX_TABS}). Fermez-en un.`, `Too many tabs open (${MAX_TABS}). Close one.`));
     closeTab(old.id);
   }
   getWindow();
@@ -264,8 +306,10 @@ function newTab(kind) {
     if (/^https?:/i.test(url)) setImmediate(() => openTab(url, { kind: tabs.get(id)?.kind || 'user', select: true }).catch(() => {}));
     return { action: 'deny' };
   });
+  wc.on('did-stop-loading', () => void knowsLogin(id));
+  for (const e of ['did-navigate', 'did-start-loading']) wc.on(e, () => tabs.has(id) && (tabs.get(id).canFill = false));
   for (const e of ['page-title-updated', 'did-navigate', 'did-navigate-in-page', 'did-start-loading', 'did-stop-loading']) wc.on(e, publish);
-  wc.on('render-process-gone', () => say('Une page s’est arrêtée. Rechargez-la.'));
+  wc.on('render-process-gone', () => say(tx('Une page s’est arrêtée. Rechargez-la.', 'A page stopped. Reload it.')));
   select(id);
   return tabs.get(id);
 }
@@ -300,7 +344,7 @@ function load(wc, url) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       wc.stop();
-      reject(fail('timeout', 'La page n’a pas fini de charger à temps.'));
+      reject(fail('timeout', tx('La page n’a pas fini de charger à temps.', 'The page did not finish loading in time.')));
     }, LOAD_MS);
     wc.loadURL(url).then(
       () => (clearTimeout(timer), resolve()),
@@ -309,8 +353,8 @@ function load(wc, url) {
         // A redirection that was cancelled still leaves a page to read.
         if (err.code === 'ERR_ABORTED') resolve();
         else if (err.code === 'ERR_BLOCKED_BY_CLIENT')
-          reject(fail('blocked', 'Adresse refusée : le navigateur d’OpenLab n’ouvre ni cet ordinateur ni le réseau local.'));
-        else reject(fail('network', `La page n’a pas pu s’ouvrir (${err.code || 'erreur'}).`));
+          reject(fail('blocked', tx('Adresse refusée : le navigateur d’OpenLab n’ouvre ni cet ordinateur ni le réseau local.', 'Address refused: OpenLab’s browser opens neither this computer nor the local network.')));
+        else reject(fail('network', tx('La page n’a pas pu s’ouvrir. Vérifiez l’adresse et votre connexion.', 'The page could not be opened. Check the address and your connection.')));
       }
     );
   });
@@ -338,23 +382,42 @@ function show(id) {
 
 // --- Searching ---------------------------------------------------------------------------------------------
 
+/** Did the search page get past the check the user was asked for? */
+async function passed(id) {
+  const wc = tabs.get(id)?.view.webContents;
+  if (!wc || wc.isLoading()) return false;
+  try {
+    const out = await wc.executeJavaScriptInIsolatedWorld(1001, [{ code: `(${readPage})(${JSON.stringify(ENGINES[look.engine])}, 1)` }]);
+    return Boolean(out?.results.length);
+  } catch {
+    return false; // between two pages
+  }
+}
+
 /**
  * Shows a tab to the user, gives them control, and waits until they give it back (5 minutes at most).
  * @returns {Promise<boolean>} true when the user gave control back in time
  */
-async function waitForUser(id, text) {
+async function waitForUser(id, text, watched = 0) {
   control = 'user';
   show(id);
   say(text);
   const end = Date.now() + 5 * 60_000;
-  while (control === 'user' && Date.now() < end) await sleep(500);
+  while (control === 'user' && Date.now() < end) {
+    await sleep(500);
+    // The page that asked for a check shows its results: it was done, nothing more to press.
+    if (watched && (await passed(watched))) {
+      control = 'agent';
+      say('');
+    }
+  }
   const back = control === 'agent';
   control = 'agent';
   if (!back) say('');
   return back;
 }
 
-async function search({ engine = 'duckduckgo', query, maxResults = 6, test = false } = {}) {
+async function search({ engine = look.engine, query, maxResults = 6, test = false } = {}) {
   const rule = ENGINES[engine];
   if (!rule) throw fail('config', 'Moteur de recherche inconnu pour le navigateur.');
   const q = String(query || '')
@@ -364,10 +427,12 @@ async function search({ engine = 'duckduckgo', query, maxResults = 6, test = fal
   const wait = lastSearch + PACE_MS - Date.now();
   if (wait > 0) await sleep(wait);
   lastSearch = Date.now();
+  // The engine is the one of the settings: what the window shows follows it.
+  if (engine !== look.engine) setLook({ ...look, engine });
   // Searches go in a tab of their own, which the user can look at: it does not take the place of theirs.
   if (!tabs.has(searchTab)) searchTab = newTab('search').id;
   const wc = tabs.get(searchTab).view.webContents;
-  await load(wc, rule.url(q));
+  await load(wc, rule.url(q, look.language));
   // The results of some engines arrive after the page: a few seconds at most.
   let page = { blocked: '', results: [], url: '' };
   const end = Date.now() + 6000;
@@ -389,9 +454,14 @@ async function search({ engine = 'duckduckgo', query, maxResults = 6, test = fal
   let blocked = results.length ? '' : page.blocked;
   // A check asked by the engine: the user is shown the page and does it, the search waits for them, then goes on.
   if (blocked === 'check' && !headless && !test) {
+    tell({ type: 'check', url: page.url });
     const again = await waitForUser(
       searchTab,
-      `${rule.label} demande une vérification. Faites-la dans cet onglet, puis cliquez « Rendre la main » : la recherche reprendra.`
+      tx(
+        `${rule.label} demande une vérification. Faites-la dans cet onglet : la recherche reprend seule ensuite (cinq minutes au plus).`,
+        `${rule.label} asks for a check. Do it in this tab: the search then goes on by itself (five minutes at most).`
+      ),
+      searchTab
     );
     if (again) {
       const out = await wc.executeJavaScriptInIsolatedWorld(1001, [{ code: `(${readPage})(${JSON.stringify(rule)}, ${Number(maxResults) * 2})` }]);
@@ -407,7 +477,13 @@ async function search({ engine = 'duckduckgo', query, maxResults = 6, test = fal
   }
   // The check of the connector leaves nothing behind: its tab closes.
   if (test && !blocked) closeTab(searchTab);
-  if (blocked) say(`${rule.label} demande une vérification. OpenLab ne la fait pas à votre place : vous pouvez la faire ici, ou changer de moteur.`);
+  if (blocked)
+    say(
+      tx(
+        `${rule.label} demande une vérification. OpenLab ne la fait pas à votre place : faites-la ici, ou choisissez un autre moteur dans Plug-ins.`,
+        `${rule.label} asks for a check. OpenLab does not do it for you: do it here, or choose another engine in Plug-ins.`
+      )
+    );
   return { engine, results, blocked, page: page.url, tab: searchTab };
 }
 
@@ -731,7 +807,10 @@ async function handle(op, args = {}) {
     case 'search':
       return search(args);
     case 'show':
+      await refreshLook();
       return show(args.tab);
+    case 'look':
+      return setLook(args);
     case 'engines':
       return Object.entries(ENGINES).map(([id, e]) => ({ id, label: e.label }));
     case 'open':
@@ -761,6 +840,10 @@ async function handle(op, args = {}) {
       return { closed: closeTab(Number(args.tab)) };
     case 'control':
       return { control };
+    // The user answered elsewhere: the page they were asked to look at waits no more.
+    case 'release':
+      control = 'agent';
+      return true;
     case 'say':
       say(args.text);
       return true;
@@ -787,7 +870,7 @@ function uiAction(event, action, arg) {
   else if (action === 'go') {
     let url = String(arg || '').trim();
     if (!url) return;
-    if (!/^https?:\/\//i.test(url)) url = /\s/.test(url) || !url.includes('.') ? ENGINES.duckduckgo.url(url) : `https://${url}`;
+    if (!/^https?:\/\//i.test(url)) url = /\s/.test(url) || !url.includes('.') ? ENGINES[look.engine].url(url, look.language) : `https://${url}`;
     const tab = t || newTab('user');
     load(tab.view.webContents, url).catch((err) => say(err.message));
   } else if (action === 'back') t?.view.webContents.navigationHistory.goBack();
@@ -795,12 +878,31 @@ function uiAction(event, action, arg) {
   else if (action === 'reload') t?.view.webContents.reload();
   else if (action === 'take') {
     control = 'user';
-    say('Vous avez la main. L’agent attend : rendez-la quand vous avez fini.');
+    say(tx('Vous avez la main. L’agent attend : rendez-la quand vous avez fini.', 'You have control. The agent waits: give it back when you are done.'));
   } else if (action === 'give') {
     control = 'agent';
     say('');
   } else if (action === 'dismiss') say('');
   else if (action === 'fill') fillLogin().catch((err) => say(err.message));
+  publish();
+}
+
+/** A password field on the page, and a login saved for this very site: only then is filling offered. */
+async function knowsLogin(id) {
+  const tab = tabs.get(id);
+  const host = tab && hostOf(tab.view.webContents.getURL());
+  if (!host) return;
+  let can = false;
+  try {
+    const field = await tab.view.webContents.executeJavaScriptInIsolatedWorld(1003, [
+      { code: `[...document.querySelectorAll('input[type=password]')].some((e) => e.offsetParent !== null && !e.disabled)` },
+    ]);
+    can = Boolean(field) && Boolean(await askEngine('has-login', { host }));
+  } catch {
+    can = false;
+  }
+  if (!tabs.has(id)) return;
+  tabs.get(id).canFill = can;
   publish();
 }
 
@@ -814,7 +916,7 @@ async function fillLogin() {
   const wc = t.view.webContents;
   const host = hostOf(wc.getURL());
   const login = host ? await askEngine('login', { host }) : null;
-  if (!login) return say(`Aucun identifiant enregistré pour ${host || 'cette page'}. Ajoutez-en un dans OpenLab, Paramètres › Navigateur.`);
+  if (!login) return say(tx(`Aucun identifiant enregistré pour ${host || 'cette page'}. Ajoutez-en un dans OpenLab, Paramètres › Navigateur.`, `No login saved for ${host || 'this page'}. Add one in OpenLab, Settings › Browser.`));
   const found = await wc.executeJavaScriptInIsolatedWorld(1003, [
     {
       code: `(() => {
@@ -829,7 +931,7 @@ async function fillLogin() {
       })()`,
     },
   ]);
-  if (found === 'none') return say('Pas de champ de mot de passe visible sur cette page.');
+  if (found === 'none') return say(tx('Pas de champ de mot de passe visible sur cette page.', 'No password field to be seen on this page.'));
   if (found === 'user') {
     wc.insertText(login.username);
     await wc.executeJavaScriptInIsolatedWorld(1003, [
@@ -839,7 +941,7 @@ async function fillLogin() {
     ]);
   }
   wc.insertText(login.password);
-  say(`Identifiants de ${host} remplis. À vous de valider la connexion.`);
+  say(tx(`Identifiants de ${host} remplis. À vous de valider la connexion.`, `Login of ${host} filled in. Confirming it is up to you.`));
 }
 
 function setup({ headless: h = false, testPage = '', onEvent = () => {}, askEngine: ask = async () => null, downloads = '' } = {}) {

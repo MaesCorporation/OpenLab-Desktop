@@ -6,7 +6,7 @@ import { Book } from './book.mjs';
 import { readDoc, readPpt, readXls } from './old.mjs';
 import { marked, readOdp, readOds, readOdt, readRtf, table } from './open.mjs';
 import { becomes, decode, entryOf, extOf, look, readCsv } from './preview.mjs';
-import { writePptx } from './slides.mjs';
+import { followBars, writePptx } from './slides.mjs';
 import { Deck, Doc } from './words.mjs';
 import { blocksOf, cellOf, makeFile, writeDocx, writeXlsx } from './write.mjs';
 
@@ -49,7 +49,7 @@ export async function change(data, name, ops) {
   if (!ops.length) return now;
   if (/^xls[xm]$/.test(ext)) return { ...now, data: await (await (await Book.open(now.data)).apply(ops)).save() };
   if (ext === 'docx') return { ...now, data: await (await Doc.open(now.data)).apply(ops).save() };
-  if (ext === 'pptx') return { ...now, data: await (await (await Deck.open(now.data)).apply(ops)).save() };
+  if (ext === 'pptx') return { ...now, data: await followBars(await (await (await Deck.open(now.data)).apply(ops)).save()) };
   if (ext === 'csv' || ext === 'tsv') return { ...now, data: changeCsv(now.data, ops) };
   const last = ops.at(-1);
   if (last.op !== 'text' || typeof last.text !== 'string')

@@ -78,6 +78,8 @@ describe.skipIf(!binary)('search and skills', () => {
 
   it('the connector says what each engine does, and its test is a real search', async () => {
     await plugins('Connecteurs');
+    // What needs a key or a server of one's own is folded, one press away.
+    await press('[data-testid=other-engines] summary');
     expect(await one('[data-engine=duckduckgo]')).toContain('réponses instantanées uniquement');
     // OpenLab's own browser is the engine by default: no key, the search engine the user chooses.
     expect(await app.ev("document.querySelector('[data-engine=browser] input').checked")).toBe(true);
@@ -95,6 +97,25 @@ describe.skipIf(!binary)('search and skills', () => {
     expect(asked).toHaveLength(1);
     await audit();
     await app.shot2('recherche-connecteur');
+  });
+
+  it('lists the sources of the studies beside it, found in the packaged application, and takes one of the user’s', async () => {
+    await has('[data-testid=study-sources] [data-base=hal]');
+    // One file per source, read from inside the application: all of them are there.
+    const { bases } = await app.api('/api/research/sources');
+    expect(bases.length).toBeGreaterThanOrEqual(12);
+    await press('[data-family=science] summary');
+    await press('[data-base=pubmed] [data-testid=base-open]');
+    await has('[data-base=pubmed] [data-testid=base-key]');
+    expect(await one('[data-base=pubmed]')).toContain('La recherche part chez PubMed');
+    await app.fill('[data-testid=base-address]', 'https://journal.exemple.fr/rss');
+    await press('[data-testid=base-add]');
+    await until(async () => (await one('[data-family=own]')).includes('journal.exemple.fr'), 'the feed added');
+    await audit();
+    await app.shot2('sources-etudes');
+    await press('[data-family=own] [data-testid=base-open]');
+    await app.mustClick('Retirer', "document.querySelector('[data-family=own]')");
+    await until(() => app.ev("!document.querySelector('[data-family=own]')"), 'removed');
   });
 
   it('shows the sources under the answer, and says when there is none', async () => {
