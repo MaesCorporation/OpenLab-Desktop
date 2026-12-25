@@ -12,7 +12,7 @@ import { answered, openText, stateName } from './cover.mjs';
 import { said } from './recipes/index.mjs';
 import { roles } from './roles.mjs';
 import { finder, NO_FACTS, NOTHING } from './review.mjs';
-import { aboutFile, citations, claimsOf, linked, mapSentences, page, plainOf, plainMath, seal, tidyPart, unmarked, withoutDisputed } from './text.mjs';
+import { fold, aboutFile, citations, claimsOf, linked, mapSentences, page, plainOf, plainMath, seal, tidyPart, unmarked, withoutDisputed } from './text.mjs';
 
 /** What stands in the place of a part nobody could do. Never "nothing to report". */
 /** Wrong totals of the tables of a report, worked out again by the code: said, never corrected. */
@@ -223,15 +223,48 @@ export const write = {
     );
   },
 
+  /**
+   * One writer, one call for the usual parts, from the passages the code chose: nothing is told from one member to the next.
+   * What it gives is cut by its titles, then each part is checked as if it had been written alone. A part that did not come
+   * is written the usual way. @returns {Promise<string|undefined>} the text of this part
+   */
+  async _solo(id, step, signal) {
+    const s = this._row(id);
+    const parts = { brief: tr('En bref', 'In short'), facts: tr('Ce qui est établi', 'What is established'), estimates: tr('Estimations et avis', 'Estimates and opinions'), unknown: tr('Ce qu’on ne sait pas', 'What is not known') };
+    if (!s.use.solo || !parts[step.section] || s.use.recipe || s.parent_id || step.part) return undefined;
+    if (!s.report.solo) {
+      const said = await this._ask(
+        id,
+        this._memberOf(id, step),
+        tr(
+          `Écris le rapport entier, à partir des sources ci-dessus seulement. Quatre parties, avec exactement ces titres : « ## ${parts.brief} » (la réponse, en trois phrases au plus), « ## ${parts.facts} » (seulement ce qui a une source), « ## ${parts.estimates} » (ce que tu déduis, en le disant), « ## ${parts.unknown} » (ce qui manque, et les désaccords entre les sources).\nRéponds à chaque point de la question. Cite chaque fait avec sa source, ainsi : [S3]. N’invente ni source, ni chiffre.`,
+          `Write the whole report, from the sources above only. Four parts, with exactly these titles: “## ${parts.brief}” (the answer, in three sentences at most), “## ${parts.facts}” (only what has a source), “## ${parts.estimates}” (what you infer, saying so), “## ${parts.unknown}” (what is missing, and where the sources disagree).\nAnswer each point of the question. Cite each fact with its source, like this: [S3]. Invent neither a source nor a figure.`
+        ),
+        signal,
+        { notes: false, about: s.question }
+      );
+      const cut = {};
+      for (const x of `\n${said}`.split(/\n#{1,4}\s+/).slice(1)) {
+        const [title, ...rest] = x.split('\n');
+        const key = Object.keys(parts).find((k) => fold(title).includes(fold(parts[k])));
+        if (key && rest.join('\n').trim()) cut[key] = rest.join('\n').trim();
+      }
+      this._set(id, { report_json: JSON.stringify({ ...this._row(id).report, solo: cut }) });
+    }
+    return this._row(id).report.solo[step.section];
+  },
+
   async _writeSection(id, step, signal) {
     this._section(id, step.section, { state: 'writing' });
     // A specialist who had no time to work: nobody writes in their name.
     const absent = step.section.startsWith('by-') && this._undone(id, step.section.slice(3));
     // Who searched and who writes, nobody else to give an opinion: what is not known comes from the table, without a call.
-    const listed = step.section === 'unknown' && this._lacks(id) !== null;
+    const solo = absent ? undefined : await this._solo(id, step, signal).catch((err) => (this._section(id, step.section, { state: 'waiting' }), Promise.reject(err)));
+    const listed = !solo && step.section === 'unknown' && this._lacks(id) !== null;
     const who = absent || listed ? { key: 'openlab', name: 'OpenLab' } : this._memberOf(id, step);
-    const body =
-      who.key === 'openlab'
+    const body = solo
+      ? solo
+      : who.key === 'openlab'
         ? this._assembled(id, step.section)
         : await this._sectionText(id, step, signal).catch((err) => (this._section(id, step.section, { state: 'waiting' }), Promise.reject(err)));
     let clean = bareOf(body);

@@ -53,6 +53,7 @@ import { leaving } from './Filing';
 import { filesToDocuments } from './NewStudy';
 import { Passage, SENTENCES, sentenceParts } from './Passage';
 import { Bilan, Spending } from './Bilan';
+import { Path } from './Path';
 import { about, BASE, duration, Face, measureText, memberState, money, nameOf, stateLabel, statusLabel, type MemberState } from './shared';
 
 type Filter = 'all' | 'exchanges' | 'disagreements' | 'checks';
@@ -1130,6 +1131,12 @@ export const StudyRun: React.FC<{
             <Application id={study.id} app={study.application} busy={study.status === 'running'} />
           </section>
         )}
+        <Path
+          study={study}
+          busy={Boolean(busy)}
+          onOpen={onOpen}
+          onNext={(id) => void api.changeResearch(study.path!.steps[0].id, 'result', { recipe: { id, answers: {} } }).then((r) => onOpen(r.study.id)).catch((e) => setError(e.message || String(e)))}
+        />
         {over && <Bilan study={study} />}
         <Outcomes study={study} onOpen={onOpen} onRead={study.use.quiet && study.markdown && over ? () => setReport(true) : undefined}>
           <span className="text-xs text-[var(--text-secondary)]" data-testid="outcomes-used">

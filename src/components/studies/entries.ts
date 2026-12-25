@@ -29,10 +29,18 @@ export const ENTRIES = () => [
       'Ask a question or ask for a document. OpenLab searches, checks and shows its sources.'
     ),
   },
+  {
+    id: 'project' as const,
+    icon: Waypoints,
+    name: tx('Le Projet', 'The Project'),
+    does: tx('Mener une idée étape par étape', 'Take an idea step by step'),
+    plain: tx('Une étude, puis un business plan, puis une présentation. Vous validez avant chaque étape.', 'A study, then a business plan, then slides. You agree before each step.'),
+  },
 ];
 export const entryIcon = { atelier: Hammer, deep: Search, project: Waypoints };
 
-export const entryOf = (results: string[] = []): Entry => (results.some((id) => MAKES.includes(id)) ? 'atelier' : 'deep');
+/** `path`: a study that is the start of a project. */
+export const entryOf = (results: string[] = []): Entry => (results.includes('path') ? 'project' : results.some((id) => MAKES.includes(id)) ? 'atelier' : 'deep');
 
 const flat = (s: string) =>
   s
@@ -46,9 +54,17 @@ const HANDLES =
   /^(?:je (?:veux|voudrais|souhaite) |i want to |i would like to )?(?:gerer|suivre|organiser|planifier|reserver|noter|enregistrer|manage|track|organi[sz]e|book|record)\b/;
 const READ = /\b(?:business plan|rapport|etude|comparatif|presentation|note|synthese|bibliographie|report|study|comparison|slides)\b/;
 
+const DELIVERABLES = [/\betude\b|\bstudy\b/, /business plan/, /presentation|diaporama|slides/, /maquette|prototype|mockup/];
+/** What a project makes after its study: the usual two, then what its words name. */
+export function pathFor(need: string): string[] {
+  const said = flat(need);
+  return ['business-plan', 'slides', ...(DELIVERABLES[3].test(said) || BUILT.test(said) ? ['prototype-app'] : [])];
+}
+
 /** What the words of a need point to. The person sees the choice, and can change it. */
 export function entryFor(need: string): Entry {
   const said = flat(need.trim());
+  if (/etape par etape|step by step|\b(?:mon|un) projet de\b/.test(said) || DELIVERABLES.filter((re) => re.test(said)).length > 1) return 'project';
   if (/\?\s*$/.test(said)) return 'deep';
   if (READ.test(said) && !/^(?:une? |an? )?(?:appli|app|site|logiciel)/.test(said)) return 'deep';
   return BUILT.test(said) || HANDLES.test(said) ? 'atelier' : 'deep';

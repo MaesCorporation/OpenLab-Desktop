@@ -25,7 +25,7 @@ import { LevelChoice, levelText, noFreedom } from '../agents/Freedom';
 import { adjustable, levelLabel } from '../../lib/reasoning';
 import { AddSpecialist } from './AddSpecialist';
 import { Advice, type Answers, preciseOf, Questions, useAdvice } from './Advice';
-import { ENTRIES, type Entry, resultsFor, spareModel } from './entries';
+import { ENTRIES, type Entry, pathFor, resultsFor, spareModel } from './entries';
 import { WhoLine, WhoPanel, type Worker } from './WhoWorks';
 import { ExtraLines, TeamExtras, useExtras } from './Extras';
 import { newName, type Place, ProjectChoice, unplaced } from './Filing';
@@ -169,7 +169,7 @@ export const NewStudy: React.FC<{
   const [documents, setDocuments] = useState<StudyDocument[]>([]);
   const [reading, setReading] = useState('');
   const [refused, setRefused] = useState<string[]>([]);
-  const [place, setPlace] = useState<Place>({ kind: projectId ? 'existing' : 'none', id: projectId, name: null });
+  const [place, setPlace] = useState<Place>({ kind: projectId ? 'existing' : start?.entry === 'project' ? 'new' : 'none', id: projectId, name: null });
   const project = place.kind === 'existing' ? place.id : '';
   /** `recipe`: who came with the kind of result, and goes with it. */
   const [team, setTeam] = useState<(ResearchDraftMember & { id: string; recipe?: boolean; added?: boolean })[]>([]);
@@ -447,6 +447,7 @@ export const NewStudy: React.FC<{
           light,
           check: true,
           ...(start ? { readers: true } : {}),
+          ...(start?.entry === 'project' ? { path: pathFor(question) } : {}),
           bases: asked.map((b) => b.id),
           precise: preciseOf([...(advice.state?.questions || []), ...(second || [])], skipped ? {} : answers),
         },
@@ -634,14 +635,31 @@ export const NewStudy: React.FC<{
                 const r = recipes.find((x) => x.id === (id === REPORT ? ticks.form.id : id));
                 return (
                   <p key={id} className="text-[13px] text-[var(--text-primary)]" data-wanted={id}>
-                    {id === REPORT
-                      ? tx('Une réponse claire avec ses sources, en Word et en PDF', 'A clear answer with its sources, in Word and PDF')
-                      : id === 'application-complete'
-                        ? tx('Une application prête à ouvrir sur votre ordinateur', 'An application ready to open on your computer')
-                        : `${r?.name}${tx(' : ', ': ')}${r?.gives}`}
+                    {id === REPORT && start.entry === 'project'
+                      ? tx('1. Une étude avec ses sources', '1. A study with its sources')
+                      : id === REPORT
+                        ? tx('Une réponse claire avec ses sources, en Word et en PDF', 'A clear answer with its sources, in Word and PDF')
+                        : id === 'application-complete'
+                          ? tx('Une application prête à ouvrir sur votre ordinateur', 'An application ready to open on your computer')
+                          : `${r?.name}${tx(' : ', ': ')}${r?.gives}`}
                   </p>
                 );
               })}
+              {start.entry === 'project' && (
+                <ol className="list-decimal pl-5 pt-1 text-[13px] text-[var(--text-primary)]" start={2}>
+                  {pathFor(question).map((id) => (
+                    <li key={id}>{recipes.find((x) => x.id === id)?.name}</li>
+                  ))}
+                </ol>
+              )}
+              {start.entry === 'project' && (
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {tx(
+                    'L’étude d’abord. Chaque étape suivante attend votre clic, et tout est rangé dans un projet.',
+                    'The study first. Each next step waits for your click, and everything is kept in a project.'
+                  )}
+                </p>
+              )}
             </section>
           ) : (
             <Wanted recipes={recipes} ticks={ticks} question={question} documents={documents.map((d) => d.name)} model={main} onBack={() => setStep(0)} />

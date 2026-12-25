@@ -1,6 +1,6 @@
 // Where the words of a need lead: the person sees the choice, and can change it.
 import { expect, it } from 'vitest';
-import { back, entryFor, entryOf, resultsFor, spareModel } from '../../src/components/studies/entries.ts';
+import { back, entryFor, entryOf, pathFor, resultsFor, spareModel } from '../../src/components/studies/entries.ts';
 
 it('the need, in the words of the person, points to an entry', () => {
   const to = (id, list) => list.forEach((x) => expect([x, entryFor(x)]).toEqual([x, id]));
@@ -28,7 +28,7 @@ it('an entry keeps its own kinds of results, and has a usual one', () => {
   expect(resultsFor('atelier', [], 'une appli', ['prototype-app'])).toEqual(['prototype-app']);
   expect(resultsFor('deep', ['business-plan', 'application-complete'], '', known)).toEqual(['business-plan']);
   expect(resultsFor('deep', [], '', known)).toEqual(['report']);
-  expect([entryOf(['application-complete', 'slides']), entryOf(['slides']), entryOf()]).toEqual(['atelier', 'deep', 'deep']);
+  expect([entryOf(['application-complete', 'slides']), entryOf(['slides']), entryOf(), entryOf(['path'])]).toEqual(['atelier', 'deep', 'deep', 'project']);
 });
 
 it('back on the first screen, the entry follows the words again, unless the person chose it', () => {

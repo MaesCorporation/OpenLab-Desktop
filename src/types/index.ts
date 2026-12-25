@@ -2017,6 +2017,8 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   measure: { calls: number; tokens_in: number; tokens_cached: number | null; tokens_out: number; estimated: boolean; ms: number } | null;
   /** Where its tokens went, by member and by step. */
   spending?: { who: string; step: string; model: string; calls: number; read: number; cached: number; wrote: number; thought: number; ms: number; estimated: boolean }[];
+  /** The steps of the project it belongs to; null outside a project. */
+  path?: { need: string; steps: { recipe: string; name: string; state: 'waiting' | 'running' | 'sheet' | 'done' | 'part' | 'failed'; id: string; due: boolean }[]; next: string } | null;
   /** The page at the end, written by the code; null as long as it is not finished. */
   bilan?: { done: string[]; missing: string[]; unproved: string[]; cost: string[]; text: string } | null;
   team: ResearchMember[];

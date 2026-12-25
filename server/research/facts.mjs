@@ -786,7 +786,7 @@ export const facts = {
       title: `${r.name[getServerLang() === 'en' ? 1 : 0]}${tr(' : ', ': ')}${s.from_id ? s.use.from.title : s.title}`,
       level: 'quick',
       team: ['writer', ...(r.specialists || [])].map((role) => ({ role, model: lead.model })),
-      use: { web: false, project: false, precise: s.use.precise },
+      use: { web: false, project: false, precise: s.use.precise, readers: s.use.readers },
       project_id: projectOfStudy(this.sql, id),
       freedom: s.freedom,
       recipe,

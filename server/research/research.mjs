@@ -37,6 +37,7 @@ import { addressKey, doiAt } from './sources/index.mjs';
 import { team } from './team.mjs';
 import { HELD, ticked } from './ticked.mjs';
 import { bilan } from './bilan.mjs';
+import { path as pathOf } from './path.mjs';
 import { readers } from './readers.mjs';
 import { trades } from './trades.mjs';
 import { addressed, citations, seal, subjectOf, unmarked, withoutDisputed } from './text.mjs';
@@ -188,10 +189,10 @@ export class Research {
   list({ projectId } = {}) {
     return this.sql
       .prepare(
-        `SELECT id, project_id, from_id, json_extract(use_json, '$.from.title') AS from_title, json_extract(use_json, '$.ticked') AS ticked, json_extract(use_json, '$.recipe.id') AS recipe, COALESCE(json_type(report_json, '$.living.due'), 'null') = 'object' AS due, title, status, awaiting, level, spent_usd, cost_unknown, cap_usd, elapsed_ms, created_at, finished_at, updated_at, team_json, steps_json LIKE '%"state":"skipped"%' OR steps_json LIKE '%"state":"failed"%' AS undone FROM research ${projectId ? 'WHERE project_id = ?' : ''} ORDER BY updated_at DESC LIMIT 200`
+        `SELECT id, project_id, from_id, json_extract(use_json, '$.from.title') AS from_title, json_extract(use_json, '$.ticked') AS ticked, json_extract(use_json, '$.recipe.id') AS recipe, json_extract(use_json, '$.path') AS path, COALESCE(json_type(report_json, '$.living.due'), 'null') = 'object' AS due, title, status, awaiting, level, spent_usd, cost_unknown, cap_usd, elapsed_ms, created_at, finished_at, updated_at, team_json, steps_json LIKE '%"state":"skipped"%' OR steps_json LIKE '%"state":"failed"%' AS undone FROM research ${projectId ? 'WHERE project_id = ?' : ''} ORDER BY updated_at DESC LIMIT 200`
       )
       .all(...(projectId ? [projectId] : []))
-      .map(({ team_json, ticked, recipe, ...r }) => ({ ...r, gives: [...new Set([...JSON.parse(ticked || '[]'), recipe].filter(Boolean))], cost_unknown: Boolean(r.cost_unknown), undone: Boolean(r.undone), due: Boolean(r.due), team: JSON.parse(team_json).map((m) => m.name) }));
+      .map(({ team_json, ticked, recipe, path, ...r }) => ({ ...r, gives: [...new Set([...JSON.parse(ticked || '[]'), recipe, path && 'path'].filter(Boolean))], cost_unknown: Boolean(r.cost_unknown), undone: Boolean(r.undone), due: Boolean(r.due), team: JSON.parse(team_json).map((m) => m.name) }));
   }
 
   /** The whole thinking and the calls behind an event: read only when someone opens them. */
@@ -263,6 +264,7 @@ export class Research {
       elapsed_ms,
       measure: this._measure(s, elapsed_ms),
       spending: this._spending(s),
+      path: this._path(s),
       bilan: this._bilan(s, this._measure(s, elapsed_ms)),
       events: this.events(id),
       sources: this.sources(id).map((x) => ({ ...x, was_read: Boolean(x.was_read), base: x.base && x.base !== 'web' ? this.bases.nameOf(x.base) : '' })),
@@ -384,6 +386,11 @@ export class Research {
     if (p.use?.check === true) use.check = true;
     // The beginner and the contradictor read what is made (readers.mjs).
     if (p.use?.readers === true) use.readers = true;
+    // One writer for the whole report, in one call (write.mjs).
+    if (p.use?.solo === true) use.solo = true;
+    // A project: what comes after the study, in order. Each step waits for a click (path.mjs).
+    const path = this._pathFrom(p.use?.path);
+    if (path.length) use.path = path;
     // For the measures only (tests/bench/run.mjs): the specialists do not search by themselves.
     if (p.use?.seek === false) use.seek = false;
     // Only those announced before the launch, never others: a client that says nothing gets the web alone.
@@ -1326,7 +1333,7 @@ export class Research {
   }
 }
 
-Object.assign(Research.prototype, team, moderator, able, human, seek, trades, readers, bilan, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, ticked, living, build, sourceLibrary, follow);
+Object.assign(Research.prototype, team, moderator, able, human, seek, trades, readers, bilan, pathOf, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, ticked, living, build, sourceLibrary, follow);
 
 /** Routes under /api/research. Reading is for every client; the rest too, like a chat. */
 export function createResearchRoutes(research, { journal = () => ({ spent: 0, actions: [] }), onTakenBack = () => {} } = {}) {

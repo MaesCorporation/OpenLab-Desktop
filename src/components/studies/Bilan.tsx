@@ -22,7 +22,17 @@ export const Spending: React.FC<{ rows: ResearchStudy['spending'] }> = ({ rows }
         <table className="w-full text-left text-xs text-[var(--text-primary)] tabular-nums">
           <thead className="text-[var(--text-secondary)]">
             <tr>
-              {[tx('Qui', 'Who'), tx('Étape', 'Step'), tx('Modèle', 'Model'), tx('Appels', 'Calls'), tx('Lus', 'Read'), tx('dont cache', 'from cache'), tx('Écrits', 'Written'), tx('Réflexion', 'Thinking'), tx('Durée', 'Time')].map((h) => (
+              {[
+                tx('Qui', 'Who'),
+                tx('Étape', 'Step'),
+                tx('Modèle', 'Model'),
+                tx('Appels', 'Calls'),
+                tx('Lus', 'Read'),
+                tx('dont cache', 'from cache'),
+                tx('Écrits', 'Written'),
+                tx('Réflexion', 'Thinking'),
+                tx('Durée', 'Time'),
+              ].map((h) => (
                 <th key={h} scope="col" className="py-1 pr-3 font-medium">
                   {h}
                 </th>

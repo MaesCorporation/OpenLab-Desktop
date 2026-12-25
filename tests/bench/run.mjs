@@ -25,6 +25,7 @@
 //              specialist of --with. alone.mjs takes the same option.
 //   --until    write: the study stops once everybody has searched, before anything is checked or written. alone.mjs --search then
 //              writes the report in one call: the specialists search, a single writer.
+//   --solo     one writer writes the whole report in one call, checked as usual.
 //   --level    the same level for every question (quick, balanced, deep), instead of the one of each question.
 //   --think    how much each member thinks (none, low, medium, high, on), as the user can set it. Default: the application chooses.
 //   --cap      the most one study may cost, in USD. OPENLAB_BENCH_KEY: the key of a provider that wants one.
@@ -64,6 +65,7 @@ const { values: o } = parseArgs({
     skill: { type: 'string', default: '' },
     level: { type: 'string', default: '' },
     until: { type: 'string', default: '' },
+    solo: { type: 'boolean', default: false },
     think: { type: 'string', default: '' },
     profile: { type: 'string', default: '' },
     provider: { type: 'string', default: '' },
@@ -196,7 +198,7 @@ async function run(c) {
       ...(c.recipe ? { recipe: c.recipe } : {}),
       team: teamOf(c).map((m) => ({ ...m, model: ref, ...(o.think ? { reasoning: o.think } : {}), ...(skills && !BASE.includes(m.role) ? { skills } : {}) })),
       ...(o.lead === 'model' ? { orchestrator: 'model', orchestrator_model: ref } : {}),
-      use: { web: !documents.length, ...(small ? { check: true } : {}), ...(o.seek === 'off' ? { seek: false } : {}) },
+      use: { web: !documents.length, ...(small ? { check: true } : {}), ...(o.seek === 'off' ? { seek: false } : {}), ...(o.solo ? { solo: true } : {}) },
       // Free online: the smallest cap all the same, should a price appear on the way.
       cap_usd: Number(o.cap) || (o.profile ? 0.01 : 0),
     });
