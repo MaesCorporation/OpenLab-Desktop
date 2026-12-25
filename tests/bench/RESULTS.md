@@ -297,3 +297,17 @@ Modèle local de 9 milliards de paramètres. Aucune personne n’a jugé.
 - D fait un peu mieux que C au total (38 faits contre 36, 91 % de phrases contre 87 %), mais perd deux faits au passage 2 et reste loin de A. Rien ne change.
 - A est devant pour la deuxième nuit de suite, avec moitié moins de tokens. La différence avec D n’est pas expliquée : D a ses propres recherches, et les contrôles déplacent des phrases. C’est la prochaine piste.
 
+## Un seul appel, phrases marquées sur place, contre l’équipe (25 décembre 2026)
+
+Même code, même modèle local de 9 milliards de paramètres, 8 questions, 2 passages. Même recherche des deux côtés. « Un seul appel » écrit tout le rapport ; la relecture marque ensuite les phrases, sans en déplacer ni en retirer.
+
+| Montage | Faits, 1 | Faits, 2 | Phrases soutenues, 1 | Phrases soutenues, 2 | Sous-questions | Tokens |
+| --- | --: | --: | --: | --: | --: | --: |
+| Un seul appel | 22/27 | 22/27 | 90/99 (90,9 %) | 86/94 (91,5 %) | 55/60 | 247 623 |
+| Équipe | 19/27 | 19/27 | 90/97 (92,8 %) | 92/104 (88,5 %) | 50/60 | 285 936 |
+
+- Au total : 44 faits sur 54 contre 38, 91,2 % de phrases contre 90,5 %, 13 % de tokens en moins. **Il devient le réglage par défaut**, pour une équipe sans analyste, sans contradicteur et sans spécialiste : seule cette équipe a été mesurée. Au passage 1, il est 1,9 point derrière sur les phrases.
+- Durée : 959 s contre 887 s, donc un peu plus lent.
+- Marques « non vérifié » : 24 sur 28 étaient sur des phrases que le juge dit soutenues. Elles sont trop prudentes, surtout au passage 2 (17 sur 19).
+- Revenir en arrière : enlever `solo: true` dans `NewStudy.tsx`.
+

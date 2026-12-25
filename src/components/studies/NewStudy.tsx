@@ -446,6 +446,8 @@ export const NewStudy: React.FC<{
           project: useProject,
           light,
           check: true,
+          // One writer, one call: measured with this team only. With an analyst or a contradictor, their notes are read as before.
+          ...(team.every((m) => ['researcher', 'writer', 'checker'].includes(m.role)) ? { solo: true } : {}),
           ...(start ? { readers: true } : {}),
           ...(start?.entry === 'project' ? { path: pathFor(question) } : {}),
           bases: asked.map((b) => b.id),
