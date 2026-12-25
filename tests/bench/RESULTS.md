@@ -351,3 +351,19 @@ Même code, même modèle local de 9 milliards de paramètres, 8 questions, 2 pa
 **Applications neuves** : 6 demandes jamais vues, un essai, version d'avant la correction sur le prêt et le retour : 1 complète sur 6. Les autres disent ce qui leur manque.
 
 **Contrôles de métier** : rejoués sur les rapports déjà faits. Retirés pour fausses alertes : montant sans devise, montant sans période, pourcentage sans base.
+
+## Trois agents, un rédacteur qui lit leurs notes (26 décembre 2026, mesure arrêtée avant la fin)
+
+12 questions (`agents.json`), un seul passage, modèle local de 9 milliards de paramètres. A : un agent seul, la discussion de l’application (`own.mjs`). B : trois agents, code d’avant. C : trois agents, missions du chef, notes en quatre rubriques.
+
+| Montage | Faits | Tokens | Durée |
+| --- | --: | --: | --: |
+| A | 24/38 | 1 430 117 | 17 min |
+| B | 31/38 | 655 457 | 39 min |
+| C | 31/38 | 731 160 | 44 min |
+
+- C n’est pas démontré meilleur que B : mêmes faits, 12 % de tokens en plus. Les phrases n’ont pas été relues, et il n’y a qu’un passage.
+- A est irrégulier : souvent aucune recherche, et deux questions à plus de 400 000 tokens chacune.
+- Cache : environ 7 % des tokens en B comme en C. Aucun gain.
+- Modérateur, un tour, 8 des 12 questions : 17/27 faits contre 20/27 sans lui. Il reste coupé par défaut.
+- Pas mesuré : 60 000 caractères de pages (la limite reste à 16 000), un Projet à trois agents, les six applications avec ce code.

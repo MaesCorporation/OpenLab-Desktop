@@ -259,7 +259,7 @@ describe('several results from one sentence', () => {
     await shots('en-1-tick');
     await press('[data-testid=study-next]');
     await has('[data-testid=step-launch]');
-    expect(await text('[data-testid=step-launch]')).toMatch(/What you will receive[^]*Cost: free, local models[^]*Specialists[^]*Sources/);
+    expect(await text('[data-testid=step-launch]')).toMatch(/What you will receive[^]*Cost: free, local models[^]*Agents[^]*Sources/);
     await shots('en-2-start');
   }, 90_000);
 });
