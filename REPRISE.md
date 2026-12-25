@@ -1,6 +1,6 @@
 # Reprise : mission « spécialistes »
-- Fait : 1 (fausses marques 24 → 7) ; 2 côté code (`juge.json`, `juge.mjs`) ; 3 (6 contrôles gardés, 3 retirés pour fausses alertes) ; 4 (44 sites vérifiés avec le vrai moteur, OSV et registre des entreprises, 3 skills au plus) ; 5 côté code (`--solo --with`).
-- En cours, dans l'ordre : `OpenLab-captures/neuf.log` (applications neuves), `juge.log` (examen des juges), `redacteur.log` (étape 5 : S1 plusieurs rédacteurs, U1 un seul).
-- À faire : choisir le juge, conclure l'étape 5, mesure finale (8 questions + `OpenLab-captures/neuves.json`, 2 passages), suite complète, `RESULTS.md`.
-- Clé OpenRouter : absente de `OPENLAB_BENCH_KEY` ; essais API non faits.
-- Commande suivante : `tail OpenLab-captures/juge.log OpenLab-captures/redacteur.log`
+- Fait : étapes 1 à 4 ; examen des juges (27B local : 1 fausse acceptée sur 26 ; 26B : 4 ; 9B : 6 ; 20B : 7) ; rôle renommé « Juge » ; bouton « Tester mes modèles » ; applications neuves : 1 complète sur 6.
+- En cours, dans l'ordre : `OpenLab-captures/redacteur.log` (étape 5 : S1 plusieurs rédacteurs, U1 un seul), puis `final.log` (N : version du jour avec le juge 27B, V : version d'avant sur les 4 questions neuves ; à comparer à E1 et E2).
+- À faire : conclure l'étape 5, `judge.mjs` sur N, V, S1, U1, `RESULTS.md`, suite complète, bilan de 15 lignes.
+- Clé OpenRouter : donnée pour les modèles gratuits, jamais écrite. Nemotron 3.5 Super : 1 fausse acceptée sur 26 ; GLM 5.3 et Gemma 4 31B saturés.
+- Commande suivante : `tail OpenLab-captures/redacteur.log OpenLab-captures/final.log`
