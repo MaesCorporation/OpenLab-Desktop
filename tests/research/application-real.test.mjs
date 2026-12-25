@@ -139,3 +139,11 @@ it('the thing that is shared is what counts: the same room for two people, befor
   expect(record.salle).toBe(others.reservations[0].salle);
   expect(record.membre).not.toBe(others.reservations[0].membre);
 });
+
+it('a return comes after its loan: nobody is asked', () => {
+  const s = cleanAppSheet({ name: 'Livres', tables: [{ name: 'livres', one: 'livre', fields: [{ label: 'Titre', type: 'text', required: true }, { label: 'Date de prêt', type: 'date' }, { label: 'Date de retour prévue', type: 'date' }] }] }, 'x');
+  expect(situations(s).filter((x) => /prêt/.test(x.said)).map((x) => [x.said, x.sure])).toEqual([
+    ['livre : « Date de retour prévue » après « Date de prêt »', false],
+    ['livre : « Date de retour prévue » avant « Date de prêt »', true],
+  ]);
+});

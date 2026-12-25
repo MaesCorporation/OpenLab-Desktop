@@ -132,8 +132,8 @@ export async function playReal(sheet, live, after) {
 
 /** Who asks, rather than what is asked for. */
 export const PERSON = /membre|personne|client|adherent|emprunteur|demandeur|participant|employe|locataire|patient|member|person|customer|user/;
-const STARTS = /\b(?:debut|start|begin)/;
-const ENDS = /\b(?:fin|end)\b/;
+const STARTS = /\b(?:debut|start|begin|depart|sortie|pret|emprunt|loan|departure)/;
+const ENDS = /\b(?:fin|end|retour|return)\b/;
 export const LIMITS = /budget|plafond|limit|maxi?\b|maximum|stock|capacit|dispon|availab|restant|remaining|quantit|places|seats/;
 /**
  * Situations that the fields alone make possible, whatever the rules say: an end before its start, two lines that cross on the
