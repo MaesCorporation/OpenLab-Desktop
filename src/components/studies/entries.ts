@@ -2,7 +2,7 @@
 // worked out from them, never stored: an old study has its entry too, and nothing is converted.
 import { Hammer, Search, Waypoints } from 'lucide-react';
 import { tx } from '../../i18n';
-import type { AIModel, JudgeResult } from '../../types';
+import type { AIModel, JudgeResult, ResearchDraftMember } from '../../types';
 
 export type Entry = 'atelier' | 'deep' | 'project';
 /** What is built, rather than read. */
@@ -123,3 +123,15 @@ export function judgeText(r: JudgeResult): string {
     .filter(Boolean)
     .join(', ');
 }
+
+/**
+ * One writer for the whole report: measured with the usual team, and with specialists of the catalogue who search the web
+ * (tests/bench/RESULTS.md). Who brings something else keeps its own part: an analyst, a contradictor, an agent, a specialist of
+ * the user with its documents, a member who was given a skill or a tool.
+ */
+export const oneWriter = (team: ResearchDraftMember[], web: boolean, catalogue: string[]): boolean =>
+  team.every(
+    (m) =>
+      ['researcher', 'writer', 'checker'].includes(m.role) ||
+      (web && catalogue.includes(m.role) && !m.agent_id && !m.spec_id && !m.skills?.length && !m.mcp)
+  );

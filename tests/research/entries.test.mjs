@@ -1,6 +1,6 @@
 // Where the words of a need lead: the person sees the choice, and can change it.
 import { expect, it } from 'vitest';
-import { back, bestJudge, entryFor, entryOf, pathFor, resultsFor, spareModel, testable } from '../../src/components/studies/entries.ts';
+import { back, bestJudge, entryFor, entryOf, oneWriter, pathFor, resultsFor, spareModel, testable } from '../../src/components/studies/entries.ts';
 
 it('the need, in the words of the person, points to an entry', () => {
   const to = (id, list) => list.forEach((x) => expect([x, entryFor(x)]).toEqual([x, id]));
@@ -62,4 +62,14 @@ it('the judge that is proposed: fewest false sentences accepted, whatever its si
   expect(bestJudge(results, ['mute', 'unknown'])).toBe('');
   const m = (fullId, isLocal, verdict) => ({ fullId, isLocal, fit: verdict ? { verdict } : undefined });
   expect(testable([m('a', true, 'fits'), m('b', false), m('c', true, 'too-big'), m('nomic-embed', true, 'fits')]).map((x) => x.fullId)).toEqual(['a']);
+});
+
+it('one writer for the usual team and for specialists who search; whoever brings something else keeps its own part', () => {
+  const team = (...more) => [{ role: 'researcher' }, { role: 'writer' }, ...more];
+  const all = ['law', 'health'];
+  expect(oneWriter(team(), false, all)).toBe(true);
+  expect(oneWriter(team({ role: 'law' }, { role: 'health' }), true, all)).toBe(true);
+  expect(oneWriter(team({ role: 'law' }), false, all)).toBe(false);
+  for (const m of [{ role: 'analyst' }, { role: 'critic' }, { role: 'custom', spec_id: 's' }, { role: 'law', skills: ['a'] }, { role: 'law', mcp: { id: 'b', name: 'B' } }, { role: 'guest', agent_id: 'x' }])
+    expect([m, oneWriter(team(m), true, all)]).toEqual([m, false]);
 });

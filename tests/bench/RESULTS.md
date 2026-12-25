@@ -311,3 +311,43 @@ Même code, même modèle local de 9 milliards de paramètres, 8 questions, 2 pa
 - Marques « non vérifié » : 24 sur 28 étaient sur des phrases que le juge dit soutenues. Elles sont trop prudentes, surtout au passage 2 (17 sur 19).
 - Revenir en arrière : enlever `solo: true` dans `NewStudy.tsx`.
 
+
+## Les spécialistes, le juge, et la mesure finale (25 décembre 2026)
+
+**Examen du juge** (`juge.mjs`, 60 phrases dont 26 fausses, un passage) :
+
+| Modèle | Fausses acceptées | Refusées à tort | Non jugées | Durée |
+| --- | --: | --: | --: | --: |
+| Local de 27B | 1/26 | 2/34 | 0 | 50 s |
+| Local de 26B | 4/26 | 2/34 | 0 | 43 s |
+| Local de 9B | 6/26 | 3/34 | 0 | 15 s |
+| Local de 20B | 7/26 | 1/34 | 0 | 37 s |
+| Local de 4B | 7/26 | 3/34 | 30 | 12 s |
+| Local de 1,2B | – | – | 60 | 30 s |
+| Gratuit en ligne (Nemotron 3.5 Super) | 1/26 | 0/34 | 0 | 145 s |
+
+**Mesure finale** : 12 questions, dont 4 jamais servies au réglage, 2 passages, le 9B écrit. Phrases relues par le 26B. « Avant » : E1, E2 et la version d'avant sur les 4 questions neuves.
+
+| Montage | Faits, 8 questions | Faits, 4 neuves | Phrases soutenues | Marques sur des phrases soutenues | Phrases non soutenues marquées | Tokens | Durée |
+| --- | --: | --: | --: | --: | --: | --: | --: |
+| Avant | 44/54 | 22/22 | 290/313 (92,7 %) | 33 sur 40 | 7 sur 23 | 361 952 | 1 375 s |
+| Aujourd'hui, sans juge choisi | 38/54 | 22/22 | 265/287 (92,3 %) | 9 sur 15 | 6 sur 22 | 371 772 | 1 322 s |
+| Aujourd'hui, juge de 27B | 46/54 | 22/22 | 303/325 (93,2 %) | 35 sur 43 | 8 sur 22 | 431 008 | 2 606 s |
+| Juge de 27B, membre de l'équipe (retiré) | 36/54 | 22/22 | 263/291 (90,4 %) | 24 sur 37 | 13 sur 28 | 495 575 | 3 736 s |
+
+- Les faits ne départagent pas les deux lignes d'aujourd'hui : la recherche et l'écriture y sont les mêmes, un juge n'ajoute aucun fait. L'écart de 38 à 46 est donc celui du hasard, et aucun gain de faits n'est prouvé.
+- Les fausses marques baissent nettement (33 à 9), sans rien perdre sur les phrases non soutenues. C'est le gain de cette mission.
+- Le juge de 27B n'est pas conseillé d'office : deux fois plus long, bien plus de marques. Le 26B, qui arbitre, se trompe aussi : sur 14 de ces marques relues à la main, 5 étaient méritées. Beaucoup des autres viennent du code : un même chiffre jugé de deux façons est marqué partout (10 sur 35), ou un chiffre recalculé ou collé à un autre dans un tableau (8 sur 35).
+
+**Un seul rédacteur avec un spécialiste** : 6 questions de `exams.json` (droit, santé, finance), un passage.
+
+| Montage | Faits | Phrases soutenues | Non soutenues | Marques sur des phrases soutenues | Tokens | Durée |
+| --- | --: | --: | --: | --: | --: | --: |
+| Plusieurs rédacteurs | 17/20 | 153/169 (90,5 %) | 16 | 8 sur 12 | 261 145 | 774 s |
+| Un seul | 19/20 | 63/68 (92,6 %) | 5 | 3 sur 3 | 153 825 | 519 s |
+
+- **Il devient le réglage par défaut** pour les spécialistes du catalogue qui cherchent sur le web (`oneWriter`, `entries.ts`). Le rapport est plus court.
+
+**Applications neuves** : 6 demandes jamais vues, un essai, version d'avant la correction sur le prêt et le retour : 1 complète sur 6. Les autres disent ce qui leur manque.
+
+**Contrôles de métier** : rejoués sur les rapports déjà faits. Retirés pour fausses alertes : montant sans devise, montant sans période, pourcentage sans base.

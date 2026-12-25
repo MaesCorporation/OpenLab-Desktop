@@ -26,7 +26,7 @@ import { LevelChoice, levelText, noFreedom } from '../agents/Freedom';
 import { adjustable, levelLabel } from '../../lib/reasoning';
 import { AddSpecialist } from './AddSpecialist';
 import { Advice, type Answers, preciseOf, Questions, useAdvice } from './Advice';
-import { ENTRIES, type Entry, pathFor, resultsFor, spareModel } from './entries';
+import { ENTRIES, type Entry, oneWriter, pathFor, resultsFor, spareModel } from './entries';
 import { JudgeTest } from './JudgeTest';
 import { WhoLine, WhoPanel, type Worker } from './WhoWorks';
 import { ExtraLines, TeamExtras, useExtras } from './Extras';
@@ -458,8 +458,13 @@ export const NewStudy: React.FC<{
           project: useProject,
           light,
           check: true,
-          // One writer, one call: measured with this team only. With an analyst or a contradictor, their notes are read as before.
-          ...(team.every((m) => ['researcher', 'writer', 'checker'].includes(m.role)) ? { solo: true } : {}),
+          ...(oneWriter(
+            team,
+            web,
+            catalog.experts.map((x) => x.role)
+          )
+            ? { solo: true }
+            : {}),
           ...(judge && !team.some((m) => m.role === 'checker') ? { judge } : {}),
           ...(start ? { readers: true } : {}),
           ...(start?.entry === 'project' ? { path: pathFor(question) } : {}),
