@@ -17,6 +17,7 @@ export default () => ({
     { name: 'CNIL', site: 'cnil.fr' },
   ],
   proofs: ['sums', 'laws'],
+  tests: ['rule-without-text', 'text-without-date'],
   review: [
     tr('Chaque règle dit de quel texte et de quel article elle vient', 'Each rule says which text and which article it comes from'),
     tr('Le pays et la personne à qui la règle s’applique sont dits', 'The country and the person the rule applies to are said'),

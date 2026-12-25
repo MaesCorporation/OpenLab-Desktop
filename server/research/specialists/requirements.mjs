@@ -15,6 +15,7 @@ export default () => ({
   ],
   limits: tr('Une hypothèse n’est pas un besoin confirmé : dis-le.', 'An assumption is not a confirmed need: say so.'),
   gives: tr('Une liste de besoins par priorité, chacun vérifiable.', 'A list of needs by priority, each one checkable.'),
+  tests: ['vague-need', 'need-without-check'],
   words: ['requirements', 'specification', 'acceptance'],
   aka: ['cahier des charges', 'rédacteur de cahier des charges', 'product owner', 'requirements writer', 'requirements'],
 });

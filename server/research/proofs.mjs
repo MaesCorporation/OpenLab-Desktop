@@ -1,5 +1,6 @@
 // What the code can check by itself in the work of a specialist: totals and percentages worked out again, the references
 // it names, and whether a text of law is in force when its page says so. Texts in, findings out: nothing is corrected.
+import { tr } from '../i18n.mjs';
 import { doiOf, flat } from './sources/_help.mjs';
 
 const SPACES = /[\s\u00a0\u202f]/g;
@@ -267,3 +268,63 @@ export function statusIn(ref, { title = '', content = '' }) {
   const there = parts.some((p) => IN_FORCE.test(p.replace(REPEALED, ' ')));
   return gone === there ? '' : gone ? 'repealed' : 'force';
 }
+
+// --- What a trade always asks of a line ---------------------------------------------------------------------------------
+// Each check points at one line and says what is missing in it: nothing is flagged that cannot be shown. A check that raised
+// false alarms on real reports was taken out (tests/bench/RESULTS.md).
+
+const naked = (l) => l.replace(/\[\[?S?\d+\]?\](?:\([^)]*\))?/g, '').replace(/\*\((?:non vérifié|not verified)\)\*/g, '');
+const ASKED = {
+  /** “Must”, “forbidden”, and no text named: a rule of law comes from somewhere. */
+  'rule-without-text': {
+    of: (l) => /(?<!\p{L})(?:interdite?s?|obligatoires?|illégale?s?|puni\p{L}*|est tenue? de|sont tenue?s de|a l[’']obligation|forbidden|mandatory|illegal|required by law|must by law)(?!\p{L})/iu.test(l) && !/(?<!\p{L})(?:articles?|art\.|lois?|décrets?|code|règlements?|directives?|ordonnances?|arrêtés?|RGPD|GDPR|convention|act|law|regulation|section)(?!\p{L})/iu.test(l),
+    why: () => tr('cette règle ne dit pas quel texte la pose : nomme-le, ou dis que tu ne l’as pas trouvé', 'this rule does not say which text sets it: name it, or say that you did not find it'),
+  },
+  /** “The law of …” by its name only: which version? */
+  'text-without-date': {
+    of: (l) => /(?<!\p{L})(?:la |cette |the )?(?:loi|directive|ordonnance)\s+(?:dite\s+)?[«“]?\s?\p{Lu}\p{Ll}{2,}/u.test(l) && !/\d{4}|n°\s?\d|\d+\/\d+/u.test(l),
+    why: () => tr('ce texte n’a ni date ni numéro : ajoute-les, ou dis qu’ils manquent', 'this text has neither a date nor a number: add them, or say that they are missing'),
+  },
+  /** A result in figures of a study, and nobody counted. */
+  'study-without-size': {
+    of: (l) => /(?<!\p{L}|effets? de )(?:étude|essai|enquête|cohorte|study|trial|survey|cohort)s?(?!\p{L})/iu.test(l) && /\d\s*%/.test(l) && !/\d[\d\s\u00a0\u202f.,]*\s*(?:\p{L}+\s+){0,2}(?:personnes|patients?|participants?|adultes|enfants|femmes|hommes|sujets|volontaires|cas|people|adults|children|women|men|subjects|cases)(?!\p{L})|\bn\s*=\s*\d/iu.test(l),
+    why: () => tr('l’étude est citée sans son nombre de participants : ajoute-le, ou dis qu’il n’est pas donné', 'the study is cited without its number of participants: add it, or say that it is not given'),
+  },
+  /** An observation shows a link, not a cause. */
+  'cause-from-observation': {
+    of: (l) => /(?<!\p{L})(?:observationnel(?:le)?s?|de cohorte|corrélations?|transversale?s?|observational|cohort|cross-sectional|correlations?)(?!\p{L})/iu.test(l) && /(?<!\p{L})(?:provoque(?:nt)?|cause(?:nt)?|entraîne(?:nt)?|prouve(?:nt)? que|causes|leads? to|proves?)(?!\p{L})/iu.test(l) && !/(?<!\p{L})(?:ne prouve|pas (?:de |une )?cause|sans prouver|not prove|no cause|pourrait|may|might)/iu.test(l),
+    why: () => tr('une étude d’observation montre un lien, pas une cause : dis « est associé à »', 'an observational study shows a link, not a cause: say “is associated with”'),
+  },
+  /** Words that let anyone read a need as they like (NASA, writing good requirements). */
+  'vague-need': {
+    of: (l) => /(?<!\p{L})(?:etc\.?|et\/ou|au besoin|si nécessaire|le cas échéant|and\/or|as needed|if necessary|as appropriate|user-friendly)(?!\p{L})/iu.test(l) && /(?<!\p{L})(?:doit|doivent|devra|permet|must|shall|should)(?!\p{L})/iu.test(l),
+    why: () => tr('ce besoin peut se lire de plusieurs façons : retire « etc. », « et/ou » ou « au besoin », et dis exactement quoi', 'this need can be read in several ways: take out “etc.”, “and/or” or “as needed”, and say exactly what'),
+  },
+  /** Adjectives that nobody can check. */
+  'need-without-check': {
+    of: (l) => /(?<!\p{L})(?:doit|doivent|devra|must|shall)\s+(?:\p{L}+\s+){0,3}(?:rapide|simple|facile|intuiti[fv]e?|fluide|moderne|performante?|ergonomique|fast|easy|simple|intuitive|modern|efficient)s?(?!\p{L})/iu.test(l) && !/\d|(?<!\p{L})(?:vérifi|critère|mesur|test|check|criterion|measur)/iu.test(l),
+    why: () => tr('ce besoin ne dit pas comment on verra qu’il est rempli : ajoute un nombre ou un essai', 'this need does not say how one will see that it is met: add a number or a test'),
+  },
+};
+export const TESTS = Object.keys(ASKED);
+/** A sentence that says what is missing already does what the check would ask. */
+const ADMITS = /(?<!\p{L})(?:manque(?:nt)?|ne (?:précise|mentionne|donne|dit|permet)(?:nt)? pas|n[’']est pas (?:précisé|connu|donné)|pas trouvé|inconnue?|is missing|does not (?:say|give|specify)|not (?:known|given|found))(?!\p{L})/iu;
+
+/** The lines of a work that miss what its trade always asks for. @returns {{kind:string, text:string, why:string}[]} */
+export function testsOf(md, kinds = []) {
+  const out = [];
+  let code = false;
+  for (const line of String(md || '').split('\n')) {
+    if (/^\s*```/.test(line)) code = !code;
+    // Titles, tables and code are not sentences.
+    if (code || !line.trim() || /^\s*(?:#|\||>)/.test(line)) continue;
+    // One sentence at a time: what its neighbour says does not answer for it.
+    for (const text of line.trim().split(/(?<=[.!?…](?:\s*\[[^\]]*\](?:\([^)]*\))?)*)\s+(?=[\p{Lu}«“])/u)) {
+      const l = naked(text).trim();
+      const kind = !ADMITS.test(l) && kinds.find((k) => ASKED[k]?.of(l));
+      if (kind) out.push({ kind, text, why: ASKED[kind].why() });
+    }
+  }
+  return out;
+}
+

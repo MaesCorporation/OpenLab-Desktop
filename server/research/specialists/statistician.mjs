@@ -23,6 +23,7 @@ export default () => ({
     { name: 'Eurostat', site: 'ec.europa.eu/eurostat', base: 'eurostat' },
   ],
   proofs: ['sums', 'studies'],
+  tests: ['study-without-size', 'cause-from-observation'],
   review: [
     tr('Chaque chiffre a son année, son unité et sa source', 'Each figure has its year, its unit and its source'),
     tr('La population comptée et la taille de l’échantillon sont dites', 'The population counted and the size of the sample are said'),

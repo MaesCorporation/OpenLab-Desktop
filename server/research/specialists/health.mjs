@@ -16,6 +16,7 @@ export default () => ({
     { name: 'HAS', site: 'has-sante.fr' },
   ],
   proofs: ['sums', 'studies'],
+  tests: ['study-without-size', 'cause-from-observation'],
   review: [
     tr('Le type d’étude est dit : essai, observation, synthèse ou avis', 'The kind of study is said: trial, observation, review or opinion'),
     tr('Le nombre et le genre de personnes étudiées sont dits', 'The number and the kind of people studied are said'),

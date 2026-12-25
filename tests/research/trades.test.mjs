@@ -2,8 +2,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { lawsIn, speaksOfLaw, statusIn, studiesIn, sumsOf } from '../../server/research/proofs.mjs';
-import { pointsIn, within } from '../../server/research/trades.mjs';
+import { TESTS, testsOf, lawsIn, speaksOfLaw, statusIn, studiesIn, sumsOf } from '../../server/research/proofs.mjs';
+import { quoteIn, pointsIn, within } from '../../server/research/trades.mjs';
+import { experts } from '../../server/research/roles.mjs';
 import { fakeModel, startWithModel, until } from '../proactive/helpers.mjs';
 
 const open = [];
@@ -217,6 +218,23 @@ describe('in a report', () => {
   }
   const checks = (s) => s.markdown.split('## Contrôles propres aux spécialistes')[1].split('\n## ')[0];
 
+  it('a rewriting that loses a citation is refused, and the mistake stays told', async () => {
+    const { s } = await boot({
+      fixed: (all) =>
+        all
+          .split('sans rien ajouter d’autre :')
+          .at(-1)
+          .split('\n')
+          .filter((l) => /^\d+\. /.test(l))
+          .map((l) => l.replace('30 %', '25 %').replace(/\s*\[S\d+\]/g, ''))
+          .join('\n'),
+    });
+    // The line that lost its source stays as it was; the one that had none is corrected.
+    const body = s.report.sections.find((x) => x.key.startsWith('by-')).body;
+    expect(body).toContain('L’article L. 123-4 du code du travail fixe un délai de deux mois [S1].');
+    expect(body).toContain('soit 25 %');
+  }, 30_000);
+
   it('a wrong sum goes back to its specialist once; the code looks again, and both texts are in the report', async () => {
     let asked = 0;
     const { s } = await boot({
@@ -290,4 +308,50 @@ it('the exam of the specialists: five questions each, every fact with where it c
     for (const m of c.must) expect(() => new RegExp(m, 'iu'), c.id).not.toThrow();
     for (const e of c.expects) expect(e.from, c.id).toMatch(/^(?:https:\/\/|calcul)/);
   }
+});
+
+describe('what a trade always asks of a line', () => {
+  const CASES = {
+    'rule-without-text': {
+      bad: ['La vente de tabac aux mineurs est interdite [S1].', 'Le vendeur est tenu de rembourser sous quatorze jours [S2].', 'Displaying the price is mandatory [S1].'],
+      good: ['La vente est interdite par l’article L. 3512-12 du code de la santé publique [S1].', 'Le RGPD rend cette information obligatoire [S2].', 'Le texte qui rend cet affichage obligatoire n’est pas connu [S1].'],
+    },
+    'text-without-date': {
+      bad: ['La loi Hamon protège les acheteurs en ligne [S1].', 'La loi Évin limite la publicité [S2].', 'Cette directive Omnibus renforce les amendes [S3].'],
+      good: ['La loi Hamon du 17 mars 2014 protège les acheteurs [S1].', 'La loi n° 91-32 limite la publicité [S2].', 'La loi protège les acheteurs [S1].'],
+    },
+    'study-without-size': {
+      bad: ['Une étude montre une baisse de 30 % des douleurs [S1].', 'L’essai donne 12 % d’effets indésirables [S2].', 'The trial found a 15% fall [S1].'],
+      good: ['Une étude sur 1 200 patients montre une baisse de 30 % [S1].', 'L’essai (n = 84) donne 12 % d’effets indésirables [S2].', 'Une étude montre une baisse, sans chiffre précis [S1].'],
+    },
+    'cause-from-observation': {
+      bad: ['Cette étude observationnelle prouve que le café provoque des insomnies [S1].', 'L’étude de cohorte montre que le bruit entraîne une hausse de la tension [S2].', 'An observational study shows that screens cause myopia, so it causes harm [S1].'],
+      good: ['Cette étude observationnelle trouve un lien entre café et insomnie [S1].', 'L’étude de cohorte ne prouve pas que le bruit cause l’hypertension [S2].', 'L’essai randomisé montre que le traitement entraîne une baisse [S1].'],
+    },
+    'vague-need': {
+      bad: ['L’application doit gérer les membres, les prêts, etc.', 'Le système doit envoyer un mail et/ou un SMS.', 'The tool must warn the user as needed.'],
+      good: ['L’application doit gérer les membres et les prêts.', 'Le système doit envoyer un mail.', 'Les membres apportent du matériel, des outils, etc.'],
+    },
+    'need-without-check': {
+      bad: ['L’application doit être simple.', 'La page doit rester très rapide.', 'The screen must be easy to read.'],
+      good: ['La page doit être rapide : moins de 2 secondes.', 'L’application doit être simple, ce que cinq personnes vérifient sans aide.', 'L’application doit garder les prêts pendant un an.'],
+    },
+  };
+  it.each(Object.entries(CASES))('%s: three lines to point at, three to leave', (kind, { bad, good }) => {
+    expect(bad.flatMap((l) => testsOf(l, [kind]).map((x) => x.text))).toEqual(bad);
+    expect(good.flatMap((l) => testsOf(l, [kind]))).toEqual([]);
+  });
+  it('knows every check that a card names, and points at one sentence only', () => {
+    const named = Object.values(experts()).flatMap((x) => x.tests || []);
+    expect(named.length).toBeGreaterThan(5);
+    for (const k of named) expect(TESTS).toContain(k);
+    const line = '- La vente est interdite aux mineurs [S1]. L’article L. 3512-12 du code de la santé publique le dit [S2].';
+    expect(testsOf(line, ['rule-without-text'])).toMatchObject([{ text: '- La vente est interdite aux mineurs [S1].' }]);
+  });
+  it('a reader who points at no real line is not followed', () => {
+    const work = '- Le délai est de deux mois [S1].\n- La vente est interdite [S2].';
+    expect(quoteIn('« La vente est interdite », sans texte', work)).toBe('- La vente est interdite [S2].');
+    expect(quoteIn('« La vente est autorisée partout », faux', work)).toBe('');
+    expect(quoteIn('le pays manque', work)).toBe('');
+  });
 });
