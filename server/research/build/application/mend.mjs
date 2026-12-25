@@ -2,7 +2,7 @@
 // the part of the sheet that it speaks of and the files concerned; it never changes a case. Everything is then tried again,
 // and what worked before must still work: otherwise the version before is put back, and it is said.
 import { tr } from '../../../i18n.mjs';
-import { askReal, PERSON, realText } from './real.mjs';
+import { askReal, LIMITS, PERSON, realText } from './real.mjs';
 import { fold } from '../../text.mjs';
 import { agrees } from './cases.mjs';
 import { namesOf } from './forms.mjs';
@@ -13,7 +13,7 @@ export const TURNS = 3;
 
 const DEAD = /annul|refus|termin|rendu|archiv|cancel|reject|closed|returned/;
 /** Every strict rule that the fields of a table make possible, the usual ones first. */
-function possible(t, sheet) {
+function possible(t, sheet, question = '') {
   const of = (...types) => t.fields.filter((f) => types.includes(f.type));
   const pair = (l) => (l.length < 2 ? null : /\b(?:fin|end|retour|return)\b/.test(fold(l[0].label)) && !/\b(?:fin|end|retour|return)\b/.test(fold(l[1].label)) ? [l[1], l[0]] : [l[0], l[1]]);
   const [days, hours] = [pair(of('date')), pair(of('time'))];
@@ -25,9 +25,12 @@ function possible(t, sheet) {
     for (const same of [false, true]) add(label, { kind: 'order', first: at(0), next: at(1), same });
     if (days && hours) for (const same of [true, false]) add(label, { kind: 'order', first: days[0].key, next: days[1].key, same });
   }
-  for (const f of of('money', 'number')) add(tr(`« ${f.label} » jamais en dessous de zéro`, `“${f.label}” never below zero`), { kind: 'refuse', when: [`${f.key} < 0`] });
+  for (const f of of('money', 'number')) add(tr(`« ${f.label} » jamais en dessous de zéro`, `“${f.label}” never below zero`), { kind: 'refuse', when: [`${f.key} <= 0`] }), add(tr(`« ${f.label} » jamais en dessous de zéro`, `“${f.label}” never below zero`), { kind: 'refuse', when: [`${f.key} < 0`] });
   const links = of('link').filter((f) => f.to !== t.key).sort((a, b) => Number(PERSON.test(fold(a.label))) - Number(PERSON.test(fold(b.label))));
   const state = t.fields.find((f) => f.type === 'choice' && f.choices.some((x) => DEAD.test(fold(x))));
+  const day = t.fields.find((f) => f.type === 'date')?.key;
+  // “A month” in the request, or in the name of the limit: it starts again each month.
+  const monthly = day && /mensuel|par mois|mois|monthly|month/.test(fold(`${question} ${sheet.tables.flatMap((x) => x.fields.map((f) => f.label)).join(' ')}`)) ? [day, ''] : [''];
   const live = state ? [[state.choices.filter((x) => DEAD.test(fold(x))).map((x) => `${state.key} != ${x}`)].flat(), []] : [[]];
   for (const l of links) {
     const label = tr(`${l.label} : une seule fois à la fois`, `${l.label}: one at a time`);
@@ -35,7 +38,7 @@ function possible(t, sheet) {
     const parent = sheet.tables.find((x) => x.key === l.to);
     for (const max of parent.fields.filter((f) => ['money', 'number'].includes(f.type)))
       for (const mine of [...of('money'), ...of('number')].filter((f) => f.type === max.type).map((f) => f.key).concat(max.type === 'number' ? [1] : []))
-        for (const when of live) add(tr(`« ${max.label} » à ne pas dépasser`, `“${max.label}” not to be exceeded`), { kind: 'most', same: [l.key], of: mine, max: `${l.key}.${max.key}`, when });
+        for (const month of monthly) for (const when of live) add(tr(`« ${max.label} » à ne pas dépasser`, `“${max.label}” not to be exceeded`), { kind: 'most', same: [l.key], of: mine, max: `${l.key}.${max.key}`, ...(month ? { month } : {}), when });
   }
   return out;
 }
@@ -50,7 +53,7 @@ export function solved(sheet, c, question = '') {
   const read = (rules) => cleanAppSheet({ ...structuredClone(sheet), rules }, question, 0, sheet, { proposed: true });
   const names = (s) => s.real.filter((x) => !x.gap || x.meant).map((x) => x.said);
   const fine = names(sheet);
-  const every = possible(t, sheet);
+  const every = possible(t, sheet, question);
   const stops = (rule, x) => rule.form && rule.table === x.table && !agrees('rules', rule, namesOf(sheet.tables, sheet.computed), { record: x.record, others: x.others, refused: false });
   const cases = sheet.real.filter((x) => !x.cannot && !x.meant && x.table === c.table);
   let rules = structuredClone(sheet.rules);
@@ -85,9 +88,47 @@ export function solved(sheet, c, question = '') {
   return end.includes(c.said) && fine.every((x) => end.includes(x)) ? now : null;
 }
 
+const OVER = /limite|plafond|budget|depass|solde|exceed|limit|over/;
+/**
+ * A limit that no field can hold for this line: what is spent gets a link to what limits it, made when it is not there. The
+ * case is said again with the new field, the same amount against the same limit: the code does it, never the one who corrects.
+ * @returns {object|null}
+ */
+export function limited(sheet, c, question = '') {
+  const t = sheet.tables.find((x) => x.key === c.table);
+  if (!t || !c.refused || !OVER.test(fold(c.said))) return null;
+  const mine = t.fields.find((f) => f.type === 'money') || t.fields.find((f) => f.type === 'number');
+  const holds = (x) => x.fields.find((f) => f.type === mine?.type && (LIMITS.test(fold(f.label)) || LIMITS.test(fold(x.many))));
+  if (!mine || t.fields.some((f) => f.type === 'link' && holds(sheet.tables.find((x) => x.key === f.to)))) return null;
+  const there = sheet.tables.find((x) => x.key !== t.key && holds(x));
+  if (!there && sheet.tables.length >= MOST.tables) return null;
+  const kind = t.fields.find((f) => ['text', 'choice'].includes(f.type) && /categorie|poste|rubrique|category/.test(fold(f.label)));
+  const [one, manyOf, limit] = there ? [there.one, there.many, holds(there).label] : [tr('catégorie', 'category'), tr('catégories', 'categories'), tr('Limite', 'Limit')];
+  const link = { label: one.replace(/^./u, (x) => x.toUpperCase()), type: 'link', to: manyOf, required: true };
+  const tables = structuredClone(sheet.tables).map((x) => (x.key !== t.key ? x : { ...x, fields: [...x.fields.filter((f) => there || f.key !== kind?.key), link] }));
+  if (!there) tables.unshift({ name: manyOf, one, fields: [{ label: tr('Nom', 'Name'), type: 'text', required: true }, { label: limit, type: mine.type, required: true, min: 0 }] });
+  const empty = cleanAppSheet({ ...structuredClone(sheet), tables, real: [] }, question, 0, sheet, { proposed: true });
+  const now = empty.tables.find((x) => x.key === t.key);
+  const to = now?.fields.find((f) => f.type === 'link' && f.label === link.label);
+  const parent = to && empty.tables.find((x) => x.key === to.to);
+  const cap = parent?.fields.find((f) => f.label === limit);
+  if (!cap) return null;
+  const again = (x) => {
+    if (x.table !== t.key || x.cannot) return x;
+    const known = (r) => Object.fromEntries(Object.entries(r).filter(([k]) => k === 'id' || now.fields.some((f) => f.key === k)));
+    const amount = Number(x.record[mine.key]) || 0;
+    const given = x.others[parent.key]?.[0];
+    const max = given?.[cap.key] ?? (x.said === c.said ? Math.max(1, Math.floor(amount / 2)) : 1_000_000);
+    const row = { ...(given || Object.fromEntries(parent.fields.filter((f) => f.required && f.type === 'text').map((f) => [f.key, `${f.label} A`]))), id: given?.id ?? 1, [cap.key]: max };
+    return { ...x, record: { ...known(x.record), [to.key]: row.id }, others: { ...x.others, [parent.key]: [row, ...(x.others[parent.key] || []).slice(1)], ...(x.others[t.key] ? { [t.key]: x.others[t.key].map((r) => ({ ...known(r), [to.key]: row.id })) } : {}) } };
+  };
+  const next = cleanAppSheet({ ...empty, real: sheet.real.map(again) }, question, 0, empty, { proposed: true });
+  return next.real.some((x) => x.said === c.said && !x.cannot) ? solved(next, next.real.find((x) => x.said === c.said), question) : null;
+}
+
 /** One try on the sheet. @returns {Promise<{sheet?:object, why?:string}>} */
 export async function mendSheet(ctx, sheet, c, before = '') {
-  const found = !before && solved(sheet, c, ctx.study.question);
+  const found = !before && (solved(sheet, c, ctx.study.question) || limited(sheet, c, ctx.study.question));
   if (found) return { sheet: found };
   const task = [
     tr('Un cas réel ne se passe pas comme il faut :', 'A real case does not go as it must:'),

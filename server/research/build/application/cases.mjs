@@ -212,6 +212,7 @@ function build(kind, form, table, names) {
           return b;
         });
         if (typeof f.max === 'string') w.put(me, f.max, max);
+        if (f.month) for (const r of [me, ...lines]) w.put(r, f.month, r === me ? 0 : (o.day ?? 0));
         if (count) return;
         const [first, ...rest] = f.of.split(' * ').filter((x) => !/^\d/.test(x));
         for (const p of rest) for (const r of [me, ...lines]) w.put(r, p, 1);
@@ -222,6 +223,8 @@ function build(kind, form, table, names) {
       lot(false, 0);
       lot(true, 1);
       if (f.same.length) lot(false, 1, { alike: false });
+      // Another month starts again from nothing.
+      if (f.month) lot(false, 1, { day: -40 });
       for (const x of flips(f.when)) lot(false, 1, { other: x });
     }
   }

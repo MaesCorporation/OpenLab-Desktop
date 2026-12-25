@@ -505,7 +505,7 @@ rules, ce que l’application refuse :
 - order : une date, une heure ou un nombre vient après un autre. {first, next, same: true si égal est permis} ; avec une date et une heure : first: ["date", "heure"], next: ["date", "heure"]
 - apart : deux lignes ne se croisent pas dans le temps. {same: [champs identiques], from, to, when} ; avec une date et une heure : from: ["date", "heure"], to: ["date", "heure"]
 - once : pas deux lignes pareilles. {same: [champs identiques], when}
-- most : un total ne dépasse pas une limite. {same: [lien], of: champ additionné ou 1 pour compter les lignes, max: nombre ou lien.champ, when}
+- most : un total ne dépasse pas une limite. {same: [lien], of: champ additionné ou 1 pour compter les lignes, max: nombre ou lien.champ, month: champ date si la limite vaut par mois, when}
 - locked : ce qui ne change plus. {once: [conditions], field}
 - refuse : tout autre refus. {when: [conditions]}
 computed, ce qui est calculé pour une ligne :
@@ -523,7 +523,7 @@ rules, what the application refuses:
 - order: a date, a time or a number comes after another. {first, next, same: true when equal is allowed}; with a date and a time: first: ["date", "time"], next: ["date", "time"]
 - apart: two lines do not cross in time. {same: [identical fields], from, to, when}; with a date and a time: from: ["date", "time"], to: ["date", "time"]
 - once: never two lines alike. {same: [identical fields], when}
-- most: a total does not exceed a limit. {same: [link], of: field added up or 1 to count the lines, max: number or link.field, when}
+- most: a total does not exceed a limit. {same: [link], of: field added up or 1 to count the lines, max: number or link.field, month: date field when the limit is for a month, when}
 - locked: what no longer changes. {once: [conditions], field}
 - refuse: any other refusal. {when: [conditions]}
 computed, what is worked out for a line:
@@ -706,6 +706,7 @@ export async function askAppSheet(ctx) {
 - « screens » : un "home", un "list" par table, et un "agenda" si les dates comptent.
 - « roles » : [] pour une personne seule ou une équipe où tout le monde a les mêmes droits. Sinon 2 ou 3 rôles : {"name":"…","can":"all|write|read"}.
 - « out » : 2 à 4 choses que cette application ne fera pas.
+- Une limite (budget, places, stock) est un champ de ce qu’elle limite, et ce qui la consomme a un lien vers lui : une dépense a un lien vers sa catégorie, qui a sa limite. Un montant qui ne peut pas être négatif a "min": 0.
 - « assumed » : 3 choses au plus que tu as supposées sans que le sujet les dise et qui changeraient l’application, une phrase courte chacune ; [] s’il n’y en a pas.
 - « cites » : les numéros des sources du dossier qui justifient le choix ; [] s’il n’y en a pas.${framed ? '\n- « need » : le besoin redit en 2 ou 3 phrases simples, avec les mots de la personne, sans rien inventer.' : ''}
 Réponds seulement en JSON. Exemple complet, pour un tout autre métier :`,
@@ -716,6 +717,7 @@ Réponds seulement en JSON. Exemple complet, pour un tout autre métier :`,
 - “screens”: one "home", one "list" per table, and an "agenda" if dates matter.
 - “roles”: [] for one person or a team where everyone has the same rights. Otherwise 2 or 3 roles: {"name":"…","can":"all|write|read"}.
 - “out”: 2 to 4 things this application will not do.
+- A limit (budget, places, stock) is a field of what it limits, and what uses it up has a link to it: an expense has a link to its category, that has its limit. An amount that cannot be negative has "min": 0.
 - “assumed”: 3 things at most that you supposed without the subject saying them and that would change the application, one short sentence each; [] if there is none.
 - “cites”: the numbers of the sources of the file that support the choice; [] if there is none.${framed ? '\n- “need”: the need said again in 2 or 3 simple sentences, with the words of the person, inventing nothing.' : ''}
 Answer only in JSON. A whole example, for quite another trade:`

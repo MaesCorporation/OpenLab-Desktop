@@ -134,7 +134,7 @@ export async function playReal(sheet, live, after) {
 export const PERSON = /membre|personne|client|adherent|emprunteur|demandeur|participant|employe|locataire|patient|member|person|customer|user/;
 const STARTS = /\b(?:debut|start|begin)/;
 const ENDS = /\b(?:fin|end)\b/;
-const LIMITS = /budget|plafond|limit|maxi?\b|maximum|stock|capacit|dispon|availab|restant|remaining|quantit|places|seats/;
+export const LIMITS = /budget|plafond|limit|maxi?\b|maximum|stock|capacit|dispon|availab|restant|remaining|quantit|places|seats/;
 /**
  * Situations that the fields alone make possible, whatever the rules say: an end before its start, two lines that cross on the
  * same thing, one just after the other, an amount over the one it depends on. A small model does not think of them by itself;
@@ -192,6 +192,9 @@ export function situations(sheet) {
     }
     // An amount beside the one of what it depends on: a budget, a stock, a number of places.
     const mine = t.fields.find((f) => f.type === 'money') || t.fields.find((f) => f.type === 'number');
+    // Below zero: a refund for some trades, a mistake for most. Somebody has to say it.
+    const paid = t.fields.find((f) => f.type === 'money' && !(f.min >= 0));
+    if (paid) out.push({ said: `${t.one}${tr(' : ', ': ')}${tr(`« ${paid.label} » en dessous de zéro`, `“${paid.label}” below zero`)}`.slice(0, 160), table: t.key, record: { ...base, [paid.key]: -20 }, others: structuredClone(others) });
     for (const l of links) {
       const p = tableOf(l.to);
       const limit = mine && p.fields.find((f) => f.type === mine.type && LIMITS.test(fold(f.label)));
@@ -200,6 +203,8 @@ export function situations(sheet) {
       const words = [mine.label, `${limit.label} (${p.one})`];
       out.push({ sure: false, said: `${t.one}${tr(' : ', ': ')}${tr(`« ${words[0]} » en dessous de « ${words[1]} »`, `“${words[0]}” under “${words[1]}”`)}`.slice(0, 160), table: t.key, record: { ...base, [mine.key]: 40 }, others: structuredClone(cap) });
       out.push({ said: `${t.one}${tr(' : ', ': ')}${tr(`« ${words[0]} » au-dessus de « ${words[1]} »`, `“${words[0]}” over “${words[1]}”`)}`.slice(0, 160), table: t.key, record: { ...base, [mine.key]: 140 }, others: structuredClone(cap) });
+      // Each one fits, the two together do not: a limit is a sum.
+      out.push({ said: `${t.one}${tr(' : ', ': ')}${tr(`deux fois, et ensemble au-dessus de « ${words[1]} »`, `twice, and together over “${words[1]}”`)}`.slice(0, 160), table: t.key, record: { ...base, [mine.key]: 60 }, others: { ...structuredClone(cap), [t.key]: [{ id: 1, ...base, [mine.key]: 60 }] } });
       break;
     }
   }
@@ -308,7 +313,7 @@ Answer only in JSON. Example of the form, for an inn:`
       return c && { c, sure: x.sure };
     })
     .filter(Boolean)
-    .slice(0, 14);
+    .slice(0, 18);
   const sure = made.filter((x) => x.sure !== undefined).map((x) => x.c);
   const own = made.filter((x) => x.sure === undefined).map((x) => x.c);
   const all = [...own, ...cases];

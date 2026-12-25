@@ -1,5 +1,7 @@
 // A gap with a real case: nothing is corrected without a click; corrected, everything is played again; what worked is never lost.
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { limited, solved } from '../../server/research/build/application/mend.mjs';
+import { cleanAppSheet } from '../../server/research/build/application/sheet.mjs';
 import { applicationAnswers, LOANS, LOANS_BUSINESS, REAL, without } from './application.helpers.mjs';
 import { answers, boot, setDown } from './results.helpers.mjs';
 
@@ -136,3 +138,61 @@ it('a change asked for in one sentence: shown first, then built, and what was ty
   expect(JSON.stringify(kept)).toContain('Perceuse de Camille');
   await again.stop();
 }, 90_000);
+
+describe('amounts and limits, found by the code alone', () => {
+  const at = (label, type, more = {}) => ({ label, type, ...more });
+  const spend = (fields, tables = []) => [...tables, { name: 'dépenses', one: 'dépense', fields: [at('Montant', 'money', { required: true }), at('Date', 'date', { required: true }), ...fields] }];
+  const sheet = (tables, real, question = 'Suivre mes dépenses') => cleanAppSheet({ name: 'Budget', tables, real }, question, 0, null, { proposed: true });
+  const line = (said, montant, refused, more = {}, others = {}) => ({ said, table: 'depenses', record: { montant, date: 0, ...more }, others, refused });
+  const mend = (s, said, question) => {
+    const c = s.real.find((x) => x.said === said);
+    expect(c.gap).toBeTruthy();
+    return solved(s, c, question) || limited(s, c, question);
+  };
+  const open = (s) => s.real.filter((c) => c.gap).map((c) => c.said);
+
+  it('an amount must be above zero', () => {
+    const s = sheet(spend([]), [line('Un café', 3, false), line('Un montant négatif', -20, true)]);
+    const next = mend(s, 'Un montant négatif');
+    expect(open(next)).toEqual([]);
+    expect(next.rules[0].form).toMatchObject({ kind: 'refuse', when: ['montant <= 0'] });
+    // Zero is ordinary for this trade: it stays accepted.
+    const free = sheet(spend([]), [line('Un cadeau', 0, false), line('Un montant négatif', -20, true)]);
+    expect(mend(free, 'Un montant négatif').rules[0].form.when).toEqual(['montant < 0']);
+  });
+
+  const CATEGORIES = { name: 'catégories', one: 'catégorie', fields: [at('Nom', 'text', { required: true }), at('Limite mensuelle', 'money', { required: true })] };
+  it('a limit is a sum, for each category, that starts again each month when it says so', () => {
+    const cat = { categories: [{ id: 1, nom: 'Courses', limite_mensuelle: 100 }, { id: 2, nom: 'Loisirs', limite_mensuelle: 100 }] };
+    const one = { categorie: 1 };
+    const s = sheet(spend([at('Catégorie', 'link', { to: 'catégories', required: true })], [CATEGORIES]), [
+      line('Sous la limite', 40, false, one, cat),
+      line('Deux dépenses qui dépassent ensemble', 60, true, one, { ...cat, depenses: [{ id: 1, montant: 60, date: 0, ...one }] }),
+      line('L’autre catégorie est pleine', 60, false, one, { ...cat, depenses: [{ id: 1, montant: 60, date: 0, categorie: 2 }] }),
+    ]);
+    const next = mend(s, 'Deux dépenses qui dépassent ensemble');
+    expect(open(next)).toEqual([]);
+    expect(next.rules[0].form).toMatchObject({ kind: 'most', same: ['categorie'], of: 'montant', max: 'categorie.limite_mensuelle', month: 'date' });
+    expect(next.rules[0].how).toMatch(/dans le mois de « date »/);
+    // Kept when the sheet is read again.
+    expect(cleanAppSheet(structuredClone(next), 'x').rules).toEqual(next.rules);
+  });
+
+  it('without anywhere to write the limit, the category becomes a list of its own, with its limit', () => {
+    const s = sheet(spend([at('Catégorie', 'text', { required: true })]), [line('Un café', 3, false, { categorie: 'Resto' }), line('Dépasser la limite de la catégorie', 2000, true, { categorie: 'Loyer' })]);
+    const next = mend(s, 'Dépasser la limite de la catégorie');
+    expect(open(next)).toEqual([]);
+    expect(next.tables.find((t) => t.key === 'categories').fields.map((f) => f.label)).toEqual(['Nom', 'Limite']);
+    expect(next.tables.find((t) => t.key === 'depenses').fields.find((f) => f.label === 'Catégorie')).toMatchObject({ type: 'link', to: 'categories' });
+    expect(next.real).toHaveLength(2);
+  });
+
+  it('a limit that is there but far from what is spent gets its link', () => {
+    const budgets = { name: 'budgets', one: 'budget', fields: [at('Mois', 'text', { required: true }), at('Montant limite', 'money', { required: true })] };
+    const s = sheet(spend([at('Catégorie', 'text')], [budgets]), [line('Un café', 3, false), line('Montant supérieur à la limite', 2000, true)]);
+    const next = mend(s, 'Montant supérieur à la limite');
+    expect(open(next)).toEqual([]);
+    expect(next.rules[0].form).toMatchObject({ kind: 'most', same: ['budget'], max: 'budget.montant_limite' });
+    expect(next.tables).toHaveLength(2);
+  });
+});

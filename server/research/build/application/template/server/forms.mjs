@@ -139,7 +139,9 @@ export function ruleOf(spec) {
     if (form.kind === 'most') {
       const max = typeof form.max === 'number' ? form.max : r.get(table, me, form.max);
       if (none(max) || form.same.some((p) => none(r.get(table, me, p)))) return false;
-      return [...others, me].reduce((n, x) => n + r.amount(table, x, form.of), 0) > Number(max);
+      const month = (x) => String(x[form.month] ?? '').slice(0, 7);
+      const counted = form.month ? others.filter((x) => month(x) === month(me)) : others;
+      return [...counted, me].reduce((n, x) => n + r.amount(table, x, form.of), 0) > Number(max);
     }
     throw new Error(`unknown form: ${form.kind}`);
   };

@@ -222,7 +222,9 @@ const CLEAN = {
     const max = /^\d+(?:\.\d+)?$/.test(String(g.max)) ? Number(g.max) : names.need(t, g.max, NUMBERS).path;
     const of = [undefined, null, '', 1, '1', 'count'].includes(g.of) ? 1 : cleanAmount(names, t, g.of);
     if (!same.length && typeof max !== 'number') throw vague('elle ne dit pas pour quoi la limite vaut', 'it does not say what the limit is for');
-    return { same, of, max, when: cleanConditions(names, t, g.when), beside: typeof of === 'string' && !/[.*]/.test(of) ? of : same[0] };
+    // “A month”: only the lines of the same month are added up.
+    const month = g.month ? own(names.need(t, g.month, ['date'])).path : '';
+    return { same, of, max, ...(month ? { month } : {}), when: cleanConditions(names, t, g.when), beside: typeof of === 'string' && !/[.*]/.test(of) ? of : same[0] };
   },
   locked(names, t, g) {
     const once = cleanConditions(names, t, g.once ?? g.when);
@@ -394,7 +396,8 @@ export function wordsOf(form, table, names) {
     case 'most': {
       const max = typeof f.max === 'number' ? String(f.max) : name(table, f.max);
       const what = f.of === 1 ? tr(`le nombre de ${table.many} (chaque ligne compte pour 1)`, `the number of ${table.many} (each line counts for 1)`) : tr(`le total de ${amount(table, f.of)}`, `the total of ${amount(table, f.of)}`);
-      return tr(`${what}${same && `, pour le même ${same},`} ne dépasse pas ${max}`, `${what}${same && `, for the same ${same},`} does not exceed ${max}`) + both();
+      const month = f.month ? tr(`, dans le mois de ${name(table, f.month)},`, `, in the month of ${name(table, f.month)},`) : '';
+      return tr(`${what}${same && `, pour le même ${same},`}${month} ne dépasse pas ${max}`, `${what}${same && `, for the same ${same},`}${month} does not exceed ${max}`) + both();
     }
     case 'locked': {
       const what = f.field ? name(table, f.field) : tr('la ligne', 'the line');
