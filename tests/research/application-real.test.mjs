@@ -1,7 +1,7 @@
 // Real cases, written without seeing the rules: they catch a rule that is the wrong way round, a missing one, and a missing field.
 import { describe, expect, it } from 'vitest';
 import { missingOf } from '../../server/research/build/application/docs.mjs';
-import { askReal, playReal, realMissing } from '../../server/research/build/application/real.mjs';
+import { askReal, playReal, realMissing, situations } from '../../server/research/build/application/real.mjs';
 import { cleanAppSheet, tablesText } from '../../server/research/build/application/sheet.mjs';
 
 const TABLES = [
@@ -126,4 +126,16 @@ describe('who writes the cases', () => {
     const doubt = await askReal({ ...ctx, model: 'c', json: async (task, clean) => clean({ 1: 'pas sûr', 2: 'pas sûr', 3: 'pas sûr' }) }, s, { writer: model('a'), reader: model('b'), tablesText: tablesText(s) });
     expect(doubt.map((c) => [c.said, c.refused])).toEqual([['réservation : « Fin » avant « Début »', true], ['réservation : « Fin » après « Début »', false]]);
   });
+});
+
+it('the thing that is shared is what counts: the same room for two people, before the same person twice', () => {
+  const s = cleanAppSheet(
+    { name: 'Salles', tables: [{ name: 'membres', one: 'membre', fields: [{ label: 'Nom', type: 'text', required: true }] }, TABLES[0], { ...TABLES[1], fields: [{ label: 'Membre', type: 'link', to: 'membres', required: true }, ...TABLES[1].fields] }] },
+    'x'
+  );
+  const list = situations(s).filter((x) => /en partie au même moment/.test(x.said));
+  expect(list.map((x) => x.said)).toEqual(['réservation : même salle, en partie au même moment qu’une autre', 'réservation : même membre, en partie au même moment qu’une autre']);
+  const [{ record, others }] = list;
+  expect(record.salle).toBe(others.reservations[0].salle);
+  expect(record.membre).not.toBe(others.reservations[0].membre);
 });

@@ -2,7 +2,7 @@
 // the part of the sheet that it speaks of and the files concerned; it never changes a case. Everything is then tried again,
 // and what worked before must still work: otherwise the version before is put back, and it is said.
 import { tr } from '../../../i18n.mjs';
-import { askReal, realText } from './real.mjs';
+import { askReal, PERSON, realText } from './real.mjs';
 import { fold } from '../../text.mjs';
 import { agrees } from './cases.mjs';
 import { namesOf } from './forms.mjs';
@@ -11,7 +11,6 @@ import { by, cleanAppSheet, MOST, patched, settleJudges, tablesText } from './sh
 /** How many times a gap is corrected before the version in use is kept as it is. */
 export const TURNS = 3;
 
-const PERSON = /membre|personne|client|adherent|emprunteur|demandeur|participant|employe|locataire|patient|member|person|customer|user/;
 const DEAD = /annul|refus|termin|rendu|archiv|cancel|reject|closed|returned/;
 /** Every strict rule that the fields of a table make possible, the usual ones first. */
 function possible(t, sheet) {

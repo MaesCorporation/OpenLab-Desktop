@@ -130,6 +130,8 @@ export async function playReal(sheet, live, after) {
   return out;
 }
 
+/** Who asks, rather than what is asked for. */
+export const PERSON = /membre|personne|client|adherent|emprunteur|demandeur|participant|employe|locataire|patient|member|person|customer|user/;
 const STARTS = /\b(?:debut|start|begin)/;
 const ENDS = /\b(?:fin|end)\b/;
 const LIMITS = /budget|plafond|limit|maxi?\b|maximum|stock|capacit|dispon|availab|restant|remaining|quantit|places|seats/;
@@ -145,14 +147,17 @@ export function situations(sheet) {
     f.type === 'choice' ? f.choices[0] : ['number', 'money'].includes(f.type) ? Math.min(f.max ?? 1, Math.max(f.min ?? 1, 1)) : f.type === 'date' ? 1 : f.type === 'time' ? '09:00' : f.type === 'yesno' ? false : `${f.label} A`;
   const row = (t, more = {}) => ({ ...Object.fromEntries(t.fields.filter((f) => f.type !== 'link' && (f.required || f.type === 'choice')).map((f) => [f.key, plain(f)])), ...more });
   for (const t of sheet.tables) {
-    const links = t.fields.filter((f) => f.type === 'link' && f.to !== t.key);
+    // The thing first, the person after: a room is what cannot be given twice.
+    const links = t.fields.filter((f) => f.type === 'link' && f.to !== t.key).sort((a, b) => Number(PERSON.test(fold(a.label))) - Number(PERSON.test(fold(b.label))));
     // What it depends on, and what that depends on in its turn.
     const others = {};
     const parent = (key, deep = 0) => {
       if (others[key] || deep > 3) return;
       const p = tableOf(key);
       const up = p.fields.filter((f) => f.type === 'link' && f.to !== key);
-      others[key] = [{ id: 1, ...row(p), ...Object.fromEntries(up.map((f) => [f.key, 1])) }];
+      const one = { ...row(p), ...Object.fromEntries(up.map((f) => [f.key, 1])) };
+      // Two of them: the same room asked for by two people is not the same as one person asking twice.
+      others[key] = [{ id: 1, ...one }, { id: 2, ...one, ...Object.fromEntries(Object.entries(one).filter(([, v]) => typeof v === 'string' && v.endsWith(' A')).map(([k, v]) => [k, v.replace(/A$/, 'B')])) }];
       for (const f of up) parent(f.to, deep + 1);
     };
     for (const f of links) parent(f.to);
@@ -177,10 +182,12 @@ export function situations(sheet) {
       add(tr(`${q(to)} après ${q(from)}`, `${q(to)} after ${q(from)}`), span(0, 2), [], named(two) ? false : undefined);
       add(tr(`${q(to)} avant ${q(from)}`, `${q(to)} before ${q(from)}`), span(2, 0), [], named(two) ? true : undefined);
       if (two === hours && days.length === 2) add(tr(`${q(days[1])} avant ${q(days[0])}`, `${q(days[1])} before ${q(days[0])}`), { ...span(0, 2), [days[0].key]: 3, [days[1].key]: 1 }, [], named(days) ? true : undefined);
-      if (links.length) {
-        const on = links[0].label.toLowerCase();
-        add(tr(`même ${on}, en partie au même moment qu’une autre`, `same ${on}, partly at the same time as another one`), span(1, 3), [span(0, 2)]);
-        add(tr(`même ${on}, bien après une autre`, `same ${on}, well after another one`), span(5, 7), [span(0, 2)]);
+      for (const [n, l] of links.slice(0, 2).entries()) {
+        const on = l.label.toLowerCase();
+        // Everything else differs: only this one is shared.
+        const apart = Object.fromEntries(links.filter((x) => x !== l).map((x) => [x.key, 2]));
+        add(tr(`même ${on}, en partie au même moment qu’une autre`, `same ${on}, partly at the same time as another one`), { ...span(1, 3), ...apart }, [span(0, 2)]);
+        if (n === 0) add(tr(`même ${on}, bien après une autre`, `same ${on}, well after another one`), span(5, 7), [span(0, 2)]);
       }
     }
     // An amount beside the one of what it depends on: a budget, a stock, a number of places.

@@ -266,3 +266,32 @@ Même modèle local de 9 milliards de paramètres, code du jour, mêmes question
 - Verdicts illisibles : 1 sur 226. Un schéma JSON n’a donc pas été essayé.
 - Applications : la recherche d’un cas qui casse, par le critique, n’a rien trouvé en 5 relectures. Elle dort (`OPENLAB_HUNT=1` la réveille).
 - Cas réels, essayés sur quatre applications construites pour de vrai (`salles`, `depenses`, seul puis avec l’équipe) : trois signalées incomplètes, chacune pour un écart vrai de sa fiche. La quatrième (`depenses`, équipe) était dite complète alors que sa règle compte les lignes au lieu d’additionner les montants : les modèles ne s’accordaient pas sur le seul cas à refuser. Depuis, une fiche sans aucun cas à refuser n’est plus complète ; vérifié en relisant ces quatre résultats, pas en les construisant de nouveau.
+
+## Atelier, rédacteur unique, Product Manager, Contradicteur (nuit du 25 décembre 2026)
+
+Modèle local de 9 milliards de paramètres. Aucune personne n’a jugé.
+
+**Atelier (`atelier.mjs`)** : 6 demandes, 2 passages, 54 cas cachés joués sur les règles de la fiche, sans construire. « Atelier » part de la même fiche et applique « Corriger » à chaque écart, ce que l’application ne fait jamais sans clic.
+
+| Montage | Seul | Atelier |
+| --- | --: | --: |
+| Même modèle partout | 36/54 | 46/54 |
+| Avec le Product Manager | 42/54 | 46/54 |
+| Vérificateur et contradicteur de 20B, Product Manager, remarques du contradicteur appliquées | 31/54 | 37/54 |
+| Même modèle, dernière version du code | @FINAL@ |
+
+- Première ligne, par demande, seul puis Atelier : salles 4 puis 8, budget 4 puis 6, prêts 8 puis 10, cours 4 et 4, congés 10 et 10, location 6 puis 8. Aucune ne fait pire : l’Atelier reste le défaut.
+- Avec le Product Manager, « prêts » perd un cas (10 puis 9). Il est proposé, pas ajouté d’office.
+- Appliquer d’office les remarques du contradicteur baisse le résultat. Elles restent au clic. La mesure ne sépare pas son effet de celui du modèle de 20B.
+
+**Deep Search** : 8 questions, 2 passages. A : un appel sur les pages de C. C : l’équipe. D : la même recherche, un seul rédacteur (`--solo`), puis les contrôles.
+
+| Montage | Faits, 1 | Faits, 2 | Phrases soutenues, 1 | Phrases soutenues, 2 | Tokens |
+| --- | --: | --: | --: | --: | --: |
+| A | 21/27 | 23/27 | 76/84 | 74/86 | 131 075 |
+| C | 18/27 | 18/27 | 83/91 | 78/95 | 263 286 |
+| D | 22/27 | 16/27 | 90/100 | 77/84 | 241 359 |
+
+- D fait un peu mieux que C au total (38 faits contre 36, 91 % de phrases contre 87 %), mais perd deux faits au passage 2 et reste loin de A. Rien ne change.
+- A est devant pour la deuxième nuit de suite, avec moitié moins de tokens. La différence avec D n’est pas expliquée : D a ses propres recherches, et les contrôles déplacent des phrases. C’est la prochaine piste.
+
