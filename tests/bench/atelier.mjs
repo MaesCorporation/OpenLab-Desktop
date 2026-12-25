@@ -7,7 +7,7 @@
 // same one after each gap with a real case was corrected, as if the person pressed “Correct” every time: both start from the same
 // sheet, so the difference comes from the correction only. --manager adds the product manager, --doubts applies the remarks of the
 // contradictor too. The hidden cases are played on the rules of the sheet, that the code of the application carries out word for
-// word; a rule in free text cannot be played here, and is counted. No application is built: tests/bench/PARCOURS.md does it.
+// word; a rule in free text cannot be played here, and is counted. No application is built: parcours.mjs does it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';

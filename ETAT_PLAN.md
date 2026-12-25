@@ -13,8 +13,17 @@
 - **B** : rédacteur unique (`_solo`, `write.mjs`), en option tant que le banc n'a pas parlé.
 - **C** : Le Projet, étude puis business plan puis présentation, un clic par étape (`path.mjs`, `Path.tsx`).
 
+## Mesuré
+- `tests/bench/RESULTS.md` (dernière partie), `TOKENS.md`, `PARCOURS.md`.
+- Atelier : défaut (51 cas cachés sur 54 contre 25). Deep Search : défaut inchangé. Rédacteur unique : dans le code (`use.solo`), sans bouton.
+
 ## Reste
-- Parcours réels : `tests/bench/parcours.mjs`. Bancs : `atelier.mjs`, `run.mjs --solo`, puis `TOKENS.md`, `MODELES.md`.
+- G : gros modèles gratuits, voir la question ci-dessus.
+- S : banc avec et sans spécialistes sur des questions que le modèle seul rate. Pas fait.
+- T : un petit modèle pour chercher, un gros pour écrire. Pas mesuré.
+- Contradicteur : son effet seul n'est pas mesuré, seulement mêlé au modèle de 20B.
+- « Budget » : quand la fiche n'a pas de limite par catégorie, « Corriger » n'y arrive pas. Piste : proposer le champ manquant.
+- Deep Search : comprendre pourquoi un appel sur les pages trouve plus de faits que l'équipe.
 
 ## Pièges
 - Toutes les méthodes de `Research` sont dans la même classe : jamais deux fois le même nom.

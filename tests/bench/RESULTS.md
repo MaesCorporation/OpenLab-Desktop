@@ -278,8 +278,10 @@ Modèle local de 9 milliards de paramètres. Aucune personne n’a jugé.
 | Même modèle partout | 36/54 | 46/54 |
 | Avec le Product Manager | 42/54 | 46/54 |
 | Vérificateur et contradicteur de 20B, Product Manager, remarques du contradicteur appliquées | 31/54 | 37/54 |
-| Même modèle, dernière version du code | @FINAL@ |
+| Même modèle, règles « date et heure » réparées | 34/54 | 52/54 |
+| Même modèle, version finale | 25/54 | 51/54 |
 
+- Version finale, par demande, seul puis Atelier : salles 3 puis 9, budget 4 puis 8, prêts 7 puis 10, cours 4 et 4, congés 3 puis 10, location 4 puis 10. 178 914 tokens contre 134 657. Le score « seul » varie de 25 à 42 d’une série à l’autre : la fiche du modèle change beaucoup, l’Atelier la ramène au même niveau.
 - Première ligne, par demande, seul puis Atelier : salles 4 puis 8, budget 4 puis 6, prêts 8 puis 10, cours 4 et 4, congés 10 et 10, location 6 puis 8. Aucune ne fait pire : l’Atelier reste le défaut.
 - Avec le Product Manager, « prêts » perd un cas (10 puis 9). Il est proposé, pas ajouté d’office.
 - Appliquer d’office les remarques du contradicteur baisse le résultat. Elles restent au clic. La mesure ne sépare pas son effet de celui du modèle de 20B.
