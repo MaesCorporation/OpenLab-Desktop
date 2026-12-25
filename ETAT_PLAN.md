@@ -2,6 +2,8 @@
 
 ## Questions pour vous
 - Je pousse les commits de la branche `etudes-plan` sur la PR 33 ? Rien n'a été envoyé.
+- Lot G (gros modèles gratuits) : je n'ai pas la clé OpenRouter dans mon environnement, et l'accès à la conversation où elle avait été donnée m'a été refusé. Je n'ai pas cherché à contourner. Pour le lancer : mettre la clé dans `OPENLAB_BENCH_KEY`, puis
+  `node tests/bench/grands.mjs --from OpenLab-captures/bench/deep/C1 --out OpenLab-captures/bench/grands/p1 --model z-ai/glm-5.3:free --model nvidia/nemotron-3-ultra-550b-a55b:free` (16 requêtes), et la même chose avec `C2` et `p2`.
 
 ## Fait
 - **Accueil et lancement** : un champ, trois entrées, questions du modèle, une ligne « Qui fait le travail », panneau à droite. Fichiers : `src/components/studies/` `entries.ts`, `Start.tsx`, `WhoWorks.tsx`, `Advice.tsx`, `NewStudy.tsx` (`start`). Captures : `node tests/bench/screens.mjs`.
