@@ -1,6 +1,8 @@
 // A complete application, in several files, that runs on the user's computer and keeps their data: a short study, a sheet that
 // the user agrees to, then its making, really tried from the tests to a real window. See build/application/.
-import { appProgress, appText, makeApplication } from '../build/application/make.mjs';
+import { appProgress, appText, archive, makeApplication } from '../build/application/make.mjs';
+import { remake } from '../build/application/mend.mjs';
+import { slugOf } from '../build/application/skeleton.mjs';
 import { appSheetText, askAppSheet, cleanAppSheet, sentencesChanged } from '../build/application/sheet.mjs';
 import { askWho, fromSheet } from './prototype-app.mjs';
 import { tr } from '../../i18n.mjs';
@@ -12,7 +14,7 @@ export default {
     'Une vraie application pour votre ordinateur, qui garde vos données : une étude courte, une fiche que vous validez, puis sa construction et ses essais.',
     'A real application for your computer, that keeps your data: a short study, a sheet that you validate, then its construction and its trials.',
   ],
-  gives: ['Application, archive ZIP, captures', 'Application, ZIP archive, screenshots'],
+  gives: ['Prête à ouvrir sur votre ordinateur, avec tous ses fichiers et des images de ses écrans', 'Ready to open on your computer, with all its files and pictures of its screens'],
   words: {
     named: /\b(?:application|appli|app|logiciel|software|outil|tool)s? (?:complete?|entiere?|reelle?|vraie?|qui (?:garde|enregistre|sauvegarde))|\b(?:complete|full|real|working) (?:application|app|software|tool)\b|\b(?:vraie?|veritable) (?:petite? )?(?:application|appli|app|logiciel)\b/,
     over: ['prototype-app'],
@@ -38,6 +40,8 @@ export default {
   part: (build) => Boolean(build.app?.done && build.app.missing?.length),
   async build(ctx) {
     if (!ctx.apps) throw Object.assign(new Error(tr('Les applications ne se construisent pas ici.', 'Applications are not made here.')), { final: true });
+    // There is a version in use: another one takes its place only when nothing that worked is lost.
+    if (ctx.build.guard) return remake(ctx, ctx.apps, makeApplication, async (apps, name) => ctx.data(`${slugOf(ctx.build.sheet.name)}.zip`, await archive(apps, name, slugOf(ctx.build.sheet.name), ctx.secrets())));
     await makeApplication(ctx, ctx.apps);
   },
   checks: [],

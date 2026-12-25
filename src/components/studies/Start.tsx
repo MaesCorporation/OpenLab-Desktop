@@ -11,7 +11,7 @@ const EXAMPLES = () => [
   tx('Un business plan pour une boulangerie', 'A business plan for a bakery'),
 ];
 
-export const Start: React.FC<{ need?: string; entry?: Entry; onGo: (need: string, entry: Entry) => void; onPlace: (id: string) => void }> = ({
+export const Start: React.FC<{ need?: string; entry?: Entry; onGo: (need: string, entry: Entry, own: boolean) => void; onPlace: (id: string) => void }> = ({
   need: first = '',
   entry: picked,
   onGo,
@@ -28,7 +28,7 @@ export const Start: React.FC<{ need?: string; entry?: Entry; onGo: (need: string
       data-testid="studies-start"
       onSubmit={(e) => {
         e.preventDefault();
-        if (ready && entry) onGo(need.trim(), entry);
+        if (ready && entry) onGo(need.trim(), entry, Boolean(own));
       }}
     >
       <div className="space-y-1.5">
@@ -64,7 +64,7 @@ export const Start: React.FC<{ need?: string; entry?: Entry; onGo: (need: string
       <fieldset>
         <legend className="sr-only">{tx('Comment', 'How')}</legend>
         <div className="grid gap-3 sm:grid-cols-[repeat(auto-fit,minmax(15rem,1fr))]">
-          {ENTRIES().map(({ id, icon: Icon, name, does }) => (
+          {ENTRIES().map(({ id, icon: Icon, name, does, plain }) => (
             <label
               key={id}
               className={`flex items-start gap-3 p-4 cursor-pointer rounded-[var(--radius-panel,12px)] border bg-[var(--bg-main)] focus-within:ring-2 focus-within:ring-[var(--accent)] ${entry === id ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)] hover:border-[var(--border-strong)]'}`}
@@ -74,7 +74,8 @@ export const Start: React.FC<{ need?: string; entry?: Entry; onGo: (need: string
               <Icon className={`w-6 h-6 mt-0.5 shrink-0 ${entry === id ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'}`} aria-hidden="true" />
               <span className="min-w-0">
                 <span className="block text-sm font-semibold text-[var(--text-primary)]">{name}</span>
-                <span className="block text-[13px] text-[var(--text-secondary)]">{does}</span>
+                <span className="block text-[13px] font-medium text-[var(--text-primary)]">{does}</span>
+                <span className="block mt-1 text-[13px] text-[var(--text-secondary)]">{plain}</span>
                 {entry === id && !own && (
                   <span className="block mt-1 text-xs text-[var(--accent)]">{tx('Proposé d’après vos mots', 'Suggested from your words')}</span>
                 )}

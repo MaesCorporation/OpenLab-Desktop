@@ -182,6 +182,29 @@ export class Applications {
     fs.rmSync(beside, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     return r;
   }
+  /** The version in use, put aside while another one is tried. Data and packages stay where they are. */
+  aside(name) {
+    const to = path.join(this.dir(name), '.openlab', 'before');
+    fs.rmSync(to, { recursive: true, force: true });
+    for (const f of this.list(name)) {
+      const at = path.join(to, ...f.split('/'));
+      fs.mkdirSync(path.dirname(at), { recursive: true });
+      fs.copyFileSync(this.file(name, f), at);
+    }
+  }
+  /** Puts it back, file by file: what the other one had added goes. */
+  back(name) {
+    const from = path.join(this.dir(name), '.openlab', 'before');
+    if (!fs.existsSync(from)) return;
+    for (const f of this.list(name)) this.drop(name, f);
+    for (const e of fs.readdirSync(from, { recursive: true, withFileTypes: true }))
+      if (e.isFile()) {
+        const at = path.join(e.parentPath, e.name);
+        const to = this.file(name, path.relative(from, at).split(path.sep).join('/'));
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        fs.copyFileSync(at, to);
+      }
+  }
   /** Once the screens are built, nothing needs the packages any more: they can always be put back. */
   tidy(name) {
     fs.rmSync(path.join(this.project(name), 'node_modules'), { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });

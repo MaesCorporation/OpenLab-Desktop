@@ -6,7 +6,7 @@ import { tx } from '../../i18n';
 import { fmtDate } from '../proactive/RunCard';
 import { Screen } from '../ui';
 import { DueMark } from './Due';
-import { ENTRIES, type Entry, entryIcon, entryOf } from './entries';
+import { back, ENTRIES, type Entry, entryIcon, entryOf } from './entries';
 import { MySpecialists } from './MySpecialists';
 import { MyRecipes } from './MyRecipes';
 import { NewStudy } from './NewStudy';
@@ -95,6 +95,8 @@ export interface StudyPlace {
   /** What the person wrote on the first screen, and the way in. */
   need?: string;
   entry?: Entry;
+  /** The entry was chosen by the person, not by their words. */
+  own?: boolean;
 }
 
 export const StudiesView: React.FC<{
@@ -124,7 +126,7 @@ export const StudiesView: React.FC<{
         projectId={place.projectId}
         recipeId={place.recipeId}
         start={place.need && place.entry ? { need: place.need, entry: place.entry } : undefined}
-        onCancel={() => onPlace({ id: '', need: place.need, entry: place.entry })}
+        onCancel={() => onPlace(back(place))}
         onStarted={(s) => onPlace({ id: s.id })}
       />
     );
@@ -158,8 +160,16 @@ export const StudiesView: React.FC<{
       />
     );
   return (
-    <Screen title={tx('Études', 'Studies')} width="max-w-5xl" testId="studies">
-      <Start need={place.need} entry={place.entry} onGo={(need, entry) => onPlace({ id: 'new', need, entry })} onPlace={(id) => onPlace({ id })} />
+    <Screen
+      title={tx('Études', 'Studies')}
+      context={tx(
+        'Écrivez ce que vous voulez obtenir : OpenLab fait le travail et vous rend un résultat à vérifier.',
+        'Write what you want to get: OpenLab does the work and gives you a result to check.'
+      )}
+      width="max-w-5xl"
+      testId="studies"
+    >
+      <Start need={place.need} entry={place.entry} onGo={(need, entry, own) => onPlace({ id: 'new', need, entry, own })} onPlace={(id) => onPlace({ id })} />
       {studies && studies.length > 0 && (
         <section className="space-y-1 pt-2" aria-label={tx('Vos travaux', 'Your work')}>
           <h2 className="text-sm font-semibold text-[var(--text-primary)]">{tx('Vos travaux', 'Your work')}</h2>

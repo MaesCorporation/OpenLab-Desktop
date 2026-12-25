@@ -303,7 +303,7 @@ export const Build: React.FC<{ study: ResearchStudy; busy: boolean; onStudy: (p:
   if (!b) return null;
   if (study.awaiting === 'sheet' && b.sheet?.form === 'application')
     return (
-      <AppSheet key={study.id} study={study} sheet={b.sheet} busy={busy} onAgree={(sheet, network) => onStudy(api.changeResearch(study.id, 'sheet', { sheet, network }))} />
+      <AppSheet key={study.id} study={study} sheet={b.sheet} busy={busy} onAgree={(sheet, network) => onStudy(api.changeResearch(study.id, 'sheet', { sheet, network }))} onMend={(said, sheet) => onStudy(api.changeResearch(study.id, 'application', { do: 'mend', said, sheet }))} />
     );
   if (study.awaiting === 'sheet' && b.sheet && b.sheet.form !== 'application')
     return (

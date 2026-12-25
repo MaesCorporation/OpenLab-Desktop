@@ -45,6 +45,7 @@ export function realOf(given, sheet) {
     .map((x) => {
       const clean = cleanReal(x, names);
       // It could be written before the person changed the fields.
+      if (clean && x.meant) return { ...clean, meant: true };
       return clean || (x?.words && say(x.said, 160) ? { said: say(x.said, 160), refused: Boolean(x.refused), cannot: tr('les champs ont changé depuis', 'the fields have changed since') } : null);
     })
     .filter(Boolean)
@@ -77,7 +78,14 @@ export function realOf(given, sheet) {
 
 /** For a person: “Booking a free room: to be accepted. On the sheet: …”. */
 export const realText = (c) =>
-  `${c.said}${tr(' : ', ': ')}${c.refused ? tr('à refuser', 'to be refused') : tr('à accepter', 'to be accepted')}${c.gap ? tr(`. Écart : ${c.gap}`, `. Gap: ${c.gap}`) : ''}`;
+  `${c.said}${tr(' : ', ': ')}${c.refused ? tr('à refuser', 'to be refused') : tr('à accepter', 'to be accepted')}${c.meant ? tr('. C’est voulu : accepté par vous', '. It is meant: accepted by you') : c.gap ? tr(`. Écart : ${c.gap}`, `. Gap: ${c.gap}`) : ''}`;
+
+/** The cases that did not go as they must, and that the person has not accepted. @returns {{said:string, refused:boolean, why:string}[]} */
+export const gapsOf = (sheet, played) =>
+  (sheet.real || []).flatMap((c) => {
+    const p = played?.find((x) => x.said === c.said);
+    return c.meant || p?.ok ? [] : [{ said: c.said, refused: c.refused, why: c.gap || p?.why || tr('n’a pas pu être joué', 'could not be played') }];
+  });
 
 /** What is wrong once the application was tried. `real`: undefined for a sheet made before the cases existed. @returns {string[]} */
 export function realMissing(sheet, played) {
@@ -90,10 +98,8 @@ export function realMissing(sheet, played) {
       ? tr('aucun cas à refuser n’a mis les modèles d’accord : essayez vous-même ce qu’elle doit interdire', 'no case to refuse was agreed on by the models: try by yourself what it must forbid')
       : tr('aucun cas à accepter n’a mis les modèles d’accord : essayez vous-même une saisie ordinaire', 'no case to accept was agreed on by the models: try an ordinary entry by yourself')
   );
-  const wrong = sheet.real.flatMap((c) => {
-    const p = played?.find((x) => x.said === c.said);
-    if (p?.ok) return [];
-    const why = c.gap || p?.why || tr('n’a pas pu être joué', 'could not be played');
+  const wrong = gapsOf(sheet, played).flatMap((c) => {
+    const { why } = c;
     return [tr(`cas réel « ${c.said} » (${c.refused ? 'à refuser' : 'à accepter'}) : ${why}`, `real case “${c.said}” (${c.refused ? 'to be refused' : 'to be accepted'}): ${why}`)];
   });
   return [...wrong, ...thin];

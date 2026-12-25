@@ -13,6 +13,8 @@ import { mapWords, quotedMarks } from '../facts.mjs';
 import { finder, firstPass } from '../review.mjs';
 import { citations, mapSentences, subjectOf } from '../text.mjs';
 import { cleanTrial, plainFill, pageOf, repair, staticProblems, trialProblems } from './app.mjs';
+import { missingOf } from './application/docs.mjs';
+import { markOfSheet } from './application/make.mjs';
 import { crossCheck } from './cross.mjs';
 import { jsonIn } from './json.mjs';
 import { outlineFor, outlines } from './outline.mjs';
@@ -435,7 +437,7 @@ export const build = {
   async _sheet(id, step, signal) {
     const ctx = this._ctx(id, step, signal);
     const sheet = await this._recipe(ctx.study).sheet(ctx);
-    ctx.keep({ sheet, validated: false, reread: false });
+    ctx.keep({ sheet, validated: false, reread: false, want: null });
     const { text: words } = this._sheets(ctx.study);
     this._section(id, 'sheet', { state: 'done', body: words(sheet), assembled: true });
     this._event(id, 'note', { author: step.member, body: words(sheet) });
@@ -508,9 +510,13 @@ export const build = {
     const ctx = this._ctx(id, step, signal);
     const recipe = this._recipe(ctx.study);
     const since = iso();
+    // What was agreed may have been corrected on the way.
+    const agreed = () => recipe.sheets && ctx.build.sheet && this._section(id, 'sheet', { state: 'done', body: recipe.sheets.text(ctx.build.sheet, { validated: true, auto: ctx.build.auto }), assembled: true });
     try {
       await recipe.build(ctx);
+      agreed();
     } catch (err) {
+      agreed();
       // What it made is handed over all the same: the reason goes with it.
       if (err.final) {
         if (recipe.code?.result) this._section(id, 'result', { state: 'done', body: recipe.code.result(ctx.study, this._kit(ctx.study)) || '', assembled: true });
@@ -669,9 +675,10 @@ export const build = {
   // --- An application that was made ---
 
   /** What the user does with it: open it, stop it, see its folder, or change its sheet for a new version. */
-  async application(id, { do: what, sheet, network } = {}) {
+  async application(id, { do: what, sheet, network, said: which, text: wish } = {}) {
     const s = this._row(id);
     const { app, sheet: now } = s.report.build || {};
+    if (['mend', 'meant', 'ask'].includes(what) && now?.form === 'application') return this._regard(id, what, { sheet, which, wish: text(wish, 600) });
     if (!this.apps || !app?.name) throw fail(tr('Cette étude n’a pas d’application.', 'This study has no application.'), 404);
     if (what === 'stop') return this.apps.stop(id);
     if (what === 'folder') return this.apps.show(app.name);
@@ -684,15 +691,71 @@ export const build = {
     if (what !== 'change') throw fail(tr('Demande inconnue.', 'Unknown request.'));
     if (!['done', 'stopped'].includes(s.status)) throw fail(tr('Cette étude n’est pas terminée.', 'This study is not finished.'), 409);
     const agreed = this._agreeOn(id, sheet, { network });
-    this._steps(id, (all) => all.map((x) => (x.kind === 'build' ? { ...x, state: 'waiting', tries: 0, error: '' } : x)));
+    this._holdApp(id, s);
+    this._remakeSteps(id, ['build']);
+    if (!agreed) return this.start(id, REREAD());
+    return this.start(id, tr('Fiche changée : une nouvelle version se construit. Vos données sont gardées.', 'Sheet changed: a new version is being made. Your data are kept.'));
+  },
+
+  /** The version in use, kept as it is until the next one is proved. */
+  _holdApp(id, s) {
+    const { app, sheet, guard } = s.report.build;
+    if (app?.done && !guard) this._keep(id, { guard: { sheet, app } });
+  },
+  /** These steps are done again, with the time and the budget they need. */
+  _remakeSteps(id, kinds) {
+    const s = this._row(id);
+    this._steps(id, (all) => all.map((x) => (kinds.includes(x.kind) ? { ...x, state: 'waiting', tries: 0, error: '' } : x)));
     this._set(id, {
       status: 'paused',
       finished_at: '',
       max_minutes: s.max_minutes && Math.max(s.max_minutes, Math.ceil(s.elapsed_ms / 60_000) + 60),
       report_json: JSON.stringify({ ...this._row(id).report, from: { ms: s.elapsed_ms, usd: s.spent_usd } }),
     });
-    if (!agreed) return this.start(id, REREAD());
-    return this.start(id, tr('Fiche changée : une nouvelle version se construit. Vos données sont gardées.', 'Sheet changed: a new version is being made. Your data are kept.'));
+  },
+
+  /** What the person says of a case that does not go as it must (`mend`, `meant`), or the change they ask for (`ask`). Nothing is corrected without it. */
+  _regard(id, what, { sheet, which, wish }) {
+    const s = this._row(id);
+    const waiting = s.awaiting === 'sheet';
+    if (this.running.has(id) || this.running.has(this._leader(id)))
+      throw fail(tr('L’application est en train d’être construite : attendez la fin.', 'The application is being made: wait until it is done.'), 409);
+    if (!waiting && !['done', 'stopped'].includes(s.status)) throw fail(tr('Cette étude n’est pas terminée.', 'This study is not finished.'), 409);
+    const { clean, text: words } = this._sheets(s);
+    const last = this.sources(id).at(-1)?.n || 0;
+    const { app, sheet: kept } = s.report.build;
+    // On the sheet that waits, what the person has just changed counts too.
+    const now = waiting && sheet && typeof sheet === 'object' ? clean({ ...kept, ...sheet }, s.question, last, kept) : kept;
+    const c = now.real?.find((x) => x.said === which);
+    if (what !== 'ask' && !c) throw fail(tr('Ce cas n’est plus sur la fiche.', 'This case is no longer on the sheet.'), 404);
+    if (what === 'ask' && wish.length < 4) throw fail(tr('Dites en une phrase ce que vous voulez changer.', 'Say in one sentence what you want to change.'));
+    if (what === 'meant') {
+      const next = { ...now, real: now.real.map((x) => (x === c ? { ...x, meant: true } : x)) };
+      const missing = app?.done ? missingOf(app, next) : null;
+      this._keep(id, { sheet: next, ...(missing ? { app: { ...app, missing, mark: markOfSheet(next) } } : {}) });
+      this._section(id, 'sheet', { state: 'done', body: words(next, { validated: !waiting }), assembled: true });
+      this._event(id, 'status', { author: 'user', body: tr(`C’est voulu : ${c.said}`, `It is meant: ${c.said}`) });
+      if (missing && !missing.length) this._steps(id, (all) => all.map((x) => (x.kind === 'build' && x.state === 'failed' ? { ...x, state: 'done', error: '' } : x)));
+      if (missing) this._codeParts(id);
+      return undefined;
+    }
+    const wide = what === 'ask' || c.cannot;
+    // What no field can say needs a new field: it is a change like another, shown again before it is built.
+    const want = what === 'ask' ? { text: wish } : c.cannot ? { text: `${c.said}${tr(' : à refuser. Il manque : ', ': to be refused. Missing: ')}${c.cannot}` } : { said: c.said };
+    const said = what === 'ask' ? tr(`Changement demandé : ${wish}`, `Change asked for: ${wish}`) : tr(`À corriger : ${c.said}`, `To be corrected: ${c.said}`);
+    if (!waiting) this._holdApp(id, s);
+    if (waiting || wide) {
+      this._keep(id, { sheet: now, want, validated: false, changed: [], note: '' });
+      if (waiting) {
+        this._steps(id, (all) => all.map((x) => (x.kind === 'sheet' ? { ...x, state: 'waiting', tries: 0, error: '' } : x)));
+        return this._sheetAgreed(id, said);
+      }
+      this._remakeSteps(id, ['sheet', 'build']);
+      return this.start(id, said);
+    }
+    this._keep(id, { want });
+    this._remakeSteps(id, ['build']);
+    return this.start(id, said);
   },
 
   /** What a recipe always says of its limits. */

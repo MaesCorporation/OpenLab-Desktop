@@ -10,6 +10,7 @@ import { ACCENTS } from '../sheet.mjs';
 import { askForm } from './modules.mjs';
 import { caseWords, casesOf, clashesOf, cleanCase, dated, DAY, enough, NOW } from './cases.mjs';
 import { cleanForm, flat, namesOf, wordsOf } from './forms.mjs';
+import { changesOf, mendSheet, TURNS, wished } from './mend.mjs';
 import { askReal, realOf, realText } from './real.mjs';
 
 export const MOST = { tables: 5, fields: 10, rules: 5, computed: 5, actions: 5, indicators: 4, out: 6, roles: 3 };
@@ -535,7 +536,7 @@ When none fits: "kind": "other", with "how": one sentence of 20 words at most, a
 const COUNTED = { sources: false, notes: false, figures: false, cite: false };
 const kindsOf = (v) => (['rules', 'computed', 'actions', 'indicators'].some((k) => list(v?.[k]).length) ? v : null);
 
-const by = (ctx, role) => ctx.as?.(role) ?? ctx;
+export const by = (ctx, role) => ctx.as?.(role) ?? ctx;
 const askedOf = (sheet, part) => `${tablesText(sheet)}\n\n« ${part.label} »${part.table ? ` (${part.table})` : ''} : ${part.how}`;
 /** How an example of each kind says its result, in JSON. */
 export const RESULT = { rules: '"refused": true', computed: '"expected": 3', actions: '"value": 2, "expected": {"champ": "valeur"}', indicators: '"expected": 3' };
@@ -601,30 +602,44 @@ export async function settleJudges(ctx, sheet) {
 async function followed(ctx, sheet) {
   const told = (sheet.assumed || []).filter((x) => x.asked);
   if (!told.length) return sheet;
-  const lines = (k) => sheet[k].map((p) => `- ${k} « ${p.label} »${p.table ? ` (${p.table})` : ''} : ${p.how}`);
+  const asked = `${tr('La personne a corrigé ce qui avait été supposé :', 'The person corrected what had been supposed:')}\n${told.map((x) => `- ${tr('supposé', 'supposed')} : ${x.asked}\n  ${tr('en vrai', 'in fact')} : ${x.what}`).join('\n')}`;
+  const next = (await patched(ctx, sheet, asked)) || structuredClone(sheet);
+  return cleanAppSheet({ ...next, assumed: sheet.assumed.map(({ what }) => ({ what })) }, ctx.study.question, ctx.sources().at(-1)?.n || 0, sheet, { proposed: true });
+}
+
+/**
+ * A sheet with only what must change: the model gives the fields and the lines, the code puts them in.
+ * @param {{kinds?:string[], table?:string, all?:boolean}} [o] `table`: only what the sheet says of it is shown and changed;
+ *   `all`: the person asked for it, their own lines may change too
+ * @returns {Promise<object|null>} null: nothing readable came
+ */
+export async function patched(ctx, sheet, asked, { kinds = LINES, table = '', all = false } = {}) {
+  const near = table && new Set([table, ...sheet.tables.find((t) => t.key === table).fields.filter((f) => f.to).map((f) => f.to)]);
+  const seen = near ? { ...sheet, tables: sheet.tables.filter((t) => near.has(t.key)) } : sheet;
+  const lines = (k) => sheet[k].filter((p) => !table || p.table === table).map((p) => `- ${k} « ${p.label} »${p.table ? ` (${p.table})` : ''} : ${p.how}`);
   const given = await ctx.json(
-    `${tablesText(sheet)}\n\n${LINES.flatMap(lines).join('\n')}\n\n${tr('La personne a corrigé ce qui avait été supposé :', 'The person corrected what had been supposed:')}\n${told.map((x) => `- ${tr('supposé', 'supposed')} : ${x.asked}\n  ${tr('en vrai', 'in fact')} : ${x.what}`).join('\n')}\n\n${tr(
-      'Donne seulement ce qui doit changer dans cette fiche pour suivre ces corrections, sinon des listes vides. « fields » : les champs à ajouter. « gone » : les noms des lignes à retirer. « rules », « computed », « actions », « indicators » : les lignes nouvelles ou changées, avec les champs ci-dessus et ceux que tu ajoutes.',
-      'Give only what must change in this sheet to follow these corrections, otherwise empty lists. “fields”: the fields to add. “gone”: the names of the lines to take out. “rules”, “computed”, “actions”, “indicators”: the new or changed lines, with the fields above and those you add.'
+    `${tablesText(seen)}\n\n${kinds.flatMap(lines).join('\n')}\n\n${asked}\n\n${tr(
+      'Donne seulement ce qui doit changer dans cette fiche, sinon des listes vides. « fields » : les champs à ajouter. « gone » : les noms des lignes à retirer. « rules », « computed », « actions », « indicators » : les lignes nouvelles ou changées, avec les champs ci-dessus et ceux que tu ajoutes.',
+      'Give only what must change in this sheet, otherwise empty lists. “fields”: the fields to add. “gone”: the names of the lines to take out. “rules”, “computed”, “actions”, “indicators”: the new or changed lines, with the fields above and those you add.'
     )}\n${FORM_KINDS()}\n${tr('Réponds seulement en JSON :', 'Answer only in JSON:')} {"fields":[{"table":"…","label":"…","type":"text"}],"gone":[],"rules":[],"computed":[],"actions":[],"indicators":[]}`,
     (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null),
     { ...COUNTED, maxTokens: 1500 }
   );
+  if (!given) return null;
   const next = structuredClone(sheet);
-  for (const f of list(given?.fields, 4)) {
+  for (const f of list(given.fields, 4)) {
     const t = next.tables.find((x) => [x.key, fold(x.many), fold(x.one)].includes(fold(String(f?.table ?? ''))));
     if (t && f.label && !t.fields.some((x) => fold(x.label) === fold(String(f.label)))) t.fields.push(f);
   }
-  const gone = list(given?.gone).map((x) => fold(String(x)));
-  for (const k of LINES) {
-    const more = list(given?.[k]).filter((x) => x?.label);
+  const gone = list(given.gone).map((x) => fold(String(x)));
+  for (const k of kinds) {
+    const more = list(given[k]).filter((x) => x?.label && (!table || !x.table || targetOf(x.table, sheet.tables)?.key === table)).map((x) => (table ? { ...x, table } : x));
     // A line that the person wrote is theirs: it is neither taken out nor replaced.
-    const mine = (p) => p.asked && p.asked !== p.how;
+    const mine = (p) => (!all && p.asked && p.asked !== p.how) || (table && p.table !== table);
     const taken = (p) => gone.includes(fold(p.label)) || more.some((x) => fold(String(x.label)) === fold(p.label));
     const kept = next[k].filter((p) => mine(p) || !taken(p));
     next[k] = [...kept, ...more.filter((x) => !kept.some((p) => fold(p.label) === fold(String(x.label))))];
   }
-  next.assumed = next.assumed.map(({ what }) => ({ what }));
   return cleanAppSheet(next, ctx.study.question, ctx.sources().at(-1)?.n || 0, sheet, { proposed: true });
 }
 
@@ -652,6 +667,26 @@ export async function rereadSheet(ctx, now) {
 
 /** Two short requests: the data and the screens, then what the business does with them, once their exact names are known. */
 export async function askAppSheet(ctx) {
+  if (ctx.build.want?.text) {
+    const { sheet, note = '', changed = [] } = await wished(ctx, ctx.build.sheet, ctx.build.want.text);
+    ctx.keep({ changed, note });
+    return cleanAppSheet(sheet, ctx.study.question, ctx.sources().at(-1)?.n || 0, ctx.build.sheet);
+  }
+  if (ctx.build.want?.said) {
+    const { sheet } = ctx.build;
+    const c = sheet.real?.find((x) => x.said === ctx.build.want.said);
+    let why = '';
+    for (let turn = 0; c?.gap && turn < TURNS; turn++) {
+      const r = await mendSheet(ctx, sheet, c, why);
+      if (r.sheet) {
+        ctx.keep({ changed: changesOf(sheet, r.sheet), note: '' });
+        return r.sheet;
+      }
+      why = r.why;
+    }
+    ctx.keep({ changed: [], note: tr(`« ${ctx.build.want.said} » n’a pas pu être corrigé en ${TURNS} essais : ${why}. La fiche n’a pas changé.`, `“${ctx.build.want.said}” could not be corrected in ${TURNS} tries: ${why}. The sheet has not changed.`) });
+    return sheet;
+  }
   if (ctx.build.reread) return rereadSheet(ctx, ctx.build.sheet);
   const last = ctx.sources().at(-1)?.n || 0;
   const wish = [ctx.answer('who') && tr(`Pour : ${ctx.answer('who')}.`, `For: ${ctx.answer('who')}.`), ctx.answer('must') && tr(`Indispensable : ${ctx.answer('must')}.`, `Must have: ${ctx.answer('must')}.`)].filter(Boolean).join(' ');

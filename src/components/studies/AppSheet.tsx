@@ -292,8 +292,10 @@ export const AppSheet: React.FC<{
   /** A new version of an application that is there. */
   again?: boolean;
   onAgree: (sheet: Sheet, network: boolean) => void;
+  /** Asks for a correction of the sheet, as it is on the screen. */
+  onMend?: (said: string, sheet: Sheet) => void;
   onClose?: () => void;
-}> = ({ study, sheet, busy, again, onAgree, onClose }) => {
+}> = ({ study, sheet, busy, again, onAgree, onMend, onClose }) => {
   const [s, setS] = useState(sheet);
   const [network, setNetwork] = useState(true);
   const [opened, setOpened] = useState<Record<string, boolean>>(sheet.plain ? { tables: true } : {});
@@ -342,6 +344,17 @@ export const AppSheet: React.FC<{
             </p>
           ))}
         </div>
+        {study.report.build?.note && <p className="text-[13px] text-[var(--warning)]" data-testid="sheet-note">{study.report.build.note}</p>}
+        {(study.report.build?.changed || []).length > 0 && (
+          <div className="text-[13px] text-[var(--text-primary)]" data-testid="sheet-changed">
+            <strong className="font-semibold">{tx('Ce qui change', 'What changes')}</strong>
+            <ul className="list-disc pl-5">
+              {study.report.build!.changed!.map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ul>
+          </div>
+        )}
         {again && <p className={quiet}>{tx('Vos données sont gardées. Un champ retiré n’est plus montré, mais ce qui y était écrit reste dans le fichier.', 'Your data are kept. A field taken out is no longer shown, but what was written in it stays in the file.')}</p>}
         {s.plain && (
           <p role="alert" className="text-[13px] text-[var(--warning)]">
@@ -499,8 +512,8 @@ export const AppSheet: React.FC<{
           <h3 className={label}>{tx('Cas réels qui seront essayés', 'Real cases that will be tried')}</h3>
           <p className={quiet}>
             {tx(
-              'Écrits d’après votre demande, sans voir les règles. S’il y a un écart, corrigez la règle, ou retirez le cas s’il est faux.',
-              'Written from your request, without seeing the rules. If there is a gap, correct the rule, or remove the case if it is wrong.'
+              'Écrits d’après votre demande, sans voir les règles. S’il y a un écart, faites-le corriger, ou dites que c’est voulu.',
+              'Written from your request, without seeing the rules. If there is a gap, have it corrected, or say that it is meant.'
             )}
           </p>
           <ul className="space-y-1.5 text-[13px] text-[var(--text-secondary)] break-words">
@@ -508,7 +521,25 @@ export const AppSheet: React.FC<{
               <li key={`${i}${x.said}`} className="flex items-start gap-2">
                 <span className="min-w-0 flex-1" title={x.words}>
                   {said(x.said, x.refused ? tx('à refuser', 'to be refused') : tx('à accepter', 'to be accepted'))}
-                  {x.gap && <span className="block text-[var(--warning)]">{tx(`Écart : ${x.gap}`, `Gap: ${x.gap}`)}</span>}
+                  {x.meant ? (
+                    <span className="block text-xs">{tx('C’est voulu : accepté par vous.', 'It is meant: accepted by you.')}</span>
+                  ) : (
+                    x.gap && (
+                      <span className="block space-y-1.5">
+                        <span className="block text-[var(--warning)]">{tx(`Écart : ${x.gap}`, `Gap: ${x.gap}`)}</span>
+                        <span className="flex flex-wrap gap-2">
+                          {onMend && (
+                            <button type="button" disabled={busy} onClick={() => onMend(x.said, s)} className={btn.secondary} data-do="mend">
+                              {tx('Corriger', 'Correct')}
+                            </button>
+                          )}
+                          <button type="button" disabled={busy} onClick={() => setS({ ...s, real: s.real!.map((y, k) => (k === i ? { ...y, meant: true } : y)) })} className={btn.ghost} data-do="meant">
+                            {tx('C’est voulu', 'It is meant')}
+                          </button>
+                        </span>
+                      </span>
+                    )
+                  )}
                 </span>
                 <button
                   type="button"

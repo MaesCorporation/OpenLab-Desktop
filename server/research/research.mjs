@@ -15,6 +15,7 @@ import { tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
 import { able } from './able.mjs';
 import { advice, cleanPrecise } from './advice.mjs';
+import { gapsOf } from './build/application/real.mjs';
 import { build } from './build/build.mjs';
 import { figures } from './calc.mjs';
 import { fail, iso, LEVELS, short, text } from './common.mjs';
@@ -283,6 +284,8 @@ export class Research {
       done: Boolean(app.done),
       complete: Boolean(app.done && !app.missing.length),
       missing: app.missing || [],
+      gaps: app.done && !app.closed ? gapsOf(sheet, app.real) : [],
+      ...(s.report.build.mended?.length ? { mended: s.report.build.mended.at(-1) } : {}),
       ready: Boolean(app.built && app.done),
       running: Boolean(this.apps?.running(s.id)),
       window: Boolean(this.apps?.window),

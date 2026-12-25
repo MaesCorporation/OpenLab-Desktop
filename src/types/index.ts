@@ -1827,7 +1827,7 @@ export interface AppSheet {
   /** What the team supposed. `asked`: what it said before the person corrected it. */
   assumed?: { what: string; asked?: string }[];
   /** What it must accept or refuse, written without seeing the rules. `gap`: the sheet does otherwise. */
-  real?: { said: string; refused: boolean; words?: string; gap?: string }[];
+  real?: { said: string; refused: boolean; words?: string; gap?: string; meant?: boolean }[];
   choices: { what: string; why: string; cites: number[] }[];
 }
 /** An application that a study made, and what can be done with it here. */
@@ -1838,6 +1838,10 @@ export interface MadeApplication {
   /** Start, data kept and tests were proved. Otherwise `missing` says why. */
   complete: boolean;
   missing: string[];
+  /** Real cases that did not go as they must: to be corrected, or meant by the person. */
+  gaps: { said: string; refused: boolean; why?: string }[];
+  /** What came of the last correction or change. */
+  mended?: { said?: string; ok: boolean; why?: string; changed?: string[] };
   ready: boolean;
   running: boolean;
   window: boolean;
@@ -2007,7 +2011,7 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   /** `light`: the model of the searches and of the reading, when there are two. `check`: read again at the end, even without a checker. */
   use: { web: boolean; project: boolean; about?: number; light?: string; check?: boolean; bases?: string[]; recipe?: RecipeChoice; from?: { title: string }; ticked?: string[]; quiet?: boolean; led?: string };
   steps: ResearchStep[];
-  report: { human?: HumanCheck[]; sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean; inner?: boolean }[]; claims?: ResearchClaim[]; checks?: ReportCheck[]; coverage?: ResearchCoverage; from?: { ms: number; usd: number }; build?: { sheet?: BuildSheet | AppSheet; validated?: boolean; artifact_id?: string; version?: number; trial?: { state: 'wait' | 'late' | 'done'; n: number; problems?: string[] } | null; missing?: string[] }; living?: ResearchLiving };
+  report: { human?: HumanCheck[]; sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean; inner?: boolean }[]; claims?: ResearchClaim[]; checks?: ReportCheck[]; coverage?: ResearchCoverage; from?: { ms: number; usd: number }; build?: { sheet?: BuildSheet | AppSheet; validated?: boolean; artifact_id?: string; version?: number; trial?: { state: 'wait' | 'late' | 'done'; n: number; problems?: string[] } | null; missing?: string[]; changed?: string[]; note?: string }; living?: ResearchLiving };
   events: ResearchEvent[];
   sources: ResearchSource[];
   files: { name: string; author: string; size: number; at: string }[];

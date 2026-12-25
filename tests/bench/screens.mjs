@@ -1,12 +1,21 @@
 // Pictures of the screens of the studies, without any model: 1280 × 800, light, in tests/bench/ecrans.
 //
 //   OPENLAB_E2E_BINARY=<application> node tests/bench/screens.mjs [--out <folder>]
+import http from 'node:http';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
 const { values: o } = parseArgs({ options: { out: { type: 'string', default: path.join(import.meta.dirname, 'ecrans') } } });
 process.env.OPENLAB_E2E_BINARY = path.resolve(process.env.OPENLAB_E2E_BINARY || '');
 const { Driver, sleep } = await import('../e2e/driver.mjs');
+const server = http.createServer((q, r) => {
+  const body = q.url.endsWith('/api/tags')
+    ? { models: [{ name: 'modele-local:9b', model: 'modele-local:9b', size: 5e9, details: { family: 'x', parameter_size: '9B' } }] }
+    : { version: '0.40.0', capabilities: ['completion', 'tools'], model_info: {} };
+  r.setHeader('Content-Type', 'application/json');
+  r.end(JSON.stringify(body));
+});
+await new Promise((done) => server.listen(0, '127.0.0.1', done));
 const app = new Driver();
 app.shots = path.resolve(o.out);
 const press = async (s) => {
@@ -22,11 +31,30 @@ try {
   await app.mustClick(process.env.OPENLAB_LOCALE?.startsWith('en') ? 'Studies' : 'Études');
   await sleep(800);
   await app.shot('01-accueil');
+  // Without any model first, then with the one of a small server that only gives its name.
+  await app.fill('[data-testid=need]', 'Gérer les réservations de salles d’une association');
+  await press('[data-testid=start-go]');
+  await sleep(1000);
+  await app.shot('06-aucun-modele');
+  await app.mustClick('Retour');
+  const saved = await app.api('/api/providers', {
+    id: 'bench',
+    name: 'Bench',
+    type: 'ollama',
+    base_url: `http://127.0.0.1:${server.address().port}`,
+    enabled: true,
+    config: { kind: 'local' },
+  });
+  if (saved.error) throw new Error(saved.error);
+  await app.ev("window.dispatchEvent(new Event('openlab:refresh-models')); true");
+  await sleep(1500);
   await app.fill('[data-testid=need]', 'Gérer les réservations de salles d’une association');
   await app.shot('02-accueil-atelier');
   await press('[data-testid=start-go]');
   await sleep(1200);
   await app.shot('03-atelier-lancer');
+  await press('[data-testid=who-works-change]');
+  await app.shot('07-qui-fait-le-travail');
   await app.mustClick('Retour');
   await sleep(500);
   await app.fill('[data-testid=need]', 'Que dois-je respecter pour vendre un jouet en ligne ?');
@@ -37,4 +65,5 @@ try {
   console.log(app.errors.length ? app.errors : 'no error in the page');
 } finally {
   await app.dispose();
+  server.close();
 }

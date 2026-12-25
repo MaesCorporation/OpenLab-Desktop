@@ -2,6 +2,7 @@
 // worked out from them, never stored: an old study has its entry too, and nothing is converted.
 import { Hammer, Search, Waypoints } from 'lucide-react';
 import { tx } from '../../i18n';
+import type { AIModel } from '../../types';
 
 export type Entry = 'atelier' | 'deep' | 'project';
 /** What is built, rather than read. */
@@ -13,8 +14,21 @@ export const ENTRIES = () => [
     icon: Hammer,
     name: tx('L’Atelier', 'The Workshop'),
     does: tx('Construire une application ou un site', 'Build an application or a site'),
+    plain: tx(
+      'Dites ce qu’il vous faut. OpenLab le construit et l’essaie, vous l’ouvrez sur votre ordinateur.',
+      'Say what you need. OpenLab builds it and tries it, you open it on your computer.'
+    ),
   },
-  { id: 'deep' as const, icon: Search, name: 'Deep Search', does: tx('Obtenir une réponse ou un document vérifié', 'Get a checked answer or document') },
+  {
+    id: 'deep' as const,
+    icon: Search,
+    name: 'Deep Search',
+    does: tx('Obtenir une réponse ou un document vérifié', 'Get a checked answer or document'),
+    plain: tx(
+      'Posez une question ou demandez un document. OpenLab cherche, vérifie et montre ses sources.',
+      'Ask a question or ask for a document. OpenLab searches, checks and shows its sources.'
+    ),
+  },
 ];
 export const entryIcon = { atelier: Hammer, deep: Search, project: Waypoints };
 
@@ -48,4 +62,20 @@ export function resultsFor(entry: Entry, guessed: string[], need: string, known:
   const said = flat(need);
   const first = /\bsite\b|website/.test(said) ? 'site' : /maquette|prototype|mockup/.test(said) ? 'prototype-app' : 'application-complete';
   return [known.includes(first) ? first : 'prototype-app'];
+}
+
+/** The first screen again: the words are kept, and the entry only when the person chose it. Otherwise it follows the words. */
+export const back = (at: { need?: string; entry?: Entry; own?: boolean }) => ({ id: '', need: at.need, ...(at.own ? { entry: at.entry } : {}) });
+
+const NOT_A_WRITER = /embed|whisper|tts|rerank|ocr/i;
+/**
+ * The default model is not there: one that is, and that costs nothing. On this computer first, one that fits, the largest of
+ * those. A paid model is never taken by itself.
+ */
+export function spareModel(models: Pick<AIModel, 'fullId' | 'isLocal' | 'fit' | 'sizeBytes' | 'priceIn' | 'priceOut' | 'priceRequest' | 'hasKey'>[]): string {
+  const able = models.filter((m) => !NOT_A_WRITER.test(m.fullId));
+  const here = able.filter((m) => m.isLocal && m.fit?.verdict !== 'too-big');
+  const rank = (m: (typeof here)[0]) => (m.fit?.verdict === 'fits' ? 2 : m.fit ? 0 : 1);
+  const local = here.sort((a, b) => rank(b) - rank(a) || (b.sizeBytes || 0) - (a.sizeBytes || 0))[0];
+  return (local || able.find((m) => !m.isLocal && m.hasKey && m.priceIn === 0 && m.priceOut === 0 && !m.priceRequest))?.fullId || '';
 }

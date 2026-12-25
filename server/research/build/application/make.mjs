@@ -31,6 +31,8 @@ const sum = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 
 const PLAIN = { raw: true, code: true, sources: false, notes: false, figures: false };
 
 /** Said by a run in the box: its failures, the useful line only. */
+/** A sheet that says something else is another version. */
+export const markOfSheet = (sheet) => sum(JSON.stringify([sheet, getServerLang()]));
 const failures = (r) => r.said.filter((x) => x.test && !x.ok).map((x) => `${x.test.replace(/^business\/\S+ \| /, '')}${tr(' : ', ': ')}${x.why}${x.line ? ` (${x.line})` : ''}`);
 /** Its own words when it did not even begin: a file that cannot be read. */
 const crash = (r) => {
@@ -51,7 +53,7 @@ export async function makeApplication(ctx, apps) {
   // Being made again: its data are not touched, and nobody writes in them meanwhile.
   await apps.stop(id);
 
-  const mark = sum(JSON.stringify([sheet, getServerLang()]));
+  const mark = markOfSheet(sheet);
   const before = state();
   const name = before.name || `${slugOf(sheet.name)}-${id.replace(/[^a-z0-9]/g, '').slice(0, 8)}`;
   if (before.mark !== mark) {
@@ -70,10 +72,9 @@ export async function makeApplication(ctx, apps) {
       tests: null,
       trial: null,
       stopped: [],
-      power: null,
-      level: '',
+      // Corrected or changed on demand: built in the same way, from the files that are there.
+      ...(ctx.build.want || ctx.build.guard ? { free: before.free && { ...before.free, rounds: 0 } } : { power: null, level: '', free: null }),
       downs: [],
-      free: null,
       proof: null,
       real: null,
       own: null,
@@ -115,6 +116,17 @@ export async function makeApplication(ctx, apps) {
   const modules = modulesOf({ ...sheet, ...Object.fromEntries(['rules', 'computed', 'actions', 'indicators'].map((k) => [k, sheet[k].map((p) => later(k, p))])) });
   // What the team found after the examples of the sheet, for a file that has not changed since.
   for (const m of modules) if (state().added?.[m.file]?.mark === m.mark) m.more = state().added[m.file].cases;
+  // The gap is in the program, not on the sheet: this case joins the trials of the rule it speaks of.
+  const wanted = ctx.build.want?.said && sheet.real?.find((c) => c.said === ctx.build.want.said);
+  if (wanted && !wanted.gap && !wanted.cannot) {
+    const own = modules.filter((m) => m.kind === 'rules' && !m.part.form && m.part.table === wanted.table);
+    const modulesNow = { ...state().modules };
+    for (const m of wanted.refused ? own.slice(0, 1) : own) {
+      m.more = [...(m.more || []), ...dated([{ record: wanted.record, others: wanted.others, refused: wanted.refused }], 'rules', m.part, names)];
+      delete modulesNow[m.file];
+    }
+    keep({ modules: modulesNow, ...(state().free ? { free: { ...state().free, rounds: 0 } } : {}) });
+  }
   const critic = ctx.as?.('critic') ?? ctx;
   const checker = ctx.as?.('checker') ?? ctx;
   const teamed = critic !== ctx || checker !== ctx;
@@ -516,6 +528,8 @@ export async function makeApplication(ctx, apps) {
     return free
       ? [
           ...results.filter((x) => !x.ok).map((x) => `${x.test}: ${x.why}${x.line ? ` (${x.line})` : ''}`),
+          // The only gap that was asked to be corrected: the others are shown, never corrected in silence.
+          ...(wanted && !wanted.cannot ? realMissing({ real: [wanted] }, proof.real).filter((x) => x.includes(wanted.said)) : []),
           ...missingOf({ ...state(), proof: null }, { ...sheet, real: undefined }).filter((x) => !/fenêtre : cela demande|window: that needs/.test(x)),
         ]
       : [];

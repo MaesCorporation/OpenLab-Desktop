@@ -4,12 +4,14 @@ import { AlertTriangle, CheckCircle2, ExternalLink, FolderOpen, Pencil, Square }
 import type { MadeApplication, ResearchStudy } from '../../types';
 import { api } from '../../services/api';
 import { tx } from '../../i18n';
-import { btn } from '../ui';
+import { btn, field } from '../ui';
 import { AppSheet } from './AppSheet';
+import { Gaps } from './Gaps';
 
 export const Application: React.FC<{ id: string; app: MadeApplication; busy?: boolean }> = ({ id, app, busy }) => {
   const [doing, setDoing] = useState('');
   const [error, setError] = useState('');
+  const [wish, setWish] = useState('');
   const [editing, setEditing] = useState<ResearchStudy | null>(null);
   // The screen hears of every change by itself (`openlab:research`).
   const act = async (what: string, more: object = {}) => {
@@ -18,6 +20,7 @@ export const Application: React.FC<{ id: string; app: MadeApplication; busy?: bo
     try {
       await api.changeResearch(id, 'application', { do: what, ...more });
       if (what === 'change') setEditing(null);
+      if (what === 'ask') setWish('');
     } catch (e) {
       setError((e as Error).message);
     }
@@ -27,24 +30,32 @@ export const Application: React.FC<{ id: string; app: MadeApplication; busy?: bo
   return (
     <div className="space-y-2" data-testid="application" data-running={app.running} data-complete={app.complete}>
       <p className="flex flex-wrap items-center gap-x-2 text-[13px] text-[var(--text-primary)]">
-        {app.complete ? <CheckCircle2 className="w-4 h-4 text-[var(--success)]" aria-hidden="true" /> : <AlertTriangle className="w-4 h-4 text-[var(--warning)]" aria-hidden="true" />}
+        {app.complete ? (
+          <CheckCircle2 className="w-4 h-4 text-[var(--success)]" aria-hidden="true" />
+        ) : (
+          <AlertTriangle className="w-4 h-4 text-[var(--warning)]" aria-hidden="true" />
+        )}
         <strong className="font-semibold">{app.title}</strong>
         <span className="text-[var(--text-secondary)]">
-          {app.complete ? tx('Application complète locale', 'Complete local application') : tx('Application incomplète', 'Incomplete application')} · {tx('version', 'version')} {app.version}
+          {app.complete ? tx('Application complète locale', 'Complete local application') : tx('Application incomplète', 'Incomplete application')} ·{' '}
+          {tx('version', 'version')} {app.version}
           {app.running && ` · ${tx('en marche', 'running')}`}
         </span>
       </p>
-      {app.missing.length > 1 && (
+      {app.missing.filter((m) => !app.gaps.some((g) => m.includes(g.said))).length > 0 && (app.gaps.length > 0 || app.missing.length > 1) && (
         <ul className="list-disc pl-5 text-xs text-[var(--text-secondary)]">
-          {app.missing.map((m) => (
-            <li key={m}>{m}</li>
-          ))}
+          {app.missing
+            .filter((m) => !app.gaps.some((g) => m.includes(g.said)))
+            .map((m) => (
+              <li key={m}>{m}</li>
+            ))}
         </ul>
       )}
       <div className="flex flex-wrap gap-2">
         {app.window && (
           <button type="button" disabled={!app.ready || busy || Boolean(doing)} onClick={() => act('open')} className={btn.primary} data-testid="app-open">
-            <ExternalLink className="w-4 h-4" aria-hidden="true" /> {doing === 'open' ? tx('Ouverture…', 'Opening…') : tx('Ouvrir l’application', 'Open the application')}
+            <ExternalLink className="w-4 h-4" aria-hidden="true" />{' '}
+            {doing === 'open' ? tx('Ouverture…', 'Opening…') : tx('Ouvrir l’application', 'Open the application')}
           </button>
         )}
         {app.running && (
@@ -74,6 +85,47 @@ export const Application: React.FC<{ id: string; app: MadeApplication; busy?: bo
           </button>
         )}
       </div>
+      {app.mended && (
+        <p className={`text-[13px] ${app.mended.ok ? 'text-[var(--text-primary)]' : 'text-[var(--warning)]'}`} data-testid="app-mended" role="status">
+          {app.mended.ok
+            ? tx('Dernier changement fait, et tout a été réessayé.', 'Last change made, and everything was tried again.')
+            : tx(
+                `Le dernier changement n’a pas tenu : la version d’avant est gardée. ${app.mended.why || ''}`,
+                `The last change did not hold: the version before is kept. ${app.mended.why || ''}`
+              )}
+          {app.mended.ok && app.mended.changed?.length ? (
+            <span className="block text-xs text-[var(--text-secondary)]">{app.mended.changed.join(' ; ')}</span>
+          ) : null}
+        </p>
+      )}
+      <Gaps gaps={app.gaps} busy={busy || Boolean(doing)} onMend={(said) => act('mend', { said })} onMeant={(said) => act('meant', { said })} />
+      {!editing && (
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (wish.trim().length > 3) void act('ask', { text: wish });
+          }}
+        >
+          <label className="flex-1 basis-72 space-y-1 text-[13px] text-[var(--text-primary)]">
+            <span className="block font-medium">{tx('Demander un changement, en une phrase', 'Ask for a change, in one sentence')}</span>
+            <input
+              value={wish}
+              maxLength={600}
+              onChange={(e) => setWish(e.target.value)}
+              placeholder={tx('Par exemple : ajoute un numéro de téléphone', 'For example: add a phone number')}
+              className={field}
+              data-testid="app-wish"
+            />
+          </label>
+          <button type="submit" disabled={busy || Boolean(doing) || wish.trim().length < 4} className={btn.secondary} data-testid="app-ask">
+            {tx('Proposer', 'Suggest')}
+          </button>
+          <p className="basis-full text-xs text-[var(--text-secondary)]">
+            {tx('Vous verrez ce qui change avant toute construction.', 'You will see what changes before anything is built.')}
+          </p>
+        </form>
+      )}
       <p className="text-xs text-[var(--text-secondary)]">
         {tx(
           'Vos données restent dans son dossier. Hors d’OpenLab, elle se lance avec « npm start » : son README l’explique.',
@@ -86,7 +138,14 @@ export const Application: React.FC<{ id: string; app: MadeApplication; busy?: bo
         </p>
       )}
       {editing?.report.build?.sheet?.form === 'application' && (
-        <AppSheet study={editing} sheet={editing.report.build.sheet} busy={Boolean(doing)} again onAgree={(sheet, network) => act('change', { sheet, network })} onClose={() => setEditing(null)} />
+        <AppSheet
+          study={editing}
+          sheet={editing.report.build.sheet}
+          busy={Boolean(doing)}
+          again
+          onAgree={(sheet, network) => act('change', { sheet, network })}
+          onClose={() => setEditing(null)}
+        />
       )}
     </div>
   );

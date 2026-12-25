@@ -121,7 +121,7 @@ describe('studies', () => {
     await app.mustClick('Études', NAV);
     await has('[data-testid=studies]');
     expect(await text('[data-testid=studies]')).toContain(
-      'Réunissez des experts pour étudier un sujet. Ils travaillent ensemble et vous rendent un rapport sourcé.'
+      'Écrivez ce que vous voulez obtenir : OpenLab fait le travail et vous rend un résultat à vérifier.'
     );
   });
 

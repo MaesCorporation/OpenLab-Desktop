@@ -15,7 +15,8 @@ import { LevelChoice, levelText, noFreedom } from '../agents/Freedom';
 import { adjustable, levelLabel } from '../../lib/reasoning';
 import { AddSpecialist } from './AddSpecialist';
 import { Advice, type Answers, preciseOf, Questions, useAdvice } from './Advice';
-import { ENTRIES, type Entry, resultsFor } from './entries';
+import { ENTRIES, type Entry, resultsFor, spareModel } from './entries';
+import { WhoWorks } from './WhoWorks';
 import { ExtraLines, TeamExtras, useExtras } from './Extras';
 import { newName, type Place, ProjectChoice, unplaced } from './Filing';
 import { outlineReady, REPORT, TickList, useTicks, Wanted } from './Recipe';
@@ -128,12 +129,10 @@ const Fold: React.FC<{ id: string; title: string; value: string; open: boolean; 
 );
 
 /** Everything already has a good value: it is there for whoever looks for it. */
-const Optional: React.FC<{ on: boolean; value: string; children: React.ReactNode }> = ({ on, value, children }) =>
+const Optional: React.FC<{ on: boolean; children: React.ReactNode }> = ({ on, children }) =>
   on ? (
     <details className={`${panel} px-4 py-3`} data-testid="study-options">
-      <summary className="min-h-6 leading-6 cursor-pointer text-[13px] text-[var(--text-primary)]">
-        Options <span className="text-xs text-[var(--text-secondary)]">{value}</span>
-      </summary>
+      <summary className="min-h-6 leading-6 cursor-pointer text-[13px] text-[var(--text-primary)]">Options</summary>
       <div className="space-y-4 pt-3">{children}</div>
     </details>
   ) : (
@@ -163,10 +162,13 @@ export const NewStudy: React.FC<{
   const [place, setPlace] = useState<Place>({ kind: projectId ? 'existing' : 'none', id: projectId, name: null });
   const project = place.kind === 'existing' ? place.id : '';
   /** `recipe`: who came with the kind of result, and goes with it. */
-  const [team, setTeam] = useState<(ResearchDraftMember & { id: string; recipe?: boolean })[]>([]);
+  const [team, setTeam] = useState<(ResearchDraftMember & { id: string; recipe?: boolean; judge?: boolean })[]>([]);
   const [model, setModel] = useState('');
   /** For the searches and the reading of the sources; empty: one model does everything. */
   const [light, setLight] = useState('');
+  /** Who writes or builds, and who checks; empty: OpenLab decides, with the model of the study. */
+  const [maker, setMaker] = useState('');
+  const [judge, setJudge] = useState('');
   const [orchestrator, setOrchestrator] = useState<'rules' | 'model'>('rules');
   const [lead, setLead] = useState('');
   // No limit of its own: a study goes to its end, unless the user wants to hold its time or its cost.
@@ -251,7 +253,11 @@ export const NewStudy: React.FC<{
   }, [recipe?.id]);
   const [propose, setPropose] = useState(() => localStorage.getItem('openlab.study.propose') !== 'no');
 
-  const main = model || defaults.any || '';
+  // The default model may have been deleted, or its server turned off: another one takes its place.
+  const spare = !model && !models.some((m) => m.fullId === defaults.any) ? spareModel(models) : '';
+  /** Is there at least one that could answer? */
+  const ready = models.some((m) => m.isLocal || m.hasKey);
+  const main = model || spare || defaults.any || '';
   const used = models.find((m) => m.fullId === main);
   const nameOf = (id: string) => models.find((m) => m.fullId === id)?.name || id.split(':').slice(1).join(':') || tx('modèle à choisir', 'model to choose');
   // Enough for most subjects: the report is read again with its sources at the end, whoever is in the team.
@@ -272,7 +278,17 @@ export const NewStudy: React.FC<{
         : l.filter((m) => !SQUAD.includes(m.role))
     );
   const small = absent.length > 0 && team.every((m) => BASE.includes(m.role));
-  const modelOf = (m: ResearchDraftMember) => m.model || (m.role === 'researcher' ? light : '');
+  const modelOf = (m: ResearchDraftMember) => m.model || (m.role === 'researcher' ? light : ['checker', 'critic'].includes(m.role) ? judge : maker);
+  /** Checking with a model of its own needs someone who checks. */
+  const setChecks = (id: string) => {
+    setJudge(id);
+    const wanted = making ? SQUAD : ['checker'];
+    setTeam((l) =>
+      id
+        ? [...l, ...catalog.base.filter((r) => wanted.includes(r.role) && !l.some((m) => m.role === r.role)).map((r) => ({ ...withId(r), judge: true }))]
+        : l.filter((m) => !m.judge)
+    );
+  };
 
   useEffect(() => {
     if (step !== 1) return;
@@ -369,10 +385,10 @@ export const NewStudy: React.FC<{
         project_id: project,
         new_project: newName(place, question),
         documents,
-        team: team.map(({ id: _i, recipe: _r, ...m }) => ({ ...m, model: modelOf(m) || model })),
+        team: team.map(({ id: _i, recipe: _r, judge: _j, ...m }) => ({ ...m, model: modelOf(m) || model || spare })),
         results: ticks.choices(recipes),
         orchestrator,
-        orchestrator_model: lead || model,
+        orchestrator_model: lead || model || spare,
         level,
         freedom,
         cap_usd: cap,
@@ -553,20 +569,36 @@ export const NewStudy: React.FC<{
           {start && !used && (
             <div className={`${panel} p-4 space-y-2`} data-testid="study-no-model">
               <p className="text-[13px] text-[var(--text-primary)]">
-                {models.length
-                  ? tx('Choisissez le modèle qui fera le travail.', 'Choose the model that will do the work.')
+                {ready
+                  ? tx(
+                      'Aucun modèle gratuit n’est prêt. Choisissez celui qui fera le travail, ou ajoutez-en un.',
+                      'No free model is ready. Choose the one that will do the work, or add one.'
+                    )
                   : tx(
-                      'Aucun modèle n’est installé. Ouvrez « Modèles » dans les paramètres pour en ajouter un, puis revenez ici.',
-                      'No model is installed. Open “Models” in the settings to add one, then come back here.'
+                      'Il faut un modèle pour travailler, et aucun n’est installé. Ajoutez-en un, puis revenez ici : votre texte est gardé.',
+                      'A model is needed to work, and none is installed. Add one, then come back here: your text is kept.'
                     )}
               </p>
-              {models.length > 0 && <ModelPicker label={tx('Modèle', 'Model')} models={models} value={model} onChange={setModel} empty="default" />}
+              {ready && (
+                <ModelPicker
+                  label={tx('Modèle', 'Model')}
+                  models={models}
+                  value={model}
+                  onChange={setModel}
+                  empty={{ label: tx('Choisir un modèle', 'Choose a model') }}
+                />
+              )}
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new Event('openlab:open-local-models'))}
+                className={ready ? btn.secondary : btn.primary}
+                data-testid="study-add-model"
+              >
+                <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter un modèle', 'Add a model')}
+              </button>
             </div>
           )}
-          <Optional
-            on={Boolean(start)}
-            value={used ? `${used.name}, ${used.isLocal ? tx('sur cet ordinateur, gratuit', 'on this computer, free') : tx('en ligne', 'online')}` : ''}
-          >
+          <Optional on={Boolean(start)}>
             <div className={`${panel} p-4 grid gap-4 md:grid-cols-2`}>
               <div className="space-y-1.5">
                 <ModelPicker testId="study-model" label={tx('Modèle', 'Model')} models={models} value={model} onChange={setModel} empty="default" />
@@ -699,16 +731,6 @@ export const NewStudy: React.FC<{
               onOpen={setFold}
             >
               <div className="space-y-4" data-testid="step-team">
-                <div className="max-w-md">
-                  <ModelPicker
-                    testId="study-light-model"
-                    label={tx('Modèle léger, pour chercher et lire les sources (facultatif)', 'Light model, to search and read the sources (optional)')}
-                    models={models}
-                    value={light}
-                    onChange={setLight}
-                    empty={{ label: tx('Le même pour tout', 'The same for everything') }}
-                  />
-                </div>
                 <ul className="grid grid-cols-[repeat(auto-fill,minmax(15.5rem,1fr))] gap-2.5" data-testid="team-cards">
                   <MemberCard
                     id="orchestrator"
@@ -1094,6 +1116,43 @@ export const NewStudy: React.FC<{
               </div>
             </Fold>
           </Optional>
+          {(!start || used) && (
+            <WhoWorks
+              models={models}
+              auto={main}
+              parts={[
+                {
+                  id: 'study-light-model',
+                  name: tx('Recherche', 'Search'),
+                  does: tx('Cherche et lit les sources.', 'Searches and reads the sources.'),
+                  value: light,
+                  onChange: setLight,
+                },
+                making
+                  ? {
+                      id: 'study-maker-model',
+                      name: tx('Développement', 'Development'),
+                      does: tx('Écrit la fiche et construit l’application.', 'Writes the sheet and builds the application.'),
+                      value: maker,
+                      onChange: setMaker,
+                    }
+                  : {
+                      id: 'study-maker-model',
+                      name: tx('Rédaction', 'Writing'),
+                      does: tx('Écrit le document.', 'Writes the document.'),
+                      value: maker,
+                      onChange: setMaker,
+                    },
+                {
+                  id: 'study-judge-model',
+                  name: tx('Vérification', 'Checking'),
+                  does: tx('Relit et cherche les erreurs.', 'Reads again and looks for the mistakes.'),
+                  value: judge,
+                  onChange: setChecks,
+                },
+              ]}
+            />
+          )}
         </div>
       )}
 

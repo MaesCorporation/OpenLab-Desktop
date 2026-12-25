@@ -131,7 +131,7 @@ export async function handle(req, res) {
   };
 }
 /** @param {{context?:number, store?:string, files?:(sheet:object) => Record<string,string>, change?:Function, business?:object}} o */
-async function start({ context = 32_768, store = STORE, files = () => ({}), steps = [], asks = [], change, business = BUSINESS, local = false } = {}) {
+async function start({ context = 32_768, store = STORE, files = () => ({}), steps = [], asks = [], change, business = BUSINESS, local = false, fix = null } = {}) {
   const box = without({ local });
   const common = applicationAnswers(change);
   let srv = null;
@@ -139,6 +139,7 @@ async function start({ context = 32_768, store = STORE, files = () => ({}), step
   const sheet = () => srv.research._row(id).report.build.sheet;
   const reply = (a) => {
     if (/Dis ce qui la rend vraiment utile/.test(a)) return JSON.stringify(business);
+    if (/Donne seulement ce qui doit changer dans cette fiche/.test(a)) return JSON.stringify(fix || {});
     if (/store\.mjs, pour Node 22/.test(a)) return js(store);
     if (/Donne le plan : tous les fichiers/.test(a)) return JSON.stringify({ idea: 'Un bureau et ses boîtes.', files: Object.keys(files(sheet())).map((p) => ({ path: p, does: 'x' })), steps, asks });
     if (/Quels fichiers faut-il changer/.test(a)) return JSON.stringify({ files: Object.keys(files(sheet(), true)), cause: 'x' });
@@ -190,6 +191,23 @@ describe('the level of a model', () => {
 });
 
 describe('the free level', () => {
+  it('a rule the wrong way round: the model’s own files are corrected on a click, not made again, and everything passes', async () => {
+    const order = (label, first, next) => ({ table: 'prêts', label, kind: 'order', first, next, same: true });
+    const steps = [['inside/forms.mjs', 'inside/trade.mjs', 'inside/desk.mjs'], ['boot/go.mjs', 'pages/style.css']];
+    const wrong = { rules: [order('Dates dans l’ordre', 'retour_prevu', 'sortie')] };
+    const { srv, id, agree } = await start({ files: (s) => project(s), steps, business: wrong, fix: { gone: ['Dates dans l’ordre'], rules: [order('Retour après sortie', 'sortie', 'retour_prevu')] } });
+    const { app, s: before } = await agree();
+    expect(app).toMatchObject({ level: 'free', stuck: '' });
+    expect(before.application.gaps.map((g) => g.said)).toContain('Un prêt d’une semaine');
+    // The gaps are shown: the model was not told to correct them by itself.
+    expect(app.errors || 0).toBe(0);
+    await srv.api('POST', `/api/research/${id}/application`, { do: 'mend', said: 'Un prêt d’une semaine' });
+    const s = await srv.reach(id);
+    expect(s.report.build.app).toMatchObject({ level: 'free', stuck: '', version: 2 });
+    expect(s.application.gaps).toEqual([]);
+    expect(s.report.build.app.real.every((x) => x.ok)).toBe(true);
+    expect(srv.seen.filter((x) => /Donne le plan : tous les fichiers/.test(x.a))).toHaveLength(1);
+  }, 90_000);
   it('its own architecture, names and addresses, without React nor a package, several files in one step, proved from outside', async () => {
     const { srv, box, agree } = await start({ files: (s) => project(s), steps: [['inside/forms.mjs', 'inside/trade.mjs', 'inside/desk.mjs'], ['boot/go.mjs', 'pages/style.css']], asks: [{ kind: 'mcp', name: 'agenda', why: 'lire les fêtes' }, { kind: 'shell', name: 'x' }] });
     const { s, app, root } = await agree();

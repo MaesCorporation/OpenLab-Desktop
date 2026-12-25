@@ -1,6 +1,6 @@
 // Where the words of a need lead: the person sees the choice, and can change it.
 import { expect, it } from 'vitest';
-import { entryFor, entryOf, resultsFor } from '../../src/components/studies/entries.ts';
+import { back, entryFor, entryOf, resultsFor, spareModel } from '../../src/components/studies/entries.ts';
 
 it('the need, in the words of the person, points to an entry', () => {
   const to = (id, list) => list.forEach((x) => expect([x, entryFor(x)]).toEqual([x, id]));
@@ -29,4 +29,19 @@ it('an entry keeps its own kinds of results, and has a usual one', () => {
   expect(resultsFor('deep', ['business-plan', 'application-complete'], '', known)).toEqual(['business-plan']);
   expect(resultsFor('deep', [], '', known)).toEqual(['report']);
   expect([entryOf(['application-complete', 'slides']), entryOf(['slides']), entryOf()]).toEqual(['atelier', 'deep', 'deep']);
+});
+
+it('back on the first screen, the entry follows the words again, unless the person chose it', () => {
+  expect(back({ need: 'une appli', entry: 'atelier', own: false })).toEqual({ id: '', need: 'une appli' });
+  expect(back({ need: 'une appli', entry: 'deep', own: true })).toEqual({ id: '', need: 'une appli', entry: 'deep' });
+});
+
+it('without its default model, a study takes one that is there and free, never a paid one', () => {
+  const local = (fullId, verdict, sizeBytes) => ({ fullId, isLocal: true, fit: { verdict }, sizeBytes, priceIn: 0, priceOut: 0 });
+  const paid = { fullId: 'cloud:big', isLocal: false, hasKey: true, priceIn: 3, priceOut: 9 };
+  const free = { fullId: 'cloud:free', isLocal: false, hasKey: true, priceIn: 0, priceOut: 0 };
+  expect(spareModel([paid, free, local('a:small', 'fits', 2), local('a:good', 'fits', 6), local('a:huge', 'too-big', 40), local('a:part', 'partial', 9), local('a:nomic-embed', 'fits', 8)])).toBe('a:good');
+  expect(spareModel([paid, free])).toBe('cloud:free');
+  expect(spareModel([paid])).toBe('');
+  expect(spareModel([])).toBe('');
 });
