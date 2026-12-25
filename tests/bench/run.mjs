@@ -19,7 +19,8 @@
 //              does better on them, nothing says that it was tested.
 //   --seek     on (default) or off: may the specialists search by themselves (server/research/seek.mjs)? The same questions
 //              with --with law --seek on, then --seek off, in two folders: versus.mjs puts them side by side.
-//   --lead     rules (default) or model: with two specialists, the model then moderates the exchanges (moderate.mjs). Its
+//   --lead     missions: the model gives each agent its mission and says who is not needed, as the screen does from two agents.
+//              Otherwise rules (default) or model: with two specialists, the model then moderates the exchanges (moderate.mjs). Its
 //              plan is accepted at once: nobody is there to read it.
 //   --skill    the folder of a skill made of words only: it is installed in the profile, as a user would, and given to each
 //              specialist of --with. alone.mjs takes the same option.
@@ -86,7 +87,7 @@ process.env.OPENLAB_E2E_BINARY = path.resolve(process.env.OPENLAB_E2E_BINARY);
 const { Driver, sleep } = await import('../e2e/driver.mjs');
 const { databaseFile } = JSON.parse(fs.readFileSync(path.join(here, '../../openlab.config.json'), 'utf8'));
 
-if (!['on', 'off'].includes(o.seek) || !['rules', 'model'].includes(o.lead)) stop('--seek is on or off, --lead is rules or model');
+if (!['on', 'off'].includes(o.seek) || !['rules', 'model', 'missions'].includes(o.lead)) stop('--seek is on or off, --lead is rules, model or missions');
 if (o.until && o.until !== 'write') stop('--until is write');
 if (o.level && !['quick', 'balanced', 'deep'].includes(o.level)) stop('--level is quick, balanced or deep');
 if (o.skill && (!fs.existsSync(path.join(o.skill, 'SKILL.md')) || !o.with)) stop('--skill is a folder with a SKILL.md, and goes with --with');
@@ -195,7 +196,9 @@ async function run(c) {
     const documents = c.documents.map((name) => ({ name, content: fs.readFileSync(path.join(path.dirname(from), 'documents', name), 'utf8') }));
     // The bases that the screen would propose, with those the specialists ask first.
     const bases =
-      o.with && !documents.length ? (await app.api('/api/research/sources/choice', { question: c.question, team: teamOf(c) })).proposed.map((b) => b.id) : [];
+      (o.with || c.with) && !documents.length
+        ? (await app.api('/api/research/sources/choice', { question: c.question, team: teamOf(c) })).proposed.map((b) => b.id)
+        : [];
     const made = await app.api('/api/research', {
       question: c.question,
       level: c.level,
@@ -207,13 +210,14 @@ async function run(c) {
         ...(o.think ? { reasoning: o.think } : {}),
         ...(skills && !BASE.includes(m.role) ? { skills } : {}),
       })),
-      ...(o.lead === 'model' ? { orchestrator: 'model', orchestrator_model: ref } : {}),
+      ...(o.lead !== 'rules' ? { orchestrator: 'model', orchestrator_model: ref } : {}),
       use: {
         web: !documents.length,
         ...(bases.length ? { bases } : {}),
         ...(small ? { check: true } : {}),
         ...(o.seek === 'off' ? { seek: false } : {}),
         ...(o.solo ? { solo: true } : {}),
+        ...(o.lead === 'missions' ? { plan_only: true } : {}),
         ...(o.judge ? { judge: ref.replace(o.model, o.judge) } : {}),
       },
       // Free online: the smallest cap all the same, should a price appear on the way.

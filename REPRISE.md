@@ -1,6 +1,6 @@
-# Reprise : mission « spécialistes »
-- Fait : les 5 étapes, la mesure finale (`tests/bench/RESULTS.md`), la suite complète (1 830 tests) et les parcours de l'application construite (182).
-- Non fait : une série d'études avec un gros modèle gratuit (serveurs saturés, quota) ; les API de réserve de l'annexe.
-- Reste à voir : un même chiffre jugé de deux façons est marqué partout (`agreed`, `review.mjs`) ; les cellules d'un tableau web se collent (« 1957320,75 m ») ; applications neuves, 1 complète sur 6.
-- Rien n'est poussé : attendre un accord.
-- Commande suivante : `git log --oneline origin/etudes-plan..HEAD`
+# Reprise : mission « uniquement des agents », branche `etudes-agents`
+
+- Fait : étapes 1 à 6 (mots, droits de recherche de mes agents, note en quatre rubriques, un rédacteur qui lit les notes, missions du chef, début de message commun). Pas fait, noté : une page lue par `connector_http_fetch` ne devient pas une source avec son texte (page brute, parfois privée).
+- En cours : `OpenLab-captures/agents.log` (A, B, C), puis `projet3.log` (Projet, 3 agents) et `neuf2.log` (6 applications).
+- À faire : conclure l'étape 7, `RESULTS.md`, `npm test`, écrans, `npm start`, `A_ESSAYER.md`, bilan.
+- Commande suivante : `tail OpenLab-captures/agents.log`
