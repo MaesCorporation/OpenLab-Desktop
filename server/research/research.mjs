@@ -36,6 +36,7 @@ import { seek } from './seek.mjs';
 import { addressKey, doiAt } from './sources/index.mjs';
 import { team } from './team.mjs';
 import { HELD, ticked } from './ticked.mjs';
+import { readers } from './readers.mjs';
 import { trades } from './trades.mjs';
 import { addressed, citations, seal, subjectOf, unmarked, withoutDisputed } from './text.mjs';
 import { verify } from './verify.mjs';
@@ -285,6 +286,7 @@ export class Research {
       complete: Boolean(app.done && !app.missing.length),
       missing: app.missing || [],
       gaps: app.done && !app.closed ? gapsOf(sheet, app.real) : [],
+      ...(app.beginner?.remarks?.length ? { beginner: app.beginner.remarks } : {}),
       ...(s.report.build.mended?.length ? { mended: s.report.build.mended.at(-1) } : {}),
       ready: Boolean(app.built && app.done),
       running: Boolean(this.apps?.running(s.id)),
@@ -377,6 +379,8 @@ export class Research {
     if (precise.length) use.precise = precise;
     // The report is read again with its sources by a model, even without a checker in the team.
     if (p.use?.check === true) use.check = true;
+    // The beginner and the contradictor read what is made (readers.mjs).
+    if (p.use?.readers === true) use.readers = true;
     // For the measures only (tests/bench/run.mjs): the specialists do not search by themselves.
     if (p.use?.seek === false) use.seek = false;
     // Only those announced before the launch, never others: a client that says nothing gets the web alone.
@@ -824,6 +828,17 @@ export class Research {
         } finally {
           stop();
         }
+        continue;
+      }
+      if (!next.length && !live.point && this._beginnerDue(s)) {
+        const late = new AbortController();
+        const stop = this._clock(live, () => clock().at(1), () => late.abort('time'));
+        try {
+          await this._beginner(id, AbortSignal.any([signal, late.signal]));
+        } finally {
+          stop();
+        }
+        if (signal.aborted || this._beginnerDue(this._row(id))) this._set(id, { report_json: JSON.stringify({ ...this._row(id).report, beginner: [] }) });
         continue;
       }
       if (!next.length && live.point) return this._backToRest(id);
@@ -1308,7 +1323,7 @@ export class Research {
   }
 }
 
-Object.assign(Research.prototype, team, moderator, able, human, seek, trades, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, ticked, living, build, sourceLibrary, follow);
+Object.assign(Research.prototype, team, moderator, able, human, seek, trades, readers, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, ticked, living, build, sourceLibrary, follow);
 
 /** Routes under /api/research. Reading is for every client; the rest too, like a chat. */
 export function createResearchRoutes(research, { journal = () => ({ spent: 0, actions: [] }), onTakenBack = () => {} } = {}) {

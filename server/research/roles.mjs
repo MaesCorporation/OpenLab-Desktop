@@ -25,10 +25,10 @@ export const roles = () => ({
     ),
   },
   critic: {
-    name: tr('Critique', 'Critic'),
+    name: tr('Contradicteur', 'Contradictor'),
     does: tr(
-      'Attaque les conclusions, cherche le faux, l’exagéré et le sans source.',
-      'Attacks the conclusions, looks for what is false, exaggerated or without a source.'
+      'Et si c’était faux ? Attaque les hypothèses et les chiffres, signale ce qui n’a pas de source.',
+      'What if it were wrong? Attacks the assumptions and the figures, reports what has no source.'
     ),
     mission: tr(
       'Cherche ce qui est faux, exagéré, trop général ou sans source dans le travail des autres. Sois précis et juste : ne critique que ce qui le mérite.',

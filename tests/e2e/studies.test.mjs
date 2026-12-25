@@ -57,7 +57,7 @@ const reply = async (r) => {
           content: 'La présence en ligne progresse, mais moins d’un commerce sur deux publie régulièrement [S1].',
         };
   }
-  if (who === 'Critique') return 'DÉSACCORD @Analyste : publier chaque semaine ne prouve pas que les ventes augmentent [S1].';
+  if (who === 'Contradicteur') return 'DÉSACCORD @Analyste : publier chaque semaine ne prouve pas que les ventes augmentent [S1].';
   if (who === 'Vérificateur')
     return asked
       .split('\n')

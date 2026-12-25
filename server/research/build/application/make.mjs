@@ -8,6 +8,7 @@ import { holdsSecret } from '../../../proactive/policy.mjs';
 import { getServerLang, tr } from '../../../i18n.mjs';
 import { REGISTRY } from './application.mjs';
 import { addedText, documents, levelName, missingOf } from './docs.mjs';
+import { lost } from '../../readers.mjs';
 import { realMissing } from './real.mjs';
 import { askWords, makeFree, ownScreens } from './free.mjs';
 import { freeJourney, journey } from './journey.mjs';
@@ -533,6 +534,14 @@ export async function makeApplication(ctx, apps) {
           ...missingOf({ ...state(), proof: null }, { ...sheet, real: undefined }).filter((x) => !/fenêtre : cela demande|window: that needs/.test(x)),
         ]
       : [];
+  }
+
+  // Read once by someone who has never seen it: a model, and it is said. It changes nothing.
+  if (ctx.study.use?.readers && state().built && state().beginner?.mark !== mark) {
+    const words = apps.read(name, 'web/texts.mjs') || '';
+    const screens = `${sheet.screens.map((x) => `- ${x.title}`).join('\n')}\n${sheet.tables.map((t) => `${t.many} : ${t.fields.map((f) => f.label).join(', ')}`).join('\n')}\n${sheet.actions.map((x) => `[${x.label}]`).join(' ')}\n${words.slice(0, 4000)}`;
+    const remarks = await lost(critic, sheet.goal, screens).catch((err) => (ctx.signal.throwIfAborted(), ctx.tell(err.message, 'error'), []));
+    keep({ beginner: { mark, remarks } });
   }
 
   // --- What is handed over ---

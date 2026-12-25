@@ -99,6 +99,38 @@ export const Application: React.FC<{ id: string; app: MadeApplication; busy?: bo
         </p>
       )}
       <Gaps gaps={app.gaps} busy={busy || Boolean(doing)} onMend={(said) => act('mend', { said })} onMeant={(said) => act('meant', { said })} />
+      {(app.beginner || []).length > 0 && !editing && (
+        <section className="space-y-1 text-[13px]" data-testid="app-beginner">
+          <h3 className="font-semibold text-[var(--text-primary)]">{tx('Testeur débutant : est-ce que je comprends ?', 'Beginner: do I understand?')}</h3>
+          <p className="text-xs text-[var(--text-secondary)]">
+            {tx('Lu par un modèle, pas par une vraie personne.', 'Read by a model, not by a real person.')}
+          </p>
+          <ul className="space-y-1">
+            {app.beginner!.map((r) => (
+              <li key={r.what} className="flex flex-wrap items-baseline gap-x-2 text-[var(--text-primary)]">
+                <span className="min-w-0 flex-1 basis-72 break-words">
+                  {r.where && (
+                    <span className="text-[var(--text-secondary)]">
+                      {r.where}
+                      {tx(' : ', ': ')}
+                    </span>
+                  )}
+                  {r.what}
+                </span>
+                <button
+                  type="button"
+                  disabled={busy || Boolean(doing)}
+                  onClick={() => act('ask', { text: `${r.where} : ${r.what}` })}
+                  className="min-h-6 underline"
+                  data-do="mend-remark"
+                >
+                  {tx('Corriger', 'Correct')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {!editing && (
         <form
           className="flex flex-wrap items-end gap-2"

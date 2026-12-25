@@ -46,13 +46,14 @@ export const preciseOf = (questions: ResearchQuestion[], answers: Answers) =>
   questions.map(({ q, answers: all }) => ({ q, a: (answers[q] || []).join(', ') || all[0], assumed: !answers[q]?.length }));
 
 /** Three questions at most, always optional. */
-export const Questions: React.FC<{ questions: ResearchQuestion[]; answers: Answers; onChange: (a: Answers) => void }> = ({ questions, answers, onChange }) => (
+/** `one`: one question at a time, the next one once this one has its answer. */
+export const Questions: React.FC<{ questions: ResearchQuestion[]; answers: Answers; onChange: (a: Answers) => void; one?: boolean }> = ({ questions, answers, onChange, one }) => (
   <section className={`${panel} p-4 space-y-3`} aria-label={tx('Préciser votre demande', 'Make your request precise')} data-testid="advice-questions">
     <h2 className="text-sm font-semibold text-[var(--text-primary)]">
       {tx('Préciser votre demande', 'Make your request precise')}{' '}
       <span className="font-normal text-[var(--text-secondary)]">{tx('(facultatif)', '(optional)')}</span>
     </h2>
-    {questions.map(({ q, answers: all }) => {
+    {questions.slice(0, one ? questions.filter((x) => answers[x.q]?.length).length + 1 : undefined).map(({ q, answers: all }) => {
       const given = answers[q] || [];
       return (
         <fieldset key={q} className="space-y-1">

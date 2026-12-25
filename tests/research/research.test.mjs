@@ -44,7 +44,7 @@ const script =
     if (who === 'Analyste' && /te contredit/.test(asked)) return 'C’est juste : le chiffre est régional, pas local [S1].';
     if (who === 'Analyste')
       return 'La majorité n’a donc pas de site [S1]. Le marché vaut 9 000 000 euros [S1].\n@Chercheur : trouve les prix des sites vitrines.';
-    if (who === 'Critique') return 'DÉSACCORD @Analyste : le chiffre est régional, il ne dit rien de chaque ville [S1].';
+    if (who === 'Contradicteur') return 'DÉSACCORD @Analyste : le chiffre est régional, il ne dit rien de chaque ville [S1].';
     if (who === 'Vérificateur')
       return asked
         .split('\n')
@@ -445,7 +445,7 @@ describe('limits', () => {
   }, 40_000);
 
   it('goes on without a member that does not answer, and says it', async () => {
-    const { make, done } = await boot(script({ Critique: () => '' }));
+    const { make, done } = await boot(script({ Contradicteur: () => '' }));
     const s = await done(await make());
     expect(s.steps.find((x) => x.kind === 'critique').state).toBe('failed');
     expect(s.markdown).toContain('1 étape(s) prévue(s) n’ont pas été faites.');
@@ -487,7 +487,7 @@ describe('the orchestrator and the team', () => {
       () => 'NOM : Conseiller aides\nFAIT : Trouve les aides aux entreprises.\nMISSION : Cherche les aides publiques. Dis leurs limites.'
     );
     const roles = await api('GET', '/api/research/roles');
-    expect(roles.base.map((r) => r.name)).toEqual(['Chercheur', 'Analyste', 'Critique', 'Vérificateur', 'Rédacteur']);
+    expect(roles.base.map((r) => r.name)).toEqual(['Chercheur', 'Analyste', 'Contradicteur', 'Vérificateur', 'Rédacteur']);
     expect(roles.experts.slice(0, 8).map((r) => r.name)).toEqual([
       'Environnement',
       'Finance',

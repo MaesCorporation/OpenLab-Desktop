@@ -1,5 +1,6 @@
 // Which specialists would this question need? One call to a model once the subject is typed. It only proposes: the code
 // checks every card, the user decides, and the basic team is there whatever it answers.
+import { tradeOf } from './trades.mjs';
 import { plainFault } from '../ai/plain.mjs';
 import { tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
@@ -237,7 +238,11 @@ why: why it is useful here, one sentence. miss: what the study would miss withou
       if (!p.member.sources?.length) p.sources = this.bases.choose({ question: `${p.member.does} ${p.member.mission}`, web: false, most: 3 });
       p.bases = (p.member.sources || p.sources).map((b) => this.bases.nameOf(b)).filter(Boolean);
     }
-    return { state: 'proposed', said: '', proposals, questions };
+    // More than a name: sites or checks of its own, or a base that the others do not ask.
+    const brings = (p) => Boolean(p.bases.length || p.member.refs?.length || p.member.spec_id || tradeOf(p.member));
+    const useful = proposals.filter(brings);
+    if (!useful.length) return base('none', tr('Aucun spécialiste n’apporterait de source ou de contrôle en plus.', 'No specialist would bring one more source or check.'), questions);
+    return { state: 'proposed', said: '', proposals: useful, questions };
   },
 
   /**

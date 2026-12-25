@@ -153,7 +153,7 @@ describe('in a report', () => {
     'L’article L. 999-9 du code du travail impose une amende.',
     '45 dossiers sur 180, soit 30 %, sont refusés.',
   ].join('\n\n');
-  async function boot({ read, search, doc } = {}) {
+  async function boot({ fixed = null, read, search, doc } = {}) {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const searched = [];
     const opened = [];
@@ -162,6 +162,7 @@ describe('in a report', () => {
       if (/recherches? web courtes/.test(all)) return 'délai recours salarié';
       if (/avec sa liste de contrôle/.test(all)) return '1 : OUI\n2 : NON, le pays manque';
       if (/Compare chaque phrase/.test(all)) return [...all.matchAll(/^(\d+)\. /gm)].map((m) => `${m[1]} : OUI`).join('\n');
+      if (fixed && /Le code a trouvé ces fautes/.test(all)) return fixed(all);
       return /Tu es Droit et démarches,|Écris la partie/.test(all) ? NOTE : 'Le délai est de deux mois [S1].';
     });
     const law = 'https://www.legifrance.gouv.fr/article-1';
@@ -216,6 +217,22 @@ describe('in a report', () => {
   }
   const checks = (s) => s.markdown.split('## Contrôles propres aux spécialistes')[1].split('\n## ')[0];
 
+  it('a wrong sum goes back to its specialist once; the code looks again, and both texts are in the report', async () => {
+    let asked = 0;
+    const { s } = await boot({
+      fixed: (all) => {
+        asked++;
+        const lines = all.split('sans rien ajouter d’autre :').at(-1).split('\n').filter((l) => /^\d+\. /.test(l));
+        return lines.map((l) => l.replace('30 %', '25 %')).join('\n');
+      },
+    });
+    expect(asked).toBe(1);
+    const part = s.report.sections.find((x) => x.key.startsWith('by-')).body;
+    expect(part).toContain('45 dossiers sur 180, soit 25 %');
+    expect(checks(s)).toMatch(/\*\*Corrigé après ce contrôle\*\* : «[^»]*30 %[^»]*» est devenu «[^»]*25 %/);
+    expect(checks(s)).not.toMatch(/n’a pas pu être corrigé/);
+  }, 30_000);
+
   it('its reference sites first, look-alikes dropped; a wrong percentage, an unknown article and a repealed one are told, and the text stays', async () => {
     const { s, searched } = await boot();
     const [site, general] = [searched.findIndex((q) => q.startsWith('site:legifrance.gouv.fr')), searched.lastIndexOf('délai recours salarié')];
@@ -229,7 +246,7 @@ describe('in a report', () => {
       /Légifrance \(1 page\(s\) de ce site trouvée\(s\) par le moteur web\).*EUR-Lex \(aucune page de ce site rendue par le moteur web : non vérifiable\)/
     );
     expect(said).not.toMatch(/interrogé/);
-    expect(said).toMatch(/\*\*Calcul à revoir\*\* : « 45 dossiers sur 180, soit 30 % » donne 25\.0 %, et non 30 %\. Le texte n’a pas été corrigé/);
+    expect(said).toMatch(/\*\*Calcul à revoir\*\* : « 45 dossiers sur 180, soit 30 % » donne 25\.0 %, et non 30 %\. Non prouvé : le texte n’a pas pu être corrigé/);
     expect(said).toMatch(/« article L\. 123-4 du code du travail » : retrouvée et ouverte ; \*\*abrogé\*\*, d’après sa page/);
     expect(said).toMatch(/« article L\. 999-9 du code du travail » : \*\*introuvable\*\*/);
     expect(said).toMatch(/oui\.\n {2}- [^\n]*\*\*non\*\*, le pays manque\.\n {2}- [^\n]*non vérifiable\./);

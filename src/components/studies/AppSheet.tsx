@@ -294,8 +294,9 @@ export const AppSheet: React.FC<{
   onAgree: (sheet: Sheet, network: boolean) => void;
   /** Asks for a correction of the sheet, as it is on the screen. */
   onMend?: (said: string, sheet: Sheet) => void;
+  onAsk?: (text: string, sheet: Sheet) => void;
   onClose?: () => void;
-}> = ({ study, sheet, busy, again, onAgree, onMend, onClose }) => {
+}> = ({ study, sheet, busy, again, onAgree, onMend, onAsk, onClose }) => {
   const [s, setS] = useState(sheet);
   const [network, setNetwork] = useState(true);
   const [opened, setOpened] = useState<Record<string, boolean>>(sheet.plain ? { tables: true } : {});
@@ -344,6 +345,32 @@ export const AppSheet: React.FC<{
             </p>
           ))}
         </div>
+        {s.need && (
+          <p className="text-[13px] text-[var(--text-primary)]" data-testid="app-need">
+            <strong className="font-semibold">{tx('Votre besoin, compris ainsi : ', 'Your need, understood as: ')}</strong>
+            {s.need}
+          </p>
+        )}
+        {(s.remarks || []).length > 0 && (
+          <div className="space-y-1 text-[13px]" data-testid="app-remarks">
+            <h3 className={label}>{tx('Contradicteur : et si c’était faux ?', 'Contradictor: what if it were wrong?')}</h3>
+            <ul className="space-y-1">
+              {s.remarks!.map((r) => (
+                <li key={r.what} className="flex flex-wrap items-baseline gap-x-2 text-[var(--text-primary)]">
+                  <span className="min-w-0 flex-1 basis-72 break-words">{r.what}</span>
+                  {onAsk && (
+                    <button type="button" disabled={busy} onClick={() => onAsk(r.what, s)} className="min-h-6 underline" data-do="ask-remark">
+                      {tx('Corriger', 'Correct')}
+                    </button>
+                  )}
+                  <button type="button" disabled={busy} onClick={() => setS({ ...s, remarks: s.remarks!.filter((x) => x !== r) })} className="min-h-6 underline">
+                    {tx('Laisser ainsi', 'Leave it')}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {study.report.build?.note && <p className="text-[13px] text-[var(--warning)]" data-testid="sheet-note">{study.report.build.note}</p>}
         {(study.report.build?.changed || []).length > 0 && (
           <div className="text-[13px] text-[var(--text-primary)]" data-testid="sheet-changed">

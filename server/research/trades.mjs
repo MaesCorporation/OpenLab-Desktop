@@ -1,6 +1,7 @@
 // What makes a specialist more than a name: its reference sites asked before the rest of the web, what the code checks by
 // itself in its work (proofs.mjs), and its own list of checks, read again by a model. All of it comes from the card of the
-// catalogue (specialists/: `first`, `proofs`, `review`). What fails is said in the report, and never corrected.
+// catalogue (specialists/: `first`, `proofs`, `review`). What fails goes back to
+// the specialist once, then the code looks again; the correction, or what is still wrong, is said in the report.
 //
 // These are sources and checks of a report. OpenLab gives no legal, medical or financial opinion, and certifies nothing.
 import { getServerLang, tr } from '../i18n.mjs';
@@ -163,6 +164,8 @@ export const trades = {
         console.warn('[Étude]', err.message);
       }
       if (whole.aborted) return;
+      if (part && room()) found.fixed = await this._tradeFix(id, m, part.key, found, signal).catch(() => (signal.aborted ? undefined : { ok: false }));
+      if (whole.aborted) return;
       this._tradeSet(id, m.key, found);
       const wrong = (found.sums || []).filter((x) => !x.ok).length + (found.refs || []).filter((x) => x.state === 'absent' || x.status === 'repealed').length;
       this._event(id, 'status', {
@@ -173,6 +176,48 @@ export const trades = {
         ),
       });
     }
+  },
+
+  /**
+   * What the code found wrong goes back to its specialist, once: only the lines at fault, and what is right. Then the code
+   * looks again. @returns {Promise<{ok:boolean, was:string[], now:string[]}|undefined>} undefined: nothing to correct
+   */
+  async _tradeFix(id, member, key, found, signal) {
+    const sums = (found.sums || []).filter((x) => !x.ok);
+    const refs = (found.refs || []).filter((r) => r.state === 'absent' || r.status === 'repealed');
+    const bodyOf = () => this._row(id).report.sections.find((x) => x.key === key)?.body || '';
+    const body = bodyOf();
+    const faults = [
+      ...sums.map((x) => ({ text: x.text, why: tr(`donne ${x.real}, et non ${x.said}`, `gives ${x.real}, and not ${x.said}`) })),
+      ...refs.map((r) => ({ text: r.text, why: r.status === 'repealed' ? tr('texte abrogé : dis-le, ou retire-le', 'repealed text: say it, or take it out') : tr('référence introuvable : retire-la, ou dis qu’elle n’est pas vérifiée', 'reference not found: take it out, or say that it is not checked') })),
+    ];
+    const lines = body.split('\n');
+    const at = [...new Set(faults.flatMap((f) => lines.flatMap((l, i) => (l.includes(f.text) ? [i] : []))))].slice(0, 6);
+    if (!at.length) return undefined;
+    const answer = await this._ask(
+      id,
+      this._memberOf(id, { member: member.key }),
+      tr(
+        `Le code a trouvé ces fautes dans ta partie :\n${faults.map((f) => `- « ${f.text} » : ${f.why}`).join('\n')}\n\nRéécris seulement ces lignes, une par ligne, avec leur numéro et leurs sources, sans rien ajouter d’autre :\n${at.map((i, k) => `${k + 1}. ${lines[i]}`).join('\n')}`,
+        `The code found these mistakes in your part:\n${faults.map((f) => `- “${f.text}”: ${f.why}`).join('\n')}\n\nWrite only these lines again, one a line, with their number and their sources, without adding anything else:\n${at.map((i, k) => `${k + 1}. ${lines[i]}`).join('\n')}`
+      ),
+      signal,
+      { sources: false, notes: false, figures: false, judge: true, maxTokens: WRITES.note }
+    );
+    const said = new Map([...String(answer).matchAll(/^\s*(\d+)[.)]\s+(.+)$/gm)].map((m) => [Number(m[1]), m[2].trim()]));
+    const next = [...lines];
+    // A line keeps its sources: a correction never takes one away, nor brings one that was not there.
+    const same = (a, b) => String([...new Set(citations(a))].sort()) === String([...new Set(citations(b))].sort());
+    at.forEach((i, k) => said.has(k + 1) && same(lines[i], said.get(k + 1)) && (next[i] = said.get(k + 1)));
+    const text = next.join('\n');
+    const still = sumsOf(text, getServerLang()).filter((x) => !x.ok).length;
+const cleared = refs.filter((r) => text.split(r.text).length < body.split(r.text).length).length;
+    // One mistake less, and none more: the line is kept, and what is still wrong is still told.
+    const better = text !== body && still <= sums.length && (still < sums.length || cleared > 0);
+    const was = at.map((i) => lines[i]);
+    if (!better) return { ok: false, was, now: [] };
+    this._section(id, key, { body: text });
+    return { ok: !still && cleared === refs.length, was, now: at.map((i) => next[i]) };
   },
 
   /** A page opened to check a reference, written down like any other source. @returns {Promise<{n:number, page:object, why:string}>} */
@@ -366,9 +411,11 @@ export const trades = {
         );
         for (const x of wrong)
           lines.push(
-            `**${tr('Calcul à revoir', 'Calculation to look at')}**${colon} ${quoted(x.text)} ${tr(`donne ${x.real}, et non ${x.said}.`, `gives ${x.real}, and not ${x.said}.`)} ${tr('Le texte n’a pas été corrigé.', 'The text was not corrected.')}`
+            `**${tr('Calcul à revoir', 'Calculation to look at')}**${colon} ${quoted(x.text)} ${tr(`donne ${x.real}, et non ${x.said}.`, `gives ${x.real}, and not ${x.said}.`)} ${t.fixed?.now?.length ? '' : tr('Non prouvé : le texte n’a pas pu être corrigé.', 'Not proved: the text could not be corrected.')}`.trim()
           );
       }
+      if (t.fixed?.now?.length)
+        for (const [i, w] of t.fixed.was.entries()) if (w !== t.fixed.now[i]) lines.push(`**${tr('Corrigé après ce contrôle', 'Corrected after this check')}**${colon} ${quoted(w.replace(/^[\s*-]+/, ''))} ${tr('est devenu', 'became')} ${quoted(t.fixed.now[i].replace(/^[\s*-]+/, ''))}`);
       const refs = t.refs || [];
       if (t.at && !t.refs) lines.push(tr('Références non contrôlées.', 'References not checked.'));
       const why = {

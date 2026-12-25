@@ -84,7 +84,7 @@ describe('the beginning of the messages', () => {
   it('only grows during the work: what comes later is added at its end', async () => {
     const { srv, model, lead } = await boot();
     const s = await lead({ team: ['researcher', 'analyst', 'critic', 'writer'].map((role) => ({ role })) });
-    const work = model.seen.filter((r) => ['Analyste', 'Critique'].includes(whoOf(r)) && beginning(r).includes('# Travail'));
+    const work = model.seen.filter((r) => ['Analyste', 'Contradicteur'].includes(whoOf(r)) && beginning(r).includes('# Travail'));
     expect(work.length).toBeGreaterThan(1);
     const file = (r) => r.messages.at(-1).content.split('# Ton rôle')[0].trimEnd();
     for (let i = 1; i < work.length; i++) expect(file(work[i]).startsWith(file(work[i - 1]))).toBe(true);

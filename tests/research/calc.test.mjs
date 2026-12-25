@@ -181,7 +181,7 @@ describe('a whole study with figures', () => {
     const { s, asked } = await study((who, task) =>
       who === 'Vérificateur' && !/programme JavaScript/.test(task)
         ? ''
-        : who === 'Critique'
+        : who === 'Contradicteur'
           ? 'DÉSACCORD @Analyste : la hausse de 5 % n’est pas prouvée.'
           : undefined
     );

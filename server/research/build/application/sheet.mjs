@@ -10,6 +10,7 @@ import { ACCENTS } from '../sheet.mjs';
 import { askForm } from './modules.mjs';
 import { caseWords, casesOf, clashesOf, cleanCase, dated, DAY, enough, NOW } from './cases.mjs';
 import { cleanForm, flat, namesOf, wordsOf } from './forms.mjs';
+import { doubts, remarksOf } from '../../readers.mjs';
 import { changesOf, mendSheet, TURNS, wished } from './mend.mjs';
 import { askReal, realOf, realText } from './real.mjs';
 
@@ -363,6 +364,8 @@ export function cleanAppSheet(raw, question, last = 0, before = null, { proposed
     name: say(r.name, 40) || tr('Mon application', 'My application'),
     goal: say(r.goal, 300) || short(question, 300),
     who: say(r.who, 200),
+    ...(say(r.need, 500) ? { need: say(r.need, 500) } : {}),
+    ...(list(r.remarks).length ? { remarks: remarksOf({ remarks: r.remarks }, 3) } : {}),
     accent: Object.hasOwn(ACCENTS, r.accent) ? r.accent : 'blue',
     tables,
     order,
@@ -420,6 +423,7 @@ export function appSheetText(sheet, { validated = false, auto = false } = {}) {
   const part = (x) => `${x.label}${x.table ? ` (${nameOf(x.table)})` : ''}${c} ${inWords(x.how, sheet.tables)}${x.says?.length ? `\n${x.says.map((e) => `  - *${tr('Exemple', 'Example')}${c} ${e}*`).join('\n')}` : ''}`;
   const cited = (cites) => (cites.length ? ` ${cites.map((n) => `[S${n}]`).join(' ')}` : ` *${tr('Choix de l’équipe, sans source.', 'Choice of the team, without a source.')}*`);
   return [
+    sheet.need && `**${tr('Votre besoin', 'Your need')}${c}** ${sheet.need}`,
     `**${tr('But', 'Goal')}${c}** ${sheet.goal}`,
     sheet.who && `**${tr('Pour qui', 'For whom')}${c}** ${sheet.who}`,
     `**${tr('Écrans', 'Screens')}**\n\n| ${tr('Écran', 'Screen')} | ${tr('Sorte', 'Kind')} |\n| --- | --- |\n${sheet.screens.map((x) => `| ${cell(x.title)} | ${kinds[x.kind]} |`).join('\n')}`,
@@ -690,7 +694,10 @@ export async function askAppSheet(ctx) {
   if (ctx.build.reread) return rereadSheet(ctx, ctx.build.sheet);
   const last = ctx.sources().at(-1)?.n || 0;
   const wish = [ctx.answer('who') && tr(`Pour : ${ctx.answer('who')}.`, `For: ${ctx.answer('who')}.`), ctx.answer('must') && tr(`Indispensable : ${ctx.answer('must')}.`, `Must have: ${ctx.answer('must')}.`)].filter(Boolean).join(' ');
-  const raw = await ctx.json(
+  // The product manager, when there is one, frames the need; the data and the screens come with it, in the same call.
+  const pm = by(ctx, 'requirements');
+  const framed = pm !== ctx || ctx.study.team?.some((m) => m.role === 'requirements');
+  const raw = await pm.json(
     `${wish}\n${tr(
       `Écris la fiche de construction d’une vraie application, complète mais simple, qui garde ses données sur un ordinateur. Elle doit coller au métier décrit dans le sujet : ses mots, ses objets, ses états.
 - « tables » : 2 ou 3 sortes de choses à garder (4 au plus), chacune avec 3 à 7 champs utiles. « name » est le nom de ces choses au pluriel, « one » le même nom au singulier. Une chose réelle par table (par exemple les objets, les personnes, puis ce qui les relie).
@@ -700,7 +707,7 @@ export async function askAppSheet(ctx) {
 - « roles » : [] pour une personne seule ou une équipe où tout le monde a les mêmes droits. Sinon 2 ou 3 rôles : {"name":"…","can":"all|write|read"}.
 - « out » : 2 à 4 choses que cette application ne fera pas.
 - « assumed » : 3 choses au plus que tu as supposées sans que le sujet les dise et qui changeraient l’application, une phrase courte chacune ; [] s’il n’y en a pas.
-- « cites » : les numéros des sources du dossier qui justifient le choix ; [] s’il n’y en a pas.
+- « cites » : les numéros des sources du dossier qui justifient le choix ; [] s’il n’y en a pas.${framed ? '\n- « need » : le besoin redit en 2 ou 3 phrases simples, avec les mots de la personne, sans rien inventer.' : ''}
 Réponds seulement en JSON. Exemple complet, pour un tout autre métier :`,
       `Write the construction sheet of a real application, complete but simple, that keeps its data on one computer. It must fit the trade described in the subject: its words, its objects, its states.
 - “tables”: 2 or 3 kinds of things to keep (4 at most), each with 3 to 7 useful fields. “name” is the plural name of these things, “one” the same name in the singular. One real thing per table (for example the objects, the people, then what links them).
@@ -710,7 +717,7 @@ Réponds seulement en JSON. Exemple complet, pour un tout autre métier :`,
 - “roles”: [] for one person or a team where everyone has the same rights. Otherwise 2 or 3 roles: {"name":"…","can":"all|write|read"}.
 - “out”: 2 to 4 things this application will not do.
 - “assumed”: 3 things at most that you supposed without the subject saying them and that would change the application, one short sentence each; [] if there is none.
-- “cites”: the numbers of the sources of the file that support the choice; [] if there is none.
+- “cites”: the numbers of the sources of the file that support the choice; [] if there is none.${framed ? '\n- “need”: the need said again in 2 or 3 simple sentences, with the words of the person, inventing nothing.' : ''}
 Answer only in JSON. A whole example, for quite another trade:`
     )}\n${JSON.stringify(SHAPE())}`.trim(),
     (v) => (list(v?.tables).some((t) => list(t?.fields).length) ? v : null),
@@ -757,7 +764,10 @@ ${JSON.stringify(BUSINESS())}`,
   }
   await settleJudges(ctx, sheet);
   const real = await askReal(ctx, sheet, { writer: by(ctx, 'checker'), reader: by(ctx, 'critic'), tablesText: tablesText(sheet) });
-  return cleanAppSheet({ ...sheet, real }, ctx.study.question, last, first);
+  const whole = cleanAppSheet({ ...sheet, real, need: first.need }, ctx.study.question, last, first);
+  // Read by someone who did not write it, before the person does.
+  const remarks = ctx.study.use?.readers ? await doubts(by(ctx, 'critic'), ctx.study.question, appSheetText({ ...whole, choices: [], refused: [], assumed: [] })) : [];
+  return remarks.length ? { ...whole, remarks } : whole;
 }
 
 // --- Invented lines ------------------------------------------------------------------------------------------------

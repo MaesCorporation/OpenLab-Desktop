@@ -1826,6 +1826,10 @@ export interface AppSheet {
   out: string[];
   /** What the team supposed. `asked`: what it said before the person corrected it. */
   assumed?: { what: string; asked?: string }[];
+  /** The need said again by the product manager. */
+  need?: string;
+  /** What the contradictor doubts, before anything is built. */
+  remarks?: { where: string; what: string }[];
   /** What it must accept or refuse, written without seeing the rules. `gap`: the sheet does otherwise. */
   real?: { said: string; refused: boolean; words?: string; gap?: string; meant?: boolean }[];
   choices: { what: string; why: string; cites: number[] }[];
@@ -1840,6 +1844,8 @@ export interface MadeApplication {
   missing: string[];
   /** Real cases that did not go as they must: to be corrected, or meant by the person. */
   gaps: { said: string; refused: boolean; why?: string }[];
+  /** What someone who discovers its screens did not understand: said by a model, not by a person. */
+  beginner?: { where: string; what: string }[];
   /** What came of the last correction or change. */
   mended?: { said?: string; ok: boolean; why?: string; changed?: string[] };
   ready: boolean;

@@ -103,10 +103,10 @@ describe('a complete application', () => {
     await has('[data-testid=team-mode]');
     await press('[data-testid=team-mode]');
     expect(await app.ev("document.querySelector('[data-testid=team-mode]').checked")).toBe(true);
-    expect(await app.ev('document.body.innerText')).toMatch(/Vérificateur, Critique|Critique, Vérificateur/);
+    expect(await app.ev('document.body.innerText')).toMatch(/Vérificateur, Contradicteur|Contradicteur, Vérificateur/);
     await shots('mode-equipe');
     await press('[data-testid=team-mode]');
-    expect(await app.ev('document.body.innerText')).not.toMatch(/Vérificateur, Critique|Critique, Vérificateur/);
+    expect(await app.ev('document.body.innerText')).not.toMatch(/Vérificateur, Contradicteur|Contradicteur, Vérificateur/);
     await press('[data-testid=study-launch]');
     await has('[data-testid=app-sheet]', 60_000);
     // The technical choices are behind « See the detail », closed.

@@ -394,7 +394,15 @@ export const NewStudy: React.FC<{
         cap_usd: cap,
         max_minutes: minutes,
         about_minutes: e.timed ? e.minutes : 0,
-        use: { web, project: useProject, light, check: true, bases: asked.map((b) => b.id), precise: preciseOf(questions, answers) },
+        use: {
+          web,
+          project: useProject,
+          light,
+          check: true,
+          ...(start ? { readers: true } : {}),
+          bases: asked.map((b) => b.id),
+          precise: preciseOf(questions, answers),
+        },
       });
       onStarted(study);
     } catch (err: any) {
@@ -565,7 +573,7 @@ export const NewStudy: React.FC<{
             )}
           </p>
           <Wanted recipes={recipes} ticks={ticks} question={question} documents={documents.map((d) => d.name)} model={main} onBack={() => setStep(0)} />
-          {questions.length > 0 && <Questions questions={questions} answers={answers} onChange={setAnswers} />}
+          {questions.length > 0 && <Questions one={Boolean(start)} questions={questions} answers={answers} onChange={setAnswers} />}
           {start && !used && (
             <div className={`${panel} p-4 space-y-2`} data-testid="study-no-model">
               <p className="text-[13px] text-[var(--text-primary)]">
@@ -700,8 +708,8 @@ export const NewStudy: React.FC<{
                 </label>
                 <p id="team-mode" className="pl-6 text-xs text-[var(--text-secondary)]">
                   {tx(
-                    'Un vérificateur écrit les exemples avant le code, et un critique cherche ce qui casse l’application. Plus long. Vous choisissez le modèle de chacun dans « Spécialistes ».',
-                    'A checker writes the examples before the code, and a critic looks for what breaks the application. Takes longer. You choose the model of each one in “Specialists”.'
+                    'Un vérificateur écrit les exemples avant le code, et un contradicteur relit la fiche avant la construction. Plus long. Vous choisissez le modèle de chacun dans « Spécialistes ».',
+                    'A checker writes the examples before the code, and a contradictor reads the sheet before it is built. Takes longer. You choose the model of each one in “Specialists”.'
                   )}
                 </p>
               </div>

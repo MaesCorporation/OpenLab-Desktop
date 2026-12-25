@@ -21,14 +21,21 @@ export default {
     clear: /\b(?:application|appli|app|logiciel) complete?\b|\b(?:complete|full) (?:application|app|software)\b/,
   },
   ask: askWho,
-  specialists: ['designer', 'developer'],
+  specialists: ['requirements', 'designer', 'developer'],
   level: 'quick',
   validate: true,
   limits: [
     'Une application web locale, pour un seul ordinateur. Elle n’est pas prête à être publiée : ses limites sont écrites avec elle.',
     'A local web application, for a single computer. It is not ready to be published: its limits are written with it.',
   ],
-  plan: (_study, kit) => fromSheet(kit, tr('Application', 'Application')),
+  plan: (study, kit) => {
+    const p = fromSheet(kit, tr('Application', 'Application'));
+    // The work of the product manager is the sheet itself: no note beside it, and no part of its own.
+    const pm = study.team.find((m) => m.role === 'requirements')?.key;
+    if (!pm) return p;
+    const other = (x) => !(x.kind === 'work' && x.member === pm) && ![x.key, x.section].includes(`by-${pm}`);
+    return { sections: p.sections.filter(other), steps: p.steps.filter(other) };
+  },
   sheet: askAppSheet,
   sheets: { clean: cleanAppSheet, text: appSheetText, changed: sentencesChanged },
   code: {
