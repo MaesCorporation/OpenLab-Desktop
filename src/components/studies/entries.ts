@@ -2,7 +2,7 @@
 // worked out from them, never stored: an old study has its entry too, and nothing is converted.
 import { Hammer, Search, Waypoints } from 'lucide-react';
 import { tx } from '../../i18n';
-import type { AIModel, ResearchDraftMember } from '../../types';
+import type { AIModel } from '../../types';
 
 export type Entry = 'atelier' | 'deep' | 'project';
 /** What is built, rather than read. */
@@ -99,14 +99,3 @@ export function spareModel(models: Pick<AIModel, 'fullId' | 'isLocal' | 'fit' | 
   const local = here.sort((a, b) => rank(b) - rank(a) || (b.sizeBytes || 0) - (a.sizeBytes || 0))[0];
   return (local || able.find((m) => !m.isLocal && m.hasKey && m.priceIn === 0 && m.priceOut === 0 && !m.priceRequest))?.fullId || '';
 }
-
-/**
- * One writer for the whole report: measured with the usual team, and with specialists of the catalogue who search the web
- * (tests/bench/RESULTS.md). Who brings something else keeps its own part: an analyst, a contradictor, an agent, a specialist of
- * the user with its documents, a member who was given a skill or a tool.
- */
-export const oneWriter = (team: ResearchDraftMember[], web: boolean, catalogue: string[]): boolean =>
-  team.every(
-    (m) =>
-      ['researcher', 'writer', 'checker'].includes(m.role) || (web && catalogue.includes(m.role) && !m.agent_id && !m.spec_id && !m.skills?.length && !m.mcp)
-  );

@@ -18,7 +18,7 @@ import { advice, cleanPrecise } from './advice.mjs';
 import { gapsOf } from './build/application/real.mjs';
 import { build } from './build/build.mjs';
 import { figures } from './calc.mjs';
-import { fail, iso, LEVELS, short, text } from './common.mjs';
+import { fail, iso, LEVELS, missionOf, short, text } from './common.mjs';
 import { facts, shownOf } from './facts.mjs';
 import { filing, markOf, projectOfStudy } from './filing.mjs';
 import { follow } from './follow.mjs';
@@ -388,6 +388,8 @@ export class Research {
     if (judge) use.judge = judge;
     // The beginner and the contradictor read what is made (readers.mjs).
     if (p.use?.readers === true) use.readers = true;
+    // The lead gives the missions, and does not moderate: the choice of the screen, when the user made none.
+    if (p.use?.plan_only === true) use.plan_only = true;
     // One writer for the whole report, in one call (write.mjs).
     if (p.use?.solo === true) use.solo = true;
     // A project: what comes after the study, in order. Each step waits for a click (path.mjs).
@@ -1131,7 +1133,8 @@ export class Research {
     const s = this._row(id);
     const { asks, rest } = addressed(
       body,
-      s.team.filter((m) => m.key !== member.key)
+      // Nobody asks who the lead left aside.
+      s.team.filter((m) => m.key !== member.key && !s.report.aside?.includes(m.key))
     );
     this._event(id, kind, { author: member.key, target, body: rest || body, data: { sources: citations(rest) } });
     if (!canAsk) return;
@@ -1167,23 +1170,26 @@ export class Research {
       reasoning: '',
     };
     const workers = s.team.filter((m) => !['writer', 'checker', 'critic'].includes(m.key));
-    let asks = [];
+    let plan = [];
     try {
+      const line = (m) => tr(`@${m.name} : objectif | format attendu | sources ou outils à viser | ce qu’il ne traite pas`, `@${m.name}: goal | format expected | sources or tools to aim at | what it leaves aside`);
       const out = await this._ask(
         id,
         lead,
         tr(
-          `Donne une consigne précise à chacun, une ligne par personne, sans rien d’autre :\n${workers.map((m) => `@${m.name} : …`).join('\n')}`,
-          `Give each one a precise instruction, one line per person, nothing else:\n${workers.map((m) => `@${m.name}: …`).join('\n')}`
+          `Donne sa mission à chacun, une ligne par personne, quatre champs courts séparés par « | », sans rien d’autre. Deux personnes ne traitent jamais la même chose. Si quelqu’un n’apporterait rien à ce sujet, écris « @Nom : inutile ici, raison ».\n${workers.map(line).join('\n')}`,
+          `Give each one its mission, one line per person, four short fields separated by “|”, nothing else. Two people never deal with the same thing. If someone would bring nothing to this subject, write “@Name: not needed here, reason”.\n${workers.map(line).join('\n')}`
         ),
         signal,
         { sources: false, notes: false }
       );
-      asks = addressed(out, workers).asks;
+      plan = addressed(out, workers).asks.map((a) => ({ ...a, ...missionOf(a.text) }));
     } catch (err) {
       if (signal.aborted) throw err;
     }
-    if (!asks.length) {
+    // Who searches first always does; a second line for the same person adds nothing.
+    plan = plan.filter((a, i) => plan.findIndex((x) => x.to === a.to) === i && (a.text || (a.unneeded && a.to !== 'researcher')));
+    if (!plan.some((a) => a.text)) {
       this._event(id, 'status', {
         author: 'orchestrator',
         body: tr(
@@ -1193,8 +1199,16 @@ export class Research {
       });
       return false;
     }
-    this._steps(id, (all) => all.map((x) => ({ ...x, ask: asks.find((a) => a.to === x.member && ['search', 'work'].includes(x.kind))?.text || x.ask })));
-    for (const a of asks) this._event(id, 'instruction', { author: 'orchestrator', target: a.to, body: a.text });
+    const of = (x) => ['search', 'work'].includes(x.kind) && plan.find((a) => a.to === x.member);
+    const aside = plan.filter((a) => !a.text).map((a) => a.to);
+    if (aside.length) this._set(id, { report_json: JSON.stringify({ ...this._row(id).report, aside }) });
+    this._steps(id, (all) => all.filter((x) => !aside.includes(x.member) || x.kind !== 'work').map((x) => ({ ...x, ask: of(x)?.text || x.ask })));
+    for (const a of plan)
+      if (a.text) this._event(id, 'instruction', { author: 'orchestrator', target: a.to, body: a.text });
+      else {
+        const name = workers.find((m) => m.key === a.to).name;
+        this._event(id, 'status', { author: 'orchestrator', body: tr(`${name} n’est pas appelé : inutile ici${a.why ? `, ${a.why}` : ''}.`, `${name} is not called: not needed here${a.why ? `, ${a.why}` : ''}.`) });
+      }
     return true;
   }
 

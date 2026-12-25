@@ -2,7 +2,7 @@
 import { getServerLang, tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
 import { missedSteps, stepsAsk } from './card.mjs';
-import { bestState, iso, LEVELS, WRITES } from './common.mjs';
+import { bestState, iso, LEVELS, noteAsk, short, unsourced, WRITES } from './common.mjs';
 import { answered, asksIn, coverageOf, documentGaps, gapText, passagesText, plainAsks, searchesFor, stopOf } from './cover.mjs';
 import { kindOf, rank, roomFor, wordsOf } from './rank.mjs';
 import { firstPass } from './review.mjs';
@@ -57,11 +57,12 @@ export const search = {
     const reused = await this._fromLibrary(id, subject, member.key);
     found.push(...reused);
     const spared = reused.filter((x) => x.kind === 'web').length;
+    const out = this._mayLook(member);
     const bases = this.bases.choose({
       question: `${subject}\n${s.question}`,
       prefer: [...(member.sources || []), ...(o.prefer || [])],
-      among: s.use.bases || [],
-      web: s.use.web,
+      among: (out && s.use.bases) || [],
+      web: s.use.web && out,
     });
     const several = bases.some((b) => b !== 'web');
     let ahead = false;
@@ -457,6 +458,11 @@ export const search = {
     this._note(id, who, body, 'note', { canAsk: false });
   },
 
+  /** An application is asked for: its agents give examples, that the code can play. */
+  _makesApp(s) {
+    return s.use.recipe?.id === 'application-complete' || Boolean(s.use.ticked?.includes('application-complete'));
+  },
+
   async _work(id, step, signal) {
     const s = this._row(id);
     const who = this._memberOf(id, step);
@@ -482,10 +488,7 @@ export const search = {
       [
         step.ask,
         who.method?.length && stepsAsk(),
-        tr(
-          'Lis le travail des autres, puis donne ta partie : ce que tu établis (avec les sources), ce que tu estimes, ce qui manque. Dis ce que tu reprends ou contredis chez les autres. Des points courts, sans répéter ce qui est déjà écrit.',
-          'Read the work of the others, then give your part: what you establish (with the sources), what you estimate, what is missing. Say what you take from the others or contradict. Short points, without repeating what is already written.'
-        ),
+        noteAsk(this._makesApp(s)),
         ask,
         this._row(id).steps.some((x) => x.kind === 'calc')
           ? tr(
@@ -502,6 +505,15 @@ export const search = {
     // What it found by itself can answer a question too.
     if (seek) this._covers(id);
     this._note(id, who, body);
+    const bare = unsourced(body);
+    if (bare.length)
+      this._event(id, 'status', {
+        author: who.key,
+        body: tr(
+          `${who.name} : ${bare.length} fait(s) sans source dans sa note, à prendre avec prudence. ${bare.map((x) => `« ${short(x, 120)} »`).join(' ')}`,
+          `${who.name}: ${bare.length} fact(s) without a source in its note, to be taken with care. ${bare.map((x) => `“${short(x, 120)}”`).join(' ')}`
+        ),
+      });
     const missed = who.method?.length ? missedSteps(who.method, body) : [];
     if (missed.length)
       this._event(id, 'status', {

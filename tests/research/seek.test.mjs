@@ -232,3 +232,41 @@ describe('a specialist that searches', () => {
     expect(sought(await b.reach(id)).searches).toBeLessThanOrEqual(2);
   });
 });
+
+describe('an agent of the user', () => {
+  /** The same fake specialist, under the name the test listens to. */
+  async function guest(b, more = {}) {
+    const { agent } = await b.api('POST', '/api/proactive/agents', { name: 'Environnement', mission: 'Connaître les haies.', ...more });
+    return b.study({ team: [{ role: 'researcher' }, { agent_id: agent.id }, { role: 'writer' }] });
+  }
+  it('with the right to search the web: it searches like the others, and its page has a number', async () => {
+    const b = await boot((n) => (n === 0 ? look('distance plantation limite') : END));
+    const s = await guest(b, { tools: ['connector_web_search'] });
+    expect(b.searched).toContain('distance plantation limite');
+    expect(s.sources.some((x) => x.url.includes('distance') && x.was_read)).toBe(true);
+  });
+  it('without that right nothing leaves in its name, neither by itself nor by the code', async () => {
+    const b = await boot(() => END);
+    await guest(b, { tools: ['connector_fs_read'] });
+    expect(b.model.seen.flatMap(mine)).toEqual([]);
+    expect(b.searched).not.toContain('règles haies commune');
+  });
+  it('“ask me first”: the code does not search in its name', async () => {
+    const b = await boot(() => END);
+    await guest(b, { tools: null, perms: { connector_web_search: { rule: 'ask' } } });
+    expect(b.model.seen.flatMap(mine)).toContain(SEARCH);
+    expect(b.searched).not.toContain('règles haies commune');
+  });
+  it('local-only mode comes first', async () => {
+    const b = await boot(() => END);
+    await b.api('POST', '/api/settings/privacy', { value: { localOnlyMode: true } });
+    await guest(b, { tools: ['connector_web_search'] });
+    expect(b.model.seen.flatMap(mine)).toEqual([]);
+  });
+  it('its own limit holds, and it does not go round in circles', async () => {
+    const b = await boot((n) => (n < 12 ? look(`haie question ${n}`) : END));
+    const s = await guest(b, { tools: ['connector_web_search'], max_searches: 1 });
+    expect(sought(s).searches).toBe(1);
+    expect(b.turns.length).toBeLessThan(13);
+  });
+});

@@ -69,7 +69,7 @@ export function digest(notes, members, max = NOTES_MAX) {
 /** Methods of Research (research.mjs). */
 export const moderator = {
   /** Does a model moderate this study? Never by default, and never for one specialist alone. */
-  _moderated: (s) => s.orchestrator === 'model' && !s.report.moderator?.over && s.team.filter((m) => !BASE.includes(m.key)).length >= 2,
+  _moderated: (s) => s.orchestrator === 'model' && !s.use.plan_only && !s.report.moderator?.over && s.team.filter((m) => !BASE.includes(m.key)).length >= 2,
 
   /** Is it its turn: everyone has worked, nobody is speaking, and nothing was checked nor written yet. */
   _moderatesNow(s) {

@@ -137,6 +137,23 @@ describe('only what is useful', () => {
     expect([...beginning(others[0]).matchAll(/^\[S(\d+)\] Page/gm)].map((m) => m[1])).toEqual(['1', '2']);
   }, 30_000);
 
+  it('two agents, one of them made by the user: the same rules and the same file, their own words only at the end', async () => {
+    const { srv, model, lead } = await boot({ results: 2 });
+    const { agent } = await srv.api('POST', '/api/proactive/agents', { name: 'Jardinier', mission: 'Connaître mon quartier.', tools: ['none'] });
+    await lead({ team: [{ role: 'researcher' }, { role: 'finance' }, { agent_id: agent.id }, { role: 'writer' }] });
+    const asked = (name) => model.seen.find((r) => whoOf(r) === name && /rends une note courte/.test(askedOf(r)));
+    const [one, two] = [asked('Finance'), asked('Jardinier')];
+    const rules = (r) => r.messages.find((m) => m.role === 'system').content;
+    expect(rules(two)).toBe(rules(one));
+    expect(whole(two)).toContain('Connaître mon quartier.');
+    // Up to the end of the sources that both have read; the notes of the first one come after them.
+    const file = (r) => whole(r).split(/# (?:Travail de l’équipe|Ton rôle)/)[0];
+    expect(file(two).startsWith(file(one).trimEnd())).toBe(true);
+    expect(file(one)).toMatch(/\[S1\] Page/);
+    const said = two.messages.at(-1).content;
+    expect(said.indexOf('Connaître mon quartier.')).toBeGreaterThan(said.indexOf('# Ton rôle'));
+  }, 30_000);
+
   it('the searches ask for the least thinking, without the sources nor a tool', async () => {
     const { srv, lead } = await boot();
     const spy = vi.spyOn(srv.research.router, 'streamChat');
@@ -154,7 +171,7 @@ describe('two models', () => {
     const by = (re) => [...new Set(model.seen.filter((r) => re.test(askedOf(r))).map((r) => r.model))];
     expect(by(/recherches web courtes/)).toEqual(['light']);
     expect(by(/Réponds aux questions numérotées/)).toEqual(['light']);
-    expect(by(/donne ta partie/)).toEqual(['m']);
+    expect(by(/rends une note courte/)).toEqual(['m']);
     expect(by(/Écris/)).toEqual(expect.arrayContaining(['m']));
     expect([...new Set(parts(model).map((r) => r.model))]).toEqual(['m']);
     expect(s.use.light).toBe('fake:light');

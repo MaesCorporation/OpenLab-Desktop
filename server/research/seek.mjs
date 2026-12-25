@@ -5,12 +5,16 @@
 import { queryKey } from '../ai/toolguard.mjs';
 import { tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
+import { ruleOf } from '../agents/freedom.mjs';
 import { cardOf, cardText, passagesFor } from './cards.mjs';
 import { iso } from './common.mjs';
 import { answered } from './cover.mjs';
 import { guardOf } from './private.mjs';
 import { BASE, experts, roles } from './roles.mjs';
 import { roomFor } from './rank.mjs';
+
+/** The web search of an agent, as its permissions name it. */
+export const WEB = 'connector_web_search';
 
 export const SEARCH = 'study_search';
 export const READ = 'study_read';
@@ -105,16 +109,27 @@ export const seek = {
     return o.found || [];
   },
 
+  /** May this member look outside? An agent of the user only with its right to search the web; the others follow the study. */
+  _mayLook(member, asking = false) {
+    if (!member.agent_id) return true;
+    const agent = this.agents.raw(member.agent_id);
+    // “Ask me first”: it can ask, the code that searches in its place cannot.
+    return !this.agents.blockedReason(agent, WEB) && (asking || ruleOf(agent.perms, WEB).rule !== 'ask');
+  },
+
   /**
    * The tools of one specialist for one call. null: it does not search by itself.
    * @returns {Promise<{tools:object[], told:string, own:object, after:(out:object) => void} | null>}
    */
   async _seeker(id, member, signal) {
     const s = this._row(id);
-    if (BASE.includes(member.key) || member.key === 'openlab' || member.agent_id || s.use.recipe?.shared || s.use.seek === false) return null;
+    if (BASE.includes(member.key) || member.key === 'openlab' || !this._mayLook(member, true) || s.use.recipe?.shared || s.use.seek === false) return null;
     // Nothing leaves in local-only mode, and nothing is searched in a study of documents alone.
     if (!(s.use.web || s.use.bases?.length) || this.bases.localOnly?.()) return null;
-    const can = await this._able(id, member);
+    const can = { ...(await this._able(id, member)) };
+    // An agent of the user keeps its own limit too.
+    const own_most = member.agent_id ? Number(this.agents.raw(member.agent_id)?.max_searches) : 0;
+    if (own_most > 0) can.searches = Math.min(can.searches, own_most);
     const used = () => this._row(id).report.sought?.[member.key] || { searches: 0, reads: 0 };
     if (can.tools === false) {
       this._soughtSet(id, member, () => ({ fell: 'tools' }));

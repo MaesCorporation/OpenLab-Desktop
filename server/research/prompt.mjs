@@ -1,5 +1,5 @@
 // What a member is given to read, and the call to its model: turns of the local models, silence, tools, money, files.
-import { withoutAlways } from '../agents/spec.mjs';
+import { permOf, withoutAlways } from '../agents/spec.mjs';
 import { searchReport } from '../connectors/report.mjs';
 import { tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
@@ -13,6 +13,13 @@ import { factLines } from './facts.mjs';
 import { rank } from './rank.mjs';
 import { FROM_FILE } from './recipe-file.mjs';
 import { excerptFor, filesOf, plainMath, spoken, tidyCites } from './text.mjs';
+import { WEB } from './seek.mjs';
+
+/** The searches of a study follow the rule of the web search: refused, or asked first. */
+const asWeb = (perms) => {
+  const rule = permOf(perms, WEB);
+  return rule ? { study_search: rule, study_read: rule } : {};
+};
 
 /** Lists of the user and memory: a study writes in its own journal. */
 const OWN_LISTS = /^(memory_propose|note_|goal_|tracked_|follow_|delegate_)/;
@@ -322,7 +329,8 @@ export const prompt = {
         agent,
         cloud: !local,
       });
-      system = `${ctx.systemPrompt}\n\n${system}`;
+      // Its own words come with its role, at the end: what comes first is the same for the whole team (the cache depends on it).
+      role.push(ctx.systemPrompt);
       tools = ctx.tools.filter((t) => !OWN_LISTS.test(t.name));
     }
     // How far this member goes alone: its own level, else the one of the study; a guest never beyond its own.
@@ -437,7 +445,7 @@ export const prompt = {
                 author: member.name,
                 studyId: id,
                 ...(o.seek ? { own: o.seek.own } : {}),
-                member: { key: member.key, name: member.name, level, perms: { ...withoutAlways(agent?.perms), ...member.perms } },
+                member: { key: member.key, name: member.name, level, perms: { ...withoutAlways(agent?.perms), ...asWeb(withoutAlways(agent?.perms)), ...member.perms } },
                 // An address can carry the user's documents away.
                 egress: ({ name, args }) =>
                   level !== 'free' && /^(connector_http_fetch|mcp__)/.test(name) && (s.use.project || own.length > 0) && Boolean(this.egressHost(name, args)),

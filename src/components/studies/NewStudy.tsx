@@ -25,7 +25,7 @@ import { LevelChoice, levelText, noFreedom } from '../agents/Freedom';
 import { adjustable, levelLabel } from '../../lib/reasoning';
 import { AddSpecialist } from './AddSpecialist';
 import { Advice, type Answers, preciseOf, Questions, useAdvice } from './Advice';
-import { ENTRIES, type Entry, oneWriter, pathFor, resultsFor, spareModel } from './entries';
+import { ENTRIES, type Entry, pathFor, resultsFor, spareModel } from './entries';
 import { WhoLine, WhoPanel, type Worker } from './WhoWorks';
 import { ExtraLines, TeamExtras, useExtras } from './Extras';
 import { newName, type Place, ProjectChoice, unplaced } from './Filing';
@@ -182,7 +182,8 @@ export const NewStudy: React.FC<{
   /** The questions were left aside; a second series was asked for. */
   const [skipped, setSkipped] = useState(false);
   const [second, setSecond] = useState<ResearchQuestion[] | null>(null);
-  const [orchestrator, setOrchestrator] = useState<'rules' | 'model'>('rules');
+  /** Who leads, when the person chose. Otherwise a model gives the missions as soon as two agents were added. */
+  const [leads, setOrchestrator] = useState<'' | 'rules' | 'model'>('');
   const [lead, setLead] = useState('');
   // No limit of its own: a study goes to its end, unless the user wants to hold its time or its cost.
   const [cap, setCap] = useState(0);
@@ -347,6 +348,7 @@ export const NewStudy: React.FC<{
   const asked = [...bases.proposed, ...bases.others].filter(isPicked);
 
   const experts = team.filter((m) => !BASE.includes(m.role));
+  const orchestrator = leads || (experts.length >= 2 ? 'model' : 'rules');
   const work = { pace: catalog.pace, tokens: catalog.tokens, question, documents: documents.length + (project && useProject ? 2 : 0) };
   const plain = team.map((m) => ({ role: m.role, model: modelOf(m) }));
   // Without a checker, the last reading is one more call for the model that writes: it counts as one of a critic.
@@ -393,8 +395,8 @@ export const NewStudy: React.FC<{
       ),
     experts.length > SOFT_LIMIT &&
       tx(
-        `${experts.length} spécialistes : l’étude sera plus lente et plus coûteuse, sans être forcément meilleure.`,
-        `${experts.length} specialists: the study will be slower and costlier, not always better.`
+        `${experts.length} agents : l’étude sera plus lente et plus coûteuse, sans être forcément meilleure.`,
+        `${experts.length} agents: the study will be slower and costlier, not always better.`
       ),
     minutes > 0 &&
       e.timed &&
@@ -447,13 +449,9 @@ export const NewStudy: React.FC<{
           project: useProject,
           light,
           check: true,
-          ...(oneWriter(
-            team,
-            web,
-            catalog.experts.map((x) => x.role)
-          )
-            ? { solo: true }
-            : {}),
+          // One writer for the whole report, whoever is in the team: it reads their notes (write.mjs).
+          solo: true,
+          ...(!leads && orchestrator === 'model' ? { plan_only: true } : {}),
           ...(judge && !team.some((m) => m.role === 'checker') ? { judge } : {}),
           ...(start ? { readers: true } : {}),
           ...(start?.entry === 'project' ? { path: pathFor(question) } : {}),
@@ -604,10 +602,7 @@ export const NewStudy: React.FC<{
               className="mt-0.5 accent-[var(--accent)]"
             />
             <span>
-              {tx(
-                'Me proposer des spécialistes pour ce sujet, et me demander ce qui manque',
-                'Suggest specialists for this subject, and ask me what is missing'
-              )}
+              {tx('Me proposer des agents pour ce sujet, et me demander ce qui manque', 'Suggest agents for this subject, and ask me what is missing')}
               <span className="block text-xs text-[var(--text-secondary)]">
                 {used
                   ? tx(
@@ -823,8 +818,8 @@ export const NewStudy: React.FC<{
                 </label>
                 <p id="team-mode" className="pl-6 text-xs text-[var(--text-secondary)]">
                   {tx(
-                    'Un juge écrit les exemples avant le code, et un contradicteur relit la fiche avant la construction. Plus long. Vous choisissez le modèle de chacun dans « Spécialistes ».',
-                    'A judge writes the examples before the code, and a contradictor reads the sheet before it is built. Takes longer. You choose the model of each one in “Specialists”.'
+                    'Un juge écrit les exemples avant le code, et un contradicteur relit la fiche avant la construction. Plus long. Vous choisissez le modèle de chacun dans « Agents ».',
+                    'A judge writes the examples before the code, and a contradictor reads the sheet before it is built. Takes longer. You choose the model of each one in “Agents”.'
                   )}
                 </p>
               </div>
@@ -840,7 +835,7 @@ export const NewStudy: React.FC<{
             {!start && (
               <Fold
                 id="team"
-                title={tx('Spécialistes', 'Specialists')}
+                title={tx('Agents', 'Agents')}
                 value={[
                   team.map((m) => m.name).join(', '),
                   advice.state?.busy
@@ -986,7 +981,7 @@ export const NewStudy: React.FC<{
                   <TeamExtras extras={extras} />
                   <div className="flex flex-wrap items-center gap-2">
                     <button type="button" onClick={() => setAdding(true)} className={btn.secondary} data-testid="add-specialist-open">
-                      <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter un spécialiste', 'Add a specialist')}
+                      <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter un agent', 'Add an agent')}
                     </button>
                     {absent.length > 0 && (
                       <button
@@ -1024,8 +1019,8 @@ export const NewStudy: React.FC<{
                   {small && (
                     <p className="text-xs text-[var(--text-secondary)]" data-testid="small-team">
                       {tx(
-                        'Une petite équipe suffit souvent, et va plus vite. À la fin, un modèle relit le rapport phrase par phrase avec ses sources. Ajoutez des rôles ou des spécialistes si le sujet le demande.',
-                        'A small team is often enough, and goes faster. At the end, a model reads the report again with its sources, sentence by sentence. Add roles or specialists if the subject needs them.'
+                        'Une petite équipe suffit souvent, et va plus vite. À la fin, un modèle relit le rapport phrase par phrase avec ses sources. Ajoutez des rôles ou des agents si le sujet le demande.',
+                        'A small team is often enough, and goes faster. At the end, a model reads the report again with its sources, sentence by sentence. Add roles or agents if the subject needs them.'
                       )}
                     </p>
                   )}
