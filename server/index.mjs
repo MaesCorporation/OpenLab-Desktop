@@ -945,6 +945,7 @@ export async function startServer({
     ...researchOptions,
   });
   research.made = made;
+  research.delegate = proactive.delegate;
   // The applications the studies make: in closed boxes, shown in windows of their own (server/research/build/application).
   research.apps = new Applications({
     dataDir: db.dataDir,

@@ -27,11 +27,13 @@ export const AddSpecialist: React.FC<{
   /** It helps an agent: it always follows it. */
   ofAgent?: boolean;
   taken: string[];
+  /** For the place of who writes or who codes: the agents of the user first. */
+  first?: Way;
   onAdd: (m: ResearchDraftMember) => void | Promise<void>;
   onClose: () => void;
-}> = ({ experts, mine = [], agents, models, model, level, freedom, ofAgent, taken, onAdd, onClose }) => {
+}> = ({ experts, mine = [], agents, models, model, level, freedom, ofAgent, taken, first = 'list', onAdd, onClose }) => {
   const ref = useDialog(true, onClose);
-  const [way, setWay] = useState<Way>('list');
+  const [way, setWay] = useState<Way>(first);
   const [wish, setWish] = useState('');
   const [card, setCard] = useState<ResearchDraftMember | null>(null);
   const [more, setMore] = useState(false);

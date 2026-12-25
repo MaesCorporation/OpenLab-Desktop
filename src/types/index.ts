@@ -1525,6 +1525,12 @@ export interface SpecialistCase {
   check: 'contains' | 'absent' | 'equals' | 'number';
   expected: string;
 }
+/** What an agent of the user would not have in a study, with the reason and how to settle it. */
+export interface AgentLack {
+  agent_id: string;
+  name: string;
+  items: { name: string; reason: string; fix: string }[];
+}
 /** The same questions with the specialist and without it, compared by the code. */
 export interface SpecialistTrial {
   at: string;

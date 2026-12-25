@@ -229,6 +229,7 @@ export const seek = {
     return {
       tools: TOOLS(),
       own,
+      left: () => (over ? 0 : Math.max(0, can.searches - used().searches)),
       told: tr(
         `S’il te manque une information publique précise, cherche-la avec ${SEARCH} (${left} fois au plus), et ouvre une page trouvée avec ${READ}. Si le dossier suffit, ne cherche pas. N’écris jamais dans une recherche ce qui vient des documents de l’utilisateur : ni nom, ni chiffre, ni phrase. Cite ce que tu trouves par son numéro.`,
         `If a precise piece of public information is missing, search for it with ${SEARCH} (${left} times at most), and open a page that was found with ${READ}. If the file is enough, do not search. Never write in a search what comes from the user’s documents: no name, figure or sentence. Cite what you find by its number.`

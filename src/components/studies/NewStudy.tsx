@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, Loader2, Paperclip, Play, Plus, Trash2, Workflow, X } from 'lucide-react';
 import type {
+  AgentLack,
   Agent,
   AIModel,
   Project,
@@ -25,7 +26,7 @@ import { LevelChoice, levelText, noFreedom } from '../agents/Freedom';
 import { adjustable, levelLabel } from '../../lib/reasoning';
 import { AddSpecialist } from './AddSpecialist';
 import { Advice, type Answers, preciseOf, Questions, useAdvice } from './Advice';
-import { ENTRIES, type Entry, pathFor, resultsFor, spareModel } from './entries';
+import { ENTRIES, type Entry, MAKES, onlyCoder, pathFor, resultsFor, spareModel } from './entries';
 import { WhoLine, WhoPanel, type Worker } from './WhoWorks';
 import { ExtraLines, TeamExtras, useExtras } from './Extras';
 import { newName, type Place, ProjectChoice, unplaced } from './Filing';
@@ -197,6 +198,9 @@ export const NewStudy: React.FC<{
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const [baseFault, setBaseFault] = useState('');
   const [adding, setAdding] = useState(false);
+  /** The place an agent of the user is chosen for. */
+  const [seat, setSeat] = useState<'' | 'writer' | 'developer'>('');
+  const [lacks, setLacks] = useState<AgentLack[]>([]);
   /** Whose settings are open: one at a time. */
   const [tuned, setTuned] = useState('');
   const [teamName, setTeamName] = useState('');
@@ -302,10 +306,45 @@ export const NewStudy: React.FC<{
       return id && checker && making ? [...rest, { ...withId(checker), model: id }] : rest;
     });
   };
+  const cardOf = (role: string) => [...catalog.base, ...catalog.experts].find((x) => x.role === role);
+  /** An agent of the user in the place of who writes or codes; without it, the usual one. */
+  const putAgent = (role: 'writer' | 'developer', a?: ResearchDraftMember) =>
+    setTeam((l) => {
+      const card = cardOf(role);
+      const had = l.find((m) => m.role === role);
+      const now = a
+        ? { ...withId({ role, name: a.name, does: card?.does || '', mission: '', agent_id: a.agent_id, model: a.model || '' }) }
+        : role === 'writer' && card
+          ? withId(card)
+          : null;
+      if (!had) return now ? [...l, now] : l;
+      return l.flatMap((m): typeof l => (m === had ? (now ? [now] : []) : [m]));
+    });
+  const builds = ticks.ids.some((id) => MAKES.includes(id));
   const workers: Worker[] = [
+    ...(builds && !team.some((m) => m.role === 'developer')
+      ? [
+          {
+            id: 'developer',
+            name: cardOf('developer')?.name || tx('Développeur', 'Developer'),
+            does: cardOf('developer')?.does || '',
+            model: '',
+            onModel: (v: string) => {
+              const card = cardOf('developer');
+              if (v && card) setTeam((l) => [...l, { ...withId(card), model: v, added: true }]);
+            },
+            onAgent: () => setSeat('developer'),
+          },
+        ]
+      : []),
     ...team
       .filter((m) => m.role !== 'checker')
       .map((m) => ({
+        ...(m.role === 'writer' || (m.role === 'developer' && builds) ? { onAgent: () => setSeat(m.role as 'writer' | 'developer') } : {}),
+        ...(m.agent_id && ['writer', 'developer'].includes(m.role)
+          ? { place: cardOf(m.role)?.name || '', onBack: () => putAgent(m.role as 'writer' | 'developer') }
+          : {}),
+        ...(m.agent_id ? { lacks: lacks.find((x) => x.agent_id === m.agent_id)?.items } : {}),
         id: m.id,
         name: m.name,
         does: m.does || '',
@@ -321,8 +360,30 @@ export const NewStudy: React.FC<{
       onModel: setChecks,
     },
   ];
+  // Something is built, and one agent of the user alone says that it codes: it is suggested first.
+  const coder = builds && !team.some((m) => m.agent_id && m.role === 'developer') ? agents.find((a) => a.id === onlyCoder(agents)) : undefined;
   // From the engine: the ones its recipe names, then those the model thought of for this very subject.
   const suggested = [
+    ...(coder
+      ? [
+          {
+            kind: 'existing' as const,
+            why: tx(
+              'Votre agent sait coder : il peut écrire cette application avec son modèle et ses consignes.',
+              'Your agent can code: it can write this application with its model and its instructions.'
+            ),
+            miss: '',
+            member: {
+              role: 'developer',
+              name: coder.name,
+              does: coder.mission.split('\n')[0],
+              mission: '',
+              agent_id: coder.id,
+              model: coder.model,
+            } as ResearchDraftMember,
+          },
+        ]
+      : []),
     ...[recipe, ...after]
       .flatMap((x) => x?.suggests || [])
       .flatMap((x) => {
@@ -344,6 +405,24 @@ export const NewStudy: React.FC<{
     return () => void (here = false);
   }, [step, team.flatMap((m) => m.sources || []).join()]);
   const extras = useExtras(question, step === 1 ? [...team, ...(advice.state?.proposals || []).map((p) => p.member)] : []);
+  const guests = team.filter((m) => m.agent_id);
+  const guestKey = guests.map((m) => `${m.agent_id}:${m.model}`).join() + web + freedom.level + (recipe?.id || '') + model;
+  useEffect(() => {
+    if (step !== 1 || !guests.length) return setLacks([]);
+    let here = true;
+    const later = setTimeout(
+      () =>
+        void api
+          .lackingAgents({ team: guests, question, model: main, use: { web }, freedom, recipe: recipe?.id || '' })
+          .then((r) => here && setLacks(r.agents))
+          .catch(() => here && setLacks([])),
+      300
+    );
+    return () => {
+      here = false;
+      clearTimeout(later);
+    };
+  }, [step, guestKey]);
   const isPicked = (b: ResearchBaseBrief) => picked[b.id] ?? (bases.proposed.includes(b) || Boolean(recipe?.sources?.includes(b.id)));
   const asked = [...bases.proposed, ...bases.others].filter(isPicked);
 
@@ -1295,12 +1374,31 @@ export const NewStudy: React.FC<{
           said={advice.state?.said || ''}
           proposals={suggested}
           onAccept={(m) => {
+            if (m.agent_id && m.role === 'developer') return putAgent('developer', m);
             setTeam((l) => [...l, { ...withId(m), added: true }]);
             const at = advice.state?.proposals.findIndex((x) => x.member.name === m.name) ?? -1;
             if (at >= 0) advice.change(at, null);
           }}
           onOther={() => setAdding(true)}
           onClose={() => setWho(false)}
+        />
+      )}
+      {seat && (
+        <AddSpecialist
+          first="agents"
+          experts={[]}
+          agents={agents.filter((a) => a.status !== 'archived')}
+          models={models}
+          model={main}
+          level={level}
+          freedom={freedom.level}
+          taken={team.flatMap((m) => m.agent_id || [])}
+          onClose={() => setSeat('')}
+          onAdd={(m) => {
+            if (!m.agent_id) throw new Error(tx('Choisissez un de vos agents pour cette place.', 'Choose one of your agents for this place.'));
+            putAgent(seat, m);
+            setSeat('');
+          }}
         />
       )}
       {adding && (

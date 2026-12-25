@@ -20,6 +20,9 @@ const reach = (m) => ({
   ...(Array.isArray(m?.sources) ? { sources: m.sources.filter((x) => typeof x === 'string').slice(0, 8) } : {}),
 });
 
+/** The work that an agent of the user can take over: the report and the other results, or the code. */
+export const PLACES = ['writer', 'developer'];
+
 /** Methods of Research (research.mjs). */
 export const team = {
   /** The skills installed on this computer; undefined: this server has none. */
@@ -49,6 +52,11 @@ export const team = {
     if (m?.agent_id) {
       const a = this.agents.get(String(m.agent_id));
       if (!a || a.status === 'archived') throw fail(tr('Agent introuvable.', 'Agent not found.'), 404);
+      // In the place of who writes or who codes: it does that work itself, with its model and its words.
+      if (PLACES.includes(m.role)) {
+        const { does } = roleOf(m.role);
+        return { ...base, ...(m.role === 'writer' ? { key: 'writer' } : {}), role: m.role, agent_id: a.id, name: a.name, does, mission: '', model: model || a.model };
+      }
       return { ...base, role: 'agent', agent_id: a.id, name: a.name, does: text(a.mission.split('\n')[0], 160), mission: '', model: model || a.model };
     }
     Object.assign(base, this._given(m));
@@ -209,6 +217,8 @@ export const team = {
     if (more.length) this._set(id, { use_json: JSON.stringify({ ...s.use, bases: [...s.use.bases, ...more] }) });
     if (!s.steps.length) return;
     this._insert(id, { kind: 'work', member: member.key });
+    // One writer for all: it reads the note, and there is no part of its own.
+    if (s.use.solo) return;
     const key = `by-${member.key}`;
     this._steps(id, (all) => {
       const at = all.findIndex((x) => x.section === 'estimates');

@@ -482,9 +482,10 @@ export const search = {
       'If a data table or a script really helps, write it in a ```csv file=name.csv block.'
     );
     const seek = await this._seeker(id, who, signal);
-    const body = await this._ask(
-      id,
-      who,
+    // An agent of the user with blocks plays them; a recipe from a file gives nobody a tool, hence no blocks either.
+    const mine = who.agent_id && !s.use.recipe?.shared ? this.agents.raw(who.agent_id) : null;
+    const speak = (task, o) => (mine?.flow.length ? this._play(id, who, mine, task, signal, o) : this._ask(id, who, task, signal, o));
+    const body = await speak(
       [
         step.ask,
         who.method?.length && stepsAsk(),
@@ -499,7 +500,6 @@ export const search = {
       ]
         .filter(Boolean)
         .join('\n'),
-      signal,
       { box: true, keep: true, shared: true, seek, about: BASE.includes(who.key) ? step.ask || '' : `${who.name} ${who.does} ${step.ask || ''}` }
     );
     // What it found by itself can answer a question too.

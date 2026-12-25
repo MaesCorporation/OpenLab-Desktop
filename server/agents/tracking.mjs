@@ -4,6 +4,10 @@ import { money } from '../ai/money.mjs';
 import { LocalDB } from '../db.mjs';
 import { tr } from '../i18n.mjs';
 
+/** What an agent spent in the studies it was asked to join: the third part of `study_part` (server/research/prompt.mjs). */
+export const spentInStudies = (sql, agentId, since) =>
+  sql.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS c FROM usage_logs WHERE created_at >= ? AND study_part LIKE '%|' || ?").get(since, agentId).c;
+
 const DAY = 86_400_000;
 const WORK = ['scheduled_task', 'manual', 'event', 'follow_up', 'proposal', 'channel_message'];
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -24,6 +28,7 @@ export class Tracking {
   /** Its runs, and what it answered in its conversations. An answer given by a run is counted once. */
   spent(id, since) {
     return (
+      spentInStudies(this.sql, id, since) +
       this.sql
         .prepare(
           'SELECT COALESCE(SUM(m.cost_usd), 0) AS c FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.agent_id = ? AND m.created_at >= ?'

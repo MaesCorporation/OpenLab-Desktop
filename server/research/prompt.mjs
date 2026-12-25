@@ -1,4 +1,5 @@
 // What a member is given to read, and the call to its model: turns of the local models, silence, tools, money, files.
+import { callOptions } from '../agents/options.mjs';
 import { permOf, withoutAlways } from '../agents/spec.mjs';
 import { searchReport } from '../connectors/report.mjs';
 import { tr } from '../i18n.mjs';
@@ -220,7 +221,7 @@ export const prompt = {
   /** Marks a line of the usage log as one of this study: its measure is read from there. A call that failed counts too. */
   _counted(id, usageLogId, member) {
     this.store.attachUsageToMessage(usageLogId, `study:${id}`);
-    if (usageLogId && member) this.sql.prepare('UPDATE usage_logs SET study_part = ? WHERE id = ?').run(`${member.name}|${member.step?.kind || ''}`, usageLogId);
+    if (usageLogId && member) this.sql.prepare('UPDATE usage_logs SET study_part = ? WHERE id = ?').run(`${member.name}|${member.step?.kind || ''}${member.agent_id ? `|${member.agent_id}` : ''}`, usageLogId);
   },
 
   /**
@@ -322,16 +323,15 @@ export const prompt = {
     if (fromFile) system = `${system}\n\n${FROM_FILE()}`;
     let tools = [];
     if (agent) {
-      const ctx = await this.context.build({
-        query: `${s.question}\n${task}`,
-        projectId: s.use.project ? s.project_id : null,
-        interactive: false,
-        agent,
-        cloud: !local,
-      });
+      const plain = Boolean(judge || raw || fromFile);
+      const home = await this._atHome(id, agent, { query: `${s.question}\n${task}`, model, local, plain, block: o.block });
+      const { ctx } = home;
+      if (!judge) this._tellLack(id, member, agent, { ctx, model, info: await this.modelInfo(model) });
       // Its own words come with its role, at the end: what comes first is the same for the whole team (the cache depends on it).
       role.push(ctx.systemPrompt);
-      tools = ctx.tools.filter((t) => !OWN_LISTS.test(t.name));
+      if (plain) role.push(tr('Pour cette réponse, la forme demandée plus bas passe avant tes consignes de forme et de langue : elle est lue par un programme.', 'For this answer, the shape asked for below comes before your own instructions on shape and language: a program reads it.'));
+      // Its lists, its memory and its helpers are its own, with the same consents as at home. The other members have none.
+      tools = home.tools;
     }
     // How far this member goes alone: its own level, else the one of the study; a guest never beyond its own.
     const steps = ['read', 'ask', 'free'];
@@ -425,7 +425,10 @@ export const prompt = {
         systemPrompt: system,
         fullModelId: model,
         temperature: 0.3,
-        maxTokens,
+        ...(agent ? callOptions(agent.options) : {}),
+        ...(typeof o.block?.temperature === 'number' ? { temperature: o.block.temperature } : judge ? { temperature: 0.3 } : {}),
+        maxTokens: agent?.options.max_tokens ? Math.min(maxTokens, agent.options.max_tokens) : maxTokens,
+        ...(agent ? { executionMode: agent.execution_mode } : {}),
         // Without the room for its file, Ollama would cut the beginning of it without a word. Not when memory is short.
         roomy: local && !tight,
         // A model can spend all its room thinking and say nothing: the second time it thinks less.
@@ -434,7 +437,7 @@ export const prompt = {
         interactive: false,
         source: 'study',
         wanted,
-        abortSignal: AbortSignal.any([signal, silent]),
+        abortSignal: AbortSignal.any([signal, silent, ...(agent?.freedom.minutes ? [AbortSignal.timeout(agent.freedom.minutes * 60_000)] : [])]),
         maxCostUsd: left,
         ...(agent ? { maxSearches: agent.max_searches } : {}),
         ...(agent || tools.length
@@ -445,11 +448,14 @@ export const prompt = {
                 author: member.name,
                 studyId: id,
                 ...(o.seek ? { own: o.seek.own } : {}),
+                ...(agent && this.delegate ? { delegate: (args, opts) => this._entrust(id, member, agent, model, o.seek, args, opts) } : {}),
                 member: { key: member.key, name: member.name, level, perms: { ...withoutAlways(agent?.perms), ...asWeb(withoutAlways(agent?.perms)), ...member.perms } },
                 // An address can carry the user's documents away.
                 egress: ({ name, args }) =>
                   level !== 'free' && /^(connector_http_fetch|mcp__)/.test(name) && (s.use.project || own.length > 0) && Boolean(this.egressHost(name, args)),
                 ask: async ({ name, args, toolClass, why }) => {
+                  if (o.block && !o.block.alone)
+                    return { allowed: false, reason: tr('Cette étape se fait en même temps qu’une autre : elle ne peut pas demander d’accord.', 'This step runs at the same time as another one: it cannot ask for consent.') };
                   if (!this.approvals) return { allowed: false, reason: tr('Personne ne peut donner cet accord ici.', 'Nobody can give this consent here.') };
                   const asks = tr(`${member.name}, dans l’étude « ${s.title} ».`, `${member.name}, in the study “${s.title}”.`);
                   const said = await this.approvals.request(
@@ -484,7 +490,16 @@ export const prompt = {
           throw err;
         }
       )
-      .finally(() => (stop(), free()));
+      .finally(() => (stop(), free()))
+      .catch((err) => {
+        // The second model its user gave it, once.
+        if (!agent?.fallback_model || agent.fallback_model === model || o.spare || signal.aborted || err.code === 'budget') throw err;
+        return null;
+      });
+    if (!out) {
+      this._event(id, 'status', { author: member.key, body: tr(`${member.name} passe à son modèle de secours : ${agent.fallback_model.split(':').slice(1).join(':')}.`, `${member.name} moves to its fallback model: ${agent.fallback_model.split(':').slice(1).join(':')}.`) });
+      return this._ask(id, { ...member, model: agent.fallback_model }, task, signal, { ...o, spare: true });
+    }
     signal.throwIfAborted();
     silent.throwIfAborted();
     for (const c of out.toolCalls || []) {

@@ -785,7 +785,11 @@ export const facts = {
       question: s.question,
       title: `${r.name[getServerLang() === 'en' ? 1 : 0]}${tr(' : ', ': ')}${s.from_id ? s.use.from.title : s.title}`,
       level: 'quick',
-      team: ['writer', ...(r.specialists || [])].map((role) => ({ role, model: lead.model })),
+      // The agents of the user who write or code go on with it: they are not lost from one step to the next.
+      team: [...new Set(['writer', ...(r.specialists || []), ...s.team.filter((m) => m.agent_id && m.role === 'developer').map((m) => m.role)])].map((role) => {
+        const his = s.team.find((m) => m.agent_id && m.role === role && this.agents.raw(m.agent_id));
+        return his ? { role, agent_id: his.agent_id, model: his.model } : { role, model: lead.agent_id ? '' : lead.model };
+      }),
       use: { web: false, project: false, precise: s.use.precise, readers: s.use.readers },
       project_id: projectOfStudy(this.sql, id),
       freedom: s.freedom,

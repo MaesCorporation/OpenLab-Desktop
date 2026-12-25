@@ -99,7 +99,7 @@ export async function runFlow({ flow, helpers = [], prompt, previous = [], state
     const b = group[0];
 
     if (b.kind === 'ask') {
-      const res = ask(b, clip(done.at(-1)?.text || prompt, 1500));
+      const res = await ask(b, clip(done.at(-1)?.text || prompt, 1500));
       if (res.pending) return { text: '', nothingNew: false, costUsd: spent, search, suspended: { approvalId: res.approvalId }, checkpoint: pack(at) };
       if (!res.allowed)
         return {

@@ -2,7 +2,7 @@
 // good value. Who could help more is suggested there, with the reason: nobody joins without a click.
 import React, { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
-import type { AIModel, ResearchDraftMember, ResearchProposal } from '../../types';
+import type { AgentLack, AIModel, ResearchDraftMember, ResearchProposal } from '../../types';
 import { tx } from '../../i18n';
 import { ModelPicker } from '../ModelPicker';
 import { btn } from '../ui';
@@ -15,6 +15,13 @@ export interface Worker {
   onModel: (id: string) => void;
   /** Only who was added by the person can leave. */
   onRemove?: () => void;
+  /** Who writes and who codes: an agent of the user can take the place. */
+  onAgent?: () => void;
+  /** The agent that took it: what it does, and the way back. */
+  place?: string;
+  onBack?: () => void;
+  /** What this agent will not have here. */
+  lacks?: AgentLack['items'];
 }
 
 export const WhoLine: React.FC<{ workers: Worker[]; models: AIModel[]; open: boolean; onOpen: (open: boolean) => void }> = ({
@@ -23,18 +30,29 @@ export const WhoLine: React.FC<{ workers: Worker[]; models: AIModel[]; open: boo
   open,
   onOpen,
 }) => {
-  const chosen = workers.filter((w) => w.model);
+  const chosen = workers.filter((w) => w.model || w.place);
+  const lacking = workers.filter((w) => w.lacks?.length);
   const nameOf = (v: string) => models.find((m) => m.fullId === v)?.name || v.split(':').slice(1).join(':');
   return (
     <p className="flex flex-wrap items-center gap-x-1.5 text-[13px] text-[var(--text-primary)]" data-testid="who-works">
       <span className="text-[var(--text-secondary)]">{tx('Qui fait le travail :', 'Who does the work:')}</span>
       <span className="font-medium" data-testid="who-works-line">
-        {chosen.length ? chosen.map((w) => `${w.name} ${nameOf(w.model)}`).join(', ') : tx('automatique', 'automatic')}
+        {chosen.length
+          ? chosen.map((w) => `${w.place ? `${w.place} ` : ''}${w.name} ${w.model ? nameOf(w.model) : ''}`.trim()).join(', ')
+          : tx('automatique', 'automatic')}
       </span>
       <span aria-hidden="true">·</span>
       <button type="button" aria-expanded={open} onClick={() => onOpen(!open)} className="min-h-6 underline underline-offset-2" data-testid="who-works-open">
         {open ? tx('Fermer', 'Close') : tx('Voir', 'See')}
       </button>
+      {lacking.length > 0 && (
+        <span className="w-full text-xs text-[var(--warning)]" role="status" data-testid="who-lacks">
+          {tx(
+            `Il manquera quelque chose à : ${lacking.map((w) => w.name).join(', ')}. Le détail est dans « Voir ».`,
+            `Something will be missing for: ${lacking.map((w) => w.name).join(', ')}. See the details under “See”.`
+          )}
+        </span>
+      )}
     </p>
   );
 };
@@ -71,8 +89,34 @@ export const WhoPanel: React.FC<{
         {workers.map((w) => (
           <li key={w.id} className="flex items-center gap-3 px-4 py-3" data-worker={w.name}>
             <span className="min-w-0 flex-1">
-              <span className="block text-[13px] font-semibold text-[var(--text-primary)]">{w.name}</span>
+              <span className="block text-[13px] font-semibold text-[var(--text-primary)]">
+                {w.name}
+                {w.place && <span className="font-normal text-[var(--text-secondary)]"> · {w.place}</span>}
+              </span>
               <span className="block text-xs text-[var(--text-secondary)]">{w.does}</span>
+              {w.lacks?.map((x) => (
+                <span key={x.name} className="block pt-1 text-xs text-[var(--warning)] break-words" data-lack={x.name}>
+                  {x.name}
+                  {tx(' : ', ': ')}
+                  {x.reason}. {x.fix}
+                </span>
+              ))}
+              {w.onAgent && (
+                <button
+                  type="button"
+                  onClick={w.onAgent}
+                  aria-label={tx(`Choisir un autre agent à la place de ${w.name}`, `Choose another agent in the place of ${w.name}`)}
+                  data-place={w.id}
+                  className="min-h-6 mr-3 text-xs underline text-[var(--text-secondary)]"
+                >
+                  {tx('Choisir un autre agent', 'Choose another agent')}
+                </button>
+              )}
+              {w.onBack && (
+                <button type="button" onClick={w.onBack} className="min-h-6 text-xs underline text-[var(--text-secondary)]">
+                  {tx('Retirer', 'Remove')}
+                </button>
+              )}
               {w.onRemove && (
                 <button type="button" onClick={w.onRemove} className="min-h-6 text-xs underline text-[var(--text-secondary)]">
                   {tx('Retirer', 'Remove')}

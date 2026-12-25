@@ -99,3 +99,11 @@ export function spareModel(models: Pick<AIModel, 'fullId' | 'isLocal' | 'fit' | 
   const local = here.sort((a, b) => rank(b) - rank(a) || (b.sizeBytes || 0) - (a.sizeBytes || 0))[0];
   return (local || able.find((m) => !m.isLocal && m.hasKey && m.priceIn === 0 && m.priceOut === 0 && !m.priceRequest))?.fullId || '';
 }
+
+/** The only agent of the user that says it writes code. '' when there is none, or several: nothing is guessed then. */
+export function onlyCoder(agents: { id: string; name: string; mission: string; status?: string }[]): string {
+  const codes =
+    /(?<!\p{L})(?:dev|développ\p{L}*|develop\p{L}*|programm\p{L}*|codeur|codeuse|coder|code|coding|ingénieur logiciel|software engineer)(?!\p{L})/iu;
+  const able = agents.filter((a) => a.status !== 'archived' && (codes.test(a.name) || codes.test(a.mission.split('\n')[0])));
+  return able.length === 1 ? able[0].id : '';
+}

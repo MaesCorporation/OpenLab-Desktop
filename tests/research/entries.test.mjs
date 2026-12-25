@@ -1,6 +1,6 @@
 // Where the words of a need lead: the person sees the choice, and can change it.
 import { expect, it } from 'vitest';
-import { back, entryFor, entryOf, pathFor, resultsFor, spareModel } from '../../src/components/studies/entries.ts';
+import { back, entryFor, entryOf, onlyCoder, pathFor, resultsFor, spareModel } from '../../src/components/studies/entries.ts';
 
 it('the need, in the words of the person, points to an entry', () => {
   const to = (id, list) => list.forEach((x) => expect([x, entryFor(x)]).toEqual([x, id]));
@@ -52,4 +52,12 @@ it('after “Back”, a question goes to Deep Search again, whatever the entry w
   const shown = (need, own = at.entry || '') => own || entryFor(need);
   expect(shown('Gérer les réservations')).toBe('atelier');
   expect(shown('Que dois-je respecter pour vendre un jouet en ligne ?')).toBe('deep');
+});
+
+it('the only agent that codes is suggested; none or several, nothing is guessed', () => {
+  const a = (id, name, mission = '', status) => ({ id, name, mission, status });
+  expect(onlyCoder([a('1', 'dev'), a('2', 'Jardinier', 'Connaître les devis et la décoration')])).toBe('1');
+  expect(onlyCoder([a('1', 'Léo', 'Développeur web'), a('2', 'dev', '', 'archived')])).toBe('1');
+  expect(onlyCoder([a('1', 'dev'), a('2', 'codeur')])).toBe('');
+  expect(onlyCoder([a('2', 'Jardinier', 'Suivre mes devoirs')])).toBe('');
 });
