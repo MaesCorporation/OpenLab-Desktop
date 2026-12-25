@@ -38,6 +38,13 @@ it('the need is said again and the doubts are on the sheet before anything is bu
   expect(s.application.beginner).toEqual([{ where: 'Accueil', what: 'Je ne sais pas ce que veut dire « Suivi ».' }]);
   for (const re of [/Et si cette fiche était fausse/, /Tu ouvres cette application pour la première fois/]) expect(srv.seen.filter((x) => re.test(x.a))).toHaveLength(1);
   expect(s.application.version).toBe(1);
+  // One page, by the code: what is done, what is missing, what is not proved, what it cost, and where the tokens went.
+  expect(s.bilan.done.join(' ')).toMatch(/version 1.*2 cas réels sur 2/);
+  expect(s.bilan.unproved.join(' ')).toMatch(/Aucune vraie personne/);
+  expect(s.bilan.cost.join(' ')).toMatch(/Durée.*Tokens.*Modèle/);
+  expect(s.bilan.text).toMatch(/^# Bilan[^]*## Ce qui manque[^]*## Ce qui n’est pas prouvé/);
+  expect(s.spending.reduce((n, x) => n + x.calls, 0)).toBe(s.measure.calls);
+  expect(s.spending.map((x) => `${x.who}|${x.step}`)).toEqual(expect.arrayContaining(['Product Manager|sheet', 'Rédacteur|build']));
 }, 60_000);
 
 it('without them, nothing more is asked', async () => {

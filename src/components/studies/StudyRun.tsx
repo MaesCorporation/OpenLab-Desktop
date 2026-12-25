@@ -52,6 +52,7 @@ import { KeepSpecialists } from './KeepSpecialists';
 import { leaving } from './Filing';
 import { filesToDocuments } from './NewStudy';
 import { Passage, SENTENCES, sentenceParts } from './Passage';
+import { Bilan, Spending } from './Bilan';
 import { about, BASE, duration, Face, measureText, memberState, money, nameOf, stateLabel, statusLabel, type MemberState } from './shared';
 
 type Filter = 'all' | 'exchanges' | 'disagreements' | 'checks';
@@ -1129,6 +1130,7 @@ export const StudyRun: React.FC<{
             <Application id={study.id} app={study.application} busy={study.status === 'running'} />
           </section>
         )}
+        {over && <Bilan study={study} />}
         <Outcomes study={study} onOpen={onOpen} onRead={study.use.quiet && study.markdown && over ? () => setReport(true) : undefined}>
           <span className="text-xs text-[var(--text-secondary)]" data-testid="outcomes-used">
             {study.cost_unknown ? tx('coût en partie inconnu', 'cost partly unknown') : money(study.spent_usd)} · {duration(elapsed)}
@@ -1337,6 +1339,7 @@ export const StudyRun: React.FC<{
               {measureText({ ...study.measure, ms: elapsed })}
             </p>
           )}
+          {!over && <Spending rows={study.spending} />}
           {reportCard}
         </div>
 

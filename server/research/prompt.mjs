@@ -211,8 +211,9 @@ export const prompt = {
   },
 
   /** Marks a line of the usage log as one of this study: its measure is read from there. A call that failed counts too. */
-  _counted(id, usageLogId) {
+  _counted(id, usageLogId, member) {
     this.store.attachUsageToMessage(usageLogId, `study:${id}`);
+    if (usageLogId && member) this.sql.prepare('UPDATE usage_logs SET study_part = ? WHERE id = ?').run(`${member.name}|${member.step?.kind || ''}`, usageLogId);
   },
 
   /**
@@ -469,9 +470,9 @@ export const prompt = {
           : {}),
       })
       .then(
-        (done) => (this._counted(id, done.usageLogId), done),
+        (done) => (this._counted(id, done.usageLogId, member), done),
         (err) => {
-          this._counted(id, err.partial?.usageLogId);
+          this._counted(id, err.partial?.usageLogId, member);
           throw err;
         }
       )

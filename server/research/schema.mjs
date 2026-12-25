@@ -180,6 +180,15 @@ export const RESEARCH_MIGRATIONS = [
     },
   },
   {
+    version: 42,
+    name: 'usage_by_part',
+    up(db) {
+      const columns = db.prepare('PRAGMA table_info(usage_logs)').all().map((c) => c.name);
+      // Which member of a study, for which step: a study can then say where its tokens went.
+      if (columns.length && !columns.includes('study_part')) db.exec("ALTER TABLE usage_logs ADD COLUMN study_part TEXT DEFAULT ''");
+    },
+  },
+  {
     version: 41,
     name: 'followed_studies',
     up(db) {

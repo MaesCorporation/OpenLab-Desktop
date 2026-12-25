@@ -114,6 +114,23 @@ export const about = (minutes: number) => (minutes < 90 ? `${minutes} min` : `${
 export const money = (usd: number) => formatMoney(usd, appStore.get().usageDisplay);
 
 /** What a study asked of its models, in one line. What the cache saved comes from the provider, never from an estimate. */
+/** The kind of a step, in the words of someone who only sees the result. */
+export const stepName = (kind: string) =>
+  ({
+    search: tx('recherche', 'search'),
+    work: tx('sa partie', 'its part'),
+    answer: tx('réponse', 'answer'),
+    critique: tx('contradiction', 'contradiction'),
+    reply: tx('réponse', 'answer'),
+    verify: tx('vérification', 'checking'),
+    calc: tx('calcul', 'calculation'),
+    section: tx('rédaction', 'writing'),
+    sheet: tx('fiche', 'sheet'),
+    build: tx('construction', 'building'),
+    fix: tx('correction', 'correction'),
+    '': tx('relecture', 'reading again'),
+  })[kind] || kind;
+
 export const measureText = (m: NonNullable<ResearchStudy['measure']>) => {
   const [read, wrote] = [formatTokens(m.tokens_in), formatTokens(m.tokens_out)];
   const cached = m.tokens_cached ? tx(` dont ${formatTokens(m.tokens_cached)} économisés grâce au cache`, ` (${formatTokens(m.tokens_cached)} saved by the cache)`) : '';

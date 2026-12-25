@@ -2013,6 +2013,10 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   started_at: string;
   /** What its models read (`tokens_in`, the cache included) and wrote. `tokens_cached`: only when the provider gives it. */
   measure: { calls: number; tokens_in: number; tokens_cached: number | null; tokens_out: number; estimated: boolean; ms: number } | null;
+  /** Where its tokens went, by member and by step. */
+  spending?: { who: string; step: string; model: string; calls: number; read: number; cached: number; wrote: number; thought: number; ms: number; estimated: boolean }[];
+  /** The page at the end, written by the code; null as long as it is not finished. */
+  bilan?: { done: string[]; missing: string[]; unproved: string[]; cost: string[]; text: string } | null;
   team: ResearchMember[];
   /** `light`: the model of the searches and of the reading, when there are two. `check`: read again at the end, even without a checker. */
   use: { web: boolean; project: boolean; about?: number; light?: string; check?: boolean; bases?: string[]; recipe?: RecipeChoice; from?: { title: string }; ticked?: string[]; quiet?: boolean; led?: string };

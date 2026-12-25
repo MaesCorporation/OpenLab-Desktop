@@ -36,6 +36,7 @@ import { seek } from './seek.mjs';
 import { addressKey, doiAt } from './sources/index.mjs';
 import { team } from './team.mjs';
 import { HELD, ticked } from './ticked.mjs';
+import { bilan } from './bilan.mjs';
 import { readers } from './readers.mjs';
 import { trades } from './trades.mjs';
 import { addressed, citations, seal, subjectOf, unmarked, withoutDisputed } from './text.mjs';
@@ -261,6 +262,8 @@ export class Research {
       report: { ...s.report, sections: s.report.sections && this._checked(s) },
       elapsed_ms,
       measure: this._measure(s, elapsed_ms),
+      spending: this._spending(s),
+      bilan: this._bilan(s, this._measure(s, elapsed_ms)),
       events: this.events(id),
       sources: this.sources(id).map((x) => ({ ...x, was_read: Boolean(x.was_read), base: x.base && x.base !== 'web' ? this.bases.nameOf(x.base) : '' })),
       files: this.sql.prepare('SELECT name, author, length(content) AS size, at FROM research_files WHERE study_id = ? ORDER BY at').all(id),
@@ -1323,7 +1326,7 @@ export class Research {
   }
 }
 
-Object.assign(Research.prototype, team, moderator, able, human, seek, trades, readers, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, ticked, living, build, sourceLibrary, follow);
+Object.assign(Research.prototype, team, moderator, able, human, seek, trades, readers, bilan, advice, mine, myRecipes, prompt, search, figures, verify, write, review, filing, facts, ticked, living, build, sourceLibrary, follow);
 
 /** Routes under /api/research. Reading is for every client; the rest too, like a chat. */
 export function createResearchRoutes(research, { journal = () => ({ spent: 0, actions: [] }), onTakenBack = () => {} } = {}) {
