@@ -37,6 +37,8 @@ export function linesOf(s, app = null) {
     const checks = (s.report.checks || []).filter((c) => c.cites?.length);
     for (const c of checks) add(c.text, c.verdict === 'confirmed');
   }
+  // What the code found wrong in a file it opened again, or in the recipe.
+  for (const x of new Set([...(s.report.build?.faults || []), ...(app ? [] : s.report.build?.wrong || [])])) add(x, false);
   return rows.length ? { done: rows.filter((r) => r.ok).length, total: rows.length, left: rows.filter((r) => !r.ok).map((r) => r.what).slice(0, 12) } : null;
 }
 const upper = (t) => t.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
