@@ -20,7 +20,7 @@
 //   --seek     on (default) or off: may the specialists search by themselves (server/research/seek.mjs)? The same questions
 //              with --with law --seek on, then --seek off, in two folders: versus.mjs puts them side by side.
 //   --lead     missions: the model gives each agent its mission and says who is not needed, as the screen does from two agents.
-//              Otherwise rules (default) or model: with two specialists, the model then moderates the exchanges (moderate.mjs). Its
+//              hybrid: a model proposes the plan, the code checks it. Otherwise rules (default) or model: with two specialists, the model then moderates the exchanges (moderate.mjs). Its
 //              plan is accepted at once: nobody is there to read it.
 //   --skill    the folder of a skill made of words only: it is installed in the profile, as a user would, and given to each
 //              specialist of --with. alone.mjs takes the same option.
@@ -31,6 +31,7 @@
 //   --solo     one writer writes the whole report in one call, checked as usual.
 //   --level    the same level for every question (quick, balanced, deep), instead of the one of each question.
 //   --think    how much each member thinks (none, low, medium, high, on), as the user can set it. Default: the application chooses.
+//   --minutes  the longest time of each study, as the user can set it: the same for each way that is compared.
 //   --cap      the most one study may cost, in USD. OPENLAB_BENCH_KEY: the key of a provider that wants one.
 //
 //   --profile  a profile that already exists, with --provider <id>, instead of --url: the one where you typed your key. It is
@@ -60,6 +61,7 @@ const { values: o } = parseArgs({
     tag: { type: 'string', default: '' },
     file: { type: 'string', default: '' },
     timeout: { type: 'string', default: '120' },
+    minutes: { type: 'string', default: '0' },
     cap: { type: 'string', default: '0' },
     team: { type: 'string', default: 'full' },
     with: { type: 'string', default: '' },
@@ -89,7 +91,8 @@ process.env.OPENLAB_E2E_BINARY = path.resolve(process.env.OPENLAB_E2E_BINARY);
 const { Driver, sleep } = await import('../e2e/driver.mjs');
 const { databaseFile } = JSON.parse(fs.readFileSync(path.join(here, '../../openlab.config.json'), 'utf8'));
 
-if (!['on', 'off'].includes(o.seek) || !['rules', 'model', 'missions'].includes(o.lead)) stop('--seek is on or off, --lead is rules, model or missions');
+if (!['on', 'off'].includes(o.seek) || !['rules', 'model', 'missions', 'hybrid'].includes(o.lead))
+  stop('--seek is on or off, --lead is rules, model, missions or hybrid');
 if (o.until && o.until !== 'write') stop('--until is write');
 if (o.level && !['quick', 'balanced', 'deep'].includes(o.level)) stop('--level is quick, balanced or deep');
 if (o.skill && (!fs.existsSync(path.join(o.skill, 'SKILL.md')) || !o.with)) stop('--skill is a folder with a SKILL.md, and goes with --with');
@@ -212,7 +215,7 @@ async function run(c) {
         ...(o.think ? { reasoning: o.think } : {}),
         ...(skills && !BASE.includes(m.role) ? { skills } : {}),
       })),
-      ...(o.lead !== 'rules' ? { orchestrator: 'model', orchestrator_model: ref } : {}),
+      ...(o.lead !== 'rules' ? { orchestrator: o.lead === 'hybrid' ? 'hybrid' : 'model', orchestrator_model: ref } : {}),
       use: {
         web: !documents.length,
         ...(bases.length ? { bases } : {}),
@@ -224,6 +227,7 @@ async function run(c) {
         ...(o.judge ? { judge: ref.replace(o.model, o.judge) } : {}),
       },
       // Free online: the smallest cap all the same, should a price appear on the way.
+      ...(Number(o.minutes) > 0 ? { max_minutes: Number(o.minutes) } : {}),
       cap_usd: Number(o.cap) || (o.profile ? 0.01 : 0),
     });
     if (made.error) throw new Error(made.error);

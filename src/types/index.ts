@@ -2031,7 +2031,8 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   freedom: Freedom;
   question: string;
   parent_id: string;
-  orchestrator: 'rules' | 'model';
+  /** Who leads: the code, a model whose plan is shown first, or a model that proposes and the code that decides. */
+  orchestrator: 'rules' | 'model' | 'hybrid';
   max_minutes: number;
   note: string;
   artifact_id: string;

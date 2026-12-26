@@ -10,7 +10,7 @@
 | Dépendances livrable → faits | `report.build.used`, `deps_json`, `living.mjs` | aucun |
 | Recettes | `recipes/`, contrat en tête de `index.mjs` | aucun |
 | Un seul producteur | `_solo` (`write.mjs`), un codeur (`make.mjs`) | l'agent choisi produit vraiment |
-| Orchestration par le code | ordre fixe ; le chef était un modèle dès deux agents | missions données par le code, chef-modèle en option |
+| Orchestration | ordre fixe ; le chef était un modèle dès deux agents | code seul, modèle, ou hybride (recommandé) : le modèle propose, `planFrom` vérifie, le code garde le reste |
 | Montage choisi une seule fois | réparti entre l'écran et les recettes | `route.mjs`, table unique et versionnée |
 | Rôle d'un agent personnel | seulement « Chercher », rédacteur, codeur | Chercher, Produire, Relire, Conseiller |
 | Spécialistes admis | un apport suffisait, sans limite | deux apports propres, sinon « angle de recherche » ; trois proposés au plus |

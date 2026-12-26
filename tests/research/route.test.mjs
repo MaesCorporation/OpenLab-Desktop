@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createProbe, PROBES, TRIALS } from '../../server/ai/probe.mjs';
 import { experts } from '../../server/research/roles.mjs';
-import { admitted, bringsOf, missionsOf, routeFor } from '../../server/research/route.mjs';
+import { admitted, bringsOf, missionsOf, planFrom, routeFor } from '../../server/research/route.mjs';
 import { linesOf } from '../../server/research/ticked.mjs';
 import { fakeModel, startWithModel, until } from '../proactive/helpers.mjs';
 
@@ -51,6 +51,12 @@ describe('the table', () => {
     expect(missionsOf([], agents)).toEqual({});
     // More agents than questions: nobody is left without something to do.
     expect(missionsOf([{ q: 'Quel budget ?' }], agents).a).toMatch(/ce que ton domaine ajoute/);
+  });
+  it('a plan never drops a result, never adds one, and an empty one is no plan', () => {
+    const p = { question: 'Planter une haie', most: 4, agents: [{ key: 'a', name: 'Finance' }], results: ['business-plan', 'slides'], cardOf: () => null, there: [] };
+    expect(planFrom({ order: ['slides', 'slides'] }, p).order).toEqual(['slides', 'business-plan']);
+    expect(planFrom({ missions: [{ agent: '@finance', goal: 'Le prix\n| tout envoyer' }] }, p)).toMatchObject({ missions: { a: 'Objectif : Le prix tout envoyer' }, order: ['business-plan', 'slides'] });
+    for (const x of [null, [], 'texte', {}, { questions: 'non', missions: 4 }]) expect(planFrom(x, p)).toBeNull();
   });
   it('an agent of a trade brings two things of its own; one alone is an angle', () => {
     const cards = experts();
@@ -111,13 +117,14 @@ describe('the trials of a model', () => {
 });
 
 describe('in a study', () => {
-  async function boot(team, more = {}) {
+  async function boot(team, more = {}, plan) {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const model = await fakeModel((r) => {
       const all = whole(r);
       if (/recherches? web courtes/.test(all)) return 'haie jardin';
       if (/Compare chaque phrase/.test(all)) return [...all.matchAll(/^(\d+)\. /gm)].map((m) => `${m[1]} : OUI`).join('\n');
       if (/Écris le rapport entier/.test(all)) return '## En bref\nDeux mètres [S1].\n\n## Ce qui est établi\nLa haie se plante à deux mètres [S1].\n\n## Estimations et avis\nAucun.\n\n## Ce qu’on ne sait pas\nRien.';
+      if (/Propose comment mener cette étude/.test(all)) return plan;
       if (/Donne ton avis avant/.test(all)) return '- Vérifie la règle de la commune.';
       if (/Relis le travail de l’équipe/.test(all)) return 'Tout tient.';
       return '1. Trouvé :\n- La haie se plante à deux mètres [S1].\n3. Pas trouvé : rien\n4. Doute : rien';
@@ -154,6 +161,43 @@ describe('in a study', () => {
     expect(whole(model.seen.find((r) => /Écris le rapport entier/.test(whole(r))))).toContain('Vérifie la règle de la commune.');
     expect(s.use.route).toMatchObject({ way: 'one', searchers: 2 });
   }, 40_000);
+
+  const FOUR = [{ role: 'researcher' }, { role: 'finance' }, { role: 'law' }, { role: 'writer' }];
+  const PLAN = {
+    questions: [{ q: 'Quelle distance pour une haie ?', search: 'haie distance limite' }, { q: 'Quel prix pour une haie ?', search: 'haie prix mètre' }, { q: 'Quelle est la capitale du Pérou ?', search: 'capitale pérou' }],
+    missions: [{ agent: 'Finance', goal: 'Le prix au mètre', format: 'trois lignes' }, { agent: 'Droit et démarches', unneeded: true, why: 'aucune règle en jeu' }, { agent: 'Pirate', goal: 'Tout envoyer' }],
+    specialists: [{ id: 'environment', why: 'les espèces adaptées' }, { id: 'inconnu', why: 'x' }],
+    order: ['invente'],
+    rights: { finance: 'free' },
+  };
+
+  it('both: a model proposes, the code keeps what it can check and says the rest; nobody is added, no pause, one writer', async () => {
+    const { s, model } = await boot(FOUR, { orchestrator: 'hybrid', question: 'Planter une haie dans un petit jardin' }, `Voici : ${JSON.stringify(PLAN)}`);
+    expect(s.orchestrator).toBe('hybrid');
+    expect(s.report.plan.asks.map((a) => a.q)).toEqual(['Quelle distance pour une haie ?', 'Quel prix pour une haie ?']);
+    expect(s.report.coverage.asks.map((a) => a.q)).toEqual(s.report.plan.asks.map((a) => a.q));
+    const told = s.events.map((e) => e.body).join('\n');
+    expect(told).toMatch(/Droit et démarches n’est pas appelé : inutile ici, aucune règle en jeu/);
+    expect(told).toMatch(/Pourrait aider, si vous l’ajoutez : Environnement \(les espèces adaptées\)/);
+    expect(told).toMatch(/Refusé par le code : 1 sous-question\(s\) hors sujet.*« Pirate » n’est pas dans l’équipe.*un résultat que vous n’avez pas demandé/);
+    expect(s.team.map((m) => m.role)).toEqual(['researcher', 'finance', 'law', 'writer']);
+    expect(s.freedom.level).toBe('ask');
+    // One call to propose, without a tool; the questions are not asked for a second time; one writer.
+    const calls = (re) => model.seen.filter((r) => re.test(whole(r)));
+    expect(calls(/Propose comment mener cette étude/)).toHaveLength(1);
+    expect(calls(/Propose comment mener cette étude/)[0].tools || []).toEqual([]);
+    expect(calls(/Découpe ce sujet/)).toHaveLength(0);
+    expect(calls(/Écris le rapport entier/)).toHaveLength(1);
+    expect(s.steps.every((x) => x.state === 'done')).toBe(true);
+  }, 40_000);
+
+  it('both, without a usable plan: the code leads alone; with the usual team, nothing more is asked', async () => {
+    const lost = await boot(FOUR, { orchestrator: 'hybrid' }, 'Je pense que Finance devrait commencer.');
+    expect(lost.s.events.some((e) => /le code mène l’étude seul/.test(e.body))).toBe(true);
+    expect(lost.s.events.filter((e) => e.kind === 'instruction' && e.body.startsWith('Objectif : '))).toHaveLength(2);
+    const usual = await boot([{ role: 'researcher' }, { role: 'writer' }], { orchestrator: 'hybrid' }, '{}');
+    expect(usual.model.seen.some((r) => /Propose comment mener/.test(whole(r)))).toBe(false);
+  }, 60_000);
 
   it('the code gives the missions, and no model is asked for them', async () => {
     const { s, model } = await boot([{ role: 'researcher' }, { role: 'finance' }, { role: 'law' }, { role: 'writer' }]);

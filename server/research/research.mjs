@@ -18,7 +18,7 @@ import { advice, cleanPrecise } from './advice.mjs';
 import { gapsOf } from './build/application/real.mjs';
 import { build } from './build/build.mjs';
 import { figures } from './calc.mjs';
-import { fail, iso, LEVELS, missionOf, short, text } from './common.mjs';
+import { fail, iso, LEVELS, missionOf, short, text, WRITES } from './common.mjs';
 import { facts, shownOf } from './facts.mjs';
 import { filing, markOf, projectOfStudy } from './filing.mjs';
 import { follow } from './follow.mjs';
@@ -30,7 +30,7 @@ import { moderator } from './moderate.mjs';
 import { myRecipes, recipeRoutes } from './my-recipes.mjs';
 import { prompt } from './prompt.mjs';
 import { finder, review } from './review.mjs';
-import { BASE } from './roles.mjs';
+import { BASE, experts } from './roles.mjs';
 import { search } from './search.mjs';
 import { seek } from './seek.mjs';
 import { addressKey, doiAt } from './sources/index.mjs';
@@ -40,7 +40,8 @@ import { bilan } from './bilan.mjs';
 import { path as pathOf } from './path.mjs';
 import { readers } from './readers.mjs';
 import { guest } from './guest.mjs';
-import { routeFor } from './route.mjs';
+import { jsonIn } from './build/json.mjs';
+import { LEADS, planFrom, routeFor } from './route.mjs';
 import { shield } from './shield.mjs';
 import { trades } from './trades.mjs';
 import { addressed, citations, seal, subjectOf, unmarked, withoutDisputed } from './text.mjs';
@@ -424,7 +425,7 @@ export class Research {
         text(p.title, 120) || short(subjectOf(question).split(/[\n?!.]/)[0], 90),
         question,
         LEVELS[p.level] ? p.level : 'balanced',
-        p.orchestrator === 'model' ? 'model' : 'rules',
+        LEADS.includes(p.orchestrator) ? p.orchestrator : 'rules',
         text(p.orchestrator_model, 300),
         JSON.stringify(team),
         JSON.stringify(use),
@@ -810,6 +811,7 @@ export class Research {
   async _drive(id, live, fresh) {
     const { signal } = live.controller;
     let s = this._row(id);
+    if (fresh && s.orchestrator === 'hybrid') await this._hybridPlan(id, signal);
     if (fresh && s.orchestrator === 'model' && (await this._modelPlan(id, signal))) return this._end(id, 'paused', '', 'plan');
     for (;;) {
       if (signal.aborted) return this._aborted(id, live);
@@ -1164,6 +1166,69 @@ export class Research {
   }
 
   // --- Steps --------------------------------------------------------------------------------------------------
+
+  /**
+   * Both: a model proposes, in a strict shape, how to split the subject, who does what, who could help and in which order the
+   * results come; the code reads it (planFrom) and keeps the rest: rights, budgets, facts, the only author, the checks, the end.
+   * One short call, and only when there is something to share out: with the usual team, the questions are already proposed by a
+   * model and read by the code (search.mjs). Without a usable answer, the code leads alone.
+   */
+  async _hybridPlan(id, signal) {
+    const s = this._row(id);
+    const agents = s.team.filter((m) => !BASE.includes(m.key) && !m.duty);
+    const results = s.steps.filter((x) => x.kind === 'result').map((x) => x.result);
+    if (s.report.plan || (!agents.length && results.length < 2)) return;
+    const { asks: most } = LEVELS[s.level];
+    const cards = experts();
+    const lead = { key: 'orchestrator', name: tr('Orchestrateur', 'Orchestrator'), does: '', mission: tr('Tu proposes un plan. Le code le vérifie et garde le dernier mot.', 'You propose a plan. The code checks it and has the last word.'), model: s.orchestrator_model, reasoning: '' };
+    let plan = null;
+    try {
+      const answer = await this._ask(
+        id,
+        lead,
+        tr(
+          `Propose comment mener cette étude. Réponds avec un seul objet JSON, sans rien autour :
+{"questions":[{"q":"sous-question","search":"recherche web de 3 à 7 mots"}],"missions":[{"agent":"nom exact","goal":"objectif","format":"format attendu","aim":"sources à viser","leave":"ce qu’il ne traite pas"}],"specialists":[{"id":"id du catalogue","why":"ce que l’étude raterait sans lui"}],"order":["id de résultat"]}
+Règles : ${most} questions au plus, une seule chose chacune, dans les mots du sujet. Deux agents ne traitent jamais la même chose. Un agent inutile ici : {"agent":"nom","unneeded":true,"why":"raison"}. Spécialistes : aucun le plus souvent, trois au plus.
+Agents : ${agents.map((m) => `${m.name} (${m.does})`).join(' ; ') || 'aucun'}
+Résultats demandés : ${results.join(', ') || 'un rapport'}
+Catalogue : ${Object.keys(cards).join(', ')}`,
+          `Propose how to lead this study. Answer with one JSON object, nothing around it:
+{"questions":[{"q":"sub-question","search":"web search of 3 to 7 words"}],"missions":[{"agent":"exact name","goal":"goal","format":"format expected","aim":"sources to aim at","leave":"what it leaves aside"}],"specialists":[{"id":"id of the catalogue","why":"what the study would miss without it"}],"order":["id of a result"]}
+Rules: ${most} questions at most, one thing each, in the words of the subject. Two agents never deal with the same thing. An agent that is not needed here: {"agent":"name","unneeded":true,"why":"reason"}. Specialists: most often none, three at most.
+Agents: ${agents.map((m) => `${m.name} (${m.does})`).join('; ') || 'none'}
+Results asked for: ${results.join(', ') || 'a report'}
+Catalogue: ${Object.keys(cards).join(', ')}`
+        ),
+        signal,
+        { sources: false, notes: false, figures: false, judge: true, raw: true, maxTokens: WRITES.note }
+      );
+      plan = planFrom(jsonIn(answer), { question: s.question, most, agents, results, cardOf: (r) => (Object.hasOwn(cards, r) ? cards[r] : null), there: s.team.map((m) => m.role) });
+    } catch (err) {
+      if (signal.aborted) return;
+    }
+    if (!plan) {
+      this._set(id, { report_json: JSON.stringify({ ...this._row(id).report, plan: { failed: true } }) });
+      this._event(id, 'status', { author: 'orchestrator', body: tr('Le modèle n’a pas proposé de plan utilisable : le code mène l’étude seul.', 'The model proposed no usable plan: the code leads the study alone.') });
+      return;
+    }
+    const aside = plan.aside.map((a) => a.key);
+    this._set(id, { report_json: JSON.stringify({ ...this._row(id).report, plan, ...(aside.length ? { aside } : {}) }) });
+    this._steps(id, (all) => {
+      const kept = all.filter((x) => x.kind !== 'work' || !aside.includes(x.member)).map((x) => (x.kind === 'work' && plan.missions[x.member] ? { ...x, ask: plan.missions[x.member] } : x));
+      const queue = plan.order.map((r) => kept.find((x) => x.kind === 'result' && x.result === r)).filter(Boolean);
+      return kept.map((x) => (x.kind === 'result' ? queue.shift() || x : x));
+    });
+    for (const [key, body] of Object.entries(plan.missions)) this._event(id, 'instruction', { author: 'orchestrator', target: key, body });
+    const name = (k) => s.team.find((m) => m.key === k)?.name || k;
+    const told = [
+      tr('Plan proposé par le modèle, vérifié par le code.', 'Plan proposed by the model, checked by the code.'),
+      ...plan.aside.map((a) => tr(`${name(a.key)} n’est pas appelé : inutile ici${a.why ? `, ${a.why}` : ''}.`, `${name(a.key)} is not called: not needed here${a.why ? `, ${a.why}` : ''}.`)),
+      plan.suggest.length && `${tr('Pourrait aider, si vous l’ajoutez', 'Could help, if you add it')}${tr(' : ', ': ')}${plan.suggest.map((x) => `${x.name} (${x.why})`).join(' ; ')}.`,
+      plan.refused.length && `${tr('Refusé par le code', 'Refused by the code')}${tr(' : ', ': ')}${plan.refused.join(' ; ')}.`,
+    ].filter(Boolean);
+    this._event(id, 'status', { author: 'orchestrator', body: told.join('\n') });
+  }
 
   /** The orchestrator is a model: it writes the plan, the user sees it before anything runs. */
   async _modelPlan(id, signal) {

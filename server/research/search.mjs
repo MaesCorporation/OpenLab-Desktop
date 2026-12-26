@@ -268,6 +268,9 @@ export const search = {
     const most = LEVELS[s.level].asks;
     const own = plainAsks(subject, most);
     if (who.key === 'openlab' || !this._searches(s)) return { asks: own, searches: [] };
+    // Already proposed with the plan, and read by the code: not asked twice. The questions of the user come before.
+    const planned = own.length > 1 ? [] : s.report.plan?.asks || [];
+    if (planned.length > 1) return { asks: planned, searches: planned.map((a) => a.searches[0]) };
     const ask = (task) =>
       this._ask(id, who, task, signal, { sources: false, notes: false, figures: false, judge: true, light: true, maxTokens: WRITES.queries });
     try {

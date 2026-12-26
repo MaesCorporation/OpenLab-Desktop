@@ -184,8 +184,8 @@ export const NewStudy: React.FC<{
   /** The questions were left aside; a second series was asked for. */
   const [skipped, setSkipped] = useState(false);
   const [second, setSecond] = useState<ResearchQuestion[] | null>(null);
-  /** Who leads, when the person chose. Otherwise the code. */
-  const [leads, setOrchestrator] = useState<'' | 'rules' | 'model'>('');
+  /** Who leads, when the person chose. Otherwise a model proposes and the code decides. */
+  const [leads, setOrchestrator] = useState<'' | 'rules' | 'model' | 'hybrid'>('');
   /** Offered, and not wanted. */
   const [declined, setDeclined] = useState<string[]>([]);
   const [probes, setProbes] = useState<Record<string, ModelProbe>>({});
@@ -475,10 +475,10 @@ export const NewStudy: React.FC<{
   const asked = [...bases.proposed, ...bases.others].filter(isPicked);
 
   const experts = team.filter((m) => !BASE.includes(m.role));
-  // The code gives the missions (server/research/route.mjs); a model leads only when the person chose it.
-  const orchestrator = leads || 'rules';
+  // A model proposes, the code checks and decides (server/research/route.mjs), unless the person chose otherwise.
+  const orchestrator = leads || 'hybrid';
   /** The online models of this team: where what they read goes. */
-  const away = [...new Set([...team.map((m) => modelOf(m) || main), judge, orchestrator === 'model' ? lead || main : ''])]
+  const away = [...new Set([...team.map((m) => modelOf(m) || main), judge, orchestrator === 'rules' ? '' : lead || main])]
     .map((id) => models.find((m) => m.fullId === id))
     .filter((m) => m && !m.isLocal)
     .map((m) => `${m!.name} (${m!.providerName})`);
@@ -1003,7 +1003,11 @@ export const NewStudy: React.FC<{
                       face={<Workflow className="w-8 h-8 p-1.5 rounded-full bg-[var(--bg-surface-hover)] text-[var(--accent)] shrink-0" aria-hidden="true" />}
                       name={tx('Orchestrateur', 'Orchestrator')}
                       does={tx('Répartit le travail et suit l’avancement.', 'Splits the work and follows the progress.')}
-                      facts={[orchestrator === 'rules' ? tx('ordre d’OpenLab, gratuit', 'OpenLab’s order, free') : nameOf(lead || main)]}
+                      facts={[
+                        orchestrator === 'rules'
+                          ? tx('le code seul, gratuit', 'the code alone, free')
+                          : `${orchestrator === 'hybrid' ? tx('hybride', 'both') : tx('un modèle', 'a model')} · ${nameOf(lead || main)}`,
+                      ]}
                     />
                     {team.map((m) => {
                       const Icon = EXPERT_ICON[m.role];
@@ -1053,25 +1057,28 @@ export const NewStudy: React.FC<{
                             <span className={label}>{tx('Comment il répartit', 'How it splits')}</span>
                             <select
                               value={orchestrator}
-                              onChange={(ev) => setOrchestrator(ev.target.value as 'rules' | 'model')}
+                              onChange={(ev) => setOrchestrator(ev.target.value as 'rules' | 'model' | 'hybrid')}
                               aria-label={tx('Type d’orchestrateur', 'Kind of orchestrator')}
                               className={field}
                             >
-                              <option value="rules">
-                                {tx('Simple : ordre d’OpenLab, gratuit et prévisible', 'Simple: OpenLab’s order, free and predictable')}
+                              <option value="hybrid">
+                                {tx('Hybride (recommandé) : un modèle propose, le code vérifie', 'Both (recommended): a model proposes, the code checks')}
                               </option>
-                              <option value="model">{tx('Un modèle écrit le plan, vous le voyez avant', 'A model writes the plan, you see it first')}</option>
+                              <option value="rules">{tx('Le code seul : gratuit et prévisible', 'The code alone: free and predictable')}</option>
+                              <option value="model">
+                                {tx('Un modèle : il écrit le plan, vous le voyez avant', 'A model: it writes the plan, you see it first')}
+                              </option>
                             </select>
                             {orchestrator === 'model' && (
                               <span className="block text-xs text-[var(--text-secondary)]">
                                 {tx(
-                                  'Plus cher, et il peut mal répartir : le budget et la durée le limitent aussi.',
-                                  'Costlier, and it may split badly: the budget and the time limit it too.'
+                                  'Il peut mal répartir. Les droits, les budgets et les vérifications restent ceux du code.',
+                                  'It may split badly. The rights, the budgets and the checks stay those of the code.'
                                 )}
                               </span>
                             )}
                           </label>
-                          {orchestrator === 'model' && (
+                          {orchestrator !== 'rules' && (
                             <ModelPicker
                               label={tx('Son modèle', 'Its model')}
                               models={models}

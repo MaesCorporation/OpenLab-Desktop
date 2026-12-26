@@ -3,6 +3,7 @@
 // name of a model. A line becomes the usual one only when it did better at the same cost (tests/bench/RESULTS.md).
 import { tr } from '../i18n.mjs';
 import { short } from './common.mjs';
+import { asksIn } from './cover.mjs';
 import { wordsOf } from './rank.mjs';
 import { BASE, roleOf } from './roles.mjs';
 
@@ -96,3 +97,64 @@ export function bringsOf(card) {
   ].filter(Boolean);
 }
 export const admitted = (card) => bringsOf(card).length >= 2;
+
+/** Three ways to lead, chosen by the user: the code alone, a model whose plan is shown first, or both. */
+export const LEADS = ['rules', 'model', 'hybrid'];
+
+/**
+ * What a model proposed, read by the code: only what the code can check is kept, and what is refused is said. It gives nobody a
+ * right, a tool, a source or a budget, adds nobody to the team, and says of nothing that it is verified.
+ * @param {object} said  the JSON of the model
+ * @param {object} p
+ * @param {string} p.question
+ * @param {number} p.most      questions at most for this level
+ * @param {{key:string, name:string}[]} p.agents  those who search
+ * @param {string[]} p.results the results that are led one after the other
+ * @param {(roles:string) => object|null} p.cardOf  a card of the catalogue, by its id
+ * @param {string[]} p.there   the roles already in the team
+ * @returns {{asks:{q:string, searches:string[]}[], missions:Record<string,string>, aside:{key:string, why:string}[], order:string[], suggest:{role:string, name:string, why:string}[], refused:string[]}|null}
+ */
+export function planFrom(said, { question, most, agents, results, cardOf, there }) {
+  if (!said || typeof said !== 'object' || Array.isArray(said)) return null;
+  const list = (v, n) => (Array.isArray(v) ? v : []).slice(0, n);
+  const plain = (v, n = 200) => (typeof v === 'string' ? short(v.replace(/[|\s]+/g, ' ').trim(), n) : '');
+  const bare = (v) => String(v ?? '').trim().replace(/^@/, '').toLowerCase();
+  const same = (a, b) => bare(a) === bare(b);
+  const refused = [];
+  // The same reading as for the questions the code asks for: about the subject, one thing each, with a search.
+  const lines = list(said.questions, 12).map((x) => `${plain(x?.q)} | ${plain(x?.search, 110)}`);
+  const { asks } = asksIn(lines.join('\n'), most, question);
+  if (lines.length > asks.length) refused.push(tr(`${lines.length - asks.length} sous-question(s) hors sujet, en double ou en trop`, `${lines.length - asks.length} sub-question(s) off the subject, twice or too many`));
+  const missions = {};
+  const aside = [];
+  for (const m of list(said.missions, 12)) {
+    const who = agents.find((a) => same(a.name, m?.agent) || a.key === m?.agent);
+    if (!who) {
+      if (plain(m?.agent)) refused.push(tr(`« ${plain(m.agent, 40)} » n’est pas dans l’équipe`, `“${plain(m.agent, 40)}” is not in the team`));
+      continue;
+    }
+    if (missions[who.key] || aside.some((a) => a.key === who.key)) continue;
+    if (m.unneeded === true) {
+      aside.push({ key: who.key, why: plain(m.why, 160) });
+      continue;
+    }
+    const colon = tr(' :', ':');
+    const text = [
+      [tr('Objectif', 'Goal'), m.goal],
+      [tr('Format attendu', 'Format expected'), m.format],
+      [tr('À viser', 'Aim at'), m.aim],
+      [tr('Ne traite pas', 'Leave aside'), m.leave],
+    ].flatMap(([n, v]) => (plain(v) ? [`${n}${colon} ${plain(v)}`] : []));
+    if (plain(m.goal)) missions[who.key] = text.join('\n');
+  }
+  // Every result that was asked stays, once: an order can move them, never drop one nor add one.
+  const wanted = list(said.order, 20).filter((id, i, all) => results.includes(id) && all.indexOf(id) === i);
+  if (list(said.order, 20).some((id) => !results.includes(id))) refused.push(tr('un résultat que vous n’avez pas demandé', 'a result you did not ask for'));
+  const suggest = list(said.specialists, 6)
+    .map((x) => ({ role: plain(x?.id, 40), why: plain(x?.why, 160) }))
+    .filter((x, i, all) => cardOf(x.role) && !there.includes(x.role) && x.why && all.findIndex((y) => y.role === x.role) === i)
+    .map((x) => ({ ...x, name: cardOf(x.role).name }))
+    .slice(0, 3);
+  if (!asks.length && !Object.keys(missions).length && !wanted.length) return null;
+  return { asks, missions, aside, order: wanted.length ? [...wanted, ...results.filter((id) => !wanted.includes(id))] : results, suggest, refused };
+}
