@@ -11,6 +11,13 @@ import { Application } from './Application';
 import { Build } from './Build';
 import { DueMark } from './Due';
 
+/** Decided by the code, never by a model: see `_verdict` (server/research/ticked.mjs). */
+const VERDICT = (): Record<string, string> => ({
+  verified: tx('Vérifié', 'Verified'),
+  partial: tx('Partiel', 'Partial'),
+  unproved: tx('Fait, non vérifié', 'Made, not verified'),
+  blocked: tx('Bloqué', 'Blocked'),
+});
 const LOOK: Record<ResearchOutcome['state'], [typeof Circle, string]> = {
   waiting: [Circle, 'text-[var(--text-muted)]'],
   running: [Loader2, 'text-[var(--accent)] animate-spin'],
@@ -96,7 +103,8 @@ export const Outcomes: React.FC<{
                 <Icon className={`w-4 h-4 shrink-0 ${tone}`} aria-hidden="true" />
                 <span className="font-medium text-[var(--text-primary)]">{o.name}</span>
                 <span className="text-xs text-[var(--text-secondary)]">
-                  {label(o.state)}
+                  {o.verdict ? VERDICT()[o.verdict] : label(o.state)}
+                  {o.verdict && o.lines ? ` · ${tx(`${o.lines.done} sur ${o.lines.total} vérifiés`, `${o.lines.done} of ${o.lines.total} verified`)}` : ''}
                   {o.state === 'running' && doing(o.doing) && ` · ${doing(o.doing)}`}
                 </span>
                 {o.due && <DueMark />}
@@ -135,6 +143,18 @@ export const Outcomes: React.FC<{
                     <li key={p}>{p}</li>
                   ))}
                 </ul>
+              )}
+              {o.verdict && o.lines && o.lines.left.length > 0 && (
+                <details className="pl-7 text-xs text-[var(--text-secondary)]" data-testid="outcome-left">
+                  <summary className="min-h-6 leading-6 cursor-pointer w-fit">{tx('Ce qui n’est pas vérifié', 'What is not verified')}</summary>
+                  <ul className="list-disc pl-4 space-y-0.5">
+                    {o.lines.left.map((x) => (
+                      <li key={x} className="break-words">
+                        {x}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
               )}
               {o.why && <p className={`pl-7 text-[13px] ${o.state === 'failed' ? 'text-[var(--danger)]' : 'text-[var(--text-secondary)]'}`}>{o.why}</p>}
               {o.application && (

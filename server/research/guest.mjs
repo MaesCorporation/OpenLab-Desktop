@@ -267,12 +267,16 @@ export const guest = {
         cloud: !this.isLocal(used),
         extraTools: helpers.length ? [delegateTool(helpers)] : [],
       });
-      const info = await Promise.resolve(this.modelInfo?.(used)).catch(() => null);
+      const probe = this.probe?.known(used);
+      const said = await Promise.resolve(this.modelInfo?.(used)).catch(() => null);
+      const info = probe ? { ...said, supportsTools: probe.tools } : said;
       const study = {
         web: Boolean(use.web || use.bases?.length),
         level: freedom.level || 'ask',
         shared: String(recipe?.id || recipe || '').startsWith('shared:'),
       };
+      if (!m.duty && !['writer', 'developer'].includes(m.role) && this.agents.blockedReason(agent, 'connector_web_search') && (use.web || use.bases?.length))
+        items.push({ name: tr('Son rôle « Chercher »', 'Its role “Search”'), reason: tr('sa fiche lui interdit le web', 'its card forbids the web to it'), fix: tr('Donnez-lui plutôt le rôle « Conseiller » ou « Relire ».', 'Rather give it the role “Advise” or “Read again”.') });
       out.push({ agent_id: agent.id, name: agent.name, items: [...items, ...this._lackOf(agent, { ctx, model: used, info, study })] });
     }
     return { agents: out };

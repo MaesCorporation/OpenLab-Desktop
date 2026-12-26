@@ -91,6 +91,7 @@ export class ContextBuilder {
     });
     if (!interactive && capability(this.db, 'mcpEnabled')) {
       for (const s of this.mcp.listServers()) {
+        if (s.changed?.length) unavailable.push({ name: `MCP ${s.name}`, reason: tr(`${s.changed.length} outil(s) changé(s) depuis votre dernier démarrage, mis de côté`, `${s.changed.length} tool(s) changed since you last started it, put aside`) });
         if (s.enabled && s.auto_start && s.status !== 'running') unavailable.push({ name: `MCP ${s.name}`, reason: tr('serveur arrêté', 'server stopped') });
       }
     }

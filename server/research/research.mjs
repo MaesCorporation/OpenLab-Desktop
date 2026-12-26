@@ -40,6 +40,7 @@ import { bilan } from './bilan.mjs';
 import { path as pathOf } from './path.mjs';
 import { readers } from './readers.mjs';
 import { guest } from './guest.mjs';
+import { routeFor } from './route.mjs';
 import { shield } from './shield.mjs';
 import { trades } from './trades.mjs';
 import { addressed, citations, seal, subjectOf, unmarked, withoutDisputed } from './text.mjs';
@@ -394,6 +395,8 @@ export class Research {
     if (p.use?.plan_only === true) use.plan_only = true;
     // For the measures only: more pages in front of the writer.
     if (Number(p.use?.room) > 16_000) use.room = Math.min(60_000, Number(p.use.room));
+    // Which setup, and why: decided in one place (route.mjs), kept with the study.
+    use.route = routeFor({ question: String(p.question || ''), ticked: (Array.isArray(p.results) ? p.results : []).map((r) => String(r?.id ?? r)), team, minutes: Number(p.max_minutes) || 0, project: Boolean(p.use?.path?.length), judge: Boolean(p.use?.judge) });
     // One writer for the whole report, in one call (write.mjs).
     if (p.use?.solo === true) use.solo = true;
     // A project: what comes after the study, in order. Each step waits for a click (path.mjs).
@@ -463,11 +466,14 @@ export class Research {
     const others = s.team.filter((m) => !BASE.includes(m.key));
     const step = (kind, member, more = {}) => ({ id: crypto.randomBytes(4).toString('hex'), kind, member, state: 'waiting', ...more });
     return [
+      // Who advises speaks first, who reads again speaks last: neither writes nor decides.
+      ...others.filter((m) => m.duty === 'advise').map((m) => step('work', m.key)),
       step('search', has('researcher') ? 'researcher' : 'openlab'),
-      ...others.map((m) => step('work', m.key)),
+      ...others.filter((m) => !m.duty).map((m) => step('work', m.key)),
       ...(has('analyst') ? [step('work', 'analyst')] : []),
       ...(this._computes(s) ? [step('calc', this._calculator(s))] : []),
       ...(has('critic') ? [step('critique', 'critic')] : []),
+      ...others.filter((m) => m.duty === 'review').map((m) => step('critique', m.key)),
       step('verify', has('checker') ? 'checker' : 'openlab'),
       // The parts of the specialists first: the others all read the same file, one after the other.
       ...[...this._sections(s)].sort((a, b) => b.key.startsWith('by-') - a.key.startsWith('by-')).map((x) => step('section', has('writer') ? 'writer' : 'openlab', { section: x.key, title: x.title })),
@@ -1391,6 +1397,8 @@ export function createResearchRoutes(research, { journal = () => ({ spent: 0, ac
     if (id === 'recipes') return recipeRoutes(research, { method, id: action, action: extra, body });
     if (id === 'outline' && method === 'POST') return research.outline(await body());
     if (id === 'agents' && method === 'POST') return research.lacking(await body());
+    // The models that were tried, with what they did: nothing is said of the others.
+    if (id === 'models' && get) return { models: research.probe?.list() || {} };
     if (id === 'specialists') return specialistRoutes(research, { method, id: action, action: extra, body });
     if (id === 'teams') {
       if (method === 'POST') return { teams: research.saveTeam(await body()) };

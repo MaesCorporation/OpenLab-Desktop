@@ -31,7 +31,10 @@ export const able = {
   async _able(id, member) {
     const s = this._row(id);
     const model = this._model(s, member);
-    const info = await Promise.resolve(this.modelInfo?.(model)).catch(() => null);
+    // What was seen in its trials counts more than what its server announces.
+    const probe = await Promise.resolve(this.probe?.of(model)).catch(() => null);
+    const said = await Promise.resolve(this.modelInfo?.(model)).catch(() => null);
+    const info = probe ? { ...said, supportsTools: probe.tools } : said;
     const seen = (s.report.strained || []).filter((x) => x.model === model).length;
     // Stuck or cut off before, or on a computer it fills: see _do and tightOf.
     const tight = Math.max(member.step?.tight || 0, s.report.tight || 0, this.isLocal(model) ? this.tightOf(model) : 0);

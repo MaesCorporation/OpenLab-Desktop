@@ -64,9 +64,11 @@ export const WhoPanel: React.FC<{
   said: string;
   proposals: ResearchProposal[];
   onAccept: (m: ResearchDraftMember, i: number) => void;
+  /** Not wanted for this study. */
+  onRefuse: (m: ResearchDraftMember) => void;
   onOther: () => void;
   onClose: () => void;
-}> = ({ workers, models, busy, said, proposals, onAccept, onOther, onClose }) => {
+}> = ({ workers, models, busy, said, proposals, onAccept, onRefuse, onOther, onClose }) => {
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => close.current?.focus(), []);
   return (
@@ -147,7 +149,7 @@ export const WhoPanel: React.FC<{
         className="min-h-6 text-[13px] underline underline-offset-2 text-[var(--text-primary)]"
         data-testid="add-specialist-open"
       >
-        {tx('Choisir un autre agent', 'Choose another agent')}
+        {tx('Choisir moi-même', 'Choose myself')}
       </button>
       <section className="space-y-2" aria-label={tx('Proposé pour ce besoin', 'Suggested for this need')} data-testid="who-suggested">
         <h3 className="text-[13px] font-semibold text-[var(--text-primary)]">{tx('Proposé pour ce besoin', 'Suggested for this need')}</h3>
@@ -158,7 +160,10 @@ export const WhoPanel: React.FC<{
             data-suggested={p.member.name}
           >
             <span className="min-w-0 flex-1">
-              <span className="block text-[13px] font-semibold text-[var(--text-primary)]">{p.member.name}</span>
+              <span className="block text-[13px] font-semibold text-[var(--text-primary)]">
+                {p.member.name}
+                {p.angle && <span className="font-normal text-[var(--text-secondary)]"> · {tx('angle de recherche', 'angle to search from')}</span>}
+              </span>
               <span className="block text-xs text-[var(--text-secondary)] break-words">{p.why}</span>
             </span>
             <button
@@ -168,6 +173,14 @@ export const WhoPanel: React.FC<{
               aria-label={tx(`Ajouter ${p.member.name}`, `Add ${p.member.name}`)}
             >
               {tx('Ajouter', 'Add')}
+            </button>
+            <button
+              type="button"
+              onClick={() => onRefuse(p.member)}
+              className={btn.ghost}
+              aria-label={tx(`Non merci : ${p.member.name}`, `No thanks: ${p.member.name}`)}
+            >
+              {tx('Non merci', 'No thanks')}
             </button>
           </div>
         ))}

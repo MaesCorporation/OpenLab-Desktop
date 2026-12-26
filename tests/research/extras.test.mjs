@@ -55,7 +55,7 @@ async function boot(reply = () => 'Rien à dire.', extra = {}, researchOptions =
 describe('questions before the launch', () => {
   const said = (questions, specialists = []) => JSON.stringify({ specialists, questions });
 
-  it('three at most, two to four answers each, and never what is already said or asked', () => {
+  it('two at most, two to four answers each, and never what is already said or asked', () => {
     const answers = (...a) => a;
     const list = [
       { q: 'Pour quel public ?', answers: answers('Adultes', 'adultes', 'Enfants') },
@@ -69,7 +69,6 @@ describe('questions before the launch', () => {
     expect(out.map((x) => [x.q, x.answers.length])).toEqual([
       ['Pour quel public ?', 2],
       ['Quel format voulez-vous ?', 4],
-      ['Quel niveau de détail ?', 2],
     ]);
     expect(readQuestions(said([{ q: 'Quel pays ?', answers: ['France', 'Belgique'] }]), 'Une app pour la France')).toEqual([]);
     for (const bad of ['Je ne sais pas.', '{"questions":[{"q":', said('Quel pays ?'), said([null, 3, { q: 4, answers: ['a', 'b'] }]), '{}'])

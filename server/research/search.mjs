@@ -6,6 +6,7 @@ import { bestState, iso, LEVELS, noteAsk, short, unsourced, WRITES } from './com
 import { answered, asksIn, coverageOf, documentGaps, gapText, passagesText, plainAsks, searchesFor, stopOf } from './cover.mjs';
 import { kindOf, rank, roomFor, wordsOf } from './rank.mjs';
 import { firstPass } from './review.mjs';
+import { missionsOf } from './route.mjs';
 import { BASE } from './roles.mjs';
 import { citations, mapSentences } from './text.mjs';
 
@@ -463,11 +464,37 @@ export const search = {
     return s.use.recipe?.id === 'application-complete' || Boolean(s.use.ticked?.includes('application-complete'));
   },
 
+  /** The mission of this agent, by the code. Shown in the thread once. '' for a study without questions of its own. */
+  _mission(id, who) {
+    const s = this._row(id);
+    const asks = (s.report.coverage?.asks || []).map((a) => ({ q: a.q, open: !answered(a) }));
+    const ask = missionsOf(asks, s.team.filter((m) => !BASE.includes(m.key) && !m.duty))[who.key] || '';
+    if (ask) this._event(id, 'instruction', { author: 'orchestrator', target: who.key, body: ask });
+    return ask;
+  },
+
+  /** An opinion for the others before they start: it writes nothing of the result, and searches nothing. */
+  async _advise(id, who, signal) {
+    const body = await this._ask(
+      id,
+      who,
+      tr(
+        'Donne ton avis avant que l’équipe commence. Trois points au plus, une ligne chacun : ce qu’il faut vérifier, un piège, une hypothèse à écarter. Ce sont des conseils, pas des faits : n’affirme aucun chiffre et ne réponds pas à la question.',
+        'Give your opinion before the team starts. Three points at most, one line each: what has to be checked, a trap, a hypothesis to drop. These are pieces of advice, not facts: state no figure and do not answer the question.'
+      ),
+      signal,
+      { sources: false, keep: true, maxTokens: WRITES.note }
+    );
+    this._note(id, who, body, 'note', { canAsk: false });
+  },
+
   async _work(id, step, signal) {
     const s = this._row(id);
     const who = this._memberOf(id, step);
+    if (who.duty === 'advise') return this._advise(id, who, signal);
+    // Without a lead chosen by the user, the code gives the missions: the questions of the study, shared (route.mjs).
+    if (!step.ask && !BASE.includes(who.key)) step = { ...step, ask: this._mission(id, who) };
     // What it finds can answer a question too.
-    if (who.key !== 'analyst')
       await this._find(id, who, `${who.name} : ${step.ask || s.question}`, LEVELS[s.level].expertQueries, signal).then(() => this._covers(id));
     await this._bring(id, who, `${step.ask || ''} ${s.question}`, signal);
     const others = s.team.filter((m) => !['writer', 'checker', who.key].includes(m.key));

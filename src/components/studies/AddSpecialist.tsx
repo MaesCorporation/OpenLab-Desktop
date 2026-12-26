@@ -29,14 +29,17 @@ export const AddSpecialist: React.FC<{
   taken: string[];
   /** For the place of who writes or who codes: the agents of the user first. */
   first?: Way;
+  /** An agent of the user can also write or code here. */
+  onProduce?: (m: ResearchDraftMember) => void;
   onAdd: (m: ResearchDraftMember) => void | Promise<void>;
   onClose: () => void;
-}> = ({ experts, mine = [], agents, models, model, level, freedom, ofAgent, taken, first = 'list', onAdd, onClose }) => {
+}> = ({ experts, mine = [], agents, models, model, level, freedom, ofAgent, taken, first = 'list', onProduce, onAdd, onClose }) => {
   const ref = useDialog(true, onClose);
   const [way, setWay] = useState<Way>(first);
   const [wish, setWish] = useState('');
   const [card, setCard] = useState<ResearchDraftMember | null>(null);
   const [more, setMore] = useState(false);
+  const [duty, setDuty] = useState<'search' | 'produce' | 'review' | 'advise'>('search');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const WAYS = [
@@ -61,12 +64,15 @@ export const AddSpecialist: React.FC<{
       setBusy(false);
     }
   };
+  /** One of my agents, and not already for a precise place: what is it asked to do? */
+  const asksRole = Boolean(card?.agent_id && onProduce);
   const add = async () => {
     if (!card) return;
     setBusy(true);
     setError('');
     try {
-      await onAdd(card);
+      if (asksRole && duty === 'produce') onProduce!(card);
+      else await onAdd(asksRole && (duty === 'review' || duty === 'advise') ? { ...card, duty } : card);
     } catch (e: any) {
       setError(e.message || String(e));
       setBusy(false);
@@ -248,6 +254,29 @@ export const AddSpecialist: React.FC<{
                   ))}
                 </div>
               </div>
+            )}
+            {asksRole && (
+              <fieldset className="space-y-1.5" data-testid="agent-duty">
+                <legend className="text-sm font-medium text-[var(--text-primary)]">{tx(`Que doit faire ${card!.name} ?`, `What should ${card!.name} do?`)}</legend>
+                {(
+                  [
+                    ['search', tx('Chercher', 'Search'), tx('Il cherche sa part et rend une note courte avec ses sources.', 'It searches its part and gives back a short note with its sources.')],
+                    ['produce', tx('Produire', 'Produce'), tx('Il écrit ou code le résultat, seul.', 'It writes or codes the result, alone.')],
+                    ['review', tx('Relire', 'Read again'), tx('Il signale trois points au plus. Il ne décide pas seul que c’est juste.', 'It points at three things at most. It does not decide alone what is right.')],
+                    ['advise', tx('Conseiller', 'Advise'), tx('Il donne son avis avant le départ. Il n’écrit rien du résultat.', 'It gives its opinion before the start. It writes nothing of the result.')],
+                  ] as const
+                ).map(([id, name, does]) => (
+                  <label key={id} className="flex items-start gap-2 text-[13px] text-[var(--text-primary)]">
+                    <input type="radio" name="duty" checked={duty === id} onChange={() => setDuty(id)} className="mt-0.5 accent-[var(--accent)]" data-duty={id} />
+                    <span>
+                      <span className="font-medium">{name}</span> <span className="text-[var(--text-secondary)]">{does}</span>
+                    </span>
+                  </label>
+                ))}
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {tx('Il vient avec ses réglages. Cela ne change ni vos droits, ni le budget, ni les vérifications.', 'It comes with its settings. This changes neither your rights, nor the budget, nor the checks.')}
+                </p>
+              </fieldset>
             )}
             {card && (
               <section

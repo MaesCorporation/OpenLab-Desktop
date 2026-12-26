@@ -22,6 +22,8 @@ const reach = (m) => ({
 
 /** The work that an agent of the user can take over: the report and the other results, or the code. */
 export const PLACES = ['writer', 'developer'];
+/** What an agent of the user is asked, besides producing: to search (the usual), to read again precise points, or to advise. */
+export const DUTIES = ['review', 'advise'];
 
 /** Methods of Research (research.mjs). */
 export const team = {
@@ -52,12 +54,13 @@ export const team = {
     if (m?.agent_id) {
       const a = this.agents.get(String(m.agent_id));
       if (!a || a.status === 'archived') throw fail(tr('Agent introuvable.', 'Agent not found.'), 404);
+      const duty = DUTIES.includes(m.duty) ? m.duty : '';
       // In the place of who writes or who codes: it does that work itself, with its model and its words.
       if (PLACES.includes(m.role)) {
         const { does } = roleOf(m.role);
         return { ...base, ...(m.role === 'writer' ? { key: 'writer' } : {}), role: m.role, agent_id: a.id, name: a.name, does, mission: '', model: model || a.model };
       }
-      return { ...base, role: 'agent', agent_id: a.id, name: a.name, does: text(a.mission.split('\n')[0], 160), mission: '', model: model || a.model };
+      return { ...base, ...(duty ? { duty } : {}), role: 'agent', agent_id: a.id, name: a.name, does: text(a.mission.split('\n')[0], 160), mission: '', model: model || a.model };
     }
     Object.assign(base, this._given(m));
     const known = roleOf(m?.role);
@@ -216,7 +219,7 @@ export const team = {
     const more = s.use.bases ? (member.sources || []).filter((b) => !s.use.bases.includes(b) && this.bases.nameOf(b)) : [];
     if (more.length) this._set(id, { use_json: JSON.stringify({ ...s.use, bases: [...s.use.bases, ...more] }) });
     if (!s.steps.length) return;
-    this._insert(id, { kind: 'work', member: member.key });
+    this._insert(id, { kind: member.duty === 'review' ? 'critique' : 'work', member: member.key });
     // One writer for all: it reads the note, and there is no part of its own.
     if (s.use.solo) return;
     const key = `by-${member.key}`;

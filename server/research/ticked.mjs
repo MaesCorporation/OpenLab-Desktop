@@ -8,7 +8,8 @@
 // One result alone, without a report, is not led: the study builds it directly.
 import crypto from 'node:crypto';
 import { getServerLang, tr } from '../i18n.mjs';
-import { fail, text } from './common.mjs';
+import { fail, short, text } from './common.mjs';
+import { answered } from './cover.mjs';
 import { recipeOf, said } from './recipes/index.mjs';
 
 /** The usual report, as a tick. */
@@ -23,6 +24,21 @@ const undone = (s) => s.steps.some((x) => ['skipped', 'failed'].includes(x.state
 const ended = (s) => ['done', 'stopped'].includes(s.status);
 /** Made for good: it is never done again. */
 const whole = (s) => s.status === 'done' && !undone(s);
+/** Each thing asked of a result, and those that a check did not prove. null: nothing here that the code can count. */
+export function linesOf(s, app = null) {
+  const rows = [];
+  const add = (what, ok) => rows.push({ what: short(what, 160), ok: Boolean(ok) });
+  if (app) {
+    // Its real cases, its proof from outside, and what it says is missing: only what the code played.
+    for (const x of [...(app.real || []), ...(app.proof?.steps || [])]) add(x.said, x.ok);
+    for (const x of app.missing || []) add(x, false);
+  } else {
+    for (const a of s.report.coverage?.asks || []) add(a.q, answered(a));
+    const checks = (s.report.checks || []).filter((c) => c.cites?.length);
+    for (const c of checks) add(c.text, c.verdict === 'confirmed');
+  }
+  return rows.length ? { done: rows.filter((r) => r.ok).length, total: rows.length, left: rows.filter((r) => !r.ok).map((r) => r.what).slice(0, 12) } : null;
+}
 const upper = (t) => t.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
 
 /** The parts written before a result only feed its facts; those written after it only told the study. */
@@ -285,6 +301,7 @@ export const ticked = {
       const files = made && (step || !s.use.quiet || made.report.build) ? this._files(made.id).filter((f) => !f.draft) : [];
       return {
         id: key,
+        ...this._verdict(made, state, key === REPORT),
         name: recipe ? said(recipe.name) : tr('Rapport complet', 'Full report'),
         state,
         why:
@@ -307,6 +324,19 @@ export const ticked = {
         due: Boolean(made?.report.living?.due),
       };
     });
+  },
+  /**
+   * What the code can say of a result: `verified`, `partial`, `unproved` or `blocked`, and '' while it is not over. Counted on everything
+   * that was asked at the start: a line that was dropped still counts, and is named. No model has a word in it.
+   * @returns {{verdict:string, lines:{done:number, total:number, left:string[]}|null}}
+   */
+  _verdict(made, state, report) {
+    if (!['done', 'part', 'failed', 'left'].includes(state)) return { verdict: '', lines: null };
+    const lines = made && linesOf(made, report ? null : made.report.build?.app);
+    if (state === 'left' || (state === 'failed' && !made?.artifact_id && !made?.report.build)) return { verdict: 'blocked', lines };
+    // Made, and nothing in it that the code can count: said as it is.
+    if (state === 'done' && !lines) return { verdict: 'unproved', lines };
+    return { verdict: state === 'done' && lines.done === lines.total ? 'verified' : 'partial', lines };
   },
   /** The last message of a study with its results: what is made, and what is not, by name. */
   _toldResults(id) {

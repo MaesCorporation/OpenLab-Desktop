@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, Loader2, Paperclip, Play, Plus, Trash2, Workflow, X } from 'lucide-react';
 import type {
+  ModelProbe,
   AgentLack,
   Agent,
   AIModel,
@@ -183,8 +184,11 @@ export const NewStudy: React.FC<{
   /** The questions were left aside; a second series was asked for. */
   const [skipped, setSkipped] = useState(false);
   const [second, setSecond] = useState<ResearchQuestion[] | null>(null);
-  /** Who leads, when the person chose. Otherwise a model gives the missions as soon as two agents were added. */
+  /** Who leads, when the person chose. Otherwise the code. */
   const [leads, setOrchestrator] = useState<'' | 'rules' | 'model'>('');
+  /** Offered, and not wanted. */
+  const [declined, setDeclined] = useState<string[]>([]);
+  const [probes, setProbes] = useState<Record<string, ModelProbe>>({});
   const [lead, setLead] = useState('');
   // No limit of its own: a study goes to its end, unless the user wants to hold its time or its cost.
   const [cap, setCap] = useState(0);
@@ -321,6 +325,35 @@ export const NewStudy: React.FC<{
       return l.flatMap((m): typeof l => (m === had ? (now ? [now] : []) : [m]));
     });
   const builds = ticks.ids.some((id) => MAKES.includes(id));
+  useEffect(
+    () =>
+      void api.modelProbes().then(
+        (r) => setProbes(r.models),
+        () => {}
+      ),
+    []
+  );
+  /** What a model of this team missed in its short trials: said, never decided. */
+  const probeNote = (id: string) => {
+    const p = probes[id];
+    if (!p || p.state === 'tested') return [];
+    const missed = [
+      !p.json && tx('format strict', 'strict format'),
+      !p.tools && tx('outils', 'tools'),
+      !p.follows && tx('consignes précises', 'precise instructions'),
+      !p.sums && tx('calcul simple', 'simple sum'),
+    ].filter(Boolean);
+    return [
+      {
+        name: tx('Ce modèle', 'This model'),
+        reason: tx(
+          `a raté un petit essai le ${new Date(p.at).toLocaleDateString('fr-FR')} : ${missed.join(', ')}`,
+          `missed a short trial on ${new Date(p.at).toLocaleDateString('en-GB')}: ${missed.join(', ')}`
+        ),
+        fix: tx('Un autre modèle fera sans doute mieux ici.', 'Another model will probably do better here.'),
+      },
+    ];
+  };
   const workers: Worker[] = [
     ...(builds && !team.some((m) => m.role === 'developer')
       ? [
@@ -345,6 +378,7 @@ export const NewStudy: React.FC<{
           ? { place: cardOf(m.role)?.name || '', onBack: () => putAgent(m.role as 'writer' | 'developer') }
           : {}),
         lacks: [
+          ...probeNote(m.model || main),
           ...(m.agent_id ? lacks.find((x) => x.agent_id === m.agent_id)?.items || [] : []),
           ...(['writer', 'developer'].includes(m.role) && weakest(m.model || main, [...team.map((x) => modelOf(x) || main), judge].filter(Boolean), models)
             ? [
@@ -402,7 +436,10 @@ export const NewStudy: React.FC<{
         return card ? [{ kind: 'existing' as const, why: x.why, miss: '', member: card }] : [];
       }),
     ...(advice.state?.proposals || []),
-  ].filter((p, i, all) => !team.some((m) => m.name === p.member.name) && all.findIndex((x) => x.member.name === p.member.name) === i);
+  ]
+    .filter((p) => !declined.includes(p.member.name))
+    .filter((p, i, all) => !team.some((m) => m.name === p.member.name) && all.findIndex((x) => x.member.name === p.member.name) === i)
+    .slice(0, 3);
   useEffect(() => {
     if (step !== 1) return;
     let here = true;
@@ -438,7 +475,13 @@ export const NewStudy: React.FC<{
   const asked = [...bases.proposed, ...bases.others].filter(isPicked);
 
   const experts = team.filter((m) => !BASE.includes(m.role));
-  const orchestrator = leads || (experts.length >= 2 ? 'model' : 'rules');
+  // The code gives the missions (server/research/route.mjs); a model leads only when the person chose it.
+  const orchestrator = leads || 'rules';
+  /** The online models of this team: where what they read goes. */
+  const away = [...new Set([...team.map((m) => modelOf(m) || main), judge, orchestrator === 'model' ? lead || main : ''])]
+    .map((id) => models.find((m) => m.fullId === id))
+    .filter((m) => m && !m.isLocal)
+    .map((m) => `${m!.name} (${m!.providerName})`);
   const work = { pace: catalog.pace, tokens: catalog.tokens, question, documents: documents.length + (project && useProject ? 2 : 0) };
   const plain = team.map((m) => ({ role: m.role, model: modelOf(m) }));
   // Without a checker, the last reading is one more call for the model that writes: it counts as one of a critic.
@@ -541,7 +584,8 @@ export const NewStudy: React.FC<{
           check: true,
           // One writer for the whole report, whoever is in the team: it reads their notes (write.mjs).
           solo: true,
-          ...(!leads && orchestrator === 'model' ? { plan_only: true } : {}),
+          // The one who leads gives the missions, and nobody is made to talk again.
+          ...(orchestrator === 'model' ? { plan_only: true } : {}),
           ...(judge && !team.some((m) => m.role === 'checker') ? { judge } : {}),
           ...(start ? { readers: true } : {}),
           ...(start?.entry === 'project' ? { path: pathFor(question) } : {}),
@@ -1347,6 +1391,14 @@ export const NewStudy: React.FC<{
           {error}
         </p>
       )}
+      {step === 1 && away.length > 0 && (
+        <p className="text-xs text-[var(--text-secondary)]" data-testid="study-away">
+          {tx(
+            `En ligne : ${away.join(', ')} recevra votre demande, les pages lues, vos documents joints et les notes de l’équipe.`,
+            `Online: ${away.join(', ')} will receive your request, the pages read, your joined documents and the notes of the team.`
+          )}
+        </p>
+      )}
       <div className="flex justify-between gap-2">
         <button type="button" onClick={() => (step && !start ? setStep(step - 1) : onCancel())} className={btn.secondary}>
           {step ? (
@@ -1390,6 +1442,7 @@ export const NewStudy: React.FC<{
             const at = advice.state?.proposals.findIndex((x) => x.member.name === m.name) ?? -1;
             if (at >= 0) advice.change(at, null);
           }}
+          onRefuse={(m) => setDeclined((l) => [...l, m.name])}
           onOther={() => setAdding(true)}
           onClose={() => setWho(false)}
         />
@@ -1423,6 +1476,10 @@ export const NewStudy: React.FC<{
           freedom={freedom.level}
           taken={team.flatMap((m) => [m.role, m.agent_id || '', m.spec_id || '']).filter((k) => k && !['custom', 'agent'].includes(k))}
           onClose={() => setAdding(false)}
+          onProduce={(m) => {
+            putAgent(builds ? 'developer' : 'writer', m);
+            setAdding(false);
+          }}
           onAdd={(m) => {
             setTeam([...team, { ...withId(m), added: true }]);
             setAdding(false);

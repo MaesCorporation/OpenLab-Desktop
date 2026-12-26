@@ -7,7 +7,8 @@ import { redactText } from '../proactive/policy.mjs';
 import { fitting } from '../catalog.mjs';
 import { cleanCard, sameAs } from './card.mjs';
 import { fail, short, text } from './common.mjs';
-import { experts, roles } from './roles.mjs';
+import { experts, roleOf, roles } from './roles.mjs';
+import { admitted } from './route.mjs';
 import { spoken } from './text.mjs';
 
 const MOST = 3;
@@ -51,7 +52,7 @@ export function readAdvice(answer, known, subject = '') {
   return list.length && !out.length ? null : out;
 }
 
-const ASKS = 3;
+const ASKS = 2;
 const plain = (s) =>
   String(s)
     .normalize('NFD')
@@ -111,7 +112,7 @@ export function readQuestions(answer, subject, asked = []) {
 /** What the user answered before the launch; `assumed`: left without an answer, so only a hypothesis. */
 export const cleanPrecise = (list) =>
   (Array.isArray(list) ? list : [])
-    .slice(0, 2 * ASKS)
+    .slice(0, 6)
     .map((x) => ({ q: short(x?.q, 160), a: short(x?.a, 330), assumed: Boolean(x?.assumed) }))
     .filter((x) => x.q && x.a);
 /** One line each, for the members and for the head of the result. */
@@ -269,7 +270,12 @@ why: why it is useful here, one sentence. miss: what the study would miss withou
     }
     // More than a name: sites or checks of its own, or a base that the others do not ask.
     const brings = (p) => Boolean(p.bases.length || p.member.refs?.length || p.member.spec_id || tradeOf(p.member) || p.member.role === 'requirements');
-    const useful = proposals.filter(brings);
+    // Three at most, those that bring two things of their own first; with one alone, it is only an angle to search from.
+    const useful = proposals
+      .filter(brings)
+      .map((p) => ({ ...p, angle: !admitted({ ...roleOf(p.member.role), ...p.member }) }))
+      .sort((a, b) => Number(a.angle) - Number(b.angle))
+      .slice(0, 3);
     if (!useful.length) return base('none', tr('Aucun agent n’apporterait de source ou de contrôle en plus.', 'No agent would bring one more source or check.'), questions);
     return { state: 'proposed', said: '', proposals: useful, questions };
   },

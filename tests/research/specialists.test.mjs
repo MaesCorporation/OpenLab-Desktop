@@ -96,15 +96,17 @@ describe('a team is proposed for the question', () => {
     );
     expect(out.state).toBe('proposed');
     expect(out.proposals.map((p) => [p.kind, p.member.name])).toEqual([
+      ['existing', 'Designer d’interface'],
       ['created', 'Données de santé et réglementation'],
       ['existing', 'Marketing'],
-      ['existing', 'Designer d’interface'],
     ]);
-    expect(out.proposals[0]).toMatchObject(because);
+    // Two things of its own make an agent of a trade; one alone is an angle to search from, and is said so.
+    expect(out.proposals.map((p) => p.angle)).toEqual([false, true, true]);
+    expect(out.proposals[1]).toMatchObject(because);
     // Nothing but a card: no tool, no right, no model, no address. The limit of the subject is added by the code.
-    expect(Object.keys(out.proposals[0].member).sort()).toEqual(['does', 'limits', 'method', 'mission', 'name', 'role']);
+    expect(Object.keys(out.proposals[1].member).sort()).toEqual(['does', 'limits', 'method', 'mission', 'name', 'role']);
     expect(JSON.stringify(out)).not.toMatch(/invente|shell|free|always/);
-    expect(out.proposals[0].member.limits).toContain('Jamais de diagnostic ni de traitement personnalisé.');
+    expect(out.proposals[1].member.limits).toContain('Jamais de diagnostic ni de traitement personnalisé.');
     expect(model.seen).toHaveLength(1);
     const asked = String(model.seen[0].messages.at(-1).content);
     expect(asked).toContain('notes.pdf');
@@ -130,9 +132,9 @@ describe('a team is proposed for the question', () => {
       { question: 'Prépare un dossier de subvention pour mon association de sport adapté.' }
     );
     expect(out.proposals.map((p) => [p.kind, p.member.name])).toEqual([
+      ['existing', 'Droit et démarches'],
       ['created', 'Aides publiques'],
       ['created', 'Budget associatif'],
-      ['existing', 'Droit et démarches'],
     ]);
   });
 

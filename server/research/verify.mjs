@@ -12,7 +12,7 @@ export const verify = {
   async _critique(id, step, signal) {
     const s = this._row(id);
     const who = this._memberOf(id, step);
-    const targets = s.team.filter((m) => !['critic', 'writer', 'checker'].includes(m.key));
+    const targets = s.team.filter((m) => !['critic', 'writer', 'checker'].includes(m.key) && m.key !== who.key && !m.duty);
     const body = await this._ask(
       id,
       who,

@@ -71,6 +71,7 @@ import type {
   SpecialistCase,
   SpecialistRef,
   AgentLack,
+  ModelProbe,
   SpecialistTrial,
   Study,
   TelegramStatus,
@@ -724,6 +725,7 @@ export const api = {
   importSpecialist: (content: string) => post<{ card: Omit<ResearchRole, 'role'>; cases: SpecialistCase[]; found: SpecialistRef[]; ignored: string[] }>('/api/research/specialists/import', { content }),
   findSpecialistRefs: (card: object) => post<{ found: SpecialistRef[]; error: string }>('/api/research/specialists/sources', card),
   trySpecialist: (body: object) => post<{ trial: SpecialistTrial }>('/api/research/specialists/trial', body),
+  modelProbes: () => request<{ models: Record<string, ModelProbe> }>('/api/research/models'),
   /** Before the launch: nothing is run. */
   lackingAgents: (body: object) => post<{ agents: AgentLack[] }>('/api/research/agents', body),
   stopSpecialistTrial: (key: string) => post<{ ok: boolean }>('/api/research/specialists/stop', { key }),
