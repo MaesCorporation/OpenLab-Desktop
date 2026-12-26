@@ -123,8 +123,8 @@ export const Advice: React.FC<{
       <p role="status" className="flex items-center gap-2 text-[13px] text-[var(--text-secondary)]" data-testid="advice-busy">
         <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
         {tx(
-          'OpenLab cherche si un spécialiste serait utile. Vous pouvez continuer sans attendre.',
-          'OpenLab is looking whether a specialist would help. You can go on without waiting.'
+          'OpenLab cherche si un agent serait utile. Vous pouvez continuer sans attendre.',
+          'OpenLab is looking whether an agent would help. You can go on without waiting.'
         )}
       </p>
     );
@@ -135,7 +135,7 @@ export const Advice: React.FC<{
       </p>
     ) : null;
   return (
-    <section className="space-y-2" aria-label={tx('Spécialistes proposés', 'Suggested specialists')} data-testid="advice">
+    <section className="space-y-2" aria-label={tx('Agents proposés', 'Suggested agents')} data-testid="advice">
       <h2 className="text-[13px] font-semibold text-[var(--text-primary)]">{tx('Proposés pour ce sujet', 'Suggested for this subject')}</h2>
       <p role="status" className="text-xs text-[var(--text-secondary)]">
         {tx('Choisis par un modèle : à vous de décider. Rien n’est ajouté sans vous.', 'Chosen by a model: you decide. Nothing is added without you.')}

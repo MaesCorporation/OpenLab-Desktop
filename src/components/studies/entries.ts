@@ -2,7 +2,7 @@
 // worked out from them, never stored: an old study has its entry too, and nothing is converted.
 import { Hammer, Search, Waypoints } from 'lucide-react';
 import { tx } from '../../i18n';
-import type { AIModel, ResearchDraftMember } from '../../types';
+import type { AIModel } from '../../types';
 
 export type Entry = 'atelier' | 'deep' | 'project';
 /** What is built, rather than read. */
@@ -100,13 +100,21 @@ export function spareModel(models: Pick<AIModel, 'fullId' | 'isLocal' | 'fit' | 
   return (local || able.find((m) => !m.isLocal && m.hasKey && m.priceIn === 0 && m.priceOut === 0 && !m.priceRequest))?.fullId || '';
 }
 
-/**
- * One writer for the whole report: measured with the usual team, and with specialists of the catalogue who search the web
- * (tests/bench/RESULTS.md). Who brings something else keeps its own part: an analyst, a contradictor, an agent, a specialist of
- * the user with its documents, a member who was given a skill or a tool.
- */
-export const oneWriter = (team: ResearchDraftMember[], web: boolean, catalogue: string[]): boolean =>
-  team.every(
-    (m) =>
-      ['researcher', 'writer', 'checker'].includes(m.role) || (web && catalogue.includes(m.role) && !m.agent_id && !m.spec_id && !m.skills?.length && !m.mcp)
-  );
+/** The only agent of the user that says it writes code. '' when there is none, or several: nothing is guessed then. */
+export function onlyCoder(agents: { id: string; name: string; mission: string; status?: string }[]): string {
+  const codes =
+    /(?<!\p{L})(?:dev|développ\p{L}*|develop\p{L}*|programm\p{L}*|codeur|codeuse|coder|code|coding|ingénieur logiciel|software engineer)(?!\p{L})/iu;
+  const able = agents.filter((a) => a.status !== 'archived' && (codes.test(a.name) || codes.test(a.mission.split('\n')[0])));
+  return able.length === 1 ? able[0].id : '';
+}
+
+/** Is the model of this member the smallest of the team, when it writes or codes? Compared only between models of this computer. */
+export function weakest(model: string, others: string[], models: Pick<AIModel, 'fullId' | 'isLocal' | 'sizeBytes'>[]): boolean {
+  const size = (id: string) => models.find((m) => m.fullId === id && m.isLocal)?.sizeBytes || 0;
+  const mine = size(model);
+  const theirs = others
+    .filter((id) => id !== model)
+    .map(size)
+    .filter(Boolean);
+  return mine > 0 && theirs.length > 0 && theirs.every((n) => n > mine);
+}

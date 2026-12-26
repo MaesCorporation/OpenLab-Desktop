@@ -62,7 +62,9 @@ const monthOf = (m) => (/^\d/.test(m) ? Number(m) : Math.max(MONTHS.indexOf(m.sl
 
 /** When a page says it was written: in its address, beside “published” or “updated”, else near its beginning. '' when it does not. */
 export function dateOf({ url = '', title = '', content = '', snippet = '' }, now = new Date()) {
-  const today = now.toISOString().slice(0, 10);
+  // The day it is here, or already elsewhere: just after midnight, a page of today is not one of tomorrow.
+  const here = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const today = [here, now.toISOString().slice(0, 10)].sort().at(-1);
   const first = (s) => {
     const found = DATES.map(([re, order]) => [re.exec(s), order])
       .filter(([m]) => m)

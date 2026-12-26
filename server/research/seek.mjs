@@ -5,12 +5,16 @@
 import { queryKey } from '../ai/toolguard.mjs';
 import { tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
+import { ruleOf } from '../agents/freedom.mjs';
 import { cardOf, cardText, passagesFor } from './cards.mjs';
 import { iso } from './common.mjs';
 import { answered } from './cover.mjs';
 import { guardOf } from './private.mjs';
 import { BASE, experts, roles } from './roles.mjs';
 import { roomFor } from './rank.mjs';
+
+/** The web search of an agent, as its permissions name it. */
+export const WEB = 'connector_web_search';
 
 export const SEARCH = 'study_search';
 export const READ = 'study_read';
@@ -53,7 +57,8 @@ export const seek = {
     const s = this._row(id);
     const all = this.sources(id, { withText: true });
     const theirs = (x) => x.kind === 'document' || this._userBase(x.base || '');
-    const own = all.filter(theirs).map((x) => `${x.title}\n${x.content || x.snippet}`);
+    // Its documents, and what the agents of the user know or read of theirs.
+    const own = [...all.filter(theirs).map((x) => `${x.title}\n${x.content || x.snippet}`), ...(this.privates?.get(id) || [])];
     const secrets = this.secrets();
     const hidden = (q) => redactText(q, secrets) !== q;
     if (!own.length) return hidden;
@@ -105,16 +110,27 @@ export const seek = {
     return o.found || [];
   },
 
+  /** May this member look outside? An agent of the user only with its right to search the web; the others follow the study. */
+  _mayLook(member, asking = false) {
+    if (!member.agent_id) return true;
+    const agent = this.agents.raw(member.agent_id);
+    // “Ask me first”: it can ask, the code that searches in its place cannot.
+    return !this.agents.blockedReason(agent, WEB) && (asking || ruleOf(agent.perms, WEB).rule !== 'ask');
+  },
+
   /**
    * The tools of one specialist for one call. null: it does not search by itself.
    * @returns {Promise<{tools:object[], told:string, own:object, after:(out:object) => void} | null>}
    */
   async _seeker(id, member, signal) {
     const s = this._row(id);
-    if (BASE.includes(member.key) || member.key === 'openlab' || member.agent_id || s.use.recipe?.shared || s.use.seek === false) return null;
+    if (BASE.includes(member.key) || member.key === 'openlab' || !this._mayLook(member, true) || s.use.recipe?.shared || s.use.seek === false) return null;
     // Nothing leaves in local-only mode, and nothing is searched in a study of documents alone.
     if (!(s.use.web || s.use.bases?.length) || this.bases.localOnly?.()) return null;
-    const can = await this._able(id, member);
+    const can = { ...(await this._able(id, member)) };
+    // An agent of the user keeps its own limit too.
+    const own_most = member.agent_id ? Number(this.agents.raw(member.agent_id)?.max_searches) : 0;
+    if (own_most > 0) can.searches = Math.min(can.searches, own_most);
     const used = () => this._row(id).report.sought?.[member.key] || { searches: 0, reads: 0 };
     if (can.tools === false) {
       this._soughtSet(id, member, () => ({ fell: 'tools' }));
@@ -214,6 +230,7 @@ export const seek = {
     return {
       tools: TOOLS(),
       own,
+      left: () => (over ? 0 : Math.max(0, can.searches - used().searches)),
       told: tr(
         `S’il te manque une information publique précise, cherche-la avec ${SEARCH} (${left} fois au plus), et ouvre une page trouvée avec ${READ}. Si le dossier suffit, ne cherche pas. N’écris jamais dans une recherche ce qui vient des documents de l’utilisateur : ni nom, ni chiffre, ni phrase. Cite ce que tu trouves par son numéro.`,
         `If a precise piece of public information is missing, search for it with ${SEARCH} (${left} times at most), and open a page that was found with ${READ}. If the file is enough, do not search. Never write in a search what comes from the user’s documents: no name, figure or sentence. Cite what you find by its number.`

@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, Loader2, Paperclip, Play, Plus, Trash2, Workflow, X } from 'lucide-react';
 import type {
+  ModelProbe,
+  AgentLack,
   Agent,
   AIModel,
   Project,
@@ -25,7 +27,7 @@ import { LevelChoice, levelText, noFreedom } from '../agents/Freedom';
 import { adjustable, levelLabel } from '../../lib/reasoning';
 import { AddSpecialist } from './AddSpecialist';
 import { Advice, type Answers, preciseOf, Questions, useAdvice } from './Advice';
-import { ENTRIES, type Entry, oneWriter, pathFor, resultsFor, spareModel } from './entries';
+import { ENTRIES, type Entry, MAKES, onlyCoder, pathFor, resultsFor, spareModel, weakest } from './entries';
 import { WhoLine, WhoPanel, type Worker } from './WhoWorks';
 import { ExtraLines, TeamExtras, useExtras } from './Extras';
 import { newName, type Place, ProjectChoice, unplaced } from './Filing';
@@ -182,7 +184,11 @@ export const NewStudy: React.FC<{
   /** The questions were left aside; a second series was asked for. */
   const [skipped, setSkipped] = useState(false);
   const [second, setSecond] = useState<ResearchQuestion[] | null>(null);
-  const [orchestrator, setOrchestrator] = useState<'rules' | 'model'>('rules');
+  /** Who leads, when the person chose. Otherwise a model proposes and the code decides. */
+  const [leads, setOrchestrator] = useState<'' | 'rules' | 'model' | 'hybrid'>('');
+  /** Offered, and not wanted. */
+  const [declined, setDeclined] = useState<string[]>([]);
+  const [probes, setProbes] = useState<Record<string, ModelProbe>>({});
   const [lead, setLead] = useState('');
   // No limit of its own: a study goes to its end, unless the user wants to hold its time or its cost.
   const [cap, setCap] = useState(0);
@@ -196,6 +202,9 @@ export const NewStudy: React.FC<{
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const [baseFault, setBaseFault] = useState('');
   const [adding, setAdding] = useState(false);
+  /** The place an agent of the user is chosen for. */
+  const [seat, setSeat] = useState<'' | 'writer' | 'developer'>('');
+  const [lacks, setLacks] = useState<AgentLack[]>([]);
   /** Whose settings are open: one at a time. */
   const [tuned, setTuned] = useState('');
   const [teamName, setTeamName] = useState('');
@@ -301,10 +310,86 @@ export const NewStudy: React.FC<{
       return id && checker && making ? [...rest, { ...withId(checker), model: id }] : rest;
     });
   };
+  const cardOf = (role: string) => [...catalog.base, ...catalog.experts].find((x) => x.role === role);
+  /** An agent of the user in the place of who writes or codes; without it, the usual one. */
+  const putAgent = (role: 'writer' | 'developer', a?: ResearchDraftMember) =>
+    setTeam((l) => {
+      const card = cardOf(role);
+      const had = l.find((m) => m.role === role);
+      const now = a
+        ? { ...withId({ role, name: a.name, does: card?.does || '', mission: '', agent_id: a.agent_id, model: a.model || '' }) }
+        : role === 'writer' && card
+          ? withId(card)
+          : null;
+      if (!had) return now ? [...l, now] : l;
+      return l.flatMap((m): typeof l => (m === had ? (now ? [now] : []) : [m]));
+    });
+  const builds = ticks.ids.some((id) => MAKES.includes(id));
+  useEffect(
+    () =>
+      void api.modelProbes().then(
+        (r) => setProbes(r.models),
+        () => {}
+      ),
+    []
+  );
+  /** What a model of this team missed in its short trials: said, never decided. */
+  const probeNote = (id: string) => {
+    const p = probes[id];
+    if (!p || p.state === 'tested') return [];
+    const missed = [
+      !p.json && tx('format strict', 'strict format'),
+      !p.tools && tx('outils', 'tools'),
+      !p.follows && tx('consignes précises', 'precise instructions'),
+      !p.sums && tx('calcul simple', 'simple sum'),
+    ].filter(Boolean);
+    return [
+      {
+        name: tx('Ce modèle', 'This model'),
+        reason: tx(
+          `a raté un petit essai le ${new Date(p.at).toLocaleDateString('fr-FR')} : ${missed.join(', ')}`,
+          `missed a short trial on ${new Date(p.at).toLocaleDateString('en-GB')}: ${missed.join(', ')}`
+        ),
+        fix: tx('Un autre modèle fera sans doute mieux ici.', 'Another model will probably do better here.'),
+      },
+    ];
+  };
   const workers: Worker[] = [
+    ...(builds && !team.some((m) => m.role === 'developer')
+      ? [
+          {
+            id: 'developer',
+            name: cardOf('developer')?.name || tx('Développeur', 'Developer'),
+            does: cardOf('developer')?.does || '',
+            model: '',
+            onModel: (v: string) => {
+              const card = cardOf('developer');
+              if (v && card) setTeam((l) => [...l, { ...withId(card), model: v, added: true }]);
+            },
+            onAgent: () => setSeat('developer'),
+          },
+        ]
+      : []),
     ...team
       .filter((m) => m.role !== 'checker')
       .map((m) => ({
+        ...(m.role === 'writer' || (m.role === 'developer' && builds) ? { onAgent: () => setSeat(m.role as 'writer' | 'developer') } : {}),
+        ...(m.agent_id && ['writer', 'developer'].includes(m.role)
+          ? { place: cardOf(m.role)?.name || '', onBack: () => putAgent(m.role as 'writer' | 'developer') }
+          : {}),
+        lacks: [
+          ...probeNote(m.model || main),
+          ...(m.agent_id ? lacks.find((x) => x.agent_id === m.agent_id)?.items || [] : []),
+          ...(['writer', 'developer'].includes(m.role) && weakest(m.model || main, [...team.map((x) => modelOf(x) || main), judge].filter(Boolean), models)
+            ? [
+                {
+                  name: tx('Son modèle', 'Its model'),
+                  reason: tx('c’est le plus petit de l’équipe, pour le travail le plus difficile', 'it is the smallest of the team, for the hardest work'),
+                  fix: tx('Donnez-lui votre meilleur modèle.', 'Give it your best model.'),
+                },
+              ]
+            : []),
+        ],
         id: m.id,
         name: m.name,
         does: m.does || '',
@@ -320,8 +405,30 @@ export const NewStudy: React.FC<{
       onModel: setChecks,
     },
   ];
+  // Something is built, and one agent of the user alone says that it codes: it is suggested first.
+  const coder = builds && !team.some((m) => m.agent_id && m.role === 'developer') ? agents.find((a) => a.id === onlyCoder(agents)) : undefined;
   // From the engine: the ones its recipe names, then those the model thought of for this very subject.
   const suggested = [
+    ...(coder
+      ? [
+          {
+            kind: 'existing' as const,
+            why: tx(
+              'Votre agent sait coder : il peut écrire cette application avec son modèle et ses consignes.',
+              'Your agent can code: it can write this application with its model and its instructions.'
+            ),
+            miss: '',
+            member: {
+              role: 'developer',
+              name: coder.name,
+              does: coder.mission.split('\n')[0],
+              mission: '',
+              agent_id: coder.id,
+              model: coder.model,
+            } as ResearchDraftMember,
+          },
+        ]
+      : []),
     ...[recipe, ...after]
       .flatMap((x) => x?.suggests || [])
       .flatMap((x) => {
@@ -329,7 +436,10 @@ export const NewStudy: React.FC<{
         return card ? [{ kind: 'existing' as const, why: x.why, miss: '', member: card }] : [];
       }),
     ...(advice.state?.proposals || []),
-  ].filter((p, i, all) => !team.some((m) => m.name === p.member.name) && all.findIndex((x) => x.member.name === p.member.name) === i);
+  ]
+    .filter((p) => !declined.includes(p.member.name))
+    .filter((p, i, all) => !team.some((m) => m.name === p.member.name) && all.findIndex((x) => x.member.name === p.member.name) === i)
+    .slice(0, 3);
   useEffect(() => {
     if (step !== 1) return;
     let here = true;
@@ -343,10 +453,35 @@ export const NewStudy: React.FC<{
     return () => void (here = false);
   }, [step, team.flatMap((m) => m.sources || []).join()]);
   const extras = useExtras(question, step === 1 ? [...team, ...(advice.state?.proposals || []).map((p) => p.member)] : []);
+  const guests = team.filter((m) => m.agent_id);
+  const guestKey = guests.map((m) => `${m.agent_id}:${m.model}`).join() + web + freedom.level + (recipe?.id || '') + model;
+  useEffect(() => {
+    if (step !== 1 || !guests.length) return setLacks([]);
+    let here = true;
+    const later = setTimeout(
+      () =>
+        void api
+          .lackingAgents({ team: guests, question, model: main, use: { web }, freedom, recipe: recipe?.id || '' })
+          .then((r) => here && setLacks(r.agents))
+          .catch(() => here && setLacks([])),
+      300
+    );
+    return () => {
+      here = false;
+      clearTimeout(later);
+    };
+  }, [step, guestKey]);
   const isPicked = (b: ResearchBaseBrief) => picked[b.id] ?? (bases.proposed.includes(b) || Boolean(recipe?.sources?.includes(b.id)));
   const asked = [...bases.proposed, ...bases.others].filter(isPicked);
 
   const experts = team.filter((m) => !BASE.includes(m.role));
+  // A model proposes, the code checks and decides (server/research/route.mjs), unless the person chose otherwise.
+  const orchestrator = leads || 'hybrid';
+  /** The online models of this team: where what they read goes. */
+  const away = [...new Set([...team.map((m) => modelOf(m) || main), judge, orchestrator === 'rules' ? '' : lead || main])]
+    .map((id) => models.find((m) => m.fullId === id))
+    .filter((m) => m && !m.isLocal)
+    .map((m) => `${m!.name} (${m!.providerName})`);
   const work = { pace: catalog.pace, tokens: catalog.tokens, question, documents: documents.length + (project && useProject ? 2 : 0) };
   const plain = team.map((m) => ({ role: m.role, model: modelOf(m) }));
   // Without a checker, the last reading is one more call for the model that writes: it counts as one of a critic.
@@ -393,8 +528,8 @@ export const NewStudy: React.FC<{
       ),
     experts.length > SOFT_LIMIT &&
       tx(
-        `${experts.length} spécialistes : l’étude sera plus lente et plus coûteuse, sans être forcément meilleure.`,
-        `${experts.length} specialists: the study will be slower and costlier, not always better.`
+        `${experts.length} agents : l’étude sera plus lente et plus coûteuse, sans être forcément meilleure.`,
+        `${experts.length} agents: the study will be slower and costlier, not always better.`
       ),
     minutes > 0 &&
       e.timed &&
@@ -447,13 +582,10 @@ export const NewStudy: React.FC<{
           project: useProject,
           light,
           check: true,
-          ...(oneWriter(
-            team,
-            web,
-            catalog.experts.map((x) => x.role)
-          )
-            ? { solo: true }
-            : {}),
+          // One writer for the whole report, whoever is in the team: it reads their notes (write.mjs).
+          solo: true,
+          // The one who leads gives the missions, and nobody is made to talk again.
+          ...(orchestrator === 'model' ? { plan_only: true } : {}),
           ...(judge && !team.some((m) => m.role === 'checker') ? { judge } : {}),
           ...(start ? { readers: true } : {}),
           ...(start?.entry === 'project' ? { path: pathFor(question) } : {}),
@@ -604,10 +736,7 @@ export const NewStudy: React.FC<{
               className="mt-0.5 accent-[var(--accent)]"
             />
             <span>
-              {tx(
-                'Me proposer des spécialistes pour ce sujet, et me demander ce qui manque',
-                'Suggest specialists for this subject, and ask me what is missing'
-              )}
+              {tx('Me proposer des agents pour ce sujet, et me demander ce qui manque', 'Suggest agents for this subject, and ask me what is missing')}
               <span className="block text-xs text-[var(--text-secondary)]">
                 {used
                   ? tx(
@@ -823,8 +952,8 @@ export const NewStudy: React.FC<{
                 </label>
                 <p id="team-mode" className="pl-6 text-xs text-[var(--text-secondary)]">
                   {tx(
-                    'Un juge écrit les exemples avant le code, et un contradicteur relit la fiche avant la construction. Plus long. Vous choisissez le modèle de chacun dans « Spécialistes ».',
-                    'A judge writes the examples before the code, and a contradictor reads the sheet before it is built. Takes longer. You choose the model of each one in “Specialists”.'
+                    'Un juge écrit les exemples avant le code, et un contradicteur relit la fiche avant la construction. Plus long. Vous choisissez le modèle de chacun dans « Agents ».',
+                    'A judge writes the examples before the code, and a contradictor reads the sheet before it is built. Takes longer. You choose the model of each one in “Agents”.'
                   )}
                 </p>
               </div>
@@ -840,7 +969,7 @@ export const NewStudy: React.FC<{
             {!start && (
               <Fold
                 id="team"
-                title={tx('Spécialistes', 'Specialists')}
+                title={tx('Agents', 'Agents')}
                 value={[
                   team.map((m) => m.name).join(', '),
                   advice.state?.busy
@@ -874,7 +1003,11 @@ export const NewStudy: React.FC<{
                       face={<Workflow className="w-8 h-8 p-1.5 rounded-full bg-[var(--bg-surface-hover)] text-[var(--accent)] shrink-0" aria-hidden="true" />}
                       name={tx('Orchestrateur', 'Orchestrator')}
                       does={tx('Répartit le travail et suit l’avancement.', 'Splits the work and follows the progress.')}
-                      facts={[orchestrator === 'rules' ? tx('ordre d’OpenLab, gratuit', 'OpenLab’s order, free') : nameOf(lead || main)]}
+                      facts={[
+                        orchestrator === 'rules'
+                          ? tx('le code seul, gratuit', 'the code alone, free')
+                          : `${orchestrator === 'hybrid' ? tx('hybride', 'both') : tx('un modèle', 'a model')} · ${nameOf(lead || main)}`,
+                      ]}
                     />
                     {team.map((m) => {
                       const Icon = EXPERT_ICON[m.role];
@@ -924,25 +1057,28 @@ export const NewStudy: React.FC<{
                             <span className={label}>{tx('Comment il répartit', 'How it splits')}</span>
                             <select
                               value={orchestrator}
-                              onChange={(ev) => setOrchestrator(ev.target.value as 'rules' | 'model')}
+                              onChange={(ev) => setOrchestrator(ev.target.value as 'rules' | 'model' | 'hybrid')}
                               aria-label={tx('Type d’orchestrateur', 'Kind of orchestrator')}
                               className={field}
                             >
-                              <option value="rules">
-                                {tx('Simple : ordre d’OpenLab, gratuit et prévisible', 'Simple: OpenLab’s order, free and predictable')}
+                              <option value="hybrid">
+                                {tx('Hybride (recommandé) : un modèle propose, le code vérifie', 'Both (recommended): a model proposes, the code checks')}
                               </option>
-                              <option value="model">{tx('Un modèle écrit le plan, vous le voyez avant', 'A model writes the plan, you see it first')}</option>
+                              <option value="rules">{tx('Le code seul : gratuit et prévisible', 'The code alone: free and predictable')}</option>
+                              <option value="model">
+                                {tx('Un modèle : il écrit le plan, vous le voyez avant', 'A model: it writes the plan, you see it first')}
+                              </option>
                             </select>
                             {orchestrator === 'model' && (
                               <span className="block text-xs text-[var(--text-secondary)]">
                                 {tx(
-                                  'Plus cher, et il peut mal répartir : le budget et la durée le limitent aussi.',
-                                  'Costlier, and it may split badly: the budget and the time limit it too.'
+                                  'Il peut mal répartir. Les droits, les budgets et les vérifications restent ceux du code.',
+                                  'It may split badly. The rights, the budgets and the checks stay those of the code.'
                                 )}
                               </span>
                             )}
                           </label>
-                          {orchestrator === 'model' && (
+                          {orchestrator !== 'rules' && (
                             <ModelPicker
                               label={tx('Son modèle', 'Its model')}
                               models={models}
@@ -986,7 +1122,7 @@ export const NewStudy: React.FC<{
                   <TeamExtras extras={extras} />
                   <div className="flex flex-wrap items-center gap-2">
                     <button type="button" onClick={() => setAdding(true)} className={btn.secondary} data-testid="add-specialist-open">
-                      <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter un spécialiste', 'Add a specialist')}
+                      <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Ajouter un agent', 'Add an agent')}
                     </button>
                     {absent.length > 0 && (
                       <button
@@ -1024,8 +1160,8 @@ export const NewStudy: React.FC<{
                   {small && (
                     <p className="text-xs text-[var(--text-secondary)]" data-testid="small-team">
                       {tx(
-                        'Une petite équipe suffit souvent, et va plus vite. À la fin, un modèle relit le rapport phrase par phrase avec ses sources. Ajoutez des rôles ou des spécialistes si le sujet le demande.',
-                        'A small team is often enough, and goes faster. At the end, a model reads the report again with its sources, sentence by sentence. Add roles or specialists if the subject needs them.'
+                        'Une petite équipe suffit souvent, et va plus vite. À la fin, un modèle relit le rapport phrase par phrase avec ses sources. Ajoutez des rôles ou des agents si le sujet le demande.',
+                        'A small team is often enough, and goes faster. At the end, a model reads the report again with its sources, sentence by sentence. Add roles or agents if the subject needs them.'
                       )}
                     </p>
                   )}
@@ -1262,6 +1398,14 @@ export const NewStudy: React.FC<{
           {error}
         </p>
       )}
+      {step === 1 && away.length > 0 && (
+        <p className="text-xs text-[var(--text-secondary)]" data-testid="study-away">
+          {tx(
+            `En ligne : ${away.join(', ')} recevra votre demande, les pages lues, vos documents joints et les notes de l’équipe.`,
+            `Online: ${away.join(', ')} will receive your request, the pages read, your joined documents and the notes of the team.`
+          )}
+        </p>
+      )}
       <div className="flex justify-between gap-2">
         <button type="button" onClick={() => (step && !start ? setStep(step - 1) : onCancel())} className={btn.secondary}>
           {step ? (
@@ -1300,12 +1444,32 @@ export const NewStudy: React.FC<{
           said={advice.state?.said || ''}
           proposals={suggested}
           onAccept={(m) => {
+            if (m.agent_id && m.role === 'developer') return putAgent('developer', m);
             setTeam((l) => [...l, { ...withId(m), added: true }]);
             const at = advice.state?.proposals.findIndex((x) => x.member.name === m.name) ?? -1;
             if (at >= 0) advice.change(at, null);
           }}
+          onRefuse={(m) => setDeclined((l) => [...l, m.name])}
           onOther={() => setAdding(true)}
           onClose={() => setWho(false)}
+        />
+      )}
+      {seat && (
+        <AddSpecialist
+          first="agents"
+          experts={[]}
+          agents={agents.filter((a) => a.status !== 'archived')}
+          models={models}
+          model={main}
+          level={level}
+          freedom={freedom.level}
+          taken={team.flatMap((m) => m.agent_id || [])}
+          onClose={() => setSeat('')}
+          onAdd={(m) => {
+            if (!m.agent_id) throw new Error(tx('Choisissez un de vos agents pour cette place.', 'Choose one of your agents for this place.'));
+            putAgent(seat, m);
+            setSeat('');
+          }}
         />
       )}
       {adding && (
@@ -1319,6 +1483,10 @@ export const NewStudy: React.FC<{
           freedom={freedom.level}
           taken={team.flatMap((m) => [m.role, m.agent_id || '', m.spec_id || '']).filter((k) => k && !['custom', 'agent'].includes(k))}
           onClose={() => setAdding(false)}
+          onProduce={(m) => {
+            putAgent(builds ? 'developer' : 'writer', m);
+            setAdding(false);
+          }}
           onAdd={(m) => {
             setTeam([...team, { ...withId(m), added: true }]);
             setAdding(false);

@@ -21,6 +21,7 @@ import { WebSocketServer } from 'ws';
 import { LocalDB } from './db.mjs';
 import { money } from './ai/money.mjs';
 import { abilityLookup } from './ai/ability.mjs';
+import { createProbe } from './ai/probe.mjs';
 import { discoverModels, detectLocalProviders, reasoningLookup } from './ai/catalog.mjs';
 import { levelOf } from './ai/reasoning.mjs';
 import { createResearchRoutes, Research } from './research/research.mjs';
@@ -945,6 +946,9 @@ export async function startServer({
     ...researchOptions,
   });
   research.made = made;
+  research.delegate = proactive.delegate;
+  // Four short trials of a model of this computer, once; one online would use up the quota of the user. Off in the tests that count the calls (OPENLAB_PROBES=off).
+  if (process.env.OPENLAB_PROBES !== 'off') research.probe = createProbe({ db, router: aiRouter, free: (id) => isLocalModel(db, id) });
   // The applications the studies make: in closed boxes, shown in windows of their own (server/research/build/application).
   research.apps = new Applications({
     dataDir: db.dataDir,

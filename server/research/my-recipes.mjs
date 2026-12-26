@@ -182,7 +182,7 @@ export const myRecipes = {
         tr('Ses chiffres, ses faits et ses sources trouvées', 'Its figures, facts and the sources found'),
         documents.length > 0 && tr(`Ses ${documents.length} document(s)`, `Its ${documents.length} document(s)`),
         answers.length > 0 && tr('Vos réponses aux questions', 'Your answers to the questions'),
-        s.team.some((m) => m.role === 'custom') && tr('Les spécialistes créés pour elle', 'The specialists created for it'),
+        s.team.some((m) => m.role === 'custom') && tr('Les agents créés pour elle', 'The agents created for it'),
         left > 0 &&
           tr(
             `Noms et chiffres retirés de ${left} titre(s) ou question(s) : relisez-les`,

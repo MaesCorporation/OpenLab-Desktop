@@ -126,3 +126,9 @@ describe('a correction that sends back only the lines that change', () => {
     expect(applyEdits(file, editsOf('Je n’ai rien changé.'))).toMatchObject({ ok: false, why: 'none' });
   });
 });
+
+it('just after midnight here, a page dated today is of today; one of the day after is not believed', () => {
+  const now = new Date(2026, 11, 26, 0, 19);
+  expect(dateOf({ content: 'Publié le 26/12/2026. Texte.' }, now)).toBe('2026-12-26');
+  expect(dateOf({ content: 'Publié le 28/12/2026. Texte.' }, now)).toBe('');
+});

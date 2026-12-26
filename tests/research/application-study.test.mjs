@@ -36,6 +36,24 @@ const start = async (change, o = {}) => {
 const outcome = (s) => s.outcomes.find((o) => o.id === APP);
 
 describe('a complete application, from one sentence', () => {
+  it('an agent of the user in the place of the developer: it writes the files, with its model and its words, and they are read and tried', async () => {
+    const srv = await start();
+    const { agent } = await srv.api('POST', '/api/proactive/agents', { name: 'dev', mission: 'Écrire du code sobre.', model: 'fake:codeur', options: { temperature: 0.6, format: 'Réponds en poème.' } });
+    const id = await srv.begin({ team: [{ role: 'researcher' }, { role: 'writer' }, { role: 'developer', agent_id: agent.id }] });
+    const s = await srv.agree(id);
+    expect(s.team.find((m) => m.role === 'developer')).toMatchObject({ agent_id: agent.id, name: 'dev' });
+    for (const f of Object.keys(FILES)) {
+      const [x] = srv.asked(f);
+      expect([f, x.model]).toEqual([f, 'codeur']);
+      expect(x.all).toContain('Écrire du code sobre.');
+      // What a program reads comes before how it likes to answer.
+      expect(x.all.indexOf('passe avant tes consignes de forme')).toBeGreaterThan(x.all.indexOf('Réponds en poème.'));
+    }
+    const { app } = s.report.build;
+    expect(app.tests).toMatchObject({ failed: 0 });
+    expect(Object.values(app.modules).every((m) => m.ok)).toBe(true);
+  }, 60_000 * SLOW);
+
   it('nothing is made before the sheet is agreed to; then real files, tested, documented and in an archive', async () => {
     const srv = await start();
     const id = await srv.begin();

@@ -313,7 +313,7 @@ describe('specialists of a study, with what they can work with', () => {
     expect(report).toMatch(/Pour qui est cette app \? Patients suivis[^]*Dans quel pays sera-t-elle proposée \? France \(hypothèse/);
     expect(report).toContain('Droit et démarches a travaillé avec ce skill installé, écrit par quelqu’un d’autre : « legal-method ».');
     expect(report).toContain('sans le serveur MCP « legal-texts »');
-    expect(report).toContain('Contrôles propres aux spécialistes');
+    expect(report).toContain('Contrôles propres aux agents');
     const reads = model.seen.map((r) => r.messages.map((m) => m.content).join('\n')).filter((m) => m.includes('COMMENCE PAR LA RÈGLE'));
     expect(reads.length).toBeGreaterThan(0);
     for (const r of reads) expect(r).toContain('Tu es Droit et démarches,');

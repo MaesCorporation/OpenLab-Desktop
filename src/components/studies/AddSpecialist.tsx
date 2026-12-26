@@ -27,14 +27,19 @@ export const AddSpecialist: React.FC<{
   /** It helps an agent: it always follows it. */
   ofAgent?: boolean;
   taken: string[];
+  /** For the place of who writes or who codes: the agents of the user first. */
+  first?: Way;
+  /** An agent of the user can also write or code here. */
+  onProduce?: (m: ResearchDraftMember) => void;
   onAdd: (m: ResearchDraftMember) => void | Promise<void>;
   onClose: () => void;
-}> = ({ experts, mine = [], agents, models, model, level, freedom, ofAgent, taken, onAdd, onClose }) => {
+}> = ({ experts, mine = [], agents, models, model, level, freedom, ofAgent, taken, first = 'list', onProduce, onAdd, onClose }) => {
   const ref = useDialog(true, onClose);
-  const [way, setWay] = useState<Way>('list');
+  const [way, setWay] = useState<Way>(first);
   const [wish, setWish] = useState('');
   const [card, setCard] = useState<ResearchDraftMember | null>(null);
   const [more, setMore] = useState(false);
+  const [duty, setDuty] = useState<'search' | 'produce' | 'review' | 'advise'>('search');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const WAYS = [
@@ -44,7 +49,7 @@ export const AddSpecialist: React.FC<{
   ] as const;
   const ideas = [
     tx('Un expert pour un dossier de subvention', 'An expert for a grant application'),
-    tx('Un spécialiste du recrutement en logistique', 'A specialist in logistics recruitment'),
+    tx('Un agent qui connaît le recrutement en logistique', 'An agent who knows logistics recruitment'),
     tx('Un conseil pour sécuriser mon site web', 'Advice to secure my website'),
   ];
 
@@ -59,12 +64,15 @@ export const AddSpecialist: React.FC<{
       setBusy(false);
     }
   };
+  /** One of my agents, and not already for a precise place: what is it asked to do? */
+  const asksRole = Boolean(card?.agent_id && onProduce);
   const add = async () => {
     if (!card) return;
     setBusy(true);
     setError('');
     try {
-      await onAdd(card);
+      if (asksRole && duty === 'produce') onProduce!(card);
+      else await onAdd(asksRole && (duty === 'review' || duty === 'advise') ? { ...card, duty } : card);
     } catch (e: any) {
       setError(e.message || String(e));
       setBusy(false);
@@ -87,7 +95,7 @@ export const AddSpecialist: React.FC<{
         <header className="flex items-start justify-between gap-3 p-5 pb-3">
           <div>
             <h2 id="add-spec" className="text-lg font-semibold text-[var(--text-primary)]">
-              {tx('Ajouter un spécialiste', 'Add a specialist')}
+              {tx('Ajouter un agent', 'Add an agent')}
             </h2>
             <p className="text-[13px] text-[var(--text-secondary)]">
               {tx(
@@ -120,8 +128,8 @@ export const AddSpecialist: React.FC<{
           {way === 'list' && (
             <>
               {mine.length > 0 && (
-                <section className="space-y-2" aria-label={tx('Mes spécialistes', 'My specialists')}>
-                  <h3 className="text-xs font-medium text-[var(--text-secondary)]">{tx('Mes spécialistes', 'My specialists')}</h3>
+                <section className="space-y-2" aria-label={tx('Mes agents d’étude', 'My study agents')}>
+                  <h3 className="text-xs font-medium text-[var(--text-secondary)]">{tx('Mes agents d’étude', 'My study agents')}</h3>
                   <ul className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                     {mine.map(({ id, name, does, mission, gives, words, method, checks, limits, sources, refs }) => (
                       <li key={id} className="contents">
@@ -144,6 +152,7 @@ export const AddSpecialist: React.FC<{
                   </ul>
                 </section>
               )}
+              <h3 className="text-xs font-medium text-[var(--text-secondary)]">{tx('Agents prêts à l’emploi', 'Ready-made agents')}</h3>
               <ul className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 {(more ? experts : experts.slice(0, 8)).map((x) => {
                   const Icon = EXPERT_ICON[x.role] || Sparkles;
@@ -212,7 +221,7 @@ export const AddSpecialist: React.FC<{
             {way === 'sentence' && (
               <div className="space-y-2">
                 <label htmlFor="spec-wish" className="block text-sm font-medium text-[var(--text-primary)]">
-                  {tx('De quel spécialiste avez-vous besoin ?', 'Which specialist do you need?')}
+                  {tx('De quel agent avez-vous besoin ?', 'Which agent do you need?')}
                 </label>
                 <textarea
                   id="spec-wish"
@@ -246,6 +255,29 @@ export const AddSpecialist: React.FC<{
                 </div>
               </div>
             )}
+            {asksRole && (
+              <fieldset className="space-y-1.5" data-testid="agent-duty">
+                <legend className="text-sm font-medium text-[var(--text-primary)]">{tx(`Que doit faire ${card!.name} ?`, `What should ${card!.name} do?`)}</legend>
+                {(
+                  [
+                    ['search', tx('Chercher', 'Search'), tx('Il cherche sa part et rend une note courte avec ses sources.', 'It searches its part and gives back a short note with its sources.')],
+                    ['produce', tx('Produire', 'Produce'), tx('Il écrit ou code le résultat, seul.', 'It writes or codes the result, alone.')],
+                    ['review', tx('Relire', 'Read again'), tx('Il signale trois points au plus. Il ne décide pas seul que c’est juste.', 'It points at three things at most. It does not decide alone what is right.')],
+                    ['advise', tx('Conseiller', 'Advise'), tx('Il donne son avis avant le départ. Il n’écrit rien du résultat.', 'It gives its opinion before the start. It writes nothing of the result.')],
+                  ] as const
+                ).map(([id, name, does]) => (
+                  <label key={id} className="flex items-start gap-2 text-[13px] text-[var(--text-primary)]">
+                    <input type="radio" name="duty" checked={duty === id} onChange={() => setDuty(id)} className="mt-0.5 accent-[var(--accent)]" data-duty={id} />
+                    <span>
+                      <span className="font-medium">{name}</span> <span className="text-[var(--text-secondary)]">{does}</span>
+                    </span>
+                  </label>
+                ))}
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {tx('Il vient avec ses réglages. Cela ne change ni vos droits, ni le budget, ni les vérifications.', 'It comes with its settings. This changes neither your rights, nor the budget, nor the checks.')}
+                </p>
+              </fieldset>
+            )}
             {card && (
               <section
                 className="rounded-[var(--radius-panel)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 space-y-2"
@@ -262,7 +294,7 @@ export const AddSpecialist: React.FC<{
                   <div className="p-3">
                     {card.role === 'custom' ? (
                       <input
-                        aria-label={tx('Nom du spécialiste', 'Name of the specialist')}
+                        aria-label={tx('Nom de l’agent', 'Name of the agent')}
                         value={card.name}
                         maxLength={60}
                         onChange={(ev) => setCard({ ...card, name: ev.target.value })}

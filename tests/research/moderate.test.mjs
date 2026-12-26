@@ -13,7 +13,7 @@ const isTurn = (r) => /Voici un résumé des notes de l’équipe/.test(wholeOf(
 const TEAM = ['researcher', 'environment', 'property', 'writer'].map((role) => ({ role }));
 
 /** `turn(n, request)`: what the moderator answers. `say(who, n, request)`: what a member says. */
-async function boot(turn, say = () => undefined) {
+async function boot(turn, say = () => undefined, { gap = true } = {}) {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   let turns = 0;
   const spoke = {};
@@ -24,7 +24,7 @@ async function boot(turn, say = () => undefined) {
     if (/une ligne par personne/.test(all)) return '@Environnement : regarde les espèces.\n@Immobilier : regarde les limites.';
     const who = /Tu es ([^,]+),/.exec(all)?.[1];
     const n = (spoke[who] = (spoke[who] || 0) + 1);
-    return (await say(who, n, r)) ?? 'La haie se plante à deux mètres de la limite [S1].';
+    return (await say(who, n, r)) ?? `La haie se plante à deux mètres de la limite [S1].${gap ? '\n3. Pas trouvé : la hauteur maximale autorisée' : ''}`;
   });
   const srv = await startWithModel(model, {
     researchOptions: {
@@ -130,46 +130,28 @@ describe('in a study', () => {
     const at = s.steps.findIndex((x) => x.kind === 'answer' && x.from === 'orchestrator');
     expect(s.team.find((m) => m.key === s.steps[at].member).name).toBe('Immobilier');
     expect(at).toBeLessThan(s.steps.findIndex((x) => ['critique', 'verify', 'section'].includes(x.kind)));
-    expect(b.turns()).toBe(2);
+    // One turn, and it goes with a new search.
+    expect(b.turns()).toBe(1);
+    expect(s.steps[at].search).toBe(true);
     expect(s.report.moderator.over).toBe('done');
     expect(s.markdown).not.toContain('Donne le coût moyen');
   });
 
-  it.each([
-    ['quick', 1],
-    ['balanced', 3],
-  ])('at most the exchanges of the level: %s, %i', async (level, most) => {
-    const asks = [
-      'Compare les espèces persistantes.',
-      'Donne le coût moyen d’un litige.',
-      'Cherche les règles de la commune.',
-      'Explique la taille annuelle.',
-      'Décris un sol argileux.',
-    ];
-    let k = 0;
-    const b = await boot(
-      (n) => next(n % 2 ? 'Immobilier' : 'Environnement', asks[n - 1]),
-      (who, n) => (n > 1 && ['Immobilier', 'Environnement'].includes(who) ? `Le résultat numéro ${++k} vaut ${k * 11} mètres pour cette haie [S1].` : undefined)
-    );
-    const s = await b.study({ level });
-    expect(s.steps.filter((x) => x.kind === 'answer' && x.from === 'orchestrator')).toHaveLength(most);
-    expect(s.report.moderator.over).toBe('exchanges');
+  it('nothing missing nor doubtful: nobody is made to talk again', async () => {
+    const b = await boot(() => next('Immobilier', 'Parle encore.'), undefined, { gap: false });
+    const s = await b.study();
+    expect(b.turns()).toBe(0);
+    expect(s.steps.filter((x) => x.kind === 'answer')).toEqual([]);
+    const said = await boot(() => next(null, ''), () => '1. Trouvé : deux mètres [S1]\n3. Pas trouvé : rien\n4. Doute : aucun');
+    await said.study();
+    expect(said.turns()).toBe(0);
   });
 
-  it('stops on the same instruction, and on an exchange that brought nothing with a source', async () => {
-    let k = 0;
-    const same = await boot(
-      () => next('Immobilier', 'Donne le coût moyen d’un litige.'),
-      (who, n) => (who === 'Immobilier' && n > 1 ? `Le résultat numéro ${++k} vaut 900 euros par litige [S1].` : undefined)
-    );
-    const s = await same.study();
-    expect([same.turns(), s.report.moderator.over]).toEqual([2, 'repeat']);
-    const idle = await boot(
-      (n) => next(n % 2 ? 'Immobilier' : 'Environnement', `Regarde ${['les prix pratiqués', 'le climat local'][n - 1]}.`),
-      (who, n) => (who === 'Immobilier' && n > 1 ? 'Je n’ai rien à ajouter.' : undefined)
-    );
-    const t = await idle.study();
-    expect([idle.turns(), t.report.moderator.over]).toEqual([1, 'idle']);
+  it.each(['quick', 'balanced'])('one turn at most, whatever the level: %s', async (level) => {
+    const b = await boot((n) => next(n % 2 ? 'Immobilier' : 'Environnement', `Cherche la règle numéro ${n} de la commune.`));
+    const s = await b.study({ level });
+    expect(b.turns()).toBe(1);
+    expect(s.steps.filter((x) => x.kind === 'answer' && x.from === 'orchestrator')).toHaveLength(1);
   });
 
   it.each([

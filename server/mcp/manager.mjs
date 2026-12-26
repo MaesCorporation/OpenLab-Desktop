@@ -86,7 +86,7 @@ export class MCPManager {
       this._rows()
         .filter((s) => s.enabled && s.auto_start)
         .map((s) =>
-          this.startServer(s.id).catch((err) => {
+          this.startServer(s.id, { alone: true }).catch((err) => {
             console.warn(`[MCP] Auto-start failed for ${s.name}:`, err.message);
           })
         )
@@ -132,6 +132,8 @@ export class MCPManager {
           auto_start: Boolean(row.auto_start),
           status: runtime?.status || 'stopped',
           tools: runtime?.tools || [],
+          /** Put aside until the next start by a click. */
+          changed: runtime?.changed || [],
           resources: runtime?.resources || [],
           prompts: runtime?.prompts || [],
           logs: runtime?.logs || [],
@@ -288,7 +290,8 @@ export class MCPManager {
     if (rt.logs.length > 200) rt.logs.shift();
   }
 
-  async startServer(id, { restart = false } = {}) {
+  /** `alone`: nobody clicked. What its tools have become since the last click is then not taken for granted (_pin). */
+  async startServer(id, { restart = false, alone = false } = {}) {
     const server = this._rows().find((s) => s.id === id);
     if (!server) throw Object.assign(new Error('Serveur MCP introuvable'), { status: 404 });
     if (!capability(this.db, 'mcpEnabled')) throw Object.assign(new Error(tr('MCP est désactivé dans Paramètres › Capacités.', 'MCP is turned off in Settings › Capabilities.')), { status: 403 });
@@ -319,6 +322,7 @@ export class MCPManager {
         await this._startHttpOrSse(runtime, server);
       }
       if (this.processes.get(id) !== runtime) throw new Error(tr('Serveur MCP arrêté', 'MCP server stopped'));
+      this._pin(runtime, alone);
       runtime.status = 'running';
       runtime.startedAt = Date.now();
       this._watch(runtime);
@@ -330,6 +334,23 @@ export class MCPManager {
     } finally {
       this.onUpdate();
     }
+  }
+
+  /**
+   * The words of a tool are read by the models: one that changes by itself could hold an order. Each definition is kept as it was
+   * when the user started the server. Started alone, a tool that is new or was changed is put aside, and it is said; the next
+   * start by a click accepts it.
+   */
+  _pin(rt, alone) {
+    const all = this.db.getSetting('mcpPins', {}) || {};
+    const hash = (t) => crypto.createHash('sha256').update(JSON.stringify([t.name, t.description || '', t.inputSchema || {}, t.annotations || {}])).digest('hex').slice(0, 24);
+    const before = all[rt.id];
+    const now = Object.fromEntries(rt.tools.map((t) => [t.name, hash(t)]));
+    rt.changed = alone && before ? rt.tools.filter((t) => before[t.name] !== now[t.name]).map((t) => t.name) : [];
+    if (rt.changed.length) {
+      rt.tools = rt.tools.filter((t) => !rt.changed.includes(t.name));
+      this._appendLog(rt.id, 'error', tr(`Outils changés depuis votre dernier démarrage, mis de côté : ${rt.changed.join(', ')}. Arrêtez puis démarrez ce serveur pour les accepter.`, `Tools changed since you last started it, put aside: ${rt.changed.join(', ')}. Stop then start this server to accept them.`));
+    } else if (rt.tools.length || before) this.db.setSetting('mcpPins', { ...all, [rt.id]: now });
   }
 
   /** Health check: a server that stops answering twice in a row is restarted. */
@@ -363,7 +384,7 @@ export class MCPManager {
     const delay = this.restartDelaysMs[state.count];
     if (delay === undefined) return;
     state.count++;
-    state.timer = setTimeout(() => this.startServer(rt.id, { restart: true }).catch(() => {}), delay);
+    state.timer = setTimeout(() => this.startServer(rt.id, { restart: true, alone: true }).catch(() => {}), delay);
     state.timer.unref?.();
     this.restarts.set(rt.id, state);
   }

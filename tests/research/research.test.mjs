@@ -2,6 +2,7 @@
 // budget and time kept, and a report whose sentences are checked by the code.
 import { memberState } from '../../src/components/studies/shared.tsx';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { missionOf, unsourced } from '../../server/research/common.mjs';
 import { fakeModel, startWithModel, until } from '../proactive/helpers.mjs';
 import { tempDir } from '../security/helpers.mjs';
 import { citations, claimsOf, pageText, plainMath, seal, tidyCites, toHtml, tidyPart } from '../../server/research/text.mjs';
@@ -652,7 +653,7 @@ describe('no limit but the user’s', () => {
     );
     const id = await make({ team: SIX });
     await working(get, id, 'Finance');
-    await until(async () => asksOf(model, 'Finance').some((t) => t.includes('donne ta partie')), 'Finance writes');
+    await until(async () => asksOf(model, 'Finance').some((t) => t.includes('rends une note courte')), 'Finance writes');
     await new Promise((r) => setTimeout(r, 300));
     await srv.api('POST', `/api/research/${id}/pause`, {});
     const paused = await done(id, 'paused');
@@ -770,4 +771,68 @@ describe('no limit but the user’s', () => {
     expect(lost).toBeGreaterThan(0);
     expect(s.markdown).toContain('## En bref');
   }, 40_000);
+});
+
+describe('agents who search, one who writes', () => {
+  const WHOLE = (a) => `## En bref\n42 % ont un site [S1].\n\n## Ce qui est établi\n${a}\n\n## Estimations et avis\nAucun.\n\n## Ce qu’on ne sait pas\nRien.`;
+  const two = [{ role: 'researcher' }, { role: 'finance' }, { role: 'law' }, { role: 'writer' }];
+
+  it('two agents, one call to write, and what only a note says is in the report', async () => {
+    const only = 'Une aide régionale de 1 500 euros existe [S1].';
+    const { model, make, done } = await boot(
+      script({
+        Finance: (asked) => (/rends une note courte/.test(asked) ? `1. Trouvé :\n- ${only}\n- Le marché double chaque année dans toutes les villes.\n3. Pas trouvé : rien` : undefined),
+        // It takes from the notes what they hold: nothing if they were not given.
+        Rédacteur: (asked, r) => (/Écris le rapport entier/.test(asked) ? WHOLE(String(r.messages.at(-1).content).includes(only) ? only : 'Rien de plus.') : undefined),
+      })
+    );
+    const s = await done(await make({ team: two, use: { web: true, solo: true } }));
+    expect(model.seen.filter((r) => /Écris le rapport entier/.test(r.messages.at(-1).content))).toHaveLength(1);
+    expect(s.report.sections.map((x) => x.key)).toEqual(['facts', 'estimates', 'unknown', 'brief']);
+    expect(s.report.sections.find((x) => x.key === 'facts').body).toContain('aide régionale de 1 500 euros');
+    // The work of each one stays in the thread, an incomplete note breaks nothing, and a fact without a source is told.
+    expect(s.events.some((e) => e.kind === 'note' && e.author === s.team[1].key && e.body.includes('aide régionale'))).toBe(true);
+    expect(s.events.find((e) => /sans source dans sa note/.test(e.body)).body).toMatch(/^Finance : 1 fait\(s\).*Le marché double/);
+  }, 30_000);
+
+  it('the lead gives four short fields to each, and leaves aside who would bring nothing', async () => {
+    const lead = (said) => script({ Orchestrateur: () => said });
+    const plan = '@Chercheur : les chiffres | une liste | INSEE | les prix\n@Finance : le coût d’un site | trois lignes\n@Droit et démarches : inutile ici, aucune règle en jeu';
+    const { srv, model, make, get, done } = await boot(lead(plan));
+    const id = await make({ team: two, orchestrator: 'model', use: { web: true, solo: true, plan_only: true } });
+    await until(async () => (await get(id)).awaiting === 'plan', 'plan');
+    const shown = await get(id);
+    const said = shown.events.filter((e) => e.kind === 'instruction').map((e) => e.body);
+    expect(said).toEqual(['Objectif : les chiffres\nFormat attendu : une liste\nÀ viser : INSEE\nNe traite pas : les prix', 'Objectif : le coût d’un site\nFormat attendu : trois lignes']);
+    expect(shown.events.map((e) => e.body).join('\n')).toContain('Droit et démarches n’est pas appelé : inutile ici, aucune règle en jeu.');
+    await srv.api('POST', `/api/research/${id}/start`, {});
+    const s = await done(id);
+    expect(model.seen.some((r) => whoOf(r) === 'Droit et démarches')).toBe(false);
+    expect(s.steps.every((x) => x.state === 'done')).toBe(true);
+    // The missions only: nobody moderates.
+    expect(s.report.moderator).toBeFalsy();
+  }, 30_000);
+
+  it('a study made before keeps its words, opens, and is run again', async () => {
+    const { srv, make, done, get } = await boot();
+    const id = (await done(await make({ team: two }))).id;
+    const row = srv.research._row(id);
+    // As it was written before: the name of its members, and no trace of what is new.
+    const team = row.team.map((m) => (m.role === 'law' ? { ...m, name: 'Spécialiste du droit' } : m));
+    srv.research._set(id, { team_json: JSON.stringify(team) });
+    expect((await get(id)).team.map((m) => m.name)).toContain('Spécialiste du droit');
+    const again = await done((await srv.api('POST', `/api/research/${id}/relaunch`, {})).study.id);
+    expect(again.team.map((m) => m.role)).toEqual(['researcher', 'finance', 'law', 'writer']);
+    expect(again.status).toBe('done');
+  }, 40_000);
+
+  it('a mission and a note, read whatever their shape', () => {
+    expect(missionOf('Trouve les prix.')).toEqual({ text: 'Trouve les prix.', unneeded: false, why: '' });
+    expect(missionOf('Objectif : les prix | - | INSEE | rien').text).toBe('Objectif : les prix\nÀ viser : INSEE');
+    expect(missionOf('not needed here, no law involved')).toMatchObject({ text: '', unneeded: true, why: 'no law involved' });
+    expect(missionOf('')).toMatchObject({ text: '' });
+    expect(unsourced('Une réponse libre, sans aucun titre et sans source.')).toEqual([]);
+    expect(unsourced('**1. Trouvé**\n- Le loyer est de 900 € par mois [S1].\n- Le marché double chaque année.\n**2. Passage** : « le loyer est de 900 € »\n3. Pas trouvé : le nombre exact de concurrents')).toEqual(['Le marché double chaque année.']);
+    expect(unsourced('')).toEqual([]);
+  });
 });

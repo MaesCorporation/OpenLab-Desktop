@@ -1,5 +1,6 @@
 // What a recipe adds to a study: its own parts and steps, the outline or the sheet the user agrees with, then the files or the
 // artifact, made at the end of the same search and the same check. A study without a recipe never comes here.
+import { faultsOf } from '../../files/check.mjs';
 import crypto from 'node:crypto';
 import { wantedFiles, wantedResult } from '../../files/wanted.mjs';
 import { makeFile } from '../../files/write.mjs';
@@ -430,6 +431,13 @@ export const build = {
 
   /** The files made in a step, joined to its line of the journal. */
   async _handOver(id, since, body, wrong = []) {
+    // Opened again by the code before it is handed over: what is wrong is told with the file, and the result is not “verified”.
+    const bad = [];
+    for (const f of (await this.made?.sofar?.(`study:${id}`, since)) || []) for (const x of await faultsOf(f.name, f.data)) bad.push(`${f.name}${tr(' : ', ': ')}${x}`);
+    if (bad.length) {
+      wrong = [...wrong, ...bad];
+      this._keep(id, { faults: bad });
+    }
     const files = (await this.made?.collect({ owner: `study:${id}`, since, messageId: id, by: 'OpenLab', author: 'OpenLab' })) || [];
     this._event(id, wrong.length ? 'error' : files.length ? 'file' : 'status', { author: 'openlab', body: [body, ...wrong].join('\n'), data: { files } });
   },

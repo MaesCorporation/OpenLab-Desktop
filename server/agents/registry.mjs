@@ -477,6 +477,8 @@ export class AgentRegistry {
     if (!agent) return '';
     if (agent.status === 'archived') return tr('Cet agent est archivé.', 'This agent is archived.');
     if (ALWAYS.test(name)) return '';
+    // The two searches of a study (server/research/seek.mjs) are the web search, under another name.
+    if (/^study_(?:search|read)$/.test(name)) name = 'connector_web_search';
     if (ruleOf(agent.perms, name).rule === 'deny') return tr('Cet outil est interdit à cet agent.', 'This tool is forbidden to this agent.');
     const site = agent.options?.blocked_sites?.length && args.url ? siteOf(args.url).replace(/:\d+$/, '') : '';
     if (site && withinSites(site, agent.options.blocked_sites)) return tr(`${site} est un site interdit à cet agent.`, `${site} is a site forbidden to this agent.`);

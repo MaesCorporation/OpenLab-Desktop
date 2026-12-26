@@ -2,10 +2,11 @@
 import { getServerLang, tr } from '../i18n.mjs';
 import { redactText } from '../proactive/policy.mjs';
 import { missedSteps, stepsAsk } from './card.mjs';
-import { bestState, iso, LEVELS, WRITES } from './common.mjs';
+import { bestState, iso, LEVELS, noteAsk, short, unsourced, WRITES } from './common.mjs';
 import { answered, asksIn, coverageOf, documentGaps, gapText, passagesText, plainAsks, searchesFor, stopOf } from './cover.mjs';
 import { kindOf, rank, roomFor, wordsOf } from './rank.mjs';
 import { firstPass } from './review.mjs';
+import { missionsOf } from './route.mjs';
 import { BASE } from './roles.mjs';
 import { citations, mapSentences } from './text.mjs';
 
@@ -57,11 +58,12 @@ export const search = {
     const reused = await this._fromLibrary(id, subject, member.key);
     found.push(...reused);
     const spared = reused.filter((x) => x.kind === 'web').length;
+    const out = this._mayLook(member);
     const bases = this.bases.choose({
       question: `${subject}\n${s.question}`,
       prefer: [...(member.sources || []), ...(o.prefer || [])],
-      among: s.use.bases || [],
-      web: s.use.web,
+      among: (out && s.use.bases) || [],
+      web: s.use.web && out,
     });
     const several = bases.some((b) => b !== 'web');
     let ahead = false;
@@ -105,7 +107,7 @@ export const search = {
       // In one more round, nothing new to ask is nothing to search.
       if (!queries.length && !o.queries?.length) queries = fresh([subject]);
       // Asked by somebody who read the documents of the user: nothing of them leaves with it (private.mjs).
-      if (o.guard) queries = this._public(id, queries, member.key);
+      if (o.guard || member.agent_id) queries = this._public(id, queries, member.key);
       const errors = [];
       let results = 0;
       o.done = queries;
@@ -266,6 +268,9 @@ export const search = {
     const most = LEVELS[s.level].asks;
     const own = plainAsks(subject, most);
     if (who.key === 'openlab' || !this._searches(s)) return { asks: own, searches: [] };
+    // Already proposed with the plan, and read by the code: not asked twice. The questions of the user come before.
+    const planned = own.length > 1 ? [] : s.report.plan?.asks || [];
+    if (planned.length > 1) return { asks: planned, searches: planned.map((a) => a.searches[0]) };
     const ask = (task) =>
       this._ask(id, who, task, signal, { sources: false, notes: false, figures: false, judge: true, light: true, maxTokens: WRITES.queries });
     try {
@@ -457,11 +462,42 @@ export const search = {
     this._note(id, who, body, 'note', { canAsk: false });
   },
 
+  /** An application is asked for: its agents give examples, that the code can play. */
+  _makesApp(s) {
+    return s.use.recipe?.id === 'application-complete' || Boolean(s.use.ticked?.includes('application-complete'));
+  },
+
+  /** The mission of this agent, by the code. Shown in the thread once. '' for a study without questions of its own. */
+  _mission(id, who) {
+    const s = this._row(id);
+    const asks = (s.report.coverage?.asks || []).map((a) => ({ q: a.q, open: !answered(a) }));
+    const ask = missionsOf(asks, s.team.filter((m) => !BASE.includes(m.key) && !m.duty))[who.key] || '';
+    if (ask) this._event(id, 'instruction', { author: 'orchestrator', target: who.key, body: ask });
+    return ask;
+  },
+
+  /** An opinion for the others before they start: it writes nothing of the result, and searches nothing. */
+  async _advise(id, who, signal) {
+    const body = await this._ask(
+      id,
+      who,
+      tr(
+        'Donne ton avis avant que l’équipe commence. Trois points au plus, une ligne chacun : ce qu’il faut vérifier, un piège, une hypothèse à écarter. Ce sont des conseils, pas des faits : n’affirme aucun chiffre et ne réponds pas à la question.',
+        'Give your opinion before the team starts. Three points at most, one line each: what has to be checked, a trap, a hypothesis to drop. These are pieces of advice, not facts: state no figure and do not answer the question.'
+      ),
+      signal,
+      { sources: false, keep: true, maxTokens: WRITES.note }
+    );
+    this._note(id, who, body, 'note', { canAsk: false });
+  },
+
   async _work(id, step, signal) {
     const s = this._row(id);
     const who = this._memberOf(id, step);
+    if (who.duty === 'advise') return this._advise(id, who, signal);
+    // Without a lead chosen by the user, the code gives the missions: the questions of the study, shared (route.mjs).
+    if (!step.ask && !BASE.includes(who.key)) step = { ...step, ask: this._mission(id, who) };
     // What it finds can answer a question too.
-    if (who.key !== 'analyst')
       await this._find(id, who, `${who.name} : ${step.ask || s.question}`, LEVELS[s.level].expertQueries, signal).then(() => this._covers(id));
     await this._bring(id, who, `${step.ask || ''} ${s.question}`, signal);
     const others = s.team.filter((m) => !['writer', 'checker', who.key].includes(m.key));
@@ -476,16 +512,14 @@ export const search = {
       'If a data table or a script really helps, write it in a ```csv file=name.csv block.'
     );
     const seek = await this._seeker(id, who, signal);
-    const body = await this._ask(
-      id,
-      who,
+    // An agent of the user with blocks plays them; a recipe from a file gives nobody a tool, hence no blocks either.
+    const mine = who.agent_id && !s.use.recipe?.shared ? this.agents.raw(who.agent_id) : null;
+    const speak = (task, o) => (mine?.flow.length ? this._play(id, who, mine, task, signal, o) : this._ask(id, who, task, signal, o));
+    const body = await speak(
       [
         step.ask,
         who.method?.length && stepsAsk(),
-        tr(
-          'Lis le travail des autres, puis donne ta partie : ce que tu établis (avec les sources), ce que tu estimes, ce qui manque. Dis ce que tu reprends ou contredis chez les autres. Des points courts, sans répéter ce qui est déjà écrit.',
-          'Read the work of the others, then give your part: what you establish (with the sources), what you estimate, what is missing. Say what you take from the others or contradict. Short points, without repeating what is already written.'
-        ),
+        noteAsk(this._makesApp(s)),
         ask,
         this._row(id).steps.some((x) => x.kind === 'calc')
           ? tr(
@@ -496,12 +530,20 @@ export const search = {
       ]
         .filter(Boolean)
         .join('\n'),
-      signal,
       { box: true, keep: true, shared: true, seek, about: BASE.includes(who.key) ? step.ask || '' : `${who.name} ${who.does} ${step.ask || ''}` }
     );
     // What it found by itself can answer a question too.
     if (seek) this._covers(id);
     this._note(id, who, body);
+    const bare = unsourced(body);
+    if (bare.length)
+      this._event(id, 'status', {
+        author: who.key,
+        body: tr(
+          `${who.name} : ${bare.length} fait(s) sans source dans sa note, à prendre avec prudence. ${bare.map((x) => `« ${short(x, 120)} »`).join(' ')}`,
+          `${who.name}: ${bare.length} fact(s) without a source in its note, to be taken with care. ${bare.map((x) => `“${short(x, 120)}”`).join(' ')}`
+        ),
+      });
     const missed = who.method?.length ? missedSteps(who.method, body) : [];
     if (missed.length)
       this._event(id, 'status', {

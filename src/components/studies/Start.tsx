@@ -92,7 +92,7 @@ export const Start: React.FC<{ need?: string; entry?: Entry; onGo: (need: string
               <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Nouvelle étude, avec tous les choix', 'New study, with every choice')}
             </button>
             <button type="button" onClick={() => onPlace('specialists')} className={btn.secondary} data-testid="my-specialists-open">
-              <Users className="w-4 h-4" aria-hidden="true" /> {tx('Mes spécialistes', 'My specialists')}
+              <Users className="w-4 h-4" aria-hidden="true" /> {tx('Mes agents d’étude', 'My study agents')}
             </button>
             <button type="button" onClick={() => onPlace('recipes')} className={btn.secondary} data-testid="my-recipes-open">
               <BookOpen className="w-4 h-4" aria-hidden="true" /> {tx('Mes recettes', 'My recipes')}

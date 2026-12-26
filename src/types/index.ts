@@ -1525,6 +1525,22 @@ export interface SpecialistCase {
   check: 'contains' | 'absent' | 'equals' | 'number';
   expected: string;
 }
+/** What a model did in four short trials, with their date (server/ai/probe.mjs). */
+export interface ModelProbe {
+  at: string;
+  state: 'tested' | 'degraded';
+  json: boolean;
+  tools: boolean;
+  follows: boolean;
+  sums: boolean;
+  ms: number;
+}
+/** What an agent of the user would not have in a study, with the reason and how to settle it. */
+export interface AgentLack {
+  agent_id: string;
+  name: string;
+  items: { name: string; reason: string; fix: string }[];
+}
 /** The same questions with the specialist and without it, compared by the code. */
 export interface SpecialistTrial {
   at: string;
@@ -1546,6 +1562,8 @@ export interface ResearchSpecialist extends Omit<ResearchRole, 'role'> {
   updated_at: string;
 }
 export interface ResearchProposal {
+  /** One thing of its own only: an angle to search from, not an agent of a trade. */
+  angle?: boolean;
   kind: 'existing' | 'created';
   why: string;
   miss: string;
@@ -1589,6 +1607,8 @@ export interface ResearchQuestion {
 }
 export interface ResearchDraftMember extends ResearchRole {
   agent_id?: string;
+  /** What an agent of the user is asked here; none: to search. Producing is taking the place of the writer or of the developer. */
+  duty?: 'review' | 'advise';
   /** One of “My specialists”. */
   spec_id?: string;
   model?: string;
@@ -1857,6 +1877,9 @@ export interface MadeApplication {
 }
 /** One of the results that were ticked, where it stands and what it gave. */
 export interface ResearchOutcome {
+  /** Said by the code alone: what was checked, on everything asked at the start. '' while it is not over. */
+  verdict?: 'verified' | 'partial' | 'unproved' | 'blocked' | '';
+  lines?: { done: number; total: number; left: string[] } | null;
   /** `report` for the usual report, else the id of its recipe. */
   id: string;
   name: string;
@@ -2008,7 +2031,8 @@ export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
   freedom: Freedom;
   question: string;
   parent_id: string;
-  orchestrator: 'rules' | 'model';
+  /** Who leads: the code, a model whose plan is shown first, or a model that proposes and the code that decides. */
+  orchestrator: 'rules' | 'model' | 'hybrid';
   max_minutes: number;
   note: string;
   artifact_id: string;

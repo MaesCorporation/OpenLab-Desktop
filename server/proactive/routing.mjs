@@ -5,6 +5,7 @@ import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
 import { parseModelId } from '../ai/router.mjs';
 import { tr } from '../i18n.mjs';
 import { money } from '../ai/money.mjs';
+import { spentInStudies } from '../agents/tracking.mjs';
 import { isLocalModel } from './agent.mjs';
 import { assertModelAllowed, isLocalOnly, proactivity } from './policy.mjs';
 
@@ -145,7 +146,9 @@ export class ModelRouter {
   }
 
   spentToday(agentId = '') {
-    return this.sql.prepare(`SELECT COALESCE(SUM(cost_usd), 0) AS c FROM agent_runs WHERE started_at >= ?${agentId ? ' AND agent_id = ?' : ''}`).get(LocalDB.periodStart('day'), ...(agentId ? [agentId] : [])).c;
+    // What an agent spent in the studies counts for it too.
+    const studies = agentId ? spentInStudies(this.sql, agentId, LocalDB.periodStart('day')) : 0;
+    return studies + this.sql.prepare(`SELECT COALESCE(SUM(cost_usd), 0) AS c FROM agent_runs WHERE started_at >= ?${agentId ? ' AND agent_id = ?' : ''}`).get(LocalDB.periodStart('day'), ...(agentId ? [agentId] : [])).c;
   }
 
   reservedUsd() {

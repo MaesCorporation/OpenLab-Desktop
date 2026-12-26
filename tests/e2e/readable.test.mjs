@@ -89,7 +89,8 @@ describe.skipIf(!binary)('read at a glance', () => {
     const all = await shown();
     expect(all.indexOf(FREE)).toBeLessThan(all.indexOf('cloudy:small-paid'));
     await press('[data-testid=model-panel] [data-filter=free]');
-    expect((await shown()).sort()).toEqual([FREE, 'fake:m'].sort());
+    // The computer of the tests can have an Ollama of its own: its models are not looked at here.
+    expect((await shown()).filter((x) => !x.startsWith('ollama:')).sort()).toEqual([FREE, 'fake:m'].sort());
     expect(await text(`[data-model="${FREE}"]`)).toMatch(/0 €/);
     await press('[data-testid=model-panel] [data-filter=cloud]');
     expect(await shown()).toEqual([FREE]);

@@ -479,6 +479,6 @@ const cleared = refs.filter((r) => text.split(r.text).length < body.split(r.text
         lines.push(tr('Liste de contrôle non relue : aucun point n’est vérifié.', 'List of checks not read again: no point is verified.'));
       if (lines.length) out.push(`**${m.name}**\n\n${lines.map((l) => (l.startsWith('  - ') ? l : `- ${l}`)).join('\n')}`);
     }
-    return out.length ? linked(`## ${tr('Contrôles propres aux spécialistes', 'Checks of the specialists')}\n\n${out.join('\n\n')}`, sources) : '';
+    return out.length ? linked(`## ${tr('Contrôles propres aux agents', 'Checks of the agents')}\n\n${out.join('\n\n')}`, sources) : '';
   },
 };

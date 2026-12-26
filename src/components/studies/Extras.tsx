@@ -221,8 +221,8 @@ export const TeamExtras: React.FC<{ extras: Extras }> = ({ extras }) => {
       </h2>
       <p>
         {tx(
-          'Un skill donne une méthode à lire à un spécialiste. Un serveur MCP lui ouvre une source extérieure, en lecture seule.',
-          'A skill gives a specialist a method to read. An MCP server opens an outside source to it, read-only.'
+          'Un skill donne une méthode à lire à un agent. Un serveur MCP lui ouvre une source extérieure, en lecture seule.',
+          'A skill gives an agent a method to read. An MCP server opens an outside source to it, read-only.'
         )}
       </p>
       {!extras.far && (
@@ -238,8 +238,8 @@ export const TeamExtras: React.FC<{ extras: Extras }> = ({ extras }) => {
       {!extras.far && (
         <p data-testid="extras-contacts">
           {tx(
-            'OpenLab lit ensuite jusqu’à 3 skills par spécialiste chez ClawHub, ou chez GitHub s’ils y sont gardés. Aucun serveur trouvé n’est contacté\u00a0: vous pourrez en tester un d’un clic. Votre sujet n’est envoyé à personne, et rien n’est installé.',
-            'OpenLab then reads up to 3 skills per specialist from ClawHub, or from GitHub when they are kept there. No server found is contacted: you can test one with a click. Your subject is sent to nobody, and nothing is installed.'
+            'OpenLab lit ensuite jusqu’à 3 skills par agent chez ClawHub, ou chez GitHub s’ils y sont gardés. Aucun serveur trouvé n’est contacté\u00a0: vous pourrez en tester un d’un clic. Votre sujet n’est envoyé à personne, et rien n’est installé.',
+            'OpenLab then reads up to 3 skills per agent from ClawHub, or from GitHub when they are kept there. No server found is contacted: you can test one with a click. Your subject is sent to nobody, and nothing is installed.'
           )}
         </p>
       )}

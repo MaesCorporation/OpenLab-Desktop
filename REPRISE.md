@@ -1,6 +1,4 @@
-# Reprise : mission « spécialistes »
-- Fait : les 5 étapes, la mesure finale (`tests/bench/RESULTS.md`), la suite complète (1 830 tests) et les parcours de l'application construite (182).
-- Non fait : une série d'études avec un gros modèle gratuit (serveurs saturés, quota) ; les API de réserve de l'annexe.
-- Reste à voir : un même chiffre jugé de deux façons est marqué partout (`agreed`, `review.mjs`) ; les cellules d'un tableau web se collent (« 1957320,75 m ») ; applications neuves, 1 complète sur 6.
-- Rien n'est poussé : attendre un accord.
-- Commande suivante : `git log --oneline origin/etudes-plan..HEAD`
+# Reprise : moteur des Études, branche `etudes-agents`
+- Fait : route unique, orchestrateur au choix (hybride par défaut), rôles d'un agent, spécialistes admis, sonde des modèles, état vérifié ou partiel, fichiers rouverts, outils externes épinglés. Carte : `CARTE_ETUDES.md`.
+- Pas mesuré : code seul, hybride, modèle encadré (`OpenLab-captures/suite9.sh`, arrêtée pour laisser la carte graphique libre) ; banc de phrases ; jugement humain.
+- Prochaine étape : lancer cette mesure, trois passages, puis appliquer la règle écrite dans `tests/bench/RESULTS.md`.

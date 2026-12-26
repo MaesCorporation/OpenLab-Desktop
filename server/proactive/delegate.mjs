@@ -49,7 +49,7 @@ export const delegateGuide = (helpers = []) =>
  */
 export function createDelegate({ db, router, context, queue, egress, media = null }) {
   /** @returns {Promise<{status:'done'|'failed', result?:string, error?:string, tools_used?:string[]}>} */
-  return async function delegate(parent, args, { signal, run = null, conversationId = '', since = '' } = {}) {
+  return async function delegate(parent, args, { signal, run = null, conversationId = '', since = '', maxCostUsd = 0, maxSearches = null, onSpent = () => {}, onRead = () => {} } = {}) {
     const cfg = proactivity(db).delegation;
     const task = String(args?.task || '').trim().slice(0, 8000);
     if (!task) throw new Error(tr('Consigne requise.', 'Instruction required.'));
@@ -65,7 +65,9 @@ export function createDelegate({ db, router, context, queue, egress, media = nul
     const used = queue.children(parent.id).filter((r) => r.created_at >= since);
     const most = boss?.options?.delegations || cfg.maxPerRun;
     if (used.length >= most) throw new Error(tr(`Limite de ${most} délégations atteinte.`, `Limit of ${most} delegations reached.`));
-    const left = cfg.maxCostUsd - used.reduce((a, r) => a + (r.cost_usd || 0), 0);
+    const own = cfg.maxCostUsd - used.reduce((a, r) => a + (r.cost_usd || 0), 0);
+    // The limit of the study that asks for it comes first.
+    const left = maxCostUsd > 0 ? (cfg.maxCostUsd > 0 ? Math.min(own, maxCostUsd) : maxCostUsd) : own;
     if (cfg.maxCostUsd > 0 && left <= 0) throw new Error(tr('Budget des délégations atteint.', 'Delegation budget reached.'));
 
     return queue.inline({ kind: 'delegated', parentRunId: parent.id, title: `${helper ? `${helper.name} : ` : ''}${task.split('\n')[0]}`.slice(0, 120), trigger: 'delegated', model, projectId: parent.project_id, agentId: parent.agent_id, timeoutMs: helper && isLocalModel(db, model) ? Math.max(cfg.timeoutMs, LOCAL_MS) : cfg.timeoutMs, input: { prompt: task } }, signal, async ({ signal: own, step }) => {
@@ -73,7 +75,7 @@ export function createDelegate({ db, router, context, queue, egress, media = nul
       const chat = conversationId || /^chat:(.+)$/.exec(run?.box || '')?.[1];
       const looks = (chat && media?.tools(db.getConversation(chat)?.messages || [])) || [];
       const ctx = await context.build({ query: task, extraTools: looks, projectId: parent.project_id, interactive: false, agent: boss && { ...boss, helper }, cloud: !isLocalModel(db, model) });
-      const tools = helperTools(helper, ctx.tools);
+      const tools = helperTools(helper, ctx.tools).filter((t) => maxSearches !== 0 || t.name !== 'connector_web_search');
       const open = new Map();
       const res = await router.streamChat({
         conversationId: '',
@@ -86,7 +88,7 @@ export function createDelegate({ db, router, context, queue, egress, media = nul
         source: 'delegated',
         abortSignal: own,
         maxCostUsd: Math.max(0, left),
-        maxSearches: boss?.max_searches,
+        maxSearches: maxSearches ? Math.min(maxSearches, boss?.max_searches || maxSearches) : boss?.max_searches,
         wanted: wantedFiles(task),
         run: {
           agentId: parent.agent_id,
@@ -98,9 +100,13 @@ export function createDelegate({ db, router, context, queue, egress, media = nul
         },
         onEvent: (ev) => {
           if (ev.type === 'tool_run') open.set(ev.id, step({ type: 'tool', name: ev.name, input: ev.args }));
-          else if (ev.type === 'tool_result') open.get(ev.id)?.(ev.isError ? 'failed' : 'succeeded', { output: ev.output });
+          else if (ev.type === 'tool_result') {
+            onRead(ev);
+            open.get(ev.id)?.(ev.isError ? 'failed' : 'succeeded', { output: ev.output });
+          }
         },
       });
+      onSpent({ costUsd: res.cost.costUsd || 0, searches: searchReport(res.toolCalls)?.searches || 0 });
       const sources = searchReport(res.toolCalls)?.sources || [];
       const files = filesMade(res.toolCalls).map((name) => ({ name }));
       return { text: res.text, costUsd: res.cost.costUsd, value: { status: 'done', result: res.text.slice(0, 12_000), tools_used: [...new Set(res.toolCalls.map((t) => t.name))], ...(files.length ? { joined_files: files, note: joinedNote() } : {}), ...(sources.length ? { sources } : {}) } };

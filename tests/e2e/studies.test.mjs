@@ -160,12 +160,12 @@ describe('studies', () => {
       'writer',
     ]);
     // Compact cards of one height, with what matters in sight; the details of one open under them.
-    expect(await text('[data-testid=orchestrator]')).toContain('ordre d’OpenLab, gratuit');
+    expect(await text('[data-testid=orchestrator]')).toContain('hybride');
     const heights = await app.ev("[...document.querySelectorAll('[data-testid=team-cards] > *')].map((c) => Math.round(c.getBoundingClientRect().height))");
     expect(Math.max(...heights)).toBeLessThan(260);
     expect(await text('[data-testid=team-cards] [data-member=analyst]')).toMatch(/Analyste[^]*modèle de l’équipe[^]*Régler/);
     await press('[data-testid=orchestrator] [data-testid=member-open]');
-    await until(async () => (await text('[data-testid=member-settings]')).includes('Simple'), 'the settings of the orchestrator');
+    await until(async () => (await text('[data-testid=member-settings]')).includes('Hybride'), 'the settings of the orchestrator');
     await press('[data-member=analyst] [data-testid=member-open]');
     expect(await app.ev("document.querySelectorAll('[data-testid=member-settings]').length")).toBe(1);
     expect(await text('[data-testid=member-settings]')).toContain('Analyste');

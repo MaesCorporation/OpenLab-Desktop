@@ -49,6 +49,7 @@ export function createProactive({ db, router, context, made = null, media = null
 
   const models = new ModelRouter({ db, context, agentOf: (id) => agents.raw(id), ...options.routing });
   agents.defaultFor = (a) => models.defaultFor(a);
+  agents.overBudget = (a) => models.overBudget(1e-6, a);
   models.auto = new AutoChoice({ db, listModels, byDefault: () => context.modelFor({}) });
   // Known before the first message: the list of the models takes a moment to read.
   if (agents.actives().some((a) => a.options.auto)) models.auto.refresh();
