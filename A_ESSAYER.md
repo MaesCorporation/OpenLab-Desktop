@@ -1,20 +1,18 @@
 # À essayer sur votre PC
 
-Dans PowerShell, depuis ce dossier. La première ligne garde vos vraies données à l'écart (profil d'essai vide : ajoutez-y un modèle) :
+Dans PowerShell, depuis ce dossier. La première partie garde vos vraies données à l'écart (profil vide : ajoutez-y un modèle). Sans elle, vos données sont mises à jour et l'OpenLab installé ne pourra plus les ouvrir.
 
 ```powershell
 $env:OPENLAB_USER_DATA_DIR = "$HOME\OpenLab-essai"; npm start
 ```
 
-Sans elle, vos données sont mises à jour (une copie est faite avant) et l'OpenLab installé ne pourra plus les ouvrir.
-
-1. **Une recherche avec 3 agents.** Études › « Que dois-je respecter pour vendre un jouet en ligne ? » › Voir › « Choisir un autre agent », trois fois › Lancer.
-   Vous devez voir : le plan du chef avant le départ, une note par agent dans le fil, puis un seul rapport, sans partie par agent.
-2. **La même avec un seul.** La même question, sans rien ajouter.
-   Vous devez voir : un rapport plus rapide. Comparez les deux.
-3. **Une petite application.** Études › « Gérer les réservations de salles d'une association » › Lancer, puis validez la fiche.
-   Vous devez voir : les essais réussis ou ratés, et « incomplète » s'il manque quelque chose.
-4. **Un Projet jusqu'au business plan.** Études › Le Projet › votre idée › Lancer › « Business plan ».
-   Vous devez voir : Word, PDF et Excel, avec les chiffres de l'étude.
-5. **Mon agent complet dans Études.** Donnez à un de vos agents un skill et un sous-agent. Dans Voir, ligne Rédacteur, « Choisir un autre agent » › Depuis mes agents.
-   Vous devez voir : son nom dans l'équipe, en orange ce qui lui manque, et les mêmes demandes d'accord que chez lui.
+1. **Deep Search avec chercheurs.** « Vendre un jouet en ligne : règles, prix et concurrents » › Voir › « Choisir moi-même », deux agents › Lancer.
+   À voir : la mission de chacun dans le fil, une note par agent, un seul rapport.
+2. **La même question, sans rien ajouter.** À voir : un rapport plus rapide. Comparez les deux.
+3. **L'Atelier.** « Gérer les réservations de salles d'une association » › Lancer.
+   À voir : l'application, puis « Vérifié » ou « Partiel », et la liste de ce qui n'est pas vérifié.
+4. **Le Projet.** Votre idée › étude, business plan, présentation, prototype.
+   À voir : Word, PDF, Excel et PowerPoint, avec les mêmes chiffres.
+5. **Votre agent.** Voir › « Choisir moi-même » › Depuis mes agents › Chercher, Produire, Relire ou Conseiller.
+   À voir : ce qui lui manque, en orange, avant de lancer.
+6. **Qui dirige.** Options › Agents › Orchestrateur : hybride (recommandé), le code seul, ou un modèle.

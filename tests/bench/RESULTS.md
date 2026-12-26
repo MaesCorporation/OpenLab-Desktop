@@ -367,3 +367,7 @@ Même code, même modèle local de 9 milliards de paramètres, 8 questions, 2 pa
 - Cache : environ 7 % des tokens en B comme en C. Aucun gain.
 - Modérateur, un tour, 8 des 12 questions : 17/27 faits contre 20/27 sans lui. Il reste coupé par défaut.
 - Pas mesuré : 60 000 caractères de pages (la limite reste à 16 000), un Projet à trois agents, les six applications avec ce code.
+
+## Qui dirige : code seul, hybride, modèle encadré
+
+**Règle écrite avant la mesure.** Mêmes 12 questions, mêmes trois agents, même modèle, même niveau, six minutes au plus par étude. Un passage donne une indication, trois passages une décision. L’hybride reste recommandé seulement si, sur trois passages, il retrouve au moins autant de faits que le code seul, sans plus de phrases non soutenues, pour 10 % de tokens en plus au maximum. Un écart de trois faits ou moins ne décide rien.
