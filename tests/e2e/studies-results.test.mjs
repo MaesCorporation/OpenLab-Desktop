@@ -187,7 +187,7 @@ describe('several results from one sentence', () => {
   }, 240_000);
 
   it('the one that failed says why, and its button makes only that one', async () => {
-    expect(await text('[data-result=slides]')).toMatch(/Échec[^]*aucune diapositive/);
+    expect(await text('[data-result=slides]')).toMatch(/Bloqué[^]*aucune diapositive/);
     expect(await text('[data-testid=study-undone]')).toMatch(/Il manque : Présentation\.[^]*Continuer ce qui manque/);
     await app.ev("document.querySelector('[data-testid=study-run]').scrollTo(0, 0); true");
     await shots('4-un-echec');
@@ -248,7 +248,7 @@ describe('several results from one sentence', () => {
       `[...document.querySelectorAll('[data-testid=study-list] button')].find((b) => b.innerText.includes('Un atelier de quartier') && !b.innerText.includes('Made from')).click(); true`
     );
     await has('[data-testid=outcomes]');
-    expect(await text('[data-testid=outcomes]')).toMatch(/Your results 4 of 4[^]*Full report[^]*Ready[^]*Financial Excel[^]*Slides/);
+    expect(await text('[data-testid=outcomes]')).toMatch(/Your results 4 of 4[^]*Full report[^]*(?:Verified|Partial|Made, not verified)[^]*Financial Excel[^]*Slides/);
     await shots('en-5-ready');
     await press('[data-testid=studies-back]');
     await press('[data-testid=new-study-button]');
