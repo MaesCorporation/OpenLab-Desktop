@@ -3,6 +3,33 @@
 All notable changes are listed here. Format: [Keep a Changelog](https://keepachangelog.com/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] — private draft, not published
+
+### Added
+- **Code is a whole session**: its own folder, exact edits, search, a terminal, tests, a live preview, what changed since the
+  start with a way back, local Git. Five starts: application, web site, design, slides, report.
+- **GitHub in Code**: clone, branch, commit, push, draft pull request; the model reads the checks, their logs and the
+  reviews. Commits are looked at for keys before they leave. Merging takes two clicks of yours, and no model can do it.
+- **Subscriptions**: ChatGPT (Codex), Gemini (Antigravity) and Claude (your own Claude Code) in your conversations, through
+  their official program and the Agent Client Protocol. No key is given to them, and no paid API ever takes their place.
+- **Verified answer** in Chat: OpenLab searches, reads and checks; a sentence is said to be verified only when its passage
+  is found in its source. The model never writes an address.
+- **One harness, two ways of working**: one command at a time for small or unknown models, all the tools for large ones.
+- Model, thinking level, mode, folder and limits belong to one conversation. Venice AI, with its own levels and prices.
+- What a session of code gives is judged by the code: tests, files opened again, links, the same figure in two files.
+
+### Changed
+- Auto asks nothing in your conversations: what must not happen (keys read or sent, the disk erased, a payment without a
+  cap, a merge) is refused by the code. Honest limit: without a cage of the system, a program can go around rules on commands.
+- What was said to a model is sent again to the last byte, so that providers charge its beginning less.
+
+### Removed
+- Studies (« Études »), measured studies, the judge, the debate and the recipes. Nothing is erased: each old study without a
+  report gets a page in the Library.
+
+### Fixed
+- Library: no more blank card, long names cut, the delete question readable in a narrow window.
+
 ## [1.3.0] — 2026-12-23
 
 The database is updated at the first start, after a copy (`pre-v32`). An older OpenLab cannot open it afterwards.

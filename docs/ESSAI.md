@@ -13,4 +13,15 @@ Ces fichiers ne sont pas signés.
 - Windows affiche « Windows a protégé votre ordinateur » : *Informations complémentaires*, puis *Exécuter quand même*.
 - Mac refuse à la première ouverture : *Réglages › Confidentialité et sécurité › Ouvrir quand même*.
 
+**À essayer en premier**
+1. Code › « Application » : « Gérer les réservations de salles d’une association ». L’aperçu, les changements et les tests sont à droite.
+2. Chat › « Réponse vérifiée » : « Vendre un jouet en ligne : règles, prix et concurrents ».
+3. Choix du modèle › « Abonnements ».
+4. Code › « Cloner depuis GitHub… », avec un dépôt d’essai.
+
+**Limites connues**
+- Abonnements et GitHub : essayés avec de faux programmes et un faux GitHub, pas encore avec de vrais comptes.
+- Claude : il faut votre Claude Code, déjà installé et connecté. OpenLab ne propose pas cette connexion.
+- Sans cage du système, un programme lancé en mode Auto peut contourner les règles sur les commandes. Ouvrez un dossier de travail, pas vos documents.
+
 Empreintes SHA-256 :
