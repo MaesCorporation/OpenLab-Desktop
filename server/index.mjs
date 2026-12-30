@@ -25,7 +25,7 @@ import { chosenLevel, levelOf } from './ai/reasoning.mjs';
 import { createResearchRoutes, Research } from './research/research.mjs';
 import { readPage } from './research/pages.mjs';
 import { PricingService } from './ai/pricing.mjs';
-import { AIRouter } from './ai/router.mjs';
+import { AIRouter, parseModelId } from './ai/router.mjs';
 import { LocalEngine } from './engine/engine.mjs';
 import { MCPManager } from './mcp/manager.mjs';
 import { ConnectorRegistry } from './connectors/registry.mjs';
@@ -88,6 +88,7 @@ import { Studies } from './projects/studies.mjs';
 import { answerMessage, attachedNames, isLocalModel, saveArtifacts, searchOf } from './proactive/agent.mjs';
 import { Freedom } from './agents/freedom.mjs';
 import { cleanLimits } from './security/auto.mjs';
+import { Turns } from './harness/turns.mjs';
 import { completeFiles } from './files/complete.mjs';
 import { glimpse, joinedNote, rightTables, withoutGuesses, withoutTotal } from './files/total.mjs';
 import { Hands, SEND_TOOL, WRITE_TOOL } from './agents/hands.mjs';
@@ -833,6 +834,14 @@ export async function startServer({
     withoutGuesses({ text, texts, files: await made.sofar(Sandbox.owner({ conversationId, run }), since) });
   aiRouter.freedom = ({ name, args, toolClass, conversationId, run, quiet }) =>
     freedom.judge({ agent: run?.agent || (run?.agentId ? agents.raw(run.agentId) : agents.ofConversation(conversationId)), studyId: run?.studyId, member: run?.member, name, args, toolClass, conversationId, runId: run?.runId, others: run?.others, quiet });
+  const turns = new Turns({ db, hide: (text) => secretValues().reduce((t, s) => (s.length >= 16 ? t.split(s).join('••••') : t), text) });
+  turns.interrupted();
+  /** What a model can read, when its provider says it. */
+  const contextOf = async (model) => {
+    const { providerId, modelId } = parseModelId(model);
+    const p = db.listProviders().find((x) => x.id === providerId);
+    return p ? pricing.reference(p, modelId)?.context || null : null;
+  };
   /** What one conversation may use, while it is being answered: a temporary one is nowhere else. */
   const inUse = new Map();
   const settingsOf = (id) => inUse.get(id) || db.getConversation(id)?.settings || {};
@@ -1751,7 +1760,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           if (!temporary && !replaceFrom) broadcast({ type: 'message_added', conversationId: conv.id, message: db.addMessage(userMsg) });
 
           const assistantCfg = db.getSetting('assistant', {});
-          const { systemPrompt, tools, unavailable, searchBlocked, documents, skills: matchedSkills } = await contextBuilder.build({
+          const { systemPrompt, stable, turn, tools, unavailable, searchBlocked, documents, skills: matchedSkills } = await contextBuilder.build({
             query: content,
             projectId: conv.project_id,
             skillIds: explicitSkillIds,
@@ -1810,14 +1819,23 @@ Demande : ${body.prompt.slice(0, 2000)}`,
                 save: temporary ? undefined : (id, seen) => db.noteSeen(conv.id, id, seen),
               });
               lookedUsd += ready.costUsd;
-              return withChanges(ready.messages, changed);
+              const all = withChanges(ready.messages, changed);
+              // A model of this computer has little room: it keeps the texts of the conversation only, except in Code.
+              if (temporary || (mode !== 'code' && isLocalModel(db, chosenModel))) return all;
+              const ids = [...conv.messages, userMsg].map((m) => m.id);
+              if (all.length !== ids.length) return all;
+              const room = Math.floor(((await contextOf(chosenModel)) || 128_000) * 0.7);
+              const { messages, cut } = turns.expand({ messages: all, ids, maxTokens: Math.min(room, mode === 'code' ? 150_000 : 60_000), from: conv.settings?.cut, extra: Math.ceil((stable.length + JSON.stringify(tools).length) / 4) });
+              if (cut !== (conv.settings?.cut || '')) db.updateConversation(conv.id, { settings: { cut } });
+              return messages;
             };
             let history = await look(false);
             let shown = false;
             const ask = () => aiRouter.streamChat({
               conversationId: conv.id,
               messages: history,
-              systemPrompt,
+              systemPrompt: stable,
+              turnContext: turn,
               fullModelId: chosenModel,
               temperature: assistantCfg.temperature ?? 0.7,
               maxTokens: assistantCfg.maxTokens ?? 0,
@@ -1837,12 +1855,14 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               maxCostUsd: limits?.modelUsd ? Math.max(1e-9, limits.modelUsd - db.conversationCostUsd(conv.id)) : 0,
               unavailable,
               wanted: wantedFiles(userMsg.content, attachedNames([...conv.messages, userMsg])),
+              onCheckpoint: temporary ? null : ({ from, working, ...rest }) => turns.save(userMsg.id, conv.id, { state: 'running', sent: working[from - 1]?.content || '', rounds: working.slice(from), snapshot: rest }),
             });
             const result = await ask().catch(async (err) => {
               if (!err.pictures || shown || controller.signal.aborted) throw err;
               history = await look(true);
               return ask();
             });
+            if (!temporary) turns.save(userMsg.id, conv.id, { state: controller.signal.aborted ? 'stopped' : 'done', sent: result.sent, rounds: result.exchanged });
             // Already in the usage log: it only joins the cost of this answer.
             if (lookedUsd) result.cost = { ...result.cost, costUsd: (result.cost.costUsd || 0) + lookedUsd };
 

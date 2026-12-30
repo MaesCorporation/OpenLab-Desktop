@@ -1,0 +1,152 @@
+// The loop for small models: what it reads, what it refuses to read, when it stops, and what a restart never does twice.
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { isFinishCommand, parseOneCommand } from '../../server/harness/command.mjs';
+import { Outputs } from '../../server/harness/output.mjs';
+import { cleanEnv, detectShell, runCommand } from '../../server/harness/shell.mjs';
+import { runStrict, strictSystem } from '../../server/harness/strict.mjs';
+import { tempDir } from '../security/helpers.mjs';
+
+const T = '```';
+const cmd = (c, said = 'Je regarde.') => `${said}\n\n${T}bash\n${c}\n${T}`;
+const END = cmd('echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT', 'C’est corrigé, et vérifié.');
+
+describe('one reply, one command', () => {
+  it.each([
+    ['a plain block', cmd('ls -la'), 'ls -la'],
+    ['no language', `${T}\nls\n${T}`, 'ls'],
+    ['PowerShell', `${T}powershell\nGet-ChildItem\n${T}`, 'Get-ChildItem'],
+    ['Windows line ends', `x\r\n${T}bash\r\nls\r\n${T}\r\n`, 'ls'],
+    ['its thinking apart', `<think>\n${T}bash\nrm x\n${T}\n</think>\n${cmd('ls')}`, 'ls'],
+    ['three backticks inside four', `${T}\`bash\ncat <<'E' > a.md\n${T}js\n1\n${T}\nE\n${T}\``, `cat <<'E' > a.md\n${T}js\n1\n${T}\nE`],
+  ])('%s', (_n, reply, body) => expect(parseOneCommand(reply)).toMatchObject({ cmd: { body } }));
+  it.each([
+    ['none', 'Voilà.', '0 bloc'],
+    ['two', `${cmd('a')}\n${cmd('b')}`, '2 bloc'],
+    ['left open', `${T}bash\nls`, 'non fermé'],
+    ['another language', `${T}python\nprint(1)\n${T}`, 'langue refusée'],
+    ['only a comment', cmd('# rien'), 'vide'],
+    ['thinking cut', '<think>je', 'réflexion'],
+  ])('refuses: %s', (_n, reply, error) => expect(parseOneCommand(reply).error).toContain(error));
+  it('ends on the marker alone', () => {
+    const is = (body) => isFinishCommand({ body });
+    expect(is('echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT')).toBe(true);
+    expect(is('echo "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"')).toBe(true);
+    expect(is('ls && echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT')).toBe(false);
+  });
+});
+
+/** Plays a list of replies; what was run is kept. */
+const play = async (replies, more = {}) => {
+  const ran = [];
+  const asked = [];
+  const out = await runStrict({
+    messages: [{ role: 'system', content: 's' }, { role: 'user', content: 'corrige' }],
+    ask: async (a) => {
+      asked.push(a);
+      const r = replies.shift() ?? END;
+      if (r instanceof Error) throw r;
+      return typeof r === 'string' ? { text: r } : r;
+    },
+    act: async (c) => (ran.push(c), { observation: `sortie de ${c}` }),
+    ...more,
+  });
+  return { ...out, ran, asked };
+};
+
+describe('the loop', () => {
+  it('asks, acts, and gives the last words as the answer; the conversation only grows', async () => {
+    const r = await play([cmd('ls'), cmd('npm test')]);
+    expect(r).toMatchObject({ end: 'done', text: 'C’est corrigé, et vérifié.', ran: ['ls', 'npm test'], steps: 3, repairs: 0 });
+    for (let i = 1; i < r.asked.length; i++) expect(JSON.stringify(r.asked[i].messages).startsWith(JSON.stringify(r.asked[i - 1].messages).slice(0, -1))).toBe(true);
+  });
+  it('a reply that cannot be read is asked again, three times in a row at most', async () => {
+    expect(await play(['bonjour', cmd('ls')])).toMatchObject({ end: 'done', ran: ['ls'], repairs: 1 });
+    expect(await play(['a', 'b', cmd('ls'), 'c', 'd'])).toMatchObject({ end: 'done', repairs: 4 });
+    expect(await play(['a', 'b', 'Voilà ce que je sais.'])).toMatchObject({ end: 'format', text: 'Voilà ce que je sais.', ran: [] });
+  });
+  it('the same command with the same output: told, then stopped', async () => {
+    expect(await play(Array(9).fill(cmd('ls')))).toMatchObject({ end: 'loop', ran: ['ls', 'ls', 'ls', 'ls'] });
+  });
+  it('stops on its limits before another call is paid', async () => {
+    expect(await play(Array(9).fill(0).map((_, i) => cmd(`ls ${i}`)), { maxSteps: 3 })).toMatchObject({ end: 'budget', steps: 3 });
+    expect((await play([], { over: () => 'plafond' })).asked).toHaveLength(0);
+  });
+  it('a tool of its own when its server takes one, the text when it does not', async () => {
+    const call = (command, id) => ({ text: '', toolCalls: [{ id, function: { name: 'shell', arguments: JSON.stringify({ command }) } }] });
+    const r = await play([{ ...call('ls', 'a'), toolCalls: [...call('ls', 'a').toolCalls, ...call('rm x', 'b').toolCalls] }, { ...call('echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT', 'c'), text: 'Fini.' }], { native: true });
+    expect(r).toMatchObject({ end: 'done', text: 'Fini.', ran: ['ls'], native: true });
+    expect(r.rounds.filter((m) => m.role === 'tool').map((m) => m.tool_call_id)).toEqual(['a', 'b']);
+    const no = Object.assign(new Error('x'), { providerStatus: 400, providerBody: 'does not support tools' });
+    expect(await play([no, cmd('ls')], { native: true })).toMatchObject({ end: 'done', ran: ['ls'], native: false });
+  });
+  it('after a crash in the middle of a command, that command is not run again', async () => {
+    let saved;
+    const crash = play([cmd('ls'), cmd('./payer.sh')], {
+      checkpoint: (s) => (saved = structuredClone(s)),
+      act: async (c) => {
+        if (c === './payer.sh') throw new Error('coupure');
+        return { observation: 'ok' };
+      },
+    });
+    await expect(crash).rejects.toThrow('coupure');
+    expect(saved.running.command).toBe('./payer.sh');
+    const r = await play([cmd('git status')], { resume: saved });
+    expect(r.ran).toEqual(['git status']);
+    expect(r.asked[0].messages.at(-1).content).toContain('Its result is not known');
+    // Closed before the crash: its output is there, and it is not done again either.
+    expect(JSON.stringify(r.asked[0].messages)).toContain('```bash\\nls');
+  });
+  it('its instructions do not change during a session', () => {
+    const p = { shell: { kind: 'bash', name: 'bash' }, folder: '/p' };
+    expect(strictSystem(p)).toBe(strictSystem(p));
+    expect(strictSystem(p)).not.toMatch(/\d{4}-\d\d|\d\d:\d\d/);
+    expect(strictSystem({ ...p, shell: { kind: 'powershell', name: 'PowerShell 7' } })).not.toMatch(/```bash/);
+  });
+});
+
+describe('a command on this computer', () => {
+  const cwd = tempDir();
+  it('gives its output and its exit code, without the keys of OpenLab', async () => {
+    process.env.VENICE_API_KEY = 'ne-doit-pas-sortir';
+    const win = detectShell().kind === 'powershell';
+    const r = await runCommand({ command: win ? '"a $env:VENICE_API_KEY b"; exit 3' : 'echo "a $VENICE_API_KEY b"; exit 3', cwd });
+    delete process.env.VENICE_API_KEY;
+    expect(r).toMatchObject({ code: 3, timedOut: false });
+    expect(r.output.trim()).toBe('a  b');
+    const env = cleanEnv({ PATH: '/bin', OPENAI_API_KEY: 'x', GITHUB_TOKEN: 'y', AWS_SECRET_ACCESS_KEY: 'z', HTTPS_PROXY: 'http://u:p@h', HTTP_PROXY: 'http://h' });
+    expect(Object.keys(env)).toEqual(expect.arrayContaining(['PATH', 'PAGER', 'MANPAGER', 'HTTP_PROXY']));
+    expect(JSON.stringify(env)).not.toMatch(/"x"|"y"|"z"|u:p/);
+  });
+  it.skipIf(process.platform === 'win32')('stops with everything it started', async () => {
+    const ctrl = new AbortController();
+    const file = path.join(cwd, 'vivant');
+    const p = runCommand({ command: `(while true; do date +%s%N > ${file}; sleep 0.05; done) & wait`, cwd, signal: ctrl.signal });
+    await new Promise((r) => setTimeout(r, 400));
+    ctrl.abort();
+    expect(await p).toMatchObject({ aborted: true });
+    await new Promise((r) => setTimeout(r, 200));
+    const before = fs.readFileSync(file, 'utf-8');
+    await new Promise((r) => setTimeout(r, 300));
+    expect(fs.readFileSync(file, 'utf-8')).toBe(before);
+    expect(await runCommand({ command: 'sleep 30', cwd, timeoutMs: 200 })).toMatchObject({ timedOut: true });
+  });
+  it.skipIf(process.platform === 'win32')('a server left in the background does not hold the command', async () => {
+    const r = await runCommand({ command: 'sleep 20 & echo parti', cwd });
+    expect(r.output.trim()).toBe('parti');
+    expect(r.ms).toBeLessThan(3000);
+  });
+  it('a long output is cut, and can be read again by parts', () => {
+    const outputs = new Outputs(cwd);
+    const long = Array.from({ length: 5000 }, (_, i) => `ligne ${i + 1}`).join('\n');
+    const short = outputs.bound(long, { owner: 'conv' });
+    expect(short.length).toBeLessThan(10_400);
+    const id = short.match(/"id": "([a-f0-9]+)"/)[1];
+    expect(outputs.read('conv', id, { offset: 2500, limit: 2 }).text).toBe('ligne 2500\nligne 2501');
+    expect(() => outputs.read('autre', id)).toThrow();
+    expect(() => outputs.read('conv', '../../x')).toThrow();
+    outputs.forget('conv');
+    expect(() => outputs.read('conv', id)).toThrow();
+  });
+});

@@ -35,7 +35,9 @@ export const toolCall = (name, args = {}, id = `c${Math.random().toString(36).sl
   tool_calls: [{ index: 0, id, function: { name, arguments: JSON.stringify(args) } }],
 });
 
-export const systemOf = (request) => request.messages.find((m) => m.role === 'system')?.content || '';
+/** All that OpenLab tells the model: its instructions, and what it adds to the last question. */
+export const systemOf = (request) =>
+  [request.messages.find((m) => m.role === 'system')?.content, /<contexte>\n([\s\S]*?)\n<\/contexte>/.exec(request.messages.findLast((m) => m.role === 'user')?.content || '')?.[1]].filter(Boolean).join('\n\n');
 export const toolsOf = (request) => (request.tools || []).map((t) => t.function.name);
 
 /** Backend whose default model is `model`, with a short way to call its API. */

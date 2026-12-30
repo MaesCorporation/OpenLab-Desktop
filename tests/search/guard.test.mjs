@@ -170,7 +170,7 @@ describe('in a real answer', () => {
     expect(m.meta.search).toMatchObject({ status: 'empty', engine: 'duckduckgo', searches: 2, sources: [] });
     expect(lastTool(model.seen[1])).toMatch(/no_results/);
     expect(lastTool(model.seen[1])).not.toMatch(/"results": \[\]/);
-    expect(systemOf(model.seen.at(-1))).toMatch(/Fin des outils/);
+    expect(model.seen.at(-1).messages.at(-1).content).toMatch(/Fin des outils/);
   });
 
   it('criterion c: a small model repeats the same query eight times: sent once, written down, and the answer ends', async () => {

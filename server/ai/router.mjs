@@ -23,6 +23,7 @@ import { partlyRead, shorterFiles, tokensNeeded, withoutImages } from './attachm
 import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
 import { nothingSaid, notDone } from '../connectors/report.mjs';
 import { toCompute } from '../research/calc.mjs';
+import { prefixOf, sortTools, withTurn } from '../harness/prefix.mjs';
 import { CONCLUDE, guardCall } from './toolguard.mjs';
 import { loneThinking, Trace, withoutThinking } from './trace.mjs';
 import {
@@ -65,6 +66,8 @@ const safeJson = (s, fallback = {}) => {
 
 /** Turns in which tools may be called. After them, the model answers with what it has. */
 const MAX_ROUNDS = 8;
+/** What a local model can be given to read, in steps: each one costs memory. */
+const ROOMS = [8192, 16384, 32768, 64000];
 /** Turns in a row where every call was stopped by the guard: the model goes round in circles. */
 const MAX_IDLE = 2;
 
@@ -247,6 +250,7 @@ async function httpFail(res, label) {
   err.status = res.status >= 500 ? 502 : res.status === 429 ? 429 : 400;
   err.providerStatus = res.status;
   err.providerBody = body;
+  err.retryAfter = res.headers?.get?.('retry-after') || '';
   return err;
 }
 
@@ -262,6 +266,8 @@ export class AIRouter {
     this.toolExecutor = toolExecutor;
     this.partly = new WeakSet(); // messages whose documents were said to be read in part
     this.approvals = approvals;
+    this.waits = opts.waits || [1000, 4000];
+    this.ctxCap = new Map(); // Ollama model → the room its memory really holds
     this.resolvePrice = opts.resolvePrice || (async () => ({ price: null, source: 'unknown' }));
     // Model's own output maximum (OpenRouter top_provider.max_completion_tokens, Anthropic models API max_tokens).
     this.resolveMaxOutput = opts.resolveMaxOutput || (async () => null);
@@ -468,12 +474,16 @@ export class AIRouter {
     seed = null,
     /** How an agent uses its tools: `{ seconds, tries, together }` (toollimits.mjs). */
     toolLimits = null,
+    /** What holds for this message only (date, documents found, memories): given with it, never in the instructions. */
+    turnContext = '',
+    /** Turns with tools before the model must conclude. A session of code needs many more than a question. */
+    maxTurns = MAX_ROUNDS,
   }) {
     const startMs = Date.now();
     const mode = ['Auto', 'Demander', 'Plan'].includes(executionMode) ? executionMode : 'Auto';
-    tools = filterToolsForMode(tools, mode);
-    const facts = [unitFacts(messages.findLast((m) => m.role === 'user')?.content), sizeHint(wanted)].filter(Boolean);
-    if (facts.length) systemPrompt = [systemPrompt, ...facts].filter(Boolean).join('\n\n');
+    tools = sortTools(filterToolsForMode(tools, mode));
+    // With the question, not in the instructions: they would be read again whole at each message (harness/prefix.mjs).
+    const turn = [turnContext, unitFacts(messages.findLast((m) => m.role === 'user')?.content), sizeHint(wanted)].filter(Boolean).join('\n\n');
     if (mode === 'Plan') systemPrompt = [systemPrompt, PLAN_MODE_INSTRUCTIONS].filter(Boolean).join('\n\n');
     if (tools?.length) systemPrompt = [systemPrompt, TOOL_DATA_INSTRUCTIONS].filter(Boolean).join('\n\n');
     const { providerId, modelId } = parseModelId(fullModelId);
@@ -513,7 +523,11 @@ export class AIRouter {
       }
     }
 
-    const working = resume?.working || [...messages];
+    const start = withTurn(messages, turn);
+    const working = resume?.working || [...start];
+    /** Everything it was told to do: what a small model may recite, and what a figure may come from. */
+    const orders = [systemPrompt, turn].filter(Boolean).join('\n\n');
+    let prefix = null;
     let pending = resume?.pending || [];
     let usage = emptyUsage();
     /** What the tools themselves cost (paid searches). */
@@ -555,6 +569,8 @@ export class AIRouter {
         cost,
         latency_ms: latencyMs,
         source,
+        prefix,
+        rounds: rounds + 1,
       });
       // A search is in the usage log already: it only joins the cost of this answer.
       if (toolUsd > 0) cost = { ...cost, costUsd: (cost.costUsd || 0) + toolUsd };
@@ -592,7 +608,7 @@ export class AIRouter {
     const kept = new Set();
     const doubtful = new Set(); // what the calls that held such amounts gave back: it proves nothing
     const sources = () => [
-      String(systemPrompt || ''),
+      orders,
       ...working.filter((m) => m.role !== 'assistant' && !doubtful.has(m)).map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))),
     ];
     const guesses = (name, args) => {
@@ -602,7 +618,7 @@ export class AIRouter {
     const totalMissing = async () => (wanted.length && (await this.withoutTotal?.({ asked, text: finalText, since: startedAt, conversationId, run }))) || { none: [], wrong: [] };
     // Browsing takes one turn per action: once the browser is used, its own cap of actions sets the end.
     const browsing = Number((this.db.getSetting('browser', {}) || {}).maxActions) || 30;
-    const maxRounds = () => (executed.some((t) => t.name.startsWith('browser_')) ? Math.max(MAX_ROUNDS, browsing + 2) : MAX_ROUNDS);
+    const maxRounds = () => (executed.some((t) => t.name.startsWith('browser_')) ? Math.max(maxTurns, browsing + 2) : maxTurns);
     /** One call, within the limits of the agent. Never throws: what went wrong comes back with the time it took. */
     const execute = async (name, args, def) => {
       const from = Date.now();
@@ -616,7 +632,21 @@ export class AIRouter {
         return { err, tries, ms: Date.now() - from };
       }
     };
-    const snapshot = () => ({ working, pending, text: finalText, executed, rounds, trace: { text: trace.text, ms: trace.ms } });
+    const snapshot = (running = '') => ({ from: start.length, working, pending, running, text: finalText, executed, rounds, trace: { text: trace.text, ms: trace.ms } });
+    // Stopped while a call that changes something was running: it may have done its work, and is never done twice.
+    if (resume?.running && pending[0]?.id === resume.running) {
+      const tc = pending.shift();
+      const said = tr('OpenLab s’est arrêté pendant cette action. Son résultat n’est pas connu : vérifie ce qui a été fait avant de recommencer quoi que ce soit.', 'OpenLab stopped during this action. Its result is not known: check what was done before doing anything again.');
+      executed.push({ id: tc.id, name: tc.function.name, args: safeJson(tc.function.arguments), output: said, isError: true });
+      working.push({ role: 'tool', tool_call_id: tc.id, name: tc.function.name, content: said });
+    }
+    /** Checked before each call: one is never sent when it could go over what the user allowed. */
+    const affordable = () => {
+      if (!(maxCostUsd > 0) || isLocal) return;
+      const spent = (computeCost(usage, price, { isLocal }).costUsd || 0) + toolUsd;
+      const next = price ? (tokensNeeded(working, systemPrompt, toolsDisabled ? [] : tools) * (usage.cacheRead && price.cacheRead ? price.cacheRead : price.in) + Math.min(maxTokens || 1000, 1000) * price.out) / 1e6 : 0;
+      if (spent + next > maxCostUsd) throw Object.assign(new Error(tr('Plafond de coût atteint : la suite n’a pas été envoyée.', 'Cost limit reached: nothing more was sent.')), { status: 402, code: 'budget' });
+    };
     try {
       for (; rounds <= maxRounds(); rounds++) {
         if (abortSignal?.aborted) break;
@@ -625,13 +655,19 @@ export class AIRouter {
           let result;
           trace.round();
           parted = executed.length > 0 && /\S[^\n]*$/.test(finalText);
+          affordable();
+          // After the conversation, not in the instructions: the end of an answer costs no more than its start.
+          const asking = conclude ? [...working, { role: 'user', content: CONCLUDE() }] : working;
+          prefix = prefixOf({ tools: toolsDisabled ? [] : tools, systemPrompt, messages: asking });
           try {
-            result = await this._runSingleTurn({
+            // A run without a user is tried again by its queue, later and with its journal.
+            result = await this[interactive ? '_patiently' : '_runSingleTurn']({
               provider,
               modelId,
-              systemPrompt: conclude ? [systemPrompt, CONCLUDE()].filter(Boolean).join('\n\n') : systemPrompt,
+              conversationId,
+              systemPrompt,
               conclude,
-              messages: working,
+              messages: asking,
               temperature,
               seed,
               maxTokens,
@@ -703,7 +739,7 @@ export class AIRouter {
           const shown = result.text;
           const lone = loneThinking(shown);
           if (lone) wrappedEvent({ type: 'thinking', content: lone.thinking });
-          result.text = withoutMarks(withoutOrders(lone ? lone.text : shown, systemPrompt));
+          result.text = withoutMarks(withoutOrders(lone ? lone.text : shown, orders));
           finalText += result.text;
           if (result.text !== shown) onEvent({ type: 'rewind', text: finalText });
           truncated = Boolean(result.truncated);
@@ -829,6 +865,8 @@ export class AIRouter {
             sent++;
             calledAt = Date.now(); // the time taken to agree is not the tool's
             trace.event({ type: 'tool_run', id: tc.id, name: fnName, args: parsedArgs, toolClass: auth.toolClass, approvalId: auth.approvalId });
+            // Written before it is done, and closed after: see `resume.running`.
+            if (!['read', 'gated'].includes(auth.toolClass)) onCheckpoint?.(snapshot(tc.id));
             try {
               const early = ahead.get(tc.id);
               const done = await (early?.done || execute(fnName, parsedArgs, toolDef));
@@ -946,6 +984,9 @@ export class AIRouter {
     return {
       suspended,
       checkpoint: suspended ? snapshot() : null,
+      /** The question as it was sent, and all that followed (harness/turns.mjs). */
+      sent: start.at(-1)?.content || '',
+      exchanged: working.slice(start.length),
       text: finalText,
       toolCalls: trace.calls(executed),
       /** The thinking the model gave, or null, and how long all of it took. */
@@ -981,6 +1022,29 @@ export class AIRouter {
     if (sent) reasoning.sent = sent;
   }
 
+  /** A provider that is busy, or a network that drops: tried again twice, later each time, as long as nothing was shown. */
+  async _patiently(args) {
+    let shown = false;
+    const onEvent = (ev) => {
+      shown = true;
+      args.onEvent(ev);
+    };
+    for (let n = 0; ; n++) {
+      try {
+        return await this._runSingleTurn({ ...args, onEvent });
+      } catch (err) {
+        const busy = [429, 502, 503, 504, 529].includes(err.providerStatus) || (!isLocalProvider(args.provider) && /fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|terminated/i.test(`${err.message} ${err.cause?.code || ''}`));
+        if (!busy || shown || n >= this.waits.length || args.abortSignal?.aborted) throw err;
+        const ms = Math.min(20_000, Math.max(this.waits[n], (Number(err.retryAfter) || 0) * 1000));
+        await new Promise((r) => {
+          const t = setTimeout(r, ms);
+          args.abortSignal?.addEventListener('abort', () => (clearTimeout(t), r()), { once: true });
+        });
+        if (args.abortSignal?.aborted) throw err;
+      }
+    }
+  }
+
   async _runSingleTurn(args) {
     if (this.localEngine && args.provider.id === ENGINE_PROVIDER_ID) {
       // Reserved for this turn only: waiting for a tool approval does not block other models.
@@ -1003,7 +1067,7 @@ export class AIRouter {
    * memory, docs.ollama.com/context-length): what does not fit is cut without a word.
    * @returns {Promise<{messages:object[], numCtx?:number}>}
    */
-  async _ollamaFiles({ provider, modelId, systemPrompt, messages, tools, onEvent = () => {}, abortSignal }) {
+  async _ollamaFiles({ provider, modelId, systemPrompt, messages, tools, onEvent = () => {}, abortSignal, room = 0 }) {
     const ask = async (path, body) => {
       const res = await fetch(`${provider.base_url.replace(/\/$/, '')}${path}`, {
         ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
@@ -1014,13 +1078,14 @@ export class AIRouter {
     const show = await ask('/api/show', { model: modelId }).catch(() => null);
     if (messages.some((m) => m.files) && show?.capabilities && !show.capabilities.includes('vision')) messages = forTextOnly(messages, modelId);
     const need = tokensNeeded(messages, systemPrompt, tools);
-    if (need <= 4096) return { messages };
+    if (need <= 4096 && !room) return { messages };
     const loaded = async () => ((await ask('/api/ps').catch(() => null))?.models || []).find((m) => m.model === modelId || m.name === modelId)?.context_length || 0;
     // An empty request loads the model as the user set it up: its own size may be enough.
     const current = (await loaded()) || (await ask('/api/generate', { model: modelId }).catch(() => null), await loaded());
     const key = Object.keys(show?.model_info || {}).find((k) => k.endsWith('.context_length'));
-    const size = [8192, 16384, 32768].find((n) => n >= need) || 32768;
-    const numCtx = Math.max(current, Math.min(size, Number(show?.model_info?.[key]) || size));
+    const cap = this.ctxCap.get(modelId) || ROOMS.at(-1);
+    const size = ROOMS.find((n) => n >= Math.max(need, room)) || ROOMS.at(-1);
+    const numCtx = Math.max(current, Math.min(size, cap, Number(show?.model_info?.[key]) || size));
     // The long documents first, then what the tools brought back, then the documents again.
     const over = (list) => tokensNeeded(list, systemPrompt, tools) - numCtx;
     const file = messages.findLast((m) => m.files);
@@ -1035,11 +1100,11 @@ export class AIRouter {
     return { messages: end.messages, numCtx };
   }
 
-  async _streamOllama({ provider, modelId, systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false }) {
+  async _streamOllama({ provider, modelId, room = 0, systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false }) {
     let numCtx = 0;
     // Without the room, Ollama drops the oldest messages: a result is left without its call, and some models fail.
     const tight = () => messages.some((m) => m.role === 'tool') && tokensNeeded(messages, systemPrompt, tools) > 4096 + 2048;
-    if (messages.some((m) => m.files) || tight()) ({ messages, numCtx = 0 } = await this._ollamaFiles({ provider, modelId, systemPrompt, messages, tools, onEvent, abortSignal }));
+    if (room || messages.some((m) => m.files) || tight()) ({ messages, numCtx = 0 } = await this._ollamaFiles({ provider, modelId, systemPrompt, messages, tools, onEvent, abortSignal, room }));
     const body = {
       model: modelId,
       messages: toOllamaMessages(messages, systemPrompt),
@@ -1088,10 +1153,20 @@ export class AIRouter {
       // Ollama documents no stop reason for num_predict: compare the generated count to the limit.
       if (chunk.done && maxTokens > 0 && Number(chunk.eval_count) >= maxTokens) truncated = true;
     }
+    if (numCtx > ROOMS[0]) await this._fitsInMemory(provider, modelId, numCtx);
     return { text, toolCalls, usage, truncated };
   }
 
-  async _streamOpenAICompat({ provider, modelId, systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false }) {
+  /** Spilled out of the video memory, a model crawls: next time, it is given one step less. */
+  async _fitsInMemory(provider, modelId, numCtx) {
+    const ps = await fetch(`${provider.base_url.replace(/\/$/, '')}/api/ps`, { signal: AbortSignal.timeout(1500) }).then((r) => r.json(), () => null);
+    const m = ps?.models?.find((x) => x.model === modelId || x.name === modelId);
+    if (!m?.size_vram || !m.size || m.size_vram >= m.size * 0.95) return;
+    const less = ROOMS.filter((n) => n < numCtx).at(-1);
+    if (less) this.ctxCap.set(modelId, less);
+  }
+
+  async _streamOpenAICompat({ provider, modelId, conversationId = '', systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false }) {
     const body = {
       model: modelId,
       messages: toOpenAIMessages(messages, systemPrompt),
@@ -1109,8 +1184,14 @@ export class AIRouter {
       body.tool_choice = conclude ? 'none' : 'auto';
     }
     this._reason(body, provider, modelId, reasoning);
+    const dialect = dialectOf(provider);
     // OpenLab gives its own instructions: those of Venice would be paid at every call, and could contradict them.
-    if (dialectOf(provider) === 'venice') body.venice_parameters = { include_venice_system_prompt: false };
+    if (dialect === 'venice') body.venice_parameters = { include_venice_system_prompt: false };
+    // The same conversation goes back to the machine that already read it.
+    if (conversationId && (dialect === 'venice' || dialect === 'openai')) body.prompt_cache_key = String(conversationId).slice(0, 64);
+    if (conversationId && dialect === 'openrouter') body.session_id = String(conversationId).slice(0, 256);
+    // Claude keeps nothing by itself: it is asked to, up to the last message (OpenRouter passes it on).
+    if (dialect === 'openrouter' && /^~?anthropic\//.test(modelId)) body.cache_control = { type: 'ephemeral' };
 
     const headers = { 'Content-Type': 'application/json' };
     if (provider.api_key) headers.Authorization = `Bearer ${provider.api_key}`;
@@ -1181,8 +1262,12 @@ export class AIRouter {
       stream: true,
       messages: toAnthropicMessages(messages),
     };
-    if (systemPrompt) body.system = systemPrompt;
-    if (tools.length) body.tools = tools.map((t) => ({ name: t.name, description: t.description || '', input_schema: schemaOf(t) }));
+    // Kept by Claude up to each mark: the tools, the instructions, then the conversation so far.
+    const mark = { cache_control: { type: 'ephemeral' } };
+    if (systemPrompt) body.system = [{ type: 'text', text: systemPrompt, ...mark }];
+    if (tools.length) body.tools = tools.map((t, i) => ({ name: t.name, description: t.description || '', input_schema: schemaOf(t), ...(i === tools.length - 1 ? mark : {}) }));
+    const end = body.messages.at(-1)?.content;
+    if (Array.isArray(end) && end.length && !/thinking/.test(end.at(-1).type)) end[end.length - 1] = { ...end.at(-1), ...mark };
     if (tools.length && conclude) body.tool_choice = { type: 'none' };
     this._reason(body, provider, modelId, reasoning);
 

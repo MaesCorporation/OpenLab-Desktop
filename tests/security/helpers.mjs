@@ -63,3 +63,6 @@ export function rawRequest(base, { method = 'GET', path: p = '/', headers = {}, 
 }
 
 export const appHeaders = { 'x-openlab-app': APP_SECRET, 'content-type': 'application/json' };
+
+/** What the user wrote, without what OpenLab gave with it (harness/prefix.mjs). */
+export const written = (m) => String(m.content).replace(/^<contexte>[\s\S]*?<\/contexte>\n\n/, '');

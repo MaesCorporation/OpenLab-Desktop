@@ -20,6 +20,10 @@ export const AI_MIGRATIONS = [
       addColumn(db, 'usage_logs', 'tools_sent', 'INTEGER DEFAULT 0');
       addColumn(db, 'usage_logs', 'rounds', 'INTEGER DEFAULT 0');
 
+      // What was really exchanged for each question (harness/turns.mjs).
+      db.exec(`CREATE TABLE IF NOT EXISTS harness_turns (
+          id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, state TEXT NOT NULL, sent TEXT DEFAULT '', rounds_json TEXT DEFAULT '[]', snapshot_json TEXT DEFAULT '', updated_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_harness_turns ON harness_turns(conversation_id);`);
       // What belongs to one conversation and to no other: the folder it may use, its budget, its session…
       addColumn(db, 'conversations', 'settings_json', "TEXT DEFAULT '{}'");
 

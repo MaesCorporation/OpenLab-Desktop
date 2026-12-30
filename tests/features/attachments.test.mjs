@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { startTestServer, rawRequest, appHeaders, tempDir } from '../security/helpers.mjs';
+import { startTestServer, rawRequest, appHeaders, tempDir, written } from '../security/helpers.mjs';
 import { Originals } from '../../server/storage/originals.mjs';
 import { cleanAttachments, withAttachments, MAX_IMAGES } from '../../server/ai/attachments.mjs';
 import { toAnthropicMessages, toGeminiContents, toOllamaMessages, toOpenAIMessages } from '../../server/ai/router.mjs';
@@ -101,7 +101,7 @@ describe('in a conversation', () => {
     expect(stored.content).toBe('t’en penses quoi ?');
     await send({ conversationId: id, content: 'and the second?' });
     expect(users()[0].content.filter((p) => p.type === 'image_url')).toHaveLength(6);
-    expect(users()[1].content).toBe('and the second?');
+    expect(written(users()[1])).toBe('and the second?');
   });
   it('remembers a document and works without any text typed', async () => {
     const { id } = await send({ content: '', attachments: [{ id: 'd', name: 'notes.txt', type: 'text/plain', size: 5, textContent: 'the code is 7431' }] });

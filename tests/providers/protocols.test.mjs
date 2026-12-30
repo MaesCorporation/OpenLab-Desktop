@@ -217,8 +217,11 @@ describe('Anthropic protocol', () => {
     expect(first.headers['x-api-key']).toBe('test-key-123456');
     expect(first.headers['anthropic-version']).toBe('2023-06-01');
     // The app's own instruction is kept first; the C1 notice about tool data follows.
-    expect(first.body.system.startsWith('sys')).toBe(true);
-    expect(first.body.system).toContain('donnees_outil');
+    // Kept by Claude: the instructions, the tools, and the conversation up to its last message.
+    const kept = { cache_control: { type: 'ephemeral' } };
+    expect(first.body.system).toMatchObject([{ type: 'text', text: expect.stringMatching(/^sys[\s\S]*donnees_outil/), ...kept }]);
+    expect(first.body.tools.at(-1)).toMatchObject(kept);
+    expect(first.body.messages.at(-1).content.at(-1)).toMatchObject(kept);
     expect(first.body.tools[0]).toMatchObject({ name: 'connector_fs_read', input_schema: { type: 'object' } });
 
     const msgs = mock.requests[1].body.messages;

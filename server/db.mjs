@@ -1040,6 +1040,7 @@ export class LocalDB {
   /** The messages go. The artifacts stay: in their project, or among all the artifacts. */
   deleteConversation(id) {
     this.tx(() => {
+      this.db.prepare('DELETE FROM harness_turns WHERE conversation_id = ?').run(id);
       const conv = this.db.prepare('SELECT title, project_id FROM conversations WHERE id = ?').get(id);
       if (conv) {
         this.db
@@ -1074,6 +1075,7 @@ export class LocalDB {
       for (const id of oldIds) {
         this.db.prepare('DELETE FROM messages_fts WHERE message_id = ?').run(id);
         this.db.prepare('DELETE FROM messages WHERE id = ?').run(id);
+        this.db.prepare('DELETE FROM harness_turns WHERE id = ?').run(id);
       }
       this._insertMessage(msg.id, msg, now);
     });
