@@ -1,10 +1,11 @@
 {
-  "_comment": "CodeQL findings reviewed and accepted by the project owner (2026-12-03, 2026-12-17, then 2026-12-22), each with its reason. CI fails on any finding not listed here. Each entry names one rule in one file: a new kind of finding, or the same rule in another file, still fails. An entry with \"at\" is narrower: it accepts a single finding, on the line that holds these words. Re-read this list at each release.",
+  "_comment": "CodeQL findings reviewed and accepted by the project owner (2026-12-03, 2026-12-17, 2026-12-22, then 2026-12-30), each with its reason. CI fails on any finding not listed here. Each entry names one rule in one file: a new kind of finding, or the same rule in another file, still fails. An entry with \"at\" is narrower: it accepts a single finding, on the line that holds these words. Re-read this list at each release.",
   "accepted": [
     {
       "rule": "js/command-line-injection",
-      "file": "server/code/terminal.mjs",
-      "reason": "Code mode terminal: runs the command the user types, by design, with the user's rights. App window only (paired devices get 403), never reachable by the model. See SECURITY_MODEL.md section 6."
+      "file": "server/harness/shell.mjs",
+      "at": "export const spawnShell = (command,",
+      "reason": "Accepted 2026-12-03 in server/code/terminal.mjs, again 2026-12-30 here, where the same call was moved. Running a command is what the terminal of Code is for. The terminal answers the application window only (paired devices get 403, a server has none). The commands of a model go through the rules of the chosen mode first (security/policy.mjs, security/auto.mjs), in an environment without the keys of OpenLab. See SECURITY_MODEL.md section 6."
     },
     {
       "rule": "js/log-injection",
