@@ -65,6 +65,21 @@ describe('change', () => {
     expect(__view.hunks[0].lines.filter((l) => l.type !== 'context').map((l) => l.text)).toEqual(['const b = 2;', 'const b = 3;', 'const c = 4;']);
     expect(get('src/app.js')).toBe('const a = 1;\nconst b = 3;\nconst c = 4;\nexport { a, b };\n');
   });
+  it('nothing to replace creates the file, and never empties one that holds something', async () => {
+    expect(await run('code_edit_file', { path: 'src/neuf.js', old: '', new: 'export {};\n' })).toMatchObject({ status: 'created', added: 1 });
+    expect(get('src/neuf.js')).toBe('export {};\n');
+    await expect(run('code_edit_file', { path: 'src/app.js', old: '', new: 'x' })).rejects.toThrow(/`old` est vide/);
+    await expect(run('code_edit_file', { path: '../dehors.js', old: '', new: 'x' })).rejects.toThrow();
+    expect(get('src/app.js')).toContain('const b = 2;');
+  });
+  it('a passage that is not there: a short file is shown at once, a long one is not, and no key is', async () => {
+    put('.env', 'API_KEY=valeur-tres-secrete-123\n');
+    put('src/cle.js', "const k = 'valeur-tres-secrete-123';\n");
+    await expect(run('code_edit_file', { path: 'src/app.js', old: 'const z = 9;', new: '' })).rejects.toThrow(/introuvable[\s\S]*Le fichier :\nconst a = 1;/);
+    put('long.js', 'let a = 1;\n'.repeat(1000));
+    await expect(run('code_edit_file', { path: 'long.js', old: 'zzz', new: '' })).rejects.toThrow(expect.objectContaining({ message: expect.not.stringContaining('let a') }));
+    for (const f of ['.env', 'src/cle.js']) await expect(run('code_edit_file', { path: f, old: 'zzz', new: '' })).rejects.toThrow(expect.objectContaining({ message: expect.not.stringContaining('valeur-tres-secrete') }));
+  });
   it('says why it cannot: absent, several times, spaces lost', () => {
     const t = 'a  \n  b\nc\na\n';
     expect(() => replaceExact(t, 'zzz', 'x')).toThrow(/introuvable/);

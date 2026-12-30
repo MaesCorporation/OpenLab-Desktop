@@ -76,7 +76,9 @@ describe('strict', () => {
     expect(message.tool_calls.map((c) => [c.name, Boolean(c.isError)])).toEqual([['code_edit_file', true], ['code_edit_file', true], ['code_edit_file', false]]);
     expect(message.tool_calls[2].view).toMatchObject({ kind: 'diff', file: 'b.txt', added: 1, removed: 1 });
     const back = seen.at(-1).messages.filter((m) => m.role === 'tool').map((m) => m.content);
-    expect(back[0]).toMatch(/<error>.*b\.txt/);
+    // Not found: the file comes with the refusal, so that it is not asked for again.
+    expect(back[0]).toMatch(/<error>[\s\S]*b\.txt[\s\S]*un\ndeux\ntrois\n<\/error>/);
+    expect(back[1]).not.toContain('un\ndeux');
     expect(back[2]).toBe('Changed: b.txt (+1 −1)');
   });
 

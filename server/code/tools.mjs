@@ -15,6 +15,8 @@ export const SKIPPED = new Set(['node_modules', '.git', 'dist', 'build', '.next'
 const MAX_READ = 24_000;
 const MAX_FILE = 5_000_000;
 const DEFAULT_LINES = 400;
+/** A file this short is shown when a passage is not found in it. */
+const MAX_SHOWN = 4000;
 
 const str = (description) => ({ type: 'string', description });
 const int = (description) => ({ type: 'integer', description });
@@ -122,8 +124,14 @@ export class CodeTools {
    *   `root`: the folder the user opened for this conversation. Agreement was asked before (security/policy.mjs).
    */
   async execute(name, args, ctx) {
-    const out = await this._execute(name, args, ctx);
-    return ctx.root ? hideAll(out, this.secrets(ctx.root, name === 'code_shell')) : out;
+    const hide = (v) => (ctx.root ? hideAll(v, this.secrets(ctx.root, name === 'code_shell')) : v);
+    try {
+      return hide(await this._execute(name, args, ctx));
+    } catch (e) {
+      // What went wrong can quote a file.
+      e.message = hide(e.message);
+      throw e;
+    }
   }
 
   /** Read again after a command, which may have written one. */
@@ -185,8 +193,18 @@ export class CodeTools {
       return this.changed(exists ? 'changed' : 'created', shown, before ?? '', content);
     }
     if (name === 'code_edit_file') {
+      const [old, next] = [String(args.old ?? ''), String(args.new ?? '')];
+      // Nothing to replace, and no file or an empty one: it is being created. Refusing would make the model write it twice.
+      if (!old && !fs.statSync(target, { throwIfNoEntry: false })?.size) return this._execute('code_write_file', { path: args.path || args.relativePath, content: next }, ctx);
       const before = readText(target, shown);
-      const after = replaceExact(before, String(args.old ?? ''), String(args.new ?? ''), { all: Boolean(args.all), shown });
+      let after;
+      try {
+        after = replaceExact(before, old, next, { all: Boolean(args.all), shown });
+      } catch (e) {
+        // Often a file it has not read: given now, it is not asked for again.
+        if (before.length <= MAX_SHOWN) e.message += `\n${tr('Le fichier :', 'The file:')}\n${isSecretFile(shown) ? withoutValues(before) : before}`;
+        throw e;
+      }
       fs.writeFileSync(target, after);
       return this.changed('changed', shown, before, after);
     }
