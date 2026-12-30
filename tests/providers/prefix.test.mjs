@@ -58,7 +58,10 @@ describe('the beginning of a request', () => {
     const last = JSON.parse(raw.at(-1));
     expect(last.messages[0].content).not.toMatch(/\[Date\]/);
     const question = last.messages.findLast((m) => m.role === 'user');
-    expect(question.content).toMatch(/\[Date\]/);
+    // Said in the first question, and not again while it is the same hour.
+    const dated = last.messages.filter((m) => m.role === 'user' && /\[Date\]/.test(m.content));
+    expect(dated.length).toBeGreaterThanOrEqual(1);
+    expect(dated.length).toBeLessThan(3);
     expect(written(question)).toBe('Et demain ?');
     expect(last.tools.map((t) => t.function.name)).toEqual(last.tools.map((t) => t.function.name).sort());
     // Sent back to the machine that read it.
@@ -72,6 +75,16 @@ describe('the beginning of a request', () => {
     expect(rows[0]).toMatchObject({ rounds: 2, tokens_cache_read: 8000 });
   });
 
+  it('does not say again what an earlier question already says, unless it has changed since', () => {
+    const ask = (past, content, turn) => withTurn([...past, { role: 'user', content }], turn);
+    const one = ask([], 'a', '[Règle] Court.\n\n[Date] lundi');
+    const two = ask([...one, { role: 'assistant', content: 'ok' }], 'b', '[Règle] Court.\n\n[Date] mardi');
+    expect(two.at(-1).content).toBe('<contexte>\n[Date] mardi\n</contexte>\n\nb');
+    const three = ask([...two, { role: 'assistant', content: 'ok' }], 'c', '[Règle] Court.\n\n[Date] mardi');
+    expect(three.at(-1).content).toBe('c');
+    // Back to what it was: the last one said is what counts.
+    expect(ask([...three, { role: 'assistant', content: 'ok' }], 'd', '[Date] lundi').at(-1).content).toContain('[Date] lundi');
+  });
   it('does not depend on what is added to the question', () => {
     const messages = [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }, { role: 'user', content: 'c' }];
     expect(prefixOf({ messages: withTurn(messages, 'hier') }).hash).toBe(prefixOf({ messages: withTurn(messages, 'demain') }).hash);

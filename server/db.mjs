@@ -15,7 +15,7 @@ import { API_MIGRATIONS } from './api/schema.mjs';
 import { BROWSER_MIGRATIONS } from './browser/schema.mjs';
 import { AGENT_MIGRATIONS } from './agents/schema.mjs';
 import { SANDBOX_MIGRATIONS } from './sandbox/schema.mjs';
-import { RESEARCH_MIGRATIONS } from './research/schema.mjs';
+import { RESEARCH_MIGRATIONS } from './storage/old-studies.mjs';
 import { ACCOUNT_MIGRATIONS } from './security/schema.mjs';
 
 /** Standalone/dev default. The desktop app always passes its own folder (userData/openlab). */

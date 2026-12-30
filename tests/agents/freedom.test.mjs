@@ -25,7 +25,7 @@ const pay = (amount, payee = 'shop.example', currency = 'EUR') => ({ ref: 'e1', 
 async function judged(freedom, perms = {}) {
   const { srv, api } = await start();
   const { agent } = await api('POST', '/api/proactive/agents', { name: 'Libre', mission: 'x', model: 'fake:m', freedom, perms });
-  const f = new Freedom({ db: srv.db, agent: (id) => srv.proactive.agents.raw(id), study: () => null, secrets: () => ['s3cret-key-123'] });
+  const f = new Freedom({ db: srv.db, agent: (id) => srv.proactive.agents.raw(id), secrets: () => ['s3cret-key-123'] });
   const ask = (name, args = {}, toolClass = 'write', more = {}) => f.judge({ agent, name, args, toolClass, ...more })?.decision;
   return { srv, api, agent, f, ask };
 }

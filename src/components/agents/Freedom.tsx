@@ -1,4 +1,4 @@
-// How far an agent, a specialist or a study goes alone: the level, its limits, the rule of each tool, and what it did.
+// How far an agent goes alone: the level, its limits, the rule of each tool, and what it did.
 import React, { useEffect, useState } from 'react';
 import { Ban, Hand, Download, X } from 'lucide-react';
 import type { Freedom, FreedomJournal, FreedomLevel, ToolRule } from '../../types';
@@ -324,8 +324,7 @@ export const RuleSelect: React.FC<{
 };
 
 /** What it did, asked or was refused under this freedom, and one click to take it back. */
-export const JournalPanel: React.FC<{ kind: 'agent' | 'study'; id: string; freedom: Freedom; rules: number; onTakenBack: () => void; stamp?: number }> = ({
-  kind,
+export const JournalPanel: React.FC<{ id: string; freedom: Freedom; rules: number; onTakenBack: () => void; stamp?: number }> = ({
   id,
   freedom,
   rules,
@@ -338,7 +337,7 @@ export const JournalPanel: React.FC<{ kind: 'agent' | 'study'; id: string; freed
     let on = true;
     const load = () =>
       api
-        .freedomJournal(kind, id)
+        .freedomJournal(id)
         .then((r) => on && setJ(r))
         .catch((e) => on && setError(e.message));
     void load();
@@ -347,10 +346,10 @@ export const JournalPanel: React.FC<{ kind: 'agent' | 'study'; id: string; freed
       on = false;
       clearInterval(t);
     };
-  }, [kind, id, stamp]);
+  }, [id, stamp]);
   const back = async () => {
     try {
-      await api.takeBack(kind, id);
+      await api.takeBack(id);
       onTakenBack();
     } catch (e: any) {
       setError(e.message);
@@ -373,7 +372,7 @@ export const JournalPanel: React.FC<{ kind: 'agent' | 'study'; id: string; freed
         <button
           type="button"
           disabled={!j?.actions.length}
-          onClick={() => download(`journal-${kind}-${id.slice(0, 20)}.json`, JSON.stringify(j, null, 2))}
+          onClick={() => download(`journal-agent-${id.slice(0, 20)}.json`, JSON.stringify(j, null, 2))}
           className={btn.secondary}
         >
           <Download className="w-4 h-4" aria-hidden="true" /> {tx('Exporter le journal', 'Export the journal')}

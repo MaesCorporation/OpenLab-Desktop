@@ -1,8 +1,8 @@
 // The builder: an agent from one sentence, a try before it exists, drafts, a frozen set of questions, a file to share.
 import crypto from 'node:crypto';
 import { egressHost, readsPrivateData, redactText } from '../proactive/policy.mjs';
-import { checkAnswer } from '../projects/studies.mjs';
-import { spoken, strayFigures } from '../research/text.mjs';
+import { checkAnswer } from '../verify/numbers.mjs';
+import { spoken, strayFigures } from '../ai/said.mjs';
 import { parseNaturalSchedule } from '../scheduler/cron.mjs';
 import { classifyTool } from '../security/policy.mjs';
 import { tr } from '../i18n.mjs';

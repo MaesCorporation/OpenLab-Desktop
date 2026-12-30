@@ -162,15 +162,12 @@ describe('a project in one file', () => {
     const p = await t.project({ goal: 'Comparer', system_prompt: 'Réponds court.' });
     await t.api('POST', `/api/projects/${p.id}/documents`, { filename: 'tarifs.txt', content: 'Le forfait Atelier coûte 42 euros par mois.' });
     await t.ask(`Combien coûte le forfait Atelier ? Ma clé est ${['sk', 'ant', 'api03', 'abcdefghijklmnopqrstuvwxyz0123456789'].join('-')}`, p.id);
-    const { study } = await t.api('POST', `/api/projects/${p.id}/studies`, { title: 'Étude', question: 'Q ?', models: ['fake:m'], cases: [{ prompt: 'Dis ok', check: 'contains', expected: 'Page' }] });
-    await t.api('POST', `/api/studies/${study.id}/start`);
-    await until(async () => (await t.api('GET', `/api/studies/${study.id}`)).study.status === 'done', 'study');
-    return { p, study };
+    return { p };
   };
 
   it('goes out without a secret, and comes back whole after a preview', async () => {
     const t = await start(() => PAGE);
-    const { p, study } = await fill(t);
+    const { p } = await fill(t);
     const { filename, data } = await t.api('GET', `/api/projects/${p.id}/export`);
     expect(filename).toBe('premiere-etude.openlab.json');
     const file = JSON.stringify(data);
@@ -179,7 +176,7 @@ describe('a project in one file', () => {
 
     const before = (await t.api('GET', '/api/bootstrap')).projects.length;
     const shown = await t.api('POST', '/api/projects/preview', { file });
-    expect(shown).toMatchObject({ project: { name: 'Première étude', goal: 'Comparer', system_prompt: 'Réponds court.' }, documents: [{ title: 'tarifs.txt' }], conversations: [{ messages: 2 }], artifacts: [{ title: 'Page de garde', versions: 1 }], studies: [{ title: 'Étude', answers: 1, frozen: true }], skipped: [] });
+    expect(shown).toMatchObject({ project: { name: 'Première étude', goal: 'Comparer', system_prompt: 'Réponds court.' }, documents: [{ title: 'tarifs.txt' }], conversations: [{ messages: 2 }], artifacts: [{ title: 'Page de garde', versions: 1 }], skipped: [] });
     expect((await t.api('GET', '/api/bootstrap')).projects).toHaveLength(before); // nothing written yet
 
     const { id } = await t.api('POST', '/api/projects/import', { token: shown.token, name: 'Copie' });
@@ -189,10 +186,6 @@ describe('a project in one file', () => {
     const message = t.srv.db.getConversation(copy.conversations[0].id).messages.at(-1);
     expect(message.meta.documents[0].id).toBe(copy.project.documents[0].id); // the source opens the new document
     expect(copy.artifacts[0]).toMatchObject({ conversation_id: copy.conversations[0].id, project_id: id });
-    const back = (await t.api('GET', `/api/studies/${copy.studies[0].id}`)).study;
-    const first = (await t.api('GET', `/api/studies/${study.id}`)).study;
-    expect(back.frozen_hash).toBe(first.frozen_hash);
-    expect(back.measures[0]).toEqual(first.measures[0]);
     expect((await t.detail(p.id)).conversations).toHaveLength(1); // the first one did not move
     expect((await t.api('POST', '/api/projects/import', { token: shown.token })).status_code).toBe(410);
   });
@@ -203,12 +196,18 @@ describe('a project in one file', () => {
     const { data } = await t.api('GET', `/api/projects/${p.id}/export`);
     data.conversations.push({ title: 'Cassée', messages: 'non' });
     data.artifacts.push({ title: 'Programme', type: 'exe', versions: [{ content: 'MZ' }] });
-    data.studies[0].definition = data.studies[0].definition.replace('Q ?', 'Autre ?'); // changed after the fact
+    // A file of an older OpenLab: its measured studies come back as pages to read.
+    const def = { question: 'Q ?', models: ['m'], turns: 1, cases: [{ id: 'q0', prompt: 'Dis ok', check: 'contains', expected: 'ok' }] };
+    data.studies = [
+      { title: 'Étude', definition: JSON.stringify(def), results: [{ model: 'm', case_id: 'q0', turn: 1, answer: 'ok', error: '' }] },
+      { title: 'Abîmée', definition: '{', results: [] },
+    ];
     const shown = await t.api('POST', '/api/projects/preview', { file: JSON.stringify(data) });
-    expect(shown.skipped.map((s) => s.what)).toEqual(['Cassée', 'Programme', 'Étude']);
+    expect(shown.skipped.map((s) => s.what)).toEqual(['Cassée', 'Programme', 'Abîmée']);
+    expect(shown.artifacts.map((a) => a.title)).toContain('Étude');
     const { id } = await t.api('POST', '/api/projects/import', { token: shown.token, parts: ['documents'] });
     const copy = await t.detail(id);
-    expect([copy.project.documents.length, copy.conversations.length, copy.artifacts.length, copy.studies.length]).toEqual([1, 0, 0, 0]);
+    expect([copy.project.documents.length, copy.conversations.length, copy.artifacts.length]).toEqual([1, 0, 0]);
     for (const file of ['{', '[]', '{"format":"autre"}', JSON.stringify({ ...data, version: 99 })]) expect((await t.api('POST', '/api/projects/preview', { file })).status_code).toBe(422);
   });
 

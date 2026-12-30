@@ -31,7 +31,7 @@ beforeAll(async () => {
     });
   });
   await new Promise((r) => model.listen(0, '127.0.0.1', r));
-  srv = await startTestServer({ researchOptions: { read: async (url) => (url.includes('b.fr') ? Promise.reject(new Error('HTTP 403')) : { title: 'Rétractation', text: 'Le droit de rétractation est de 14 jours pour un achat à distance. <script>x</script>' }) } });
+  srv = await startTestServer({ verifyOptions: { read: async (url) => (url.includes('b.fr') ? Promise.reject(new Error('HTTP 403')) : { title: 'Rétractation', text: 'Le droit de rétractation est de 14 jours pour un achat à distance. <script>x</script>' }) } });
   await post('/api/providers', { id: 'f', name: 'f', type: 'openai-compat', base_url: `http://127.0.0.1:${model.address().port}/v1`, enabled: true });
   const old = srv.aiRouter.toolExecutor;
   srv.search = old;

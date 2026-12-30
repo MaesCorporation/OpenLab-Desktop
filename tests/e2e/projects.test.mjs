@@ -113,26 +113,6 @@ describe.skipIf(!binary)('projects', () => {
     await app.shot2('projet-artefact-garde');
   });
 
-  it('a measured study gives its verdict, computed by the code', async () => {
-    await tab('Études');
-    await press('[data-testid=new-study]');
-    await app.fill('[data-testid=study-title]', 'Le modèle connaît-il nos tarifs ?');
-    await app.fill('[data-testid=study-question]', 'Retrouve-t-il un prix dans nos documents ?');
-    await app.fill('[data-testid=study-case] textarea', 'Prix du forfait Atelier ?');
-    await app.fill('[data-testid=study-case] input', '42');
-    await audit();
-    await app.shot2('etude-protocole');
-    await press('[data-testid=study-save]');
-    await press('[data-testid=study-start]');
-    await has('[data-testid=study][data-status=done]');
-    expect(await app.ev("document.querySelector('[data-testid=study-measure]').dataset.verdict")).toBe('passed');
-    expect(await one('[data-testid=study-measure]')).toContain('Résultat fragile');
-    await app.ev("document.querySelectorAll('[data-testid=study] details').forEach((d) => (d.open = true)); true");
-    expect(await one('[data-testid=study-answer]')).toContain('Juste');
-    await audit();
-    await app.shot2('etude-verdict');
-  });
-
   it('everything is still there after a restart', async () => {
     const before = await boot();
     expect(await app.quit()).toBe('clean');
@@ -142,11 +122,9 @@ describe.skipIf(!binary)('projects', () => {
     expect(after.projects[0]).toMatchObject({ id: before.projects[0].id, goal: 'Savoir si le modèle local suffit.' });
     await press('[data-testid=sidebar-project]');
     await has('[data-testid=project-chats] li');
-    await tab('Études');
-    expect(await until(() => one('[data-testid=project-studies]'), 'studies')).toContain('Critères atteints');
     await tab('Activité');
     const journal = await until(() => one('[data-testid=project-journal]'), 'journal');
-    for (const x of ['Projet créé', 'Agent rattaché', 'Document ajouté', 'Artéfact modifié', 'Discussion supprimée', 'Étude terminée']) expect(journal).toContain(x);
+    for (const x of ['Projet créé', 'Agent rattaché', 'Document ajouté', 'Artéfact modifié', 'Discussion supprimée']) expect(journal).toContain(x);
     await audit();
     await app.shot2('projet-activite');
     expect(await one('[data-testid=recents]')).toContain('Documentaliste');
@@ -176,10 +154,10 @@ describe.skipIf(!binary)('projects', () => {
     await app.send('Page.reload');
     await app.ready();
     await press('[data-testid=sidebar-project]');
-    for (const name of ['Chats', 'Agents', 'Artifacts', 'Documents', 'Studies', 'Activity', 'Settings']) {
+    for (const name of ['Chats', 'Agents', 'Artifacts', 'Documents', 'Activity', 'Settings']) {
       await app.size(1280);
       await tab(name);
-      expect(await one('[data-testid=project-detail]')).not.toMatch(/Réglages|Nouvelle|Étude(?! terminée)/);
+      expect(await one('[data-testid=project-detail]')).not.toMatch(/Réglages|Nouvelle|Étude/);
       await app.size(760, 900);
       await until(async () => (await app.overflow()) === 0, `no overflow in ${name}`, 5000);
     }

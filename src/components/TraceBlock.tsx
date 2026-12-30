@@ -290,16 +290,12 @@ interface Props {
   live?: { answering: boolean };
   /** Whose programs these are, to follow the one in progress. */
   owner?: string;
-  /** Studies: the whole is read when the block is opened. */
-  load?: () => Promise<AnswerTrace>;
 }
 
-export const TraceBlock: React.FC<Props> = ({ trace: given, tools: list = [], steps: lived, code = false, live, owner, load }) => {
+export const TraceBlock: React.FC<Props> = ({ trace, tools = [], steps: lived, code = false, live, owner }) => {
   const level = useAppStore((s) => s.traces);
   /** Followed while it works, folded once it answers; a click of the user decides after that. */
   const [chosen, setChosen] = useState<boolean | null>(null);
-  const [full, setFull] = useState<AnswerTrace | null>(null);
-  const [error, setError] = useState('');
   const [since] = useState(() => Date.now());
   const [now, setNow] = useState(since);
   const busy = Boolean(live && !live.answering);
@@ -309,8 +305,6 @@ export const TraceBlock: React.FC<Props> = ({ trace: given, tools: list = [], st
     return () => clearInterval(t);
   }, [busy]);
 
-  const trace = full || given;
-  const tools = full?.tools || list;
   const steps = lived || trace?.steps;
   const rows = useMemo(
     // An answer from before the steps were kept: its thinking first, then what was done.
@@ -318,22 +312,15 @@ export const TraceBlock: React.FC<Props> = ({ trace: given, tools: list = [], st
     [steps, trace, tools]
   );
   if (level === 'hidden') return null;
-  if (!trace?.thinking && !rows.length && !given?.actions) return null;
+  if (!trace?.thinking && !rows.length) return null;
 
   const open = chosen ?? busy;
   const running = live ? tools.find((t) => !t.output) : undefined;
   const ms = live ? now - since : (tools.length ? trace?.ms : trace?.thinking?.ms) || trace?.ms || 0;
   const title = busy ? tx(`Réflexion depuis ${spell(ms)}`, `Thinking for ${spell(ms)}`) : tx(`Réfléchi pendant ${spell(ms)}`, `Thought for ${spell(ms)}`);
-  const toggle = () => {
-    setChosen(!open);
-    if (!open && load && !full)
-      load()
-        .then(setFull)
-        .catch((e) => setError(e.message || String(e)));
-  };
   return (
     <div className="mb-3 text-[13px] text-[var(--text-secondary)]" data-testid="thinking-block">
-      <button type="button" onClick={toggle} aria-expanded={open} className="min-h-7 flex items-center gap-1.5 text-left text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+      <button type="button" onClick={() => setChosen(!open)} aria-expanded={open} className="min-h-7 flex items-center gap-1.5 text-left text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
         <span className={busy ? 'animate-pulse' : ''} aria-live="polite">
           {title}
         </span>
@@ -341,11 +328,6 @@ export const TraceBlock: React.FC<Props> = ({ trace: given, tools: list = [], st
       </button>
       {open && (
         <ol className="mt-2 [&>li:last-child>.trace-line]:hidden" data-testid="trace-steps">
-          {error && (
-            <li role="alert" className="text-[var(--danger)]">
-              {error}
-            </li>
-          )}
           {rows.map((r, i) => (
             <RowView key={i} row={r} running={running} code={code} detailed={level === 'detailed'} owner={owner} />
           ))}

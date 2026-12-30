@@ -1,6 +1,6 @@
 // What is shown above an answer: the thinking the model gave, word for word, and what OpenLab really did.
 // The two are never mixed. Secrets are hidden here, before anything is shown or saved.
-import { strayFigures } from '../research/text.mjs';
+import { strayFigures } from './said.mjs';
 import { redact, redactText } from '../proactive/policy.mjs';
 
 /** Enough for hours of thinking; past it, the block says that the end is missing. */

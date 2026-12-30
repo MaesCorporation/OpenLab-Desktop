@@ -15,15 +15,15 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { WebSocketServer } from 'ws';
 
 import { LocalDB } from './db.mjs';
 import { money } from './ai/money.mjs';
 import { discoverModels, detectLocalProviders, reasoningLookup } from './ai/catalog.mjs';
 import { chosenLevel, levelOf } from './ai/reasoning.mjs';
-import { createResearchRoutes, Research } from './research/research.mjs';
-import { readPage } from './research/pages.mjs';
+import { createSpecialistRoutes } from './agents/specialists.mjs';
+import { readPage } from './web/pages.mjs';
 import { PricingService } from './ai/pricing.mjs';
 import { AIRouter, parseModelId } from './ai/router.mjs';
 import { LocalEngine } from './engine/engine.mjs';
@@ -71,7 +71,6 @@ import { authenticate, AuthFailureLimiter, PairingCodes, randomToken, readSessio
 import { classifyTool } from './security/policy.mjs';
 import { ApprovalStore } from './proactive/approvals.mjs';
 import { AccountManager } from './security/account.mjs';
-import { isPathInside } from './security/paths.mjs';
 import { listenOnFreePort } from './security/ports.mjs';
 import { isPrivateHostUrl } from './security/netguard.mjs';
 import { scrubPaths } from './security/scrub.mjs';
@@ -91,7 +90,7 @@ import { ApiTokens, createApiRoutes } from './api/api.mjs';
 import { createImportRoutes, Imports } from './imports/imports.mjs';
 import { createProjectRoutes, Projects } from './projects/projects.mjs';
 import { ProjectPackages } from './projects/package.mjs';
-import { Studies } from './projects/studies.mjs';
+import { keepOldStudies } from './storage/old-studies.mjs';
 import { answerMessage, attachedNames, isLocalModel, saveArtifacts, searchOf } from './proactive/agent.mjs';
 import { Freedom } from './agents/freedom.mjs';
 import { Favicons } from './connectors/favicons.mjs';
@@ -106,7 +105,7 @@ import { verdict } from './verify/session.mjs';
 import { completeFiles } from './files/complete.mjs';
 import { glimpse, joinedNote, rightTables, withoutGuesses, withoutTotal } from './files/total.mjs';
 import { Hands, SEND_TOOL, WRITE_TOOL } from './agents/hands.mjs';
-import { capability, egressHost, isLocalOnly, proactivity, toolBlockedReason } from './proactive/policy.mjs';
+import { capability, isLocalOnly, proactivity, toolBlockedReason } from './proactive/policy.mjs';
 import { listBackups, scheduleRestore, createBackup, rotateBackups } from './storage/backups.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -376,8 +375,8 @@ export async function startServer({
   engineOptions = {},
   /** Tests only: shorter delays. */
   proactiveOptions = {},
-  /** Tests only: replaces the searches and the pages read by the studies. */
-  researchOptions = {},
+  /** Tests only: replaces the pages read by « Réponse vérifiée ». */
+  verifyOptions = {},
   sandboxOptions = {},
   /** Tells the desktop shell whether the agent is paused. */
   onProactiveState = () => {},
@@ -823,7 +822,7 @@ export async function startServer({
   // A paid search follows the same limits as a paid model: those of the runs, and the month.
   connectors.overBudget = (amount, { agentId, run }) => (run ? proactive.models.overBudget(amount, agents.raw(agentId)) : proactive.models.overMonth(amount));
 
-  const freedom = new Freedom({ db, agent: (id) => agents.raw(id), study: (id) => research.steer(id), secrets: secretValues, onChange: (kind, id) => broadcast({ type: 'freedom_used', kind, id }, () => null) });
+  const freedom = new Freedom({ db, agent: (id) => agents.raw(id), secrets: secretValues, onChange: (kind, id) => broadcast({ type: 'freedom_used', kind, id }, () => null) });
   // What a model could not finish is made from what it already worked out, in the box of the same answer.
   aiRouter.completeFiles = async ({ owed, text, programs, since, conversationId, run, model }) => {
     const owner = Sandbox.owner({ conversationId, run });
@@ -844,7 +843,7 @@ export async function startServer({
   aiRouter.withoutGuesses = async ({ text, texts, since, conversationId, run }) =>
     withoutGuesses({ text, texts, files: await made.sofar(Sandbox.owner({ conversationId, run }), since) });
   aiRouter.freedom = ({ name, args, toolClass, conversationId, run, quiet }) =>
-    freedom.judge({ agent: run?.agent || (run?.agentId ? agents.raw(run.agentId) : agents.ofConversation(conversationId)), studyId: run?.studyId, member: run?.member, name, args, toolClass, conversationId, runId: run?.runId, others: run?.others, quiet });
+    freedom.judge({ agent: run?.agent || (run?.agentId ? agents.raw(run.agentId) : agents.ofConversation(conversationId)), name, args, toolClass, conversationId, runId: run?.runId, others: run?.others, quiet });
   const turns = new Turns({ db, hide: (text) => secretValues().reduce((t, s) => (s.length >= 16 ? t.split(s).join('••••') : t), text) });
   turns.interrupted();
   const factsOf = modelFacts({ db, pricing, engine: localEngine });
@@ -911,38 +910,10 @@ export async function startServer({
   proactive.setBuilder(new Builder({ db, router: aiRouter, context: contextBuilder, agents, secrets: secretValues, isLocal: (id) => isLocalModel(db, id), mcpServer: (tool) => mcpManager.serverOfTool(tool), afterUsage, afterTrial: (id) => skills.packages.endTrial(id), auto: proactive.models.auto }));
 
   const projectChanged = (projectId) => broadcast({ type: 'projects_updated', projectId });
-  const studies = new Studies({ db, router: aiRouter, rag, secrets: secretValues, onChange: projectChanged, afterUsage });
-  const projects = new Projects({ db, rag, agents, studies, originals, secrets: secretValues, onChange: projectChanged });
-  const projectRoutes = createProjectRoutes({ projects, studies, packages: new ProjectPackages({ db, rag, studies, agents, secrets: secretValues, onChange: projectChanged }) });
+  if (!safeMode) keepOldStudies(db);
+  const projects = new Projects({ db, rag, agents, originals, secrets: secretValues, onChange: projectChanged });
+  const projectRoutes = createProjectRoutes({ projects, packages: new ProjectPackages({ db, rag, agents, secrets: secretValues, onChange: projectChanged }) });
 
-  // Studies led by a team (server/research): OpenLab searches and reads by itself, the models only write.
-  const research = new Research({
-    db,
-    router: aiRouter,
-    rag,
-    context: contextBuilder,
-    agents,
-    extract: extractDocumentText,
-    defaultModel: (agent) => (agent ? agents.defaultFor(agent) : agents.defaultFor({ locality: 'any' })),
-    isLocal: (id) => isLocalModel(db, id),
-    search: async (query, { signal }) => {
-      let costUsd = 0;
-      const out = await executeUnifiedTool('connector_web_search', { query }, { signal, onCost: (usd) => (costUsd += usd) });
-      return { results: out?.results || [], costUsd, error: out?.status === 'error' ? out.message : '' };
-    },
-    read: async (url, opts) => {
-      if (isLocalOnly(db)) throw new Error(tr('Mode local uniquement.', 'Local-only mode.'));
-      return readPage(url, opts);
-    },
-    secrets: secretValues,
-    onChange: (id) => broadcast({ type: 'research_updated', id }),
-    afterUsage,
-    tell: ({ id, about, title, body }) => proactive.notifications.notify({ kind: 'system', title, body, dedupeKey: `study:${id}:${about}` }),
-    approvals,
-    egressHost: (name, args) => egressHost(db, name, args, (tool) => mcpManager.serverOfTool(tool)),
-    ...researchOptions,
-  });
-  research.made = made;
   const library = new Library({
     db,
     kept,
@@ -959,11 +930,10 @@ export async function startServer({
     },
   });
   library.sweep();
-  research.onRemoved = (id) => sandbox.destroyOwner(`study:${id}`).catch(() => {});
   /** The folder of this conversation, or the usual one. */
   const terminalFolder = (id) => (id && db.getConversation(id)?.settings?.folder?.path) || db.getSetting('codeWorkspace', {})?.activeFolder || '';
   const codeRoutes = createCodeRoutes({ db, code, sessions, previews, asks: folderAsks, dataDir: db.dataDir });
-  const researchRoutes = createResearchRoutes(research, { journal: (kind, id) => freedom.journal(kind, id), onTakenBack: () => sandbox.agreed.clear() });
+  const specialistRoutes = createSpecialistRoutes({ router: aiRouter, defaultModel: () => agents.defaultFor({ locality: 'any' }), afterUsage });
   const sandboxRoutes = createSandboxRoutes({
     sandbox,
     kept,
@@ -1747,15 +1717,6 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           if (!read.scanned && !read.text.trim()) throw httpError(422, tr('Aucun texte dans ce document.', 'No text in this document.'));
           return sendJson(res, 200, { text: read.text, pages: read.pages || null, note: read.note || '', scanned: Boolean(read.scanned) });
         }
-        if (pathname === '/api/attachments/describe' && req.method === 'POST') {
-          const body = await readJsonBody(req, 60 * 1024 * 1024);
-          requireFields(body, { model: 'string' });
-          const [a] = cleanAttachments([body.attachment]);
-          const gone = new AbortController();
-          res.on('close', () => res.writableEnded || gone.abort());
-          const text = await media.asText(a, { model: body.model || db.getSetting('assistant', {}).defaultModel || '', signal: gone.signal }).finally(afterUsage);
-          return sendJson(res, 200, { text, model: a.seen?.model || '' });
-        }
         if (pathname === '/api/attachments/convert' && req.method === 'POST') {
           const body = await readJsonBody(req);
           requireFields(body, { id: 'string', name: 'string' });
@@ -1998,7 +1959,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
                 read: (url) =>
                   step('connector_http_fetch', { url }, async (keep) => {
                     if (isLocalOnly(db)) throw new Error(tr('Mode local uniquement.', 'Local-only mode.'));
-                    const page = await (researchOptions?.read || readPage)(url, { signal: controller.signal });
+                    const page = await (verifyOptions?.read || readPage)(url, { signal: controller.signal });
                     keep({ status: 200, title: page.title, size: page.text.length });
                     return page;
                   }),
@@ -2159,13 +2120,13 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           if (out === true) return;
           return out ? sendJson(res, 200, out) : sendJson(res, 404, { error: tr('Route introuvable.', 'Route not found.') });
         }
-        if (/^\/api\/research(\/|$)/.test(pathname)) {
-          const out = await researchRoutes({ method: req.method, path: pathname.split('/').slice(2).map(decodeURIComponent), body: (limit) => readJsonBody(req, limit) });
+        if (pathname === '/api/specialists') {
+          const out = await specialistRoutes({ method: req.method, body: () => readJsonBody(req) });
           if (out) return sendJson(res, 200, out);
         }
 
         // Projects & Local RAG
-        if (/^\/api\/(projects|studies|documents)(\/|$)/.test(pathname)) {
+        if (/^\/api\/(projects|documents)(\/|$)/.test(pathname)) {
           const out = await projectRoutes({
             method: req.method,
             path: pathname.split('/').slice(2).map(decodeURIComponent),
@@ -2820,9 +2781,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
   const close = async () => {
     closed = true;
-    studies.close();
     imports.close();
-    await research.close();
     await sandbox.close();
     // First: runs in progress are put back in the queue while everything they use still works.
     await proactive.stop();
@@ -2841,5 +2800,5 @@ Demande : ${body.prompt.slice(0, 2000)}`,
     await closeServer(server);
   };
 
-  return { server, db, aiRouter, mcpManager, cronScheduler, proactive, research, sandbox, ready, port: boundPort, appSecret, account, systemLocked, close };
+  return { server, db, aiRouter, mcpManager, cronScheduler, proactive, sandbox, ready, port: boundPort, appSecret, account, systemLocked, close };
 }

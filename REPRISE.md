@@ -1,4 +1,6 @@
 # Reprise
-- Branche `feat/1.3-harness-refonte`, PR brouillon #35. Terminés : 0, 1, 1 bis, 4d-1, 4d-2, 5, jalon 1 (brouillon `1.3.0-essai-vague1`), 2a, 3a, 4a, 4b, 6, 3b, Bibliothèque. Lot 7a : décision en cours sur Nemotron.
+- Branche `feat/1.3-harness-refonte`, PR brouillon #35. Terminés : 0, 1, 1 bis, 4d-1, 4d-2, 5, 2a, 3a, 4a, 4b, 6, 3b, 7a, 7b, 2b, Bibliothèque, jalon 1 ; jalon 2 lancé.
 - Base de tests : 5 échecs connus de la machine cloud (Node 22 au lieu du Node embarqué : `sandbox`, `skills/packages`), rien d'autre.
-- Venice : environ 1,2 $ dépensés sur 5 €. Suite : jalon 2 (lancé), 7b, 2b, 4c, 4e, 8, 9.
+- Venice : solde du compte épuisé (erreur 402) après environ 1,7 $ : plus aucun appel payant, suite en simulé.
+- CodeQL : un constat reste ouvert (`server/harness/shell.mjs`, ligne de commande) : à accepter ou non par le propriétaire du projet.
+- Suite : 4c, 4e, 8, 9.

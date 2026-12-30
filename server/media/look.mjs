@@ -421,25 +421,6 @@ export class MediaReader {
     return { seen, cost };
   }
 
-  /** A photo, a video, a sound or a scanned document as text: for a study, whose members read. */
-  async asText(a, { model, signal }) {
-    if (hasPictures(a)) {
-      const eyes = (await this.about(model)).vision === false ? await this.eyesFor(model) : model;
-      if (!eyes)
-        throw Object.assign(
-          new Error(
-            tr(
-              'Aucun modèle qui voit les images : installez-en un dans Modèles locaux, ou joignez un texte.',
-              'No model that sees pictures: install one in Local models, or join a text.'
-            )
-          ),
-          { status: 409 }
-        );
-      a.seen = { model: eyes, text: (await this.describe(a, { model: eyes, signal })).text };
-    }
-    return withAttachments([{ role: 'user', content: '', attachments: [a] }], { notes: true })[0].content;
-  }
-
   /** The tool: one file again, a moment of it, with the question of the model. */
   async look({ messages, args, model, signal, conversationId = '' }) {
     const media = mediaOf(messages);

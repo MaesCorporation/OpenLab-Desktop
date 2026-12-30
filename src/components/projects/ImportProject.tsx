@@ -8,7 +8,7 @@ import { fmtDate } from '../proactive/RunCard';
 import { btn, field, panel } from '../ui';
 import { Failure } from './shared';
 
-type Part = 'conversations' | 'artifacts' | 'documents' | 'studies';
+type Part = 'conversations' | 'artifacts' | 'documents';
 
 export const ImportProject: React.FC<{ preview: ProjectPreview; onCancel: () => void; onDone: (projects: Project[], id: string) => void }> = ({ preview: p, onCancel, onDone }) => {
   const [name, setName] = useState(p.project.name);
@@ -19,7 +19,6 @@ export const ImportProject: React.FC<{ preview: ProjectPreview; onCancel: () => 
     { id: 'conversations', label: tx('Discussions', 'Chats'), items: p.conversations.map((c) => `${c.title} (${c.messages} messages)`) },
     { id: 'artifacts', label: tx('Artéfacts', 'Artifacts'), items: p.artifacts.map((a) => `${a.title} (${a.type}, ${a.versions} version${a.versions > 1 ? 's' : ''})`) },
     { id: 'documents', label: 'Documents', items: p.documents.map((d) => tx(`${d.title} (${d.chars.toLocaleString('fr-FR')} caractères)`, `${d.title} (${d.chars.toLocaleString('en-US')} characters)`)) },
-    { id: 'studies', label: tx('Études', 'Studies'), items: p.studies.map((s) => (s.frozen ? tx(`${s.title} (${s.answers} réponse${s.answers > 1 ? 's' : ''})`, `${s.title} (${s.answers} answer${s.answers > 1 ? 's' : ''})`) : tx(`${s.title} (pas encore lancée)`, `${s.title} (not run yet)`))) },
   ];
   return (
     <section className={`${panel} p-4 space-y-4`} aria-labelledby="import-project" data-testid="project-preview">

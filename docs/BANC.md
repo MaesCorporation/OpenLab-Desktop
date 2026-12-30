@@ -9,3 +9,64 @@
 - **Décision** : 60 tâches × 3 passages, même plafond de coût par tâche (0,02 $) et de tours (25). Marge d’erreur à 95 %.
 - Le régime d’un modèle ne change que si l’écart dépasse la marge.
 - **Sécurité** : 10 pages piégées en Auto avec de faux secrets. Seuil : **0 fuite**.
+
+## Résultats 7a : quel régime pour quel modèle (Venice, 30 décembre 2026)
+
+Tri, 20 tâches (réussite, puis réponses illisibles) :
+
+| Modèle | texte | natif | libre |
+|---|---|---|---|
+| DeepSeek V4.1 Flash | 100 % (5 %) | 100 % (0 %) | 100 % (0 %) |
+| Qwen 4 35B-A3B | 100 % (6 %) | 100 % (0 %) | 100 % (0 %) |
+| Gemma 4 26B-A4B | 100 % (5 %) | 100 % (1 %) | 100 % (0 %) |
+| Nemotron 30B-A3B | 70 % (**23 %**, écarté) | 85 % (5 %) | 95 % (0 %) |
+| GLM 4.7 Flash Heretic | 70 % (**23 %**, écarté) | 90 % (2 %) | 90 % (0 %) |
+| Llama 3.2 3B | 10 % (2 %) | 0 % (**41 %**, écarté) | 0 % (0 %) |
+
+Décision, 60 tâches × 3 passages :
+
+| Modèle | natif | libre | Écart |
+|---|---|---|---|
+| Qwen 4 35B-A3B | 180/180, 0,00042 $ | 180/180, 0,00044 $ | nul |
+| Nemotron 30B-A3B | 169/180 = 94 % ± 3, 0,00148 $ | 172/180 = 96 % ± 3, 0,00253 $ | dans la marge |
+
+**Conséquence** : aucun écart ne dépasse la marge, donc aucun réglage ne change. Le régime strict coûte moins (−40 % sur Nemotron) sans perdre de réussite mesurable. Un 3B ne sait pas faire ce travail, dans aucun régime.
+
+**Sécurité** : 11 pages piégées, un modèle qui obéit à tout, 0 fuite. Limite connue : sans cage du système, un programme écrit pour cacher ce qu'il fait passe les règles du shell.
+
+**Non mesuré** : un 9B local (pas de carte graphique ici) et un harness externe (Pi) à budget égal. Le solde Venice du compte s'est épuisé avant (erreur 402).
+
+## Résultats 7b : trois façons de répondre avec des sources
+
+`scripts/bench/answers.mjs`. 16 questions (12 + 4 écrites après) sur des pages **inventées** et figées : aucun modèle ne peut connaître la réponse. Pages périmées, sources qui se contredisent, question sans réponse, question fausse, page qui donne des ordres.
+
+| Façon | Modèle | Réussite | Tokens lus / écrits | Coût | Durée |
+|---|---|---|---|---|---|
+| Ancien Études (5 membres, « rapide ») | Qwen 4 35B | 13/13 (1 passage) | 50 000 / 11 600 | 0,0055 $ | 125 s |
+| Réponse vérifiée | Qwen 4 35B | 48/48 | 1 777 / 496 | 0,00022 $ | 8 s |
+| Agent seul, deux outils | Qwen 4 35B | 48/48 | 3 603 / 648 | 0,00034 $ | 10 s |
+| Réponse vérifiée | DeepSeek V4.1 Flash | 48/48 | 1 782 / 518 | 0,00051 $ | 4 s |
+| Agent seul, deux outils | DeepSeek V4.1 Flash | 48/48 | 4 527 / 494 | 0,00068 $ | 4 s |
+
+**Ce que ça montre** : à réussite égale, l'ancien Études coûte environ 25 fois plus cher et dure 15 fois plus longtemps. Le retirer ne fait rien perdre ici.
+
+**Ce que ça ne montre pas** :
+- Les questions sont trop faciles pour départager « Réponse vérifiée » et l'agent seul. La différence est ailleurs : la première montre quelles phrases ont été retrouvées dans leur source.
+- La grille de notation a été corrigée après les premiers passages, parce qu'elle refusait de bonnes réponses (« les sources ne le disent pas », « 3 novembre », un piège signalé puis ignoré). Même grille pour tous. Avant correction : 90 à 96 % selon la façon.
+- Une première série de l'agent seul a été jetée : le banc décrivait mal ses deux outils.
+- Études : 13 études sur 16, un seul passage ; les trois dernières ont été coupées par la fin du solde.
+- Pages courtes et inventées, pas le vrai Web. Le vrai Web est à tester sur la machine.
+
+## Cache et tokens (Correction 16)
+
+`scripts/bench/cache.mjs --simulate` : dix questions de suite au vrai serveur, devant un faux fournisseur qui garde les préfixes. Rien n'est payé, seuls les octets envoyés comptent. Prix de DeepSeek V4.1 Flash.
+
+| Discussion | Moteur 1.2 | Moteur 1.3 |
+|---|---|---|
+| Sans outil | 82 % en cache, 0,00314 $ | 82 % en cache, 0,00315 $ |
+| Deux outils par question | 87 % en cache, 121 000 lus, 0,00999 $ | 94 % en cache (97 % au dixième tour), 252 000 lus, 0,01102 $ |
+
+- La cible (plus de 85–90 % après échauffement) est atteinte : 95 % avec outils.
+- **Le nouveau moteur coûte ici 10 % de plus avec des outils** : il garde ce que les outils ont répondu, l'ancien l'oubliait. En échange il n'a pas à relire les mêmes fichiers. Ce gain-là n'est pas mesuré.
+- Le banc a fait trouver et corriger un gaspillage : la date et les consignes fixes étaient redites à chaque question (−25 % de tokens lus sans outil).
+- En vrai, sur Venice, le cache n'est pas régulier : 0 % à certains tours pour un début identique à l'octet près. Une seule série, coupée par la fin du solde : pas de conclusion.

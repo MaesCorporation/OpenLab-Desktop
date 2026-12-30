@@ -164,7 +164,7 @@ export const Limits: React.FC<SectionProps> = (p) => {
         )}
       >
         {agentId ? (
-          <JournalPanel kind="agent" id={agentId} freedom={spec.freedom} rules={rules} onTakenBack={() => void api.agent(agentId).then(onTaken)} />
+          <JournalPanel id={agentId} freedom={spec.freedom} rules={rules} onTakenBack={() => void api.agent(agentId).then(onTaken)} />
         ) : (
           <p className={note}>{tx('Il commence à la création de l’agent.', 'It starts when the agent is created.')}</p>
         )}

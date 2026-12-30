@@ -22,7 +22,7 @@ import { tr } from '../i18n.mjs';
 import { partlyRead, shorterFiles, tokensNeeded, withoutImages } from './attachments.mjs';
 import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
 import { nothingSaid, notDone } from '../connectors/report.mjs';
-import { toCompute } from '../research/calc.mjs';
+import { toCompute } from './said.mjs';
 import { prefixOf, sortTools, withTurn } from '../harness/prefix.mjs';
 import { detectShell } from '../harness/shell.mjs';
 import { observation, runStrict, strictSystem } from '../harness/strict.mjs';

@@ -37,8 +37,8 @@ db.upsertProvider(provider);
 const pricing = new PricingService(db);
 const price = await pricing.resolve(provider, model.split(':').slice(1).join(':'));
 const TOOLS = [
-  { name: 'web_search', description: 'Cherche des pages web.', parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } },
-  { name: 'web_read', description: 'Lit une page web trouvée.', parameters: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] } },
+  { name: 'web_search', description: 'Cherche des pages web.', inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } },
+  { name: 'web_read', description: 'Lit une page web trouvée.', inputSchema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] } },
 ].map((t) => ({ ...t, readOnly: true, risk: 'read' }));
 const tool = async (name, args) => (name === 'web_search' ? { results: search(args.query) } : read(args.url));
 const router = new AIRouter(db, tool, null, {

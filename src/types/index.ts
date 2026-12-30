@@ -1,5 +1,5 @@
 export type AppMode = 'chat' | 'code';
-export type NavView = 'chat' | 'agents' | 'studies' | 'projects' | 'artifacts' | 'activity' | 'goals' | 'tasks' | 'design' | 'plugins';
+export type NavView = 'chat' | 'agents' | 'projects' | 'artifacts' | 'activity' | 'goals' | 'tasks' | 'design' | 'plugins';
 
 export interface ProviderConfig {
   id: string;
@@ -213,8 +213,6 @@ export interface AnswerTrace {
   model?: string;
   tools?: ToolCallRecord[];
   steps?: TraceStep[];
-  /** Studies: how many, before the whole is read. */
-  actions?: number;
 }
 /** Said by the model as done, while nothing recorded shows it. */
 export interface Unconfirmed {
@@ -438,89 +436,7 @@ export interface ProjectDetail {
   project: Project;
   conversations: { id: string; title: string; created_at: string; updated_at: string }[];
   artifacts: Artifact[];
-  studies: StudySummary[];
   journal: ProjectEvent[];
-}
-
-export type StudyCheck = 'contains' | 'absent' | 'equals' | 'number' | 'human';
-
-export interface StudyCase {
-  id: string;
-  prompt: string;
-  check: StudyCheck;
-  expected: string;
-  tolerance: number;
-}
-
-/** Computed by the backend from the stored answers: no model decides it. */
-export interface StudyMeasure {
-  model: string;
-  verdict: 'passed' | 'failed' | 'incomplete' | 'unmeasured';
-  fragile: boolean;
-  wanted: number;
-  done: number;
-  errors: number;
-  checked: number;
-  passed: number;
-  rate: number | null;
-  interval: [number, number] | null;
-  questions: number;
-  medianMs: number | null;
-  costUsd: number | null;
-  human: { wanted: number; good: number; bad: number };
-  reasons: { kind: 'rate' | 'latency' | 'cost'; ok: boolean; value: number | null; limit: number }[];
-}
-
-export interface StudyDefinition {
-  question: string;
-  protocol: string;
-  instruction: string;
-  useDocuments: boolean;
-  models: string[];
-  turns: number;
-  temperature: number;
-  criteria: { minRate: number; maxMedianMs: number; maxCostUsd: number };
-}
-
-interface StudyBase extends StudyDefinition {
-  id: string;
-  project_id: string;
-  title: string;
-  status: 'draft' | 'running' | 'stopped' | 'done';
-  message: string;
-  frozen_at: string;
-  frozen_hash: string;
-  created_at: string;
-  updated_at: string;
-  /** Why it cannot run yet, or ''. */
-  missing: string;
-  wanted: number;
-  measures: StudyMeasure[];
-}
-
-export interface StudySummary extends StudyBase {
-  questions: number;
-  done: number;
-}
-
-export interface StudyResult {
-  id: string;
-  model: string;
-  case_id: string;
-  turn: number;
-  answer: string;
-  error: string;
-  latency_ms: number;
-  cost_usd: number | null;
-  sources: { id: string; title: string }[];
-  rating: '' | 'good' | 'bad';
-  /** null: only a person can tell. */
-  passed: boolean | null;
-}
-
-export interface Study extends StudyBase {
-  cases: StudyCase[];
-  results: StudyResult[];
 }
 
 /** What an export of ChatGPT or Claude holds. Nothing is written yet. */
@@ -577,7 +493,6 @@ export interface ProjectPreview {
   documents: { title: string; chars: number }[];
   conversations: { title: string; messages: number; updated_at: string }[];
   artifacts: { title: string; type: string; versions: number }[];
-  studies: { title: string; answers: number; frozen: boolean }[];
   agents: string[];
   skipped: { what: string; why: string }[];
 }
@@ -1507,8 +1422,7 @@ export interface CatalogMcp {
   fields: { name: string; description: string; required: boolean; secret: boolean }[];
 }
 
-// --- Studies led by a team ---
-
+// --- Ready-made helpers of an agent (server/agents/specialists.mjs) ---
 export type ResearchLevel = 'quick' | 'balanced' | 'deep';
 export interface ResearchRole {
   role: string;
@@ -1519,101 +1433,7 @@ export interface ResearchRole {
 export interface ResearchDraftMember extends ResearchRole {
   agent_id?: string;
   model?: string;
-  reasoning?: string;
-  /** Its own level; none: the one of the study. */
   level?: FreedomLevel | '';
-  /** Groups of tools given to it; none: the box. */
-  tools?: string[];
-  perms?: Record<string, ToolRule>;
-}
-export interface ResearchMember extends ResearchRole {
-  key: string;
-  agent_id?: string;
-  model: string;
-  reasoning: string;
-  level?: FreedomLevel | '';
-  tools?: string[];
-  perms?: Record<string, ToolRule>;
-}
-export interface ResearchCatalog {
-  base: ResearchRole[];
-  experts: ResearchRole[];
-  teams: { id: string; name: string; team: ResearchDraftMember[] }[];
-  /** Seconds a step really takes with a model on this computer, from the last studies. */
-  pace?: Record<string, number>;
-}
-export interface ResearchStep {
-  id: string;
-  kind: 'search' | 'work' | 'answer' | 'calc' | 'critique' | 'reply' | 'verify' | 'section';
-  member: string;
-  state: 'waiting' | 'running' | 'done' | 'skipped' | 'failed';
-  error?: string;
-  /** When it began, and how long it took. */
-  at?: string;
-  ms?: number;
-}
-export interface ResearchEvent {
-  id: number;
-  at: string;
-  kind: 'plan' | 'status' | 'note' | 'search' | 'source' | 'instruction' | 'answer' | 'disagreement' | 'check' | 'user' | 'file' | 'run' | 'action' | 'error' | 'report';
-  author: string;
-  target: string;
-  body: string;
-  data: { tool?: string; ok?: boolean; detail?: string; sources?: number[]; event?: number; status?: 'open' | 'settled'; by?: string; decision?: string; results?: number; error?: string; claims?: ResearchClaim[]; run_id?: string; trace?: AnswerTrace; files?: MadeFile[] };
-}
-export interface ResearchClaim {
-  text: string;
-  cites: number[];
-  by: string;
-  status: 'verified' | 'contradicted' | 'unverified';
-  why: string;
-}
-export interface ResearchSource {
-  n: number;
-  kind: 'web' | 'document';
-  title: string;
-  url: string;
-  snippet: string;
-  was_read: boolean;
-  found_by: string;
-  status: 'added' | 'checked' | 'doubtful';
-  at: string;
-}
-export interface ResearchSummary {
-  id: string;
-  project_id: string;
-  title: string;
-  status: 'draft' | 'running' | 'paused' | 'stopped' | 'done';
-  awaiting: '' | 'plan';
-  level: ResearchLevel;
-  spent_usd: number;
-  cost_unknown: boolean;
-  cap_usd: number;
-  elapsed_ms: number;
-  created_at: string;
-  finished_at: string;
-  updated_at: string;
-  team: string[];
-  /** Over, and someone could not work. */
-  undone?: boolean;
-}
-export interface ResearchStudy extends Omit<ResearchSummary, 'team'> {
-  freedom: Freedom;
-  question: string;
-  parent_id: string;
-  orchestrator: 'rules' | 'model';
-  max_minutes: number;
-  note: string;
-  artifact_id: string;
-  started_at: string;
-  team: ResearchMember[];
-  use: { web: boolean; project: boolean; about?: number };
-  steps: ResearchStep[];
-  report: { sections?: { key: string; title: string; state: 'waiting' | 'writing' | 'done'; body: string; missing?: boolean; assembled?: boolean }[]; claims?: ResearchClaim[]; from?: { ms: number; usd: number } };
-  events: ResearchEvent[];
-  sources: ResearchSource[];
-  files: { name: string; author: string; size: number; at: string }[];
-  markdown: string;
 }
 
 /** One paragraph of a slide: sizes in points, colours as the file gives them. */

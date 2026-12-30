@@ -38,8 +38,7 @@
 - **Real usage and costs.** Tokens (input, cache, output, reasoning) as reported by each provider; prices from your
   own overrides or OpenRouter's catalogue, marked as estimates — never invented. Monthly budget with alerts.
 - **Projects.** Chats, agents, artifacts, documents (PDF, DOCX, text, notes) and tasks about one subject, on one page.
-  Answers show the extracts they were given. Measured studies compare models on your own questions: the criteria are
-  frozen first, and the verdict is computed by the code, never by a model. Export and import in one file.
+  Answers show the extracts they were given. Export and import in one file.
 - **Moving in.** Bring your chats, projects, documents and memories from the official export of ChatGPT or Claude. You see
   everything before it is written, a newer export adds only what is new, and one gesture takes an import away.
 - **Voice, on your computer.** Dictate, or hold a whole conversation: speech is transcribed locally and answers are read by

@@ -8,12 +8,24 @@ import crypto from 'node:crypto';
 /** Always in the same order, whatever turned on first. Not `localeCompare`: it depends on the computer. */
 export const sortTools = (tools) => [...tools].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
-/** What OpenLab adds to a question, ahead of it: a small model answers best what it reads last. */
+const GIVEN = /^<contexte>\n([\s\S]*?)\n<\/contexte>\n\n/;
+/** « [Date] … », « [Skill …] … »: each one with its label. */
+const pieces = (turn) => turn.split(/\n\n(?=\[)/);
+const label = (piece) => /^\[[^\]\n]*\]?/.exec(piece)?.[0] || '';
+
+/**
+ * What OpenLab adds to a question, ahead of it: a small model answers best what it reads last. What an earlier question
+ * of the same request already says, word for word, and that nothing has changed since, is not said again.
+ */
 export function withTurn(messages, turn) {
   if (!turn) return messages;
   const at = messages.findLastIndex((m) => m.role === 'user');
   if (at < 0) return messages;
-  return messages.map((m, i) => (i === at ? { ...m, content: `<contexte>\n${turn}\n</contexte>\n\n${m.content || ''}` } : m));
+  const last = new Map();
+  for (const m of messages.slice(0, at)) if (m.role === 'user') for (const p of pieces(GIVEN.exec(m.content || '')?.[1] || '')) if (label(p)) last.set(label(p), p);
+  const said = pieces(turn).filter((p) => !label(p) || last.get(label(p)) !== p).join('\n\n');
+  if (!said) return messages;
+  return messages.map((m, i) => (i === at ? { ...m, content: `<contexte>\n${said}\n</contexte>\n\n${m.content || ''}` } : m));
 }
 
 /** The part of a request that the next one should find again: everything but its last message. */

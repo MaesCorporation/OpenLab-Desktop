@@ -137,7 +137,6 @@ export function App() {
   useEffect(() => appStore.set({ connectors, skills }), [connectors, skills]);
   const [tasks, setTasks] = useState<ScheduledTask[]>([]);
   const [devices, setDevices] = useState<DeviceInfo[]>([]);
-  const [usage, setUsage] = useState<any>(null);
   const [remoteInfo, setRemoteInfo] = useState<RemoteInfo>(EMPTY_REMOTE);
   const [approvals, setApprovals] = useState<ToolApproval[]>([]);
   const [notices, setNotices] = useState<Notice[]>([]);
@@ -294,7 +293,6 @@ export function App() {
       setSkills(data.skills || []);
       setTasks(data.tasks || []);
       setDevices(data.devices || []);
-      setUsage(data.usage);
       appStore.set({ usage: data.usage, usageDisplay: usageDisplayOf(data.settings?.usageDisplay, data.settings?.appearance?.language || 'fr'), traces: data.settings?.appearance?.traces || 'summary' });
       setRemoteInfo(data.remoteInfo || EMPTY_REMOTE);
       setApprovals(data.pendingApprovals || []);
@@ -443,8 +441,6 @@ export function App() {
             .getConversation(shown)
             .then((r) => activeConvIdRef.current === shown && !streamsRef.current.has(shown) && setMessages(r.conversation.messages || []))
             .catch(() => {});
-      } else if (msg.type === 'research_updated') {
-        window.dispatchEvent(new CustomEvent('openlab:research', { detail: msg.id }));
       } else if (msg.type === 'projects_updated') {
         setProjectsVersion((v) => v + 1);
         api
@@ -519,7 +515,6 @@ export function App() {
       } else if (msg.type === 'telegram_updated') {
         window.dispatchEvent(new Event('openlab:telegram'));
       } else if (msg.type === 'usage_updated') {
-        setUsage(msg.usage);
         appStore.set({ usage: msg.usage });
       } else if (msg.type === 'budget_alert') {
         const text =
@@ -813,7 +808,6 @@ export function App() {
             }
             api.listConversations().then((r) => setConversations(r.conversations));
             api.getUsage().then((u) => {
-              setUsage(u);
               appStore.set({ usage: u });
             });
           } else if (ev.type === 'error') {
