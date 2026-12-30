@@ -103,3 +103,18 @@ export function shortDiff(oldText, newText, { around = 2, maxLines = 400 } = {})
   }
   return { added, removed, hunks, cut };
 }
+
+/**
+ * For the model: the lines around its change, as they are now. A small one forgets the line next to it (a name changed in
+ * the import, not in the call). What it has just written is not said again when it is long.
+ */
+export function nowReads({ hunks }, max = 1200) {
+  const out = hunks.map(({ lines }) => {
+    const kept = lines.filter((l) => l.type !== 'remove');
+    const added = kept.filter((l) => l.type === 'add').length;
+    let told = false;
+    return kept.flatMap((l) => (l.type !== 'add' || added <= 6 ? [l.text] : told ? [] : ((told = true), ['[…]']))).join('\n');
+  });
+  const text = out.filter((t) => t.trim()).join('\n--\n');
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+}

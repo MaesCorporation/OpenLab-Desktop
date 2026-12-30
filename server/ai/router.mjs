@@ -16,7 +16,7 @@ import { money } from './money.mjs';
 import { askedEachTime, classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, withoutMarks, withoutOrders, wrapToolOutput } from '../security/policy.mjs';
 import { isPrivateHostUrl } from '../security/netguard.mjs';
 import { dialectOf } from './venice.mjs';
-import { carriesSecret } from '../security/auto.mjs';
+import { carriesSecret, isSecretFile } from '../security/auto.mjs';
 import { assertModelAllowed } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
 import { partlyRead, shorterFiles, tokensNeeded, withoutImages } from './attachments.mjs';
@@ -25,6 +25,7 @@ import { nothingSaid, notDone } from '../connectors/report.mjs';
 import { toCompute } from './said.mjs';
 import { prefixOf, sortTools, withTurn } from '../harness/prefix.mjs';
 import { detectShell } from '../harness/shell.mjs';
+import { nowReads } from '../code/diff.mjs';
 import { observation, runStrict, strictSystem } from '../harness/strict.mjs';
 import { CONCLUDE, guardCall } from './toolguard.mjs';
 import { loneThinking, Trace, withoutThinking } from './trace.mjs';
@@ -716,7 +717,10 @@ export class AIRouter {
           const text = JSON.stringify(output, null, 2);
           trace.event({ type: 'tool_result', id, name, output: text, isError, ...facts });
           executed.push({ id, name, args, output: text, isError, ...facts });
-          if (edit && !isError) return { observation: `Changed: ${output.file} (+${output.added} −${output.removed})` };
+          if (edit && !isError) {
+            const around = view && output.status === 'changed' && !isSecretFile(output.file) ? nowReads(view) : '';
+            return { observation: `Changed: ${output.file} (+${output.added} −${output.removed})${around ? `. It now reads:\n${around}` : ''}` };
+          }
           return { observation: isError && auth.allowed ? `<error>${output.error}</error>` : output.error ? `<refused>${output.error}</refused>` : observation({ code: output.exitCode, output: output.output }, seconds) };
         },
       });

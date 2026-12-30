@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { briefOf, testCommandOf } from '../../server/code/brief.mjs';
+import { nowReads, shortDiff } from '../../server/code/diff.mjs';
 import { CodeTools, codeTools, globToRegExp, replaceExact } from '../../server/code/tools.mjs';
 import { Outputs } from '../../server/harness/output.mjs';
 import { tempDir } from '../security/helpers.mjs';
@@ -64,6 +65,11 @@ describe('change', () => {
     expect(told).toEqual({ status: 'changed', file: 'src/app.js', added: 2, removed: 1 });
     expect(__view.hunks[0].lines.filter((l) => l.type !== 'context').map((l) => l.text)).toEqual(['const b = 2;', 'const b = 3;', 'const c = 4;']);
     expect(get('src/app.js')).toBe('const a = 1;\nconst b = 3;\nconst c = 4;\nexport { a, b };\n');
+  });
+  it('the lines around a change, for the model: what is left next to it, not the long text it has just written', () => {
+    expect(nowReads(shortDiff('import a\nuse a\nx\ny\nz\n', 'import b\nuse a\nx\ny\nz\n'))).toBe('import b\nuse a\nx');
+    const long = Array.from({ length: 30 }, (_, i) => `n${i}`).join('\n');
+    expect(nowReads(shortDiff('haut\nbas\n', `haut\n${long}\nbas\n`))).toBe('haut\n[…]\nbas');
   });
   it('nothing to replace creates the file, and never empties one that holds something', async () => {
     expect(await run('code_edit_file', { path: 'src/neuf.js', old: '', new: 'export {};\n' })).toMatchObject({ status: 'created', added: 1 });

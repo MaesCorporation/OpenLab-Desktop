@@ -79,7 +79,8 @@ describe('strict', () => {
     // Not found: the file comes with the refusal, so that it is not asked for again.
     expect(back[0]).toMatch(/<error>[\s\S]*b\.txt[\s\S]*un\ndeux\ntrois\n<\/error>/);
     expect(back[1]).not.toContain('un\ndeux');
-    expect(back[2]).toBe('Changed: b.txt (+1 −1)');
+    // The lines around come back: what is left to change next to it is seen without another reading.
+    expect(back[2]).toBe('Changed: b.txt (+1 −1). It now reads:\nun\n2\ntrois');
   });
 
   it('a very small one, or one that takes no tool, gets the block of text', async () => {
