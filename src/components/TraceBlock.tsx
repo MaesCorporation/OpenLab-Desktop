@@ -292,10 +292,20 @@ interface Props {
   owner?: string;
 }
 
+/** Opened or folded by the user, by its first action: a finished answer is drawn again, and stays as they left it. */
+const kept = new Map<string, boolean>();
+
 export const TraceBlock: React.FC<Props> = ({ trace, tools = [], steps: lived, code = false, live, owner }) => {
   const level = useAppStore((s) => s.traces);
   /** Followed while it works, folded once it answers; a click of the user decides after that. */
-  const [chosen, setChosen] = useState<boolean | null>(null);
+  const key = tools[0]?.id || '';
+  const [chosen, setChosen] = useState<boolean | null>(() => kept.get(key) ?? null);
+  const choose = (v: boolean) => {
+    setChosen(v);
+    if (!key) return;
+    kept.set(key, v);
+    if (kept.size > 50) kept.delete(kept.keys().next().value!);
+  };
   const [since] = useState(() => Date.now());
   const [now, setNow] = useState(since);
   const busy = Boolean(live && !live.answering);
@@ -320,7 +330,7 @@ export const TraceBlock: React.FC<Props> = ({ trace, tools = [], steps: lived, c
   const title = busy ? tx(`Réflexion depuis ${spell(ms)}`, `Thinking for ${spell(ms)}`) : tx(`Réfléchi pendant ${spell(ms)}`, `Thought for ${spell(ms)}`);
   return (
     <div className="mb-3 text-[13px] text-[var(--text-secondary)]" data-testid="thinking-block">
-      <button type="button" onClick={() => setChosen(!open)} aria-expanded={open} className="min-h-7 flex items-center gap-1.5 text-left text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+      <button type="button" onClick={() => choose(!open)} aria-expanded={open} className="min-h-7 flex items-center gap-1.5 text-left text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
         <span className={busy ? 'animate-pulse' : ''} aria-live="polite">
           {title}
         </span>

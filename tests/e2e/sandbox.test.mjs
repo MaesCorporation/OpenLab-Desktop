@@ -104,9 +104,14 @@ describe.skipIf(!binary)('sandbox', () => {
   }, 120_000);
 
   it('Python and the Word library come with the application: nothing to install, no network', async () => {
+    // Opened the moment the text is there, before the answer is finished and drawn again: it stays open.
+    await app.ev(`new MutationObserver((_, o) => {
+      if (!document.body.innerText.includes('Le document est prêt.')) return;
+      o.disconnect();
+      [...document.querySelectorAll('[data-testid=thinking-block] > button[aria-expanded=false]')].at(-1)?.click();
+    }).observe(document.body, { childList: true, subtree: true, characterData: true }); true`);
     await send('Écris un document Word');
     await says('Le document est prêt.');
-    await unfold();
     // The card of this answer loads its run after the text is there: until then, the last one is the card before.
     await until(
       async () => {
