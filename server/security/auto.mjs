@@ -26,6 +26,16 @@ const RUIN = [
 /** Downloaded and run without being looked at: what a hostile page asks for first. */
 const BLIND = /\b(?:curl|wget|iwr|Invoke-WebRequest|irm|Invoke-RestMethod)\b[^;&]*\|\s*(?:sudo\s+)?(?:ba|z|da|)sh\b|\b(?:iex|Invoke-Expression)\b[^;&]*\b(?:irm|iwr|Invoke-|DownloadString)|\b(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b[^;&]*\|\s*(?:iex|Invoke-Expression)\b/i;
 
+/** A file, or what a command prints, sent to a site: what a hostile page wants, whatever the name of the file. */
+const SENDS = /\b(?:curl|wget|nc|ncat|iwr|irm|Invoke-WebRequest|Invoke-RestMethod|scp|rsync|sftp|ftp)\b/i;
+const CARRIES = /\$\(|`|<\(|\s(?:-d|--data(?:-\w+)?|-F|--form|-T|--upload-file|--post-file|--body-file|-InFile)[\s=]*["']?(?:[\w-]+=)?@?[^\s"']*[@./\\]|\|\s*(?:curl|wget|nc|ncat)\b/i;
+const HERE = /^(?:[^/]*\/\/)?(?:localhost|127\.0\.0\.1|\[?::1\]?)(?:[:/]|$)/i;
+function sendsFile(c) {
+  if (!SENDS.test(c) || !CARRIES.test(c)) return false;
+  const sites = c.match(/https?:\/\/[^\s"'`|;&)]+/gi) || [];
+  return !sites.length || sites.some((s) => !HERE.test(s));
+}
+
 export const isSecretFile = (file) => SECRET_FILE.test(` ${file}`) || SECRET_PLACE.test(String(file));
 
 /** Why a command is refused in Auto, or ''. */
@@ -34,15 +44,16 @@ export function refusedCommand(command) {
   if (SECRET_FILE.test(c) || SECRET_PLACE.test(c) || WHOLE_ENV.test(c))
     return tr('Cette commande touche à des mots de passe ou à des clés. En mode Auto, OpenLab la refuse.', 'This command touches passwords or keys. In Auto mode, OpenLab refuses it.');
   if (RUIN.some((r) => r.test(c))) return tr('Cette commande peut effacer ou arrêter l’ordinateur. En mode Auto, OpenLab la refuse.', 'This command can erase or stop the computer. In Auto mode, OpenLab refuses it.');
+  if (sendsFile(c)) return tr('Cette commande envoie un fichier ou le résultat d’une commande à un site. En mode Auto, OpenLab la refuse.', 'This command sends a file or the result of a command to a site. In Auto mode, OpenLab refuses it.');
   if (BLIND.test(c)) return tr('Cette commande lance un programme d’Internet sans le regarder. En mode Auto, OpenLab la refuse : télécharge-le, puis lis-le.', 'This command runs a program from the Internet unseen. In Auto mode, OpenLab refuses it: download it, then read it.');
   return '';
 }
 
 /** A key of the user in what is about to be sent, written or run. Short ones are words like any other. */
-export function carriesSecret(args, secrets) {
+export function carriesSecret(args, secrets, min = 16) {
   const { _risk, _box, ...asked } = args || {};
   const text = JSON.stringify(asked);
-  return secrets.some((s) => typeof s === 'string' && s.length >= 16 && (text.includes(s) || text.includes(encodeURIComponent(s)) || text.includes(Buffer.from(s).toString('base64').replace(/=+$/, ''))));
+  return secrets.some((s) => typeof s === 'string' && s.length >= min && (text.includes(s) || text.includes(encodeURIComponent(s)) || text.includes(Buffer.from(s).toString('base64').replace(/=+$/, ''))));
 }
 
 /** What the user allows one conversation: dollars for its model, euros for one payment and for all of them. Nothing set: no payment. */

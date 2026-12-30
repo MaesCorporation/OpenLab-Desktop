@@ -18,6 +18,8 @@ export class Trace {
     this.text = resume?.text || '';
     this.held = '';
     this.ms = resume?.ms || 0;
+    /** In the order it happened: a piece of its thinking, or an action by its id. */
+    this.steps = resume?.steps || [];
     this.since = null;
     this.round();
   }
@@ -34,6 +36,7 @@ export class Trace {
     if (ev.type === 'thinking') return this._think(ev.content);
     if (ev.type === 'delta') return this._delta(ev);
     this._pause();
+    if (ev.type === 'tool_start') this.steps.push({ tool: ev.id });
     if ('args' in ev || 'output' in ev)
       return this.onEvent({
         ...ev,
@@ -92,6 +95,9 @@ export class Trace {
     this.held = this.held.slice(n);
     if (!clean) return;
     this.text += clean;
+    const last = this.steps.at(-1);
+    if (last?.think !== undefined) last.think += clean;
+    else this.steps.push({ think: clean });
     this.onEvent({ type: 'thinking', content: clean });
   }
 
@@ -118,11 +124,23 @@ export class Trace {
     return {
       ms: this.now() - this.started,
       thinking: text ? { text: text.slice(0, MAX_THINKING), ms: this.ms, ...(text.length > MAX_THINKING ? { cut: true } : {}) } : null,
+      ...(this.steps.some((s) => s.tool) ? { steps: this._told() } : {}),
     };
   }
 
+  /** Whole sentences were hidden one by one; together, once more, and no longer than the rest. */
+  _told() {
+    let left = MAX_THINKING;
+    return this.steps.flatMap((s) => {
+      if (s.tool) return [s];
+      const think = redactText(s.think, this.secrets).trim().slice(0, left);
+      left -= think.length;
+      return think ? [{ think }] : [];
+    });
+  }
+
   calls(executed) {
-    return executed.map((t) => ({ ...t, args: redact(t.args, this.secrets), output: redactText(t.output, this.secrets) }));
+    return executed.map((t) => ({ ...t, args: redact(t.args, this.secrets), output: redactText(t.output, this.secrets), ...(t.view ? { view: redact(t.view, this.secrets) } : {}) }));
   }
 }
 
@@ -146,12 +164,12 @@ const CLAIMS = [
   {
     kind: 'file',
     re: /\b(?:j[’']ai (?:bien |donc )?(?:enregistré|sauvegardé|supprimé|renommé|déplacé)[^.!?\n]{0,50}(?:fichier|dossier|disque|bureau|ordinateur)|(?:I|I[’']ve|I have) (?:just )?(?:saved|deleted|renamed|moved)[^.!?\n]{0,50}(?:file|folder|disk|desktop|computer))/i,
-    did: (n) => /fs_|shell_|^skill_exec_|^mcp__|^sandbox_|^delegate_task$/.test(n),
+    did: (n) => /fs_|shell|^code_|^skill_exec_|^mcp__|^sandbox_|^delegate_task$/.test(n),
   },
   {
     kind: 'run',
     re: /\b(?:j[’']ai (?:bien |donc )?(?:exécuté|lancé|testé)[^.!?\n]{0,50}(?:code|script|commande|programme|tests)|(?:I|I[’']ve|I have) (?:just )?(?:run|ran|executed|tested)[^.!?\n]{0,50}(?:code|script|command|program|tests))/i,
-    did: (n) => /shell_|^skill_exec_|^mcp__|^sandbox_|^delegate_task$/.test(n),
+    did: (n) => /shell|^skill_exec_|^mcp__|^sandbox_|^delegate_task$/.test(n),
   },
   {
     kind: 'send',
@@ -192,7 +210,7 @@ export function unconfirmed(text, toolCalls = [], { files = [], texts = null } =
   return out;
 }
 
-const READ = /web_search|http_fetch|fs_read|^browser_|^mcp__|^sandbox_|^skill_exec_/;
+const READ = /web_search|http_fetch|fs_read|^code_|^browser_|^mcp__|^sandbox_|^skill_exec_/;
 const FILE = /[\p{L}\p{N}][\p{L}\p{N}_.-]*\.(?:csv|tsv|xlsx?|pdf|docx?|pptx?|zip|png|jpe?g|svg|mp3|mp4|ods|odt)(?![\p{L}\p{N}])/giu;
 /** Said to be there, ready, joined: not a name the model proposes. */
 const GIVEN =

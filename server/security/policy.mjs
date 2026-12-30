@@ -14,6 +14,8 @@ const READ_ONLY_TOOLS = new Set([
   'connector_sqlite_query', // opened with readOnly: true
   'code_read_file',
   'code_list_files',
+  'code_search',
+  'code_output_read',
   'memory_search',
   'goal_list',
   'skill_read', // a file of an installed skill, from its own list

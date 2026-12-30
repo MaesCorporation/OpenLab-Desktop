@@ -2,7 +2,7 @@ import { Slot } from '../extensions/registry';
 import React, { useEffect, useRef, useState } from 'react';
 import { MessageMarkdown } from './MessageMarkdown';
 import { Wrench, ChevronDown, ChevronRight, Layers, Copy, Pencil, RotateCcw, Volume2, VolumeX, Check, Sparkles, AlertCircle, Loader2 } from 'lucide-react';
-import type { Agent, AIModel, Artifact, Attachment, Message, Project, Skill, ToolCallRecord } from '../types';
+import type { Agent, AIModel, Artifact, Attachment, Message, Project, Skill, ToolCallRecord, TraceStep } from '../types';
 import { OpenLabLogo } from './OpenLabLogo';
 import { Composer } from './Composer';
 import { MessageAttachments } from './MessageAttachments';
@@ -12,9 +12,7 @@ import { AgentAvatar } from './agents/shared';
 import { MessageUsageLine } from './MessageUsageLine';
 import { TraceBlock, TruthBox } from './TraceBlock';
 import { MadeFiles } from './MadeFiles';
-import { LiveSandbox, SandboxCard } from './SandboxCard';
 import { MediaSteps, type MediaProgress } from './MediaSteps';
-import { runsOf } from '../lib/sandbox';
 import { useAppStore } from '../store/appStore';
 import { ConversationUsageBar } from './ConversationUsageBar';
 
@@ -31,6 +29,9 @@ interface ChatViewProps {
   streamingText: string;
   streamingThinking?: string;
   streamingTools: ToolCallRecord[];
+  streamingSteps: TraceStep[];
+  /** A session of code: the trace shows the lines changed and the commands. */
+  code?: boolean;
   matchedSkills: string[];
   isStreaming: boolean;
   onStop: () => void;
@@ -64,6 +65,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   streamingText,
   streamingThinking = '',
   streamingTools,
+  streamingSteps,
+  code = false,
   media,
   matchedSkills,
   isStreaming,
@@ -195,10 +198,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     </div>
                   ) : (
                     <div className="group">
-                      <TraceBlock trace={m.meta?.trace} tools={m.tool_calls} />
-                      {runsOf(m.tool_calls).map((id, i, all) => (
-                        <SandboxCard key={id} runId={id} redone={i < all.length - 1} joined={(name) => Boolean(m.meta?.files?.some((f) => f.name === name))} />
-                      ))}
+                      <TraceBlock trace={m.meta?.trace} tools={m.tool_calls} code={code} />
 
                       <div className="prose-chat">
                         <MessageMarkdown content={m.content} artifacts={msgArtifacts} onOpenArtifact={onOpenArtifact} />
@@ -270,12 +270,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 <TraceBlock
                   trace={streamingThinking.trim() ? { ms: 0, thinking: { ms: 0, text: streamingThinking } } : null}
                   tools={streamingTools}
+                  steps={streamingSteps}
+                  owner={conversationId ? `chat:${conversationId}` : undefined}
+                  code={code}
                   live={{ answering: Boolean(streamingText) }}
                 />
-                {streamingTools.some((t) => t.name === 'sandbox_run' && !t.output) && conversationId && <LiveSandbox owner={`chat:${conversationId}`} />}
-                {runsOf(streamingTools).map((id, i, all) => (
-                  <SandboxCard key={id} runId={id} redone={i < all.length - 1} joined={() => true} />
-                ))}
 
                 {streamingText ? (
                   <div className="prose-chat">

@@ -13,7 +13,10 @@ const TOOL_LABELS = txMap({
   sandbox_file: ['Créer un fichier', 'Make a file'],
   channel_send: ['Envoyer un message', 'Send a message'],
   sandbox_run: ['Exécuter un programme', 'Run a program'],
-  code_propose_edit: ['Modifier un fichier', 'Edit a file'],
+  code_write_file: ['Écrire un fichier', 'Write a file'],
+  code_edit_file: ['Modifier un fichier', 'Edit a file'],
+  code_delete_file: ['Supprimer un fichier', 'Delete a file'],
+  code_shell: ['Lancer une commande', 'Run a command'],
 });
 
 export function toolLabel(tool: string) {

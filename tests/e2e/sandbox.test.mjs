@@ -29,6 +29,9 @@ describe.skipIf(!binary)('sandbox', () => {
     await app.ev("document.querySelector('textarea').focus(); true");
     await app.key('Enter');
   };
+  /** The programs are in the trace of the answer, folded: opened as a user would. */
+  const unfold = () =>
+    app.ev(`[...document.querySelectorAll('[data-testid=thinking-block] > button[aria-expanded=false]')].forEach((b) => b.click()); setTimeout(() => document.querySelectorAll('[data-testid=trace-action] > div > details').forEach((d) => (d.open = true)), 50); true`);
   const says = (t) => until(() => app.ev(`document.body.innerText.includes(${JSON.stringify(t)})`), t, 60_000);
   const audit = async ({ busy = false } = {}) => {
     // While a question waits, the small wheel keeps turning.
@@ -80,6 +83,7 @@ describe.skipIf(!binary)('sandbox', () => {
   it('a program runs without a question, cannot write outside, and its file is kept', async () => {
     await send('Fais le total des ventes');
     await says('Le total est 42');
+    await unfold();
     await until(async () => /^Terminé · .+ · Boîte fermée par /.test(await last('[data-testid=sandbox-status]')), 'the card of the program', 20_000);
     // The file is with the answer, in the conversation; the card only names it.
     await until(async () => /ventes\.csv[\s\S]*octets/.test(await last('[data-testid=made-file]')), 'the file of the program', 15_000);
@@ -102,6 +106,7 @@ describe.skipIf(!binary)('sandbox', () => {
   it('Python and the Word library come with the application: nothing to install, no network', async () => {
     await send('Écris un document Word');
     await says('Le document est prêt.');
+    await unfold();
     // The card of this answer loads its run after the text is there: until then, the last one is the card before.
     await until(
       async () => {
@@ -118,6 +123,7 @@ describe.skipIf(!binary)('sandbox', () => {
   it('a site is asked for by name, and can be refused', async () => {
     await send('Lis ce site');
     await says('Laisser cette boîte joindre api.exemple.fr');
+    await app.ev("document.querySelector('[data-testid=approval] details').open = true; true");
     expect(await app.ev('document.body.innerText')).toContain('Le programme reste dans sa boîte');
     expect(await last('[data-testid=sandbox-limits]')).toContain('120 secondes');
     expect(await app.ev('document.body.innerText')).not.toContain('Autoriser aussi la suite');
@@ -131,19 +137,21 @@ describe.skipIf(!binary)('sandbox', () => {
   it('is seen while it runs, and stopped by the user', async () => {
     await send('Calcule longtemps');
     await until(
-      () => app.ev(`!!document.querySelector('${CARD}[data-status=running]') && [...document.querySelectorAll('${CARD}')].at(-1).innerText.includes('encore')`),
+      async () => (await unfold()) && app.ev(`!!document.querySelector('${CARD}[data-status=running]') && [...document.querySelectorAll('${CARD}')].at(-1).innerText.includes('encore')`),
       'live output',
       60_000
     );
     await app.shot2('d3-en-direct');
     await click('[data-testid=sandbox-stop]');
     await says('Le calcul a été arrêté.');
+    await unfold();
+    await sleep(300);
     expect(await last('[data-testid=sandbox-status]')).toContain('Arrêté à votre demande.');
   }, 120_000);
 
   it('the error of a program that was corrected is folded, never hidden', async () => {
     await send('Un programme qui rate');
-    await until(async () => (await app.ev(`[...document.querySelectorAll('${CARD}')].slice(-2).map((c) => c.dataset.status).join()`)) === 'failed,succeeded', 'two programs', 30_000);
+    await until(async () => (await unfold()) && (await app.ev(`[...document.querySelectorAll('${CARD}')].slice(-2).map((c) => c.dataset.status).join()`)) === 'failed,succeeded', 'two programs', 30_000);
     const cards = `[...document.querySelectorAll('${CARD}')].slice(-2)`;
     await until(() => app.ev(`!${cards}[0].querySelector('details').open`), 'folded', 5000);
     expect(await app.ev(`${cards}[0].querySelector('[data-testid=sandbox-status]').innerText`)).toMatch(/^Terminé avec une erreur/);

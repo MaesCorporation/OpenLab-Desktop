@@ -66,7 +66,7 @@ function checkSearch(args, executed, maxSearches) {
 }
 
 /** Local readings worth doing again only when something may have changed. A server's state is its own affair: not MCP. */
-const REPEATABLE = new Set(['connector_fs_read', 'connector_fs_list', 'connector_sqlite_query', 'connector_http_fetch', 'memory_search', 'goal_list', 'code_read_file', 'code_list_files', 'skill_read']);
+const REPEATABLE = new Set(['connector_fs_read', 'connector_fs_list', 'connector_sqlite_query', 'connector_http_fetch', 'memory_search', 'goal_list', 'code_read_file', 'code_list_files', 'code_search', 'code_output_read', 'skill_read']);
 const sorted = (v) => JSON.stringify(v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v);
 
 function checkReading(name, args, executed) {
@@ -88,10 +88,22 @@ function checkReading(name, args, executed) {
  * @returns {{kind:'duplicate'|'stopped'|'limit', output:object}|null} `output`: what the model reads instead
  */
 export function guardCall({ name, args = {}, executed, maxSearches = DEFAULT_SEARCHES, maxBrowser = DEFAULT_BROWSER }) {
+  if (name === 'code_shell') {
+    const circle = checkCommand(args, executed);
+    if (circle) return circle;
+  }
   const again = checkFailure(name, args, executed);
   if (again) return again;
   if (name.startsWith('browser_')) return checkBrowser(executed, Math.max(1, maxBrowser));
   return name === SEARCH_TOOL ? checkSearch(args, executed, Math.max(1, maxSearches)) : checkReading(name, args, executed);
+}
+
+/** The same command, three times in a row with the same output, and nothing changed in between. */
+function checkCommand(args, executed) {
+  const last = executed.filter((t) => !t.guard && classifyTool(t.name, t.args) !== 'read').slice(-3);
+  const want = sorted(args);
+  if (last.length < 3 || !last.every((t) => t.name === 'code_shell' && sorted(t.args) === want && t.output === last[0].output)) return null;
+  return { kind: 'duplicate', output: { status: 'duplicate', message: tr('Déjà lancée trois fois, avec la même sortie. Change quelque chose, ou conclus.', 'Already run three times, with the same output. Change something, or conclude.') } };
 }
 
 /** The same call, already refused or failed twice in a row: it fails a third time. A server's state is its own affair. */

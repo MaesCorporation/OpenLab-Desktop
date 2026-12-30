@@ -340,6 +340,8 @@ export async function saveSetting(key: string, value: unknown) {
   }
 }
 
+const favicons = new Map<string, Promise<string>>();
+
 export const api = {
   /** Exchange a 6-digit pairing code for a personal device token (remote devices only). */
   async pair(code: string, deviceName: string): Promise<void> {
@@ -452,6 +454,18 @@ export const api = {
   listConversations: () => request<{ conversations: any[] }>('/api/conversations'),
   getConversation: (id: string) => request<{ conversation: any }>(`/api/conversations/${id}`),
   createConversation: (data: any) => request<{ conversation: any }>('/api/conversations', { method: 'POST', body: JSON.stringify(data) }),
+  /** The picture of a site, asked once and kept while the window is open; '' when there is none. */
+  favicon: (host: string): Promise<string> => {
+    if (!favicons.has(host))
+      favicons.set(
+        host,
+        fetch(`/api/favicon?host=${encodeURIComponent(host)}`, { headers: authHeaders() })
+          .then((r) => (r.status === 200 ? r.blob() : null))
+          .then((b) => (b?.size ? URL.createObjectURL(b) : ''))
+          .catch(() => '')
+      );
+    return favicons.get(host)!;
+  },
   updateConversation: (id: string, patch: any) => request<{ conversation: any }>(`/api/conversations/${id}`, { method: 'POST', body: JSON.stringify(patch) }),
   deleteConversation: (id: string) => request(`/api/conversations/${id}`, { method: 'DELETE' }),
   searchMessages: (q: string) => request<{ results: any[]; files?: { path: string; snippet: string }[] }>(`/api/search?q=${encodeURIComponent(q)}`),

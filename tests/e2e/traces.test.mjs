@@ -73,15 +73,13 @@ describe.skipIf(!binary)('thinking and actions', () => {
 
   it('closed, with the time; open, the words of the model and the real actions, with their sources', async () => {
     await ask('Quel est le prix ?', '1,29 €.');
-    expect(await last(BLOCK)).toMatch(/^Réflexion pendant \d+ secondes? · 1 action$/);
+    expect(await last(BLOCK)).toMatch(/^Réfléchi pendant \d+ secondes?$/);
     await click(`${BLOCK} button`);
-    const thinking = await last('[data-testid=trace-thinking]');
-    expect(thinking).toContain('The user wants a price.'); // in its own language, not rewritten
-    expect(thinking).toContain('Le premier résultat suffit.');
-    expect(thinking).toContain('ne prouvent aucune action');
-    expect(thinking).not.toContain('Recherche sur le web');
-    expect(await last('[data-testid=trace-actions]')).toContain('Recherche sur le web : « prix chips paprika », 1 résultat');
-    expect(await app.ev("document.querySelector('[data-testid=trace-actions] a').href")).toBe('https://www.exemple.fr/chips');
+    // In the order it happened: its words, the search, its words again.
+    const steps = await last('[data-testid=trace-steps]');
+    expect(steps.indexOf('The user wants a price.')).toBeLessThan(steps.indexOf('1 page Web trouvée')); // in its own language, not rewritten
+    expect(steps.indexOf('Le premier résultat suffit.')).toBeGreaterThan(steps.indexOf('1 page Web trouvée'));
+    expect(await app.ev("document.querySelector('[data-testid=trace-action] [title]').title")).toBe('prix chips paprika');
     await audit();
     await app.shot2('d2-reflexion-et-actions');
   }, 60_000);
@@ -96,9 +94,11 @@ describe.skipIf(!binary)('thinking and actions', () => {
 
   it('a model that gives no thinking: said, with the actions only', async () => {
     await ask('Reste muet et cherche', 'Sans réflexion, avec une recherche.');
-    expect(await last(BLOCK)).toMatch(/^1 action en \d+ secondes?$/);
+    expect(await last(BLOCK)).toMatch(/^Réfléchi pendant \d+ secondes?$/);
     await click(`${BLOCK} button`);
-    expect(await last('[data-testid=trace-thinking]')).toContain('Ce modèle n’a pas donné sa réflexion.');
+    // Nothing is made up: the action alone.
+    expect(await app.ev("[...document.querySelectorAll('[data-testid=trace-steps]')].at(-1).querySelectorAll('[data-testid=trace-think]').length")).toBe(0);
+    expect(await last('[data-testid=trace-steps]')).toContain('page Web trouvée');
     await app.shot2('d2-sans-reflexion');
   }, 60_000);
 
@@ -109,7 +109,7 @@ describe.skipIf(!binary)('thinking and actions', () => {
     await app.shot2('d2-encadre-verite');
   }, 60_000);
 
-  it('detailed: what each tool received and gave, step by step; hidden: nothing but the truth', async () => {
+  it('hidden: nothing but the truth', async () => {
     const level = async (label) => {
       await click('[data-testid=profile-menu]');
       await app.mustClick('Apparence');
@@ -120,9 +120,6 @@ describe.skipIf(!binary)('thinking and actions', () => {
       await until(() => app.ev("!document.querySelector('[data-testid=traces-setting]')"), 'closed');
     };
     await level('Détaillées');
-    await app.mustClick('Revoir pas à pas');
-    expect(await last('[data-testid=trace-replay]')).toMatch(/Étape 1 sur 1[\s\S]*"query": "[\s\S]*Chips paprika 150 g/);
-    await app.shot2('d2-pas-a-pas');
     await level('Masquées');
     expect(await app.ev(`document.querySelectorAll('${BLOCK}').length`)).toBe(0);
     expect(await app.ev("document.querySelectorAll('[data-testid=truth-box]').length")).toBe(1);

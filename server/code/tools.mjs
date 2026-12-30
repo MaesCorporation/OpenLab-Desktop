@@ -1,0 +1,283 @@
+// What a model can do in the folder the user opened: find, read, change, run. Every path stays inside the folder; what
+// comes back is cut at the source; a change is told to the model in one line, and shown to the user line by line.
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { cleanEnv, detectShell, killTree, runCommand, spawnShell } from '../harness/shell.mjs';
+import { tr } from '../i18n.mjs';
+import { isSecretFile } from '../security/auto.mjs';
+import { resolveInside } from '../security/paths.mjs';
+import { shortDiff } from './diff.mjs';
+import { hideAll, secretsIn } from './secrets.mjs';
+import { testsIn } from './testresult.mjs';
+
+export const SKIPPED = new Set(['node_modules', '.git', 'dist', 'build', '.next', '__pycache__', 'release', '.venv', 'venv', 'target', '.cache', 'coverage']);
+const MAX_READ = 24_000;
+const MAX_FILE = 5_000_000;
+const DEFAULT_LINES = 400;
+
+const str = (description) => ({ type: 'string', description });
+const int = (description) => ({ type: 'integer', description });
+const tool = (name, description, properties, required) => ({ name, source: 'code_mode', description, inputSchema: { type: 'object', properties, required } });
+
+/** The same list, in the same order, for a whole session. `access`: 'read' leaves out what changes something. */
+export function codeTools({ access = 'write' } = {}) {
+  const at = str(tr('Chemin dans le dossier', 'Path in the folder'));
+  const read = [
+    tool('code_search', tr('Chercher une expression régulière dans les fichiers du dossier. À faire avant de lire des fichiers entiers.', 'Search a regular expression in the files of the folder. Do it before reading whole files.'), { pattern: str(tr('Expression régulière', 'Regular expression')), glob: str(tr('Seulement ces fichiers, ex. **/*.ts', 'Only these files, e.g. **/*.ts')), path: at }, ['pattern']),
+    tool('code_list_files', tr('Lister les fichiers du dossier.', 'List the files of the folder.'), { glob: str(tr('Ex. src/**/*.tsx', 'E.g. src/**/*.tsx')), path: at }, []),
+    tool('code_read_file', tr(`Lire un fichier, ${DEFAULT_LINES} lignes à la fois.`, `Read a file, ${DEFAULT_LINES} lines at a time.`), { path: at, offset: int(tr('Première ligne (1)', 'First line (1)')), limit: int(tr('Nombre de lignes', 'Number of lines')) }, ['path']),
+    tool('code_output_read', tr('Relire une partie d’une longue sortie gardée.', 'Read a part of a long output that was kept.'), { id: str('id'), offset: int(tr('Première ligne', 'First line')), limit: int(tr('Nombre de lignes', 'Number of lines')) }, ['id']),
+  ];
+  if (access !== 'write') return read;
+  return [
+    ...read,
+    tool('code_edit_file', tr('Remplacer un passage exact d’un fichier. `old` doit s’y trouver une seule fois, espaces compris.', 'Replace an exact passage of a file. `old` must be there exactly once, spaces included.'), { path: at, old: str(tr('Texte à remplacer', 'Text to replace')), new: str(tr('Nouveau texte', 'New text')), all: { type: 'boolean', description: tr('Toutes les occurrences', 'Every occurrence') } }, ['path', 'old', 'new']),
+    tool('code_write_file', tr('Créer un fichier, ou le réécrire en entier.', 'Create a file, or write it again whole.'), { path: at, content: str(tr('Contenu entier', 'Whole content')) }, ['path', 'content']),
+    tool('code_delete_file', tr('Supprimer un fichier.', 'Delete a file.'), { path: at }, ['path']),
+    tool(
+      'code_shell',
+      tr(`Lancer une commande (${detectShell().name}) dans le dossier : tests, git, paquets… Un shell neuf à chaque fois. \`background\` pour un serveur.`, `Run a command (${detectShell().name}) in the folder: tests, git, packages… A new shell each time. \`background\` for a server.`),
+      { command: str(tr('Commande', 'Command')), cwd: str(tr('Sous-dossier', 'Subfolder')), seconds: int(tr('Durée au plus (120)', 'Time limit (120)')), background: { type: 'boolean', description: tr('Laisser tourner', 'Leave it running') } },
+      ['command']
+    ),
+  ];
+}
+
+/** `**`, `*`, `?` and `{a,b}`, on a path written with slashes. */
+export function globToRegExp(glob) {
+  let out = '';
+  const g = glob.replace(/^\.?\//, '');
+  for (let i = 0; i < g.length; i++) {
+    const c = g[i];
+    if (c === '*' && g[i + 1] === '*') {
+      i += g[i + 2] === '/' ? 2 : 1;
+      out += g[i] === '/' ? '(?:.*/)?' : '.*';
+    } else if (c === '*') out += '[^/]*';
+    else if (c === '?') out += '[^/]';
+    else if (c === '{') out += '(?:';
+    else if (c === '}') out += ')';
+    else if (c === ',') out += '|';
+    else out += c.replace(/[.+^$()|[\]\\]/g, '\\$&');
+  }
+  // "*.ts" alone means anywhere, as people write it.
+  return new RegExp(`^${g.includes('/') ? '' : '(?:.*/)?'}${out}$`, 'i');
+}
+
+let rg;
+const ripgrep = () => (rg ??= spawnSync('rg', ['--version'], { windowsHide: true }).status === 0);
+
+/** Files of the folder, the closest first, without what Git leaves out when it is there. */
+export function* walk(root, dir = root, depth = 0) {
+  if (depth > 12) return;
+  let entries;
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1));
+  } catch {
+    return;
+  }
+  for (const e of entries) if (e.isFile()) yield path.relative(root, path.join(dir, e.name)).split(path.sep).join('/');
+  for (const e of entries) if (e.isDirectory() && !SKIPPED.has(e.name)) yield* walk(root, path.join(dir, e.name), depth + 1);
+}
+
+const isBinary = (buf) => buf.subarray(0, 8000).includes(0);
+function readText(file, shown) {
+  const stat = fs.statSync(file, { throwIfNoEntry: false });
+  if (!stat) throw new Error(tr(`Fichier introuvable : ${shown}`, `File not found: ${shown}`));
+  if (stat.isDirectory()) throw new Error(tr(`${shown} est un dossier : utilise code_list_files.`, `${shown} is a folder: use code_list_files.`));
+  if (stat.size > MAX_FILE) throw new Error(tr(`${shown} est trop gros (${Math.round(stat.size / 1e6)} Mo) : cherche dedans avec code_search.`, `${shown} is too big (${Math.round(stat.size / 1e6)} MB): search in it with code_search.`));
+  const buf = fs.readFileSync(file);
+  if (isBinary(buf)) throw new Error(tr(`${shown} n’est pas un texte.`, `${shown} is not a text.`));
+  return buf.toString('utf-8');
+}
+
+/** The names of the variables, never what they hold. */
+const withoutValues = (text) => text.replace(/^(\s*(?:export\s+)?[\w.-]+\s*[=:]\s*).+$/gm, '$1••••').replace(/-----BEGIN[\s\S]*?-----END[^\n]*/g, '••••');
+
+export class CodeTools {
+  /** @param {{outputs:import('../harness/output.mjs').Outputs}} deps */
+  constructor({ outputs }) {
+    this.outputs = outputs;
+    /** Programs left running, by conversation. */
+    this.background = new Map();
+  }
+
+  /**
+   * @param {{root:string, access?:'read'|'write', owner:string, signal?:AbortSignal, onOutput?:(text:string)=>void}} ctx
+   *   `root`: the folder the user opened for this conversation. Agreement was asked before (security/policy.mjs).
+   */
+  async execute(name, args, ctx) {
+    const out = await this._execute(name, args, ctx);
+    return ctx.root ? hideAll(out, this.secrets(ctx.root, name === 'code_shell')) : out;
+  }
+
+  /** Read again after a command, which may have written one. */
+  secrets(root, again = false) {
+    this.known ||= new Map();
+    const kept = this.known.get(root);
+    if (kept && !again && Date.now() - kept.at < 60_000) return kept.list;
+    const list = secretsIn(root);
+    this.known.set(root, { at: Date.now(), list });
+    return list;
+  }
+
+  async _execute(name, args, ctx) {
+    const { root, access = 'write', owner } = ctx;
+    if (!root) throw new Error(tr('Aucun dossier n’est ouvert pour cette discussion. Demande à l’utilisateur d’en choisir un.', 'No folder is open for this conversation. Ask the user to choose one.'));
+    if (access !== 'write' && !/^code_(search|list_files|read_file|output_read)$/.test(name)) throw new Error(tr('Ce dossier est ouvert en lecture seule.', 'This folder is open for reading only.'));
+    const shown = String(args.path || args.relativePath || '.').replace(/\\/g, '/');
+    if (name === 'code_output_read') return this.outputs.read(owner, args.id, args);
+    if (name === 'code_shell') return this.shell(args, ctx);
+    const target = resolveInside(root, shown);
+    if (name === 'code_search') return this.search(args, root, target, owner);
+    if (name === 'code_list_files') {
+      const match = args.glob ? globToRegExp(args.glob) : null;
+      const files = [];
+      let more = 0;
+      for (const f of walk(root, target)) if (!match || match.test(f)) files.length < 300 ? files.push(f) : more++;
+      return `${files.join('\n') || tr('Aucun fichier.', 'No file.')}${more ? `\n[${tr(`${more} autres : précise avec glob ou path.`, `${more} others: narrow it with glob or path.`)}]` : ''}`;
+    }
+    if (name === 'code_read_file') return this.read(args, target, shown);
+
+    if (/(^|\/)\.git(\/|$)/.test(path.relative(root, target).split(path.sep).join('/'))) throw new Error(tr('Le dossier .git se change avec git, pas à la main.', 'The .git folder is changed with git, not by hand.'));
+    if (name === 'code_delete_file') {
+      const before = readText(target, shown);
+      fs.rmSync(target);
+      return this.changed('deleted', shown, before, '');
+    }
+    if (name === 'code_write_file') {
+      const exists = fs.existsSync(target);
+      const before = exists ? readText(target, shown) : '';
+      const content = String(args.content ?? args.newContent ?? '');
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, content);
+      return this.changed(exists ? 'changed' : 'created', shown, before, content);
+    }
+    if (name === 'code_edit_file') {
+      const before = readText(target, shown);
+      const after = replaceExact(before, String(args.old ?? ''), String(args.new ?? ''), { all: Boolean(args.all), shown });
+      fs.writeFileSync(target, after);
+      return this.changed('changed', shown, before, after);
+    }
+    throw new Error(tr(`Outil inconnu : ${name}`, `Unknown tool: ${name}`));
+  }
+
+  /** One line for the model; the lines themselves for the person (`__view`, server/ai/router.mjs). */
+  changed(status, file, before, after) {
+    const diff = shortDiff(before, after);
+    return { status, file, added: diff.added, removed: diff.removed, __view: { kind: 'diff', file, status, ...diff } };
+  }
+
+  read(args, target, shown) {
+    let text = readText(target, shown);
+    if (isSecretFile(shown)) text = `${tr('[Fichier de secrets : les valeurs sont cachées.]', '[File of secrets: the values are hidden.]')}\n${withoutValues(text)}`;
+    const lines = text.split('\n');
+    const from = Math.max(1, Math.floor(Number(args.offset) || 1));
+    const count = Math.min(2000, Math.max(1, Math.floor(Number(args.limit) || DEFAULT_LINES)));
+    let part = lines.slice(from - 1, from - 1 + count);
+    let size = 0;
+    const fits = part.findIndex((l) => (size += l.length + 1) > MAX_READ);
+    if (fits > 0) part = part.slice(0, fits);
+    const to = from - 1 + part.length;
+    const body = part.join('\n').slice(0, MAX_READ);
+    return to < lines.length || from > 1 ? `[${tr(`lignes ${from} à ${to} sur ${lines.length}`, `lines ${from} to ${to} of ${lines.length}`)}]\n${body}` : body;
+  }
+
+  search({ pattern, glob }, root, target, owner) {
+    let out;
+    const where = path.relative(root, target) || '.';
+    if (ripgrep()) {
+      const r = spawnSync('rg', ['--line-number', '--no-heading', '--color=never', '--max-columns=300', '--max-count=50', '--sort=path', '--hidden', ...[...SKIPPED].flatMap((s) => ['--glob', `!${s}`]), ...(glob ? ['--glob', glob] : []), '-e', String(pattern), '--', where], { cwd: root, encoding: 'utf-8', maxBuffer: 20_000_000, windowsHide: true, env: cleanEnv() });
+      if (r.status === 2 && !r.stdout) throw new Error(r.stderr.trim().slice(0, 500));
+      out = r.stdout.replace(/^\.[\\/]/gm, '').replace(/\\/g, (m) => m);
+    } else {
+      const re = new RegExp(String(pattern));
+      const match = glob ? globToRegExp(glob) : null;
+      const found = [];
+      for (const f of walk(root, target)) {
+        if (match && !match.test(f)) continue;
+        let text;
+        try {
+          text = readText(path.join(root, f), f);
+        } catch {
+          continue;
+        }
+        let n = 0;
+        text.split('\n').forEach((l, i) => re.test(l) && n++ < 50 && found.push(`${f}:${i + 1}:${l.slice(0, 300)}`));
+        if (found.length > 5000) break;
+      }
+      out = found.join('\n');
+    }
+    // A line of a file of secrets is not given back.
+    out = out
+      .split('\n')
+      .filter((l) => l && !isSecretFile(l.split(':')[0]))
+      .join('\n');
+    return out ? this.outputs.bound(out, { owner }) : tr('Rien trouvé.', 'Nothing found.');
+  }
+
+  async shell({ command, cwd, seconds, background }, { root, owner, signal, onOutput }) {
+    const folder = cwd ? resolveInside(root, String(cwd)) : root;
+    if (background) return this.start(command, folder, owner);
+    const limit = Math.min(1800, Math.max(1, Number(seconds) || 120));
+    const r = await runCommand({ command, cwd: folder, timeoutMs: limit * 1000, signal, onData: onOutput });
+    const output = this.outputs.bound(r.output.trimEnd(), { owner });
+    return {
+      exitCode: r.timedOut ? tr(`arrêtée après ${limit} s`, `stopped after ${limit} s`) : r.aborted ? tr('arrêtée', 'stopped') : r.code,
+      output: output || tr('(rien affiché)', '(nothing printed)'),
+      __view: { kind: 'shell', command, code: r.code, ms: r.ms, output: r.output.slice(-20_000), tests: testsIn(r.output) },
+    };
+  }
+
+  /** A server: its first lines, then it goes on until the conversation is stopped or OpenLab is closed. */
+  async start(command, folder, owner) {
+    const proc = spawnShell(command, { cwd: folder });
+    const job = { proc, command, output: '', url: '' };
+    const list = this.background.get(owner) || [];
+    this.background.set(owner, [...list, job]);
+    const take = (c) => {
+      job.output = (job.output + c.toString('utf-8')).slice(-200_000);
+      job.url ||= /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):\d+[^\s"'\u001b]*/.exec(job.output)?.[0].replace('0.0.0.0', 'localhost') || '';
+    };
+    proc.stdout.on('data', take);
+    proc.stderr.on('data', take);
+    const gone = new Promise((r) => proc.on('exit', (code) => ((job.code = code ?? 1), this.background.set(owner, (this.background.get(owner) || []).filter((j) => j !== job)), r())));
+    proc.on('error', (e) => take(Buffer.from(e.message)));
+    for (let i = 0; i < 40 && !job.url && job.code === undefined; i++) await Promise.race([gone, new Promise((r) => setTimeout(r, 200))]);
+    const running = job.code === undefined;
+    return { status: running ? 'running' : 'ended', ...(running ? {} : { exitCode: job.code }), ...(job.url ? { url: job.url } : {}), output: this.outputs.bound(job.output.trimEnd(), { owner, max: 4000 }), __view: { kind: 'shell', command, code: running ? null : job.code, output: job.output.slice(-20_000), url: job.url } };
+  }
+
+  running(owner) {
+    return (this.background.get(owner) || []).map(({ command, url, output }) => ({ command, url, output: output.slice(-4000) }));
+  }
+
+  stop(owner) {
+    const list = owner ? this.background.get(owner) || [] : [...this.background.values()].flat();
+    for (const j of list) killTree(j.proc);
+    return list.length;
+  }
+}
+
+/** Exact first. Then without the spaces at the ends of lines, which models lose: only when one place fits. */
+export function replaceExact(text, old, next, { all = false, shown = '' } = {}) {
+  if (!old) throw new Error(tr('`old` est vide : pour créer un fichier, utilise code_write_file.', '`old` is empty: to create a file, use code_write_file.'));
+  const crlf = text.includes('\r\n');
+  const flat = (s) => s.replace(/\r\n/g, '\n');
+  const back = (s) => (crlf ? s.replace(/\n/g, '\r\n') : s);
+  const [t, o, n] = [flat(text), flat(old), flat(next)];
+  const times = t.split(o).length - 1;
+  if (times === 1 || (times > 1 && all)) return back(t.split(o).join(n));
+  if (times > 1) throw new Error(tr(`Ce passage est ${times} fois dans ${shown}. Donne plus de lignes autour, ou \`all\`.`, `This passage is ${times} times in ${shown}. Give more lines around it, or \`all\`.`));
+  const trimmed = (s) => s.split('\n').map((l) => l.trimEnd());
+  const [lines, want] = [trimmed(t), trimmed(o.replace(/\n$/, ''))];
+  const places = lines.flatMap((_, i) => (want.every((w, k) => lines[i + k] === w) ? [i] : []));
+  if (places.length === 1) {
+    const all = t.split('\n');
+    all.splice(places[0], want.length, ...n.replace(/\n$/, '').split('\n'));
+    return back(all.join('\n'));
+  }
+  const near = want.find((l) => l.trim().length > 8);
+  const line = near ? lines.findIndex((l) => l.trim() === near.trim()) : -1;
+  throw new Error(`${tr(`Passage introuvable dans ${shown}.`, `Passage not found in ${shown}.`)} ${line >= 0 ? tr(`Une ligne ressemblante est à la ligne ${line + 1} : relis autour.`, `A line like it is at line ${line + 1}: read around it.`) : tr('Relis le fichier.', 'Read the file again.')}`);
+}

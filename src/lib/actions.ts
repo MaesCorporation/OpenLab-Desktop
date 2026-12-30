@@ -48,6 +48,13 @@ export const spell = (ms: number) => {
   return `${m} min${s % 60 ? ` ${s % 60} s` : ''}`;
 };
 
+/** The page a call read, with its title when it gave one. null for anything else. */
+export function pageOf(tc: ToolCallRecord): { title: string; url: string } | null {
+  if (!['connector_http_fetch', 'browser_open'].includes(tc.name) || !/^(GET|)$/i.test(String(tc.args?.method || ''))) return null;
+  const url = webLink(tc.args?.url);
+  return url ? { url, title: short(parse(tc.output || '')?.title, 70) || hostOf(url) } : null;
+}
+
 function what(tc: ToolCallRecord, out: any): string {
   const a = tc.args as Record<string, any>;
   const q = (s: unknown) => tx(`« ${short(s)} »`, `“${short(s)}”`);
@@ -62,10 +69,25 @@ function what(tc: ToolCallRecord, out: any): string {
     }
     case 'connector_http_fetch':
       return tx(`Page lue : ${site}`, `Page read: ${site}`);
+    case 'code_read_file':
+      return tx(`Lire ${short(a.path)}`, `Read ${short(a.path)}`) + (a.offset ? tx(`, ligne ${a.offset}`, `, line ${a.offset}`) : '');
+    case 'code_search':
+      return tx(`Chercher ${q(a.pattern)}`, `Search ${q(a.pattern)}`);
+    case 'code_list_files':
+      return tx('Lister les fichiers', 'List the files') + (a.glob || a.path ? ` : ${short(a.glob || a.path)}` : '');
+    case 'code_output_read':
+      return tx('Relire une sortie', 'Read an output again');
+    case 'code_edit_file':
+      return tx(`Modifier ${short(a.path)}`, `Edit ${short(a.path)}`);
+    case 'code_write_file':
+      return tc.view?.kind === 'diff' && tc.view.status === 'created' ? tx(`Créer ${short(a.path)}`, `Create ${short(a.path)}`) : tx(`Écrire ${short(a.path)}`, `Write ${short(a.path)}`);
+    case 'code_delete_file':
+      return tx(`Supprimer ${short(a.path)}`, `Delete ${short(a.path)}`);
     case 'connector_fs_read':
       return tx(`Fichier consulté : ${short(a.path)}`, `File read: ${short(a.path)}`);
     case 'connector_fs_list':
       return tx(`Dossier consulté : ${short(a.path || a.dir || '')}`, `Folder read: ${short(a.path || a.dir || '')}`);
+    case 'code_shell':
     case 'connector_shell_exec':
       return tx(`Commande : ${short(a.command)}`, `Command: ${short(a.command)}`);
     case 'sandbox_file':

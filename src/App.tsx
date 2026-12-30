@@ -30,6 +30,7 @@ import type {
   Skill,
   ToolApproval,
   ToolCallRecord,
+  TraceStep,
 } from './types';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
@@ -238,6 +239,7 @@ export function App() {
     text: string;
     thinking: string;
     tools: ToolCallRecord[];
+    steps: TraceStep[];
     skills: string[];
     media?: MediaProgress;
     controller: AbortController;
@@ -266,6 +268,7 @@ export function App() {
   const streamingText = activeStream?.text || '';
   const streamingThinking = activeStream?.thinking || '';
   const streamingTools = activeStream?.tools || [];
+  const streamingSteps = activeStream?.steps || [];
   const matchedSkills = activeStream?.skills || [];
 
   const [searchOpen, setSearchOpen] = useState(false);
@@ -673,7 +676,7 @@ export function App() {
 
     const key = `s_${Date.now()}_${Math.random().toString(36).slice(2)}`;
     const controller = new AbortController();
-    const live: LiveStream = { view: viewRef.current, convId: targetConvId, text: '', thinking: '', tools: [], skills: [], controller };
+    const live: LiveStream = { view: viewRef.current, convId: targetConvId, text: '', thinking: '', tools: [], steps: [], skills: [], controller };
     const patch = (f: (s: LiveStream) => Partial<LiveStream>) =>
       setStreams((prev) => {
         if (!prev[key]) return prev;
@@ -766,11 +769,14 @@ export function App() {
           } else if (ev.type === 'thinking') {
             // Reasoning models (Qwen, DeepSeek…) think before answering: show it live,
             // otherwise the answer looks stuck. Only the last 20 000 characters are kept.
-            patch((s) => ({ thinking: (s.thinking + ev.content).slice(-20000) }));
+            patch((s) => {
+              const last = s.steps.at(-1);
+              return { thinking: (s.thinking + ev.content).slice(-20000), steps: last?.think !== undefined ? [...s.steps.slice(0, -1), { think: last.think + ev.content }] : [...s.steps, { think: ev.content }] };
+            });
           } else if (ev.type === 'tool_start') {
-            patch((s) => ({ tools: [...s.tools, { id: ev.id, name: ev.name, args: ev.args, output: '' }] }));
+            patch((s) => ({ tools: [...s.tools, { id: ev.id, name: ev.name, args: ev.args, output: '' }], steps: [...s.steps, { tool: ev.id }] }));
           } else if (ev.type === 'tool_result') {
-            patch((s) => ({ tools: s.tools.map((t) => (t.id === ev.id ? { ...t, output: ev.output, isError: ev.isError, ms: ev.ms, asked: ev.asked, retry: ev.retry, guard: ev.guard } : t)) }));
+            patch((s) => ({ tools: s.tools.map((t) => (t.id === ev.id ? { ...t, output: ev.output, isError: ev.isError, ms: ev.ms, asked: ev.asked, retry: ev.retry, guard: ev.guard, view: ev.view } : t)) }));
           } else if (ev.type === 'done') {
             addIfViewing(ev.message);
             if (voiceOn() && isViewing(live)) voiceDone(ev.message.content);
@@ -1161,6 +1167,8 @@ export function App() {
                     streamingText={streamingText}
                     streamingThinking={streamingThinking}
                     streamingTools={streamingTools}
+                    streamingSteps={streamingSteps}
+                    code={mode === 'code'}
                     media={activeStream?.media}
                     matchedSkills={matchedSkills}
                     isStreaming={isStreaming}

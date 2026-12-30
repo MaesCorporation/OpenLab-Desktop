@@ -1,7 +1,7 @@
 // One place builds what the model receives, for the chat and for every run without a user
 // (scheduled task, follow-up, event, heartbeat): same project, same documents, same skills.
 import { artifactInstructions } from '../artifact/extract.mjs';
-import { getCodeModeTools } from '../code/workspace.mjs';
+import { codeTools } from '../code/tools.mjs';
 import { wrapToolOutput } from '../security/policy.mjs';
 import { zoned } from './notifications.mjs';
 import { toolOf } from '../skills/packages.mjs';
@@ -71,10 +71,10 @@ export class ContextBuilder {
   }
 
   /** Tools the model may be offered, and those it cannot have here (with the reason). */
-  tools({ interactive = true, code = false, extra = [], agent = null, audience = 'private', installed = [] } = {}) {
+  tools({ interactive = true, folder = null, extra = [], agent = null, audience = 'private', installed = [] } = {}) {
     const all = [...this.mcp.getAllActiveTools(), ...this.connectors.getActiveTools(), ...this.skills.getActiveTools(installed), ...(this.hands?.tools() || []), ...extra];
     const unavailable = [];
-    if (interactive) all.push(...this.plugins.tools(), ...(code ? getCodeModeTools() : []));
+    if (interactive) all.push(...this.plugins.tools(), ...(folder ? codeTools({ access: folder.access }) : []));
     else {
       // Plugins run in the desktop window; code changes need their diff reviewed there.
       for (const t of this.plugins.tools()) unavailable.push({ name: t.name, reason: tr('les plug-ins ont besoin de la fenêtre', 'plug-ins need the window') });
@@ -103,7 +103,7 @@ export class ContextBuilder {
    * @param {string|null} [p.projectId]
    * @param {string[]} [p.skillIds]     skills asked for explicitly
    * @param {boolean} [p.interactive]   a user is there
-   * @param {string} [p.mode]           'code' adds the Code mode tools
+   * @param {{path:string, access:'read'|'write', brief:string}|null} [p.folder] opened by the user: adds the tools that work in it
    * @param {string|null} [p.artifactsOf] conversation whose artifacts can be updated; null: no artifacts
    * @param {{at:string, text:string}[]} [p.previous]  earlier results of the same task, newest first
    * @param {boolean} [p.remember]      use the stored memories (never in a temporary chat)
@@ -118,7 +118,7 @@ export class ContextBuilder {
    *   `sensitive`: the context holds the user's own data (documents, memories, project)
    *   `stable` and `turn`: the same as `systemPrompt`, in two: what holds for the whole conversation, and for this message
    */
-  async build({ query, projectId = null, skillIds = [], interactive = true, mode = 'chat', artifactsOf = null, previous = [], remember = true, cloud = true, extraTools = [], agent = null, audience = 'private', channel = false, onSkill = () => {} }) {
+  async build({ query, projectId = null, skillIds = [], interactive = true, folder = null, artifactsOf = null, previous = [], remember = true, cloud = true, extraTools = [], agent = null, audience = 'private', channel = false, onSkill = () => {} }) {
     const { db } = this;
     const open = audience === 'group';
     if (open) remember = false;
@@ -159,7 +159,7 @@ export class ContextBuilder {
     for (const sk of skills) later.push(`\n[Skill Activé: ${sk.name}]\n${sk.instructions}`);
     // Those that come from elsewhere: only for the agent they were given to, or when the user picked them.
     const { ready, waiting } = open ? { ready: [], waiting: [] } : this.skills.installedFor(query, [...skillIds, ...(agent?.skill_ids || [])]);
-    const { tools, unavailable } = this.tools({ interactive, code: mode === 'code', extra: [...(remember && this.memory ? this.memory.tools() : []), ...extraTools], agent, audience, installed: ready });
+    const { tools, unavailable } = this.tools({ interactive, folder, extra: [...(remember && this.memory ? this.memory.tools() : []), ...extraTools], agent, audience, installed: ready });
     let room = SKILL_ROOM;
     for (const s of ready) {
       const text = this.skills.packages.instructions(s, { canRun: tools.some((t) => t.name === toolOf(s.id)) });
@@ -189,10 +189,7 @@ export class ContextBuilder {
         later.push(`\n[Artéfact « ${a.title} », version ${a.current_version}]\n${wrapToolOutput(`artefact_${a.id}`, clip(a.versions.at(-1)?.content || '', 12_000))}`);
     }
 
-    if (mode === 'code') {
-      const folder = db.getSetting('codeWorkspace', {})?.activeFolder;
-      parts.push(`\n[Mode Code Actif] Dossier de travail: ${folder || 'Non défini'}. Utilise code_read_file et code_propose_edit pour inspecter et modifier les fichiers.`);
-    }
+    if (folder?.brief) parts.push(`\n${folder.brief}`);
 
     later.push(`\n${today(new Date(), agent?.options?.zone)}`);
 

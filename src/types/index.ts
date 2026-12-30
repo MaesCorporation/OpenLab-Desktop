@@ -180,7 +180,31 @@ export interface ToolCallRecord {
   retry?: boolean;
   /** Answered by OpenLab instead of being sent: repeated, or too many. */
   guard?: string;
+  /** What a person sees of it: the lines changed, or what a command printed. */
+  view?: DiffView | ShellView;
 }
+
+export interface DiffView {
+  kind: 'diff';
+  file: string;
+  status: 'created' | 'changed' | 'deleted';
+  added: number;
+  removed: number;
+  cut?: boolean;
+  hunks: { old: number; new: number; lines: { type: 'context' | 'add' | 'remove'; text: string }[] }[];
+}
+export interface ShellView {
+  kind: 'shell';
+  command: string;
+  /** null while it is left running. */
+  code: number | null;
+  output: string;
+  /** Counted by OpenLab in that output. */
+  tests?: { passed: number; failed: number } | null;
+  url?: string;
+}
+/** In the order it happened: a piece of thinking, or an action by its id. */
+export type TraceStep = { think: string; tool?: undefined } | { tool: string; think?: undefined };
 
 /** What is told above an answer. `thinking` is null when the model gave none. */
 export interface AnswerTrace {
@@ -188,6 +212,7 @@ export interface AnswerTrace {
   thinking: { ms: number; text?: string; cut?: boolean } | null;
   model?: string;
   tools?: ToolCallRecord[];
+  steps?: TraceStep[];
   /** Studies: how many, before the whole is read. */
   actions?: number;
 }

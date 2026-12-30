@@ -24,6 +24,8 @@ import { ENGINE_PROVIDER_ID } from '../engine/engine.mjs';
 import { nothingSaid, notDone } from '../connectors/report.mjs';
 import { toCompute } from '../research/calc.mjs';
 import { prefixOf, sortTools, withTurn } from '../harness/prefix.mjs';
+import { detectShell } from '../harness/shell.mjs';
+import { observation, runStrict, strictSystem } from '../harness/strict.mjs';
 import { CONCLUDE, guardCall } from './toolguard.mjs';
 import { loneThinking, Trace, withoutThinking } from './trace.mjs';
 import {
@@ -61,6 +63,16 @@ const safeJson = (s, fallback = {}) => {
     return JSON.parse(s || '{}');
   } catch {
     return fallback;
+  }
+};
+
+/** Arguments a model wrote as it should. */
+const readable = (s) => {
+  if (!s || typeof s === 'object') return true;
+  try {
+    return Boolean(JSON.parse(s));
+  } catch {
+    return false;
   }
 };
 
@@ -324,7 +336,7 @@ export class AIRouter {
     if (own?.decision === 'deny') return { allowed: false, ruled: true, reason: own.reason };
     if (own?.decision === 'allow' && executionMode === 'Auto') return { allowed: true, free: own.reason };
     // A key of the user never leaves in a call, whatever the mode and whoever asks.
-    if (carriesSecret(args, this.secrets()))
+    if (carriesSecret(args, this.secrets()) || carriesSecret(args, this.folderSecrets?.(conversationId) || [], 8))
       return { allowed: false, ruled: true, reason: tr('Refusé : cet appel contient une clé ou un mot de passe de l’utilisateur.', 'Refused: this call holds a key or a password of the user.') };
     const saved = own?.decision === 'ask' ? 'ask' : permissions[name];
     // Auto, with the user there: nothing is asked, except for a tool they chose to be asked about.
@@ -478,6 +490,10 @@ export class AIRouter {
     turnContext = '',
     /** Turns with tools before the model must conclude. A session of code needs many more than a question. */
     maxTurns = MAX_ROUNDS,
+    /** One command at a time, for a small model, in a folder open for writing: `{ folder, map, native }` (harness/strict.mjs). */
+    strict = null,
+    /** What it says before it uses a tool goes with its thinking: the answer is what it says at the end. */
+    narrate = false,
   }) {
     const startMs = Date.now();
     const mode = ['Auto', 'Demander', 'Plan'].includes(executionMode) ? executionMode : 'Auto';
@@ -632,7 +648,7 @@ export class AIRouter {
         return { err, tries, ms: Date.now() - from };
       }
     };
-    const snapshot = (running = '') => ({ from: start.length, working, pending, running, text: finalText, executed, rounds, trace: { text: trace.text, ms: trace.ms } });
+    const snapshot = (running = '') => ({ from: start.length, working, pending, running, text: finalText, executed, rounds, trace: { text: trace.text, ms: trace.ms, steps: trace.steps } });
     // Stopped while a call that changes something was running: it may have done its work, and is never done twice.
     if (resume?.running && pending[0]?.id === resume.running) {
       const tc = pending.shift();
@@ -641,14 +657,79 @@ export class AIRouter {
       working.push({ role: 'tool', tool_call_id: tc.id, name: tc.function.name, content: said });
     }
     /** Checked before each call: one is never sent when it could go over what the user allowed. */
-    const affordable = () => {
+    const affordable = (list = working, own = toolsDisabled ? [] : tools) => {
       if (!(maxCostUsd > 0) || isLocal) return;
       const spent = (computeCost(usage, price, { isLocal }).costUsd || 0) + toolUsd;
-      const next = price ? (tokensNeeded(working, systemPrompt, toolsDisabled ? [] : tools) * (usage.cacheRead && price.cacheRead ? price.cacheRead : price.in) + Math.min(maxTokens || 1000, 1000) * price.out) / 1e6 : 0;
+      const next = price ? (tokensNeeded(list, systemPrompt, own) * (usage.cacheRead && price.cacheRead ? price.cacheRead : price.in) + Math.min(maxTokens || 1000, 1000) * price.out) / 1e6 : 0;
       if (spent + next > maxCostUsd) throw Object.assign(new Error(tr('Plafond de coût atteint : la suite n’a pas été envoyée.', 'Cost limit reached: nothing more was sent.')), { status: 402, code: 'budget' });
     };
+    /** Calls the model wrote wrong: a tool that is not there, arguments that cannot be read. */
+    let clumsy = 0;
+    let trouble = '';
+    /** The loop of the small models, with the same rules, the same trace and the same accounts as the other one. */
+    const oneByOne = async () => {
+      const shell = detectShell();
+      const orders = (native) => [strictSystem({ shell, folder: strict.folder, native }), strict.map, systemPrompt].filter(Boolean).join('\n\n');
+      const seconds = 120;
+      const out = await runStrict({
+        messages: start,
+        native: Boolean(strict.native),
+        maxSteps: maxTurns,
+        signal: abortSignal,
+        resume: resume?.strict || null,
+        checkpoint: (state) => {
+          onCheckpoint?.({ ...snapshot(), working: [...start, ...state.rounds], strict: state });
+        },
+        ask: async ({ messages: list, tools: own, native }) => {
+          affordable(list, own);
+          trace.round();
+          prefix = prefixOf({ tools: own, systemPrompt: orders(native), messages: list });
+          const said = (ev) => wrappedEvent(ev.type === 'delta' ? { type: 'thinking', content: ev.content } : ev);
+          const r = await this[interactive ? '_patiently' : '_runSingleTurn']({ provider, modelId, conversationId, systemPrompt: orders(native), messages: list, temperature, seed, maxTokens, reasoning, tools: own, onEvent: said, abortSignal, room: 64_000 });
+          usage = addUsage(usage, r.usage || estimateUsage(JSON.stringify(list) + orders(native), r.text));
+          if (r.usage?.evalDurationMs) evalMs += r.usage.evalDurationMs;
+          rounds++;
+          return { ...r, text: withoutThinking(r.text) };
+        },
+        act: async (command, id) => {
+          const args = { command };
+          trace.event({ type: 'tool_start', id, name: 'code_shell', args });
+          const auth = await this._authorizeToolCall({ callId: `${rounds}:${id}`, run, name: 'code_shell', args, toolDef: null, executionMode: mode, interactive, conversationId, abortSignal });
+          const from = Date.now();
+          let output;
+          let view = null;
+          let isError = !auth.allowed;
+          if (isError) output = { error: auth.reason, denied: true };
+          else {
+            trace.event({ type: 'tool_run', id, name: 'code_shell', args, toolClass: auth.toolClass });
+            const done = await execute('code_shell', args, null);
+            if (done.err) isError = true;
+            ({ __view: view = null, ...output } = done.err ? { error: done.err.message } : done.output);
+          }
+          const facts = { ...(auth.free ? { free: true } : {}), ...(auth.ruled ? { ruled: true } : {}), ...(auth.asked ? { asked: true } : {}), ms: Date.now() - from, ...(view ? { view } : {}) };
+          const text = JSON.stringify(output, null, 2);
+          trace.event({ type: 'tool_result', id, name: 'code_shell', output: text, isError, ...facts });
+          executed.push({ id, name: 'code_shell', args, output: text, isError, ...facts });
+          return { observation: output.error ? `<refused>${output.error}</refused>` : observation({ code: output.exitCode, output: output.output }, seconds) };
+        },
+      });
+      working.splice(start.length, working.length, ...out.rounds);
+      rounds = Math.max(0, rounds - 1);
+      if (out.end === 'format') trouble = 'format';
+      finalText = {
+        done: out.text || tr('C’est terminé.', 'It is done.'),
+        format: [out.text, tr('_Ce modèle n’a pas réussi à donner ses commandes sous une forme lisible. Le travail s’arrête ici._', '_This model could not give its commands in a form that can be read. The work stops here._')].filter(Boolean).join('\n\n'),
+        budget: `${out.reason} ${tr('Le travail fait jusque-là est dans le dossier.', 'The work done so far is in the folder.')}`,
+        loop: `${out.reason} ${tr('Le travail s’arrête ici.', 'The work stops here.')}`,
+        stopped: '',
+      }[out.end];
+      if (finalText) wrappedEvent({ type: 'delta', content: finalText });
+      return out.end;
+    };
+    let ending = '';
     try {
-      for (; rounds <= maxRounds(); rounds++) {
+      if (strict) ending = await oneByOne();
+      for (; !strict && rounds <= maxRounds(); rounds++) {
         if (abortSignal?.aborted) break;
         if (!pending.length) {
           const conclude = rounds >= maxRounds() || idle >= MAX_IDLE;
@@ -795,6 +876,11 @@ export class AIRouter {
           if (maxCostUsd > 0 && (computeCost(usage, price, { isLocal }).costUsd || 0) + toolUsd >= maxCostUsd)
             throw Object.assign(new Error(tr('Plafond de coût de cette exécution atteint.', 'Cost limit of this run reached.')), { status: 402, code: 'budget' });
 
+          if (narrate && result.text.trim()) {
+            finalText = finalText.slice(0, finalText.length - result.text.length);
+            onEvent({ type: 'rewind', text: finalText });
+            wrappedEvent({ type: 'thinking', content: `${result.text.trim()}\n\n` });
+          }
           working.push({ role: 'assistant', content: result.text || '', tool_calls: result.toolCalls, gemini_parts: result.geminiParts, ...(result.thinkingBlocks?.length ? { thinking_blocks: result.thinkingBlocks } : {}) });
           pending = [...result.toolCalls];
           onCheckpoint?.(snapshot());
@@ -813,6 +899,7 @@ export class AIRouter {
           let extra = null;
           let isError = false;
           const toolDef = tools.find((t) => t.name === fnName);
+          if (!toolDef || !readable(tc.function.arguments)) clumsy++;
           const why = !toolDef && unavailable.find((u) => u.name === fnName)?.reason;
           let guard = toolDef
             ? guardCall({
@@ -886,12 +973,20 @@ export class AIRouter {
             output = { ...output };
             delete output.__image;
           }
+          // What the user sees of it (the lines changed, all that a command printed): the model is told in short.
+          let view = null;
+          if (output && typeof output === 'object' && output.__view) {
+            view = output.__view;
+            output = { ...output };
+            delete output.__view;
+          }
           const outputStr = typeof output === 'string' ? output : JSON.stringify(output, null, 2);
           const facts = {
             // Done alone or refused by what the user set, not by a click of theirs.
             ...(auth.free ? { free: true } : {}),
             ...(auth.ruled ? { ruled: true } : {}),
             ms: Date.now() - calledAt,
+            ...(view ? { view } : {}),
             ...(guard ? { guard: guard.kind } : {}),
             ...extra,
             ...(auth.asked || auth.approvalId ? { asked: true } : {}),
@@ -1008,6 +1103,9 @@ export class AIRouter {
       /** The level used and the exact parameter sent; `sent` is null when the model decided by itself. */
       reasoning: { level: reasoning.level, sent: reasoning.sent },
       usageLogId,
+      /** How it ended in the strict loop, and what the model has trouble with: '' | 'format' (one command) | 'tools'. */
+      ending,
+      trouble: trouble || (clumsy >= 3 ? 'tools' : ''),
       // legacy fields
       tokensIn: usage.input + usage.cacheRead + usage.cacheWrite,
       tokensOut: usage.output,

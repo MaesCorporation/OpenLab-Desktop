@@ -19,7 +19,7 @@ describe('S7 — execution policy', () => {
     expect(classifyTool('connector_shell_exec')).toBe('write');
     expect(classifyTool('connector_http_fetch', { method: 'GET' })).toBe('read');
     expect(classifyTool('connector_http_fetch', { method: 'post' })).toBe('write');
-    expect(classifyTool('code_propose_edit')).toBe('write');
+    expect(classifyTool('code_write_file')).toBe('write');
     expect(classifyTool('memory_propose')).toBe('gated');
     expect(classifyTool('mcp__srv__x', {}, { annotations: { readOnlyHint: true } })).toBe('read');
     expect(classifyTool('mcp__srv__x', {}, {})).toBe('write');
@@ -46,7 +46,7 @@ describe('S7 — execution policy', () => {
     expect(decide({ mode: 'Plan', toolClass: 'gated' })).toBe('deny');
     expect(decide({ mode: 'Plan', toolClass: 'read' })).toBe('allow');
     const offered = filterToolsForMode(
-      [{ name: 'connector_shell_exec' }, { name: 'connector_fs_read' }, { name: 'code_propose_edit' }, { name: 'mcp__a__b' }],
+      [{ name: 'connector_shell_exec' }, { name: 'connector_fs_read' }, { name: 'code_write_file' }, { name: 'mcp__a__b' }],
       'Plan'
     ).map((t) => t.name);
     expect(offered).toEqual(['connector_fs_read']);

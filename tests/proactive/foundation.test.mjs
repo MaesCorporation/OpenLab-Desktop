@@ -69,7 +69,7 @@ describe('context of a scheduled task', () => {
   });
 
   it('says which tools are missing, and refuses one that was not offered', async () => {
-    const { api, model } = await start((_r, n) => (n === 1 ? toolCall('code_propose_edit', { relativePath: 'x', newContent: 'y' }) : 'done'));
+    const { api, model } = await start((_r, n) => (n === 1 ? toolCall('code_write_file', { path: 'x', content: 'y' }) : 'done'));
     await api('POST', '/api/mcp', { name: 'absent', command: 'openlab-no-such-program', enabled: true, auto_start: true });
     const { tasks } = await api('POST', '/api/tasks', task());
     await run(api, tasks[0].id);

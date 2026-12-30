@@ -56,7 +56,10 @@ import { cleanAttachments, withChanges } from './ai/attachments.mjs';
 import { onlyAsks } from './artifact/extract.mjs';
 import { convertMedia, framesOf } from './media/convert.mjs';
 import { LOOK_TOOL, MediaReader } from './media/look.mjs';
-import { buildFileTree, getCodeModeTools, executeCodeModeTool } from './code/workspace.mjs';
+import { buildFileTree } from './code/workspace.mjs';
+import { CodeTools, codeTools } from './code/tools.mjs';
+import { briefOf } from './code/brief.mjs';
+import { Outputs } from './harness/output.mjs';
 import { TerminalSessions } from './code/terminal.mjs';
 import { Tailscale } from './remote/tailscale.mjs';
 import { PluginStore, PluginBridge, pluginFrameCsp, pluginFrameHtml } from './plugins/store.mjs';
@@ -87,6 +90,7 @@ import { ProjectPackages } from './projects/package.mjs';
 import { Studies } from './projects/studies.mjs';
 import { answerMessage, attachedNames, isLocalModel, saveArtifacts, searchOf } from './proactive/agent.mjs';
 import { Freedom } from './agents/freedom.mjs';
+import { Favicons } from './connectors/favicons.mjs';
 import { cleanLimits } from './security/auto.mjs';
 import { Turns } from './harness/turns.mjs';
 import { completeFiles } from './files/complete.mjs';
@@ -629,6 +633,8 @@ export async function startServer({
       },
     };
   };
+  const favicons = new Favicons(db.dataDir);
+  const code = new CodeTools({ outputs: new Outputs(db.dataDir) });
   const executeUnifiedTool = async (name, args, opts = {}) => {
     const agent = opts.run?.agent || (opts.run?.agentId ? agents.raw(opts.run.agentId) : agents.ofConversation(opts.conversationId));
     const reason = blockedReason(name, args) || agents.blockedReason(agent, name, args);
@@ -697,8 +703,8 @@ export async function startServer({
       return { ...result, ...(await files.told(opts)) };
     }
     if (name.startsWith('code_')) {
-      const codeCfg = db.getSetting('codeWorkspace', {});
-      return executeCodeModeTool(name, args, codeCfg.activeFolder);
+      const { folder } = settingsOf(opts.conversationId);
+      return code.execute(name, args, { root: folder?.path, access: folder?.access, owner: opts.conversationId, signal: opts.signal, onOutput: opts.onOutput });
     }
     throw new Error(`Outil inconnu: ${name}`);
   };
@@ -849,7 +855,11 @@ export async function startServer({
     // An agent goes by the freedom its user gave it, on its own screen.
     if (agents.ofConversation(c.conversationId)) return undefined;
     const { limits, folder } = settingsOf(c.conversationId);
-    return freedom.chat({ ...c, limits, folder: folder || db.getSetting('codeWorkspace', {})?.activeFolder || '' });
+    return freedom.chat({ ...c, limits, folder: folder?.path || '' });
+  };
+  aiRouter.folderSecrets = (id) => {
+    const { folder } = settingsOf(id);
+    return folder?.path ? code.secrets(folder.path) : [];
   };
   proactive.journal = (kind, id) => freedom.journal(kind, id);
   // What a box was allowed under that freedom is asked again too.
@@ -1420,7 +1430,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           mcpManager.getAllActiveTools().forEach((t) => add(t, 'mcp', true));
           connectors.getActiveTools().forEach((t) => add(t, 'connector', true));
           skills.getActiveTools().forEach((t) => add(t, 'skill', true));
-          getCodeModeTools().forEach((t) => add(t, 'code', true));
+          codeTools().forEach((t) => add(t, 'code', true));
           plugins.tools().forEach((t) => add(t, 'plugin', true));
           memory.tools().forEach((t) => add(t, 'memory', true));
           // Permissions saved for tools that are not available right now (server stopped…).
@@ -1633,6 +1643,8 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           const id = pathname.split('/')[3];
           const files = (db.getConversation(id)?.messages || []).flatMap((m) => m.attachments.map((a) => a.id));
           db.deleteConversation(id);
+          code.stop(id);
+          code.outputs.forget(id);
           sandbox.destroyOwner(`chat:${id}`).catch(() => {});
           originals.remove(files, originalUsed);
           broadcast({ type: 'conversations_updated' });
@@ -1665,6 +1677,11 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           if (out) return sendJson(res, 200, out);
         }
 
+        if (pathname === '/api/favicon' && req.method === 'GET') {
+          const icon = await favicons.get(urlObj.searchParams.get('host') || '', { offline: isLocalOnly(db) });
+          res.writeHead(icon ? 200 : 204, { ...(icon ? { 'Content-Type': icon.type } : {}), 'Cache-Control': 'private, max-age=604800', 'X-Content-Type-Options': 'nosniff' });
+          return res.end(icon?.data);
+        }
         if (pathname === '/api/search' && req.method === 'GET') {
           const q = urlObj.searchParams.get('q') || '';
           return sendJson(res, 200, { results: db.searchMessages(q), files: caller.kind === 'app' ? workspace.search(q, 6) : [] });
@@ -1745,8 +1762,13 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
           // Its limits are set by the user, on this computer, and by nobody else.
           const limits = body.limits !== undefined && caller.kind === 'app' ? cleanLimits(body.limits) : conv.settings?.limits;
-          const settings = { ...conv.settings, limits };
-          if (!temporary && JSON.stringify(limits) !== JSON.stringify(conv.settings?.limits)) db.updateConversation(conv.id, { settings: { limits } });
+          // The folder it was given; in Code, the one that is open when it starts. What is said of it is worked out once.
+          const active = mode === 'code' && !conv.agent_id ? db.getSetting('codeWorkspace', {})?.activeFolder : '';
+          let folder = conv.settings?.folder || (active && fs.existsSync(active) ? { path: active, access: 'write' } : null);
+          if (folder && !fs.existsSync(folder.path)) folder = null;
+          if (folder && !folder.brief) folder = { ...folder, brief: briefOf({ root: folder.path, access: folder.access }) };
+          const settings = { ...conv.settings, limits, folder };
+          if (!temporary && JSON.stringify(settings) !== JSON.stringify({ ...conv.settings })) db.updateConversation(conv.id, { settings });
 
           const agent = conv.agent_id ? agents.raw(conv.agent_id) : null;
           if (agent?.status === 'archived') throw httpError(409, tr('Cet agent est archivé. Restaurez-le pour lui parler.', 'This agent is archived. Restore it to talk to it.'));
@@ -1765,6 +1787,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             projectId: conv.project_id,
             skillIds: explicitSkillIds,
             mode,
+            folder,
             artifactsOf: temporary || (onlyAsks(content, attachments) && !db.listArtifacts().some((a) => a.conversation_id === conv.id)) ? null : conv.id,
             remember: !temporary,
             cloud: !isLocalModel(db, chosenModel),
@@ -1799,7 +1822,10 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           // request's own 'close' has already fired once its body was read: watch the response.
           const controller = new AbortController();
           res.on('close', () => {
-            if (!res.writableFinished) controller.abort();
+            if (res.writableFinished) return;
+            controller.abort();
+            // Stop means everything: also what it left running.
+            code.stop(conv.id);
           });
 
           const startedAt = new Date().toISOString();
@@ -1851,6 +1877,10 @@ Demande : ${body.prompt.slice(0, 2000)}`,
                 sendSSE(ev);
               },
               abortSignal: controller.signal,
+              maxTurns: folder ? 80 : undefined,
+              narrate: Boolean(folder),
+              // Several readings asked in one breath start together.
+              ...(agent ? {} : { toolLimits: { together: true } }),
               maxSearches: agent?.max_searches,
               maxCostUsd: limits?.modelUsd ? Math.max(1e-9, limits.modelUsd - db.conversationCostUsd(conv.id)) : 0,
               unavailable,
@@ -2665,6 +2695,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
     await proactive.stop();
     stopWatch();
     terminal.killAll();
+    code.stop();
     await localEngine.close();
     clearInterval(backupTimer);
     clearInterval(sessionSweep);

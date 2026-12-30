@@ -1,0 +1,105 @@
+// The tools of a folder: exact, inside the folder, short for the model, whole for the person.
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { briefOf, testCommandOf } from '../../server/code/brief.mjs';
+import { CodeTools, codeTools, globToRegExp, replaceExact } from '../../server/code/tools.mjs';
+import { Outputs } from '../../server/harness/output.mjs';
+import { tempDir } from '../security/helpers.mjs';
+
+let root;
+let code;
+const run = (name, args, more = {}) => code.execute(name, args, { root, owner: 'c', ...more });
+const put = (f, t) => (fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }), fs.writeFileSync(path.join(root, f), t));
+const get = (f) => fs.readFileSync(path.join(root, f), 'utf-8');
+beforeEach(() => {
+  root = fs.realpathSync(tempDir());
+  code = new CodeTools({ outputs: new Outputs(tempDir()) });
+  put('src/app.js', 'const a = 1;\nconst b = 2;\nexport { a, b };\n');
+  put('node_modules/x/index.js', 'const a = 1;\n');
+  put('package.json', '{"scripts":{"test":"node --test"}}');
+});
+afterAll(() => code.stop());
+
+describe('find and read', () => {
+  it('searches without what is not the project, by file type', async () => {
+    expect(await run('code_search', { pattern: 'const a' })).toBe('src/app.js:1:const a = 1;');
+    expect(await run('code_search', { pattern: 'const', glob: '*.ts' })).toMatch(/Rien trouvé/);
+    expect(await run('code_list_files', {})).toBe('package.json\nsrc/app.js');
+    expect(await run('code_list_files', { glob: 'src/**/*.js' })).toBe('src/app.js');
+  });
+  it.each([
+    ['*.ts', 'a/b.ts', true],
+    ['src/**/*.tsx', 'src/x.tsx', true],
+    ['src/**/*.tsx', 'src/a/b/x.tsx', true],
+    ['src/*.tsx', 'src/a/x.tsx', false],
+    ['*.{js,ts}', 'x.ts', true],
+    ['a+b.js', 'aab.js', false],
+  ])('%s and %s: %s', (g, f, ok) => expect(globToRegExp(g).test(f)).toBe(ok));
+  it('reads by lines, and hides what a file of secrets holds', async () => {
+    put('long.txt', Array.from({ length: 1000 }, (_, i) => `l${i + 1}`).join('\n'));
+    expect(await run('code_read_file', { path: 'long.txt', offset: 500, limit: 2 })).toMatch(/500 à 501 sur 1000\]\nl500\nl501$/);
+    expect(await run('code_read_file', { path: 'long.txt' })).toMatch(/lignes 1 à 400 sur 1000/);
+    put('.env', 'API_KEY=tres-secret\nPORT=3000\n');
+    const env = await run('code_read_file', { path: '.env' });
+    expect(env).toContain('API_KEY=••••');
+    expect(env).not.toContain('tres-secret');
+    expect(await run('code_search', { pattern: 'tres-secret' })).not.toContain('API_KEY');
+  });
+  it('never leaves the folder, even through a link', async () => {
+    for (const p of ['../x', '/etc/passwd', 'src/../../x']) await expect(run('code_read_file', { path: p })).rejects.toThrow(/dossier autorisé/);
+    if (process.platform !== 'win32') {
+      fs.symlinkSync('/etc', path.join(root, 'lien'));
+      await expect(run('code_read_file', { path: 'lien/hostname' })).rejects.toThrow(/dossier autorisé/);
+    }
+    await expect(run('code_shell', { command: 'ls', cwd: '..' })).rejects.toThrow(/dossier autorisé/);
+    await expect(run('code_write_file', { path: '.git/hooks/pre-commit', content: 'x' })).rejects.toThrow(/\.git/);
+  });
+});
+
+describe('change', () => {
+  it('replaces an exact passage, once; the model is told in short, the person sees the lines', async () => {
+    const r = await run('code_edit_file', { path: 'src/app.js', old: 'const b = 2;', new: 'const b = 3;\nconst c = 4;' });
+    const { __view, ...told } = r;
+    expect(told).toEqual({ status: 'changed', file: 'src/app.js', added: 2, removed: 1 });
+    expect(__view.hunks[0].lines.filter((l) => l.type !== 'context').map((l) => l.text)).toEqual(['const b = 2;', 'const b = 3;', 'const c = 4;']);
+    expect(get('src/app.js')).toBe('const a = 1;\nconst b = 3;\nconst c = 4;\nexport { a, b };\n');
+  });
+  it('says why it cannot: absent, several times, spaces lost', () => {
+    const t = 'a  \n  b\nc\na\n';
+    expect(() => replaceExact(t, 'zzz', 'x')).toThrow(/introuvable/);
+    expect(() => replaceExact('x\nx\n', 'x', 'y')).toThrow(/2 fois/);
+    expect(replaceExact('x\nx\n', 'x', 'y', { all: true })).toBe('y\ny\n');
+    expect(replaceExact(t, 'a\n  b', 'A')).toBe('A\nc\na\n');
+    expect(replaceExact('a\r\nb\r\n', 'a\nb', 'c\nd')).toBe('c\r\nd\r\n');
+    expect(replaceExact('x = 1', 'x = 1', "x = '$&'")).toBe("x = '$&'");
+  });
+  it('creates, deletes, and only reads in a folder open for reading', async () => {
+    expect(await run('code_write_file', { path: 'neuf/a.md', content: 'x\n' })).toMatchObject({ status: 'created', added: 1 });
+    expect(await run('code_delete_file', { path: 'neuf/a.md' })).toMatchObject({ status: 'deleted', removed: 1 });
+    await expect(run('code_write_file', { path: 'a', content: 'x' }, { access: 'read' })).rejects.toThrow(/lecture seule/);
+    expect(codeTools({ access: 'read' }).map((t) => t.name)).toEqual(['code_search', 'code_list_files', 'code_read_file', 'code_output_read']);
+  });
+});
+
+describe('run', () => {
+  it('gives the exit code and the output; a server is left running, then stopped', async () => {
+    expect(await run('code_shell', { command: 'echo ok && exit 2' })).toMatchObject({ exitCode: 2, output: 'ok' });
+    put('serveur.mjs', "import http from 'node:http';\nconst s = http.createServer((q, r) => r.end('salut')).listen(0, '127.0.0.1', () => console.log('http://localhost:' + s.address().port + '/'));\n");
+    const r = await run('code_shell', { command: 'node serveur.mjs', background: true });
+    expect(r).toMatchObject({ status: 'running', url: expect.stringMatching(/^http:\/\/localhost:\d+/) });
+    expect(await (await fetch(r.url)).text()).toBe('salut');
+    expect(code.stop('c')).toBe(1);
+    await new Promise((x) => setTimeout(x, 300));
+    await expect(fetch(r.url)).rejects.toThrow();
+  });
+  it('what is said of the folder: its content, its tests, the instructions of its authors, and no date', () => {
+    put('AGENTS.md', 'Écris en français.');
+    const b = briefOf({ root, access: 'write' });
+    expect(b).toContain('npm test');
+    expect(b).toContain('src/ (1)');
+    expect(b).toContain('Écris en français.');
+    expect(b).toBe(briefOf({ root, access: 'write' }));
+    expect(testCommandOf(tempDir())).toBe('');
+  });
+});
