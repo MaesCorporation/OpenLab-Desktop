@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { entries } from '../../src/components/agents/builder/advanced/find.ts';
 import { fakeModel, toolCall } from '../proactive/helpers.mjs';
-import { AUDIT } from './audit.mjs';
+import { AUDIT, SETTLED } from './audit.mjs';
 import { binary, Driver, until } from './driver.mjs';
 
 const tab = (name) => `[...document.querySelectorAll('[data-testid=agent-builder] [role=tab]')].find((b) => b.innerText === '${name}').click(); true`;
@@ -107,6 +107,7 @@ describe.skipIf(!binary)('the agent builder', () => {
       expect(card).toContain(t);
     expect(card).not.toMatch(/token|température|MCP|prompt|API/i);
     expect((await app.api('/api/bootstrap')).agents).toEqual([]);
+    await until(() => app.ev(SETTLED), 'colours settled', 10_000); // the button has just come back to life
     expect(await app.ev(AUDIT)).toEqual([]);
     await app.shot2('c1-simple');
   });

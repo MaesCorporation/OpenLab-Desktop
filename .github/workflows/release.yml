@@ -173,7 +173,10 @@ jobs:
         run: |
           mkdir envoi
           find release/essai -maxdepth 1 -type f \( -name '*.exe' -o -name '*.zip' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' \) | while read -r f; do
-            n="$(basename "$f")"; cp "$f" "envoi/${n// /-}"
+            n="$(basename "$f")"
+            # A Mac makes both kinds: each job sends its own, or the two would be written over each other.
+            case "$RUNNER_OS:$n" in macOS:*-${{ matrix.arch }}.*) ;; macOS:*) continue ;; esac
+            cp "$f" "envoi/${n// /-}"
           done
           cd envoi && for f in *; do sha256sum "$f" 2>/dev/null || shasum -a 256 "$f"; done > "../SHA256SUMS-${{ runner.os }}-${{ matrix.arch }}.txt"
           mv ../SHA256SUMS-*.txt . && cat SHA256SUMS-*.txt && ls -l
@@ -202,6 +205,10 @@ jobs:
           NOM: ${{ inputs.nom }}
         run: |
           case "$NOM" in *-essai-*) ;; *) echo "Le nom doit contenir -essai-" >&2; exit 1 ;; esac
-          cat envoi/SHA256SUMS-*.txt | sort -k2 > SHA256SUMS.txt && rm envoi/SHA256SUMS-*.txt
+          cat envoi/SHA256SUMS-*.txt | tr -d '*' | sort -k2 > SHA256SUMS.txt && rm envoi/SHA256SUMS-*.txt
+          # What was built is what is sent: every file once, with the print it had when it was made.
+          test -z "$(awk '{print $2}' SHA256SUMS.txt | uniq -d)"
+          test "$(wc -l < SHA256SUMS.txt)" = "$(ls envoi | wc -l)"
+          (cd envoi && sha256sum -c ../SHA256SUMS.txt)
           { cat docs/ESSAI.md; echo; echo '```'; cat SHA256SUMS.txt; echo '```'; } > notes.md
           gh release create "$NOM" envoi/* SHA256SUMS.txt --draft --prerelease --latest=false --target "$GITHUB_SHA" --title "OpenLab $NOM" --notes-file notes.md
