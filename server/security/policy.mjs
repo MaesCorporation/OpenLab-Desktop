@@ -16,6 +16,7 @@ const READ_ONLY_TOOLS = new Set([
   'code_list_files',
   'code_search',
   'code_output_read',
+  'code_github_state',
   'memory_search',
   'goal_list',
   'skill_read', // a file of an installed skill, from its own list

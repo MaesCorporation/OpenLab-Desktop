@@ -57,6 +57,7 @@ import { onlyAsks } from './artifact/extract.mjs';
 import { convertMedia, framesOf } from './media/convert.mjs';
 import { LOOK_TOOL, MediaReader } from './media/look.mjs';
 import { CodeTools, codeTools } from './code/tools.mjs';
+import { GitHub, githubTools } from './code/github.mjs';
 import { briefOf } from './code/brief.mjs';
 import { kindText } from './code/kinds.mjs';
 import { cleanFolder, folderIn, freshFolder, refusedFolder } from './code/folders.mjs';
@@ -377,6 +378,8 @@ export async function startServer({
   proactiveOptions = {},
   /** Tests only: replaces the pages read by « Réponse vérifiée ». */
   verifyOptions = {},
+  /** Tests only: a GitHub of their own. */
+  githubOptions = {},
   sandboxOptions = {},
   /** Tells the desktop shell whether the agent is paused. */
   onProactiveState = () => {},
@@ -639,6 +642,7 @@ export async function startServer({
   /** Folders asked for, and the answer each conversation waits for. */
   const folderAsks = new Map();
   const code = new CodeTools({ outputs: new Outputs(db.dataDir) });
+  const github = new GitHub({ db, localOnly: () => isLocalOnly(db), ...githubOptions });
   const executeUnifiedTool = async (name, args, opts = {}) => {
     const agent = opts.run?.agent || (opts.run?.agentId ? agents.raw(opts.run.agentId) : agents.ofConversation(opts.conversationId));
     const reason = blockedReason(name, args) || agents.blockedReason(agent, name, args);
@@ -708,6 +712,7 @@ export async function startServer({
     }
     if (name.startsWith('code_')) {
       const { folder } = settingsOf(opts.conversationId);
+      if (name.startsWith('code_github_')) return github.execute(name, args, { root: folder?.path, access: folder?.access });
       return code.execute(name, args, { root: folder?.path, access: folder?.access, owner: opts.conversationId, signal: opts.signal, onOutput: opts.onOutput });
     }
     throw new Error(`Outil inconnu: ${name}`);
@@ -932,7 +937,7 @@ export async function startServer({
   library.sweep();
   /** The folder of this conversation, or the usual one. */
   const terminalFolder = (id) => (id && db.getConversation(id)?.settings?.folder?.path) || db.getSetting('codeWorkspace', {})?.activeFolder || '';
-  const codeRoutes = createCodeRoutes({ db, code, sessions, previews, asks: folderAsks, dataDir: db.dataDir });
+  const codeRoutes = createCodeRoutes({ db, code, sessions, previews, github, asks: folderAsks, dataDir: db.dataDir });
   const specialistRoutes = createSpecialistRoutes({ router: aiRouter, defaultModel: () => agents.defaultFor({ locality: 'any' }), afterUsage });
   const sandboxRoutes = createSandboxRoutes({
     sandbox,
@@ -1440,7 +1445,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           mcpManager.getAllActiveTools().forEach((t) => add(t, 'mcp', true));
           connectors.getActiveTools().forEach((t) => add(t, 'connector', true));
           skills.getActiveTools().forEach((t) => add(t, 'skill', true));
-          codeTools().forEach((t) => add(t, 'code', true));
+          [...codeTools(), ...githubTools()].forEach((t) => add(t, 'code', true));
           plugins.tools().forEach((t) => add(t, 'plugin', true));
           memory.tools().forEach((t) => add(t, 'memory', true));
           // Permissions saved for tools that are not available right now (server stopped…).
@@ -2525,8 +2530,8 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, { cwd: workspace ? terminal.folder(workspace) : '' });
         }
 
-        if (/^\/api\/code\/(folder|session)(\/|$)/.test(pathname)) {
-          const out = await codeRoutes({ method: req.method, path: pathname.split('/').slice(3).map(decodeURIComponent), query: urlObj.searchParams, body: () => readJsonBody(req) });
+        if (/^\/api\/code\/(folder|session|github)(\/|$)/.test(pathname)) {
+          const out = await codeRoutes({ method: req.method, path: pathname.split('/').slice(3).map(decodeURIComponent), query: urlObj.searchParams, body: () => readJsonBody(req).then((b) => b || {}), app: caller.kind === 'app' });
           return out ? sendJson(res, 200, out) : sendJson(res, 404, { error: tr('Route introuvable.', 'Route not found.') });
         }
 
@@ -2800,5 +2805,5 @@ Demande : ${body.prompt.slice(0, 2000)}`,
     await closeServer(server);
   };
 
-  return { server, db, aiRouter, mcpManager, cronScheduler, proactive, sandbox, ready, port: boundPort, appSecret, account, systemLocked, close };
+  return { server, db, github, aiRouter, mcpManager, cronScheduler, proactive, sandbox, ready, port: boundPort, appSecret, account, systemLocked, close };
 }

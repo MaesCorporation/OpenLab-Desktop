@@ -36,6 +36,9 @@ function sendsFile(c) {
   return !sites.length || sites.some((s) => !HERE.test(s));
 }
 
+/** What only the user decides, by name: a merge, a history written again, a branch or a repository erased. */
+const THEIRS = /\bgh\s+(?:pr\s+merge|repo\s+(?:delete|archive|edit)|release\s+(?:create|delete|edit))\b|\bgh\s+api\b[^;&|]*(?:\/merges?\b|\s(?:-X|--method)[\s=]*(?:DELETE|PUT))|\bgit\b[^;&|]*\bpush\b[^;&|]*(?:\s(?:-f|--force(?:-with-lease|-if-includes)?|--mirror|--delete|-d|--tags|--all)\b|\s\+\S|\s:\S|[\s:](?:refs\/heads\/)?(?:main|master)(?=$|[\s"';|&]))/i;
+
 export const isSecretFile = (file) => SECRET_FILE.test(` ${file}`) || SECRET_PLACE.test(String(file));
 
 /** Why a command is refused in Auto, or ''. */
@@ -45,6 +48,7 @@ export function refusedCommand(command) {
     return tr('Cette commande touche à des mots de passe ou à des clés. En mode Auto, OpenLab la refuse.', 'This command touches passwords or keys. In Auto mode, OpenLab refuses it.');
   if (RUIN.some((r) => r.test(c))) return tr('Cette commande peut effacer ou arrêter l’ordinateur. En mode Auto, OpenLab la refuse.', 'This command can erase or stop the computer. In Auto mode, OpenLab refuses it.');
   if (sendsFile(c)) return tr('Cette commande envoie un fichier ou le résultat d’une commande à un site. En mode Auto, OpenLab la refuse.', 'This command sends a file or the result of a command to a site. In Auto mode, OpenLab refuses it.');
+  if (THEIRS.test(c)) return tr('Fusionner, publier, forcer ou effacer sur GitHub : c’est à l’utilisateur de le faire. Pousse une branche, ouvre une pull request, et dis-lui.', 'Merging, publishing, forcing or erasing on GitHub is for the user to do. Push a branch, open a pull request, and tell them.');
   if (BLIND.test(c)) return tr('Cette commande lance un programme d’Internet sans le regarder. En mode Auto, OpenLab la refuse : télécharge-le, puis lis-le.', 'This command runs a program from the Internet unseen. In Auto mode, OpenLab refuses it: download it, then read it.');
   return '';
 }

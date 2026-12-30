@@ -5,6 +5,7 @@ import { ChevronRight, ExternalLink, FileMinus2, FilePen, FilePlus2, GitBranch, 
 import type { CodeSession, DiffView, ToolCallRecord } from '../types';
 import { api } from '../services/api';
 import { tx } from '../i18n';
+import { GitHubBox } from './GitHubBox';
 import { DiffLines, testsLabel } from './TraceBlock';
 import { btn, field } from './ui';
 
@@ -215,6 +216,7 @@ export const CodePanel: React.FC<{ conversationId: string; tools: ToolCallRecord
       {s && shown === 'changes' && (
         <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3" role="tabpanel">
           {s.folder.access === 'write' && s.folder.there && <GitBox id={id} s={s} onChange={merge} />}
+          {s.folder.there && s.git.repo && <GitHubBox key={`gh-${id}`} id={id} s={s} onChange={merge} />}
           {s.files.length ? (
             <ul>
               {s.files.map((f) => (

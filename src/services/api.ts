@@ -1,6 +1,8 @@
 import { tx } from '../i18n';
 import type {
   CodeSession,
+  GitHubAccount,
+  GitHubState,
   DiffView,
   Attachment,
   ResearchRole,
@@ -718,6 +720,11 @@ export const api = {
   codeFile: (id: string, path: string) => request<{ text: string }>(`/api/code/session/${id}/file?path=${encodeURIComponent(path)}`),
   codeRestore: (id: string, path: string) => post<Partial<CodeSession>>(`/api/code/session/${id}/restore`, { path }),
   codeGit: (id: string, body: object) => post<Partial<CodeSession>>(`/api/code/session/${id}/git`, body),
+  codeGitHub: (id: string) => request<{ github: GitHubState }>(`/api/code/session/${id}/github`),
+  codeGitHubDo: (id: string, body: object) => post<{ github: GitHubState; git: CodeSession['git'] }>(`/api/code/session/${id}/github`, body),
+  githubConnect: (token: string) => post<GitHubAccount>('/api/code/github/connect', { token }),
+  githubDisconnect: () => post<GitHubAccount>('/api/code/github/disconnect', {}),
+  githubClone: (repo: string) => post<{ path: string; repo: string }>('/api/code/github/clone', { repo }),
   codeTests: (id: string) => post<{ command: string; code: number | null; output: string; tests: { passed: number; failed: number } | null }>(`/api/code/session/${id}/tests`, {}),
 
   // Plugins (API v2)

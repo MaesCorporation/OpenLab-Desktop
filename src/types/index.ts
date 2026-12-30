@@ -332,6 +332,23 @@ export interface CodeSession {
   files: { path: string; status: 'created' | 'changed' | 'deleted'; added: number; removed: number; binary: boolean }[];
 }
 
+export interface GitHubAccount {
+  connected: boolean;
+  login: string;
+}
+/** Of the branch of a folder (server/code/github.mjs). Without `repo`: the folder does not come from GitHub. */
+export interface GitHubState extends GitHubAccount {
+  repo?: string;
+  branch?: string;
+  base?: string;
+  /** What is here is what GitHub has. */
+  sent?: boolean;
+  pr?: { number: number; title: string; url: string; draft: boolean; head: string } | null;
+  checks?: { name: string; state: 'ok' | 'failed' | 'running'; url: string }[];
+  reviews?: { who: string; state: string; body: string; file?: string; line?: number }[];
+  merged?: number;
+}
+
 /** What the user allows one conversation, 0 for nothing set (server/security/auto.mjs). */
 export interface ConversationLimits {
   modelUsd: number;

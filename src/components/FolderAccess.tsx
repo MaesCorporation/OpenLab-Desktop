@@ -1,6 +1,6 @@
 // The folder a conversation works in: chosen, asked for in one card, shown under the composer, taken back in one click.
 import React, { useEffect, useState } from 'react';
-import { Folder, FolderOpen, Lock, X } from 'lucide-react';
+import { Folder, FolderOpen, GitBranch, Loader2, Lock, X } from 'lucide-react';
 import type { FolderAccess } from '../types';
 import { api, getCredentials } from '../services/api';
 import { appStore, useAppStore } from '../store/appStore';
@@ -65,7 +65,9 @@ export const FolderPill: React.FC = () => {
   return (
     <span title={folder.path} data-testid="folder-pill" className="inline-flex items-center gap-1 pl-2 pr-0.5 py-0.5 rounded-lg bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] min-w-0 max-w-52">
       {folder.access === 'read' ? <Lock className="w-3 h-3 shrink-0" aria-label={tx('Lecture seule', 'Read only')} /> : <FolderOpen className="w-3 h-3 shrink-0" aria-hidden="true" />}
-      <span className="truncate">{tx(`Dossier : ${baseName(folder.path)}`, `Folder: ${baseName(folder.path)}`)}</span>
+      {/* Short of room, the word goes before the name. */}
+      <span className="min-w-0 truncate shrink-[1000] whitespace-pre">{tx('Dossier : ', 'Folder: ')}</span>
+      <span className="min-w-6 truncate">{baseName(folder.path)}</span>
       <button type="button" onClick={() => openFolder(null)} aria-label={tx('Fermer ce dossier', 'Close this folder')} className="p-1 rounded hover:bg-[var(--bg-surface-hover)] text-[var(--text-secondary)]">
         <X className="w-3 h-3" aria-hidden="true" />
       </button>
@@ -76,6 +78,8 @@ export const FolderPill: React.FC = () => {
 /** In the menu of the composer: a folder of this computer. The card then asks for reading or for writing. */
 export const FolderChoice: React.FC<{ onDone: () => void }> = ({ onDone }) => {
   const [typed, setTyped] = useState('');
+  const [repo, setRepo] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const bridge = (window as any).electronAPI;
   if (getCredentials().kind !== 'app') return null;
@@ -114,6 +118,32 @@ export const FolderChoice: React.FC<{ onDone: () => void }> = ({ onDone }) => {
           className="px-1.5 pb-1"
         >
           <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={tx('Chemin d’un dossier…', 'Path of a folder…')} aria-label={tx('Chemin d’un dossier', 'Path of a folder')} className={`${field} !py-1 text-xs`} />
+        </form>
+      )}
+      {repo === null ? (
+        <button type="button" onClick={() => setRepo('')} className={row} data-testid="folder-clone">
+          <GitBranch className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {tx('Cloner depuis GitHub…', 'Clone from GitHub…')}
+        </button>
+      ) : (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setBusy(true);
+            setError('');
+            try {
+              // Theirs from the start: nothing more to ask.
+              openFolder({ path: (await api.githubClone(repo.trim())).path, access: 'write' });
+              onDone();
+            } catch (err: any) {
+              setError(err.message);
+            } finally {
+              setBusy(false);
+            }
+          }}
+          className="px-1.5 pb-1 flex items-center gap-1.5"
+        >
+          <input autoFocus value={repo} onChange={(e) => setRepo(e.target.value)} disabled={busy} placeholder={tx('propriétaire/dépôt', 'owner/repository')} aria-label={tx('Dépôt GitHub à cloner', 'GitHub repository to clone')} className={`${field} !py-1 text-xs`} />
+          {busy && <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" aria-hidden="true" />}
         </form>
       )}
       {error && <p role="alert" className="px-2.5 pb-1 text-[11px] text-[var(--danger)]">{error}</p>}

@@ -13,16 +13,27 @@ import { walk } from './tools.mjs';
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
 /**
- * @param {{db:object, code:object, sessions:object, previews:object, asks:Map<string, (v:object|null)=>void>, dataDir:string}} deps
- * @returns {(p:{method:string, path:string[], query:URLSearchParams, body:()=>Promise<object>}) => Promise<object|null>} null: not one of these
+ * @param {{db:object, code:object, sessions:object, previews:object, github:object, asks:Map<string, (v:object|null)=>void>, dataDir:string}} deps
+ * @returns {(p:{method:string, path:string[], query:URLSearchParams, body:()=>Promise<object>, app:boolean}) => Promise<object|null>} null: not one of these
  */
-export function createCodeRoutes({ db, code, sessions, previews, asks, dataDir }) {
+export function createCodeRoutes({ db, code, sessions, previews, github, asks, dataDir }) {
   const folderOf = (id) => {
     const folder = db.getConversation(id)?.settings?.folder;
     if (!folder) throw fail(404, tr('Aucun dossier n’est ouvert pour cette discussion.', 'No folder is open for this conversation.'));
     return folder;
   };
-  return async ({ method, path: [what, id = '', action = ''], query, body }) => {
+  return async ({ method, path: [what, id = '', action = ''], query, body, app = false }) => {
+    if (what === 'github') {
+      if (method === 'GET' && !id) return github.account();
+      // The key and the folders of this computer: from its own window only.
+      if (!app) throw fail(403, tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.'));
+      if (method === 'GET' && id === 'repos') return github.repos();
+      if (method !== 'POST') return null;
+      if (id === 'connect') return github.connect((await body()).token);
+      if (id === 'disconnect') return github.disconnect();
+      if (id === 'clone') return github.clone((await body()).repo);
+      return null;
+    }
     if (what === 'folder' && id === 'check' && method === 'POST') {
       const { path: p } = await body();
       const why = refusedFolder(p, { dataDir }) || (fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() ? '' : tr('Ce dossier n’existe pas.', 'This folder does not exist.'));
@@ -46,6 +57,7 @@ export function createCodeRoutes({ db, code, sessions, previews, asks, dataDir }
     if (action === 'diff' && method === 'GET') return { diff: await sessions.diff(id, query.get('path') || '') };
     if (action === 'files' && method === 'GET') return { files: there ? [...take(walk(folder.path), 3000)] : [] };
     if (action === 'file' && method === 'GET') return { text: code.read({ path: query.get('path'), limit: 2000 }, pathIn(folder.path, query.get('path')), query.get('path')) };
+    if (action === 'github' && method === 'GET') return { github: { ...github.account(), ...(there && github.account().connected ? await github.state(folder.path) : {}) } };
     if (method !== 'POST') return null;
     if (action === 'stop') return { stopped: code.stop(id) };
     if (folder.access !== 'write') throw fail(403, tr('Ce dossier est ouvert en lecture seule.', 'This folder is open for reading only.'));
@@ -54,6 +66,13 @@ export function createCodeRoutes({ db, code, sessions, previews, asks, dataDir }
       return { ok: true, ...(await sessions.changes(id)) };
     }
     if (action === 'git') return { git: await gitDo(folder.path, await body()) };
+    if (action === 'github') {
+      if (!app) throw fail(403, tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.'));
+      const p = await body();
+      const does = { push: () => github.push(folder.path, { sure: p.sure === true }), update: () => github.update(folder.path), pr: () => github.openPr(folder.path, p), merge: () => github.merge(folder.path, p) };
+      if (!Object.hasOwn(does, p.action || '')) return null;
+      return { github: { ...github.account(), ...(await does[p.action]()) }, git: await gitState(folder.path) };
+    }
     if (action === 'tests') {
       const command = testCommandOf(folder.path);
       if (!command) throw fail(404, tr('Aucune commande de tests dans ce dossier.', 'No test command in this folder.'));

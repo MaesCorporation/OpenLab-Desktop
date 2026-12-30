@@ -83,6 +83,12 @@ function what(tc: ToolCallRecord, out: any): string {
       return tc.view?.kind === 'diff' && tc.view.status === 'created' ? tx(`Créer ${short(a.path)}`, `Create ${short(a.path)}`) : tx(`Écrire ${short(a.path)}`, `Write ${short(a.path)}`);
     case 'code_delete_file':
       return tx(`Supprimer ${short(a.path)}`, `Delete ${short(a.path)}`);
+    case 'code_github_state':
+      return tx('GitHub : vérifications et relectures lues', 'GitHub: checks and reviews read');
+    case 'code_github_push':
+      return tx('Branche envoyée sur GitHub', 'Branch sent to GitHub');
+    case 'code_github_pr':
+      return tx(`Pull request : ${short(a.title)}`, `Pull request: ${short(a.title)}`);
     case 'connector_fs_read':
       return tx(`Fichier consulté : ${short(a.path)}`, `File read: ${short(a.path)}`);
     case 'connector_fs_list':

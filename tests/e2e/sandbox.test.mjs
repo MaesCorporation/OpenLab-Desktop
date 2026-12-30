@@ -159,7 +159,8 @@ describe.skipIf(!binary)('sandbox', () => {
     await until(async () => (await unfold()) && (await app.ev(`[...document.querySelectorAll('${CARD}')].slice(-2).map((c) => c.dataset.status).join()`)) === 'failed,succeeded', 'two programs', 30_000);
     const cards = `[...document.querySelectorAll('${CARD}')].slice(-2)`;
     await until(() => app.ev(`!${cards}[0].querySelector('details').open`), 'folded', 5000);
-    expect(await app.ev(`${cards}[0].querySelector('[data-testid=sandbox-status]').innerText`)).toMatch(/^Terminé avec une erreur/);
+    // Its row in the trace opens a moment after the click: a text inside a closed row reads as nothing.
+    await until(async () => /^Terminé avec une erreur/.test(await app.ev(`${cards}[0].querySelector('[data-testid=sandbox-status]').innerText`)), 'the error is told', 5000);
     expect(await app.ev(`${cards}[0].textContent`)).toContain('première erreur');
   }, 90_000);
 

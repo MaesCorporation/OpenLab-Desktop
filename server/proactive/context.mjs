@@ -1,6 +1,9 @@
 // One place builds what the model receives, for the chat and for every run without a user
 // (scheduled task, follow-up, event, heartbeat): same project, same documents, same skills.
 import { artifactInstructions } from '../artifact/extract.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { githubTools } from '../code/github.mjs';
 import { codeTools } from '../code/tools.mjs';
 import { wrapToolOutput } from '../security/policy.mjs';
 import { zoned } from './notifications.mjs';
@@ -74,7 +77,7 @@ export class ContextBuilder {
   tools({ interactive = true, folder = null, extra = [], agent = null, audience = 'private', installed = [] } = {}) {
     const all = [...this.mcp.getAllActiveTools(), ...this.connectors.getActiveTools(), ...this.skills.getActiveTools(installed), ...(this.hands?.tools() || []), ...extra];
     const unavailable = [];
-    if (interactive) all.push(...this.plugins.tools(), ...(folder ? codeTools({ access: folder.access }) : []));
+    if (interactive) all.push(...this.plugins.tools(), ...(folder ? codeTools({ access: folder.access }) : []), ...(folder && this.db.getSecret('code:github') && fs.existsSync(path.join(folder.path, '.git')) ? githubTools({ access: folder.access }) : []));
     else {
       // Plugins run in the desktop window; code changes need their diff reviewed there.
       for (const t of this.plugins.tools()) unavailable.push({ name: t.name, reason: tr('les plug-ins ont besoin de la fenêtre', 'plug-ins need the window') });
