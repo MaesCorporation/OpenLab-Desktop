@@ -55,13 +55,14 @@ export const answerMessage = (conversationId, result, content = result.text, sea
   cost_usd: result.cost.costUsd ?? 0,
   tool_calls: result.toolCalls,
   usage: messageUsage(result),
-  ...withMeta(search, documents, browserReport(result.toolCalls), result.reasoning, result.trace, unconfirmed(content, result.toolCalls, { files: [...made.map((f) => f.name), ...known], texts }), made, result.regime),
+  ...withMeta(search, documents, browserReport(result.toolCalls), result.reasoning, result.trace, unconfirmed(content, result.toolCalls, { files: [...made.map((f) => f.name), ...known], texts }), made, { regime: result.regime, verified: result.verified, check: result.check }),
 });
-const withMeta = (search, documents, browser, reasoning, trace, claims = [], files = [], regime = null) => {
+const withMeta = (search, documents, browser, reasoning, trace, claims = [], files = [], more = {}) => {
   // The thinking level is written down only with the parameter that was really sent.
   const thought = reasoning?.sent ? reasoning : null;
-  return regime || search || documents.length || browser || thought || trace || claims.length || files.length
-    ? { meta: { ...(regime ? { regime } : {}), ...(search ? { search } : {}), ...(documents.length ? { documents } : {}), ...(browser ? { browser } : {}), ...(thought ? { reasoning: thought } : {}), ...(trace ? { trace } : {}), ...(claims.length ? { unconfirmed: claims } : {}), ...(files.length ? { files } : {}) } }
+  const extra = Object.fromEntries(Object.entries(more).filter(([, v]) => v));
+  return Object.keys(extra).length || search || documents.length || browser || thought || trace || claims.length || files.length
+    ? { meta: { ...extra, ...(search ? { search } : {}), ...(documents.length ? { documents } : {}), ...(browser ? { browser } : {}), ...(thought ? { reasoning: thought } : {}), ...(trace ? { trace } : {}), ...(claims.length ? { unconfirmed: claims } : {}), ...(files.length ? { files } : {}) } }
     : {};
 };
 

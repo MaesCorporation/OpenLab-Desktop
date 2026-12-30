@@ -556,6 +556,7 @@ export class AIRouter {
     let truncated = false;
     let hushed = false;
     let nudged = false;
+    let inspected = false;
     const executed = resume?.executed || [];
     let parted = false;
     const wrappedEvent = (ev) => {
@@ -871,6 +872,18 @@ export class AIRouter {
             nudged = true;
             working.push({ role: 'assistant', content: '…' }, { role: 'user', content: tr('Tes outils ont répondu. Écris maintenant ta réponse, avec leurs résultats.', 'Your tools have answered. Now write your answer, with their results.') });
             continue;
+          }
+          // It says it is done: OpenLab looks in the folder before it is believed. What is wrong is given back to it, once.
+          if (!conclude && !result.toolCalls?.length && narrate && !inspected && !truncated && executed.length && !abortSignal?.aborted) {
+            inspected = true;
+            const defects = (await this.inspect?.({ conversationId, tools: executed, executionMode: mode, signal: abortSignal }).catch(() => [])) || [];
+            if (defects.length) {
+              finalText = finalText.slice(0, finalText.length - result.text.length);
+              onEvent({ type: 'rewind', text: finalText });
+              working.push({ role: 'assistant', content: result.text || '…' }, { role: 'user', content: `${tr('OpenLab a vérifié le dossier. Ceci ne va pas, corrige-le puis conclus :', 'OpenLab checked the folder. This is wrong, fix it then conclude:')}\n${defects.map((d) => `- ${d}`).join('\n')}` });
+              wrappedEvent({ type: 'thinking', content: `${tr('Vérification d’OpenLab :', 'Check by OpenLab:')} ${defects[0].split('\n')[0]}\n\n` });
+              continue;
+            }
           }
           if (conclude || !result.toolCalls?.length) break;
           if (maxCostUsd > 0 && (computeCost(usage, price, { isLocal }).costUsd || 0) + toolUsd >= maxCostUsd)

@@ -267,6 +267,10 @@ export interface Message {
   /** An agent spoke by itself: why, and what it cost. */
   meta?: {
     regime?: WorkRegime;
+    /** « Réponse vérifiée » (server/verify/answer.mjs). */
+    verified?: VerifiedMeta;
+    /** What a session of code really gave (server/verify/session.mjs). */
+    check?: { state: VerifiedMeta['state']; items: { ok: boolean; text: string }[] };
     proactive?: boolean;
     why?: string;
     trigger?: string;
@@ -303,6 +307,13 @@ export interface WorkRegime {
   known?: boolean;
   /** What it had trouble with: its commands ('format') or its tools ('tools'). */
   trouble?: 'format' | 'tools';
+}
+
+export interface VerifiedMeta {
+  state: 'verified' | 'partial' | 'unchecked' | 'blocked';
+  claims: { text: string; ids: number[]; state: 'verified' | 'unsupported' | 'uncited' | 'missing'; passage?: string; source?: number }[];
+  sums: { text: string; said: number; is: number; ok: boolean }[];
+  sources: { id: number; title: string; url: string; read: boolean; state: 'verified' | 'opened' | 'closed' }[];
 }
 
 export interface FolderAccess {
@@ -351,7 +362,7 @@ export interface Conversation {
   updated_at: string;
   messages?: Message[];
   /** What it may use. Only with the whole conversation. */
-  settings?: { limits?: ConversationLimits; folder?: FolderAccess | null; regime?: '' | 'strict' | 'libre' };
+  settings?: { verify?: boolean; limits?: ConversationLimits; folder?: FolderAccess | null; regime?: '' | 'strict' | 'libre' };
 }
 
 export interface ArtifactVersion {

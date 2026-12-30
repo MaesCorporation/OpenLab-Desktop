@@ -98,6 +98,11 @@ import { Favicons } from './connectors/favicons.mjs';
 import { cleanLimits } from './security/auto.mjs';
 import { howToWork, modelFacts } from './models/facts.mjs';
 import { Turns } from './harness/turns.mjs';
+import { Trace } from './ai/trace.mjs';
+import { addUsage, emptyUsage } from './ai/usage.mjs';
+import { today } from './proactive/context.mjs';
+import { verifiedAnswer } from './verify/answer.mjs';
+import { verdict } from './verify/session.mjs';
 import { completeFiles } from './files/complete.mjs';
 import { glimpse, joinedNote, rightTables, withoutGuesses, withoutTotal } from './files/total.mjs';
 import { Hands, SEND_TOOL, WRITE_TOOL } from './agents/hands.mjs';
@@ -339,6 +344,16 @@ export function resolveStaticPath(root, pathname) {
  * @param {'os'|'weak'} [opts.keyProtection]
  * @returns {Promise<{port:number, appSecret:string, close:()=>Promise<void>, db:LocalDB}>}
  */
+/** Why a search gave nothing, in its own words; '' when it gave something. */
+const searchOutcomeText = (output) => {
+  try {
+    const o = JSON.parse(output);
+    return o.results?.length ? '' : o.message || o.error || '';
+  } catch {
+    return '';
+  }
+};
+
 export async function startServer({
   port = Number(env('PORT') || APP.defaultPort),
   allowPortFallback = false,
@@ -863,6 +878,21 @@ export async function startServer({
     const { limits, folder, remote } = settingsOf(c.conversationId);
     if (remote) return undefined;
     return freedom.chat({ ...c, limits, folder: folder?.path || '' });
+  };
+  /** Looked at once for the same work: the tests are not run twice when nothing changed since. */
+  const inspected = new Map();
+  const inspect = async ({ conversationId, root, tools, ending = '', executionMode, signal }) => {
+    const key = `${ending}:${tools.length}:${tools.at(-1)?.id}`;
+    const old = inspected.get(conversationId);
+    if (old?.key === key) return old.value;
+    const { files } = await sessions.changes(conversationId).catch(() => ({ files: [] }));
+    const value = await verdict({ root, files, tools, ending, runTests: executionMode === 'Auto', signal });
+    inspected.set(conversationId, { key, value });
+    return value;
+  };
+  aiRouter.inspect = async (c) => {
+    const { folder } = settingsOf(c.conversationId);
+    return folder?.path && fs.existsSync(folder.path) ? (await inspect({ ...c, root: folder.path }))?.defects || [] : [];
   };
   aiRouter.folderSecrets = (id) => {
     const { folder } = settingsOf(id);
@@ -1788,6 +1818,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           if (!folder && asksCode && body.folder !== undefined) folder = freshFolder(content);
           if (folder && !folder.brief) folder = { ...folder, brief: briefOf({ root: folder.path, access: folder.access }) };
           // How the model works in it: chosen by what it is, unless the user said otherwise, here or for this model.
+          if (typeof body.verify === 'boolean') conv.settings = { ...conv.settings, verify: body.verify };
           if (['', 'strict', 'libre'].includes(body.regime)) conv.settings = { ...conv.settings, regime: body.regime };
           let settings = { ...conv.settings, limits, folder };
           // From a phone or a browser: the folder is only read, and Auto asks as before, on the computer.
@@ -1853,6 +1884,8 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             : conv.execution_mode || assistantCfg.executionMode || 'Auto';
           const own = conv.settings?.regime || db.getSetting('assistant', {})?.regimeByModel?.[chosenModel] || '';
           const regime = folder?.access === 'write' && !agent ? howToWork(await factsOf(chosenModel), own) : null;
+          // « Réponse vérifiée »: asked by the user in Chat, for this conversation.
+          const verify = Boolean(settings.verify) && mode !== 'code' && !folder && !agent && !attachments.length && content.trim().length > 3;
           const oneByOne = regime?.regime === 'strict' && effectiveMode !== 'Plan';
           // Its instructions are its own, and short: only what is in the folder is added to them.
           const context = !oneByOne ? built : { ...built, stable: ownInstructions(db.getSetting('assistant', {})?.globalInstructions), turn: '', tools: [] };
@@ -1904,6 +1937,80 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             };
             let history = await look(false);
             let shown = false;
+            /** The code leads, a model only words (verify/answer.mjs). What it reads and thinks shows in the trace, like the rest. */
+            const askVerified = async () => {
+              const trace = new Trace({ secrets: secretValues(), onEvent: sendSSE });
+              const executed = [];
+              const step = async (name, args, run) => {
+                const id = `v${executed.length + 1}_${crypto.randomUUID().slice(0, 6)}`;
+                const at = { id, name, args, output: '', isError: false, ms: 0 };
+                executed.push(at);
+                trace.event({ type: 'tool_start', id, name, args });
+                const from = Date.now();
+                try {
+                  return await run((output) => (at.output = JSON.stringify(output)));
+                } catch (err) {
+                  Object.assign(at, { isError: true, output: JSON.stringify({ error: err.message }) });
+                  throw err;
+                } finally {
+                  at.ms = Date.now() - from;
+                  trace.event({ type: 'tool_result', id, name, output: at.output, isError: at.isError, ms: at.ms });
+                }
+              };
+              let last = null;
+              let usage = emptyUsage();
+              let costUsd = 0;
+              let known = true;
+              const from = Date.now();
+              const out = await verifiedAnswer({
+                question: userMsg.content,
+                today: today(new Date()),
+                signal: controller.signal,
+                write: async ({ system, content: said, maxTokens, history: past }) => {
+                  trace.round();
+                  last = await aiRouter.streamChat({
+                    conversationId: conv.id,
+                    messages: [...(past ? history.slice(0, -1).slice(-6) : []), { role: 'user', content: said }],
+                    systemPrompt: [ownInstructions(assistantCfg.globalInstructions), system].filter(Boolean).join('\n\n'),
+                    fullModelId: chosenModel,
+                    temperature: 0.2,
+                    maxTokens: levelOf(reasoningEffort ?? conv.reasoning_effort) ? 0 : maxTokens * 4,
+                    reasoningEffort: levelOf(reasoningEffort ?? conv.reasoning_effort),
+                    tools: [],
+                    executionMode: 'Plan',
+                    interactive: true,
+                    source: 'verified',
+                    maxCostUsd: limits?.modelUsd ? Math.max(1e-9, limits.modelUsd - db.conversationCostUsd(conv.id)) : 0,
+                    onEvent: (ev) => ev.type === 'thinking' && trace.event(ev),
+                    abortSignal: controller.signal,
+                  });
+                  usage = addUsage(usage, last.usage);
+                  costUsd += last.cost.costUsd || 0;
+                  known &&= last.cost.known;
+                  return last.text;
+                },
+                search: (query) =>
+                  step('connector_web_search', { query }, async (keep) => {
+                    const r = await executeUnifiedTool('connector_web_search', { query }, { signal: controller.signal, conversationId: conv.id, onCost: (usd) => (costUsd += usd) });
+                    keep(r);
+                    return r?.results || [];
+                  }),
+                read: (url) =>
+                  step('connector_http_fetch', { url }, async (keep) => {
+                    if (isLocalOnly(db)) throw new Error(tr('Mode local uniquement.', 'Local-only mode.'));
+                    const page = await (researchOptions?.read || readPage)(url, { signal: controller.signal });
+                    keep({ status: 200, title: page.title, size: page.text.length });
+                    return page;
+                  }),
+              });
+              const { markdown, ...verified } = out;
+              const why = !out.sources.length && executed.map((t) => searchOutcomeText(t.output)).find(Boolean);
+              const text =
+                markdown ||
+                `**${tr('Réponse vérifiée impossible.', 'No verified answer.')}** ${why || tr('Aucune source n’a pu être trouvée ni lue.', 'No source could be found nor read.')} ${tr('OpenLab ne donne pas de réponse sans source dans ce mode.', 'OpenLab gives no answer without a source in this mode.')}`;
+              trace.event({ type: 'delta', content: text });
+              return { ...last, text, truncated: false, toolCalls: trace.calls(executed), trace: trace.done(), usage, cost: { costUsd: known ? costUsd : null, known, source: last.cost.source }, latencyMs: Date.now() - from, tokensPerSec: null, rounds: 2, regime: null, sent: '', exchanged: [], verified: { ...verified, queries: undefined } };
+            };
             const ask = () => aiRouter.streamChat({
               conversationId: conv.id,
               messages: history,
@@ -1935,7 +2042,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               wanted: wantedFiles(userMsg.content, attachedNames([...conv.messages, userMsg])),
               onCheckpoint: temporary ? null : ({ from, working, ...rest }) => turns.save(userMsg.id, conv.id, { state: 'running', sent: working[from - 1]?.content || '', rounds: working.slice(from), snapshot: rest }),
             });
-            const result = await ask().catch(async (err) => {
+            const result = await (verify ? askVerified() : ask()).catch(async (err) => {
               if (!err.pictures || shown || controller.signal.aborted) throw err;
               history = await look(true);
               return ask();
@@ -1945,6 +2052,12 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             if (lookedUsd) result.cost = { ...result.cost, costUsd: (result.cost.costUsd || 0) + lookedUsd };
 
             if (regime) result.regime = { regime: regime.regime, reason: regime.reason, ...(result.trouble ? { trouble: result.trouble } : {}) };
+
+            // What a session of code really gave: OpenLab looks in the folder itself.
+            if (folder?.access === 'write' && !controller.signal.aborted) {
+              const check = await inspect({ conversationId: conv.id, root: folder.path, tools: result.toolCalls, ending: result.ending, executionMode: effectiveMode, signal: controller.signal }).catch(() => null);
+              if (check) result.check = { state: check.state, items: check.items };
+            }
 
             // Cut by the output limit: say so instead of saving a silent (or empty) answer.
             let content = result.text;
@@ -2006,6 +2119,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             sendSSE({ type: 'error', error: req.olCaller?.kind === 'app' ? message : scrubPaths(message, [dataDir]) });
           } finally {
             inUse.delete(conv.id);
+            inspected.delete(conv.id);
           }
           res.end();
           return;

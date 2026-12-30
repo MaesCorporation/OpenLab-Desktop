@@ -11,6 +11,7 @@ import { WhyLine } from './agents/AgentChat';
 import { AgentAvatar } from './agents/shared';
 import { MessageUsageLine } from './MessageUsageLine';
 import { TraceBlock, TruthBox } from './TraceBlock';
+import { SessionCheck, VerifiedAnswer } from './CheckedBox';
 import { MadeFiles } from './MadeFiles';
 import { MediaSteps, type MediaProgress } from './MediaSteps';
 import { useAppStore } from '../store/appStore';
@@ -205,8 +206,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       </div>
 
                       <MadeFiles files={m.meta?.files} />
-                      <TruthBox claims={m.meta?.unconfirmed} />
-                      <MessageSources message={m} advice={adviceId === m.id} />
+                      {!m.meta?.verified && <TruthBox claims={m.meta?.unconfirmed} />}
+                      <SessionCheck check={m.meta?.check} />
+                      {m.meta?.verified ? <VerifiedAnswer v={m.meta.verified} /> : <MessageSources message={m} advice={adviceId === m.id} />}
                       <WhyLine message={m} />
 
                       {/* Footer metadata */}

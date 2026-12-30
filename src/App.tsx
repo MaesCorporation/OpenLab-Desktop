@@ -627,7 +627,7 @@ export function App() {
       setSelectedModel(model);
       setReasoningEffort(keptEffort(model));
       setExecutionMode(assistant?.executionMode || 'Auto');
-      appStore.set({ limits: NO_LIMITS, regime: '', regimeUsed: null, folderAsk: null, kind: '', folder: usualFolder(mode) });
+      appStore.set({ limits: NO_LIMITS, regime: '', regimeUsed: null, folderAsk: null, kind: '', verify: false, folder: usualFolder(mode) });
       setPanel(true);
       setTerminal(false);
     } else {
@@ -636,7 +636,7 @@ export function App() {
       if (viewRef.current !== thisView) return;
       setMessages(res.conversation.messages || []);
       const kept = res.conversation.settings;
-      appStore.set({ folder: kept?.folder || null, folderAsk: null, kind: '', limits: kept?.limits || NO_LIMITS, regime: kept?.regime || '', regimeUsed: [...(res.conversation.messages || [])].reverse().find((m: Message) => m.meta?.regime)?.meta.regime || null });
+      appStore.set({ verify: Boolean(kept?.verify), folder: kept?.folder || null, folderAsk: null, kind: '', limits: kept?.limits || NO_LIMITS, regime: kept?.regime || '', regimeUsed: [...(res.conversation.messages || [])].reverse().find((m: Message) => m.meta?.regime)?.meta.regime || null });
       setImportedFrom(res.conversation.imported || null);
       if (res.conversation.mode) setMode(res.conversation.mode);
       if (res.conversation.project_id !== undefined) setSelectedProjectId(res.conversation.project_id);
@@ -743,6 +743,7 @@ export function App() {
           regime: appStore.get().regime,
           folder: appStore.get().folder,
           kind: appStore.get().kind || undefined,
+          verify: appStore.get().verify,
           ...(isTemporary
             ? { temporary: true, history: kept.filter((m) => !m.id.startsWith('err_')).map(({ role, content, attachments }) => ({ role, content, attachments })) }
             : { replaceFrom: replace && !replace.id.startsWith('temp_') ? replace.id : undefined }),

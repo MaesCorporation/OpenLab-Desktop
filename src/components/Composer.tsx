@@ -1,12 +1,12 @@
 import { useT, tx } from '../i18n';
 import { Slot } from '../extensions/registry';
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUp, AudioLines, ChevronDown, Cpu, Folder, Headphones, Loader2, Mic, MicOff, Plus, Sparkles, Square, X, Zap } from 'lucide-react';
+import { ArrowUp, AudioLines, ChevronDown, Cpu, Folder, Headphones, Loader2, Mic, MicOff, Plus, ShieldCheck, Sparkles, Square, X, Zap } from 'lucide-react';
 import { ModelList } from './ModelList';
 import { LevelMenu } from './LevelMenu';
 import { ModeMenu, modeLabel } from './ModeMenu';
 import { FolderChoice, FolderPill } from './FolderAccess';
-import { useAppStore } from '../store/appStore';
+import { appStore, useAppStore } from '../store/appStore';
 import { adjustable, levelLabel } from '../lib/reasoning';
 import { api, getCredentials } from '../services/api';
 import { startRecording, type Recording } from '../lib/recorder';
@@ -134,6 +134,8 @@ export const Composer: React.FC<ComposerProps> = ({
     </button>
   );
   const folder = useAppStore((s) => s.folder);
+  const inFolder = useAppStore((s) => s.inFolder);
+  const verify = useAppStore((s) => s.verify);
   const known = (activeModelObj as AIModel).reasoning?.levels || [];
   const level = known.includes(reasoningEffort) ? reasoningEffort : '';
   const control = 'flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-[var(--bg-surface)] border border-transparent hover:border-[var(--border-subtle)] transition-colors';
@@ -447,6 +449,18 @@ export const Composer: React.FC<ComposerProps> = ({
             >
               <Plus className="w-4 h-4" />
             </button>
+            {!inFolder && !agent && (
+              <button
+                type="button"
+                aria-pressed={verify}
+                data-testid="verify-toggle"
+                onClick={() => appStore.set({ verify: !verify })}
+                title={tx('Réponse vérifiée : OpenLab cherche, lit les pages, et compare chaque phrase à sa source.', 'Checked answer: OpenLab searches, reads the pages, and compares each sentence with its source.')}
+                className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs transition-colors ${verify ? 'bg-[var(--accent)]/10 text-[var(--accent)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]'}`}
+              >
+                <ShieldCheck className="w-4 h-4" aria-hidden="true" /> {tx('Réponse vérifiée', 'Checked answer')}
+              </button>
+            )}
             <Slot
               id="chat.composer.toolbar"
               as="span"

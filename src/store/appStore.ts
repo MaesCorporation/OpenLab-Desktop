@@ -26,6 +26,8 @@ export interface AppStoreState {
   folder: FolderAccess | null;
   /** A folder to open: chosen by the user, or asked for by a conversation (`id`). */
   folderAsk: { path: string; id?: string } | null;
+  /** « Réponse vérifiée », for this conversation. */
+  verify: boolean;
   /** The tile chosen on the home of Code: '' | app | site | design | slides | report */
   kind: string;
   /** Set by the app: the list that the server answered after a change. */
@@ -43,7 +45,7 @@ export function usageDisplayOf(stored: Partial<UsageDisplay> | null | undefined,
   return { ...d, currency: d.currencyChosen || stored?.currency === 'EUR' ? d.currency : lang === 'en' ? 'USD' : 'EUR' };
 }
 
-let state: AppStoreState = { models: [], providerStatus: [], modelDefaults: { any: '', local: '', cloud: '' }, modelsLoading: false, usage: null, usageDisplay: DEFAULT_USAGE_DISPLAY, traces: 'summary', limits: NO_LIMITS, regime: '', regimeUsed: null, inFolder: false, folder: null, folderAsk: null, kind: '', connectors: [], skills: [], setConnectors: () => {}, openPlugins: () => {} };
+let state: AppStoreState = { models: [], providerStatus: [], modelDefaults: { any: '', local: '', cloud: '' }, modelsLoading: false, usage: null, usageDisplay: DEFAULT_USAGE_DISPLAY, traces: 'summary', limits: NO_LIMITS, regime: '', regimeUsed: null, inFolder: false, folder: null, folderAsk: null, verify: false, kind: '', connectors: [], skills: [], setConnectors: () => {}, openPlugins: () => {} };
 const listeners = new Set<() => void>();
 
 export const appStore = {

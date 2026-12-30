@@ -9,7 +9,7 @@ import { isSecretFile } from '../security/auto.mjs';
 import { resolveInside } from '../security/paths.mjs';
 import { shortDiff } from './diff.mjs';
 import { hideAll, secretsIn } from './secrets.mjs';
-import { testsIn } from './testresult.mjs';
+import { testsIn, withoutColours } from './testresult.mjs';
 
 export const SKIPPED = new Set(['node_modules', '.git', 'dist', 'build', '.next', '__pycache__', 'release', '.venv', 'venv', 'target', '.cache', 'coverage']);
 const MAX_READ = 24_000;
@@ -137,7 +137,11 @@ export class CodeTools {
       const match = args.glob ? globToRegExp(args.glob) : null;
       const files = [];
       let more = 0;
-      for (const f of walk(root, target)) if (!match || match.test(f)) files.length < 300 ? files.push(f) : more++;
+      for (const f of walk(root, target)) {
+        if (match && !match.test(f)) continue;
+        if (files.length < 300) files.push(f);
+        else more++;
+      }
       return `${files.join('\n') || tr('Aucun fichier.', 'No file.')}${more ? `\n[${tr(`${more} autres : précise avec glob ou path.`, `${more} others: narrow it with glob or path.`)}]` : ''}`;
     }
     if (name === 'code_read_file') return this.read(args, target, shown);
@@ -241,7 +245,7 @@ export class CodeTools {
     this.background.set(owner, [...list, job]);
     const take = (c) => {
       job.output = (job.output + c.toString('utf-8')).slice(-200_000);
-      job.url ||= /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):\d+[^\s"'\u001b]*/.exec(job.output)?.[0].replace('0.0.0.0', 'localhost') || '';
+      job.url ||= /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):\d+[^\s"']*/.exec(withoutColours(job.output))?.[0].replace('0.0.0.0', 'localhost') || '';
     };
     proc.stdout.on('data', take);
     proc.stderr.on('data', take);

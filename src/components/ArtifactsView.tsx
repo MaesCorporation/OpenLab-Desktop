@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { LayoutGrid, Layers, List, Search, Trash2 } from 'lucide-react';
+import { FileCode2, LayoutGrid, Layers, List, Search, Trash2 } from 'lucide-react';
 import type { Agent, AgentRun, Artifact, Conversation, LibraryFile, Project } from '../types';
 import { api } from '../services/api';
 import { tx } from '../i18n';
@@ -8,6 +8,7 @@ import { ArtifactFrame } from './ArtifactFrame';
 import { Sure } from './dialog';
 import { btn, EmptyState, field, Screen } from './ui';
 import { FileList } from './files/FileList';
+import { sizeOf } from '../lib/sandbox';
 
 interface ArtifactsViewProps {
   artifacts: Artifact[];
@@ -53,13 +54,33 @@ const LAYOUT_KEY = 'openlab_artifacts_layout';
 const PAGE = 24;
 
 /** A live, sandboxed picture of the last version, at half size. */
-export const ArtifactThumb: React.FC<{ artifact: Artifact; className?: string }> = ({ artifact: a, className = 'h-36' }) => (
-  <div className={`relative overflow-hidden bg-white ${className}`} aria-hidden="true">
-    <div className="absolute top-0 left-0 origin-top-left" style={{ width: '200%', height: '200%', transform: 'scale(0.5)' }}>
-      <ArtifactFrame kind={a.type} code={a.versions?.at(-1)?.content || ''} title={a.title} inert className="w-full h-full" />
+export const ArtifactThumb: React.FC<{ artifact: Artifact; className?: string }> = ({ artifact: a, className = 'h-36' }) => {
+  const code = a.versions?.at(-1)?.content || '';
+  const [state, setState] = useState<'wait' | 'shown' | 'empty' | 'error' | 'late'>(code.trim() ? 'wait' : 'empty');
+  useEffect(() => {
+    if (state !== 'wait') return;
+    const t = setTimeout(() => setState((s) => (s === 'wait' ? 'late' : s)), 8000);
+    return () => clearTimeout(t);
+  }, [state]);
+  // Never a blank card: until the picture is there, and when there is none, what it is and why.
+  const why = { wait: '', shown: '', empty: tx('Rien à afficher', 'Nothing to show'), error: tx('L’aperçu affiche une erreur', 'The preview shows an error'), late: tx('Aperçu indisponible', 'No preview') }[state];
+  return (
+    <div className={`relative overflow-hidden ${state === 'shown' ? 'bg-white' : 'bg-[var(--bg-surface)]'} ${className}`} data-testid="artifact-thumb" data-state={state}>
+      {code.trim() && (
+        <div className={`absolute top-0 left-0 origin-top-left ${state === 'shown' ? '' : 'invisible'}`} style={{ width: '200%', height: '200%', transform: 'scale(0.5)' }} aria-hidden="true">
+          <ArtifactFrame kind={a.type} code={code} title={a.title} inert className="w-full h-full" onRendered={(seen) => setState((s) => (s === 'error' ? s : seen ? 'shown' : 'empty'))} onError={() => setState((s) => (s === 'shown' ? s : 'error'))} />
+        </div>
+      )}
+      {state !== 'shown' && (
+        <span className="absolute inset-0 p-3 flex flex-col items-center justify-center gap-1 text-center">
+          <FileCode2 className="w-6 h-6 text-[var(--text-muted)]" aria-hidden="true" />
+          <span className="max-w-full truncate text-xs text-[var(--text-primary)]">{a.title}</span>
+          <span className="text-[11px] text-[var(--text-secondary)]">{[TYPES[a.type], sizeOf(new Blob([code]).size), why].filter(Boolean).join(' · ')}</span>
+        </span>
+      )}
     </div>
-  </div>
-);
+  );
+};
 
 export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, conversations, onOpenArtifact, onOpenConversation, onDelete, agents = [], projects = [] }) => {
   const [query, setQuery] = useState('');
@@ -315,7 +336,7 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
             <li key={a.id} className="min-w-0">
               <button onClick={() => onOpenArtifact(a)} className="block w-full text-left rounded-[var(--radius-panel)] group">
                 <ArtifactThumb artifact={a} className="h-36 rounded-[var(--radius-panel)] border border-[var(--border-subtle)] group-hover:border-[var(--border-strong)]" />
-                <span className="block mt-2 text-sm font-medium text-[var(--text-primary)] truncate">{a.title}</span>
+                <span title={a.title} className="block mt-2 text-sm font-medium text-[var(--text-primary)] truncate">{a.title}</span>
                 <span className="block text-xs text-[var(--text-secondary)]">{about(a)}</span>
               </button>
               <div className="flex flex-wrap items-center gap-2">

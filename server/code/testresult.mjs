@@ -1,9 +1,13 @@
 // How many tests passed, read in what the test program printed: never in what a model says of it.
+/** The colours a terminal would show: an escape, a bracket, a number, a letter. */
+const COLOUR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[A-Za-z]`, 'g');
+export const withoutColours = (s) => String(s || '').replace(COLOUR, '');
+
 const N = (m, i = 1) => (m ? Number(m[i]) : null);
 
 /** @returns {{passed:number, failed:number}|null} null: this is not the output of tests */
 export function testsIn(output) {
-  const t = String(output || '').replace(/\u001b\[[0-9;]*m/g, '');
+  const t = withoutColours(output);
   // node --test
   const pass = N(/^(?:#|ℹ)\s*pass (\d+)/m.exec(t));
   if (pass !== null) return { passed: pass, failed: N(/^(?:#|ℹ)\s*fail (\d+)/m.exec(t)) || 0 };
