@@ -187,7 +187,7 @@ describe('run without a user', () => {
 describe('chat', () => {
   it('"allow again" creates a limited permission, not a blank cheque', async () => {
     const s = await setup((_r, n, t) => (n % 2 ? toolCall('connector_http_fetch', { url: n === 3 ? `${t.url}/other` : t.url, method: 'POST' }) : 'ok'));
-    const send = () => rawRequest(s.base, { method: 'POST', path: '/api/chat/send', headers: appHeaders, body: { content: 'go', model: 'fake:m' } });
+    const send = () => rawRequest(s.base, { method: 'POST', path: '/api/chat/send', headers: appHeaders, body: { content: 'go', model: 'fake:m', executionMode: 'Demander' } });
     const asked = () => until(async () => (await s.pending())[0], 'question');
     const first = send();
     await s.decide((await asked()).id, { decision: 'always' });

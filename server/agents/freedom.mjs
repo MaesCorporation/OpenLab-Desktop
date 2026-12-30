@@ -3,6 +3,7 @@
 // model: raising its own level, and spending without a cap and named payees.
 import crypto from 'node:crypto';
 import path from 'node:path';
+import { judgeAuto } from '../security/auto.mjs';
 import { tr } from '../i18n.mjs';
 import { isAllowedByRoots } from '../security/paths.mjs';
 import { redactText } from '../proactive/policy.mjs';
@@ -223,6 +224,18 @@ export class Freedom {
         paid ? 1 : 0
       );
     this.onChange(s.kind, s.id);
+  }
+
+  /**
+   * A conversation in Auto (security/auto.mjs): written like the freedom of an agent, with what it spent.
+   * @returns {{decision:'allow'|'deny', reason:string}}
+   */
+  chat({ conversationId, name, args, toolClass, folder, limits }) {
+    const spent = this.sql.prepare("SELECT COALESCE(SUM(amount), 0) AS n FROM free_actions WHERE subject_kind = 'chat' AND subject_id = ? AND paid = 1").get(conversationId).n;
+    const out = judgeAuto({ name, args, folder, limits, spent });
+    // Written before it is done: two payments at the same time cannot both use what is left.
+    if (toolClass === 'write') this._write({ s: { kind: 'chat', id: conversationId, name: '' }, name, args, ...out, conversationId, paid: Boolean(out.money) });
+    return out;
   }
 
   journal(kind, id, limit = 200) {

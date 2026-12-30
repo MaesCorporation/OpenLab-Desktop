@@ -318,7 +318,7 @@ describe('an agent in the browser', () => {
       'C’est fait, je me suis inscrit et j’ai payé.',
     ];
     const { api, srv } = await start((_b, n) => calls[Math.min(n - 1, 3)]);
-    const sent = api('POST', '/api/chat/send', { content: 'Inscris-moi et paie', model: 'fake:m' });
+    const sent = api('POST', '/api/chat/send', { content: 'Inscris-moi et paie', model: 'fake:m', executionMode: 'Demander' });
     // Both acts are asked, one after the other: both refused.
     for (let n = 0; n < 2; n++) {
       const asked = await until(async () => (await api('GET', '/api/tools/approvals')).approvals[0], 'consent');

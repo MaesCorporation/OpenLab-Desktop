@@ -16,6 +16,7 @@ import { money } from './money.mjs';
 import { askedEachTime, classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, withoutMarks, withoutOrders, wrapToolOutput } from '../security/policy.mjs';
 import { isPrivateHostUrl } from '../security/netguard.mjs';
 import { dialectOf } from './venice.mjs';
+import { carriesSecret } from '../security/auto.mjs';
 import { assertModelAllowed } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
 import { partlyRead, shorterFiles, tokensNeeded, withoutImages } from './attachments.mjs';
@@ -316,7 +317,15 @@ export class AIRouter {
     const own = permissions[name] === 'deny' ? undefined : this.freedom?.({ name, args, toolClass, conversationId, run });
     if (own?.decision === 'deny') return { allowed: false, ruled: true, reason: own.reason };
     if (own?.decision === 'allow' && executionMode === 'Auto') return { allowed: true, free: own.reason };
+    // A key of the user never leaves in a call, whatever the mode and whoever asks.
+    if (carriesSecret(args, this.secrets()))
+      return { allowed: false, ruled: true, reason: tr('Refusé : cet appel contient une clé ou un mot de passe de l’utilisateur.', 'Refused: this call holds a key or a password of the user.') };
     const saved = own?.decision === 'ask' ? 'ask' : permissions[name];
+    // Auto, with the user there: nothing is asked, except for a tool they chose to be asked about.
+    if (executionMode === 'Auto' && interactive && !own && !run && saved !== 'ask' && permissions[name] !== 'deny' && toolClass !== 'read') {
+      const alone = this.auto?.({ name, args, toolClass, conversationId });
+      if (alone) return alone.decision === 'allow' ? { allowed: true, free: alone.reason } : { allowed: false, ruled: true, reason: alone.reason };
+    }
     let decision = decide({ mode: executionMode, toolClass, permission: eachTime && saved === 'always' ? undefined : saved });
     // Reading tools can carry data out (an address, a query): see policy.mjs.
     const leaves = decision === 'allow' && Boolean(run?.egress?.({ name, args, toolClass }));

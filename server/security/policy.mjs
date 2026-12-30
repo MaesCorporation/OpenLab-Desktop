@@ -21,11 +21,10 @@ const READ_ONLY_TOOLS = new Set([
 ]);
 
 /**
- * Tools whose effect already goes through a dedicated approval step (diff review in Code mode,
- * memories the user accepts or refuses) or stays in OpenLab's own lists, where the user sees and
+ * Tools whose effect already goes through a dedicated approval step (memories the user accepts or refuses) or stays in OpenLab's own lists, where the user sees and
  * undoes it. Requiring a second approval would ask twice.
  */
-const SELF_GATED_TOOLS = new Set(['code_propose_edit', 'memory_propose', 'tracked_item_create', 'tracked_item_update', 'follow_up_schedule']);
+const SELF_GATED_TOOLS = new Set(['memory_propose', 'tracked_item_create', 'tracked_item_update', 'follow_up_schedule']);
 
 /**
  * @param {string} name
@@ -80,10 +79,11 @@ export function decide({ mode, toolClass, permission }) {
     return permission === 'ask' ? 'ask' : 'allow';
   }
   if (mode === 'Demander') {
-    // Every call is confirmed; the diff review already is the confirmation for gated tools.
-    return toolClass === 'gated' ? 'allow' : 'ask';
+    // One question for each action that changes something; reading, and a program in its box, change nothing.
+    return toolClass === 'write' || permission === 'ask' ? 'ask' : 'allow';
   }
-  // Auto
+  // Auto, where nobody can be told at once (a task, an agent): what changes something is still asked. In a conversation
+  // of the user, the router asks auto.mjs instead, which never asks.
   if (toolClass !== 'write') return permission === 'ask' ? 'ask' : 'allow';
   return permission === 'always' ? 'allow' : 'ask';
 }

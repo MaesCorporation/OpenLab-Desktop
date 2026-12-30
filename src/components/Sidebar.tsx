@@ -50,6 +50,8 @@ interface SidebarProps {
   onOpenProject: (id: string | null) => void;
   onNewProject: () => void;
   conversations: Conversation[];
+  /** Conversations that wait for an answer of the user, and those being answered. */
+  busy?: { asks: string[]; running: string[] };
   /** Requests and messages waiting for the user. */
   activityCount?: number;
   activeConversationId: string | null;
@@ -96,6 +98,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenProject,
   onNewProject,
   conversations,
+  busy,
   activityCount = 0,
   activeConversationId,
   onSelectConversation,
@@ -367,6 +370,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   >
                     {convIcon(c)}
                     <span className={`truncate ${c.unread ? 'text-[var(--text-primary)] font-medium' : ''}`}>{title}</span>
+                    {!isSelected && busy?.asks.includes(c.id) ? (
+                      <span className="ml-auto w-2 h-2 shrink-0 rounded-full bg-[var(--warning)] group-hover:invisible" data-testid="conversation-asks" role="img" aria-label={tx('Attend votre réponse', 'Waits for your answer')} title={tx('Attend votre réponse', 'Waits for your answer')} />
+                    ) : !isSelected && busy?.running.includes(c.id) ? (
+                      <span className="ml-auto w-2 h-2 shrink-0 rounded-full bg-[var(--success)] animate-pulse group-hover:invisible" data-testid="conversation-running" role="img" aria-label={tx('En cours', 'Running')} title={tx('En cours', 'Running')} />
+                    ) : null}
                     {Boolean(c.unread) && (
                       <span className="ml-auto group-hover:invisible">
                         <CountBadge n={c.unread!} label={tx(`${c.unread} message(s) non lu(s)`, `${c.unread} unread message(s)`)} testId="conversation-unread" />

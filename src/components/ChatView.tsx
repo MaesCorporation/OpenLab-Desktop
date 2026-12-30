@@ -47,6 +47,8 @@ interface ChatViewProps {
   reasoningEffort: string;
   onChangeEffort: (level: string) => void;
   executionMode: 'Auto' | 'Demander' | 'Plan';
+  /** What this conversation asks the user, above the composer. */
+  asks?: React.ReactNode;
   onChangeExecutionMode: (m: 'Auto' | 'Demander' | 'Plan') => void;
   projects: Project[];
   selectedProjectId: string | null;
@@ -76,6 +78,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   reasoningEffort,
   onChangeEffort,
   executionMode,
+  asks,
   onChangeExecutionMode,
   projects,
   selectedProjectId,
@@ -294,6 +297,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
       {/* Bottom Sticky Composer */}
       <div className="shrink-0 px-4 sm:px-8 pb-4 pt-2 bg-gradient-to-t from-[var(--bg-main)] via-[var(--bg-main)] to-transparent">
+        {asks}
         <Composer
           compact
           agent={agent}

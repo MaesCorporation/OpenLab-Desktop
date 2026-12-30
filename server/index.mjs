@@ -87,6 +87,7 @@ import { ProjectPackages } from './projects/package.mjs';
 import { Studies } from './projects/studies.mjs';
 import { answerMessage, attachedNames, isLocalModel, saveArtifacts, searchOf } from './proactive/agent.mjs';
 import { Freedom } from './agents/freedom.mjs';
+import { cleanLimits } from './security/auto.mjs';
 import { completeFiles } from './files/complete.mjs';
 import { glimpse, joinedNote, rightTables, withoutGuesses, withoutTotal } from './files/total.mjs';
 import { Hands, SEND_TOOL, WRITE_TOOL } from './agents/hands.mjs';
@@ -395,7 +396,6 @@ export async function startServer({
   const pairing = new PairingCodes();
   const authFailures = new AuthFailureLimiter();
   const wsClients = new Map(); // ws -> { kind: 'app'|'device', deviceId?, ip }
-  const pendingDiffs = new Map();
   const terminal = new TerminalSessions();
   let tunnelProc = null;
   // Tailscale: encrypted access from the user's own devices (see server/remote/tailscale.mjs).
@@ -697,7 +697,7 @@ export async function startServer({
     }
     if (name.startsWith('code_')) {
       const codeCfg = db.getSetting('codeWorkspace', {});
-      return executeCodeModeTool(name, args, codeCfg.activeFolder, pendingDiffs, broadcast);
+      return executeCodeModeTool(name, args, codeCfg.activeFolder);
     }
     throw new Error(`Outil inconnu: ${name}`);
   };
@@ -833,6 +833,15 @@ export async function startServer({
     withoutGuesses({ text, texts, files: await made.sofar(Sandbox.owner({ conversationId, run }), since) });
   aiRouter.freedom = ({ name, args, toolClass, conversationId, run, quiet }) =>
     freedom.judge({ agent: run?.agent || (run?.agentId ? agents.raw(run.agentId) : agents.ofConversation(conversationId)), studyId: run?.studyId, member: run?.member, name, args, toolClass, conversationId, runId: run?.runId, others: run?.others, quiet });
+  /** What one conversation may use, while it is being answered: a temporary one is nowhere else. */
+  const inUse = new Map();
+  const settingsOf = (id) => inUse.get(id) || db.getConversation(id)?.settings || {};
+  aiRouter.auto = (c) => {
+    // An agent goes by the freedom its user gave it, on its own screen.
+    if (agents.ofConversation(c.conversationId)) return undefined;
+    const { limits, folder } = settingsOf(c.conversationId);
+    return freedom.chat({ ...c, limits, folder: folder || db.getSetting('codeWorkspace', {})?.activeFolder || '' });
+  };
   proactive.journal = (kind, id) => freedom.journal(kind, id);
   // What a box was allowed under that freedom is asked again too.
   proactive.onTakenBack = () => sandbox.agreed.clear();
@@ -1725,6 +1734,11 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             if (Object.keys(change).length) db.updateConversation(conv.id, change);
           }
 
+          // Its limits are set by the user, on this computer, and by nobody else.
+          const limits = body.limits !== undefined && caller.kind === 'app' ? cleanLimits(body.limits) : conv.settings?.limits;
+          const settings = { ...conv.settings, limits };
+          if (!temporary && JSON.stringify(limits) !== JSON.stringify(conv.settings?.limits)) db.updateConversation(conv.id, { settings: { limits } });
+
           const agent = conv.agent_id ? agents.raw(conv.agent_id) : null;
           if (agent?.status === 'archived') throw httpError(409, tr('Cet agent est archivé. Restaurez-le pour lui parler.', 'This agent is archived. Restore it to talk to it.'));
           if (!model && !agent?.model && agent?.options.auto) await proactive.models.auto.refresh();
@@ -1780,6 +1794,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           });
 
           const startedAt = new Date().toISOString();
+          inUse.set(conv.id, settings);
           try {
             // Photos and videos: all at once when they fit, else one by one, and nothing is lost when it is stopped.
             let lookedUsd = 0;
@@ -1819,6 +1834,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               },
               abortSignal: controller.signal,
               maxSearches: agent?.max_searches,
+              maxCostUsd: limits?.modelUsd ? Math.max(1e-9, limits.modelUsd - db.conversationCostUsd(conv.id)) : 0,
               unavailable,
               wanted: wantedFiles(userMsg.content, attachedNames([...conv.messages, userMsg])),
             });
@@ -1888,6 +1904,8 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           } catch (err) {
             const message = err.message || String(err);
             sendSSE({ type: 'error', error: req.olCaller?.kind === 'app' ? message : scrubPaths(message, [dataDir]) });
+          } finally {
+            inUse.delete(conv.id);
           }
           res.end();
           return;
@@ -2368,24 +2386,6 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           }
           return sendJson(res, 200, { path: filePath, content });
         }
-        if (pathname.match(/^\/api\/code\/diff\/[^/]+\/approve$/) && req.method === 'POST') {
-          const id = pathname.split('/')[4];
-          const prop = pendingDiffs.get(id);
-          if (!prop) return sendJson(res, 404, { error: 'Diff introuvable' });
-          fs.mkdirSync(path.dirname(prop.fullPath), { recursive: true });
-          fs.writeFileSync(prop.fullPath, prop.newContent, 'utf-8');
-          prop.status = 'approved';
-          broadcast({ type: 'code_diff_resolved', id, status: 'approved' });
-          return sendJson(res, 200, { ok: true });
-        }
-        if (pathname.match(/^\/api\/code\/diff\/[^/]+\/reject$/) && req.method === 'POST') {
-          const id = pathname.split('/')[4];
-          const prop = pendingDiffs.get(id);
-          if (prop) prop.status = 'rejected';
-          broadcast({ type: 'code_diff_resolved', id, status: 'rejected' });
-          return sendJson(res, 200, { ok: true });
-        }
-
         return sendJson(res, 404, { error: 'Route API introuvable' });
       }
 
@@ -2656,5 +2656,5 @@ Demande : ${body.prompt.slice(0, 2000)}`,
     await closeServer(server);
   };
 
-  return { server, db, mcpManager, cronScheduler, proactive, research, sandbox, ready, port: boundPort, appSecret, account, systemLocked, close };
+  return { server, db, aiRouter, mcpManager, cronScheduler, proactive, research, sandbox, ready, port: boundPort, appSecret, account, systemLocked, close };
 }

@@ -1360,6 +1360,10 @@ export class LocalDB {
     return '1970-01-01T00:00:00.000Z';
   }
 
+  conversationCostUsd(id) {
+    return this.db.prepare('SELECT COALESCE(SUM(cost_usd), 0) AS c FROM usage_logs WHERE conversation_id = ?').get(id).c;
+  }
+
   getMonthCostUsd() {
     return this.db.prepare('SELECT COALESCE(SUM(cost_usd), 0) AS c FROM usage_logs WHERE created_at >= ?').get(LocalDB.periodStart('month')).c;
   }

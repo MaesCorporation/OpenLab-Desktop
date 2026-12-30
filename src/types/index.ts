@@ -264,6 +264,15 @@ export interface Message {
   created_at: string;
 }
 
+export type ExecutionMode = 'Auto' | 'Demander' | 'Plan';
+
+/** What the user allows one conversation, 0 for nothing set (server/security/auto.mjs). */
+export interface ConversationLimits {
+  modelUsd: number;
+  perPayment: number;
+  payments: number;
+}
+
 export interface Conversation {
   id: string;
   title: string;
@@ -284,6 +293,8 @@ export interface Conversation {
   created_at: string;
   updated_at: string;
   messages?: Message[];
+  /** What it may use. Only with the whole conversation. */
+  settings?: { limits?: ConversationLimits; folder?: string };
 }
 
 export interface ArtifactVersion {
@@ -858,17 +869,6 @@ export interface GrantRequest {
   scope: 'global' | 'project' | 'task' | 'agent';
   days: number;
   maxUses?: number;
-}
-
-export interface CodeDiffProposal {
-  id: string;
-  relativePath: string;
-  fullPath: string;
-  oldContent: string;
-  newContent: string;
-  summary: string;
-  diff: Array<{ type: 'context' | 'add' | 'remove'; line: number; text: string }>;
-  status: 'pending' | 'approved' | 'rejected';
 }
 
 export interface ProactivitySettings {

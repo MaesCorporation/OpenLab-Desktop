@@ -99,7 +99,7 @@ describe('tool list and per-tool permissions', () => {
     const tools = (await rawRequest(srv.base, { path: '/api/tools', headers: appHeaders })).json.tools;
     const read = tools.find((t) => t.name === 'code_read_file');
     expect(read).toMatchObject({ source: 'code', kind: 'read', permission: 'deny', active: true });
-    expect(tools.find((t) => t.name === 'code_propose_edit')).toMatchObject({ kind: 'gated', permission: 'default' });
+    expect(tools.find((t) => t.name === 'code_propose_edit')).toMatchObject({ kind: 'write', permission: 'default' });
     expect(tools.find((t) => t.name === 'mcp__gone__x')).toMatchObject({ source: 'mcp', active: false, permission: 'always' });
   });
 });

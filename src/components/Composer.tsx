@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUp, AudioLines, ChevronDown, Cpu, Folder, Headphones, Loader2, Mic, MicOff, Plus, Sparkles, Square, X, Zap } from 'lucide-react';
 import { ModelList } from './ModelList';
 import { LevelMenu } from './LevelMenu';
+import { ModeMenu, modeLabel } from './ModeMenu';
 import { adjustable, levelLabel } from '../lib/reasoning';
 import { api, getCredentials } from '../services/api';
 import { startRecording, type Recording } from '../lib/recorder';
@@ -641,26 +642,17 @@ ${t}`
           <div className="relative shrink-0">
             <button data-testid="composer-mode" data-menu="mode" aria-expanded={menu === 'mode'} onClick={() => toggle('mode')} className={control}>
               <Zap className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-              <span>{executionMode}</span>
+              <span>{modeLabel(executionMode)}</span>
               <ChevronDown className="w-3 h-3" />
             </button>
             {menu === 'mode' && (
-              <div className="absolute bottom-full right-0 mb-1.5 w-40 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl shadow-2xl p-1 z-50">
-                {(['Auto', 'Demander', 'Plan'] as const).map((em) => (
-                  <button
-                    key={em}
-                    onClick={() => {
-                      onChangeExecutionMode(em);
-                      setMenu(null);
-                    }}
-                    className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs hover:bg-[var(--bg-surface-hover)] ${
-                      executionMode === em ? 'text-[var(--accent)] font-medium' : 'text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {em}
-                  </button>
-                ))}
-              </div>
+              <ModeMenu
+                value={executionMode}
+                onChange={(m) => {
+                  onChangeExecutionMode(m);
+                  setMenu(null);
+                }}
+              />
             )}
           </div>
         </div>

@@ -19,7 +19,8 @@ describe('S7 — execution policy', () => {
     expect(classifyTool('connector_shell_exec')).toBe('write');
     expect(classifyTool('connector_http_fetch', { method: 'GET' })).toBe('read');
     expect(classifyTool('connector_http_fetch', { method: 'post' })).toBe('write');
-    expect(classifyTool('code_propose_edit')).toBe('gated');
+    expect(classifyTool('code_propose_edit')).toBe('write');
+    expect(classifyTool('memory_propose')).toBe('gated');
     expect(classifyTool('mcp__srv__x', {}, { annotations: { readOnlyHint: true } })).toBe('read');
     expect(classifyTool('mcp__srv__x', {}, {})).toBe('write');
     expect(classifyTool('skill_exec_foo')).toBe('write');
@@ -33,8 +34,10 @@ describe('S7 — execution policy', () => {
     expect(decide({ mode: 'Auto', toolClass: 'write', permission: 'deny' })).toBe('deny');
   });
 
-  it('Demander: every call asks, even always-allowed ones', () => {
-    expect(decide({ mode: 'Demander', toolClass: 'read' })).toBe('ask');
+  it('Demander: one question for each action that changes something, even an always-allowed one; reading is free', () => {
+    expect(decide({ mode: 'Demander', toolClass: 'read' })).toBe('allow');
+    expect(decide({ mode: 'Demander', toolClass: 'read', permission: 'ask' })).toBe('ask');
+    expect(decide({ mode: 'Demander', toolClass: 'sandbox' })).toBe('allow');
     expect(decide({ mode: 'Demander', toolClass: 'write', permission: 'always' })).toBe('ask');
   });
 
@@ -80,8 +83,8 @@ describe('S7 — execution policy', () => {
     // A command leaves the sandbox: asked each time, whatever was allowed before.
     db.setSetting('toolPermissions', { connector_shell_exec: 'always' });
     expect((await call('Auto', 'connector_shell_exec')).allowed).toBe(false);
-    // A program in its box is free, except in Plan mode or when the user wants every question.
-    expect(await Promise.all(['Auto', 'Demander', 'Plan'].map(async (m) => (await call(m, 'sandbox_run')).allowed))).toEqual([true, false, false]);
+    // A program in its box is free, except in Plan mode.
+    expect(await Promise.all(['Auto', 'Demander', 'Plan'].map(async (m) => (await call(m, 'sandbox_run')).allowed))).toEqual([true, true, false]);
     db.db.close();
     fs.rmSync(dataDir, { recursive: true, force: true });
   });

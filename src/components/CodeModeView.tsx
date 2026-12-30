@@ -1,14 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { FolderOpen, FileCode, ChevronRight, ChevronDown, Check, X, GitCompare } from 'lucide-react';
+import { FolderOpen, FileCode, ChevronRight, ChevronDown, X } from 'lucide-react';
 import { api } from '../services/api';
-import type { CodeDiffProposal } from '../types';
 
 import { tx } from '../i18n';
 interface CodeModeViewProps {
   activeFolder: string;
   onChangeFolder: (folder: string) => void;
-  pendingDiffs: CodeDiffProposal[];
-  onResolveDiff: (id: string, approved: boolean) => void;
 }
 
 const TreeItem: React.FC<{ node: any; onSelectFile: (p: string) => void }> = ({ node, onSelectFile }) => {
@@ -47,8 +44,6 @@ const TreeItem: React.FC<{ node: any; onSelectFile: (p: string) => void }> = ({ 
 export const CodeModeView: React.FC<CodeModeViewProps> = ({
   activeFolder,
   onChangeFolder,
-  pendingDiffs,
-  onResolveDiff,
 }) => {
   const [tree, setTree] = useState<any[]>([]);
   const [selectedFile, setSelectedFile] = useState<{ path: string; content: string } | null>(null);
@@ -137,38 +132,6 @@ export const CodeModeView: React.FC<CodeModeViewProps> = ({
           />
         </div>
       </div>
-
-      {/* Pending Diffs */}
-      {pendingDiffs.filter((d) => d.status === 'pending').length > 0 && (
-        <div className="p-2.5 border-b border-[var(--bg-surface)] bg-[var(--bg-sidebar)] space-y-2 max-h-64 overflow-y-auto">
-          <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--accent)]">
-            <GitCompare className="w-3.5 h-3.5" />
-            <span>{tx('Modifications proposées', 'Proposed changes')}</span>
-          </div>
-          {pendingDiffs
-            .filter((d) => d.status === 'pending')
-            .map((d) => (
-              <div key={d.id} className="p-2 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] space-y-1.5">
-                <div className="text-[11px] font-mono-code text-[var(--text-primary)] truncate">{d.relativePath}</div>
-                <div className="text-[11px] text-[var(--text-secondary)]">{d.summary}</div>
-                <div className="flex gap-1.5 pt-1">
-                  <button
-                    onClick={() => onResolveDiff(d.id, true)}
-                    className="flex-1 flex items-center justify-center gap-1 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/30 text-[var(--success)] text-[11px]"
-                  >
-                    <Check className="w-3 h-3" /> Appliquer
-                  </button>
-                  <button
-                    onClick={() => onResolveDiff(d.id, false)}
-                    className="flex-1 flex items-center justify-center gap-1 py-1 rounded bg-red-600/20 hover:bg-red-600/30 text-[var(--danger)] text-[11px]"
-                  >
-                    <X className="w-3 h-3" /> Rejeter
-                  </button>
-                </div>
-              </div>
-            ))}
-        </div>
-      )}
 
       {/* File Tree */}
       <div className="flex-1 overflow-y-auto p-2 space-y-0.5">

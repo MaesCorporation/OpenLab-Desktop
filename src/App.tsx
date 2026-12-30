@@ -17,7 +17,6 @@ import type {
   AppSettings,
   Artifact,
   Attachment,
-  CodeDiffProposal,
   Connector,
   Conversation,
   MCPServer,
@@ -70,7 +69,7 @@ import { PluginHost, handlePluginCall, reloadPlugins } from './plugins/host';
 import { playSound } from './sounds';
 import { comboFromEvent, getShortcuts, setShortcutOverrides, setShortcutSaver } from './shortcuts';
 import { UsageWidget } from './components/UsageWidget';
-import { appStore, DEFAULT_USAGE_DISPLAY, useAppStore, usageDisplayOf } from './store/appStore';
+import { appStore, DEFAULT_USAGE_DISPLAY, NO_LIMITS, useAppStore, usageDisplayOf } from './store/appStore';
 
 const EMPTY_REMOTE: RemoteInfo = { enabled: false, ips: [], port: 0, listening: [], tunnelUrl: '', keyStorage: 'os' };
 
@@ -188,7 +187,6 @@ export function App() {
       cancelled = true;
     };
   }, [needsPairing, authVersion]);
-  const [pendingDiffs, setPendingDiffs] = useState<CodeDiffProposal[]>([]);
 
   /** The screen of the studies, and a conclusion that becomes a task. */
   const [studyPlace, setStudyPlace] = useState<StudyPlace>({ id: '' });
@@ -539,10 +537,6 @@ export function App() {
           setPairingNotice(tx('Cet appareil a été déconnecté depuis l’ordinateur.', 'This device was disconnected from the computer.'));
           setNeedsPairing(true);
         }
-      } else if (msg.type === 'code_diff_proposed') {
-        setPendingDiffs((prev) => [...prev, msg.proposal]);
-      } else if (msg.type === 'code_diff_resolved') {
-        setPendingDiffs((prev) => prev.map((d) => (d.id === msg.id ? { ...d, status: msg.status } : d)));
       } else if (msg.type === 'plugin_call') {
         handlePluginCall(msg);
       } else if (msg.type === 'plugins_updated') {
@@ -626,11 +620,13 @@ export function App() {
       setSelectedModel(model);
       setReasoningEffort(keptEffort(model));
       setExecutionMode(assistant?.executionMode || 'Auto');
+      appStore.set({ limits: NO_LIMITS });
     } else {
       const res = await api.getConversation(id);
       // The user may have opened something else while this was loading.
       if (viewRef.current !== thisView) return;
       setMessages(res.conversation.messages || []);
+      appStore.set({ limits: res.conversation.settings?.limits || NO_LIMITS });
       setImportedFrom(res.conversation.imported || null);
       if (res.conversation.mode) setMode(res.conversation.mode);
       if (res.conversation.project_id !== undefined) setSelectedProjectId(res.conversation.project_id);
@@ -733,6 +729,7 @@ export function App() {
           explicitSkillIds,
           attachments: files,
           eyes,
+          limits: appStore.get().limits,
           ...(isTemporary
             ? { temporary: true, history: kept.filter((m) => !m.id.startsWith('err_')).map(({ role, content, attachments }) => ({ role, content, attachments })) }
             : { replaceFrom: replace && !replace.id.startsWith('temp_') ? replace.id : undefined }),
@@ -863,6 +860,8 @@ export function App() {
     // Only when the setting changes: the user can open a saved chat meanwhile.
   }, [settings?.privacy?.storeHistoryLocally]);
 
+  /** Questions of the conversations in progress: each one is shown in its own, and only told of elsewhere. */
+  const asks = approvals.filter((a) => !a.runId);
   const activeConv = conversations.find((c) => c.id === activeConvId);
   const activeAgent = (activeConv?.agent_id && agents.find((a) => a.id === activeConv.agent_id)) || null;
   // What is on the screen is read, unless the user is elsewhere.
@@ -1021,6 +1020,7 @@ export function App() {
         conversations={conversations}
         activityCount={approvals.filter((a) => a.runId).length + proposed + attention}
         activeConversationId={activeConvId}
+        busy={{ asks: asks.map((a) => a.conversationId || ''), running: Object.values(streams).map((s) => s.convId || '') }}
         onSelectConversation={(id) => openConversation(id)}
         onNewChat={() => openConversation(null)}
         onDeleteConversation={async (id) => {
@@ -1101,11 +1101,6 @@ export function App() {
             <CodeModeView
               activeFolder={settings?.codeWorkspace?.activeFolder || ''}
               onChangeFolder={(folder) => settings && handleUpdateSetting('codeWorkspace', { ...settings.codeWorkspace, activeFolder: folder })}
-              pendingDiffs={pendingDiffs}
-              onResolveDiff={async (id, approved) => {
-                if (approved) await api.approveDiff(id);
-                else await api.rejectDiff(id);
-              }}
             />
           )}
 
@@ -1159,6 +1154,7 @@ export function App() {
                   />
                 ) : (
                   <ChatView
+                    asks={<ToolApprovals approvals={asks.filter((a) => a.conversationId === (activeStream?.convId || activeConvId))} onResolved={(id) => setApprovals((prev) => prev.filter((a) => a.id !== id))} />}
                     conversationId={activeStream?.convId || activeConvId}
                     agent={activeAgent}
                     messages={messages}
@@ -1407,7 +1403,6 @@ export function App() {
       </div>
 
       <ImportChats open={importOpen} onClose={() => setImportOpen(false)} onOpenMemory={() => setActiveView('goals')} />
-      <ToolApprovals approvals={approvals.filter((a) => !a.runId)} onResolved={(id) => setApprovals((prev) => prev.filter((a) => a.id !== id))} />
 
       {/* Plugins run only in the desktop window, never on a paired device. */}
       {typeof window !== 'undefined' && (window as any).electronAPI && <PluginHost />}

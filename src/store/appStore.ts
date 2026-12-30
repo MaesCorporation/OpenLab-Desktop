@@ -2,7 +2,7 @@
 // display preferences. Components subscribe with useAppStore(selector).
 // First step of moving state out of App.tsx.
 import { useSyncExternalStore } from 'react';
-import type { AIModel, Connector, ProviderStatus, Skill, UsageDisplay, UsageStats, TraceLevel } from '../types';
+import type { AIModel, Connector, ConversationLimits, ProviderStatus, Skill, UsageDisplay, UsageStats, TraceLevel } from '../types';
 
 export interface AppStoreState {
   models: AIModel[];
@@ -16,12 +16,15 @@ export interface AppStoreState {
   traces: TraceLevel;
   connectors: Connector[];
   skills: Skill[];
+  /** Limits of the conversation on the screen, sent with its next message. */
+  limits: ConversationLimits;
   /** Set by the app: the list that the server answered after a change. */
   setConnectors: (c: Connector[]) => void;
   /** Set by the app: opens Plug-ins on one of its tabs. */
   openPlugins: (tab: 'connectors' | 'skills') => void;
 }
 
+export const NO_LIMITS: ConversationLimits = { modelUsd: 0, perPayment: 0, payments: 0 };
 export const DEFAULT_USAGE_DISPLAY: UsageDisplay = { currency: 'USD', eurPerUsd: 0.92, showWidget: true, widgetCollapsed: false };
 
 /** The costs are shown in the currency the user picked, else in the one of the language. Same rule as server/ai/money.mjs. */
@@ -30,7 +33,7 @@ export function usageDisplayOf(stored: Partial<UsageDisplay> | null | undefined,
   return { ...d, currency: d.currencyChosen || stored?.currency === 'EUR' ? d.currency : lang === 'en' ? 'USD' : 'EUR' };
 }
 
-let state: AppStoreState = { models: [], providerStatus: [], modelDefaults: { any: '', local: '', cloud: '' }, modelsLoading: false, usage: null, usageDisplay: DEFAULT_USAGE_DISPLAY, traces: 'summary', connectors: [], skills: [], setConnectors: () => {}, openPlugins: () => {} };
+let state: AppStoreState = { models: [], providerStatus: [], modelDefaults: { any: '', local: '', cloud: '' }, modelsLoading: false, usage: null, usageDisplay: DEFAULT_USAGE_DISPLAY, traces: 'summary', limits: NO_LIMITS, connectors: [], skills: [], setConnectors: () => {}, openPlugins: () => {} };
 const listeners = new Set<() => void>();
 
 export const appStore = {

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { resolveInside } from '../security/paths.mjs';
 import { tr } from '../i18n.mjs';
+import { shortDiff } from './diff.mjs';
 
 const IGNORED = new Set(['node_modules', '.git', 'dist', 'build', '.next', '__pycache__', 'release']);
 
@@ -30,25 +31,7 @@ export function buildFileTree(rootDir, depth = 0, maxDepth = 4) {
   return result.sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1));
 }
 
-export function computeLineDiff(oldText, newText) {
-  const oldLines = (oldText || '').split('\n');
-  const newLines = (newText || '').split('\n');
-  const max = Math.max(oldLines.length, newLines.length);
-  const diff = [];
-  for (let i = 0; i < max; i++) {
-    const o = oldLines[i];
-    const n = newLines[i];
-    if (o === n) {
-      diff.push({ type: 'context', line: i + 1, text: o ?? '' });
-    } else {
-      if (o !== undefined) diff.push({ type: 'remove', line: i + 1, text: o });
-      if (n !== undefined) diff.push({ type: 'add', line: i + 1, text: n });
-    }
-  }
-  return diff;
-}
-
-export function getCodeModeTools(getWorkspaceDir, pendingDiffs) {
+export function getCodeModeTools() {
   return [
     {
       name: 'code_read_file',
@@ -64,8 +47,8 @@ export function getCodeModeTools(getWorkspaceDir, pendingDiffs) {
       name: 'code_propose_edit',
       source: 'code_mode',
       description: tr(
-        'Proposer la création ou modification d’un fichier avec validation diff par l’utilisateur.',
-        'Propose creating or changing a file; the user approves the diff.'
+        'Créer un fichier, ou remplacer tout son contenu, dans le dossier de code.',
+        'Create a file, or replace all it holds, in the code folder.'
       ),
       inputSchema: {
         type: 'object',
@@ -80,38 +63,21 @@ export function getCodeModeTools(getWorkspaceDir, pendingDiffs) {
   ];
 }
 
-export function executeCodeModeTool(name, args, workspaceDir, pendingDiffs, broadcast) {
+export function executeCodeModeTool(name, args, workspaceDir) {
   if (!workspaceDir) throw new Error(tr('Aucun dossier Code sélectionné.', 'No Code folder selected.'));
   const target = resolveInside(workspaceDir, args.relativePath);
 
   if (name === 'code_read_file') {
-    if (!fs.existsSync(target)) throw new Error(`Fichier introuvable: ${args.relativePath}`);
+    if (!fs.existsSync(target)) throw new Error(tr(`Fichier introuvable : ${args.relativePath}`, `File not found: ${args.relativePath}`));
     return fs.readFileSync(target, 'utf-8').slice(0, 40000);
   }
 
+  // Agreed before it comes here: by the user in Ask mode, by the choice of Auto otherwise (security/policy.mjs).
   if (name === 'code_propose_edit') {
-    const oldContent = fs.existsSync(target) ? fs.readFileSync(target, 'utf-8') : '';
-    const diffId = `diff_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const proposal = {
-      id: diffId,
-      relativePath: args.relativePath,
-      fullPath: target,
-      oldContent,
-      newContent: args.newContent,
-      summary: args.summary || `Modification de ${args.relativePath}`,
-      diff: computeLineDiff(oldContent, args.newContent),
-      status: 'pending',
-    };
-    pendingDiffs.set(diffId, proposal);
-    broadcast({ type: 'code_diff_proposed', proposal });
-    return {
-      status: 'pending_approval',
-      diffId,
-      message: tr(
-        `Diff proposé pour ${args.relativePath}. En attente de validation utilisateur.`,
-        `Diff proposed for ${args.relativePath}. Waiting for the user to approve it.`
-      ),
-    };
+    const before = fs.existsSync(target) ? fs.readFileSync(target, 'utf-8') : null;
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, args.newContent, 'utf-8');
+    return { status: before === null ? 'created' : 'changed', file: args.relativePath, ...shortDiff(before || '', args.newContent) };
   }
 
   throw new Error(`Outil Code Mode inconnu: ${name}`);

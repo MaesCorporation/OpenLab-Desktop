@@ -720,8 +720,6 @@ export const api = {
   codeInfo: () => request<{ branch: string; testCommand: string }>('/api/code/info'),
   getCodeTree: (folder?: string) => request<{ folder: string; tree: any[] }>(`/api/code/tree${folder ? `?folder=${encodeURIComponent(folder)}` : ''}`),
   readCodeFile: (path: string) => request<{ path: string; content: string }>(`/api/code/file?path=${encodeURIComponent(path)}`),
-  approveDiff: (id: string) => request(`/api/code/diff/${id}/approve`, { method: 'POST' }),
-  rejectDiff: (id: string) => request(`/api/code/diff/${id}/reject`, { method: 'POST' }),
 
   // Plugins (API v2)
   listPlugins: () => request<{ plugins: any[]; safeMode: boolean }>('/api/plugins'),
