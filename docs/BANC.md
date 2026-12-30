@@ -86,6 +86,27 @@ Décision, 60 tâches × 3 passages :
 - OpenCode, tâche 10 (640 s) : une requête a échoué juste après l'arrêt forcé de la tâche 9. Sa durée est peut-être gonflée.
 - Rien sur les gros modèles en ligne, où écrire est rapide.
 
+## Écrire moins : ce que le duel a fait corriger (30 décembre 2026)
+
+Les mêmes 12 tâches, avec Qwen 3.5 9B (Q4_K_M, le fichier qu'OpenLab propose), sans carte graphique. Un passage par version. `scripts/bench/wrote.mjs` trie ce que le modèle écrit.
+
+| Version | Réussies | Tokens écrits | Tokens lus | Requêtes |
+|---|---|---|---|---|
+| OpenLab au départ | 12/12 | 6 903 | 154 000 | 99 |
+| + changer un passage, une vérification, finir sans se répéter | 12/12 | 5 268 | 113 000 | 74 |
+| + créer un fichier, montrer celui qui n'a pas été lu | 10/12 | 6 496 | 97 000 | 68 |
+| + montrer les lignes autour d'une modification | 12/12 | 5 855 | 118 000 | 73 |
+| **+ donner d'emblée les fichiers nommés dans la demande** | 12/12 | **4 339** | 86 000 | 60 |
+| Pi 1.12.0 | 12/12 | 5 028 | 221 000 | 66 |
+
+**D'où venait le surplus** : 38 % d'explications avant une action, 18 % de fichiers réécrits en entier, puis 4 tâches sur 12 où le modèle changeait un fichier sans l'avoir lu, d'après ce qu'il imaginait.
+
+**Sources** : une phrase courte avant d'agir ([arXiv 2604.02155](https://arxiv.org/html/2604.02155v1)), une seule vérification ([arXiv 2608.01347](https://arxiv.org/html/2608.01347v4)), un passage donné par son texte et non par ses lignes ([essai sur Qwen 27B](https://github.com/temper-sh/temper-sh.github.io/blob/master/investigations/hashline-editing.md)), les fichiers nommés donnés d'emblée (code d'Aider), le fichier montré après un passage introuvable (code d'OpenCode).
+
+**À ne pas surestimer** :
+- Un seul passage par version. La même tâche va de 1 275 à 1 970 tokens d'une fois à l'autre : une petite différence ne prouve rien.
+- OpenLab a été réglé en regardant ces tâches. Seules des tâches jamais vues peuvent le comparer à Pi : voir le test neutre.
+
 ## Cache et tokens (Correction 16)
 
 `scripts/bench/cache.mjs --simulate` : dix questions de suite au vrai serveur, devant un faux fournisseur qui garde les préfixes. Rien n'est payé, seuls les octets envoyés comptent. Prix de DeepSeek V4.1 Flash.
