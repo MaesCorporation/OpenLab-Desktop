@@ -228,7 +228,8 @@ describe('S5 — per-device tokens, pairing and revocation', () => {
       ['POST', '/api/settings/remote', { value: { enabled: true } }],
       ['POST', '/api/remote/pairing', {}],
       ['GET', '/api/devices', undefined],
-      ['GET', '/api/code/tree', undefined],
+      ['GET', '/api/code/session/x', undefined],
+      ['POST', '/api/code/folder/answer', { id: 'x', path: os.homedir(), access: 'write' }],
     ]) {
       const r = await rawRequest(srv.base, { method, path: p, headers: dev, body });
       expect(r.status, `${method} ${p}`).toBe(403);
@@ -268,25 +269,25 @@ describe('S5 — per-device tokens, pairing and revocation', () => {
   });
 });
 
-describe('S13/S14 — code endpoints confined to the workspace', () => {
-  it('refuses to read a file outside the workspace', async () => {
-    const outside = path.join(tempDir(), 'secret.txt');
-    fs.writeFileSync(outside, 'TOP-SECRET');
-    const r = await rawRequest(srv.base, { path: `/api/code/file?path=${encodeURIComponent(outside)}`, headers: appHeaders });
-    expect(r.status).toBe(403);
-    expect(r.body).not.toContain('TOP-SECRET');
-  });
-
-  it('refuses to list a folder outside the workspace', async () => {
+describe('S13/S14 — a session of code is confined to its folder', () => {
+  it('gives no file outside of it, and nothing for a conversation without a folder', async () => {
     const ws = tempDir();
-    await rawRequest(srv.base, { method: 'POST', path: '/api/settings/codeWorkspace', headers: appHeaders, body: { value: { activeFolder: ws } } });
-    const r = await rawRequest(srv.base, { path: `/api/code/tree?folder=${encodeURIComponent(os.homedir())}`, headers: appHeaders });
-    expect(r.status).toBe(403);
+    fs.writeFileSync(path.join(ws, 'dedans.txt'), 'dedans');
     const sibling = `${ws}-evil`;
     fs.mkdirSync(sibling, { recursive: true });
-    fs.writeFileSync(path.join(sibling, 'x.txt'), 'NOPE');
-    const r2 = await rawRequest(srv.base, { path: `/api/code/file?path=${encodeURIComponent(path.join(sibling, 'x.txt'))}`, headers: appHeaders });
-    expect(r2.status).toBe(403);
+    fs.writeFileSync(path.join(sibling, 'x.txt'), 'TOP-SECRET');
+    const conv = srv.db.createConversation({ title: 'x' });
+    const get = (p) => rawRequest(srv.base, { path: `/api/code/session/${conv.id}${p}`, headers: appHeaders });
+    expect((await get('')).status).toBe(404);
+    srv.db.updateConversation(conv.id, { settings: { folder: { path: ws, access: 'read' } } });
+    expect((await get('/file?path=dedans.txt')).json.text).toBe('dedans');
+    for (const p of [path.join(sibling, 'x.txt'), `../${path.basename(sibling)}/x.txt`, '/etc/passwd']) {
+      const r = await get(`/file?path=${encodeURIComponent(p)}`);
+      expect(r.status).toBeGreaterThanOrEqual(400);
+      expect(r.body).not.toContain('TOP-SECRET');
+    }
+    // Open for reading: nothing is run nor changed, whoever asks.
+    for (const a of ['tests', 'git', 'restore']) expect((await rawRequest(srv.base, { method: 'POST', path: `/api/code/session/${conv.id}/${a}`, headers: appHeaders, body: { path: 'dedans.txt', action: 'init' } })).status).toBe(403);
   });
 });
 

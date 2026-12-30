@@ -1,12 +1,11 @@
 import { keepOriginals } from './lib/attachments';
-import { ChartNoAxesColumn, Bot, Brain, Clock, FolderKanban, Inbox, Layers, MessageCircleDashed, MessageSquare, PanelLeft, Pause, Play, Plug, Plus, Settings, Upload } from 'lucide-react';
+import { Bot, Brain, Clock, FolderKanban, Inbox, Layers, MessageCircleDashed, MessageSquare, PanelLeft, Pause, Play, Plug, Plus, Settings, Upload } from 'lucide-react';
 import { isAutoRead, speak, stopSpeaking } from './lib/speech';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { applyAppearance } from './theme/theme';
 import { getLang, setLang, tx, useTx } from './i18n';
 import { levelOf } from './lib/reasoning';
 import { missingModel } from './lib/models';
-import { StudiesView, type StudyPlace } from './components/studies/StudiesView';
 import { CustomizationStyles, registerContribution, reloadCustomization, useCustomization } from './extensions/registry';
 import { api, AuthError, clearDeviceToken, getCredentials, hasCredentials, onLocked, type AccountStatus } from './services/api';
 import type {
@@ -38,7 +37,8 @@ import { WelcomeView } from './components/WelcomeView';
 import { ChatView } from './components/ChatView';
 import type { MediaProgress } from './components/MediaSteps';
 import { ArtifactPanel } from './components/ArtifactPanel';
-import { CodeModeView } from './components/CodeModeView';
+import { CodePanel } from './components/CodePanel';
+import { FolderCard, openFolder } from './components/FolderAccess';
 import { ProjectsView } from './components/projects/ProjectsView';
 import { interrupt, voiceDelta, voiceDone, voiceFailed, voiceOn, wireVoice } from './lib/voiceChat';
 import { addFromCatalog } from './components/agents/CatalogView';
@@ -190,9 +190,6 @@ export function App() {
     };
   }, [needsPairing, authVersion]);
 
-  /** The screen of the studies, and a conclusion that becomes a task. */
-  const [studyPlace, setStudyPlace] = useState<StudyPlace>({ id: '' });
-  const [taskDraft, setTaskDraft] = useState<{ name: string; prompt: string } | null>(null);
 
   const [selectedModel, setSelectedModel] = useState('ollama:llama3.2');
   useTx(); // re-render the whole tree when the language changes
@@ -272,6 +269,10 @@ export function App() {
   const streamingSteps = activeStream?.steps || [];
   const matchedSkills = activeStream?.skills || [];
 
+  /** Beside a session of code: its panel, and the terminal of the user. */
+  const [panel, setPanel] = useState(true);
+  const [terminal, setTerminal] = useState(false);
+  const inFolder = useAppStore((s) => Boolean(s.folder));
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsModal, setSettingsModal] = useState<{ open: boolean; tab: string }>({ open: false, tab: 'account' });
   const [wsConnected, setWsConnected] = useState(false);
@@ -600,6 +601,8 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  /** In Code, the folder set in the settings; a conversation of Chat starts without any. */
+  const usualFolder = (m: AppMode) => (m === 'code' && settingsRef.current?.codeWorkspace?.activeFolder ? { path: settingsRef.current.codeWorkspace.activeFolder, access: 'write' as const } : null);
   const agentsRef = useRef<Agent[]>([]);
   agentsRef.current = agents;
   const openConversation = async (id: string | null, pushHistory = true) => {
@@ -624,14 +627,16 @@ export function App() {
       setSelectedModel(model);
       setReasoningEffort(keptEffort(model));
       setExecutionMode(assistant?.executionMode || 'Auto');
-      appStore.set({ limits: NO_LIMITS, regime: '', regimeUsed: null });
+      appStore.set({ limits: NO_LIMITS, regime: '', regimeUsed: null, folderAsk: null, kind: '', folder: usualFolder(mode) });
+      setPanel(true);
+      setTerminal(false);
     } else {
       const res = await api.getConversation(id);
       // The user may have opened something else while this was loading.
       if (viewRef.current !== thisView) return;
       setMessages(res.conversation.messages || []);
       const kept = res.conversation.settings;
-      appStore.set({ limits: kept?.limits || NO_LIMITS, regime: kept?.regime || '', regimeUsed: (res.conversation.messages || []).findLast((m: Message) => m.meta?.regime)?.meta.regime || null });
+      appStore.set({ folder: kept?.folder || null, folderAsk: null, kind: '', limits: kept?.limits || NO_LIMITS, regime: kept?.regime || '', regimeUsed: [...(res.conversation.messages || [])].reverse().find((m: Message) => m.meta?.regime)?.meta.regime || null });
       setImportedFrom(res.conversation.imported || null);
       if (res.conversation.mode) setMode(res.conversation.mode);
       if (res.conversation.project_id !== undefined) setSelectedProjectId(res.conversation.project_id);
@@ -736,6 +741,8 @@ export function App() {
           eyes,
           limits: appStore.get().limits,
           regime: appStore.get().regime,
+          folder: appStore.get().folder,
+          kind: appStore.get().kind || undefined,
           ...(isTemporary
             ? { temporary: true, history: kept.filter((m) => !m.id.startsWith('err_')).map(({ role, content, attachments }) => ({ role, content, attachments })) }
             : { replaceFrom: replace && !replace.id.startsWith('temp_') ? replace.id : undefined }),
@@ -745,7 +752,10 @@ export function App() {
             const stillHere = isViewing(live);
             if (stillHere) setMessages((prev) => prev.map((m) => (m.id === optimisticUser.id ? { ...m, id: ev.messageId, attachments: files } : m)));
             live.convId = ev.conversationId;
-            if (stillHere) appStore.set({ regimeUsed: ev.regime || null });
+            if (stillHere) {
+              appStore.set({ regimeUsed: ev.regime || null, kind: '' });
+              if (JSON.stringify(ev.folder || null) !== JSON.stringify(appStore.get().folder)) openFolder(ev.folder || null);
+            }
             patch(() => ({ convId: ev.conversationId, skills: ev.matchedSkills || [] }));
             if (stillHere && !activeConvIdRef.current) {
               activeConvIdRef.current = ev.conversationId;
@@ -755,6 +765,14 @@ export function App() {
               .listConversations()
               .then((r) => setConversations(r.conversations))
               .catch(() => {});
+          } else if (ev.type === 'started') {
+            // Named at once: a question can come before the answer starts.
+            live.convId = ev.conversationId || live.convId;
+            patch(() => ({ convId: live.convId }));
+          } else if (ev.type === 'folder_request') {
+            if (isViewing(live)) appStore.set({ folderAsk: { path: ev.path, id: ev.id } });
+          } else if (ev.type === 'folder_answer') {
+            if (appStore.get().folderAsk?.id === ev.id) appStore.set({ folderAsk: null });
           } else if (ev.type === 'media') {
             patch((s) => ({ media: { ...ev, errors: [...(s.media?.errors || []), ...(ev.error ? [{ name: ev.name, why: ev.error }] : [])] } }));
             // Kept with the message at once: stopped now, it goes on from there.
@@ -871,7 +889,7 @@ export function App() {
     // Only when the setting changes: the user can open a saved chat meanwhile.
   }, [settings?.privacy?.storeHistoryLocally]);
 
-  useEffect(() => appStore.set({ inFolder: mode === 'code' }), [mode]);
+  useEffect(() => appStore.set({ inFolder: mode === 'code' || inFolder }), [mode, inFolder]);
   /** Questions of the conversations in progress: each one is shown in its own, and only told of elsewhere. */
   const asks = approvals.filter((a) => !a.runId);
   const activeConv = conversations.find((c) => c.id === activeConvId);
@@ -956,10 +974,7 @@ export function App() {
   // The window of a file leads to where it comes from, or takes it to a chat with a request.
   placesRef.current = {
     go: (kind, id) => {
-      if (kind === 'study') {
-        setStudyPlace({ id });
-        setActiveView('studies');
-      } else if (kind === 'project') openProject(id);
+      if (kind === 'project') openProject(id);
       else void openConversation(id);
     },
     ask: async (file, text) => {
@@ -989,7 +1004,6 @@ export function App() {
     ...projects.map((p): Command => ({ id: `project-${p.id}`, label: p.name, words: `projet project ${p.goal}`, icon: <ProjectIcon color={p.color} />, group: tx('Vos projets', 'Your projects'), run: () => openProject(p.id) })),
     ...agents.map((a): Command => ({ id: `agent-${a.id}`, label: a.name, words: 'agent', icon: <AgentAvatar agent={a} size={16} dot={false} />, group: tx('Vos agents', 'Your agents'), run: () => openConversation(a.conversation_id) })),
     toView('agents', 'Agents', <Bot className="w-4 h-4" />, keys.agents),
-    toView('studies', tx('Études', 'Studies'), <ChartNoAxesColumn className="w-4 h-4" />),
     toView('activity', tx('Activité', 'Activity'), <Inbox className="w-4 h-4" />, keys.activity),
     toView('projects', tx('Projets', 'Projects'), <FolderKanban className="w-4 h-4" />),
     toView('tasks', tx('Tâches', 'Tasks'), <Clock className="w-4 h-4" />),
@@ -1108,14 +1122,6 @@ export function App() {
         <Notices notices={notices} />
 
         <div className="flex-1 flex min-h-0 overflow-hidden">
-          {/* Code Mode Explorer Sidebar */}
-          {activeView === 'chat' && mode === 'code' && (
-            <CodeModeView
-              activeFolder={settings?.codeWorkspace?.activeFolder || ''}
-              onChangeFolder={(folder) => settings && handleUpdateSetting('codeWorkspace', { ...settings.codeWorkspace, activeFolder: folder })}
-            />
-          )}
-
           {/* Active View */}
           {activeView === 'chat' && (
             <div className="flex-1 flex flex-col min-w-0 min-h-0">
@@ -1149,6 +1155,7 @@ export function App() {
               <div className="flex-1 flex min-h-0 min-w-0">
                 {messages.length === 0 && !isStreaming && !activeAgent ? (
                   <WelcomeView
+                    code={mode === 'code'}
                     nickname={settings?.profile?.nickname || ''}
                     onSend={(text, files, ids, eyes) => void handleSend(text, files, ids, undefined, undefined, eyes)}
                     isStreaming={isStreaming}
@@ -1168,6 +1175,7 @@ export function App() {
                   <ChatView
                     asks={
                       <>
+                        <FolderCard />
                         <RegimeNotice
                           onRemember={(model, regime) => {
                             const assistant = settingsRef.current?.assistant;
@@ -1214,7 +1222,7 @@ export function App() {
                   />
                 )}
               </div>
-              {mode === 'code' && !activeAgent && <TerminalPanel folder={settings?.codeWorkspace?.activeFolder || ''} />}
+              {terminal && activeConvId && !activeAgent && <TerminalPanel key={activeConvId} conversationId={activeConvId} onClose={() => setTerminal(false)} />}
             </div>
           )}
 
@@ -1274,10 +1282,6 @@ export function App() {
               onOpenArtifact={setActiveArtifact}
               onOpenConversation={(id) => openConversation(id)}
               onOpenTasks={() => setActiveView('tasks')}
-              onOpenStudy={(place) => {
-                setStudyPlace(place);
-                setActiveView('studies');
-              }}
               onRefresh={setProjects}
               onStartChat={(pid, text) => {
                 setSelectedProjectId(pid);
@@ -1303,21 +1307,6 @@ export function App() {
             />
           )}
 
-          {activeView === 'studies' && (
-            <StudiesView
-              place={studyPlace}
-              onPlace={setStudyPlace}
-              agents={agents}
-              models={models}
-              projects={projects}
-              onTask={(d) => {
-                setTasksTab('tasks');
-                setTaskDraft(d);
-                setActiveView('tasks');
-              }}
-            />
-          )}
-
           {activeView === 'tasks' && (
             <Screen title={tx('Tâches', 'Tasks')} width="max-w-5xl" testId="tasks">
               <Tabs
@@ -1330,7 +1319,7 @@ export function App() {
                 ]}
               />
               {tasksTab === 'tasks' ? (
-                <TasksView draft={taskDraft} onDraft={() => setTaskDraft(null)} tasks={tasks} agents={agents} projects={projects} models={models} skills={skills} proactivity={settings?.proactivity} locks={Boolean(accountStatus?.enabled)} onRefresh={setTasks} onOpenConversation={(id) => openConversation(id)} />
+                <TasksView tasks={tasks} agents={agents} projects={projects} models={models} skills={skills} proactivity={settings?.proactivity} locks={Boolean(accountStatus?.enabled)} onRefresh={setTasks} onOpenConversation={(id) => openConversation(id)} />
               ) : (
                 <WatchPanel projects={projects} version={sourcesVersion} />
               )}
@@ -1390,6 +1379,10 @@ export function App() {
               onUpdateConnectors={setConnectors}
               onUpdateSkills={setSkills}
             />
+          )}
+
+          {activeView === 'chat' && inFolder && activeConvId && panel && !activeAgent && !activeArtifact && (
+            <CodePanel conversationId={activeConvId} tools={[...messages.flatMap((m) => m.tool_calls || []), ...streamingTools]} busy={isStreaming} onClose={() => setPanel(false)} onTerminal={() => setTerminal(!terminal)} />
           )}
 
           {/* Right Artifact Panel */}

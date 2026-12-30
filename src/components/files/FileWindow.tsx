@@ -72,7 +72,7 @@ const origin = (f: FileAbout) =>
     : {
         joined: tx('Joint à', 'Joined to'),
         chat: tx('Discussion', 'Chat'),
-        study: tx('Étude', 'Study'),
+        study: tx('Ancien rapport', 'Old report'),
         run: tx('Tâche', 'Task'),
         project: tx('Projet', 'Project'),
       }[f.origin.kind] || '';

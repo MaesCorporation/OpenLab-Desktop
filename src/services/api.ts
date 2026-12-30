@@ -1,5 +1,7 @@
 import { tx } from '../i18n';
 import type {
+  CodeSession,
+  DiffView,
   Attachment,
   ResearchCatalog,
   FilePreviewData,
@@ -731,9 +733,15 @@ export const api = {
   resolveApproval: (id: string, decision: 'allow' | 'deny', grant?: GrantRequest) =>
     request<{ ok: boolean }>(`/api/tools/approvals/${id}`, { method: 'POST', body: JSON.stringify({ decision, grant }) }),
 
-  codeInfo: () => request<{ branch: string; testCommand: string }>('/api/code/info'),
-  getCodeTree: (folder?: string) => request<{ folder: string; tree: any[] }>(`/api/code/tree${folder ? `?folder=${encodeURIComponent(folder)}` : ''}`),
-  readCodeFile: (path: string) => request<{ path: string; content: string }>(`/api/code/file?path=${encodeURIComponent(path)}`),
+  checkFolder: (path: string) => post<{ ok: boolean; why: string; name: string }>('/api/code/folder/check', { path }),
+  answerFolder: (id: string, path: string, access: 'read' | 'write' | null) => post<{ ok: boolean }>('/api/code/folder/answer', { id, path, access }),
+  codeSession: (id: string) => request<CodeSession>(`/api/code/session/${id}`),
+  codeDiff: (id: string, path: string) => request<{ diff: DiffView & { binary?: boolean } }>(`/api/code/session/${id}/diff?path=${encodeURIComponent(path)}`),
+  codeFiles: (id: string) => request<{ files: string[] }>(`/api/code/session/${id}/files`),
+  codeFile: (id: string, path: string) => request<{ text: string }>(`/api/code/session/${id}/file?path=${encodeURIComponent(path)}`),
+  codeRestore: (id: string, path: string) => post<Partial<CodeSession>>(`/api/code/session/${id}/restore`, { path }),
+  codeGit: (id: string, body: object) => post<Partial<CodeSession>>(`/api/code/session/${id}/git`, body),
+  codeTests: (id: string) => post<{ command: string; code: number | null; output: string; tests: { passed: number; failed: number } | null }>(`/api/code/session/${id}/tests`, {}),
 
   // Plugins (API v2)
   listPlugins: () => request<{ plugins: any[]; safeMode: boolean }>('/api/plugins'),
@@ -749,14 +757,14 @@ export const api = {
   setPluginStorage: (id: string, data: unknown) =>
     request<{ ok: boolean }>(`/api/plugins/${encodeURIComponent(id)}/storage`, { method: 'POST', body: JSON.stringify({ data }) }),
 
-  getTerminal: () => request<{ cwd: string }>('/api/code/terminal'),
+  getTerminal: (id: string) => request<{ cwd: string }>(`/api/code/terminal?conversation=${encodeURIComponent(id)}`),
   killTerminal: (id: string) => request<{ ok: boolean }>('/api/code/terminal/kill', { method: 'POST', body: JSON.stringify({ id }) }),
   /** Runs a user command in the Code workspace; output arrives as events. */
-  async streamTerminal(command: string, onEvent: (ev: any) => void, signal?: AbortSignal): Promise<void> {
+  async streamTerminal(conversationId: string, command: string, onEvent: (ev: any) => void, signal?: AbortSignal): Promise<void> {
     const res = await fetch('/api/code/terminal/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      body: JSON.stringify({ command }),
+      body: JSON.stringify({ conversationId, command }),
       signal,
     });
     if (!res.ok || !res.body) throw new Error(`Terminal : HTTP ${res.status}`);

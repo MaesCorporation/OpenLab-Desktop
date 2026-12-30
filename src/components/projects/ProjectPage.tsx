@@ -8,14 +8,12 @@ import { AgentAvatar } from '../agents/shared';
 import { Sure } from '../dialog';
 import { fmtDate } from '../proactive/RunCard';
 import { btn, EmptyState, field, panel, Tabs } from '../ui';
-import { StudyList, useStudies } from '../studies/StudiesView';
 import { Documents } from './Documents';
 import { ProjectForm } from './ProjectForm';
 import type { ProjectsViewProps } from './ProjectsView';
-import { Studies } from './Studies';
 import { Attach, download, Failure, ProjectIcon, row, rowButton, STATUS, STATUSES } from './shared';
 
-type Part = 'chats' | 'agents' | 'artifacts' | 'documents' | 'studies' | 'activity' | 'settings';
+type Part = 'chats' | 'agents' | 'artifacts' | 'documents' | 'activity' | 'settings';
 const TYPE: Record<string, string> = { html: 'HTML', react: 'React', svg: 'SVG', mermaid: 'Mermaid' };
 const STARTS: Record<string, string> = {
   html: '<!DOCTYPE html>\n<html lang="fr">\n<head><meta charset="utf-8"><title>Page</title></head>\n<body>\n  <main>\n    <h1>Titre</h1>\n    <p>Votre texte.</p>\n  </main>\n</body>\n</html>',
@@ -173,11 +171,9 @@ export const ProjectPage: React.FC<ProjectsViewProps & { project: Project; onBac
   onOpenConversation,
   onOpenArtifact,
   onOpenTasks,
-  onOpenStudy,
 }) => {
   const [part, setPart] = useState<Part>('chats');
   const [data, setData] = useState<ProjectDetail | null>(null);
-  const teamStudies = (useStudies() || []).filter((s) => s.project_id === p.id);
   const [error, setError] = useState('');
   const desktop = getCredentials().kind === 'app';
 
@@ -259,7 +255,6 @@ export const ProjectPage: React.FC<ProjectsViewProps & { project: Project; onBac
             { id: 'agents', label: 'Agents', count: mine.length },
             { id: 'artifacts', label: tx('Artéfacts', 'Artifacts'), count: arts.length },
             { id: 'documents', label: 'Documents', count: p.documents.length },
-            { id: 'studies', label: tx('Études', 'Studies'), count: (data?.studies.length || 0) + teamStudies.length },
             { id: 'activity', label: tx('Activité', 'Activity') },
             { id: 'settings', label: tx('Réglages', 'Settings') },
           ]}
@@ -391,19 +386,6 @@ export const ProjectPage: React.FC<ProjectsViewProps & { project: Project; onBac
         )}
 
         {part === 'documents' && <Documents project={p} onRefresh={onRefresh} onStartChat={(text) => onStartChat(p.id, text)} />}
-        {part === 'studies' && (
-          <section className="space-y-3 pb-6" data-testid="project-team-studies">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-medium text-[var(--text-primary)]">{tx('Études en équipe', 'Team studies')}</h2>
-              <button type="button" onClick={() => onOpenStudy({ id: 'new', projectId: p.id })} className={btn.primary} data-testid="project-new-study">
-                <Plus className="w-4 h-4" aria-hidden="true" /> {tx('Nouvelle étude', 'New study')}
-              </button>
-            </div>
-            {teamStudies.length ? <StudyList studies={teamStudies} projects={[]} onOpen={(id) => onOpenStudy({ id })} /> : <p className="text-[13px] text-[var(--text-secondary)]">{tx('Aucune étude dans ce projet. Elle utilisera ses documents, et son rapport restera ici.', 'No study in this project. It will use its documents, and its report will stay here.')}</p>}
-            <h2 className="text-sm font-medium text-[var(--text-primary)] pt-4">{tx('Comparer des modèles', 'Compare models')}</h2>
-          </section>
-        )}
-        {part === 'studies' && <Studies projectId={p.id} studies={data?.studies || []} models={models} hasDocuments={p.documents.some((d) => d.in_context)} version={version} />}
         {part === 'activity' && data && <Journal events={data.journal} projectId={p.id} onChange={setData} />}
 
         {part === 'settings' && (
@@ -414,8 +396,8 @@ export const ProjectPage: React.FC<ProjectsViewProps & { project: Project; onBac
                 <h2 className="text-sm font-medium text-[var(--text-primary)]">{tx('Exporter', 'Export')}</h2>
                 <p className="text-[13px] text-[var(--text-secondary)]">
                   {tx(
-                    'Un seul fichier avec les discussions, les artéfacts, les documents et les études. Les clés, les mots de passe repérés, les chemins de cet ordinateur et les résultats des outils n’y sont pas. Relisez-le avant de le partager.',
-                    'A single file with the chats, the artifacts, the documents and the studies. Keys, passwords that were spotted, paths of this computer and results of the tools are left out. Read it before you share it.'
+                    'Un seul fichier avec les discussions, les artéfacts et les documents. Les clés, les mots de passe repérés, les chemins de cet ordinateur et les résultats des outils n’y sont pas. Relisez-le avant de le partager.',
+                    'A single file with the chats, the artifacts and the documents. Keys, passwords that were spotted, paths of this computer and results of the tools are left out. Read it before you share it.'
                   )}
                 </p>
                 <button
@@ -441,8 +423,8 @@ export const ProjectPage: React.FC<ProjectsViewProps & { project: Project; onBac
                 ariaLabel={`${tx('Supprimer', 'Delete')} ${p.name}`}
                 icon={<Trash2 className="w-4 h-4" aria-hidden="true" />}
                 consequence={tx(
-                  'Ses documents indexés, ses notes, ses études et son journal sont effacés, sans retour possible. Vos discussions, vos artéfacts, vos agents, vos tâches et vos fichiers d’origine restent.',
-                  'Its indexed documents, notes, studies and journal are erased, for good. Your chats, artifacts, agents, tasks and original files stay.'
+                  'Ses documents indexés, ses notes et son journal sont effacés, sans retour possible. Vos discussions, vos artéfacts, vos agents, vos tâches et vos fichiers d’origine restent.',
+                  'Its indexed documents, notes and journal are erased, for good. Your chats, artifacts, agents, tasks and original files stay.'
                 )}
                 onConfirm={async () => {
                   const { projects } = await api.deleteProject(p.id);

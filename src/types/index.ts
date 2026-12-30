@@ -305,6 +305,24 @@ export interface WorkRegime {
   trouble?: 'format' | 'tools';
 }
 
+export interface FolderAccess {
+  path: string;
+  access: 'read' | 'write';
+  /** Not there yet: made with the first file. */
+  fresh?: boolean;
+}
+
+/** What the panel of a session of code shows (server/code/routes.mjs). */
+export interface CodeSession {
+  folder: { path: string; name: string; access: 'read' | 'write'; there: boolean };
+  url: string;
+  git: { repo: boolean; branch: string; changed: number; ahead: number; remote: string };
+  testCommand: string;
+  running: { command: string; url: string }[];
+  known: boolean;
+  files: { path: string; status: 'created' | 'changed' | 'deleted'; added: number; removed: number; binary: boolean }[];
+}
+
 /** What the user allows one conversation, 0 for nothing set (server/security/auto.mjs). */
 export interface ConversationLimits {
   modelUsd: number;
@@ -333,7 +351,7 @@ export interface Conversation {
   updated_at: string;
   messages?: Message[];
   /** What it may use. Only with the whole conversation. */
-  settings?: { limits?: ConversationLimits; folder?: { path: string; access: 'read' | 'write' }; regime?: '' | 'strict' | 'libre' };
+  settings?: { limits?: ConversationLimits; folder?: FolderAccess | null; regime?: '' | 'strict' | 'libre' };
 }
 
 export interface ArtifactVersion {

@@ -38,6 +38,8 @@ const router = new AIRouter(db, (name, args, o) => code.execute(name, args, { ro
   resolvePrice: (p, m) => pricing.resolve(p, m),
   resolveMaxOutput: (p, m) => pricing.maxOutput(p, m),
   reasoningOf: reasoningLookup(pricing),
+  // A provider that is busy says nothing of a model: waited for, much longer than a user would.
+  waits: [3000, 10_000, 20_000, 40_000, 60_000],
 });
 router.auto = () => ({ decision: 'allow', reason: 'banc' });
 
@@ -67,7 +69,7 @@ async function one(task, arm, pass) {
       maxTokens: 4000,
       maxCostUsd: Math.min(perRun, Math.max(1e-6, cap - spent)),
       toolLimits: free ? { together: true } : null,
-      abortSignal: AbortSignal.timeout(240_000),
+      abortSignal: AbortSignal.timeout(600_000),
     });
     spent += r.cost.costUsd || 0;
     Object.assign(line, { end: r.ending || 'libre', trouble: r.trouble, rounds: r.rounds, calls: r.toolCalls.length, errors: r.toolCalls.filter((t) => t.isError).length, tokIn: r.usage.input, cache: r.usage.cacheRead, tokOut: r.usage.output, cost: r.cost.costUsd, format: r.exchanged.filter((m) => /^Your reply was not usable|^Your reply was cut/.test(m.content || '')).length });
@@ -83,20 +85,28 @@ async function one(task, arm, pass) {
   return line;
 }
 
+// A run cut by the network or by a limit of the provider is not a failure of the model: it is left out, and run again.
+const before = outFile && fs.existsSync(outFile) ? fs.readFileSync(outFile, 'utf-8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.model === model && x.end !== 'erreur') : [];
 const queue = [];
-for (let p = 1; p <= passes; p++) for (const t of tasks) for (const a of arms) queue.push([t, a, p]);
 const done = [];
+for (let p = 1; p <= passes; p++)
+  for (const t of tasks)
+    for (const a of arms) {
+      const old = before.find((x) => x.task === t.id && x.arm === a && x.pass === p);
+      if (old) done.push(old);
+      else queue.push([t, a, p]);
+    }
 await Promise.all(Array.from({ length: width }, async () => {
   while (queue.length && spent < cap) done.push(await one(...queue.shift()));
 }));
 const pct = (n, d) => (d ? Math.round((100 * n) / d) : 0);
 for (const a of arms) {
-  const l = done.filter((x) => x.arm === a);
+  const l = done.filter((x) => x.arm === a && x.end !== 'erreur');
   const ok = l.filter((x) => x.ok).length;
   const p = ok / (l.length || 1);
   const sum = (k) => l.reduce((s, x) => s + (x[k] || 0), 0);
   const replies = sum('rounds');
-  console.log(`${model} | ${a} | ${ok}/${l.length} = ${pct(ok, l.length)} % ± ${Math.round(196 * Math.sqrt((p * (1 - p)) / (l.length || 1)))} | format raté ${pct(sum('format'), replies)} % des réponses | ${l.filter((x) => x.end === 'erreur').length} erreurs | ${(replies / (l.length || 1)).toFixed(1)} tours | cache ${pct(sum('cache'), sum('cache') + sum('tokIn'))} % | ${(sum('cost') / (ok || 1)).toFixed(5)} $ par réussite`);
+  console.log(`${model} | ${a} | ${ok}/${l.length} = ${pct(ok, l.length)} % ± ${Math.round(196 * Math.sqrt((p * (1 - p)) / (l.length || 1)))} | format raté ${pct(sum('format'), replies)} % des réponses | ${done.filter((x) => x.arm === a && x.end === 'erreur').length} à refaire | ${(replies / (l.length || 1)).toFixed(1)} tours | cache ${pct(sum('cache'), sum('cache') + sum('tokIn'))} % | ${(sum('cost') / (ok || 1)).toFixed(5)} $ par réussite`);
 }
 console.log(`dépensé ${spent.toFixed(4)} $ sur ${cap} $`);
 db.close();

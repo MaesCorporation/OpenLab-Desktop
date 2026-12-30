@@ -22,7 +22,7 @@ import type { Agent, AgentBlock, AgentTrial, AIModel, BlockKind, Project, Skill 
 import { tx } from '../../../i18n';
 import { useAppStore } from '../../../store/appStore';
 import { ModelPicker } from '../../ModelPicker';
-import { money } from '../../studies/shared';
+import { money } from './helpers';
 import { btn, field, panel } from '../../ui';
 import {
   BudgetField,

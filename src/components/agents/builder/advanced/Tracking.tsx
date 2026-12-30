@@ -7,7 +7,7 @@ import { tx, txMap } from '../../../../i18n';
 import { toolLabel } from '../../../../lib/agentWarnings';
 import { Sure } from '../../../dialog';
 import { MessageMarkdown } from '../../../MessageMarkdown';
-import { duration, money } from '../../../studies/shared';
+import { duration, money } from '../helpers';
 import { btn, panel } from '../../../ui';
 import { ago } from '../../shared';
 import type { SectionProps } from './types';

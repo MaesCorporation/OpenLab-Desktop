@@ -1,14 +1,14 @@
 // Adding someone to the team, in three ways: from a list, in one sentence, or one of the user's agents.
 import React, { useState } from 'react';
 import { Calculator, Eye, FileText, Globe, List, Loader2, MessageSquare, Sparkles, UserPlus, Users, X } from 'lucide-react';
-import type { Agent, AIModel, FreedomLevel, ResearchDraftMember, ResearchLevel, ResearchRole } from '../../types';
-import { api } from '../../services/api';
-import { tx } from '../../i18n';
-import { levelText } from '../agents/Freedom';
-import { AgentAvatar } from '../agents/shared';
-import { useDialog } from '../dialog';
-import { btn, field } from '../ui';
-import { costText, estimate, EXPERT_ICON } from './shared';
+import type { Agent, AIModel, FreedomLevel, ResearchDraftMember, ResearchLevel, ResearchRole } from '../../../types';
+import { api } from '../../../services/api';
+import { tx } from '../../../i18n';
+import { levelText } from '../Freedom';
+import { AgentAvatar } from '../shared';
+import { useDialog } from '../../dialog';
+import { btn, field } from '../../ui';
+import { costText, estimate, EXPERT_ICON } from './helpers';
 
 type Way = 'list' | 'sentence' | 'agents';
 const MAX = 200;

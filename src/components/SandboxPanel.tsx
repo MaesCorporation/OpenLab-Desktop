@@ -13,7 +13,7 @@ const when = (d: string) => new Date(d).toLocaleString(tx('fr-FR', 'en-US'), { d
 const ownerName = (o: string) =>
   ({
     chat: tx('Conversation', 'Chat'),
-    study: tx('Étude', 'Study'),
+    study: tx('Ancien rapport', 'Old report'),
     run: tx('Tâche d’un agent', 'Task of an agent'),
     trial: tx('Essai d’un agent', 'Trial of an agent'),
     skill: tx('Skill', 'Skill'),
@@ -193,8 +193,8 @@ export const SandboxPanel: React.FC = () => {
         <h3 className="text-sm font-medium text-[var(--text-primary)]">{tx('Boîtes', 'Boxes')}</h3>
         <p className="text-xs text-[var(--text-secondary)]">
           {tx(
-            'Une par conversation, étude ou tâche. Effacées avec elle, ou après 7 jours sans usage. Les fichiers gardés dans la Bibliothèque ou un projet restent.',
-            'One for each chat, study or task. Erased with it, or after 7 days without use. Files kept in the Library or in a project stay.'
+            'Une par conversation ou tâche. Effacées avec elle, ou après 7 jours sans usage. Les fichiers gardés dans la Bibliothèque ou un projet restent.',
+            'One for each chat or task. Erased with it, or after 7 days without use. Files kept in the Library or in a project stay.'
           )}
         </p>
         {boxes.length === 0 && <p className="text-[13px] text-[var(--text-secondary)]">{tx('Aucune boîte pour le moment.', 'No box yet.')}</p>}

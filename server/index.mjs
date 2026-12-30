@@ -56,9 +56,13 @@ import { cleanAttachments, withChanges } from './ai/attachments.mjs';
 import { onlyAsks } from './artifact/extract.mjs';
 import { convertMedia, framesOf } from './media/convert.mjs';
 import { LOOK_TOOL, MediaReader } from './media/look.mjs';
-import { buildFileTree } from './code/workspace.mjs';
 import { CodeTools, codeTools } from './code/tools.mjs';
 import { briefOf } from './code/brief.mjs';
+import { kindText } from './code/kinds.mjs';
+import { cleanFolder, folderIn, freshFolder, refusedFolder } from './code/folders.mjs';
+import { Previews } from './code/preview.mjs';
+import { createCodeRoutes } from './code/routes.mjs';
+import { Sessions } from './code/session.mjs';
 import { Outputs } from './harness/output.mjs';
 import { TerminalSessions } from './code/terminal.mjs';
 import { Tailscale } from './remote/tailscale.mjs';
@@ -129,7 +133,7 @@ const APP_ONLY_ROUTES = [
   /^\/api\/mcp/,
   /^\/api\/connectors\//,
   /^\/api\/skills/,
-  /^\/api\/code\/(tree|file|terminal)/,
+  /^\/api\/code\/(tree|file|terminal|folder|session)/,
   /^\/api\/plugins/,
   /^\/api\/local-models/,
   /^\/api\/import$/,
@@ -281,7 +285,8 @@ export const RENDERER_CSP = [
   "media-src 'self' blob:", // joined videos, read in the window
   "font-src 'self' data:",
   "connect-src 'self'",
-  "frame-src 'self'",
+  // The page of a session of code, on a port of this computer: another origin, in a closed frame.
+  "frame-src 'self' http://127.0.0.1:* http://localhost:*",
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'none'",
@@ -334,26 +339,6 @@ export function resolveStaticPath(root, pathname) {
  * @param {'os'|'weak'} [opts.keyProtection]
  * @returns {Promise<{port:number, appSecret:string, close:()=>Promise<void>, db:LocalDB}>}
  */
-/** The Git branch of a folder, and the command that runs its tests, from its own files. Nothing is run here but git. */
-export async function codeFolderInfo(folder) {
-  const has = (f) => fs.existsSync(path.join(folder, f));
-  let testCommand = '';
-  if (has('package.json')) {
-    try {
-      if (JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf-8')).scripts?.test) testCommand = 'npm test';
-    } catch {
-      // not readable: no command
-    }
-  }
-  if (!testCommand && (has('pytest.ini') || has('pyproject.toml') || has('tests/conftest.py'))) testCommand = 'python -m pytest';
-  if (!testCommand && has('Cargo.toml')) testCommand = 'cargo test';
-  if (!testCommand && has('go.mod')) testCommand = 'go test ./...';
-  const branch = await new Promise((resolve) =>
-    execFile('git', ['symbolic-ref', '--short', 'HEAD'], { cwd: folder, timeout: 3000, windowsHide: true }, (err, out) => resolve(err ? '' : String(out).trim()))
-  );
-  return { branch, testCommand };
-}
-
 export async function startServer({
   port = Number(env('PORT') || APP.defaultPort),
   allowPortFallback = false,
@@ -635,6 +620,10 @@ export async function startServer({
     };
   };
   const favicons = new Favicons(db.dataDir);
+  const sessions = new Sessions(db.dataDir);
+  const previews = new Previews();
+  /** Folders asked for, and the answer each conversation waits for. */
+  const folderAsks = new Map();
   const code = new CodeTools({ outputs: new Outputs(db.dataDir) });
   const executeUnifiedTool = async (name, args, opts = {}) => {
     const agent = opts.run?.agent || (opts.run?.agentId ? agents.raw(opts.run.agentId) : agents.ofConversation(opts.conversationId));
@@ -850,13 +839,29 @@ export async function startServer({
     const p = db.listProviders().find((x) => x.id === providerId);
     return p ? pricing.reference(p, modelId)?.context || null : null;
   };
+  /** One question in the conversation: read, read and write, or no. Without an answer, no. */
+  const askFolder = ({ conversationId, path: folder, why = '', send, gone }) =>
+    new Promise((resolve) => {
+      const id = crypto.randomUUID();
+      const end = (given) => {
+        clearTimeout(timer);
+        if (!folderAsks.delete(id)) return;
+        send({ type: 'folder_answer', id, folder: given });
+        resolve(given);
+      };
+      const timer = setTimeout(() => end(null), 10 * 60_000);
+      folderAsks.set(id, end);
+      gone?.on('close', () => end(null));
+      send({ type: 'folder_request', id, conversationId, path: folder, name: path.basename(folder), why });
+    });
   /** What one conversation may use, while it is being answered: a temporary one is nowhere else. */
   const inUse = new Map();
   const settingsOf = (id) => inUse.get(id) || db.getConversation(id)?.settings || {};
   aiRouter.auto = (c) => {
     // An agent goes by the freedom its user gave it, on its own screen.
     if (agents.ofConversation(c.conversationId)) return undefined;
-    const { limits, folder } = settingsOf(c.conversationId);
+    const { limits, folder, remote } = settingsOf(c.conversationId);
+    if (remote) return undefined;
     return freedom.chat({ ...c, limits, folder: folder?.path || '' });
   };
   aiRouter.folderSecrets = (id) => {
@@ -925,6 +930,9 @@ export async function startServer({
   });
   library.sweep();
   research.onRemoved = (id) => sandbox.destroyOwner(`study:${id}`).catch(() => {});
+  /** The folder of this conversation, or the usual one. */
+  const terminalFolder = (id) => (id && db.getConversation(id)?.settings?.folder?.path) || db.getSetting('codeWorkspace', {})?.activeFolder || '';
+  const codeRoutes = createCodeRoutes({ db, code, sessions, previews, asks: folderAsks, dataDir: db.dataDir });
   const researchRoutes = createResearchRoutes(research, { journal: (kind, id) => freedom.journal(kind, id), onTakenBack: () => sandbox.agreed.clear() });
   const sandboxRoutes = createSandboxRoutes({
     sandbox,
@@ -1166,7 +1174,7 @@ export async function startServer({
           if (APP_ONLY_ROUTES.some((r) => r.test(pathname)) && req.method !== 'GET') {
             return sendJson(res, 403, { error: tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.') });
           }
-          if (/^\/api\/(remote|devices|customization|plugins|skills|mcp\/export|code\/(tree|file|terminal))/.test(pathname)) {
+          if (/^\/api\/(remote|devices|customization|plugins|skills|mcp\/export|code\/(tree|file|terminal|folder|session))/.test(pathname)) {
             return sendJson(res, 403, { error: tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.') });
           }
         }
@@ -1647,6 +1655,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           db.deleteConversation(id);
           code.stop(id);
           code.outputs.forget(id);
+          sessions.forget(id);
           sandbox.destroyOwner(`chat:${id}`).catch(() => {});
           originals.remove(files, originalUsed);
           broadcast({ type: 'conversations_updated' });
@@ -1765,13 +1774,24 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           // Its limits are set by the user, on this computer, and by nobody else.
           const limits = body.limits !== undefined && caller.kind === 'app' ? cleanLimits(body.limits) : conv.settings?.limits;
           // The folder it was given; in Code, the one that is open when it starts. What is said of it is worked out once.
-          const active = mode === 'code' && !conv.agent_id ? db.getSetting('codeWorkspace', {})?.activeFolder : '';
-          let folder = conv.settings?.folder || (active && fs.existsSync(active) ? { path: active, access: 'write' } : null);
-          if (folder && !fs.existsSync(folder.path)) folder = null;
+          const owned = caller.kind === 'app' && !hosted;
+          const asksCode = mode === 'code' && !conv.agent_id && owned;
+          const active = asksCode ? db.getSetting('codeWorkspace', {})?.activeFolder : '';
+          let folder = conv.settings?.folder || null;
+          // Given with the message by the window: opened, changed, or taken back (null).
+          if (body.folder !== undefined && owned) {
+            const asked = cleanFolder(body.folder, { dataDir: db.dataDir });
+            folder = asked && folder?.path === asked.path && folder.access === asked.access ? folder : asked;
+          } else if (!folder && active && fs.existsSync(active)) folder = { path: active, access: 'write' };
+          if (folder && !folder.fresh && !fs.existsSync(folder.path)) folder = null;
+          // Something new, in Code: a folder of its own, made when the first file is written.
+          if (!folder && asksCode && body.folder !== undefined) folder = freshFolder(content);
           if (folder && !folder.brief) folder = { ...folder, brief: briefOf({ root: folder.path, access: folder.access }) };
           // How the model works in it: chosen by what it is, unless the user said otherwise, here or for this model.
           if (['', 'strict', 'libre'].includes(body.regime)) conv.settings = { ...conv.settings, regime: body.regime };
-          const settings = { ...conv.settings, limits, folder };
+          let settings = { ...conv.settings, limits, folder };
+          // From a phone or a browser: the folder is only read, and Auto asks as before, on the computer.
+          if (!owned && folder) folder = { ...folder, access: 'read', brief: briefOf({ root: folder.path, access: 'read' }) };
           if (!temporary && JSON.stringify(settings) !== JSON.stringify(db.getConversation(conv.id)?.settings || {})) db.updateConversation(conv.id, { settings });
 
           const agent = conv.agent_id ? agents.raw(conv.agent_id) : null;
@@ -1785,6 +1805,32 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           const userMsg = { id: crypto.randomUUID(), conversation_id: conv.id, role: 'user', content, attachments };
           if (!temporary && !replaceFrom) broadcast({ type: 'message_added', conversationId: conv.id, message: db.addMessage(userMsg) });
 
+          // Stream via SSE
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache',
+            Connection: 'keep-alive',
+          });
+
+          const sendSSE = (ev) => {
+            if (!res.destroyed && !res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`);
+            if (!temporary) broadcast({ type: 'chat_stream', conversationId: conv.id, event: ev });
+          };
+
+          sendSSE({ type: 'started', conversationId: temporary ? null : conv.id, messageId: userMsg.id });
+          // A folder of this computer that the message names, and that is not open: asked here, once, and never guessed.
+          const named = owned && !conv.agent_id && !folder && !hosted ? folderIn(content) : '';
+          if (named && !refusedFolder(named, { dataDir: db.dataDir })) {
+            const given = await askFolder({ conversationId: conv.id, path: named, send: sendSSE, gone: res });
+            if (given) {
+              folder = { ...given, brief: briefOf({ root: given.path, access: given.access }) };
+              settings = { ...settings, folder };
+              if (!temporary) db.updateConversation(conv.id, { settings });
+            }
+          }
+          if (folder?.access === 'write') await sessions.start(conv.id, folder.path);
+
+
           const assistantCfg = db.getSetting('assistant', {});
           const built = await contextBuilder.build({
             query: content,
@@ -1792,7 +1838,8 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             skillIds: explicitSkillIds,
             mode,
             folder,
-            artifactsOf: temporary || (onlyAsks(content, attachments) && !db.listArtifacts().some((a) => a.conversation_id === conv.id)) ? null : conv.id,
+            // In a folder, what is made is a file: a block of code in the answer would be there twice.
+            artifactsOf: folder?.access === 'write' || temporary || (onlyAsks(content, attachments) && !db.listArtifacts().some((a) => a.conversation_id === conv.id)) ? null : conv.id,
             remember: !temporary,
             cloud: !isLocalModel(db, chosenModel),
             agent,
@@ -1816,19 +1863,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
           if (conv.execution_mode !== effectiveMode) db.updateConversation(conv.id, { execution_mode: effectiveMode });
 
-          // Stream via SSE
-          res.writeHead(200, {
-            'Content-Type': 'text/event-stream; charset=utf-8',
-            'Cache-Control': 'no-cache',
-            Connection: 'keep-alive',
-          });
-
-          const sendSSE = (ev) => {
-            if (!res.destroyed && !res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`);
-            if (!temporary) broadcast({ type: 'chat_stream', conversationId: conv.id, event: ev });
-          };
-
-          sendSSE({ type: 'init', conversationId: temporary ? null : conv.id, messageId: userMsg.id, matchedSkills: matchedSkills.map((s) => s.name), regime: regime && { ...regime, model: chosenModel, known: Boolean(own) } });
+          sendSSE({ type: 'init', conversationId: temporary ? null : conv.id, messageId: userMsg.id, matchedSkills: matchedSkills.map((s) => s.name), regime: regime && { ...regime, model: chosenModel, known: Boolean(own) }, folder: folder && { path: folder.path, access: folder.access, ...(folder.fresh ? { fresh: true } : {}) } });
 
           // Stop generating when the client goes away (Stop button, window closed). The
           // request's own 'close' has already fired once its body was read: watch the response.
@@ -1841,7 +1876,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           });
 
           const startedAt = new Date().toISOString();
-          inUse.set(conv.id, settings);
+          inUse.set(conv.id, owned ? settings : { ...settings, folder, remote: true });
           try {
             // Photos and videos: all at once when they fit, else one by one, and nothing is lost when it is stopped.
             let lookedUsd = 0;
@@ -1873,7 +1908,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               conversationId: conv.id,
               messages: history,
               systemPrompt: stable,
-              turnContext: turn,
+              turnContext: [turn, kindText(body.kind)].filter(Boolean).join('\n\n'),
               fullModelId: chosenModel,
               temperature: assistantCfg.temperature ?? 0.7,
               maxTokens: assistantCfg.maxTokens ?? 0,
@@ -2388,7 +2423,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         if (hosted && pathname.startsWith('/api/code/terminal')) throw httpError(403, tr('Le terminal est désactivé sur un serveur.', 'The terminal is turned off on a server.'));
         if (pathname === '/api/code/terminal/run' && req.method === 'POST') {
           const body = await readJsonBody(req);
-          const workspace = db.getSetting('codeWorkspace', {}).activeFolder;
+          const workspace = terminalFolder(body.conversationId);
           res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
           const emit = (ev) => {
             if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`);
@@ -2411,46 +2446,15 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, { ok: terminal.kill(String(body.id || '')) });
         }
         if (pathname === '/api/code/terminal' && req.method === 'GET') {
-          const workspace = db.getSetting('codeWorkspace', {}).activeFolder;
+          const workspace = terminalFolder(urlObj.searchParams.get('conversation'));
           return sendJson(res, 200, { cwd: workspace ? terminal.folder(workspace) : '' });
         }
 
-        // Code Mode Workspace
-        // Code mode: only the workspace folder the user picked can be listed or read.
-        // The open folder: its Git branch, and the command that runs its tests (read from its own files).
-        if (pathname === '/api/code/info' && req.method === 'GET') {
-          const folder = db.getSetting('codeWorkspace', {}).activeFolder;
-          if (!folder || !fs.existsSync(folder)) return sendJson(res, 200, { branch: '', testCommand: '' });
-          return sendJson(res, 200, await codeFolderInfo(folder));
+        if (/^\/api\/code\/(folder|session)(\/|$)/.test(pathname)) {
+          const out = await codeRoutes({ method: req.method, path: pathname.split('/').slice(3).map(decodeURIComponent), query: urlObj.searchParams, body: () => readJsonBody(req) });
+          return out ? sendJson(res, 200, out) : sendJson(res, 404, { error: tr('Route introuvable.', 'Route not found.') });
         }
-        if (pathname === '/api/code/tree' && req.method === 'GET') {
-          const workspace = db.getSetting('codeWorkspace', {}).activeFolder;
-          if (!workspace) return sendJson(res, 200, { folder: '', tree: [] });
-          const requested = urlObj.searchParams.get('folder') || workspace;
-          if (!isPathInside(workspace, requested))
-            return sendJson(res, 403, { error: tr('Dossier hors de l’espace de travail.', 'Folder outside the workspace.') });
-          return sendJson(res, 200, { folder: requested, tree: buildFileTree(requested) });
-        }
-        if (pathname === '/api/code/file' && req.method === 'GET') {
-          const workspace = db.getSetting('codeWorkspace', {}).activeFolder;
-          const filePath = urlObj.searchParams.get('path');
-          if (!workspace || !filePath || !isPathInside(workspace, filePath)) {
-            return sendJson(res, 403, { error: tr('Fichier hors de l’espace de travail.', 'File outside the workspace.') });
-          }
-          let content;
-          try {
-            const fd = fs.openSync(filePath, 'r');
-            try {
-              if (!fs.fstatSync(fd).isFile()) return sendJson(res, 404, { error: 'Fichier introuvable' });
-              content = fs.readFileSync(fd, 'utf-8').slice(0, 100000);
-            } finally {
-              fs.closeSync(fd);
-            }
-          } catch {
-            return sendJson(res, 404, { error: 'Fichier introuvable' });
-          }
-          return sendJson(res, 200, { path: filePath, content });
-        }
+
         return sendJson(res, 404, { error: 'Route API introuvable' });
       }
 
@@ -2711,6 +2715,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
     stopWatch();
     terminal.killAll();
     code.stop();
+    previews.close();
     await localEngine.close();
     clearInterval(backupTimer);
     clearInterval(sessionSweep);

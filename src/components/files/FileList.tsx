@@ -13,7 +13,7 @@ import { FileWindow, goTo } from './FileWindow';
 const FROM: Record<string, () => string> = {
   chat: () => tx('Discussion', 'Chat'),
   joined: () => tx('Joint à', 'Joined to'),
-  study: () => tx('Étude', 'Study'),
+  study: () => tx('Ancien rapport', 'Old report'),
   run: () => tx('Tâche', 'Task'),
 };
 
@@ -25,7 +25,7 @@ export const FileList: React.FC<{ files: LibraryFile[]; inProject?: boolean }> =
       <ul>
         {files.map((f, i) => {
           const o = f.origin;
-          const place = o && (o.kind === 'run' ? o.conversation_id : ['chat', 'joined', 'study'].includes(o.kind) ? o.id : '');
+          const place = o && (o.kind === 'run' ? o.conversation_id : ['chat', 'joined'].includes(o.kind) ? o.id : '');
           return (
             <li
               key={f.id}
@@ -63,7 +63,7 @@ export const FileList: React.FC<{ files: LibraryFile[]; inProject?: boolean }> =
               </span>
               {o && place && (o.title || FROM[o.kind]) && (
                 <button
-                  onClick={() => goTo(o.kind === 'study' ? 'study' : 'chat', place)}
+                  onClick={() => goTo('chat', place)}
                   title={tx('Ouvrir l’origine', 'Open where it comes from')}
                   className="max-w-64 min-h-6 truncate text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-2"
                 >

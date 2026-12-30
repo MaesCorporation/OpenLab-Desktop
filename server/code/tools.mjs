@@ -127,7 +127,10 @@ export class CodeTools {
     if (access !== 'write' && !/^code_(search|list_files|read_file|output_read)$/.test(name)) throw new Error(tr('Ce dossier est ouvert en lecture seule.', 'This folder is open for reading only.'));
     const shown = String(args.path || args.relativePath || '.').replace(/\\/g, '/');
     if (name === 'code_output_read') return this.outputs.read(owner, args.id, args);
-    if (name === 'code_shell') return this.shell(args, ctx);
+    if (name === 'code_shell') {
+      fs.mkdirSync(root, { recursive: true });
+      return this.shell(args, ctx);
+    }
     const target = resolveInside(root, shown);
     if (name === 'code_search') return this.search(args, root, target, owner);
     if (name === 'code_list_files') {
@@ -139,6 +142,7 @@ export class CodeTools {
     }
     if (name === 'code_read_file') return this.read(args, target, shown);
 
+    fs.mkdirSync(root, { recursive: true });
     if (/(^|\/)\.git(\/|$)/.test(path.relative(root, target).split(path.sep).join('/'))) throw new Error(tr('Le dossier .git se change avec git, pas à la main.', 'The .git folder is changed with git, not by hand.'));
     if (name === 'code_delete_file') {
       const before = readText(target, shown);

@@ -137,7 +137,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full min-h-0">
+    <div className="flex-1 flex flex-col h-full min-h-0 min-w-0">
       {/* Messages Scroll Area */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
         <div className="max-w-3xl mx-auto space-y-6">
@@ -300,6 +300,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         <Composer
           compact
           agent={agent}
+          placeholder={code ? tx('Demandez une modification…', 'Ask for a change…') : undefined}
           onSend={onSend}
           isStreaming={isStreaming}
           onStop={onStop}

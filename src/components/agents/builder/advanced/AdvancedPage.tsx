@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { tx } from '../../../../i18n';
 import { useAppStore } from '../../../../store/appStore';
-import { money } from '../../../studies/shared';
+import { money } from '../helpers';
 import { panel } from '../../../ui';
 import { levelText } from '../../Freedom';
 import { AGENT_STATE, AgentAvatar } from '../../shared';

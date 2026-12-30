@@ -26,7 +26,7 @@ import { speedText } from '../../../lib/hardware';
 import { useAppStore } from '../../../store/appStore';
 import { btn, panel } from '../../ui';
 import { MessageMarkdown } from '../../MessageMarkdown';
-import { duration, money } from '../../studies/shared';
+import { duration, money } from './helpers';
 import { AgentAvatar, useToolGroups } from '../shared';
 import { levelText } from '../Freedom';
 import { abilities, type Level, type Spec } from './shared';

@@ -1,29 +1,13 @@
-// What the screens of the studies share: the members of a team, their states, and honest estimates.
-import React from 'react';
+// What a helper of an agent looks like, and an honest estimate of what it costs.
 import {
-  Briefcase,
-  Building2,
-  Cpu,
-  GraduationCap,
-  HeartPulse,
-  Landmark,
-  Languages,
-  Leaf,
-  Megaphone,
-  Palette,
-  Scale,
-  ShieldCheck,
-  Sparkles,
-  UserRound,
-  Wallet,
-  type LucideIcon,
+  Briefcase, Building2, Cpu, GraduationCap, HeartPulse, Landmark, Languages, Leaf, Megaphone, Palette, Scale, ShieldCheck, Sparkles, UserRound, Wallet, type LucideIcon,
 } from 'lucide-react';
-import type { AIModel, ResearchLevel, ResearchMember, ResearchStudy } from '../../types';
-import { tx } from '../../i18n';
-import { formatMoney } from '../../lib/format';
-import { appStore } from '../../store/appStore';
+import type { AIModel, ResearchLevel } from '../../../types';
+import { tx } from '../../../i18n';
+import { formatMoney } from '../../../lib/format';
+import { appStore } from '../../../store/appStore';
 
-export const BASE = ['researcher', 'analyst', 'critic', 'checker', 'writer'];
+const BASE = ['researcher', 'analyst', 'critic', 'checker', 'writer'];
 export const EXPERT_ICON: Record<string, LucideIcon> = {
   environment: Leaf,
   finance: Wallet,
@@ -42,55 +26,7 @@ export const EXPERT_ICON: Record<string, LucideIcon> = {
   agent: UserRound,
 };
 
-export type MemberState = 'running' | 'done' | 'partial' | 'waiting' | 'failed' | 'untreated';
-export const stateLabel = (s: MemberState) =>
-  ({ running: tx('En cours', 'Working'), done: tx('Terminé', 'Finished'), partial: tx('En partie', 'In part'), waiting: tx('En attente', 'Waiting'), failed: tx('Sans réponse', 'No answer'), untreated: tx('Non traité', 'Not covered') })[s];
-
-export function memberState(study: ResearchStudy, key: string): MemberState {
-  const mine = study.steps.filter((x) => x.member === key);
-  if (mine.some((x) => x.state === 'running')) return study.status === 'running' ? 'running' : 'waiting';
-  if (mine.some((x) => x.state === 'waiting')) return 'waiting';
-  if (mine.length && mine.every((x) => x.state === 'failed')) return 'failed';
-  // The study ended before their turn: never said to be finished.
-  if (mine.length && !mine.some((x) => x.state === 'done')) return 'untreated';
-  // Something was left out, an answer to a colleague included: "1 step of 2" is not finished.
-  if (mine.some((x) => ['skipped', 'failed'].includes(x.state))) return 'partial';
-  return mine.length ? 'done' : 'waiting';
-}
-
-/** `undone`: the time, the money or the user ended it before everyone had worked. Never said to be finished. */
-export const statusLabel = (s: ResearchStudy['status'], undone = false) =>
-  undone && s === 'done'
-    ? tx('Incomplète', 'Incomplete')
-    : ({
-    draft: tx('Brouillon', 'Draft'),
-    running: tx('Étude en cours', 'Study in progress'),
-    paused: tx('Interrompue', 'Paused'),
-    stopped: tx('Arrêtée', 'Stopped'),
-    done: tx('Terminée', 'Finished'),
-  })[s];
-
-export const nameOf = (team: ResearchMember[], key: string) =>
-  key === 'user' ? tx('Vous', 'You') : key === 'orchestrator' ? tx('Orchestrateur', 'Orchestrator') : team.find((m) => m.key === key)?.name || 'OpenLab';
-
-/** Initials in a circle, with a dot for the state. */
-export const Face: React.FC<{ name: string; state?: MemberState; size?: number }> = ({ name, state, size = 32 }) => (
-  <span className="relative inline-flex shrink-0" aria-hidden="true">
-    <span
-      className="rounded-full bg-[var(--bg-surface-hover)] text-[var(--text-primary)] font-medium inline-flex items-center justify-center"
-      style={{ width: size, height: size, fontSize: size * 0.42 }}
-    >
-      {name[0]?.toUpperCase()}
-    </span>
-    {state && (
-      <span
-        className={`absolute -bottom-0.5 -right-0.5 rounded-full border-2 border-[var(--bg-main)] ${state === 'running' ? 'bg-[var(--success)]' : state === 'done' ? 'bg-[var(--accent)]' : state === 'failed' ? 'bg-[var(--danger)]' : 'bg-[var(--text-muted)]'}`}
-        style={{ width: size * 0.34, height: size * 0.34 }}
-      />
-    )}
-  </span>
-);
-
+export const money = (usd: number) => formatMoney(usd, appStore.get().usageDisplay);
 export const duration = (ms: number) => {
   const s = Math.max(0, Math.round(ms / 1000));
   const h = Math.floor(s / 3600);
@@ -99,7 +35,6 @@ export const duration = (ms: number) => {
 };
 /** An estimate: never to the minute when it is long. */
 export const about = (minutes: number) => (minutes < 90 ? `${minutes} min` : `${Math.round(minutes / 30) / 2} h`.replace('.', tx(',', '.')));
-export const money = (usd: number) => formatMoney(usd, appStore.get().usageDisplay);
 
 // --- Estimates: said as such, from the size of the work and what is known of the models ----------------------
 
@@ -120,8 +55,6 @@ const callsOf = (m: { role: string }, level: ResearchLevel, experts: number) =>
 /** The steps of a member: what OpenLab has really timed in the last studies. */
 const stepsOf = (m: { role: string }, level: ResearchLevel, experts: number) =>
   m.role === 'writer' ? 4 + experts : m.role === 'researcher' ? 1 + Math.ceil(EXCHANGES[level] / 2) : m.role === 'analyst' ? 2 : m.role === 'critic' || m.role === 'checker' ? 1 : level === 'deep' ? 2 : 1;
-/** Past this, a smaller team or a faster model is proposed. */
-export const VERY_LONG = 60;
 /** What the subject itself asks for: figures are worked out twice, documents are read. */
 const subjectOf = (question: string, documents: number) =>
   1 + Math.min(0.5, documents * 0.1) + (/\b(calcul|combien|chiffr|budget|co[uû]ts?|prix|rentab|bénéfice|how (?:much|many)|costs?|price|profit)/i.test(question) ? 0.2 : 0);

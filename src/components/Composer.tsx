@@ -5,6 +5,8 @@ import { ArrowUp, AudioLines, ChevronDown, Cpu, Folder, Headphones, Loader2, Mic
 import { ModelList } from './ModelList';
 import { LevelMenu } from './LevelMenu';
 import { ModeMenu, modeLabel } from './ModeMenu';
+import { FolderChoice, FolderPill } from './FolderAccess';
+import { useAppStore } from '../store/appStore';
 import { adjustable, levelLabel } from '../lib/reasoning';
 import { api, getCredentials } from '../services/api';
 import { startRecording, type Recording } from '../lib/recorder';
@@ -35,6 +37,7 @@ interface ComposerProps {
   onSelectProject: (id: string | null) => void;
   skills: Skill[];
   compact?: boolean;
+  placeholder?: string;
   agent?: Agent | null;
 }
 
@@ -54,6 +57,7 @@ export const Composer: React.FC<ComposerProps> = ({
   onSelectProject,
   skills,
   compact = false,
+  placeholder,
   agent = null,
 }) => {
   const t = useT();
@@ -129,6 +133,7 @@ export const Composer: React.FC<ComposerProps> = ({
           : tx(`${seer ? 'installer' : 'Installer'} ${sight.name}, léger, qui les voit sur cet ordinateur (${sizeText(sight.bytes)})`, `${seer ? 'install' : 'Install'} ${sight.name}, a light one that sees them on this computer (${sizeText(sight.bytes)})`)}
     </button>
   );
+  const folder = useAppStore((s) => s.folder);
   const known = (activeModelObj as AIModel).reasoning?.levels || [];
   const level = known.includes(reasoningEffort) ? reasoningEffort : '';
   const control = 'flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-[var(--bg-surface)] border border-transparent hover:border-[var(--border-subtle)] transition-colors';
@@ -425,7 +430,7 @@ export const Composer: React.FC<ComposerProps> = ({
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           rows={compact ? 2 : 3}
-          placeholder={agent ? tx(`Écrire à ${agent.name}`, `Write to ${agent.name}`) : t('composer.placeholder')}
+          placeholder={agent ? tx(`Écrire à ${agent.name}`, `Write to ${agent.name}`) : placeholder || t('composer.placeholder')}
           aria-label={tx('Message', 'Message')}
           className="w-full bg-transparent text-[var(--text-primary)] placeholder-[var(--text-muted)] text-[15px] px-4 pt-3.5 pb-2 resize-none focus:outline-none max-h-52"
         />
@@ -526,17 +531,18 @@ ${t}`
 
       {/* Bottom Controls Bar (Project/Folder, Model/Effort, Auto) */}
       <div ref={controls} className="flex items-center justify-between gap-2 mt-2.5 px-1 text-xs text-[var(--text-secondary)]">
-        <div className="flex items-center gap-2 relative shrink-0 whitespace-nowrap">
+        <div className="flex items-center gap-1 relative min-w-0 whitespace-nowrap">
           {/* Project Selector */}
           <div className="relative">
             <button
               data-menu="project"
+              aria-label={activeProject ? activeProject.name : t('composer.project')}
               aria-expanded={menu === 'project'}
               onClick={() => toggle('project')}
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-surface)] border border-transparent hover:border-[var(--border-subtle)] transition-colors"
             >
               <Folder className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-              <span className="text-[var(--text-secondary)]">{activeProject ? activeProject.name : t('composer.project')}</span>
+              {(activeProject || !folder) && <span className="text-[var(--text-secondary)] truncate max-w-32">{activeProject ? activeProject.name : t('composer.project')}</span>}
               <ChevronDown className="w-3 h-3" />
             </button>
 
@@ -566,9 +572,11 @@ ${t}`
                     <span className="text-[10px] text-[var(--text-muted)]">{p.documents.length} docs</span>
                   </button>
                 ))}
+                {!agent && <FolderChoice onDone={() => setMenu(null)} />}
               </div>
             )}
           </div>
+          {!agent && <FolderPill />}
         </div>
 
         <div className="flex items-center justify-end gap-0.5 min-w-0">

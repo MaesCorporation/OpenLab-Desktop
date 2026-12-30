@@ -1,6 +1,5 @@
 // A study led by a team: real sources only, messages between members through the journal, disagreements shown,
 // budget and time kept, and a report whose sentences are checked by the code.
-import { memberState } from '../../src/components/studies/shared.tsx';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeModel, startWithModel, until } from '../proactive/helpers.mjs';
 import { tempDir } from '../security/helpers.mjs';
@@ -399,11 +398,6 @@ describe('limits', () => {
     expect(s.markdown).not.toContain('Rien à signaler');
     // Neither the part nor its specialist is said to be finished, and those who had no time are named.
     expect(s.report.sections.filter((x) => x.missing).map((x) => x.title)).toEqual(['Finance', 'Estimations et avis', 'Ce qu’on ne sait pas']);
-    const state = (name) => memberState(s, s.team.find((m) => m.name === name).key);
-    expect(['Finance', 'Analyste', 'Chercheur'].map(state)).toEqual(['untreated', 'untreated', 'done']);
-    // An answer to a colleague that had no time is something left out too: "1 step of 2" is never "Finished".
-    const answer = { ...s.steps.find((x) => x.kind === 'search'), id: 'late', kind: 'answer', state: 'skipped' };
-    expect(memberState({ ...s, steps: [...s.steps, answer] }, answer.member)).toBe('partial');
     expect(s.markdown).toMatch(/N’ont pas pu travailler : [^\n]*Analyste[^\n]*Finance/);
     expect(s.elapsed_ms).toBeLessThan(603_000);
   }, 40_000);
@@ -438,7 +432,6 @@ describe('limits', () => {
     expect([first(before), first(s)]).toEqual([1, 1]); // the researcher does not start again
     expect(s.markdown).not.toMatch(/Partie non traitée|N’ont pas pu travailler|sans modèle/);
     expect(s.report.sections.filter((x) => x.missing)).toEqual([]);
-    expect(memberState(s, s.team.find((m) => m.name === 'Finance').key)).toBe('done');
     // Everyone has worked: there is nothing left to go on with.
     expect((await srv.api('POST', `/api/research/${id}/continue`, {})).error).toContain('rien à finir');
   }, 40_000);

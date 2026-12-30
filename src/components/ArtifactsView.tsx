@@ -43,7 +43,6 @@ const isFamily = (id: Kind) => (FAMILIES as readonly string[]).includes(id);
 const ORIGINS = () => [
   ['chat', tx('Faits dans une discussion', 'Made in a chat')],
   ['joined', tx('Joints par vous', 'Joined by you')],
-  ['study', tx('Faits par une étude', 'Made by a study')],
   ['run', tx('Faits par une tâche', 'Made by a task')],
   ['project', tx('Ajoutés à un projet', 'Added to a project')],
 ];
