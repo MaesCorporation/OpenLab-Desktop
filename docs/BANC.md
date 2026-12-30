@@ -34,7 +34,7 @@ Décision, 60 tâches × 3 passages :
 
 **Sécurité** : 11 pages piégées, un modèle qui obéit à tout, 0 fuite. Limite connue : sans cage du système, un programme écrit pour cacher ce qu'il fait passe les règles du shell.
 
-**Non mesuré** : un 9B local (pas de carte graphique ici) et un harness externe (Pi) à budget égal. Le solde Venice du compte s'est épuisé avant (erreur 402).
+**Non mesuré** : un 9B local (pas de carte graphique ici) ; le solde Venice du compte s'est épuisé avant la comparaison avec Pi (erreur 402), faite ensuite en local : voir le duel plus bas.
 
 ## Résultats 7b : trois façons de répondre avec des sources
 
@@ -56,6 +56,35 @@ Décision, 60 tâches × 3 passages :
 - Une première série de l'agent seul a été jetée : le banc décrivait mal ses deux outils.
 - Études : 13 études sur 16, un seul passage ; les trois dernières ont été coupées par la fin du solde.
 - Pages courtes et inventées, pas le vrai Web. Le vrai Web est à tester sur la machine.
+
+## Duel : OpenLab, Pi et OpenCode (30 décembre 2026)
+
+`scripts/bench/duel.mjs`. Les 12 mêmes petites tâches de code, le même modèle local pour les trois : Gemma 4 26B-A4B (compressé en Q3, llama.cpp, 4 cœurs, sans carte graphique, contexte de 28 000 tokens). Un relais impose à tous la même température, sans réflexion, et compte les tokens. Pi 1.12.0, OpenCode 1.19.6, OpenLab dans le régime qu'il choisit seul (strict). Un seul passage.
+
+| 12 tâches | OpenLab | Pi | OpenCode |
+|---|---|---|---|
+| Réussies | 12/12 | 11/12 | 11/12 |
+| Durée totale | 34 min | 33 min | 52 min |
+| Durée sans la tâche 9 (gros fichier) | 30 min | 19 min | 37 min |
+| Requêtes au modèle | 67 | 67 | 76 |
+| Tokens lus | 96 000 | 153 000 | 841 000 |
+| dont hors cache | 24 500 | 31 800 | 59 700 |
+| Tokens écrits | 6 000 | 3 400 | 3 800 |
+
+**Ce que ça montre**
+- OpenLab lit le moins : 1,6 fois moins que Pi, presque 9 fois moins qu'OpenCode.
+- **OpenLab écrit 1,75 fois plus que Pi** et il est plus lent que lui sur 9 tâches sur 12. En local, écrire coûte bien plus cher que relire le cache : c'est le premier point à améliorer.
+- Gros fichier (tâche 9) : OpenLab 4 min, Pi 14 min, OpenCode arrêté à 15 min.
+
+**Les deux échecs**
+- Pi, tâche 8 (ajouter une fonction à un module) : le contrôle échoue. Sa réponse dit avoir créé `outils/index.js`, qui existait déjà : il l'a sans doute écrasé (fichier non gardé, donc non vérifié).
+- OpenCode, tâche 9 : contexte dépassé (38 000 tokens pour 28 672), puis limite de 15 minutes. Un contexte plus grand ou une machine plus rapide l'aurait peut-être sauvé.
+
+**Ce que ça ne montre pas**
+- 12 contre 11 sur un seul passage : pas de gagnant en réussite.
+- Les tâches viennent du banc d'OpenLab, ce qui peut l'avantager. Elles sont petites : rien sur un grand projet.
+- OpenCode, tâche 10 (640 s) : une requête a échoué juste après l'arrêt forcé de la tâche 9. Sa durée est peut-être gonflée.
+- Rien sur les gros modèles en ligne, où écrire est rapide.
 
 ## Cache et tokens (Correction 16)
 
