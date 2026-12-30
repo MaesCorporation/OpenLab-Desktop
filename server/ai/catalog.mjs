@@ -26,6 +26,16 @@ export function ollamaContextFromShow(show) {
   return key ? Number(info[key]) || null : null;
 }
 
+/** What Ollama says of the size of a model: { totalParamsB, isMoE, activeParamsB }, as far as it says it. */
+export function sizeFromShow(show) {
+  const info = show?.model_info || {};
+  const at = (end) => Number(info[Object.keys(info).find((k) => k.endsWith(end))]) || 0;
+  const total = Number(info['general.parameter_count']) || 0;
+  const written = /^([\d.]+)\s*([BM])$/i.exec(show?.details?.parameter_size || '');
+  const totalParamsB = total ? total / 1e9 : written ? Number(written[1]) / (written[2].toUpperCase() === 'M' ? 1000 : 1) : undefined;
+  return { ...(totalParamsB ? { totalParamsB } : {}), ...(show?.model_info ? { isMoE: at('.expert_count') > 0 } : {}) };
+}
+
 async function listOllama(p) {
   const tags = await fetchJson(`${base(p)}/api/tags`, {}, 1500);
   const models = tags.models || [];
@@ -40,6 +50,7 @@ async function listOllama(p) {
       id: m.name,
       name: m.name,
       context: ollamaContextFromShow(details[i]),
+      size: sizeFromShow(details[i]),
       sizeBytes: m.size || 0,
       supportsTools: caps.includes('tools'),
       supportsVision: caps.includes('vision'),

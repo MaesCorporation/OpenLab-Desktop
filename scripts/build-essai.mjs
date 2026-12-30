@@ -1,6 +1,7 @@
 // A trial build, installed beside a real OpenLab without touching it: another name, another identifier, another
 // data folder and port, and no migration of older folders (it never reads nor copies the data of another OpenLab).
-// No update either: a local build carries no update file. Usage: node scripts/build-essai.mjs [--arch x64|arm64]
+// No update either: a local build carries no update file.
+// Usage: node scripts/build-essai.mjs [--arch x64|arm64] [--version 1.3.0-essai-1]
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -9,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const file = path.join(root, 'openlab.config.json');
 const arch = process.argv.includes('--arch') ? process.argv[process.argv.indexOf('--arch') + 1] : 'x64';
+const version = process.argv.includes('--version') ? process.argv[process.argv.indexOf('--version') + 1] : '';
+if (version && !/^\d+\.\d+\.\d+(-[\w.-]+)?$/.test(version)) throw new Error(`Version invalide : ${version}`);
 const original = fs.readFileSync(file, 'utf-8');
 const cfg = JSON.parse(original);
 const trial = {
@@ -24,7 +27,7 @@ const run = (cmd, args) => execFileSync(cmd, args, { cwd: root, stdio: 'inherit'
 try {
   fs.writeFileSync(file, `${JSON.stringify(trial, null, 2)}\n`);
   run('npm', ['run', 'build']);
-  run('npx', ['electron-builder', '--config', 'electron-builder.config.cjs', process.platform === 'darwin' ? '--mac' : process.platform === 'win32' ? '--win' : '--linux', `--${arch}`, '--publish', 'never', '-c.directories.output=release/essai']);
+  run('npx', ['electron-builder', '--config', 'electron-builder.config.cjs', process.platform === 'darwin' ? '--mac' : process.platform === 'win32' ? '--win' : '--linux', `--${arch}`, '--publish', 'never', '-c.directories.output=release/essai', ...(version ? [`-c.extraMetadata.version=${version}`] : [])]);
 } finally {
   fs.writeFileSync(file, original);
 }

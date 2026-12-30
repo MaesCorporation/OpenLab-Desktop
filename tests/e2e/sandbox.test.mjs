@@ -121,6 +121,9 @@ describe.skipIf(!binary)('sandbox', () => {
   }, 180_000);
 
   it('a site is asked for by name, and can be refused', async () => {
+    // In Auto nothing is asked: this is the mode that asks.
+    await click('[data-testid=composer-mode]');
+    await click('[data-mode=Demander]');
     await send('Lis ce site');
     await says('Laisser cette boîte joindre api.exemple.fr');
     await app.ev("document.querySelector('[data-testid=approval] details').open = true; true");
@@ -131,6 +134,8 @@ describe.skipIf(!binary)('sandbox', () => {
     await app.shot2('d3-accord-site');
     await app.mustClick('Refuser');
     await says('Je n’ai pas pu lire ce site.');
+    await click('[data-testid=composer-mode]');
+    await click('[data-mode=Auto]');
     expect((await app.api('/api/sandbox/runs')).runs).toHaveLength(2);
   }, 120_000);
 

@@ -59,6 +59,7 @@ import { PluginsView } from './components/PluginsView';
 import { SearchModal, type Command } from './components/SearchModal';
 import { SettingsModal } from './components/SettingsModal';
 import { PairingScreen } from './components/PairingScreen';
+import { RegimeNotice } from './components/RegimeNotice';
 import { ToolApprovals } from './components/ToolApprovals';
 import { Notices, type Notice } from './components/Notices';
 import { AccountSetupScreen, LockScreen } from './components/AccountGate';
@@ -623,13 +624,14 @@ export function App() {
       setSelectedModel(model);
       setReasoningEffort(keptEffort(model));
       setExecutionMode(assistant?.executionMode || 'Auto');
-      appStore.set({ limits: NO_LIMITS });
+      appStore.set({ limits: NO_LIMITS, regime: '', regimeUsed: null });
     } else {
       const res = await api.getConversation(id);
       // The user may have opened something else while this was loading.
       if (viewRef.current !== thisView) return;
       setMessages(res.conversation.messages || []);
-      appStore.set({ limits: res.conversation.settings?.limits || NO_LIMITS });
+      const kept = res.conversation.settings;
+      appStore.set({ limits: kept?.limits || NO_LIMITS, regime: kept?.regime || '', regimeUsed: (res.conversation.messages || []).findLast((m: Message) => m.meta?.regime)?.meta.regime || null });
       setImportedFrom(res.conversation.imported || null);
       if (res.conversation.mode) setMode(res.conversation.mode);
       if (res.conversation.project_id !== undefined) setSelectedProjectId(res.conversation.project_id);
@@ -733,6 +735,7 @@ export function App() {
           attachments: files,
           eyes,
           limits: appStore.get().limits,
+          regime: appStore.get().regime,
           ...(isTemporary
             ? { temporary: true, history: kept.filter((m) => !m.id.startsWith('err_')).map(({ role, content, attachments }) => ({ role, content, attachments })) }
             : { replaceFrom: replace && !replace.id.startsWith('temp_') ? replace.id : undefined }),
@@ -742,6 +745,7 @@ export function App() {
             const stillHere = isViewing(live);
             if (stillHere) setMessages((prev) => prev.map((m) => (m.id === optimisticUser.id ? { ...m, id: ev.messageId, attachments: files } : m)));
             live.convId = ev.conversationId;
+            if (stillHere) appStore.set({ regimeUsed: ev.regime || null });
             patch(() => ({ convId: ev.conversationId, skills: ev.matchedSkills || [] }));
             if (stillHere && !activeConvIdRef.current) {
               activeConvIdRef.current = ev.conversationId;
@@ -779,6 +783,7 @@ export function App() {
             patch((s) => ({ tools: s.tools.map((t) => (t.id === ev.id ? { ...t, output: ev.output, isError: ev.isError, ms: ev.ms, asked: ev.asked, retry: ev.retry, guard: ev.guard, view: ev.view } : t)) }));
           } else if (ev.type === 'done') {
             addIfViewing(ev.message);
+            if (isViewing(live) && ev.message.meta?.regime?.trouble) appStore.set({ regimeUsed: { ...appStore.get().regimeUsed!, trouble: ev.message.meta.regime.trouble } });
             if (voiceOn() && isViewing(live)) voiceDone(ev.message.content);
             else if (isAutoRead() && isViewing(live)) speak(ev.message.id, ev.message.content).catch((e) => notify(e.message, 'error'));
             notify(tx('Réponse prête.', 'Answer ready.'), 'done', true);
@@ -866,6 +871,7 @@ export function App() {
     // Only when the setting changes: the user can open a saved chat meanwhile.
   }, [settings?.privacy?.storeHistoryLocally]);
 
+  useEffect(() => appStore.set({ inFolder: mode === 'code' }), [mode]);
   /** Questions of the conversations in progress: each one is shown in its own, and only told of elsewhere. */
   const asks = approvals.filter((a) => !a.runId);
   const activeConv = conversations.find((c) => c.id === activeConvId);
@@ -1160,7 +1166,17 @@ export function App() {
                   />
                 ) : (
                   <ChatView
-                    asks={<ToolApprovals approvals={asks.filter((a) => a.conversationId === (activeStream?.convId || activeConvId))} onResolved={(id) => setApprovals((prev) => prev.filter((a) => a.id !== id))} />}
+                    asks={
+                      <>
+                        <RegimeNotice
+                          onRemember={(model, regime) => {
+                            const assistant = settingsRef.current?.assistant;
+                            if (assistant) handleUpdateSetting('assistant', { ...assistant, regimeByModel: { ...assistant.regimeByModel, [model]: regime } });
+                          }}
+                        />
+                        <ToolApprovals approvals={asks.filter((a) => a.conversationId === (activeStream?.convId || activeConvId))} onResolved={(id) => setApprovals((prev) => prev.filter((a) => a.id !== id))} />
+                      </>
+                    }
                     conversationId={activeStream?.convId || activeConvId}
                     agent={activeAgent}
                     messages={messages}

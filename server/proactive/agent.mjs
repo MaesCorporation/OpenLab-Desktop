@@ -55,13 +55,13 @@ export const answerMessage = (conversationId, result, content = result.text, sea
   cost_usd: result.cost.costUsd ?? 0,
   tool_calls: result.toolCalls,
   usage: messageUsage(result),
-  ...withMeta(search, documents, browserReport(result.toolCalls), result.reasoning, result.trace, unconfirmed(content, result.toolCalls, { files: [...made.map((f) => f.name), ...known], texts }), made),
+  ...withMeta(search, documents, browserReport(result.toolCalls), result.reasoning, result.trace, unconfirmed(content, result.toolCalls, { files: [...made.map((f) => f.name), ...known], texts }), made, result.regime),
 });
-const withMeta = (search, documents, browser, reasoning, trace, claims = [], files = []) => {
+const withMeta = (search, documents, browser, reasoning, trace, claims = [], files = [], regime = null) => {
   // The thinking level is written down only with the parameter that was really sent.
   const thought = reasoning?.sent ? reasoning : null;
-  return search || documents.length || browser || thought || trace || claims.length || files.length
-    ? { meta: { ...(search ? { search } : {}), ...(documents.length ? { documents } : {}), ...(browser ? { browser } : {}), ...(thought ? { reasoning: thought } : {}), ...(trace ? { trace } : {}), ...(claims.length ? { unconfirmed: claims } : {}), ...(files.length ? { files } : {}) } }
+  return regime || search || documents.length || browser || thought || trace || claims.length || files.length
+    ? { meta: { ...(regime ? { regime } : {}), ...(search ? { search } : {}), ...(documents.length ? { documents } : {}), ...(browser ? { browser } : {}), ...(thought ? { reasoning: thought } : {}), ...(trace ? { trace } : {}), ...(claims.length ? { unconfirmed: claims } : {}), ...(files.length ? { files } : {}) } }
     : {};
 };
 

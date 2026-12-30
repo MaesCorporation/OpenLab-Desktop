@@ -16,7 +16,7 @@ const path = require('path');
 const ipcGuard = require('./ipc-guard.cjs');
 const fs = require('fs');
 const crypto = require('crypto');
-const { resolveDataDir } = require('./data-dir.cjs');
+const { portableDir, resolveDataDir } = require('./data-dir.cjs');
 const desktop = require('./desktop.cjs');
 const browser = require('./browser.cjs');
 const { systemCheck } = require('./system-check.cjs');
@@ -36,6 +36,9 @@ const headless = isolatedProfile && process.env[`${APP.envPrefix}HEADLESS`] === 
 if (isolatedProfile) {
   app.setPath('userData', path.resolve(process.env[`${APP.envPrefix}USER_DATA_DIR`]));
 }
+/** Not installed, only unzipped (Windows): its data is beside it, and nothing of another OpenLab is copied in it. */
+const portable = isolatedProfile ? '' : portableDir({ exe: process.execPath, packaged: app.isPackaged });
+if (portable) app.setPath('userData', portable);
 const DEV_URL = 'http://localhost:5173';
 const PREFERRED_PORT = APP.defaultPort;
 
@@ -63,7 +66,7 @@ function getDataDir() {
   const res = resolveDataDir(APP, {
     userData: app.getPath('userData'),
     appData: app.getPath('appData'),
-    allowImport: !isolatedProfile,
+    allowImport: !isolatedProfile && !portable,
   });
   if (res.importedFrom) {
     startupNotices.push({

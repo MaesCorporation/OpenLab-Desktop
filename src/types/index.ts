@@ -266,6 +266,7 @@ export interface Message {
   attachments?: Attachment[];
   /** An agent spoke by itself: why, and what it cost. */
   meta?: {
+    regime?: WorkRegime;
     proactive?: boolean;
     why?: string;
     trigger?: string;
@@ -290,6 +291,19 @@ export interface Message {
 }
 
 export type ExecutionMode = 'Auto' | 'Demander' | 'Plan';
+
+/** How the model works in a folder (server/models/regime.mjs). */
+export interface WorkRegime {
+  regime: 'strict' | 'libre';
+  reason: string;
+  /** Nobody knows this model: worth one question. */
+  askUser?: boolean;
+  model?: string;
+  /** The user already said, for this conversation or this model. */
+  known?: boolean;
+  /** What it had trouble with: its commands ('format') or its tools ('tools'). */
+  trouble?: 'format' | 'tools';
+}
 
 /** What the user allows one conversation, 0 for nothing set (server/security/auto.mjs). */
 export interface ConversationLimits {
@@ -319,7 +333,7 @@ export interface Conversation {
   updated_at: string;
   messages?: Message[];
   /** What it may use. Only with the whole conversation. */
-  settings?: { limits?: ConversationLimits; folder?: string };
+  settings?: { limits?: ConversationLimits; folder?: { path: string; access: 'read' | 'write' }; regime?: '' | 'strict' | 'libre' };
 }
 
 export interface ArtifactVersion {
@@ -1387,6 +1401,8 @@ export interface AppSettings {
     reasoningEffort: string;
     /** The level chosen for each model, by its full id. */
     reasoningByModel?: Record<string, string>;
+    /** One command at a time ('strict') or all the tools ('libre'), for the models the user decided about. */
+    regimeByModel?: Record<string, 'strict' | 'libre'>;
     defaultModel: string;
     executionMode: 'Auto' | 'Demander' | 'Plan';
   };

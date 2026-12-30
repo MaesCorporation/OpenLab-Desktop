@@ -34,6 +34,9 @@ const Amount: React.FC<{ label: string; unit: string; value: number; onChange: (
 
 export const ModeMenu: React.FC<{ value: ExecutionMode; onChange: (m: ExecutionMode) => void }> = ({ value, onChange }) => {
   const limits = useAppStore((s) => s.limits);
+  const regime = useAppStore((s) => s.regime);
+  const used = useAppStore((s) => s.regimeUsed);
+  const inFolder = useAppStore((s) => s.inFolder);
   const { currency, eurPerUsd } = useAppStore((s) => s.usageDisplay);
   const [open, setOpen] = useState(Boolean(limits.modelUsd || limits.payments));
   const set = (patch: Partial<ConversationLimits>) => appStore.set({ limits: { ...appStore.get().limits, ...patch } });
@@ -52,6 +55,27 @@ export const ModeMenu: React.FC<{ value: ExecutionMode; onChange: (m: ExecutionM
           </button>
         ))}
       </div>
+      {inFolder && (
+        <div className="mt-1 px-2.5 py-1.5 border-t border-[var(--border-subtle)]" data-testid="regime">
+          <p className="pb-1 text-xs text-[var(--text-secondary)]">{tx('Façon de travailler', 'Way of working')}</p>
+          <div role="radiogroup" aria-label={tx('Façon de travailler', 'Way of working')} className="flex gap-1">
+            {(['', 'strict', 'libre'] as const).map((r) => (
+              <button key={r || 'auto'} type="button" role="radio" aria-checked={regime === r} data-regime={r || 'auto'} onClick={() => appStore.set({ regime: r })} className={`flex-1 px-1.5 py-1 rounded-md text-xs border ${regime === r ? 'border-[var(--accent)] text-[var(--accent)]' : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}>
+                {{ '': tx('Selon le modèle', 'By model'), strict: tx('Prudent', 'Careful'), libre: tx('Complet', 'Full') }[r]}
+              </button>
+            ))}
+          </div>
+          <p className="pt-1 text-[11px] text-[var(--text-secondary)]">
+            {regime === 'strict'
+              ? tx('Une seule commande à la fois : pour les petits modèles.', 'One command at a time: for small models.')
+              : regime === 'libre'
+                ? tx('Tous les outils, comme il veut : pour les grands modèles.', 'All the tools, as it likes: for large models.')
+                : used
+                  ? tx(`Ici : ${used.regime === 'strict' ? 'prudent' : 'complet'} (${used.reason}).`, `Here: ${used.regime === 'strict' ? 'careful' : 'full'} (${used.reason}).`)
+                  : tx('Prudent pour un petit modèle, complet pour un grand.', 'Careful for a small model, full for a large one.')}
+          </p>
+        </div>
+      )}
       <div className="mt-1 pt-1 border-t border-[var(--border-subtle)]">
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="limits-toggle" className="w-full flex items-center gap-1 px-2 py-1 rounded-lg text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
           <ChevronRight className={`w-3.5 h-3.5 ${open ? 'rotate-90' : ''}`} aria-hidden="true" /> {tx('Limites de cette discussion', 'Limits of this conversation')}

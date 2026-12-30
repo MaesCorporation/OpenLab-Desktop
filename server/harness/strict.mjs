@@ -83,6 +83,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
   const rounds = resume?.rounds || [];
   let steps = resume?.steps || 0;
   let repairs = 0; // in a row
+  let acted = Boolean(rounds.length);
   let allRepairs = resume?.repairs || 0;
   let last = { key: '', times: 0 };
   let running = resume?.running || null;
@@ -138,6 +139,14 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
 
     if (parsed.error) {
       allRepairs++;
+      // It never managed one call: the same work starts again in text, which small models follow better.
+      if (native && repairs === 1 && !acted) {
+        native = false;
+        repairs = 0;
+        rounds.length = 0;
+        onNative(false);
+        continue;
+      }
       if (++repairs >= MAX_REPAIRS) return out('format', withoutBlocks(reply.text), parsed.error);
       answer(call, reply.truncated ? say.long() : say.format(parsed.error, native));
       others();
@@ -148,6 +157,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     if (isFinishCommand(parsed.cmd)) return out('done', parsed.before || lastWords(rounds));
 
     const command = parsed.cmd.body;
+    acted = true;
     const id = call?.id || `step_${steps}`;
     onStep({ id, command, why: parsed.before });
     // Written before it is done, then after: a restart never does it twice.

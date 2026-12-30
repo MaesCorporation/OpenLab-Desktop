@@ -2,7 +2,7 @@
 // display preferences. Components subscribe with useAppStore(selector).
 // First step of moving state out of App.tsx.
 import { useSyncExternalStore } from 'react';
-import type { AIModel, Connector, ConversationLimits, ProviderStatus, Skill, UsageDisplay, UsageStats, TraceLevel } from '../types';
+import type { AIModel, Connector, ConversationLimits, WorkRegime, ProviderStatus, Skill, UsageDisplay, UsageStats, TraceLevel } from '../types';
 
 export interface AppStoreState {
   models: AIModel[];
@@ -18,6 +18,11 @@ export interface AppStoreState {
   skills: Skill[];
   /** Limits of the conversation on the screen, sent with its next message. */
   limits: ConversationLimits;
+  /** How its model works: what the user chose here ('' for what suits the model), and what was used last. */
+  regime: '' | 'strict' | 'libre';
+  regimeUsed: WorkRegime | null;
+  /** The conversation works in a folder of this computer. */
+  inFolder: boolean;
   /** Set by the app: the list that the server answered after a change. */
   setConnectors: (c: Connector[]) => void;
   /** Set by the app: opens Plug-ins on one of its tabs. */
@@ -33,7 +38,7 @@ export function usageDisplayOf(stored: Partial<UsageDisplay> | null | undefined,
   return { ...d, currency: d.currencyChosen || stored?.currency === 'EUR' ? d.currency : lang === 'en' ? 'USD' : 'EUR' };
 }
 
-let state: AppStoreState = { models: [], providerStatus: [], modelDefaults: { any: '', local: '', cloud: '' }, modelsLoading: false, usage: null, usageDisplay: DEFAULT_USAGE_DISPLAY, traces: 'summary', limits: NO_LIMITS, connectors: [], skills: [], setConnectors: () => {}, openPlugins: () => {} };
+let state: AppStoreState = { models: [], providerStatus: [], modelDefaults: { any: '', local: '', cloud: '' }, modelsLoading: false, usage: null, usageDisplay: DEFAULT_USAGE_DISPLAY, traces: 'summary', limits: NO_LIMITS, regime: '', regimeUsed: null, inFolder: false, connectors: [], skills: [], setConnectors: () => {}, openPlugins: () => {} };
 const listeners = new Set<() => void>();
 
 export const appStore = {

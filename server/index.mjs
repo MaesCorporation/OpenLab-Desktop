@@ -49,7 +49,7 @@ import { LocalRAGStore } from './rag/vectorStore.mjs';
 import { parseNaturalSchedule, previewSchedule, systemTimezone, upcoming } from './scheduler/cron.mjs';
 import { setServerLang, tr } from './i18n.mjs';
 import { searchMcp, searchSkills } from './catalog.mjs';
-import { instructionsForLang } from './builtin-labels.mjs';
+import { instructionsForLang, ownInstructions } from './builtin-labels.mjs';
 import { extractDocumentText } from './rag/extract.mjs';
 import { Originals } from './storage/originals.mjs';
 import { cleanAttachments, withChanges } from './ai/attachments.mjs';
@@ -92,6 +92,7 @@ import { answerMessage, attachedNames, isLocalModel, saveArtifacts, searchOf } f
 import { Freedom } from './agents/freedom.mjs';
 import { Favicons } from './connectors/favicons.mjs';
 import { cleanLimits } from './security/auto.mjs';
+import { howToWork, modelFacts } from './models/facts.mjs';
 import { Turns } from './harness/turns.mjs';
 import { completeFiles } from './files/complete.mjs';
 import { glimpse, joinedNote, rightTables, withoutGuesses, withoutTotal } from './files/total.mjs';
@@ -842,6 +843,7 @@ export async function startServer({
     freedom.judge({ agent: run?.agent || (run?.agentId ? agents.raw(run.agentId) : agents.ofConversation(conversationId)), studyId: run?.studyId, member: run?.member, name, args, toolClass, conversationId, runId: run?.runId, others: run?.others, quiet });
   const turns = new Turns({ db, hide: (text) => secretValues().reduce((t, s) => (s.length >= 16 ? t.split(s).join('••••') : t), text) });
   turns.interrupted();
+  const factsOf = modelFacts({ db, pricing, engine: localEngine });
   /** What a model can read, when its provider says it. */
   const contextOf = async (model) => {
     const { providerId, modelId } = parseModelId(model);
@@ -1767,8 +1769,10 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           let folder = conv.settings?.folder || (active && fs.existsSync(active) ? { path: active, access: 'write' } : null);
           if (folder && !fs.existsSync(folder.path)) folder = null;
           if (folder && !folder.brief) folder = { ...folder, brief: briefOf({ root: folder.path, access: folder.access }) };
+          // How the model works in it: chosen by what it is, unless the user said otherwise, here or for this model.
+          if (['', 'strict', 'libre'].includes(body.regime)) conv.settings = { ...conv.settings, regime: body.regime };
           const settings = { ...conv.settings, limits, folder };
-          if (!temporary && JSON.stringify(settings) !== JSON.stringify({ ...conv.settings })) db.updateConversation(conv.id, { settings });
+          if (!temporary && JSON.stringify(settings) !== JSON.stringify(db.getConversation(conv.id)?.settings || {})) db.updateConversation(conv.id, { settings });
 
           const agent = conv.agent_id ? agents.raw(conv.agent_id) : null;
           if (agent?.status === 'archived') throw httpError(409, tr('Cet agent est archivé. Restaurez-le pour lui parler.', 'This agent is archived. Restore it to talk to it.'));
@@ -1782,7 +1786,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           if (!temporary && !replaceFrom) broadcast({ type: 'message_added', conversationId: conv.id, message: db.addMessage(userMsg) });
 
           const assistantCfg = db.getSetting('assistant', {});
-          const { systemPrompt, stable, turn, tools, unavailable, searchBlocked, documents, skills: matchedSkills } = await contextBuilder.build({
+          const built = await contextBuilder.build({
             query: content,
             projectId: conv.project_id,
             skillIds: explicitSkillIds,
@@ -1796,12 +1800,20 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             onSkill: (s) => skills.log({ skillId: s.id, name: s.name, event: 'loaded', agentId: agent?.id, conversationId: conv.id }),
           });
 
-          const lastAnswer = conv.messages.findLast((m) => m.role === 'assistant');
-          const changed = lastAnswer && !temporary ? await library.changedSince(conv.id, lastAnswer.created_at) : [];
-
+          const { systemPrompt, unavailable, searchBlocked, documents, skills: matchedSkills } = built;
           const effectiveMode = ['Auto', 'Demander', 'Plan'].includes(executionMode)
             ? executionMode
             : conv.execution_mode || assistantCfg.executionMode || 'Auto';
+          const own = conv.settings?.regime || db.getSetting('assistant', {})?.regimeByModel?.[chosenModel] || '';
+          const regime = folder?.access === 'write' && !agent ? howToWork(await factsOf(chosenModel), own) : null;
+          const oneByOne = regime?.regime === 'strict' && effectiveMode !== 'Plan';
+          // Its instructions are its own, and short: only what is in the folder is added to them.
+          const context = !oneByOne ? built : { ...built, stable: ownInstructions(db.getSetting('assistant', {})?.globalInstructions), turn: '', tools: [] };
+          const { stable, turn, tools } = context;
+
+          const lastAnswer = conv.messages.findLast((m) => m.role === 'assistant');
+          const changed = lastAnswer && !temporary ? await library.changedSince(conv.id, lastAnswer.created_at) : [];
+
           if (conv.execution_mode !== effectiveMode) db.updateConversation(conv.id, { execution_mode: effectiveMode });
 
           // Stream via SSE
@@ -1816,7 +1828,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             if (!temporary) broadcast({ type: 'chat_stream', conversationId: conv.id, event: ev });
           };
 
-          sendSSE({ type: 'init', conversationId: temporary ? null : conv.id, messageId: userMsg.id, matchedSkills: matchedSkills.map((s) => s.name) });
+          sendSSE({ type: 'init', conversationId: temporary ? null : conv.id, messageId: userMsg.id, matchedSkills: matchedSkills.map((s) => s.name), regime: regime && { ...regime, model: chosenModel, known: Boolean(own) } });
 
           // Stop generating when the client goes away (Stop button, window closed). The
           // request's own 'close' has already fired once its body was read: watch the response.
@@ -1881,6 +1893,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               narrate: Boolean(folder),
               // Several readings asked in one breath start together.
               ...(agent ? {} : { toolLimits: { together: true } }),
+              strict: oneByOne ? { folder: folder.path, map: folder.brief.slice(folder.brief.indexOf('\n\n') + 2), native: regime.native } : null,
               maxSearches: agent?.max_searches,
               maxCostUsd: limits?.modelUsd ? Math.max(1e-9, limits.modelUsd - db.conversationCostUsd(conv.id)) : 0,
               unavailable,
@@ -1895,6 +1908,8 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             if (!temporary) turns.save(userMsg.id, conv.id, { state: controller.signal.aborted ? 'stopped' : 'done', sent: result.sent, rounds: result.exchanged });
             // Already in the usage log: it only joins the cost of this answer.
             if (lookedUsd) result.cost = { ...result.cost, costUsd: (result.cost.costUsd || 0) + lookedUsd };
+
+            if (regime) result.regime = { regime: regime.regime, reason: regime.reason, ...(result.trouble ? { trouble: result.trouble } : {}) };
 
             // Cut by the output limit: say so instead of saving a silent (or empty) answer.
             let content = result.text;
