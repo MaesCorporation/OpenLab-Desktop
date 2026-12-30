@@ -92,6 +92,8 @@ export interface Subscription {
   source: string;
   more: string;
   version: string;
+  /** The program is the one of the user, signed in by them. */
+  theirs?: boolean;
   state: 'ready' | 'connect' | 'install' | 'installing' | 'connecting' | 'expired' | 'quota' | 'unavailable';
   why: string;
   received?: number;

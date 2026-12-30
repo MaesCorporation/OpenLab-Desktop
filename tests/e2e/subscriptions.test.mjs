@@ -19,9 +19,9 @@ describe.skipIf(!binary)('subscriptions', () => {
     await app.ev("document.querySelector('[data-menu=model]').click(); true");
     await until(() => app.ev(`!!${one('sub-gemini')}`), 'the group');
     expect(await app.ev("document.querySelector('[data-testid=model-list]').firstElementChild.dataset.testid")).toBe('subscriptions');
-    expect(await app.ev(`['sub-claude', 'sub-chatgpt'].map((id) => document.querySelector('[data-subscription=' + id + ']').dataset.state).join()`)).toMatch(/^unavailable,(install|connect)$/);
+    expect(await app.ev(`['sub-claude', 'sub-chatgpt'].map((id) => document.querySelector('[data-subscription=' + id + ']').dataset.state).join()`)).toMatch(/^(install|connect),(install|connect)$/);
     await app.ev(`${one('sub-claude')}.querySelector('button').click(); true`);
-    expect(await until(() => app.ev(`${one('sub-claude')}.innerText.includes('Anthropic n’autorise pas') && 'yes'`), 'why')).toBe('yes');
+    expect(await until(() => app.ev(`/Claude Code/.test(${one('sub-claude')}.innerText) && 'yes'`), 'why')).toBe('yes');
     await app.shot2('abonnements');
   });
 

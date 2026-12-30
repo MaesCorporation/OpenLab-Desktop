@@ -1,7 +1,7 @@
 // The subscriptions a user may already pay for, each through the official program of its maker, not modified.
 // Conditions read on 30 December 2026 (docs/ABONNEMENTS.md): Google allows a third-party window over `agy acp` when a person
-// drives it; OpenAI allows the sign-in of Codex in a local, open-source application; Anthropic does not allow another
-// application to offer the sign-in of Claude without its agreement.
+// drives it; OpenAI allows the sign-in of Codex in a local, open-source application; Anthropic lets a user
+// sign in to the unmodified Claude Code, and does not let another application offer that sign-in: it stays in Claude Code.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,6 +20,17 @@ const CODEX_BUILDS = {
   'darwin-x64': [159255419, 'ActayWiZ1sOVQCZkZEMFzRB5eEYi8Baiesav+QLZSkwjH8ZTPMRVVM/9mRkHRXv0LYdsjYrEr8okKSPNiqmHCA=='],
   'darwin-arm64': [147801584, '19IG8fNGmwNPqdkP9EusfDJKCP1iexr+WqpgUMSBD5fSstK25p4G+g4w43G1Mlu286PI+nFEDWyA1bjVSTxAJA=='],
 };
+/** The adapter of the ACP project, and what it needs. The program of Anthropic is the one of the user. */
+const CLAUDE_ACP = '0.120.1';
+const pack = (name, version, size, sha512) => ({ name: `${name} ${version}`, url: `${NPM}/${name}/-/${name.split('/').at(-1)}-${version}.tgz`, size, sha512, to: `node_modules/${name}`, strip: true });
+const CLAUDE_FILES = [
+  pack('@agentclientprotocol/claude-agent-acp', CLAUDE_ACP, 1027691, 'nGiRJyubVQaToGCUtegc8QZHwOr/Nobkkq1VEa9PqYwYQehn9IyrxY5VWtyIBOrXTjvDl2mwFoNlAW27Lf9ALA=='),
+  pack('@agentclientprotocol/sdk', '2.16.0', 794694, '5OZ8Q5YBQDMjaPyn1K6L1VjnJpPMG8x3szl1a66mKMY3a70mKdyOGoyrwZO3pguxkuM6rvIhRuX+Qr91/lF+gA=='),
+  pack('@anthropic-ai/claude-agent-sdk', '0.3.355', 1716941, '17eq37sz6AMnrKjmIcFA840LZX6lUFTYk2NGNtoKPH9zwTeKXs7GkROWNV7lpC8ipIfGERQ/ZhNA8YwKsyfyxQ=='),
+  pack('zod', '4.6.7', 1141941, 'g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=='),
+  pack('diff', '9.0.0', 152500, 'svtcdpS8CgJyqAjEQIXdb3OjhFVVYjzGAPO8WGCmRbrml64SPw/jJD4GoE98aR7r25A0XcgrK3F02yw9R/vhQw=='),
+];
+
 /** Asked by the official installer of Antigravity itself (antigravity.google/cli/install.sh). */
 const AGY = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests';
 
@@ -39,19 +50,43 @@ function codexIn(dir) {
 
 /**
  * `files`: what is downloaded, with its print; `run`: how it is started, once there; `signed`: is a subscription signed in
- * (the exit code, and the word that tells it from a key); `auth`: its sign-in in the browser, by its name in the protocol.
+ * (the exit code, and the word that tells it from a key); `auth`: its sign-in in the browser, by its name in the protocol;
+ * `theirs`: the program must be the one of the user, already signed in by them, as `how` says.
  */
 export const SUBSCRIPTIONS = [
   {
     id: 'sub-claude',
     name: 'Claude Pro / Max',
     by: 'Claude Code (Anthropic)',
-    blocked: () =>
+    source: 'registry.npmjs.org : @agentclientprotocol/claude-agent-acp',
+    version: CLAUDE_ACP,
+    more: 'https://code.claude.com/docs/en/setup',
+    // Signed in by the user inside Claude Code itself: OpenLab neither installs it nor offers its sign-in.
+    theirs: () => onComputer('claude'),
+    how: () =>
       tr(
-        'Anthropic n’autorise pas une autre application à proposer la connexion Claude Pro ou Max sans son accord. OpenLab ne contourne pas cette règle. Vous pouvez utiliser Claude ici avec une clé API.',
-        'Anthropic does not allow another application to offer the Claude Pro or Max sign-in without its agreement. OpenLab does not go around this rule. You can use Claude here with an API key.'
+        'Installez Claude Code depuis le site d’Anthropic, ouvrez-le une fois et connectez-vous dedans avec votre abonnement. Puis revenez ici. OpenLab utilise votre Claude Code tel quel et ne touche jamais à votre connexion.',
+        'Install Claude Code from the Anthropic site, open it once and sign in there with your subscription. Then come back here. OpenLab uses your Claude Code as it is and never touches your sign-in.'
       ),
-    more: 'https://code.claude.com/docs/en/legal-and-compliance',
+    least: [2, 1, 327],
+    files: async () => CLAUDE_FILES,
+    run: (dir, node) => {
+      const adapter = path.join(dir, 'node_modules', '@agentclientprotocol', 'claude-agent-acp', 'dist', 'index.js');
+      const claude = onComputer('claude');
+      return claude && CLAUDE_FILES.every((f) => fs.existsSync(path.join(dir, f.to))) ? { command: [node, adapter], env: { CLAUDE_CODE_EXECUTABLE: claude }, status: [claude, 'auth', 'status'] } : null;
+    },
+    signed: ({ output }) => {
+      let a;
+      try {
+        a = JSON.parse(output.slice(output.indexOf('{'), output.lastIndexOf('}') + 1));
+      } catch {
+        return 'no';
+      }
+      if (a.loggedIn !== true) return 'no';
+      return !a.apiKeySource && /^(?:claude\.ai|oauth_token)$/.test(a.authMethod || '') ? 'yes' : 'key';
+    },
+    // « Manual »: it asks before each change, and the rules of the conversation answer.
+    modes: { read: 'default', write: 'default' },
   },
   {
     id: 'sub-chatgpt',

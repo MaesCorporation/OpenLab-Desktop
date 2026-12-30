@@ -36,7 +36,7 @@ const label = (s: Subscription) =>
     connect: () => tx('À connecter', 'To connect'),
     install: () => tx('Installation en un clic', 'One-click install'),
     installing: () => tx('Installation…', 'Installing…'),
-    connecting: () => tx('Connexion dans votre navigateur…', 'Sign-in in your browser…'),
+    connecting: () => (s.theirs ? tx('Vérification…', 'Checking…') : tx('Connexion dans votre navigateur…', 'Sign-in in your browser…')),
     expired: () => tx('Connexion expirée', 'Sign-in expired'),
     quota: () => tx('Quota épuisé', 'Quota used up'),
     unavailable: () => tx('Indisponible', 'Not available'),
@@ -93,7 +93,11 @@ const One: React.FC<{ s: Subscription; selected: string; filter: string; onSelec
                   {f.name} · SHA-512 <span className="font-mono-code">{f.sha512.slice(0, 16)}…</span>
                 </p>
               ))}
-              <p>{tx('La connexion se fait ensuite dans votre navigateur, chez eux. OpenLab ne voit ni mot de passe ni jeton.', 'You then sign in in your browser, on their site. OpenLab sees neither password nor token.')}</p>
+              <p>
+                {s.theirs
+                  ? tx('OpenLab utilise votre programme et sa connexion, sans y toucher.', 'OpenLab uses your program and its sign-in, without touching them.')
+                  : tx('La connexion se fait ensuite dans votre navigateur, chez eux. OpenLab ne voit ni mot de passe ni jeton.', 'You then sign in in your browser, on their site. OpenLab sees neither password nor token.')}
+              </p>
             </>
           )}
           {s.state === 'installing' && s.total ? (
@@ -106,7 +110,7 @@ const One: React.FC<{ s: Subscription; selected: string; filter: string; onSelec
           <p className="flex flex-wrap items-center gap-2">
             {['install', 'connect', 'expired'].includes(s.state) && (
               <button type="button" onClick={() => act('start')} disabled={s.state === 'install' && !plan} className={btn.secondary} data-testid={`${s.id}-start`}>
-                {s.state === 'install' ? tx('Installer et connecter', 'Install and connect') : tx('Connecter', 'Connect')}
+                {s.theirs ? tx('Vérifier et utiliser', 'Check and use') : s.state === 'install' ? tx('Installer et connecter', 'Install and connect') : tx('Connecter', 'Connect')}
               </button>
             )}
             {busy(s) && (
@@ -116,7 +120,7 @@ const One: React.FC<{ s: Subscription; selected: string; filter: string; onSelec
             )}
             {s.more && (
               <a href={s.more} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 underline underline-offset-2">
-                {s.state === 'unavailable' ? tx('Lire leur règle', 'Read their rule') : tx('Leur documentation', 'Their documentation')} <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                {s.state === 'unavailable' ? tx('En savoir plus', 'Learn more') : tx('Leur documentation', 'Their documentation')} <ExternalLink className="w-3 h-3" aria-hidden="true" />
               </a>
             )}
             {['ready', 'quota', 'connect', 'expired'].includes(s.state) && (

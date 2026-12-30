@@ -36,6 +36,8 @@ export async function fakeGitHub() {
         res.writeHead(parseInt(head.Status || '200', 10), { 'Content-Type': head['Content-Type'] || '' });
         res.end(all.subarray(end + 4));
       });
+      // A repository that is not there: Git stops before it has read what was asked.
+      cgi.stdin.on('error', () => {});
       return cgi.stdin.end(body);
     }
     if (url.pathname === '/log') return (seen.api.push(['log', auth]), res.end('2026-12-30T10:00:00.0000000Z expected 2, got 3\n2026-12-30T10:00:01.0000000Z ##[error]Process completed with exit code 1.\n'));

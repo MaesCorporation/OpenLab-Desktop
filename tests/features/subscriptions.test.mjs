@@ -58,7 +58,7 @@ afterEach(async () => {
   for (const close of open.splice(0).reverse()) await close();
 });
 async function boot(extra = {}) {
-  const s = await startTestServer({ subscriptionOptions: { list: [SUBSCRIPTIONS[0], spec], download: { retryDelayMs: 5, retries: 2 } }, ...extra });
+  const s = await startTestServer({ subscriptionOptions: { list: [{ ...SUBSCRIPTIONS[0], theirs: () => '', run: () => null }, spec], download: { retryDelayMs: 5, retries: 2 } }, ...extra });
   open.push(() => s.stop().catch(() => {}));
   return s;
 }
@@ -80,11 +80,14 @@ const send = async (content, more = {}) => {
 const log = () => fs.readFileSync(path.join(home, 'log.jsonl'), 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
 
 describe('the catalogue', () => {
-  it('says the truth of each one: what the conditions forbid is not offered', async () => {
+  it('says the truth of each one: the sign-in of Claude stays in Claude Code', async () => {
     const list = (await call('GET', '/api/subscriptions')).subscriptions;
-    expect(list.map((s) => [s.id, s.state])).toEqual([['sub-claude', 'unavailable'], ['sub-essai', 'install']]);
-    expect(list[0].why).toContain('Anthropic n’autorise pas');
-    expect((await call('POST', '/api/subscriptions/sub-claude/start', {})).status).toBe(403);
+    expect(list.map((s) => [s.id, s.state])).toEqual([['sub-claude', 'connect'], ['sub-essai', 'install']]);
+    expect(list[0]).toMatchObject({ theirs: true, why: expect.stringContaining('connectez-vous dedans') });
+    expect(SUBSCRIPTIONS[0].auth).toBeUndefined();
+    await call('POST', '/api/subscriptions/sub-claude/start', {});
+    const after = await until(async () => ((s) => !['installing', 'connecting'].includes(s.state) && s)((await call('GET', '/api/subscriptions')).subscriptions[0]), 'told');
+    expect(after).toMatchObject({ state: 'connect', models: [] });
     // Said before anything is downloaded.
     const plan = await call('GET', '/api/subscriptions/sub-essai/plan');
     expect(plan.files[0]).toMatchObject({ name: 'Essai 1.0', size: fs.statSync(archive).size });
@@ -109,8 +112,21 @@ describe('the catalogue', () => {
     expect(quotaOf({ pools: [] })).toBe(null);
   });
 
+  it('Claude Code: a subscription, never a key nor a model with credits on top', () => {
+    const { signed } = SUBSCRIPTIONS[0];
+    const status = (o) => signed({ code: 0, output: JSON.stringify(o) });
+    expect(status({ loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'pro' })).toBe('yes');
+    expect(status({ loggedIn: true, authMethod: 'claude.ai', apiKeySource: 'ANTHROPIC_API_KEY' })).toBe('key');
+    expect(status({ loggedIn: true, authMethod: 'api_key' })).toBe('key');
+    expect(status({ loggedIn: false })).toBe('no');
+    expect(signed({ code: 1, output: 'oups' })).toBe('no');
+    const list = modelsOf([{ category: 'model', type: 'select', options: [{ value: 'a', name: 'A' }, { value: 'b', name: 'B', description: 'B · Requires usage credits' }] }]);
+    expect(list.map((m) => m.id)).toEqual(['a']);
+  });
+
   it('each program for each computer has its size and its print', async () => {
-    const [, codex] = SUBSCRIPTIONS;
+    const [claude, codex] = SUBSCRIPTIONS;
+    for (const f of await claude.files({})) expect([f.size > 100_000, Buffer.from(f.sha512, 'base64').length, new URL(f.url).hostname]).toEqual([true, 64, 'registry.npmjs.org']);
     for (const platform of ['linux', 'win32', 'darwin'])
       for (const arch of ['x64', 'arm64']) for (const f of await codex.files({ platform, arch })) expect([f.size > 400_000, Buffer.from(f.sha512, 'base64').length, new URL(f.url).hostname]).toEqual([true, 64, 'registry.npmjs.org']);
   });

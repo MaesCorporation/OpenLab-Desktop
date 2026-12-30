@@ -147,7 +147,10 @@ export class CodeTools {
       return this.shell(args, ctx);
     }
     const target = resolveInside(root, shown);
-    if (name === 'code_search') return this.search(args, root, target, owner);
+    if (name === 'code_search') {
+      if (!String(args.pattern || '').trim()) throw new Error(tr('Il manque `pattern` : l’expression à chercher.', '`pattern` is missing: the expression to look for.'));
+      return this.search(args, root, target, owner);
+    }
     if (name === 'code_list_files') {
       const match = args.glob ? globToRegExp(args.glob) : null;
       const files = [];

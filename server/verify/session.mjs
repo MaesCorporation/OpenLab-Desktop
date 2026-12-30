@@ -3,6 +3,7 @@
 //   partial    something is wrong, and it is said what
 //   unchecked  the work is there, and nothing could check it
 //   blocked    it stopped before the end
+import { agree } from './agree.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { testCommandOf } from '../code/brief.mjs';
@@ -56,6 +57,7 @@ export async function verdict({ root, files, tools, ending = '', runTests = true
 
   // The files a program can open again.
   let opened = 0;
+  const sound = [];
   for (const f of there.slice(0, 200)) {
     const file = path.join(root, f.path);
     const data = smallFile(file, 20_000_000);
@@ -64,10 +66,18 @@ export async function verdict({ root, files, tools, ending = '', runTests = true
     if (/(^|\/)(?:tsconfig[\w.-]*|\.\w[\w.-]*|jsconfig)\.json$/.test(f.path)) continue;
     const c = await checkFile(f.path, data);
     if (!c) continue;
-    if (c.ok) opened++;
+    if (c.ok) {
+      opened++;
+      sound.push({ name: f.path, data });
+    }
     else items.push({ ok: false, text: `${f.path} : ${c.why}` });
   }
   if (opened) items.push({ ok: true, text: tr(`${opened} ${plural(opened, 'fichier rouvert', 'fichiers rouverts')}`, `${opened} ${plural(opened, 'file', 'files')} opened again`) });
+
+  // A report and its slides give the same figures.
+  const { shared, apart } = await agree(sound);
+  for (const text of apart.slice(0, 5)) items.push({ ok: false, text });
+  if (shared && !apart.length) items.push({ ok: true, text: tr(`${shared} ${plural(shared, 'chiffre identique', 'chiffres identiques')} d’un fichier à l’autre`, `${shared} ${plural(shared, 'figure', 'figures')} the same from one file to the other`) });
 
   // The pages: what they call for is there.
   const pages = there.filter((f) => /\.html?$/i.test(f.path)).slice(0, 50);

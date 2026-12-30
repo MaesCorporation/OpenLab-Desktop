@@ -31,10 +31,12 @@ export function modelsOf(options) {
   const model = optionOf(options, 'model');
   const own = choices(optionOf(options, 'thought_level')).map((x) => x.value).filter((v) => LEVELS.includes(v));
   const by = new Map();
-  for (const c of choices(model)) {
+  // A model that asks for credits on top of the subscription would be a bill nobody expects.
+  for (const c of choices(model).filter((x) => !/requires? (?:usage credits|extra usage)/i.test(x.description || ''))) {
     const suffix = own.length ? null : SUFFIX.exec(c.value);
     const id = suffix ? c.value.slice(0, suffix.index) : c.value;
-    const m = by.get(id) || { id, name: text(c.name || c.value, 80).replace(suffix ? SUFFIX : /$^/, '').replace(suffix ? /\s*\((?:minimal|low|medium|high|xhigh|max)\)$/i : /$^/, ''), levels: own, values: {} };
+    const named = text(c.name || c.value, 80);
+    const m = by.get(id) || { id, name: suffix ? named.replace(SUFFIX, '').replace(/\s*\((?:minimal|low|medium|high|xhigh|max)\)$/i, '') : named, levels: own, values: {} };
     if (suffix) {
       m.levels = [...m.levels, suffix[1].toLowerCase()];
       m.values[suffix[1].toLowerCase()] = c.value;
@@ -88,18 +90,18 @@ export class Subscriptions {
   /** Looked at quietly: is it there, is it signed in. Nothing is downloaded, and no question is asked to a model. */
   async _look(s) {
     const run = this._runOf(s);
-    if (!run) return { state: 'install', why: '' };
+    if (!run) return s.theirs && !s.theirs() ? { state: 'connect', why: s.how() } : { state: 'install', why: '' };
     const signed = await this._signed(s, run);
     if (signed === 'yes') return { state: this._models(s.id).length ? 'ready' : 'connect', why: '' };
     if (signed === 'key') return { state: 'connect', why: tr('Ce programme est connecté avec une clé API, qui est facturée. Connectez-le avec votre abonnement.', 'This program is signed in with an API key, which is billed. Sign it in with your subscription.') };
-    return { state: this._models(s.id).length ? 'expired' : 'connect', why: '' };
+    return { state: this._models(s.id).length ? 'expired' : 'connect', why: s.how?.() || '' };
   }
 
   /** For the catalogue. @returns {Promise<object[]>} */
   async all({ fresh = false } = {}) {
     return Promise.all(
       this.list.map(async (s) => {
-        const base = { id: s.id, name: s.name, by: s.by, source: s.source || '', more: s.more || '', version: s.version || '' };
+        const base = { id: s.id, name: s.name, by: s.by, source: s.source || '', more: s.more || '', version: s.version || '', theirs: Boolean(s.theirs) };
         if (s.blocked) return { ...base, state: 'unavailable', why: s.blocked(), models: [] };
         if (this.localOnly()) return { ...base, state: 'unavailable', why: tr('Mode local uniquement.', 'Local-only mode.'), models: [] };
         const job = this.jobs.get(s.id);
@@ -145,6 +147,8 @@ export class Subscriptions {
 
   async _go(s, job) {
     const { signal } = job.abort;
+    const theirs = s.theirs?.();
+    if (s.theirs && (!theirs || !(await recent(theirs, s.least)))) throw new Error(theirs ? tr('Ce programme est trop ancien : mettez-le à jour.', 'This program is too old: update it.') : s.how());
     if (!this._runOf(s)) {
       const files = await s.files({ platform: process.platform, arch: process.arch, fetchImpl: this.fetchImpl });
       if (!files) throw new Error(tr('Pas de version pour cet ordinateur.', 'No version for this computer.'));
@@ -153,18 +157,19 @@ export class Subscriptions {
       fs.mkdirSync(dir, { recursive: true });
       let before = 0;
       for (const f of files) {
-        const archive = path.join(dir, `${f.to}.download`);
+        const archive = path.join(dir, `${f.to.replaceAll('/', '_')}.download`);
         let told = 0;
         await downloadFile({ ...this.download, url: f.url, dest: archive, size: f.size, sha512: Buffer.from(f.sha512, 'base64').toString('hex'), signal, fetchImpl: this.fetchImpl, onProgress: (n) => ((job.received = before + n), Date.now() - told > 500 && ((told = Date.now()), this.onChange())) });
         before += f.size;
         // Made aside, then put in place at once: a cut never leaves half a program.
-        const fresh = path.join(dir, `${f.to}.new`);
+        const fresh = path.join(dir, `${f.to.replaceAll('/', '_')}.new`);
         fs.rmSync(fresh, { recursive: true, force: true });
         fs.mkdirSync(fresh, { recursive: true });
         if (f.as) fs.renameSync(archive, path.join(fresh, f.as));
-        else await unpack(archive, fresh);
+        else await unpack(archive, fresh, f.strip);
         if (process.platform !== 'win32') for (const n of fs.readdirSync(fresh)) if (fs.statSync(path.join(fresh, n)).isFile()) fs.chmodSync(path.join(fresh, n), 0o755);
         fs.rmSync(path.join(dir, f.to), { recursive: true, force: true });
+        fs.mkdirSync(path.dirname(path.join(dir, f.to)), { recursive: true });
         fs.renameSync(fresh, path.join(dir, f.to));
         fs.rmSync(archive, { force: true });
       }
@@ -179,6 +184,7 @@ export class Subscriptions {
     try {
       await acp.start();
       if ((await this._signed(s)) !== 'yes') {
+        if (s.theirs) throw new Error(s.how());
         if (!acp.auth.includes(s.auth)) throw new Error(tr('Ce programme ne propose pas la connexion de l’abonnement.', 'This program does not offer the sign-in of the subscription.'));
         // Its own page opens in the browser, and it keeps what it receives: nothing comes here.
         await acp.request('authenticate', { methodId: s.auth }, { timeout: SIGN_IN }).catch(() => {
@@ -398,7 +404,7 @@ export class Subscriptions {
       if (signal.aborted) throw Object.assign(new Error('AbortError'), { name: 'AbortError' });
       o.texts.push(sent);
       o.last = question.id;
-      if (keep) this.db.updateConversation(conversationId, { settings: { acp: { ...this.db.getConversation(conversationId)?.settings?.acp, [id]: { session: o.session, cwd, last: question.id } } } });
+      if (keep) this.db.updateConversation(conversationId, { settings: { acp: { ...this.db.getConversation(conversationId)?.settings?.acp, [s.id]: { session: o.session, cwd, last: question.id } } } });
       const u = r.usage || {};
       const n = (x) => (Number(x) > 0 ? Math.round(Number(x)) : 0);
       const usage = { input: n(u.inputTokens), output: n(u.outputTokens), cacheRead: n(u.cachedReadTokens), cacheWrite: n(u.cachedWriteTokens), reasoning: n(u.thoughtTokens), estimated: false };
@@ -492,8 +498,18 @@ function resultOf(call, folder) {
   return { isError, output };
 }
 
-function unpack(archive, dir) {
+/** Is the program of the user new enough? */
+const recent = (file, least) =>
+  new Promise((resolve) =>
+    execFile(file, ['--version'], { env: cleanEnv(), timeout: 15_000, windowsHide: true }, (err, out) => {
+      const v = /(\d+)\.(\d+)\.(\d+)/.exec(out || '')?.slice(1).map(Number);
+      const at = v ? v.findIndex((n, i) => n !== least[i]) : 0;
+      resolve(!err && Boolean(v) && (at < 0 || v[at] > least[at]));
+    })
+  );
+
+function unpack(archive, dir, strip = false) {
   // bsdtar (Windows 10 and later) and the tar of macOS and Linux tell the format by themselves.
   const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
-  return new Promise((resolve, reject) => execFile(tar, ['-xf', archive, '-C', dir], { windowsHide: true }, (err) => (err ? reject(err) : resolve())));
+  return new Promise((resolve, reject) => execFile(tar, ['-xf', archive, '-C', dir, ...(strip ? ['--strip-components=1'] : [])], { windowsHide: true }, (err) => (err ? reject(err) : resolve())));
 }

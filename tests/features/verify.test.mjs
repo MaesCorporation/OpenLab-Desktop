@@ -98,4 +98,14 @@ describe('the final state of a session', () => {
     expect((await verdict({ ...session({ 'notes.md': 'x' }), ending: 'budget' })).state).toBe('blocked');
     expect(await verdict({ ...session({}), tools: [{ name: 'code_read_file', args: {} }] })).toBe(null);
   });
+  it('a report and its slides that do not give the same figure, in real files', async () => {
+    const made = async (name, content) => (await makeFile(name, content)).data;
+    const report = '# Réservations\n\nLe budget de l’association pour l’année.\n\n- Budget total : 12 400 €\n- Salles : 3\n';
+    const slides = (n) => `# Réservations\n\n- Budget total : ${n} €\n- Salles : 3\n`;
+    const same = await verdict(session({ 'rapport.docx': await made('rapport.docx', report), 'slides.pptx': await made('slides.pptx', slides('12 400')) }));
+    expect(same).toMatchObject({ state: 'verified', items: expect.arrayContaining([{ ok: true, text: '2 chiffres identiques d’un fichier à l’autre' }]) });
+    const off = await verdict(session({ 'rapport.docx': await made('rapport.docx', report), 'slides.pptx': await made('slides.pptx', slides('12 900')) }));
+    expect(off.state).toBe('partial');
+    expect(off.defects[0]).toMatch(/« Budget total » : 12 400 € dans rapport\.docx, 12 900 € dans slides\.pptx/);
+  });
 });
