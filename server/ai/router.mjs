@@ -697,26 +697,27 @@ export class AIRouter {
           rounds++;
           return { ...r, text: withoutThinking(r.text) };
         },
-        act: async (command, id) => {
-          const args = { command };
-          trace.event({ type: 'tool_start', id, name: 'code_shell', args });
-          const auth = await this._authorizeToolCall({ callId: `${rounds}:${id}`, run, name: 'code_shell', args, toolDef: null, executionMode: mode, interactive, conversationId, abortSignal });
+        act: async (command, id, edit) => {
+          const [name, args] = edit ? ['code_edit_file', edit] : ['code_shell', { command }];
+          trace.event({ type: 'tool_start', id, name, args });
+          const auth = await this._authorizeToolCall({ callId: `${rounds}:${id}`, run, name, args, toolDef: null, executionMode: mode, interactive, conversationId, abortSignal });
           const from = Date.now();
           let output;
           let view = null;
           let isError = !auth.allowed;
           if (isError) output = { error: auth.reason, denied: true };
           else {
-            trace.event({ type: 'tool_run', id, name: 'code_shell', args, toolClass: auth.toolClass });
-            const done = await execute('code_shell', args, null);
+            trace.event({ type: 'tool_run', id, name, args, toolClass: auth.toolClass });
+            const done = await execute(name, args, null);
             if (done.err) isError = true;
             ({ __view: view = null, ...output } = done.err ? { error: done.err.message } : done.output);
           }
           const facts = { ...(auth.free ? { free: true } : {}), ...(auth.ruled ? { ruled: true } : {}), ...(auth.asked ? { asked: true } : {}), ms: Date.now() - from, ...(view ? { view } : {}) };
           const text = JSON.stringify(output, null, 2);
-          trace.event({ type: 'tool_result', id, name: 'code_shell', output: text, isError, ...facts });
-          executed.push({ id, name: 'code_shell', args, output: text, isError, ...facts });
-          return { observation: output.error ? `<refused>${output.error}</refused>` : observation({ code: output.exitCode, output: output.output }, seconds) };
+          trace.event({ type: 'tool_result', id, name, output: text, isError, ...facts });
+          executed.push({ id, name, args, output: text, isError, ...facts });
+          if (edit && !isError) return { observation: `Changed: ${output.file} (+${output.added} −${output.removed})` };
+          return { observation: isError && auth.allowed ? `<error>${output.error}</error>` : output.error ? `<refused>${output.error}</refused>` : observation({ code: output.exitCode, output: output.output }, seconds) };
         },
       });
       working.splice(start.length, working.length, ...out.rounds);

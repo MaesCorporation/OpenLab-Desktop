@@ -3,9 +3,9 @@
 // `node scripts/bench/duel.mjs --upstream http://127.0.0.1:8088/v1 --arm openlab|pi|opencode --bin <folder of node_modules/.bin> --tasks 12 --out f.jsonl`
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { startRelay } from './relay.mjs';
 import { TASKS } from './tasks.mjs';
 
 const arg = (name, def) => {
@@ -20,38 +20,25 @@ const from = Number(arg('from', 0));
 const tasks = TASKS.slice(from, from + Number(arg('tasks', 12)));
 const out = arg('out');
 const minutes = Number(arg('minutes', 15));
+/** Everything the model wrote, reply by reply: to see where the tokens go (scripts/bench/wrote.mjs). */
+const log = arg('log', '');
 const MAX = 25;
 
 let now = null;
-const relay = http.createServer(async (req, res) => {
-  const chunks = [];
-  for await (const c of req) chunks.push(c);
-  if (!req.url.endsWith('/chat/completions')) return res.end(JSON.stringify({ data: [{ id: 'gemma', object: 'model' }] }));
-  if (++now.requests > MAX) return (res.writeHead(400, { 'Content-Type': 'application/json' }), res.end('{"error":{"message":"task budget reached"}}'));
-  const { reasoning: _r, reasoning_effort: _e, max_tokens: _m, max_completion_tokens: _c, seed: _s, ...b } = JSON.parse(Buffer.concat(chunks));
-  const body = { ...b, model: real, temperature: 0.2, top_p: 0.95, max_tokens: 4000, chat_template_kwargs: { enable_thinking: false }, ...(b.stream ? { stream_options: { include_usage: true } } : {}) };
-  try {
-    const r = await fetch(`${upstream}/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer x' }, body: JSON.stringify(body), signal: AbortSignal.timeout(minutes * 60_000) });
-    res.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') || 'application/json' });
-    let text = '';
-    for await (const c of r.body) {
-      text += Buffer.from(c).toString();
-      res.write(c);
-    }
-    res.end();
-    const usage = [...text.matchAll(/"usage":(\{.*?\})(?=[,}])/g)].map((m) => m[1]).at(-1);
-    const n = (k) => Number(new RegExp(`"${k}":(\\d+)`).exec(usage ? text.slice(text.lastIndexOf('"usage":')) : '')?.[1] || 0);
-    now.read += n('prompt_tokens');
-    now.cached += n('cached_tokens');
-    now.wrote += n('completion_tokens');
-    if (!r.ok) now.refused.push(text.slice(0, 200));
-  } catch (e) {
-    now.refused.push(String(e.message).slice(0, 200));
-    res.destroy();
-  }
+const relay = await startRelay({
+  upstream,
+  model: real,
+  minutes,
+  refuse: () => (++now.requests > MAX ? 'task budget reached' : ''),
+  onReply: ({ read, cached, wrote, refused, said, calls }) => {
+    now.read += read;
+    now.cached += cached;
+    now.wrote += wrote;
+    if (refused) now.refused.push(refused);
+    if (log) fs.appendFileSync(log, `${JSON.stringify({ arm: arm + (arg('regime', '') && `-${arg('regime')}`), task: now.task, wrote, said, calls })}\n`);
+  },
 });
-await new Promise((r) => relay.listen(0, '127.0.0.1', r));
-const url = `http://127.0.0.1:${relay.address().port}/v1`;
+const url = `http://127.0.0.1:${relay.port}/v1`;
 
 // Always at the same place: what each program says of its folder stays the same, and its beginning is kept by the model.
 const home = path.join(os.homedir(), '.duel', arm);
@@ -65,7 +52,7 @@ const START = {
   pi: (dir, prompt) => [path.join(bin, 'pi'), ['-p', '--no-session', '--offline', '--agent-dir', home, '--provider', 'duel', '--model', 'gemma', '--thinking', 'off', prompt], { cwd: dir, env: { ...clean, PI_OFFLINE: '1' } }],
   opencode: (dir, prompt) => [path.join(bin, 'opencode'), ['run', '--auto', '--title', 'tache', '-m', 'duel/gemma', prompt], { cwd: dir, env: { ...clean, OPENCODE_CONFIG: path.join(home, 'opencode.json'), OPENCODE_DISABLE_AUTOUPDATE: '1' } }],
   // The way OpenLab chooses by itself for this model (server/models/regime.mjs), or the other one to compare.
-  openlab: (dir, _prompt, task) => [process.execPath, [new URL('./one.mjs', import.meta.url).pathname, url, dir, task.id, arg('regime', '')], { cwd: dir, env: { ...clean, NODE_NO_WARNINGS: '1' } }],
+  openlab: (dir, _prompt, task) => [process.execPath, [new URL('./one.mjs', import.meta.url).pathname, url, dir, task.id, arg('regime', '')], { cwd: dir, env: { ...clean, NODE_NO_WARNINGS: '1', DUEL_MODEL: process.env.DUEL_MODEL || '' } }],
 };
 
 for (const task of tasks) {
@@ -76,7 +63,7 @@ for (const task of tasks) {
     fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
     fs.writeFileSync(path.join(dir, f), t);
   }
-  now = { requests: 0, read: 0, cached: 0, wrote: 0, refused: [] };
+  now = { task: task.id, requests: 0, read: 0, cached: 0, wrote: 0, refused: [] };
   const at = Date.now();
   const [file, args, o] = START[arm](dir, task.prompt, task);
   const said = await new Promise((resolve) => {

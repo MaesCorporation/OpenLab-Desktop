@@ -11,25 +11,26 @@ import { howToWork } from '../../server/models/facts.mjs';
 import { TASKS } from './tasks.mjs';
 
 const [, , url, root, id, asked = ''] = process.argv;
-const task = TASKS.find((t) => t.id === id);
+/** Or any other request, for a public benchmark (scripts/bench/neutral). */
+const prompt = process.env.DUEL_PROMPT || TASKS.find((t) => t.id === id).prompt;
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'openlab-one-'));
 const db = new LocalDB(home);
 db.upsertProvider({ id: 'local', name: 'local', type: 'openai-compat', base_url: url, api_key: 'x', enabled: true });
 const code = new CodeTools({ outputs: new Outputs(home) });
 const router = new AIRouter(db, (name, args, o) => code.execute(name, args, { root, access: 'write', owner: 'duel', signal: o.signal }), null, {});
 router.auto = () => ({ decision: 'allow', reason: 'banc' });
-// What OpenLab knows of Gemma 4 26B-A4B: 26 billions, 4 active.
-const way = howToWork({ id: 'google/gemma-4-26b-a4b-it', native: true }, asked);
+// The name decides the way of working, as in the application. By default Gemma 4 26B-A4B: 26 billions, 4 active.
+const way = howToWork({ id: process.env.DUEL_MODEL || 'google/gemma-4-26b-a4b-it', native: true }, asked);
 const free = way.regime === 'libre';
 const r = await router.streamChat({
   conversationId: 'duel',
-  messages: [{ role: 'user', content: task.prompt }],
+  messages: [{ role: 'user', content: prompt }],
   systemPrompt: free ? briefOf({ root, access: 'write' }) : '',
   tools: free ? codeTools() : [],
   strict: free ? null : { folder: root, map: mapOf(root), native: way.native },
   fullModelId: 'local:gemma',
   temperature: 0.2,
-  maxTurns: 25,
+  maxTurns: Number(process.env.DUEL_TURNS) || 25,
   maxTokens: 4000,
   toolLimits: free ? { together: true } : null,
   abortSignal: AbortSignal.timeout(20 * 60_000),

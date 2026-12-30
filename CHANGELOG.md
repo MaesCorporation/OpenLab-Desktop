@@ -19,6 +19,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - What a session of code gives is judged by the code: tests, files opened again, links, the same figure in two files.
 
 ### Changed
+- **Small models write less in Code**: they change a passage instead of writing the file again, explain an action in one
+  short sentence, check once, and stop on their last words.
 - Auto asks nothing in your conversations: what must not happen (keys read or sent, the disk erased, a payment without a
   cap, a merge) is refused by the code. Honest limit: without a cage of the system, a program can go around rules on commands.
 - What was said to a model is sent again to the last byte, so that providers charge its beginning less.

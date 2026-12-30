@@ -81,6 +81,28 @@ describe('the loop', () => {
     const no = Object.assign(new Error('x'), { providerStatus: 400, providerBody: 'does not support tools' });
     expect(await play([no, cmd('ls')], { native: true })).toMatchObject({ end: 'done', ran: ['ls'], native: false });
   });
+  it('a passage to change goes with its three parts, or is asked again', async () => {
+    const edit = (args, id) => ({ text: '', toolCalls: [{ id, function: { name: 'edit', arguments: JSON.stringify(args) } }] });
+    const done = [];
+    const r = await play([edit({ path: 'a.js', old: 'x' }, 'a'), edit({ path: 'a.js', old: 'x', new: '' }, 'b'), { ...edit({}, 'c'), toolCalls: [{ id: 'c', function: { name: 'shell', arguments: '{"command":"echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"}' } }] }], {
+      native: true,
+      act: async (c, _id, e) => (done.push(e), { observation: 'ok' }),
+    });
+    expect(done).toEqual([{ path: 'a.js', old: 'x', new: '' }]);
+    expect(r).toMatchObject({ end: 'done', repairs: 1 });
+    expect(r.rounds[1]).toMatchObject({ role: 'tool', name: 'edit', content: expect.stringContaining('needs new') });
+    expect(r.asked.map((a) => a.tools.map((x) => x.name))).toEqual(Array(3).fill(['edit', 'shell']));
+  });
+  it('its last words end the work, and are not asked twice; an announced action is', async () => {
+    const call = (command) => ({ text: '', toolCalls: [{ id: command, function: { name: 'shell', arguments: JSON.stringify({ command }) } }] });
+    expect(await play([call('ls'), 'C’est corrigé.'], { native: true })).toMatchObject({ end: 'done', text: 'C’est corrigé.', steps: 2, repairs: 0 });
+    for (const announced of ['Je corrige maintenant :', '<tool_call>{"name":"shell"}</tool_call> ok']) expect(await play([call('ls'), announced, 'Fini.'], { native: true })).toMatchObject({ end: 'done', text: 'Fini.', repairs: 1 });
+    expect(await play([call('ls'), { text: 'C’est fait. Et', truncated: true }, 'Fini.'], { native: true })).toMatchObject({ text: 'Fini.', repairs: 1 });
+    // A command written as text is done, as without tools.
+    expect(await play([call('ls'), cmd('npm test'), 'Fini.'], { native: true })).toMatchObject({ end: 'done', text: 'Fini.', ran: ['ls', 'npm test'], repairs: 0 });
+    // Nothing done yet: it must act first.
+    expect((await play(['Je vais regarder.', call('ls'), 'Fini.'], { native: true })).repairs).toBe(1);
+  });
   it('after a crash in the middle of a command, that command is not run again', async () => {
     let saved;
     const crash = play([cmd('ls'), cmd('./payer.sh')], {

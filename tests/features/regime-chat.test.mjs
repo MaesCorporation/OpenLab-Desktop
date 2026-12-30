@@ -58,12 +58,26 @@ describe('strict', () => {
     expect(message.tool_calls.map((t) => [t.name, t.args.command])).toEqual([['code_shell', 'cat a.txt'], ['code_shell', 'echo deux > a.txt']]);
     expect(message.meta.trace.steps.map((s) => (s.tool ? 'action' : s.think.trim()))).toEqual(['Je regarde.', 'action', 'action', 'Le fichier dit deux.']);
     expect(fs.readFileSync(path.join(root, 'a.txt'), 'utf-8')).toBe('deux\n');
-    expect(seen[0].tools.map((t) => t.function.name)).toEqual(['shell']);
+    expect(seen[0].tools.map((t) => t.function.name)).toEqual(['edit', 'shell']);
     // Short instructions, and nothing about the tools it does not have.
     expect(seen[0].messages[0].content).toMatch(/one shell command at a time[\s\S]*a\.txt/);
     expect(seen[0].messages[0].content).not.toMatch(/code_search|Artéfacts/);
     // What it says between two commands is never shown as the answer.
     expect(ev.filter((e) => e.type === 'delta').map((e) => e.content).join('')).toBe('Le fichier dit deux.');
+  });
+
+  it('a passage is changed, not the whole file again: seen line by line, never outside the folder', async () => {
+    fs.writeFileSync(path.join(root, 'b.txt'), 'un\ndeux\ntrois\n');
+    const edit = (args) => ({ name: 'edit', args });
+    replies = [edit({ path: 'b.txt', old: 'quatre', new: 'x' }), edit({ path: '../dehors.txt', old: 'a', new: 'b' }), edit({ path: 'b.txt', old: 'deux', new: '2' }), { said: 'Fait.', name: 'shell', args: { command: 'echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT' } }];
+    const { message } = await send({ model: 'f:qwen3:8b' });
+    expect(message.content).toBe('Fait.');
+    expect(fs.readFileSync(path.join(root, 'b.txt'), 'utf-8')).toBe('un\n2\ntrois\n');
+    expect(message.tool_calls.map((c) => [c.name, Boolean(c.isError)])).toEqual([['code_edit_file', true], ['code_edit_file', true], ['code_edit_file', false]]);
+    expect(message.tool_calls[2].view).toMatchObject({ kind: 'diff', file: 'b.txt', added: 1, removed: 1 });
+    const back = seen.at(-1).messages.filter((m) => m.role === 'tool').map((m) => m.content);
+    expect(back[0]).toMatch(/<error>.*b\.txt/);
+    expect(back[2]).toBe('Changed: b.txt (+1 −1)');
   });
 
   it('a very small one, or one that takes no tool, gets the block of text', async () => {
