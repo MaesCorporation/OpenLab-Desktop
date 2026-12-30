@@ -29,7 +29,7 @@ export const subscriptionModels = (list: Subscription[]): AIModel[] =>
     }))
   );
 
-const mega = (n: number) => `${Math.round(n / 1e6).toLocaleString(getLang() === 'fr' ? 'fr-FR' : 'en-US')} ${tx('Mo', 'MB')}`;
+const mega = (n: number) => `${(n / 1e6).toLocaleString(getLang() === 'fr' ? 'fr-FR' : 'en-US', { maximumFractionDigits: n < 1e7 ? 1 : 0 })} ${tx('Mo', 'MB')}`;
 const label = (s: Subscription) =>
   ({
     ready: () => tx('Prêt', 'Ready'),
@@ -86,13 +86,22 @@ const One: React.FC<{ s: Subscription; selected: string; filter: string; onSelec
           {s.state === 'install' && (
             <>
               <p>
-                {tx(`Programme officiel : ${s.by}.`, `Official program: ${s.by}.`)} {plan && (plan.total ? tx(`${mega(plan.total)}, depuis ${s.source}.`, `${mega(plan.total)}, from ${s.source}.`) : tx('Déjà sur cet ordinateur.', 'Already on this computer.'))}
+                {s.theirs
+                  ? tx('Claude Code est sur cet ordinateur. Il manque un petit adaptateur, fait par le projet ACP.', 'Claude Code is on this computer. A small adapter, made by the ACP project, is missing.')
+                  : tx(`Programme officiel : ${s.by}.`, `Official program: ${s.by}.`)}{' '}
+                {plan && (plan.total ? tx(`${mega(plan.total)} à télécharger.`, `${mega(plan.total)} to download.`) : tx('Déjà sur cet ordinateur.', 'Already on this computer.'))}
               </p>
-              {plan?.files.map((f) => (
-                <p key={f.name} title={f.sha512} className="truncate text-[11px]">
-                  {f.name} · SHA-512 <span className="font-mono-code">{f.sha512.slice(0, 16)}…</span>
-                </p>
-              ))}
+              {Boolean(plan?.files.length) && (
+                <details>
+                  <summary className="cursor-pointer w-fit">{tx('Source et empreintes', 'Source and checksums')}</summary>
+                  <p className="pt-1">{s.source}</p>
+                  {plan!.files.map((f) => (
+                    <p key={f.name} title={f.sha512} className="text-[11px] break-all">
+                      {f.name} · {mega(f.size)} · SHA-512 <span className="font-mono-code">{f.sha512.slice(0, 24)}…</span>
+                    </p>
+                  ))}
+                </details>
+              )}
               <p>
                 {s.theirs
                   ? tx('OpenLab utilise votre programme et sa connexion, sans y toucher.', 'OpenLab uses your program and its sign-in, without touching them.')

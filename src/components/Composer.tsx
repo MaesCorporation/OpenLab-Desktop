@@ -546,7 +546,7 @@ ${t}`
       </div>
 
       {/* Bottom Controls Bar (Project/Folder, Model/Effort, Auto) */}
-      <div ref={controls} className="flex items-center justify-between gap-2 mt-2.5 px-1 text-xs text-[var(--text-secondary)]">
+      <div ref={controls} className="relative flex items-center justify-between gap-2 mt-2.5 px-1 text-xs text-[var(--text-secondary)]">
         <div className="flex items-center gap-1 relative min-w-0 whitespace-nowrap">
           {/* Project Selector */}
           <div className="relative">
@@ -597,7 +597,8 @@ ${t}`
 
         <div className="flex items-center justify-end gap-0.5 min-w-0">
           {/* The model, then how much it thinks: two buttons, each with its own menu. */}
-          <div className="relative min-w-0">
+          {/* In a narrow window its menu starts from the end of the bar: from the button, it would go under the sidebar. */}
+          <div className="relative max-lg:static min-w-0">
             <button
               data-testid="composer-model"
               data-menu="model"
