@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { tr } from '../i18n.mjs';
-import { killTree, spawnShell } from '../harness/shell.mjs';
+import { killTree, spawnShell, userShell } from '../harness/shell.mjs';
 
 const MAX_OUTPUT = 2_000_000; // bytes streamed per command, then truncated
 const MAX_RUNNING = 4;
@@ -55,7 +55,7 @@ export class TerminalSessions {
     if (this.running.size >= MAX_RUNNING)
       throw Object.assign(new Error(tr('Trop de commandes en cours : arrêtez-en une.', 'Too many commands running: stop one.')), { status: 429 });
     const id = crypto.randomUUID();
-    const proc = spawnShell(cmd, { cwd });
+    const proc = spawnShell(cmd, { cwd, shell: userShell() });
     this.running.set(id, proc);
     emit({ type: 'start', id, cwd });
     let sent = 0;

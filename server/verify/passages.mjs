@@ -8,7 +8,9 @@ const fold = (s) =>
     .replace(/[’‘]/g, "'")
     .toLowerCase();
 const COMMON = new Set('dans pour avec sans sous plus moins comme cette leur leurs elle elles nous vous sont etre avoir fait faire peut peuvent doit doivent tout tous toute toutes ainsi donc mais aussi tres entre apres avant depuis selon lors chez vers dont ceux celle celui quand alors encore this that with from have been their which when will would should could there these those into than then also more most such only over under about after before your they them what where while each other some very just'.split(' '));
-const words = (s) => [...new Set(fold(s).split(/[^a-z0-9]+/).filter((w) => w.length > 3 && !/^\d+$/.test(w) && !COMMON.has(w)))];
+/** What speaks of the source, not of what it says: « un article du 4 mars indique que… ». */
+const ABOUT = /^(?:indiqu|annonc|precis|mentionn|rappor|affirm|expliqu|articl|sourc|site|page|dat[ee]|compar|according|state|report|mention|article)/;
+const words = (s) => [...new Set(fold(s).split(/[^a-z0-9]+/).filter((w) => w.length > 3 && !/^\d+$/.test(w) && !COMMON.has(w) && !ABOUT.test(w)))];
 /** Without its ending: « vendeurs » is « vendeur », "selling" is "sell". */
 const root = (w) => w.slice(0, Math.max(4, w.length - 2));
 
@@ -30,23 +32,25 @@ const pieces = (text) => String(text).split(/(?<=[.!?…])\s+|\n+/).filter((s) =
 /**
  * @param {string} sentence what the answer says
  * @param {string} text what was read
+ * @param {{near?:number, title?:string}} [options] `title`: of the source; its words count, its figures do not
  * @returns {{passage:string, words:number, figures:boolean, dates:boolean, found:boolean}} `found`: most of its words, all its
  *   figures and all its dates are in one short passage, given back as it is written there
  */
-export function findPassage(sentence, text, { near = 700 } = {}) {
+export function findPassage(sentence, text, { near = 700, title = '' } = {}) {
   const wanted = words(sentence).map(root);
   const figures = [...new Set(numbersIn(sentence.replace(/\[S\d+\]/g, ' ')))];
   const dates = datesIn(sentence);
   const none = { passage: '', words: 0, figures: false, dates: false, found: false };
   if (!text || (!wanted.length && !figures.length)) return none;
   const all = pieces(text);
+  const about = `${fold(title)} `;
   let best = none;
   let score = -1;
   for (let i = 0; i < all.length; i++) {
     let passage = '';
     for (let j = i; j < all.length && j < i + 4 && passage.length + all[j].length <= near; j++) {
       passage = passage ? `${passage} ${all[j].trim()}` : all[j].trim();
-      const f = fold(passage);
+      const f = about + fold(passage);
       const hit = wanted.length ? wanted.filter((w) => f.includes(w)).length / wanted.length : 1;
       const there = new Set(numbersIn(passage));
       const okFigures = figures.every((n) => there.has(n));

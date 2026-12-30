@@ -45,7 +45,11 @@ export function detectShell() {
   return (found = { kind: 'powershell', name: 'Windows PowerShell 5.1', file: path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe') });
 }
 
+/** The shell of the user's own terminal: on Windows, the one where `dir` and `copy` work, as before. */
+export const userShell = () => (WIN ? { kind: 'cmd', name: 'cmd', file: process.env.ComSpec || 'cmd.exe' } : detectShell());
+
 export function shellArgs(shell, command) {
+  if (shell.kind === 'cmd') return ['/d', '/s', '/c', `"${command}"`];
   if (shell.kind === 'bash') return ['-c', command];
   // Encoded: no quote is lost on the way. The exit code of the last program is given back as it is.
   const script = `$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $OutputEncoding=[Text.Encoding]::UTF8\n${command}\nif ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }`;
@@ -70,7 +74,7 @@ export function killTree(proc) {
 }
 
 /** `detached`: the head of its own group, so that the whole group can be stopped. */
-export const spawnShell = (command, { cwd, env, shell = detectShell() }) => spawn(shell.file, shellArgs(shell, command), { cwd, env: env || cleanEnv(), windowsHide: true, detached: !WIN, stdio: ['ignore', 'pipe', 'pipe'] });
+export const spawnShell = (command, { cwd, env, shell = detectShell() }) => spawn(shell.file, shellArgs(shell, command), { cwd, env: env || cleanEnv(), windowsHide: true, windowsVerbatimArguments: shell.kind === 'cmd', detached: !WIN, stdio: ['ignore', 'pipe', 'pipe'] });
 
 const KEPT = 4_000_000;
 
