@@ -58,8 +58,8 @@ const home = path.join(os.homedir(), '.duel', arm);
 fs.rmSync(home, { recursive: true, force: true });
 fs.mkdirSync(home, { recursive: true });
 const clean = { PATH: process.env.PATH, HOME: home, LANG: 'C.UTF-8', TERM: 'dumb', HTTPS_PROXY: process.env.HTTPS_PROXY || '', NODE_EXTRA_CA_CERTS: process.env.NODE_EXTRA_CA_CERTS || '', NO_PROXY: '127.0.0.1,localhost' };
-fs.writeFileSync(path.join(home, 'models.json'), JSON.stringify({ providers: { duel: { baseUrl: url, api: 'openai-completions', apiKey: 'x', models: [{ id: 'gemma', name: 'gemma', reasoning: false, input: ['text'], contextWindow: 32000, maxTokens: 4000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] } } }));
-fs.writeFileSync(path.join(home, 'opencode.json'), JSON.stringify({ $schema: 'https://opencode.ai/config.json', autoupdate: false, share: 'disabled', small_model: 'duel/gemma', provider: { duel: { npm: '@ai-sdk/openai-compatible', name: 'duel', options: { baseURL: url, apiKey: 'x' }, models: { gemma: { name: 'gemma', tool_call: true, limit: { context: 32000, output: 4000 } } } } } }));
+fs.writeFileSync(path.join(home, 'models.json'), JSON.stringify({ providers: { duel: { baseUrl: url, api: 'openai-completions', apiKey: 'x', models: [{ id: 'gemma', name: 'gemma', reasoning: false, input: ['text'], contextWindow: 28000, maxTokens: 4000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] } } }));
+fs.writeFileSync(path.join(home, 'opencode.json'), JSON.stringify({ $schema: 'https://opencode.ai/config.json', autoupdate: false, share: 'disabled', small_model: 'duel/gemma', provider: { duel: { npm: '@ai-sdk/openai-compatible', name: 'duel', options: { baseURL: url, apiKey: 'x' }, models: { gemma: { name: 'gemma', tool_call: true, limit: { context: 28000, output: 4000 } } } } } }));
 
 const START = {
   pi: (dir, prompt) => [path.join(bin, 'pi'), ['-p', '--no-session', '--offline', '--agent-dir', home, '--provider', 'duel', '--model', 'gemma', '--thinking', 'off', prompt], { cwd: dir, env: { ...clean, PI_OFFLINE: '1' } }],
