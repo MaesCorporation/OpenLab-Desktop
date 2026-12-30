@@ -82,11 +82,26 @@ export function* walk(root, dir = root, depth = 0) {
 
 const isBinary = (buf) => buf.subarray(0, 8000).includes(0);
 function readText(file, shown) {
-  const stat = fs.statSync(file, { throwIfNoEntry: false });
-  if (!stat) throw new Error(tr(`Fichier introuvable : ${shown}`, `File not found: ${shown}`));
-  if (stat.isDirectory()) throw new Error(tr(`${shown} est un dossier : utilise code_list_files.`, `${shown} is a folder: use code_list_files.`));
+  // Weighed and read through the same handle: what is measured is what is read, even if the name changes hands meanwhile.
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+  } catch (e) {
+    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') throw new Error(tr(`Fichier introuvable : ${shown}`, `File not found: ${shown}`), { cause: e });
+    // Windows does not open a folder.
+    if (e.code !== 'EISDIR' && !fs.statSync(file, { throwIfNoEntry: false })?.isDirectory()) throw e;
+  }
+  try {
+    return readOpen(fd, shown);
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+function readOpen(fd, shown) {
+  const stat = fd === undefined ? null : fs.fstatSync(fd);
+  if (!stat || stat.isDirectory()) throw new Error(tr(`${shown} est un dossier : utilise code_list_files.`, `${shown} is a folder: use code_list_files.`));
   if (stat.size > MAX_FILE) throw new Error(tr(`${shown} est trop gros (${Math.round(stat.size / 1e6)} Mo) : cherche dedans avec code_search.`, `${shown} is too big (${Math.round(stat.size / 1e6)} MB): search in it with code_search.`));
-  const buf = fs.readFileSync(file);
+  const buf = fs.readFileSync(fd);
   if (isBinary(buf)) throw new Error(tr(`${shown} n’est pas un texte.`, `${shown} is not a text.`));
   return buf.toString('utf-8');
 }
@@ -154,12 +169,17 @@ export class CodeTools {
       return this.changed('deleted', shown, before, '');
     }
     if (name === 'code_write_file') {
-      const exists = fs.existsSync(target);
-      const before = exists ? readText(target, shown) : '';
+      let before = null;
+      try {
+        before = readText(target, shown);
+      } catch (e) {
+        if (e.cause?.code !== 'ENOENT') throw e;
+      }
+      const exists = before !== null;
       const content = String(args.content ?? args.newContent ?? '');
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.writeFileSync(target, content);
-      return this.changed(exists ? 'changed' : 'created', shown, before, content);
+      return this.changed(exists ? 'changed' : 'created', shown, before ?? '', content);
     }
     if (name === 'code_edit_file') {
       const before = readText(target, shown);

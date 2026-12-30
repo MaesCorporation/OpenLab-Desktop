@@ -34,7 +34,11 @@ export class Sessions {
   async start(id, root) {
     const store = this._store(id);
     const mark = path.join(store, 'openlab.json');
-    if (fs.existsSync(mark) && JSON.parse(fs.readFileSync(mark, 'utf-8')).root === root) return true;
+    try {
+      if (JSON.parse(fs.readFileSync(mark, 'utf-8')).root === root) return true;
+    } catch {
+      // Not started yet.
+    }
     fs.rmSync(store, { recursive: true, force: true });
     try {
       fs.mkdirSync(store, { recursive: true });

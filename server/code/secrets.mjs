@@ -17,9 +17,13 @@ export function secretsIn(root) {
     if (++files > 30) break;
     let text;
     try {
-      const file = path.join(root, f);
-      if (fs.statSync(file).size > 200_000) continue;
-      text = fs.readFileSync(file, 'utf-8');
+      const fd = fs.openSync(path.join(root, f), 'r');
+      try {
+        if (fs.fstatSync(fd).size > 200_000) continue;
+        text = fs.readFileSync(fd, 'utf-8');
+      } finally {
+        fs.closeSync(fd);
+      }
     } catch {
       continue;
     }
