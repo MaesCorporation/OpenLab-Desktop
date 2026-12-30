@@ -21,7 +21,7 @@ import { WebSocketServer } from 'ws';
 import { LocalDB } from './db.mjs';
 import { money } from './ai/money.mjs';
 import { discoverModels, detectLocalProviders, reasoningLookup } from './ai/catalog.mjs';
-import { levelOf } from './ai/reasoning.mjs';
+import { chosenLevel, levelOf } from './ai/reasoning.mjs';
 import { createResearchRoutes, Research } from './research/research.mjs';
 import { readPage } from './research/pages.mjs';
 import { PricingService } from './ai/pricing.mjs';
@@ -1603,7 +1603,9 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           const id = pathname.split('/')[3];
           const body = await readJsonBody(req);
           if (body.project_id && !db.hasProject(body.project_id)) throw httpError(404, tr('Projet introuvable.', 'Project not found.'));
-          const conv = db.updateConversation(id, body);
+          // What a conversation may use (its folder, its budget) has its own ways in, not this one.
+          const { settings: _settings, ...change } = body;
+          const conv = db.updateConversation(id, change);
           if (body.project_id !== undefined) projectChanged(body.project_id || '');
           broadcast({ type: 'conversations_updated' });
           return sendJson(res, 200, { conversation: conv });
@@ -1710,13 +1712,15 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               project_id: projectId || null,
               mode: mode || 'chat',
               model: model || db.getSetting('assistant', {}).defaultModel,
-              reasoning_effort: levelOf(reasoningEffort),
+              reasoning_effort: reasoningEffort === undefined ? '' : chosenLevel(reasoningEffort),
               execution_mode: executionMode || 'Auto',
               icon_type: projectId ? 'project' : 'chat',
             });
           } else {
             const change = {};
-            if (reasoningEffort !== undefined && levelOf(reasoningEffort) !== levelOf(conv.reasoning_effort)) change.reasoning_effort = levelOf(reasoningEffort);
+            // The model chosen here belongs to this conversation, and to no other.
+            if (model && !conv.agent_id && model !== conv.model) change.model = model;
+            if (reasoningEffort !== undefined && chosenLevel(reasoningEffort) !== conv.reasoning_effort) change.reasoning_effort = chosenLevel(reasoningEffort);
             if (conv.messages.length === 0 && !conv.agent_id) change.title = (content || attachments[0]?.name || '').slice(0, 48);
             if (Object.keys(change).length) db.updateConversation(conv.id, change);
           }

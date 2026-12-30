@@ -5,6 +5,7 @@ import { isLocalProvider } from './router.mjs';
 import { fromOpenRouterModel } from './pricing.mjs';
 import { fromAnthropic, fromGemini, fromOllama, fromOpenAI } from './reasoning.mjs';
 import { isPrivateHostUrl } from '../security/netguard.mjs';
+import { isVenice } from './venice.mjs';
 
 async function fetchJson(url, options = {}, timeoutMs = 2500) {
   const res = await fetch(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
@@ -124,6 +125,7 @@ export async function discoverModels(providers, pricing, { localOnly = false, se
         if (p.type === 'ollama') raw = await listOllama(p);
         else if (p.type === 'anthropic') raw = await listAnthropic(p);
         else if (p.type === 'gemini') raw = await listGemini(p);
+        else if (isVenice(p)) raw = (await pricing.veniceCatalog(p, { force: true })).list;
         else if (p.type === 'openrouter') raw = (await pricing.openRouterCatalog()).list;
         else raw = await listOpenAICompat(p);
         status.count = raw.length;
@@ -205,6 +207,7 @@ export function reasoningLookup(pricing) {
   const ask = async (p, id) => {
     if (p.type === 'ollama') return fromOllama(await fetchJson(`${base(p)}/api/show`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: id }) }, 2500));
     if (p.type === 'anthropic') return fromAnthropic(await fetchJson(`${base(p)}/models/${encodeURIComponent(id)}`, { headers: { 'x-api-key': p.api_key, 'anthropic-version': '2023-06-01' } }, 5000));
+    if (isVenice(p)) return (await pricing?.veniceCatalog(p))?.byId.get(id)?.reasoning || null;
     if (!['openrouter', 'openai', 'gemini'].includes(p.type) || !pricing) return null;
     await pricing.openRouterCatalog();
     const same = pricing.reference(p, id)?.reasoning || null;

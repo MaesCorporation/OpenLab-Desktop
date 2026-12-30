@@ -12,22 +12,28 @@ const THINKING = {
   'niveaux:20b': { values: ['low', 'medium', 'high'], default: 'medium' },
   'direct:1b': { values: [false] },
 };
-const levels = () => app.ev("[...document.querySelectorAll('[data-testid=reasoning] [role=radio]')].map((b) => b.innerText).join()");
-const open = async () => {
-  if (!(await app.ev("!!document.querySelector('[data-testid=model-list]')")))
-    await app.ev("document.querySelector('[data-testid=composer-model]').click(); true");
-  await until(() => app.ev("!!document.querySelector('[data-testid=model-list]')"), 'models');
+/** The levels are in their own small menu: opening it never opens the list of models. */
+const levels = async () => {
+  if (!(await app.ev("!!document.querySelector('[data-testid=composer-level]')"))) return '';
+  await app.ev("document.querySelector('[data-testid=level-menu]') || document.querySelector('[data-testid=composer-level]').click(); true");
+  await until(() => app.ev("!!document.querySelector('[data-testid=level-menu]')"), 'levels');
+  expect(await app.ev("!!document.querySelector('[data-testid=model-list]')")).toBe(false);
+  return app.ev("[...document.querySelectorAll('[data-testid=level-menu] [role=menuitemradio]')].map((b) => b.children[0].children[0].innerText).join()");
 };
 const choose = async (id) => {
-  await open();
+  await app.ev("document.querySelector('[data-testid=model-list]') || document.querySelector('[data-testid=composer-model]').click(); true");
+  await until(() => app.ev(`!!document.querySelector('[data-model="ollama:${id}"]')`), 'models');
   await app.ev(`document.querySelector('[data-model="ollama:${id}"]').click(); true`);
-  await open();
+  await until(() => app.ev(`document.querySelector('[data-testid=composer-model]').innerText.includes('${id}')`), 'chosen');
 };
-const level = (l) => app.ev(`document.querySelector('[data-level=${l}]').click(); true`);
+const level = async (l) => {
+  await levels();
+  await app.ev(`document.querySelector('[data-level=${l}]').click(); true`);
+  return app.ev("document.querySelector('[data-testid=composer-level]').innerText");
+};
 const ask = async (text) => {
   const n = ollama.seen.length;
   await app.key('Escape');
-  await app.ev("if (document.querySelector('[data-testid=model-list]')) document.querySelector('[data-testid=composer-model]').click(); true");
   await app.fill('textarea', text);
   await app.key('Enter');
   await until(() => ollama.seen.length > n, 'request');
@@ -57,25 +63,23 @@ describe('thinking level', () => {
     await ollama?.close();
   });
 
-  it('shows the real levels of each model, with their honest effect', async () => {
-    await open();
+  it('shows the real levels of each model, each with its effect in a few words', async () => {
     await until(async () => (await levels()) === 'Automatique,Aucun,Activé', 'on and off');
-    expect(await app.ev("document.querySelector('[data-testid=reasoning-effect]').innerText")).toBe('Réglage d’origine du modèle : activé.');
+    expect(await app.ev("document.querySelector('[data-level=auto]').innerText")).toContain('le modèle décide (activé)');
     await choose('niveaux:20b');
     expect(await levels()).toBe('Automatique,Faible,Moyen,Élevé');
-    await level('high');
-    expect(await app.ev("document.querySelector('[data-testid=reasoning-effect]').innerText")).toBe('Plus lent, souvent meilleur sur les tâches difficiles.');
+    expect(await app.ev("document.querySelector('[data-level=high]').innerText")).toContain('le plus lent, le plus fort');
     expect(await app.ev(AUDIT)).toEqual([]);
     await app.shot2('a5-reflexion-niveaux');
+    expect(await level('high')).toContain('Élevé');
     await choose('direct:1b');
     expect(await levels()).toBe('');
-    expect(await app.ev("document.querySelector('[data-testid=reasoning-none]').innerText")).toContain('répond directement, sans étape de réflexion');
     await app.shot2('a6-reflexion-sans');
   });
 
   it('sends exactly the level chosen, says it under the answer, and keeps it for this model', async () => {
     await choose('niveaux:20b');
-    expect(await app.ev("document.querySelector('[data-level=high]').getAttribute('aria-checked')")).toBe('true');
+    expect(await app.ev("document.querySelector('[data-testid=composer-level]').innerText")).toContain('Élevé');
     expect((await ask('Bonjour')).think).toBe('high');
     expect(await app.ev("document.querySelector('[data-testid=message-reasoning]').innerText")).toBe('réflexion : élevé');
     expect(await app.ev("document.querySelector('[data-testid=message-usage]').title")).toContain('Envoyé au modèle : {"think":"high"}');

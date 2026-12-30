@@ -14,7 +14,8 @@ import { applyReasoning, fitLevel } from './reasoning.mjs';
 import { withLimits } from './toollimits.mjs';
 import { money } from './money.mjs';
 import { askedEachTime, classifyTool, decide, filterToolsForMode, PLAN_MODE_INSTRUCTIONS, TOOL_DATA_INSTRUCTIONS, withoutMarks, withoutOrders, wrapToolOutput } from '../security/policy.mjs';
-import { isPrivateAddress } from '../security/netguard.mjs';
+import { isPrivateHostUrl } from '../security/netguard.mjs';
+import { dialectOf } from './venice.mjs';
 import { assertModelAllowed } from '../proactive/policy.mjs';
 import { tr } from '../i18n.mjs';
 import { partlyRead, shorterFiles, tokensNeeded, withoutImages } from './attachments.mjs';
@@ -42,17 +43,14 @@ export function parseModelId(fullModelId) {
   return { providerId: fullModelId.slice(0, idx), modelId: fullModelId.slice(idx + 1) };
 }
 
-/** Local = runs on this machine or the LAN (no per-token billing). */
+/**
+ * Local = runs on this machine or the LAN (no per-token billing). The address decides first: a public one is never
+ * local, whatever was saved. On the local network, a gateway to an online service can still be said to be `cloud`.
+ */
 export function isLocalProvider(provider) {
   const kind = provider?.config?.kind;
-  if (kind === 'local' || kind === 'cloud') return kind === 'local';
-  if (provider?.type === 'ollama') return true;
-  try {
-    const host = new URL(provider.base_url).hostname.replace(/^\[|\]$/g, '');
-    return host === 'localhost' || host.endsWith('.local') || (/^[\d.:a-f]+$/i.test(host) && isPrivateAddress(host));
-  } catch {
-    return false;
-  }
+  if (provider?.base_url && URL.canParse(provider.base_url)) return isPrivateHostUrl(provider.base_url) && kind !== 'cloud';
+  return kind ? kind === 'local' : provider?.type === 'ollama';
 }
 
 const safeJson = (s, fallback = {}) => {
@@ -405,7 +403,7 @@ export class AIRouter {
     if (!provider) return { temperature: null, seed: null, length: true, reasoning: false, why: {} };
     const info = engine ? this.localEngine?.reasoningOf?.(modelId) || null : await this.reasoningOf(provider, modelId);
     const body = { temperature: 0.5, max_tokens: 4096 };
-    applyReasoning(body, { type: provider.type, engine }, fitLevel(level, info), info);
+    applyReasoning(body, { type: dialectOf(provider), engine }, fitLevel(level, info), info);
     const params = provider.type === 'openrouter' ? this.paramsOf(modelId) : null;
     const surely = engine || provider.type === 'ollama';
     const takes = (name) => (surely || ['gemini', 'openai'].includes(provider.type) ? true : provider.type === 'anthropic' ? name !== 'seed' : params ? params.includes(name) : null);
@@ -970,7 +968,7 @@ export class AIRouter {
   /** Writes the thinking level in a request, and keeps what was really sent. */
   _reason(body, provider, _modelId, reasoning) {
     if (!reasoning) return;
-    const sent = applyReasoning(body, { type: provider.type, engine: provider.id === ENGINE_PROVIDER_ID }, reasoning.level, reasoning.info);
+    const sent = applyReasoning(body, { type: dialectOf(provider), engine: provider.id === ENGINE_PROVIDER_ID }, reasoning.level, reasoning.info);
     if (sent) reasoning.sent = sent;
   }
 
@@ -1102,6 +1100,8 @@ export class AIRouter {
       body.tool_choice = conclude ? 'none' : 'auto';
     }
     this._reason(body, provider, modelId, reasoning);
+    // OpenLab gives its own instructions: those of Venice would be paid at every call, and could contradict them.
+    if (dialectOf(provider) === 'venice') body.venice_parameters = { include_venice_system_prompt: false };
 
     const headers = { 'Content-Type': 'application/json' };
     if (provider.api_key) headers.Authorization = `Bearer ${provider.api_key}`;
@@ -1157,7 +1157,8 @@ export class AIRouter {
         if (tc.function?.arguments) entry.function.arguments += tc.function.arguments;
       }
       const u = json.usage || json.x_groq?.usage;
-      if (u) usage = fromOpenAIUsage(u);
+      // Venice says what it billed beside the usage, not inside it.
+      if (u) usage = fromOpenAIUsage(typeof json.cost?.usd === 'number' ? { ...u, cost: json.cost.usd } : u);
     }
     return { text, toolCalls: [...tcMap.values()], usage, truncated };
   }

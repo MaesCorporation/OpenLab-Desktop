@@ -126,6 +126,8 @@ export interface UsageAggregate {
   cost_usd: number;
   local_tokens: number;
   api_tokens: number;
+  /** Answered by a subscription (Claude, ChatGPT, Gemini): neither free nor billed by the token. */
+  subscription_tokens: number;
   estimated: number;
   unknown_cost: number;
 }
@@ -134,6 +136,7 @@ export interface UsageGroupRow {
   provider: string;
   model?: string;
   is_local: number;
+  route: 'local' | 'api' | 'subscription';
   requests: number;
   tokens_in: number;
   tokens_out: number;
@@ -149,7 +152,7 @@ export interface UsageStats {
   summary: UsageAggregate;
   today: UsageAggregate;
   month: UsageAggregate;
-  byDay: Array<{ day: string; local_tokens: number; api_tokens: number; cost_usd: number }>;
+  byDay: Array<{ day: string; local_tokens: number; api_tokens: number; subscription_tokens: number; cost_usd: number }>;
   byModel: UsageGroupRow[];
   byProvider: UsageGroupRow[];
 }

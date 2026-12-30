@@ -3,7 +3,7 @@ import { Slot } from '../extensions/registry';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUp, AudioLines, ChevronDown, Cpu, Folder, Headphones, Loader2, Mic, MicOff, Plus, Sparkles, Square, X, Zap } from 'lucide-react';
 import { ModelList } from './ModelList';
-import { ReasoningPicker } from './ReasoningPicker';
+import { LevelMenu } from './LevelMenu';
 import { adjustable, levelLabel } from '../lib/reasoning';
 import { api, getCredentials } from '../services/api';
 import { startRecording, type Recording } from '../lib/recorder';
@@ -72,9 +72,28 @@ export const Composer: React.FC<ComposerProps> = ({
   const [fileErrors, setFileErrors] = useState<string[]>([]);
   const [viewing, setViewing] = useState<number | null>(null);
   const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
-  const [showModelMenu, setShowModelMenu] = useState(false);
-  const [showProjectMenu, setShowProjectMenu] = useState(false);
-  const [showExecMenu, setShowExecMenu] = useState(false);
+  /** One menu at a time, closed by a click elsewhere or by Escape. */
+  const [menu, setMenu] = useState<'project' | 'model' | 'level' | 'mode' | null>(null);
+  const controls = useRef<HTMLDivElement>(null);
+  const toggle = (m: NonNullable<typeof menu>) => setMenu(menu === m ? null : m);
+  useEffect(() => {
+    if (!menu) return;
+    const onDown = (e: MouseEvent) => {
+      if (!controls.current?.contains(e.target as Node)) setMenu(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      setMenu(null);
+      controls.current?.querySelector<HTMLElement>(`[data-menu=${menu}]`)?.focus();
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menu]);
   const [dictation, setDictation] = useState<'idle' | 'starting' | 'recording' | 'transcribing'>('idle');
   const [dictationError, setDictationError] = useState('');
   const { autoRead } = useSpeech();
@@ -87,7 +106,7 @@ export const Composer: React.FC<ComposerProps> = ({
     fullId: selectedModel,
     name: selectedModel.split(':').slice(1).join(':') || selectedModel || tx('Aucun modèle', 'No model'),
     providerName: selectedModel.split(':')[0] || 'Local',
-    isLocal: /^(openlab|ollama|llamacpp|lmstudio|vllm|custom):/.test(selectedModel),
+    isLocal: /^(openlab|ollama|llamacpp|lmstudio|vllm):/.test(selectedModel),
   };
 
   // Unknown (null) is not "no": the model is then left to answer.
@@ -109,6 +128,9 @@ export const Composer: React.FC<ComposerProps> = ({
           : tx(`${seer ? 'installer' : 'Installer'} ${sight.name}, léger, qui les voit sur cet ordinateur (${sizeText(sight.bytes)})`, `${seer ? 'install' : 'Install'} ${sight.name}, a light one that sees them on this computer (${sizeText(sight.bytes)})`)}
     </button>
   );
+  const known = (activeModelObj as AIModel).reasoning?.levels || [];
+  const level = known.includes(reasoningEffort) ? reasoningEffort : '';
+  const control = 'flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-[var(--bg-surface)] border border-transparent hover:border-[var(--border-subtle)] transition-colors';
   const canSend = (text.trim() !== '' || attachments.length > 0) && !reading.length && (!blind || Boolean(describer));
 
   const nameOf = (id: string) => models.find((m) => m.fullId === id)?.name || id;
@@ -502,16 +524,14 @@ ${t}`
       </div>
 
       {/* Bottom Controls Bar (Project/Folder, Model/Effort, Auto) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 mt-2.5 px-1 text-xs text-[var(--text-secondary)]">
-        <div className="flex items-center gap-2 relative">
+      <div ref={controls} className="flex items-center justify-between gap-2 mt-2.5 px-1 text-xs text-[var(--text-secondary)]">
+        <div className="flex items-center gap-2 relative shrink-0 whitespace-nowrap">
           {/* Project Selector */}
           <div className="relative">
             <button
-              onClick={() => {
-                setShowProjectMenu(!showProjectMenu);
-                setShowModelMenu(false);
-                setShowExecMenu(false);
-              }}
+              data-menu="project"
+              aria-expanded={menu === 'project'}
+              onClick={() => toggle('project')}
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-surface)] border border-transparent hover:border-[var(--border-subtle)] transition-colors"
             >
               <Folder className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
@@ -519,12 +539,12 @@ ${t}`
               <ChevronDown className="w-3 h-3" />
             </button>
 
-            {showProjectMenu && (
+            {menu === 'project' && (
               <div className="absolute bottom-full left-0 mb-1.5 w-60 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl shadow-2xl p-1 z-50">
                 <button
                   onClick={() => {
                     onSelectProject(null);
-                    setShowProjectMenu(false);
+                    setMenu(null);
                   }}
                   className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-surface-hover)] text-xs text-[var(--text-secondary)]"
                 >
@@ -535,7 +555,7 @@ ${t}`
                     key={p.id}
                     onClick={() => {
                       onSelectProject(p.id);
-                      setShowProjectMenu(false);
+                      setMenu(null);
                     }}
                     className={`w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-surface-hover)] text-xs flex items-center justify-between ${
                       selectedProjectId === p.id ? 'text-[var(--accent)] font-medium' : 'text-[var(--text-primary)]'
@@ -550,26 +570,24 @@ ${t}`
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          {/* Model & Reasoning Effort Selector */}
-          <div className="relative">
+        <div className="flex items-center justify-end gap-0.5 min-w-0">
+          {/* The model, then how much it thinks: two buttons, each with its own menu. */}
+          <div className="relative min-w-0">
             <button
               data-testid="composer-model"
-              onClick={() => {
-                setShowModelMenu(!showModelMenu);
-                setShowProjectMenu(false);
-                setShowExecMenu(false);
-              }}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-surface)] border border-transparent hover:border-[var(--border-subtle)] transition-colors"
+              data-menu="model"
+              aria-expanded={menu === 'model'}
+              title={activeModelObj.name}
+              onClick={() => toggle('model')}
+              className={`${control} min-w-0 max-w-full`}
             >
-              <Cpu className="w-3.5 h-3.5 text-[var(--accent)]" />
-              <span className="text-[var(--text-primary)] font-medium max-w-[160px] truncate">{activeModelObj.name}</span>
-              {adjustable(activeModelObj as AIModel) && <span className="text-[var(--text-muted)]">/ {levelLabel((activeModelObj as AIModel).reasoning!.levels.includes(reasoningEffort) ? reasoningEffort : '')}</span>}
-              <ChevronDown className="w-3 h-3" />
+              <Cpu className="w-3.5 h-3.5 shrink-0 text-[var(--accent)]" />
+              <span className="text-[var(--text-primary)] font-medium min-w-0 max-w-[220px] truncate">{activeModelObj.name}</span>
+              <ChevronDown className="w-3 h-3 shrink-0" />
             </button>
 
-            {showModelMenu && (
-              <div className="absolute bottom-full right-0 mb-1.5 w-80 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl shadow-2xl p-2 z-50">
+            {menu === 'model' && (
+              <div className="absolute bottom-full right-0 mb-1.5 w-96 max-w-[calc(100vw-2rem)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl shadow-2xl p-2 z-50">
                 <input
                   type="text"
                   value={modelFilter}
@@ -578,44 +596,62 @@ ${t}`
                   placeholder={tx('Rechercher un modèle ou un fournisseur…', 'Search a model or a provider…')}
                   className="w-full px-2.5 py-1.5 mb-2 text-xs bg-[var(--bg-sidebar)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
                 />
-                <div className="px-1 pb-2 mb-1.5 border-b border-[var(--bg-surface-hover)]">
-                  <ReasoningPicker model={models.find((m) => m.fullId === selectedModel)} value={reasoningEffort} onChange={onChangeEffort} />
-                </div>
                 <ModelList
                   models={models}
                   selectedModel={selectedModel}
                   filter={modelFilter}
                   onSelect={(id) => {
                     onSelectModel(id);
-                    setShowModelMenu(false);
+                    setMenu(null);
                   }}
                 />
               </div>
             )}
           </div>
 
+          {adjustable(activeModelObj as AIModel) && (
+            <div className="relative shrink-0">
+              <button
+                data-testid="composer-level"
+                data-menu="level"
+                aria-haspopup="menu"
+                aria-expanded={menu === 'level'}
+                aria-label={tx(`Niveau de réflexion : ${levelLabel(level)}`, `Thinking level: ${levelLabel(level)}`)}
+                onClick={() => toggle('level')}
+                className={`${control} ${menu === 'level' ? 'border-[var(--accent)]/50 bg-[var(--accent)]/5' : ''}`}
+              >
+                <span className="text-[var(--text-muted)]" aria-hidden="true">/</span>
+                <span>{levelLabel(level)}</span>
+                <ChevronDown className="w-3 h-3" />
+              </button>
+              {menu === 'level' && (
+                <LevelMenu
+                  model={activeModelObj as AIModel}
+                  value={level}
+                  onChange={(l) => {
+                    onChangeEffort(l);
+                    setMenu(null);
+                  }}
+                />
+              )}
+            </div>
+          )}
+
           {/* Execution Mode Selector */}
-          <div className="relative">
-            <button
-              onClick={() => {
-                setShowExecMenu(!showExecMenu);
-                setShowModelMenu(false);
-                setShowProjectMenu(false);
-              }}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-surface)] border border-transparent hover:border-[var(--border-subtle)] transition-colors text-[var(--text-secondary)]"
-            >
+          <div className="relative shrink-0">
+            <button data-testid="composer-mode" data-menu="mode" aria-expanded={menu === 'mode'} onClick={() => toggle('mode')} className={control}>
               <Zap className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
               <span>{executionMode}</span>
               <ChevronDown className="w-3 h-3" />
             </button>
-            {showExecMenu && (
+            {menu === 'mode' && (
               <div className="absolute bottom-full right-0 mb-1.5 w-40 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-xl shadow-2xl p-1 z-50">
                 {(['Auto', 'Demander', 'Plan'] as const).map((em) => (
                   <button
                     key={em}
                     onClick={() => {
                       onChangeExecutionMode(em);
-                      setShowExecMenu(false);
+                      setMenu(null);
                     }}
                     className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs hover:bg-[var(--bg-surface-hover)] ${
                       executionMode === em ? 'text-[var(--accent)] font-medium' : 'text-[var(--text-primary)]'

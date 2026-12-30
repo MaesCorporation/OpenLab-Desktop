@@ -23,6 +23,26 @@ export function levelLabel(level: string): string {
   return names[level] ?? level;
 }
 
+/** The same in three words, for the menu of the composer. */
+export function levelHint(level: string, model: AIModel): string {
+  if (!level) {
+    const def = model.reasoning?.default;
+    return def ? tx(`le modèle décide (${levelLabel(def).toLowerCase()})`, `the model decides (${levelLabel(def).toLowerCase()})`) : tx('le modèle décide', 'the model decides');
+  }
+  if (isBudget(level)) return tx('réflexion limitée', 'limited thinking');
+  if (level === model.reasoning!.levels.at(-1) && !['on', 'low'].includes(level)) return tx('le plus lent, le plus fort', 'the slowest, the strongest');
+  const hints: Record<string, string> = {
+    none: tx('répond sans réfléchir', 'answers without thinking'),
+    minimal: tx('le plus rapide', 'the fastest'),
+    low: tx('plus rapide', 'faster'),
+    medium: tx('équilibré', 'balanced'),
+    high: tx('plus approfondi', 'deeper'),
+    xhigh: tx('très approfondi', 'much deeper'),
+    on: tx('réfléchit avant de répondre', 'thinks before it answers'),
+  };
+  return hints[level] || '';
+}
+
 /** What the level really changes, said without promise. A local model costs nothing more. */
 export function levelEffect(level: string, model?: AIModel): string {
   const local = model?.isLocal;

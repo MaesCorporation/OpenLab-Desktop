@@ -7,6 +7,7 @@ import { SecretBox, maskSecret, OS_PREFIX, VAULT_PREFIX } from './security/secre
 import { APP, env } from './config.mjs';
 import { createBackup, dailyBackupDue, prepareDatabaseFile, rotateBackups } from './storage/backups.mjs';
 import { tr } from './i18n.mjs';
+import { AI_MIGRATIONS } from './ai/schema.mjs';
 import { PROACTIVE_MIGRATIONS } from './proactive/schema.mjs';
 import { PROJECT_MIGRATIONS } from './projects/schema.mjs';
 import { IMPORT_MIGRATIONS } from './imports/schema.mjs';
@@ -229,10 +230,14 @@ MIGRATIONS.push({
   },
 });
 
-MIGRATIONS.push(...PROACTIVE_MIGRATIONS, ...PROJECT_MIGRATIONS, ...IMPORT_MIGRATIONS, ...API_MIGRATIONS, ...BROWSER_MIGRATIONS, ...AGENT_MIGRATIONS, ...ACCOUNT_MIGRATIONS, ...RESEARCH_MIGRATIONS, ...SANDBOX_MIGRATIONS);
+MIGRATIONS.push(...PROACTIVE_MIGRATIONS, ...PROJECT_MIGRATIONS, ...IMPORT_MIGRATIONS, ...API_MIGRATIONS, ...BROWSER_MIGRATIONS, ...AGENT_MIGRATIONS, ...ACCOUNT_MIGRATIONS, ...RESEARCH_MIGRATIONS, ...SANDBOX_MIGRATIONS, ...AI_MIGRATIONS);
 
 // Each part of OpenLab brings its own: they run in the order of their numbers, not of this list.
 MIGRATIONS.sort((a, b) => a.version - b.version);
+
+/** 'venice:deepseek-v4' → 'venice'. */
+const providerOf = (model) => (String(model || '').includes(':') ? model.slice(0, model.indexOf(':')) : '');
+const QUIET = ['pinned', 'project_id', 'model', 'provider', 'reasoning_effort', 'execution_mode', 'settings'];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
 
@@ -667,6 +672,7 @@ export class LocalDB {
       { id: 'anthropic', name: 'Anthropic', type: 'anthropic', base_url: 'https://api.anthropic.com/v1', api_key: '', enabled: 1 },
       { id: 'openai', name: 'OpenAI', type: 'openai', base_url: 'https://api.openai.com/v1', api_key: '', enabled: 1 },
       { id: 'gemini', name: 'Google Gemini', type: 'gemini', base_url: 'https://generativelanguage.googleapis.com/v1beta', api_key: '', enabled: 1 },
+      { id: 'venice', name: 'Venice AI', type: 'venice', base_url: 'https://api.venice.ai/api/v1', api_key: '', enabled: 1 },
       { id: 'groq', name: 'Groq', type: 'openai-compat', base_url: 'https://api.groq.com/openai/v1', api_key: '', enabled: 1 },
       { id: 'mistral', name: 'Mistral AI', type: 'openai-compat', base_url: 'https://api.mistral.ai/v1', api_key: '', enabled: 1 },
       { id: 'deepseek', name: 'DeepSeek', type: 'openai-compat', base_url: 'https://api.deepseek.com/v1', api_key: '', enabled: 1 },
@@ -963,7 +969,7 @@ export class LocalDB {
         attachments: JSON.parse(m.attachments_json || '[]'),
         meta: m.meta_json ? JSON.parse(m.meta_json) : null,
       }));
-    return { ...conv, pinned: Boolean(conv.pinned), messages };
+    return { ...conv, pinned: Boolean(conv.pinned), settings: JSON.parse(conv.settings_json || '{}'), messages };
   }
 
   createConversation(data) {
@@ -980,7 +986,7 @@ export class LocalDB {
         data.project_id || null,
         data.mode || 'chat',
         data.model || '',
-        data.provider || '',
+        data.provider || providerOf(data.model),
         data.reasoning_effort || 'Moyen',
         data.execution_mode || 'Auto',
         data.icon_type || 'chat',
@@ -999,9 +1005,11 @@ export class LocalDB {
     if (!existing) return null;
     const now = new Date().toISOString();
     if (patch.project_id !== undefined && (patch.project_id || null) !== (existing.project_id || null)) this._moveConversation(existing, patch.project_id || null);
+    if (patch.model && patch.provider === undefined) patch = { ...patch, provider: providerOf(patch.model) };
+    const settings = patch.settings ? JSON.stringify({ ...JSON.parse(existing.settings_json || '{}'), ...patch.settings }) : existing.settings_json;
     this.db
       .prepare(
-        `UPDATE conversations SET title = ?, project_id = ?, mode = ?, model = ?, provider = ?, reasoning_effort = ?, execution_mode = ?, icon_type = ?, pinned = ?, updated_at = ? WHERE id = ?`
+        `UPDATE conversations SET title = ?, project_id = ?, mode = ?, model = ?, provider = ?, reasoning_effort = ?, execution_mode = ?, icon_type = ?, pinned = ?, settings_json = ?, updated_at = ? WHERE id = ?`
       )
       .run(
         patch.title ?? existing.title,
@@ -1013,8 +1021,9 @@ export class LocalDB {
         patch.execution_mode ?? existing.execution_mode,
         patch.icon_type ?? existing.icon_type,
         patch.pinned !== undefined ? (patch.pinned ? 1 : 0) : existing.pinned,
-        // Pinning or filing is not activity: the conversation keeps its place in time.
-        ['pinned', 'project_id'].includes(Object.keys(patch).join()) ? existing.updated_at : now,
+        settings,
+        // Pinning, filing or setting it up is not activity: the conversation keeps its place in time.
+        Object.keys(patch).every((k) => QUIET.includes(k)) ? existing.updated_at : now,
         id
       );
     return this.getConversation(id);
@@ -1291,8 +1300,9 @@ export class LocalDB {
     this.db
       .prepare(
         `INSERT INTO usage_logs (id, conversation_id, message_id, model, provider, is_local, tokens_in, tokens_out, tokens_cache_read, tokens_cache_write,
-           tokens_reasoning, cost_usd, cost_known, price_in, price_out, price_cache_read, price_cache_write, price_source, is_estimated, source, latency_ms, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           tokens_reasoning, cost_usd, cost_known, price_in, price_out, price_cache_read, price_cache_write, price_source, is_estimated, source, latency_ms, created_at,
+           route, prefix_hash, prefix_chars, tools_sent, rounds)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
@@ -1316,7 +1326,12 @@ export class LocalDB {
         u.estimated ? 1 : 0,
         e.source || 'chat',
         e.latency_ms || 0,
-        new Date().toISOString()
+        new Date().toISOString(),
+        e.route || (e.is_local ? 'local' : 'api'),
+        e.prefix?.hash || '',
+        e.prefix?.chars || 0,
+        e.prefix?.tools || 0,
+        e.rounds || 0
       );
     return id;
   }
@@ -1363,8 +1378,7 @@ export class LocalDB {
              COALESCE(SUM(tokens_cache_read), 0) AS tokens_cache_read,
              COALESCE(SUM(tokens_cache_write), 0) AS tokens_cache_write,
              COALESCE(SUM(cost_usd), 0) AS cost_usd,
-             COALESCE(SUM(CASE WHEN is_local = 1 THEN tokens_in + tokens_out + tokens_cache_read + tokens_cache_write ELSE 0 END), 0) AS local_tokens,
-             COALESCE(SUM(CASE WHEN is_local = 0 THEN tokens_in + tokens_out + tokens_cache_read + tokens_cache_write ELSE 0 END), 0) AS api_tokens,
+             ${['local', 'api', 'subscription'].map((r) => `COALESCE(SUM(CASE WHEN route = '${r}' THEN tokens_in + tokens_out + tokens_cache_read + tokens_cache_write ELSE 0 END), 0) AS ${r}_tokens`).join(',\n             ')},
              COALESCE(SUM(is_estimated), 0) AS estimated,
              COALESCE(SUM(CASE WHEN cost_known = 0 THEN 1 ELSE 0 END), 0) AS unknown_cost
            FROM usage_logs ${where}`
@@ -1378,12 +1392,13 @@ export class LocalDB {
     const group = (cols) =>
       this.db
         .prepare(
-          `SELECT ${cols}, MAX(is_local) AS is_local, COUNT(*) AS requests,
+          // By route too: one old line said to be local must not make all the others free.
+          `SELECT ${cols}, route, is_local, COUNT(*) AS requests,
              SUM(tokens_in) AS tokens_in, SUM(tokens_out) AS tokens_out,
              SUM(tokens_cache_read) AS tokens_cache_read, SUM(tokens_cache_write) AS tokens_cache_write,
              SUM(cost_usd) AS cost_usd, SUM(is_estimated) AS estimated,
              SUM(CASE WHEN cost_known = 0 THEN 1 ELSE 0 END) AS unknown_cost
-           FROM usage_logs WHERE created_at >= ? GROUP BY ${cols} ORDER BY cost_usd DESC, tokens_in + tokens_out DESC LIMIT 50`
+           FROM usage_logs WHERE created_at >= ? GROUP BY ${cols}, route, is_local ORDER BY cost_usd DESC, tokens_in + tokens_out DESC LIMIT 50`
         )
         .all(since);
 
@@ -1394,17 +1409,16 @@ export class LocalDB {
     for (let i = 13; i >= 0; i--) {
       const d = new Date(base);
       d.setDate(d.getDate() - i);
-      days.push({ day: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, start: d.getTime(), local_tokens: 0, api_tokens: 0, cost_usd: 0 });
+      days.push({ day: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, start: d.getTime(), local_tokens: 0, api_tokens: 0, subscription_tokens: 0, cost_usd: 0 });
     }
     const rows = this.db
-      .prepare('SELECT created_at, is_local, tokens_in + tokens_out + tokens_cache_read + tokens_cache_write AS t, cost_usd FROM usage_logs WHERE created_at >= ?')
+      .prepare('SELECT created_at, route, tokens_in + tokens_out + tokens_cache_read + tokens_cache_write AS t, cost_usd FROM usage_logs WHERE created_at >= ?')
       .all(new Date(days[0].start).toISOString());
     for (const r of rows) {
       const ts = Date.parse(r.created_at);
       for (let i = days.length - 1; i >= 0; i--) {
         if (ts >= days[i].start) {
-          if (r.is_local) days[i].local_tokens += r.t;
-          else days[i].api_tokens += r.t;
+          days[i][`${r.route}_tokens`] += r.t;
           days[i].cost_usd += r.cost_usd;
           break;
         }

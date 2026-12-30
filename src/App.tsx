@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { applyAppearance } from './theme/theme';
 import { getLang, setLang, tx, useTx } from './i18n';
 import { levelOf } from './lib/reasoning';
+import { missingModel } from './lib/models';
 import { StudiesView, type StudyPlace } from './components/studies/StudiesView';
 import { CustomizationStyles, registerContribution, reloadCustomization, useCustomization } from './extensions/registry';
 import { api, AuthError, clearDeviceToken, getCredentials, hasCredentials, onLocked, type AccountStatus } from './services/api';
@@ -69,7 +70,7 @@ import { PluginHost, handlePluginCall, reloadPlugins } from './plugins/host';
 import { playSound } from './sounds';
 import { comboFromEvent, getShortcuts, setShortcutOverrides, setShortcutSaver } from './shortcuts';
 import { UsageWidget } from './components/UsageWidget';
-import { appStore, DEFAULT_USAGE_DISPLAY, usageDisplayOf } from './store/appStore';
+import { appStore, DEFAULT_USAGE_DISPLAY, useAppStore, usageDisplayOf } from './store/appStore';
 
 const EMPTY_REMOTE: RemoteInfo = { enabled: false, ips: [], port: 0, listening: [], tunnelUrl: '', keyStorage: 'os' };
 
@@ -113,6 +114,7 @@ export function App() {
   };
   const [providers, setProviders] = useState<ProviderConfig[]>([]);
   const [models, setModels] = useState<AIModel[]>([]);
+  const providerStatus = useAppStore((s) => s.providerStatus);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -197,13 +199,26 @@ export function App() {
   /** How much the model thinks, among the levels it really has; '' lets it decide. */
   const [reasoningEffort, setReasoningEffort] = useState('');
   const keptEffort = (model: string) => settingsRef.current?.assistant?.reasoningByModel?.[model] || '';
+  /** What is chosen here is kept with this conversation, at once: another one, opened meanwhile, keeps its own. */
+  const keepInConversation = (patch: Partial<Conversation>) => {
+    const conv = activeConvId && conversations.find((c) => c.id === activeConvId);
+    if (!conv || conv.agent_id) return;
+    setConversations((list) => list.map((c) => (c.id === conv.id ? { ...c, ...patch } : c)));
+    api.updateConversation(conv.id, patch).catch((e) => setNotices((n) => [...n, { id: `keep-${Date.now()}`, level: 'error', message: e.message }]));
+  };
   /** Another model comes back with the level it was last given. */
   const chooseModel = (id: string) => {
     setSelectedModel(id);
     setReasoningEffort(keptEffort(id));
+    keepInConversation({ model: id, reasoning_effort: keptEffort(id) || 'auto' });
+  };
+  const chooseExecutionMode = (m: Conversation['execution_mode']) => {
+    setExecutionMode(m);
+    keepInConversation({ execution_mode: m });
   };
   const chooseEffort = (level: string) => {
     setReasoningEffort(level);
+    keepInConversation({ reasoning_effort: level || 'auto' });
     const assistant = settingsRef.current?.assistant;
     if (assistant) handleUpdateSetting('assistant', { ...assistant, reasoningByModel: { ...assistant.reasoningByModel, [selectedModel]: level } });
   };
@@ -605,6 +620,12 @@ export function App() {
     if (!id) {
       if (!keepsHistory()) setTemporary(true);
       setMessages([]);
+      // A new conversation starts from the settings of the user, not from what the last one was given.
+      const assistant = settingsRef.current?.assistant;
+      const model = assistant?.defaultModel && models.some((m) => m.fullId === assistant.defaultModel) ? assistant.defaultModel : selectedModel;
+      setSelectedModel(model);
+      setReasoningEffort(keptEffort(model));
+      setExecutionMode(assistant?.executionMode || 'Auto');
     } else {
       const res = await api.getConversation(id);
       // The user may have opened something else while this was loading.
@@ -619,7 +640,14 @@ export function App() {
         setSelectedModel(model);
         setReasoningEffort(levelOf(res.conversation.reasoning_effort) || own.reasoning || keptEffort(model));
         setExecutionMode(own.execution_mode);
-      } else setReasoningEffort(levelOf(res.conversation.reasoning_effort) || keptEffort(selectedModel));
+      } else {
+        const { model, reasoning_effort: level, execution_mode: execution } = res.conversation;
+        // Kept even when it cannot be used now: another one is never taken in its place without a word.
+        const own = model || settingsRef.current?.assistant?.defaultModel || selectedModel;
+        setSelectedModel(own);
+        setReasoningEffort(level === 'auto' ? '' : levelOf(level) || keptEffort(own));
+        setExecutionMode(execution || 'Auto');
+      }
     }
     if (pushHistory) {
       const nextHist = history.slice(0, historyIdx + 1);
@@ -988,7 +1016,7 @@ export function App() {
         onOpenProject={openProject}
         onNewProject={newProject}
         onNewAgent={newAgent}
-        engine={{ connected: wsConnected, paused, running, model: currentModel?.name || '', isLocal: currentModel?.isLocal !== false, localOnly: settings?.privacy?.localOnlyMode === true }}
+        engine={{ connected: wsConnected, paused, running, model: currentModel?.name || (selectedModel && missingModel(selectedModel, providerStatus).name) || '', isLocal: currentModel?.isLocal ?? missingModel(selectedModel, providerStatus).isLocal, localOnly: settings?.privacy?.localOnlyMode === true }}
         onTogglePause={togglePause}
         conversations={conversations}
         activityCount={approvals.filter((a) => a.runId).length + proposed + attention}
@@ -1123,7 +1151,7 @@ export function App() {
                     reasoningEffort={reasoningEffort}
                     onChangeEffort={chooseEffort}
                     executionMode={executionMode}
-                    onChangeExecutionMode={setExecutionMode}
+                    onChangeExecutionMode={chooseExecutionMode}
                     projects={projects}
                     selectedProjectId={selectedProjectId}
                     onSelectProject={setSelectedProjectId}
@@ -1154,7 +1182,7 @@ export function App() {
                     reasoningEffort={reasoningEffort}
                     onChangeEffort={chooseEffort}
                     executionMode={executionMode}
-                    onChangeExecutionMode={setExecutionMode}
+                    onChangeExecutionMode={chooseExecutionMode}
                     projects={projects}
                     selectedProjectId={selectedProjectId}
                     onSelectProject={(pid) => {

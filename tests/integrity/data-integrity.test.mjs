@@ -164,7 +164,7 @@ describe('migrations', () => {
     const failing = [
       ...MIGRATIONS,
       {
-        version: MIGRATIONS.length + 1,
+        version: SCHEMA_VERSION + 1,
         name: 'boom',
         up(raw) {
           raw.exec("UPDATE conversations SET title = 'modifiée'");
@@ -173,10 +173,10 @@ describe('migrations', () => {
       },
     ];
     expect(() => new LocalDB(dir, { migrations: failing })).toThrow(/panne simulée/);
-    expect(listBackups(dir).some((b) => b.reason === `pre-v${MIGRATIONS.length + 1}`)).toBe(true);
+    expect(listBackups(dir).some((b) => b.reason === `pre-v${SCHEMA_VERSION + 1}`)).toBe(true);
 
     const after = new LocalDB(dir);
-    expect(after.getSchemaVersion()).toBe(MIGRATIONS.length);
+    expect(after.getSchemaVersion()).toBe(SCHEMA_VERSION);
     expect(after.listConversations()[0].title).toBe('avant migration');
     after.close();
   });

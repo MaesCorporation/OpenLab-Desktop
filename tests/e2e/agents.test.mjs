@@ -100,16 +100,14 @@ describe.skipIf(!binary)('agents', () => {
     expect(await app.ev(AUDIT)).toEqual([]);
   });
 
-  it('the model picker: local servers first, the stopped ones said, a search, and local only', async () => {
+  it('the model picker: local servers first, only what can be used, a search, and local only', async () => {
     await app.ev("document.querySelector('[data-testid=agent-model] button').click(); true");
     await until(() => app.ev("!!document.querySelector('[data-testid=model-list] [data-provider=fake]')"), 'list, filled');
     const list = () => app.ev("document.querySelector('[data-testid=model-list]').innerText");
     const order = await app.ev("[...document.querySelectorAll('[data-testid=model-list] [data-provider]')].map((g) => g.dataset.provider)");
-    expect(order.slice(0, 7)).toEqual(['openlab', 'ollama', 'llamacpp', 'lmstudio', 'vllm', 'custom', 'fake']); // then what is online
+    expect(order.slice(0, 3)).toEqual(['ollama', 'llamacpp', 'fake']); // what is not there is left out; then what is online
     const ollama = await app.ev("document.querySelector('[data-provider=ollama]').innerText");
     expect(ollama).toContain('qwen-test:4b');
-    expect(ollama).toMatch(/Ollama\s*· local\s*· disponible/);
-    expect(await app.ev("document.querySelector('[data-provider=lmstudio]').innerText")).toContain('non détecté');
     expect(await app.ev("document.querySelector('[data-provider=llamacpp]').innerText")).toContain('détecté, pas activé');
     await app.shot2('11-selecteur');
     expect(await app.ev(AUDIT)).toEqual([]);
@@ -117,11 +115,11 @@ describe.skipIf(!binary)('agents', () => {
     // Turned on from here, its model shows up.
     await app.ev("[...document.querySelectorAll('[data-provider=llamacpp] button')].find((b) => b.innerText === 'Activer').click(); true");
     await until(() => app.ev("!!document.querySelector('[data-model=\"llamacpp:test.gguf\"]')"), 'llama.cpp');
-    // One that stops keeps its line and its name.
+    // One that stops leaves the list: nothing is offered that would not answer.
     await ollamaServer.close();
     await app.ev("document.querySelector('[data-testid=refresh-models]').click(); true");
-    await until(async () => /non détecté/.test(await app.ev("document.querySelector('[data-provider=ollama]').innerText")), 'stopped');
-    expect(await app.ev("document.querySelector('[data-provider=ollama]').innerText")).toMatch(/qwen-test:4b\s+indisponible/);
+    await until(() => app.ev("!document.querySelector('[data-provider=ollama]')"), 'stopped');
+    expect(await app.ev("document.querySelector('[data-testid=model-list]').innerText")).not.toMatch(/indisponible|non détecté/);
 
     await app.fill('[data-testid=agent-model] input', 'test.gguf');
     expect(await app.ev("[...document.querySelectorAll('[data-testid=model-list] [data-model]')].map((m) => m.dataset.model)")).toEqual(['llamacpp:test.gguf']);
