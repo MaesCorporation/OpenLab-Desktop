@@ -5,6 +5,7 @@ import { isReal } from '../files/real.mjs';
 import { countIn } from '../files/size.mjs';
 import { tr } from '../i18n.mjs';
 import { extractDocumentText } from '../rag/extract.mjs';
+import { strip } from './strip.mjs';
 
 const ext = (n) => path.extname(n).slice(1).toLowerCase();
 const ERRORS = /#(?:REF|DIV\/0|VALUE|NAME|N\/A|NUM|NULL)[!?]?/;
@@ -61,7 +62,7 @@ export async function checkFile(name, data) {
 /** The links of a page to files that are not there. @param {(p:string)=>boolean} there */
 export function brokenLinks(html, there, from = '') {
   const out = [];
-  for (const [, , url] of String(html).replace(/<!--[\s\S]*?-->/g, '').matchAll(/<(?:script|link|img|a|source|iframe|video|audio)\b[^>]*?\s(src|href)=["']([^"'#?]+)[^"']*["']/gi)) {
+  for (const [, , url] of strip(html, /<!--[\s\S]*?-->/g).matchAll(/<(?:script|link|img|a|source|iframe|video|audio)\b[^>]*?\s(src|href)=["']([^"'#?]+)[^"']*["']/gi)) {
     if (/^(?:[a-z][\w+.-]*:|\/\/)/i.test(url) || /[{$<]/.test(url)) continue;
     const p = path.posix.normalize(url.startsWith('/') ? url.slice(1) : path.posix.join(path.posix.dirname(from), decodeURIComponent(url)));
     if (!there(p) && !there(path.posix.join(p, 'index.html'))) out.push(url);

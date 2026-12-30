@@ -76,3 +76,8 @@ describe('from the question to the screen', () => {
     expect(await run('Inventé.', { search: async () => [] })).toMatchObject({ state: 'blocked', markdown: '', sources: [] });
   });
 });
+
+it('a tag hidden in another one does not come out', async () => {
+  const { bare } = await import('../../server/verify/answer.mjs');
+  expect(bare('Oui <scr<b>ipt>alert(1)</scr</b>ipt> <img src=x onerror=y>.')).not.toMatch(/<\/?[a-z]/i);
+});

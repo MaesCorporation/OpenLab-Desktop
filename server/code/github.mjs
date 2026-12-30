@@ -18,6 +18,8 @@ const NAME = /^[A-Za-z0-9](?:[\w.-]{0,98}\w)?$/;
 /** Written by GitHub itself, by AWS, by a tool of cryptography…: never in a repository. */
 const KEYS = /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{40,}|sk-(?:ant-|proj-|or-)?[\w-]{32,}|AKIA[0-9A-Z]{16}|xox[baprs]-[\w-]{20,})\b|-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----/;
 
+const ON_GITHUB = /^(?:https?:\/\/(?:[^@/]*@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)/i;
+
 /** `owner/name` of an address of GitHub, or ''. */
 export function repoOf(address) {
   const m = /^(?:https?:\/\/(?:[^@/]*@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)?([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(String(address || '').trim());
@@ -161,7 +163,7 @@ export class GitHub {
   async _where(root) {
     const git = (args) => this._git(root, args, { timeout: 30_000 }).then((s) => s.trim(), () => '');
     const [remote, branch, head] = await Promise.all([git(['remote', 'get-url', 'origin']), git(['branch', '--show-current']), git(['rev-parse', 'HEAD'])]);
-    const repo = /github\.com/i.test(remote) || remote.startsWith(this.web) ? repoOf(remote.startsWith(this.web) ? remote.slice(this.web.length + 1) : remote) : '';
+    const repo = ON_GITHUB.test(remote) || remote.startsWith(`${this.web}/`) ? repoOf(remote.startsWith(`${this.web}/`) ? remote.slice(this.web.length + 1) : remote) : '';
     return { repo, branch, head };
   }
 

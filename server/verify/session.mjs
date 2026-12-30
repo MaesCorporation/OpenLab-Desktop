@@ -12,6 +12,20 @@ import { runCommand } from '../harness/shell.mjs';
 import { tr } from '../i18n.mjs';
 import { brokenLinks, checkFile } from './files.mjs';
 
+/** What a file holds, or null when it is not one, or too big. Weighed and read through the same handle. */
+function smallFile(file, max) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const stat = fs.fstatSync(fd);
+    return stat.isFile() && stat.size <= max ? fs.readFileSync(fd) : null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
 const changes = (t) => (/^code_(write|edit|delete)_file$/.test(t.name) && !t.isError && !t.guard) || (t.name === 'code_shell' && !t.isError && /\b(?:sed\s+-i|tee|mv|cp|rm|git\s+(?:apply|checkout|merge)|npm\s+i|Set-Content|Out-File)\b|>/.test(String(t.args?.command)));
 const plural = (n, one, many) => (n > 1 ? many : one);
 
@@ -44,11 +58,11 @@ export async function verdict({ root, files, tools, ending = '', runTests = true
   let opened = 0;
   for (const f of there.slice(0, 200)) {
     const file = path.join(root, f.path);
-    const stat = fs.statSync(file, { throwIfNoEntry: false });
-    if (!stat?.isFile() || stat.size > 20_000_000) continue;
+    const data = smallFile(file, 20_000_000);
+    if (!data) continue;
     // Settings with comments are JSON for their program only.
     if (/(^|\/)(?:tsconfig[\w.-]*|\.\w[\w.-]*|jsconfig)\.json$/.test(f.path)) continue;
-    const c = await checkFile(f.path, fs.readFileSync(file));
+    const c = await checkFile(f.path, data);
     if (!c) continue;
     if (c.ok) opened++;
     else items.push({ ok: false, text: `${f.path} : ${c.why}` });

@@ -66,7 +66,7 @@ export const GitHubBox: React.FC<{ id: string; s: CodeSession; onChange: (s: Par
   const [busy, setBusy] = useState('');
   const [sure, setSure] = useState<'' | 'push' | 'merge'>('');
   const [title, setTitle] = useState<string | null>(null);
-  const ours = /github\.com/i.test(s.git.remote);
+  const ours = /^(?:https?:\/\/|git@|ssh:\/\/git@)github\.com[:/]/i.test(s.git.remote);
   const load = useCallback(() => api.codeGitHub(id).then((r) => (setG(r.github), setError('')), (e) => setError(e.message)), [id]);
   // Read again when the branch or its commits changed here.
   useEffect(() => {

@@ -4,6 +4,7 @@
 import { tr } from '../i18n.mjs';
 import { datesIn, findPassage } from './passages.mjs';
 import { numbersIn } from './numbers.mjs';
+import { strip } from './strip.mjs';
 import { sumsIn } from './sums.mjs';
 
 const MAX_QUERIES = 4;
@@ -103,10 +104,12 @@ const CITE = /\[\s*S?\s*\d{1,3}(?:\s*[,;]\s*S?\s*\d{1,3})*\s*\]/gi;
 const idsIn = (s) => [...new Set((s.match(CITE) || []).flatMap((c) => c.match(/\d+/g).map(Number)))];
 /** Its links, its tags and its addresses go: only what the code writes can be clicked. */
 export const bare = (text) =>
-  String(text || '')
-    .replace(/<think>[\s\S]*?(<\/think>|$)/g, '')
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, (_all, t) => (/^\s*S?\d+\s*$/i.test(t) ? `[${t.trim()}]` : t))
-    .replace(/<\/?[a-z][^>]*>/gi, '')
+  strip(
+    String(text || '')
+      .replace(/<think>[\s\S]*?(<\/think>|$)/g, '')
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, (_all, t) => (/^\s*S?\d+\s*$/i.test(t) ? `[${t.trim()}]` : t)),
+    /<\/?[a-z][^>]*>/gi
+  )
     .replace(/\(?\b(?:https?:\/\/|www\.)[^\s)\]]+\)?/gi, '')
     // A list of sources at the end: the code writes its own.
     .replace(/\n+(?:#+\s*|\*\*)?(?:sources?|références?|references?)\s*(?:\*\*)?\s*:?\s*\n[\s\S]*$/i, '')
