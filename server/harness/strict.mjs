@@ -23,7 +23,7 @@ export const NATIVE_TOOL = {
 /** Its names are those small models met most. OpenLab does the change itself (code_edit_file), with its rules and its diff. */
 export const EDIT_TOOL = {
   name: 'edit',
-  description: 'Replace one exact passage of a file. `old` must be in the file exactly once: copy it as it is, from a file you have read, with as few lines as needed. An empty `old` creates a new file.',
+  description: 'Replace one exact passage of a file. `old` must be in the file exactly once: copy it as it is, from a file you have read. Give only the lines that change, not the ones around. An empty `old` creates a new file.',
   inputSchema: {
     type: 'object',
     properties: { path: { type: 'string', description: 'The file' }, old: { type: 'string', description: 'The text to replace' }, new: { type: 'string', description: 'The new text' } },
@@ -59,7 +59,7 @@ ${block(shell, read)}`;
 ${how}
 
 Work in this order:
-1. Read every file that the task names or depends on.
+1. Read every file that the task depends on. Those given with it are already read.
 2. Make the smallest change that does the whole task. ${native ? 'Change a passage with `edit`, never the whole file.' : 'Change only the passage; write a whole file only when it is new.'}
 3. Check it once: run the tests that exist, or one command that tries the edge cases too.
 4. If it is right, finish at once. If not, read the error and correct.

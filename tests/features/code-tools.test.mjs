@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { briefOf, testCommandOf } from '../../server/code/brief.mjs';
+import { briefOf, namedFiles, namedIn, testCommandOf } from '../../server/code/brief.mjs';
 import { nowReads, shortDiff } from '../../server/code/diff.mjs';
 import { CodeTools, codeTools, globToRegExp, replaceExact } from '../../server/code/tools.mjs';
 import { Outputs } from '../../server/harness/output.mjs';
@@ -55,6 +55,30 @@ describe('find and read', () => {
     }
     await expect(run('code_shell', { command: 'ls', cwd: '..' })).rejects.toThrow(/dossier autorisé/);
     await expect(run('code_write_file', { path: '.git/hooks/pre-commit', content: 'x' })).rejects.toThrow(/\.git/);
+  });
+});
+
+describe('the files a request names', () => {
+  it('by their path, or by their name when only one has it; never secrets, never what is not the project', () => {
+    put('lib/a.py', 'a\n');
+    put('lib/deux/b.js', 'b\n');
+    put('autre/b.js', 'b\n');
+    put('.env', 'CLE=1\n');
+    expect(namedIn(root, 'Corrige `src/app.js`, puis a.py.')).toEqual(['src/app.js', 'lib/a.py']);
+    expect(namedIn(root, 'Regarde .\\src\\app.js et ./lib/a.py')).toEqual(['lib/a.py', 'src/app.js']);
+    // Two have this name: nobody guesses which. No file is named: nothing.
+    expect(namedIn(root, 'b.js et .env et ../dehors.js et node_modules/x/index.js')).toEqual([]);
+    expect(namedIn(root, 'Bonjour. Fais mieux, v1.2 !')).toEqual([]);
+  });
+  it('gives them whole when they are short, and only says that they are there when they are long', async () => {
+    put('long.js', 'let a = 1;\n'.repeat(1000));
+    put('c.toml', 'a = 1\n\n[b]\nc = 2\n');
+    const said = await namedFiles({ root, text: 'src/app.js, long.js, c.toml', read: (f) => run('code_read_file', { path: f }) });
+    expect(said).toMatch(/^\[Fichiers nommés[\s\S]*--- src\/app\.js\nconst a = 1;/);
+    expect(said).toMatch(/--- long\.js : trop long/);
+    expect(said).not.toContain('let a');
+    expect(said).not.toMatch(/\n\n\[/);
+    expect(await namedFiles({ root, text: 'rien', read: () => '' })).toBe('');
   });
 });
 

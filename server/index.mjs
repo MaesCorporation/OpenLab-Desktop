@@ -58,7 +58,7 @@ import { convertMedia, framesOf } from './media/convert.mjs';
 import { LOOK_TOOL, MediaReader } from './media/look.mjs';
 import { CodeTools, codeTools } from './code/tools.mjs';
 import { GitHub, githubTools } from './code/github.mjs';
-import { briefOf } from './code/brief.mjs';
+import { briefOf, namedFiles } from './code/brief.mjs';
 import { kindText } from './code/kinds.mjs';
 import { cleanFolder, folderIn, freshFolder, refusedFolder } from './code/folders.mjs';
 import { Previews } from './code/preview.mjs';
@@ -1886,7 +1886,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           const verify = Boolean(settings.verify) && !bySubscription && mode !== 'code' && !folder && !agent && !attachments.length && content.trim().length > 3;
           const oneByOne = regime?.regime === 'strict' && effectiveMode !== 'Plan';
           // Its instructions are its own, and short: only what is in the folder is added to them.
-          const context = !oneByOne ? built : { ...built, stable: ownInstructions(db.getSetting('assistant', {})?.globalInstructions), turn: '', tools: [] };
+          const context = !oneByOne ? built : { ...built, stable: ownInstructions(db.getSetting('assistant', {})?.globalInstructions), turn: await namedFiles({ root: folder.path, text: userMsg.content, read: (f) => code.execute('code_read_file', { path: f }, { root: folder.path, access: 'read', owner: conv.id }) }), tools: [] };
           const { stable, turn, tools } = context;
 
           const lastAnswer = conv.messages.findLast((m) => m.role === 'assistant');

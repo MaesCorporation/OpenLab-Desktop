@@ -62,6 +62,8 @@ describe('strict', () => {
     // Short instructions, and nothing about the tools it does not have.
     expect(seen[0].messages[0].content).toMatch(/one shell command at a time[\s\S]*a\.txt/);
     expect(seen[0].messages[0].content).not.toMatch(/code_search|Artéfacts/);
+    // The file it names comes with the question: nothing to guess, nothing to ask for.
+    expect(seen[0].messages.at(-1).content).toMatch(/--- a\.txt\nun\n\n?---[\s\S]*corrige a\.txt$/);
     // What it says between two commands is never shown as the answer.
     expect(ev.filter((e) => e.type === 'delta').map((e) => e.content).join('')).toBe('Le fichier dit deux.');
   });

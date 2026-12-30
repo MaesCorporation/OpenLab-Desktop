@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { AIRouter } from '../../server/ai/router.mjs';
-import { briefOf, mapOf } from '../../server/code/brief.mjs';
+import { briefOf, mapOf, namedFiles } from '../../server/code/brief.mjs';
 import { CodeTools, codeTools } from '../../server/code/tools.mjs';
 import { LocalDB } from '../../server/db.mjs';
 import { Outputs } from '../../server/harness/output.mjs';
@@ -27,6 +27,7 @@ const r = await router.streamChat({
   messages: [{ role: 'user', content: prompt }],
   systemPrompt: free ? briefOf({ root, access: 'write' }) : '',
   tools: free ? codeTools() : [],
+  turnContext: free ? '' : await namedFiles({ root, text: prompt, read: (f) => code.execute('code_read_file', { path: f }, { root, access: 'read', owner: 'duel' }) }),
   strict: free ? null : { folder: root, map: mapOf(root), native: way.native },
   fullModelId: 'local:gemma',
   temperature: 0.2,
