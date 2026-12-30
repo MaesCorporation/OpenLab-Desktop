@@ -34,9 +34,11 @@ describe.skipIf(!binary)('sandbox', () => {
     app.ev(`[...document.querySelectorAll('[data-testid=thinking-block] > button[aria-expanded=false]')].forEach((b) => b.click()); setTimeout(() => document.querySelectorAll('[data-testid=trace-action] > div > details').forEach((d) => (d.open = true)), 50); true`);
   const says = (t) => until(() => app.ev(`document.body.innerText.includes(${JSON.stringify(t)})`), t, 60_000);
   const audit = async ({ busy = false } = {}) => {
-    // While a question waits, the small wheel keeps turning.
-    if (busy) await sleep(600);
-    else await until(() => app.ev(SETTLED), 'colours settled', 10_000);
+    // While a question waits, the wheel keeps turning and « Réflexion… » keeps pulsing: read at full strength, not halfway.
+    if (busy) {
+      await sleep(600);
+      await app.ev("document.getAnimations().filter((a) => a.effect?.getTiming().iterations === Infinity).forEach((a) => (a.pause(), (a.currentTime = 0))); true");
+    } else await until(() => app.ev(SETTLED), 'colours settled', 10_000);
     expect((await app.ev(AUDIT)).filter((l) => !l.startsWith('0 main headings'))).toEqual([]);
   };
   const program = (code, more) => toolCall('sandbox_run', { language: 'javascript', code, ...more });
@@ -104,18 +106,24 @@ describe.skipIf(!binary)('sandbox', () => {
   }, 120_000);
 
   it('Python and the Word library come with the application: nothing to install, no network', async () => {
-    // Opened the moment the text is there, before the answer is finished and drawn again: it stays open.
-    await app.ev(`new MutationObserver((_, o) => {
-      if (!document.body.innerText.includes('Le document est prêt.')) return;
-      o.disconnect();
-      [...document.querySelectorAll('[data-testid=thinking-block] > button[aria-expanded=false]')].at(-1)?.click();
-    }).observe(document.body, { childList: true, subtree: true, characterData: true }); true`);
+    // Opened as soon as it folds, when the answer begins: finished, the answer is drawn again, and the detail stays open.
+    await app.ev(`(() => {
+      const blocks = () => [...document.querySelectorAll('[data-testid=thinking-block] > button')];
+      const before = blocks().length;
+      new MutationObserver((_, o) => {
+        const b = blocks();
+        if (b.length <= before || b.at(-1).getAttribute('aria-expanded') !== 'false') return;
+        o.disconnect();
+        b.at(-1).click();
+      }).observe(document.body, { childList: true, subtree: true, attributes: true });
+      return true;
+    })()`);
     await send('Écris un document Word');
     await says('Le document est prêt.');
     // The card of this answer loads its run after the text is there: until then, the last one is the card before.
     await until(
       async () => {
-        await app.ev(`[...document.querySelectorAll('${CARD} details')].forEach((d) => (d.open = true)); true`);
+        await app.ev(`[...document.querySelectorAll('[data-testid=trace-action] > div > details, ${CARD} details')].forEach((d) => (d.open = true)); true`);
         return /^4 775,14 € · python de l’application$/m.test(await last(CARD));
       },
       'the card of this answer',
