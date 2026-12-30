@@ -103,6 +103,16 @@ export class MCPManager {
     return this._rows().flatMap((s) => [...Object.values(s.env), ...Object.values(s.headers)]);
   }
 
+  /**
+   * For the official program of a subscription: the servers on the Internet that need no key. Those of this computer run
+   * in a box of OpenLab, which another program would not put around them, and a key given to OpenLab stays here.
+   */
+  forSubscription() {
+    return this._rows()
+      .filter((s) => s.enabled && s.url && (s.transport || 'stdio') !== 'stdio' && !Object.keys(s.headers).length && this.processes.get(s.id)?.status === 'running')
+      .map((s) => ({ type: 'http', name: s.name, url: s.url, headers: [] }));
+  }
+
   /** The server behind a tool name, running or not. */
   serverOfTool(fullToolName) {
     return this._rows().find((s) => fullToolName.startsWith(`mcp__${s.name.replace(/[^a-zA-Z0-9_]/g, '_')}__`)) || null;

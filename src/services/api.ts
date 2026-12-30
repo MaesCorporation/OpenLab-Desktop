@@ -1,6 +1,8 @@
 import { tx } from '../i18n';
 import type {
   CodeSession,
+  Subscription,
+  SubscriptionPlan,
   GitHubAccount,
   GitHubState,
   DiffView,
@@ -714,6 +716,9 @@ export const api = {
 
   checkFolder: (path: string) => post<{ ok: boolean; why: string; name: string }>('/api/code/folder/check', { path }),
   answerFolder: (id: string, path: string, access: 'read' | 'write' | null) => post<{ ok: boolean }>('/api/code/folder/answer', { id, path, access }),
+  subscriptions: (fresh = false) => request<{ subscriptions: Subscription[] }>(`/api/subscriptions${fresh ? '?fresh=1' : ''}`),
+  subscriptionPlan: (id: string) => request<SubscriptionPlan>(`/api/subscriptions/${id}/plan`),
+  subscriptionDo: (id: string, what: 'start' | 'cancel' | 'remove') => post<{ subscriptions: Subscription[] }>(`/api/subscriptions/${id}/${what}`, {}),
   codeSession: (id: string) => request<CodeSession>(`/api/code/session/${id}`),
   codeDiff: (id: string, path: string) => request<{ diff: DiffView & { binary?: boolean } }>(`/api/code/session/${id}/diff?path=${encodeURIComponent(path)}`),
   codeFiles: (id: string) => request<{ files: string[] }>(`/api/code/session/${id}/files`),

@@ -71,6 +71,7 @@ import { PluginHost, handlePluginCall, reloadPlugins } from './plugins/host';
 import { playSound } from './sounds';
 import { comboFromEvent, getShortcuts, setShortcutOverrides, setShortcutSaver } from './shortcuts';
 import { UsageWidget } from './components/UsageWidget';
+import { loadSubscriptions } from './components/Subscriptions';
 import { appStore, DEFAULT_USAGE_DISPLAY, NO_LIMITS, useAppStore, usageDisplayOf } from './store/appStore';
 
 const EMPTY_REMOTE: RemoteInfo = { enabled: false, ips: [], port: 0, listening: [], tunnelUrl: '', keyStorage: 'os' };
@@ -323,6 +324,7 @@ export function App() {
   }, []);
 
   const loadModels = useCallback(async () => {
+    void loadSubscriptions();
     appStore.set({ modelsLoading: true });
     try {
       const res = await api.getModels();
@@ -514,6 +516,8 @@ export function App() {
         window.dispatchEvent(new Event('openlab:channels'));
       } else if (msg.type === 'telegram_updated') {
         window.dispatchEvent(new Event('openlab:telegram'));
+      } else if (msg.type === 'subscriptions_updated') {
+        void loadSubscriptions();
       } else if (msg.type === 'usage_updated') {
         appStore.set({ usage: msg.usage });
       } else if (msg.type === 'budget_alert') {

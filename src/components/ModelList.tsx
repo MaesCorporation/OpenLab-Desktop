@@ -9,6 +9,7 @@ import { groupModels, isDetected, providerLabel, providerState, type ModelGroup 
 import { api, getCredentials } from '../services/api';
 import { useAppStore } from '../store/appStore';
 import { TOO_BIG } from '../lib/hardware';
+import { SubscriptionList } from './Subscriptions';
 import { ModelsHelp } from './ModelsExplained';
 
 interface ModelListProps {
@@ -19,6 +20,8 @@ interface ModelListProps {
   /** Only where the agent may work. */
   where?: 'any' | 'local' | 'cloud';
   className?: string;
+  /** In a conversation of the user: their subscriptions come first. */
+  subscriptions?: boolean;
 }
 
 /** A provider can offer hundreds of models: the rest comes with the search, or on request. */
@@ -38,7 +41,7 @@ const move = (e: React.KeyboardEvent<HTMLElement>) => {
   all[at + step]?.focus();
 };
 
-export const ModelList: React.FC<ModelListProps> = ({ models, selectedModel, filter, onSelect, where = 'any', className = 'max-h-80' }) => {
+export const ModelList: React.FC<ModelListProps> = ({ models, selectedModel, filter, onSelect, where = 'any', className = 'max-h-80', subscriptions = false }) => {
   const providers = useAppStore((s) => s.providerStatus);
   const loading = useAppStore((s) => s.modelsLoading);
   const groups = useMemo(() => groupModels(models, providers, filter).filter((g) => where === 'any' || g.isLocal === (where === 'local')), [models, providers, filter, where]);
@@ -58,6 +61,7 @@ export const ModelList: React.FC<ModelListProps> = ({ models, selectedModel, fil
   );
   return (
     <div className={`${className} overflow-y-auto`} role="listbox" aria-label={tx('Modèles disponibles', 'Available models')} aria-busy={loading} onKeyDown={move} data-testid="model-list">
+      {subscriptions && <SubscriptionList selected={selectedModel} filter={filter} onSelect={onSelect} />}
       {where !== 'cloud' &&
         section(
           tx('Sur cet ordinateur', 'On this computer'),

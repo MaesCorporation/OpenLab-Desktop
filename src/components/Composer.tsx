@@ -3,6 +3,7 @@ import { Slot } from '../extensions/registry';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUp, AudioLines, ChevronDown, Cpu, Folder, Headphones, Loader2, Mic, MicOff, Plus, ShieldCheck, Sparkles, Square, X, Zap } from 'lucide-react';
 import { ModelList } from './ModelList';
+import { subscriptionModels } from './Subscriptions';
 import { LevelMenu } from './LevelMenu';
 import { ModeMenu, modeLabel } from './ModeMenu';
 import { FolderChoice, FolderPill } from './FolderAccess';
@@ -107,7 +108,8 @@ export const Composer: React.FC<ComposerProps> = ({
   const recordingRef = useRef<Recording | null>(null);
   const dictationTimer = useRef<number | undefined>(undefined);
 
-  const activeModelObj = models.find((m) => m.fullId === selectedModel) || {
+  const subscribed = useAppStore((s) => s.subscriptions);
+  const activeModelObj = [...models, ...subscriptionModels(subscribed)].find((m) => m.fullId === selectedModel) || {
     fullId: selectedModel,
     name: selectedModel.split(':').slice(1).join(':') || selectedModel || tx('Aucun modèle', 'No model'),
     providerName: selectedModel.split(':')[0] || 'Local',
@@ -449,7 +451,7 @@ export const Composer: React.FC<ComposerProps> = ({
             >
               <Plus className="w-4 h-4" />
             </button>
-            {!inFolder && !agent && (
+            {!inFolder && !agent && !selectedModel.startsWith('sub-') && (
               <button
                 type="button"
                 aria-pressed={verify}
@@ -623,6 +625,7 @@ ${t}`
                   models={models}
                   selectedModel={selectedModel}
                   filter={modelFilter}
+                  subscriptions={!agent}
                   onSelect={(id) => {
                     onSelectModel(id);
                     setMenu(null);

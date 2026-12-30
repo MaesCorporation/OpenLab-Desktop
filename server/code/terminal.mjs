@@ -35,6 +35,8 @@ export class TerminalSessions {
     if (!workspace) throw Object.assign(new Error(tr('Choisissez d’abord un dossier de travail.', 'Choose a working folder first.')), { status: 400 });
     if (!cmd) throw Object.assign(new Error('Commande vide.'), { status: 400 });
     if (cmd.length > 4000) throw Object.assign(new Error('Commande trop longue.'), { status: 400 });
+    // A new project has no folder until its first file: the first command of the user makes it.
+    fs.mkdirSync(workspace, { recursive: true });
     const cwd = this.folder(workspace);
 
     const cd = cmd.match(/^cd(?:\s+(.*))?$/i);

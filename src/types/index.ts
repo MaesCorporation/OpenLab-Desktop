@@ -71,7 +71,7 @@ export interface AIModel {
   priceIn: number | null;
   priceOut: number | null;
   priceCacheRead?: number | null;
-  priceSource: 'local' | 'override' | 'openrouter' | 'openrouter-reference' | 'unknown';
+  priceSource: 'local' | 'override' | 'openrouter' | 'openrouter-reference' | 'subscription' | 'unknown';
   supportsReasoning?: boolean | null;
   /** The thinking levels this model really has; null when it has none or does not say. */
   reasoning?: { levels: string[]; default: string | null } | null;
@@ -81,6 +81,27 @@ export interface AIModel {
   supportsTools?: boolean | null;
   supportsVision?: boolean | null;
   hasKey?: boolean;
+}
+
+/** One subscription of the user (server/subscriptions). */
+export interface Subscription {
+  id: string;
+  name: string;
+  /** The official program behind it, and who makes it. */
+  by: string;
+  source: string;
+  more: string;
+  version: string;
+  state: 'ready' | 'connect' | 'install' | 'installing' | 'connecting' | 'expired' | 'quota' | 'unavailable';
+  why: string;
+  received?: number;
+  total?: number;
+  quota?: { state: string; meters: { label: string; used: number; resetsAt: string }[] } | null;
+  models: { id: string; name: string; levels: string[] }[];
+}
+export interface SubscriptionPlan {
+  files: { name: string; url: string; size: number; sha512: string }[];
+  total: number;
 }
 
 export interface ProviderStatus {

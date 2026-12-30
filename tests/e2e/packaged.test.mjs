@@ -484,37 +484,33 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
     expect(perms.names).toContain('code_read_file');
     expect(perms.saved.code_read_file).toBe('deny');
 
-    // Code terminal: runs in the workspace folder, in the packaged backend.
-    const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'openlab-term-'));
-    fs.writeFileSync(path.join(ws, 'marker.txt'), 'x');
-    const term = await evaluate(`(async () => {
-      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-      const h = { 'X-OpenLab-App': window.electronAPI.getAppSecret(), 'Content-Type': 'application/json' };
-      await fetch('/api/settings/codeWorkspace', { method: 'POST', headers: h, body: JSON.stringify({ value: { activeFolder: ${JSON.stringify(ws)}, autoApproveReads: true, requireDiffApproval: true } }) });
-      location.reload();
-      return true;
-    })()`).catch(() => true);
-    void term;
-    await waitFor(() => evaluate("document.readyState === 'complete' && !!document.querySelector('textarea')"));
+    // Code terminal: runs in the folder of the session, in the packaged backend. A new project: its folder is made by it.
     const out = await evaluate(`(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       document.querySelector('[data-testid=mode-code]').click();
       await sleep(300);
-      const panel = document.querySelector('[data-testid=terminal-panel]');
-      panel.querySelector('button[aria-expanded]').click();
+      // The terminal is the one of a session: opened from its panel.
+      const ta = document.querySelector('textarea');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, 'Bonjour');
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      await sleep(150);
+      ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+      for (let i = 0; i < 100 && !document.querySelector('[data-testid=open-terminal]'); i++) await sleep(100);
+      document.querySelector('[data-testid=open-terminal]').click();
       await sleep(300);
+      const panel = document.querySelector('[data-testid=terminal-panel]');
       const input = panel.querySelector('input[aria-label="Commande du terminal"]');
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(process.platform === 'win32' ? 'dir /b' : 'ls')});
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(process.platform === 'win32' ? 'echo x > marker.txt & dir /b' : 'echo x > marker.txt; ls')});
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       for (let i = 0; i < 50; i++) {
         await sleep(100);
         const text = panel.querySelector('[role=log]').innerText;
-        if (text.includes('marker.txt')) return text;
+        if (/^\\s*marker\\.txt\\s*$/m.test(text)) return text;
       }
       return panel.querySelector('[role=log]').innerText;
     })()`);
-    expect(out).toContain('marker.txt');
+    expect(out).toMatch(/^\s*marker\.txt\s*$/m);
     await evaluate("(() => { document.querySelector('[data-testid=mode-chat]').click(); return true; })()");
   });
 

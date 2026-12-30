@@ -21,7 +21,9 @@ export const MessageUsageLine: React.FC<{ message: Message }> = ({ message }) =>
   const cost =
     u.costSource === 'local'
       ? tx('gratuit (local)', 'free (local)')
-      : u.costKnown
+      : u.priceSource === 'subscription'
+        ? tx('abonnement', 'subscription')
+        : u.costKnown
         ? formatMoney(u.costUsd, display, { estimated: est || u.priceSource === 'openrouter-reference' })
         : tx('prix inconnu', 'unknown price');
   const thought = message.meta?.reasoning;

@@ -2,11 +2,13 @@
 // display preferences. Components subscribe with useAppStore(selector).
 // First step of moving state out of App.tsx.
 import { useSyncExternalStore } from 'react';
-import type { AIModel, Connector, ConversationLimits, FolderAccess, WorkRegime, ProviderStatus, Skill, UsageDisplay, UsageStats, TraceLevel } from '../types';
+import type { AIModel, Connector, ConversationLimits, FolderAccess, WorkRegime, ProviderStatus, Subscription, Skill, UsageDisplay, UsageStats, TraceLevel } from '../types';
 
 export interface AppStoreState {
   models: AIModel[];
   providerStatus: ProviderStatus[];
+  /** Claude, ChatGPT, Gemini: for the conversations of the user only. */
+  subscriptions: Subscription[];
   /** What "the default model" is, by place of work. '' when there is none. */
   modelDefaults: { any: string; local: string; cloud: string };
   modelsLoading: boolean;
@@ -45,7 +47,7 @@ export function usageDisplayOf(stored: Partial<UsageDisplay> | null | undefined,
   return { ...d, currency: d.currencyChosen || stored?.currency === 'EUR' ? d.currency : lang === 'en' ? 'USD' : 'EUR' };
 }
 
-let state: AppStoreState = { models: [], providerStatus: [], modelDefaults: { any: '', local: '', cloud: '' }, modelsLoading: false, usage: null, usageDisplay: DEFAULT_USAGE_DISPLAY, traces: 'summary', limits: NO_LIMITS, regime: '', regimeUsed: null, inFolder: false, folder: null, folderAsk: null, verify: false, kind: '', connectors: [], skills: [], setConnectors: () => {}, openPlugins: () => {} };
+let state: AppStoreState = { models: [], providerStatus: [], subscriptions: [], modelDefaults: { any: '', local: '', cloud: '' }, modelsLoading: false, usage: null, usageDisplay: DEFAULT_USAGE_DISPLAY, traces: 'summary', limits: NO_LIMITS, regime: '', regimeUsed: null, inFolder: false, folder: null, folderAsk: null, verify: false, kind: '', connectors: [], skills: [], setConnectors: () => {}, openPlugins: () => {} };
 const listeners = new Set<() => void>();
 
 export const appStore = {

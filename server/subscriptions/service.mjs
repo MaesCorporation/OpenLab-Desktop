@@ -1,0 +1,499 @@
+// The subscriptions of the user: found, installed in one click, signed in by their own program, then used in a conversation
+// that a person drives. Never by an agent, a task or another device, never replaced by a paid key.
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { cleanEnv } from '../harness/shell.mjs';
+import { withTurn } from '../harness/prefix.mjs';
+import { downloadFile } from '../engine/download.mjs';
+import { Trace } from '../ai/trace.mjs';
+import { shortDiff } from '../code/diff.mjs';
+import { tr } from '../i18n.mjs';
+import { isPathInside } from '../security/paths.mjs';
+import { Acp, AUTH_REQUIRED } from './acp.mjs';
+import { SUBSCRIPTIONS } from './catalog.mjs';
+
+const FRESH = 5 * 60_000;
+const IDLE = 15 * 60_000;
+const SIGN_IN = 10 * 60_000;
+const fail = (status, message, code = '') => Object.assign(new Error(message), { status, code });
+const text = (v, max) => String(v ?? '').slice(0, max);
+
+export const isSubscription = (modelId) => String(modelId || '').startsWith('sub-');
+
+/** Options can come in groups. */
+const choices = (o) => (o?.options || []).flatMap((x) => (Array.isArray(x.options) ? x.options : [x])).filter((x) => typeof x?.value === 'string');
+const optionOf = (list, category) => (list || []).find((o) => o.category === category && o.type === 'select');
+const LEVELS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+/** « gemini-3.5-pro-high » and its brothers are one model with a level. */
+const SUFFIX = /[-_ ](minimal|low|medium|high|xhigh|max)$/i;
+export function modelsOf(options) {
+  const model = optionOf(options, 'model');
+  const own = choices(optionOf(options, 'thought_level')).map((x) => x.value).filter((v) => LEVELS.includes(v));
+  const by = new Map();
+  for (const c of choices(model)) {
+    const suffix = own.length ? null : SUFFIX.exec(c.value);
+    const id = suffix ? c.value.slice(0, suffix.index) : c.value;
+    const m = by.get(id) || { id, name: text(c.name || c.value, 80).replace(suffix ? SUFFIX : /$^/, '').replace(suffix ? /\s*\((?:minimal|low|medium|high|xhigh|max)\)$/i : /$^/, ''), levels: own, values: {} };
+    if (suffix) {
+      m.levels = [...m.levels, suffix[1].toLowerCase()];
+      m.values[suffix[1].toLowerCase()] = c.value;
+    } else m.values[''] = c.value;
+    by.set(id, m);
+  }
+  return [...by.values()];
+}
+
+/** What the program says of what is left. Nothing said, nothing shown. */
+export function quotaOf(status) {
+  const pool = (status?.pools || []).find((p) => (p.meters || []).some((m) => typeof m.usedPercent === 'number'));
+  if (!pool) return null;
+  return { state: text(pool.state, 20), meters: pool.meters.filter((m) => typeof m.usedPercent === 'number').slice(0, 3).map((m) => ({ label: text(m.label || m.window || '', 40), used: Math.round(m.usedPercent), resetsAt: text(m.resetsAt, 40) })) };
+}
+const OVER = /usage.?limit|quota|rate.?limit|too many requests|credits/i;
+
+export class Subscriptions {
+  /**
+   * @param {{db:object, dataDir:string, node:string, authorize:(p:object)=>Promise<{allowed:boolean, reason?:string}>, localOnly?:()=>boolean, secrets?:()=>string[],
+   *   mcp?:()=>object[], onChange?:()=>void, fetchImpl?:typeof fetch, list?:object[], download?:object}} p
+   */
+  constructor({ db, dataDir, node, authorize, localOnly = () => false, secrets = () => [], mcp = () => [], onChange = () => {}, fetchImpl = (...a) => fetch(...a), list = SUBSCRIPTIONS, download = {} }) {
+    Object.assign(this, { db, node, authorize, localOnly, secrets, mcp, onChange, fetchImpl, list, download });
+    this.dir = path.join(dataDir, 'subscriptions');
+    this.states = new Map(); // id -> { state, why, at }
+    this.jobs = new Map(); // id -> { abort, received, total, step }
+    this.open = new Map(); // `${id} ${conversation}` -> { acp, session, … }
+  }
+
+  _spec(id) {
+    const s = this.list.find((x) => x.id === id);
+    if (!s) throw fail(404, tr('Abonnement inconnu.', 'Unknown subscription.'));
+    if (s.blocked) throw fail(403, s.blocked());
+    return s;
+  }
+  _dir(s) {
+    return path.join(this.dir, s.id);
+  }
+  _runOf(s) {
+    return s.run(this._dir(s), this.node);
+  }
+  _models(id) {
+    return this.db.getSetting('subscriptionModels', {})?.[id] || [];
+  }
+  _state(id, state, why = '') {
+    this.states.set(id, { state, why, at: Date.now() });
+    this.onChange();
+  }
+
+  /** Looked at quietly: is it there, is it signed in. Nothing is downloaded, and no question is asked to a model. */
+  async _look(s) {
+    const run = this._runOf(s);
+    if (!run) return { state: 'install', why: '' };
+    const signed = await this._signed(s, run);
+    if (signed === 'yes') return { state: this._models(s.id).length ? 'ready' : 'connect', why: '' };
+    if (signed === 'key') return { state: 'connect', why: tr('Ce programme est connecté avec une clé API, qui est facturée. Connectez-le avec votre abonnement.', 'This program is signed in with an API key, which is billed. Sign it in with your subscription.') };
+    return { state: this._models(s.id).length ? 'expired' : 'connect', why: '' };
+  }
+
+  /** For the catalogue. @returns {Promise<object[]>} */
+  async all({ fresh = false } = {}) {
+    return Promise.all(
+      this.list.map(async (s) => {
+        const base = { id: s.id, name: s.name, by: s.by, source: s.source || '', more: s.more || '', version: s.version || '' };
+        if (s.blocked) return { ...base, state: 'unavailable', why: s.blocked(), models: [] };
+        if (this.localOnly()) return { ...base, state: 'unavailable', why: tr('Mode local uniquement.', 'Local-only mode.'), models: [] };
+        const job = this.jobs.get(s.id);
+        if (job) return { ...base, state: job.step, why: '', received: job.received, total: job.total, models: [] };
+        let now = this.states.get(s.id);
+        if (!now || (Date.now() - now.at > FRESH) || (fresh && now.state !== 'quota')) this.states.set(s.id, (now = { ...(await this._look(s)), at: Date.now() }));
+        const models = now.state === 'ready' || now.state === 'quota' ? this._models(s.id) : [];
+        return { ...base, state: now.state, why: now.why, quota: now.quota || null, models: models.map(({ id, name, levels }) => ({ id: `${s.id}:${id}`, name, levels })) };
+      })
+    );
+  }
+
+  /** What one click would download: said before. */
+  async plan(id) {
+    const s = this._spec(id);
+    if (this._runOf(s)) return { files: [], total: 0 };
+    const files = await s.files({ platform: process.platform, arch: process.arch, fetchImpl: this.fetchImpl });
+    if (!files) throw fail(409, tr('Pas de version pour cet ordinateur.', 'No version for this computer.'));
+    return { files: files.map((f) => ({ name: f.name, url: f.url, size: f.size, sha512: f.sha512 })), total: files.reduce((n, f) => n + f.size, 0) };
+  }
+
+  /** Downloads, checks, then signs in. Cut or cancelled, what came is kept to go on from there. */
+  start(id) {
+    const s = this._spec(id);
+    if (this.localOnly()) throw fail(403, tr('Mode local uniquement.', 'Local-only mode.'));
+    if (this.jobs.has(id)) return;
+    const job = { abort: new AbortController(), received: 0, total: 0, step: this._runOf(s) ? 'connecting' : 'installing' };
+    this.jobs.set(id, job);
+    this.onChange();
+    job.done = this._go(s, job)
+      .then(
+        () => ({ state: 'ready', why: '' }),
+        async (e) => ({ ...(await this._look(s).catch(() => ({ state: 'install' }))), why: job.abort.signal.aborted ? '' : text(e.message, 300) })
+      )
+      .then(({ state, why }) => {
+        this.jobs.delete(id);
+        this._state(id, state, why);
+      });
+  }
+  cancel(id) {
+    this.jobs.get(id)?.abort.abort();
+  }
+
+  async _go(s, job) {
+    const { signal } = job.abort;
+    if (!this._runOf(s)) {
+      const files = await s.files({ platform: process.platform, arch: process.arch, fetchImpl: this.fetchImpl });
+      if (!files) throw new Error(tr('Pas de version pour cet ordinateur.', 'No version for this computer.'));
+      job.total = files.reduce((n, f) => n + f.size, 0);
+      const dir = this._dir(s);
+      fs.mkdirSync(dir, { recursive: true });
+      let before = 0;
+      for (const f of files) {
+        const archive = path.join(dir, `${f.to}.download`);
+        let told = 0;
+        await downloadFile({ ...this.download, url: f.url, dest: archive, size: f.size, sha512: Buffer.from(f.sha512, 'base64').toString('hex'), signal, fetchImpl: this.fetchImpl, onProgress: (n) => ((job.received = before + n), Date.now() - told > 500 && ((told = Date.now()), this.onChange())) });
+        before += f.size;
+        // Made aside, then put in place at once: a cut never leaves half a program.
+        const fresh = path.join(dir, `${f.to}.new`);
+        fs.rmSync(fresh, { recursive: true, force: true });
+        fs.mkdirSync(fresh, { recursive: true });
+        if (f.as) fs.renameSync(archive, path.join(fresh, f.as));
+        else await unpack(archive, fresh);
+        if (process.platform !== 'win32') for (const n of fs.readdirSync(fresh)) if (fs.statSync(path.join(fresh, n)).isFile()) fs.chmodSync(path.join(fresh, n), 0o755);
+        fs.rmSync(path.join(dir, f.to), { recursive: true, force: true });
+        fs.renameSync(fresh, path.join(dir, f.to));
+        fs.rmSync(archive, { force: true });
+      }
+      if (!this._runOf(s)) throw new Error(tr('Le programme reçu est incomplet.', 'The program received is incomplete.'));
+    }
+    signal.throwIfAborted();
+    job.step = 'connecting';
+    this.onChange();
+    const { acp } = this._spawn(s, this._empty('catalogue'));
+    const stop = () => acp.close();
+    signal.addEventListener('abort', stop, { once: true });
+    try {
+      await acp.start();
+      if ((await this._signed(s)) !== 'yes') {
+        if (!acp.auth.includes(s.auth)) throw new Error(tr('Ce programme ne propose pas la connexion de l’abonnement.', 'This program does not offer the sign-in of the subscription.'));
+        // Its own page opens in the browser, and it keeps what it receives: nothing comes here.
+        await acp.request('authenticate', { methodId: s.auth }, { timeout: SIGN_IN }).catch(() => {
+          throw new Error(tr('La connexion n’a pas abouti. Réessayez : la page de connexion s’ouvre dans votre navigateur.', 'The sign-in did not go through. Try again: the sign-in page opens in your browser.'));
+        });
+        if ((await this._signed(s)) !== 'yes') throw new Error(tr('La connexion n’a pas abouti.', 'The sign-in did not go through.'));
+      }
+      const { sessionId, configOptions } = await acp.request('session/new', { cwd: this._empty('catalogue'), mcpServers: [] });
+      const models = modelsOf(configOptions);
+      if (!models.length) throw new Error(tr('Aucun modèle proposé par cet abonnement.', 'No model offered by this subscription.'));
+      this.db.setSetting('subscriptionModels', { ...this.db.getSetting('subscriptionModels', {}), [s.id]: models });
+      if (acp.can.sessionCapabilities?.close) await acp.request('session/close', { sessionId }, { timeout: 5000 }).catch(() => {});
+    } finally {
+      signal.removeEventListener('abort', stop);
+      acp.close();
+    }
+  }
+  /** Asked to the program itself, by its own command. What it prints can hold an address: read here, never kept. */
+  _signed(s, run = this._runOf(s)) {
+    const env = cleanEnv(process.env, process.env.CODEX_HOME ? { CODEX_HOME: process.env.CODEX_HOME } : {});
+    return new Promise((resolve) => execFile(run.status[0], run.status.slice(1), { env, timeout: 15_000, windowsHide: true }, (err, out, e) => resolve(s.signed({ code: err ? 1 : 0, output: `${out}${e}` }))));
+  }
+
+  /** The programs OpenLab installed go away. The account stays signed in for the user's own program. */
+  remove(id) {
+    const s = this._spec(id);
+    this.cancel(id);
+    for (const [k, o] of this.open) if (k.startsWith(`${id} `)) o.acp.close();
+    fs.rmSync(this._dir(s), { recursive: true, force: true });
+    const { [id]: _gone, ...rest } = this.db.getSetting('subscriptionModels', {}) || {};
+    this.db.setSetting('subscriptionModels', rest);
+    this.states.delete(id);
+    this.onChange();
+  }
+
+  /** A folder with nothing in it: a conversation that has none is not given one of the user. */
+  _empty(name) {
+    const dir = path.join(this.dir, 'empty', String(name).replace(/[^\w-]/g, '_').slice(0, 80));
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
+  _spawn(s, cwd) {
+    const run = this._runOf(s);
+    if (!run) throw fail(409, tr(`${s.name} n’est pas installé : ouvrez le choix du modèle.`, `${s.name} is not installed: open the choice of the model.`));
+    const o = { live: null };
+    o.acp = new Acp({
+      command: run.command,
+      cwd,
+      env: run.env,
+      onUpdate: (session, u) => session === o.session && o.live?.(u),
+      onAsk: (method, params) => (method === 'session/request_permission' ? this._permission(o, params) : null),
+      onNote: (method, params) => {
+        if (method === 'quota/status_update') this._quota(s, params);
+      },
+    });
+    return o;
+  }
+
+  _quota(s, status) {
+    const quota = quotaOf(status);
+    const now = this.states.get(s.id);
+    if (!quota || !now) return;
+    this.states.set(s.id, { ...now, quota, ...(quota.state === 'exhausted' ? { state: 'quota', at: Date.now() } : {}) });
+    this.onChange();
+  }
+
+  /** Its questions go through the rules of the conversation, as if one of the tools of OpenLab had been called. */
+  async _permission(o, { toolCall = {}, options = [] }) {
+    const pick = (kind) => options.find((x) => x.kind === kind)?.optionId;
+    const no = () => (pick('reject_once') || pick('reject_always') ? { outcome: { outcome: 'selected', optionId: pick('reject_once') || pick('reject_always') } } : { outcome: { outcome: 'cancelled' } });
+    if (!o.rules) return no();
+    const known = { ...o.calls?.get(toolCall.toolCallId), ...Object.fromEntries(Object.entries(toolCall).filter(([, v]) => v !== undefined && v !== null)) };
+    const { name, args } = asTool(known);
+    const { folder, mode, conversationId, signal } = o.rules;
+    if (mode === 'Plan' && name !== 'code_read_file') return no();
+    const files = (known.locations || []).map((l) => l.path).filter((p) => typeof p === 'string');
+    const outside = files.some((p) => !folder || !isPathInside(folder.path, path.resolve(folder.path, p)));
+    // In Auto nothing is asked: what is outside the folder is refused, as for any other model.
+    if (name !== 'code_shell' && mode === 'Auto' && outside) return no();
+    if (folder?.access !== 'write' && name !== 'code_read_file') return no();
+    const auth = await this.authorize({ callId: `acp:${toolCall.toolCallId}`, name, args, toolDef: null, executionMode: mode, interactive: true, conversationId, abortSignal: signal });
+    const yes = pick('allow_once');
+    return auth.allowed && yes ? { outcome: { outcome: 'selected', optionId: yes } } : no();
+  }
+
+  async _session(s, { conversationId, cwd, mode, folder }) {
+    const key = `${s.id} ${conversationId}`;
+    const kept = this.db.getConversation(conversationId)?.settings?.acp?.[s.id] || null;
+    let o = this.open.get(key);
+    if (o && (o.acp.closed || o.cwd !== cwd)) {
+      o.acp.close();
+      this.open.delete(key);
+      o = null;
+    }
+    if (o) return o;
+    o = this._spawn(s, cwd);
+    Object.assign(o, { cwd, key, last: '', texts: [] });
+    try {
+      await o.acp.start();
+      const mcpServers = mode === 'Plan' || folder?.access === 'read' ? [] : this.mcp().filter((m) => m.type !== 'http' || o.acp.can.mcpCapabilities?.http);
+      const again = kept?.cwd === cwd && (o.acp.can.sessionCapabilities?.resume ? 'session/resume' : o.acp.can.loadSession ? 'session/load' : '');
+      const old = again && (await o.acp.request(again, { sessionId: kept.session, cwd, mcpServers }, { timeout: 60_000 }).catch((e) => (e.code === AUTH_REQUIRED ? Promise.reject(e) : null)));
+      if (old) Object.assign(o, { session: kept.session, last: kept.last, options: old.configOptions || [] });
+      else {
+        const made = await o.acp.request('session/new', { cwd, mcpServers });
+        Object.assign(o, { session: made.sessionId, options: made.configOptions || [] });
+      }
+    } catch (e) {
+      o.acp.close();
+      throw e;
+    }
+    this.open.set(key, o);
+    return o;
+  }
+
+  async _set(o, option, value) {
+    if (!option || option.currentValue === value || !choices(option).some((c) => c.value === value)) return;
+    const r = await o.acp.request('session/set_config_option', { sessionId: o.session, configId: option.id, value });
+    o.options = r.configOptions || o.options.map((x) => (x.id === option.id ? { ...x, currentValue: value } : x));
+  }
+
+  /**
+   * One question. Same answer as a model of the router (ai/router.mjs), so that everything after it is the same.
+   * @param {{model:string, level?:string, mode:string, folder?:object|null, conversationId:string, messages:{id:string, role:string, content:string}[],
+   *   stable?:string, turn?:string, onEvent?:(ev:object)=>void, signal:AbortSignal, keep?:boolean}} p `messages`: the last one is the question
+   */
+  async ask({ model, level = '', mode, folder = null, conversationId, messages, stable = '', turn = '', onEvent = () => {}, signal, keep = true }) {
+    const [id, ...rest] = model.split(':');
+    const s = this._spec(id);
+    if (this.localOnly()) throw fail(403, tr('Mode local uniquement.', 'Local-only mode.'));
+    const wanted = this._models(id).find((m) => m.id === rest.join(':'));
+    if (!wanted) throw fail(409, tr(`${s.name} n’est pas connecté : ouvrez le choix du modèle.`, `${s.name} is not connected: open the choice of the model.`));
+    const question = messages.at(-1);
+    const from = Date.now();
+    const trace = new Trace({ secrets: this.secrets(), onEvent });
+    const cwd = folder ? folder.path : this._empty(conversationId);
+    if (folder) fs.mkdirSync(cwd, { recursive: true });
+    let o;
+    let stopping = null;
+    const executed = [];
+    const seen = new Map();
+    let said = '';
+    let first = null;
+    let context = null;
+    try {
+      o = await this._session(s, { conversationId, cwd, mode, folder });
+      clearTimeout(o.idle);
+      // Another model answered in between, or a message was written again: told, or started over.
+      let at = messages.findIndex((m) => m.id === o.last);
+      if (o.last && at < 0) {
+        const made = await o.acp.request('session/new', { cwd, mcpServers: [] });
+        Object.assign(o, { session: made.sessionId, options: made.configOptions || [], last: '', texts: [] });
+      }
+      const missed = messages.slice(at < 0 ? 0 : at + 2, -1).filter((m) => m.content);
+      await this._set(o, optionOf(o.options, 'model'), wanted.values[level] || wanted.values[''] || Object.values(wanted.values).at(-1));
+      await this._set(o, optionOf(o.options, 'thought_level'), level);
+      const writes = mode !== 'Plan' && folder?.access === 'write';
+      if (s.modes) {
+        await this._set(o, optionOf(o.options, 'mode'), s.modes[writes ? 'write' : 'read']);
+        const now = optionOf(o.options, 'mode')?.currentValue;
+        if (!writes && now && now !== s.modes.read) throw new Error(tr('Ce programme n’a pas accepté la lecture seule : rien n’a été envoyé.', 'This program did not accept reading only: nothing was sent.'));
+      }
+      const past = missed.length ? `${tr('[Discussion jusqu’ici]', '[Conversation so far]')}\n${missed.map((m) => `${m.role === 'user' ? tr('Utilisateur', 'User') : 'Assistant'} : ${m.content}`).join('\n\n').slice(-60_000)}` : '';
+      const asked = { role: 'user', content: question.content };
+      const sent = withTurn([...o.texts, asked], [!o.last && stable && `[${tr('Consignes', 'Instructions')}]\n${text(stable, 8000)}`, past, turn].filter(Boolean).join('\n\n')).at(-1);
+      o.calls = seen;
+      o.rules = { folder, mode, conversationId, signal };
+      const finish = (call, call_) => {
+        call.output = redactable(call_.output);
+        Object.assign(call, { isError: call_.isError, ms: Date.now() - call.at, ...(call_.view ? { view: call_.view } : {}) });
+        trace.event({ type: 'tool_result', id: call.id, name: call.name, output: call.output, isError: call.isError, ms: call.ms, ...(call.view ? { view: call.view } : {}) });
+      };
+      o.live = (u) => {
+        const kind = u.sessionUpdate;
+        if (kind === 'agent_message_chunk' && typeof u.content?.text === 'string') {
+          first ??= Date.now();
+          said += u.content.text;
+          trace.event({ type: 'delta', content: u.content.text });
+        } else if (kind === 'agent_thought_chunk' && typeof u.content?.text === 'string') trace.event({ type: 'thinking', content: u.content.text });
+        else if (kind === 'tool_call' || kind === 'tool_call_update') {
+          const whole = { ...seen.get(u.toolCallId), ...Object.fromEntries(Object.entries(u).filter(([, v]) => v !== undefined && v !== null)) };
+          seen.set(u.toolCallId, whole);
+          let call = executed.find((c) => c.id === u.toolCallId);
+          if (!call) {
+            // A text before a tool is thinking aloud: the answer is what comes last.
+            if (said.trim()) said += '\n\n';
+            call = { id: u.toolCallId, ...asTool(whole, folder), output: '', isError: false, ms: 0, at: Date.now() };
+            executed.push(call);
+            trace.event({ type: 'tool_start', id: call.id, name: call.name, args: call.args });
+          }
+          if (['completed', 'failed'].includes(whole.status) && !call.over) {
+            call.over = true;
+            Object.assign(call, asTool(whole, folder));
+            finish(call, resultOf(whole, folder));
+          }
+        } else if (kind === 'usage_update' && u.size > 0) context = { used: u.used, size: u.size };
+        else if (kind === 'config_option_update' && Array.isArray(u.configOptions)) o.options = u.configOptions;
+      };
+      const stop = () => {
+        o.acp.notify('session/cancel', { sessionId: o.session });
+        // Told to stop: given a moment, then stopped with all it started.
+        stopping = setTimeout(() => o.acp.close(), 4000);
+      };
+      if (signal.aborted) throw signal.reason;
+      signal.addEventListener('abort', stop, { once: true });
+      let r;
+      try {
+        r = await o.acp.request('session/prompt', { sessionId: o.session, prompt: [{ type: 'text', text: sent.content }] }, { timeout: 0 });
+      } finally {
+        signal.removeEventListener('abort', stop);
+        clearTimeout(stopping);
+        o.live = null;
+        o.rules = null;
+      }
+      for (const call of executed) if (!call.over) finish(call, { output: tr('Interrompu.', 'Interrupted.'), isError: true });
+      if (signal.aborted) throw Object.assign(new Error('AbortError'), { name: 'AbortError' });
+      o.texts.push(sent);
+      o.last = question.id;
+      if (keep) this.db.updateConversation(conversationId, { settings: { acp: { ...this.db.getConversation(conversationId)?.settings?.acp, [id]: { session: o.session, cwd, last: question.id } } } });
+      const u = r.usage || {};
+      const n = (x) => (Number(x) > 0 ? Math.round(Number(x)) : 0);
+      const usage = { input: n(u.inputTokens), output: n(u.outputTokens), cacheRead: n(u.cachedReadTokens), cacheWrite: n(u.cachedWriteTokens), reasoning: n(u.thoughtTokens), estimated: false };
+      const latencyMs = Date.now() - from;
+      const cost = { costUsd: 0, known: true, source: 'subscription' };
+      const usageLogId = this.db.logUsage({ conversation_id: conversationId, model: wanted.name, provider: id, is_local: false, usage, price: null, price_source: 'subscription', cost, latency_ms: latencyMs, source: 'chat', route: 'subscription', rounds: 1 });
+      const refused = r.stopReason === 'refusal';
+      return {
+        text: said.trim() || (refused ? tr('Le modèle a refusé de répondre.', 'The model refused to answer.') : ''),
+        toolCalls: trace.calls(executed.map(({ at: _at, over: _over, ...c }) => c)),
+        trace: trace.done(),
+        usage,
+        cost,
+        priceSource: 'subscription',
+        latencyMs,
+        firstTokenMs: first ? first - from : null,
+        tokensPerSec: null,
+        rounds: 1,
+        provider: id,
+        model: wanted.name,
+        isLocal: false,
+        truncated: r.stopReason === 'max_tokens',
+        maxTokens: 0,
+        reasoning: { level, sent: level || null },
+        usageLogId,
+        context,
+        exchanged: [],
+        sent: '',
+      };
+    } catch (e) {
+      trace.done();
+      if (signal.aborted) throw e;
+      if (e.code === AUTH_REQUIRED) {
+        this._state(id, 'expired');
+        throw fail(401, tr(`La connexion à ${s.name} a expiré : reconnectez-la dans le choix du modèle. Rien n’a été envoyé à une API payante.`, `The sign-in to ${s.name} has expired: sign in again in the choice of the model. Nothing was sent to a paid API.`), 'auth');
+      }
+      if (OVER.test(`${e.message} ${JSON.stringify(e.data || '')}`)) {
+        this._state(id, 'quota', '');
+        throw fail(429, tr(`Le quota de ${s.name} est épuisé pour l’instant. OpenLab ne passe pas à une API payante à sa place : choisissez un autre modèle, ou réessayez plus tard.`, `The quota of ${s.name} is used up for now. OpenLab does not switch to a paid API in its place: choose another model, or try again later.`), 'quota');
+      }
+      throw e;
+    } finally {
+      if (o && !o.acp.closed) o.idle = setTimeout(() => (o.acp.close(), this.open.delete(o.key)), IDLE).unref();
+      if (!keep && o) o.acp.close();
+    }
+  }
+
+  /** The conversation is gone, or its folder closed. */
+  forget(conversationId) {
+    for (const [k, o] of this.open) {
+      if (!k.endsWith(` ${conversationId}`)) continue;
+      o.acp.close();
+      this.open.delete(k);
+    }
+    fs.rmSync(path.join(this.dir, 'empty', String(conversationId).replace(/[^\w-]/g, '_').slice(0, 80)), { recursive: true, force: true });
+  }
+  close() {
+    for (const j of this.jobs.values()) j.abort.abort();
+    for (const o of this.open.values()) o.acp.close();
+    this.open.clear();
+  }
+}
+
+const redactable = (v) => text(typeof v === 'string' ? v : JSON.stringify(v ?? ''), 20_000);
+const inFolder = (p, folder) => (folder && path.isAbsolute(p) && isPathInside(folder.path, p) ? path.relative(folder.path, p).split(path.sep).join('/') : p);
+
+/** Its action, by the name of ours that does the same: the same rules, and the same words in the trace. */
+export function asTool({ kind, title = '', rawInput, locations = [], content = [] }, folder = null) {
+  const file = inFolder(String(content.find((c) => c.type === 'diff')?.path || locations[0]?.path || ''), folder);
+  const command = Array.isArray(rawInput?.command) ? rawInput.command.join(' ') : rawInput?.command || rawInput?.cmd || title;
+  if (kind === 'execute') return { name: 'code_shell', args: { command: text(command, 4000), ...(typeof rawInput?.cwd === 'string' && rawInput.cwd ? { cwd: rawInput.cwd } : {}) } };
+  if (kind === 'edit' || kind === 'move') return { name: 'code_edit_file', args: { path: file || title } };
+  if (kind === 'delete') return { name: 'code_delete_file', args: { path: file || title } };
+  if (kind === 'read') return { name: 'code_read_file', args: { path: file || title } };
+  if (kind === 'search') return { name: 'code_search', args: { pattern: text(title, 200) } };
+  return { name: 'acp_tool', args: { title: text(title || kind || '', 200) } };
+}
+
+function resultOf(call, folder) {
+  const isError = call.status === 'failed';
+  const diff = (call.content || []).find((c) => c.type === 'diff');
+  const said = (call.content || []).filter((c) => c.type === 'content' && typeof c.content?.text === 'string').map((c) => c.content.text).join('\n');
+  const out = call.rawOutput;
+  const output = said || (typeof out === 'string' ? out : out?.formatted_output || out?.aggregated_output || out?.stdout || (out ? JSON.stringify(out) : ''));
+  if (diff) {
+    const file = inFolder(String(diff.path || ''), folder);
+    const d = shortDiff(diff.oldText || '', diff.newText || '');
+    return { isError, output: output || JSON.stringify({ file }), view: { kind: 'diff', file, status: diff.oldText ? 'changed' : 'created', ...d } };
+  }
+  if (call.kind === 'execute') return { isError, output, view: { kind: 'shell', command: asTool(call).args.command, code: Number.isInteger(out?.exit_code) ? out.exit_code : isError ? 1 : 0, ms: 0, output: text(output, 20_000), tests: null } };
+  return { isError, output };
+}
+
+function unpack(archive, dir) {
+  // bsdtar (Windows 10 and later) and the tar of macOS and Linux tell the format by themselves.
+  const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
+  return new Promise((resolve, reject) => execFile(tar, ['-xf', archive, '-C', dir], { windowsHide: true }, (err) => (err ? reject(err) : resolve())));
+}

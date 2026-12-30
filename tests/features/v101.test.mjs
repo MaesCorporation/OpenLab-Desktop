@@ -62,6 +62,14 @@ describe('Code mode terminal', () => {
     expect((await rawRequest(srv.base, { path: '/api/code/terminal', headers: appHeaders })).json.cwd).toBe(path.join(ws, 'sub'));
   });
 
+  it('makes the folder of a new project, which has none until its first file', async () => {
+    const fresh = path.join(ws, 'nouveau', 'projet');
+    await rawRequest(srv.base, { method: 'POST', path: '/api/settings/codeWorkspace', headers: appHeaders, body: { value: { activeFolder: fresh } } });
+    expect((await terminal(srv.base, 'echo ok')).at(-1)).toEqual({ type: 'exit', code: 0 });
+    expect(fs.existsSync(fresh)).toBe(true);
+    await rawRequest(srv.base, { method: 'POST', path: '/api/settings/codeWorkspace', headers: appHeaders, body: { value: { activeFolder: ws } } });
+  });
+
   it('reports a failing command and its exit code', async () => {
     const ev = await terminal(srv.base, 'openlab-definitely-missing-cmd');
     expect(ev.at(-1).type).toBe('exit');

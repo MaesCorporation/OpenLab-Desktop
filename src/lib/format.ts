@@ -68,6 +68,7 @@ export const plainText = (md: string) =>
 
 const priceSourceLabels = (): Record<string, string> => ({
   local: tx('Local (gratuit)', 'Local (free)'),
+  subscription: tx('Compris dans votre abonnement', 'Included in your subscription'),
   override: tx('Prix saisi par vous', 'Price you entered'),
   venice: tx('Tarif Venice', 'Venice price'),
   openrouter: tx('Tarif OpenRouter', 'OpenRouter price'),

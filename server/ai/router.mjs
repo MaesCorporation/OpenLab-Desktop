@@ -322,6 +322,11 @@ export class AIRouter {
    * @param {{ egress?:(call:object)=>boolean, ask:(call:object)=>{allowed?:boolean, reason?:string, pending?:boolean, approvalId?:string} }} [p.run]
    * @returns {Promise<{allowed:boolean, reason?:string, pending?:boolean, approvalId?:string, toolClass:string}>}
    */
+  /** The same rules, for a program that asks before it acts (subscriptions/service.mjs). */
+  authorize(p) {
+    return this._authorizeToolCall(p);
+  }
+
   async _authorizeToolCall(p) {
     const toolClass = classifyTool(p.name, p.args, p.toolDef);
     return { toolClass, ...(await this._decideToolCall({ ...p, toolClass })) };

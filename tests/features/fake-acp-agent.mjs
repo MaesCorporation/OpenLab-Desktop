@@ -1,0 +1,102 @@
+// An official program, faked: it speaks ACP v1 line by line, keeps its sign-in in a file, and does what the question says.
+// `node fake-acp-agent.mjs <folder of its state> [login status]`
+import fs from 'node:fs';
+import path from 'node:path';
+import readline from 'node:readline';
+
+const home = process.argv[2];
+const file = (n) => path.join(home, n);
+const signed = () => fs.existsSync(file('signed'));
+if (process.argv[3] === 'login') {
+  const how = signed() ? fs.readFileSync(file('signed'), 'utf-8') : '';
+  console.log(how ? `Logged in using ${how} (quelqu.un@exemple.fr)` : 'Not logged in');
+  process.exit(how ? 0 : 1);
+}
+fs.writeFileSync(file('env.json'), JSON.stringify(process.env));
+const log = (o) => fs.appendFileSync(file('log.jsonl'), `${JSON.stringify(o)}\n`);
+const send = (o) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...o })}\n`);
+const sessions = fs.existsSync(file('sessions.json')) ? JSON.parse(fs.readFileSync(file('sessions.json'), 'utf-8')) : {};
+const keep = () => fs.writeFileSync(file('sessions.json'), JSON.stringify(sessions));
+const options = (s) => [
+  { id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: s.mode, options: ['read-only', 'workspace-write', 'full'].map((value) => ({ value, name: value })) },
+  { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: s.model, options: [{ value: 'grand', name: 'Grand' }, { value: 'petit', name: 'Petit' }] },
+  { id: 'effort', name: 'Effort', category: 'thought_level', type: 'select', currentValue: s.effort, options: ['low', 'high'].map((value) => ({ value, name: value })) },
+];
+let asked = 0;
+const replies = new Map();
+const cancelled = new Set();
+const update = (sessionId, u) => send({ method: 'session/update', params: { sessionId, update: u } });
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function prompt(id, { sessionId, prompt: parts }) {
+  const s = sessions[sessionId];
+  const text = parts.map((p) => p.text).join('\n');
+  const q = text.replace(/^<contexte>[\s\S]*?<\/contexte>\n\n/, '');
+  s.turns.push(text);
+  keep();
+  const done = (more = {}) => send({ id, result: { stopReason: 'end_turn', usage: { inputTokens: 900, cachedReadTokens: 400, outputTokens: 30, totalTokens: 1330 }, ...more } });
+  const say = (t) => update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: t } });
+  if (/quota/.test(q)) return send({ id, error: { code: -32603, message: 'You have hit your usage limit.', data: { codexErrorInfo: 'usageLimitExceeded' } } });
+  if (/expire/.test(q)) return send({ id, error: { code: -32000, message: 'Authentication required' } });
+  if (/longtemps/.test(q)) {
+    say('Je commence');
+    while (!cancelled.has(sessionId)) await wait(20);
+    cancelled.delete(sessionId);
+    return done({ stopReason: 'cancelled' });
+  }
+  if (/plante/.test(q)) process.exit(3);
+  update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Je regarde.\n' } });
+  const act = async (toolCall, does) => {
+    update(sessionId, { sessionUpdate: 'tool_call', status: 'pending', ...toolCall });
+    const rid = `r${++asked}`;
+    const answer = await new Promise((r) => (replies.set(rid, r), send({ id: rid, method: 'session/request_permission', params: { sessionId, toolCall, options: [{ optionId: 'oui', name: 'Allow', kind: 'allow_once' }, { optionId: 'toujours', name: 'Always', kind: 'allow_always' }, { optionId: 'non', name: 'Reject', kind: 'reject_once' }] } })));
+    const ok = ['oui', 'toujours'].includes(answer.outcome?.optionId);
+    log({ asked: toolCall.title, answer });
+    const more = ok ? does() : {};
+    update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: toolCall.toolCallId, status: ok ? 'completed' : 'failed', ...more });
+    return ok;
+  };
+  if (/écris (\S+)/.test(q)) {
+    const target = path.resolve(s.cwd, /écris (\S+)/.exec(q)[1]);
+    const ok = await act({ toolCallId: `t${asked}`, title: `Edit ${target}`, kind: 'edit', locations: [{ path: target }] }, () => (fs.writeFileSync(target, 'bonjour\n'), { content: [{ type: 'diff', path: target, oldText: null, newText: 'bonjour\n' }] }));
+    say(ok ? 'Fichier écrit.' : 'Je n’ai pas pu écrire.');
+  } else if (/lance (.+)/.test(q)) {
+    const command = /lance (.+)/.exec(q)[1];
+    const ok = await act({ toolCallId: `t${asked}`, title: command, kind: 'execute', rawInput: { command } }, () => ({ rawOutput: { stdout: 'fait\n', exit_code: 0 } }));
+    say(ok ? 'Commande lancée.' : 'Commande refusée.');
+  } else say(`Réponse ${s.turns.length} de ${s.model}, effort ${s.effort}, mode ${s.mode}.`);
+  done();
+}
+
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
+  const m = JSON.parse(line);
+  if (m.method) log({ method: m.method, params: m.params });
+  if (!m.method) return replies.get(m.id)?.(m.result || {});
+  const p = m.params || {};
+  const ok = (result) => send({ id: m.id, result });
+  if (m.method === 'initialize') return ok({ protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {}, close: {} } }, authMethods: [{ id: 'api-key', name: 'API Key' }, { id: 'navigateur', name: 'Abonnement' }] });
+  if (m.method === 'authenticate') {
+    if (fs.existsSync(file('refuse'))) return send({ id: m.id, error: { code: -32603, message: 'Login cancelled' } });
+    fs.writeFileSync(file('signed'), 'ChatGPT');
+    return ok({});
+  }
+  if (!signed()) return send({ id: m.id, error: { code: -32000, message: 'Authentication required' } });
+  if (m.method === 'session/new') {
+    const sessionId = `s${Object.keys(sessions).length + 1}`;
+    sessions[sessionId] = { cwd: p.cwd, model: 'grand', effort: 'low', mode: 'workspace-write', turns: [] };
+    keep();
+    return ok({ sessionId, configOptions: options(sessions[sessionId]) });
+  }
+  const s = sessions[p.sessionId];
+  if (m.method === 'session/resume') return s ? ok({ configOptions: options(s) }) : send({ id: m.id, error: { code: -32602, message: 'unknown session' } });
+  if (m.method === 'session/set_config_option') {
+    s[p.configId] = p.value;
+    keep();
+    return ok({ configOptions: options(s) });
+  }
+  if (m.method === 'session/close') return ok({});
+  if (m.method === 'session/prompt') return void prompt(m.id, p);
+  if (m.method === 'session/cancel') return cancelled.add(p.sessionId);
+  if (m.id !== undefined) send({ id: m.id, error: { code: -32601, message: 'Method not found' } });
+});
+process.stdin.on('end', () => process.exit(0));

@@ -91,7 +91,9 @@ import { ApiTokens, createApiRoutes } from './api/api.mjs';
 import { createImportRoutes, Imports } from './imports/imports.mjs';
 import { createProjectRoutes, Projects } from './projects/projects.mjs';
 import { ProjectPackages } from './projects/package.mjs';
+import { nodePath } from './sandbox/platform.mjs';
 import { keepOldStudies } from './storage/old-studies.mjs';
+import { isSubscription, Subscriptions } from './subscriptions/service.mjs';
 import { answerMessage, attachedNames, isLocalModel, saveArtifacts, searchOf } from './proactive/agent.mjs';
 import { Freedom } from './agents/freedom.mjs';
 import { Favicons } from './connectors/favicons.mjs';
@@ -380,6 +382,8 @@ export async function startServer({
   verifyOptions = {},
   /** Tests only: a GitHub of their own. */
   githubOptions = {},
+  /** Tests only: other programs in place of those of the subscriptions. */
+  subscriptionOptions = {},
   sandboxOptions = {},
   /** Tells the desktop shell whether the agent is paused. */
   onProactiveState = () => {},
@@ -937,6 +941,17 @@ export async function startServer({
   library.sweep();
   /** The folder of this conversation, or the usual one. */
   const terminalFolder = (id) => (id && db.getConversation(id)?.settings?.folder?.path) || db.getSetting('codeWorkspace', {})?.activeFolder || '';
+  const subscriptions = new Subscriptions({
+    db,
+    dataDir: db.dataDir,
+    node: nodePath(),
+    localOnly: () => isLocalOnly(db),
+    secrets: secretValues,
+    authorize: (p) => aiRouter.authorize(p),
+    mcp: () => mcpManager.forSubscription(),
+    onChange: () => broadcast({ type: 'subscriptions_updated' }, () => null),
+    ...subscriptionOptions,
+  });
   const codeRoutes = createCodeRoutes({ db, code, sessions, previews, github, asks: folderAsks, dataDir: db.dataDir });
   const specialistRoutes = createSpecialistRoutes({ router: aiRouter, defaultModel: () => agents.defaultFor({ locality: 'any' }), afterUsage });
   const sandboxRoutes = createSandboxRoutes({
@@ -1520,6 +1535,18 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           });
         }
 
+        // --- Subscriptions (Claude, ChatGPT, Gemini): from the window of this computer only ---
+        const sub = /^\/api\/subscriptions(?:\/([\w-]+)\/(plan|start|cancel|remove))?$/.exec(pathname);
+        if (sub) {
+          if (caller.kind !== 'app' || hosted) throw httpError(403, tr("Action réservée à l'application de bureau.", 'Only the desktop app can do this.'));
+          if (!sub[1] && req.method === 'GET') return sendJson(res, 200, { subscriptions: await subscriptions.all({ fresh: urlObj.searchParams.get('fresh') === '1' }) });
+          if (sub[2] === 'plan' && req.method === 'GET') return sendJson(res, 200, await subscriptions.plan(sub[1]));
+          if (['start', 'cancel', 'remove'].includes(sub[2]) && req.method === 'POST') {
+            subscriptions[sub[2]](sub[1]);
+            return sendJson(res, 200, { subscriptions: await subscriptions.all() });
+          }
+        }
+
         // --- Dictation: the recording is transcribed on this computer and never stored ---
         if (pathname === '/api/transcribe' && req.method === 'GET') return sendJson(res, 200, { ready: localEngine.voiceReady() });
         if (pathname === '/api/transcribe' && req.method === 'POST') {
@@ -1659,6 +1686,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           const files = (db.getConversation(id)?.messages || []).flatMap((m) => m.attachments.map((a) => a.id));
           db.deleteConversation(id);
           code.stop(id);
+          subscriptions.forget(id);
           code.outputs.forget(id);
           sessions.forget(id);
           sandbox.destroyOwner(`chat:${id}`).catch(() => {});
@@ -1796,6 +1824,10 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           if (!model && !agent?.model && agent?.options.auto) await proactive.models.auto.refresh();
           const chosenModel = model || agent?.model || (agent && agents.defaultFor(agent)) || conv.model || db.getSetting('assistant', {})?.defaultModel;
           agents.assertModel(agent, chosenModel);
+          // Their conditions: a person who drives, at this computer. No agent, no other device, and never in the place of a key.
+          const bySubscription = isSubscription(chosenModel);
+          if (bySubscription && (agent || !owned)) throw httpError(409, tr('Un abonnement sert seulement à vos propres discussions, sur cet ordinateur. Choisissez un autre modèle ici.', 'A subscription only serves your own conversations, on this computer. Choose another model here.'));
+          if (bySubscription && attachments.length) throw httpError(409, tr('Les pièces jointes ne passent pas encore par un abonnement : ouvrez leur dossier, ou choisissez un autre modèle.', 'Joined files do not go through a subscription yet: open their folder, or choose another model.'));
           const over = agent && !isLocalModel(db, chosenModel) && proactive.tracking.overMonth(agent);
           if (over) throw httpError(402, tr(`Pas de réponse : ${over}. Un modèle local reste possible.`, `No answer: ${over}. A local model is still possible.`));
 
@@ -1849,9 +1881,9 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             ? executionMode
             : conv.execution_mode || assistantCfg.executionMode || 'Auto';
           const own = conv.settings?.regime || db.getSetting('assistant', {})?.regimeByModel?.[chosenModel] || '';
-          const regime = folder?.access === 'write' && !agent ? howToWork(await factsOf(chosenModel), own) : null;
+          const regime = folder?.access === 'write' && !agent && !bySubscription ? howToWork(await factsOf(chosenModel), own) : null;
           // « Réponse vérifiée »: asked by the user in Chat, for this conversation.
-          const verify = Boolean(settings.verify) && mode !== 'code' && !folder && !agent && !attachments.length && content.trim().length > 3;
+          const verify = Boolean(settings.verify) && !bySubscription && mode !== 'code' && !folder && !agent && !attachments.length && content.trim().length > 3;
           const oneByOne = regime?.regime === 'strict' && effectiveMode !== 'Plan';
           // Its instructions are its own, and short: only what is in the folder is added to them.
           const context = !oneByOne ? built : { ...built, stable: ownInstructions(db.getSetting('assistant', {})?.globalInstructions), turn: '', tools: [] };
@@ -2008,12 +2040,15 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               wanted: wantedFiles(userMsg.content, attachedNames([...conv.messages, userMsg])),
               onCheckpoint: temporary ? null : ({ from, working, ...rest }) => turns.save(userMsg.id, conv.id, { state: 'running', sent: working[from - 1]?.content || '', rounds: working.slice(from), snapshot: rest }),
             });
-            const result = await (verify ? askVerified() : ask()).catch(async (err) => {
+            // Its own official program, with its own tools: the folder, the mode and the rules stay those of the conversation.
+            const askSubscription = () =>
+              subscriptions.ask({ model: chosenModel, level: levelOf(reasoningEffort ?? conv.reasoning_effort), mode: effectiveMode, folder, conversationId: conv.id, messages: [...conv.messages, userMsg], stable, turn: [turn, kindText(body.kind)].filter(Boolean).join('\n\n'), onEvent: sendSSE, signal: controller.signal, keep: !temporary });
+            const result = await (bySubscription ? askSubscription() : verify ? askVerified() : ask()).catch(async (err) => {
               if (!err.pictures || shown || controller.signal.aborted) throw err;
               history = await look(true);
               return ask();
             });
-            if (!temporary) turns.save(userMsg.id, conv.id, { state: controller.signal.aborted ? 'stopped' : 'done', sent: result.sent, rounds: result.exchanged });
+            if (!temporary && !bySubscription) turns.save(userMsg.id, conv.id, { state: controller.signal.aborted ? 'stopped' : 'done', sent: result.sent, rounds: result.exchanged });
             // Already in the usage log: it only joins the cost of this answer.
             if (lookedUsd) result.cost = { ...result.cost, costUsd: (result.cost.costUsd || 0) + lookedUsd };
 
@@ -2787,6 +2822,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
   const close = async () => {
     closed = true;
     imports.close();
+    subscriptions.close();
     await sandbox.close();
     // First: runs in progress are put back in the queue while everything they use still works.
     await proactive.stop();
@@ -2805,5 +2841,5 @@ Demande : ${body.prompt.slice(0, 2000)}`,
     await closeServer(server);
   };
 
-  return { server, db, github, aiRouter, mcpManager, cronScheduler, proactive, sandbox, ready, port: boundPort, appSecret, account, systemLocked, close };
+  return { server, db, github, subscriptions, aiRouter, mcpManager, cronScheduler, proactive, sandbox, ready, port: boundPort, appSecret, account, systemLocked, close };
 }

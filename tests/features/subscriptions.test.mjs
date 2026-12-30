@@ -1,0 +1,262 @@
+// The subscriptions, with faked programs: installed with a checked print, signed in by themselves, used in one conversation
+// under its own rules, and never replaced by a paid key.
+import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { pairDevice, until } from '../proactive/helpers.mjs';
+import { appHeaders, rawRequest, startTestServer, tempDir } from '../security/helpers.mjs';
+import { SUBSCRIPTIONS } from '../../server/subscriptions/catalog.mjs';
+import { modelsOf, quotaOf } from '../../server/subscriptions/service.mjs';
+
+const AGENT = path.resolve('tests/features/fake-acp-agent.mjs');
+const open = [];
+let home;
+let srv;
+let spec;
+let archive;
+let site;
+
+beforeEach(async () => {
+  home = tempDir();
+  // The program as it is published: an archive, with its print.
+  const src = path.join(tempDir(), 'package');
+  fs.mkdirSync(src);
+  fs.copyFileSync(AGENT, path.join(src, 'agent.mjs'));
+  archive = path.join(tempDir(), 'agent.tgz');
+  execFileSync('tar', ['-czf', path.basename(archive), '-C', path.dirname(src), 'package'], { cwd: path.dirname(archive) });
+  const bytes = fs.readFileSync(archive);
+  site = http.createServer((req, res) => {
+    const from = Number(/bytes=(\d+)-/.exec(req.headers.range || '')?.[1] || 0);
+    res.writeHead(from ? 206 : 200, from ? { 'Content-Range': `bytes ${from}-${bytes.length - 1}/${bytes.length}` } : {});
+    if (site.cut) return res.write(bytes.subarray(from, 200), () => res.destroy());
+    if (site.slow) return res.write(bytes.subarray(from, 100));
+    return res.end(bytes.subarray(from));
+  });
+  await new Promise((r) => site.listen(0, '127.0.0.1', r));
+  open.push(() => new Promise((r) => (site.closeAllConnections(), site.close(r))));
+  spec = {
+    id: 'sub-essai',
+    name: 'Essai Pro',
+    by: 'Essai',
+    source: 'essai.example',
+    version: '1.0',
+    files: async () => [{ name: 'Essai 1.0', url: `http://127.0.0.1:${site.address().port}/agent.tgz`, size: bytes.length, sha512: crypto.createHash('sha512').update(bytes).digest('base64'), to: 'agent' }],
+    run: (dir, node) => {
+      const f = path.join(dir, 'agent', 'package', 'agent.mjs');
+      return fs.existsSync(f) ? { command: [node, f, home], env: {}, status: [node, f, home, 'login', 'status'] } : null;
+    },
+    signed: ({ code, output }) => (code !== 0 ? 'no' : /api key/i.test(output) ? 'key' : 'yes'),
+    auth: 'navigateur',
+    modes: { read: 'read-only', write: 'workspace-write' },
+  };
+  srv = await boot();
+});
+afterEach(async () => {
+  for (const close of open.splice(0).reverse()) await close();
+});
+async function boot(extra = {}) {
+  const s = await startTestServer({ subscriptionOptions: { list: [SUBSCRIPTIONS[0], spec], download: { retryDelayMs: 5, retries: 2 } }, ...extra });
+  open.push(() => s.stop().catch(() => {}));
+  return s;
+}
+const call = async (method, p, body, headers = appHeaders) => {
+  const r = await rawRequest(srv.base, { method, path: p, headers, body });
+  return { status: r.status, body: r.body, ...(r.json || {}) };
+};
+const state = async () => (await call('GET', '/api/subscriptions')).subscriptions.find((s) => s.id === spec.id);
+const settled = () => until(async () => ((s) => !['installing', 'connecting'].includes(s.state) && s)(await state()), 'settled', 15_000);
+const connect = async () => {
+  await call('POST', '/api/subscriptions/sub-essai/start', {});
+  return settled();
+};
+const send = async (content, more = {}) => {
+  const r = await call('POST', '/api/chat/send', { content, model: 'sub-essai:grand', ...more });
+  const events = r.body.split('\n').filter((l) => l.startsWith('data: ')).map((l) => JSON.parse(l.slice(6)));
+  return { events, id: events.find((e) => e.type === 'started')?.conversationId, answer: events.find((e) => e.type === 'done')?.message, error: events.find((e) => e.type === 'error')?.error || r.error };
+};
+const log = () => fs.readFileSync(path.join(home, 'log.jsonl'), 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
+
+describe('the catalogue', () => {
+  it('says the truth of each one: what the conditions forbid is not offered', async () => {
+    const list = (await call('GET', '/api/subscriptions')).subscriptions;
+    expect(list.map((s) => [s.id, s.state])).toEqual([['sub-claude', 'unavailable'], ['sub-essai', 'install']]);
+    expect(list[0].why).toContain('Anthropic n’autorise pas');
+    expect((await call('POST', '/api/subscriptions/sub-claude/start', {})).status).toBe(403);
+    // Said before anything is downloaded.
+    const plan = await call('GET', '/api/subscriptions/sub-essai/plan');
+    expect(plan.files[0]).toMatchObject({ name: 'Essai 1.0', size: fs.statSync(archive).size });
+    expect(plan.files[0].sha512).toHaveLength(88);
+  });
+
+  it('is for this computer only, and quiet in local-only mode', async () => {
+    const phone = await pairDevice(srv);
+    expect((await call('GET', '/api/subscriptions', undefined, phone)).status).toBe(403);
+    await call('POST', '/api/settings/privacy', { value: { ...srv.db.getSetting('privacy', {}), localOnlyMode: true } });
+    expect((await state()).state).toBe('unavailable');
+    expect((await call('POST', '/api/subscriptions/sub-essai/start', {})).status).toBe(403);
+  });
+
+  it('models that come with their level in the name are one model with levels', () => {
+    const list = modelsOf([{ category: 'model', type: 'select', options: [{ options: [{ value: 'gemini-3.5-pro-low', name: 'Gemini 3.5 Pro (Low)' }, { value: 'gemini-3.5-pro-high', name: 'Gemini 3.5 Pro (High)' }] }, { value: 'flash', name: 'Flash' }] }]);
+    expect(list).toEqual([
+      { id: 'gemini-3.5-pro', name: 'Gemini 3.5 Pro', levels: ['low', 'high'], values: { low: 'gemini-3.5-pro-low', high: 'gemini-3.5-pro-high' } },
+      { id: 'flash', name: 'Flash', levels: [], values: { '': 'flash' } },
+    ]);
+    expect(quotaOf({ pools: [{ state: 'available', meters: [{ meterId: 'p', usedPercent: 41.6, window: 'PT5H' }] }] })).toMatchObject({ state: 'available', meters: [{ used: 42 }] });
+    expect(quotaOf({ pools: [] })).toBe(null);
+  });
+
+  it('each program for each computer has its size and its print', async () => {
+    const [, codex] = SUBSCRIPTIONS;
+    for (const platform of ['linux', 'win32', 'darwin'])
+      for (const arch of ['x64', 'arm64']) for (const f of await codex.files({ platform, arch })) expect([f.size > 400_000, Buffer.from(f.sha512, 'base64').length, new URL(f.url).hostname]).toEqual([true, 64, 'registry.npmjs.org']);
+  });
+});
+
+describe('one click', () => {
+  it('installs, signs in with the program itself, and lists what the subscription gives', async () => {
+    expect(await connect()).toMatchObject({ state: 'ready', models: [{ id: 'sub-essai:grand', name: 'Grand', levels: ['low', 'high'] }, { id: 'sub-essai:petit' }] });
+    expect(log().find((l) => l.method === 'authenticate').params).toEqual({ methodId: 'navigateur' }); // never the key
+    expect(JSON.stringify([srv.db.getAllSettings(), await call('GET', '/api/subscriptions')])).not.toContain('exemple.fr');
+  });
+
+  it('refuses a program whose print is not the right one', async () => {
+    const files = await spec.files();
+    spec.files = async () => files.map((f) => ({ ...f, sha512: Buffer.alloc(64).toString('base64') }));
+    const s = await connect();
+    expect(s.state).toBe('install');
+    expect(s.why).toContain('empreinte');
+    expect(fs.existsSync(path.join(srv.dataDir, 'subscriptions', 'sub-essai', 'agent'))).toBe(false);
+  });
+
+  it('cut, then asked again: it goes on; cancelled: it says nothing wrong', async () => {
+    site.cut = true;
+    expect((await connect()).why).toContain('interrompue');
+    site.cut = false;
+    expect((await connect()).state).toBe('ready');
+    await call('POST', '/api/subscriptions/sub-essai/remove', {});
+    site.slow = true;
+    await call('POST', '/api/subscriptions/sub-essai/start', {});
+    await until(async () => (await state()).state === 'installing', 'started');
+    await call('POST', '/api/subscriptions/sub-essai/cancel', {});
+    expect(await settled()).toMatchObject({ state: 'install', why: '' });
+  });
+
+  it('a program signed in with a key, which is billed, is not taken for a subscription', async () => {
+    fs.writeFileSync(path.join(home, 'refuse'), '');
+    fs.writeFileSync(path.join(home, 'signed'), 'an API key');
+    const s = await connect();
+    expect(s.state).toBe('connect');
+    expect(s.models).toEqual([]);
+  });
+});
+
+describe('a conversation', () => {
+  let work;
+  beforeEach(async () => {
+    await connect();
+    work = path.join(tempDir(), 'projet');
+    fs.mkdirSync(work);
+  });
+
+  it('answers with the model and the level chosen, counted apart, without any key around it', async () => {
+    process.env.OPENAI_API_KEY = 'sk-a-ne-pas-donner';
+    const one = await send('Bonjour', { reasoningEffort: 'high' });
+    delete process.env.OPENAI_API_KEY;
+    // No folder: it only reads, in an empty place.
+    expect(one.answer.content).toBe('Réponse 1 de grand, effort high, mode read-only.');
+    expect(one.answer.meta.trace.thinking.text).toBe('Je regarde.');
+    const env = fs.readFileSync(path.join(home, 'env.json'), 'utf-8');
+    expect(env).not.toMatch(/OPENAI_API_KEY|sk-a-ne/);
+    const row = srv.db.db.prepare("SELECT * FROM usage_logs WHERE provider = 'sub-essai'").get();
+    expect(row).toMatchObject({ route: 'subscription', tokens_in: 900, tokens_cache_read: 400, tokens_out: 30, cost_usd: 0 });
+    const { summary } = (await call('GET', '/api/usage?period=month')).summary ? await call('GET', '/api/usage?period=month') : { summary: null };
+    if (summary) expect(summary.subscription_tokens).toBeGreaterThan(0);
+
+    // The second question goes in the same session, alone: the program has the rest.
+    const two = await send('Et ensuite ?', { conversationId: one.id, reasoningEffort: 'high' });
+    expect(two.answer.content).toContain('Réponse 2');
+    const asked = log().filter((l) => l.method === 'session/prompt').map((l) => l.params.prompt[0].text);
+    expect(asked[1]).not.toContain('Bonjour');
+    expect(asked[1].endsWith('Et ensuite ?')).toBe(true);
+    // Another conversation has its own.
+    expect((await send('Autre')).answer.content).toContain('Réponse 1');
+  });
+
+  it('goes on in the same session after OpenLab was closed', async () => {
+    const one = await send('Bonjour');
+    const { dataDir } = srv;
+    await srv.close();
+    const { startServer } = await import('../../server/index.mjs');
+    const again = await startServer({ port: 0, dataDir, appSecret: appHeaders['x-openlab-app'], subscriptionOptions: { list: [spec] } });
+    srv = { ...again, dataDir, base: `http://127.0.0.1:${again.port}` };
+    open.push(() => again.close());
+    expect((await send('Suite', { conversationId: one.id })).answer.content).toContain('Réponse 2');
+    expect(log().some((l) => l.method === 'session/resume')).toBe(true);
+  });
+
+  it('writes in its folder in Auto, and nowhere else', async () => {
+    const folder = { path: work, access: 'write' };
+    const one = await send('écris note.txt', { folder, executionMode: 'Auto' });
+    expect(one.answer.content).toContain('Fichier écrit.');
+    expect(fs.readFileSync(path.join(work, 'note.txt'), 'utf-8')).toBe('bonjour\n');
+    expect(one.answer.tool_calls[0]).toMatchObject({ name: 'code_edit_file', args: { path: 'note.txt' }, view: { kind: 'diff', status: 'created', added: 1 } });
+    expect(log().find((l) => l.asked).answer.outcome.optionId).toBe('oui'); // once, never « always »
+    expect((await send('écris ../dehors.txt', { conversationId: one.id, executionMode: 'Auto' })).answer.content).toContain('pas pu');
+    expect((await send('lance rm -rf ~', { conversationId: one.id, executionMode: 'Auto' })).answer.content).toContain('refusée');
+    expect((await send('lance npm test', { conversationId: one.id, executionMode: 'Auto' })).answer.tool_calls[0]).toMatchObject({ name: 'code_shell', args: { command: 'npm test' }, view: { kind: 'shell', code: 0 } });
+  });
+
+  it('asks one card in Demander, and changes nothing in Plan nor in a folder open for reading', async () => {
+    const folder = { path: work, access: 'write' };
+    const going = send('écris a.txt', { folder, executionMode: 'Demander' });
+    const card = await until(async () => (await call('GET', '/api/tools/approvals')).approvals?.[0], 'card');
+    expect(card.tool).toBe('code_edit_file');
+    await call('POST', `/api/tools/approvals/${card.id}`, { decision: 'deny' });
+    expect((await going).answer.content).toContain('pas pu');
+    expect((await send('écris b.txt', { folder, executionMode: 'Plan' })).answer.content).toContain('pas pu');
+    expect((await send('écris c.txt', { folder: { path: work, access: 'read' }, executionMode: 'Auto' })).answer.content).toContain('pas pu');
+    expect(fs.readdirSync(work)).toEqual([]);
+  });
+
+  it('a quota used up, or a sign-in that expired, is said; no paid key takes its place', async () => {
+    const quota = await send('quota');
+    expect(quota.error).toContain('ne passe pas à une API payante');
+    expect((await state()).state).toBe('quota');
+    fs.rmSync(path.join(home, 'signed'));
+    const gone = await send('expire');
+    expect(gone.error).toContain('a expiré');
+    expect((await state()).state).toBe('expired');
+    expect(srv.db.db.prepare("SELECT COUNT(*) AS n FROM usage_logs WHERE route = 'api'").get().n).toBe(0);
+  });
+
+  it('stops when asked, and a program that falls is told, then started again', async () => {
+    const { conversation } = await call('POST', '/api/conversations', { title: 'x' });
+    const req = http.request(`${srv.base}/api/chat/send`, { method: 'POST', headers: appHeaders });
+    req.on('error', () => {});
+    req.on('response', (res) => res.on('data', (d) => String(d).includes('Je commence') && req.destroy()));
+    req.end(JSON.stringify({ conversationId: conversation.id, content: 'longtemps', model: 'sub-essai:grand' }));
+    await until(() => log().some((l) => l.method === 'session/cancel'), 'cancel');
+    expect((await send('plante', { conversationId: conversation.id })).error).toBeTruthy();
+    expect((await send('Bonjour', { conversationId: conversation.id })).answer.content).toContain('Réponse');
+  });
+
+  it('tells it what another model answered in between', async () => {
+    const one = await send('Bonjour');
+    srv.db.addMessage({ id: 'u2', conversation_id: one.id, role: 'user', content: 'Couleur ?' });
+    srv.db.addMessage({ id: 'a2', conversation_id: one.id, role: 'assistant', content: 'Bleu canard.' });
+    await send('Pourquoi ?', { conversationId: one.id });
+    const last = log().findLast((l) => l.method === 'session/prompt').params.prompt[0].text;
+    expect(last).toContain('Assistant : Bleu canard.');
+    expect(last).not.toContain('Bonjour');
+  });
+
+  it('never serves an agent, nor another device', async () => {
+    const phone = await pairDevice(srv);
+    expect((await call('POST', '/api/chat/send', { content: 'Bonjour', model: 'sub-essai:grand' }, phone)).status).toBe(409);
+    await expect(srv.aiRouter.streamChat({ conversationId: null, messages: [{ role: 'user', content: 'x' }], fullModelId: 'sub-essai:grand' })).rejects.toThrow();
+  });
+});

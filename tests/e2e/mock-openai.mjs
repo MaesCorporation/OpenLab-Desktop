@@ -89,6 +89,8 @@ export function startMock(port = 0) {
         // Text only: a message with pictures comes in parts.
         const last = { ...msgs[msgs.length - 1] };
         if (Array.isArray(last.content)) last.content = last.content.map((p) => p.text || '').join('\n');
+        // It answers the words of the user, not what OpenLab gives with them.
+        if (last.role === 'user') last.content = String(last.content).replace(/^<contexte>[\s\S]*?<\/contexte>\n\n/, '');
         // "compte les mots" → call the example plugin's tool (plugin e2e test).
         if (
           last.role === 'user' &&

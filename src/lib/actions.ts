@@ -83,6 +83,8 @@ function what(tc: ToolCallRecord, out: any): string {
       return tc.view?.kind === 'diff' && tc.view.status === 'created' ? tx(`Créer ${short(a.path)}`, `Create ${short(a.path)}`) : tx(`Écrire ${short(a.path)}`, `Write ${short(a.path)}`);
     case 'code_delete_file':
       return tx(`Supprimer ${short(a.path)}`, `Delete ${short(a.path)}`);
+    case 'acp_tool':
+      return short(a.title) || tx('Action du programme', 'Action of the program');
     case 'code_github_state':
       return tx('GitHub : vérifications et relectures lues', 'GitHub: checks and reviews read');
     case 'code_github_push':
