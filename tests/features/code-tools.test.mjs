@@ -90,8 +90,11 @@ describe('run', () => {
     expect(r).toMatchObject({ status: 'running', url: expect.stringMatching(/^http:\/\/localhost:\d+/) });
     expect(await (await fetch(r.url)).text()).toBe('salut');
     expect(code.stop('c')).toBe(1);
-    await new Promise((x) => setTimeout(x, 300));
-    await expect(fetch(r.url)).rejects.toThrow();
+    // On Windows another program does it, and takes its time when the computer is busy. It must be gone all the same.
+    const gone = () => fetch(r.url, { headers: { connection: 'close' } }).then(() => false, () => true);
+    const end = Date.now() + 5000;
+    while (!(await gone()) && Date.now() < end) await new Promise((x) => setTimeout(x, 100));
+    expect(await gone()).toBe(true);
   });
   it('what is said of the folder: its content, its tests, the instructions of its authors, and no date', () => {
     put('AGENTS.md', 'Écris en français.');
