@@ -21,8 +21,8 @@ while read -r t; do
     mkdir -p "$work/tasks" && cp -r "$from/$t" "$d"
     # The image holds what the official one installs. The words of the task and its checks are not touched.
     if [ -n "${LARGE:-}" ]; then
-      cp "$LARGE/uv" "$d/environment/uv"
-      { grep '^FROM swebench/' "$d/environment/Dockerfile"; printf 'WORKDIR /testbed\nCOPY uv /usr/local/bin/uv\nRUN mkdir -p /logs /root/.local/bin /root/.nvm && ln -s /usr/local/bin/uv /root/.local/bin/uv && touch /root/.local/bin/env && ln -s /tools/bin/node /usr/local/bin/node && echo "export PATH=/tools/bin:\\$PATH" > /root/.nvm/nvm.sh\nENV NODE_NO_WARNINGS=1 PI_OFFLINE=1 OPENCODE_DISABLE_AUTOUPDATE=1\n'; } > "$d/environment/Dockerfile.new" && mv "$d/environment/Dockerfile.new" "$d/environment/Dockerfile"
+      cp "$LARGE/uv" "$LARGE/ca.crt" "$d/environment/"
+      { grep '^FROM swebench/' "$d/environment/Dockerfile"; printf 'WORKDIR /testbed\nCOPY uv /usr/local/bin/uv\nCOPY ca.crt /etc/ca-bench.crt\nENV SSL_CERT_FILE=/etc/ca-bench.crt PIP_CERT=/etc/ca-bench.crt REQUESTS_CA_BUNDLE=/etc/ca-bench.crt\nRUN mkdir -p /logs /root/.local/bin /root/.nvm && ln -s /usr/local/bin/uv /root/.local/bin/uv && touch /root/.local/bin/env && ln -s /tools/bin/node /usr/local/bin/node && echo "export PATH=/tools/bin:\\$PATH" > /root/.nvm/nvm.sh\nENV NODE_NO_WARNINGS=1 PI_OFFLINE=1 OPENCODE_DISABLE_AUTOUPDATE=1\n'; } > "$d/environment/Dockerfile.new" && mv "$d/environment/Dockerfile.new" "$d/environment/Dockerfile"
     else
       printf 'FROM openlab-bench:1\nCOPY workspace/ ./\n' > "$d/environment/Dockerfile"
     fi
