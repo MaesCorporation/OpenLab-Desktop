@@ -26,6 +26,7 @@ import { toCompute } from './said.mjs';
 import { prefixOf, sortTools, withTurn } from '../harness/prefix.mjs';
 import { detectShell } from '../harness/shell.mjs';
 import { nowReads } from '../code/diff.mjs';
+import { inTheirLanguage } from '../harness/language.mjs';
 import { isTooLong, isUnreadable, lighter } from '../harness/room.mjs';
 import { observation, runStrict, strictSystem } from '../harness/strict.mjs';
 import { NO_HURRY } from './patience.mjs';
@@ -703,7 +704,7 @@ export class AIRouter {
         maxSteps: maxTurns,
         signal: abortSignal,
         resume: resume?.strict || null,
-        review: () => missingText(missingFiles(strict.folder, Date.parse(startedAt) - 2000)),
+        review: (words) => missingText(missingFiles(strict.folder, Date.parse(startedAt) - 2000)) || inTheirLanguage(asked, words),
         checkpoint: (state) => {
           onCheckpoint?.({ ...snapshot(), working: [...start, ...state.rounds], strict: state });
         },

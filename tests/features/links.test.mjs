@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { missingFiles, missingText } from '../../server/code/links.mjs';
+import { inTheirLanguage } from '../../server/harness/language.mjs';
 import { tempDir } from '../security/helpers.mjs';
 
 const folder = (files) => {
@@ -31,4 +32,14 @@ describe('files that a page asks for', () => {
     expect(missingFiles(path.join(dir, 'parti'))).toEqual([]);
     expect(missingText([])).toBe('');
   });
+});
+
+it('last words in English to a request in French: asked again; not when they are in French, short, or asked for in English', () => {
+  const asked = 'Crée le site d’une boulangerie de quartier, avec les produits et les horaires.';
+  const english = 'The website is ready. I have created a page that is responsive and includes the products with your prices.';
+  expect(inTheirLanguage(asked, english)).toMatch(/in French/);
+  expect(inTheirLanguage(asked, 'Le site est prêt : la page `index.html` a les produits, the menu et les horaires.')).toBe('');
+  expect(inTheirLanguage(asked, 'OK, done.')).toBe('');
+  expect(inTheirLanguage(`${asked} Réponds en anglais.`, english)).toBe('');
+  expect(inTheirLanguage('Fix the bug in the parser, and say what it was.', english)).toBe('');
 });

@@ -320,7 +320,7 @@ describe('the loop', () => {
       return [r.end, r.text, looked, r.rounds.filter((m) => m.role === 'user').map((m) => m.content)];
     };
     expect(await go('')).toEqual(['done', 'Fait.', 1, []]);
-    expect(await go('Not finished: app.js')).toEqual(['done', 'Corrigé.', 1, ['Not finished: app.js']]);
+    expect(await go('Not finished: app.js')).toEqual(['done', 'Corrigé.', 2, ['Not finished: app.js']]);
   });
   it('never gives up by itself: what was changed and read goes with a new start, and « I cannot » is asked again once', async () => {
     const call = (name, args, id) => ({ text: '', toolCalls: [{ id, function: { name, arguments: JSON.stringify(args) } }] });

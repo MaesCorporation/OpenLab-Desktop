@@ -175,7 +175,7 @@ export function observation({ code, output, timedOut }, seconds) {
  * @param {boolean} [p.native] the model takes tools: preferred, and left at once for the text if its server refuses
  * @param {() => string} [p.over] why no other call may be sent (steps, tokens, cost, time), or ''
  * @param {(state:object) => void} [p.checkpoint] told before and after each action
- * @param {() => string} [p.review] looked at once, when it says that it has finished: what is still wrong, or ''
+ * @param {(words:string) => string} [p.review] when it says that it has finished: what is still wrong, or ''
  * @param {object} [p.resume] what `checkpoint` was given last
  * @returns {Promise<{end:'done'|'format'|'budget'|'stopped', text:string, reason:string, steps:number, repairs:number, native:boolean, rounds:object[]}>}
  */
@@ -184,12 +184,12 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
   let steps = resume?.steps || 0;
   let repairs = 0; // in a row
   let acted = Boolean(rounds.length);
-  let reviewed = false;
-  /** Its work, looked at once: what is wrong is told, and it goes on. The second time, it has the last word. */
-  const wrong = () => {
-    if (reviewed) return '';
-    const said = review();
-    reviewed = Boolean(said);
+  const reviewed = new Set();
+  /** Its work and its last words, looked at: each thing that is wrong is told once, two at most, then it has the last word. */
+  const wrong = (words) => {
+    const said = reviewed.size < 2 ? review(words) : '';
+    if (!said || reviewed.has(said)) return '';
+    reviewed.add(said);
     return said;
   };
   let allRepairs = resume?.repairs || 0;
@@ -347,7 +347,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
       rounds.push({ role: 'assistant', content: (reply.truncated && reply.text.length > MAX_CUT ? `${reply.text.slice(0, MAX_CUT)}…` : reply.text) || '…' });
       // Its last words, once the work is done: asking for a command of the end would make it write them twice.
       if (native && acted && !reply.truncated && endsWork(reply.text)) {
-        const more = givesUp(reply.text) ? say.nothing(native) : wrong();
+        const more = givesUp(reply.text) ? say.nothing(native) : wrong(reply.text);
         if (!more) return out('done', reply.text.trim());
         rounds.push({ role: 'user', content: more });
         checkpoint(state());
@@ -381,7 +381,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     repairs = 0;
     if (isFinishCommand(parsed.cmd)) {
       const words = parsed.before || lastWords(rounds);
-      const more = givesUp(words) ? say.nothing(native) : wrong();
+      const more = givesUp(words) ? say.nothing(native) : wrong(words);
       if (!more) return out('done', words);
       answer(call, more);
       others();
