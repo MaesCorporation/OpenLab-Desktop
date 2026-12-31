@@ -1,6 +1,7 @@
 #!/bin/bash
 # machine.sh <folder> <task>: an empty Ubuntu machine of GitHub made ready for one task of SWE-bench Verified: the model
 # (checked by its fingerprint) and its server, the relay, the three programs, Harbor. Versions are fixed.
+# Without a task: the model and its server only (creations.mjs).
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../../.." && pwd)
 mkdir -p "$1" && cd "$1"
@@ -18,10 +19,13 @@ at() { mkdir -p "$1" && git -C "$1" init -q && git -C "$1" fetch -q --depth 1 --
 (curl -sSfL --retry 5 --retry-all-errors -C - -o model.gguf "$model" && echo "$sum  model.gguf" | sha256sum -c) &
 download=$!
 
+task=${2:-}
+image=
+if [ -n "$task" ]; then
 at datasets https://github.com/harbor-framework/harbor-datasets "$data"
-git -C datasets sparse-checkout set --no-cone "/datasets/swebench-verified/$2/**"
+git -C datasets sparse-checkout set --no-cone "/datasets/swebench-verified/$task/**"
 git -C datasets checkout -q FETCH_HEAD
-docker pull -q "$(sed -n 's/^FROM //p' "datasets/datasets/swebench-verified/$2/environment/Dockerfile" | head -1)" &
+docker pull -q "$(sed -n 's/^FROM //p' "datasets/datasets/swebench-verified/$task/environment/Dockerfile" | head -1)" &
 image=$!
 
 python3 -m venv venv && venv/bin/pip install -q harbor==0.32.0 uv
@@ -35,15 +39,16 @@ docker run --rm -v "$PWD/tools:/tools" node:24-bookworm sh -ec '
 sudo chown -R "$(id -u)" tools
 cp "$(readlink -f venv/bin/uv)" tools/uv
 cp /etc/ssl/certs/ca-certificates.crt tools/ca.crt
+fi
 
 at llama https://github.com/ggml-org/llama.cpp "$llama" && git -C llama checkout -q FETCH_HEAD
 cmake -S llama -B llama/build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=ON -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_UI=OFF > build.log
 cmake --build llama/build --target llama-server -j4 >> build.log || { tail -40 build.log; exit 1; }
 
-wait "$download"; wait "$image"
+wait "$download"; [ -z "$image" ] || wait "$image"
 # --ctx-checkpoints, one conversation at a time: the same settings as on the first machine.
-nohup llama/build/bin/llama-server -m model.gguf -c 28672 -np 1 -t 4 -ub 512 --ctx-checkpoints 6 --cache-ram 0 --jinja --host 127.0.0.1 --port 8088 > server.log 2>&1 &
-mkdir -p work && echo "$2" > work/tasks.txt
+nohup llama/build/bin/llama-server -m model.gguf -c 28672 -np 1 -t 4 -ub 512 --ctx-checkpoints 6 --cache-ram 0 --jinja ${LLAMA_MORE:-} --host 127.0.0.1 --port 8088 > server.log 2>&1 &
+mkdir -p work && echo "$task" > work/tasks.txt
 nohup node "$here/scripts/bench/relay.mjs" --host 0.0.0.0 --port 8090 --log "$PWD/work/relay.jsonl" > relay.log 2>&1 &
 for _ in $(seq 100); do curl -sf -m 2 http://127.0.0.1:8088/health > /dev/null && break; sleep 3; done
 curl -sSf -m 600 http://127.0.0.1:8090/v1/chat/completions -H 'Content-Type: application/json' -d "{\"messages\":[{\"role\":\"user\",\"content\":\"$(seq -s ' ' 700) Continue up to 760.\"}]}" > /dev/null
