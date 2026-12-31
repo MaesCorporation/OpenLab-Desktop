@@ -243,7 +243,7 @@ describe('the loop', () => {
       const all = [...replies, { text: 'Fait.' }];
       const act = async (c, _id, e) => ({ observation: e ? `Changed: ${e.path}` : `<exit_code>1</exit_code>\n<output>\nerror ${'abcdefghijkl'[n]}\n</output>` });
       const r = await runStrict({ messages: [{ role: 'user', content: 'Corrige.' }], native: true, act, ask: async () => all[n++] });
-      return [r.end, r.rounds.filter((m) => /only your own trial/.test(m.content)).length, r.rounds.filter((m) => m.role === 'user').length];
+      return [r.end, r.rounds.filter((m) => /only your own trial/.test(m.content)).length, r.rounds.filter((m) => m.role === 'user' && /write no other one now/.test(m.content)).length];
     };
     expect(await go([1, 2].map((i) => trial(i)))).toEqual(['done', 0, 0]);
     expect(await go([1, 2, 3, 4, 5, 6].map((i) => trial(i)))).toEqual(['done', 4, 1]);

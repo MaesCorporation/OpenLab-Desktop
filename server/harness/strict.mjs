@@ -98,6 +98,9 @@ Rules:
 - To finish, tell the user, in their language, in one to three sentences, what you did and what you checked${native ? '. A reply without a tool ends the work: never announce an action without its call.' : `, then give this command alone:\n${block(shell, finishLine)}`}`;
 }
 
+/** It wrote its own trial several times: sent back to its task, it began with another one. */
+const NO_TRIAL = 'Your own trial programs did not help: write no other one now. Read the code the task is about, and change it.';
+
 const say = {
   format: (error, native) =>
     native
@@ -114,22 +117,24 @@ const say = {
   trial: (file) => `You have now written \`${file}\` several times. It is only your own trial, not the task: leave it as it is. Read the code the task is about, and change it.`,
   stuck: () => 'You keep running the same commands: they do not move the task forward, even if a detail of their output changes. Read the error, then do something else.',
   /** Never the command itself: written once more, it would be copied once more. */
-  stop: (task, times, native) =>
+  stop: (task, times, native, tried) =>
     [
       'You were running the same commands again and again: they are blocked now, and their copies were removed from this conversation. If they failed because of this computer, leave that: it is not your task.',
       `Your task is still:\n${task}`,
+      ...(tried ? [NO_TRIAL] : []),
       // An action, not a question: asked what it knew, a model answered with four thousand tokens of doubts.
       native
         ? ['Call one tool now: `edit` to change the code of this task, or `shell` to read the part you miss.', 'Call `edit` now, with the code you have read.', 'Call one tool now, for something you have not done yet: read another file, or change the code.'][times % 3]
         : ['Give one command now: change the code of this task, or read the part you miss.', 'Change the code now, with what you have read, in one command.', 'Give one command now, for something you have not done yet: read another file, or change the code.'][times % 3],
     ].join('\n\n'),
   /** A new conversation, on the same folder: what was changed and learned goes with it. */
-  fresh: (task, { changed, read, error }, times, native) =>
+  fresh: (task, { changed, read, error, tried }, times, native) =>
     [
       `Your task:\n${task}`,
       'You have already worked on it, and went round in circles. This is a new start: the folder is as you left it.',
       changed.length ? `You have changed: ${changed.join(', ')}. Look at the code there first: keep what is right, correct what is not.` : 'You have not changed the code of the task yet.',
       read.length ? `You have read: ${read.join(', ')}.` : '',
+      tried ? NO_TRIAL : '',
       error ? `What failed last, whatever you tried: ${error}\nDo not take that way again.` : '',
       `${['Read the code the task is about, then change it.', 'Take another way than before: another file, or another function.', 'Make the simplest change that answers the task.'][times % 3]} ${native ? 'Call one tool now.' : 'Give one command now.'}`,
     ]
@@ -200,7 +205,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
   const trials = new Map(); // by file, since it last changed another one
   // What a new start needs to know. Restarting where it would have stopped, with its changes kept, solves more (Qwen 3.5 9B:
   // +4 points, Gemma 4: +3; without them, about half: Fail-Fast, Restart-Smart, arXiv 2608.03222).
-  const known = { changed: new Set(), read: new Set(), error: '' };
+  const known = { changed: new Set(), read: new Set(), error: '', tried: 0 };
   let starts = 0;
   let since = 0; // actions since the last start
   let toldNothing = false; // told once that nothing was changed
@@ -225,7 +230,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     backs++;
     rounds.length = Math.min(rounds.length, from);
     if (sentBack && rounds.at(-1)?.role === 'user') rounds.pop();
-    rounds.push({ role: 'user', content: say.stop(task, sentBack++, native) });
+    rounds.push({ role: 'user', content: say.stop(task, sentBack++, native, known.tried >= TRIALS) });
     failure = { key: '', times: 0, begin: 0 };
     checkpoint(state());
     return true;
@@ -245,7 +250,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
   /** It would have been given up here. Only the limits of the user end the work: steps, cost, time, Stop. */
   const freshStart = () => {
     rounds.length = 0;
-    rounds.push({ role: 'user', content: say.fresh(task, { changed: [...known.changed].slice(-8), read: [...known.read].slice(-8), error: known.error }, starts++, native) });
+    rounds.push({ role: 'user', content: say.fresh(task, { changed: [...known.changed].slice(-8), read: [...known.read].slice(-8), error: known.error, tried: known.tried >= TRIALS }, starts++, native) });
     last = { key: '', times: 0 };
     failure = { key: '', times: 0, begin: 0 };
     [checks, refused, sentBack, repairs, since, backs] = [-1, 0, 0, 0, 0, 0];
@@ -418,8 +423,14 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     const wrote = edit ? changed && edit.path : writtenBy(command);
     const mine = Boolean(wrote) && (trials.has(wrote) || !edit || !edit.old);
     // The code of the project changed: what it tries now is its check.
-    if (edit && changed && !mine) trials.clear();
-    if (mine) trials.set(wrote, (trials.get(wrote) || 0) + 1);
+    if (edit && changed && !mine) {
+      trials.clear();
+      known.tried = 0;
+    }
+    if (mine) {
+      trials.set(wrote, (trials.get(wrote) || 0) + 1);
+      known.tried++;
+    }
     const tried = mine ? trials.get(wrote) : 0;
     const more = tried >= TRIALS ? say.trial(wrote) : last.times >= 2 ? say.same() : timesAgain(past) >= 3 ? say.stuck() : !edit && checks >= 2 ? say.checked() : '';
     answer(call, more ? `${done.observation}\n${more}` : done.observation);
