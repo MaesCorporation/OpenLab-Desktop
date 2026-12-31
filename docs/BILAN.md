@@ -155,6 +155,6 @@ Dans les deux cas, le code n'a pas changé depuis l'essai qui avait réussi. C'e
 
 1. Finir 15 gros projets (SWE-bench Verified, modèle 26B) avec OpenLab, Pi et OpenCode : en cours.
 2. Corriger ce qu'ils montrent.
-3. Préparer une nouvelle version d'essai privée : `1.3.0-essai-final-2` ne contient pas les corrections du 31 décembre.
+3. Essayer le brouillon privé `1.3.0-essai-final-3`, qui remplace `1.3.0-essai-final-2`.
 4. Vos essais sur votre machine.
 5. Avant une sortie publique avec Claude : demander l'accord d'Anthropic.

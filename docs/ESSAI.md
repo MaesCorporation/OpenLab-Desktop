@@ -13,6 +13,13 @@ Ces fichiers ne sont pas signés.
 - Windows affiche « Windows a protégé votre ordinateur » : *Informations complémentaires*, puis *Exécuter quand même*.
 - Mac refuse à la première ouverture : *Réglages › Confidentialité et sécurité › Ouvrir quand même*.
 
+**Nouveau depuis `1.3.0-essai-final-2`**
+- L’aperçu de Code s’affiche. Il restait blanc dans l’application installée. « Ouvrir dans le navigateur » marche aussi.
+- Un petit modèle ne refait plus sans fin la même vérification, et une réponse qui se répète est arrêtée au lieu de tout bloquer.
+- Une modification et sa vérification partent ensemble : moins d’allers-retours.
+- Quand un passage est introuvable dans un grand fichier, le modèle voit les vraies lignes.
+- « kimi-latest », « deepseek-chat » et les noms du même genre sont reconnus comme de grands modèles.
+
 **À essayer en premier**
 1. Code › « Application » : « Gérer les réservations de salles d’une association ». L’aperçu, les changements et les tests sont à droite.
 2. Chat › « Réponse vérifiée » : « Vendre un jouet en ligne : règles, prix et concurrents ».
