@@ -6,7 +6,7 @@ import { repeatWatch, runsAway } from '../../server/ai/repeats.mjs';
 import { isFinishCommand, parseOneCommand } from '../../server/harness/command.mjs';
 import { Outputs } from '../../server/harness/output.mjs';
 import { cleanEnv, detectShell, runCommand } from '../../server/harness/shell.mjs';
-import { onlyLooks, runStrict, shapeOf, strictSystem, timesAgain, writtenBy, isTrial } from '../../server/harness/strict.mjs';
+import { onlyTalk, onlyLooks, runStrict, shapeOf, strictSystem, timesAgain, writtenBy, isTrial } from '../../server/harness/strict.mjs';
 import { tempDir } from '../security/helpers.mjs';
 
 const T = '```';
@@ -321,6 +321,25 @@ describe('the loop', () => {
     };
     expect(await go('')).toEqual(['done', 'Fait.', 1, []]);
     expect(await go('Not finished: app.js')).toEqual(['done', 'Corrigé.', 2, ['Not finished: app.js']]);
+  });
+  it('a greeting or a question gets its answer at once; on a file, it is asked to look first; a work is not taken for talk', async () => {
+    const go = async (asked, native, ...said) => {
+      let n = 0;
+      const r = await runStrict({ messages: [{ role: 'user', content: asked }], asked, native, ask: async () => ({ text: said[Math.min(n++, said.length - 1)], toolCalls: [] }), act: async () => ({ observation: '<exit_code>0</exit_code>\n<output>\nx\n</output>' }) });
+      return [r.end, n, r.text];
+    };
+    for (const native of [true, false]) {
+      expect(await go('Bonjour', native, 'Bonjour !')).toEqual(['done', 1, 'Bonjour !']);
+      expect(await go('C’est quoi une closure ?', native, 'Une fonction.')).toEqual(['done', 1, 'Une fonction.']);
+      expect(await go('Que fait app.py ?', native, 'Il affiche x.')).toEqual(['done', 2, 'Il affiche x.']);
+      expect((await go('Corrige le bug', native, 'Je vais corriger.'))[0]).toBe('format');
+      expect((await go('Peux-tu corriger le bug ?', native, 'Oui.'))[0]).toBe('format');
+      expect((await go('J’aime bien ce style', native, 'Merci !'))[0]).toBe('done');
+    }
+    // An example in an answer is not a command.
+    expect((await go('Comment lister un dossier ?', true, 'Avec :\n```bash\nls\n```\nVoilà.')).slice(0, 2)).toEqual(['done', 2]);
+    for (const t of ['Peux-tu ajouter un bouton ?', 'Répare le site', 'Can you fix it?', 'Tu peux me faire une page ?']) expect(onlyTalk(t), t).toBe(false);
+    for (const t of ['Merci !', 'Comment ajouter un test ?', 'Comment faire une boucle ?', 'Pourquoi ce test échoue ?', 'What is this?']) expect(onlyTalk(t), t).toBe(true);
   });
   it('never gives up by itself: what was changed and read goes with a new start, and « I cannot » is asked again once', async () => {
     const call = (name, args, id) => ({ text: '', toolCalls: [{ id, function: { name, arguments: JSON.stringify(args) } }] });

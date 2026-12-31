@@ -1654,6 +1654,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
         if (pathname === '/api/conversations' && req.method === 'POST') {
           const body = await readJsonBody(req);
+          if (body.title !== undefined && typeof body.title !== 'string') throw httpError(400, tr('Titre invalide.', 'Invalid title.'));
           const conv = db.createConversation(body);
           broadcast({ type: 'conversations_updated' });
           return sendJson(res, 200, { conversation: conv });
@@ -1674,7 +1675,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         if (pathname.match(/^\/api\/conversations\/[^/]+$/) && req.method === 'POST') {
           const id = pathname.split('/')[3];
           const body = await readJsonBody(req);
-          if (body.project_id && !db.hasProject(body.project_id)) throw httpError(404, tr('Projet introuvable.', 'Project not found.'));
+          if (body.project_id && (typeof body.project_id !== 'string' || !db.hasProject(body.project_id))) throw httpError(404, tr('Projet introuvable.', 'Project not found.'));
           // What a conversation may use (its folder, its budget) has its own ways in, not this one.
           const { settings: _settings, ...change } = body;
           const conv = db.updateConversation(id, change);
@@ -2684,7 +2685,10 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         res.end('<h3>Build frontend manquant. Exécutez <code>npm run build</code> ou utilisez Vite sur :5173.</h3>');
       }
     } catch (err) {
-      const status = Number.isInteger(err.status) ? err.status : 500;
+      // Something else than a text where one is expected: the request is wrong, and nothing was written.
+      const wrong = err.code === 'ERR_INVALID_ARG_TYPE' || /cannot be bound to SQLite|Unknown named parameter|NOT NULL constraint/.test(err.message || '');
+      const status = Number.isInteger(err.status) ? err.status : wrong ? 400 : 500;
+      if (wrong) err.message = tr('Demande invalide.', 'Invalid request.');
       // One log line per error: request-controlled text cannot forge extra log lines.
       if (status >= 500) console.error('[Server Error]', String(err?.stack || err).replace(/[\r\n\u2028\u2029]+/g, ' ⏎ '));
       if (!res.headersSent) {

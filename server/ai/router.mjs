@@ -707,6 +707,7 @@ export class AIRouter {
       const out = await runStrict({
         messages: start,
         native: Boolean(strict.native),
+        asked: strict.asked ?? asked,
         maxSteps: maxTurns,
         signal: abortSignal,
         resume: resume?.strict || null,

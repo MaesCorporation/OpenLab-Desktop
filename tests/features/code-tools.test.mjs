@@ -1,7 +1,7 @@
 // The tools of a folder: exact, inside the folder, short for the model, whole for the person.
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { briefOf, namedFiles, namedIn, testCommandOf } from '../../server/code/brief.mjs';
 import { nowReads, shortDiff } from '../../server/code/diff.mjs';
 import { CodeTools, codeTools, globToRegExp, nearest, replaceExact } from '../../server/code/tools.mjs';
@@ -110,6 +110,29 @@ describe('change', () => {
     await expect(run('code_edit_file', { path: 'long.js', old: 'zzz', new: '' })).rejects.toThrow(expect.objectContaining({ message: expect.not.stringContaining('let a') }));
     for (const f of ['.env', 'src/cle.js']) await expect(run('code_edit_file', { path: f, old: 'zzz', new: '' })).rejects.toThrow(expect.objectContaining({ message: expect.not.stringContaining('valeur-tres-secrete') }));
   });
+  it('a search that would never end is stopped; a name with accents is found as a Mac writes it', async () => {
+    const kept = process.env.PATH;
+    fs.writeFileSync(path.join(root, 'long.txt'), `x\n${'a'.repeat(60)}!\n`);
+    fs.writeFileSync(path.join(root, 'é à.txt'.normalize('NFD')), 'un\n');
+    process.env.PATH = path.join(root, 'nowhere');
+    vi.resetModules();
+    const { CodeTools: Alone } = await import('../../server/code/tools.mjs');
+    try {
+      const alone = new Alone({ outputs: new Outputs(tempDir()) });
+      const search = (pattern) => alone.execute('code_search', { pattern, path: 'long.txt' }, { root, access: 'write', owner: 's' });
+      await expect(search('(a+)+$')).rejects.toThrow(/trop longue/);
+      expect(await search('^x')).toContain('long.txt:1:x');
+      // As ripgrep reads them: letters with accents, capitals left aside, and what is no expression.
+      put('mots.txt', 'fonction été()\nautre\n');
+      const words = (pattern) => alone.execute('code_search', { pattern, path: 'mots.txt' }, { root, access: 'write', owner: 's' });
+      for (const p of ['\\bfonction\\s+\\w+\\(', '(?i)ÉTÉ', '[[:alpha:]]+\\(', 'été(']) expect(await words(p), p).toContain('mots.txt:1:fonction été()');
+      await expect(alone.execute('code_search', { pattern: 'x', path: 'absent' }, { root, access: 'write', owner: 's' })).rejects.toThrow(/Introuvable/);
+    } finally {
+      process.env.PATH = kept;
+    }
+    expect((await run('code_edit_file', { path: 'é à.txt'.normalize('NFC'), old: 'un', new: 'deux' })).status).toBe('changed');
+  }, 30_000);
+
   it('a second change that names the text from before the first one replaces the first', async () => {
     const f = path.join(root, 'src/redo.py');
     const start = 'import a\r\n\r\ndef f():\r\n    x = 1\r\n    return x\r\n\r\nf()\r\n';

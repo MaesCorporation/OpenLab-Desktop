@@ -39,6 +39,7 @@ it('last words in English to a request in French: asked again; not when they are
   const english = 'The website is ready. I have created a page that is responsive and includes the products with your prices.';
   expect(inTheirLanguage(asked, english)).toMatch(/in French/);
   expect(inTheirLanguage(asked, 'Le site est prêt : la page `index.html` a les produits, the menu et les horaires.')).toBe('');
+  expect(inTheirLanguage(asked, `${english} It has opening hours and contact information.\n\nJ’ai créé le site, avec les produits.`)).toMatch(/in French/);
   expect(inTheirLanguage(asked, 'OK, done.')).toBe('');
   expect(inTheirLanguage(`${asked} Réponds en anglais.`, english)).toBe('');
   expect(inTheirLanguage('Fix the bug in the parser, and say what it was.', english)).toBe('');

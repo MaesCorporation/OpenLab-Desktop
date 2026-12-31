@@ -3,6 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { cleanEnv, detectShell, killTree, runCommand, spawnShell } from '../harness/shell.mjs';
 import { tr } from '../i18n.mjs';
 import { isSecretFile } from '../security/auto.mjs';
@@ -73,6 +74,10 @@ const ripgrep = () => (rg ??= spawnSync('rg', ['--version'], { windowsHide: true
 
 /** Files of the folder, the closest first, without what Git leaves out when it is there. */
 export function* walk(root, dir = root, depth = 0) {
+  if (!depth && fs.statSync(dir, { throwIfNoEntry: false })?.isFile()) {
+    yield path.relative(root, dir).split(path.sep).join('/');
+    return;
+  }
   if (depth > 12) return;
   let entries;
   try {
@@ -110,6 +115,15 @@ function readOpen(fd, shown) {
   return decodeText(buf);
 }
 
+/** A name with accents can be written in two ways that look the same: a Mac makes one, a model writes the other. */
+function asWritten(target) {
+  if (!/[^\0-\x7f]/.test(target) || fs.existsSync(target)) return target;
+  const wanted = path.basename(target).normalize('NFC');
+  const dir = path.dirname(target);
+  const same = fs.existsSync(dir) && fs.readdirSync(dir).find((n) => n.normalize('NFC') === wanted);
+  return same ? path.join(dir, same) : target;
+}
+
 /** Written back as it was, but for what changes. @returns {string} the text the file holds now */
 function writeBack(target, before, after, shown, whole = false) {
   const text = whole ? after : sameEndings(before, after);
@@ -119,6 +133,36 @@ function writeBack(target, before, after, shown, whole = false) {
 
 /** The names of the variables, never what they hold. */
 const withoutValues = (text) => text.replace(/^(\s*(?:export\s+)?[\w.-]+\s*[=:]\s*).+$/gm, '$1••••').replace(/-----BEGIN[\s\S]*?-----END[^\n]*/g, '••••');
+
+/** An expression read as ripgrep does, which few computers have: letters with accents are letters, and `(?i)` is known. */
+function asRipgrep(pattern) {
+  const flags = pattern.startsWith('(?i)') ? 'i' : '';
+  const plain = flags ? pattern.slice(4) : pattern;
+  const L = '\\p{L}\\p{N}_';
+  let inside = false;
+  const wide = plain.replace(/\[:(\w+):\]|\\(.)|[[\]]/gs, (m, named, escaped) => {
+    if (named) return { alpha: '\\p{L}', digit: '\\d', alnum: '\\p{L}\\p{N}', space: '\\s', upper: '\\p{Lu}', lower: '\\p{Ll}' }[named] || m;
+    if (m === '[') inside = true;
+    if (m === ']') inside = false;
+    if (escaped === 'w') return inside ? L : `[${L}]`;
+    if (escaped === 'W' && !inside) return `[^${L}]`;
+    if (escaped === 'b' && !inside) return `(?:(?<![${L}])(?=[${L}])|(?<=[${L}])(?![${L}]))`;
+    return m;
+  });
+  try {
+    return new RegExp(wide, `${flags}u`);
+  } catch {
+    return new RegExp(plain, flags);
+  }
+}
+
+const SEARCH_MS = 10_000;
+const FIND = new vm.Script(`{
+  const re = new RegExp(source, flags);
+  const out = [];
+  for (const [i, l] of text.split('\\n').entries()) if (re.test(l) && out.push([i + 1, l.slice(0, 300)]) >= 50) break;
+  JSON.stringify(out);
+}`);
 
 export class CodeTools {
   /** @param {{outputs:import('../harness/output.mjs').Outputs}} deps */
@@ -182,7 +226,7 @@ export class CodeTools {
       this.real(String(args.command || ''), '', ctx, '');
       return this.shell(args, ctx);
     }
-    const target = resolveInside(root, shown);
+    const target = asWritten(resolveInside(root, shown));
     if (name === 'code_search') {
       if (!String(args.pattern || '').trim()) throw new Error(tr('Il manque `pattern` : l’expression à chercher.', '`pattern` is missing: the expression to look for.'));
       return this.search(args, root, target, owner);
@@ -288,17 +332,35 @@ export class CodeTools {
     return to < lines.length || from > 1 ? `[${tr(`lignes ${from} à ${to} sur ${lines.length}`, `lines ${from} to ${to} of ${lines.length}`)}]\n${body}` : body;
   }
 
-  search({ pattern, glob }, root, target, owner) {
+  search({ pattern, glob, plain = false }, root, target, owner) {
     let out;
     const where = path.relative(root, target) || '.';
+    if (!fs.existsSync(target)) throw new Error(tr(`Introuvable : ${where}`, `Not found: ${where}`));
+    /** `foo(bar`: not an expression, but what it looks for is clear. */
+    const asItIs = (why) => {
+      if (plain) throw new Error(why);
+      return `[${tr('Ce n’est pas une expression valable : cherché tel quel.', 'This is not a valid expression: searched as it is.')}]\n${this.search({ pattern, glob, plain: true }, root, target, owner)}`;
+    };
     if (ripgrep()) {
-      const r = spawnSync('rg', ['--line-number', '--no-heading', '--color=never', '--max-columns=300', '--max-count=50', '--sort=path', '--hidden', ...[...SKIPPED].flatMap((s) => ['--glob', `!${s}`]), ...(glob ? ['--glob', glob] : []), '-e', String(pattern), '--', where], { cwd: root, encoding: 'utf-8', maxBuffer: 20_000_000, windowsHide: true, env: cleanEnv() });
-      if (r.status === 2 && !r.stdout) throw new Error(r.stderr.trim().slice(0, 500));
+      const r = spawnSync('rg', [...(plain ? ['--fixed-strings'] : []), '--with-filename', '--line-number', '--no-heading', '--color=never', '--max-columns=300', '--max-count=50', '--sort=path', '--hidden', ...[...SKIPPED].flatMap((s) => ['--glob', `!${s}`]), ...(glob ? ['--glob', glob] : []), '-e', String(pattern), '--', where], { cwd: root, encoding: 'utf-8', maxBuffer: 20_000_000, windowsHide: true, env: cleanEnv() });
+      if (r.status === 2 && !r.stdout) {
+        if (/regex parse error/.test(r.stderr)) return asItIs(r.stderr.trim().slice(0, 500));
+        throw new Error(r.stderr.trim().slice(0, 500));
+      }
       out = r.stdout.replace(/^\.[\\/]/gm, '').replace(/\\/g, (m) => m);
     } else {
-      const re = new RegExp(String(pattern));
+      let re;
+      try {
+        re = plain ? new RegExp(String(pattern).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) : asRipgrep(String(pattern));
+      } catch (e) {
+        return asItIs(e.message);
+      }
       const match = glob ? globToRegExp(glob) : null;
       const found = [];
+      // Some patterns ((a+)+$) take for ever on one line, and all of OpenLab with them, Stop too: only another context has a
+      // limit of time. Ripgrep has not this defect.
+      const box = vm.createContext({ source: re.source, flags: re.flags, text: '' });
+      const until = Date.now() + SEARCH_MS;
       for (const f of walk(root, target)) {
         if (match && !match.test(f)) continue;
         let text;
@@ -307,8 +369,15 @@ export class CodeTools {
         } catch {
           continue;
         }
-        let n = 0;
-        text.split('\n').forEach((l, i) => re.test(l) && n++ < 50 && found.push(`${f}:${i + 1}:${l.slice(0, 300)}`));
+        let lines;
+        try {
+          box.text = text;
+          lines = JSON.parse(FIND.runInContext(box, { timeout: Math.max(1, until - Date.now()) }));
+        } catch (e) {
+          if (e.code !== 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw e;
+          throw new Error(tr(`Recherche trop longue, arrêtée dans ${f} : écris une expression plus simple, ou précise \`path\` ou \`glob\`.`, `Search too long, stopped in ${f}: write a simpler expression, or narrow it with \`path\` or \`glob\`.`), { cause: e });
+        }
+        for (const [i, l] of lines) found.push(`${f}:${i}:${l}`);
         if (found.length > 5000) break;
       }
       out = found.join('\n');

@@ -144,6 +144,7 @@ const say = {
       .filter(Boolean)
       .join('\n\n'),
   nothing: (native) => `If the task asks for a change, it is not made yet: make it now, with what is there${native ? ': call one tool' : ': give one command'}. If it is done, or asks for none, say your answer again.`,
+  look: (native) => `If the answer is in the files of the folder, look at them first${native ? ': call one tool' : ': give one command'}. If not, say your answer again.`,
   empty: '(no output)',
 };
 
@@ -175,11 +176,12 @@ export function observation({ code, output, timedOut }, seconds) {
  * @param {boolean} [p.native] the model takes tools: preferred, and left at once for the text if its server refuses
  * @param {() => string} [p.over] why no other call may be sent (steps, tokens, cost, time), or ''
  * @param {(state:object) => void} [p.checkpoint] told before and after each action
+ * @param {string} [p.asked] the words of the user alone, without what OpenLab adds to them
  * @param {(words:string) => string} [p.review] when it says that it has finished: what is still wrong, or ''
  * @param {object} [p.resume] what `checkpoint` was given last
  * @returns {Promise<{end:'done'|'format'|'budget'|'stopped', text:string, reason:string, steps:number, repairs:number, native:boolean, rounds:object[]}>}
  */
-export async function runStrict({ messages, ask, act, native = false, over = () => '', maxSteps = 60, checkpoint = () => {}, resume = null, review = () => '', signal, onStep = () => {}, onNative = () => {} }) {
+export async function runStrict({ messages, ask, act, native = false, over = () => '', maxSteps = 60, checkpoint = () => {}, resume = null, review = () => '', asked, signal, onStep = () => {}, onNative = () => {} }) {
   const rounds = resume?.rounds || [];
   let steps = resume?.steps || 0;
   let repairs = 0; // in a row
@@ -218,6 +220,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
   let nothingNew = { times: 0, begin: 0 };
   const stale = new Map(); // what a command answered when it was blocked: the same again is blocked at once
   const task = String(messages.findLast((m) => m.role === 'user')?.content || '').slice(0, 1500);
+  const request = String(asked ?? messages.findLast((m) => m.role === 'user')?.content ?? '');
   const trials = new Map(); // by file, since it last changed another one
   // What a new start needs to know. Restarting where it would have stopped, with its changes kept, solves more (Qwen 3.5 9B:
   // +4 points, Gemma 4: +3; without them, about half: Fail-Fast, Restart-Smart, arXiv 2608.03222).
@@ -353,6 +356,14 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
         checkpoint(state());
         continue;
       }
+      // A question, answered: asked again for a command, it would say the same five times, and be called unable to give one.
+      if (!acted && !reply.truncated && onlyTalk(request) && reply.text.trim() && !/<tool_call|<function=|"name"\s*:\s*"(?:shell|edit)"/.test(reply.text) && (native || !/```/.test(reply.text))) {
+        if (toldNothing || !onFolder(request)) return out('done', reply.text.trim());
+        toldNothing = true;
+        rounds.push({ role: 'user', content: say.look(native) });
+        checkpoint(state());
+        continue;
+      }
       parsed = parseOneCommand(reply.text);
     }
     const others = () => native && reply.toolCalls?.slice(1).forEach((c) => answer(c, ONE_ONLY));
@@ -369,7 +380,11 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
       }
       if (++repairs >= MAX_REPAIRS) {
         // Not one command since the last start: this model does not know how to give them.
-        if (!since) return out('format', withoutBlocks(reply.text), parsed.error);
+        if (!since) {
+          // It only talked, and was not asked for a work: that is its answer.
+          const words = !WORK.test(request) && endsWork(reply.text) && !reply.truncated;
+          return words ? out('done', withoutBlocks(reply.text)) : out('format', withoutBlocks(reply.text), parsed.error);
+        }
         freshStart();
         continue;
       }
@@ -556,6 +571,18 @@ function readCall(name, args, before) {
 
 /** Said without a call: the end, unless it announces something, or wrote its call as text. */
 const endsWork = (text) => withoutBlocks(text).length > 0 && !/[:：…]\s*$|\.\.\.\s*$/.test(withoutBlocks(text)) && !/<tool_call|<function=|"name"\s*:\s*"(shell|edit)"|```(?:bash|sh|shell|powershell|console)\b/.test(text);
+
+/** Words that want words back: a greeting, thanks, a question. Work asked politely ("peux-tu corriger…") is work. */
+const TALK = /^(?:bonjour|bonsoir|salut|coucou|merci|hello|hi|hey|thanks|thank you|ok|d['’]accord|super|parfait)\b|^(?:c['’]est quoi|qu['’]|que |quoi|quel|quelle|quels|quelles|qui |pourquoi|comment |combien|où |quand |est-ce |explique|what|why|how|who|where|when|which|is |are |does |do |explain)/i;
+const WORK = /\b(?:corrig|crée|cree|créer|ajout|modifi|change|écri[st]|ecri[st]|supprim|renomm|remplac|install|lance|fais|faites|génèr|génér|mets|mett|répar|résou|fix|add|create|write|remove|rename|replace|run|make|build|implement|update|refactor)[\wéè]*|\b(?:peux|pourr|pouvez|veux|voudr|aimerai)\S*\s.*\bfaire\b/i;
+/** How, why: an explanation is wanted, even of a work. */
+const EXPLAIN = /^(?:comment|pourquoi|c['’]est quoi|qu['’]est|que veut|quel|how|why|what|explique|explain)\b/i;
+export function onlyTalk(asked) {
+  const text = String(asked || '').trim();
+  return text.length < 600 && (EXPLAIN.test(text) || (!WORK.test(text) && (TALK.test(text) || /\?\s*$/.test(text))));
+}
+/** A question on what is in the folder: the answer is there, not in the memory of the model. */
+const onFolder = (asked) => /[\w-]\.[a-z]{1,5}\b|\b(?:fichiers?|dossiers?|projet|code|dépôt|files?|folders?|project|repo\w*|tests?)\b/i.test(asked);
 
 /** Reads or searches, runs nothing: often the next file to change, so not a check of the last one. */
 export const onlyLooks = (command) =>

@@ -7,8 +7,10 @@ const CLAWHUB = 'https://clawhub.ai';
 const MCP_REGISTRY = 'https://registry.modelcontextprotocol.io';
 
 async function getJson(fetchImpl, url) {
-  const res = await fetchImpl(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });
-  if (!res.ok) throw new Error(tr(`Le catalogue ne répond pas (${res.status}).`, `The catalogue does not answer (${res.status}).`));
+  const res = await fetchImpl(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15_000) }).catch((e) => {
+    throw Object.assign(new Error(tr('Le catalogue ne répond pas : vérifiez votre connexion à Internet.', 'The catalogue does not answer: check your Internet connection.'), { cause: e }), { status: 502 });
+  });
+  if (!res.ok) throw Object.assign(new Error(tr(`Le catalogue ne répond pas (${res.status}).`, `The catalogue does not answer (${res.status}).`)), { status: 502 });
   return res.json();
 }
 

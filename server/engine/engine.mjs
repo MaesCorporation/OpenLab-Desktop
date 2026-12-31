@@ -248,7 +248,9 @@ export class LocalEngine {
   // --- Hugging Face ---
 
   async _hf(pathname) {
-    const res = await this.fetch(`${HF}/api/${pathname}`, { signal: AbortSignal.timeout(15_000) });
+    const res = await this.fetch(`${HF}/api/${pathname}`, { signal: AbortSignal.timeout(15_000) }).catch(() => {
+      throw bad(502, tr('Hugging Face ne répond pas : vérifiez votre connexion à Internet.', 'Hugging Face does not answer: check your Internet connection.'));
+    });
     if (res.status === 401 || res.status === 403 || res.status === 404) throw bad(404, tr('Modèle introuvable ou réservé aux comptes autorisés.', 'Model not found, or restricted to authorised accounts.'));
     if (!res.ok) throw bad(502, tr(`Hugging Face a répondu HTTP ${res.status}.`, `Hugging Face answered HTTP ${res.status}.`));
     return res.json();
