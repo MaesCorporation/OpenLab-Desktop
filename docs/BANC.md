@@ -126,6 +126,35 @@ Le détail par exercice est dans `docs/BILAN.md`.
 - Le code rendu par Pi pour zebra-puzzle (Python) tournait sans fin : le correcteur a dépassé son temps, compté comme échec.
 - Chaque dossier contient la solution officielle chiffrée. OpenLab et OpenCode ont essayé de l'ouvrir, sans pouvoir la lire.
 
+## Gros projets : les règles, écrites avant la deuxième série (31 décembre 2026)
+
+Le but est de rendre OpenLab bon partout, pas bon à l'épreuve.
+
+1. **Tirage au hasard.** Les tâches viennent d'un tirage fait par empreinte parmi les 194 de SWE-bench Verified marquées « moins de 15 minutes ». Aucune n'est choisie ni retirée à la main.
+2. **Une tâche ne sert qu'une fois.** Dès qu'elle a aidé à corriger OpenLab, elle ne compte plus pour le comparer.
+3. **Une correction doit valoir pour tout projet.** Elle répond à une cause générale, s'appuie sur le code d'un autre outil ou sur un article, et ne nomme jamais un projet, un fichier ou un langage de l'épreuve.
+4. **Rien ne change pendant une série.** Même version, même modèle, mêmes limites pour les trois outils. Tous les résultats sont gardés, bons ou mauvais.
+5. **Les échecs d'OpenLab restent comptés**, même quand leur cause est corrigée ensuite.
+
+**Première série** : tâches 1 à 15 du tirage. Elle sert à comparer la version `3eb6d37`, puis à trouver les défauts.
+**Deuxième série** : tâches 16 à 30, jamais vues, avec les corrections. Seul changement du banc : le Python du projet est activé, pour les trois.
+
+- matplotlib__matplotlib-25332
+- pydata__xarray-4356
+- django__django-12276
+- django__django-11555
+- django__django-13410
+- sympy__sympy-12096
+- sphinx-doc__sphinx-8621
+- django__django-13807
+- django__django-14539
+- django__django-14580
+- sympy__sympy-21847
+- django__django-15277
+- sphinx-doc__sphinx-7454
+- scikit-learn__scikit-learn-13135
+- pytest-dev__pytest-7982
+
 ## Cache et tokens (Correction 16)
 
 `scripts/bench/cache.mjs --simulate` : dix questions de suite au vrai serveur, devant un faux fournisseur qui garde les préfixes. Rien n'est payé, seuls les octets envoyés comptent. Prix de DeepSeek V4.1 Flash.
