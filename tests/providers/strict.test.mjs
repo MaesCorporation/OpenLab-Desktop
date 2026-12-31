@@ -197,7 +197,7 @@ describe('the loop', () => {
     };
     const makes = (rounds) => rounds.filter((m) => m.tool_calls?.[0].function.arguments.includes('make')).length;
     const stuck = await go(Array(6).fill('make'));
-    expect(stuck).toMatchObject({ end: 'done', ran: 4 });
+    expect(stuck).toMatchObject({ end: 'done', ran: 3 });
     // One is kept, each call has its answer, and what follows is a message of its own, without the command.
     expect(makes(stuck.rounds)).toBe(1);
     expect(stuck.rounds.map((m) => m.role)).toEqual(['assistant', 'tool', 'user', 'assistant']);
@@ -205,15 +205,15 @@ describe('the loop', () => {
     expect(stuck.rounds.at(-2).content).not.toContain('make');
     // Three times sent back for nothing: a new start.
     const anew = await go(Array(7).fill('make'));
-    expect(anew).toMatchObject({ end: 'done', ran: 4 });
+    expect(anew).toMatchObject({ end: 'done', ran: 3 });
     expect(anew.rounds.map((m) => m.role)).toEqual(['user', 'assistant']);
-    expect(anew.rounds[0].content).toMatch(/^Your task:\nCorrige la remise\.[\s\S]*What failed last, whatever you tried: see \/tmp\/err-4\.log/);
-    // Something else, and it goes on; the same command may then be run.
-    const out = await go([...Array(5).fill('make'), 'cat a.py', 'make']);
-    expect(out).toMatchObject({ end: 'done', ran: 6 });
+    expect(anew.rounds[0].content).toMatch(/^Your task:\nCorrige la remise\.[\s\S]*What failed last, whatever you tried: see \/tmp\/err-3\.log/);
+    // Something else, and it goes on; the same command may be run again once a file changed, not before.
+    expect(await go([...Array(5).fill('make'), 'cat a.py', 'make'])).toMatchObject({ end: 'done', ran: 4 });
+    expect(await go([...Array(5).fill('make'), 'sed -i s/a/b/ a.py', 'make'])).toMatchObject({ end: 'done', ran: 5 });
     // Two that follow each other too.
     const two = await go(['ls', ...Array(5).fill(['make', 'cat x.log']).flat(), 'cat a.py']);
-    expect(two).toMatchObject({ end: 'done', ran: 1 + 9 + 1 });
+    expect(two).toMatchObject({ end: 'done', ran: 1 + 6 + 1 });
     expect(makes(two.rounds)).toBeLessThan(3);
     expect(timesAgain(['edit 1', 'make', 'edit 2', 'make', 'edit 3', 'make'])).toBe(1);
   });
@@ -253,6 +253,27 @@ describe('the loop', () => {
     expect(await go([1, 2, 3, 4, 5].map((i) => edit('app.py', i)))).toEqual(['done', 0, 0]);
     expect(await go([1, 2, 3, 4].map((i) => trial(i, `src/${i}.py`)))).toEqual(['done', 0, 0]);
     expect(['cat <<EOF > a.py\nx', "cat <<'EOF' > dir/a.py", 'cat > a.py <<EOF', 'tee a.py <<EOF', "Set-Content -Encoding utf8 a.py @'", 'cat a.py > b', 'python a.py > out'].map(writtenBy)).toEqual(['a.py', 'dir/a.py', 'a.py', 'a.py', 'a.py', '', '']);
+  });
+  it('the same answer to the same command, others in between: sent back, then a new start; not when files changed', async () => {
+    const run = (command, i) => ({ text: '', toolCalls: [{ id: `c${i}`, function: { name: 'shell', arguments: JSON.stringify({ command }) } }] });
+    const go = async (commands, maxSteps = 60) => {
+      const ran = [];
+      let n = 0;
+      const act = async (c) => (ran.push(c), { observation: `<exit_code>0</exit_code>\n<output>\n${c} in ${ran.length}.2 s, /tmp/x${ran.length}\n</output>` });
+      const all = commands.map(run);
+      const seen = [];
+      const r = await runStrict({ messages: [{ role: 'user', content: 'Corrige.' }], native: true, act, maxSteps, ask: async ({ messages }) => (seen.push(messages.at(-1).content), all[n++] || { text: 'Fait.' }) });
+      return { end: r.end, builds: ran.filter((c) => c === 'build').length, back: seen.filter((m) => /are blocked now/.test(m)).length, anew: seen.filter((m) => /This is a new start/.test(m)).length };
+    };
+    const sphinx = Array.from({ length: 40 }, (_, i) => (i % 4 === 3 ? `cat ${i % 8}` : 'build'));
+    const r = await go(sphinx, 40);
+    expect(r.end).toBe('budget');
+    expect(r.builds).toBeLessThan(13);
+    expect(r.back).toBeGreaterThan(1);
+    expect(r.anew).toBeGreaterThan(0);
+    // Between two of them, a file was changed by a command: the answer may be another one.
+    expect(await go(Array.from({ length: 12 }, (_, i) => (i % 2 ? 'build' : `sed -i 's/a/${i}/' a.py`)))).toEqual({ end: 'done', builds: 6, back: 0, anew: 0 });
+    expect(await go(['build', 'cat 1', 'build', 'cat 2', 'build', 'cat 3'])).toEqual({ end: 'done', builds: 3, back: 0, anew: 0 });
   });
   it('never gives up by itself: what was changed and read goes with a new start, and « I cannot » is asked again once', async () => {
     const call = (name, args, id) => ({ text: '', toolCalls: [{ id, function: { name, arguments: JSON.stringify(args) } }] });

@@ -191,6 +191,10 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
   // each time another file name in its output.
   const past = [];
   const begins = []; // where each one begins in `rounds`
+  // What each command answered since the code last changed, without what varies by itself. The same answer three times says
+  // nothing more, even with other commands in between: on a public project, thirty times, one in four being another one.
+  const answers = new Map();
+  let backs = 0; // times sent back since the code last changed
   const task = String(messages.findLast((m) => m.role === 'user')?.content || '').slice(0, 1500);
   const trials = new Map(); // by file, since it last changed another one
   // What a new start needs to know. Restarting where it would have stopped, with its changes kept, solves more (Qwen 3.5 9B:
@@ -216,7 +220,8 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
   // (2608.23651). So the copies go; the first one stays, or it would be tried anew (2610.19376); and the task is said again
   // in a message of its own (2611.11581). false: it was already done three times in a row.
   const sendBack = (from) => {
-    if (sentBack >= 3) return false;
+    if (sentBack >= 3 || backs >= 5) return false;
+    backs++;
     rounds.length = Math.min(rounds.length, from);
     if (sentBack && rounds.at(-1)?.role === 'user') rounds.pop();
     rounds.push({ role: 'user', content: say.stop(task, sentBack++, native) });
@@ -225,6 +230,12 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     return true;
   };
 
+  /** Where the last commands, all of them already run before, begin to be copies. */
+  const sameFrom = () => {
+    let i = past.length;
+    while (i > 0 && past.indexOf(past[i - 1]) < i - 1) i--;
+    return i < past.length ? begins[i] : rounds.length;
+  };
   /** "I cannot", with nothing changed: asked once more, since a small model gives up on a detail it did not need. */
   const givesUp = (text) => {
     if (toldNothing || known.changed.size || !CANNOT.test(text)) return false;
@@ -236,7 +247,8 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     rounds.push({ role: 'user', content: say.fresh(task, { changed: [...known.changed].slice(-8), read: [...known.read].slice(-8), error: known.error }, starts++, native) });
     last = { key: '', times: 0 };
     failure = { key: '', times: 0, begin: 0 };
-    [checks, refused, sentBack, repairs, since] = [-1, 0, 0, 0, 0];
+    [checks, refused, sentBack, repairs, since, backs] = [-1, 0, 0, 0, 0, 0];
+    answers.clear();
     shapes = new Map();
     trials.clear();
     past.length = begins.length = 0;
@@ -352,10 +364,12 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     }
     // Three times with the same output, or four whatever it says: sent back to the task, not stopped at once. On a public
     // project it had read the right file, could not run it, and the work ended before any change.
-    if ((last.times >= 3 && command === past.at(-1)) || timesAgain([...past, command]) >= MAX_AGAIN) {
+    const same = answers.get(command)?.times >= 3;
+    if (same || (last.times >= 3 && command === past.at(-1)) || timesAgain([...past, command]) >= MAX_AGAIN) {
       rounds.length = asked;
       const { times, size } = circleOf(past);
-      if (!sendBack(times > 1 && !sentBack ? begins[past.length - (times - 1) * size] : asked)) freshStart();
+      const copies = times > 1 ? begins[past.length - (times - 1) * size] : asked;
+      if (!sendBack(sentBack ? asked : Math.min(copies, sameFrom()))) freshStart();
       continue;
     }
     refused = 0;
@@ -373,6 +387,8 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     const changed = edit && !/^<(error|refused)>/.test(done.observation);
     if (changed) {
       if (edit.old) known.changed.add(edit.path);
+      answers.clear();
+      backs = 0;
       checks = 0;
       shapes = new Map();
     }
@@ -391,6 +407,10 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     const key = `${command}\n${done.observation}`;
     last = key === last.key ? { key, times: last.times + 1 } : { key, times: 1 };
     if (!edit) count(command, done);
+    const told = steady(done.observation);
+    // It may have changed the code: what the others answered may not hold any more.
+    if (!edit && MAY_CHANGE.test(command)) for (const c of answers.keys()) if (c !== command) answers.delete(c);
+    answers.set(command, answers.get(command)?.told === told ? { told, times: answers.get(command).times + 1 } : { told, times: 1 });
     if (!edit && onlyLooks(command)) for (const f of command.match(/[\w./-]+\.[A-Za-z]\w{0,4}\b/g) || []) known.read.add(f);
     const wrote = edit ? changed && edit.path : writtenBy(command);
     const mine = Boolean(wrote) && (trials.has(wrote) || !edit || !edit.old);
@@ -424,6 +444,12 @@ export function writtenBy(command) {
   const m = /\bcat\s+<<-?\s*['"]?\w+['"]?\s*>\s*(\S+)/.exec(command) || /\bcat\s*>\s*(\S+)\s*<</.exec(command) || /\btee\s+(?!-)(\S+)\s*<</.exec(command) || /\bSet-Content\b(?:\s+-(?!Path)\w+(?:\s+utf8)?)*\s+(?:-Path\s+)?([^\s-]\S*)/i.exec(command);
   return m ? m[1].replace(/['"]/g, '') : '';
 }
+
+/** A command that may change files, besides the tool made for it. */
+const MAY_CHANGE = /\bsed\s+(?:-\w+\s+)*-\w*i|\bperl\s+-\w*i|(?<![0-9&-])>{1,2}\s*(?!\/dev\/null|&)\S|\b(?:tee|mv|cp|rm|patch|install|touch|mkdir)\b|\bgit\s+(?:apply|checkout|restore|stash|reset|revert|merge|pull)\b|\b(?:Set-Content|Add-Content|Out-File|Move-Item|Copy-Item|Remove-Item)\b/i;
+
+/** An answer without what varies by itself: numbers, temporary files. */
+const steady = (seen) => seen.replace(/(?:\/tmp|\/var\/folders|[A-Z]:\\[^\s"']*\\Temp)[^\s"']*/gi, '').replace(/\d+/g, '0');
 
 /** The last line of what failed, without its numbers: the same error, whatever led to it. '' when it went well. */
 function failureOf(seen) {
