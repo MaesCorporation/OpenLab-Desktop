@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { repeatWatch, runsAway } from '../../server/ai/repeats.mjs';
 import { isFinishCommand, parseOneCommand } from '../../server/harness/command.mjs';
 import { Outputs } from '../../server/harness/output.mjs';
 import { cleanEnv, detectShell, runCommand } from '../../server/harness/shell.mjs';
@@ -166,6 +167,33 @@ describe('the loop', () => {
     expect(await play([call('ls'), cmd('npm test'), 'Fini.'], { native: true })).toMatchObject({ end: 'done', text: 'Fini.', ran: ['ls', 'npm test'], repairs: 0 });
     // Nothing done yet: it must act first.
     expect((await play(['Je vais regarder.', call('ls'), 'Fini.'], { native: true })).repairs).toBe(1);
+  });
+  it('a call cut in its middle: said, not run, and nothing of it stays in the conversation', async () => {
+    const cut = { text: '', truncated: true, looped: true, toolCalls: [{ id: 'a', function: { name: 'shell', arguments: `{"command":"${'f(1);'.repeat(900)}` } }] };
+    const good = { text: '', toolCalls: [{ id: 'b', function: { name: 'shell', arguments: '{"command":"npm test"}' } }] };
+    const r = await play([cut, good, 'Fini.'], { native: true });
+    expect(r).toMatchObject({ end: 'done', text: 'Fini.', ran: ['npm test'], repairs: 1 });
+    expect(r.rounds[0].tool_calls[0].function.arguments).toBe('{}');
+    expect(r.rounds[1]).toMatchObject({ role: 'tool', tool_call_id: 'a', content: expect.stringContaining('without end') });
+    const words = await play([{ text: 'ha '.repeat(3000), truncated: true }, cmd('ls')]);
+    expect(words.rounds[0].content.length).toBeLessThan(700);
+  });
+  it('text that repeats itself without end is told from a list, a table and a ruler', () => {
+    const turn = Array.from({ length: 10 }, (_, i) => `game1.roll(${i + 1});\n`).join('');
+    expect(runsAway(`const g = new Bowling();\n${turn.repeat(12)}game1.ro`)).toBe(true);
+    expect(runsAway(`Voici. ${'Je vérifie encore. '.repeat(90)}`)).toBe(true);
+    expect(runsAway(turn.repeat(5))).toBe(false);
+    expect(runsAway(Array.from({ length: 400 }, (_, i) => `game.roll(${i});`).join('\n'))).toBe(false);
+    expect(runsAway(`| a | b |\n${'| --- | --- |\n'.repeat(20)}`)).toBe(false);
+    expect(runsAway('='.repeat(1000))).toBe(false);
+    expect(runsAway('')).toBe(false);
+    // Told while it is written, whatever the size of the pieces.
+    const watch = repeatWatch();
+    let text = '';
+    let at = 0;
+    for (const c of 'début '.repeat(1) + turn.repeat(40)) if ((text += c) && !at && watch(text)) at = text.length;
+    expect(at).toBeGreaterThan(1500);
+    expect(at).toBeLessThan(2200);
   });
   it('after a crash in the middle of a command, that command is not run again', async () => {
     let saved;

@@ -18,6 +18,15 @@ import { FINISH, isFinishCommand, parseOneCommand } from './command.mjs';
 import { tr } from '../i18n.mjs';
 
 export const MAX_REPAIRS = 3;
+/** What is kept of a reply that was cut: enough to know what it was about. */
+const MAX_CUT = 600;
+const isJson = (s) => {
+  try {
+    return Boolean(JSON.parse(s));
+  } catch {
+    return false;
+  }
+};
 export const NATIVE_TOOL = {
   name: 'shell',
   description: 'Run ONE shell command in the working folder and return its output and exit code.',
@@ -82,7 +91,10 @@ const say = {
     native
       ? `Your reply was not usable: ${error}. Call one tool exactly once. If the task is done, say so in one sentence, without a tool.`
       : `Your reply was not usable: ${error}. Reply again with exactly ONE code block holding ONE command. If the task is done, the command is \`${finishLine}\`.`,
-  long: () => 'Your reply was cut: too long. Think less, and give exactly one short command.',
+  long: (looped) =>
+    looped
+      ? 'Your reply was stopped: it repeated the same lines without end. Nothing was run. Do it with a loop in the code, or with a few well chosen cases, in one short command.'
+      : 'Your reply was cut: too long. Nothing was run. Think less, and give exactly one short command.',
   same: () => 'You already ran this exact command and got this exact output. Do something different, or finish.',
   checked: () => 'Your last change has now been checked more than once. If this output is right, finish now, without another check. If not, correct.',
   again: (native) =>
@@ -168,11 +180,13 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
       } catch {
         // said below
       }
+      // Cut in its middle: what is left of it is of no use, and would be read again at each step.
+      if (reply.truncated) reply.toolCalls = reply.toolCalls.map((c) => ({ ...c, function: { ...c.function, arguments: isJson(c.function.arguments) ? c.function.arguments : '{}' } }));
       parsed = readCall(call.function.name, args, reply.text || '');
       // The others were not run: each one must have its answer.
       rounds.push({ role: 'assistant', content: reply.text || '', tool_calls: reply.toolCalls, ...(reply.geminiParts ? { gemini_parts: reply.geminiParts } : {}), ...(reply.thinkingBlocks?.length ? { thinking_blocks: reply.thinkingBlocks } : {}) });
     } else {
-      rounds.push({ role: 'assistant', content: reply.text || '…' });
+      rounds.push({ role: 'assistant', content: (reply.truncated && reply.text.length > MAX_CUT ? `${reply.text.slice(0, MAX_CUT)}…` : reply.text) || '…' });
       // Its last words, once the work is done: asking for a command of the end would make it write them twice.
       if (native && acted && !reply.truncated && endsWork(reply.text)) return out('done', reply.text.trim());
       parsed = parseOneCommand(reply.text);
@@ -190,7 +204,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
         continue;
       }
       if (++repairs >= MAX_REPAIRS) return out('format', withoutBlocks(reply.text), parsed.error);
-      answer(call, reply.truncated ? say.long() : say.format(parsed.error, native));
+      answer(call, reply.truncated ? say.long(reply.looped) : say.format(parsed.error, native));
       others();
       checkpoint(state());
       continue;

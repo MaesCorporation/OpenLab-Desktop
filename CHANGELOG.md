@@ -33,6 +33,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Fixed
 - A change that changes nothing is no longer said to be done.
+- A local model that writes the same lines without end is stopped at once and told so. A call cut in its middle is no longer
+  sent back broken, which ended the whole work with an error on llama.cpp.
 - Library: no more blank card, long names cut, the delete question readable in a narrow window.
 
 ## [1.3.0] — 2026-12-23

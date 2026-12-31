@@ -27,6 +27,7 @@ import { prefixOf, sortTools, withTurn } from '../harness/prefix.mjs';
 import { detectShell } from '../harness/shell.mjs';
 import { nowReads } from '../code/diff.mjs';
 import { observation, runStrict, strictSystem } from '../harness/strict.mjs';
+import { repeatWatch } from './repeats.mjs';
 import { CONCLUDE, guardCall } from './toolguard.mjs';
 import { loneThinking, Trace, withoutThinking } from './trace.mjs';
 import {
@@ -67,6 +68,9 @@ const safeJson = (s, fallback = {}) => {
   }
 };
 
+/** What it wrote in its calls: counted too when a server gives no figures, as after a stop. */
+const callsOf = (r) => (r.toolCalls || []).map((c) => c.function.arguments || '').join('');
+
 /** Arguments a model wrote as it should. */
 const readable = (s) => {
   if (!s || typeof s === 'object') return true;
@@ -102,7 +106,8 @@ export function toOpenAIMessages(messages, systemPrompt) {
         tool_calls: m.tool_calls.map((tc) => ({
           id: tc.id,
           type: 'function',
-          function: { name: tc.function.name, arguments: typeof tc.function.arguments === 'string' ? tc.function.arguments : JSON.stringify(tc.function.arguments || {}) },
+          // Cut in its middle, a call is not JSON: some servers (llama.cpp) then refuse the whole conversation.
+          function: { name: tc.function.name, arguments: typeof tc.function.arguments === 'string' && readable(tc.function.arguments) ? tc.function.arguments : JSON.stringify(safeJson(tc.function.arguments)) },
         })),
       });
     } else if (m.images?.length) {
@@ -230,15 +235,22 @@ async function* sseLines(res) {
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split('\n');
-    buffer = lines.pop() || '';
-    for (const line of lines) yield line;
+  let whole = false;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+      for (const line of lines) yield line;
+    }
+    whole = true;
+    if (buffer) yield buffer;
+  } finally {
+    // Left before its end: the connection is closed, so that the model stops writing.
+    if (!whole) await reader.cancel().catch(() => {});
   }
-  if (buffer) yield buffer;
 }
 
 async function httpFail(res, label) {
@@ -692,8 +704,8 @@ export class AIRouter {
           trace.round();
           prefix = prefixOf({ tools: own, systemPrompt: orders(native), messages: list });
           const said = (ev) => wrappedEvent(ev.type === 'delta' ? { type: 'thinking', content: ev.content } : ev);
-          const r = await this[interactive ? '_patiently' : '_runSingleTurn']({ provider, modelId, conversationId, systemPrompt: orders(native), messages: list, temperature, seed, maxTokens, reasoning, tools: own, onEvent: said, abortSignal, room: 64_000 });
-          usage = addUsage(usage, r.usage || estimateUsage(JSON.stringify(list) + orders(native), r.text));
+          const r = await this[interactive ? '_patiently' : '_runSingleTurn']({ provider, modelId, conversationId, systemPrompt: orders(native), messages: list, temperature, seed, maxTokens, reasoning, tools: own, onEvent: said, abortSignal, room: 64_000, watch: true });
+          usage = addUsage(usage, r.usage || estimateUsage(JSON.stringify(list) + orders(native), r.text + callsOf(r)));
           if (r.usage?.evalDurationMs) evalMs += r.usage.evalDurationMs;
           rounds++;
           return { ...r, text: withoutThinking(r.text) };
@@ -824,7 +836,7 @@ export class AIRouter {
             throw err;
           }
 
-          const roundUsage = result.usage || estimateUsage(JSON.stringify(working.map(({ images: _pictures, ...m }) => m)) + (systemPrompt || ''), result.text);
+          const roundUsage = result.usage || estimateUsage(JSON.stringify(working.map(({ images: _pictures, ...m }) => m)) + (systemPrompt || ''), result.text + callsOf(result));
           if (result.usage?.evalDurationMs) evalMs += result.usage.evalDurationMs;
           usage = addUsage(usage, roundUsage);
           result.text = withoutThinking(result.text);
@@ -924,7 +936,11 @@ export class AIRouter {
           const toolDef = tools.find((t) => t.name === fnName);
           if (!toolDef || !readable(tc.function.arguments)) clumsy++;
           const why = !toolDef && unavailable.find((u) => u.name === fnName)?.reason;
-          let guard = toolDef
+          // Cut or badly written, its arguments are lost: said, never run without them.
+          const lost = toolDef && !readable(tc.function.arguments);
+          let guard = lost
+            ? { kind: 'unreadable', output: { error: tr('Appel illisible, il n’a pas été fait : il a été coupé parce que trop long, ou ses arguments ne sont pas du JSON valide. Refais-le plus court, sans répéter les mêmes lignes.', 'Unreadable call, it was not done: it was cut because it was too long, or its arguments are not valid JSON. Do it again, shorter, without repeating the same lines.') } }
+            : toolDef
             ? guardCall({
                 name: fnName,
                 args: parsedArgs,
@@ -1287,7 +1303,7 @@ export class AIRouter {
     if (less) this.ctxCap.set(modelId, less);
   }
 
-  async _streamOpenAICompat({ provider, modelId, conversationId = '', systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false }) {
+  async _streamOpenAICompat({ provider, modelId, conversationId = '', systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false, watch = false }) {
     const body = {
       model: modelId,
       messages: toOpenAIMessages(messages, systemPrompt),
@@ -1334,6 +1350,9 @@ export class AIRouter {
     const tcMap = new Map();
     let usage = null;
     let truncated = false;
+    let looped = false;
+    let thought = '';
+    const [inText, inThought, inCall] = [repeatWatch(), repeatWatch(), repeatWatch()];
     for await (const raw of sseLines(res)) {
       const line = raw.trim();
       if (!line.startsWith('data:')) continue;
@@ -1366,12 +1385,22 @@ export class AIRouter {
         if (tc.id) entry.id = tc.id;
         if (tc.function?.name) entry.function.name += tc.function.name;
         if (tc.function?.arguments) entry.function.arguments += tc.function.arguments;
+        looped ||= inCall(entry.function.arguments);
+      }
+      if (watch) {
+        thought += typeof thinking === 'string' ? thinking : '';
+        looped ||= inText(text) || inThought(thought);
+      }
+      // Leaving the loop closes the connection: its server stops writing.
+      if (looped) {
+        truncated = true;
+        break;
       }
       const u = json.usage || json.x_groq?.usage;
       // Venice says what it billed beside the usage, not inside it.
       if (u) usage = fromOpenAIUsage(typeof json.cost?.usd === 'number' ? { ...u, cost: json.cost.usd } : u);
     }
-    return { text, toolCalls: [...tcMap.values()], usage, truncated };
+    return { text, toolCalls: [...tcMap.values()], usage, truncated, looped };
   }
 
   async _streamAnthropic({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoning, tools, onEvent, abortSignal, conclude = false }) {
