@@ -152,4 +152,12 @@ describe('run', () => {
     expect(b).toBe(briefOf({ root, access: 'write' }));
     expect(testCommandOf(tempDir())).toBe('');
   });
+  it('the hidden folders are not in what is said of the folder, but can still be found', async () => {
+    put('.idea/deep/settings.xml', '<a>secretword</a>');
+    put('.github/workflows/ci.yml', 'on: push');
+    const b = briefOf({ root, access: 'write' });
+    expect(b).not.toContain('.idea');
+    expect(b).toContain('.github/workflows/ (1)');
+    expect(JSON.stringify(await run('code_search', { pattern: 'secretword' }))).toContain('.idea/deep/settings.xml');
+  });
 });

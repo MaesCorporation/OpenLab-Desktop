@@ -19,7 +19,11 @@ const readIf = (file, max) => {
   }
 };
 
-/** Folders with how many files they hold, and the files at the top: enough to know where to search. */
+/**
+ * Folders with how many files they hold, and the files at the top: enough to know where to search. The hidden folders
+ * (settings of an editor, caches) are left out: a small model opens first what looks special, and loses minutes there.
+ * They can still be listed and searched.
+ */
 export function mapOf(root) {
   const dirs = new Map();
   const top = [];
@@ -28,6 +32,7 @@ export function mapOf(root) {
     if (++n > 20_000) break;
     const parts = f.split('/');
     if (parts.length === 1) top.push(f);
+    else if (parts[0] !== '.github' && parts.slice(0, -1).some((d) => d.startsWith('.'))) continue;
     for (let d = 1; d < Math.min(parts.length, 4); d++) {
       const dir = parts.slice(0, d).join('/');
       dirs.set(dir, (dirs.get(dir) || 0) + 1);
@@ -35,6 +40,7 @@ export function mapOf(root) {
   }
   if (!n) return tr('Le dossier est vide.', 'The folder is empty.');
   const lines = [...top.slice(0, 40), ...[...dirs].sort((a, b) => a[0].split('/').length - b[0].split('/').length || b[1] - a[1]).map(([d, c]) => `${d}/ (${c})`)];
+  if (!lines.length) return tr('Seulement des dossiers cachés.', 'Only hidden folders.');
   let size = 0;
   const kept = lines.filter((l) => (size += l.length + 1) < MAX_MAP);
   return kept.join('\n') + (kept.length < lines.length ? '\n…' : '');
