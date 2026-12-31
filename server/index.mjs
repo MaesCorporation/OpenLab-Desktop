@@ -25,7 +25,7 @@ import { chosenLevel, levelOf } from './ai/reasoning.mjs';
 import { createSpecialistRoutes } from './agents/specialists.mjs';
 import { readPage } from './web/pages.mjs';
 import { PricingService } from './ai/pricing.mjs';
-import { AIRouter, parseModelId } from './ai/router.mjs';
+import { AIRouter, isLocalProvider, parseModelId } from './ai/router.mjs';
 import { LocalEngine } from './engine/engine.mjs';
 import { MCPManager } from './mcp/manager.mjs';
 import { ConnectorRegistry } from './connectors/registry.mjs';
@@ -2031,7 +2031,9 @@ Demande : ${body.prompt.slice(0, 2000)}`,
                 sendSSE(ev);
               },
               abortSignal: controller.signal,
-              maxTurns: folder ? 80 : undefined,
+              // High enough to be no obstacle: the end of the work, the limits of the user and Stop decide, not a count. Lower
+              // when each step is paid and no limit of cost was set.
+              maxTurns: folder ? (limits?.modelUsd || isLocalProvider(db.listProviders().find((p) => p.id === parseModelId(chosenModel).providerId)) ? 300 : 100) : undefined,
               narrate: Boolean(folder),
               // Several readings asked in one breath start together.
               ...(agent ? {} : { toolLimits: { together: true } }),

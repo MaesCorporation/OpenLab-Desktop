@@ -27,7 +27,7 @@ class OpenLab(BaseInstalledAgent):
         await self.exec_as_agent(
             environment,
             f"node /opt/openlab/scripts/bench/one.mjs {shlex.quote(url)} \"$PWD\" - > /logs/agent/openlab.txt 2>&1",
-            env={"DUEL_PROMPT": instruction, "DUEL_TURNS": "60", "DUEL_MINUTES": "600", "DUEL_MODEL": self.model_name},
+            env={"DUEL_PROMPT": instruction, "DUEL_TURNS": "300", "DUEL_MINUTES": "600", "DUEL_MODEL": self.model_name},
         )
 
     def populate_context_post_run(self, context) -> None:
