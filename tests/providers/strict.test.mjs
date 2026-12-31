@@ -83,6 +83,26 @@ describe('the loop', () => {
     expect(onlyLooks('cd src && sed -n "1,9p; 2p" a.js')).toBe(true);
     expect(onlyLooks('cd src && python3 -c "print(1)"')).toBe(false);
   });
+  it('a change and its check in one step: run in this order, answered once; no check of a change that was not made', async () => {
+    const edit = (args, id) => ({ text: '', toolCalls: [{ id, function: { name: 'edit', arguments: JSON.stringify({ path: 'a.js', old: 'x', new: 'y', ...args }) } }] });
+    const did = [];
+    const act = async (c, id, e) => (did.push([id, e ? Object.keys(e).join() : c]), { observation: e ? (e.old === 'absent' ? '<error>introuvable</error>' : 'Changed: a.js') : '<exit_code>0</exit_code>\nok' });
+    const r = await play([edit({ check: 'npm test' }, 'a'), edit({ old: 'absent', check: 'npm test' }, 'b'), { text: 'Fait.' }], { native: true, act });
+    expect(did).toEqual([['a', 'path,old,new'], ['a_check', 'npm test'], ['b', 'path,old,new']]);
+    expect(r).toMatchObject({ end: 'done', steps: 3 });
+    const said = r.rounds.filter((m) => m.role === 'tool');
+    expect(said.map((m) => m.tool_call_id)).toEqual(['a', 'b']);
+    expect(said[0].content).toMatch(/^Changed: a\.js\n\n\$ npm test\n<exit_code>0/);
+    expect(said[1].content).toContain('the check was not run');
+    // Stopped during the check: the change is known, the check is not run again by itself.
+    let saved;
+    const crash = { native: true, checkpoint: (s) => (saved = structuredClone(s)), act: async (c, _id, e) => (e ? { observation: 'Changed: a.js' } : Promise.reject(new Error('coupure'))) };
+    await expect(play([edit({ check: './payer.sh' }, 'a')], crash)).rejects.toThrow('coupure');
+    did.length = 0;
+    const again = await play([{ text: 'Fait.' }], { native: true, act, resume: saved });
+    expect(did).toEqual([]);
+    expect(again.rounds.at(-2).content).toMatch(/^The change was made\. .*payer\.sh/);
+  });
   it('the same small test with one value after another: two are run, then all at once or the end', async () => {
     const call = (name, args, id) => ({ text: '', toolCalls: [{ id, function: { name, arguments: JSON.stringify(args) } }] });
     const change = (id) => call('edit', { path: 'a.js', old: 'x', new: id }, id);

@@ -9,6 +9,10 @@
 // Coding Agents, arXiv 2608.01347: asking for certainty adds checks, not successes). The passage is given as text, not by
 // line numbers, which small local models get wrong more often. Measured in docs/BANC.md.
 //
+// A change goes with the command that checks it: asked apart, that command makes the model read the whole conversation once
+// more (a quarter of the requests on nine public exercises). SWE-agent too answers an edit with a check of it, by a linter
+// (arXiv 2405.15793).
+//
 // States: ask → read → act → ask … → done | stopped. Nothing here knows Electron, the window, or a provider.
 import { FINISH, isFinishCommand, parseOneCommand } from './command.mjs';
 import { tr } from '../i18n.mjs';
@@ -23,10 +27,10 @@ export const NATIVE_TOOL = {
 /** Its names are those small models met most. OpenLab does the change itself (code_edit_file), with its rules and its diff. */
 export const EDIT_TOOL = {
   name: 'edit',
-  description: 'Replace one exact passage of a file. `old` must be in the file exactly once: copy it as it is, from a file you have read. Give only the lines that change, not the ones around. An empty `old` creates a new file.',
+  description: 'Replace one exact passage of a file. `old` must be in the file exactly once: copy it as it is, from a file you have read. Give only the lines that change, not the ones around. An empty `old` creates a new file. Give in `check` the command that checks this change: it runs right after it.',
   inputSchema: {
     type: 'object',
-    properties: { path: { type: 'string', description: 'The file' }, old: { type: 'string', description: 'The text to replace' }, new: { type: 'string', description: 'The new text' } },
+    properties: { path: { type: 'string', description: 'The file' }, old: { type: 'string', description: 'The text to replace' }, new: { type: 'string', description: 'The new text' }, check: { type: 'string', description: 'Shell command run right after the change, in the same step: the tests, or the edge cases. Leave out when another change must come first.' } },
     required: ['path', 'old', 'new'],
   },
 };
@@ -61,7 +65,7 @@ ${how}
 Work in this order:
 1. Read every file that the task depends on. Those given with it are already read.
 2. Make the smallest change that does the whole task. ${native ? 'Change a passage with `edit`, never the whole file.' : 'Change only the passage; write a whole file only when it is new.'}
-3. Check it once: run the tests that exist, or one command that tries the edge cases too.
+3. Check it once: run the tests that exist, or one command that tries the edge cases too.${native ? ' Give this command in `check` of your last `edit`.' : ''}
 4. If it is right, finish at once. If not, read the error and correct.
 
 Rules:
@@ -121,9 +125,16 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
   const out = (end, text = '', reason = '') => ({ end, text, reason, steps, repairs: allRepairs, native, rounds });
   const answer = (call, content) => rounds.push(call ? { role: 'tool', tool_call_id: call.id, name: call.function?.name || NATIVE_TOOL.name, content } : { role: 'user', content });
 
+  const count = (command, { observation: seen }) => {
+    if (checks < 0 || !seen.startsWith('<exit_code>0<') || onlyLooks(command)) return;
+    checks++;
+    const shape = shapeOf(command);
+    if (shape) shapes.set(shape, (shapes.get(shape) || 0) + 1);
+  };
+
   // Stopped in the middle of a command: it is never run again by itself, since it may have done its work.
   if (running) {
-    answer(running.call, `The program stopped while this command was running: \`${running.command}\`. Its result is not known. Check what it did before doing anything again.`);
+    answer(running.call, `${running.made ? 'The change was made. ' : ''}The program stopped while this command was running: \`${running.command}\`. Its result is not known. Check what it did before doing anything again.`);
     running = null;
     checkpoint(state());
   }
@@ -187,7 +198,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     repairs = 0;
     if (isFinishCommand(parsed.cmd)) return out('done', parsed.before || lastWords(rounds));
 
-    const { body: command, edit } = parsed.cmd;
+    const { body: command, edit, check = '' } = parsed.cmd;
     const shape = edit ? '' : shapeOf(command);
     if (shapes.get(shape) >= 2) {
       answer(call, say.again(native));
@@ -203,19 +214,28 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     // Written before it is done, then after: a restart never does it twice.
     running = { command, call: call ? { id: call.id, function: { name: call.function.name } } : null };
     checkpoint(state());
-    const done = await act(command, id, edit);
+    let done = await act(command, id, edit);
     running = null;
+    const changed = edit && !/^<(error|refused)>/.test(done.observation);
+    if (changed) {
+      checks = 0;
+      shapes = new Map();
+    }
+    // Its check, in the same step. Not when the change was not made: it would check the old file.
+    const checked = changed && !signal?.aborted ? check : '';
+    if (check && !changed) done = { observation: `${done.observation}\nNothing was changed, so the check was not run.` };
+    if (checked) {
+      onStep({ id: `${id}_check`, command: checked, why: '' });
+      running = { made: true, command: checked, call: call ? { id: call.id, function: { name: call.function.name } } : null };
+      checkpoint(state());
+      const seen = await act(checked, `${id}_check`);
+      running = null;
+      count(checked, seen);
+      done = { observation: `${done.observation}\n\n$ ${checked}\n${seen.observation}` };
+    }
     const key = `${command}\n${done.observation}`;
     last = key === last.key ? { key, times: last.times + 1 } : { key, times: 1 };
-    if (edit) {
-      if (!done.observation.startsWith('<error>')) {
-        checks = 0;
-        shapes = new Map();
-      }
-    } else if (checks >= 0 && done.observation.startsWith('<exit_code>0<') && !onlyLooks(command)) {
-      checks++;
-      if (shape) shapes.set(shape, (shapes.get(shape) || 0) + 1);
-    }
+    if (!edit) count(command, done);
     const more = last.times >= 2 ? say.same() : !edit && checks >= 2 ? say.checked() : '';
     answer(call, more ? `${done.observation}\n${more}` : done.observation);
     others();
@@ -230,9 +250,10 @@ function readCall(name, args, before) {
     const body = String(args.command || '').trim();
     return body ? { cmd: { lang: 'shell', body }, before } : { error: 'the call holds no command' };
   }
+  const check = String(args.check || '').trim();
   const edit = { path: String(args.path || ''), old: String(args.old ?? ''), new: String(args.new ?? '') };
   const missing = [!edit.path && 'path', args.old === undefined && 'old', args.new === undefined && 'new'].filter(Boolean);
-  return missing.length ? { error: `\`edit\` needs ${missing.join(', ')}` } : { cmd: { lang: 'edit', body: `edit ${JSON.stringify(edit)}`, edit }, before };
+  return missing.length ? { error: `\`edit\` needs ${missing.join(', ')}` } : { cmd: { lang: 'edit', body: `edit ${JSON.stringify(edit)}`, edit, check }, before };
 }
 
 /** Said without a call: the end, unless it announces something, or wrote its call as text. */
