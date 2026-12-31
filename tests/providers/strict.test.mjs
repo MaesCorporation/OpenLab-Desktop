@@ -173,6 +173,17 @@ describe('a command on this computer', () => {
     expect(r.output.trim()).toBe('parti');
     expect(r.ms).toBeLessThan(3000);
   });
+  it('what is encoded is not given to the model, what is code is', () => {
+    const outputs = new Outputs(cwd);
+    const b64 = Buffer.from(Array.from({ length: 6000 }, (_, i) => (i * 7919) % 256)).toString('base64');
+    for (const t of [b64, b64.replace(/.{76}/g, '$&\n')]) {
+      const seen = outputs.bound(`avant\n${t}\naprès`);
+      expect(seen).toMatch(/^avant\n[\s\S]*caractères encodés[\s\S]*après$/);
+      expect(seen.length).toBeLessThan(300);
+    }
+    const code = `const url = '${'a'.repeat(200)}';\n${'x = f(a, b);'.repeat(300)}`;
+    expect(outputs.bound(code)).toBe(code);
+  });
   it('a long output is cut, and can be read again by parts', () => {
     const outputs = new Outputs(cwd);
     const long = Array.from({ length: 5000 }, (_, i) => `ligne ${i + 1}`).join('\n');

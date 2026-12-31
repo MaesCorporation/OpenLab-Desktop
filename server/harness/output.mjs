@@ -7,6 +7,8 @@ import { tr } from '../i18n.mjs';
 
 export const LIMIT = 10_000;
 const ID = /^[a-f0-9]{16}$/;
+/** An image, a key or an archive written in letters: it says nothing to a model, and one letter can cost it one token. */
+const ENCODED = /[A-Za-z0-9+/=_-]{60,}(?:\r?\n[A-Za-z0-9+/=_-]{60,})*/g;
 
 export class Outputs {
   constructor(dataDir) {
@@ -18,15 +20,16 @@ export class Outputs {
 
   /** Short: as it is. Long: its two ends, and where the whole is. */
   bound(text, { owner = '', max = LIMIT } = {}) {
-    const s = String(text ?? '');
+    const whole = String(text ?? '');
+    const s = whole.replace(ENCODED, (m) => (m.length < 600 ? m : `${m.slice(0, 60)}[${tr(`… ${m.length} caractères encodés, illisibles`, `… ${m.length} encoded characters, not readable`)}]`));
     if (s.length <= max) return s;
     const half = Math.floor(max / 2);
     let more = '';
     if (owner) {
-      const id = crypto.createHash('sha256').update(s).digest('hex').slice(0, 16);
+      const id = crypto.createHash('sha256').update(whole).digest('hex').slice(0, 16);
       const dir = this._folder(owner);
       fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, `${id}.txt`), s);
+      fs.writeFileSync(path.join(dir, `${id}.txt`), whole);
       more = tr(` Le texte entier est gardé : code_output_read { "id": "${id}", "offset": ligne, "limit": lignes }.`, ` The whole text is kept: code_output_read { "id": "${id}", "offset": line, "limit": lines }.`);
     }
     return `${s.slice(0, half)}\n[${tr(`${s.length - 2 * half} caractères coupés ici : demande moins de sortie (head, tail, grep).`, `${s.length - 2 * half} characters cut here: ask for less output (head, tail, grep).`)}${more}]\n${s.slice(-half)}`;
