@@ -6,7 +6,7 @@ import { repeatWatch, runsAway } from '../../server/ai/repeats.mjs';
 import { isFinishCommand, parseOneCommand } from '../../server/harness/command.mjs';
 import { Outputs } from '../../server/harness/output.mjs';
 import { cleanEnv, detectShell, runCommand } from '../../server/harness/shell.mjs';
-import { onlyLooks, runStrict, shapeOf, strictSystem, timesAgain, writtenBy } from '../../server/harness/strict.mjs';
+import { onlyLooks, runStrict, shapeOf, strictSystem, timesAgain, writtenBy, isTrial } from '../../server/harness/strict.mjs';
 import { tempDir } from '../security/helpers.mjs';
 
 const T = '```';
@@ -252,6 +252,14 @@ describe('the loop', () => {
     expect(await go([trial(1), trial(2), edit('app.py', 3), trial(4), trial(5)])).toEqual(['done', 0, 0]);
     expect(await go([1, 2, 3, 4, 5].map((i) => edit('app.py', i)))).toEqual(['done', 0, 0]);
     expect(await go([1, 2, 3, 4].map((i) => trial(i, `src/${i}.py`)))).toEqual(['done', 0, 0]);
+    // What was asked for is written as many times as it takes.
+    expect(await go([1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => trial(i, 'index.html')))).toEqual(['done', 0, 0]);
+    expect(['reproduce_issue.py', 'src/reproduction.py', 'test_align.py', 'a.test.js', 'essai.py', 'debug.mjs', 'try1.py'].map((f) => isTrial(f, 'Corrige.'))).toEqual(Array(7).fill(true));
+    expect([['index.html', ''], ['models.py', ''], ['latest.py', ''], ['demo.html', 'Fais une page de démo : demo.html'], ['a.test.js', 'Écris les tests de a.js'], ['tests/helpers.py', '']].map((x) => isTrial(...x))).toEqual(Array(6).fill(false));
+    // Closed after six, until the code of the task changes.
+    const nine = await go([1, 2, 3, 4, 5, 6, 7, 8].map((i) => trial(i)));
+    expect(nine).toEqual(['done', 4, 1]);
+    expect(await go([...[1, 2, 3, 4, 5, 6, 7].map((i) => trial(i)), edit('app.py', 8), trial(9)])).toEqual(['done', 4, 1]);
     expect(['cat <<EOF > a.py\nx', "cat <<'EOF' > dir/a.py", 'cat > a.py <<EOF', 'tee a.py <<EOF', "Set-Content -Encoding utf8 a.py @'", 'cat a.py > b', 'python a.py > out'].map(writtenBy)).toEqual(['a.py', 'dir/a.py', 'a.py', 'a.py', 'a.py', '', '']);
   });
   it('the same answer to the same command, others in between: sent back, then a new start; not when files changed', async () => {

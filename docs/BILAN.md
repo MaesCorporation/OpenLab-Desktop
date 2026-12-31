@@ -70,6 +70,21 @@ Exercices et correction publics, lancés par Harbor. Qwen 3.5 9B, une tentative,
 - **Défaut du banc** : le Python du projet n'était pas activé. Les trois en ont souffert, les scores sont trop bas.
 - **Le modèle a pu voir ces projets publics pendant son entraînement.** Les scores valent pour comparer les outils, pas pour eux-mêmes.
 
+### Essai de fiabilité : OpenLab seul, sur les 15 mêmes projets
+
+Version `3e8c5a6`, qui n'abandonne plus. Le Python du projet est activé, contrairement à la première série. Ces projets ont servi aux corrections : cet essai cherche des défauts, il ne compare pas.
+
+| | Première série | Cet essai |
+|---|---|---|
+| Réussis | 3 sur 15 | **8 sur 15** |
+| Plantages | 1 | **0** |
+| Travail arrêté par OpenLab parce que le modèle se répétait | 6 | **0** |
+| Le modèle tourne en rond sans qu'OpenLab l'en sorte | | **2** (Sphinx 9230, Django 11964) |
+
+- **Réussis en plus** : Django 14373, Matplotlib 24570, scikit-learn 13779, Sphinx 9711, SymPy 14711 et 15875. **En moins** : Django 15315.
+- Matplotlib 24570 et SymPy 15875 sont corrigés juste après un rappel de la tâche par OpenLab. Pour les autres, le Python activé et le hasard ont pu suffire.
+- Les deux défauts sont corrigés depuis, et repassés dans un nouvel essai.
+
 ### Avant et après les corrections du 31 décembre
 
 Qwen 3.5 9B, mes 24 tâches. Les 12 dernières n'ont jamais servi à régler OpenLab.

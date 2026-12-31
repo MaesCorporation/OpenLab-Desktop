@@ -27,24 +27,15 @@ jobs:
       # The rest of the machines stays free for the checks of the pull request.
       max-parallel: 5
       matrix:
-        # Development run, not a comparison: OpenLab alone on the first series (1 to 15 of the draw), which already served to
-        # correct it. The second series, 16 to 30 with the three programs, runs from c4735d6. Rules: docs/BANC.md.
+        # Development run, not a comparison: OpenLab alone on the tasks of the first series where it still went round in
+        # circles or was cut by a limit. The second series, 16 to 30 with the three programs, runs from c4735d6. The third,
+        # 31 to 45, comes after both. Rules: docs/BANC.md.
         task:
-          - django__django-16100
-          - sphinx-doc__sphinx-9230
-          - django__django-11880
-          - django__django-15315
-          - django__django-14787
-          - sphinx-doc__sphinx-9711
-          - sympy__sympy-14711
-          - django__django-13512
           - django__django-11964
-          - sphinx-doc__sphinx-8595
-          - matplotlib__matplotlib-24570
-          - sympy__sympy-15875
-          - django__django-14373
+          - sphinx-doc__sphinx-9230
           - sphinx-doc__sphinx-10323
-          - scikit-learn__scikit-learn-13779
+          - django__django-13512
+          - sphinx-doc__sphinx-8595
     steps:
       - uses: actions/checkout@v4
         with:

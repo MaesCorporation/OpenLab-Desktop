@@ -379,6 +379,13 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
       if (!sendBack(sentBack ? asked : Math.min(copies, sameFrom()))) freshStart();
       continue;
     }
+    // Told, and sent back: it still writes its trial, up to the end of the time on a public project. Closed until it changes
+    // the code of the task.
+    if (known.tried >= TRIALS * 2 && isTrial(edit ? edit.path : writtenBy(command), task)) {
+      rounds.length = asked;
+      if (!sendBack(asked)) freshStart();
+      continue;
+    }
     refused = 0;
     acted = true;
     since++;
@@ -421,7 +428,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     answers.set(command, stale.get(command) === told ? { told, times: 3 } : answers.get(command)?.told === told ? { told, times: answers.get(command).times + 1 } : { told, times: 1 });
     if (!edit && onlyLooks(command)) for (const f of command.match(/[\w./-]+\.[A-Za-z]\w{0,4}\b/g) || []) known.read.add(f);
     const wrote = edit ? changed && edit.path : writtenBy(command);
-    const mine = Boolean(wrote) && (trials.has(wrote) || !edit || !edit.old);
+    const mine = Boolean(wrote) && isTrial(wrote, task);
     // The code of the project changed: what it tries now is its check.
     if (edit && changed && !mine) {
       trials.clear();
@@ -429,7 +436,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     }
     if (mine) {
       trials.set(wrote, (trials.get(wrote) || 0) + 1);
-      known.tried++;
+      known.tried = Math.max(known.tried, trials.get(wrote));
     }
     const tried = mine ? trials.get(wrote) : 0;
     const more = tried >= TRIALS ? say.trial(wrote) : last.times >= 2 ? say.same() : timesAgain(past) >= 3 ? say.stuck() : !edit && checks >= 2 ? say.checked() : '';
@@ -451,6 +458,16 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     }
     checkpoint(state());
   }
+}
+
+/**
+ * A program of its own, to try something: by its name, and only when the request does not speak of it. A page or a program
+ * that was asked for can be written as many times as it takes.
+ */
+export function isTrial(file, task) {
+  const name = String(file || '').split(/[\\/]/).pop();
+  const kind = /^(?:.*[._-])?(repro\w*|try|trial|essai|debug|demo|check|verify|tmp|temp|scratch|tests?)(?:[._-].*|\d*\.\w+)$/i.exec(name)?.[1];
+  return Boolean(kind) && !task.toLowerCase().includes(name.toLowerCase()) && !new RegExp(`\\b${kind.replace(/s$/, '')}`, 'i').test(task);
 }
 
 /** The file that a command writes whole: `cat <<EOF > a.py`, `cat > a.py <<EOF`, `tee a.py`, `Set-Content a.py`. */
