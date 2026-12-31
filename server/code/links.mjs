@@ -10,7 +10,9 @@ const SKIP = /^(?:node_modules|dist|build|vendor|\..*)$/;
 const NOT_A_FILE = /^(?:[a-z][a-z\d+.-]*:|\/|#|\?)|[{}<>$*`\s]|^$/i;
 const PAGE = [/<(?:script|img|source|iframe|audio|video)\b[^>]*?\ssrc\s*=\s*["']([^"']*)["']/gi, /<(?:link|a)\b[^>]*?\shref\s*=\s*["']([^"']*)["']/gi];
 const CODE = [/\b(?:import|export)\s[^'"`;()]*?\bfrom\s*["'](\.{1,2}\/[^"']+)["']/g, /\bimport\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g];
-const without = (text) => text.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[\s;])\/\/.*$/gm, '$1');
+/** The text without its comments, one never closed included: it hides all that follows. Only read, never shown. */
+const COMMENTS = /<!--[\s\S]*?(?:-->|(?![\s\S]))|\/\*[\s\S]*?\*\/|(?<=^|[\s;])\/\/.*$/m;
+const without = (text) => text.split(COMMENTS).join(' ');
 
 function pagesOf(root, since, dir = '', depth = 0, found = []) {
   for (const e of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {

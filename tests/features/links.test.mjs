@@ -25,6 +25,7 @@ describe('files that a page asks for', () => {
     expect(asks({ 'index.html': '<a href="mes%20photos.html">x</a><a href="#a">x</a><a href="mailto:a@b.fr">x</a><a href="tel:02">x</a><img src="data:image/png;base64,AA"><script src="https://x.fr/a.js"></script><script src="//x.fr/a.js"></script><a href="/admin">x</a><!-- <img src="old.png"> --><a href="../dehors.html">x</a>', 'mes photos.html': '' })).toEqual([]);
     expect(asks({ 'index.html': '<script>list.innerHTML = `<img src="${photo}"><a href="${url}">x</a>`; // <img src="vieux.png">\nimport("vue");</script>' })).toEqual([]);
     expect(asks({ 'templates/a.html': '{% load static %}<img src="absent.png">', 'node_modules/x/index.html': '<img src="absent.png">' })).toEqual([]);
+    expect(asks({ 'index.html': '<p>x</p><!-- jamais fermé <img src="vieux.png">\n<img src="autre.png">' })).toEqual([]);
     const dir = folder({ 'index.html': '<img src="absent.png">' });
     expect(missingFiles(dir, Date.now() + 5000)).toEqual([]);
     expect(missingFiles(path.join(dir, 'parti'))).toEqual([]);
