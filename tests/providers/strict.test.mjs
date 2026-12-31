@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { isFinishCommand, parseOneCommand } from '../../server/harness/command.mjs';
 import { Outputs } from '../../server/harness/output.mjs';
 import { cleanEnv, detectShell, runCommand } from '../../server/harness/shell.mjs';
-import { onlyLooks, runStrict, strictSystem } from '../../server/harness/strict.mjs';
+import { onlyLooks, runStrict, shapeOf, strictSystem } from '../../server/harness/strict.mjs';
 import { tempDir } from '../security/helpers.mjs';
 
 const T = '```';
@@ -82,6 +82,36 @@ describe('the loop', () => {
     expect(await told([change('c'), run('node a', 'd'), change('e'), run('node b', 'f')])).toEqual([]);
     expect(onlyLooks('cd src && sed -n "1,9p; 2p" a.js')).toBe(true);
     expect(onlyLooks('cd src && python3 -c "print(1)"')).toBe(false);
+  });
+  it('the same small test with one value after another: two are run, then all at once or the end', async () => {
+    const call = (name, args, id) => ({ text: '', toolCalls: [{ id, function: { name, arguments: JSON.stringify(args) } }] });
+    const change = (id) => call('edit', { path: 'a.js', old: 'x', new: id }, id);
+    const run = (command) => call('shell', { command }, command);
+    const one = (v) => run(`cd /app && node -e "const {f} = require('./a.js'); console.log(f('${v}'))"`);
+    const all = run(`cd /app && node -e "const {f} = require('./a.js'); for (const v of ['c', 'd']) console.log(f(v))"`);
+    const act = async (c, _id, edit) => ({ observation: edit ? 'Changed: a.js' : '<exit_code>0</exit_code>\nok' });
+    const ran = async (replies) => {
+      const done = [];
+      const r = await play([...replies, { text: 'Fait.' }], { native: true, act: async (...a) => (done.push(a[0]), act(...a)) });
+      return { end: r.end, ran: done.length, kept: r.rounds.filter((m) => /not_run/.test(m.content)).length };
+    };
+    expect(await ran([change('1'), one('a'), one('b'), one('c'), all])).toEqual({ end: 'done', ran: 4, kept: 1 });
+    // A new change is checked again.
+    expect(await ran([change('1'), one('a'), one('b'), change('2'), one('a'), one('b')])).toEqual({ end: 'done', ran: 6, kept: 0 });
+    // It insists: stopped.
+    expect(await ran([change('1'), ...'abcdefgh'.split('').map(one)])).toEqual({ end: 'loop', ran: 3, kept: 4 });
+    // Never the work itself, nor the tests of a project.
+    for (const c of [(v) => `git mv "a${v}" "b${v}"`, (v) => `npx vitest run "${v}.test.js"`, (v) => `python3 -m pytest -k "${v}"`]) expect(await ran([change('1'), ...'abcde'.split('').map((v) => run(c(v)))])).toMatchObject({ kept: 0, ran: 6 });
+  });
+  it('the shape of a small test: its values do not count, what it calls does', () => {
+    const same = (a, b) => shapeOf(a) !== '' && shapeOf(a) === shapeOf(b);
+    expect(same(`node -e "f('a'); g(\\"x\\")"`, `node -e "f('b, c'); g(\\"yy\\")"`)).toBe(true);
+    expect(same(`python3 -c 'from a import f; print(f([1, 2, 3], "x"))'`, `python3 -c 'from a import f; print(f([-4.5], "y"))'`)).toBe(true);
+    expect(same(`node -e "f('a')"`, `node -e "g('a')"`)).toBe(false);
+    expect(same(`node -e "f('a')"`, `node -e "f('a'); f('b')"`)).toBe(false);
+    expect(same(`node -e "f(v1)"`, `node -e "f(v2)"`)).toBe(false);
+    expect(shapeOf('node --input-type=module -e "f(1)"')).not.toBe('');
+    for (const c of ['npm test', 'python -m pytest -c "a.ini"', 'rm "a"', 'node a.js 1', 'git commit -m "x"']) expect(shapeOf(c)).toBe('');
   });
   it('stops on its limits before another call is paid', async () => {
     expect(await play(Array(9).fill(0).map((_, i) => cmd(`ls ${i}`)), { maxSteps: 3 })).toMatchObject({ end: 'budget', steps: 3 });

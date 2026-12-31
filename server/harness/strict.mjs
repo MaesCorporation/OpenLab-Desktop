@@ -81,6 +81,8 @@ const say = {
   long: () => 'Your reply was cut: too long. Think less, and give exactly one short command.',
   same: () => 'You already ran this exact command and got this exact output. Do something different, or finish.',
   checked: () => 'Your last change has now been checked more than once. If this output is right, finish now, without another check. If not, correct.',
+  again: (native) =>
+    `<not_run>This is the check you already ran twice, with another value. If other cases can still fail, put ALL of them in ONE command. If not, finish now${native ? ': say in one to three sentences what you did, without a tool' : `, with \`${finishLine}\``}.</not_run>`,
   empty: '(no output)',
 };
 
@@ -109,6 +111,10 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
   // Commands that went well since its last change. The second one still finds errors (a wider test after a simple one); the
   // next ones only say it again. Told then, because a rule at the beginning is forgotten by a small model.
   let checks = -1;
+  // The same small test, with one value then another: a small model did it twelve times in a row, whatever it was told.
+  // Two are run; the next ones are not, until it changes something or tests otherwise.
+  let shapes = new Map();
+  let refused = 0; // in a row
   let running = resume?.running || null;
   native = resume?.native ?? native;
   const state = () => ({ rounds: [...rounds], steps, repairs: allRepairs, native, running });
@@ -182,6 +188,15 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     if (isFinishCommand(parsed.cmd)) return out('done', parsed.before || lastWords(rounds));
 
     const { body: command, edit } = parsed.cmd;
+    const shape = edit ? '' : shapeOf(command);
+    if (shapes.get(shape) >= 2) {
+      answer(call, say.again(native));
+      others();
+      checkpoint(state());
+      if (++refused >= 4) return out('loop', '', tr('Le modèle répète la même vérification.', 'The model repeats the same check.'));
+      continue;
+    }
+    refused = 0;
     acted = true;
     const id = call?.id || `step_${steps}`;
     onStep({ id, command, why: parsed.before, ...(edit ? { edit } : {}) });
@@ -192,8 +207,15 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     running = null;
     const key = `${command}\n${done.observation}`;
     last = key === last.key ? { key, times: last.times + 1 } : { key, times: 1 };
-    if (edit) checks = done.observation.startsWith('<error>') ? checks : 0;
-    else if (checks >= 0 && done.observation.startsWith('<exit_code>0<') && !onlyLooks(command)) checks++;
+    if (edit) {
+      if (!done.observation.startsWith('<error>')) {
+        checks = 0;
+        shapes = new Map();
+      }
+    } else if (checks >= 0 && done.observation.startsWith('<exit_code>0<') && !onlyLooks(command)) {
+      checks++;
+      if (shape) shapes.set(shape, (shapes.get(shape) || 0) + 1);
+    }
     const more = last.times >= 2 ? say.same() : !edit && checks >= 2 ? say.checked() : '';
     answer(call, more ? `${done.observation}\n${more}` : done.observation);
     others();
@@ -224,6 +246,21 @@ export const onlyLooks = (command) =>
     .map((part) => part.trim())
     .filter(Boolean)
     .every((part) => /^(cd|cat|nl|sed|grep|egrep|rg|find|ls|dir|tree|head|tail|wc|sort|uniq|cut|pwd|echo|git\s+(status|diff|log|show|grep|ls-files)|get-content|get-childitem|select-string|select-object|set-location|gc|gci|sls)\b/i.test(part));
+
+/**
+ * A few lines of code given to a language on the command line, without their values: two checks that differ by them only
+ * have the same one. '' for any other command: the tests of a project, a move, an installation are never held back.
+ */
+export function shapeOf(command) {
+  const [, quote] = /\b(?:node|deno|bun|python[\d.]*|py|ruby|perl|php|Rscript)\b(?:\s+-[^\s"']+)*?\s+-(?:e|c|p|r|pe)\s+(["'])/.exec(command) || [];
+  if (!quote) return '';
+  const values = quote === '"' ? /'[^'\n]*'|\\"[^"\n]*\\"|`[^`]*`/g : /"[^"\n]*"|`[^`]*`/g;
+  return command
+    .replace(values, '0')
+    .replace(/(?<![\w.])-?\d+(?:\.\d+)?/g, '0')
+    .replace(/0(?:\s*,\s*0)+/g, '0')
+    .replace(/\s+/g, '');
+}
 
 const withoutBlocks = (text) => String(text || '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').replace(/```[\s\S]*?(```|$)/g, '').trim();
 /** It finished without a word: its last sentences, said before a command. */
