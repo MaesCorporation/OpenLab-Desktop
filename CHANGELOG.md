@@ -23,6 +23,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
   short sentence, check once, and stop on their last words.
   The same small test with one value after another is run twice, then asked for all at once. Hidden folders are not announced
   to them, and encoded text is no longer sent whole. A change whose passage is not found shows the closest lines of the file.
+  A passage from before their own last change, or copied without some of its lines, is understood when only one meaning is
+  possible. The same command again and again is not run any more, and the model is sent back to its task.
 - Auto asks nothing in your conversations: what must not happen (keys read or sent, the disk erased, a payment without a
   cap, a merge) is refused by the code. Honest limit: without a cage of the system, a program can go around rules on commands.
 - The preview of Code shows in the installed app: the rule that keeps an artifact from leaving for a site also stopped it.

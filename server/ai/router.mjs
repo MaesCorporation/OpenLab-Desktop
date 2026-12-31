@@ -731,7 +731,7 @@ export class AIRouter {
           executed.push({ id, name, args, output: text, isError, ...facts });
           if (edit && !isError) {
             const around = view && output.status === 'changed' && !isSecretFile(output.file) ? nowReads(view) : '';
-            return { observation: `Changed: ${output.file} (+${output.added} −${output.removed})${around ? `. It now reads:\n${around}` : ''}` };
+            return { observation: `Changed: ${output.file} (+${output.added} −${output.removed})${output.note ? `. ${output.note}` : ''}${around ? `. It now reads:\n${around}` : ''}` };
           }
           return { observation: isError && auth.allowed ? `<error>${output.error}</error>` : output.error ? `<refused>${output.error}</refused>` : observation({ code: output.exitCode, output: output.output }, seconds) };
         },

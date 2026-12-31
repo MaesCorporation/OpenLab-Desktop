@@ -110,6 +110,57 @@ describe('change', () => {
     await expect(run('code_edit_file', { path: 'long.js', old: 'zzz', new: '' })).rejects.toThrow(expect.objectContaining({ message: expect.not.stringContaining('let a') }));
     for (const f of ['.env', 'src/cle.js']) await expect(run('code_edit_file', { path: f, old: 'zzz', new: '' })).rejects.toThrow(expect.objectContaining({ message: expect.not.stringContaining('valeur-tres-secrete') }));
   });
+  it('a second change that names the text from before the first one replaces the first', async () => {
+    const f = path.join(root, 'src/redo.py');
+    const start = 'import a\r\n\r\ndef f():\r\n    x = 1\r\n    return x\r\n\r\nf()\r\n';
+    const old = 'def f():\n    x = 1\n    return x';
+    const change = (next, more = {}) => run('code_edit_file', { path: 'src/redo.py', old, new: next }, more);
+    fs.writeFileSync(f, start);
+    await change('def f():\n    if a: x = 1\n    return x');
+    expect((await run('code_edit_file', { path: 'src/redo.py', old: '    return x', new: '    return x + 1' })).note).toBeUndefined();
+    const r = await change('def f():\n    return 2');
+    expect(r).toMatchObject({ status: 'changed', note: expect.stringContaining('elle est remplacée') });
+    expect(fs.readFileSync(f, 'utf-8')).toBe('import a\r\n\r\ndef f():\r\n    return 2\r\n\r\nf()\r\n');
+    // What it changed elsewhere stays. Not when a change crosses the edge of the passage, nor when another hand changed the file.
+    fs.writeFileSync(f, start);
+    await change('def f():\n    return 2');
+    await run('code_edit_file', { path: 'src/redo.py', old: 'import a', new: 'import b\nimport c' });
+    await run('code_edit_file', { path: 'src/redo.py', old: '\nf()', new: '\nf()\nf()' });
+    expect((await change('def f():\n    return 3')).note).toBeTruthy();
+    expect(fs.readFileSync(f, 'utf-8')).toBe('import b\r\nimport c\r\n\r\ndef f():\r\n    return 3\r\n\r\nf()\r\nf()\r\n');
+    fs.writeFileSync(f, start);
+    await run('code_edit_file', { path: 'src/redo.py', old: '    return x\n\nf()', new: '    f()' });
+    await expect(change('def f():\n    return 3')).rejects.toThrow(/introuvable/);
+    fs.writeFileSync(f, start);
+    await change('def f():\n    return 2');
+    await expect(change('def f():\n    return 3', { owner: 'autre' })).rejects.toThrow(/introuvable/);
+    fs.appendFileSync(f, '# à la main\r\n');
+    await expect(change('def f():\n    return 3')).rejects.toThrow(/introuvable/);
+    expect(fs.readFileSync(f, 'utf-8')).toContain('return 2');
+  });
+
+  it('a passage copied without some of its lines: only what changes is done, once, and nothing is lost', async () => {
+    const f = path.join(root, 'src/gaps.py');
+    const start = 'def f():\n    a = 1\n    # one\n    # two\n    b = 2\n    c = 3\n    return a\n';
+    const old = 'def f():\n    a = 1\n    b = 2\n    c = 3\n    return a';
+    const change = (o, n) => run('code_edit_file', { path: 'src/gaps.py', old: o, new: n });
+    fs.writeFileSync(f, start);
+    expect((await change(old, old.replace('c = 3', 'c = 4\n    d = 5'))).note).toContain('seul ce qui change');
+    expect(fs.readFileSync(f, 'utf-8')).toBe(start.replace('c = 3', 'c = 4\n    d = 5'));
+    // Said again, it is not added twice; corrected, it takes the place of the first one.
+    await expect(change(old, old.replace('c = 3', 'c = 4\n    d = 5'))).rejects.toThrow(/déjà faite/);
+    await change(old, old.replace('c = 3', 'c = 6'));
+    expect(fs.readFileSync(f, 'utf-8')).toBe(start.replace('c = 3', 'c = 6'));
+    // In doubt, refused: too short, two places, a line that is not there to remove, a forgotten one in what is removed.
+    fs.writeFileSync(f, start + start);
+    await expect(change(old, 'x')).rejects.toThrow(/introuvable/);
+    fs.writeFileSync(f, start);
+    await expect(change('def f():\n    b = 2', 'x')).rejects.toThrow(/introuvable/);
+    await expect(change(old.replace('b = 2', 'b = 9'), old.replace('b = 2', 'b = 7'))).rejects.toThrow(/introuvable/);
+    await expect(change(old, 'def f():\n    return a')).rejects.toThrow(/introuvable/);
+    expect(fs.readFileSync(f, 'utf-8')).toBe(start);
+  });
+
   it('shows the closest lines of a long file when a passage is not found', async () => {
     const body = Array.from({ length: 400 }, (_, i) => `line${i} = compute(${i})`);
     body.splice(200, 0, 'if ready:', '    total = 0', '    for item in items:', '        total += item');

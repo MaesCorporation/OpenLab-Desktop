@@ -8,6 +8,7 @@ import { tr } from '../i18n.mjs';
 import { isSecretFile } from '../security/auto.mjs';
 import { resolveInside } from '../security/paths.mjs';
 import { shortDiff } from './diff.mjs';
+import { nearlyThere, overOwn } from './passage.mjs';
 import { hideAll, secretsIn } from './secrets.mjs';
 import { testsIn, withoutColours } from './testresult.mjs';
 
@@ -117,6 +118,8 @@ export class CodeTools {
     this.outputs = outputs;
     /** Programs left running, by conversation. */
     this.background = new Map();
+    /** What each file it changed held before, by conversation: see `overOwn`. */
+    this.versions = new Map();
   }
 
   /**
@@ -190,7 +193,7 @@ export class CodeTools {
       const content = String(args.content ?? args.newContent ?? '');
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.writeFileSync(target, content);
-      return this.changed(exists ? 'changed' : 'created', shown, before ?? '', content);
+      return this.changed(exists ? 'changed' : 'created', shown, before ?? '', content, ctx, target);
     }
     if (name === 'code_edit_file') {
       const [old, next] = [String(args.old ?? ''), String(args.new ?? '')];
@@ -201,6 +204,17 @@ export class CodeTools {
       try {
         after = replaceExact(before, old, next, { all: Boolean(args.all), shown });
       } catch (e) {
+        const mine = e.missing ? overOwn(this.versions.get(`${ctx.owner}\n${target}`), before, old, next) : null;
+        if (mine === before) throw new Error(tr(`Cette modification est déjà faite dans ${shown}. Passe à la suite, ou change autre chose.`, `This change is already made in ${shown}. Go on, or change something else.`), { cause: e });
+        const made = mine ?? (e.missing ? nearlyThere(before, old, next) : null);
+        if (made !== null) {
+          fs.writeFileSync(target, made);
+          const note =
+            mine !== null
+              ? tr('Ce passage était celui d’avant ta dernière modification : elle est remplacée par celle-ci.', 'This passage was the one before your last change: that change is replaced by this one.')
+              : tr('Ton passage n’était pas exactement celui du fichier : seul ce qui change a été fait, les autres lignes sont gardées.', 'Your passage was not exactly the one of the file: only what changes was done, its other lines are kept.');
+          return { ...this.changed('changed', shown, before, made, ctx, target), note };
+        }
         // Often a file it has not read: given now, it is not asked for again.
         const near = before.length > MAX_SHOWN && e.missing ? nearest(before, old) : null;
         const [said, lines] =
@@ -213,13 +227,20 @@ export class CodeTools {
         throw e;
       }
       fs.writeFileSync(target, after);
-      return this.changed('changed', shown, before, after);
+      return this.changed('changed', shown, before, after, ctx, target);
     }
     throw new Error(tr(`Outil inconnu : ${name}`, `Unknown tool: ${name}`));
   }
 
   /** One line for the model; the lines themselves for the person (`__view`, server/ai/router.mjs). */
-  changed(status, file, before, after) {
+  changed(status, file, before, after, { owner } = {}, target = '') {
+    if (target && before) {
+      const key = `${owner}\n${target}`;
+      const known = this.versions.get(key);
+      this.versions.delete(key);
+      if (this.versions.size >= 100) this.versions.delete(this.versions.keys().next().value);
+      this.versions.set(key, { now: after, past: [...(known?.now === before ? known.past : []), before].slice(-6) });
+    }
     const diff = shortDiff(before, after);
     return { status, file, added: diff.added, removed: diff.removed, __view: { kind: 'diff', file, status, ...diff } };
   }
