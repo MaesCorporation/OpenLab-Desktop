@@ -195,6 +195,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
   // nothing more, even with other commands in between: on a public project, thirty times, one in four being another one.
   const answers = new Map();
   let backs = 0; // times sent back since the code last changed
+  const stale = new Map(); // what a command answered when it was blocked: the same again is blocked at once
   const task = String(messages.findLast((m) => m.role === 'user')?.content || '').slice(0, 1500);
   const trials = new Map(); // by file, since it last changed another one
   // What a new start needs to know. Restarting where it would have stopped, with its changes kept, solves more (Qwen 3.5 9B:
@@ -367,6 +368,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     const same = answers.get(command)?.times >= 3;
     if (same || (last.times >= 3 && command === past.at(-1)) || timesAgain([...past, command]) >= MAX_AGAIN) {
       rounds.length = asked;
+      stale.set(command, answers.get(command)?.told);
       const { times, size } = circleOf(past);
       const copies = times > 1 ? begins[past.length - (times - 1) * size] : asked;
       if (!sendBack(sentBack ? asked : Math.min(copies, sameFrom()))) freshStart();
@@ -388,6 +390,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     if (changed) {
       if (edit.old) known.changed.add(edit.path);
       answers.clear();
+      stale.clear();
       backs = 0;
       checks = 0;
       shapes = new Map();
@@ -410,7 +413,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     const told = steady(done.observation);
     // It may have changed the code: what the others answered may not hold any more.
     if (!edit && MAY_CHANGE.test(command)) for (const c of answers.keys()) if (c !== command) answers.delete(c);
-    answers.set(command, answers.get(command)?.told === told ? { told, times: answers.get(command).times + 1 } : { told, times: 1 });
+    answers.set(command, stale.get(command) === told ? { told, times: 3 } : answers.get(command)?.told === told ? { told, times: answers.get(command).times + 1 } : { told, times: 1 });
     if (!edit && onlyLooks(command)) for (const f of command.match(/[\w./-]+\.[A-Za-z]\w{0,4}\b/g) || []) known.read.add(f);
     const wrote = edit ? changed && edit.path : writtenBy(command);
     const mine = Boolean(wrote) && (trials.has(wrote) || !edit || !edit.old);

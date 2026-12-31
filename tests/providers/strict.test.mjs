@@ -69,7 +69,7 @@ describe('the loop', () => {
   });
   it('the same command with the same output: told, sent back to the task, then a new start; only the limit ends it', async () => {
     const stuck = await play(Array(20).fill(cmd('ls')), { maxSteps: 16 });
-    expect(stuck).toMatchObject({ end: 'budget', steps: 16, ran: Array(8).fill('ls') });
+    expect(stuck).toMatchObject({ end: 'budget', steps: 16, ran: Array(5).fill('ls') });
     expect(stuck.rounds[0].content).toMatch(/You have already worked on it[\s\S]*You have not changed the code/);
     // It goes back to the task: the work is not lost.
     expect(await play([...Array(5).fill(cmd('ls')), cmd('cat a.py'), END])).toMatchObject({ end: 'done', ran: ['ls', 'ls', 'ls', 'cat a.py'] });
@@ -273,6 +273,9 @@ describe('the loop', () => {
     expect(r.anew).toBeGreaterThan(0);
     // Between two of them, a file was changed by a command: the answer may be another one.
     expect(await go(Array.from({ length: 12 }, (_, i) => (i % 2 ? 'build' : `sed -i 's/a/${i}/' a.py`)))).toEqual({ end: 'done', builds: 6, back: 0, anew: 0 });
+    // Blocked, then its own trial written anew, for the same answer: once is enough.
+    const trial = (i) => `cat <<EOF > essai.py\nprint(${i})\nEOF`;
+    expect(await go([...Array(4).fill('build'), trial(1), 'build', 'build', trial(2), 'build', 'build'])).toMatchObject({ builds: 5 });
     expect(await go(['build', 'cat 1', 'build', 'cat 2', 'build', 'cat 3'])).toEqual({ end: 'done', builds: 3, back: 0, anew: 0 });
   });
   it('never gives up by itself: what was changed and read goes with a new start, and « I cannot » is asked again once', async () => {
