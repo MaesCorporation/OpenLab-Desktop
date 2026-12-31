@@ -467,11 +467,14 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
       await sleep(300);
       [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Permissions des outils').click();
       let panel;
-      for (let i = 0; i < 30 && !(panel && panel.querySelector('select')); i++) {
+      let select;
+      // The list comes from the server: a slow machine once took more than 3 seconds.
+      for (let i = 0; i < 150 && !select; i++) {
         await sleep(100);
         panel = document.querySelector('[data-testid=tool-permissions]');
+        select = panel?.querySelector('select[aria-label="Permission pour code_read_file"]');
       }
-      const select = panel.querySelector('select[aria-label="Permission pour code_read_file"]');
+      if (!select) throw new Error('code_read_file is not in the list: ' + (panel?.innerText.slice(0, 400) || 'no panel'));
       Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, 'deny');
       select.dispatchEvent(new Event('change', { bubbles: true }));
       await sleep(400);
