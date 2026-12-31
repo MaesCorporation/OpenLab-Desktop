@@ -156,6 +156,8 @@ Un premier départ (`a2cdaf6`, 17 h 08 UTC) a été arrêté à 17 h 28, avant l
 - scikit-learn__scikit-learn-13135
 - pytest-dev__pytest-7982
 
+**Corrigé depuis le départ de la deuxième série, donc pas dedans** : le rappel de la tâche demande une action et non une réflexion (`79dffff`) ; un modèle qui réécrit son propre programme d'essai est ramené à la tâche. Elles seront jugées par une troisième série, tâches 31 à 45.
+
 ## Cache et tokens (Correction 16)
 
 `scripts/bench/cache.mjs --simulate` : dix questions de suite au vrai serveur, devant un faux fournisseur qui garde les préfixes. Rien n'est payé, seuls les octets envoyés comptent. Prix de DeepSeek V4.1 Flash.

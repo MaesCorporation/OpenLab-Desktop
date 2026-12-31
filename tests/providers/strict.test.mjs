@@ -6,7 +6,7 @@ import { repeatWatch, runsAway } from '../../server/ai/repeats.mjs';
 import { isFinishCommand, parseOneCommand } from '../../server/harness/command.mjs';
 import { Outputs } from '../../server/harness/output.mjs';
 import { cleanEnv, detectShell, runCommand } from '../../server/harness/shell.mjs';
-import { onlyLooks, runStrict, shapeOf, strictSystem, timesAgain } from '../../server/harness/strict.mjs';
+import { onlyLooks, runStrict, shapeOf, strictSystem, timesAgain, writtenBy } from '../../server/harness/strict.mjs';
 import { tempDir } from '../security/helpers.mjs';
 
 const T = '```';
@@ -224,6 +224,26 @@ describe('the loop', () => {
     expect(await go([...'abcdefghijkl'].map((x) => `py ${x}`))).toMatchObject({ end: 'loop', ran: 10 });
     expect(await go(['py a', 'py b', 'py c', {}, 'py d', 'py e', 'py f'])).toMatchObject({ end: 'done', back: 0 });
     expect(await go(['grep a .', 'grep b .', 'grep c .', 'grep d .', 'grep e .'])).toMatchObject({ end: 'done', back: 0 });
+  });
+  it('its own trial written again and again, the task untouched: told, then sent back; never for the files of the task', async () => {
+    const run = (command, i) => ({ text: '', toolCalls: [{ id: `c${i}`, function: { name: 'shell', arguments: JSON.stringify({ command }) } }] });
+    const edit = (path, i) => ({ text: '', toolCalls: [{ id: `e${i}`, function: { name: 'edit', arguments: JSON.stringify({ path, old: `v${i}`, new: 'y' }) } }] });
+    const trial = (i, f = 'essai.py') => run(`cat <<EOF > ${f}\nprint(${i})\nEOF\npython ${f}`, i);
+    const go = async (replies) => {
+      let n = 0;
+      const all = [...replies, { text: 'Fait.' }];
+      const act = async (c, _id, e) => ({ observation: e ? `Changed: ${e.path}` : `<exit_code>1</exit_code>\n<output>\nerror ${'abcdefghijkl'[n]}\n</output>` });
+      const r = await runStrict({ messages: [{ role: 'user', content: 'Corrige.' }], native: true, act, ask: async () => all[n++] });
+      return [r.end, r.rounds.filter((m) => /only your own trial/.test(m.content)).length, r.rounds.filter((m) => m.role === 'user').length];
+    };
+    expect(await go([1, 2].map((i) => trial(i)))).toEqual(['done', 0, 0]);
+    expect(await go([1, 2, 3, 4, 5, 6].map((i) => trial(i)))).toEqual(['done', 4, 1]);
+    // Changed with `edit` too; the code of the task, once changed, lets it try again.
+    expect(await go([trial(1), edit('essai.py', 2), edit('essai.py', 3)])).toEqual(['done', 1, 0]);
+    expect(await go([trial(1), trial(2), edit('app.py', 3), trial(4), trial(5)])).toEqual(['done', 0, 0]);
+    expect(await go([1, 2, 3, 4, 5].map((i) => edit('app.py', i)))).toEqual(['done', 0, 0]);
+    expect(await go([1, 2, 3, 4].map((i) => trial(i, `src/${i}.py`)))).toEqual(['done', 0, 0]);
+    expect(['cat <<EOF > a.py\nx', "cat <<'EOF' > dir/a.py", 'cat > a.py <<EOF', 'tee a.py <<EOF', "Set-Content -Encoding utf8 a.py @'", 'cat a.py > b', 'python a.py > out'].map(writtenBy)).toEqual(['a.py', 'dir/a.py', 'a.py', 'a.py', 'a.py', '', '']);
   });
   it('a passage to change goes with its three parts, or is asked again', async () => {
     const edit = (args, id) => ({ text: '', toolCalls: [{ id, function: { name: 'edit', arguments: JSON.stringify(args) } }] });

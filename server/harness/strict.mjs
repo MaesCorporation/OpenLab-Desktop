@@ -23,6 +23,12 @@ export const MAX_REPAIRS = 3;
 const MAX_AGAIN = 5;
 /** The same failure this many times in a row, with nothing changed. */
 const MAX_FAILURES = 4;
+/**
+ * A trial of its own, written this many times with nothing else changed: said, then sent back to the task. Small models lose
+ * their whole time there (SWE-smith, NeurIPS 2025), for nothing: over 5000 runs, tests an agent writes for itself do not
+ * solve more (arXiv 2602.07900), and those of a small model solve less (2609.09133).
+ */
+const TRIALS = 3;
 /** What is kept of a reply that was cut: enough to know what it was about. */
 const MAX_CUT = 600;
 const isJson = (s) => {
@@ -104,6 +110,7 @@ const say = {
   checked: () => 'Your last change has now been checked more than once. If this output is right, finish now, without another check. If not, correct.',
   again: (native) =>
     `<not_run>This is the check you already ran twice, with another value. If other cases can still fail, put ALL of them in ONE command. If not, finish now${native ? ': say in one to three sentences what you did, without a tool' : `, with \`${finishLine}\``}.</not_run>`,
+  trial: (file) => `You have now written \`${file}\` several times. It is only your own trial, not the task: leave it as it is. Read the code the task is about, and change it.`,
   stuck: () => 'You keep running the same commands: they do not move the task forward, even if a detail of their output changes. Read the error, then do something else.',
   /** Never the command itself: written once more, it would be copied once more. */
   stop: (task, times, native) =>
@@ -171,6 +178,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
   const past = [];
   const begins = []; // where each one begins in `rounds`
   const task = String(messages.findLast((m) => m.role === 'user')?.content || '').slice(0, 1500);
+  const trials = new Map(); // by file, since it last changed another one
   let running = resume?.running || null;
   native = resume?.native ?? native;
   const state = () => ({ rounds: [...rounds], steps, repairs: allRepairs, native, running });
@@ -322,7 +330,13 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     const key = `${command}\n${done.observation}`;
     last = key === last.key ? { key, times: last.times + 1 } : { key, times: 1 };
     if (!edit) count(command, done);
-    const more = last.times >= 2 ? say.same() : timesAgain(past) >= 3 ? say.stuck() : !edit && checks >= 2 ? say.checked() : '';
+    const wrote = edit ? changed && edit.path : writtenBy(command);
+    const mine = Boolean(wrote) && (trials.has(wrote) || !edit || !edit.old);
+    // The code of the project changed: what it tries now is its check.
+    if (edit && changed && !mine) trials.clear();
+    if (mine) trials.set(wrote, (trials.get(wrote) || 0) + 1);
+    const tried = mine ? trials.get(wrote) : 0;
+    const more = tried >= TRIALS ? say.trial(wrote) : last.times >= 2 ? say.same() : timesAgain(past) >= 3 ? say.stuck() : !edit && checks >= 2 ? say.checked() : '';
     answer(call, more ? `${done.observation}\n${more}` : done.observation);
     others();
     // A search that finds nothing is not one.
@@ -333,8 +347,19 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
       if (!sendBack(failure.begin)) return out('loop', '', tr('Le modèle retombe sur la même erreur.', 'The model comes back to the same error.'));
       continue;
     }
+    if (tried >= TRIALS * 2) {
+      trials.clear();
+      if (!sendBack(rounds.length)) return out('loop', '', tr('Le modèle reste sur son propre essai.', 'The model stays on its own trial.'));
+      continue;
+    }
     checkpoint(state());
   }
+}
+
+/** The file that a command writes whole: `cat <<EOF > a.py`, `cat > a.py <<EOF`, `tee a.py`, `Set-Content a.py`. */
+export function writtenBy(command) {
+  const m = /\bcat\s+<<-?\s*['"]?\w+['"]?\s*>\s*(\S+)/.exec(command) || /\bcat\s*>\s*(\S+)\s*<</.exec(command) || /\btee\s+(?!-)(\S+)\s*<</.exec(command) || /\bSet-Content\b(?:\s+-(?!Path)\w+(?:\s+utf8)?)*\s+(?:-Path\s+)?([^\s-]\S*)/i.exec(command);
+  return m ? m[1].replace(/['"]/g, '') : '';
 }
 
 /** The last line of what failed, without its numbers: the same error, whatever led to it. '' when it went well. */

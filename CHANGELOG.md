@@ -25,6 +25,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
   to them, and encoded text is no longer sent whole. A change whose passage is not found shows the closest lines of the file.
   A passage from before their own last change, or copied without some of its lines, is understood when only one meaning is
   possible. The same command again and again is not run any more, and the model is sent back to its task, without the copies that made it repeat itself.
+  So is one that rewrites its own trial program and leaves the task aside.
   A conversation longer than the model can hold goes on without its old outputs, instead of stopping on an error.
 - Auto asks nothing in your conversations: what must not happen (keys read or sent, the disk erased, a payment without a
   cap, a merge) is refused by the code. Honest limit: without a cage of the system, a program can go around rules on commands.
