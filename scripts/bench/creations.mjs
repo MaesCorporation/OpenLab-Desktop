@@ -2,6 +2,7 @@
 // `node creations.mjs <site|app|report> <address of the model> <folder of results>`
 // Nothing is graded here: the files, the answer, the steps and the time are kept, to be looked at.
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { startServer } from '../../server/index.mjs';
@@ -30,9 +31,13 @@ const call = (p, body) => fetch(`http://127.0.0.1:${srv.port}${p}`, { method: bo
 await call('/api/providers', { id: 'local', name: 'Local', type: 'openai-compat', base_url: url, enabled: true, config: { kind: 'local' } });
 
 const started = Date.now();
-const res = await call('/api/chat/send', { content: ASKED[kind], model: 'local:gemma-4-26b-a4b-it', mode: 'code', kind, executionMode: 'Auto', folder: { path: root, access: 'write' } });
+const asked = JSON.stringify({ content: ASKED[kind], model: 'local:gemma-4-26b-a4b-it', mode: 'code', kind, executionMode: 'Auto', folder: { path: root, access: 'write' } });
 // To the end of the answer. It is read afterwards in the database of OpenLab, as the window does when it is opened again.
-for await (const chunk of res.body) void chunk;
+// Not with fetch: Node gives up after five minutes of silence, the window of OpenLab does not, and a page takes longer here.
+await new Promise((done, fail) => {
+  const req = http.request(`http://127.0.0.1:${srv.port}/api/chat/send`, { method: 'POST', headers: { 'x-openlab-app': 'banc', 'content-type': 'application/json' } }, (res) => res.resume().on('end', done).on('error', fail));
+  req.on('error', fail).end(asked);
+});
 const minutes = Math.round((Date.now() - started) / 6000) / 10;
 const conversation = srv.db.getConversation(srv.db.listConversations(1)[0].id);
 const last = conversation.messages.at(-1);

@@ -1,7 +1,7 @@
 name: Créations
 
 # Three things made by OpenLab with a small model, asked as with the tiles of Code: a site, an application, a report. One
-# free machine of GitHub for each. Nothing is published: files, answers and pictures are in the log and the artifacts.
+# free machine of GitHub for each, a page being long to write without a graphics card. Nothing is published: files, answers and pictures are in the log and the artifacts.
 
 on:
   push:
