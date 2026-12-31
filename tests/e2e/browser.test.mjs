@@ -66,7 +66,10 @@ describe.skipIf(!binary)('OpenLab’s browser', () => {
     await app.ev(
       "fetch('/api/chat/send', { method: 'POST', headers: { 'X-OpenLab-App': window.electronAPI.getAppSecret(), 'Content-Type': 'application/json' }, body: JSON.stringify({ content: 'Va sur example.com', model: 'fake:m' }) }).then((r) => r.text()); true"
     );
-    await until(async () => model.seen.length >= 4, 'four requests', 120_000);
+    // Shorter than the limit of the test, and with what the browser answered: a site that is down is then told apart from a defect.
+    await until(async () => model.seen.length >= 4, 'four requests', 90_000).catch((e) => {
+      throw new Error(`${e.message}: ${model.seen.length} came; read: ${model.seen.length ? read().join(' | ').slice(0, 500) : ''}`);
+    });
     await until(async () => (await app.api('/api/browser/log')).entries.length >= 3, 'journal written', 30_000);
     const [opened, clicked, picture] = read();
     expect(opened).toContain('https://example.com/');
