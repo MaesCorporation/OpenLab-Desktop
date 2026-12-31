@@ -61,7 +61,11 @@ export class Driver {
       this.pending.delete(m.id);
     });
     await this.send('Runtime.enable');
-    await until(() => this.ev("!!document.querySelector('h1, textarea')"), 'first screen').catch(async (e) => {
+    await this.shows("!!document.querySelector('h1, textarea')", 'first screen');
+  }
+  /** Waits for it; when it does not come, says what the window and the engine were at. */
+  shows(expression, what) {
+    return until(() => this.ev(expression), what).catch(async (e) => {
       throw new Error(`${e.message}. ${await this.stuckOn()}`, { cause: e });
     });
   }
@@ -75,8 +79,8 @@ export class Driver {
 
   /** First launch: no password, no wizard. */
   async welcome() {
-    await this.click('Continuer sans mot de passe');
-    await until(() => this.ev("!!document.querySelector('[data-testid=onboarding-pass]')"), 'first screen');
+    await this.mustClick('Continuer sans mot de passe');
+    await this.shows("!!document.querySelector('[data-testid=onboarding-pass]')", 'welcome');
     await this.ev("document.querySelector('[data-testid=onboarding-pass]').click()");
     await until(() => this.ev("!!document.querySelector('[data-testid=onboarding-skip]')"), 'wizard');
     await this.ev("document.querySelector('[data-testid=onboarding-skip]').click()");
