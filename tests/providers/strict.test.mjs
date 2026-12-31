@@ -259,7 +259,7 @@ describe('the loop', () => {
     const run = (command, i) => call('shell', { command }, `c${i}`);
     const go = async (replies, more = {}) => {
       let n = 0;
-      const act = async (c, _id, e) => ({ observation: e ? `Changed: ${e.path}` : /^cat/.test(c) ? '<exit_code>0</exit_code>\n<output>\nx\n</output>' : '<exit_code>1</exit_code>\n<output>\nNo module named foo\n</output>' });
+      const act = async (c, _id, e) => ({ observation: e ? `Changed: ${e.path}` : c.startsWith('cat') ? '<exit_code>0</exit_code>\n<output>\nx\n</output>' : '<exit_code>1</exit_code>\n<output>\nNo module named foo\n</output>' });
       return runStrict({ messages: [{ role: 'user', content: 'Corrige.' }], native: true, act, ask: async () => replies[n++] || { text: 'Fait.' }, ...more });
     };
     const r = await go([run('cat src/a.py', 0), call('edit', { path: 'src/a.py', old: 'x', new: 'y' }, 'e'), ...Array(8).fill(0).map((_, i) => run('make', i))]);
