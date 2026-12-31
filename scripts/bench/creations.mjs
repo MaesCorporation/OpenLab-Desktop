@@ -31,23 +31,15 @@ await call('/api/providers', { id: 'local', name: 'Local', type: 'openai-compat'
 
 const started = Date.now();
 const res = await call('/api/chat/send', { content: ASKED[kind], model: 'local:gemma-4-26b-a4b-it', mode: 'code', kind, executionMode: 'Auto', folder: { path: root, access: 'write' } });
-let text = '';
-let id = '';
-for await (const chunk of res.body) {
-  text += Buffer.from(chunk).toString();
-  id ||= /"conversationId":"([^"]+)"/.exec(text)?.[1] || /"conversation":\{"id":"([^"]+)"/.exec(text)?.[1] || '';
-}
+// To the end of the answer. It is read afterwards in the database of OpenLab, as the window does when it is opened again.
+for await (const chunk of res.body) void chunk;
 const minutes = Math.round((Date.now() - started) / 6000) / 10;
-fs.writeFileSync(path.join(out, 'evenements.txt'), text);
-const { conversations } = await (await call('/api/bootstrap')).json();
-id ||= conversations[0]?.id;
-const { messages } = await (await call(`/api/conversations/${id}`)).json().then((c) => c.conversation || c);
-const last = messages.at(-1);
+const conversation = srv.db.getConversation(srv.db.listConversations(1)[0].id);
+const last = conversation.messages.at(-1);
 fs.writeFileSync(path.join(out, 'reponse.json'), JSON.stringify(last, null, 1));
-const session = await (await call(`/api/code/session/${id}`)).json();
-fs.writeFileSync(path.join(out, 'session.json'), JSON.stringify(session, null, 1));
 fs.cpSync(root, path.join(out, 'dossier'), { recursive: true, filter: (f) => !/[\\/](?:node_modules|\.git)([\\/]|$)/.test(f) });
-console.log(`${kind}: ${minutes} min, ${(session.files || []).map((f) => `${f.path} (+${f.added})`).join(', ') || 'no file'}`);
+const files = fs.readdirSync(path.join(out, 'dossier'), { recursive: true, withFileTypes: true }).filter((f) => f.isFile());
+console.log(`${kind}: ${minutes} min, ${files.map((f) => f.name).join(', ') || 'no file'}`);
 console.log(last.content);
 await srv.close();
 process.exit(0);
