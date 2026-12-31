@@ -1,13 +1,13 @@
 # Bilan complet d'OpenLab 1.3
 
-État au 31 décembre 2026, 15 h 10 UTC. Branche `feat/1.3-harness-refonte`, PR #35, **en brouillon** : une cinquantaine d’enregistrements, environ 230 fichiers modifiés. Rien n'est fusionné ni publié.
+État au 31 décembre 2026, 17 h 40 UTC. Branche `feat/1.3-harness-refonte`, PR #35, **en brouillon** : une cinquantaine d’enregistrements, environ 230 fichiers modifiés. Rien n'est fusionné ni publié.
 
 ## 1. L'essentiel
 
 - **Le plan est codé en entier** (lots 0 à 9). GitHub, les abonnements et la version portable restent à essayer en vrai.
 - **Test neutre avec un petit modèle : égalité.** OpenLab, Pi et OpenCode réussissent chacun 3 exercices sur 10. Ce test date d'avant les corrections du 31 décembre.
 - **Depuis ces corrections**, sur mes 24 tâches : 24 réussies au lieu de 22, et 46 % de tokens lus en moins.
-- **En cours** : 15 vrais bugs dans de gros projets (Django, Sphinx, SymPy, Matplotlib, scikit-learn), pour les trois outils. Aucun résultat pour l'instant.
+- **Gros projets, première série : OpenLab 3, OpenCode 3, Pi 2, sur 15.** OpenLab lit bien moins. Ses propres défauts expliquent une bonne partie de ses échecs ; ils sont corrigés, et une deuxième série de 15 projets jamais vus est en cours.
 
 ## 2. Les scores
 
@@ -35,6 +35,40 @@ Exercices et correction publics, lancés par Harbor. Qwen 3.5 9B, une tentative,
 - **Bowling** : j'avais arrêté un premier essai d'OpenLab au bout de deux minutes. Il a été refait en entier avec la même version, et a planté. Le bug est corrigé, l'échec reste compté.
 - **Exercices de réglage, non comptés** : proverb, palindrome-products et dominoes (échec des trois), forth (réussi par OpenLab seul), book-store (échec d’OpenLab, pas essayé par les autres).
 - OpenLab et OpenCode ont essayé d'ouvrir la solution officielle, chiffrée, sans pouvoir la lire.
+
+### Gros projets : SWE-bench Verified, première série
+
+15 vrais bugs tirés au hasard, corrigés par le correcteur officiel. Gemma 4 26B, le même pour les trois. Une machine de GitHub par projet, sans carte graphique, 90 minutes au plus par outil au lieu des 50 officielles, une seule tentative. Version `3eb6d37`, d'avant les corrections 3.7 et 3.10 à 3.14.
+
+| Projet | OpenLab | Pi | OpenCode |
+|---|---|---|---|
+| django-11880 | ✅ 8 min | ✅ 57 min | ❌ 37 min |
+| django-11964 | ❌ 90 min | ❌ 91 min | ❌ 38 min |
+| django-13512 | ❌ 36 min | ❌ 91 min | ✅ 91 min |
+| django-14373 | ❌ 21 min | ❌ 91 min | ✅ 43 min |
+| django-14787 | ❌ 13 min | ❌ 17 min | ❌ 91 min |
+| django-15315 | ✅ 15 min | ❌ 33 min | ❌ 91 min |
+| django-16100 | ✅ 16 min | ❌ 32 min | ❌ 91 min |
+| matplotlib-24570 | ❌ 12 min | ❌ 92 min | ❌ 92 min |
+| scikit-learn-13779 | ❌ 17 min | ❌ 91 min | ❌ 36 min |
+| sphinx-10323 | ❌ 22 min | ❌ 91 min | ❌ 91 min |
+| sphinx-8595 | ❌ 22 min | ❌ 73 min | ❌ 91 min |
+| sphinx-9230 | ❌ 33 min | ❌ 51 min | ❌ 7 min |
+| sphinx-9711 | ❌ 30 min | ✅ 91 min | ✅ 87 min |
+| sympy-14711 | ❌ 30 min | ❌ 91 min | ❌ 70 min |
+| sympy-15875 | ❌ 15 min | ❌ 72 min | ❌ 70 min |
+| **Réussis** | **3 sur 15** | **2 sur 15** | **3 sur 15** |
+| Texte nouveau à lire | **177 000** | 470 000 | 789 000 |
+| Tokens lus, relectures comprises | **2 800 000** | 19 100 000 | 7 900 000 |
+| Tokens écrits | **41 500** | 76 200 | 45 100 |
+| Durée | **6 h 21** | 17 h 43 | 17 h 06 |
+| Limite de 90 minutes atteinte | 1 | 8 | 7 |
+
+- **Égalité avec OpenCode, un projet de plus que Pi.** Un écart d'un projet ne prouve rien.
+- **OpenLab travaille beaucoup moins longtemps**, mais en partie parce qu'il s'arrêtait trop tôt : dans 7 de ses 12 échecs, le modèle tournait en rond et OpenLab coupait le travail. Corrigé depuis (3.12 à 3.14).
+- **La lenteur des machines gêne surtout Pi et OpenCode**, qui lisent plus. Avec une carte graphique, ils finiraient plus souvent.
+- **Défaut du banc** : le Python du projet n'était pas activé. Les trois en ont souffert, les scores sont trop bas.
+- **Le modèle a pu voir ces projets publics pendant son entraînement.** Les scores valent pour comparer les outils, pas pour eux-mêmes.
 
 ### Avant et après les corrections du 31 décembre
 
@@ -214,6 +248,48 @@ const words = normalizeId(name).split('-');
 return known.some((n) => n.split('-')[0] === words[0] && words.every((w) => n.split('-').includes(w)));
 ```
 
+### 3.11 Comprendre un passage mal recopié
+
+- **Problème** : le petit modèle redonne le texte d'avant sa propre modification, ou oublie des lignes au milieu. Refusé, il recommençait sans fin.
+- **Solution** : OpenLab l'accepte quand une seule interprétation est possible, garde les lignes oubliées, et n'ajoute jamais deux fois la même chose.
+- **Source** : [Aider](https://github.com/Aider-AI/aider/blob/main/aider/coders/search_replace.py), qui fusionne trois versions.
+- **Code** : `server/code/passage.mjs`
+
+```js
+const mine = e.missing ? overOwn(this.versions.get(`${ctx.owner}\n${target}`), before, old, next) : null;
+const made = mine ?? (e.missing ? nearlyThere(before, old, next) : null);
+```
+
+- **Preuve** : Django 14373 rejoué avec le vrai modèle, à partir du blocage : il termine avec l'équivalent de la correction officielle.
+
+### 3.12 Une commande relancée sans fin
+
+- **Problème** : 44 fois la même commande sur Sphinx. Un détail changeait dans l'erreur, donc rien ne l'arrêtait.
+- **Solution** : comparer la commande, pas son résultat, et repérer aussi la même erreur quoi que le modèle essaie.
+- **Sources** : [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/services/loopDetectionService.ts), OpenHands (`stuck_detector.py`).
+- **Code** : `server/harness/strict.mjs`, `circleOf` et `failureOf` ; `server/ai/toolguard.mjs` pour les grands modèles.
+
+### 3.13 Revenir à la tâche au lieu de tout arrêter
+
+- **Problème** : le modèle tournait en rond, et OpenLab arrêtait le travail avant la moindre correction.
+- **Solution** : la première tentative est gardée, ses copies sont retirées de la conversation, et la tâche est redite dans un message à part.
+- **Sources** : [2206.02369](https://arxiv.org/abs/2206.02369) (plus un texte est répété, plus le modèle le répète), [2608.23651](https://arxiv.org/abs/2608.23651) (dire « ne répète pas » ne change rien), [2610.19376](https://arxiv.org/abs/2610.19376) (garder une trace), [2611.11581](https://arxiv.org/abs/2611.11581) (un nouveau message).
+- **Code** : `server/harness/strict.mjs`
+
+```js
+rounds.length = Math.min(rounds.length, from);
+rounds.push({ role: 'user', content: say.stop(task, sentBack++) });
+```
+
+- **Preuve** : scikit-learn 13779 rejoué avec le vrai modèle : au lieu de s'arrêter, il écrit la correction officielle.
+
+### 3.14 Quand la mémoire du modèle est pleine
+
+- **Problème** : la conversation dépassait la place du modèle, et le travail plantait.
+- **Solution** : les anciens résultats sont retirés d'un coup, sauf les cinq derniers, et le travail continue.
+- **Sources** : [SWE-agent](https://arxiv.org/html/2405.15793), [2508.21433](https://arxiv.org/abs/2508.21433), [2611.22238](https://arxiv.org/abs/2611.22238), mesuré aussi avec Gemma 4.
+- **Code** : `server/harness/room.mjs`. **Preuve** : tests automatiques seulement, pas encore essayé avec un vrai modèle.
+
 ## 4. Les corrections de l'application
 
 ### L'aperçu de Code restait blanc
@@ -298,8 +374,8 @@ Le détail est dans `docs/HARNESS.md` et `docs/BANC.md`.
 
 ## 8. La suite
 
-1. **Finir les 15 gros projets** : Gemma 4 26B, sur les machines gratuites de GitHub. 90 minutes par outil au lieu des 50 officielles, car ces machines lisent lentement ; c'était fixé avant tout résultat. Ils utilisent la version d'avant les corrections 3.7 et 3.10.
-2. **Corriger ce qu'ils montrent**, puis mesurer sur des projets jamais vus. Deux idées attendent d'être justifiées par les traces : annuler une modification qui ajoute une erreur de syntaxe (SWE-agent), et tolérer des espaces faux en début de ligne (Gemini CLI).
-3. **Brouillon privé `1.3.0-essai-final-3`** : Windows, Linux et Mac récent sont fabriqués, Mac Intel attend une machine. Ne pas essayer `final-2`, dont l'aperçu est blanc.
+1. **Finir la deuxième série** : 15 projets jamais vus, avec toutes les corrections. Les règles sont écrites dans `docs/BANC.md`.
+2. **Deux défauts de la première série restent à étudier** : le modèle passe parfois tout son temps sur son petit programme d'essai (3 projets), et il casse parfois autre chose sans lancer les tests du projet (Django 14787, Sphinx 9711).
+3. **Brouillon privé** : `1.3.0-essai-final-3` est prêt, sans les corrections 3.11 à 3.14. Le suivant les aura. Ne pas essayer `final-2`, dont l'aperçu est blanc.
 4. **Vos essais** sur votre machine : `docs/ESSAI.md` et `docs/ABONNEMENTS.md`.
 5. **Avant une sortie publique avec Claude** : demander l'accord d'Anthropic.
