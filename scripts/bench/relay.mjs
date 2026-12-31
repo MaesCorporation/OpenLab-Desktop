@@ -45,20 +45,25 @@ export async function startRelay({ upstream, model = 'gemma', minutes = 15, host
     // Its program is gone: the model stops too, or the next task would wait for it.
     const gone = new AbortController();
     res.on('close', () => !res.writableEnded && gone.abort());
+    let text = '';
+    const count = () => {
+      const usage = text.includes('"usage":') ? text.slice(text.lastIndexOf('"usage":')) : '';
+      const n = (k) => Number(new RegExp(`"${k}":(\\d+)`).exec(usage)?.[1] || 0);
+      return { read: n('prompt_tokens'), cached: n('cached_tokens'), wrote: n('completion_tokens'), ...written(text), ms: Date.now() - at };
+    };
     try {
       const r = await fetch(`${upstream}/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer x' }, body: JSON.stringify(body), signal: AbortSignal.any([gone.signal, AbortSignal.timeout(minutes * 60_000)]) });
       res.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') || 'application/json' });
-      let text = '';
       for await (const c of r.body) {
         text += Buffer.from(c).toString();
         res.write(c);
       }
       res.end();
-      const usage = text.includes('"usage":') ? text.slice(text.lastIndexOf('"usage":')) : '';
-      const n = (k) => Number(new RegExp(`"${k}":(\\d+)`).exec(usage)?.[1] || 0);
-      onReply({ read: n('prompt_tokens'), cached: n('cached_tokens'), wrote: n('completion_tokens'), ...(r.ok ? {} : { refused: text.slice(0, 200) }), ...written(text), ms: Date.now() - at });
+      onReply({ ...count(), ...(r.ok ? {} : { refused: text.slice(0, 200) }) });
     } catch (e) {
-      onReply({ read: 0, cached: 0, wrote: 0, refused: String(e.message).slice(0, 200), said: '', calls: [], ms: Date.now() - at });
+      // Pi leaves as soon as it has the count, before the end of the reply: these tokens were read and written all the same.
+      const done = count();
+      onReply({ ...done, ...(done.wrote ? {} : { refused: String(e.message).slice(0, 200) }) });
       res.destroy();
     }
   });

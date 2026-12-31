@@ -22,11 +22,12 @@ class OpenLab(BaseInstalledAgent):
         await self.exec_as_agent(environment, "test -f /opt/openlab/scripts/bench/one.mjs")
 
     async def run(self, instruction, environment, context) -> None:
+        # Harbor alone counts the time, for the three programs alike.
         url = self._get_env("OPENAI_BASE_URL")
         await self.exec_as_agent(
             environment,
             f"node /opt/openlab/scripts/bench/one.mjs {shlex.quote(url)} \"$PWD\" - > /logs/agent/openlab.txt 2>&1",
-            env={"DUEL_PROMPT": instruction, "DUEL_TURNS": "60", "DUEL_MODEL": self.model_name},
+            env={"DUEL_PROMPT": instruction, "DUEL_TURNS": "60", "DUEL_MINUTES": "600", "DUEL_MODEL": self.model_name},
         )
 
     def populate_context_post_run(self, context) -> None:

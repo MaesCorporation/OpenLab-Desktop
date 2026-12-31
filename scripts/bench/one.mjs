@@ -34,7 +34,7 @@ const r = await router.streamChat({
   maxTurns: Number(process.env.DUEL_TURNS) || 25,
   maxTokens: 4000,
   toolLimits: free ? { together: true } : null,
-  abortSignal: AbortSignal.timeout(20 * 60_000),
+  abortSignal: AbortSignal.timeout((Number(process.env.DUEL_MINUTES) || 20) * 60_000),
 });
 console.log(way.regime, r.ending || '', r.text.slice(-300));
 code.stop('duel');

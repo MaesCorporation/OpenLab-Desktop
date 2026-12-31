@@ -118,6 +118,8 @@ describe('change', () => {
     expect(replaceExact(t, 'a\n  b', 'A')).toBe('A\nc\na\n');
     expect(replaceExact('a\r\nb\r\n', 'a\nb', 'c\nd')).toBe('c\r\nd\r\n');
     expect(replaceExact('x = 1', 'x = 1', "x = '$&'")).toBe("x = '$&'");
+    // The same text twice is not a change: told « changed », a small model believes it and asks for it again.
+    expect(() => replaceExact('a\r\nb\r\n', 'a\nb', 'a\r\nb')).toThrow(/Rien n’a changé/);
   });
   it('creates, deletes, and only reads in a folder open for reading', async () => {
     expect(await run('code_write_file', { path: 'neuf/a.md', content: 'x\n' })).toMatchObject({ status: 'created', added: 1 });

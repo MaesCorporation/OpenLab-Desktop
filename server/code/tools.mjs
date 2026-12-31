@@ -315,6 +315,8 @@ export function replaceExact(text, old, next, { all = false, shown = '' } = {}) 
   const flat = (s) => s.replace(/\r\n/g, '\n');
   const back = (s) => (crlf ? s.replace(/\n/g, '\r\n') : s);
   const [t, o, n] = [flat(text), flat(old), flat(next)];
+  // Said to be done, it would be believed, and the same call would come again.
+  if (o === n) throw new Error(tr(`Rien n’a changé dans ${shown} : \`old\` et \`new\` sont identiques. Ce qui doit changer est peut-être à un autre endroit.`, `Nothing changed in ${shown}: \`old\` and \`new\` are the same. What must change may be elsewhere.`));
   const times = t.split(o).length - 1;
   if (times === 1 || (times > 1 && all)) return back(t.split(o).join(n));
   if (times > 1) throw new Error(tr(`Ce passage est ${times} fois dans ${shown}. Donne plus de lignes autour, ou \`all\`.`, `This passage is ${times} times in ${shown}. Give more lines around it, or \`all\`.`));

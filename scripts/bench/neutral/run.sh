@@ -3,6 +3,7 @@
 #   run.sh <harbor-datasets/datasets/aider_polyglot> <work folder> <tasks per language> <arm>...
 # Arms: name=folder of an OpenLab, pi, opencode. The tasks are drawn by their fingerprint, before anything runs; the arms
 # take turns on each task, so that a run stopped early still compares the same tasks.
+# SKIP=<n>: without the first n of each language, already seen while OpenLab was being corrected.
 # LARGE=<folder made by neutral/tools.sh>: the tasks of <work folder>/tasks.txt, from SWE-bench Verified, in their official
 # images; the programs are mounted, not installed.
 # Needs: Docker with the image of neutral/Dockerfile (openlab-bench:1), harbor, and relay.mjs on 0.0.0.0:8090.
@@ -11,7 +12,7 @@ from=$(realpath "$1"); work=$(realpath "$2"); n=$3; shift 3
 here=$(cd "$(dirname "$0")/../../.." && pwd)
 export HARBOR_TELEMETRY=0 OPENAI_API_KEY=x PYTHONPATH="$here/scripts/bench/neutral" no_proxy='*'
 url=http://172.17.0.1:8090/v1
-pick() { ls -d "$from"/polyglot_"$1"_* | while read -r d; do echo "$(basename "$d" | sha256sum | cut -c1-16) $(basename "$d")"; done | sort | head -"$n" | cut -d' ' -f2; }
+pick() { ls -d "$from"/polyglot_"$1"_* | while read -r d; do echo "$(basename "$d" | sha256sum | cut -c1-16) $(basename "$d")"; done | sort | head -"$n" | tail -n +$((${SKIP:-0} + 1)) | cut -d' ' -f2; }
 [ -n "${LARGE:-}" ] || paste -d'\n' <(pick python) <(pick javascript) > "$work/tasks.txt"
 tools=""
 [ -n "${LARGE:-}" ] && tools=",{\"type\":\"bind\",\"source\":\"$LARGE\",\"target\":\"/tools\",\"read_only\":true},{\"type\":\"bind\",\"source\":\"$LARGE/opt/node_modules\",\"target\":\"/opt/node_modules\",\"read_only\":true}"
