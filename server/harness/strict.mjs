@@ -18,6 +18,8 @@ import { FINISH, isFinishCommand, parseOneCommand } from './command.mjs';
 import { tr } from '../i18n.mjs';
 
 export const MAX_REPAIRS = 3;
+/** The same commands this many times in a row are not run any more. */
+const MAX_AGAIN = 5;
 /** What is kept of a reply that was cut: enough to know what it was about. */
 const MAX_CUT = 600;
 const isJson = (s) => {
@@ -99,8 +101,22 @@ const say = {
   checked: () => 'Your last change has now been checked more than once. If this output is right, finish now, without another check. If not, correct.',
   again: (native) =>
     `<not_run>This is the check you already ran twice, with another value. If other cases can still fail, put ALL of them in ONE command. If not, finish now${native ? ': say in one to three sentences what you did, without a tool' : `, with \`${finishLine}\``}.</not_run>`,
+  stuck: () => 'You keep running the same commands: they do not move the task forward, even if a detail of their output changes. Read the error, then do something else.',
+  stop: () =>
+    '<not_run>You keep running the same commands: this one was not run again. If it fails because of this computer and not because of the task, leave it. Go back to the task: search the code it is about, read it, change it.</not_run>',
   empty: '(no output)',
 };
+
+/** How many times in a row the last commands come again: one alone, or two or three that follow each other. */
+export function timesAgain(commands) {
+  let most = 1;
+  for (let size = 1; size <= 3; size++) {
+    let same = 0;
+    for (let i = commands.length - 1; i >= size && commands[i] === commands[i - size]; i--) same++;
+    most = Math.max(most, Math.floor(same / size) + 1);
+  }
+  return most;
+}
 
 export function observation({ code, output, timedOut }, seconds) {
   return `<exit_code>${timedOut ? `stopped after ${seconds} s` : code}</exit_code>\n<output>\n${output || say.empty}\n</output>`;
@@ -131,6 +147,9 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
   // Two are run; the next ones are not, until it changes something or tests otherwise.
   let shapes = new Map();
   let refused = 0; // in a row
+  // By the command only, as Gemini CLI does (loopDetectionService.ts): the same failure run 44 times on a public project had
+  // each time another file name in its output.
+  const past = [];
   let running = resume?.running || null;
   native = resume?.native ?? native;
   const state = () => ({ rounds: [...rounds], steps, repairs: allRepairs, native, running });
@@ -221,8 +240,16 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
       if (++refused >= 4) return out('loop', '', tr('Le modèle répète la même vérification.', 'The model repeats the same check.'));
       continue;
     }
+    if (timesAgain([...past, command]) >= MAX_AGAIN) {
+      answer(call, say.stop());
+      others();
+      checkpoint(state());
+      if (++refused >= 4) return out('loop', '', tr('Le modèle répète les mêmes commandes.', 'The model repeats the same commands.'));
+      continue;
+    }
     refused = 0;
     acted = true;
+    past.push(command);
     const id = call?.id || `step_${steps}`;
     onStep({ id, command, why: parsed.before, ...(edit ? { edit } : {}) });
     // Written before it is done, then after: a restart never does it twice.
@@ -250,7 +277,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     const key = `${command}\n${done.observation}`;
     last = key === last.key ? { key, times: last.times + 1 } : { key, times: 1 };
     if (!edit) count(command, done);
-    const more = last.times >= 2 ? say.same() : !edit && checks >= 2 ? say.checked() : '';
+    const more = last.times >= 2 ? say.same() : timesAgain(past) >= 3 ? say.stuck() : !edit && checks >= 2 ? say.checked() : '';
     answer(call, more ? `${done.observation}\n${more}` : done.observation);
     others();
     checkpoint(state());

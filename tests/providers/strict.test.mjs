@@ -6,7 +6,7 @@ import { repeatWatch, runsAway } from '../../server/ai/repeats.mjs';
 import { isFinishCommand, parseOneCommand } from '../../server/harness/command.mjs';
 import { Outputs } from '../../server/harness/output.mjs';
 import { cleanEnv, detectShell, runCommand } from '../../server/harness/shell.mjs';
-import { onlyLooks, runStrict, shapeOf, strictSystem } from '../../server/harness/strict.mjs';
+import { onlyLooks, runStrict, shapeOf, strictSystem, timesAgain } from '../../server/harness/strict.mjs';
 import { tempDir } from '../security/helpers.mjs';
 
 const T = '```';
@@ -145,6 +145,20 @@ describe('the loop', () => {
     expect(r.rounds.filter((m) => m.role === 'tool').map((m) => m.tool_call_id)).toEqual(['a', 'b']);
     const no = Object.assign(new Error('x'), { providerStatus: 400, providerBody: 'does not support tools' });
     expect(await play([no, cmd('ls')], { native: true })).toMatchObject({ end: 'done', ran: ['ls'], native: false });
+  });
+  it('the same command again and again, whatever its output: told, then not run, then stopped', async () => {
+    const run = (command, i) => ({ text: '', toolCalls: [{ id: `c${i}`, function: { name: 'shell', arguments: JSON.stringify({ command }) } }] });
+    const go = async (commands) => {
+      let n = 0;
+      const r = await play([...commands.map(run), { text: 'Fait.' }], { native: true, act: async () => ({ observation: `<exit_code>1</exit_code>\nsee /tmp/err-${n++}.log` }) });
+      const said = r.rounds.filter((m) => m.role === 'tool').map((m) => (/not_run/.test(m.content) ? 'no' : /keep running/.test(m.content) ? 'told' : 'run'));
+      return `${r.end} ${said.join(' ')}`;
+    };
+    expect(await go(Array(12).fill('make'))).toBe('loop run run told told no no no no');
+    // Two that follow each other too. Something else, and it goes on.
+    expect(await go([...Array(5).fill('make'), 'cat a.py', 'make'])).toBe('done run run told told no run run');
+    expect(timesAgain(['x', 'a', 'b', 'a', 'b', 'a', 'b'])).toBe(3);
+    expect(timesAgain(['edit 1', 'make', 'edit 2', 'make', 'edit 3', 'make'])).toBe(1);
   });
   it('a passage to change goes with its three parts, or is asked again', async () => {
     const edit = (args, id) => ({ text: '', toolCalls: [{ id, function: { name: 'edit', arguments: JSON.stringify(args) } }] });
