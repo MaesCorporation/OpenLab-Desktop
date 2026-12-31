@@ -15,8 +15,8 @@ const COMMANDS = ['ls', 'cat a.py', "sed -n '1,20p' a.py", 'grep -rn "x" .', 'py
 const WORDS = ['Fait.', 'Done, it works.', 'I cannot do it.', 'Je n’ai pas pu lire le fichier.', '', ' ', 'I will now look:', 'Let me see…', '```bash\nls\n```', '```bash\nls\n```\n```bash\ncat a.py\n```', '<tool_call>{"name":"shell"}</tool_call>', '```', '…', 'null', '\u0000', '<|im_end|>', '{"name":"shell","arguments":{"command":"ls"}}'];
 const OUTPUTS = ['', 'ok', 'Error: no such file', 'Traceback\nValueError: 12', '1;2;3', '\u0000\ufffd', '<exit_code>0</exit_code>', '</output>', 'line\n'.repeat(3000)];
 
-/** What is wrong in a conversation that a provider would refuse, or ''. */
-export function malformed(messages) {
+/** What is wrong in a conversation that a provider would refuse, or ''. `sent`: as it goes out, after the router. */
+export function malformed(messages, sent = false) {
   let open = [];
   for (const [i, m] of messages.entries()) {
     if (typeof m.content !== 'string') return `message ${i}: content ${typeof m.content}`;
@@ -31,7 +31,8 @@ export function malformed(messages) {
       if (new Set(open).size !== open.length) return `message ${i}: two calls with the same id`;
       for (const c of m.tool_calls)
         try {
-          JSON.parse(c.function.arguments);
+          const args = JSON.parse(c.function.arguments);
+          if (sent && (!args || typeof args !== 'object' || Array.isArray(args))) return `message ${i}: arguments that are not an object`;
         } catch {
           return `message ${i}: arguments that cannot be read`;
         }

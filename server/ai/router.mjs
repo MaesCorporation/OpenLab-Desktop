@@ -72,6 +72,12 @@ const safeJson = (s, fallback = {}) => {
   }
 };
 
+/** Sent back, the arguments of a call are always an object: nothing, `null` or a list stop some servers and templates. */
+const argsOf = (tc) => {
+  const args = safeJson(tc.function.arguments);
+  return args && typeof args === 'object' && !Array.isArray(args) ? args : {};
+};
+
 /** What it wrote in its calls: counted too when a server gives no figures, as after a stop. */
 const callsOf = (r) => (r.toolCalls || []).map((c) => c.function.arguments || '').join('');
 
@@ -111,7 +117,7 @@ export function toOpenAIMessages(messages, systemPrompt) {
           id: tc.id,
           type: 'function',
           // Cut in its middle, a call is not JSON: some servers (llama.cpp) then refuse the whole conversation.
-          function: { name: tc.function.name, arguments: typeof tc.function.arguments === 'string' && readable(tc.function.arguments) ? tc.function.arguments : JSON.stringify(safeJson(tc.function.arguments)) },
+          function: { name: tc.function.name, arguments: /^\s*\{/.test(tc.function.arguments) && readable(tc.function.arguments) ? tc.function.arguments : JSON.stringify(argsOf(tc)) },
         })),
       });
     } else if (m.images?.length) {
@@ -146,7 +152,7 @@ export function toAnthropicMessages(messages) {
       blocks.push(...(m.thinking_blocks || []));
       if (m.content) blocks.push({ type: 'text', text: m.content });
       for (const tc of m.tool_calls || []) {
-        blocks.push({ type: 'tool_use', id: tc.id, name: tc.function.name, input: safeJson(tc.function.arguments) });
+        blocks.push({ type: 'tool_use', id: tc.id, name: tc.function.name, input: argsOf(tc) });
       }
       if (blocks.length) push('assistant', blocks);
     } else {
@@ -175,7 +181,7 @@ export function toGeminiContents(messages) {
       else {
         const parts = [];
         if (m.content) parts.push({ text: m.content });
-        for (const tc of m.tool_calls || []) parts.push({ functionCall: { name: tc.function.name, args: safeJson(tc.function.arguments) } });
+        for (const tc of m.tool_calls || []) parts.push({ functionCall: { name: tc.function.name, args: argsOf(tc) } });
         if (parts.length) push('model', parts);
       }
     } else {
@@ -211,7 +217,7 @@ export function toOllamaMessages(messages, systemPrompt) {
       out.push({
         role: 'assistant',
         content: m.content || '',
-        tool_calls: m.tool_calls.map((tc) => ({ function: { name: tc.function.name, arguments: safeJson(tc.function.arguments) } })),
+        tool_calls: m.tool_calls.map((tc) => ({ function: { name: tc.function.name, arguments: argsOf(tc) } })),
       });
     } else out.push({ role: m.role, content: m.content ?? '', ...(m.images?.length ? { images: m.images.map((i) => i.data) } : {}) });
   }
@@ -432,7 +438,7 @@ export class AIRouter {
       const name = tc.function.name;
       const def = tools.find((t) => t.name === name);
       if (!def || /^(browser_|delegate_task$|media_look$)/.test(name)) break;
-      const args = await this.prepareArgs(name, safeJson(tc.function.arguments), { conversationId, run });
+      const args = await this.prepareArgs(name, argsOf(tc), { conversationId, run });
       const toolClass = classifyTool(name, args, def);
       if (toolClass !== 'read' || askedEachTime(name, args) || run?.egress?.({ name, args, toolClass })) break;
       const own = this.freedom?.({ name, args, toolClass, conversationId, run, quiet: true });
@@ -943,7 +949,7 @@ export class AIRouter {
           if (abortSignal?.aborted) break;
           const tc = pending[0];
           const fnName = tc.function.name;
-          const parsedArgs = await this.prepareArgs(fnName, safeJson(tc.function.arguments), { conversationId, run });
+          const parsedArgs = await this.prepareArgs(fnName, argsOf(tc), { conversationId, run });
           trace.event({ type: 'tool_start', id: tc.id, name: fnName, args: parsedArgs });
           let calledAt = Date.now();
           let output;
