@@ -80,6 +80,7 @@ const say = {
       : `Your reply was not usable: ${error}. Reply again with exactly ONE code block holding ONE command. If the task is done, the command is \`${finishLine}\`.`,
   long: () => 'Your reply was cut: too long. Think less, and give exactly one short command.',
   same: () => 'You already ran this exact command and got this exact output. Do something different, or finish.',
+  checked: () => 'Your last change has now been checked more than once. If this output is right, finish now, without another check. If not, correct.',
   empty: '(no output)',
 };
 
@@ -105,6 +106,9 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
   let acted = Boolean(rounds.length);
   let allRepairs = resume?.repairs || 0;
   let last = { key: '', times: 0 };
+  // Commands that went well since its last change. The second one still finds errors (a wider test after a simple one); the
+  // next ones only say it again. Told then, because a rule at the beginning is forgotten by a small model.
+  let checks = -1;
   let running = resume?.running || null;
   native = resume?.native ?? native;
   const state = () => ({ rounds: [...rounds], steps, repairs: allRepairs, native, running });
@@ -188,7 +192,10 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     running = null;
     const key = `${command}\n${done.observation}`;
     last = key === last.key ? { key, times: last.times + 1 } : { key, times: 1 };
-    answer(call, last.times >= 2 ? `${done.observation}\n${say.same()}` : done.observation);
+    if (edit) checks = done.observation.startsWith('<error>') ? checks : 0;
+    else if (checks >= 0 && done.observation.startsWith('<exit_code>0<') && !onlyLooks(command)) checks++;
+    const more = last.times >= 2 ? say.same() : !edit && checks >= 2 ? say.checked() : '';
+    answer(call, more ? `${done.observation}\n${more}` : done.observation);
     others();
     checkpoint(state());
     if (last.times >= 4) return out('loop', '', tr('Le modèle répète la même commande.', 'The model repeats the same command.'));
@@ -208,6 +215,15 @@ function readCall(name, args, before) {
 
 /** Said without a call: the end, unless it announces something, or wrote its call as text. */
 const endsWork = (text) => withoutBlocks(text).length > 0 && !/[:：…]\s*$|\.\.\.\s*$/.test(withoutBlocks(text)) && !/<tool_call|<function=|"name"\s*:\s*"(shell|edit)"|```(?:bash|sh|shell|powershell|console)\b/.test(text);
+
+/** Reads or searches, runs nothing: often the next file to change, so not a check of the last one. */
+export const onlyLooks = (command) =>
+  command
+    .replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, '_')
+    .split(/&&|\|\||[;|\n]/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .every((part) => /^(cd|cat|nl|sed|grep|egrep|rg|find|ls|dir|tree|head|tail|wc|sort|uniq|cut|pwd|echo|git\s+(status|diff|log|show|grep|ls-files)|get-content|get-childitem|select-string|select-object|set-location|gc|gci|sls)\b/i.test(part));
 
 const withoutBlocks = (text) => String(text || '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').replace(/```[\s\S]*?(```|$)/g, '').trim();
 /** It finished without a word: its last sentences, said before a command. */

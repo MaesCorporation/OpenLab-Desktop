@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { isFinishCommand, parseOneCommand } from '../../server/harness/command.mjs';
 import { Outputs } from '../../server/harness/output.mjs';
 import { cleanEnv, detectShell, runCommand } from '../../server/harness/shell.mjs';
-import { runStrict, strictSystem } from '../../server/harness/strict.mjs';
+import { onlyLooks, runStrict, strictSystem } from '../../server/harness/strict.mjs';
 import { tempDir } from '../security/helpers.mjs';
 
 const T = '```';
@@ -68,6 +68,20 @@ describe('the loop', () => {
   });
   it('the same command with the same output: told, then stopped', async () => {
     expect(await play(Array(9).fill(cmd('ls')))).toMatchObject({ end: 'loop', ran: ['ls', 'ls', 'ls', 'ls'] });
+  });
+  it('a change checked twice: told to finish; what is only read, or fails, is not a check', async () => {
+    const call = (name, args, id) => ({ text: '', toolCalls: [{ id, function: { name, arguments: JSON.stringify(args) } }] });
+    const change = (id) => call('edit', { path: 'a.js', old: 'x', new: id }, id);
+    const run = (command, id) => call('shell', { command }, id);
+    const told = async (replies) =>
+      (await play([...replies, { text: 'Fait.' }], { native: true, act: async (c, _id, edit) => ({ observation: edit ? 'Changed: a.js' : `<exit_code>${c === 'faux' ? 1 : 0}</exit_code>\n${c}` }) })).rounds
+        .filter((m) => m.role === 'tool' && /finish now/.test(m.content))
+        .map((m) => m.tool_call_id);
+    expect(await told([run('node a', 'a'), run('node b', 'b'), change('c'), run('node a', 'd'), run('node b', 'e'), run('node c', 'f')])).toEqual(['e', 'f']);
+    expect(await told([change('c'), run('cat b.js', 'd'), run("grep -rn 'x|y' . | head", 'e'), run('faux', 'f'), run('node a', 'g')])).toEqual([]);
+    expect(await told([change('c'), run('node a', 'd'), change('e'), run('node b', 'f')])).toEqual([]);
+    expect(onlyLooks('cd src && sed -n "1,9p; 2p" a.js')).toBe(true);
+    expect(onlyLooks('cd src && python3 -c "print(1)"')).toBe(false);
   });
   it('stops on its limits before another call is paid', async () => {
     expect(await play(Array(9).fill(0).map((_, i) => cmd(`ls ${i}`)), { maxSteps: 3 })).toMatchObject({ end: 'budget', steps: 3 });
