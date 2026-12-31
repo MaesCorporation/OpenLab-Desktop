@@ -240,7 +240,9 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
       if (++refused >= 4) return out('loop', '', tr('Le modèle répète la même vérification.', 'The model repeats the same check.'));
       continue;
     }
-    if (timesAgain([...past, command]) >= MAX_AGAIN) {
+    // Three times with the same output, or four whatever it says: sent back to the task, not stopped at once. On a public
+    // project it had read the right file, could not run it, and the work ended before any change.
+    if ((last.times >= 3 && command === past.at(-1)) || timesAgain([...past, command]) >= MAX_AGAIN) {
       answer(call, say.stop());
       others();
       checkpoint(state());
@@ -281,7 +283,6 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     answer(call, more ? `${done.observation}\n${more}` : done.observation);
     others();
     checkpoint(state());
-    if (last.times >= 4) return out('loop', '', tr('Le modèle répète la même commande.', 'The model repeats the same command.'));
   }
 }
 

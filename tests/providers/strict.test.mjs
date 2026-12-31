@@ -67,8 +67,10 @@ describe('the loop', () => {
     expect(await play(['a', 'b', cmd('ls'), 'c', 'd'])).toMatchObject({ end: 'done', repairs: 4 });
     expect(await play(['a', 'b', 'Voilà ce que je sais.'])).toMatchObject({ end: 'format', text: 'Voilà ce que je sais.', ran: [] });
   });
-  it('the same command with the same output: told, then stopped', async () => {
-    expect(await play(Array(9).fill(cmd('ls')))).toMatchObject({ end: 'loop', ran: ['ls', 'ls', 'ls', 'ls'] });
+  it('the same command with the same output: told, sent back to the task, then stopped', async () => {
+    expect(await play(Array(9).fill(cmd('ls')))).toMatchObject({ end: 'loop', ran: ['ls', 'ls', 'ls'], steps: 7 });
+    // It goes back to the task: the work is not lost.
+    expect(await play([...Array(5).fill(cmd('ls')), cmd('cat a.py'), END])).toMatchObject({ end: 'done', ran: ['ls', 'ls', 'ls', 'cat a.py'] });
   });
   it('a change checked twice: told to finish; what is only read, or fails, is not a check', async () => {
     const call = (name, args, id) => ({ text: '', toolCalls: [{ id, function: { name, arguments: JSON.stringify(args) } }] });
