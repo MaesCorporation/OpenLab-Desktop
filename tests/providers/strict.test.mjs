@@ -286,6 +286,31 @@ describe('the loop', () => {
     expect(await go([...Array(4).fill('build'), trial(1), 'build', 'build', trial(2), 'build', 'build'])).toMatchObject({ builds: 5 });
     expect(await go(['build', 'cat 1', 'build', 'cat 2', 'build', 'cat 3'])).toEqual({ end: 'done', builds: 3, back: 0, anew: 0 });
   });
+  it('what was already shown, read again with other commands: sent back; new lines, or a change, start again', async () => {
+    const run = (command, i) => ({ text: '', toolCalls: [{ id: `c${i}`, function: { name: 'shell', arguments: JSON.stringify({ command }) } }] });
+    const edit = (i) => ({ text: '', toolCalls: [{ id: `e${i}`, function: { name: 'edit', arguments: JSON.stringify({ path: 'a.py', old: `v${i}`, new: 'y' }) } }] });
+    const file = Array.from({ length: 200 }, (_, i) => `line${'abcdefghij'[i % 10]}${'klmnopqrst'[Math.floor(i / 10) % 10]}${i < 100 ? 'x' : 'z'} = f()`);
+    const go = async (steps) => {
+      let n = 0;
+      let back = 0;
+      const all = [...steps.map((s, i) => (s ? run(`sed -n '${s[0]},${s[1]}p' a.py`, i) : edit(i))), { text: 'Fait.' }];
+      const act = async (c, _id, e) => {
+        const [, from, to] = /(\d+),(\d+)p/.exec(c) || [];
+        return { observation: e ? 'Changed: a.py' : `<exit_code>0</exit_code>\n<output>\n${file.slice(from - 1, to).join('\n')}\n</output>` };
+      };
+      const r = await runStrict({ messages: [{ role: 'user', content: 'Corrige.' }], native: true, act, ask: async ({ messages }) => (/are blocked now/.test(messages.at(-1).content) && back++, all[n++]) });
+      return [r.end, back, r.rounds.filter((m) => m.role === 'tool').length];
+    };
+    const again = [[5, 30], [6, 30], [7, 31], [8, 32], [9, 33]];
+    expect(await go([[1, 60], ...again])).toEqual(['done', 1, 1]);
+    // A longer and longer reading, with a new line each time.
+    expect(await go([[1, 20], [1, 30], [1, 40], [1, 50], [1, 60], [1, 70], [1, 80]])).toEqual(['done', 0, 7]);
+    expect(await go([[1, 60], ...again.slice(0, 4), null, ...again.slice(0, 4)])).toEqual(['done', 0, 10]);
+    // Figures only: each page of a table is new.
+    let page = 0;
+    const table = await runStrict({ messages: [{ role: 'user', content: 'Résume.' }], native: true, act: async () => ({ observation: `<exit_code>0</exit_code>\n<output>\n${[1, 2, 3].map((i) => `${page * 3 + i};${page * 7 + i}`).join('\n')}\n</output>` }), ask: async () => (page++ < 8 ? run(`sed -n '${page},+3p' t.csv`, page) : { text: 'Fait.' }) });
+    expect(table.rounds.filter((m) => m.role === 'user')).toEqual([]);
+  });
   it('never gives up by itself: what was changed and read goes with a new start, and « I cannot » is asked again once', async () => {
     const call = (name, args, id) => ({ text: '', toolCalls: [{ id, function: { name, arguments: JSON.stringify(args) } }] });
     const run = (command, i) => call('shell', { command }, `c${i}`);

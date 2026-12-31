@@ -29,6 +29,8 @@ const MAX_FAILURES = 4;
  * solve more (arXiv 2602.07900), and those of a small model solve less (2609.09133).
  */
 const TRIALS = 3;
+/** Answers in a row without one line it had not been shown yet, and nothing changed. */
+const NOTHING_NEW = 5;
 const CANNOT = /\b(can ?not|can['’]t|unable to|could ?n['’]t|could not|impossible|please (?:provide|upload|share)|je ne (?:peux|parviens|r[ée]ussis) pas|je n['’](?:ai pas pu|arrive pas)|veuillez (?:fournir|partager))/i;
 /** What is kept of a reply that was cut: enough to know what it was about. */
 const MAX_CUT = 600;
@@ -120,7 +122,7 @@ const say = {
   stop: (task, times, native, tried) =>
     [
       'You were running the same commands again and again: they are blocked now, and their copies were removed from this conversation. If they failed because of this computer, leave that: it is not your task.',
-      `Your task is still:\n${task}`,
+      `Your task is still:\n${task}\nIf it only asks a question, answer it now.`,
       ...(tried ? [NO_TRIAL] : []),
       // An action, not a question: asked what it knew, a model answered with four thousand tokens of doubts.
       native
@@ -200,6 +202,10 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
   // nothing more, even with other commands in between: on a public project, thirty times, one in four being another one.
   const answers = new Map();
   let backs = 0; // times sent back since the code last changed
+  // Every line it was shown since the code last changed. An answer without a new one teaches nothing, whatever the command:
+  // on public projects, the same thirty lines read forty times, each time with another range or one more `head`.
+  const shown = new Set();
+  let nothingNew = { times: 0, begin: 0 };
   const stale = new Map(); // what a command answered when it was blocked: the same again is blocked at once
   const task = String(messages.findLast((m) => m.role === 'user')?.content || '').slice(0, 1500);
   const trials = new Map(); // by file, since it last changed another one
@@ -255,6 +261,8 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     failure = { key: '', times: 0, begin: 0 };
     [checks, refused, sentBack, repairs, since, backs] = [-1, 0, 0, 0, 0, 0];
     answers.clear();
+    shown.clear();
+    nothingNew = { times: 0, begin: 0 };
     shapes = new Map();
     trials.clear();
     past.length = begins.length = 0;
@@ -292,6 +300,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
           continue;
         }
         rounds.splice(0, rounds.length, ...less);
+        shown.clear();
         checkpoint(state());
         continue;
       }
@@ -403,6 +412,8 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
       if (edit.old) known.changed.add(edit.path);
       answers.clear();
       stale.clear();
+      shown.clear();
+      nothingNew = { times: 0, begin: 0 };
       backs = 0;
       checks = 0;
       shapes = new Map();
@@ -423,6 +434,11 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     last = key === last.key ? { key, times: last.times + 1 } : { key, times: 1 };
     if (!edit) count(command, done);
     const told = steady(done.observation);
+    // Without the number a search puts before a line; the others count: a table of figures is not the one before.
+    const lines = done.observation.split('\n').map((l) => l.replace(/^\s*\d+[:\t-]\s?/, '').trim()).filter((l) => /\w/.test(l) && !/^<\/?(?:exit_code|output)>/.test(l));
+    const learned = lines.some((l) => !shown.has(l));
+    for (const l of lines) shown.add(l);
+    nothingNew = edit || learned || !lines.length ? { times: 0, begin: 0 } : { times: nothingNew.times + 1, begin: nothingNew.begin || asked };
     // It may have changed the code: what the others answered may not hold any more.
     if (!edit && MAY_CHANGE.test(command)) for (const c of answers.keys()) if (c !== command) answers.delete(c);
     answers.set(command, stale.get(command) === told ? { told, times: 3 } : answers.get(command)?.told === told ? { told, times: answers.get(command).times + 1 } : { told, times: 1 });
@@ -449,6 +465,12 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     else sentBack = 0;
     if (error && failure.times >= (sentBack ? 2 : MAX_FAILURES)) {
       if (!sendBack(failure.begin)) freshStart();
+      continue;
+    }
+    if (nothingNew.times >= NOTHING_NEW) {
+      const { begin } = nothingNew;
+      nothingNew = { times: 0, begin: 0 };
+      if (!sendBack(begin)) freshStart();
       continue;
     }
     if (tried >= TRIALS * 2) {
