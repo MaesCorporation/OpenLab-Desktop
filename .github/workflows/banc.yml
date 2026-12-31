@@ -28,7 +28,7 @@ jobs:
       max-parallel: 12
       matrix:
         # Second series: 16 to 30 of a draw made by fingerprint among the 194 tasks marked "<15 min fix", before anything
-        # ran. The first one, 1 to 15, compared 3eb6d37 and served to find defects. Rules: docs/BANC.md.
+        # ran. The first one, 1 to 15, compared 3eb6d37 and served to find defects. Rules and history: docs/BANC.md.
         task:
           - matplotlib__matplotlib-25332
           - pydata__xarray-4356

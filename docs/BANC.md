@@ -138,6 +138,7 @@ Le but est de rendre OpenLab bon partout, pas bon à l'épreuve.
 
 **Première série** : tâches 1 à 15 du tirage. Elle sert à comparer la version `3eb6d37`, puis à trouver les défauts.
 **Deuxième série** : tâches 16 à 30, jamais vues, avec les corrections. Seul changement du banc : le Python du projet est activé, pour les trois.
+Un premier départ (`a2cdaf6`, 17 h 08 UTC) a été arrêté à 17 h 28, avant la fin du moindre projet et sans qu'aucun résultat soit vu, parce qu'une correction importante venait d'être prouvée (`9b9efa7` : un modèle qui tourne en rond revient à sa tâche). Les 15 mêmes projets repartent avec elle.
 
 - matplotlib__matplotlib-25332
 - pydata__xarray-4356
