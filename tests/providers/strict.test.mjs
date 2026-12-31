@@ -177,19 +177,53 @@ describe('the loop', () => {
     expect(r.sizes.filter((s) => s > 20_000)).toHaveLength(1);
     expect(await go(500, [run(1), run(2)])).toMatchObject({ end: 'budget', reason: expect.stringMatching(/dépasse/) });
   });
-  it('the same command again and again, whatever its output: told, then not run, then stopped', async () => {
+  it('the same commands again and again, whatever they say: told, then their copies go and the task is said again', async () => {
     const run = (command, i) => ({ text: '', toolCalls: [{ id: `c${i}`, function: { name: 'shell', arguments: JSON.stringify({ command }) } }] });
     const go = async (commands) => {
+      const seen = [];
       let n = 0;
-      const r = await play([...commands.map(run), { text: 'Fait.' }], { native: true, act: async () => ({ observation: `<exit_code>1</exit_code>\nsee /tmp/err-${n++}.log` }) });
-      const said = r.rounds.filter((m) => m.role === 'tool').map((m) => (/not_run/.test(m.content) ? 'no' : /keep running/.test(m.content) ? 'told' : 'run'));
-      return `${r.end} ${said.join(' ')}`;
+      const replies = [...commands.map(run), { text: 'Fait.' }];
+      const r = await runStrict({
+        messages: [{ role: 'user', content: 'Corrige la remise.' }],
+        native: true,
+        act: async (c) => (seen.push(c), { observation: `<exit_code>1</exit_code>\nsee /tmp/err-${seen.length}.log` }),
+        ask: async () => replies[n++],
+      });
+      return { end: r.end, ran: seen.length, rounds: r.rounds };
     };
-    expect(await go(Array(12).fill('make'))).toBe('loop run run told told no no no no');
-    // Two that follow each other too. Something else, and it goes on.
-    expect(await go([...Array(5).fill('make'), 'cat a.py', 'make'])).toBe('done run run told told no run run');
-    expect(timesAgain(['x', 'a', 'b', 'a', 'b', 'a', 'b'])).toBe(3);
+    const makes = (rounds) => rounds.filter((m) => m.tool_calls?.[0].function.arguments.includes('make')).length;
+    const stuck = await go(Array(12).fill('make'));
+    expect(stuck).toMatchObject({ end: 'loop', ran: 4 });
+    // One is kept, each call has its answer, and what follows is a message of its own, without the command.
+    expect(makes(stuck.rounds)).toBe(1);
+    expect(stuck.rounds.map((m) => m.role)).toEqual(['assistant', 'tool', 'user']);
+    expect(stuck.rounds.at(-1).content).toContain('Corrige la remise.');
+    expect(stuck.rounds.at(-1).content).not.toContain('make');
+    // Something else, and it goes on; the same command may then be run.
+    const out = await go([...Array(5).fill('make'), 'cat a.py', 'make']);
+    expect(out).toMatchObject({ end: 'done', ran: 6 });
+    // Two that follow each other too.
+    const two = await go(['ls', ...Array(5).fill(['make', 'cat x.log']).flat(), 'cat a.py']);
+    expect(two).toMatchObject({ end: 'done', ran: 1 + 9 + 1 });
+    expect(makes(two.rounds)).toBeLessThan(3);
     expect(timesAgain(['edit 1', 'make', 'edit 2', 'make', 'edit 3', 'make'])).toBe(1);
+  });
+  it('the same error whatever it tries, with nothing changed: sent back to the task; a change starts again', async () => {
+    const run = (command, i) => ({ text: '', toolCalls: [{ id: `c${i}`, function: { name: 'shell', arguments: JSON.stringify({ command }) } }] });
+    const edit = (id) => ({ text: '', toolCalls: [{ id, function: { name: 'edit', arguments: JSON.stringify({ path: 'a.py', old: 'x', new: id }) } }] });
+    const go = async (steps) => {
+      let n = 0;
+      let ran = 0;
+      const replies = [...steps.map((s, i) => (typeof s === 'string' ? run(s, i) : edit(`e${i}`))), { text: 'Fait.' }];
+      const act = async (c, _id, e) => (ran++, { observation: e ? 'Changed: a.py' : /^(cat|grep)/.test(c) ? '<exit_code>1</exit_code>\n<output>\n(no output)\n</output>' : `<exit_code>1</exit_code>\n<output>\nFile "${c}", line ${ran}\nImportError: no module ${ran}\n</output>` });
+      const r = await runStrict({ messages: [{ role: 'user', content: 'Corrige.' }], native: true, act, ask: async () => replies[n++] });
+      return { end: r.end, ran, back: r.rounds.filter((m) => m.role === 'user').length, kept: r.rounds.length };
+    };
+    expect(await go(['py a', 'py b', 'py c', 'py d'])).toEqual({ end: 'done', ran: 4, back: 1, kept: 4 });
+    // It insists with other words: stopped, after few of them.
+    expect(await go([...'abcdefghijkl'].map((x) => `py ${x}`))).toMatchObject({ end: 'loop', ran: 10 });
+    expect(await go(['py a', 'py b', 'py c', {}, 'py d', 'py e', 'py f'])).toMatchObject({ end: 'done', back: 0 });
+    expect(await go(['grep a .', 'grep b .', 'grep c .', 'grep d .', 'grep e .'])).toMatchObject({ end: 'done', back: 0 });
   });
   it('a passage to change goes with its three parts, or is asked again', async () => {
     const edit = (args, id) => ({ text: '', toolCalls: [{ id, function: { name: 'edit', arguments: JSON.stringify(args) } }] });

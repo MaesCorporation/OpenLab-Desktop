@@ -21,6 +21,8 @@ import { tr } from '../i18n.mjs';
 export const MAX_REPAIRS = 3;
 /** The same commands this many times in a row are not run any more. */
 const MAX_AGAIN = 5;
+/** The same failure this many times in a row, with nothing changed. */
+const MAX_FAILURES = 4;
 /** What is kept of a reply that was cut: enough to know what it was about. */
 const MAX_CUT = 600;
 const isJson = (s) => {
@@ -103,21 +105,31 @@ const say = {
   again: (native) =>
     `<not_run>This is the check you already ran twice, with another value. If other cases can still fail, put ALL of them in ONE command. If not, finish now${native ? ': say in one to three sentences what you did, without a tool' : `, with \`${finishLine}\``}.</not_run>`,
   stuck: () => 'You keep running the same commands: they do not move the task forward, even if a detail of their output changes. Read the error, then do something else.',
-  stop: () =>
-    '<not_run>You keep running the same commands: this one was not run again. If it fails because of this computer and not because of the task, leave it. Go back to the task: search the code it is about, read it, change it.</not_run>',
+  /** Never the command itself: written once more, it would be copied once more. */
+  stop: (task, times) =>
+    [
+      'You were running the same commands again and again: they are blocked now, and their copies were removed from this conversation. If they failed because of this computer, leave that: it is not your task.',
+      `Your task is still:\n${task}`,
+      ['What do you know now about the code to change? Say it in one sentence, then change it, or read the part you miss.', 'Change the code of the task now, with what you have read.', 'Do something you have not done yet for this task: read another file, or change the code.'][times % 3],
+    ].join('\n\n'),
   empty: '(no output)',
 };
 
-/** How many times in a row the last commands come again: one alone, or two or three that follow each other. */
-export function timesAgain(commands) {
-  let most = 1;
+/**
+ * How many times in a row the last commands come again: one alone, or two or three that follow each other.
+ * @returns {{times:number, size:number}} `size`: how many follow each other
+ */
+export function circleOf(commands) {
+  let most = { times: 1, size: 1 };
   for (let size = 1; size <= 3; size++) {
     let same = 0;
     for (let i = commands.length - 1; i >= size && commands[i] === commands[i - size]; i--) same++;
-    most = Math.max(most, Math.floor(same / size) + 1);
+    const times = Math.floor(same / size) + 1;
+    if (times > most.times) most = { times, size };
   }
   return most;
 }
+export const timesAgain = (commands) => circleOf(commands).times;
 
 export function observation({ code, output, timedOut }, seconds) {
   return `<exit_code>${timedOut ? `stopped after ${seconds} s` : code}</exit_code>\n<output>\n${output || say.empty}\n</output>`;
@@ -148,9 +160,14 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
   // Two are run; the next ones are not, until it changes something or tests otherwise.
   let shapes = new Map();
   let refused = 0; // in a row
+  let sentBack = 0; // to its task, in a row
+  // The same failure whatever is tried, with nothing changed: OpenHands looks at it too (stuck_detector.py).
+  let failure = { key: '', times: 0, begin: 0 };
   // By the command only, as Gemini CLI does (loopDetectionService.ts): the same failure run 44 times on a public project had
   // each time another file name in its output.
   const past = [];
+  const begins = []; // where each one begins in `rounds`
+  const task = String(messages.findLast((m) => m.role === 'user')?.content || '').slice(0, 1500);
   let running = resume?.running || null;
   native = resume?.native ?? native;
   const state = () => ({ rounds: [...rounds], steps, repairs: allRepairs, native, running });
@@ -162,6 +179,19 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     checks++;
     const shape = shapeOf(command);
     if (shape) shapes.set(shape, (shapes.get(shape) || 0) + 1);
+  };
+
+  // The more a text is repeated, the more a model repeats it (arXiv 2206.02369), and telling it not to changes nothing
+  // (2608.23651). So the copies go; the first one stays, or it would be tried anew (2610.19376); and the task is said again
+  // in a message of its own (2611.11581). false: it was already done three times in a row.
+  const sendBack = (from) => {
+    if (sentBack >= 3) return false;
+    rounds.length = Math.min(rounds.length, from);
+    if (sentBack && rounds.at(-1)?.role === 'user') rounds.pop();
+    rounds.push({ role: 'user', content: say.stop(task, sentBack++) });
+    failure = { key: '', times: 0, begin: 0 };
+    checkpoint(state());
+    return true;
   };
 
   // Stopped in the middle of a command: it is never run again by itself, since it may have done its work.
@@ -200,6 +230,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     steps++;
 
     const call = native ? reply.toolCalls?.[0] : null;
+    const asked = rounds.length;
     let parsed;
     if (call) {
       let args = {};
@@ -252,15 +283,15 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     // Three times with the same output, or four whatever it says: sent back to the task, not stopped at once. On a public
     // project it had read the right file, could not run it, and the work ended before any change.
     if ((last.times >= 3 && command === past.at(-1)) || timesAgain([...past, command]) >= MAX_AGAIN) {
-      answer(call, say.stop());
-      others();
-      checkpoint(state());
-      if (++refused >= 4) return out('loop', '', tr('Le modèle répète les mêmes commandes.', 'The model repeats the same commands.'));
+      rounds.length = asked;
+      const { times, size } = circleOf(past);
+      if (!sendBack(times > 1 && !sentBack ? begins[past.length - (times - 1) * size] : asked)) return out('loop', '', tr('Le modèle répète les mêmes commandes.', 'The model repeats the same commands.'));
       continue;
     }
     refused = 0;
     acted = true;
     past.push(command);
+    begins.push(asked);
     const id = call?.id || `step_${steps}`;
     onStep({ id, command, why: parsed.before, ...(edit ? { edit } : {}) });
     // Written before it is done, then after: a restart never does it twice.
@@ -291,8 +322,23 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     const more = last.times >= 2 ? say.same() : timesAgain(past) >= 3 ? say.stuck() : !edit && checks >= 2 ? say.checked() : '';
     answer(call, more ? `${done.observation}\n${more}` : done.observation);
     others();
+    // A search that finds nothing is not one.
+    const error = changed || onlyLooks(command) ? '' : failureOf(done.observation);
+    failure = error && error === failure.key ? { ...failure, times: failure.times + 1 } : { key: error, times: 1, begin: rounds.length };
+    if (!error) sentBack = 0;
+    if (error && failure.times >= (sentBack ? 2 : MAX_FAILURES)) {
+      if (!sendBack(failure.begin)) return out('loop', '', tr('Le modèle retombe sur la même erreur.', 'The model comes back to the same error.'));
+      continue;
+    }
     checkpoint(state());
   }
+}
+
+/** The last line of what failed, without its numbers: the same error, whatever led to it. '' when it went well. */
+function failureOf(seen) {
+  const [, code, output] = /^<exit_code>(.*?)<\/exit_code>\s*(?:<output>)?([\s\S]*?)(?:<\/output>|$)/.exec(seen) || [];
+  if (!code || code === '0') return '';
+  return (output.trim().split('\n').findLast((l) => l.trim()) || '').replace(/\d+/g, '0').trim();
 }
 
 /** `edit` is told by one line, for the record and for what is said after a restart. */
