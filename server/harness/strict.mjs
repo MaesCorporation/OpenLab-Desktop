@@ -106,11 +106,14 @@ const say = {
     `<not_run>This is the check you already ran twice, with another value. If other cases can still fail, put ALL of them in ONE command. If not, finish now${native ? ': say in one to three sentences what you did, without a tool' : `, with \`${finishLine}\``}.</not_run>`,
   stuck: () => 'You keep running the same commands: they do not move the task forward, even if a detail of their output changes. Read the error, then do something else.',
   /** Never the command itself: written once more, it would be copied once more. */
-  stop: (task, times) =>
+  stop: (task, times, native) =>
     [
       'You were running the same commands again and again: they are blocked now, and their copies were removed from this conversation. If they failed because of this computer, leave that: it is not your task.',
       `Your task is still:\n${task}`,
-      ['What do you know now about the code to change? Say it in one sentence, then change it, or read the part you miss.', 'Change the code of the task now, with what you have read.', 'Do something you have not done yet for this task: read another file, or change the code.'][times % 3],
+      // An action, not a question: asked what it knew, a model answered with four thousand tokens of doubts.
+      native
+        ? ['Call one tool now: `edit` to change the code of this task, or `shell` to read the part you miss.', 'Call `edit` now, with the code you have read.', 'Call one tool now, for something you have not done yet: read another file, or change the code.'][times % 3]
+        : ['Give one command now: change the code of this task, or read the part you miss.', 'Change the code now, with what you have read, in one command.', 'Give one command now, for something you have not done yet: read another file, or change the code.'][times % 3],
     ].join('\n\n'),
   empty: '(no output)',
 };
@@ -188,7 +191,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     if (sentBack >= 3) return false;
     rounds.length = Math.min(rounds.length, from);
     if (sentBack && rounds.at(-1)?.role === 'user') rounds.pop();
-    rounds.push({ role: 'user', content: say.stop(task, sentBack++) });
+    rounds.push({ role: 'user', content: say.stop(task, sentBack++, native) });
     failure = { key: '', times: 0, begin: 0 };
     checkpoint(state());
     return true;
