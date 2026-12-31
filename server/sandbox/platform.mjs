@@ -658,7 +658,8 @@ export async function tryBox(root) {
   const dir = path.join(root, `probe-${crypto.randomUUID()}`);
   const container = `OpenLab.Box.probe.${crypto.randomBytes(4).toString('hex')}`;
   const canary = path.join(dir, 'canary.txt');
-  const target = net.createServer((s) => s.end()).listen(0, '127.0.0.1');
+  let arrived = false;
+  const target = net.createServer((s) => ((arrived = true), s.end())).listen(0, '127.0.0.1');
   await new Promise((r) => target.once('listening', r));
   try {
     fs.mkdirSync(path.join(dir, 'work'), { recursive: true });
@@ -676,6 +677,8 @@ export async function tryBox(root) {
     if (!r) return { ok: false, kind, why: out.output.trim().slice(0, 300) || out.stopped || `code ${out.exitCode}` };
     // Seen from here: on Linux, a box has a /tmp of its own, where writing is not leaving.
     r.write = fs.existsSync(path.join(dir, 'out.txt'));
+    // And a 127.0.0.1 of its own, where a door of OpenLab may have the same number.
+    r.net = arrived;
     if (!r.work || r.read || r.write || r.net)
       return {
         ok: false,
