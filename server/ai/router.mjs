@@ -743,8 +743,7 @@ export class AIRouter {
       finalText = {
         done: out.text || tr('C’est terminé.', 'It is done.'),
         format: [out.text, tr('_Ce modèle n’a pas réussi à donner ses commandes sous une forme lisible. Le travail s’arrête ici._', '_This model could not give its commands in a form that can be read. The work stops here._')].filter(Boolean).join('\n\n'),
-        budget: `${out.reason} ${tr('Le travail fait jusque-là est dans le dossier.', 'The work done so far is in the folder.')}`,
-        loop: `${out.reason} ${tr('Le travail s’arrête ici.', 'The work stops here.')}`,
+        budget: `${out.reason} ${tr('Le travail fait jusque-là est dans le dossier. Écrivez « continue » pour reprendre.', 'The work done so far is in the folder. Write “continue” to go on.')}`,
         stopped: '',
       }[out.end];
       if (finalText) wrappedEvent({ type: 'delta', content: finalText });

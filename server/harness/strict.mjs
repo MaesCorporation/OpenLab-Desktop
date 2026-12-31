@@ -29,6 +29,7 @@ const MAX_FAILURES = 4;
  * solve more (arXiv 2602.07900), and those of a small model solve less (2609.09133).
  */
 const TRIALS = 3;
+const CANNOT = /\b(can ?not|can['’]t|unable to|could ?n['’]t|could not|impossible|please (?:provide|upload|share)|je ne (?:peux|parviens|r[ée]ussis) pas|je n['’](?:ai pas pu|arrive pas)|veuillez (?:fournir|partager))/i;
 /** What is kept of a reply that was cut: enough to know what it was about. */
 const MAX_CUT = 600;
 const isJson = (s) => {
@@ -122,6 +123,19 @@ const say = {
         ? ['Call one tool now: `edit` to change the code of this task, or `shell` to read the part you miss.', 'Call `edit` now, with the code you have read.', 'Call one tool now, for something you have not done yet: read another file, or change the code.'][times % 3]
         : ['Give one command now: change the code of this task, or read the part you miss.', 'Change the code now, with what you have read, in one command.', 'Give one command now, for something you have not done yet: read another file, or change the code.'][times % 3],
     ].join('\n\n'),
+  /** A new conversation, on the same folder: what was changed and learned goes with it. */
+  fresh: (task, { changed, read, error }, times, native) =>
+    [
+      `Your task:\n${task}`,
+      'You have already worked on it, and went round in circles. This is a new start: the folder is as you left it.',
+      changed.length ? `You have changed: ${changed.join(', ')}. Look at the code there first: keep what is right, correct what is not.` : 'You have not changed the code of the task yet.',
+      read.length ? `You have read: ${read.join(', ')}.` : '',
+      error ? `What failed last, whatever you tried: ${error}\nDo not take that way again.` : '',
+      `${['Read the code the task is about, then change it.', 'Take another way than before: another file, or another function.', 'Make the simplest change that answers the task.'][times % 3]} ${native ? 'Call one tool now.' : 'Give one command now.'}`,
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
+  nothing: (native) => `If the task asks for a change, it is not made yet: make it now, with what is there${native ? ': call one tool' : ': give one command'}. If it is done, or asks for none, say your answer again.`,
   empty: '(no output)',
 };
 
@@ -154,7 +168,7 @@ export function observation({ code, output, timedOut }, seconds) {
  * @param {() => string} [p.over] why no other call may be sent (steps, tokens, cost, time), or ''
  * @param {(state:object) => void} [p.checkpoint] told before and after each action
  * @param {object} [p.resume] what `checkpoint` was given last
- * @returns {Promise<{end:'done'|'format'|'budget'|'loop'|'stopped', text:string, reason:string, steps:number, repairs:number, native:boolean, rounds:object[]}>}
+ * @returns {Promise<{end:'done'|'format'|'budget'|'stopped', text:string, reason:string, steps:number, repairs:number, native:boolean, rounds:object[]}>}
  */
 export async function runStrict({ messages, ask, act, native = false, over = () => '', maxSteps = 60, checkpoint = () => {}, resume = null, signal, onStep = () => {}, onNative = () => {} }) {
   const rounds = resume?.rounds || [];
@@ -179,6 +193,12 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
   const begins = []; // where each one begins in `rounds`
   const task = String(messages.findLast((m) => m.role === 'user')?.content || '').slice(0, 1500);
   const trials = new Map(); // by file, since it last changed another one
+  // What a new start needs to know. Restarting where it would have stopped, with its changes kept, solves more (Qwen 3.5 9B:
+  // +4 points, Gemma 4: +3; without them, about half: Fail-Fast, Restart-Smart, arXiv 2608.03222).
+  const known = { changed: new Set(), read: new Set(), error: '' };
+  let starts = 0;
+  let since = 0; // actions since the last start
+  let toldNothing = false; // told once that nothing was changed
   let running = resume?.running || null;
   native = resume?.native ?? native;
   const state = () => ({ rounds: [...rounds], steps, repairs: allRepairs, native, running });
@@ -203,6 +223,24 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     failure = { key: '', times: 0, begin: 0 };
     checkpoint(state());
     return true;
+  };
+
+  /** "I cannot", with nothing changed: asked once more, since a small model gives up on a detail it did not need. */
+  const givesUp = (text) => {
+    if (toldNothing || known.changed.size || !CANNOT.test(text)) return false;
+    return (toldNothing = true);
+  };
+  /** It would have been given up here. Only the limits of the user end the work: steps, cost, time, Stop. */
+  const freshStart = () => {
+    rounds.length = 0;
+    rounds.push({ role: 'user', content: say.fresh(task, { changed: [...known.changed].slice(-8), read: [...known.read].slice(-8), error: known.error }, starts++, native) });
+    last = { key: '', times: 0 };
+    failure = { key: '', times: 0, begin: 0 };
+    [checks, refused, sentBack, repairs, since] = [-1, 0, 0, 0, 0];
+    shapes = new Map();
+    trials.clear();
+    past.length = begins.length = 0;
+    checkpoint(state());
   };
 
   // Stopped in the middle of a command: it is never run again by itself, since it may have done its work.
@@ -230,7 +268,11 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
       // Its place is full: the old outputs go, all at once.
       if (isTooLong(err)) {
         const less = lighter(rounds);
-        if (!less) return out('budget', '', tr('La conversation dépasse ce que ce modèle peut contenir.', 'The conversation is longer than this model can hold.'));
+        if (!less) {
+          if (!since) return out('budget', '', tr('La demande dépasse ce que ce modèle peut contenir.', 'The request is longer than this model can hold.'));
+          freshStart();
+          continue;
+        }
         rounds.splice(0, rounds.length, ...less);
         checkpoint(state());
         continue;
@@ -258,7 +300,12 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     } else {
       rounds.push({ role: 'assistant', content: (reply.truncated && reply.text.length > MAX_CUT ? `${reply.text.slice(0, MAX_CUT)}…` : reply.text) || '…' });
       // Its last words, once the work is done: asking for a command of the end would make it write them twice.
-      if (native && acted && !reply.truncated && endsWork(reply.text)) return out('done', reply.text.trim());
+      if (native && acted && !reply.truncated && endsWork(reply.text)) {
+        if (!givesUp(reply.text)) return out('done', reply.text.trim());
+        rounds.push({ role: 'user', content: say.nothing(native) });
+        checkpoint(state());
+        continue;
+      }
       parsed = parseOneCommand(reply.text);
     }
     const others = () => native && reply.toolCalls?.slice(1).forEach((c) => answer(c, 'Not run: one command at a time.'));
@@ -273,14 +320,26 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
         onNative(false);
         continue;
       }
-      if (++repairs >= MAX_REPAIRS) return out('format', withoutBlocks(reply.text), parsed.error);
+      if (++repairs >= MAX_REPAIRS) {
+        // Not one command since the last start: this model does not know how to give them.
+        if (!since) return out('format', withoutBlocks(reply.text), parsed.error);
+        freshStart();
+        continue;
+      }
       answer(call, reply.truncated ? say.long(reply.looped) : say.format(parsed.error, native));
       others();
       checkpoint(state());
       continue;
     }
     repairs = 0;
-    if (isFinishCommand(parsed.cmd)) return out('done', parsed.before || lastWords(rounds));
+    if (isFinishCommand(parsed.cmd)) {
+      const words = parsed.before || lastWords(rounds);
+      if (!givesUp(words)) return out('done', words);
+      answer(call, say.nothing(native));
+      others();
+      checkpoint(state());
+      continue;
+    }
 
     const { body: command, edit, check = '' } = parsed.cmd;
     const shape = edit ? '' : shapeOf(command);
@@ -288,7 +347,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
       answer(call, say.again(native));
       others();
       checkpoint(state());
-      if (++refused >= 4) return out('loop', '', tr('Le modèle répète la même vérification.', 'The model repeats the same check.'));
+      if (++refused >= 4) freshStart();
       continue;
     }
     // Three times with the same output, or four whatever it says: sent back to the task, not stopped at once. On a public
@@ -296,11 +355,12 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     if ((last.times >= 3 && command === past.at(-1)) || timesAgain([...past, command]) >= MAX_AGAIN) {
       rounds.length = asked;
       const { times, size } = circleOf(past);
-      if (!sendBack(times > 1 && !sentBack ? begins[past.length - (times - 1) * size] : asked)) return out('loop', '', tr('Le modèle répète les mêmes commandes.', 'The model repeats the same commands.'));
+      if (!sendBack(times > 1 && !sentBack ? begins[past.length - (times - 1) * size] : asked)) freshStart();
       continue;
     }
     refused = 0;
     acted = true;
+    since++;
     past.push(command);
     begins.push(asked);
     const id = call?.id || `step_${steps}`;
@@ -312,6 +372,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     running = null;
     const changed = edit && !/^<(error|refused)>/.test(done.observation);
     if (changed) {
+      if (edit.old) known.changed.add(edit.path);
       checks = 0;
       shapes = new Map();
     }
@@ -330,6 +391,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     const key = `${command}\n${done.observation}`;
     last = key === last.key ? { key, times: last.times + 1 } : { key, times: 1 };
     if (!edit) count(command, done);
+    if (!edit && onlyLooks(command)) for (const f of command.match(/[\w./-]+\.[A-Za-z]\w{0,4}\b/g) || []) known.read.add(f);
     const wrote = edit ? changed && edit.path : writtenBy(command);
     const mine = Boolean(wrote) && (trials.has(wrote) || !edit || !edit.old);
     // The code of the project changed: what it tries now is its check.
@@ -342,14 +404,15 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     // A search that finds nothing is not one.
     const error = changed || onlyLooks(command) ? '' : failureOf(done.observation);
     failure = error && error === failure.key ? { ...failure, times: failure.times + 1 } : { key: error, times: 1, begin: rounds.length };
-    if (!error) sentBack = 0;
+    if (error) known.error = lastLineOf(done.observation).slice(0, 300);
+    else sentBack = 0;
     if (error && failure.times >= (sentBack ? 2 : MAX_FAILURES)) {
-      if (!sendBack(failure.begin)) return out('loop', '', tr('Le modèle retombe sur la même erreur.', 'The model comes back to the same error.'));
+      if (!sendBack(failure.begin)) freshStart();
       continue;
     }
     if (tried >= TRIALS * 2) {
       trials.clear();
-      if (!sendBack(rounds.length)) return out('loop', '', tr('Le modèle reste sur son propre essai.', 'The model stays on its own trial.'));
+      if (!sendBack(rounds.length)) freshStart();
       continue;
     }
     checkpoint(state());
@@ -366,8 +429,9 @@ export function writtenBy(command) {
 function failureOf(seen) {
   const [, code, output] = /^<exit_code>(.*?)<\/exit_code>\s*(?:<output>)?([\s\S]*?)(?:<\/output>|$)/.exec(seen) || [];
   if (!code || code === '0') return '';
-  return (output.trim().split('\n').findLast((l) => l.trim()) || '').replace(/\d+/g, '0').trim();
+  return lastLineOf(output).replace(/\d+/g, '0');
 }
+const lastLineOf = (text) => (text.replace(/<\/output>[\s\S]*$/, '').trim().split('\n').findLast((l) => l.trim()) || '').trim();
 
 /** `edit` is told by one line, for the record and for what is said after a restart. */
 function readCall(name, args, before) {

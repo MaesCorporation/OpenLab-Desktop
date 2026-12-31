@@ -25,26 +25,26 @@ jobs:
     strategy:
       fail-fast: false
       # The rest of the machines stays free for the checks of the pull request.
-      max-parallel: 12
+      max-parallel: 5
       matrix:
-        # Second series: 16 to 30 of a draw made by fingerprint among the 194 tasks marked "<15 min fix", before anything
-        # ran. The first one, 1 to 15, compared 3eb6d37 and served to find defects. Rules and history: docs/BANC.md.
+        # Development run, not a comparison: OpenLab alone on the first series (1 to 15 of the draw), which already served to
+        # correct it. The second series, 16 to 30 with the three programs, runs from c4735d6. Rules: docs/BANC.md.
         task:
-          - matplotlib__matplotlib-25332
-          - pydata__xarray-4356
-          - django__django-12276
-          - django__django-11555
-          - django__django-13410
-          - sympy__sympy-12096
-          - sphinx-doc__sphinx-8621
-          - django__django-13807
-          - django__django-14539
-          - django__django-14580
-          - sympy__sympy-21847
-          - django__django-15277
-          - sphinx-doc__sphinx-7454
-          - scikit-learn__scikit-learn-13135
-          - pytest-dev__pytest-7982
+          - django__django-16100
+          - sphinx-doc__sphinx-9230
+          - django__django-11880
+          - django__django-15315
+          - django__django-14787
+          - sphinx-doc__sphinx-9711
+          - sympy__sympy-14711
+          - django__django-13512
+          - django__django-11964
+          - sphinx-doc__sphinx-8595
+          - matplotlib__matplotlib-24570
+          - sympy__sympy-15875
+          - django__django-14373
+          - sphinx-doc__sphinx-10323
+          - scikit-learn__scikit-learn-13779
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,7 +56,7 @@ jobs:
           # 90 minutes for each program instead of the official 50: without a graphics card, these machines read 16
           # tokens a second. Chosen before the first result.
           SLOW: '1.8'
-        run: scripts/bench/neutral/large.sh "$RUNNER_TEMP/banc" openlab pi opencode
+        run: scripts/bench/neutral/large.sh "$RUNNER_TEMP/banc" openlab
       - name: Results
         if: always()
         run: scripts/bench/neutral/report.sh "$RUNNER_TEMP/banc"

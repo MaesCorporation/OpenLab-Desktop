@@ -29,5 +29,6 @@ Aucun code n’est copié.
 - **Rien deux fois.** Une action est écrite avant, puis close après. Après une coupure, une action en cours n’est jamais relancée : le modèle vérifie d’abord (`harness/turns.mjs`).
 - **Compaction rare.** Quand la conversation dépasse la place, les étapes passées partent toutes à la fois, une seule fois.
 - **Mémoire pleine.** Si le modèle refuse une conversation trop longue, les anciens résultats sont retirés d’un coup, sauf les cinq derniers, et le travail continue (`harness/room.mjs`). Sources : [SWE-agent](https://arxiv.org/html/2405.15793), [The Complexity Trap](https://arxiv.org/abs/2508.21433), [Context Has a Price](https://arxiv.org/abs/2611.22238).
+- **Pas d’abandon.** Quand un petit modèle tourne en rond, il est ramené à sa tâche ; si cela ne suffit pas, il repart dans une conversation neuve, sur le même dossier, avec ce qui a été changé, lu et raté. Seules vos limites (étapes, coût, temps) et Stop arrêtent le travail. Source : [Fail-Fast, Restart-Smart](https://arxiv.org/abs/2608.03222) (+4 points avec Qwen 3.5 9B, +3 avec Gemma 4 31B).
 - **Budgets avant l’appel.** Étapes, coût estimé, temps : un appel qui dépasserait n’est pas envoyé.
 - **Arrêt.** Tout l’arbre de processus est arrêté (`harness/shell.mjs`).

@@ -67,8 +67,10 @@ describe('the loop', () => {
     expect(await play(['a', 'b', cmd('ls'), 'c', 'd'])).toMatchObject({ end: 'done', repairs: 4 });
     expect(await play(['a', 'b', 'Voilà ce que je sais.'])).toMatchObject({ end: 'format', text: 'Voilà ce que je sais.', ran: [] });
   });
-  it('the same command with the same output: told, sent back to the task, then stopped', async () => {
-    expect(await play(Array(9).fill(cmd('ls')))).toMatchObject({ end: 'loop', ran: ['ls', 'ls', 'ls'], steps: 7 });
+  it('the same command with the same output: told, sent back to the task, then a new start; only the limit ends it', async () => {
+    const stuck = await play(Array(20).fill(cmd('ls')), { maxSteps: 16 });
+    expect(stuck).toMatchObject({ end: 'budget', steps: 16, ran: Array(8).fill('ls') });
+    expect(stuck.rounds[0].content).toMatch(/You have already worked on it[\s\S]*You have not changed the code/);
     // It goes back to the task: the work is not lost.
     expect(await play([...Array(5).fill(cmd('ls')), cmd('cat a.py'), END])).toMatchObject({ end: 'done', ran: ['ls', 'ls', 'ls', 'cat a.py'] });
   });
@@ -121,8 +123,8 @@ describe('the loop', () => {
     expect(await ran([change('1'), one('a'), one('b'), one('c'), all])).toEqual({ end: 'done', ran: 4, kept: 1 });
     // A new change is checked again.
     expect(await ran([change('1'), one('a'), one('b'), change('2'), one('a'), one('b')])).toEqual({ end: 'done', ran: 6, kept: 0 });
-    // It insists: stopped.
-    expect(await ran([change('1'), ...'abcdefgh'.split('').map(one)])).toEqual({ end: 'loop', ran: 3, kept: 4 });
+    // It insists: a new start, which knows what was changed.
+    expect(await ran([change('1'), ...'abcdef'.split('').map(one)])).toEqual({ end: 'done', ran: 3, kept: 0 });
     // Never the work itself, nor the tests of a project.
     for (const c of [(v) => `git mv "a${v}" "b${v}"`, (v) => `npx vitest run "${v}.test.js"`, (v) => `python3 -m pytest -k "${v}"`]) expect(await ran([change('1'), ...'abcde'.split('').map((v) => run(c(v)))])).toMatchObject({ kept: 0, ran: 6 });
   });
@@ -175,7 +177,9 @@ describe('the loop', () => {
     expect(outputs.slice(-5)).toEqual(Array(5).fill(false));
     // All at once, so rarely; and never without an end.
     expect(r.sizes.filter((s) => s > 20_000)).toHaveLength(1);
-    expect(await go(500, [run(1), run(2)])).toMatchObject({ end: 'budget', reason: expect.stringMatching(/dépasse/) });
+    // Nothing left to leave out: a new start. A request too long by itself is said to be.
+    expect(await go(900, [run(1), { text: 'Fait.' }])).toMatchObject({ end: 'done', text: 'Fait.' });
+    expect(await go(1, [run(1)])).toMatchObject({ end: 'budget', reason: expect.stringMatching(/dépasse/) });
   });
   it('the same commands again and again, whatever they say: told, then their copies go and the task is said again', async () => {
     const run = (command, i) => ({ text: '', toolCalls: [{ id: `c${i}`, function: { name: 'shell', arguments: JSON.stringify({ command }) } }] });
@@ -192,13 +196,18 @@ describe('the loop', () => {
       return { end: r.end, ran: seen.length, rounds: r.rounds };
     };
     const makes = (rounds) => rounds.filter((m) => m.tool_calls?.[0].function.arguments.includes('make')).length;
-    const stuck = await go(Array(12).fill('make'));
-    expect(stuck).toMatchObject({ end: 'loop', ran: 4 });
+    const stuck = await go(Array(6).fill('make'));
+    expect(stuck).toMatchObject({ end: 'done', ran: 4 });
     // One is kept, each call has its answer, and what follows is a message of its own, without the command.
     expect(makes(stuck.rounds)).toBe(1);
-    expect(stuck.rounds.map((m) => m.role)).toEqual(['assistant', 'tool', 'user']);
-    expect(stuck.rounds.at(-1).content).toContain('Corrige la remise.');
-    expect(stuck.rounds.at(-1).content).not.toContain('make');
+    expect(stuck.rounds.map((m) => m.role)).toEqual(['assistant', 'tool', 'user', 'assistant']);
+    expect(stuck.rounds.at(-2).content).toContain('Corrige la remise.');
+    expect(stuck.rounds.at(-2).content).not.toContain('make');
+    // Three times sent back for nothing: a new start.
+    const anew = await go(Array(7).fill('make'));
+    expect(anew).toMatchObject({ end: 'done', ran: 4 });
+    expect(anew.rounds.map((m) => m.role)).toEqual(['user', 'assistant']);
+    expect(anew.rounds[0].content).toMatch(/^Your task:\nCorrige la remise\.[\s\S]*What failed last, whatever you tried: see \/tmp\/err-4\.log/);
     // Something else, and it goes on; the same command may then be run.
     const out = await go([...Array(5).fill('make'), 'cat a.py', 'make']);
     expect(out).toMatchObject({ end: 'done', ran: 6 });
@@ -220,8 +229,8 @@ describe('the loop', () => {
       return { end: r.end, ran, back: r.rounds.filter((m) => m.role === 'user').length, kept: r.rounds.length };
     };
     expect(await go(['py a', 'py b', 'py c', 'py d'])).toEqual({ end: 'done', ran: 4, back: 1, kept: 4 });
-    // It insists with other words: stopped, after few of them.
-    expect(await go([...'abcdefghijkl'].map((x) => `py ${x}`))).toMatchObject({ end: 'loop', ran: 10 });
+    // It insists with other words: a new start, after few of them.
+    expect(await go([...'abcdefghij'].map((x) => `py ${x}`))).toEqual({ end: 'done', ran: 10, back: 1, kept: 2 });
     expect(await go(['py a', 'py b', 'py c', {}, 'py d', 'py e', 'py f'])).toMatchObject({ end: 'done', back: 0 });
     expect(await go(['grep a .', 'grep b .', 'grep c .', 'grep d .', 'grep e .'])).toMatchObject({ end: 'done', back: 0 });
   });
@@ -244,6 +253,27 @@ describe('the loop', () => {
     expect(await go([1, 2, 3, 4, 5].map((i) => edit('app.py', i)))).toEqual(['done', 0, 0]);
     expect(await go([1, 2, 3, 4].map((i) => trial(i, `src/${i}.py`)))).toEqual(['done', 0, 0]);
     expect(['cat <<EOF > a.py\nx', "cat <<'EOF' > dir/a.py", 'cat > a.py <<EOF', 'tee a.py <<EOF', "Set-Content -Encoding utf8 a.py @'", 'cat a.py > b', 'python a.py > out'].map(writtenBy)).toEqual(['a.py', 'dir/a.py', 'a.py', 'a.py', 'a.py', '', '']);
+  });
+  it('never gives up by itself: what was changed and read goes with a new start, and « I cannot » is asked again once', async () => {
+    const call = (name, args, id) => ({ text: '', toolCalls: [{ id, function: { name, arguments: JSON.stringify(args) } }] });
+    const run = (command, i) => call('shell', { command }, `c${i}`);
+    const go = async (replies, more = {}) => {
+      let n = 0;
+      const act = async (c, _id, e) => ({ observation: e ? `Changed: ${e.path}` : /^cat/.test(c) ? '<exit_code>0</exit_code>\n<output>\nx\n</output>' : '<exit_code>1</exit_code>\n<output>\nNo module named foo\n</output>' });
+      return runStrict({ messages: [{ role: 'user', content: 'Corrige.' }], native: true, act, ask: async () => replies[n++] || { text: 'Fait.' }, ...more });
+    };
+    const r = await go([run('cat src/a.py', 0), call('edit', { path: 'src/a.py', old: 'x', new: 'y' }, 'e'), ...Array(8).fill(0).map((_, i) => run('make', i))]);
+    expect(r.end).toBe('done');
+    expect(r.rounds[0].content).toMatch(/You have changed: src\/a\.py\.[\s\S]*You have read: src\/a\.py\.[\s\S]*No module named foo/);
+    // Replies that cannot be read, after work was done: a new start too.
+    expect((await go([run('cat a.py', 0), ...Array(3).fill(call('edit', {}, 'x'))])).end).toBe('done');
+    // « I cannot », and nothing changed: once more, no longer.
+    const no = { text: 'Je ne peux pas ouvrir le fichier zip. Veuillez fournir le code.' };
+    const twice = await go([run('cat a.py', 0), no, no]);
+    expect([twice.end, twice.steps, twice.rounds.filter((m) => /it is not made yet/.test(m.content)).length]).toEqual(['done', 3, 1]);
+    expect((await go([call('edit', { path: 'a.py', old: 'x', new: 'y' }, 'e'), { text: 'Corrigé. Je n’ai pas pu lancer les tests.' }])).steps).toBe(2);
+    // Only the limits of the user.
+    expect(await go(Array(99).fill(0).map((_, i) => run('make', i)), { maxSteps: 40 })).toMatchObject({ end: 'budget', steps: 40 });
   });
   it('a passage to change goes with its three parts, or is asked again', async () => {
     const edit = (args, id) => ({ text: '', toolCalls: [{ id, function: { name: 'edit', arguments: JSON.stringify(args) } }] });
