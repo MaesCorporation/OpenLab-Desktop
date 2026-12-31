@@ -156,7 +156,25 @@ Un premier départ (`a2cdaf6`, 17 h 08 UTC) a été arrêté à 17 h 28, avant l
 - scikit-learn__scikit-learn-13135
 - pytest-dev__pytest-7982
 
-**Corrigé depuis le départ de la deuxième série, donc pas dedans** : le rappel de la tâche demande une action et non une réflexion (`79dffff`) ; un modèle qui réécrit son propre programme d'essai est ramené à la tâche. Elles seront jugées par une troisième série, tâches 31 à 45.
+**Corrigé depuis le départ de la deuxième série, donc pas dedans** : le rappel de la tâche demande une action et non une réflexion (`79dffff`) ; un modèle qui réécrit son propre programme d'essai est ramené à la tâche. OpenLab n'abandonne plus de lui-même (`3e8c5a6`). Tout cela sera jugé par la troisième série.
+
+**Troisième série** : tâches 31 à 45, jamais vues, avec les trois outils et toutes les corrections. Elle part quand l'essai d'OpenLab seul sur la première série est relu et que la deuxième est finie. En plus des réussites, on compte les **abandons** : un essai fini avant la limite de temps, sans que le code du projet ait été modifié.
+
+- sympy__sympy-16886
+- pylint-dev__pylint-4970
+- matplotlib__matplotlib-20676
+- sympy__sympy-16450
+- sphinx-doc__sphinx-9320
+- sympy__sympy-20916
+- sympy__sympy-19954
+- django__django-13363
+- django__django-13417
+- django__django-14999
+- django__django-13112
+- sympy__sympy-15345
+- django__django-14915
+- django__django-16116
+- django__django-12209
 
 ## Cache et tokens (Correction 16)
 
