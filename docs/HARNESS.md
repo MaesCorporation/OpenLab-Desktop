@@ -28,5 +28,6 @@ Aucun code n’est copié.
 - **Préfixe stable.** Outils triés, instructions fixes, conversation en ajout seul. Ce qui change (date, documents, souvenirs) est donné avec la question. Test : `tests/providers/prefix.test.mjs`, octet pour octet.
 - **Rien deux fois.** Une action est écrite avant, puis close après. Après une coupure, une action en cours n’est jamais relancée : le modèle vérifie d’abord (`harness/turns.mjs`).
 - **Compaction rare.** Quand la conversation dépasse la place, les étapes passées partent toutes à la fois, une seule fois.
+- **Mémoire pleine.** Si le modèle refuse une conversation trop longue, les anciens résultats sont retirés d’un coup, sauf les cinq derniers, et le travail continue (`harness/room.mjs`). Sources : [SWE-agent](https://arxiv.org/html/2405.15793), [The Complexity Trap](https://arxiv.org/abs/2508.21433), [Context Has a Price](https://arxiv.org/abs/2611.22238).
 - **Budgets avant l’appel.** Étapes, coût estimé, temps : un appel qui dépasserait n’est pas envoyé.
 - **Arrêt.** Tout l’arbre de processus est arrêté (`harness/shell.mjs`).

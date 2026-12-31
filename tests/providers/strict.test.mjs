@@ -148,6 +148,35 @@ describe('the loop', () => {
     const no = Object.assign(new Error('x'), { providerStatus: 400, providerBody: 'does not support tools' });
     expect(await play([no, cmd('ls')], { native: true })).toMatchObject({ end: 'done', ran: ['ls'], native: false });
   });
+  it('a conversation longer than the model can hold: the old outputs go at once, the work goes on', async () => {
+    const run = (i) => ({ text: '', toolCalls: [{ id: `c${i}`, function: { name: 'shell', arguments: JSON.stringify({ command: `cat ${i}` }) } }] });
+    const act = async (c) => ({ observation: `<exit_code>0</exit_code>\n${c}\n${'line\n'.repeat(400)}` });
+    const refused = () => Object.assign(new Error('400'), { providerStatus: 400, providerBody: '{"error":{"message":"request (29935 tokens) exceeds the available context size"}}' });
+    const go = async (max, replies) => {
+      const sizes = [];
+      let n = 0;
+      const r = await runStrict({
+        messages: [],
+        native: true,
+        act,
+        ask: async ({ messages }) => {
+          const size = JSON.stringify(messages).length;
+          sizes.push(size);
+          if (size > max) throw refused();
+          return replies[n++];
+        },
+      });
+      return { ...r, sizes };
+    };
+    const r = await go(20_000, [...Array(9).keys()].map(run).concat({ text: 'Fait.' }));
+    expect(r).toMatchObject({ end: 'done', text: 'Fait.' });
+    const outputs = r.rounds.filter((m) => m.role === 'tool').map((m) => /^\[Old output left out: 40\d lines/.test(m.content));
+    expect(outputs.slice(0, 3)).toEqual([true, true, true]);
+    expect(outputs.slice(-5)).toEqual(Array(5).fill(false));
+    // All at once, so rarely; and never without an end.
+    expect(r.sizes.filter((s) => s > 20_000)).toHaveLength(1);
+    expect(await go(500, [run(1), run(2)])).toMatchObject({ end: 'budget', reason: expect.stringMatching(/dépasse/) });
+  });
   it('the same command again and again, whatever its output: told, then not run, then stopped', async () => {
     const run = (command, i) => ({ text: '', toolCalls: [{ id: `c${i}`, function: { name: 'shell', arguments: JSON.stringify({ command }) } }] });
     const go = async (commands) => {

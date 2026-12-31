@@ -15,6 +15,7 @@
 //
 // States: ask → read → act → ask … → done | stopped. Nothing here knows Electron, the window, or a provider.
 import { FINISH, isFinishCommand, parseOneCommand } from './command.mjs';
+import { isTooLong, lighter } from './room.mjs';
 import { tr } from '../i18n.mjs';
 
 export const MAX_REPAIRS = 3;
@@ -183,6 +184,14 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
       if (native && err.providerStatus === 400 && /tool|function/i.test(err.providerBody || '') && !rounds.length) {
         native = false;
         onNative(false);
+        continue;
+      }
+      // Its place is full: the old outputs go, all at once.
+      if (isTooLong(err)) {
+        const less = lighter(rounds);
+        if (!less) return out('budget', '', tr('La conversation dépasse ce que ce modèle peut contenir.', 'The conversation is longer than this model can hold.'));
+        rounds.splice(0, rounds.length, ...less);
+        checkpoint(state());
         continue;
       }
       throw err;

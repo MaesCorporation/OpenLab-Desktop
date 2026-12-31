@@ -26,6 +26,7 @@ import { toCompute } from './said.mjs';
 import { prefixOf, sortTools, withTurn } from '../harness/prefix.mjs';
 import { detectShell } from '../harness/shell.mjs';
 import { nowReads } from '../code/diff.mjs';
+import { isTooLong, lighter } from '../harness/room.mjs';
 import { observation, runStrict, strictSystem } from '../harness/strict.mjs';
 import { repeatWatch } from './repeats.mjs';
 import { CONCLUDE, guardCall } from './toolguard.mjs';
@@ -818,12 +819,19 @@ export class AIRouter {
               continue;
             }
             // A joined document too long for this model: read in part, and said, rather than no answer at all.
-            const tooLong = err.providerStatus >= 400 && ![401, 403, 429].includes(err.providerStatus) && /context|too long|too many tokens|maximum.{0,40}token|n_ctx/i.test(err.providerBody || '');
+            const tooLong = isTooLong(err);
             if (tooLong && shortened < 4 && !working.some((m) => m.images?.length)) {
               const { messages: less, names } = shorterFiles(working, Math.ceil(tokensNeeded(working, systemPrompt, toolsDisabled ? [] : tools) / 2));
               if (names.length) {
                 if (!shortened++) onEvent({ type: 'notice', message: partlyRead(names) });
                 working.splice(0, working.length, ...less);
+                rounds--;
+                continue;
+              }
+              // Not a document, but all that the tools answered: the old outputs go, all at once.
+              const light = lighter(working);
+              if (light) {
+                working.splice(0, working.length, ...light);
                 rounds--;
                 continue;
               }
