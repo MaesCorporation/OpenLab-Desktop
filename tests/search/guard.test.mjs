@@ -27,6 +27,17 @@ describe('two queries that ask the same thing', () => {
 });
 
 describe('the rules', () => {
+  it('a command run again with nothing changed in between: three times for one output, four whatever it says', () => {
+    const ran = (output, command = 'make') => ({ name: 'code_shell', args: { command }, output, isError: false });
+    const edit = { name: 'code_edit_file', args: { path: 'a' }, output: 'ok' };
+    const again = (executed) => guardCall({ name: 'code_shell', args: { command: 'make' }, executed })?.kind;
+    expect(again([ran('a'), ran('a')])).toBeUndefined();
+    expect(again([ran('a'), ran('a'), ran('a')])).toBe('duplicate');
+    expect(again([ran('see 1.log'), ran('see 2.log'), ran('see 3.log')])).toBeUndefined();
+    expect(again([ran('see 1.log'), ran('see 2.log'), ran('see 3.log'), ran('see 4.log')])).toBe('duplicate');
+    expect(again([ran('a'), ran('a'), ran('a'), edit])).toBeUndefined();
+    expect(again([ran('a'), ran('a'), ran('b', 'cat x.log | sh'), ran('a')])).toBeUndefined();
+  });
   it('a call refused twice for the same thing is not made a third time; another one, or a server’s, is', () => {
     const open = (url, isError = true, name = 'browser_open') => ({ name, args: { url }, output: '{"error":"refused"}', isError });
     const next = (url, executed, name = 'browser_open') => guardCall({ name, args: { url }, executed });

@@ -98,12 +98,18 @@ export function guardCall({ name, args = {}, executed, maxSearches = DEFAULT_SEA
   return name === SEARCH_TOOL ? checkSearch(args, executed, Math.max(1, maxSearches)) : checkReading(name, args, executed);
 }
 
-/** The same command, three times in a row with the same output, and nothing changed in between. */
+/**
+ * The same command, and nothing changed in between: three times in a row with the same output, or four whatever it says.
+ * An error often names another temporary file each time (Gemini CLI compares the call only too, loopDetectionService.ts).
+ */
 function checkCommand(args, executed) {
-  const last = executed.filter((t) => !t.guard && classifyTool(t.name, t.args) !== 'read').slice(-3);
   const want = sorted(args);
-  if (last.length < 3 || !last.every((t) => t.name === 'code_shell' && sorted(t.args) === want && t.output === last[0].output)) return null;
-  return { kind: 'duplicate', output: { status: 'duplicate', message: tr('Déjà lancée trois fois, avec la même sortie. Change quelque chose, ou conclus.', 'Already run three times, with the same output. Change something, or conclude.') } };
+  const did = executed.filter((t) => !t.guard && classifyTool(t.name, t.args) !== 'read');
+  const other = did.findLastIndex((t) => t.name !== 'code_shell' || sorted(t.args) !== want);
+  const same = did.slice(other + 1);
+  if (same.length < 3) return null;
+  if (same.length < 4 && !same.every((t) => t.output === same[0].output)) return null;
+  return { kind: 'duplicate', output: { status: 'duplicate', message: tr(`Déjà lancée ${same.length} fois de suite, sans rien changer. Lis son résultat, change quelque chose, ou conclus.`, `Already run ${same.length} times in a row, with nothing changed. Read what it says, change something, or conclude.`) } };
 }
 
 /** The same call, already refused or failed twice in a row: it fails a third time. A server's state is its own affair. */
