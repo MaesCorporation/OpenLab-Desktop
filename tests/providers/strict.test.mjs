@@ -311,6 +311,17 @@ describe('the loop', () => {
     const table = await runStrict({ messages: [{ role: 'user', content: 'Résume.' }], native: true, act: async () => ({ observation: `<exit_code>0</exit_code>\n<output>\n${[1, 2, 3].map((i) => `${page * 3 + i};${page * 7 + i}`).join('\n')}\n</output>` }), ask: async () => (page++ < 8 ? run(`sed -n '${page},+3p' t.csv`, page) : { text: 'Fait.' }) });
     expect(table.rounds.filter((m) => m.role === 'user')).toEqual([]);
   });
+  it('its work is looked at once when it says it has finished: what is wrong is told, then it has the last word', async () => {
+    const edit = (i) => ({ text: '', toolCalls: [{ id: `e${i}`, function: { name: 'edit', arguments: JSON.stringify({ path: 'index.html', old: `v${i}`, new: 'y' }) } }] });
+    const go = async (wrong) => {
+      let [n, looked] = [0, 0];
+      const all = [edit(0), { text: 'Fait.' }, edit(1), { text: 'Corrigé.' }];
+      const r = await runStrict({ messages: [{ role: 'user', content: 'Crée la page.' }], native: true, act: async () => ({ observation: 'Changed: index.html' }), review: () => (looked++, wrong), ask: async () => all[n++] });
+      return [r.end, r.text, looked, r.rounds.filter((m) => m.role === 'user').map((m) => m.content)];
+    };
+    expect(await go('')).toEqual(['done', 'Fait.', 1, []]);
+    expect(await go('Not finished: app.js')).toEqual(['done', 'Corrigé.', 1, ['Not finished: app.js']]);
+  });
   it('never gives up by itself: what was changed and read goes with a new start, and « I cannot » is asked again once', async () => {
     const call = (name, args, id) => ({ text: '', toolCalls: [{ id, function: { name, arguments: JSON.stringify(args) } }] });
     const run = (command, i) => call('shell', { command }, `c${i}`);

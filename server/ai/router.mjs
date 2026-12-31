@@ -28,7 +28,9 @@ import { detectShell } from '../harness/shell.mjs';
 import { nowReads } from '../code/diff.mjs';
 import { isTooLong, lighter } from '../harness/room.mjs';
 import { observation, runStrict, strictSystem } from '../harness/strict.mjs';
+import { NO_HURRY } from './patience.mjs';
 import { repeatWatch } from './repeats.mjs';
+import { missingFiles, missingText } from '../code/links.mjs';
 import { CONCLUDE, guardCall } from './toolguard.mjs';
 import { loneThinking, Trace, withoutThinking } from './trace.mjs';
 import {
@@ -689,7 +691,7 @@ export class AIRouter {
     /** The loop of the small models, with the same rules, the same trace and the same accounts as the other one. */
     const oneByOne = async () => {
       const shell = detectShell();
-      const orders = (native) => [strictSystem({ shell, folder: strict.folder, native }), strict.map, systemPrompt].filter(Boolean).join('\n\n');
+      const orders = (native) => [strictSystem({ shell, folder: strict.folder, native, language: tr('French', '') }), strict.map, systemPrompt].filter(Boolean).join('\n\n');
       const seconds = 120;
       const out = await runStrict({
         messages: start,
@@ -697,6 +699,7 @@ export class AIRouter {
         maxSteps: maxTurns,
         signal: abortSignal,
         resume: resume?.strict || null,
+        review: () => missingText(missingFiles(strict.folder, Date.parse(startedAt) - 2000)),
         checkpoint: (state) => {
           onCheckpoint?.({ ...snapshot(), working: [...start, ...state.rounds], strict: state });
         },
@@ -1215,6 +1218,7 @@ export class AIRouter {
     const ask = async (path, body) => {
       const res = await fetch(`${provider.base_url.replace(/\/$/, '')}${path}`, {
         ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+        ...NO_HURRY,
         signal: abortSignal,
       });
       return res.ok ? res.json() : null;
@@ -1266,6 +1270,7 @@ export class AIRouter {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal: abortSignal,
+      ...NO_HURRY,
     });
     if (!res.ok) throw await httpFail(res, provider.name);
 
@@ -1342,13 +1347,14 @@ export class AIRouter {
     if (provider.type === 'openrouter') headers['X-Title'] = 'OpenLab';
 
     const url = `${provider.base_url.replace(/\/$/, '')}/chat/completions`;
-    let res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: abortSignal });
+    const patience = isLocalProvider(provider) ? NO_HURRY : {};
+    let res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: abortSignal, ...patience });
     if (res.status === 400) {
       // Some local servers reject unknown parameters: retry without stream_options.
       const errText = await res.clone().text().catch(() => '');
       if (/stream_options/i.test(errText)) {
         delete body.stream_options;
-        res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: abortSignal });
+        res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: abortSignal, ...patience });
       }
     }
     if (!res.ok) throw await httpFail(res, provider.name);

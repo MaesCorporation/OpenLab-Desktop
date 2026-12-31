@@ -16,6 +16,7 @@ import { ModelRunner } from './runner.mjs';
 import { detectHardware } from './hardware.mjs';
 import { fitOf, pickModels, sightOf, weightOf as totalSize } from './fit.mjs';
 import { readGguf } from './gguf.mjs';
+import { NO_HURRY } from '../ai/patience.mjs';
 import { fromTemplate } from '../ai/reasoning.mjs';
 import { tr } from '../i18n.mjs';
 
@@ -466,7 +467,7 @@ export class LocalEngine {
         const form = new FormData();
         form.append('model', id);
         form.append('file', new Blob([part], { type: 'audio/wav' }), 'audio.wav');
-        const res = await fetch(`${s.base_url}/audio/transcriptions`, { method: 'POST', headers: { Authorization: `Bearer ${s.api_key}` }, body: form, signal });
+        const res = await fetch(`${s.base_url}/audio/transcriptions`, { method: 'POST', headers: { Authorization: `Bearer ${s.api_key}` }, body: form, signal, ...NO_HURRY });
         if (!res.ok) throw bad(502, tr('La transcription a échoué.', 'Transcription failed.'));
         texts.push(String((await res.json()).text || '').trim());
       }

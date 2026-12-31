@@ -44,8 +44,11 @@ jobs:
           cd "$RUNNER_TEMP/resultat"
           page=$(find dossier -name index.html | head -1)
           if [ -n "$page" ]; then
+            # Served, as in OpenLab: opened as a file, a page cannot load its modules.
+            python3 -m http.server 8077 --bind 127.0.0.1 --directory "$(dirname "$page")" > /dev/null 2>&1 &
+            sleep 2
             for size in 1280,900 390,844; do
-              google-chrome --headless --no-sandbox --hide-scrollbars --window-size=$size --virtual-time-budget=4000 --screenshot="vue-${size%,*}.png" "file://$PWD/$page" > /dev/null 2>&1 || true
+              google-chrome --headless --no-sandbox --hide-scrollbars --window-size=$size --virtual-time-budget=4000 --screenshot="vue-${size%,*}.png" "http://127.0.0.1:8077/index.html" > /dev/null 2>&1 || true
             done
           fi
           if ls dossier/*.test.* dossier/**/*.test.* > /dev/null 2>&1; then (cd dossier && node --test > ../tests.txt 2>&1 || true); tail -12 tests.txt; fi

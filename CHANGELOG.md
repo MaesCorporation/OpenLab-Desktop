@@ -28,6 +28,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
   So is one that rewrites its own trial program and leaves the task aside. OpenLab never gives up by itself: where it would
   have, the model starts again on the same folder, with what was changed, read and failed. Only your limits and Stop end it.
   A conversation longer than the model can hold goes on without its old outputs, instead of stopping on an error.
+  A page that asks for a file that is not there is not finished: the model is told once, before its last word.
+- **A slow model on your computer is never dropped**: Node gave up after five minutes without a word from it. Stop still does.
 - Auto asks nothing in your conversations: what must not happen (keys read or sent, the disk erased, a payment without a
   cap, a merge) is refused by the code. Honest limit: without a cage of the system, a program can go around rules on commands.
 - The preview of Code shows in the installed app: the rule that keeps an artifact from leaving for a site also stopped it.
