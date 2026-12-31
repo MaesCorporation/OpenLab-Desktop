@@ -107,6 +107,25 @@ Les mêmes 12 tâches, avec Qwen 3.5 9B (Q4_K_M, le fichier qu'OpenLab propose),
 - Un seul passage par version. La même tâche va de 1 275 à 1 970 tokens d'une fois à l'autre : une petite différence ne prouve rien.
 - OpenLab a été réglé en regardant ces tâches. Seules des tâches jamais vues peuvent le comparer à Pi : voir le test neutre.
 
+## Test neutre : Aider Polyglot dans Harbor (31 décembre 2026)
+
+`scripts/bench/neutral/run.sh`. Harbor 0.32.0, exercices publics tirés par leur empreinte, tests cachés, 30 minutes, une tentative. Qwen 3.5 9B (Q4_K_M), 4 cœurs sans carte graphique, contexte de 28 000 tokens, même relais pour les trois. Les trois premiers exercices de chaque langue ont servi à régler OpenLab : ils ne comptent pas.
+
+| 10 exercices jamais vus | OpenLab | Pi 1.12.0 | OpenCode 1.19.6 |
+|---|---|---|---|
+| Réussis | 3 | 3 | 3 |
+| Limite de 30 minutes atteinte | 4 | 5 | 0 |
+| Tokens écrits | 32 339 | 30 027 | 11 088 |
+| Tokens lus | 559 156 | 311 363 | 346 753 |
+| Requêtes | 106 | 72 | 48 |
+
+Le détail par exercice est dans `docs/BILAN.md`.
+
+- **Pas de gagnant** : 10 exercices, un passage, un modèle près de son plancher.
+- **Échec dû à OpenLab** (bowling) : une commande répétée sans fin, coupée, puis renvoyée cassée. Corrigé après le test, échec gardé.
+- Le code rendu par Pi pour zebra-puzzle (Python) tournait sans fin : le correcteur a dépassé son temps, compté comme échec.
+- Chaque dossier contient la solution officielle chiffrée. OpenLab et OpenCode ont essayé de l'ouvrir, sans pouvoir la lire.
+
 ## Cache et tokens (Correction 16)
 
 `scripts/bench/cache.mjs --simulate` : dix questions de suite au vrai serveur, devant un faux fournisseur qui garde les préfixes. Rien n'est payé, seuls les octets envoyés comptent. Prix de DeepSeek V4.1 Flash.

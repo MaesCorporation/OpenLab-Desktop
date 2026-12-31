@@ -5,5 +5,5 @@
 - CodeQL : le constat du terminal (`server/harness/shell.mjs`) est accepté par le propriétaire le 30 décembre 2026, pour cette seule ligne.
 - Lot 9 fait : brouillon privé `1.3.0-essai-final-2`.
 - Duel fait (`docs/BANC.md`) : OpenLab 12/12, Pi 11/12, OpenCode 11/12. OpenLab y écrivait 1,75 fois plus que Pi : boucle stricte corrigée (outil `edit`, une phrase courte, une vérification, fin sans commande). Mesures en cours avec Qwen 3.5 9B, puis Aider Polyglot dans Harbor (`scripts/bench/neutral`).
-- Test neutre (Aider Polyglot dans Harbor, 9B, 9 exercices jamais vus) : OpenLab, Pi et OpenCode 3/9 chacun. Bilan lisible : `docs/BILAN.md`. Reste : l'exercice bowling, puis SWE-bench Verified (26B, 5 projets), puis un nouveau brouillon privé.
+- Test neutre (Aider Polyglot dans Harbor, 9B, 10 exercices jamais vus) : OpenLab, Pi et OpenCode 3/10 chacun. Bilan lisible : `docs/BILAN.md`. Reste : comparaison avant/après sur 24 tâches, puis SWE-bench Verified (26B, 5 projets), puis un nouveau brouillon privé.
 - Suite : essais sur la machine (`docs/ESSAI.md`, `docs/ABONNEMENTS.md`).

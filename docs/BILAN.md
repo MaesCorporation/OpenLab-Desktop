@@ -5,17 +5,17 @@
 ## En bref
 
 - **Le plan est codé en entier** (lots 0 à 9). Il reste vos essais sur votre machine : `docs/ESSAI.md` et `docs/ABONNEMENTS.md`.
-- **Test neutre, petit modèle 9B : 3 exercices réussis sur 9 pour OpenLab, Pi et OpenCode.** Égalité.
-- **Tokens écrits** : OpenLab est au niveau de Pi (+5 %). OpenCode écrit presque trois fois moins.
-- **Tokens lus** : OpenLab lit encore environ deux fois plus que Pi sur ce test.
+- **Test neutre, petit modèle 9B : 3 exercices réussis sur 10 pour OpenLab, Pi et OpenCode.** Égalité.
+- **Tokens écrits** : OpenLab est proche de Pi (+8 %). OpenCode écrit presque trois fois moins.
+- **Tokens lus** : OpenLab a lu 1,8 fois plus que Pi sur ce test. Trois corrections ont été faites depuis, leur effet est en cours de mesure.
 - **Pas encore mesuré** : les gros projets (SWE-bench Verified).
 
 ## Est-ce bon signe ?
 
 Oui : sur des exercices publics qu'il n'avait jamais vus, OpenLab fait jeu égal avec deux outils connus. Mais ce résultat ne prouve pas qu'ils se valent :
 
-- 9 exercices, un seul passage : un écart d'une ou deux réussites peut venir du hasard.
-- Les scores sont bas pour tous. Le modèle est petit et la machine n'a pas de carte graphique : 8 essais sur 27 ont atteint la limite de 30 minutes.
+- 10 exercices, un seul passage : un écart d'une ou deux réussites peut venir du hasard.
+- Les scores sont bas pour tous. Le modèle est petit et la machine n'a pas de carte graphique : 9 essais sur 30 ont atteint la limite de 30 minutes.
 - Les exercices et la correction sont publics, mais c'est moi qui ai lancé le test. Ce n'est pas un score officiel.
 
 ## 1. Test neutre : Aider Polyglot
@@ -33,14 +33,17 @@ Plateforme Harbor. Même modèle pour les trois (Qwen 3.5 9B), une seule tentati
 | simple-linked-list (Python) | ❌ | ❌ | ❌ |
 | phone-number (JavaScript) | ✅ | ✅ | ✅ |
 | transpose (Python) | ❌ temps écoulé | ❌ temps écoulé | ❌ |
-| **Réussis** | **3 sur 9** | **3 sur 9** | **3 sur 9** |
-| Tokens écrits | 26 100 | 24 800 | 9 500 |
-| Tokens lus | 546 000 | 269 000 | 320 000 |
-| Requêtes au modèle | 101 | 63 | 44 |
+| bowling (JavaScript) | ❌ erreur d'OpenLab | ❌ temps écoulé | ❌ |
+| **Réussis** | **3 sur 10** | **3 sur 10** | **3 sur 10** |
+| Tokens écrits | 32 300 | 30 000 | 11 100 |
+| Tokens lus | 559 000 | 311 000 | 347 000 |
+| Requêtes au modèle | 106 | 72 | 48 |
 
-Un dixième exercice (bowling) a été mis en pause pour corriger un défaut. Il sera refait.
+**Bowling** : un premier essai d'OpenLab a été arrêté par moi au bout de deux minutes, pour corriger un défaut. Il a été refait en entier avec la même version, et a planté : ce bug est corrigé depuis (voir la partie 5). L'échec reste compté.
 
-**Version testée** : celle d'avant les trois dernières corrections (contenu encodé, dossiers cachés, vérifications répétées).
+**Version testée** : celle d'avant les corrections du 31 décembre sur le contenu encodé, les dossiers cachés, les vérifications et les réponses sans fin.
+
+**Pourquoi OpenLab lit plus** : un fichier chiffré relu 18 fois (environ 144 000 tokens), le même petit test relancé jusqu'à 12 fois, et un aller-retour de plus pour chaque vérification. Les trois sont corrigés.
 
 **Pourquoi OpenCode écrit si peu** : il rend souvent son code sans l'avoir essayé. OpenLab essaie et corrige, ce qui coûte des tokens.
 
@@ -101,6 +104,7 @@ Le détail est dans `docs/BANC.md`.
 | Il se répétait à la fin | Ses derniers mots terminent le travail |
 | Il continuait de vérifier un travail fini | Il est invité à finir après deux essais réussis |
 | Il relançait le même petit test, une valeur à la fois (12 fois) | Au-delà de deux, OpenLab ne le lance plus et demande de tout regrouper |
+| Une vérification demandait un aller-retour de plus | Elle peut partir avec la modification, en une étape |
 | Un contenu encodé, illisible, était envoyé en entier | Seuls le début et la taille sont donnés |
 | Les dossiers cachés attiraient le modèle | Ils ne sont plus annoncés, mais la recherche les trouve |
 
@@ -111,6 +115,7 @@ Le détail est dans `docs/BANC.md`.
 Dans les deux cas, le code n'a pas changé depuis l'essai qui avait réussi. C'est un seul essai par exercice : l'effet sur des exercices jamais vus reste à mesurer.
 
 ### Vrais bugs
+- **Travail arrêté par une erreur** : un petit modèle écrivait la même ligne sans fin, sa commande était coupée, et OpenLab la renvoyait cassée au moteur local. La répétition est maintenant arrêtée, et rien de cassé n'est renvoyé.
 - OpenLab disait « modifié » quand rien n'avait changé. Il le signale maintenant.
 - Le détail des étapes se refermait tout seul à la fin d'une réponse.
 - Terminal Windows : `dir` et `copy` ne marchaient plus.
@@ -128,12 +133,12 @@ Dans les deux cas, le code n'a pas changé depuis l'essai qui avait réussi. C'e
 
 - Phrase courte avant d'agir : [arXiv 2604.02155](https://arxiv.org/html/2604.02155v1).
 - Vérifications inutiles : [arXiv 2608.01347](https://arxiv.org/html/2608.01347v4).
-- Code des concurrents : Mini-SWE-Agent (une commande à la fois), Aider (fichiers nommés), OpenCode (fichier montré quand un passage est introuvable), Pi (refus d'une modification qui ne change rien).
+- Code des concurrents : Mini-SWE-Agent (une commande à la fois), Aider (fichiers nommés), OpenCode (fichier montré quand un passage est introuvable), Pi (refus d'une modification qui ne change rien, commande cassée jamais renvoyée), Gemini CLI (répétition sans fin arrêtée).
 
 ## 7. Ce qui reste
 
-1. Refaire « bowling », puis lancer 5 gros projets (SWE-bench Verified, modèle 26B) avec toutes les corrections : environ 10 heures.
-2. Réduire ce qu'OpenLab lit sur les exercices longs.
+1. Mesurer l'effet des dernières corrections sur 24 tâches, avant et après.
+2. Lancer 5 gros projets (SWE-bench Verified, modèle 26B) avec toutes les corrections : environ 10 heures.
 3. Préparer une nouvelle version d'essai privée : `1.3.0-essai-final-2` ne contient pas les corrections du 31 décembre.
 4. Vos essais sur votre machine.
 5. Avant une sortie publique avec Claude : demander l'accord d'Anthropic.
