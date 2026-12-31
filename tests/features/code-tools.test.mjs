@@ -107,13 +107,8 @@ describe('change', () => {
     put('src/cle.js', "const k = 'valeur-tres-secrete-123';\n");
     await expect(run('code_edit_file', { path: 'src/app.js', old: 'const z = 9;', new: '' })).rejects.toThrow(/introuvable[\s\S]*Le fichier :\nconst a = 1;/);
     put('long.js', 'let a = 1;\n'.repeat(1000));
-    await expect(run('code_edit_file', { path: 'long.js', old: 'zzz', new: '' })).rejects.toThrow(
-      expect.objectContaining({ message: expect.not.stringContaining('let a') })
-    );
-    for (const f of ['.env', 'src/cle.js'])
-      await expect(run('code_edit_file', { path: f, old: 'zzz', new: '' })).rejects.toThrow(
-        expect.objectContaining({ message: expect.not.stringContaining('valeur-tres-secrete') })
-      );
+    await expect(run('code_edit_file', { path: 'long.js', old: 'zzz', new: '' })).rejects.toThrow(expect.objectContaining({ message: expect.not.stringContaining('let a') }));
+    for (const f of ['.env', 'src/cle.js']) await expect(run('code_edit_file', { path: f, old: 'zzz', new: '' })).rejects.toThrow(expect.objectContaining({ message: expect.not.stringContaining('valeur-tres-secrete') }));
   });
   it('shows the closest lines of a long file when a passage is not found', async () => {
     const body = Array.from({ length: 400 }, (_, i) => `line${i} = compute(${i})`);
@@ -154,20 +149,13 @@ describe('change', () => {
 describe('run', () => {
   it('gives the exit code and the output; a server is left running, then stopped', async () => {
     expect(await run('code_shell', { command: 'echo ok && exit 2' })).toMatchObject({ exitCode: 2, output: 'ok' });
-    put(
-      'serveur.mjs',
-      "import http from 'node:http';\nconst s = http.createServer((q, r) => r.end('salut')).listen(0, '127.0.0.1', () => console.log('http://localhost:' + s.address().port + '/'));\n"
-    );
+    put('serveur.mjs', "import http from 'node:http';\nconst s = http.createServer((q, r) => r.end('salut')).listen(0, '127.0.0.1', () => console.log('http://localhost:' + s.address().port + '/'));\n");
     const r = await run('code_shell', { command: 'node serveur.mjs', background: true });
     expect(r).toMatchObject({ status: 'running', url: expect.stringMatching(/^http:\/\/localhost:\d+/) });
     expect(await (await fetch(r.url)).text()).toBe('salut');
     expect(code.stop('c')).toBe(1);
     // On Windows another program does it, and takes its time when the computer is busy. It must be gone all the same.
-    const gone = () =>
-      fetch(r.url, { headers: { connection: 'close' } }).then(
-        () => false,
-        () => true
-      );
+    const gone = () => fetch(r.url, { headers: { connection: 'close' } }).then(() => false, () => true);
     const end = Date.now() + 5000;
     while (!(await gone()) && Date.now() < end) await new Promise((x) => setTimeout(x, 100));
     expect(await gone()).toBe(true);
