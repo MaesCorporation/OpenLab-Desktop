@@ -51,6 +51,7 @@ if (parentPort) {
           ...(msg.options || {}),
           onProactiveState: (state) => parentPort.postMessage({ type: 'proactive', state }),
           onNotification: (notification) => parentPort.postMessage({ type: 'notification', notification }),
+          onPreview: (url) => parentPort.postMessage({ type: 'preview', url }),
           onOpenFolder: (folder) => parentPort.postMessage({ type: 'open-folder', folder }),
           browser,
           // Fingerprint, face or PIN: only the main process of the app can ask the system.

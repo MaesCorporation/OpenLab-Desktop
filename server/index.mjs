@@ -391,6 +391,8 @@ export async function startServer({
   onNotification = null,
   /** Opens a folder in the file manager (Electron). */
   onOpenFolder = null,
+  /** Tells the desktop shell the address of a preview, before the window shows it: every other one is refused there. */
+  onPreview = null,
   /** OpenLab's browser, in the desktop app: `ask(op, args)`. null on a server, or without Electron. */
   browser = null,
   /**
@@ -952,7 +954,7 @@ export async function startServer({
     onChange: () => broadcast({ type: 'subscriptions_updated' }, () => null),
     ...subscriptionOptions,
   });
-  const codeRoutes = createCodeRoutes({ db, code, sessions, previews, github, asks: folderAsks, dataDir: db.dataDir });
+  const codeRoutes = createCodeRoutes({ db, code, sessions, previews, github, asks: folderAsks, dataDir: db.dataDir, onPreview });
   const specialistRoutes = createSpecialistRoutes({ router: aiRouter, defaultModel: () => agents.defaultFor({ locality: 'any' }), afterUsage });
   const sandboxRoutes = createSandboxRoutes({
     sandbox,

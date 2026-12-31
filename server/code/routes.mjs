@@ -13,10 +13,10 @@ import { walk } from './tools.mjs';
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
 /**
- * @param {{db:object, code:object, sessions:object, previews:object, github:object, asks:Map<string, (v:object|null)=>void>, dataDir:string}} deps
+ * @param {{db:object, code:object, sessions:object, previews:object, github:object, asks:Map<string, (v:object|null)=>void>, dataDir:string, onPreview?:(url:string)=>void}} deps `onPreview`: before the window is given an address to show
  * @returns {(p:{method:string, path:string[], query:URLSearchParams, body:()=>Promise<object>, app:boolean}) => Promise<object|null>} null: not one of these
  */
-export function createCodeRoutes({ db, code, sessions, previews, github, asks, dataDir }) {
+export function createCodeRoutes({ db, code, sessions, previews, github, asks, dataDir, onPreview = null }) {
   const folderOf = (id) => {
     const folder = db.getConversation(id)?.settings?.folder;
     if (!folder) throw fail(404, tr('Aucun dossier n’est ouvert pour cette discussion.', 'No folder is open for this conversation.'));
@@ -52,6 +52,7 @@ export function createCodeRoutes({ db, code, sessions, previews, github, asks, d
     const there = fs.existsSync(folder.path);
     if (!action && method === 'GET') {
       const url = code.running(id).findLast((j) => j.url)?.url || (there ? await previews.open(folder.path) : '');
+      if (url) onPreview?.(url);
       return { folder: { path: folder.path, name: path.basename(folder.path), access: folder.access, there }, url, git: await gitState(folder.path), testCommand: there ? testCommandOf(folder.path) : '', running: code.running(id).map(({ command, url: at }) => ({ command, url: at })), ...(await sessions.changes(id)) };
     }
     if (action === 'diff' && method === 'GET') return { diff: await sessions.diff(id, query.get('path') || '') };

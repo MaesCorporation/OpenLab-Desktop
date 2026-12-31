@@ -25,6 +25,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
   to them, and encoded text is no longer sent whole. A change whose passage is not found shows the closest lines of the file.
 - Auto asks nothing in your conversations: what must not happen (keys read or sent, the disk erased, a payment without a
   cap, a merge) is refused by the code. Honest limit: without a cage of the system, a program can go around rules on commands.
+- The preview of Code shows in the installed app: the rule that keeps an artifact from leaving for a site also stopped it.
+  Its « open in the browser » button works too.
 - What was said to a model is sent again to the last byte, so that providers charge its beginning less.
 
 ### Removed

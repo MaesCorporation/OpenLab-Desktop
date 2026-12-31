@@ -129,6 +129,9 @@ Dans les deux cas, le code n'a pas changé depuis l'essai qui avait réussi. C'e
 
 ### Vrais bugs
 - **Travail arrêté par une erreur** : un petit modèle écrivait la même ligne sans fin, sa commande était coupée, et OpenLab la renvoyait cassée au moteur local. La répétition est maintenant arrêtée, et rien de cassé n'est renvoyé.
+- **L'aperçu de Code restait blanc dans l'application installée** : la protection qui empêche un artefact de partir vers un autre site le bloquait aussi. Contrôlé jusque-là dans un navigateur seulement. Un test ouvre maintenant l'application installée. Le brouillon `1.3.0-essai-final-2` a ce défaut.
+- « Ouvrir dans le navigateur », à côté de l'aperçu, ne faisait rien.
+- Les noms du genre « kimi-latest » ou « deepseek-chat » étaient pris pour de petits modèles.
 - OpenLab disait « modifié » quand rien n'avait changé. Il le signale maintenant.
 - Le détail des étapes se refermait tout seul à la fin d'une réponse.
 - Terminal Windows : `dir` et `copy` ne marchaient plus.
