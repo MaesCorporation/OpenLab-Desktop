@@ -158,6 +158,16 @@ Un premier départ (`a2cdaf6`, 17 h 08 UTC) a été arrêté à 17 h 28, avant l
 
 **Corrigé depuis le départ de la deuxième série, donc pas dedans** : le rappel de la tâche demande une action et non une réflexion (`79dffff`) ; un modèle qui réécrit son propre programme d'essai est ramené à la tâche. OpenLab n'abandonne plus de lui-même (`3e8c5a6`). Tout cela sera jugé par la troisième série.
 
+**Ce qui est jugé d'abord : la fiabilité du harness, pas le talent du modèle.** Chaque échec est relu dans sa trace et classé :
+
+| Défaut d'OpenLab, à corriger (but : 0) | Limite du modèle, acceptée |
+|---|---|
+| Plantage, ou erreur qui arrête le travail | Mauvaise correction, mais travail mené au bout |
+| Abandon avant d'avoir modifié le code du projet | Bug trop difficile, encore cherché à la limite de temps |
+| Même action répétée sans que rien ne change | Code juste, mais autre chose cassé sans que rien ne le montre |
+| Modification claire refusée, ou travail perdu | |
+| « Fait » annoncé alors que rien n'a changé | |
+
 **Troisième série** : tâches 31 à 45, jamais vues, avec les trois outils et toutes les corrections. Elle part quand l'essai d'OpenLab seul sur la première série est relu et que la deuxième est finie. En plus des réussites, on compte les **abandons** : un essai fini avant la limite de temps, sans que le code du projet ait été modifié.
 
 - sympy__sympy-16886
