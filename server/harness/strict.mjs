@@ -448,8 +448,17 @@ export function writtenBy(command) {
 /** A command that may change files, besides the tool made for it. */
 const MAY_CHANGE = /\bsed\s+(?:-\w+\s+)*-\w*i|\bperl\s+-\w*i|(?<![0-9&-])>{1,2}\s*(?!\/dev\/null|&)\S|\b(?:tee|mv|cp|rm|patch|install|touch|mkdir)\b|\bgit\s+(?:apply|checkout|restore|stash|reset|revert|merge|pull)\b|\b(?:Set-Content|Add-Content|Out-File|Move-Item|Copy-Item|Remove-Item)\b/i;
 
-/** An answer without what varies by itself: numbers, temporary files. */
-const steady = (seen) => seen.replace(/(?:\/tmp|\/var\/folders|[A-Z]:\\[^\s"']*\\Temp)[^\s"']*/gi, '').replace(/\d+/g, '0');
+/**
+ * An answer without what varies by itself: numbers, temporary files, and the order of the words, since a program that prints
+ * its messages and its warnings on two channels mixes them otherwise each time.
+ */
+const steady = (seen) =>
+  seen
+    .replace(/(?:\/tmp|\/var\/folders|[A-Z]:\\[^\s"']*\\Temp)[^\s"']*/gi, '')
+    .replace(/\d+/g, '0')
+    .split(/\s+/)
+    .sort()
+    .join(' ');
 
 /** The last line of what failed, without its numbers: the same error, whatever led to it. '' when it went well. */
 function failureOf(seen) {

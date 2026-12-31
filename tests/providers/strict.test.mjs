@@ -259,7 +259,7 @@ describe('the loop', () => {
     const go = async (commands, maxSteps = 60) => {
       const ran = [];
       let n = 0;
-      const act = async (c) => (ran.push(c), { observation: `<exit_code>0</exit_code>\n<output>\n${c} in ${ran.length}.2 s, /tmp/x${ran.length}\n</output>` });
+      const act = async (c) => (ran.push(c), { observation: `<exit_code>0</exit_code>\n<output>\n${[`${c} in ${ran.length}.2 s, /tmp/x${ran.length}`, 'WARNING: old', 'done'].sort(() => (ran.length % 2 ? 1 : -1)).join('\n')}\n</output>` });
       const all = commands.map(run);
       const seen = [];
       const r = await runStrict({ messages: [{ role: 'user', content: 'Corrige.' }], native: true, act, maxSteps, ask: async ({ messages }) => (seen.push(messages.at(-1).content), all[n++] || { text: 'Fait.' }) });
