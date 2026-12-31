@@ -7,8 +7,8 @@
 - **Le plan est codé en entier** (lots 0 à 9). Il reste vos essais sur votre machine : `docs/ESSAI.md` et `docs/ABONNEMENTS.md`.
 - **Test neutre, petit modèle 9B : 3 exercices réussis sur 10 pour OpenLab, Pi et OpenCode.** Égalité.
 - **Tokens écrits** : OpenLab est proche de Pi (+8 %). OpenCode écrit presque trois fois moins.
-- **Tokens lus** : OpenLab a lu 1,8 fois plus que Pi sur ce test. Trois corrections ont été faites depuis, leur effet est en cours de mesure.
-- **Pas encore mesuré** : les gros projets (SWE-bench Verified).
+- **Tokens lus** : OpenLab a lu 1,8 fois plus que Pi sur ce test. Avec les corrections faites depuis, il lit 46 % de moins sur mes 24 tâches. Le test neutre n'a pas été refait avec elles.
+- **Pas encore mesuré** : les gros projets (SWE-bench Verified), en cours sur les machines gratuites de GitHub.
 
 ## Est-ce bon signe ?
 
@@ -72,6 +72,18 @@ Ces tâches viennent du banc d'OpenLab, ce qui peut l'avantager.
 | **OpenLab après** | 12/12 | **4 339** (−37 %) | 86 000 (−44 %) |
 | Pi | 12/12 | 5 028 | 221 000 |
 
+**Les corrections du 31 décembre, avec Qwen 3.5 9B**, sur 24 tâches. Les 12 dernières n'ont jamais servi à régler OpenLab :
+
+| | Avant | Après |
+|---|---|---|
+| Réussies | 22 sur 24 | **24 sur 24** |
+| Tokens lus | 204 600 | **109 800** (−46 %) |
+| Tokens écrits | 9 800 | **8 000** (−18 %) |
+| Allers-retours | 129 | **86** |
+| Durée | 61 min | 51 min |
+
+Un seul passage par tâche. Pi n'a fait que les 12 premières : l'écart avec lui sur les 12 autres n'est pas connu.
+
 ## 3. Autres mesures
 
 - **Sécurité** : 11 pages piégées, avec un modèle qui obéit à tout : 0 fuite. Limite connue : un programme écrit exprès pour se cacher peut contourner les règles sur les commandes.
@@ -106,6 +118,7 @@ Le détail est dans `docs/BANC.md`.
 | Il relançait le même petit test, une valeur à la fois (12 fois) | Au-delà de deux, OpenLab ne le lance plus et demande de tout regrouper |
 | Une vérification demandait un aller-retour de plus | Elle peut partir avec la modification, en une étape |
 | Un contenu encodé, illisible, était envoyé en entier | Seuls le début et la taille sont donnés |
+| Un passage introuvable dans un grand fichier : seul un numéro de ligne était donné, et il renvoyait la même modification | Les vraies lignes les plus proches lui sont montrées, comme dans Aider |
 | Les dossiers cachés attiraient le modèle | Ils ne sont plus annoncés, mais la recherche les trouve |
 
 **Dernière correction (tests répétés), essayée avec le vrai modèle 9B** en repartant du début des deux exercices touchés :
@@ -137,8 +150,8 @@ Dans les deux cas, le code n'a pas changé depuis l'essai qui avait réussi. C'e
 
 ## 7. Ce qui reste
 
-1. Mesurer l'effet des dernières corrections sur 24 tâches, avant et après.
-2. Lancer 5 gros projets (SWE-bench Verified, modèle 26B) avec toutes les corrections : environ 10 heures.
+1. Finir 15 gros projets (SWE-bench Verified, modèle 26B) avec OpenLab, Pi et OpenCode : en cours.
+2. Corriger ce qu'ils montrent.
 3. Préparer une nouvelle version d'essai privée : `1.3.0-essai-final-2` ne contient pas les corrections du 31 décembre.
 4. Vos essais sur votre machine.
 5. Avant une sortie publique avec Claude : demander l'accord d'Anthropic.

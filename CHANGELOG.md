@@ -22,7 +22,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - **Small models write less in Code**: they change a passage instead of writing the file again, explain an action in one
   short sentence, check once, and stop on their last words.
   The same small test with one value after another is run twice, then asked for all at once. Hidden folders are not announced
-  to them, and encoded text is no longer sent whole.
+  to them, and encoded text is no longer sent whole. A change whose passage is not found shows the closest lines of the file.
 - Auto asks nothing in your conversations: what must not happen (keys read or sent, the disk erased, a payment without a
   cap, a merge) is refused by the code. Honest limit: without a cage of the system, a program can go around rules on commands.
 - What was said to a model is sent again to the last byte, so that providers charge its beginning less.
