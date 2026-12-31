@@ -11,10 +11,10 @@ const back = (text, lines) => {
 };
 
 /** Where the passage is, in whole lines numbered from 0 (`to` not included), and what they become. null: nowhere, or twice. */
-function place(text, old, next) {
+function place(text, old, next, gaps = true) {
   const o = flat(old);
   const at = text.indexOf(o);
-  if (at < 0) return withGaps(text.split('\n'), old, next);
+  if (at < 0) return gaps ? withGaps(text.split('\n'), old, next) : null;
   if (text.indexOf(o, at + 1) >= 0) return null;
   const line = (i) => text.slice(0, i).split('\n').length - 1;
   const [from, to] = [line(at), line(at + o.replace(/\n$/, '').length) + 1];
@@ -86,14 +86,20 @@ export function overOwn(known, text, old, next) {
   if (!known || known.now !== text || !old.trim()) return null;
   const now = linesOf(text);
   for (const before of known.past.toReversed().map(flat)) {
-    const p = place(before, old, next);
+    const whole = place(before, old, next, false);
+    const p = whole || place(before, old, next);
     if (!p) continue;
     // Where its first and last lines are now. Changed themselves: next to the line before, and the line after.
     const still = new Map(lineDiff(before, now.join('\n')).flatMap((l) => (l.type === 'context' ? [[l.old - 1, l.new - 1]] : [])));
     const size = (lines) => lines.length - (lines.at(-1) === '' ? 1 : 0);
     const from = still.get(p.from) ?? (p.from === 0 ? 0 : still.get(p.from - 1) + 1);
     const to = still.has(p.to - 1) ? still.get(p.to - 1) + 1 : p.to === size(before.split('\n')) ? size(now) : still.get(p.to);
-    if (from <= to) return back(text, [...now.slice(0, from), ...p.lines, ...now.slice(to)]) ?? text;
+    // Not `from > to`: one of them may not be known.
+    if (!(from <= to)) continue;
+    // It left some lines out too: if one of them changed since, it would come back over that change.
+    const left = before.split('\n').slice(p.from, p.to).filter((l) => l.trim() && !linesOf(old).some((o) => o.trimEnd() === l.trimEnd()));
+    if (!whole && left.some((l) => !now.slice(from, to).includes(l))) continue;
+    return back(text, [...now.slice(0, from), ...p.lines, ...now.slice(to)]) ?? text;
   }
   return null;
 }

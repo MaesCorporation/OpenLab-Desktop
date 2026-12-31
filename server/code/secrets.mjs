@@ -41,6 +41,37 @@ export function secretsIn(root) {
 
 export const hide = (text, secrets) => secrets.reduce((t, s) => (t.includes(s) ? t.split(s).join('••••') : t), String(text));
 
+const DOTS = '••••';
+/** Exactly what `hide` leaves in place of a value. The dots of a password field on a page are something else. */
+const HIDDEN = /[=:]\s*["'`]?•{4}["'`]?\s*[,;)}]*\s*$|["'`]•{4}["'`]|:•{4}@|^\s*•{4}\s*$/;
+const looksHidden = (line) => HIDDEN.test(line) && !/placeholder/i.test(line);
+
+/**
+ * What a model writes back holds the dots it was shown: written as they are, they would take the place of the key.
+ * Each line it copied becomes again the one of the file.
+ * @param {(line:string) => string} valueless how a file of secrets is shown
+ */
+export function unhide(text, before, secrets, valueless) {
+  if (!text.includes(DOTS)) return text;
+  const real = new Map();
+  for (const line of before.split(/\r?\n/))
+    for (const shown of new Set([hide(line, secrets), valueless(line)])) if (shown !== line && shown.includes(DOTS)) real.set(shown.trimEnd(), [...(real.get(shown.trimEnd()) || []), line]);
+  return text
+    .split('\n')
+    .map((line) => {
+      const found = real.get(line.trimEnd());
+      return found ? (found.length > 1 ? found.shift() : found[0]) + (line.endsWith('\r') ? '\r' : '') : line;
+    })
+    .join('\n');
+}
+
+/** A hidden value that is about to be written, and was not there: the line, or ''. */
+export function stillHidden(text, before = '') {
+  if (!text.includes(DOTS)) return '';
+  const there = new Set(before.split(/\r?\n/).map((l) => l.trim()));
+  return text.split(/\r?\n/).find((l) => looksHidden(l) && !there.has(l.trim()))?.trim() || '';
+}
+
 /** The same in all that a tool gives back. */
 export function hideAll(value, secrets) {
   if (!secrets.length) return value;

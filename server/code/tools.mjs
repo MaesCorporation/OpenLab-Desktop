@@ -9,7 +9,8 @@ import { isSecretFile } from '../security/auto.mjs';
 import { resolveInside } from '../security/paths.mjs';
 import { shortDiff } from './diff.mjs';
 import { nearlyThere, overOwn } from './passage.mjs';
-import { hideAll, secretsIn } from './secrets.mjs';
+import { decodeText, encodeLike, sameEndings } from './textfile.mjs';
+import { hideAll, secretsIn, stillHidden, unhide } from './secrets.mjs';
 import { testsIn, withoutColours } from './testresult.mjs';
 
 export const SKIPPED = new Set(['node_modules', '.git', 'dist', 'build', '.next', '__pycache__', 'release', '.venv', 'venv', 'target', '.cache', 'coverage']);
@@ -106,7 +107,14 @@ function readOpen(fd, shown) {
   if (stat.size > MAX_FILE) throw new Error(tr(`${shown} est trop gros (${Math.round(stat.size / 1e6)} Mo) : cherche dedans avec code_search.`, `${shown} is too big (${Math.round(stat.size / 1e6)} MB): search in it with code_search.`));
   const buf = fs.readFileSync(fd);
   if (isBinary(buf)) throw new Error(tr(`${shown} n’est pas un texte.`, `${shown} is not a text.`));
-  return buf.toString('utf-8');
+  return decodeText(buf);
+}
+
+/** Written back as it was, but for what changes. @returns {string} the text the file holds now */
+function writeBack(target, before, after, shown, whole = false) {
+  const text = whole ? after : sameEndings(before, after);
+  fs.writeFileSync(target, encodeLike(fs.readFileSync(target), text, { shown, whole }));
+  return text;
 }
 
 /** The names of the variables, never what they hold. */
@@ -147,6 +155,22 @@ export class CodeTools {
     return list;
   }
 
+  /** What a model wants written, with the real values where it was shown dots. Refused when one is not known. */
+  real(text, before, ctx, shown) {
+    if (!text.includes('••••')) return text;
+    const secrets = this.secrets(ctx.root);
+    const known = unhide(text, before, secrets, isSecretFile(shown) ? withoutValues : (l) => l);
+    const line = secrets.length || isSecretFile(shown) ? stillHidden(known, before) : '';
+    if (line)
+      throw new Error(
+        tr(
+          `Rien n’a été écrit : dans « ${line.slice(0, 80)} », •••• cache une vraie valeur, qu’OpenLab ne te montre pas. Ne change pas cette ligne, ou lis la valeur depuis l’environnement.`,
+          `Nothing was written: in "${line.slice(0, 80)}", •••• hides a real value, that OpenLab does not show you. Leave this line as it is, or read the value from the environment.`
+        )
+      );
+    return known;
+  }
+
   async _execute(name, args, ctx) {
     const { root, access = 'write', owner } = ctx;
     if (!root) throw new Error(tr('Aucun dossier n’est ouvert pour cette discussion. Demande à l’utilisateur d’en choisir un.', 'No folder is open for this conversation. Ask the user to choose one.'));
@@ -155,6 +179,7 @@ export class CodeTools {
     if (name === 'code_output_read') return this.outputs.read(owner, args.id, args);
     if (name === 'code_shell') {
       fs.mkdirSync(root, { recursive: true });
+      this.real(String(args.command || ''), '', ctx, '');
       return this.shell(args, ctx);
     }
     const target = resolveInside(root, shown);
@@ -190,25 +215,28 @@ export class CodeTools {
         if (e.cause?.code !== 'ENOENT') throw e;
       }
       const exists = before !== null;
-      const content = String(args.content ?? args.newContent ?? '');
+      const content = this.real(String(args.content ?? args.newContent ?? ''), before ?? '', ctx, shown);
       fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, content);
+      if (exists) writeBack(target, before, content, shown, true);
+      else fs.writeFileSync(target, content);
       return this.changed(exists ? 'changed' : 'created', shown, before ?? '', content, ctx, target);
     }
     if (name === 'code_edit_file') {
-      const [old, next] = [String(args.old ?? ''), String(args.new ?? '')];
+      let [old, next] = [String(args.old ?? ''), String(args.new ?? '')];
       // Nothing to replace, and no file or an empty one: it is being created. Refusing would make the model write it twice.
       if (!old && !fs.statSync(target, { throwIfNoEntry: false })?.size) return this._execute('code_write_file', { path: args.path || args.relativePath, content: next }, ctx);
       const before = readText(target, shown);
+      old = unhide(old, before, old.includes('••••') ? this.secrets(root) : [], isSecretFile(shown) ? withoutValues : (l) => l);
+      next = this.real(next, before, ctx, shown);
       let after;
       try {
         after = replaceExact(before, old, next, { all: Boolean(args.all), shown });
       } catch (e) {
         const mine = e.missing ? overOwn(this.versions.get(`${ctx.owner}\n${target}`), before, old, next) : null;
         if (mine === before) throw new Error(tr(`Cette modification est déjà faite dans ${shown}. Passe à la suite, ou change autre chose.`, `This change is already made in ${shown}. Go on, or change something else.`), { cause: e });
-        const made = mine ?? (e.missing ? nearlyThere(before, old, next) : null);
+        let made = mine ?? (e.missing ? nearlyThere(before, old, next) : null);
         if (made !== null) {
-          fs.writeFileSync(target, made);
+          made = writeBack(target, before, made, shown);
           const note =
             mine !== null
               ? tr('Ce passage était celui d’avant ta dernière modification : elle est remplacée par celle-ci.', 'This passage was the one before your last change: that change is replaced by this one.')
@@ -226,7 +254,7 @@ export class CodeTools {
         if (lines || e.missing) e.message += `\n${said}${lines && `\n${isSecretFile(shown) ? withoutValues(lines) : lines}`}`;
         throw e;
       }
-      fs.writeFileSync(target, after);
+      after = writeBack(target, before, after, shown);
       return this.changed('changed', shown, before, after, ctx, target);
     }
     throw new Error(tr(`Outil inconnu : ${name}`, `Unknown tool: ${name}`));
@@ -342,10 +370,15 @@ export function replaceExact(text, old, next, { all = false, shown = '' } = {}) 
   const crlf = text.includes('\r\n');
   const flat = (s) => s.replace(/\r\n/g, '\n');
   const back = (s) => (crlf ? s.replace(/\n/g, '\r\n') : s);
-  const [t, o, n] = [flat(text), flat(old), flat(next)];
+  const [t, o] = [flat(text), flat(old)];
+  // Whole lines, but for the first or the last line ending, that models forget: two lines would be stuck together.
+  const f = flat(next);
+  const n = !f ? f : (o.startsWith('\n') && !f.startsWith('\n') ? '\n' : '') + f + (o.endsWith('\n') && !f.endsWith('\n') && !t.endsWith(o) ? '\n' : '');
   // Said to be done, it would be believed, and the same call would come again.
   if (o === n) throw new Error(tr(`Rien n’a changé dans ${shown} : \`old\` et \`new\` sont identiques. Ce qui doit changer est peut-être à un autre endroit.`, `Nothing changed in ${shown}: \`old\` and \`new\` are the same. What must change may be elsewhere.`));
-  const times = t.split(o).length - 1;
+  // One over the other too: `à\nà` is twice in three lines `à`, and the first one may not be the one that is meant.
+  const at = t.indexOf(o);
+  const times = at >= 0 && t.indexOf(o, at + 1) >= 0 ? Math.max(2, t.split(o).length - 1) : t.split(o).length - 1;
   if (times === 1 || (times > 1 && all)) return back(t.split(o).join(n));
   if (times > 1) throw new Error(tr(`Ce passage est ${times} fois dans ${shown}. Donne plus de lignes autour, ou \`all\`.`, `This passage is ${times} times in ${shown}. Give more lines around it, or \`all\`.`));
   const trimmed = (s) => s.split('\n').map((l) => l.trimEnd());

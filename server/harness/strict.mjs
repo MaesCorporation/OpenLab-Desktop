@@ -15,7 +15,7 @@
 //
 // States: ask → read → act → ask … → done | stopped. Nothing here knows Electron, the window, or a provider.
 import { FINISH, isFinishCommand, parseOneCommand } from './command.mjs';
-import { isTooLong, lighter } from './room.mjs';
+import { isTooLong, isUnreadable, lighter } from './room.mjs';
 import { tr } from '../i18n.mjs';
 
 export const MAX_REPAIRS = 3;
@@ -29,6 +29,7 @@ const MAX_FAILURES = 4;
  * solve more (arXiv 2602.07900), and those of a small model solve less (2609.09133).
  */
 const TRIALS = 3;
+const ONE_ONLY = 'Not run: one command at a time.';
 /** Answers in a row without one line it had not been shown yet, and nothing changed. */
 const NOTHING_NEW = 5;
 const CANNOT = /\b(can ?not|can['’]t|unable to|could ?n['’]t|could not|impossible|please (?:provide|upload|share)|je ne (?:peux|parviens|r[ée]ussis) pas|je n['’](?:ai pas pu|arrive pas)|veuillez (?:fournir|partager))/i;
@@ -245,6 +246,10 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     backs++;
     rounds.length = Math.min(rounds.length, from);
     if (sentBack && rounds.at(-1)?.role === 'user') rounds.pop();
+    // What was removed begins nowhere now. Left as it was, the next cut fell between a call and its answer, which a provider
+    // refuses.
+    for (const [i, b] of begins.entries()) begins[i] = Math.min(b, rounds.length);
+    if (nothingNew.times) nothingNew.begin = Math.min(nothingNew.begin, rounds.length);
     rounds.push({ role: 'user', content: say.stop(task, sentBack++, native, known.tried >= TRIALS) });
     failure = { key: '', times: 0, begin: 0 };
     checkpoint(state());
@@ -281,6 +286,9 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
   // Stopped in the middle of a command: it is never run again by itself, since it may have done its work.
   if (running) {
     answer(running.call, `${running.made ? 'The change was made. ' : ''}The program stopped while this command was running: \`${running.command}\`. Its result is not known. Check what it did before doing anything again.`);
+    // The other calls of the same reply, never run, had no answer either: a provider refuses such a conversation.
+    const answered = new Set(rounds.map((m) => m.tool_call_id));
+    for (const c of rounds.findLast((m) => m.role === 'assistant')?.tool_calls || []) if (!answered.has(c.id)) answer(c, ONE_ONLY);
     running = null;
     checkpoint(state());
   }
@@ -313,7 +321,9 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
         checkpoint(state());
         continue;
       }
-      throw err;
+      if (!isUnreadable(err)) throw err;
+      // As a reply that holds no command: asked again, a few times.
+      reply = { text: '', toolCalls: [] };
     }
     if (signal?.aborted) return out('stopped');
     steps++;
@@ -345,7 +355,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
       }
       parsed = parseOneCommand(reply.text);
     }
-    const others = () => native && reply.toolCalls?.slice(1).forEach((c) => answer(c, 'Not run: one command at a time.'));
+    const others = () => native && reply.toolCalls?.slice(1).forEach((c) => answer(c, ONE_ONLY));
 
     if (parsed.error) {
       allRepairs++;

@@ -1,0 +1,101 @@
+// The server of a model on this computer breaks down in every way, before the work or in the middle of it.
+import http from 'node:http';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AIRouter, toOpenAIMessages } from '../../server/ai/router.mjs';
+import { LocalDB } from '../../server/db.mjs';
+import { tempDir } from '../security/helpers.mjs';
+
+const say = (r, o) => r.write(`data: ${typeof o === 'string' ? o : JSON.stringify(o)}\n\n`);
+const delta = (d, more = {}) => ({ choices: [{ index: 0, delta: d, ...more }] });
+const call = (args, more = {}) => ({ index: 0, id: 'a1', type: 'function', function: { name: 'shell', arguments: args }, ...more });
+const start = (r, code = 200, type = 'text/event-stream') => r.writeHead(code, { 'content-type': type });
+const finish = (r, why = 'stop') => {
+  say(r, delta({}, { finish_reason: why }));
+  say(r, '[DONE]');
+  r.end();
+};
+const calls = (list) => (r) => {
+  start(r);
+  for (const c of list) say(r, delta({ tool_calls: [c] }));
+  finish(r, 'tool_calls');
+};
+const fails = (code, text) => (r) => (start(r, code, 'application/json'), r.end(JSON.stringify({ error: { message: text } })));
+const LS = '{"command":"ls"}';
+const KINDS = {
+  ls: calls([call(LS)]),
+  done: (r) => (start(r), say(r, delta({ content: 'Fait.' })), finish(r)),
+  // Breakdowns.
+  dropped: (r) => (start(r), say(r, delta({ content: 'Je vais main' })), setTimeout(() => r.destroy(), 20)),
+  cutClean: (r) => (start(r), say(r, delta({ content: 'Je vais maintenant lire le fichier' })), r.end()),
+  cutCall: (r) => (start(r), say(r, delta({ tool_calls: [call('{"command":"rm -r')] })), r.end()),
+  refused: (r) => r.destroy(),
+  stopped: fails(500, 'model runner has unexpectedly stopped'),
+  unreadable: fails(500, 'The model produced output that does not match the expected peg-native format'),
+  loading: fails(503, 'Loading model'),
+  page: (r) => (start(r, 200, 'text/html'), r.end('<html></html>')),
+  nothing: (r) => (start(r), r.end()),
+  full: (r) => (start(r), r.write('event: error\n'), say(r, { error: { message: 'The number of tokens to keep is greater than the context length.' } }), r.end()),
+};
+const CALLS = {
+  arguments_read: [call({ command: 'ls' })],
+  no_index: [call(LS, { index: undefined }), call('{"command":"pwd"}', { index: undefined, id: 'a2' })],
+  name_again: [call('{"comm'), call('and":"ls"}')],
+};
+for (const [k, list] of Object.entries(CALLS)) KINDS[k] = calls(list);
+
+let server;
+let router;
+let plan = [];
+let bodies = [];
+let refuse = null;
+beforeAll(async () => {
+  server = http.createServer(async (req, res) => {
+    let b = '';
+    for await (const c of req) b += c;
+    bodies.push(JSON.parse(b || '{}'));
+    if (refuse?.(bodies.at(-1))) return fails(500, 'Conversation roles must alternate user/assistant/user/assistant/...')(res);
+    KINDS[plan.shift() || 'done'](res);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const db = new LocalDB(tempDir());
+  db.upsertProvider({ id: 'l', name: 'Local', type: 'openai-compat', base_url: `http://127.0.0.1:${server.address().port}/v1`, enabled: true });
+  router = new AIRouter(db, async (name, args) => ({ exitCode: 0, output: `seen ${args.command}` }), null, { waits: [10, 20] });
+});
+afterAll(() => server.close());
+
+const work = async (...steps) => {
+  plan = steps;
+  bodies = [];
+  const r = await router.streamChat({ conversationId: 'c', messages: [{ role: 'user', content: 'Lis le dossier.' }], fullModelId: 'l:m', interactive: true, executionMode: 'Auto', strict: { folder: tempDir(), native: true }, tools: [] });
+  return [r.text, r.toolCalls.map((t) => t.args.command)];
+};
+
+describe('a model on this computer that breaks down', () => {
+  it.each(['dropped', 'cutClean', 'cutCall', 'refused', 'stopped', 'unreadable', 'loading', 'page', 'nothing', 'full'])('in the middle of the work: %s, the work goes on to its end', async (kind) => {
+    expect(await work('ls', kind, 'done')).toEqual(['Fait.', ['ls']]);
+  });
+  it('off before the work: told at once; off for good in the middle: an error, not a wait without end', async () => {
+    await expect(work('refused', 'done')).rejects.toThrow(/fetch failed/);
+    expect(bodies).toHaveLength(1);
+    await expect(work('ls', ...Array(9).fill('stopped'))).rejects.toThrow(/unexpectedly stopped/);
+    expect(bodies).toHaveLength(5);
+  });
+  it.each(Object.keys(CALLS))('calls written in another way: %s', async (kind) => {
+    expect(await work(kind, 'done')).toEqual(['Fait.', ['ls']]);
+    for (const m of bodies.at(-1).messages) for (const c of m.tool_calls || []) expect([c.function.name, JSON.parse(c.function.arguments)]).toEqual(['shell', { command: expect.stringMatching(/^(ls|pwd)$/) }]);
+  });
+  it('a model whose template wants the two sides in turn: the reminders go through', async () => {
+    refuse = ({ messages }) => {
+      const sides = messages.filter((m) => m.role === 'user' || (m.role === 'assistant' && !m.tool_calls)).map((m) => m.role);
+      return sides.some((s, i) => s === sides[i - 1]);
+    };
+    try {
+      // The same command again and again: it is sent back to its task by a message of the user, after the answer of a tool.
+      const [text] = await work(...Array(6).fill('ls'), 'done');
+      expect(text).toBe('Fait.');
+    } finally {
+      refuse = null;
+    }
+    expect(toOpenAIMessages([{ role: 'user', content: 'a' }, { role: 'user', content: 'b' }], '')).toEqual([{ role: 'user', content: 'a\n\nb' }]);
+  });
+});

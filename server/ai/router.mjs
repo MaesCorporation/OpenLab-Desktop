@@ -26,7 +26,7 @@ import { toCompute } from './said.mjs';
 import { prefixOf, sortTools, withTurn } from '../harness/prefix.mjs';
 import { detectShell } from '../harness/shell.mjs';
 import { nowReads } from '../code/diff.mjs';
-import { isTooLong, lighter } from '../harness/room.mjs';
+import { isTooLong, isUnreadable, lighter } from '../harness/room.mjs';
 import { observation, runStrict, strictSystem } from '../harness/strict.mjs';
 import { NO_HURRY } from './patience.mjs';
 import { repeatWatch } from './repeats.mjs';
@@ -118,10 +118,14 @@ export function toOpenAIMessages(messages, systemPrompt) {
         role: m.role,
         content: [{ type: 'text', text: m.content || '' }, ...m.images.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.mimeType};base64,${i.data}` } }))],
       });
-    } else out.push({ role: m.role, content: m.content ?? '' });
+    } else if (m.role === 'user' && out.at(-1)?.role === 'user' && typeof out.at(-1).content === 'string') out.at(-1).content += `\n\n${m.content ?? ''}`;
+    else out.push({ role: m.role, content: m.content ?? '' });
   }
   return out;
 }
+
+/** For the models (Mistral, Gemma 3) whose template refuses a word of the user right after the answer of a tool. */
+const alternated = (messages) => messages.flatMap((m, i) => (m.role === 'user' && messages[i - 1]?.role === 'tool' ? [{ role: 'assistant', content: 'OK.' }, m] : [m]));
 
 /** Anthropic: tool_use blocks in the assistant turn, tool_result blocks in the next user turn, strict alternation. */
 export function toAnthropicMessages(messages) {
@@ -708,7 +712,7 @@ export class AIRouter {
           trace.round();
           prefix = prefixOf({ tools: own, systemPrompt: orders(native), messages: list });
           const said = (ev) => wrappedEvent(ev.type === 'delta' ? { type: 'thinking', content: ev.content } : ev);
-          const r = await this[interactive ? '_patiently' : '_runSingleTurn']({ provider, modelId, conversationId, systemPrompt: orders(native), messages: list, temperature, seed, maxTokens, reasoning, tools: own, onEvent: said, abortSignal, room: 64_000, watch: true });
+          const r = await this[interactive ? '_patiently' : '_runSingleTurn']({ ...(interactive ? { underway: executed.length > 0, again: true } : {}), provider, modelId, conversationId, systemPrompt: orders(native), messages: list, temperature, seed, maxTokens, reasoning, tools: own, onEvent: said, abortSignal, room: 64_000, watch: true });
           usage = addUsage(usage, r.usage || estimateUsage(JSON.stringify(list) + orders(native), r.text + callsOf(r)));
           if (r.usage?.evalDurationMs) evalMs += r.usage.evalDurationMs;
           rounds++;
@@ -769,6 +773,7 @@ export class AIRouter {
           try {
             // A run without a user is tried again by its queue, later and with its journal.
             result = await this[interactive ? '_patiently' : '_runSingleTurn']({
+              ...(interactive ? { underway: executed.length > 0 } : {}),
               provider,
               modelId,
               conversationId,
@@ -1169,8 +1174,15 @@ export class AIRouter {
     if (sent) reasoning.sent = sent;
   }
 
-  /** A provider that is busy, or a network that drops: tried again twice, later each time, as long as nothing was shown. */
-  async _patiently(args) {
+  /**
+   * A provider that is busy, or a network that drops: tried again twice, later each time, as long as nothing was shown.
+   * `underway`: the work has begun. A model on this computer that stops and starts again (its server reloads it) does not
+   * end it, and has more time. Before that, a server that is off is told at once. `again`: what was shown is only a step,
+   * that can be said twice.
+   */
+  async _patiently({ underway = false, again = false, ...args }) {
+    const local = isLocalProvider(args.provider);
+    const waits = underway && local ? [...this.waits, this.waits.at(-1) * 4] : this.waits;
     let shown = false;
     const onEvent = (ev) => {
       shown = true;
@@ -1180,9 +1192,10 @@ export class AIRouter {
       try {
         return await this._runSingleTurn({ ...args, onEvent });
       } catch (err) {
-        const busy = [429, 502, 503, 504, 529].includes(err.providerStatus) || (!isLocalProvider(args.provider) && /fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|terminated/i.test(`${err.message} ${err.cause?.code || ''}`));
-        if (!busy || shown || n >= this.waits.length || args.abortSignal?.aborted) throw err;
-        const ms = Math.min(20_000, Math.max(this.waits[n], (Number(err.retryAfter) || 0) * 1000));
+        const dropped = /fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|terminated/i.test(`${err.message} ${err.cause?.code || ''}`);
+        const busy = [429, 502, 503, 504, 529].includes(err.providerStatus) || (local ? underway && (dropped || (err.providerStatus === 500 && !isTooLong(err) && !isUnreadable(err))) : dropped);
+        if (!busy || (shown && !(again && underway && local)) || n >= waits.length || args.abortSignal?.aborted) throw err;
+        const ms = Math.min(20_000, Math.max(waits[n], (Number(err.retryAfter) || 0) * 1000));
         await new Promise((r) => {
           const t = setTimeout(r, ms);
           args.abortSignal?.addEventListener('abort', () => (clearTimeout(t), r()), { once: true });
@@ -1286,7 +1299,7 @@ export class AIRouter {
       } catch {
         continue;
       }
-      if (chunk.error) throw Object.assign(new Error(`${provider.name} : ${chunk.error}`), { status: 400 });
+      if (chunk.error) throw Object.assign(new Error(`${provider.name} : ${chunk.error}`), { status: 400, providerStatus: 400, providerBody: String(chunk.error) });
       if (chunk.message?.thinking) onEvent({ type: 'thinking', content: chunk.message.thinking });
       if (chunk.message?.content) {
         text += chunk.message.content;
@@ -1357,27 +1370,38 @@ export class AIRouter {
         res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: abortSignal, ...patience });
       }
     }
-    if (!res.ok) throw await httpFail(res, provider.name);
+    if (!res.ok) {
+      const failed = await httpFail(res, provider.name);
+      if (!/roles? must alternate/i.test(failed.providerBody || '')) throw failed;
+      res = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ ...body, messages: alternated(body.messages) }), signal: abortSignal, ...patience });
+      if (!res.ok) throw await httpFail(res, provider.name);
+    }
 
     let text = '';
     const tcMap = new Map();
     let usage = null;
     let truncated = false;
     let looped = false;
+    let ended = false;
     let thought = '';
     const [inText, inThought, inCall] = [repeatWatch(), repeatWatch(), repeatWatch()];
     for await (const raw of sseLines(res)) {
       const line = raw.trim();
       if (!line.startsWith('data:')) continue;
       const payload = line.slice(5).trim();
-      if (payload === '[DONE]') continue;
+      if (payload === '[DONE]') {
+        ended = true;
+        continue;
+      }
       let json;
       try {
         json = JSON.parse(payload);
       } catch {
         continue;
       }
-      if (json.error) throw Object.assign(new Error(`${provider.name} : ${json.error.message || JSON.stringify(json.error)}`), { status: 400 });
+      // Said in the middle of an answer that began well (LM Studio, when its place is full).
+      if (json.error) throw Object.assign(new Error(`${provider.name} : ${json.error.message || JSON.stringify(json.error)}`), { status: 400, providerStatus: 400, providerBody: JSON.stringify(json.error) });
+      if (json.choices?.[0]?.finish_reason) ended = true;
       // Output limit reached (reasoning tokens count against it on OpenRouter).
       if (json.choices?.[0]?.finish_reason === 'length') truncated = true;
       const delta = json.choices?.[0]?.delta;
@@ -1392,12 +1416,16 @@ export class AIRouter {
       const thinking = delta?.reasoning_content || delta?.reasoning || details;
       if (typeof thinking === 'string' && thinking) onEvent({ type: 'thinking', content: thinking });
       for (const tc of delta?.tool_calls || []) {
-        const idx = tc.index ?? 0;
+        // Without its number, a call that has another identifier is another call.
+        const before = tcMap.get(tc.index ?? Math.max(0, tcMap.size - 1));
+        const idx = tc.index ?? (before && tc.id && tc.id !== before.id ? tcMap.size : Math.max(0, tcMap.size - 1));
         if (!tcMap.has(idx)) tcMap.set(idx, { id: tc.id || `call_${idx}_${Date.now().toString(36)}`, function: { name: '', arguments: '' } });
         const entry = tcMap.get(idx);
         if (tc.id) entry.id = tc.id;
-        if (tc.function?.name) entry.function.name += tc.function.name;
-        if (tc.function?.arguments) entry.function.arguments += tc.function.arguments;
+        // Some servers say the whole name again with each piece, or give the arguments already read.
+        if (tc.function?.name && tc.function.name !== entry.function.name) entry.function.name += tc.function.name;
+        const piece = tc.function?.arguments;
+        if (piece) entry.function.arguments += typeof piece === 'string' ? piece : JSON.stringify(piece);
         looped ||= inCall(entry.function.arguments);
       }
       if (watch) {
@@ -1413,7 +1441,8 @@ export class AIRouter {
       // Venice says what it billed beside the usage, not inside it.
       if (u) usage = fromOpenAIUsage(typeof json.cost?.usd === 'number' ? { ...u, cost: json.cost.usd } : u);
     }
-    return { text, toolCalls: [...tcMap.values()], usage, truncated, looped };
+    // Neither its reason to stop nor the last mark: its server went away in the middle.
+    return { text, toolCalls: [...tcMap.values()], usage, truncated: truncated || !ended, looped };
   }
 
   async _streamAnthropic({ provider, modelId, systemPrompt, messages, temperature, maxTokens, reasoning, tools, onEvent, abortSignal, conclude = false }) {

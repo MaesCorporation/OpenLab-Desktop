@@ -9,6 +9,7 @@ import { cleanEnv } from '../harness/shell.mjs';
 import { tr } from '../i18n.mjs';
 import { resolveInside } from '../security/paths.mjs';
 import { shortDiff } from './diff.mjs';
+import { decodeText } from './textfile.mjs';
 import { SKIPPED } from './tools.mjs';
 
 const run = promisify(execFile);
@@ -107,7 +108,7 @@ export class Sessions {
     const before = await this._before(id, mark, file);
     const after = fs.existsSync(target) ? fs.readFileSync(target) : null;
     if ([before, after].some((b) => b?.subarray(0, 8000).includes(0) || (b?.length || 0) > 2_000_000)) return { binary: true };
-    return { status: before === null ? 'created' : after === null ? 'deleted' : 'changed', file, ...shortDiff(before?.toString('utf-8') || '', after?.toString('utf-8') || '', { around: 3, maxLines: 3000 }) };
+    return { status: before === null ? 'created' : after === null ? 'deleted' : 'changed', file, ...shortDiff(before ? decodeText(before) : '', after ? decodeText(after) : '', { around: 3, maxLines: 3000 }) };
   }
 
   /** As it was when the conversation started: one file. */
