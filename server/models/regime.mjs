@@ -54,6 +54,17 @@ const SUFFIX_OK = /^(?:(?:latest|\d{8}|\d{4}-\d{2}-\d{2}|\d{4}|preview|beta|free
 const matchesLarge = (id, n) => id === n || (id.startsWith(`${n}-`) && SUFFIX_OK.test(id.slice(n.length + 1)));
 
 /**
+ * "kimi-pro-latest", "claude-opus-latest": a provider's name for the newest of a family, large if it knows a large one.
+ * Not ":latest", which on a local server is only a tag, often of a small one.
+ */
+function newestOfLarge(rawId, known) {
+  const name = /([^/:]+)-latest(?::[a-z]+)?$/i.exec(String(rawId || ''))?.[1];
+  if (!name) return false;
+  const words = normalizeId(name).split('-');
+  return known.some((n) => n.split('-')[0] === words[0] && words.every((w) => n.split('-').includes(w)));
+}
+
+/**
  * @param {{id:string, activeParamsB?:number, totalParamsB?:number, isMoE?:boolean, effectiveContext?:number, smallFlag?:boolean}} model
  * @param {'strict'|'libre'|''} [userChoice] for this conversation
  * @returns {{regime:'strict'|'libre', reason:string, askUser?:boolean}} `askUser`: nobody knows it, worth one question
@@ -73,7 +84,8 @@ export function chooseRegime(model, userChoice = '', config = REGIME_CONFIG) {
   if (active > 0) return active <= 12 ? r('strict', '12B actifs ou moins') : r('libre', 'plus de 12B actifs');
   if (total > 0 && total <= 12) return r('strict', '12B ou moins');
   if (total > 12 && isMoE === false) return r('libre', 'plus de 12B');
-  if ((config.knownLargeModels || []).some((n) => matchesLarge(id, n))) return r('libre', 'grand modèle connu');
+  const known = config.knownLargeModels || [];
+  if (known.some((n) => matchesLarge(id, n)) || newestOfLarge(model.id, known)) return r('libre', 'grand modèle connu');
   if (total > 12) return r('strict', 'paramètres actifs inconnus', { askUser: true });
   return r('strict', 'taille inconnue', { askUser: true });
 }
