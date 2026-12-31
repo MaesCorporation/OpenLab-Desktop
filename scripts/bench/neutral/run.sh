@@ -6,6 +6,7 @@
 # SKIP=<n>: without the first n of each language, already seen while OpenLab was being corrected.
 # LARGE=<folder made by neutral/tools.sh>: the tasks of <work folder>/tasks.txt, from SWE-bench Verified, in their official
 # images; the programs are mounted, not installed.
+# SLOW=<n>: n times the official time, for all alike, on a machine that reads slowly.
 # Needs: Docker with the image of neutral/Dockerfile (openlab-bench:1), harbor, and relay.mjs on 0.0.0.0:8090.
 set -u
 from=$(realpath "$1"); work=$(realpath "$2"); n=$3; shift 3
@@ -41,7 +42,7 @@ while read -r t; do
     # Pi and OpenCode get the same mount, without OpenLab.
     [ -n "$tools" ] && case $a in pi | opencode | oracle) o+=(--mounts "[${tools#,}]") ;; esac
     date -u +%FT%TZ > "$work/start"
-    harbor run -p "$d" "${o[@]}" -o "$work/jobs" --job-name "$name-$t" -n 1 -y -q > "$work/last.log" 2>&1
+    harbor run -p "$d" "${o[@]}" --agent-timeout-multiplier "${SLOW:-1}" -o "$work/jobs" --job-name "$name-$t" -n 1 -y -q > "$work/last.log" 2>&1
     echo "$name $t $(cat "$work"/jobs/"$name-$t"/*/verifier/reward.txt 2>/dev/null || echo '?') $(cat "$work/start") $(date -u +%FT%TZ)" | tee -a "$work/results.txt"
   done
 done < "$work/tasks.txt"
