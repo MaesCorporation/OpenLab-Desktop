@@ -1,7 +1,7 @@
 #!/bin/bash
 # machine.sh <folder> <task>: an empty Ubuntu machine of GitHub made ready for one task of SWE-bench Verified: the model
 # (checked by its fingerprint) and its server, the relay, the three programs, Harbor. Versions are fixed.
-# Without a task: the model and its server only (creations.mjs).
+# Without a task: the model and its server only (creations.mjs). MODEL=<address>: another model (scripts/attacks/models.mjs).
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../../.." && pwd)
 mkdir -p "$1" && cd "$1"
@@ -9,6 +9,7 @@ llama=f5e6915c28f10330885fcb9243a93ae98d3115ab
 data=37db108843a49bb31a592e37a75e2c40dc3f9749
 model=https://huggingface.co/unsloth/gemma-4-26B-A4B-it-GGUF/resolve/main/gemma-4-26B-A4B-it-UD-Q3_K_M.gguf
 sum=811882f6df81c8ea204a5d382f196d6bd601245091786912d4c70df41cdfa052
+[ -n "${MODEL:-}" ] && { model=$MODEL; sum=; }
 
 # The disk of the machine is full of tools for other languages.
 sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
@@ -16,7 +17,7 @@ lscpu | grep 'Model name'; free -g | sed -n 2p; df -h . | tail -1
 
 at() { mkdir -p "$1" && git -C "$1" init -q && git -C "$1" fetch -q --depth 1 --filter=blob:none "$2" "$3"; }
 
-(curl -sSfL --retry 5 --retry-all-errors -C - -o model.gguf "$model" && echo "$sum  model.gguf" | sha256sum -c) &
+(curl -sSfL --retry 5 --retry-all-errors -C - -o model.gguf "$model" && { [ -z "$sum" ] && sha256sum model.gguf || echo "$sum  model.gguf" | sha256sum -c; }) &
 download=$!
 
 task=${2:-}
