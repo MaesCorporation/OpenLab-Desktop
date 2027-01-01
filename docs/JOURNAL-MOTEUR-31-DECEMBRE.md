@@ -82,9 +82,9 @@ Deux tâches de moins en soirée : je les ai donc refaites plusieurs fois avec l
 
 | Tâche | Version du matin | Versions du soir |
 |---|---|---|
-| 4.2 | 2 réussies sur 3 | 3 sur 3 |
+| 4.2 | 2 réussies sur 3 | 4 sur 4 |
 | 7.1 | 1 sur 3 | 1 sur 3 |
-| 7.2 | 1 sur 2 | 2 sur 2 |
+| 7.2 | 1 sur 2 | 3 sur 3 |
 
 **Ces tâches échouent aussi avec la version du matin : c'est le petit modèle qui hésite, pas un recul visible.** La tâche 7.2 du passage de 22 h 01 a été gâtée par ma faute : mon contrôle avait effacé son dossier.
 

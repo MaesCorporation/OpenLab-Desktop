@@ -20,6 +20,8 @@ Ces fichiers ne sont pas signés.
 - « Bonjour » ou une question dans Code reçoit sa réponse tout de suite.
 - Une recherche ne peut plus figer l’application, et elle marche sans rien installer.
 - Une page qui appelle un fichier absent n’est plus annoncée comme finie.
+- Les accents sont justes dans le terminal d’un Windows en français, et gardés quand un programme les écrit.
+- Une discussion renommée se retrouve par son nom.
 
 **À essayer en premier**
 1. Code › « Application » : « Gérer les réservations de salles d’une association ». L’aperçu, les changements et les tests sont à droite.

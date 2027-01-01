@@ -27,7 +27,18 @@ const run = (cmd, args) => execFileSync(cmd, args, { cwd: root, stdio: 'inherit'
 try {
   fs.writeFileSync(file, `${JSON.stringify(trial, null, 2)}\n`);
   run('npm', ['run', 'build']);
-  run('npx', ['electron-builder', '--config', 'electron-builder.config.cjs', process.platform === 'darwin' ? '--mac' : process.platform === 'win32' ? '--win' : '--linux', `--${arch}`, '--publish', 'never', '-c.directories.output=release/essai', ...(version ? [`-c.extraMetadata.version=${version}`] : [])]);
+  const pack = () => run('npx', ['electron-builder', '--config', 'electron-builder.config.cjs', process.platform === 'darwin' ? '--mac' : process.platform === 'win32' ? '--win' : '--linux', `--${arch}`, '--publish', 'never', '-c.directories.output=release/essai', ...(version ? [`-c.extraMetadata.version=${version}`] : [])]);
+  // On a Mac, the disk image sometimes cannot be ejected ("Resource busy"), and the whole build is lost: tried again.
+  for (let left = process.platform === 'darwin' ? 2 : 0; ; left--) {
+    try {
+      pack();
+      break;
+    } catch (e) {
+      if (left <= 0) throw e;
+      console.log('La fabrication a échoué sur ce Mac : nouvel essai.');
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15_000);
+    }
+  }
 } finally {
   fs.writeFileSync(file, original);
 }
