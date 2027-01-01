@@ -218,6 +218,8 @@ Face à Pi, 6 projets réussis par OpenLab seul des deux, aucun dans l'autre sen
 - django__django-16116
 - django__django-12209
 
+**Résultat de la troisième série** (moteur `4f8f7f6`) : **OpenLab 9, Pi 4, OpenCode 2 sur 15.** OpenLab n'a abandonné aucun projet et n'a pas été coupé par le temps ; Pi l'a été 5 fois, OpenCode 3. django-12209 (Pi) et sympy-19954 (OpenCode) ont été refaits, la machine étant tombée : deux échecs. Le détail par projet est dans `docs/NUIT-1-JANVIER-2027.md`.
+
 **Quatrième série (écrit le 1er janvier 2027, avant de la lancer).** Staline demande de mesurer le moteur corrigé face à Pi et OpenCode avant le brouillon `1.3.0-essai-final-6`.
 
 - Tâches 46 à 55 du tirage, jamais vues. Mêmes règles que la troisième : même modèle, une machine par outil, 280 minutes, une seule tentative.

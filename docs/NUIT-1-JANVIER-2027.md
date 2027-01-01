@@ -23,7 +23,7 @@ Ce fichier dit tout ce qui a été fait après la version `1.3.0-essai-final-5` 
 | Données perdues ou actions faites deux fois après une coupure | **0** sur 720 coupures |
 | Défauts corrigés | **30** (21 dans le moteur, 9 dans l'application) |
 | Code changé depuis `final-5` | 31 fichiers, environ 1 400 lignes ajoutées, dont 430 de tests |
-| Face à Pi et OpenCode, 13 projets jamais vus | **OpenLab 7, Pi 4, OpenCode 2** |
+| Face à Pi et OpenCode, 15 projets jamais vus | **OpenLab 9, Pi 4, OpenCode 2** |
 | Projets abandonnés par OpenLab dans cette série | **0** |
 
 **Le bug le plus grave :** avec certains petits modèles, une simple question pouvait tourner 20 minutes sans réponse. Elle en reçoit maintenant une en une minute environ.
@@ -144,19 +144,19 @@ SWE-bench Verified : de vrais bugs de grands projets, notés par les tests offic
 | sympy-16450 | ✅ | ❌ | ❌ |
 | sympy-16886 | ✅ | ✅ | ✅ |
 | sympy-20916 | ❌ | ❌ | ❌ |
-| **Réussis sur 13** | **7** | **4** | **2** |
-| django-12209 | ✅ | panne, relancé | ❌ |
-| sympy-19954 | ✅ | ❌ | panne, relancé |
+| django-12209 | ✅ | ❌ | ❌ |
+| sympy-19954 | ✅ | ❌ | ❌ |
+| **Réussis sur 15** | **9** | **4** | **2** |
 
-Les deux dernières lignes ne comptent pas encore : la machine est tombée pour Pi sur l'une, pour OpenCode sur l'autre. Elles sont refaites à l'identique.
+Deux épreuves ont été refaites à l'identique, parce que la machine était tombée : django-12209 pour Pi, sympy-19954 pour OpenCode. Les deux ont échoué.
 
-| Sur les 13 projets | OpenLab | Pi | OpenCode |
+| Sur les 15 projets | OpenLab | Pi | OpenCode |
 |---|--:|--:|--:|
-| Tokens lus | 6,7 M | 10,2 M | 9,9 M |
-| Tokens écrits | 100 000 | 129 000 | 99 000 |
-| Durée totale | 14 h 13 | 29 h 18 | 28 h 44 |
-| Coupés par le temps | 0 | 3 | 3 |
-| Finis sans toucher au code du projet | 0 | au moins 1 | au moins 3 |
+| Tokens lus | 7,1 M | 11,3 M | 11,2 M |
+| Tokens écrits | 110 000 | 148 000 | 106 000 |
+| Durée totale | 15 h 38 | 38 h 40 | 32 h 28 |
+| Coupés par le temps | 0 | 5 | 3 |
+| Finis sans toucher au code du projet | 0 | au moins 1 | au moins 4 |
 
 **Les six échecs d'OpenLab**
 
@@ -166,7 +166,7 @@ Les deux dernières lignes ne comptent pas encore : la machine est tombée pour 
 | sympy-20916 | Même chose, après presque 4 heures |
 | sympy-15345 | Arrêté à la limite de 300 étapes, après 47 modifications |
 
-**Avec la deuxième série**, aussi sur des projets jamais vus, cela fait 28 projets : OpenLab 18, Pi 9, OpenCode 7.
+**Avec la deuxième série**, aussi sur des projets jamais vus, cela fait 30 projets : OpenLab 20, Pi 9, OpenCode 7.
 
 ### 2.6 Les tests automatiques
 
@@ -292,7 +292,7 @@ Je les note, car elles ont failli fausser des résultats.
 
 ## 7. Ce que ces tests ne prouvent pas
 
-- **Un seul passage par projet, et un seul modèle** dans la série 3. Sur ces 13 projets seuls, l'écart avec Pi peut encore venir en partie du hasard.
+- **Un seul passage par projet, et un seul modèle** dans la série 3. Sur ces 15 projets seuls, l'écart avec Pi peut encore venir en partie du hasard.
 - **Des machines lentes, sans carte graphique.** Pi et OpenCode y sont plus souvent coupés par le temps.
 - **La série 3 ne mesure pas les corrections de cette nuit.**
 - **Ce n'est pas un score officiel** : j'ai lancé ces tests moi-même, avec les notes officielles de SWE-bench.
@@ -315,7 +315,7 @@ Je les note, car elles ont failli fausser des résultats.
 ## 9. En cours et la suite
 
 1. **Dernier passage des petits modèles** : 4 sur 10 finis. Les trois systèmes ont déjà réussi.
-2. **Deux épreuves de la série 3** à refaire, pour Pi et pour OpenCode.
+2. **Série 3** : complète, les deux épreuves ont été refaites.
 3. **`1.3.0-essai-final-6`**, en brouillon privé, si rien de grave n'en sort. La `final-5` n'a aucune des corrections de ce fichier.
 4. **Une quatrième série de dix projets jamais vus** mesure le moteur corrigé face à Pi et OpenCode, avant la `final-6`.
 
