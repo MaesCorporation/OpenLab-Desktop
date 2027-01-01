@@ -2,6 +2,8 @@
 
 État au 1er janvier 2027. Branche `feat/1.3-harness-refonte`, PR #35, **en brouillon** : une cinquantaine d’enregistrements, environ 230 fichiers modifiés. Rien n'est fusionné ni publié.
 
+**Le plus récent : la nuit du 1er janvier**, tous les tests, les bugs et la troisième série, dans `docs/NUIT-1-JANVIER-2027.md`.
+
 ## 1. L'essentiel
 
 - **Le plan est codé en entier** (lots 0 à 9). GitHub, les abonnements et la version portable restent à essayer en vrai.
