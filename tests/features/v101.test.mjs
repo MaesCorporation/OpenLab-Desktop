@@ -165,6 +165,13 @@ describe('search highlighting', () => {
     await srv.stop();
   });
 
+  it('a request that makes no sense is a wrong request, not an error of the program', async () => {
+    const c = srv.db.createConversation({ title: 'Une' });
+    const post = (path, body, method = 'POST') => rawRequest(srv.base, { method, path, headers: { ...appHeaders, 'content-type': 'application/json' }, body });
+    for (const [path, body, method] of [['/api/conversations', { id: c.id }], ['/api/conversations', { title: null }], ['/api/conversations', { model: {} }], [`/api/conversations/${c.id}`, { title: true }], ['/api/projects/%s%n/documents', undefined, 'GET']])
+      expect((await post(path, body, method)).status, path + JSON.stringify(body)).toBe(400);
+    expect(srv.db.getConversation(c.id).title).toBe('Une');
+  });
   it('a renamed conversation is found by its name, accents or not, first; a hidden one is not', async () => {
     const make = (title, hidden) => {
       const c = srv.db.createConversation({ title, hidden });

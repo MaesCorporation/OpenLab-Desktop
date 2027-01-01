@@ -2686,7 +2686,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
       }
     } catch (err) {
       // Something else than a text where one is expected: the request is wrong, and nothing was written.
-      const wrong = err.code === 'ERR_INVALID_ARG_TYPE' || /cannot be bound to SQLite|Unknown named parameter|NOT NULL constraint/.test(err.message || '');
+      const wrong = err.code === 'ERR_INVALID_ARG_TYPE' || err instanceof URIError || /cannot be bound to SQLite|Unknown named parameter|(?:NOT NULL|UNIQUE) constraint/.test(err.message || '');
       // Said by Node of any address that does not answer: of no help to a person.
       const alone = err.message === 'fetch failed' && !err.status;
       if (alone) err.message = tr('Pas de réponse : vérifiez votre connexion à Internet.', 'No answer: check your Internet connection.');
