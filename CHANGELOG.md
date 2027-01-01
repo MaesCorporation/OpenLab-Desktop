@@ -44,6 +44,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ### Fixed
 - **An edit writes only what changes.** A file in an old format (Windows-1252) lost its accents, one with two kinds of line
   endings was rewritten whole, two lines could be stuck together, a key hidden from the model could be replaced by dots.
+- **A question changes nothing** (Careful mode): a small model asked what a variable is went on to rewrite a file.
+- **A file of code left with a syntax error** is sent back to the model before it ends (Python, JavaScript, JSON), then said to you if it remains.
 - **"It is done", and no file has changed**: a small model is asked once more, then you are told, whatever it says.
 - Models that take no tool, or want each side to speak in turn (Gemma 3, Phi-4 mini): their way of writing a command is understood.
 - A text longer than the model can read is said in plain words, with the figures, instead of the raw answer of its server.

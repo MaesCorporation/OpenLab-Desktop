@@ -105,6 +105,16 @@ describe('a model on this computer that breaks down', () => {
     expect(await go('Corrige a.txt', change, 'ls', 'done')).toEqual(['Fait.', 2]);
     expect(await go('Lance a.txt', nothing, 'ls', 'done')).toEqual(['Fait.', 2]);
   });
+  it('a file left broken: corrected if it can be, and said if it cannot', async () => {
+    const folder = tempDir();
+    const own = new AIRouter(router.db, async () => (fs.writeFileSync(path.join(folder, 'a.json'), plan.length > 2 ? '{' : '{"b"'), { exitCode: 0, output: 'ok' }), null, { waits: [10, 20] });
+    own.auto = () => ({ decision: 'allow', reason: 'test' });
+    plan = ['ls', 'done', 'done'];
+    bodies = [];
+    const r = await own.streamChat({ conversationId: 'c', messages: [{ role: 'user', content: 'Corrige a.json' }], fullModelId: 'l:m', interactive: true, executionMode: 'Auto', strict: { folder, native: true }, tools: [] });
+    expect(JSON.stringify(bodies.at(-1).messages)).toContain('`a.json` cannot be read');
+    expect(r.text).toBe('Fait.\n\n_OpenLab : a.json : ce fichier contient encore une erreur d’écriture._');
+  });
   it('the strictest template: the user and the model in turn, and nothing else', () => {
     const call = (id) => ({ role: 'assistant', content: null, tool_calls: [{ id, function: { name: 'shell', arguments: '{"command":"ls"}' } }] });
     const all = alternated([{ role: 'system', content: 's' }, { role: 'assistant', content: 'Bonjour' }, { role: 'user', content: 'a' }, { role: 'user', content: 'b' }, call('1'), { role: 'tool', tool_call_id: '1', content: 'x' }, { role: 'user', content: 'c' }, call('2'), { role: 'tool', tool_call_id: '2', content: 'y' }]);

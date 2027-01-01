@@ -33,6 +33,7 @@ import { justWords, observation, runStrict, strictSystem } from '../harness/stri
 import { NO_HURRY } from './patience.mjs';
 import { repeatWatch } from './repeats.mjs';
 import { missingFiles, missingText } from '../code/links.mjs';
+import { brokenFiles, brokenText } from '../code/reads.mjs';
 import { CONCLUDE, guardCall } from './toolguard.mjs';
 import { loneThinking, Trace, withoutThinking } from './trace.mjs';
 import {
@@ -745,6 +746,7 @@ export class AIRouter {
     /** The loop of the small models, with the same rules, the same trace and the same accounts as the other one. */
     const oneByOne = async () => {
       const before = leavesFiles(asked) ? folderNow(strict.folder) : null;
+      const since = Date.parse(startedAt) - 2000;
       const shell = detectShell();
       const orders = (native) => [strictSystem({ shell, folder: strict.folder, native, language: tr('French', '') }), strict.map, systemPrompt].filter(Boolean).join('\n\n');
       const seconds = 120;
@@ -755,7 +757,7 @@ export class AIRouter {
         maxSteps: maxTurns,
         signal: abortSignal,
         resume: resume?.strict || null,
-        review: (words) => (folderChanged(before, strict.folder) === false ? NOTHING_CHANGED : '') || missingText(missingFiles(strict.folder, Date.parse(startedAt) - 2000)) || inTheirLanguage(asked, words),
+        review: async (words) => (folderChanged(before, strict.folder) === false ? NOTHING_CHANGED : '') || brokenText(await brokenFiles(strict.folder, since)) || missingText(missingFiles(strict.folder, since)) || inTheirLanguage(asked, words),
         checkpoint: (state) => {
           onCheckpoint?.({ ...snapshot(), working: [...start, ...state.rounds], strict: state });
         },
@@ -805,6 +807,8 @@ export class AIRouter {
         budget: `${out.reason} ${tr('Le travail fait jusque-là est dans le dossier. Écrivez « continue » pour reprendre.', 'The work done so far is in the folder. Write “continue” to go on.')}`,
         stopped: '',
       }[out.end];
+      const broken = out.end === 'done' && executed.length ? await brokenFiles(strict.folder, since) : [];
+      if (broken.length) finalText += `\n\n_OpenLab${tr(' : ', ': ')}${broken.map((b) => `${b.file}${b.line ? tr(`, ligne ${b.line}`, `, line ${b.line}`) : ''}`).join(' ; ')}${tr(' : ce fichier contient encore une erreur d’écriture.', ': this file still has a syntax error.')}_`;
       // Said again that it is done, with the folder as it was: the person is told, whatever the model says.
       if (out.end === 'done' && folderChanged(before, strict.folder) === false) finalText += `\n\n_${tr('OpenLab : aucun fichier du dossier n’a changé.', 'OpenLab: no file of the folder has changed.')}_`;
       if (finalText) wrappedEvent({ type: 'delta', content: finalText });

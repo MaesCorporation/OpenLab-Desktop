@@ -366,6 +366,24 @@ describe('the loop', () => {
     expect(await go("sed -i 's/a/b/' a.py")).toBe(false);
     expect(await go('ls')).toBe(true);
   });
+  it('a question changes nothing, and an editor on the screen is not waited for', async () => {
+    const go = async (asked, ...replies) => {
+      const ran = [];
+      let n = 0;
+      const r = await runStrict({ messages: [{ role: 'user', content: asked }], native: false, act: async (c) => (ran.push(c), { observation: '<exit_code>0</exit_code>\n<output>\nvu\n</output>' }), ask: async () => ({ text: replies[Math.min(n++, replies.length - 1)], toolCalls: [] }) });
+      return [r.end, ran, JSON.stringify(r.rounds)];
+    };
+    const sh = (c) => `\`\`\`bash\n${c}\n\`\`\``;
+    const end = `Voilà.\n${sh('echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT')}`;
+    const [done, ran, said] = await go('Que fait app.py ?', sh('cat app.py'), sh("sed -i 's/1/2/' app.py"), end);
+    expect([done, ran]).toEqual(['done', ['cat app.py']]);
+    expect(said).toContain('only asks a question');
+    const [, tried, told] = await go('Mets 2 dans app.py', sh('nano app.py'), sh("sed -i 's/1/2/' app.py"), end);
+    expect(tried).toEqual(["sed -i 's/1/2/' app.py"]);
+    expect(told).toContain('needs a screen');
+    // Whatever it insists on, the work still ends.
+    expect((await go('Que fait app.py ?', ...Array(9).fill(sh('rm app.py')), end))[1]).toEqual([]);
+  });
   it('a command alone, without its block, is one; a sentence is not; the mark of the end is taken off it', () => {
     const cmd = (t) => parseOneCommand(t).cmd?.body ?? null;
     expect(cmd("sed -i 's/10/20/g' app.py && echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT")).toBe("sed -i 's/10/20/g' app.py");
