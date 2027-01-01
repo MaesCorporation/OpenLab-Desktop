@@ -14,7 +14,7 @@
 // (arXiv 2405.15793).
 //
 // States: ask → read → act → ask … → done | stopped. Nothing here knows Electron, the window, or a provider.
-import { callInWords, saysItEnded, FINISH, isFinishCommand, parseOneCommand } from './command.mjs';
+import { callInJson, callInWords, saysItEnded, FINISH, isFinishCommand, parseOneCommand } from './command.mjs';
 import { isTooLong, isUnreadable, lighter } from './room.mjs';
 import { tr } from '../i18n.mjs';
 
@@ -148,7 +148,9 @@ const say = {
       .join('\n\n'),
   nothing: (native) => `If the task asks for a change, it is not made yet: make it now, with what is there${native ? ': call one tool' : ': give one command'}. If it is done, or asks for none, say your answer again.`,
   look: (native) => `If the answer is in the files of the folder, look at them first${native ? ': call one tool' : ': give one command'}. If not, say your answer again.`,
-  empty: '(no output)',
+  // As SWE-agent does: an empty answer makes a small model run the same command again.
+  empty: (code) => (code === 0 ? '(the command succeeded and printed nothing)' : '(no output)'),
+  first: 'Only the first block of your reply was run: one command at a time. The result above is the real one.',
 };
 
 /**
@@ -168,7 +170,7 @@ export function circleOf(commands) {
 export const timesAgain = (commands) => circleOf(commands).times;
 
 export function observation({ code, output, timedOut }, seconds) {
-  return `<exit_code>${timedOut ? `stopped after ${seconds} s` : code}</exit_code>\n<output>\n${output || say.empty}\n</output>`;
+  return `<exit_code>${timedOut ? `stopped after ${seconds} s` : code}</exit_code>\n<output>\n${output || say.empty(timedOut ? 1 : code)}\n</output>`;
 }
 
 /**
@@ -367,7 +369,9 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
         checkpoint(state());
         continue;
       }
-      parsed = parseOneCommand(reply.text);
+      parsed = parseOneCommand(reply.text, { first: allRepairs > 0 });
+      const written = parsed.cmd && callInJson(parsed.cmd.body);
+      if (written) parsed = { ...readCall(written.name, written.args, parsed.before), alone: parsed.alone };
     }
     const others = () => native && reply.toolCalls?.slice(1).forEach((c) => answer(c, ONE_ONLY));
 
@@ -482,6 +486,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
       count(checked, seen);
       done = { observation: `${done.observation}\n\n$ ${checked}\n${seen.observation}` };
     }
+    if (parsed.alone === false) done = { ...done, observation: `${done.observation}\n${say.first}` };
     const key = `${command}\n${done.observation}`;
     last = key === last.key ? { key, times: last.times + 1 } : { key, times: 1 };
     if (!edit) count(command, done);
@@ -505,7 +510,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     if (mine) {
       trials.set(wrote, (trials.get(wrote) || 0) + 1);
       known.tried = Math.max(known.tried, trials.get(wrote));
-    }
+    } else if (!edit && wrote && done.observation.startsWith('<exit_code>0<')) known.changed.add(wrote);
     const tried = mine ? trials.get(wrote) : 0;
     const more = tried >= TRIALS ? say.trial(wrote) : last.times >= 2 ? say.same() : timesAgain(past) >= 3 ? say.stuck() : !edit && checks >= 2 ? say.checked() : '';
     answer(call, more ? `${done.observation}\n${more}` : done.observation);
@@ -544,9 +549,9 @@ export function isTrial(file, task) {
   return Boolean(kind) && !task.toLowerCase().includes(name.toLowerCase()) && !new RegExp(`\\b${kind.replace(/s$/, '')}`, 'i').test(task);
 }
 
-/** The file that a command writes whole: `cat <<EOF > a.py`, `cat > a.py <<EOF`, `tee a.py`, `Set-Content a.py`. */
+/** The file that a command writes: `cat <<EOF > a.py`, `echo … > a.txt`, `cat > a.py <<EOF`, `tee a.py`, `Set-Content a.py`. */
 export function writtenBy(command) {
-  const m = /\bcat\s+<<-?\s*['"]?\w+['"]?\s*>\s*(\S+)/.exec(command) || /\bcat\s*>\s*(\S+)\s*<</.exec(command) || /\btee\s+(?!-)(\S+)\s*<</.exec(command) || /\bSet-Content\b(?:\s+-(?!Path)\w+(?:\s+utf8)?)*\s+(?:-Path\s+)?([^\s-]\S*)/i.exec(command);
+  const m = /\bcat\s+<<-?\s*['"]?\w+['"]?\s*>\s*(\S+)/.exec(command) || /\bcat\s*>\s*(\S+)\s*<</.exec(command) || /\btee\s+(?!-)(\S+)\s*<</.exec(command) || /^\s*(?:#.*\n\s*)*(?:echo|printf)\s[\s\S]*?(?<![0-9&<>-])>{1,2}\s*(?!\/dev\/|&)([\w./~-]+|"[^"\n]+"|'[^'\n]+')\s*$/.exec(command) || /\bSet-Content\b(?:\s+-(?!Path)\w+(?:\s+utf8)?)*\s+(?:-Path\s+)?([^\s-]\S*)/i.exec(command);
   return m ? m[1].replace(/['"]/g, '') : '';
 }
 
@@ -591,6 +596,8 @@ function readCall(name, given, before) {
   const args = named(given);
   if (name !== EDIT_TOOL.name) {
     const body = String(args.command || '').trim();
+    const within = callInJson(body);
+    if (within) return readCall(within.name, within.args, before);
     if (saysItEnded(body)) return { cmd: { lang: 'shell', body: FINISH }, before: body };
     return body ? { cmd: { lang: 'shell', body }, before } : { error: 'the call holds no command' };
   }

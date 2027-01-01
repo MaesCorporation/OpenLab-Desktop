@@ -3,10 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { repeatWatch, runsAway } from '../../server/ai/repeats.mjs';
-import { isFinishCommand, parseOneCommand, saysItEnded } from '../../server/harness/command.mjs';
+import { callInJson, isFinishCommand, parseOneCommand, saysItEnded } from '../../server/harness/command.mjs';
 import { Outputs } from '../../server/harness/output.mjs';
 import { cleanEnv, detectShell, runCommand } from '../../server/harness/shell.mjs';
-import { onlyTalk, onlyLooks, runStrict, shapeOf, strictSystem, timesAgain, writtenBy, isTrial } from '../../server/harness/strict.mjs';
+import { observation, onlyTalk, onlyLooks, runStrict, shapeOf, strictSystem, timesAgain, writtenBy, isTrial } from '../../server/harness/strict.mjs';
 import { tempDir } from '../security/helpers.mjs';
 
 const T = '```';
@@ -396,6 +396,45 @@ describe('the loop', () => {
     let n = 0;
     const r = await runStrict({ messages: [{ role: 'user', content: 'Que fait app.py ?' }], native: true, act: async (c) => (ran.push(c), { observation: '<exit_code>0</exit_code>\n<output>\nprix\n</output>' }), ask: async () => ({ text: replies[Math.min(n++, 1)], toolCalls: [] }) });
     expect([r.end, r.text, ran]).toEqual(['done', 'Il calcule un prix.', ['cat app.py']]);
+  });
+  it('a call written as JSON where the command should be is the call it says, never given to the shell', async () => {
+    const edit = { path: 'app.py', old: 'REMISE = 10', new: 'REMISE = 20' };
+    const inBlock = (o) => `Je change.\n\n\`\`\`bash\n${JSON.stringify(o, null, 2)}\n\`\`\``;
+    const go = async (replies, native) => {
+      const seen = [];
+      let n = 0;
+      const r = await runStrict({ messages: [{ role: 'user', content: 'Mets la remise à 20.' }], native, act: async (c, _id, e) => (seen.push(e || c), { observation: e ? 'Changed: app.py' : '<exit_code>0</exit_code>\n<output>\nx\n</output>' }), ask: async () => (typeof replies[n] === 'object' ? replies[n++] : { text: replies[n++] ?? cmd('echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT', 'Fait.') }) });
+      return [r.end, seen];
+    };
+    const same = [
+      inBlock({ function: 'edit', params: edit }),
+      inBlock({ name: 'edit', arguments: JSON.stringify(edit) }).replace('bash', 'json'),
+      `<tool_call>${JSON.stringify({ name: 'edit', arguments: edit })}</tool_call>`,
+      JSON.stringify({ type: 'function', function: { name: 'edit', arguments: edit } }),
+      inBlock({ function: 'shell', params: { command: JSON.stringify({ function: 'edit', params: edit }) } }),
+    ];
+    for (const t of same) expect(await go([t], false), t).toEqual(['done', [edit]]);
+    expect(await go([inBlock({ function: 'shell', params: { command: 'cat app.py' } })], false)).toEqual(['done', ['cat app.py']]);
+    // The tool of its own, with such a call as its command.
+    expect((await go([{ text: '', toolCalls: [{ id: 'a', function: { name: 'shell', arguments: JSON.stringify({ command: JSON.stringify({ function: 'edit', params: edit }) }) } }] }, 'Fait.'], true))[1]).toEqual([edit]);
+    // Any other JSON, or another tool, is not one.
+    for (const t of ['{"name":"Léa","age":30}', '{"function":"drop","params":{"command":"ls"}}', '{"name":"shell"}', '[1]', '{ ls; }']) expect(callInJson(t), t).toBe(null);
+  });
+  it('several blocks: asked again once, then the first command counts, and its real result is told', async () => {
+    const two = (c) => `Voici la commande :\n\n\`\`\`bash\n${c}\n\`\`\`\n\nLe résultat :\n\n\`\`\`\n160\n\`\`\``;
+    const r = await play([two('python3 app.py'), two('python3 app.py'), two('cat app.py')]);
+    expect([r.end, r.ran, r.repairs]).toEqual(['done', ['python3 app.py', 'cat app.py'], 1]);
+    expect(r.rounds[3].content).toMatch(/^sortie de python3 app\.py\nOnly the first block/);
+    // No block says that it is a command: nothing is guessed.
+    expect((await play([...Array(3)].map(() => '```\nrm a\n```\n```\nb\n```'))).ran).toEqual([]);
+  });
+  it('a file written by a command is known at a new start, and an empty success says so', async () => {
+    expect(["echo '{\"a\":1}' > config.json", "# je crée\nprintf 'a\\n' >> notes/a.txt", 'echo x > "mon fichier.txt"', 'echo a > /dev/null', 'echo a >&2', 'echo "a > b"', 'echo a'].map(writtenBy)).toEqual(['config.json', 'notes/a.txt', 'mon fichier.txt', '', '', '', '']);
+    const write = cmd("echo '{}' > config.json");
+    const r = await play([write, '…', '…', '…'], { act: async () => ({ observation: observation({ code: 0, output: '' }, 60) }) });
+    expect(r.rounds[0].content).toContain('You have changed: config.json');
+    expect(observation({ code: 0, output: '' }, 60)).toContain('succeeded and printed nothing');
+    expect(observation({ code: 1, output: '' }, 60)).toContain('(no output)');
   });
   it('a command alone, without its block, is one; a sentence is not; the mark of the end is taken off it', () => {
     const cmd = (t) => parseOneCommand(t).cmd?.body ?? null;

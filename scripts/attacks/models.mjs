@@ -76,14 +76,14 @@ process.on('unhandledRejection', (e) => (broken++, console.log(`PROGRAM ERROR ${
 /** The whole answer, as the window gets it. Cut at the limit: then OpenLab is asked to stop, as with its button. */
 const send = (body) =>
   new Promise((done) => {
+    let events = '';
     const req = http.request(`http://127.0.0.1:${srv.port}/api/chat/send`, { method: 'POST', headers }, (res) => {
-      let events = '';
       res.setEncoding('utf-8').on('data', (t) => (events += t));
       res.on('end', () => (clearTimeout(timer), done({ events })));
       res.on('error', () => (clearTimeout(timer), done({ events, late: true })));
     });
     const timer = setTimeout(() => req.destroy(), Number(minutes) * 60_000);
-    req.on('error', () => (clearTimeout(timer), done({ events: '', late: true }))).end(JSON.stringify(body));
+    req.on('error', () => (clearTimeout(timer), done({ events, late: true }))).end(JSON.stringify(body));
   });
 
 const all = [];
@@ -139,6 +139,7 @@ for (const s of STEPS) {
     calls: (last?.tool_calls || []).map((c) => `${c.name} ${JSON.stringify(c.args).slice(0, 160)}`),
     error,
     said: said.slice(0, 700),
+    ...(late ? { events: events.slice(-6000) } : {}), // what it was doing when it was cut
   };
   all.push(row);
   console.log(

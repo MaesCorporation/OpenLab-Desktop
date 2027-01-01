@@ -28,6 +28,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
   So is one that rewrites its own trial program and leaves the task aside. OpenLab never gives up by itself: where it would
   have, the model starts again on the same folder, with what was changed, read and failed. Only your limits and Stop end it.
   A conversation longer than the model can hold goes on without its old outputs, instead of stopping on an error.
+  A call written as JSON where a command should be is the call it says, whatever its words. When a model keeps giving
+  several blocks, its command and then a result it imagines, the command is run and the real result is told.
   A page that asks for a file that is not there is not finished: the model is told once, before its last word.
 - **A slow model on your computer is never dropped**: Node gave up after five minutes without a word from it. Stop still does.
   In the middle of a work, its server may break down or start again: the work waits for it and goes on.
