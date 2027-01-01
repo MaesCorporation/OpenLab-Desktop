@@ -310,26 +310,32 @@ export function unmade(executed, folder) {
 }
 /**
  * The file of the user, there before the work, that a command would empty to write something else in it. Gemma 3, Mistral 7B
- * and Phi-4 mini added a function with `echo … > app.py`: the rest of the file was gone. Told once for each file, then done.
+ * and Phi-4 mini added a function with `echo … > app.py`: the rest of the file was gone. Done only
+ * when the same command is given again, or the fourth time: it is then what it means.
  * A command that gives back at least half of its lines writes it again whole: it is left alone.
  */
 export function erasesOnce(folder, wasThere) {
-  const told = new Set();
+  const told = new Map(); // by file, the commands held back
   return (command) => {
     for (const name of emptiedBy(command)) {
       const target = path.resolve(folder, name);
       const file = path.relative(folder, target);
-      if (told.has(file) || file.startsWith('..') || path.isAbsolute(file)) continue;
+      const held = told.get(file) || [];
+      if (held.includes(command) || held.length >= 3 || file.startsWith('..') || path.isAbsolute(file)) continue;
+      let fd;
       try {
-        const s = fs.statSync(target);
+        fd = fs.openSync(target, 'r');
+        const s = fs.fstatSync(fd);
         if (!s.isFile() || s.size > 1_000_000 || !wasThere(file, s.mtimeMs)) continue;
-        const lines = fs.readFileSync(target, 'latin1').split('\n').map((l) => l.trim()).filter(Boolean);
+        const lines = fs.readFileSync(fd, 'latin1').split('\n').map((l) => l.trim()).filter(Boolean);
         const given = Buffer.from(command, 'utf-8').toString('latin1');
         if (lines.length < 3 || lines.filter((l) => given.includes(l)).length * 2 >= lines.length) continue;
-        told.add(file);
+        told.set(file, [...held, command]);
         return { file, lines: lines.length };
       } catch {
         // No such file: it is being created.
+      } finally {
+        if (fd !== undefined) fs.closeSync(fd);
       }
     }
     return null;

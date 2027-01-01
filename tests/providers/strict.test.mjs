@@ -510,6 +510,8 @@ describe('the loop', () => {
     const once = () => erasesOnce(folder, () => true);
     const check = once();
     expect([check('echo "x = 1" > app.py'), check('echo "x = 1" > app.py')]).toEqual([{ file: 'app.py', lines: 4 }, null]);
+    // Another command that erases it is held back too; not without end.
+    expect(['a', 'b', 'c', 'd'].map((x) => Boolean(check(`echo ${x} | tee app.py`)))).toEqual([true, true, false, false]);
     expect(once()('cat <<EOF > app.py\nR = 20\ndef prix(t):\n    return t\nprint(prix(2))\nEOF')).toBe(null);
     expect([once()('echo a > neuf.py'), once()('echo a > ../autre.py'), erasesOnce(folder, () => false)('echo a > app.py')]).toEqual([null, null, null]);
     const lose = cmd('echo "x = 1" > app.py');
