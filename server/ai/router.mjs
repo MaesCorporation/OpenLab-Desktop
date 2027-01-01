@@ -880,7 +880,8 @@ export class AIRouter {
           } catch (err) {
             // The model wrote a call that its own server could not read (Ollama answers 500 before a word is shown): asked again.
             // The same words would give the same answer: it is told so. What it already made is never lost.
-            if (err.providerStatus === 500 && /does not match the expected|failed to parse|error parsing tool call|invalid character/i.test(err.providerBody || '')) {
+            // Said in the middle of the stream, it has no status of its own (400 here).
+            if (err.providerStatus >= 400 && /does not match the expected|failed to parse|error parsing tool call|invalid character/i.test(err.providerBody || '')) {
               if (garbled++ < 2) {
                 if (garbled === 1) working.push({ role: 'user', content: unreadable() });
                 rounds--;

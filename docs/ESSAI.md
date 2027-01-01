@@ -13,15 +13,16 @@ Ces fichiers ne sont pas signés.
 - Windows affiche « Windows a protégé votre ordinateur » : *Informations complémentaires*, puis *Exécuter quand même*.
 - Mac refuse à la première ouverture : *Réglages › Confidentialité et sécurité › Ouvrir quand même*.
 
-**Nouveau depuis `1.3.0-essai-final-3`**
-- OpenLab n’abandonne plus de lui-même : quand un petit modèle tourne en rond, il est ramené à sa tâche ou repart sur le même dossier.
-- Un modèle local lent n’est plus coupé après cinq minutes. Si Ollama ou LM Studio redémarre en plein travail, OpenLab attend et continue.
-- Vos fichiers sont mieux gardés : accents des vieux fichiers, fins de ligne, clés cachées au modèle.
-- « Bonjour » ou une question dans Code reçoit sa réponse tout de suite.
-- Une recherche ne peut plus figer l’application, et elle marche sans rien installer.
-- Une page qui appelle un fichier absent n’est plus annoncée comme finie.
-- Les accents sont justes dans le terminal d’un Windows en français, et gardés quand un programme les écrit.
-- Une discussion renommée se retrouve par son nom.
+**Nouveau depuis `1.3.0-essai-final-5`**
+- Une question posée à un petit modèle reçoit sa réponse : certains pouvaient tourner 20 minutes sans rien dire.
+- Une question ou un « Bonjour » dans Code ne modifie plus vos fichiers.
+- Un « c’est fait » alors que rien n’a changé, ou après une modification refusée, est vu et vous est dit. Un fichier laissé cassé aussi.
+- Plus de petits modèles sont compris : Granite, Mistral, Gemma 3, Phi-4, Llama 3.2, SmolLM2.
+- Vos clés restent cachées au modèle, même dans un sous-dossier profond.
+- Une action refusée est toujours affichée, et un texte trop long est dit en clair.
+- Dans Chat, un modèle qui ne sait pas se servir des outils répond sans eux.
+
+Le détail : `docs/NUIT-1-JANVIER-2027.md`.
 
 **À essayer en premier**
 1. Code › « Application » : « Gérer les réservations de salles d’une association ». L’aperçu, les changements et les tests sont à droite.

@@ -189,6 +189,12 @@ describe('a model on this computer that breaks down', () => {
   it('an answer its server could not read, said in the middle of the stream, does not end the work', async () => {
     KINDS.unread = (r) => (start(r), say(r, { error: { message: 'The model produced output that does not match the expected peg-native format' } }), r.end());
     expect(await work('unread', 'ls', 'done')).toEqual(['Fait.', ['ls']]);
+    // In Chat too: twice again, then once without tools, rather than the error of its server (Llama 3.2).
+    const tools = [{ name: 'calc', description: 'Calculates', inputSchema: { type: 'object', properties: {} } }];
+    plan = ['unread', 'unread', 'unread', 'done'];
+    bodies = [];
+    const r = await router.streamChat({ conversationId: 'c', messages: [{ role: 'user', content: 'Écris un mot.' }], fullModelId: 'l:m', interactive: true, executionMode: 'Auto', tools });
+    expect([r.text, bodies.map((b) => Boolean(b.tools?.length))]).toEqual(['Fait.', [true, true, true, false]]);
   });
   it('a model whose template wants the two sides in turn: the reminders go through', async () => {
     refuse = ({ messages }) => {

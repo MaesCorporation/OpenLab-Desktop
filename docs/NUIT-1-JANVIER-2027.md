@@ -255,6 +255,7 @@ Je les note, car elles ont failli fausser des résultats.
 - **Ma première version du bug n° 1 était fausse** : un appel restait sans réponse. Mon test au hasard l'a vu avant l'envoi.
 - **Ma règle « ajoute à la fin » était trop large** : Llama a écrit un nom de fichier dans un autre. Elle demande maintenant plusieurs lignes.
 - **Un test prenait 55 secondes sur 60 sous Windows**, puis a dépassé : il parcourait tout le dossier temporaire. Il prend maintenant environ une seconde.
+- **Ma correction n° 28 ne marchait pas en vrai** : l'erreur arrive au milieu de la réponse, avec un autre code. Mon faux serveur ne l'imitait pas. Vérifiée depuis avec le vrai Llama : trois fois sur trois.
 - **Quatre erreurs d'écran** venaient de mon faux ordinateur, pas d'OpenLab.
 
 ## 5. Les changements, heure par heure
@@ -316,6 +317,6 @@ Je les note, car elles ont failli fausser des résultats.
 1. **Dernier passage des petits modèles** : 4 sur 10 finis. Les trois systèmes ont déjà réussi.
 2. **Deux épreuves de la série 3** à refaire, pour Pi et pour OpenCode.
 3. **`1.3.0-essai-final-6`**, en brouillon privé, si rien de grave n'en sort. La `final-5` n'a aucune des corrections de ce fichier.
-4. **Une nouvelle série** avec un autre petit modèle, pour mesurer le moteur corrigé.
+4. **Les tests s'arrêtent là**, à la demande de Staline. Le moteur corrigé n'aura donc pas été mesuré face à Pi et OpenCode.
 
 Rien n'est publié ni fusionné.
