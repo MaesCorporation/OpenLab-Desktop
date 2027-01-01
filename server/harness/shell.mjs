@@ -8,7 +8,7 @@ import { consoleText } from './console.mjs';
 const WIN = process.platform === 'win32';
 /** What a build or a test needs. Anything else, a key first of all, stays here. */
 const KEEP =
-  /^(PATH|PATHEXT|HOME|USER|LOGNAME|SHELL|LANG|LANGUAGE|LC_\w+|TERM|COLORTERM|TMPDIR|TMP|TEMP|TZ|DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|XDG_\w+|DBUS_SESSION_BUS_ADDRESS|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES(\(X86\))?|PROGRAMW6432|COMMONPROGRAMFILES(\(X86\))?|USERPROFILE|USERNAME|HOMEDRIVE|HOMEPATH|PUBLIC|OS|NUMBER_OF_PROCESSORS|PROCESSOR_ARCHITECTURE|JAVA_HOME|GOPATH|GOROOT|CARGO_HOME|RUSTUP_HOME|NVM_DIR|NVM_HOME|NVM_SYMLINK|FNM_DIR|VOLTA_HOME|PNPM_HOME|BUN_INSTALL|DENO_DIR|PYENV_ROOT|VIRTUAL_ENV|CONDA_PREFIX|ANDROID_HOME|ANDROID_SDK_ROOT|DOTNET_ROOT|HOMEBREW_PREFIX|SSH_AUTH_SOCK|SSL_CERT_FILE|SSL_CERT_DIR|NODE_EXTRA_CA_CERTS|(HTTPS?|NO|ALL)_PROXY)$/i;
+  /^(PATH|PATHEXT|HOME|USER|LOGNAME|SHELL|LANG|LANGUAGE|LC_\w+|TERM|COLORTERM|TMPDIR|TMP|TEMP|TZ|DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|XDG_\w+|DBUS_SESSION_BUS_ADDRESS|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES(\(X86\))?|PROGRAMW6432|COMMONPROGRAMFILES(\(X86\))?|USERPROFILE|USERNAME|HOMEDRIVE|HOMEPATH|PUBLIC|OS|NUMBER_OF_PROCESSORS|PROCESSOR_ARCHITECTURE|JAVA_HOME|GOPATH|GOROOT|CARGO_HOME|RUSTUP_HOME|NVM_DIR|NVM_HOME|NVM_SYMLINK|FNM_DIR|VOLTA_HOME|PNPM_HOME|BUN_INSTALL|DENO_DIR|PYENV_ROOT|VIRTUAL_ENV|CONDA_PREFIX|ANDROID_HOME|ANDROID_SDK_ROOT|DOTNET_ROOT|HOMEBREW_PREFIX|SSH_AUTH_SOCK|SSL_CERT_FILE|SSL_CERT_DIR|NODE_EXTRA_CA_CERTS|PSMODULEANALYSISCACHEPATH|(HTTPS?|NO|ALL)_PROXY)$/i;
 
 /** Nothing that opens a pager, a question or a moving bar: a model would wait for ever, or read noise. */
 // Names with accents as they are, not as `\303\251`; Python writes what it prints in UTF-8, on Windows too.
@@ -55,7 +55,11 @@ export function shellArgs(shell, command) {
   if (shell.kind === 'bash') return ['-c', command];
   // Windows PowerShell 5.1 reads and writes files in the old letters of the system: a file with accents came out damaged, and
   // was written back so (Codex, issue 23044; OpenCode, issue 53038).
-  const files = shell.name.endsWith('5.1') ? ['Get-Content', 'Set-Content', 'Add-Content', 'Out-File', 'Select-String'].map((c) => `$PSDefaultParameterValues['${c}:Encoding']='utf8'; `).join('') : '';
+  // Its two usual modules are named at once: looking for a command, it reads all those of the computer, 10 to 16 seconds each
+  // time, and a short command ends before it can keep what it found (PowerShell, issue 28375).
+  const files = shell.name.endsWith('5.1')
+    ? `Import-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility; ${['Get-Content', 'Set-Content', 'Add-Content', 'Out-File', 'Select-String'].map((c) => `$PSDefaultParameterValues['${c}:Encoding']='utf8'; `).join('')}`
+    : '';
   // Encoded: no quote is lost on the way. The exit code of the last program is given back as it is.
   const script = `$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $OutputEncoding=[Text.Encoding]::UTF8; ${files}\n${command}\nif ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }`;
   return ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')];

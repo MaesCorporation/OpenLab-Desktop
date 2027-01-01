@@ -1,6 +1,7 @@
 name: Windows
 
 # The accents test alone, on a real Windows: an answer in two minutes instead of ten. Runs when this file changes.
+# It showed that `chcp` changes nothing for `echo` and `dir`, and that PowerShell 5.1 took 16 seconds for each command.
 
 on:
   push:

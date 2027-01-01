@@ -64,5 +64,5 @@ describe('accents', () => {
     await old("(Get-Content -Raw a.txt).Replace('Nantes', 'Évry') | Set-Content -NoNewline b.txt");
     seen.written = fs.readFileSync(path.join(root, 'b.txt'), 'utf-8').replace('\ufeff', '').trim();
     expect(seen).toEqual({ echo: 'été à Noël', dir: true, folder: true, read: 'été à Nantes', written: 'été à Évry' });
-  }, 60_000);
+  }, 120_000);
 });
