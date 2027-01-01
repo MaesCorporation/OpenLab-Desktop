@@ -9,7 +9,9 @@ afterEach(async () => {
   for (const f of open.splice(0).reverse()) await f();
   vi.restoreAllMocks();
 });
-async function start(reply = 'ok') {
+// Nothing is asked of the model here. Once, on a slow machine, something was: what it was is written down.
+const unexpected = (body) => (console.log('Unexpected request to the model:', JSON.stringify(body).slice(0, 2000)), 'ok');
+async function start(reply = unexpected) {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   const model = await fakeModel(reply);
   const srv = await startWithModel(model, { onNotification: () => {} });
