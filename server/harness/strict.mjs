@@ -14,7 +14,7 @@
 // (arXiv 2405.15793).
 //
 // States: ask → read → act → ask … → done | stopped. Nothing here knows Electron, the window, or a provider.
-import { callInJson, callInWords, echoedEnd, saysItEnded, FINISH, isFinishCommand, parseOneCommand } from './command.mjs';
+import { bareCommands, callInJson, callInWords, echoedEnd, saysItEnded, FINISH, isFinishCommand, parseOneCommand } from './command.mjs';
 import { isTooLong, isUnreadable, lighter } from './room.mjs';
 import { tr } from '../i18n.mjs';
 
@@ -29,6 +29,8 @@ const MAX_FAILURES = 4;
  * solve more (arXiv 2602.07900), and those of a small model solve less (2609.09133).
  */
 const TRIALS = 3;
+/** The mark it was told of when something is missing: never shown to the user. */
+const MISSING = /\bNOT[ _]DONE\b[\s:.,-]*/;
 const ONE_ONLY = 'Not run: one command at a time.';
 /** Answers in a row without one line it had not been shown yet, and nothing changed. */
 const NOTHING_NEW = 5;
@@ -201,7 +203,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
   const reviewed = new Set();
   /** Its work and its last words, looked at: each thing that is wrong is told once, two at most, then it has the last word. */
   const wrong = async (words) => {
-    const said = reviewed.size < 2 ? await review(words) : '';
+    const said = reviewed.size < 2 ? (MISSING.test(words) && !reviewed.has(say.missing(native)) ? say.missing(native) : await review(words)) : '';
     if (!said || reviewed.has(said)) return '';
     reviewed.add(said);
     return said;
@@ -251,7 +253,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
   let running = resume?.running || null;
   native = resume?.native ?? native;
   const state = () => ({ rounds: [...rounds], steps, repairs: allRepairs, native, running, worked });
-  const out = (end, text = '', reason = '') => ({ end, text, reason, steps, repairs: allRepairs, native, rounds });
+  const out = (end, text = '', reason = '') => ({ end, text: text.replace(MISSING, '').trim(), reason, steps, repairs: allRepairs, native, rounds });
   const answer = (call, content) => rounds.push(call ? { role: 'tool', tool_call_id: call.id, name: call.function?.name || NATIVE_TOOL.name, content } : { role: 'user', content });
 
   const count = (command, { observation: seen }) => {
@@ -374,7 +376,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
       // "DONE! I changed…": the mark it was told of, not for the user.
       const words = reply.truncated ? '' : withoutBlocks(reply.text).replace(/^[\s"']*DONE\b[\s!.:,-]*(?=\S)/, '');
       if (words && !callInWords(reply.text)) {
-        const more = /^\W*NOT[ _]DONE|\bNOT DONE\b/m.test(words) ? say.missing(native) : question ? '' : await wrong(words);
+        const more = MISSING.test(words) ? say.missing(native) : question ? '' : await wrong(words);
         if (!more) return out('done', words);
         rounds.push({ role: 'assistant', content: words }, { role: 'user', content: more });
         checkpoint(state());
@@ -651,7 +653,8 @@ function readCall(name, given, before) {
     const within = callInJson(body);
     if (within) return readCall(within.name, within.args, before);
     if (saysItEnded(body)) return { cmd: { lang: 'shell', body: FINISH }, before: unquoted(body) };
-    return body ? { cmd: { lang: 'shell', body }, before } : { error: 'the call holds no command' };
+    // The name of the tool given as the command (Gemma 3).
+    return body && !/^(?:edit|shell)$/.test(body) ? { cmd: { lang: 'shell', body }, before } : { error: 'the call holds no command' };
   }
   const check = String(args.check || '').trim();
   const edit = { path: String(args.path || ''), old: String(args.old ?? ''), new: String(args.new ?? '') };
@@ -660,7 +663,7 @@ function readCall(name, given, before) {
 }
 
 /** Said without a call: the end, unless it announces something, or wrote its call as text. */
-const endsWork = (text) => withoutBlocks(text).length > 0 && !/[:：…]\s*$|\.\.\.\s*$/.test(withoutBlocks(text)) && !callInWords(text) && !/```(?:bash|sh|shell|powershell|console)\b/.test(text);
+const endsWork = (text) => withoutBlocks(text).length > 0 && !/[:：…]\s*$|\.\.\.\s*$/.test(withoutBlocks(text)) && !callInWords(text) && !bareCommands(text) && !/```(?:bash|sh|shell|powershell|console)\b/.test(text);
 
 /** Words that want words back: a greeting, thanks, a question. Work asked politely ("peux-tu corriger…") is work. */
 const TALK = /^(?:bonjour|bonsoir|salut|coucou|merci|hello|hi|hey|thanks|thank you|ok|d['’]accord|super|parfait)\b|^(?:c['’]est quoi|qu['’]|que |quoi|quel|quelle|quels|quelles|qui |pourquoi|comment |combien|où |quand |est-ce |explique|what|why|how|who|where|when|which|is |are |does |do |explain)/i;

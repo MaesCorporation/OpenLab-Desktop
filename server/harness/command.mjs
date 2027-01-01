@@ -6,6 +6,11 @@ export const FINISH = 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT';
 
 /** A line that can only be a command: a usual program, then what a sentence has not. */
 const BARE = /^(?:cd|ls|cat|sed|awk|grep|find|mkdir|touch|rm|mv|cp|git|printf|echo|nl|head|tail|tee|python3?|node|npm|npx|pytest|bash|sh|Get-\w+|Set-\w+|Add-Content|Remove-Item)\s+(?=.*[-/.'"*|<>=\\$])\S.*[^.!?:]$/;
+/** Nothing but commands, without a block. */
+export function bareCommands(text) {
+  const lines = String(text || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  return lines.length > 0 && lines.length <= 3 && lines.every((l) => BARE.test(l));
+}
 /** The mark of the end glued to a last command: the command is run, and the end is said after it. */
 const withoutEnd = (body) => (!body.includes(FINISH) || isFinishCommand({ body }) ? body : body.replace(new RegExp(`\\s*(?:&&|;|\\n)\\s*(?:echo\\s+)?["']?${FINISH}["']?\\s*$`), '') || body);
 
@@ -77,7 +82,7 @@ export function parseOneCommand(reply, { first = false } = {}) {
   // Phi-4 mini gives its command alone, without a block: nothing else is said, so nothing else can be meant.
   if (!blocks.length && callInJson(said.join('\n'))) return { cmd: { lang: 'shell', body: said.join('\n').trim() }, before: '' };
   const alone = said.map((l) => l.trim()).filter(Boolean);
-  if (!blocks.length && alone.length && alone.length <= 3 && alone.every((l) => BARE.test(l))) return { cmd: { lang: 'shell', body: withoutEnd(alone.join('\n')) }, before: '' };
+  if (!blocks.length && bareCommands(alone.join('\n'))) return { cmd: { lang: 'shell', body: withoutEnd(alone.join('\n')) }, before: '' };
   const chosen = blocks.length === 1 ? blocks[0] : first ? blocks.find((b) => b.lang && LANGS.has(b.lang) && b.lines.some((l) => l.trim())) : null;
   if (!chosen) return { error: `${blocks.length} bloc trouvé, il en faut exactement un` };
   const { lines } = chosen;

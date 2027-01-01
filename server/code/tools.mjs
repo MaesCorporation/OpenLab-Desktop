@@ -447,12 +447,12 @@ export class CodeTools {
 
 const flatText = (t) => t.replace(/\r\n/g, '\n');
 const alreadyMade = (shown) => tr(`Cette modification est déjà faite dans ${shown}. Passe à la suite, ou change autre chose.`, `This change is already made in ${shown}. Go on, or change something else.`);
-/** Not one line of some length that the file already has. */
+/** Several lines, and not one of some length that the file already has. One alone may be a name: `old` empty, `new` the name of a file to give (Llama 3.2). */
 function addsOnly(before, next) {
   const real = (t) => t.split('\n').map((l) => l.trim()).filter((l) => l.length > 5);
   const has = new Set(real(before));
   const lines = real(next);
-  return lines.length > 0 && !lines.some((l) => has.has(l));
+  return next.split('\n').filter((l) => l.trim()).length > 1 && lines.length > 0 && !lines.some((l) => has.has(l));
 }
 
 /** Exact first. Then without the spaces at the ends of lines, which models lose: only when one place fits. */

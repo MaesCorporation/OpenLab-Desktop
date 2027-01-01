@@ -108,7 +108,7 @@ describe('change', () => {
     expect(await run('code_edit_file', { path: 'src/ajout.py', old: '', new: added })).toMatchObject({ status: 'changed', removed: 0, note: expect.stringContaining('à la fin') });
     expect(get('src/ajout.py')).toBe('def a():\r\n    return 10\r\nprint(a())\r\n\r\ndef double(x):\r\n    return x * 2\r\n');
     await expect(run('code_edit_file', { path: 'src/ajout.py', old: '', new: added })).rejects.toThrow(/déjà faite/);
-    for (const next of ['def a():\n    return 11\nprint(a())', '']) await expect(run('code_edit_file', { path: 'src/ajout.py', old: '', new: next }), next).rejects.toThrow(/`old` est vide, et/);
+    for (const next of ['reserve.txt', 'def a():\n    return 11\nprint(a())', '']) await expect(run('code_edit_file', { path: 'src/ajout.py', old: '', new: next }), next).rejects.toThrow(/`old` est vide, et/);
     put('src/c.json', '{"nom":"Léa"}');
     await expect(run('code_edit_file', { path: 'src/c.json', old: '', new: '{"age": 30}' })).rejects.toThrow(/`old` est vide/);
   });

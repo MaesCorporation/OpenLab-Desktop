@@ -466,6 +466,12 @@ describe('the loop', () => {
   it('its last words given as a command, between quotes, end the work', async () => {
     const r = await play([cmd('ls'), cmd('"Le fichier a.txt contient une seule ligne."')]);
     expect([r.end, r.text, r.ran]).toEqual(['done', 'Le fichier a.txt contient une seule ligne.', ['ls']]);
+    // A command alone, without its call, is one to run, not last words (Phi-4 mini); the name of a tool is not a command.
+    const shell = (command, id) => ({ text: '', toolCalls: [{ id, function: { name: 'shell', arguments: JSON.stringify({ command }) } }] });
+    const bare = "touch a.txt && echo 'Bonjour à tous' > a.txt";
+    expect(await play([shell('ls', 'a'), shell('edit', 'b'), bare, 'Fait.'], { native: true })).toMatchObject({ end: 'done', text: 'Fait.', ran: ['ls', bare], repairs: 1 });
+    // The mark it was told of: back to work once, and never shown.
+    expect(await play([shell('ls', 'a'), 'NOT DONE\n\nIl reste les tests.', 'NOT DONE: les tests.'], { native: true })).toMatchObject({ end: 'done', text: 'les tests.', steps: 3 });
     // Shown with `echo`: after a change only, and when it says that it is done.
     const act = async () => ({ observation: '<exit_code>0</exit_code>\n<output>\nx\n</output>' });
     const said = cmd("echo 'Le fichier bonjour.txt est correct.'");
