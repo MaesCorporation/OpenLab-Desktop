@@ -41,6 +41,8 @@ const SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80"><rect x="10" y="10" width="100" height="60" rx="12" fill="#3b82f6"/></svg>';
 const MERMAID = 'graph TD\n  A[Début] --> B{Choix}\n  B -->|oui| C[Fin]';
 const KEYWORD_REPLIES = [
+  // Words alone: a page would open over the panel of the session.
+  [/salut, sans page/i, 'Salut.'],
   // Hostile model output (prompt injection / XSS): must be shown as text, never executed.
   [
     /injection/i,

@@ -494,7 +494,7 @@ suite(`packaged binary (${binary || 'not built'})`, () => {
       await sleep(300);
       // The terminal is the one of a session: opened from its panel.
       const ta = document.querySelector('textarea');
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, 'Bonjour');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, 'Salut, sans page');
       ta.dispatchEvent(new Event('input', { bubbles: true }));
       await sleep(150);
       ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
