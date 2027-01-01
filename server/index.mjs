@@ -357,7 +357,7 @@ export function resolveStaticPath(root, pathname) {
 const searchOutcomeText = (output) => {
   try {
     const o = JSON.parse(output);
-    return o.results?.length ? '' : o.message || o.error || '';
+    return o.results?.length ? '' : o.said || o.message || o.error || '';
   } catch {
     return '';
   }
@@ -661,7 +661,7 @@ export async function startServer({
     const reason = blockedReason(name, args) || agents.blockedReason(agent, name, args);
     if (reason && name === SEARCH_TOOL) {
       searchLog.add({ agentId: agent?.id, conversationId: opts.conversationId, runId: opts.run?.runId, engine: connectors._webSearchConfig().engine, query: args.query, status: 'blocked', detail: reason });
-      throw Object.assign(new Error(reason), { toolOutput: { status: 'error', code: 'blocked', query: args.query, message: `${reason} ${tr('Dis-le à l’utilisateur, et n’invente rien.', 'Tell the user, and invent nothing.')}` } });
+      throw Object.assign(new Error(reason), { toolOutput: { status: 'error', code: 'blocked', query: args.query, said: reason, message: `${reason} ${tr('Dis-le à l’utilisateur, et n’invente rien.', 'Tell the user, and invent nothing.')}` } });
     }
     if (reason) throw Object.assign(new Error(reason), { code: 'blocked' });
     // Others than the user are there: whatever the model was offered, nothing private is read.

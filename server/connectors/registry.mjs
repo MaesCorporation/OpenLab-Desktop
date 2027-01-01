@@ -306,6 +306,7 @@ export class ConnectorRegistry {
         status: 'no_results',
         engine: out.engine,
         query,
+        said: tr(`Aucun résultat pour cette requête avec ${name}.`, `No result for this query with ${name}.`),
         message: tr(
           `Aucun résultat pour cette requête avec ${name}. N’invente pas : reformule une seule fois avec d’autres mots, ou dis à l’utilisateur que tu n’as pas trouvé.`,
           `No result for this query with ${name}. Do not make anything up: rephrase once with other words, or tell the user that you did not find it.`
@@ -324,6 +325,7 @@ export class ConnectorRegistry {
           code,
           engine: engineId(cfg),
           query,
+          said: err.message,
           message: `${err.message} ${then} ${tr('Dis à l’utilisateur que la recherche n’a pas marché, et n’invente rien.', 'Tell the user that the search did not work, and invent nothing.')}`,
         },
       });

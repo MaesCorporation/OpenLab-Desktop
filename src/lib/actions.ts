@@ -149,7 +149,7 @@ export function describeAction(tc: ToolCallRecord): ActionLine {
     .map((r: any) => ({ title: short(r.title, 90) || hostOf(String(r.url)), url: webLink(r.url) }))
     .filter((l, i, all) => l.url && all.findIndex((x) => x.url === l.url) === i)
     .slice(0, 8);
-  const why = short(out?.error?.message || out?.error || out?.message || (ended ? tx('le programme s’est terminé avec une erreur', 'the program ended with an error') : ''), 220);
+  const why = short(out?.said || out?.error?.message || out?.error || out?.message || (ended ? tx('le programme s’est terminé avec une erreur', 'the program ended with an error') : ''), 220);
   const notes = [
     state === 'refused' && (tc.asked ? tx('Vous avez refusé.', 'You refused.') : tx(`Refusé : ${why}`, `Refused: ${why}`)),
     state === 'failed' && tx(`Échec : ${why || 'sans explication'}`, `Failed: ${why || 'no explanation'}`),

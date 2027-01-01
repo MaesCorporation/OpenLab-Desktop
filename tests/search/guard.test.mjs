@@ -1,6 +1,7 @@
 // A model that goes round in circles is stopped by the backend, and told why.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { guardCall, queryKey, searchOutcome } from '../../server/ai/toolguard.mjs';
+import { describeAction } from '../../src/lib/actions.ts';
 import { nothingSaid, notDone, searchReport } from '../../server/connectors/report.mjs';
 import { webSearch } from '../../server/connectors/websearch.mjs';
 import { fakeModel, startWithModel, systemOf, toolCall, toolsOf } from '../proactive/helpers.mjs';
@@ -62,6 +63,26 @@ describe('the rules', () => {
     expect(g.kind).toBe('stopped');
     expect(g.output.message).toMatch(/DuckDuckGo.*N’invente rien/s);
     expect(ask('autre sujet', [empty('un essai'), found('deuxième essai')])).toBeNull();
+  });
+  it('what the model is told to do is never shown to the person', async () => {
+    const orders = /Sers-t’en|Fais autrement|invente|make anything up|Invent|Réponds|Dis à|Ne lance plus|Tu peux|conclus|reformule/;
+    const stopped = ask('troisième essai', [empty('un essai'), empty('deuxième essai')]).output;
+    const same = ask('chips paprika', [found('chips paprika')]).output;
+    const limit = ask('autre', [found('a'), found('b')], 2).output;
+    const reading = { name: 'code_read_file', args: { path: 'a' }, output: 'x' };
+    const read = guardCall({ name: 'code_read_file', args: { path: 'a' }, executed: [reading, reading] }).output;
+    const failed = { name: 'code_shell', args: { command: 'x' }, output: '{}', isError: true };
+    const again = guardCall({ name: 'code_shell', args: { command: 'x' }, executed: [failed, failed] }).output;
+    for (const out of [stopped, same, limit, read, again]) {
+      expect(out.message).toMatch(orders);
+      expect(out.said).toBeTruthy();
+      const line = describeAction({ name: 'connector_web_search', args: { query: 'q' }, output: JSON.stringify(out), guard: 'stopped' });
+      expect(line.notes.join(' ')).toContain(out.said);
+      expect(line.notes.join(' ')).not.toMatch(orders);
+    }
+    // Under the answer too.
+    const r = searchReport([search('q', { status: 'error', code: 'network', engine: 'duckduckgo', said: 'DuckDuckGo est injoignable.', message: 'DuckDuckGo est injoignable. Tu peux réessayer une fois. N’invente rien.' })]);
+    expect(r).toMatchObject({ status: 'failed', message: 'DuckDuckGo est injoignable.' });
   });
   it('never tries again a key that was refused, but allows another try after a failure of the network', () => {
     const bad = (code) => search('q1', { status: 'error', code, engine: 'tavily', message: 'non' });
