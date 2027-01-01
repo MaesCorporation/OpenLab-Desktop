@@ -12,7 +12,17 @@ os.homedir = () => home;
 const { startServer } = await import('../../server/index.mjs');
 const source = ['server/index.mjs', ...fs.readdirSync(path.join(root, 'server'), { withFileTypes: true }).filter((d) => d.isDirectory()).flatMap((d) => fs.readdirSync(path.join(root, 'server', d.name)).filter((f) => f.endsWith('.mjs')).map((f) => `server/${d.name}/${f}`))].map((f) => fs.readFileSync(path.join(root, f), 'utf-8')).join('\n');
 const routes = [...new Set([...source.matchAll(/'(\/api\/[\w\-/]+)'/g)].map((m) => m[1]))];
-const shapes = [...new Set([...source.matchAll(/\/\^(\\\/api(?:\\.|\[[^\]]*\][+*]?|[^/\s])+)\$?\//g)].map((m) => m[1]))];
+const START = '/^\\/api';
+/** The addresses written as expressions, `/^\/api\/x\/[^/]+$/`: cut at their end, without another expression. */
+const shapes = [
+  ...new Set(
+    source.split(START).slice(1).flatMap((t) => {
+      const line = t.slice(0, t.indexOf('\n'));
+      const end = line.indexOf('$/');
+      return end < 0 ? [] : [`\\/api${line.slice(0, end)}`];
+    })
+  ),
+];
 const fields = [...new Set([...source.matchAll(/\bbody\??\.(\w+)/g)].map((m) => m[1]))];
 /** What leaves this computer, or stops it. */
 const LEFT = /catalog|local-models|quit|restart|update|shutdown|\/engine|\/login|\/open|reset|wipe|\/setup|import-folder|subscriptions|tunnel/;
