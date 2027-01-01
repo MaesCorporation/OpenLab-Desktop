@@ -156,6 +156,28 @@ Un premier départ (`a2cdaf6`, 17 h 08 UTC) a été arrêté à 17 h 28, avant l
 - scikit-learn__scikit-learn-13135
 - pytest-dev__pytest-7982
 
+**Résultat (1er janvier 2027) : OpenLab 11, Pi 5, OpenCode 5, sur 15.**
+
+| Projet | OpenLab | Pi | OpenCode |
+| :-- | :-: | :-: | :-: |
+| django-11555 | ✅ | ❌ | ❌ |
+| django-12276 | ✅ | ❌ | ❌ |
+| django-13410 | ✅ | ✅ | ✅ |
+| django-13807 | ❌ | ❌ | ❌ |
+| django-14539 | ✅ | ❌ | ❌ |
+| django-14580 | ❌ | ❌ | ✅ |
+| django-15277 | ✅ | ✅ | ✅ |
+| matplotlib-25332 | ❌ | ❌ | ❌ |
+| xarray-4356 | ✅ | ✅ | ✅ |
+| pytest-7982 | ✅ | ✅ | ❌ |
+| scikit-learn-13135 | ✅ | ✅ | ✅ |
+| sphinx-7454 | ❌ | ❌ | ❌ |
+| sphinx-8621 | ✅ | ❌ | ❌ |
+| sympy-12096 | ✅ | ❌ | ❌ |
+| sympy-21847 | ✅ | ❌ | ❌ |
+
+Face à Pi, 6 projets réussis par OpenLab seul des deux, aucun dans l'autre sens ; face à OpenCode, 7 contre 1.
+
 **Corrigé depuis le départ de la deuxième série, donc pas dedans** : le rappel de la tâche demande une action et non une réflexion (`79dffff`) ; un modèle qui réécrit son propre programme d'essai est ramené à la tâche. OpenLab n'abandonne plus de lui-même (`3e8c5a6`). Tout cela sera jugé par la troisième série.
 
 **Ce qui est jugé d'abord : la fiabilité du harness, pas le talent du modèle.** Chaque échec est relu dans sa trace et classé :

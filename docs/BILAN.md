@@ -1,13 +1,15 @@
 # Bilan complet d'OpenLab 1.3
 
-État au 31 décembre 2026, 17 h 40 UTC. Branche `feat/1.3-harness-refonte`, PR #35, **en brouillon** : une cinquantaine d’enregistrements, environ 230 fichiers modifiés. Rien n'est fusionné ni publié.
+État au 1er janvier 2027. Branche `feat/1.3-harness-refonte`, PR #35, **en brouillon** : une cinquantaine d’enregistrements, environ 230 fichiers modifiés. Rien n'est fusionné ni publié.
 
 ## 1. L'essentiel
 
 - **Le plan est codé en entier** (lots 0 à 9). GitHub, les abonnements et la version portable restent à essayer en vrai.
 - **Test neutre avec un petit modèle : égalité.** OpenLab, Pi et OpenCode réussissent chacun 3 exercices sur 10. Ce test date d'avant les corrections du 31 décembre.
 - **Depuis ces corrections**, sur mes 24 tâches : 24 réussies au lieu de 22, et 46 % de tokens lus en moins.
-- **Gros projets, première série : OpenLab 3, OpenCode 3, Pi 2, sur 15.** OpenLab lit bien moins. Ses propres défauts expliquent une bonne partie de ses échecs ; ils sont corrigés, et une deuxième série de 15 projets jamais vus est en cours.
+- **Gros projets, première série : OpenLab 3, OpenCode 3, Pi 2, sur 15.** Une bonne partie des échecs d'OpenLab venait de ses propres défauts.
+- **Gros projets, deuxième série, 15 projets jamais vus : OpenLab 11, Pi 5, OpenCode 5.** Avec un petit modèle, sur des machines lentes.
+- **Puis OpenLab a été attaqué au lieu d'être noté** : faux modèle, faux serveur, fichiers abîmés, clics au hasard. Une vingtaine de défauts trouvés et corrigés (partie 6 bis).
 
 ## 2. Les scores
 
@@ -379,6 +381,67 @@ mayLoad(url, from = '') {
 
 Le détail est dans `docs/HARNESS.md` et `docs/BANC.md`.
 
+## 6 bis. La deuxième série et les attaques
+
+### Deuxième série : 15 projets jamais vus
+
+SWE-bench Verified, tirage et règles écrits avant (`docs/BANC.md`). Gemma 4 26B, sans carte graphique, 90 minutes au plus, une tentative.
+
+| Projet | OpenLab | Pi | OpenCode |
+| :-- | :-: | :-: | :-: |
+| django-11555 | ✅ | ❌ | ❌ |
+| django-12276 | ✅ | ❌ | ❌ |
+| django-13410 | ✅ | ✅ | ✅ |
+| django-13807 | ❌ | ❌ | ❌ |
+| django-14539 | ✅ | ❌ | ❌ |
+| django-14580 | ❌ | ❌ | ✅ |
+| django-15277 | ✅ | ✅ | ✅ |
+| matplotlib-25332 | ❌ | ❌ | ❌ |
+| xarray-4356 | ✅ | ✅ | ✅ |
+| pytest-7982 | ✅ | ✅ | ❌ |
+| scikit-learn-13135 | ✅ | ✅ | ✅ |
+| sphinx-7454 | ❌ | ❌ | ❌ |
+| sphinx-8621 | ✅ | ❌ | ❌ |
+| sympy-12096 | ✅ | ❌ | ❌ |
+| sympy-21847 | ✅ | ❌ | ❌ |
+| **Total** | **11** | **5** | **5** |
+
+| | OpenLab | Pi | OpenCode |
+| :-- | --: | --: | --: |
+| Tokens lus | 4,5 M | 8,5 M | 7,5 M |
+| Tokens écrits | 65 000 | 51 000 | 73 000 |
+| Durée | 9 h 39 | 15 h 53 | 19 h 29 |
+
+À lire avec prudence : Pi et OpenCode sont souvent coupés à 90 minutes sur ces machines lentes, et chaque projet n'est tenté qu'une fois. Les corrections faites après le départ (`c4735d6`) ne sont pas dans ces chiffres.
+
+### OpenLab attaqué
+
+L'idée vient d'AgentChaos (arXiv 2608.06790 : la solidité dépend du programme, pas du modèle) et d'ABTest (2604.03362 : les pannes vécues par les utilisateurs d'autres outils, rejouées).
+
+| Attaque | Mesure |
+| :-- | :-- |
+| Faux modèle qui répond n'importe quoi, coupures de l'ordinateur | plus de 40 000 parties |
+| Faux serveur de modèle en panne, dans les deux façons de travailler | environ 3 000 parties |
+| Modifications de fichiers au hasard | plus de 40 000 parties |
+| Données absurdes sur les adresses internes | près de 80 000 appels, aucun plantage |
+| OpenLab tué en plein travail | 12 fois, base intacte, rien de refait deux fois |
+| Clics, touches et textes au hasard dans l'écran | environ 2 000 gestes, aucun plantage |
+| Fichiers joints piégés ou abîmés | 113, aucun blocage |
+
+Les défauts les plus graves, tous corrigés et gardés par un test :
+
+- une petite modification abîmait les accents d'un vieux fichier (Windows-1252) ;
+- une clé cachée au modèle pouvait être remplacée par des points ;
+- une recherche mal écrite figeait toute l'application ;
+- sans ripgrep, chercher dans un seul fichier ne trouvait jamais rien ;
+- un modèle local muet cinq minutes était coupé, un incident de son serveur arrêtait le travail ;
+- une réponse coupée net passait pour la fin ;
+- « Bonjour » dans Code donnait cinq demandes, puis une erreur.
+
+### Créations avec le 26B
+
+Site, application et rapport, demandés comme avec les tuiles. Rapports : chiffres exacts à chaque fois. Sites : bons à chaque fois. Application : quatre sur cinq fonctionnent quand on s'en sert. La première appelait un fichier absent ; OpenLab le remarque maintenant.
+
 ## 7. Ce que ces chiffres ne prouvent pas
 
 - **Un seul passage par tâche**, et peu de tâches : un écart d'une ou deux réussites peut venir du hasard.
@@ -389,8 +452,8 @@ Le détail est dans `docs/HARNESS.md` et `docs/BANC.md`.
 
 ## 8. La suite
 
-1. **Finir la deuxième série** : 15 projets jamais vus, avec toutes les corrections. Les règles sont écrites dans `docs/BANC.md`.
-2. **Deux défauts de la première série restent à étudier** : le modèle passe parfois tout son temps sur son petit programme d'essai (3 projets), et il casse parfois autre chose sans lancer les tests du projet (Django 14787, Sphinx 9711).
-3. **Brouillon privé** : `1.3.0-essai-final-3` est prêt, sans les corrections 3.11 à 3.14. Le suivant les aura. Ne pas essayer `final-2`, dont l'aperçu est blanc.
+1. **Brouillon privé `1.3.0-essai-final-4`** : il a toutes ces corrections. Ne pas essayer `final-2`, dont l'aperçu est blanc.
+2. **Troisième série** : 15 autres projets jamais vus, une seule fois, avec ce moteur.
+3. **Ensuite, seulement des corrections de défauts réels**, chacune avec son test.
 4. **Vos essais** sur votre machine : `docs/ESSAI.md` et `docs/ABONNEMENTS.md`.
 5. **Avant une sortie publique avec Claude** : demander l'accord d'Anthropic.

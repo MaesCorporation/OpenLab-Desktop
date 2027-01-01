@@ -2687,7 +2687,10 @@ Demande : ${body.prompt.slice(0, 2000)}`,
     } catch (err) {
       // Something else than a text where one is expected: the request is wrong, and nothing was written.
       const wrong = err.code === 'ERR_INVALID_ARG_TYPE' || /cannot be bound to SQLite|Unknown named parameter|NOT NULL constraint/.test(err.message || '');
-      const status = Number.isInteger(err.status) ? err.status : wrong ? 400 : 500;
+      // Said by Node of any address that does not answer: of no help to a person.
+      const alone = err.message === 'fetch failed' && !err.status;
+      if (alone) err.message = tr('Pas de réponse : vérifiez votre connexion à Internet.', 'No answer: check your Internet connection.');
+      const status = Number.isInteger(err.status) ? err.status : wrong ? 400 : alone ? 502 : 500;
       if (wrong) err.message = tr('Demande invalide.', 'Invalid request.');
       // One log line per error: request-controlled text cannot forge extra log lines.
       if (status >= 500) console.error('[Server Error]', String(err?.stack || err).replace(/[\r\n\u2028\u2029]+/g, ' ⏎ '));
