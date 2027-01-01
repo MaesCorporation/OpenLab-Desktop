@@ -7,7 +7,7 @@ import { repeatWatch, runsAway } from '../../server/ai/repeats.mjs';
 import { callInJson, echoedEnd, endOfReply, isFinishCommand, parseOneCommand, saysItEnded } from '../../server/harness/command.mjs';
 import { Outputs } from '../../server/harness/output.mjs';
 import { cleanEnv, detectShell, runCommand } from '../../server/harness/shell.mjs';
-import { emptiedBy, observation, onlyTalk, onlyLooks, runStrict, shapeOf, strictSystem, timesAgain, writtenBy, isTrial } from '../../server/harness/strict.mjs';
+import { deletedBy, emptiedBy, observation, onlyTalk, onlyLooks, runStrict, shapeOf, strictSystem, timesAgain, writtenBy, isTrial } from '../../server/harness/strict.mjs';
 import { tempDir } from '../security/helpers.mjs';
 
 const T = '```';
@@ -519,6 +519,20 @@ describe('the loop', () => {
     expect([r.end, r.ran]).toEqual(['done', ['echo "x = 1" >> app.py']]);
     expect(r.rounds[1].content).toContain('already has 4 lines');
     expect((await play([lose, lose], { erases: once() })).ran).toEqual(['echo "x = 1" > app.py']);
+  });
+  it('a file of the user is not deleted by a model that was not asked to', () => {
+    expect(deletedBy('rm -f app.py app.pyc *.pyc\npython3 -m compileall .')).toEqual(['app.py', 'app.pyc']);
+    expect(deletedBy('ls && sudo rm -rf "mes notes" 2>/dev/null; Remove-Item -Force src')).toEqual(['mes notes', 'src']);
+    for (const c of ['echo rm app.py', 'git rm --help', 'cat <<EOF > a\nrm app.py\nEOF', 'rm *.pyc', 'rm -rf $TMP', 'npm run rm']) expect(deletedBy(c), c).toEqual([]);
+    const folder = tempDir();
+    fs.writeFileSync(path.join(folder, 'app.py'), 'x = 1\n');
+    const was = (f) => f === 'app.py';
+    const check = erasesOnce(folder, was, 'Ajoute une fonction dans app.py');
+    expect([check('rm -f app.py'), check('rm -f app.py'), check('rm essai.py')]).toEqual([{ file: 'app.py', lines: 0, gone: true }, null, null]);
+    fs.rmSync(path.join(folder, 'app.py'));
+    expect(erasesOnce(folder, was, 'Ajoute')('rm -f app.py')).toBe(null); // gone already
+    fs.writeFileSync(path.join(folder, 'app.py'), 'x = 1\n');
+    for (const asked of ['Supprime app.py', 'Renomme app.py en main.py', 'Delete app.py']) expect(erasesOnce(folder, was, asked)('rm app.py'), asked).toBe(null);
   });
   it('with the tool, a model that only writes an impossible command goes on in text at once', async () => {
     const r = await play([cmd('edit app.py'), cmd('ls'), END], { native: true });

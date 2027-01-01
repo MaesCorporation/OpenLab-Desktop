@@ -32,7 +32,7 @@ import { folderChanged, folderNow, leavesFiles } from '../harness/touched.mjs';
 import { inTheirLanguage } from '../harness/language.mjs';
 import { endOfReply } from '../harness/command.mjs';
 import { isTooLong, isUnreadable, lighter } from '../harness/room.mjs';
-import { changesFiles, emptiedBy, justWords, observation, runStrict, strictSystem } from '../harness/strict.mjs';
+import { asksToDelete, changesFiles, deletedBy, emptiedBy, justWords, observation, runStrict, strictSystem } from '../harness/strict.mjs';
 import { NO_HURRY } from './patience.mjs';
 import { repeatWatch } from './repeats.mjs';
 import { missingFiles, missingText } from '../code/links.mjs';
@@ -311,27 +311,39 @@ export function unmade(executed, folder) {
 /**
  * The file of the user, there before the work, that a command would empty to write something else in it. Gemma 3, Mistral 7B
  * and Phi-4 mini added a function with `echo … > app.py`: the rest of the file was gone. Done only
- * when the same command is given again, or the fourth time: it is then what it means.
+ * when the same command is given again, or the fourth time: it is then what it means. The same for `rm app.py`, when nobody asked to delete.
  * A command that gives back at least half of its lines writes it again whole: it is left alone.
  */
-export function erasesOnce(folder, wasThere) {
+export function erasesOnce(folder, wasThere, asked = '') {
   const told = new Map(); // by file, the commands held back
+  /** Its path in the folder, or '' when it is elsewhere, or when this command may pass. */
+  const inFolder = (name, command) => {
+    const file = path.relative(folder, path.resolve(folder, name));
+    const held = told.get(file) || [];
+    return !file || file.startsWith('..') || path.isAbsolute(file) || held.includes(command) || held.length >= 3 ? '' : file;
+  };
+  const hold = (file, command, more) => {
+    told.set(file, [...(told.get(file) || []), command]);
+    return { file, ...more };
+  };
   return (command) => {
+    for (const name of asksToDelete(asked) ? [] : deletedBy(command)) {
+      const file = inFolder(name, command);
+      const s = file && fs.statSync(path.join(folder, file), { throwIfNoEntry: false });
+      if (s && wasThere(file, s.mtimeMs)) return hold(file, command, { lines: 0, gone: true });
+    }
     for (const name of emptiedBy(command)) {
-      const target = path.resolve(folder, name);
-      const file = path.relative(folder, target);
-      const held = told.get(file) || [];
-      if (held.includes(command) || held.length >= 3 || file.startsWith('..') || path.isAbsolute(file)) continue;
+      const file = inFolder(name, command);
+      if (!file) continue;
       let fd;
       try {
-        fd = fs.openSync(target, 'r');
+        fd = fs.openSync(path.join(folder, file), 'r');
         const s = fs.fstatSync(fd);
         if (!s.isFile() || s.size > 1_000_000 || !wasThere(file, s.mtimeMs)) continue;
         const lines = fs.readFileSync(fd, 'latin1').split('\n').map((l) => l.trim()).filter(Boolean);
         const given = Buffer.from(command, 'utf-8').toString('latin1');
         if (lines.length < 3 || lines.filter((l) => given.includes(l)).length * 2 >= lines.length) continue;
-        told.set(file, [...held, command]);
-        return { file, lines: lines.length };
+        return hold(file, command, { lines: lines.length });
       } catch {
         // No such file: it is being created.
       } finally {
@@ -808,7 +820,7 @@ export class AIRouter {
         asked: strict.asked ?? asked,
         maxSteps: maxTurns,
         leaves: leavesFiles(strict.asked ?? asked),
-        erases: erasesOnce(strict.folder, (file, at) => (before ? before.has(file) : at < since)),
+        erases: erasesOnce(strict.folder, (file, at) => (before ? before.has(file) || [...before.keys()].some((f) => f.startsWith(file + path.sep)) : at < since), strict.asked ?? asked),
         signal: abortSignal,
         resume: resume?.strict || null,
         review: async (words) => (folderChanged(before, strict.folder) === false ? NOTHING_CHANGED : '') || brokenText(await brokenFiles(strict.folder, since)) || notMade(unmade(executed, strict.folder)) || missingText(missingFiles(strict.folder, since)) || inTheirLanguage(asked, words),

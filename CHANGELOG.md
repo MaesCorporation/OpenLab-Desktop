@@ -34,8 +34,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
   made for a work, which goes on if it says that something is missing. Llama 3.2 3B went from twenty minutes without an
   answer to one. On your computer, a model that writes on after its command, the result it imagines then your next words, is
   stopped there. Lines to add with nothing to replace go to the end of the file, as in Aider, unless they are there already.
-  A command that would erase one of your files to write something else in it is held back once, and the model is told how to
-  add to it.
+  A command that would erase one of your files to write something else in it is held back, and the model is told how to
+  add to it. So is one that deletes a file nobody asked to delete. Given again, the same command is run.
   A last change that was refused is told to the model, then to you. In Chat, a model that fails to call a tool three times
   answers without them, instead of showing the error of its server.
   A page that asks for a file that is not there is not finished: the model is told once, before its last word.

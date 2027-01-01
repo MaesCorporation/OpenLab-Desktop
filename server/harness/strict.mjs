@@ -124,7 +124,7 @@ const say = {
     `<not_run>This is the check you already ran twice, with another value. If other cases can still fail, put ALL of them in ONE command. If not, finish now${native ? ': say in one to three sentences what you did, without a tool' : `, with \`${finishLine}\``}.</not_run>`,
   asked: (native) => `<not_run>The user only asks a question: nothing may be changed. Answer it now, from what you know and have read${native ? ', without a tool' : `, then give \`${finishLine}\``}. If a change would help, say which one.</not_run>`,
   editor: (name, native) => `<not_run>\`${name}\` needs a screen and a keyboard: there is none. ${native ? 'Change the file with the tool `edit` (path, old, new), not in a command.' : 'Change a passage with one command (`sed -i`, or a short script), or write a new file whole from the command.'}</not_run>`,
-  erases: ({ file, lines }, native) => `<not_run>\`${file}\` already has ${lines} lines, and this command would erase them: \`>\` replaces the whole file. To add at its end, write \`>>\`. To change a passage, ${native ? 'use the tool `edit`' : 'change only this passage (`sed -i`, or a short script)'}. If the whole file must really be replaced, give the same command again.</not_run>`,
+  erases: ({ file, lines, gone = false }, native) => gone ? `<not_run>\`${file}\` was there before your work, and the task does not ask to delete it. ${native ? 'Change it with the tool `edit`.' : 'Change only the passage that must change (`sed -i`, or a short script), or add at its end with `>>`.'} If it must really go, give the same command again.</not_run>` : `<not_run>\`${file}\` already has ${lines} lines, and this command would erase them: \`>\` replaces the whole file. To add at its end, write \`>>\`. To change a passage, ${native ? 'use the tool `edit`' : 'change only this passage (`sed -i`, or a short script)'}. If the whole file must really be replaced, give the same command again.</not_run>`,
   trial: (file) => `You have now written \`${file}\` several times. It is only your own trial, not the task: leave it as it is. Read the code the task is about, and change it.`,
   stuck: () => 'You keep running the same commands: they do not move the task forward, even if a detail of their output changes. Read the error, then do something else.',
   /** Never the command itself: written once more, it would be copied once more. */
@@ -636,6 +636,21 @@ export function writtenBy(command) {
   const m = /\bcat\s+<<-?\s*['"]?\w+['"]?\s*>\s*(\S+)/.exec(command) || /\bcat\s*>\s*(\S+)\s*<</.exec(command) || /\btee\s+(?!-)(\S+)\s*<</.exec(command) || /^\s*(?:#.*\n\s*)*(?:echo|printf)\s[\s\S]*?(?<![0-9&<>-])>{1,2}\s*(?!\/dev\/|&)([\w./~-]+|"[^"\n]+"|'[^'\n]+')\s*$/.exec(command) || /\bSet-Content\b(?:\s+-(?!Path)\w+(?:\s+utf8)?)*\s+(?:-Path\s+)?([^\s-]\S*)/i.exec(command);
   return m ? m[1].replace(/['"]/g, '') : '';
 }
+
+/** The files and folders that a command deletes by their name: `rm -f app.py`, `Remove-Item src`. Not by a pattern (`*.pyc`). */
+export function deletedBy(command) {
+  const bare = String(command).replace(/<<-?\s*(["']?)(\w+)\1[\s\S]*$/, '');
+  const names = [];
+  for (const part of bare.split(/&&|\|\||[;|\n]/)) {
+    const words = part.trim().match(/"[^"]*"|'[^']*'|\S+/g) || [];
+    if (words[0] === 'sudo') words.shift();
+    if (!/^(?:rm|rmdir|del|erase|Remove-Item|ri)$/i.test(words[0] || '')) continue;
+    names.push(...words.slice(1).filter((w) => !/^-|^>|^\d>|^&|[*?$]/.test(w)).map((w) => w.replace(/^["']|["']$/g, '')));
+  }
+  return names;
+}
+/** The request speaks of it. */
+export const asksToDelete = (asked) => /\b(?:supprim|effac|enl[eè]v|retir|nettoi|renomm|d[ée]plac|remplac|delet|remov|clean|renam|mov|replac|eras)/i.test(String(asked || ''));
 
 /** The files that a command empties before it writes in them: `> a.py`, `tee a.py`, `Set-Content a.py`, never `>> a.py`. */
 export function emptiedBy(command) {
