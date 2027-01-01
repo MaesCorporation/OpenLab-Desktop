@@ -103,4 +103,13 @@ describe.skipIf(!binary)('interface', () => {
     }
     expect(app.errors).toEqual([]);
   });
+
+  it('what the server refuses is said, and a conversation deleted elsewhere does not leave an empty screen', async () => {
+    const { conversation } = await app.api('/api/conversations', { title: 'Bientôt effacée' });
+    await until(() => app.ev("document.body.innerText.includes('Bientôt effacée')"), 'the conversation in the list');
+    // Deleted while the list still shows it: the answer of the server is the same as from another device.
+    await app.ev(`(() => { const real = fetch; window.fetch = (u, o) => (String(u).endsWith('/api/conversations/${'$'}{conversation.id}') ? real('/api/conversations/gone', o) : real(u, o)); return true; })()`);
+    await app.ev("(() => { [...document.querySelectorAll('span.truncate')].find((b) => b.innerText.trim() === 'Bientôt effacée').click(); return true; })()");
+    await until(() => app.ev("document.body.innerText.includes('introuvable') && !!document.querySelector('textarea')"), 'the refusal, and a new conversation');
+  });
 });

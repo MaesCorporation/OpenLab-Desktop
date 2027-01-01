@@ -53,6 +53,7 @@ nohup llama/build/bin/llama-server -m model.gguf -c 28672 -np 1 -t 4 -ub 512 --c
 mkdir -p work && echo "$task" > work/tasks.txt
 nohup node "$here/scripts/bench/relay.mjs" --host 0.0.0.0 --port 8090 --log "$PWD/work/relay.jsonl" > relay.log 2>&1 &
 for _ in $(seq 100); do curl -sf -m 2 http://127.0.0.1:8088/health > /dev/null && break; sleep 3; done
+curl -sf -m 2 http://127.0.0.1:8088/health > /dev/null || { echo 'The model does not start:'; tail -30 server.log; exit 1; }
 curl -sSf -m 600 http://127.0.0.1:8090/v1/chat/completions -H 'Content-Type: application/json' -d "{\"messages\":[{\"role\":\"user\",\"content\":\"$(seq -s ' ' 700) Continue up to 760.\"}]}" > /dev/null
 echo "Speed of this machine:"; grep 'eval time' server.log | sed 's/.*print_timing//'
 df -h . | tail -1

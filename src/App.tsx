@@ -604,6 +604,18 @@ export function App() {
   const usualFolder = (m: AppMode) => (m === 'code' && settingsRef.current?.codeWorkspace?.activeFolder ? { path: settingsRef.current.codeWorkspace.activeFolder, access: 'write' as const } : null);
   const agentsRef = useRef<Agent[]>([]);
   agentsRef.current = agents;
+  // An action the server refused, and that no screen caught: said, never lost. Only what the server answered, in its own words.
+  useEffect(() => {
+    const said = (e: PromiseRejectionEvent) => {
+      const why = e.reason;
+      if (!why?.data || !why.message) return;
+      e.preventDefault();
+      setNotices((n) => (n.some((x) => x.message === why.message) ? n : [...n, { id: `refused-${Date.now()}`, level: 'error', message: why.message }]));
+    };
+    window.addEventListener('unhandledrejection', said);
+    return () => window.removeEventListener('unhandledrejection', said);
+  }, []);
+
   const openConversation = async (id: string | null, pushHistory = true) => {
     setActiveView('chat');
     if (voiceOn()) interrupt();
@@ -630,7 +642,11 @@ export function App() {
       setPanel(true);
       setTerminal(false);
     } else {
-      const res = await api.getConversation(id);
+      const res = await api.getConversation(id).catch((e) => {
+        // Deleted since, from the activity or another device: said, and a new one is opened instead of an empty screen.
+        if (viewRef.current === thisView) void openConversation(null, false);
+        throw e;
+      });
       // The user may have opened something else while this was loading.
       if (viewRef.current !== thisView) return;
       setMessages(res.conversation.messages || []);
