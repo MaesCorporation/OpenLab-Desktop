@@ -7,7 +7,7 @@ export const FINISH = 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT';
 /** A line that can only be a command: a usual program, then what a sentence has not. */
 const BARE = /^(?:cd|ls|cat|sed|awk|grep|find|mkdir|touch|rm|mv|cp|git|printf|echo|nl|head|tail|tee|python3?|node|npm|npx|pytest|bash|sh|Get-\w+|Set-\w+|Add-Content|Remove-Item)\s+(?=.*[-/.'"*|<>=\\$])\S.*[^.!?:]$/;
 /** The mark of the end glued to a last command: the command is run, and the end is said after it. */
-const withoutEnd = (body) => (isFinishCommand({ body }) ? body : body.replace(new RegExp(`\\s*(?:&&|;|\\n)\\s*(?:echo\\s+)?["']?${FINISH}["']?\\s*$`), '') || body);
+const withoutEnd = (body) => (!body.includes(FINISH) || isFinishCommand({ body }) ? body : body.replace(new RegExp(`\\s*(?:&&|;|\\n)\\s*(?:echo\\s+)?["']?${FINISH}["']?\\s*$`), '') || body);
 
 /** @returns {{cmd:{lang:string, body:string}, before:string}|{error:string}} `before`: what it says ahead of the command */
 export function parseOneCommand(reply) {
