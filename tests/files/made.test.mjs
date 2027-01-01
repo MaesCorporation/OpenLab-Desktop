@@ -127,14 +127,17 @@ describe.skipIf(!box)('drafts', () => {
         .sort()
     ).toEqual(['calcul.py', 'essai.csv', 'trace.log']);
   }, 60_000);
-  it('a call that the server of the model could not read is asked again, twice at most', async () => {
+  it('a call that the server of the model could not read is asked again, twice at most, then once without tools', async () => {
     const unread = { status: 500, body: '{"error":"The model produced output that does not match the expected peg-native format"}' };
     const srv = await start((_b, n) => (n < 3 ? unread : 'Bonjour.'));
     expect((await talk(srv.api, srv, 'Bonjour')).messages.at(-1).content).toBe('Bonjour.');
-    let asked = 0;
-    const never = await start(() => (asked++, unread));
+    const tools = [];
+    const never = await start((b) => (tools.push(Boolean(b.tools?.length)), unread));
     await talk(never.api, never, 'Bonjour').catch(() => {});
-    expect(asked).toBe(3);
+    expect(tools).toEqual([true, true, true, false]);
+    // Llama 3.2 3B: it cannot call, and can still write its note.
+    const plain = await start((b) => (b.tools?.length ? unread : 'Chère voisine, merci.'));
+    expect((await talk(plain.api, plain, 'Écris un mot pour ma voisine')).messages.at(-1).content).toBe('Chère voisine, merci.');
   }, 60_000);
   it('a program to run oneself is not the answer once the files are there; it stays with the thinking', async () => {
     const steps = [

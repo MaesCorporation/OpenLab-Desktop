@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AIRouter, alternated, toOpenAIMessages } from '../../server/ai/router.mjs';
+import { AIRouter, alternated, toOpenAIMessages, unmade } from '../../server/ai/router.mjs';
 import { justWords } from '../../server/harness/strict.mjs';
 import { LocalDB } from '../../server/db.mjs';
 import { tempDir } from '../security/helpers.mjs';
@@ -105,6 +105,15 @@ describe('a model on this computer that breaks down', () => {
     expect(await go('Corrige a.txt', change, 'ls', 'done')).toEqual(['Fait.', 2]);
     expect(await go('Lance a.txt', nothing, 'ls', 'done')).toEqual(['Fait.', 2]);
   });
+  it('"done" after a last change that was refused: asked once more, then the person is told', () => {
+    const folder = tempDir();
+    fs.writeFileSync(path.join(folder, 'a.py'), 'x = 1\ndef b():\n  return 2\n');
+    const edit = (next, isError) => ({ name: 'code_edit_file', args: { path: 'a.py', old: '', new: next }, isError });
+    const shell = (command) => ({ name: 'code_shell', args: { command }, isError: false });
+    expect(unmade([edit('def c(): pass', true), shell('python a.py')], folder)).toBe('a.py');
+    // It is there already; another change came after; a command wrote it; nothing was refused.
+    for (const list of [[edit('def b():\n    return 2', true)], [edit('def c(): pass', true), edit('def c(): pass', false)], [edit('def c(): pass', true), shell("sed -i 's/1/2/' a.py")], [edit('y', false)], [edit('', true)], []]) expect(unmade(list, folder), JSON.stringify(list)).toBe('');
+  });
   it('a file left broken: corrected if it can be, and said if it cannot', async () => {
     const folder = tempDir();
     const own = new AIRouter(router.db, async () => (fs.writeFileSync(path.join(folder, 'a.json'), plan.length > 2 ? '{' : '{"b"'), { exitCode: 0, output: 'ok' }), null, { waits: [10, 20] });
@@ -133,6 +142,42 @@ describe('a model on this computer that breaks down', () => {
     expect(await say('Parfait, continue', 'ls', 'done')).toEqual(['Fait.', 1, true]);
     for (const t of ['Merci beaucoup !', 'Salut, ça va ?', 'hello']) expect(justWords(t), t).toBe(true);
     for (const t of ['ok', 'Parfait, continue', 'Salut, corrige app.py', 'Merci, et le fichier ?', '']) expect(justWords(t), t).toBe(false);
+  });
+  it('a model that writes on, the result it imagines then the words of the user, is stopped once its command is there', async () => {
+    let gone = 0;
+    const wordy = (r) => {
+      start(r);
+      const rest = ['Je regarde.\n\n``', '`bash\nls\n```', '\nLe résultat :\n```\na.txt\n```\n', ...Array(200).fill('User: et après ?\nAssistant: je continue.\n')];
+      const timer = setInterval(() => (rest.length ? say(r, delta({ content: rest.shift() })) : (clearInterval(timer), finish(r))), 10);
+      r.on('close', () => (clearInterval(timer), (gone += rest.length > 100 ? 1 : 0)));
+    };
+    KINDS.wordy = wordy;
+    KINDS.end = (r) => (start(r), say(r, delta({ content: 'Fait.\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\n```\n' })), finish(r));
+    plan = ['wordy', 'end'];
+    bodies = [];
+    const r = await router.streamChat({ conversationId: 'c', messages: [{ role: 'user', content: 'Lis le dossier.' }], fullModelId: 'l:m', interactive: true, executionMode: 'Auto', strict: { folder: tempDir(), native: false }, tools: [] });
+    expect([r.text, r.toolCalls.map((t) => t.args.command), bodies.length, gone]).toEqual(['Fait.', ['ls'], 2, 1]);
+    expect(JSON.stringify(bodies[1].messages)).not.toContain('et après');
+  });
+  it('the same with Ollama, which writes the same lines without end too', async () => {
+    const replies = ['Je regarde.\n```bash\nls\n```\nUser: et après ?\n', 'a', 'Fait.\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\n```\n'];
+    let asked = 0;
+    const ollama = http.createServer((req, res) => {
+      if (!req.url.startsWith('/api/chat')) return res.end('{}');
+      const text = replies[asked++];
+      const line = (content, done = false) => res.write(`${JSON.stringify({ message: { role: 'assistant', content }, done })}\n`);
+      if (text !== 'a') return line(text), line('', true), res.end();
+      const timer = setInterval(() => line('encore la même ligne, encore\n'.repeat(5)), 2);
+      res.on('close', () => clearInterval(timer));
+    });
+    await new Promise((r) => ollama.listen(0, '127.0.0.1', r));
+    try {
+      router.db.upsertProvider({ id: 'o', name: 'Ollama', type: 'ollama', base_url: `http://127.0.0.1:${ollama.address().port}`, enabled: true });
+      const r = await router.streamChat({ conversationId: 'c', messages: [{ role: 'user', content: 'Lis le dossier.' }], fullModelId: 'o:m', interactive: true, executionMode: 'Auto', strict: { folder: tempDir(), native: false }, tools: [] });
+      expect([r.text, r.toolCalls.map((t) => t.args.command), asked]).toEqual(['Fait.', ['ls'], 3]);
+    } finally {
+      ollama.close();
+    }
   });
   it('too long for the model is said in plain words, with its figures', async () => {
     KINDS.long = fails(400, 'request (40283 tokens) exceeds the available context size (28672 tokens), try increasing it');

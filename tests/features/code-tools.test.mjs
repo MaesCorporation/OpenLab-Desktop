@@ -102,6 +102,16 @@ describe('change', () => {
     await expect(run('code_edit_file', { path: '../dehors.js', old: '', new: 'x' })).rejects.toThrow();
     expect(get('src/app.js')).toContain('const b = 2;');
   });
+  it('nothing to replace in a file that has text: added at its end, never a line that is there already, never in a JSON', async () => {
+    put('src/ajout.py', 'def a():\r\n    return 10\r\nprint(a())');
+    const added = 'def double(x):\n    return x * 2';
+    expect(await run('code_edit_file', { path: 'src/ajout.py', old: '', new: added })).toMatchObject({ status: 'changed', removed: 0, note: expect.stringContaining('à la fin') });
+    expect(get('src/ajout.py')).toBe('def a():\r\n    return 10\r\nprint(a())\r\n\r\ndef double(x):\r\n    return x * 2\r\n');
+    await expect(run('code_edit_file', { path: 'src/ajout.py', old: '', new: added })).rejects.toThrow(/déjà faite/);
+    for (const next of ['def a():\n    return 11\nprint(a())', '']) await expect(run('code_edit_file', { path: 'src/ajout.py', old: '', new: next }), next).rejects.toThrow(/`old` est vide, et/);
+    put('src/c.json', '{"nom":"Léa"}');
+    await expect(run('code_edit_file', { path: 'src/c.json', old: '', new: '{"age": 30}' })).rejects.toThrow(/`old` est vide/);
+  });
   it('a passage that is not there: a short file is shown at once, a long one is not, and no key is', async () => {
     put('.env', 'API_KEY=valeur-tres-secrete-123\n');
     put('src/cle.js', "const k = 'valeur-tres-secrete-123';\n");

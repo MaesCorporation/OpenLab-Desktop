@@ -6,6 +6,8 @@
 //   { role: 'assistant', content, tool_calls: [{ id, function: { name, arguments: string } }], gemini_parts? }
 //   { role: 'tool', tool_call_id, name, content: string }
 // Each provider adapter converts to and from its own wire format.
+import fs from 'node:fs';
+import path from 'node:path';
 import { askSize, sizeHint, stillWrong } from '../files/size.mjs';
 import { unitFacts } from './units.mjs';
 import { askAgain, calledInWords, failedProgram, filesMade, filesReady, madeHere, neverMade, nowThere, owedFiles, programForUser, ranWell, unreadable } from '../files/wanted.mjs';
@@ -28,8 +30,9 @@ import { detectShell } from '../harness/shell.mjs';
 import { nowReads } from '../code/diff.mjs';
 import { folderChanged, folderNow, leavesFiles } from '../harness/touched.mjs';
 import { inTheirLanguage } from '../harness/language.mjs';
+import { endOfReply } from '../harness/command.mjs';
 import { isTooLong, isUnreadable, lighter } from '../harness/room.mjs';
-import { justWords, observation, runStrict, strictSystem } from '../harness/strict.mjs';
+import { changesFiles, justWords, observation, runStrict, strictSystem } from '../harness/strict.mjs';
 import { NO_HURRY } from './patience.mjs';
 import { repeatWatch } from './repeats.mjs';
 import { missingFiles, missingText } from '../code/links.mjs';
@@ -290,6 +293,22 @@ async function* sseLines(res) {
   }
 }
 
+/**
+ * The file of its last change when this one was refused and is not in the file either: '' otherwise, or when another change,
+ * or a command that writes, came after it. Llama 3.2 said "the function is added" after such a refusal.
+ */
+export function unmade(executed, folder) {
+  const i = executed.findLastIndex((t) => t.name === 'code_edit_file' || (t.name === 'code_shell' && !t.isError && changesFiles(String(t.args?.command || ''))));
+  const last = executed[i];
+  const wanted = String(last?.args?.new || '').replace(/\s+/g, '');
+  if (!last?.isError || last.name !== 'code_edit_file' || !wanted) return '';
+  try {
+    return fs.readFileSync(path.resolve(folder, last.args.path), 'utf-8').replace(/\s+/g, '').includes(wanted) ? '' : last.args.path;
+  } catch {
+    return last.args.path;
+  }
+}
+const notMade = (file) => (file ? `Your last change to \`${file}\` was refused: it is not in the file. Read the file, then make it now if it is needed. If it is not, say so.` : '');
 const NOTHING_CHANGED = 'Nothing has changed in the folder since this task was given, and it asks for a change. If it is needed, make it now, then look at the file. If nothing had to change, say so.';
 
 /** Too long for the model, in plain words: with its figures when the server gives them. '' when it is something else. */
@@ -755,18 +774,22 @@ export class AIRouter {
         native: Boolean(strict.native),
         asked: strict.asked ?? asked,
         maxSteps: maxTurns,
+        leaves: leavesFiles(strict.asked ?? asked),
         signal: abortSignal,
         resume: resume?.strict || null,
-        review: async (words) => (folderChanged(before, strict.folder) === false ? NOTHING_CHANGED : '') || brokenText(await brokenFiles(strict.folder, since)) || missingText(missingFiles(strict.folder, since)) || inTheirLanguage(asked, words),
+        review: async (words) => (folderChanged(before, strict.folder) === false ? NOTHING_CHANGED : '') || brokenText(await brokenFiles(strict.folder, since)) || notMade(unmade(executed, strict.folder)) || missingText(missingFiles(strict.folder, since)) || inTheirLanguage(asked, words),
         checkpoint: (state) => {
           onCheckpoint?.({ ...snapshot(), working: [...start, ...state.rounds], strict: state });
         },
-        ask: async ({ messages: list, tools: own, native }) => {
+        ask: async ({ messages: list, tools: own, native, conclude = false }) => {
           affordable(list, own);
           trace.round();
           prefix = prefixOf({ tools: own, systemPrompt: orders(native), messages: list });
           const said = (ev) => wrappedEvent(ev.type === 'delta' ? { type: 'thinking', content: ev.content } : ev);
-          const r = await this[interactive ? '_patiently' : '_runSingleTurn']({ ...(interactive ? { underway: executed.length > 0, again: true } : {}), provider, modelId, conversationId, systemPrompt: orders(native), messages: list, temperature, seed, maxTokens, reasoning, tools: own, onEvent: said, abortSignal, room: 64_000, watch: true });
+          // llama.cpp still shows the tools with `tool_choice: none`, and Llama 3.2 calls them in words: not shown at all. The
+          // large providers refuse a conversation with calls and no tools.
+          const words = conclude && isLocalProvider(provider);
+          const r = await this[interactive ? '_patiently' : '_runSingleTurn']({ ...(interactive ? { underway: executed.length > 0, again: true } : {}), provider, modelId, conversationId, systemPrompt: orders(native), messages: list, temperature, seed, maxTokens, reasoning, tools: words ? [] : own, conclude, onEvent: said, abortSignal, room: 64_000, watch: isLocalProvider(provider) ? { blocks: !native && !conclude } : {} });
           usage = addUsage(usage, r.usage || estimateUsage(JSON.stringify(list) + orders(native), r.text + callsOf(r)));
           if (r.usage?.evalDurationMs) evalMs += r.usage.evalDurationMs;
           rounds++;
@@ -811,6 +834,10 @@ export class AIRouter {
       if (broken.length) finalText += `\n\n_OpenLab${tr(' : ', ': ')}${broken.map((b) => `${b.file}${b.line ? tr(`, ligne ${b.line}`, `, line ${b.line}`) : ''}`).join(' ; ')}${tr(' : ce fichier contient encore une erreur d’écriture.', ': this file still has a syntax error.')}_`;
       // Said again that it is done, with the folder as it was: the person is told, whatever the model says.
       if (out.end === 'done' && folderChanged(before, strict.folder) === false) finalText += `\n\n_${tr('OpenLab : aucun fichier du dossier n’a changé.', 'OpenLab: no file of the folder has changed.')}_`;
+      else if (out.end === 'done') {
+        const file = unmade(executed, strict.folder);
+        if (file) finalText += `\n\n_${tr(`OpenLab : la dernière modification de ${file} n’a pas été faite.`, `OpenLab: the last change to ${file} was not made.`)}_`;
+      }
       if (finalText) wrappedEvent({ type: 'delta', content: finalText });
       return out.end;
     };
@@ -862,6 +889,14 @@ export class AIRouter {
               if (filesMade(executed).length) {
                 unfinished = true;
                 break;
+              }
+              // Three times: this model cannot use them (Llama 3.2 3B, a simple note to write). It answers with words, rather
+              // than with the error of its server.
+              if (!toolsDisabled && tools.length) {
+                toolsDisabled = true;
+                onEvent({ type: 'notice', message: tr('Ce modèle n’arrive pas à se servir des outils : il répond sans eux.', 'This model does not manage to use the tools: it answers without them.') });
+                rounds--;
+                continue;
               }
             }
             // A setting this model does not take: left out and said, rather than no answer.
@@ -1322,7 +1357,7 @@ export class AIRouter {
     return { messages: end.messages, numCtx };
   }
 
-  async _streamOllama({ provider, modelId, room = 0, systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false }) {
+  async _streamOllama({ provider, modelId, room = 0, systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false, watch = null }) {
     let numCtx = 0;
     // Without the room, Ollama drops the oldest messages: a result is left without its call, and some models fail.
     const tight = () => messages.some((m) => m.role === 'tool') && tokensNeeded(messages, systemPrompt, tools) > 4096 + 2048;
@@ -1352,6 +1387,8 @@ export class AIRouter {
     const toolCalls = [];
     let usage = null;
     let truncated = false;
+    let thought = '';
+    const [inText, inThought] = [repeatWatch(), repeatWatch()];
     for await (const line of sseLines(res)) {
       if (!line.trim()) continue;
       let chunk;
@@ -1365,6 +1402,13 @@ export class AIRouter {
       if (chunk.message?.content) {
         text += chunk.message.content;
         onEvent({ type: 'delta', content: chunk.message.content });
+      }
+      if (watch) {
+        thought += chunk.message?.thinking || '';
+        // Leaving the loop closes the connection: Ollama stops writing.
+        const end = watch.blocks === undefined || !chunk.message?.content?.includes('\n') || toolCalls.length ? -1 : endOfReply(text, watch.blocks);
+        if (end >= 0) return { text: text.slice(0, end), toolCalls, usage, truncated: false };
+        if (inText(text) || inThought(thought)) return { text, toolCalls, usage, truncated: true, looped: true };
       }
       for (const tc of chunk.message?.tool_calls || []) {
         toolCalls.push({
@@ -1389,7 +1433,7 @@ export class AIRouter {
     if (less) this.ctxCap.set(modelId, less);
   }
 
-  async _streamOpenAICompat({ provider, modelId, conversationId = '', systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false, watch = false }) {
+  async _streamOpenAICompat({ provider, modelId, conversationId = '', systemPrompt, messages, temperature, seed = null, maxTokens, reasoning, tools, onEvent, abortSignal, schema, conclude = false, watch = null }) {
     const body = {
       model: modelId,
       messages: toOpenAIMessages(messages, systemPrompt),
@@ -1496,6 +1540,9 @@ export class AIRouter {
       if (watch) {
         thought += typeof thinking === 'string' ? thinking : '';
         looped ||= inText(text) || inThought(thought);
+        // Only on the computer of the user: elsewhere, its real price comes at the very end.
+        const end = watch.blocks === undefined || !delta?.content?.includes('\n') || tcMap.size ? -1 : endOfReply(text, watch.blocks);
+        if (end >= 0) return { text: text.slice(0, end), toolCalls: [], usage, truncated: false, looped: false };
       }
       // Leaving the loop closes the connection: its server stops writing.
       if (looped) {

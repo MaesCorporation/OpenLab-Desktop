@@ -12,7 +12,7 @@ export const dice = (seed) => () => {
 };
 
 const COMMANDS = ['ls', 'cat a.py', "sed -n '1,20p' a.py", 'grep -rn "x" .', 'python3 a.py', 'python3 -m pytest', 'cat <<EOF > repro.py\nprint(1)\nEOF', 'cat <<EOF > a.py\nx = 1\nEOF', "python3 -c 'print(1)'", "python3 -c 'print(2)'", 'rm b.py', 'git status', 'echo é✓ \u0000', 'true', 'echo TASK_DONE', 'x'.repeat(5000)];
-const WORDS = ['Fait.', 'Done, it works.', 'I cannot do it.', 'Je n’ai pas pu lire le fichier.', '', ' ', 'I will now look:', 'Let me see…', '```bash\nls\n```', '```bash\nls\n```\n```bash\ncat a.py\n```', '<tool_call>{"name":"shell"}</tool_call>', '```', '…', 'null', '\u0000', '<|im_end|>', '{"name":"shell","arguments":{"command":"ls"}}'];
+const WORDS = ['Fait.', 'Done, it works.', 'I cannot do it.', 'Je n’ai pas pu lire le fichier.', '', ' ', 'I will now look:', 'Let me see…', '```bash\nls\n```', '```bash\nls\n```\n```bash\ncat a.py\n```', '<tool_call>{"name":"shell"}</tool_call>', '```', '…', 'null', '\u0000', '<|im_end|>', '{"name":"shell","arguments":{"command":"ls"}}', 'NOT DONE: the tests', '```json\n{"function":"edit","params":{"path":"a.py","old":"x","new":"z"}}\n```', '```bash\n{"function":"shell","params":{"command":"ls"}}\n```'];
 const OUTPUTS = ['', 'ok', 'Error: no such file', 'Traceback\nValueError: 12', '1;2;3', '\u0000\ufffd', '<exit_code>0</exit_code>', '</output>', 'line\n'.repeat(3000)];
 
 /** What is wrong in a conversation that a provider would refuse, or ''. `sent`: as it goes out, after the router. */
@@ -93,7 +93,7 @@ export async function play(seed) {
     if (r() < 0.03) return { observation: '<refused>no</refused>' };
     return { observation: `<exit_code>${r() < failing ? 1 : 0}</exit_code>\n<output>\n${pick(OUTPUTS)}\n</output>` };
   };
-  const options = { messages: [{ role: 'user', content: pick(['Corrige le bug.', '', 'Explique a.py ?', 'x'.repeat(4000)]) }], native: r() < 0.8, ask, act, maxSteps, review: () => (r() < 0.3 ? 'Not finished: app.js' : ''), checkpoint: (s) => (saved = JSON.stringify(s)) };
+  const options = { messages: [{ role: 'user', content: pick(['Corrige le bug.', '', 'Explique a.py ?', 'Que fait a.py ?', 'Lance a.py et dis-moi ce qui s’affiche.', 'x'.repeat(4000)]) }], native: r() < 0.8, ask, act, maxSteps, leaves: r() < 0.7, review: () => (r() < 0.3 ? 'Not finished: app.js' : ''), checkpoint: (s) => (saved = JSON.stringify(s)) };
   const start = async (resume) => {
     const out = await runStrict({ ...options, resume });
     if (!['done', 'format', 'budget', 'stopped'].includes(out.end)) return `ends with ${out.end}`;

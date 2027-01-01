@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { repeatWatch, runsAway } from '../../server/ai/repeats.mjs';
-import { callInJson, isFinishCommand, parseOneCommand, saysItEnded } from '../../server/harness/command.mjs';
+import { callInJson, echoedEnd, endOfReply, isFinishCommand, parseOneCommand, saysItEnded } from '../../server/harness/command.mjs';
 import { Outputs } from '../../server/harness/output.mjs';
 import { cleanEnv, detectShell, runCommand } from '../../server/harness/shell.mjs';
 import { observation, onlyTalk, onlyLooks, runStrict, shapeOf, strictSystem, timesAgain, writtenBy, isTrial } from '../../server/harness/strict.mjs';
@@ -389,7 +389,8 @@ describe('the loop', () => {
     expect(cmd('<shell>cd a && python3 app.py</shell>\n\nPrix payé : 190\n\n<shell>rm app.py</shell>')).toBe('cd a && python3 app.py');
     expect(cmd('I will look.\n```tool_code\ncat app.py\n```')).toBe('cat app.py');
     for (const t of ['The task is complete. I have created the file.', 'Le travail est terminé. Voici ce que j’ai fait', 'La tâche de créer a.txt est terminée']) expect(saysItEnded(t), t).toBe(true);
-    for (const t of ['echo "The task is complete"', 'python3 app.py', 'the_task --complete', 'ls']) expect(saysItEnded(t), t).toBe(false);
+    for (const t of ['"Le fichier a.txt contient maintenant une seule ligne : Bonjour."', "'The price is now 160.'"]) expect(saysItEnded(t), t).toBe(true);
+    for (const t of ['"Mon Programme.exe"', '"C:\\Program Files\\A b\\c d.exe" x.', '"Fini." && "Fait tout de suite."', '"bonjour à tous les gens."', 'echo "The task is complete"', 'python3 app.py', 'the_task --complete', 'ls']) expect(saysItEnded(t), t).toBe(false);
     // Asked about a file, it writes its call in words: it is run, and its words are not taken for the answer.
     const ran = [];
     const replies = ['I will look.\n```tool_code\ncat app.py\n```', 'Il calcule un prix.'];
@@ -419,6 +420,63 @@ describe('the loop', () => {
     expect((await go([{ text: '', toolCalls: [{ id: 'a', function: { name: 'shell', arguments: JSON.stringify({ command: JSON.stringify({ function: 'edit', params: edit }) }) } }] }, 'Fait.'], true))[1]).toEqual([edit]);
     // Any other JSON, or another tool, is not one.
     for (const t of ['{"name":"Léa","age":30}', '{"function":"drop","params":{"command":"ls"}}', '{"name":"shell"}', '[1]', '{ ls; }']) expect(callInJson(t), t).toBe(null);
+  });
+  it('a model that never stops calling is asked for its words, without a tool: at once for a question, once the change is made for a work', async () => {
+    // Llama 3.2 3B: a tool at each reply as long as it sees one.
+    const go = async (content, { words = 'Il calcule un prix.', native = true, maxSteps = 60 } = {}) => {
+      const sent = [];
+      let n = 0;
+      const ran = [];
+      const r = await runStrict({
+        messages: [{ role: 'user', content }], native, maxSteps, act: async (c, _id, e) => (ran.push(c), { observation: e ? 'Changed: app.py' : '<exit_code>0</exit_code>\n<output>\n180\n</output>' }),
+        ask: async ({ messages, conclude }) => {
+          sent.push(messages.at(-1).content);
+          if (conclude) return { text: typeof words === 'string' ? words : (words.shift() ?? 'Fait.'), toolCalls: [] };
+          const args = content.startsWith('Mets') && !n ? { path: 'app.py', old: '10', new: '20' } : { command: ['python app.py', 'cat app.py'][n % 2] };
+          return native ? { text: '', toolCalls: [{ id: `c${n++}`, function: { name: args.path ? 'edit' : 'shell', arguments: JSON.stringify(args) } }] } : { text: cmd(args.command ?? "sed -i 's/10/20/' app.py", `${n++}`) };
+        },
+      });
+      return { ...r, ran, asked: sent.filter((c) => /only words/.test(c)).length };
+    };
+    for (const native of [true, false]) {
+      const q = await go('Que fait app.py ?', { native });
+      expect([q.end, q.text, q.asked]).toEqual(['done', 'Il calcule un prix.', 1]);
+      expect(q.ran.length).toBeLessThan(10);
+      const w = await go('Mets la remise à 20 dans app.py', { words: 'La remise est à 20.', native });
+      expect([w.end, w.text, w.asked]).toEqual(['done', 'La remise est à 20.', 1]);
+      expect(w.ran.length).toBeLessThan(25);
+    }
+    // Something is missing: the work goes on, and it is asked again later.
+    const more = await go('Mets la remise à 20 dans app.py', { words: ['NOT DONE: the tests', 'Tout est fait.'], maxSteps: 200 });
+    expect([more.end, more.text, more.asked]).toEqual(['done', 'Tout est fait.', 2]);
+    // A work that changed nothing is not ended this way.
+    expect(await go('Corrige app.py', { maxSteps: 80 })).toMatchObject({ end: 'budget', asked: 0 });
+    // A question and never a word of an answer: it ends, and says so.
+    expect(await go('Que fait app.py ?', { words: '', maxSteps: 300 })).toMatchObject({ end: 'format', asked: 3 });
+  });
+  it('where a reply that goes on by itself has said all that is needed', () => {
+    const cut = (t, blocks = true) => (endOfReply(t, blocks) < 0 ? null : t.slice(0, endOfReply(t, blocks)));
+    expect(cut('Je lis.\n```bash\ncat a\n```\nLe résultat :\n')).toBe('Je lis.\n```bash\ncat a\n```');
+    expect(cut('Fini.\nUser: merci\nAssistant: de rien\n', false)).toBe('Fini.\n');
+    // Not yet whole, the end of the work, a file that holds such words, a block that says nothing of itself, a thought.
+    for (const t of ['```bash\ncat a\n```', '```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\n```\nFait.\n', "```bash\ncat <<'E' > a\nUser: x\nE\n", '```\na\n```\nb\n', '<think>\n```bash\nls\n```\n', 'User: moi\n']) expect(cut(t), t).toBe(null);
+    expect(cut('```bash\nls\n```\nb\n', false)).toBe(null);
+    expect(cut('<think>\n```bash\nrm a\n```\n</think>\n```bash\nls\n```\n')).toMatch(/ls\n```$/);
+  });
+  it('its last words given as a command, between quotes, end the work', async () => {
+    const r = await play([cmd('ls'), cmd('"Le fichier a.txt contient une seule ligne."')]);
+    expect([r.end, r.text, r.ran]).toEqual(['done', 'Le fichier a.txt contient une seule ligne.', ['ls']]);
+    // Shown with `echo`: after a change only, and when it says that it is done.
+    const act = async () => ({ observation: '<exit_code>0</exit_code>\n<output>\nx\n</output>' });
+    const said = cmd("echo 'Le fichier bonjour.txt est correct.'");
+    expect(await play([cmd('echo Bonjour > bonjour.txt'), said], { act })).toMatchObject({ end: 'done', text: 'Le fichier bonjour.txt est correct.', steps: 2 });
+    expect((await play([cmd('ls'), said], { act })).steps).toBe(3);
+    for (const t of ["echo 'Le fichier n’est pas encore créé.'", "echo 'Les tests ont échoué, rien de fait.'", 'echo "Le fichier est créé." > a.txt', 'echo "I will now check that it is done"', 'echo "done"', 'echo "$HOME is done and correct"']) expect(echoedEnd(t), t).toBe('');
+    // Something missing, said after other words.
+    const call = (command, id) => ({ text: '', toolCalls: [{ id, function: { name: 'shell', arguments: JSON.stringify({ command }) } }] });
+    let n = 0;
+    const r2 = await runStrict({ messages: [{ role: 'user', content: 'Que fait a.py ?' }], native: true, act, ask: async ({ conclude }) => (conclude ? { text: n++ ? 'Il compte.' : 'Je regarde encore.\n\nNOT DONE\n' } : call('cat a.py', `c${n++}`)) });
+    expect([r2.end, r2.text]).toEqual(['done', 'Il compte.']);
   });
   it('several blocks: asked again once, then the first command counts, and its real result is told', async () => {
     const two = (c) => `Voici la commande :\n\n\`\`\`bash\n${c}\n\`\`\`\n\nLe résultat :\n\n\`\`\`\n160\n\`\`\``;

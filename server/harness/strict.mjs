@@ -14,7 +14,7 @@
 // (arXiv 2405.15793).
 //
 // States: ask → read → act → ask … → done | stopped. Nothing here knows Electron, the window, or a provider.
-import { callInJson, callInWords, saysItEnded, FINISH, isFinishCommand, parseOneCommand } from './command.mjs';
+import { callInJson, callInWords, echoedEnd, saysItEnded, FINISH, isFinishCommand, parseOneCommand } from './command.mjs';
 import { isTooLong, isUnreadable, lighter } from './room.mjs';
 import { tr } from '../i18n.mjs';
 
@@ -32,6 +32,8 @@ const TRIALS = 3;
 const ONE_ONLY = 'Not run: one command at a time.';
 /** Answers in a row without one line it had not been shown yet, and nothing changed. */
 const NOTHING_NEW = 5;
+/** The same for a question: what it needed is read, its answer is waited for. */
+const NOTHING_NEW_ASKED = 2;
 const CANNOT = /\b(can ?not|can['’]t|unable to|could ?n['’]t|could not|impossible|please (?:provide|upload|share)|je ne (?:peux|parviens|r[ée]ussis) pas|je n['’](?:ai pas pu|arrive pas)|veuillez (?:fournir|partager))/i;
 /** What is kept of a reply that was cut: enough to know what it was about. */
 const MAX_CUT = 600;
@@ -133,6 +135,10 @@ const say = {
         ? ['Call one tool now: `edit` to change the code of this task, or `shell` to read the part you miss.', 'Call `edit` now, with the code you have read.', 'Call one tool now, for something you have not done yet: read another file, or change the code.'][times % 3]
         : ['Give one command now: change the code of this task, or read the part you miss.', 'Change the code now, with what you have read, in one command.', 'Give one command now, for something you have not done yet: read another file, or change the code.'][times % 3],
     ].join('\n\n'),
+  /** It goes round in circles and may have finished: words only, since some models never stop calling once they see a tool. */
+  words: (task, question) =>
+    `No command now, only words. The user asked:\n${task}\n\n${question ? 'Answer them now, in their language, with what you have seen.' : 'If it is done, say in one to three sentences, in their language, what you did and what you checked. If something is still missing, begin with NOT DONE, then say what.'}`,
+  missing: (native) => `Do what is missing now${native ? ': call one tool' : ': give one command'}.`,
   /** A new conversation, on the same folder: what was changed and learned goes with it. */
   fresh: (task, { changed, read, error, tried }, times, native) =>
     [
@@ -181,12 +187,13 @@ export function observation({ code, output, timedOut }, seconds) {
  * @param {boolean} [p.native] the model takes tools: preferred, and left at once for the text if its server refuses
  * @param {() => string} [p.over] why no other call may be sent (steps, tokens, cost, time), or ''
  * @param {(state:object) => void} [p.checkpoint] told before and after each action
+ * @param {boolean} [p.leaves] the request leaves something in the folder when it is done; false: looking, running, explaining
  * @param {string} [p.asked] the words of the user alone, without what OpenLab adds to them
  * @param {(words:string) => string} [p.review] when it says that it has finished: what is still wrong, or ''
  * @param {object} [p.resume] what `checkpoint` was given last
  * @returns {Promise<{end:'done'|'format'|'budget'|'stopped', text:string, reason:string, steps:number, repairs:number, native:boolean, rounds:object[]}>}
  */
-export async function runStrict({ messages, ask, act, native = false, over = () => '', maxSteps = 60, checkpoint = () => {}, resume = null, review = () => '', asked, signal, onStep = () => {}, onNative = () => {} }) {
+export async function runStrict({ messages, ask, act, native = false, over = () => '', leaves = true, maxSteps = 60, checkpoint = () => {}, resume = null, review = () => '', asked, signal, onStep = () => {}, onNative = () => {} }) {
   const rounds = resume?.rounds || [];
   let steps = resume?.steps || 0;
   let repairs = 0; // in a row
@@ -232,10 +239,18 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
   const known = { changed: new Set(), read: new Set(), error: '', tried: 0 };
   let starts = 0;
   let since = 0; // actions since the last start
+  // Going round in circles, it is asked for its words, without a tool, when it may have finished: at once for a question, every
+  // second time for a work that changed something. Llama 3.2 3B called tools for twenty minutes, its answer never asked for.
+  const question = onlyTalk(request) || justAsks(request);
+  let worked = resume?.worked || false; // something was changed
+  let circles = 0;
+  let inWords = false; // the next reply
+  let silent = 0; // times it was asked for its words and gave none
+  const mayEnd = () => question || ((worked || !leaves) && ++circles % 2 === 0);
   let toldNothing = false; // told once that nothing was changed
   let running = resume?.running || null;
   native = resume?.native ?? native;
-  const state = () => ({ rounds: [...rounds], steps, repairs: allRepairs, native, running });
+  const state = () => ({ rounds: [...rounds], steps, repairs: allRepairs, native, running, worked });
   const out = (end, text = '', reason = '') => ({ end, text, reason, steps, repairs: allRepairs, native, rounds });
   const answer = (call, content) => rounds.push(call ? { role: 'tool', tool_call_id: call.id, name: call.function?.name || NATIVE_TOOL.name, content } : { role: 'user', content });
 
@@ -246,19 +261,25 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     if (shape) shapes.set(shape, (shapes.get(shape) || 0) + 1);
   };
 
+  // What was removed begins nowhere now. Left as it was, the next cut fell between a call and its answer, which a provider
+  // refuses.
+  const cutTo = (from) => {
+    rounds.length = Math.min(rounds.length, from);
+    for (const [i, b] of begins.entries()) begins[i] = Math.min(b, rounds.length);
+    if (nothingNew.times) nothingNew.begin = Math.min(nothingNew.begin, rounds.length);
+  };
+
   // The more a text is repeated, the more a model repeats it (arXiv 2206.02369), and telling it not to changes nothing
   // (2608.23651). So the copies go; the first one stays, or it would be tried anew (2610.19376); and the task is said again
   // in a message of its own (2611.11581). false: it was already done three times in a row.
   const sendBack = (from) => {
-    if (sentBack >= 3 || backs >= 5) return false;
+    inWords = mayEnd();
+    if (!inWords && (sentBack >= 3 || backs >= 5)) return false;
     backs++;
-    rounds.length = Math.min(rounds.length, from);
-    if (sentBack && rounds.at(-1)?.role === 'user') rounds.pop();
-    // What was removed begins nowhere now. Left as it was, the next cut fell between a call and its answer, which a provider
-    // refuses.
-    for (const [i, b] of begins.entries()) begins[i] = Math.min(b, rounds.length);
-    if (nothingNew.times) nothingNew.begin = Math.min(nothingNew.begin, rounds.length);
-    rounds.push({ role: 'user', content: say.stop(task, sentBack++, native, known.tried >= TRIALS) });
+    cutTo(from);
+    if (sentBack && rounds.at(-1)?.role === 'user') cutTo(rounds.length - 1);
+    rounds.push({ role: 'user', content: inWords ? say.words(task, question) : say.stop(task, sentBack, native, known.tried >= TRIALS) });
+    sentBack++;
     failure = { key: '', times: 0, begin: 0 };
     checkpoint(state());
     return true;
@@ -277,6 +298,17 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
   };
   /** It would have been given up here. Only the limits of the user end the work: steps, cost, time, Stop. */
   const freshStart = () => {
+    // A question has no work to begin again.
+    if (question && !inWords) {
+      inWords = true;
+      // Its last call, when it was not run, has no answer: it goes.
+      const at = rounds.findLastIndex((m) => m.role === 'assistant');
+      if (rounds[at]?.tool_calls?.some((c) => !rounds.some((m, i) => i > at && m.tool_call_id === c.id))) cutTo(at);
+      rounds.push({ role: 'user', content: say.words(task, question) });
+      [checks, refused, sentBack, repairs, backs] = [-1, 0, 0, 0, 0];
+      shapes = new Map();
+      return checkpoint(state());
+    }
     rounds.length = 0;
     rounds.push({ role: 'user', content: say.fresh(task, { changed: [...known.changed].slice(-8), read: [...known.read].slice(-8), error: known.error, tried: known.tried >= TRIALS }, starts++, native) });
     last = { key: '', times: 0 };
@@ -307,8 +339,10 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     if (why) return out('budget', '', why);
 
     let reply;
+    const concluding = inWords;
+    inWords = false;
     try {
-      reply = await ask({ messages: [...messages, ...rounds], tools: native ? TOOLS : [], native });
+      reply = await ask({ messages: [...messages, ...rounds], tools: native ? TOOLS : [], native, conclude: concluding });
     } catch (err) {
       // Its server takes no tool: the same work goes on in text.
       if (native && err.providerStatus === 400 && /tool|function/i.test(err.providerBody || '') && !rounds.length) {
@@ -336,6 +370,19 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     if (signal?.aborted) return out('stopped');
     steps++;
 
+    if (concluding) {
+      // "DONE! I changed…": the mark it was told of, not for the user.
+      const words = reply.truncated ? '' : withoutBlocks(reply.text).replace(/^[\s"']*DONE\b[\s!.:,-]*(?=\S)/, '');
+      if (words && !callInWords(reply.text)) {
+        const more = /^\W*NOT[ _]DONE|\bNOT DONE\b/m.test(words) ? say.missing(native) : question ? '' : await wrong(words);
+        if (!more) return out('done', words);
+        rounds.push({ role: 'assistant', content: words }, { role: 'user', content: more });
+        checkpoint(state());
+        continue;
+      }
+      // A question, and no word of an answer, three times: it has none.
+      if (question && ++silent >= 3) return out('format', lastWords(rounds), 'no answer');
+    }
     const call = native ? reply.toolCalls?.[0] : null;
     const asked = rounds.length;
     let parsed;
@@ -372,6 +419,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
       parsed = parseOneCommand(reply.text, { first: allRepairs > 0 });
       const written = parsed.cmd && callInJson(parsed.cmd.body);
       if (written) parsed = { ...readCall(written.name, written.args, parsed.before), alone: parsed.alone };
+      else if (parsed.cmd && saysItEnded(parsed.cmd.body)) parsed = { cmd: { lang: 'shell', body: FINISH }, before: unquoted(parsed.cmd.body) };
     }
     const others = () => native && reply.toolCalls?.slice(1).forEach((c) => answer(c, ONE_ONLY));
 
@@ -401,6 +449,8 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
       continue;
     }
     repairs = 0;
+    const echoed = worked && !parsed.cmd.edit ? echoedEnd(parsed.cmd.body) : '';
+    if (echoed) parsed = { cmd: { lang: 'shell', body: FINISH }, before: echoed };
     if (isFinishCommand(parsed.cmd)) {
       const words = parsed.before || lastWords(rounds);
       const more = givesUp(words) ? say.nothing(native) : await wrong(words);
@@ -464,6 +514,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     let done = await act(command, id, edit);
     running = null;
     const changed = edit && !/^<(error|refused)>/.test(done.observation);
+    if (changed || (!edit && changesFiles(command) && done.observation.startsWith('<exit_code>0<') && !isTrial(writtenBy(command), task))) worked = true;
     if (changed) {
       if (edit.old) known.changed.add(edit.path);
       answers.clear();
@@ -524,7 +575,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
       if (!sendBack(failure.begin)) freshStart();
       continue;
     }
-    if (nothingNew.times >= NOTHING_NEW) {
+    if (nothingNew.times >= (question ? NOTHING_NEW_ASKED : NOTHING_NEW)) {
       const { begin } = nothingNew;
       nothingNew = { times: 0, begin: 0 };
       if (!sendBack(begin)) freshStart();
@@ -591,6 +642,7 @@ const named = (args) => {
   return out;
 };
 
+const unquoted = (words) => words.trim().replace(/^(["'])([\s\S]*)\1$/, '$2');
 /** `edit` is told by one line, for the record and for what is said after a restart. */
 function readCall(name, given, before) {
   const args = named(given);
@@ -598,7 +650,7 @@ function readCall(name, given, before) {
     const body = String(args.command || '').trim();
     const within = callInJson(body);
     if (within) return readCall(within.name, within.args, before);
-    if (saysItEnded(body)) return { cmd: { lang: 'shell', body: FINISH }, before: body };
+    if (saysItEnded(body)) return { cmd: { lang: 'shell', body: FINISH }, before: unquoted(body) };
     return body ? { cmd: { lang: 'shell', body }, before } : { error: 'the call holds no command' };
   }
   const check = String(args.check || '').trim();

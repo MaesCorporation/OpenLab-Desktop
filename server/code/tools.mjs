@@ -110,7 +110,7 @@ function readText(file, shown) {
 function readOpen(fd, shown) {
   const stat = fd === undefined ? null : fs.fstatSync(fd);
   if (!stat || stat.isDirectory()) throw new Error(tr(`${shown} est un dossier : utilise code_list_files.`, `${shown} is a folder: use code_list_files.`));
-  if (stat.size > MAX_FILE) throw new Error(tr(`${shown} est trop gros (${Math.round(stat.size / 1e6)} Mo) : cherche dedans avec code_search.`, `${shown} is too big (${Math.round(stat.size / 1e6)} MB): search in it with code_search.`));
+  if (stat.size > MAX_FILE) throw new Error(tr(`${shown} est trop gros (${Math.round(stat.size / 1e6)} Mo) : cherche dedans au lieu de l’ouvrir en entier.`, `${shown} is too big (${Math.round(stat.size / 1e6)} MB): search in it instead of opening it whole.`));
   const buf = fs.readFileSync(fd);
   if (isBinary(buf)) throw new Error(tr(`${shown} n’est pas un texte.`, `${shown} is not a text.`));
   return decodeText(buf);
@@ -273,12 +273,21 @@ export class CodeTools {
       const before = readText(target, shown);
       old = unhide(old, before, old.includes('••••') ? this.secrets(root) : [], isSecretFile(shown) ? withoutValues : (l) => l);
       next = this.real(next, before, ctx, shown);
+      if (!old && next.trim() && `\n${flatText(before)}\n`.includes(`\n${flatText(next).replace(/^\n+|\n+$/g, '')}\n`)) throw new Error(alreadyMade(shown));
+      // Nothing to replace, in a file that has text: it is added at the end, as Aider does. Not when it says again what is
+      // there: it is then the whole file, or a passage of it, and would be twice in it.
+      if (!old && !/\.json$/i.test(shown) && addsOnly(before, next)) {
+        const eol = before.includes('\r\n') ? '\r\n' : '\n';
+        const end = next.replace(/\r\n/g, '\n').replace(/^\n+/, '').replace(/\n*$/, '\n').replace(/\n/g, eol);
+        const added = writeBack(target, before, `${before}${before.endsWith('\n') ? '' : eol}${eol}${end}`, shown);
+        return { ...this.changed('changed', shown, before, added, ctx, target), note: tr(`\`old\` était vide : ton texte est ajouté à la fin de ${shown}.`, `\`old\` was empty: your text is added at the end of ${shown}.`) };
+      }
       let after;
       try {
         after = replaceExact(before, old, next, { all: Boolean(args.all), shown });
       } catch (e) {
         const mine = e.missing ? overOwn(this.versions.get(`${ctx.owner}\n${target}`), before, old, next) : null;
-        if (mine === before) throw new Error(tr(`Cette modification est déjà faite dans ${shown}. Passe à la suite, ou change autre chose.`, `This change is already made in ${shown}. Go on, or change something else.`), { cause: e });
+        if (mine === before) throw new Error(alreadyMade(shown), { cause: e });
         let made = mine ?? (e.missing ? nearlyThere(before, old, next) : null);
         if (made !== null) {
           made = writeBack(target, before, made, shown);
@@ -436,9 +445,20 @@ export class CodeTools {
   }
 }
 
+const flatText = (t) => t.replace(/\r\n/g, '\n');
+const alreadyMade = (shown) => tr(`Cette modification est déjà faite dans ${shown}. Passe à la suite, ou change autre chose.`, `This change is already made in ${shown}. Go on, or change something else.`);
+/** Not one line of some length that the file already has. */
+function addsOnly(before, next) {
+  const real = (t) => t.split('\n').map((l) => l.trim()).filter((l) => l.length > 5);
+  const has = new Set(real(before));
+  const lines = real(next);
+  return lines.length > 0 && !lines.some((l) => has.has(l));
+}
+
 /** Exact first. Then without the spaces at the ends of lines, which models lose: only when one place fits. */
 export function replaceExact(text, old, next, { all = false, shown = '' } = {}) {
-  if (!old) throw new Error(tr('`old` est vide : pour créer un fichier, utilise code_write_file.', '`old` is empty: to create a file, use code_write_file.'));
+  // No tool is named: a small model has only `edit` and `shell`, and looked for the other one.
+  if (!old) throw new Error(tr(`\`old\` est vide, et ${shown || 'ce fichier'} contient déjà du texte. Pour ajouter des lignes, mets dans \`old\` la ligne après laquelle elles vont, et dans \`new\` cette même ligne suivie des nouvelles.`, `\`old\` is empty, and ${shown || 'this file'} already has text. To add lines, put in \`old\` the line they come after, and in \`new\` that same line followed by the new ones.`));
   const crlf = text.includes('\r\n');
   const flat = (s) => s.replace(/\r\n/g, '\n');
   const back = (s) => (crlf ? s.replace(/\n/g, '\r\n') : s);

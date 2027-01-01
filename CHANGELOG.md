@@ -30,6 +30,12 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
   A conversation longer than the model can hold goes on without its old outputs, instead of stopping on an error.
   A call written as JSON where a command should be is the call it says, whatever its words. When a model keeps giving
   several blocks, its command and then a result it imagines, the command is run and the real result is told.
+  A model that never stops calling tools is asked for its words, without any: at once for a question, once the change is
+  made for a work, which goes on if it says that something is missing. Llama 3.2 3B went from twenty minutes without an
+  answer to one. On your computer, a model that writes on after its command, the result it imagines then your next words, is
+  stopped there. Lines to add with nothing to replace go to the end of the file, as in Aider, unless they are there already.
+  A last change that was refused is told to the model, then to you. In Chat, a model that fails to call a tool three times
+  answers without them, instead of showing the error of its server.
   A page that asks for a file that is not there is not finished: the model is told once, before its last word.
 - **A slow model on your computer is never dropped**: Node gave up after five minutes without a word from it. Stop still does.
   In the middle of a work, its server may break down or start again: the work waits for it and goes on.
