@@ -13,6 +13,9 @@ const TOOLS = ['code_shell', 'code_read_file', 'code_edit_file'].map((name) => (
 const WORDS = ['Fait.', 'Done, all is well.', '', ' ', 'Je regarde :', '\u0000é✓', '<tool_call>{"name":"code_shell"}</tool_call>', '```bash\nls\n```'];
 
 export async function arena() {
+  // A small folder of its own: the one of the computer, looked at whole at each game, took a minute on Windows.
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'chaos-'));
+  fs.writeFileSync(path.join(folder, 'a.py'), 'x = 1\n');
   let game = null;
   const server = http.createServer(async (req, res) => {
     let b = '';
@@ -85,7 +88,7 @@ export async function arena() {
     };
     const options = {
       conversationId: `c${seed}`, messages: [{ role: 'user', content: 'Corrige le bug.' }], fullModelId: `${r() < 0.6 ? 'near' : 'far'}:m`, interactive: true, executionMode: 'Auto', tools: strict ? [] : TOOLS, maxTurns,
-      ...(strict ? { strict: { folder: os.tmpdir(), native: r() < 0.7 } } : {}),
+      ...(strict ? { strict: { folder, native: r() < 0.7 } } : {}),
       onCheckpoint: (s) => (saved = JSON.stringify(s)),
     };
     const go = async (more) => {
@@ -108,7 +111,7 @@ export async function arena() {
     if (stop.signal.aborted && saved) return (await go({ resume: JSON.parse(saved) })).replace(/^(?=.)/, 'after a stop: ') || (wrong && `after a stop: ${wrong}`);
     return asked > maxTurns * 12 + 20 ? `${asked} requests for ${maxTurns} turns` : '';
   };
-  return { play, close: () => server.close() };
+  return { play, close: () => (server.close(), fs.rmSync(folder, { recursive: true, force: true })) };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
