@@ -1,5 +1,5 @@
 // One reply, one command. A small model writes it in a block of code; this reads it exactly, or says why it cannot.
-const LANGS = new Set(['', 'bash', 'sh', 'shell', 'console', 'powershell', 'pwsh', 'ps1']);
+const LANGS = new Set(['', 'bash', 'sh', 'shell', 'console', 'powershell', 'pwsh', 'ps1', 'tool_code']);
 const THINK_OPEN = '<think>';
 const THINK_CLOSE = '</think>';
 export const FINISH = 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT';
@@ -17,6 +17,9 @@ export function parseOneCommand(reply) {
     if (end < 0) return { error: 'réflexion non terminée' };
     text = text.slice(end + THINK_CLOSE.length);
   }
+  // Granite 3.3 and SmolLM2 put it between the name of the tool. As with calls, the first one counts.
+  const named = text.includes('```') ? null : /<shell>([\s\S]{1,8000}?)<\/shell>/.exec(text);
+  if (named) text = `${text.slice(0, named.index)}\n\`\`\`shell\n${named[1].trim()}\n\`\`\``;
   const blocks = [];
   const said = [];
   let open = null;
@@ -50,3 +53,9 @@ export function parseOneCommand(reply) {
 export function isFinishCommand(cmd) {
   return new RegExp(`^(echo\\s+)?["']?${FINISH}["']?$`).test(cmd.body.trim());
 }
+
+/** A call written as text in the words of a model: never the example of an answer, as a block of bash can be. */
+export const callInWords = (text) => /<tool_call|<function=|<shell>|```tool_code|"name"\s*:\s*"(?:shell|edit)"/.test(String(text || ''));
+
+/** "The task is complete…" given to the shell: Granite 3.3 ends this way. */
+export const saysItEnded = (body) => /^(?:the (?:task|work|job)\b[^\n]*\b(?:complete|completed|done|finished)|(?:le travail|la t[âa]che)\b[^\n]*\b(?:termin|fini|accompli))/i.test(String(body || '').trim());

@@ -31,8 +31,8 @@ describe('files that no longer read', () => {
   });
 
   it('a question is known from a work, and a look from a change', () => {
-    for (const t of ['C’est quoi une variable en Python ?', 'Que fait app.py ?', 'Pourquoi le test échoue ?', 'Quel est le prix ?', 'Explique ce code']) expect(justAsks(t), t).toBe(true);
-    for (const t of ['Pourquoi ça plante ? Corrige', 'Comment ajouter un bouton ?', 'Le titre est trop petit, non ?', 'ok', 'Merci, mais le bouton est trop bas', '']) expect(justAsks(t), t).toBe(false);
+    for (const t of ['C’est quoi une variable en Python ?', 'Que fait app.py ?', 'Pourquoi le test échoue ?', 'Quel est le prix ?', 'Explique ce code', 'Lance app.py et dis-moi ce qu’il affiche.', 'Run ./src/main.py']) expect(justAsks(t), t).toBe(true);
+    for (const t of ['Pourquoi ça plante ? Corrige', 'Comment ajouter un bouton ?', 'Le titre est trop petit, non ?', 'ok', 'Merci, mais le bouton est trop bas', 'Lance app.py et corrige ce qui ne va pas', 'Lance le plan que tu as proposé', 'Lance app.py. Mets 3 au lieu de 2', '']) expect(justAsks(t), t).toBe(false);
     for (const c of ['cat a > b', 'sed -i s/a/b/ f', 'rm a']) expect(changesFiles(c), c).toBe(true);
     for (const c of ['cat install.sh', 'sed -n 1,3p f', 'ls 2>/dev/null', 'ls > /dev/null 2>&1', 'python3 -c "print(3 > 2)"', 'python3 app.py']) expect(changesFiles(c), c).toBe(false);
   });

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { repeatWatch, runsAway } from '../../server/ai/repeats.mjs';
-import { isFinishCommand, parseOneCommand } from '../../server/harness/command.mjs';
+import { isFinishCommand, parseOneCommand, saysItEnded } from '../../server/harness/command.mjs';
 import { Outputs } from '../../server/harness/output.mjs';
 import { cleanEnv, detectShell, runCommand } from '../../server/harness/shell.mjs';
 import { onlyTalk, onlyLooks, runStrict, shapeOf, strictSystem, timesAgain, writtenBy, isTrial } from '../../server/harness/strict.mjs';
@@ -383,6 +383,19 @@ describe('the loop', () => {
     expect(told).toContain('needs a screen');
     // Whatever it insists on, the work still ends.
     expect((await go('Que fait app.py ?', ...Array(9).fill(sh('rm app.py')), end))[1]).toEqual([]);
+  });
+  it('the other ways small models have to call, and to end', async () => {
+    const cmd = (t) => parseOneCommand(t).cmd?.body ?? null;
+    expect(cmd('<shell>cd a && python3 app.py</shell>\n\nPrix payé : 190\n\n<shell>rm app.py</shell>')).toBe('cd a && python3 app.py');
+    expect(cmd('I will look.\n```tool_code\ncat app.py\n```')).toBe('cat app.py');
+    for (const t of ['The task is complete. I have created the file.', 'Le travail est terminé. Voici ce que j’ai fait', 'La tâche de créer a.txt est terminée']) expect(saysItEnded(t), t).toBe(true);
+    for (const t of ['echo "The task is complete"', 'python3 app.py', 'the_task --complete', 'ls']) expect(saysItEnded(t), t).toBe(false);
+    // Asked about a file, it writes its call in words: it is run, and its words are not taken for the answer.
+    const ran = [];
+    const replies = ['I will look.\n```tool_code\ncat app.py\n```', 'Il calcule un prix.'];
+    let n = 0;
+    const r = await runStrict({ messages: [{ role: 'user', content: 'Que fait app.py ?' }], native: true, act: async (c) => (ran.push(c), { observation: '<exit_code>0</exit_code>\n<output>\nprix\n</output>' }), ask: async () => ({ text: replies[Math.min(n++, 1)], toolCalls: [] }) });
+    expect([r.end, r.text, ran]).toEqual(['done', 'Il calcule un prix.', ['cat app.py']]);
   });
   it('a command alone, without its block, is one; a sentence is not; the mark of the end is taken off it', () => {
     const cmd = (t) => parseOneCommand(t).cmd?.body ?? null;

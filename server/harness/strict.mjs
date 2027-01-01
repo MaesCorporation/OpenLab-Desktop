@@ -14,7 +14,7 @@
 // (arXiv 2405.15793).
 //
 // States: ask → read → act → ask … → done | stopped. Nothing here knows Electron, the window, or a provider.
-import { FINISH, isFinishCommand, parseOneCommand } from './command.mjs';
+import { callInWords, saysItEnded, FINISH, isFinishCommand, parseOneCommand } from './command.mjs';
 import { isTooLong, isUnreadable, lighter } from './room.mjs';
 import { tr } from '../i18n.mjs';
 
@@ -119,7 +119,7 @@ const say = {
   again: (native) =>
     `<not_run>This is the check you already ran twice, with another value. If other cases can still fail, put ALL of them in ONE command. If not, finish now${native ? ': say in one to three sentences what you did, without a tool' : `, with \`${finishLine}\``}.</not_run>`,
   asked: (native) => `<not_run>The user only asks a question: nothing may be changed. Answer it now, from what you know and have read${native ? ', without a tool' : `, then give \`${finishLine}\``}. If a change would help, say which one.</not_run>`,
-  editor: (name, native) => `<not_run>\`${name}\` needs a screen and a keyboard: there is none. ${native ? 'Change the file with `edit`.' : 'Change a passage with one command (`sed -i`, or a short script), or write a new file whole from the command.'}</not_run>`,
+  editor: (name, native) => `<not_run>\`${name}\` needs a screen and a keyboard: there is none. ${native ? 'Change the file with the tool `edit` (path, old, new), not in a command.' : 'Change a passage with one command (`sed -i`, or a short script), or write a new file whole from the command.'}</not_run>`,
   trial: (file) => `You have now written \`${file}\` several times. It is only your own trial, not the task: leave it as it is. Read the code the task is about, and change it.`,
   stuck: () => 'You keep running the same commands: they do not move the task forward, even if a detail of their output changes. Read the error, then do something else.',
   /** Never the command itself: written once more, it would be copied once more. */
@@ -360,7 +360,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
         continue;
       }
       // A question, answered: asked again for a command, it would say the same five times, and be called unable to give one.
-      if (!acted && !reply.truncated && onlyTalk(request) && reply.text.trim() && !/<tool_call|<function=|"name"\s*:\s*"(?:shell|edit)"/.test(reply.text) && (native || !/```/.test(reply.text))) {
+      if (!acted && !reply.truncated && onlyTalk(request) && reply.text.trim() && !callInWords(reply.text) && (native || !/```/.test(reply.text))) {
         if (toldNothing || !onFolder(request)) return out('done', reply.text.trim());
         toldNothing = true;
         rounds.push({ role: 'user', content: say.look(native) });
@@ -591,6 +591,7 @@ function readCall(name, given, before) {
   const args = named(given);
   if (name !== EDIT_TOOL.name) {
     const body = String(args.command || '').trim();
+    if (saysItEnded(body)) return { cmd: { lang: 'shell', body: FINISH }, before: body };
     return body ? { cmd: { lang: 'shell', body }, before } : { error: 'the call holds no command' };
   }
   const check = String(args.check || '').trim();
@@ -600,7 +601,7 @@ function readCall(name, given, before) {
 }
 
 /** Said without a call: the end, unless it announces something, or wrote its call as text. */
-const endsWork = (text) => withoutBlocks(text).length > 0 && !/[:：…]\s*$|\.\.\.\s*$/.test(withoutBlocks(text)) && !/<tool_call|<function=|"name"\s*:\s*"(shell|edit)"|```(?:bash|sh|shell|powershell|console)\b/.test(text);
+const endsWork = (text) => withoutBlocks(text).length > 0 && !/[:：…]\s*$|\.\.\.\s*$/.test(withoutBlocks(text)) && !callInWords(text) && !/```(?:bash|sh|shell|powershell|console)\b/.test(text);
 
 /** Words that want words back: a greeting, thanks, a question. Work asked politely ("peux-tu corriger…") is work. */
 const TALK = /^(?:bonjour|bonsoir|salut|coucou|merci|hello|hi|hey|thanks|thank you|ok|d['’]accord|super|parfait)\b|^(?:c['’]est quoi|qu['’]|que |quoi|quel|quelle|quels|quelles|qui |pourquoi|comment |combien|où |quand |est-ce |explique|what|why|how|who|where|when|which|is |are |does |do |explain)/i;
@@ -617,12 +618,14 @@ export const justWords = (asked) => GREETING.test(String(asked || '').trim().sli
 
 /** A question by its first words, and no work in it. "Ok", "le titre est trop petit ?" may want a change: they are not held to it. */
 const ASKS = /^(?:c['’]est quoi|qu['’]est|que (?:fait|veut|signifie|contient|sont)|quel(?:le)?s?\b|à quoi|pourquoi|comment|explique|what|why|how|which|explain)/i;
+/** One file to run, and what it says: Granite 3.3 rewrote it eight times. */
+const RUNS = /^(?:lance|exécute|execute|run)\s+[`"«]?\s?[\w./\\-]+\.\w{1,4}\s?[`"»]?(?:\s*(?:,|et|and|puis|then)\s+(?:dis|montre|donne|explique|résume|tell|show|explain)[^.;\n]*)?[\s.!]*$/i;
 export const justAsks = (asked) => {
   const text = String(asked || '').trim();
-  return text.length < 600 && ASKS.test(text) && !WORK.test(text);
+  return text.length < 600 && ((ASKS.test(text) && !WORK.test(text)) || RUNS.test(text));
 };
 /** An editor on the whole screen: it waits for keys that never come, or ends at once without a word. */
-const EDITOR = /(?:^|[\n;]|&&|\|\|)\s*(nano|vim?|nvim|emacs|pico|notepad)\s/;
+const EDITOR = /(?:^|[\n;]|&&|\|\|)\s*(nano|vim?|nvim|emacs|pico|notepad|edit)\s/;
 /** `cat install.sh` only looks; `cat a > b` and `sed -i` do not. */
 export const changesFiles = (command) => {
   const bare = command.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, '_');
