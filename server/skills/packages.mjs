@@ -646,6 +646,8 @@ function launch(program, args, { cwd, env, signal }) {
       stop();
     }, RUN_MS);
     signal?.addEventListener('abort', stop, { once: true });
+    proc.stdout.setEncoding('utf-8');
+    proc.stderr.setEncoding('utf-8');
     proc.stdout.on('data', (d) => stdout.length < 100_000 && (stdout += d));
     proc.stderr.on('data', (d) => stderr.length < 20_000 && (stderr += d));
     proc.on('error', (err) => {

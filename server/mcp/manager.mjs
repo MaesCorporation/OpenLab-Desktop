@@ -462,8 +462,11 @@ export class MCPManager {
     const proc = boxed ? await this._openBox(runtime, server, box) : this._spawnOutside(server);
     runtime.proc = proc;
 
+    // As text: an accent cut between two pieces came out damaged, in what the tool answered.
+    proc.stdout.setEncoding?.('utf-8');
+    proc.stderr.setEncoding?.('utf-8');
     proc.stdout.on('data', (chunk) => {
-      runtime.buffer += chunk.toString('utf-8');
+      runtime.buffer += chunk;
       const lines = runtime.buffer.split('\n');
       runtime.buffer = lines.pop() || '';
       for (const line of lines) {
@@ -483,7 +486,7 @@ export class MCPManager {
     });
 
     proc.stderr.on('data', (chunk) => {
-      this._appendLog(runtime.id, 'stderr', chunk.toString('utf-8').trim());
+      this._appendLog(runtime.id, 'stderr', String(chunk).trim());
     });
 
     const gone = (reason) => {

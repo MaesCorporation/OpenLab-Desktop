@@ -10,7 +10,8 @@ const KEEP =
   /^(PATH|PATHEXT|HOME|USER|LOGNAME|SHELL|LANG|LANGUAGE|LC_\w+|TERM|COLORTERM|TMPDIR|TMP|TEMP|TZ|DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|XDG_\w+|DBUS_SESSION_BUS_ADDRESS|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES(\(X86\))?|PROGRAMW6432|COMMONPROGRAMFILES(\(X86\))?|USERPROFILE|USERNAME|HOMEDRIVE|HOMEPATH|PUBLIC|OS|NUMBER_OF_PROCESSORS|PROCESSOR_ARCHITECTURE|JAVA_HOME|GOPATH|GOROOT|CARGO_HOME|RUSTUP_HOME|NVM_DIR|NVM_HOME|NVM_SYMLINK|FNM_DIR|VOLTA_HOME|PNPM_HOME|BUN_INSTALL|DENO_DIR|PYENV_ROOT|VIRTUAL_ENV|CONDA_PREFIX|ANDROID_HOME|ANDROID_SDK_ROOT|DOTNET_ROOT|HOMEBREW_PREFIX|SSH_AUTH_SOCK|SSL_CERT_FILE|SSL_CERT_DIR|NODE_EXTRA_CA_CERTS|(HTTPS?|NO|ALL)_PROXY)$/i;
 
 /** Nothing that opens a pager, a question or a moving bar: a model would wait for ever, or read noise. */
-const QUIET = { PAGER: 'cat', MANPAGER: 'cat', GIT_PAGER: 'cat', LESS: '-R', PIP_PROGRESS_BAR: 'off', TQDM_DISABLE: '1', GIT_TERMINAL_PROMPT: '0', NO_COLOR: '1', FORCE_COLOR: '0', npm_config_fund: 'false', npm_config_audit: 'false' };
+// Names with accents as they are, not as `\303\251`; Python writes what it prints in UTF-8, on Windows too.
+const QUIET = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.quotepath', GIT_CONFIG_VALUE_0: 'false', PYTHONIOENCODING: 'utf-8', PAGER: 'cat', MANPAGER: 'cat', GIT_PAGER: 'cat', LESS: '-R', PIP_PROGRESS_BAR: 'off', TQDM_DISABLE: '1', GIT_TERMINAL_PROMPT: '0', NO_COLOR: '1', FORCE_COLOR: '0', npm_config_fund: 'false', npm_config_audit: 'false' };
 
 export function cleanEnv(from = process.env, extra = {}) {
   const env = {};
@@ -49,10 +50,14 @@ export function detectShell() {
 export const userShell = () => (WIN ? { kind: 'cmd', name: 'cmd', file: process.env.ComSpec || 'cmd.exe' } : detectShell());
 
 export function shellArgs(shell, command) {
-  if (shell.kind === 'cmd') return ['/d', '/s', '/c', `"${command}"`];
+  // `dir` in French: « Répertoire », and not in the letters of the years of DOS.
+  if (shell.kind === 'cmd') return ['/d', '/s', '/c', `"chcp 65001>nul & ${command}"`];
   if (shell.kind === 'bash') return ['-c', command];
+  // Windows PowerShell 5.1 reads and writes files in the old letters of the system: a file with accents came out damaged, and
+  // was written back so (Codex, issue 23044; OpenCode, issue 53038).
+  const files = shell.name.endsWith('5.1') ? ['Get-Content', 'Set-Content', 'Add-Content', 'Out-File', 'Select-String'].map((c) => `$PSDefaultParameterValues['${c}:Encoding']='utf8'; `).join('') : '';
   // Encoded: no quote is lost on the way. The exit code of the last program is given back as it is.
-  const script = `$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $OutputEncoding=[Text.Encoding]::UTF8\n${command}\nif ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }`;
+  const script = `$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $OutputEncoding=[Text.Encoding]::UTF8; ${files}\n${command}\nif ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }`;
   return ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')];
 }
 

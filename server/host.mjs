@@ -222,6 +222,7 @@ function ask(method, p, body) {
       },
       (res) => {
         let raw = '';
+        res.setEncoding('utf-8');
         res.on('data', (d) => (raw += d));
         res.on('end', () => {
           let out = {};

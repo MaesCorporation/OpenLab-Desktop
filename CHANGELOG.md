@@ -46,6 +46,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
   endings was rewritten whole, two lines could be stuck together, a key hidden from the model could be replaced by dots.
 - **A greeting or a question in Code** gets its answer at once from a small model, instead of five requests and an error.
 - A search the model wrote badly could freeze all of OpenLab. Without ripgrep, a search in one file never found anything.
+- Accents in what programs print: a letter cut in two, the terminal of a French Windows, files read by the old PowerShell.
 - A conversation is found by its name too, accents or not: once renamed, the search did not see it.
 - A change that changes nothing is no longer said to be done.
 - A local model that writes the same lines without end is stopped at once and told so. A call cut in its middle is no longer

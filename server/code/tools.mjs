@@ -410,13 +410,12 @@ export class CodeTools {
     const list = this.background.get(owner) || [];
     this.background.set(owner, [...list, job]);
     const take = (c) => {
-      job.output = (job.output + c.toString('utf-8')).slice(-200_000);
+      job.output = (job.output + c).slice(-200_000);
       job.url ||= /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):\d+[^\s"']*/.exec(withoutColours(job.output))?.[0].replace('0.0.0.0', 'localhost') || '';
     };
-    proc.stdout.on('data', take);
-    proc.stderr.on('data', take);
+    for (const s of [proc.stdout, proc.stderr]) s.setEncoding('utf-8').on('data', take);
     const gone = new Promise((r) => proc.on('exit', (code) => ((job.code = code ?? 1), this.background.set(owner, (this.background.get(owner) || []).filter((j) => j !== job)), r())));
-    proc.on('error', (e) => take(Buffer.from(e.message)));
+    proc.on('error', (e) => take(e.message));
     for (let i = 0; i < 40 && !job.url && job.code === undefined; i++) await Promise.race([gone, new Promise((r) => setTimeout(r, 200))]);
     const running = job.code === undefined;
     return { status: running ? 'running' : 'ended', ...(running ? {} : { exitCode: job.code }), ...(job.url ? { url: job.url } : {}), output: this.outputs.bound(job.output.trimEnd(), { owner, max: 4000 }), __view: { kind: 'shell', command, code: running ? null : job.code, output: job.output.slice(-20_000), url: job.url } };
