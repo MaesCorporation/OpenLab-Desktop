@@ -24,20 +24,21 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
+        # Those with a mark were asked in another run.
         include:
           # No tool in their template: llama.cpp leaves the tools out without a word (issue 27129).
           - { name: gemma3-4b, repo: unsloth/gemma-3-4b-it-GGUF, file: gemma-3-4b-it-Q4_K_M.gguf }
           - { name: phi4-mini, repo: unsloth/Phi-4-mini-instruct-GGUF, file: Phi-4-mini-instruct-Q4_K_M.gguf }
-          - { name: smollm2, repo: bartowski/SmolLM2-1.7B-Instruct-GGUF, file: SmolLM2-1.7B-Instruct-Q4_K_M.gguf }
+          # - { name: smollm2, repo: bartowski/SmolLM2-1.7B-Instruct-GGUF, file: SmolLM2-1.7B-Instruct-Q4_K_M.gguf }
           # Their own ways of writing a call, or of taking turns.
-          - { name: llama32-3b, repo: unsloth/Llama-3.2-3B-Instruct-GGUF, file: Llama-3.2-3B-Instruct-Q4_K_M.gguf }
+          # - { name: llama32-3b, repo: unsloth/Llama-3.2-3B-Instruct-GGUF, file: Llama-3.2-3B-Instruct-Q4_K_M.gguf }
           - { name: mistral-7b, repo: bartowski/Mistral-7B-Instruct-v0.3-GGUF, file: Mistral-7B-Instruct-v0.3-Q4_K_M.gguf }
-          - { name: granite-8b, repo: bartowski/ibm-granite_granite-3.3-8b-instruct-GGUF, file: ibm-granite_granite-3.3-8b-instruct-Q4_K_M.gguf }
-          - { name: qwen25-coder-7b, repo: bartowski/Qwen2.5-Coder-7B-Instruct-GGUF, file: Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf }
-          - { name: qwen3-4b, repo: unsloth/Qwen3-4B-GGUF, file: Qwen3-4B-Q4_K_M.gguf }
-          - { name: gemma4-e4b, repo: unsloth/gemma-4-E4B-it-GGUF, file: gemma-4-E4B-it-Q4_K_M.gguf }
+          # - { name: granite-8b, repo: bartowski/ibm-granite_granite-3.3-8b-instruct-GGUF, file: ibm-granite_granite-3.3-8b-instruct-Q4_K_M.gguf }
+          # - { name: qwen25-coder-7b, repo: bartowski/Qwen2.5-Coder-7B-Instruct-GGUF, file: Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf }
+          # - { name: qwen3-4b, repo: unsloth/Qwen3-4B-GGUF, file: Qwen3-4B-Q4_K_M.gguf }
+          # - { name: gemma4-e4b, repo: unsloth/gemma-4-E4B-it-GGUF, file: gemma-4-E4B-it-Q4_K_M.gguf }
           # Thinks aloud, whatever it is asked.
-          - { name: deepseek-r1-7b, repo: unsloth/DeepSeek-R1-Distill-Qwen-7B-GGUF, file: DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf }
+          # - { name: deepseek-r1-7b, repo: unsloth/DeepSeek-R1-Distill-Qwen-7B-GGUF, file: DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,13 +57,15 @@ jobs:
       - name: Results
         if: always()
         run: |
-          cd "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP" && mkdir -p resultat
           grep -aiE "error|exception|Chat format|warn" banc/server.log | sort | uniq -c | sort -rn | head -40 > resultat/server.txt || true
           tar -cJf r.tar.xz resultat
           echo "=== traces ==="; base64 -w 3000 r.tar.xz; echo "=== end ==="
 
   random:
     name: random ${{ matrix.os }}
+    # Done on the first of January; asked for by hand since.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 180
     strategy:
