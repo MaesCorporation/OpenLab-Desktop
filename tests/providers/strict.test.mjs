@@ -349,6 +349,23 @@ describe('the loop', () => {
     await runStrict({ messages: [{ role: 'user', content: 'Corrige.' }], native: true, act: async (c, _i, e) => (done.push(e || c), { observation: 'Changed: a.py' }), ask: async () => said[n++] });
     expect(done).toEqual([{ path: 'a.py', old: 'x', new: 'y' }, 'ls', { path: 'b.py', old: '', new: '' }]);
   });
+  it('circles of one, two and three commands are seen, a fourth one is not a circle', () => {
+    const many = (list, n) => Array.from({ length: list.length * n }, (_, i) => list[i % list.length]);
+    for (const list of [['a'], ['a', 'b'], ['a', 'b', 'c']]) expect(timesAgain(many(list, 4)), list.join()).toBe(4);
+    expect(timesAgain(many(['a', 'b', 'c', 'd'], 4))).toBe(1);
+    expect(timesAgain([])).toBe(1);
+  });
+  it('what the others answered is asked again after a command that changes files; its own count stays', async () => {
+    const run = (command, i) => ({ text: '', toolCalls: [{ id: `c${i}`, function: { name: 'shell', arguments: JSON.stringify({ command }) } }] });
+    const go = async (between) => {
+      const steps = ['cat a.py', 'pwd', 'cat a.py', between, 'cat a.py', 'date', 'cat a.py', 'uname'];
+      let n = 0;
+      const r = await runStrict({ messages: [{ role: 'user', content: 'Corrige.' }], native: true, act: async (c) => ({ observation: `<exit_code>0</exit_code>\n<output>\n${c === 'cat a.py' ? 'same' : `${c} new ${n}`}\n</output>` }), ask: async () => (n < steps.length ? run(steps[n], n++) : { text: 'Fait.' }) });
+      return r.rounds.some((m) => /are blocked now/.test(m.content));
+    };
+    expect(await go("sed -i 's/a/b/' a.py")).toBe(false);
+    expect(await go('ls')).toBe(true);
+  });
   it('never gives up by itself: what was changed and read goes with a new start, and « I cannot » is asked again once', async () => {
     const call = (name, args, id) => ({ text: '', toolCalls: [{ id, function: { name, arguments: JSON.stringify(args) } }] });
     const run = (command, i) => call('shell', { command }, `c${i}`);

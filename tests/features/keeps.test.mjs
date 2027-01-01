@@ -71,6 +71,25 @@ describe('only what changes is written', () => {
   });
 });
 
+describe('keys never come out', () => {
+  it('at any depth, by their name or by their look, in all that a tool gives back; ordinary words stay', async () => {
+    const f = open();
+    const put = (name, text) => (fs.mkdirSync(path.dirname(path.join(f.root, name)), { recursive: true }), f.put(name, text));
+    put('apps/web/config/dev/.env', 'API_KEY=sk-deep-1234567890abcd\n');
+    put('.env', 'DB_PASSWORD=motdepasse\nREGION=Bretagne-Sud\nADDRESS=https://exemple.fr/une/adresse\nX=a1b2c3d4e5f6g7h8i9j0k1\n');
+    put('.env.local', 'export STRIPE_SECRET="sk_live_abcdef"\nDB=postgres://u:insideurl@h/x\n');
+    const said = JSON.stringify(await f.shell('cat .env .env.local apps/web/config/dev/.env; grep -rn sk- .'));
+    for (const key of ['sk-deep-1234567890abcd', 'motdepasse', 'a1b2c3d4e5f6g7h8i9j0k1', 'sk_live_abcdef', 'insideurl']) expect(said, key).not.toContain(key);
+    for (const word of ['Bretagne-Sud', 'https://exemple.fr/une/adresse', 'postgres://u:']) expect(said, word).toContain(word);
+  });
+  it('two hidden lines that look the same find each their own value again', async () => {
+    const f = open();
+    f.put('.env', 'API_KEY=first-key-123456\nAPI_KEY=second-key-654321\nPORT=1\n');
+    await f.write('.env', 'API_KEY=••••\nAPI_KEY=••••\nPORT=2\n');
+    expect(f.text('.env')).toBe('API_KEY=first-key-123456\nAPI_KEY=second-key-654321\nPORT=2\n');
+  });
+});
+
 describe('edits at random', () => {
   it('refused, the file is untouched; done, no other line moves', async () => {
     const f = open();
@@ -102,6 +121,11 @@ describe('edits at random', () => {
         }
         const now = decodeText(after);
         if (now.includes('\ufffd')) wrong.push([game, 'an accent lost']);
+        // Asked for a piece in the middle of a line, it did just that: no line to compare.
+        const exact = given.join('\n');
+        const at0 = text.replace(/\r\n/g, '\n').indexOf(exact);
+        const flat = `\n${text.replace(/\r\n/g, '\n')}\n`;
+        if (at0 >= 0 && (flat[at0] !== '\n' || flat[at0 + exact.length + 1] !== '\n')) continue;
         // Said to take the place of its last change: what that one added goes with it.
         if (/remplacée/.test(ok.note || '')) continue;
         // Lines, with their endings, that were not in the passage: all still there, in their order.

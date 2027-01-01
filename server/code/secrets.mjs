@@ -13,8 +13,9 @@ export function secretsIn(root) {
   const found = new Set();
   let files = 0;
   for (const f of walk(root)) {
-    if (f.split('/').length > 4 || !isSecretFile(f)) continue;
-    if (++files > 30) break;
+    // At any depth: in a project of several parts, `apps/web/config/dev/.env` was shown whole.
+    if (!isSecretFile(f)) continue;
+    if (++files > 300) break;
     let text;
     try {
       const fd = fs.openSync(path.join(root, f), 'r');
