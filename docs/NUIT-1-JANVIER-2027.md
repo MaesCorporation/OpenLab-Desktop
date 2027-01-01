@@ -173,6 +173,22 @@ Deux épreuves ont été refaites à l'identique, parce que la machine était to
 - **1 453 tests** : 1 446 réussis, 2 non lancés, 5 échecs connus propres à ma machine (la cage de sécurité). Ces 5 passent sur les machines de GitHub.
 - Les vérifications en ligne (Windows, Mac, Linux, application installée, sécurité) étaient vertes sur `c7a3be0`. Celles du dernier envoi sont en cours.
 
+### 2.7 De vrais modèles en ligne (l'après-midi)
+
+Avec les crédits Venice de Staline, dans le vrai OpenLab : 18 modèles, dont six très gros.
+
+| Test | Résultat |
+|---|---|
+| 13 demandes du quotidien | 13 sur 13 pour les 18 modèles |
+| Applications de réservation | 11 sur 13 gardent la réservation et refusent le doublon |
+| Pages ouvertes dans un navigateur | 24, aucune erreur de programme |
+| Vrais bugs de SymPy, ratés par les trois outils avec Gemma 4 26B | 4 corrigés sur 5 essais terminés |
+| Plafond de coût | respecté 3 fois sur 3 |
+
+**Trouvé et corrigé** : Claude repayait tout le texte à chaque étape (0 % en mémoire, 84 % depuis) ; beaucoup de logos de sites manquaient ; une recherche en panne montrait une consigne écrite pour le modèle.
+
+**Essayé et retiré** : une consigne pour lancer les tests proches seulement. DeepSeek V4.1 Flash relançait quand même toute la suite de SymPy, 15 à 20 minutes sur 25.
+
 ## 3. Tous les bugs trouvés et corrigés
 
 Presque tous ont maintenant un test qui empêche leur retour.
@@ -317,6 +333,6 @@ Je les note, car elles ont failli fausser des résultats.
 1. **Dernier passage des petits modèles** : 4 sur 10 finis. Les trois systèmes ont déjà réussi.
 2. **Série 3** : complète, les deux épreuves ont été refaites.
 3. **`1.3.0-essai-final-6`**, en brouillon privé, si rien de grave n'en sort. La `final-5` n'a aucune des corrections de ce fichier.
-4. **Une quatrième série de dix projets jamais vus** mesure le moteur corrigé face à Pi et OpenCode, avant la `final-6`.
+4. **Quatrième série, avec le moteur corrigé** : OpenLab 6, OpenCode 6, Pi 3, sur 9 projets jamais vus. Le détail est dans `docs/BANC.md`.
 
 Rien n'est publié ni fusionné.

@@ -23,6 +23,11 @@ Ces fichiers ne sont pas signés.
 - Une action refusée est toujours affichée, et un texte trop long est dit en clair.
 - Dans Chat, un modèle qui ne sait pas se servir des outils répond sans eux.
 
+- Claude, par Venice, retrouve ce qu’il a déjà lu : mesuré 2,5 fois moins cher sur neuf demandes.
+- Dans la réflexion, les vrais logos des sites et les titres des pages lues.
+- Une recherche en panne n’affiche plus de consigne destinée au modèle.
+- Essayé en vrai avec 18 modèles en ligne, de DeepSeek V4.1 Flash à Claude Sonnet 5.6.
+
 Le détail : `docs/NUIT-1-JANVIER-2027.md`.
 
 **À essayer en premier**

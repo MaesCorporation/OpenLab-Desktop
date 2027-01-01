@@ -240,6 +240,32 @@ Face à Pi, 6 projets réussis par OpenLab seul des deux, aucun dans l'autre sen
 - sympy__sympy-19495
 - django__django-15930
 
+**Résultat de la quatrième série** (moteur `90b2db7`), sur les 9 projets mesurés pour les trois :
+
+| Projet | OpenLab | Pi | OpenCode |
+| :-- | :-: | :-: | :-: |
+| astropy-7336 | ✅ | ✅ | ✅ |
+| django-11299 | ❌ | ❌ | ❌ |
+| django-13821 | ✅ | ✅ | ✅ |
+| django-14608 | ✅ | ❌ | ✅ |
+| django-14752 | ✅ | ✅ | ✅ |
+| django-14855 | ✅ | ❌ | ❌ |
+| matplotlib-25122 | ❌ | ❌ | ✅ |
+| scikit-learn-14496 | ✅ | ❌ | ✅ |
+| sympy-19495 | ❌ | ❌ | ❌ |
+| **Réussis sur 9** | **6** | **3** | **6** |
+| django-15930 | non mesuré (panne) | ❌ | ❌ |
+
+| | OpenLab | Pi | OpenCode |
+| :-- | --: | --: | --: |
+| Tokens lus | 2,9 M | 13,8 M | 3,3 M |
+| Tokens écrits | 92 000 | 94 000 | 46 000 |
+| Durée totale | 12 h 00 | 25 h 19 | 14 h 05 |
+| Coupés par le temps | 0 | 4, dont un réussi | 0 |
+| Finis sans toucher au code du projet | 0 | 1 | au moins 3 |
+
+**Égalité avec OpenCode**, qui écrit deux fois moins. Sur les trois séries de projets jamais vus (39 projets) : OpenLab 26, OpenCode 13, Pi 12.
+
 ## Cache et tokens (Correction 16)
 
 `scripts/bench/cache.mjs --simulate` : dix questions de suite au vrai serveur, devant un faux fournisseur qui garde les préfixes. Rien n'est payé, seuls les octets envoyés comptent. Prix de DeepSeek V4.1 Flash.
