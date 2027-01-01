@@ -48,6 +48,13 @@ export function rowsOf(steps: TraceStep[], tools: ToolCallRecord[]): Row[] {
   return rows;
 }
 
+/** The names of the pages that were found, by their address. */
+export function titlesOf(tools: ToolCallRecord[]): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const c of tools) if (c.name === 'connector_web_search') for (const r of outputOf(c)?.results || []) if (r.title && webLink(r.url)) names.set(webLink(r.url), String(r.title));
+  return names;
+}
+
 /** The little picture of a site, from the site itself, through OpenLab. Its first letter until then, or without it. */
 const Favicon: React.FC<{ host: string }> = ({ host }) => {
   const [src, setSrc] = useState('');
@@ -216,7 +223,7 @@ const ActionRow: React.FC<{ tc: ToolCallRecord; running: boolean; code: boolean;
   );
 };
 
-const RowView: React.FC<{ row: Row; running?: ToolCallRecord; code: boolean; detailed: boolean; owner?: string }> = ({ row, running, code, detailed, owner }) => {
+const RowView: React.FC<{ row: Row; running?: ToolCallRecord; code: boolean; detailed: boolean; owner?: string; titles?: Map<string, string> }> = ({ row, running, code, detailed, owner, titles }) => {
   if (row.kind === 'think')
     return (
       <Item icon={<Bullet />} testId="trace-think">
@@ -268,7 +275,7 @@ const RowView: React.FC<{ row: Row; running?: ToolCallRecord; code: boolean; det
       </Item>
     );
   }
-  const links = [...new Map(row.calls.map((c) => pageOf(c)!).map((p) => [p.url, p])).values()];
+  const links = [...new Map(row.calls.map((c) => pageOf(c)!).map((p) => [p.url, { ...p, title: p.title === hostOf(p.url) ? titles?.get(p.url) || p.title : p.title }])).values()];
   return (
     <Item icon={icon} testId="trace-action" state="ok">
       <Pages links={links} />
@@ -321,6 +328,8 @@ export const TraceBlock: React.FC<Props> = ({ trace, tools = [], steps: lived, c
     () => rowsOf(steps?.length ? steps : [...(trace?.thinking?.text ? [{ think: trace.thinking.text }] : []), ...tools.map((t) => ({ tool: t.id }))], tools),
     [steps, trace, tools]
   );
+  /** A page read after a search has the name that the search gave it. */
+  const titles = useMemo(() => titlesOf(tools), [tools]);
   if (level === 'hidden') return null;
   if (!trace?.thinking && !rows.length) return null;
 
@@ -339,7 +348,7 @@ export const TraceBlock: React.FC<Props> = ({ trace, tools = [], steps: lived, c
       {open && (
         <ol className="mt-2 [&>li:last-child>.trace-line]:hidden" data-testid="trace-steps">
           {rows.map((r, i) => (
-            <RowView key={i} row={r} running={running} code={code} detailed={level === 'detailed'} owner={owner} />
+            <RowView key={i} row={r} running={running} code={code} detailed={level === 'detailed'} owner={owner} titles={titles} />
           ))}
           {trace?.thinking?.cut && <Item icon={<Bullet />}>{tx('La fin, trop longue, n’est pas gardée.', 'The end, too long, is not kept.')}</Item>}
         </ol>
