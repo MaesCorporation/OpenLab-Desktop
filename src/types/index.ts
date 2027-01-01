@@ -644,7 +644,7 @@ export interface Skill {
 
 export interface SkillOrigin {
   /** 'copy': one of the user's own, made from another skill. */
-  type: 'clawhub' | 'github' | 'folder' | 'zip' | 'copy';
+  type: 'clawhub' | 'github' | 'huggingface' | 'folder' | 'zip' | 'copy';
   of?: string;
   n?: number;
   rev?: number;
@@ -1446,6 +1446,9 @@ export interface CatalogSkill {
   official: boolean;
   downloads: number;
   url: string;
+  /** Of Hugging Face only: how many people liked it, and when it last changed. */
+  likes?: number;
+  updated?: string;
 }
 
 /** An MCP server of the official registry that OpenLab can add without a typed command. */
@@ -1455,6 +1458,8 @@ export interface CatalogMcp {
   description: string;
   version: string;
   website: string;
+  likes?: number;
+  updated?: string;
   kind: 'remote' | 'npm';
   transport?: 'http' | 'sse';
   url?: string;

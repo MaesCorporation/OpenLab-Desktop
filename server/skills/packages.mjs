@@ -17,7 +17,7 @@ import { ownPython, pythonFor } from '../sandbox/python.mjs';
 import { diffFiles } from './diff.mjs';
 import { OS_NAMES, parseSkill } from './format.mjs';
 import { analyse, kindOf, RUNNERS } from './risk.mjs';
-import { originKey, parseSource, readClawHub, readFolder, readGitHub, readZip } from './sources.mjs';
+import { originKey, parseSource, readClawHub, readFolder, readGitHub, readSpace, readZip } from './sources.mjs';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
@@ -101,10 +101,11 @@ export class SkillPackages {
     }
     if (s.type === 'folder') return readFolder(s.path);
     if (s.type === 'copy') return this._copy(s);
-    if (['clawhub', 'github'].includes(s.type) && isLocalOnly(this.store))
+    if (['clawhub', 'github', 'huggingface'].includes(s.type) && isLocalOnly(this.store))
       throw fail(tr('Mode local uniquement : OpenLab ne télécharge pas de skill. Installez-le depuis un dossier ou une archive zip.', 'Local-only mode: OpenLab does not download skills. Install it from a folder or a zip archive.'), 403);
     if (s.type === 'clawhub') return readClawHub(this.fetch, s);
     if (s.type === 'github') return readGitHub(this.fetch, s);
+    if (s.type === 'huggingface') return readSpace(this.fetch, s);
     throw fail(tr('Source inconnue.', 'Unknown source.'));
   }
 
@@ -265,7 +266,7 @@ export class SkillPackages {
       const [owner, repo] = origin.repo.split('/');
       return this.preview({ type: 'github', owner, repo, dir: origin.dir, ref: /^[0-9a-f]{40}$/.test(origin.ref) ? 'HEAD' : origin.ref });
     }
-    return this.preview({ type: 'clawhub', slug: origin.slug, owner: origin.owner });
+    return this.preview({ type: origin.type, slug: origin.slug, owner: origin.owner });
   }
 
   /** Files, keys and permissions go. What its scripts wrote stays: it is the user's. */
@@ -589,7 +590,7 @@ export class SkillPackages {
 }
 
 export const toolOf = (id) => `skill_exec_${id.replace(/[^a-zA-Z0-9_]/g, '_')}`;
-export const originLabel = (o) => (o.type === 'clawhub' ? `ClawHub @${o.owner}/${o.slug}` : o.type === 'github' ? `GitHub ${o.repo}${o.dir ? `/${o.dir}` : ''}` : o.type === 'folder' ? o.path : o.type === 'copy' ? tr(`Copie de « ${o.name} » (${o.from})`, `Copy of “${o.name}” (${o.from})`) : o.file || 'zip');
+export const originLabel = (o) => (o.type === 'clawhub' ? `ClawHub @${o.owner}/${o.slug}` : o.type === 'huggingface' ? `Hugging Face ${o.owner}/${o.slug}` : o.type === 'github' ? `GitHub ${o.repo}${o.dir ? `/${o.dir}` : ''}` : o.type === 'folder' ? o.path : o.type === 'copy' ? tr(`Copie de « ${o.name} » (${o.from})`, `Copy of “${o.name}” (${o.from})`) : o.file || 'zip');
 
 export const lookInto = (files, skill) => {
   const { scripts, hosts, folders, can, level, label, items } = analyse(files, skill);

@@ -16,6 +16,7 @@ Ces fichiers ne sont pas signés.
 **Nouveau : Hugging Face pour vos agents**
 - Plug-ins › Serveurs MCP, ou un agent › Outils : un clic ajoute **Discover** (trouve des skills et des serveurs MCP) et **Banyan** (trouve des chiffres publics : Banque mondiale, Eurostat, SEC…). Gratuit, sans compte ni clé.
 - L’agent cherche et propose. Il n’installe rien : vous ajoutez, après avoir vu ce que c’est. Ces descriptions sont écrites par des inconnus.
+- Beaucoup de ces skills sont fabriqués à partir d’une petite application (un « Space »). Ils s’ouvrent dans l’aperçu habituel, avec votre accord avant l’installation. Le nombre de « j’aime » et la date sont affichés : le classement dit la ressemblance, pas la qualité.
 - Si Discover est en panne, la recherche passe par ClawHub et le registre officiel MCP, et c’est dit. Le 1er janvier 2027, la recherche de Discover était en panne chez Hugging Face.
 - Les mots cherchés partent sur Internet. En « Mode local uniquement », rien ne part.
 

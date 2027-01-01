@@ -46,7 +46,7 @@ export const AddSkillForm: React.FC<{ busy: string; onRead: (s: SkillSource) => 
       </div>
       <p className="text-xs text-[var(--text-secondary)]">
         {tx('Par exemple :', 'For example:')} <code>@auteur/nom</code>, <code>nom@1.2.0</code>, <code>propriétaire/dépôt/dossier@version</code>,{' '}
-        {tx('ou une adresse clawhub.ai ou github.com.', 'or a clawhub.ai or github.com address.')}
+        {tx('ou une adresse clawhub.ai, github.com ou huggingface.co/spaces.', 'or a clawhub.ai, github.com or huggingface.co/spaces address.')}
       </p>
       <div className="flex flex-wrap gap-2">
         {bridge?.selectFolder && (

@@ -32,6 +32,15 @@ function useCatalog<T>(load: (q: string, from: string) => Promise<{ items: T[] }
 }
 
 const row = 'flex items-start gap-3 py-2.5 border-b border-[var(--border-subtle)]';
+/** What Hugging Face says of the use of one: its order is the likeness of the words, never the quality. */
+const used = (x: { likes?: number; updated?: string }) =>
+  [
+    x.likes === undefined ? '' : x.likes ? `${x.likes.toLocaleString()} ${tx('« j’aime »', x.likes > 1 ? 'likes' : 'like')}` : tx('aucun « j’aime »', 'no likes'),
+    x.updated ? tx(`modifié le ${new Date(x.updated).toLocaleDateString()}`, `changed on ${new Date(x.updated).toLocaleDateString()}`) : '',
+  ]
+    .filter(Boolean)
+    .map((t) => ` · ${t}`)
+    .join('');
 const sub = 'text-[11px] text-[var(--text-muted)]';
 
 /** Skills of ClawHub. Choosing one opens the usual preview: nothing is installed before it. */
@@ -66,6 +75,7 @@ export const SkillCatalog: React.FC<{ onPick: (ref: string) => void; busy?: bool
               <p className={sub}>
                 {s.owner ? tx(`Par ${s.owner}`, `By ${s.owner}`) : 'ClawHub'} ·{' '}
                 {s.official ? tx('éditeur vérifié par ClawHub', 'publisher verified by ClawHub') : tx('communautaire', 'community')}
+                {used(s)}
                 {from === '' && ` · ${tx(`${s.downloads.toLocaleString()} téléchargements`, `${s.downloads.toLocaleString()} downloads`)}`}
               </p>
             </div>
@@ -154,6 +164,7 @@ export const McpCatalog: React.FC<{ servers: MCPServer[]; onAdded: (servers: any
                   ? tx('serveur distant : vos demandes partent vers son adresse', 'remote server: your requests go to its address')
                   : tx('programme lancé sur votre ordinateur (npm)', 'program run on your computer (npm)')}{' '}
                 · {tx('non vérifié par OpenLab', 'not checked by OpenLab')}
+                {used(m)}
               </p>
               {open === m.id && (
                 <div className="space-y-2 pt-1">

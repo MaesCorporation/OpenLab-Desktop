@@ -26,7 +26,10 @@ const SERVER = {
   description: 'Transcribe audio',
   metadata: { spaceId: 'ann/whisper', hubUrl: 'https://huggingface.co/spaces/ann/whisper', mcpUrl: 'https://ann-whisper.hf.space/gradio_api/mcp/' },
   score: 80,
+  updatedAt: '2026-12-20T10:00:00.000Z',
 };
+/** Most of its skills are this: a Space, whose instructions were turned into a skill. */
+const SPACE = { ...SERVER, type: SKILL.type, displayName: 'Whisper skill', url: 'https://huggingface-hf-discover.hf.space/skills/huggingface/ann/whisper/SKILL.md', metadata: { ...SERVER.metadata, mcpUrl: undefined, likes: 0 } };
 
 let seen = [];
 const rpc = (id, result) => Response.json({ jsonrpc: '2.0', id, result });
@@ -95,7 +98,7 @@ describe('the servers of Hugging Face', () => {
     expect(seen.at(-1).params.arguments).toEqual({ query: { text: 'audio', filter: { type: ['application/mcp-server-card+json'] } }, pageSize: 3 });
     expect(out.results).toEqual([
       { kind: 'skill', name: 'fill-pdf', what: 'Fill the fields of a PDF', by: 'huggingface', add: SKILL.metadata.sourceUrl, page: SKILL.metadata.sourceUrl, score: 91 },
-      { kind: 'mcp', name: 'Whisper', what: 'Transcribe audio', by: 'ann', add: SERVER.metadata.mcpUrl, page: SERVER.metadata.hubUrl, score: 80 },
+      { kind: 'mcp', name: 'Whisper', what: 'Transcribe audio', by: 'ann', add: SERVER.metadata.mcpUrl, page: SERVER.metadata.hubUrl, score: 80, updated: '2026-12-20' },
     ]);
     const data = await m.callTool('mcp__Hugging_Face_Banyan__search_datasets', { query: 'GDP of France' });
     expect(data).toEqual({ results: [{ title: 'GDP', card: expect.stringContaining('worldbank'), score: 77 }], pageToken: '5.ab' });
@@ -154,6 +157,12 @@ describe('the catalogue of Hugging Face in Plug-ins', () => {
     expect(others).toEqual([]);
     expect(parseSource(skill.ref)).toMatchObject({ type: 'github' });
     expect(await ask('mcp')).toEqual([expect.objectContaining({ kind: 'remote', transport: 'http', url: SERVER.metadata.mcpUrl, fields: [] })]);
+  });
+  it('a skill made from a Space opens in the preview too, with what tells that nobody uses it', async () => {
+    const [item] = await searchDiscover(async () => Response.json({ results: [SPACE] }), 'x', 'skill');
+    expect(item).toMatchObject({ ref: 'https://huggingface.co/spaces/ann/whisper', owner: 'ann', likes: 0, updated: '2026-12-20' });
+    expect(parseSource(item.ref)).toEqual({ type: 'huggingface', owner: 'ann', slug: 'whisper' });
+    expect(found({ ...SPACE, metadata: { spaceId: 'a/b/../../x' } }).add).toBe('');
   });
   it('an address that is not https is never offered', () => {
     expect(found({ ...SERVER, metadata: { mcpUrl: 'javascript:alert(1)' } }).add).toBe('');

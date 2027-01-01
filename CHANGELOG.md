@@ -9,6 +9,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - **Hugging Face for your agents**: one click adds Discover (finds skills and MCP servers) and Banyan (finds public figures)
   to OpenLab, and gives them to an agent. No account, no key. The agent proposes, you install. When Discover is down, ClawHub
   and the official MCP registry answer in its place, and it is said. Both catalogues of Plug-ins can search it too.
+  A Space of Hugging Face can be read as a skill: one file, the usual preview, your consent. Likes and dates are shown.
 - **Code is a whole session**: its own folder, exact edits, search, a terminal, tests, a live preview, what changed since the
   start with a way back, local Git. Five starts: application, web site, design, slides, report.
 - **GitHub in Code**: clone, branch, commit, push, draft pull request; the model reads the checks, their logs and the
