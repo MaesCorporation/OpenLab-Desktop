@@ -54,6 +54,12 @@ mkdir -p work && echo "$task" > work/tasks.txt
 nohup node "$here/scripts/bench/relay.mjs" --host 0.0.0.0 --port 8090 --log "$PWD/work/relay.jsonl" > relay.log 2>&1 &
 for _ in $(seq 100); do curl -sf -m 2 http://127.0.0.1:8088/health > /dev/null && break; sleep 3; done
 curl -sf -m 2 http://127.0.0.1:8088/health > /dev/null || { echo 'The model does not start:'; tail -30 server.log; exit 1; }
+# Through the relay for a comparison; straight to the model otherwise, in a few words: a small one that goes on for four
+# thousand is silent for more than the five minutes the relay waits.
+if [ -n "$task" ]; then
 curl -sSf -m 600 http://127.0.0.1:8090/v1/chat/completions -H 'Content-Type: application/json' -d "{\"messages\":[{\"role\":\"user\",\"content\":\"$(seq -s ' ' 700) Continue up to 760.\"}]}" > /dev/null
+else
+curl -sSf -m 600 http://127.0.0.1:8088/v1/chat/completions -H 'Content-Type: application/json' -d "{\"max_tokens\":60,\"messages\":[{\"role\":\"user\",\"content\":\"$(seq -s ' ' 700) Continue up to 760.\"}]}" > /dev/null
+fi
 echo "Speed of this machine:"; grep 'eval time' server.log | sed 's/.*print_timing//'
 df -h . | tail -1
