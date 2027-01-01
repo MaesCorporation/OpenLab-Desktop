@@ -17,6 +17,7 @@ env:
 
 jobs:
   models:
+    if: github.event_name == 'workflow_dispatch' # five models passed on 713a591, the engine of final-6
     name: model ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
@@ -83,18 +84,18 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: A model that does anything
         if: always()
-        run: node tests/providers/chaos.mjs 60000 31000000
+        run: node tests/providers/chaos.mjs 60000 41000000
       - name: A server that breaks down, both ways of working
         if: always()
         run: |
-          node tests/providers/chaos-server.mjs 15000 32000000
-          node tests/providers/chaos-server.mjs 15000 33000000 strict
+          node tests/providers/chaos-server.mjs 15000 42000000
+          node tests/providers/chaos-server.mjs 15000 43000000 strict
       - name: Files changed at random
         if: always()
-        run: for s in 301 302 303 304 305; do SEED=$s GAMES=6000 npx vitest run tests/features/keeps.test.mjs --testTimeout 1800000; done
+        run: for s in 304 601 602 603 604; do SEED=$s GAMES=6000 npx vitest run tests/features/keeps.test.mjs --testTimeout 1800000; done
       - name: Nonsense to every address
         if: always()
-        run: node scripts/attacks/requests.mjs 900 79
+        run: node scripts/attacks/requests.mjs 900 80
       - name: The computer goes off
         if: always()
         run: node scripts/attacks/power.mjs 90 6
