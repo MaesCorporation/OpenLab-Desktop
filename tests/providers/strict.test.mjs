@@ -366,6 +366,13 @@ describe('the loop', () => {
     expect(await go("sed -i 's/a/b/' a.py")).toBe(false);
     expect(await go('ls')).toBe(true);
   });
+  it('a command alone, without its block, is one; a sentence is not; the mark of the end is taken off it', () => {
+    const cmd = (t) => parseOneCommand(t).cmd?.body ?? null;
+    expect(cmd("sed -i 's/10/20/g' app.py && echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT")).toBe("sed -i 's/10/20/g' app.py");
+    expect(cmd('```bash\nls -la; echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\n```')).toBe('ls -la');
+    expect(cmd('cat app.py')).toBe('cat app.py');
+    for (const t of ['Git est un outil de suivi.', 'Find the file app.py.', 'echo is a command', 'Je lis app.py\ncat app.py', 'node']) expect(cmd(t), t).toBe(null);
+  });
   it('the command of the end, written without its block, ends the work and is never shown', async () => {
     const r = await runStrict({ messages: [{ role: 'user', content: 'Crée a.txt' }], native: false, act: async () => ({ observation: '<exit_code>0</exit_code>\n<output>\n</output>' }), ask: (() => { let n = 0; return async () => ({ text: ['```bash\ntouch a.txt\n```', 'Le fichier est créé.\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT'][Math.min(n++, 1)], toolCalls: [] }); })() });
     expect([r.end, r.text]).toEqual(['done', 'Le fichier est créé.']);

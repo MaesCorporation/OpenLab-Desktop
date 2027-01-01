@@ -4,6 +4,11 @@ const THINK_OPEN = '<think>';
 const THINK_CLOSE = '</think>';
 export const FINISH = 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT';
 
+/** A line that can only be a command: a usual program, then what a sentence has not. */
+const BARE = /^(?:cd|ls|cat|sed|awk|grep|find|mkdir|touch|rm|mv|cp|git|printf|echo|nl|head|tail|tee|python3?|node|npm|npx|pytest|bash|sh|Get-\w+|Set-\w+|Add-Content|Remove-Item)\s+(?=.*[-/.'"*|<>=\\$])\S.*[^.!?:]$/;
+/** The mark of the end glued to a last command: the command is run, and the end is said after it. */
+const withoutEnd = (body) => (isFinishCommand({ body }) ? body : body.replace(new RegExp(`\\s*(?:&&|;|\\n)\\s*(?:echo\\s+)?["']?${FINISH}["']?\\s*$`), '') || body);
+
 /** @returns {{cmd:{lang:string, body:string}, before:string}|{error:string}} `before`: what it says ahead of the command */
 export function parseOneCommand(reply) {
   let text = String(reply ?? '').replace(/\r\n?/g, '\n').trimStart();
@@ -31,10 +36,13 @@ export function parseOneCommand(reply) {
   if (open) return { error: 'bloc non fermé' };
   // The command of the end, written without its block: it has finished all the same.
   if (!blocks.length && said.some((l) => isFinishCommand({ body: l }))) return { cmd: { lang: 'shell', body: FINISH }, before: said.filter((l) => !isFinishCommand({ body: l })).join('\n').trim() };
+  // Phi-4 mini gives its command alone, without a block: nothing else is said, so nothing else can be meant.
+  const alone = said.map((l) => l.trim()).filter(Boolean);
+  if (!blocks.length && alone.length && alone.length <= 3 && alone.every((l) => BARE.test(l))) return { cmd: { lang: 'shell', body: withoutEnd(alone.join('\n')) }, before: '' };
   if (blocks.length !== 1) return { error: `${blocks.length} bloc trouvé, il en faut exactement un` };
   const { lang, lines } = blocks[0];
   if (!LANGS.has(lang)) return { error: `langue refusée : ${lang}` };
-  const body = lines.join('\n').trim();
+  const body = withoutEnd(lines.join('\n').trim());
   if (!body || body.split('\n').every((l) => !l.trim() || l.trim().startsWith('#'))) return { error: 'commande vide' };
   return { cmd: { lang: lang || 'shell', body }, before: said.join('\n').trim() };
 }

@@ -23,6 +23,8 @@ export async function arena() {
   const db = new LocalDB(fs.mkdtempSync(path.join(os.tmpdir(), 'chaos-')));
   for (const [id, kind] of [['near', 'local'], ['far', 'cloud']]) db.upsertProvider({ id, name: id, type: 'openai-compat', base_url: `http://127.0.0.1:${server.address().port}/v1`, enabled: true, config: { kind } });
   const router = new AIRouter(db, async (name, args, more) => game.act(name, args, more), null, { waits: [1, 2] });
+  // As with the user there, in Auto: without it every call was refused, and no action was ever tried.
+  router.auto = () => ({ decision: 'allow', reason: 'test' });
 
   /** @returns {Promise<string>} what went wrong, or '' */
   const play = async (seed, strict = false) => {

@@ -44,6 +44,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ### Fixed
 - **An edit writes only what changes.** A file in an old format (Windows-1252) lost its accents, one with two kinds of line
   endings was rewritten whole, two lines could be stuck together, a key hidden from the model could be replaced by dots.
+- **"It is done", and no file has changed**: a small model is asked once more, then you are told, whatever it says.
+- Models that take no tool, or want each side to speak in turn (Gemma 3, Phi-4 mini): their way of writing a command is understood.
 - A text longer than the model can read is said in plain words, with the figures, instead of the raw answer of its server.
 - **A greeting or a question in Code** gets its answer at once from a small model, instead of five requests and an error.
 - A search the model wrote badly could freeze all of OpenLab. Without ripgrep, a search in one file never found anything.

@@ -26,6 +26,7 @@ import { toCompute } from './said.mjs';
 import { prefixOf, sortTools, withTurn } from '../harness/prefix.mjs';
 import { detectShell } from '../harness/shell.mjs';
 import { nowReads } from '../code/diff.mjs';
+import { folderChanged, folderNow, leavesFiles } from '../harness/touched.mjs';
 import { inTheirLanguage } from '../harness/language.mjs';
 import { isTooLong, isUnreadable, lighter } from '../harness/room.mjs';
 import { justWords, observation, runStrict, strictSystem } from '../harness/strict.mjs';
@@ -131,8 +132,29 @@ export function toOpenAIMessages(messages, systemPrompt) {
   return out;
 }
 
-/** For the models (Mistral, Gemma 3) whose template refuses a word of the user right after the answer of a tool. */
-const alternated = (messages) => messages.flatMap((m, i) => (m.role === 'user' && messages[i - 1]?.role === 'tool' ? [{ role: 'assistant', content: 'OK.' }, m] : [m]));
+/**
+ * For the models (Gemma 3, Mistral) whose template refuses all but the user and the model in turn: no answer of a tool, no two
+ * messages of the same side. What a tool was asked and what it said become words.
+ */
+export function alternated(messages) {
+  const out = [];
+  const text = (m) => (typeof m.content === 'string' ? m.content : (m.content || []).map((c) => c.text || '').join('\n'));
+  for (const m of messages) {
+    if (m.role === 'system') {
+      out.push(m);
+      continue;
+    }
+    const role = m.role === 'assistant' ? 'assistant' : 'user';
+    const calls = (m.tool_calls || []).map((c) => `[${c.function.name} ${c.function.arguments}]`).join('\n');
+    const content = [m.role === 'tool' ? `[result]\n${text(m)}` : text(m), calls].filter(Boolean).join('\n') || '…';
+    const last = out.at(-1);
+    if (last?.role === role) out[out.length - 1] = { role, content: `${text(last)}\n\n${content}` };
+    // The model never speaks first.
+    else if (role === 'assistant' && (!last || last.role === 'system')) out.push({ role: 'user', content: '…' }, { role, content });
+    else out.push(typeof m.content === 'object' && m.content && role === 'user' ? m : { role, content });
+  }
+  return out;
+}
 
 /** Anthropic: tool_use blocks in the assistant turn, tool_result blocks in the next user turn, strict alternation. */
 export function toAnthropicMessages(messages) {
@@ -266,6 +288,8 @@ async function* sseLines(res) {
     if (!whole) await reader.cancel().catch(() => {});
   }
 }
+
+const NOTHING_CHANGED = 'Nothing has changed in the folder since this task was given, and it asks for a change. If it is needed, make it now, then look at the file. If nothing had to change, say so.';
 
 /** Too long for the model, in plain words: with its figures when the server gives them. '' when it is something else. */
 function tooLongText(err, label) {
@@ -720,6 +744,7 @@ export class AIRouter {
     let trouble = '';
     /** The loop of the small models, with the same rules, the same trace and the same accounts as the other one. */
     const oneByOne = async () => {
+      const before = leavesFiles(asked) ? folderNow(strict.folder) : null;
       const shell = detectShell();
       const orders = (native) => [strictSystem({ shell, folder: strict.folder, native, language: tr('French', '') }), strict.map, systemPrompt].filter(Boolean).join('\n\n');
       const seconds = 120;
@@ -730,7 +755,7 @@ export class AIRouter {
         maxSteps: maxTurns,
         signal: abortSignal,
         resume: resume?.strict || null,
-        review: (words) => missingText(missingFiles(strict.folder, Date.parse(startedAt) - 2000)) || inTheirLanguage(asked, words),
+        review: (words) => (folderChanged(before, strict.folder) === false ? NOTHING_CHANGED : '') || missingText(missingFiles(strict.folder, Date.parse(startedAt) - 2000)) || inTheirLanguage(asked, words),
         checkpoint: (state) => {
           onCheckpoint?.({ ...snapshot(), working: [...start, ...state.rounds], strict: state });
         },
@@ -780,6 +805,8 @@ export class AIRouter {
         budget: `${out.reason} ${tr('Le travail fait jusque-là est dans le dossier. Écrivez « continue » pour reprendre.', 'The work done so far is in the folder. Write “continue” to go on.')}`,
         stopped: '',
       }[out.end];
+      // Said again that it is done, with the folder as it was: the person is told, whatever the model says.
+      if (out.end === 'done' && folderChanged(before, strict.folder) === false) finalText += `\n\n_${tr('OpenLab : aucun fichier du dossier n’a changé.', 'OpenLab: no file of the folder has changed.')}_`;
       if (finalText) wrappedEvent({ type: 'delta', content: finalText });
       return out.end;
     };

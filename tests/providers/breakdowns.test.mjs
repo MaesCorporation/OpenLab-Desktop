@@ -1,7 +1,9 @@
 // The server of a model on this computer breaks down in every way, before the work or in the middle of it.
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AIRouter, toOpenAIMessages } from '../../server/ai/router.mjs';
+import { AIRouter, alternated, toOpenAIMessages } from '../../server/ai/router.mjs';
 import { justWords } from '../../server/harness/strict.mjs';
 import { LocalDB } from '../../server/db.mjs';
 import { tempDir } from '../security/helpers.mjs';
@@ -61,6 +63,7 @@ beforeAll(async () => {
   const db = new LocalDB(tempDir());
   db.upsertProvider({ id: 'l', name: 'Local', type: 'openai-compat', base_url: `http://127.0.0.1:${server.address().port}/v1`, enabled: true });
   router = new AIRouter(db, async (name, args) => ({ exitCode: 0, output: `seen ${args.command}` }), null, { waits: [10, 20] });
+  router.auto = () => ({ decision: 'allow', reason: 'test' });
 });
 afterAll(() => server.close());
 
@@ -84,6 +87,30 @@ describe('a model on this computer that breaks down', () => {
   it.each(Object.keys(CALLS))('calls written in another way: %s', async (kind) => {
     expect(await work(kind, 'done')).toEqual(['Fait.', ['ls']]);
     for (const m of bodies.at(-1).messages) for (const c of m.tool_calls || []) expect([c.function.name, JSON.parse(c.function.arguments)]).toEqual(['shell', { command: expect.stringMatching(/^(ls|pwd)$/) }]);
+  });
+  it('"done" with a folder that did not change: asked once more, then the person is told; not for a question, nor when it changed', async () => {
+    const go = async (content, act, ...steps) => {
+      const folder = tempDir();
+      fs.writeFileSync(path.join(folder, 'a.txt'), 'un');
+      plan = steps;
+      bodies = [];
+      const own = new AIRouter(router.db, async () => (act(folder), { exitCode: 0, output: 'ok' }), null, { waits: [10, 20] });
+      own.auto = () => ({ decision: 'allow', reason: 'test' });
+      const r = await own.streamChat({ conversationId: 'c', messages: [{ role: 'user', content }], fullModelId: 'l:m', interactive: true, executionMode: 'Auto', strict: { folder, native: true }, tools: [] });
+      return [r.text, bodies.length];
+    };
+    const nothing = () => {};
+    const change = (folder) => fs.writeFileSync(path.join(folder, 'a.txt'), 'deux');
+    expect(await go('Corrige a.txt', nothing, 'ls', 'done', 'done')).toEqual(['Fait.\n\n_OpenLab : aucun fichier du dossier n’a changé._', 3]);
+    expect(await go('Corrige a.txt', change, 'ls', 'done')).toEqual(['Fait.', 2]);
+    expect(await go('Lance a.txt', nothing, 'ls', 'done')).toEqual(['Fait.', 2]);
+  });
+  it('the strictest template: the user and the model in turn, and nothing else', () => {
+    const call = (id) => ({ role: 'assistant', content: null, tool_calls: [{ id, function: { name: 'shell', arguments: '{"command":"ls"}' } }] });
+    const all = alternated([{ role: 'system', content: 's' }, { role: 'assistant', content: 'Bonjour' }, { role: 'user', content: 'a' }, { role: 'user', content: 'b' }, call('1'), { role: 'tool', tool_call_id: '1', content: 'x' }, { role: 'user', content: 'c' }, call('2'), { role: 'tool', tool_call_id: '2', content: 'y' }]);
+    expect(all.map((m) => m.role)).toEqual(['system', 'user', 'assistant', 'user', 'assistant', 'user', 'assistant', 'user']);
+    expect(all.at(-1).content).toContain('y');
+    expect(all.at(-2).content).toContain('ls');
   });
   it('"Bonjour" is answered as in Chat, without a tool; "ok" goes on with the work', async () => {
     const say = async (content, ...steps) => {
@@ -110,8 +137,8 @@ describe('a model on this computer that breaks down', () => {
   });
   it('a model whose template wants the two sides in turn: the reminders go through', async () => {
     refuse = ({ messages }) => {
-      const sides = messages.filter((m) => m.role === 'user' || (m.role === 'assistant' && !m.tool_calls)).map((m) => m.role);
-      return sides.some((s, i) => s === sides[i - 1]);
+      const sides = messages.filter((m) => m.role !== 'system').map((m) => m.role);
+      return sides.some((s, i) => s !== (i % 2 ? 'assistant' : 'user'));
     };
     try {
       // The same command again and again: it is sent back to its task by a message of the user, after the answer of a tool.

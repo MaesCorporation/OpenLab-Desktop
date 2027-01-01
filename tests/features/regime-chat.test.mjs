@@ -87,11 +87,13 @@ describe('strict', () => {
 
   it('a very small one, or one that takes no tool, gets the block of text', async () => {
     replies = [`${T}bash\nls\n${T}`];
-    expect((await send({ model: 'f:llama3.2:3b' })).message.content).toBe('C’est corrigé.');
+    // Said to be done, with a command that changed nothing: the person is told.
+    expect((await send({ model: 'f:llama3.2:3b' })).message.content).toMatch(/^C’est corrigé\.\n\n_OpenLab : aucun fichier/);
     expect(seen[0].tools).toBeUndefined();
     replies = ['no-tools', `${T}bash\nls\n${T}`];
-    expect((await send({ model: 'f:qwen3:9b' })).message.content).toBe('C’est corrigé.');
-    expect(seen.map((b) => Boolean(b.tools))).toEqual([true, false, false]);
+    expect((await send({ model: 'f:qwen3:9b' })).message.content).toContain('C’est corrigé.');
+    // The last one: nothing had changed in the folder, it is asked once more.
+    expect(seen.map((b) => Boolean(b.tools))).toEqual([true, false, false, false]);
   });
 
   it('an unknown model: strict, and one question; the answer of the user is kept for it', async () => {
