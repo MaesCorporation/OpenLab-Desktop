@@ -1116,6 +1116,29 @@ export class LocalDB {
    */
   searchMessages(query) {
     if (!query || !query.trim()) return [];
+    // Found by its name first: the one in the list, which may be in none of its messages once it was renamed.
+    const inside = this._searchContents(query);
+    const named = this.searchTitles(query).map((n) => inside.find((r) => r.conversation_id === n.conversation_id) || n);
+    return [...named, ...inside.filter((r) => !named.includes(r))].slice(0, 30);
+  }
+
+  searchTitles(query, limit = 6) {
+    const bare = (t) => String(t).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    const words = bare(query).match(/[\p{L}\p{N}_]+/gu) || [];
+    if (!words.length) return [];
+    const found = [];
+    for (const c of this.db.prepare('SELECT id, title, updated_at FROM conversations WHERE hidden = 0 ORDER BY updated_at DESC').iterate()) {
+      const own = bare(c.title).match(/[\p{L}\p{N}_]+/gu) || [];
+      if (!words.every((w) => own.some((o) => o.startsWith(w)))) continue;
+      const m = this.db.prepare('SELECT id, role, content, created_at FROM messages WHERE conversation_id = ? ORDER BY rowid DESC LIMIT 1').get(c.id);
+      if (!m) continue;
+      found.push({ message_id: m.id, conversation_id: c.id, conversation_title: c.title, role: m.role, content: m.content, created_at: m.created_at, snippet: m.content.replace(/\s+/g, ' ').slice(0, 120) });
+      if (found.length >= limit) break;
+    }
+    return found;
+  }
+
+  _searchContents(query) {
     const words = query.match(/[\p{L}\p{N}_]+/gu) || [];
     if (words.length) {
       try {

@@ -165,6 +165,20 @@ describe('search highlighting', () => {
     await srv.stop();
   });
 
+  it('a renamed conversation is found by its name, accents or not, first; a hidden one is not', async () => {
+    const make = (title, hidden) => {
+      const c = srv.db.createConversation({ title, hidden });
+      srv.db.addMessage({ conversation_id: c.id, role: 'user', content: 'rien de commun' });
+      return c.id;
+    };
+    const id = make('Réunion très longue');
+    make('Réunion cachée', true);
+    for (const q of ['Très longue', 'tres long', 'REUNION']) {
+      const r = (await rawRequest(srv.base, { path: `/api/search?q=${encodeURIComponent(q)}`, headers: appHeaders })).json.results;
+      expect(r.map((x) => x.conversation_id), q).toEqual([id]);
+    }
+  });
+
   it('returns an excerpt with match markers, matching word prefixes', async () => {
     const r = (await rawRequest(srv.base, { path: '/api/search?q=lisbon', headers: appHeaders })).json.results;
     expect(r).toHaveLength(1);
