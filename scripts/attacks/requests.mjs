@@ -74,8 +74,8 @@ while (Date.now() < until) {
     if (/event-stream/.test(res.headers.get('content-type') || '')) res.body.cancel().catch(() => {});
     else said = (await res.text()).slice(0, 400);
   } catch (e) {
-    // Windows has no door left for so many calls in a row: this program waits, OpenLab has nothing to do with it.
-    if (e.cause?.code === 'EADDRINUSE') {
+    // Windows, or a Mac, has no door left for so many calls in a row: this program waits, OpenLab has nothing to do with it.
+    if (e.cause?.code?.startsWith('EADDR')) {
       await new Promise((ok) => setTimeout(ok, 5000));
       continue;
     }

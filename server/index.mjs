@@ -224,6 +224,13 @@ async function readRawBody(req, limit) {
   return Buffer.concat(chunks);
 }
 
+/** What a conversation is called and uses: words. The database would take `true` for a title, and keep "1". */
+function onlyTexts(body) {
+  for (const k of ['id', 'title', 'mode', 'model', 'provider', 'reasoning_effort', 'execution_mode', 'icon_type', 'agent_id'])
+    if (typeof body[k] !== 'string' && (k === 'title' ? body[k] !== undefined : body[k] != null)) throw httpError(400, tr(`Valeur invalide : ${k}.`, `Invalid value: ${k}.`));
+  if (body.project_id && typeof body.project_id !== 'string') throw httpError(400, tr('Valeur invalide : project_id.', 'Invalid value: project_id.'));
+}
+
 /**
  * Reads a JSON object body. Stops buffering as soon as the size limit is hit
  * (the old version kept accumulating after rejecting: memory DoS), and only
@@ -1654,7 +1661,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
         if (pathname === '/api/conversations' && req.method === 'POST') {
           const body = await readJsonBody(req);
-          if (body.title !== undefined && typeof body.title !== 'string') throw httpError(400, tr('Titre invalide.', 'Invalid title.'));
+          onlyTexts(body);
           const conv = db.createConversation(body);
           broadcast({ type: 'conversations_updated' });
           return sendJson(res, 200, { conversation: conv });
@@ -1675,7 +1682,8 @@ Demande : ${body.prompt.slice(0, 2000)}`,
         if (pathname.match(/^\/api\/conversations\/[^/]+$/) && req.method === 'POST') {
           const id = pathname.split('/')[3];
           const body = await readJsonBody(req);
-          if (body.project_id && (typeof body.project_id !== 'string' || !db.hasProject(body.project_id))) throw httpError(404, tr('Projet introuvable.', 'Project not found.'));
+          onlyTexts(body);
+          if (body.project_id && !db.hasProject(body.project_id)) throw httpError(404, tr('Projet introuvable.', 'Project not found.'));
           // What a conversation may use (its folder, its budget) has its own ways in, not this one.
           const { settings: _settings, ...change } = body;
           const conv = db.updateConversation(id, change);
