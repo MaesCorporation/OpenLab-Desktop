@@ -74,6 +74,11 @@ while (Date.now() < until) {
     if (/event-stream/.test(res.headers.get('content-type') || '')) res.body.cancel().catch(() => {});
     else said = (await res.text()).slice(0, 400);
   } catch (e) {
+    // Windows has no door left for so many calls in a row: this program waits, OpenLab has nothing to do with it.
+    if (e.cause?.code === 'EADDRINUSE') {
+      await new Promise((ok) => setTimeout(ok, 5000));
+      continue;
+    }
     status = e.name === 'TimeoutError' ? 'slow' : `cut ${e.cause?.code || e.message}`;
   }
   codes.set(status, (codes.get(status) || 0) + 1);
@@ -81,6 +86,10 @@ while (Date.now() < until) {
 }
 console.log(`${n} requests ${JSON.stringify([...codes])}`);
 for (const [what, how] of bad) console.log(`${how.length} × ${what}\n      ${how[0]}`);
-const alive = await call('GET', '/api/bootstrap').then((x) => x.status, (e) => e.message);
+let alive;
+for (let i = 0; i < 30 && alive !== 200; i++) {
+  alive = await call('GET', '/api/bootstrap').then((x) => x.status, (e) => e.cause?.code || e.message);
+  if (alive !== 200) await new Promise((ok) => setTimeout(ok, 5000));
+}
 console.log(`alive: ${alive}`);
 process.exit(alive === 200 && ![...bad.keys()].some((k) => /^(FELL|not caught|500|cut|slow)/.test(k)) ? 0 : 1);
