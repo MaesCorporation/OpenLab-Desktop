@@ -1,7 +1,7 @@
 name: Banc neutre
 
 # The neutral comparison on large projects: OpenLab, Pi and OpenCode, same model, on SWE-bench Verified. One machine for
-# each task, all at once; the three programs take turns on it, so that they share the same processor.
+# each task and each program: together on one, each had 90 minutes only, and Pi and OpenCode were often cut by time.
 # Nothing is published: the results are in the log and the artifacts of the run. It costs no key and no money.
 
 on:
@@ -19,23 +19,32 @@ concurrency:
 
 jobs:
   swe:
-    name: ${{ matrix.task }}
+    name: ${{ matrix.task }}--${{ matrix.arm }}
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 355
     strategy:
       fail-fast: false
       # The rest of the machines stays free for the checks of the pull request.
-      max-parallel: 5
+      max-parallel: 15
       matrix:
-        # Development run, not a comparison: OpenLab alone on the tasks of the first series where it still went round in
-        # circles or was cut by a limit. The second series, 16 to 30 with the three programs, runs from c4735d6. The third,
-        # 31 to 45, comes after both. Rules: docs/BANC.md.
+        # Third series, tasks 31 to 45 of the draw, never seen. Rules written before: docs/BANC.md.
+        arm: [openlab, pi, opencode]
         task:
-          - django__django-11964
-          - sphinx-doc__sphinx-9230
-          - sphinx-doc__sphinx-10323
-          - django__django-13512
-          - sphinx-doc__sphinx-8595
+          - sympy__sympy-16886
+          - pylint-dev__pylint-4970
+          - matplotlib__matplotlib-20676
+          - sympy__sympy-16450
+          - sphinx-doc__sphinx-9320
+          - sympy__sympy-20916
+          - sympy__sympy-19954
+          - django__django-13363
+          - django__django-13417
+          - django__django-14999
+          - django__django-13112
+          - sympy__sympy-15345
+          - django__django-14915
+          - django__django-16116
+          - django__django-12209
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,15 +53,15 @@ jobs:
         run: scripts/bench/neutral/machine.sh "$RUNNER_TEMP/banc" ${{ matrix.task }}
       - name: Run
         env:
-          # 90 minutes for each program instead of the official 50: without a graphics card, these machines read 16
-          # tokens a second. Chosen before the first result.
-          SLOW: '1.8'
-        run: scripts/bench/neutral/large.sh "$RUNNER_TEMP/banc" openlab
+          # 280 minutes for each program instead of the official 50: all that a machine allows. Without a graphics card it
+          # reads 16 tokens a second. Chosen before the first result.
+          SLOW: '5.6'
+        run: scripts/bench/neutral/large.sh "$RUNNER_TEMP/banc" ${{ matrix.arm }}
       - name: Results
         if: always()
         run: scripts/bench/neutral/report.sh "$RUNNER_TEMP/banc"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ${{ matrix.task }}
+          name: ${{ matrix.task }}--${{ matrix.arm }}
           path: ${{ runner.temp }}/banc/traces.tar.xz

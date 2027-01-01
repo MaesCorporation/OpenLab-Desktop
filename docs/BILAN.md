@@ -426,7 +426,7 @@ L'idée vient d'AgentChaos (arXiv 2608.06790 : la solidité dépend du programme
 | Données absurdes sur les adresses internes | près de 80 000 appels, aucun plantage |
 | OpenLab tué en plein travail | 12 fois, base intacte, rien de refait deux fois |
 | Clics, touches et textes au hasard dans l'écran | environ 2 000 gestes, aucun plantage |
-| Fichiers joints piégés ou abîmés | 113, aucun blocage |
+| Fichiers joints piégés ou abîmés | 114, aucun blocage |
 
 Les défauts les plus graves, tous corrigés et gardés par un test :
 
@@ -440,7 +440,7 @@ Les défauts les plus graves, tous corrigés et gardés par un test :
 
 ### Créations avec le 26B
 
-Site, application et rapport, demandés comme avec les tuiles. Rapports : chiffres exacts à chaque fois. Sites : bons à chaque fois. Application : quatre sur cinq fonctionnent quand on s'en sert. La première appelait un fichier absent ; OpenLab le remarque maintenant.
+Site, application et rapport, demandés comme avec les tuiles. Rapports : les 24 montants sont exacts à chaque fois, quelques pourcentages légèrement faux dans l'un. Sites : quatre sur quatre. Application : quatre sur cinq fonctionnent quand on s'en sert. La première appelait un fichier absent ; OpenLab le remarque maintenant.
 
 ## 7. Ce que ces chiffres ne prouvent pas
 
@@ -453,7 +453,7 @@ Site, application et rapport, demandés comme avec les tuiles. Rapports : chiffr
 ## 8. La suite
 
 1. **Brouillon privé `1.3.0-essai-final-4`** : il a toutes ces corrections. Ne pas essayer `final-2`, dont l'aperçu est blanc.
-2. **Troisième série** : 15 autres projets jamais vus, une seule fois, avec ce moteur.
+2. **Troisième série** : 15 autres projets jamais vus, une seule fois, avec ce moteur et 280 minutes par outil.
 3. **Ensuite, seulement des corrections de défauts réels**, chacune avec son test.
 4. **Vos essais** sur votre machine : `docs/ESSAI.md` et `docs/ABONNEMENTS.md`.
 5. **Avant une sortie publique avec Claude** : demander l'accord d'Anthropic.
