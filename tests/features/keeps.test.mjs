@@ -1,5 +1,6 @@
 // The files of the user come back as they were, but for what was asked: accents of an old format, line endings, keys the
 // model never sees. Then many edits thrown at random, always the same ones.
+import { nearlyThere } from '../../server/code/passage.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -91,6 +92,10 @@ describe('keys never come out', () => {
 });
 
 describe('edits at random', () => {
+  it('the empty line above a last line that is taken away, in a file that ends without one, stays (seed 304, game 4178)', () => {
+    const text = 'ligne 0\r\nété = 1\nligne 2\nligne 3\nligne 4\nb()\r\nb()\r\n\nsans fin';
+    expect(nearlyThere(text, 'ligne 2\nligne 3\nligne 4\nb()\nb()\nsans fin', 'ligne 2\nligne 3\nà\nb()\nb()')).toBe('ligne 0\r\nété = 1\nligne 2\nligne 3\nà\nb()\r\nb()\r\n\n');
+  });
   it('refused, the file is untouched; done, no other line moves', async () => {
     const f = open();
     const r = dice(Number(process.env.SEED || 7));

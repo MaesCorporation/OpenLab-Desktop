@@ -73,7 +73,10 @@ export function nearlyThere(text, old, next) {
   const p = place(flat(text), old, next);
   if (!p) return null;
   const file = linesOf(text);
-  return back(text, [...file.slice(0, p.from), ...p.lines, ...file.slice(p.to)]);
+  const lines = [...file.slice(0, p.from), ...p.lines, ...file.slice(p.to)];
+  // Its last line gone, one that had no ending: the empty line above it is a line, not the ending of the file.
+  if (p.to === file.length && file.at(-1) !== '' && lines.length > 1 && lines.at(-1) === '') lines.push('');
+  return back(text, lines);
 }
 
 /**
