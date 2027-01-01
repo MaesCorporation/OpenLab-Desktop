@@ -31,11 +31,12 @@ image=$!
 python3 -m venv venv && venv/bin/pip install -q harbor==0.32.0 uv
 # Node, Pi, OpenCode and the libraries of OpenLab: mounted in the official image, which is not changed.
 mkdir -p tools/opt
-node -e 'const { version, dependencies } = require(process.argv[1]); console.log(JSON.stringify({ name: "o", version, dependencies }))' "$here/package.json" > tools/opt/package.json
+# The versions of the project, not the latest ones: one that had just come out was not there yet, and stopped the series.
+cp "$here/package.json" "$here/package-lock.json" tools/opt/
 docker run --rm -v "$PWD/tools:/tools" node:24-bookworm sh -ec '
   npm install -g --no-audit --no-fund @earendil-works/pi-coding-agent@1.12.0 opencode-ai@1.19.6
   cp -a /usr/local/bin /usr/local/lib /tools/
-  cd /tools/opt && npm install --omit=dev --ignore-scripts --no-audit --no-fund'
+  cd /tools/opt && npm ci --omit=dev --ignore-scripts --no-audit --no-fund'
 sudo chown -R "$(id -u)" tools
 cp "$(readlink -f venv/bin/uv)" tools/uv
 cp /etc/ssl/certs/ca-certificates.crt tools/ca.crt

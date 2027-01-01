@@ -557,8 +557,22 @@ function failureOf(seen) {
 }
 const lastLineOf = (text) => (text.replace(/<\/output>[\s\S]*$/, '').trim().split('\n').findLast((l) => l.trim()) || '').trim();
 
+/** The same values under the names of other programs: the small models learned them there (OpenCode, issue 29142). */
+const OTHER_NAMES = {
+  command: ['cmd', 'script'],
+  path: ['file_path', 'filePath', 'filepath', 'file', 'filename'],
+  old: ['old_string', 'oldString', 'old_str', 'old_text', 'oldText', 'search'],
+  new: ['new_string', 'newString', 'new_str', 'new_text', 'newText', 'replace'],
+};
+const named = (args) => {
+  const out = { ...args };
+  for (const [name, others] of Object.entries(OTHER_NAMES)) if (out[name] === undefined) out[name] = others.map((o) => args[o]).find((v) => typeof v === 'string');
+  return out;
+};
+
 /** `edit` is told by one line, for the record and for what is said after a restart. */
-function readCall(name, args, before) {
+function readCall(name, given, before) {
+  const args = named(given);
   if (name !== EDIT_TOOL.name) {
     const body = String(args.command || '').trim();
     return body ? { cmd: { lang: 'shell', body }, before } : { error: 'the call holds no command' };

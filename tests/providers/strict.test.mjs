@@ -341,6 +341,14 @@ describe('the loop', () => {
     for (const t of ['Peux-tu ajouter un bouton ?', 'Répare le site', 'Can you fix it?', 'Tu peux me faire une page ?']) expect(onlyTalk(t), t).toBe(false);
     for (const t of ['Merci !', 'Comment ajouter un test ?', 'Comment faire une boucle ?', 'Pourquoi ce test échoue ?', 'What is this?']) expect(onlyTalk(t), t).toBe(true);
   });
+  it('the names that other programs give to the same values are understood', async () => {
+    const done = [];
+    const call = (name, args, i) => ({ text: '', toolCalls: [{ id: `c${i}`, function: { name, arguments: JSON.stringify(args) } }] });
+    const said = [call('edit', { filePath: 'a.py', old_string: 'x', new_string: 'y' }, 0), call('shell', { cmd: 'ls' }, 1), call('edit', { file_path: 'b.py', oldText: '', newText: '' }, 2), { text: 'Fait.' }];
+    let n = 0;
+    await runStrict({ messages: [{ role: 'user', content: 'Corrige.' }], native: true, act: async (c, _i, e) => (done.push(e || c), { observation: 'Changed: a.py' }), ask: async () => said[n++] });
+    expect(done).toEqual([{ path: 'a.py', old: 'x', new: 'y' }, 'ls', { path: 'b.py', old: '', new: '' }]);
+  });
   it('never gives up by itself: what was changed and read goes with a new start, and « I cannot » is asked again once', async () => {
     const call = (name, args, id) => ({ text: '', toolCalls: [{ id, function: { name, arguments: JSON.stringify(args) } }] });
     const run = (command, i) => call('shell', { command }, `c${i}`);

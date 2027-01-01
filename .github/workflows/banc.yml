@@ -27,7 +27,8 @@ jobs:
       # The rest of the machines stays free for the checks of the pull request.
       max-parallel: 15
       matrix:
-        # Third series, tasks 31 to 45 of the draw, never seen. Rules written before: docs/BANC.md.
+        # Third series, tasks 31 to 45 of the draw, never seen. Rules written before: docs/BANC.md. Started again: the first
+        # time, no machine could be made ready.
         arm: [openlab, pi, opencode]
         task:
           - sympy__sympy-16886
