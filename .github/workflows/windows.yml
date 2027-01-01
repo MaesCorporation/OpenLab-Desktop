@@ -1,0 +1,31 @@
+name: Windows
+
+# The accents test alone, on a real Windows: an answer in two minutes instead of ten. Runs when this file changes.
+
+on:
+  push:
+    branches: [feat/1.3-harness-refonte]
+    paths: [.github/workflows/windows.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  accents:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Step by step
+        run: node scripts/windows-accents.mjs
+      - run: npx vitest run tests/features/accents.test.mjs
