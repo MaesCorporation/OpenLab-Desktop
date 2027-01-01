@@ -10,7 +10,7 @@ const LAST = 2000;
 export const isTooLong = (err) => err?.providerStatus >= 400 && ![401, 403, 429].includes(err.providerStatus) && /context|too long|too many tokens|maximum.{0,40}token|n_ctx/i.test(err.providerBody || '');
 
 /** Its server could not read what the model wrote (llama.cpp): the model must say it otherwise, waiting changes nothing. */
-export const isUnreadable = (err) => err?.providerStatus === 500 && /failed to parse|expected.{0,30}format|peg-native|unexpected end of|invalid (?:json|tool)/i.test(err.providerBody || '');
+export const isUnreadable = (err) => err?.providerStatus >= 400 && /failed to parse|expected.{0,30}format|peg-native|unexpected end of|invalid (?:json|tool)/i.test(err.providerBody || '');
 
 const isOutput = (m) => typeof m.content === 'string' && (m.role === 'tool' || (m.role === 'user' && m.content.startsWith('<exit_code>')));
 const without = (m, content) => ({ ...m, content });

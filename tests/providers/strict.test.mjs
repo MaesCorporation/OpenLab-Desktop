@@ -366,6 +366,10 @@ describe('the loop', () => {
     expect(await go("sed -i 's/a/b/' a.py")).toBe(false);
     expect(await go('ls')).toBe(true);
   });
+  it('the command of the end, written without its block, ends the work and is never shown', async () => {
+    const r = await runStrict({ messages: [{ role: 'user', content: 'Crée a.txt' }], native: false, act: async () => ({ observation: '<exit_code>0</exit_code>\n<output>\n</output>' }), ask: (() => { let n = 0; return async () => ({ text: ['```bash\ntouch a.txt\n```', 'Le fichier est créé.\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT'][Math.min(n++, 1)], toolCalls: [] }); })() });
+    expect([r.end, r.text]).toEqual(['done', 'Le fichier est créé.']);
+  });
   it('never gives up by itself: what was changed and read goes with a new start, and « I cannot » is asked again once', async () => {
     const call = (name, args, id) => ({ text: '', toolCalls: [{ id, function: { name, arguments: JSON.stringify(args) } }] });
     const run = (command, i) => call('shell', { command }, `c${i}`);

@@ -595,6 +595,10 @@ export function onlyTalk(asked) {
   const text = String(asked || '').trim();
   return text.length < 600 && (EXPLAIN.test(text) || (!WORK.test(text) && (TALK.test(text) || /\?\s*$/.test(text))));
 }
+/** A greeting or thanks, and not a word more: "ok" or "parfait, continue" mean to go on with the work. */
+const GREETING = /^(?:bonjour|bonsoir|salut|coucou|merci|hello|hi|hey|thanks|thank you)(?:[\s,!.?…]+(?:ça va|comment (?:ça va|vas-tu|allez-vous)|à (?:toi|tous|vous)|beaucoup|bien|toi|vous|how are you|a lot|very much|there))*[\s,!.?…]*$/i;
+export const justWords = (asked) => GREETING.test(String(asked || '').trim().slice(0, 80));
+
 /** A question on what is in the folder: the answer is there, not in the memory of the model. */
 const onFolder = (asked) => /[\w-]\.[a-z]{1,5}\b|\b(?:fichiers?|dossiers?|projet|code|dépôt|files?|folders?|project|repo\w*|tests?)\b/i.test(asked);
 
@@ -622,6 +626,6 @@ export function shapeOf(command) {
     .replace(/\s+/g, '');
 }
 
-const withoutBlocks = (text) => String(text || '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').replace(/```[\s\S]*?(```|$)/g, '').trim();
+const withoutBlocks = (text) => String(text || '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').replace(/```[\s\S]*?(```|$)/g, '').split('\n').filter((l) => !isFinishCommand({ body: l })).join('\n').trim();
 /** It finished without a word: its last sentences, said before a command. */
 const lastWords = (rounds) => rounds.filter((m) => m.role === 'assistant').map((m) => withoutBlocks(m.content)).findLast(Boolean) || '';

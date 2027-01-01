@@ -29,6 +29,8 @@ export function parseOneCommand(reply) {
     }
   }
   if (open) return { error: 'bloc non fermé' };
+  // The command of the end, written without its block: it has finished all the same.
+  if (!blocks.length && said.some((l) => isFinishCommand({ body: l }))) return { cmd: { lang: 'shell', body: FINISH }, before: said.filter((l) => !isFinishCommand({ body: l })).join('\n').trim() };
   if (blocks.length !== 1) return { error: `${blocks.length} bloc trouvé, il en faut exactement un` };
   const { lang, lines } = blocks[0];
   if (!LANGS.has(lang)) return { error: `langue refusée : ${lang}` };

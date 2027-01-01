@@ -28,7 +28,7 @@ import { detectShell } from '../harness/shell.mjs';
 import { nowReads } from '../code/diff.mjs';
 import { inTheirLanguage } from '../harness/language.mjs';
 import { isTooLong, isUnreadable, lighter } from '../harness/room.mjs';
-import { observation, runStrict, strictSystem } from '../harness/strict.mjs';
+import { justWords, observation, runStrict, strictSystem } from '../harness/strict.mjs';
 import { NO_HURRY } from './patience.mjs';
 import { repeatWatch } from './repeats.mjs';
 import { missingFiles, missingText } from '../code/links.mjs';
@@ -267,6 +267,24 @@ async function* sseLines(res) {
   }
 }
 
+/** Too long for the model, in plain words: with its figures when the server gives them. '' when it is something else. */
+function tooLongText(err, label) {
+  if (!isTooLong(err)) return '';
+  const [asked, room] = (/\((\d{3,}) tokens\)[^(]*\((\d{3,})/.exec(err.providerBody) || []).slice(1);
+  const size = asked ? tr(` (${asked} tokens, il en tient ${room})`, ` (${asked} tokens, it holds ${room})`) : '';
+  return tr(`${label} : c’est plus long que ce que ce modèle peut lire${size}. Donnez-lui un texte plus court, ou choisissez un modèle qui en tient plus.`, `${label}: this is longer than this model can read${size}. Give it a shorter text, or choose a model that holds more.`);
+}
+
+/** The sentence of a provider, without the JSON around it. */
+function sentenceIn(body) {
+  try {
+    const e = JSON.parse(body).error;
+    return (typeof e === 'string' ? e : e?.message) || body;
+  } catch {
+    return body;
+  }
+}
+
 async function httpFail(res, label) {
   let body = '';
   try {
@@ -282,14 +300,15 @@ async function httpFail(res, label) {
   };
   const err = new Error(
     tr(
-      `${label} : erreur ${res.status}${hints[res.status] ? ` (${hints[res.status]})` : ''}. ${body}`,
-      `${label}: error ${res.status}${hints[res.status] ? ` (${hints[res.status]})` : ''}. ${body}`
+      `${label} : erreur ${res.status}${hints[res.status] ? ` (${hints[res.status]})` : ''}. ${sentenceIn(body)}`,
+      `${label}: error ${res.status}${hints[res.status] ? ` (${hints[res.status]})` : ''}. ${sentenceIn(body)}`
     )
   );
   err.status = res.status >= 500 ? 502 : res.status === 429 ? 429 : 400;
   err.providerStatus = res.status;
   err.providerBody = body;
   err.retryAfter = res.headers?.get?.('retry-after') || '';
+  err.message = tooLongText(err, label) || err.message;
   return err;
 }
 
@@ -766,8 +785,11 @@ export class AIRouter {
     };
     let ending = '';
     try {
-      if (strict) ending = await oneByOne();
-      for (; !strict && rounds <= maxRounds(); rounds++) {
+      // "Bonjour" in Code: with its tools in sight, a very small model began to run commands. Words alone are answered as in Chat.
+      const greeting = Boolean(strict) && !resume && justWords(asked);
+      if (greeting) toolsDisabled = true;
+      if (strict && !greeting) ending = await oneByOne();
+      for (; (!strict || greeting) && rounds <= maxRounds(); rounds++) {
         if (abortSignal?.aborted) break;
         if (!pending.length) {
           const conclude = rounds >= maxRounds() || idle >= MAX_IDLE;
@@ -1408,7 +1430,11 @@ export class AIRouter {
         continue;
       }
       // Said in the middle of an answer that began well (LM Studio, when its place is full).
-      if (json.error) throw Object.assign(new Error(`${provider.name} : ${json.error.message || JSON.stringify(json.error)}`), { status: 400, providerStatus: 400, providerBody: JSON.stringify(json.error) });
+      if (json.error) {
+        const failed = Object.assign(new Error(`${provider.name} : ${json.error.message || JSON.stringify(json.error)}`), { status: 400, providerStatus: 400, providerBody: JSON.stringify(json.error) });
+        failed.message = tooLongText(failed, provider.name) || failed.message;
+        throw failed;
+      }
       if (json.choices?.[0]?.finish_reason) ended = true;
       // Output limit reached (reasoning tokens count against it on OpenRouter).
       if (json.choices?.[0]?.finish_reason === 'length') truncated = true;

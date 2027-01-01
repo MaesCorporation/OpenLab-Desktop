@@ -194,6 +194,7 @@ Face à Pi, 6 projets réussis par OpenLab seul des deux, aucun dans l'autre sen
 
 - **280 minutes par outil au lieu de 90**, et une machine pour chaque outil : c'est tout ce qu'une machine gratuite permet. Le nombre d'outils coupés par le temps sera donné à part.
 - **Le moteur est celui du prochain brouillon privé** (`1.3.0-essai-final-5`). La boucle du moteur ne change plus avant la fin de la série ; les défauts trouvés entre-temps ailleurs sont corrigés et dits dans `CHANGELOG.md`.
+- **Changé depuis le départ** (`4f8f7f6`), donc pas dans cette série : « Bonjour » répondu sans outil, une réponse que le serveur ne sait pas lire redemandée aussi en cours de flux, le mot de la fin reconnu sans son bloc. Aucun ne touche une tâche de programmation bien formée.
 - **Premier départ annulé** (`81cc459`, 1er janvier, 0 h 33) : les machines prenaient la dernière version d'une bibliothèque, annoncée mais pas encore disponible. Toutes s'arrêtaient pendant la préparation, avant le premier outil : aucun résultat n'a été vu. Elles prennent maintenant les versions exactes du projet.
 - **Le résultat est publié ici, quel qu'il soit**, et aucune tâche n'est refaite, sauf panne de la machine.
 - Les trois outils ne sont plus sur la même machine : leurs durées se comparent moins bien, leurs réussites mieux.

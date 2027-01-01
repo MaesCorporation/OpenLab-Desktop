@@ -2,6 +2,7 @@
 import http from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AIRouter, toOpenAIMessages } from '../../server/ai/router.mjs';
+import { justWords } from '../../server/harness/strict.mjs';
 import { LocalDB } from '../../server/db.mjs';
 import { tempDir } from '../security/helpers.mjs';
 
@@ -83,6 +84,29 @@ describe('a model on this computer that breaks down', () => {
   it.each(Object.keys(CALLS))('calls written in another way: %s', async (kind) => {
     expect(await work(kind, 'done')).toEqual(['Fait.', ['ls']]);
     for (const m of bodies.at(-1).messages) for (const c of m.tool_calls || []) expect([c.function.name, JSON.parse(c.function.arguments)]).toEqual(['shell', { command: expect.stringMatching(/^(ls|pwd)$/) }]);
+  });
+  it('"Bonjour" is answered as in Chat, without a tool; "ok" goes on with the work', async () => {
+    const say = async (content, ...steps) => {
+      plan = steps;
+      bodies = [];
+      const r = await router.streamChat({ conversationId: 'c', messages: [{ role: 'user', content }], fullModelId: 'l:m', interactive: true, executionMode: 'Auto', strict: { folder: tempDir(), native: true }, tools: [] });
+      return [r.text, r.toolCalls.length, Boolean(bodies[0].tools?.length)];
+    };
+    expect(await say('Bonjour !', 'done')).toEqual(['Fait.', 0, false]);
+    expect(await say('Parfait, continue', 'ls', 'done')).toEqual(['Fait.', 1, true]);
+    for (const t of ['Merci beaucoup !', 'Salut, ça va ?', 'hello']) expect(justWords(t), t).toBe(true);
+    for (const t of ['ok', 'Parfait, continue', 'Salut, corrige app.py', 'Merci, et le fichier ?', '']) expect(justWords(t), t).toBe(false);
+  });
+  it('too long for the model is said in plain words, with its figures', async () => {
+    KINDS.long = fails(400, 'request (40283 tokens) exceeds the available context size (28672 tokens), try increasing it');
+    plan = Array(9).fill('long');
+    const r = await router.streamChat({ conversationId: 'c', messages: [{ role: 'user', content: 'Résume.' }], fullModelId: 'l:m', interactive: true, executionMode: 'Auto', tools: [] }).catch((e) => e);
+    expect(r.message).toMatch(/plus long que ce que ce modèle peut lire \(40283 tokens, il en tient 28672\)/);
+    expect(r.message).not.toContain('{');
+  });
+  it('an answer its server could not read, said in the middle of the stream, does not end the work', async () => {
+    KINDS.unread = (r) => (start(r), say(r, { error: { message: 'The model produced output that does not match the expected peg-native format' } }), r.end());
+    expect(await work('unread', 'ls', 'done')).toEqual(['Fait.', ['ls']]);
   });
   it('a model whose template wants the two sides in turn: the reminders go through', async () => {
     refuse = ({ messages }) => {
