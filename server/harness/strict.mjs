@@ -124,6 +124,7 @@ const say = {
     `<not_run>This is the check you already ran twice, with another value. If other cases can still fail, put ALL of them in ONE command. If not, finish now${native ? ': say in one to three sentences what you did, without a tool' : `, with \`${finishLine}\``}.</not_run>`,
   asked: (native) => `<not_run>The user only asks a question: nothing may be changed. Answer it now, from what you know and have read${native ? ', without a tool' : `, then give \`${finishLine}\``}. If a change would help, say which one.</not_run>`,
   editor: (name, native) => `<not_run>\`${name}\` needs a screen and a keyboard: there is none. ${native ? 'Change the file with the tool `edit` (path, old, new), not in a command.' : 'Change a passage with one command (`sed -i`, or a short script), or write a new file whole from the command.'}</not_run>`,
+  erases: ({ file, lines }, native) => `<not_run>\`${file}\` already has ${lines} lines, and this command would erase them: \`>\` replaces the whole file. To add at its end, write \`>>\`. To change a passage, ${native ? 'use the tool `edit`' : 'change only this passage (`sed -i`, or a short script)'}. If the whole file must really be replaced, give the same command again.</not_run>`,
   trial: (file) => `You have now written \`${file}\` several times. It is only your own trial, not the task: leave it as it is. Read the code the task is about, and change it.`,
   stuck: () => 'You keep running the same commands: they do not move the task forward, even if a detail of their output changes. Read the error, then do something else.',
   /** Never the command itself: written once more, it would be copied once more. */
@@ -189,13 +190,14 @@ export function observation({ code, output, timedOut }, seconds) {
  * @param {boolean} [p.native] the model takes tools: preferred, and left at once for the text if its server refuses
  * @param {() => string} [p.over] why no other call may be sent (steps, tokens, cost, time), or ''
  * @param {(state:object) => void} [p.checkpoint] told before and after each action
+ * @param {(command:string) => {file:string, lines:number}|null} [p.erases] the file of the user that a command would replace whole, told once for each
  * @param {boolean} [p.leaves] the request leaves something in the folder when it is done; false: looking, running, explaining
  * @param {string} [p.asked] the words of the user alone, without what OpenLab adds to them
  * @param {(words:string) => string} [p.review] when it says that it has finished: what is still wrong, or ''
  * @param {object} [p.resume] what `checkpoint` was given last
  * @returns {Promise<{end:'done'|'format'|'budget'|'stopped', text:string, reason:string, steps:number, repairs:number, native:boolean, rounds:object[]}>}
  */
-export async function runStrict({ messages, ask, act, native = false, over = () => '', leaves = true, maxSteps = 60, checkpoint = () => {}, resume = null, review = () => '', asked, signal, onStep = () => {}, onNative = () => {} }) {
+export async function runStrict({ messages, ask, act, native = false, over = () => '', erases = () => null, leaves = true, maxSteps = 60, checkpoint = () => {}, resume = null, review = () => '', asked, signal, onStep = () => {}, onNative = () => {} }) {
   const rounds = resume?.rounds || [];
   let steps = resume?.steps || 0;
   let repairs = 0; // in a row
@@ -504,6 +506,13 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     }
     // Nothing of it would be of use: told at once, and not run.
     const useless = justAsks(request) && (edit || changesFiles(command)) ? say.asked(native) : !edit && EDITOR.test(command) ? say.editor(EDITOR.exec(command)[1], native) : '';
+    // It has the tool and only writes words, here a command that cannot be: the text suits it better. Told otherwise each time,
+    // Phi-4 mini went on for minutes.
+    if (useless && native && !call && !acted && otherWay()) {
+      rounds.length = 0;
+      refused = 0;
+      continue;
+    }
     if (useless && refused < 4) {
       answer(call, useless);
       others();
@@ -514,6 +523,13 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     if (useless) {
       if (!since && !otherWay()) return out('format', lastWords(rounds), useless);
       freshStart();
+      continue;
+    }
+    const lost = edit ? null : erases(command);
+    if (lost) {
+      answer(call, say.erases(lost, native));
+      others();
+      checkpoint(state());
       continue;
     }
     refused = 0;
@@ -619,6 +635,17 @@ export function isTrial(file, task) {
 export function writtenBy(command) {
   const m = /\bcat\s+<<-?\s*['"]?\w+['"]?\s*>\s*(\S+)/.exec(command) || /\bcat\s*>\s*(\S+)\s*<</.exec(command) || /\btee\s+(?!-)(\S+)\s*<</.exec(command) || /^\s*(?:#.*\n\s*)*(?:echo|printf)\s[\s\S]*?(?<![0-9&<>-])>{1,2}\s*(?!\/dev\/|&)([\w./~-]+|"[^"\n]+"|'[^'\n]+')\s*$/.exec(command) || /\bSet-Content\b(?:\s+-(?!Path)\w+(?:\s+utf8)?)*\s+(?:-Path\s+)?([^\s-]\S*)/i.exec(command);
   return m ? m[1].replace(/['"]/g, '') : '';
+}
+
+/** The files that a command empties before it writes in them: `> a.py`, `tee a.py`, `Set-Content a.py`, never `>> a.py`. */
+export function emptiedBy(command) {
+  // What goes into the file says nothing of its name.
+  const heredoc = /<<-?\s*(["']?)(\w+)\1[^\n]*\n/.exec(command);
+  const end = heredoc ? command.indexOf(`\n${heredoc[2]}`, heredoc.index + heredoc[0].length - 1) : -1;
+  const outside = heredoc ? command.slice(0, heredoc.index + heredoc[0].length) + (end < 0 ? '' : command.slice(end + heredoc[2].length + 1)) : command;
+  const bare = outside.replace(/(>\s*)?("(?:\\.|[^"\\])*"|'[^']*')/g, (all, to) => (to ? all : '_'));
+  const named = [...bare.matchAll(/(?<![\d&>=-])>(?![>&(=])\s*("[^"\n]+"|'[^'\n]+'|[^\s;|&<>()]+)/g), ...bare.matchAll(/\btee\s+(?!-)([^\s;|&<>()]+)/g), ...bare.matchAll(/\b(?:Set-Content|Out-File)\b(?![^\n|;]*-Append)(?:\s+-(?:Encoding\s+\S+|NoNewline|Force))*\s+(?:-(?:Path|FilePath|LiteralPath)\s+)?([^\s;|&<>()-][^\s;|&<>()]*)/gi)];
+  return named.map((m) => m[1].replace(/^["']|["']$/g, '')).filter((f) => !f.startsWith('/dev/') && !f.includes('$'));
 }
 
 /** A command that may change files, besides the tool made for it. */

@@ -2,11 +2,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { erasesOnce } from '../../server/ai/router.mjs';
 import { repeatWatch, runsAway } from '../../server/ai/repeats.mjs';
 import { callInJson, echoedEnd, endOfReply, isFinishCommand, parseOneCommand, saysItEnded } from '../../server/harness/command.mjs';
 import { Outputs } from '../../server/harness/output.mjs';
 import { cleanEnv, detectShell, runCommand } from '../../server/harness/shell.mjs';
-import { observation, onlyTalk, onlyLooks, runStrict, shapeOf, strictSystem, timesAgain, writtenBy, isTrial } from '../../server/harness/strict.mjs';
+import { emptiedBy, observation, onlyTalk, onlyLooks, runStrict, shapeOf, strictSystem, timesAgain, writtenBy, isTrial } from '../../server/harness/strict.mjs';
 import { tempDir } from '../security/helpers.mjs';
 
 const T = '```';
@@ -494,6 +495,32 @@ describe('the loop', () => {
     };
     expect(await go(cmd('vim app.py'))).toEqual(['format', true, [false]]);
     expect(await go(cmd('echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT', 'Je ne sais pas faire.'))).toEqual(['done', true, [false]]);
+  });
+  it('a command that would erase a file of the user is told once, then done if it is given again', async () => {
+    const all = (c) => emptiedBy(c);
+    expect(all('echo "def f(x):\\n    return x" > app.py')).toEqual(['app.py']);
+    expect(all("cat <<'EOF' > src/a.py\nif a > b:\n  x\nEOF\necho x > \"b c.txt\"")).toEqual(['src/a.py', 'b c.txt']);
+    expect(all('sed s/a/b/ app.py > app.py; ls | tee out.txt')).toEqual(['app.py', 'out.txt']);
+    expect(all('Set-Content -Encoding utf8 app.py "x"')).toEqual(['app.py']);
+    for (const c of ['echo x >> app.py', 'ls 2> /dev/null', 'ls > /dev/null 2>&1', 'echo "a > b"', "python -c 'print(1 > 0)'", 'ls | tee -a a.txt', 'awk "{if ($1 >= 2) print}" a', 'echo x > $F', 'Get-Content a.py', 'node -e "x => y"', 'cat app.py']) expect(all(c), c).toEqual([]);
+
+    const folder = tempDir();
+    const app = path.join(folder, 'app.py');
+    fs.writeFileSync(app, 'R = 10\ndef prix(t):\n    return t\nprint(prix(2))\n');
+    const once = () => erasesOnce(folder, () => true);
+    const check = once();
+    expect([check('echo "x = 1" > app.py'), check('echo "x = 1" > app.py')]).toEqual([{ file: 'app.py', lines: 4 }, null]);
+    expect(once()('cat <<EOF > app.py\nR = 20\ndef prix(t):\n    return t\nprint(prix(2))\nEOF')).toBe(null);
+    expect([once()('echo a > neuf.py'), once()('echo a > ../autre.py'), erasesOnce(folder, () => false)('echo a > app.py')]).toEqual([null, null, null]);
+    const lose = cmd('echo "x = 1" > app.py');
+    const r = await play([lose, cmd('echo "x = 1" >> app.py')], { erases: once() });
+    expect([r.end, r.ran]).toEqual(['done', ['echo "x = 1" >> app.py']]);
+    expect(r.rounds[1].content).toContain('already has 4 lines');
+    expect((await play([lose, lose], { erases: once() })).ran).toEqual(['echo "x = 1" > app.py']);
+  });
+  it('with the tool, a model that only writes an impossible command goes on in text at once', async () => {
+    const r = await play([cmd('edit app.py'), cmd('ls'), END], { native: true });
+    expect([r.end, r.native, r.ran, r.steps]).toEqual(['done', false, ['ls'], 3]);
   });
   it('a block set in from the margin is read, and its reply stopped there too', () => {
     const t = 'Je lis :\n\n    ```bash\n    cat app.py\n    ```\n\nLe résultat :\n';

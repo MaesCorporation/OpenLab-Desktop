@@ -32,7 +32,7 @@ import { folderChanged, folderNow, leavesFiles } from '../harness/touched.mjs';
 import { inTheirLanguage } from '../harness/language.mjs';
 import { endOfReply } from '../harness/command.mjs';
 import { isTooLong, isUnreadable, lighter } from '../harness/room.mjs';
-import { changesFiles, justWords, observation, runStrict, strictSystem } from '../harness/strict.mjs';
+import { changesFiles, emptiedBy, justWords, observation, runStrict, strictSystem } from '../harness/strict.mjs';
 import { NO_HURRY } from './patience.mjs';
 import { repeatWatch } from './repeats.mjs';
 import { missingFiles, missingText } from '../code/links.mjs';
@@ -307,6 +307,33 @@ export function unmade(executed, folder) {
   } catch {
     return last.args.path;
   }
+}
+/**
+ * The file of the user, there before the work, that a command would empty to write something else in it. Gemma 3, Mistral 7B
+ * and Phi-4 mini added a function with `echo … > app.py`: the rest of the file was gone. Told once for each file, then done.
+ * A command that gives back at least half of its lines writes it again whole: it is left alone.
+ */
+export function erasesOnce(folder, wasThere) {
+  const told = new Set();
+  return (command) => {
+    for (const name of emptiedBy(command)) {
+      const target = path.resolve(folder, name);
+      const file = path.relative(folder, target);
+      if (told.has(file) || file.startsWith('..') || path.isAbsolute(file)) continue;
+      try {
+        const s = fs.statSync(target);
+        if (!s.isFile() || s.size > 1_000_000 || !wasThere(file, s.mtimeMs)) continue;
+        const lines = fs.readFileSync(target, 'latin1').split('\n').map((l) => l.trim()).filter(Boolean);
+        const given = Buffer.from(command, 'utf-8').toString('latin1');
+        if (lines.length < 3 || lines.filter((l) => given.includes(l)).length * 2 >= lines.length) continue;
+        told.add(file);
+        return { file, lines: lines.length };
+      } catch {
+        // No such file: it is being created.
+      }
+    }
+    return null;
+  };
 }
 const notMade = (file) => (file ? `Your last change to \`${file}\` was refused: it is not in the file. Read the file, then make it now if it is needed. If it is not, say so.` : '');
 const NOTHING_CHANGED = 'Nothing has changed in the folder since this task was given, and it asks for a change. If it is needed, make it now, then look at the file. If nothing had to change, say so.';
@@ -775,6 +802,7 @@ export class AIRouter {
         asked: strict.asked ?? asked,
         maxSteps: maxTurns,
         leaves: leavesFiles(strict.asked ?? asked),
+        erases: erasesOnce(strict.folder, (file, at) => (before ? before.has(file) : at < since)),
         signal: abortSignal,
         resume: resume?.strict || null,
         review: async (words) => (folderChanged(before, strict.folder) === false ? NOTHING_CHANGED : '') || brokenText(await brokenFiles(strict.folder, since)) || notMade(unmade(executed, strict.folder)) || missingText(missingFiles(strict.folder, since)) || inTheirLanguage(asked, words),

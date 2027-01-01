@@ -223,6 +223,7 @@ Face à Pi, 6 projets réussis par OpenLab seul des deux, aucun dans l'autre sen
 - Tâches 46 à 55 du tirage, jamais vues. Mêmes règles que la troisième : même modèle, une machine par outil, 280 minutes, une seule tentative.
 - **Dix tâches au lieu de quinze**, pour finir dans la journée. Un écart d'une ou deux réussites ne prouvera rien ; elle s'ajoute aux 28 projets déjà comparés.
 - Le moteur ne change pas pendant la série. Il est corrigé ensuite seulement si un défaut du moteur ou de l'application apparaît, et jamais pour réussir une tâche.
+- **Version mesurée : `90b2db7`.** Corrigé depuis son départ, donc pas dedans : une commande qui effacerait un fichier existant est retenue une fois ; un modèle qui ne sait pas appeler les outils passe au texte tout de suite. Vus avec Phi-4 mini, pas dans cette série, dont aucun résultat n'était connu.
 - Seule une panne de machine fait refaire une tâche. Le résultat est publié, quel qu'il soit.
 
 - scikit-learn__scikit-learn-14496
