@@ -17,6 +17,7 @@ Ces fichiers ne sont pas signés.
 - Une question posée à un petit modèle reçoit sa réponse : certains pouvaient tourner 20 minutes sans rien dire.
 - Une question ou un « Bonjour » dans Code ne modifie plus vos fichiers.
 - Un « c’est fait » alors que rien n’a changé, ou après une modification refusée, est vu et vous est dit. Un fichier laissé cassé aussi.
+- Un petit modèle n’efface plus et ne supprime plus un de vos fichiers à la première tentative, si vous ne l’avez pas demandé.
 - Plus de petits modèles sont compris : Granite, Mistral, Gemma 3, Phi-4, Llama 3.2, SmolLM2.
 - Vos clés restent cachées au modèle, même dans un sous-dossier profond.
 - Une action refusée est toujours affichée, et un texte trop long est dit en clair.
@@ -31,6 +32,7 @@ Le détail : `docs/NUIT-1-JANVIER-2027.md`.
 4. Code › « Cloner depuis GitHub… », avec un dépôt d’essai.
 
 **Limites connues**
+- Les très petits modèles (Phi-4 mini, Llama 3.2, SmolLM2) peuvent encore abîmer un fichier. Gardez-les pour discuter, et prenez Gemma 4 ou Qwen pour Code. Travaillez sur une copie de vos projets.
 - Abonnements et GitHub : essayés avec de faux programmes et un faux GitHub, pas encore avec de vrais comptes.
 - Claude : il faut votre Claude Code, déjà installé et connecté. OpenLab ne propose pas cette connexion.
 - Sans cage du système, un programme lancé en mode Auto peut contourner les règles sur les commandes. Ouvrez un dossier de travail, pas vos documents.
