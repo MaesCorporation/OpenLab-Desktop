@@ -7,6 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { tr } from '../i18n.mjs';
 import { killTree, spawnShell, userShell } from '../harness/shell.mjs';
+import { consoleText } from '../harness/console.mjs';
 
 const MAX_OUTPUT = 2_000_000; // bytes streamed per command, then truncated
 const MAX_RUNNING = 4;
@@ -61,15 +62,13 @@ export class TerminalSessions {
     this.running.set(id, proc);
     emit({ type: 'start', id, cwd });
     let sent = 0;
+    const read = { out: consoleText(), err: consoleText() };
     const forward = (type) => (chunk) => {
       if (sent >= MAX_OUTPUT) return;
-      const text = chunk;
+      const text = read[type].write(chunk);
       sent += chunk.length;
       emit({ type, data: sent > MAX_OUTPUT ? text.slice(0, Math.max(0, text.length - (sent - MAX_OUTPUT))) + '\n[sortie tronquée]\n' : text });
     };
-    // A letter with an accent is two bytes, that can come apart: read as text by Node, which waits for the second one.
-    proc.stdout?.setEncoding('utf-8');
-    proc.stderr?.setEncoding('utf-8');
     proc.stdout.on('data', forward('out'));
     proc.stderr.on('data', forward('err'));
     const done = new Promise((resolve) => {

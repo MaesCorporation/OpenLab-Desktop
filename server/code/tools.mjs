@@ -10,6 +10,7 @@ import { isSecretFile } from '../security/auto.mjs';
 import { resolveInside } from '../security/paths.mjs';
 import { shortDiff } from './diff.mjs';
 import { nearlyThere, overOwn } from './passage.mjs';
+import { consoleText } from '../harness/console.mjs';
 import { decodeText, encodeLike, sameEndings } from './textfile.mjs';
 import { hideAll, secretsIn, stillHidden, unhide } from './secrets.mjs';
 import { testsIn, withoutColours } from './testresult.mjs';
@@ -409,11 +410,14 @@ export class CodeTools {
     const job = { proc, command, output: '', url: '' };
     const list = this.background.get(owner) || [];
     this.background.set(owner, [...list, job]);
-    const take = (c) => {
-      job.output = (job.output + c).slice(-200_000);
+    const take = (text) => {
+      job.output = (job.output + text).slice(-200_000);
       job.url ||= /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):\d+[^\s"']*/.exec(withoutColours(job.output))?.[0].replace('0.0.0.0', 'localhost') || '';
     };
-    for (const s of [proc.stdout, proc.stderr]) s.setEncoding('utf-8').on('data', take);
+    for (const s of [proc.stdout, proc.stderr]) {
+      const read = consoleText();
+      s.on('data', (c) => take(read.write(c)));
+    }
     const gone = new Promise((r) => proc.on('exit', (code) => ((job.code = code ?? 1), this.background.set(owner, (this.background.get(owner) || []).filter((j) => j !== job)), r())));
     proc.on('error', (e) => take(e.message));
     for (let i = 0; i < 40 && !job.url && job.code === undefined; i++) await Promise.race([gone, new Promise((r) => setTimeout(r, 200))]);

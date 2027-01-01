@@ -3,6 +3,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { consoleText } from './console.mjs';
 
 const WIN = process.platform === 'win32';
 /** What a build or a test needs. Anything else, a key first of all, stays here. */
@@ -50,8 +51,7 @@ export function detectShell() {
 export const userShell = () => (WIN ? { kind: 'cmd', name: 'cmd', file: process.env.ComSpec || 'cmd.exe' } : detectShell());
 
 export function shellArgs(shell, command) {
-  // `dir` in French: « Répertoire », and not in the letters of the years of DOS.
-  if (shell.kind === 'cmd') return ['/d', '/s', '/c', `"chcp 65001>nul & ${command}"`];
+  if (shell.kind === 'cmd') return ['/d', '/s', '/c', `"${command}"`];
   if (shell.kind === 'bash') return ['-c', command];
   // Windows PowerShell 5.1 reads and writes files in the old letters of the system: a file with accents came out damaged, and
   // was written back so (Codex, issue 23044; OpenCode, issue 53038).
@@ -94,9 +94,9 @@ export function runCommand({ command, cwd, timeoutMs = 120_000, signal, onData =
     let state = { timedOut: false, aborted: false };
     if (signal?.aborted) return resolve({ code: null, output, timedOut: false, aborted: true, ms: 0 });
     const proc = spawnShell(command, { cwd, env, shell });
-    const decode = { out: new TextDecoder(), err: new TextDecoder() };
+    const read = { out: consoleText(), err: consoleText() };
     const take = (from) => (chunk) => {
-      const text = decode[from].decode(chunk, { stream: true });
+      const text = read[from].write(chunk);
       if (output.length < KEPT) output += text;
       onData(text);
     };
@@ -113,6 +113,7 @@ export function runCommand({ command, cwd, timeoutMs = 120_000, signal, onData =
     const end = (code) => {
       if (over) return;
       over = true;
+      output += read.out.end() + read.err.end();
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
       resolve({ code, output, ...state, ms: Date.now() - from });
