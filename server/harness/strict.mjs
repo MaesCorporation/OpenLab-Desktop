@@ -325,6 +325,17 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
     checkpoint(state());
   };
 
+  /**
+   * Not one action since its last start: another one would be the same. With the tool, it goes on in text, once. Phi-4 mini
+   * asked for an editor four times, began again, and so on up to the limit. false: this way was already taken.
+   */
+  const otherWay = () => {
+    if (!native) return false;
+    native = false;
+    onNative(false);
+    return true;
+  };
+
   // Stopped in the middle of a command: it is never run again by itself, since it may have done its work.
   if (running) {
     answer(running.call, `${running.made ? 'The change was made. ' : ''}The program stopped while this command was running: \`${running.command}\`. Its result is not known. Check what it did before doing anything again.`);
@@ -440,7 +451,8 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
         if (!since) {
           // It only talked, and was not asked for a work: that is its answer.
           const words = !WORK.test(request) && endsWork(reply.text) && !reply.truncated;
-          return words ? out('done', withoutBlocks(reply.text)) : out('format', withoutBlocks(reply.text), parsed.error);
+          if (words) return out('done', withoutBlocks(reply.text));
+          if (!otherWay()) return out('format', withoutBlocks(reply.text), parsed.error);
         }
         freshStart();
         continue;
@@ -500,6 +512,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
       continue;
     }
     if (useless) {
+      if (!since && !otherWay()) return out('format', lastWords(rounds), useless);
       freshStart();
       continue;
     }

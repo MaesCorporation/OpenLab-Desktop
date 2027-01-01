@@ -27,25 +27,20 @@ jobs:
       # The rest of the machines stays free for the checks of the pull request.
       max-parallel: 15
       matrix:
-        # Third series, tasks 31 to 45 of the draw, never seen. Rules written before: docs/BANC.md. Started again: the first
-        # time, no machine could be made ready.
+        # Fourth series, tasks 46 to 55 of the draw, never seen, with the engine of the private draft final-6. Rules written
+        # before: docs/BANC.md.
         arm: [openlab, pi, opencode]
         task:
-          - sympy__sympy-16886
-          - pylint-dev__pylint-4970
-          - matplotlib__matplotlib-20676
-          - sympy__sympy-16450
-          - sphinx-doc__sphinx-9320
-          - sympy__sympy-20916
-          - sympy__sympy-19954
-          - django__django-13363
-          - django__django-13417
-          - django__django-14999
-          - django__django-13112
-          - sympy__sympy-15345
-          - django__django-14915
-          - django__django-16116
-          - django__django-12209
+          - scikit-learn__scikit-learn-14496
+          - astropy__astropy-7336
+          - django__django-13821
+          - django__django-14752
+          - django__django-11299
+          - django__django-14608
+          - django__django-14855
+          - matplotlib__matplotlib-25122
+          - sympy__sympy-19495
+          - django__django-15930
     steps:
       - uses: actions/checkout@v4
         with:

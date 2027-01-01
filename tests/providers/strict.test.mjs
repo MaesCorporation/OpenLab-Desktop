@@ -484,6 +484,25 @@ describe('the loop', () => {
     const r2 = await runStrict({ messages: [{ role: 'user', content: 'Que fait a.py ?' }], native: true, act, ask: async ({ conclude }) => (conclude ? { text: n++ ? 'Il compte.' : 'Je regarde encore.\n\nNOT DONE\n' } : call('cat a.py', `c${n++}`)) });
     expect([r2.end, r2.text]).toEqual(['done', 'Il compte.']);
   });
+  it('refused the same way at each start: it goes on in text, then ends and says so, never up to the limit', async () => {
+    const act = async () => ({ observation: '<exit_code>0</exit_code>\n<output>\nx\n</output>' });
+    const go = async (inText) => {
+      const ways = [];
+      let n = 0;
+      const r = await runStrict({ messages: [{ role: 'user', content: 'Corrige app.py' }], native: true, maxSteps: 300, act, onNative: (v) => ways.push(v), ask: async ({ native }) => (native ? { text: '', toolCalls: [{ id: `c${n++}`, function: { name: 'shell', arguments: JSON.stringify({ command: `nano app.py ${n}` }) } }] } : { text: inText }) });
+      return [r.end, r.steps < 20, ways];
+    };
+    expect(await go(cmd('vim app.py'))).toEqual(['format', true, [false]]);
+    expect(await go(cmd('echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT', 'Je ne sais pas faire.'))).toEqual(['done', true, [false]]);
+  });
+  it('a block set in from the margin is read, and its reply stopped there too', () => {
+    const t = 'Je lis :\n\n    ```bash\n    cat app.py\n    ```\n\nLe résultat :\n';
+    expect(parseOneCommand(t).cmd?.body).toBe('cat app.py');
+    const note = '```bash\ncat <<EOF > a.md\n- voir\n\n      ```\n      code\n      ```\nEOF\n```\nfin\n';
+    expect(parseOneCommand(note).cmd?.body).toMatch(/EOF$/);
+    expect(note.slice(0, endOfReply(note, true))).toMatch(/EOF\n```$/);
+    expect(t.slice(0, endOfReply(t, true))).toMatch(/cat app\.py\n {4}```$/);
+  });
   it('several blocks: asked again once, then the first command counts, and its real result is told', async () => {
     const two = (c) => `Voici la commande :\n\n\`\`\`bash\n${c}\n\`\`\`\n\nLe résultat :\n\n\`\`\`\n160\n\`\`\``;
     const r = await play([two('python3 app.py'), two('python3 app.py'), two('cat app.py')]);

@@ -1,5 +1,7 @@
 // One reply, one command. A small model writes it in a block of code; this reads it exactly, or says why it cannot.
 const LANGS = new Set(['', 'bash', 'sh', 'shell', 'console', 'powershell', 'pwsh', 'ps1', 'tool_code']);
+/** How far its closing line may be from the margin: three spaces, as in Markdown, or as far as its first line. Further in, it belongs to the text of the command. */
+const inset = (line) => Math.max(3, line.search(/`/));
 const THINK_OPEN = '<think>';
 const THINK_CLOSE = '</think>';
 export const FINISH = 'COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT';
@@ -65,12 +67,13 @@ export function parseOneCommand(reply, { first = false } = {}) {
   let open = null;
   for (const line of text.split('\n')) {
     if (!open) {
-      const m = line.match(/^ {0,3}(`{3,})[ \t]*([\w-]*)[ \t]*$/);
-      if (m) open = { size: m[1].length, lang: m[2].toLowerCase(), lines: [] };
+      // Mistral 7B sets its blocks four spaces in, or more, in a list.
+      const m = line.match(/^ {0,8}(`{3,})[ \t]*([\w-]*)[ \t]*$/);
+      if (m) open = { in: inset(line), size: m[1].length, lang: m[2].toLowerCase(), lines: [] };
       else if (!blocks.length) said.push(line);
     } else {
-      const m = line.match(/^ {0,3}(`{3,})[ \t]*$/);
-      if (m && m[1].length >= open.size) {
+      const m = line.match(/^ {0,8}(`{3,})[ \t]*$/);
+      if (m && m[1].length >= open.size && inset(line) <= open.in) {
         blocks.push(open);
         open = null;
       } else open.lines.push(line);
@@ -134,11 +137,11 @@ export function endOfReply(text, blocks) {
   let open = null;
   for (let next = text.indexOf('\n', at); next >= 0; at = next + 1, next = text.indexOf('\n', at)) {
     const line = text.slice(at, next);
-    const fence = /^ {0,3}(`{3,})[ \t]*([\w-]*)[ \t]*\r?$/.exec(line);
+    const fence = /^ {0,8}(`{3,})[ \t]*([\w-]*)[ \t]*\r?$/.exec(line);
     if (!open) {
-      if (fence) open = { size: fence[1].length, lang: fence[2].toLowerCase(), from: next + 1 };
+      if (fence) open = { in: inset(line), size: fence[1].length, lang: fence[2].toLowerCase(), from: next + 1 };
       else if (OTHER_TURN.test(line) && text.slice(0, at).trim()) return at;
-    } else if (fence && !fence[2] && fence[1].length >= open.size) {
+    } else if (fence && !fence[2] && fence[1].length >= open.size && inset(line) <= open.in) {
       const body = text.slice(open.from, at).trim();
       if (blocks && open.lang && LANGS.has(open.lang) && body && !body.includes(FINISH)) return next;
       open = null;

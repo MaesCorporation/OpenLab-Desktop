@@ -218,6 +218,24 @@ Face à Pi, 6 projets réussis par OpenLab seul des deux, aucun dans l'autre sen
 - django__django-16116
 - django__django-12209
 
+**Quatrième série (écrit le 1er janvier 2027, avant de la lancer).** Staline demande de mesurer le moteur corrigé face à Pi et OpenCode avant le brouillon `1.3.0-essai-final-6`.
+
+- Tâches 46 à 55 du tirage, jamais vues. Mêmes règles que la troisième : même modèle, une machine par outil, 280 minutes, une seule tentative.
+- **Dix tâches au lieu de quinze**, pour finir dans la journée. Un écart d'une ou deux réussites ne prouvera rien ; elle s'ajoute aux 28 projets déjà comparés.
+- Le moteur ne change pas pendant la série. Il est corrigé ensuite seulement si un défaut du moteur ou de l'application apparaît, et jamais pour réussir une tâche.
+- Seule une panne de machine fait refaire une tâche. Le résultat est publié, quel qu'il soit.
+
+- scikit-learn__scikit-learn-14496
+- astropy__astropy-7336
+- django__django-13821
+- django__django-14752
+- django__django-11299
+- django__django-14608
+- django__django-14855
+- matplotlib__matplotlib-25122
+- sympy__sympy-19495
+- django__django-15930
+
 ## Cache et tokens (Correction 16)
 
 `scripts/bench/cache.mjs --simulate` : dix questions de suite au vrai serveur, devant un faux fournisseur qui garde les préfixes. Rien n'est payé, seuls les octets envoyés comptent. Prix de DeepSeek V4.1 Flash.

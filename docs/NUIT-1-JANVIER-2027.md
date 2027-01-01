@@ -317,6 +317,6 @@ Je les note, car elles ont failli fausser des résultats.
 1. **Dernier passage des petits modèles** : 4 sur 10 finis. Les trois systèmes ont déjà réussi.
 2. **Deux épreuves de la série 3** à refaire, pour Pi et pour OpenCode.
 3. **`1.3.0-essai-final-6`**, en brouillon privé, si rien de grave n'en sort. La `final-5` n'a aucune des corrections de ce fichier.
-4. **Les tests s'arrêtent là**, à la demande de Staline. Le moteur corrigé n'aura donc pas été mesuré face à Pi et OpenCode.
+4. **Une quatrième série de dix projets jamais vus** mesure le moteur corrigé face à Pi et OpenCode, avant la `final-6`.
 
 Rien n'est publié ni fusionné.
