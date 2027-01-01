@@ -211,4 +211,8 @@ jobs:
           test "$(wc -l < SHA256SUMS.txt)" = "$(ls envoi | wc -l)"
           (cd envoi && sha256sum -c ../SHA256SUMS.txt)
           { cat docs/ESSAI.md; echo; echo '```'; cat SHA256SUMS.txt; echo '```'; } > notes.md
+          # The same name again replaces the draft of that name, once the new one is whole. Never a published one.
+          old() { gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft and .tag_name == env.NOM) | .id'; }
+          before="$(old)"
           gh release create "$NOM" envoi/* SHA256SUMS.txt --draft --prerelease --latest=false --target "$GITHUB_SHA" --title "OpenLab $NOM" --notes-file notes.md
+          for id in $before; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
