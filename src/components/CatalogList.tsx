@@ -1,18 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../services/api';
-import type { CatalogMcp, CatalogSkill } from '../types';
+import type { CatalogMcp, CatalogSkill, MCPServer } from '../types';
 import { tx } from '../i18n';
+import { HuggingFaceCard } from './HuggingFaceCard';
 import { btn, field } from './ui';
 
 /** Searches a public catalogue as the user types, after a short pause. */
-function useCatalog<T>(load: (q: string) => Promise<{ items: T[] }>) {
+function useCatalog<T>(load: (q: string, from: string) => Promise<{ items: T[] }>) {
   const [q, setQ] = useState('');
+  /** '' for the usual catalogue, or 'huggingface'. */
+  const [from, setFrom] = useState<'' | 'huggingface'>('');
   const [items, setItems] = useState<T[] | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
     let live = true;
     const t = setTimeout(() => {
-      load(q.trim())
+      load(q.trim(), from)
         .then((r) => live && (setItems(r.items), setError('')))
         .catch((e) => live && (setItems([]), setError(e.message || String(e))));
     }, 350);
@@ -20,8 +23,12 @@ function useCatalog<T>(load: (q: string) => Promise<{ items: T[] }>) {
       live = false;
       clearTimeout(t);
     };
-  }, [q]);
-  return { q, setQ, items, error };
+  }, [q, from]);
+  const choose = (id: '' | 'huggingface') => {
+    setItems(null);
+    setFrom(id);
+  };
+  return { q, setQ, from, setFrom: choose, items, error };
 }
 
 const row = 'flex items-start gap-3 py-2.5 border-b border-[var(--border-subtle)]';
@@ -29,10 +36,17 @@ const sub = 'text-[11px] text-[var(--text-muted)]';
 
 /** Skills of ClawHub. Choosing one opens the usual preview: nothing is installed before it. */
 export const SkillCatalog: React.FC<{ onPick: (ref: string) => void; busy?: boolean }> = ({ onPick, busy }) => {
-  const { q, setQ, items, error } = useCatalog<CatalogSkill>(api.catalogSkills);
+  const { q, setQ, from, setFrom, items, error } = useCatalog<CatalogSkill>(api.catalogSkills);
   return (
     <section className="space-y-2" data-testid="skill-catalog">
-      <h3 className="text-sm font-medium text-[var(--text-primary)]">{tx('Catalogue ClawHub', 'ClawHub catalogue')}</h3>
+      <h3 className="text-sm font-medium text-[var(--text-primary)]">{tx('Catalogue de skills', 'Catalogue of skills')}</h3>
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={tx('Catalogue', 'Catalogue')}>
+        {([['', 'ClawHub'], ['huggingface', 'Hugging Face']] as const).map(([id, label]) => (
+          <button key={id} type="button" aria-pressed={from === id} onClick={() => setFrom(id)} className={`${btn.secondary} ${from === id ? '!border-[var(--accent)]' : ''}`}>
+            {label}
+          </button>
+        ))}
+      </div>
       <input
         value={q}
         onChange={(e) => setQ(e.target.value)}
@@ -51,8 +65,8 @@ export const SkillCatalog: React.FC<{ onPick: (ref: string) => void; busy?: bool
               {s.summary && <p className="text-xs text-[var(--text-secondary)]">{s.summary}</p>}
               <p className={sub}>
                 {s.owner ? tx(`Par ${s.owner}`, `By ${s.owner}`) : 'ClawHub'} ·{' '}
-                {s.official ? tx('éditeur vérifié par ClawHub', 'publisher verified by ClawHub') : tx('communautaire', 'community')} ·{' '}
-                {tx(`${s.downloads.toLocaleString()} téléchargements`, `${s.downloads.toLocaleString()} downloads`)}
+                {s.official ? tx('éditeur vérifié par ClawHub', 'publisher verified by ClawHub') : tx('communautaire', 'community')}
+                {from === '' && ` · ${tx(`${s.downloads.toLocaleString()} téléchargements`, `${s.downloads.toLocaleString()} downloads`)}`}
               </p>
             </div>
             <button type="button" disabled={busy} onClick={() => onPick(s.ref)} className={btn.secondary}>
@@ -72,8 +86,8 @@ export const SkillCatalog: React.FC<{ onPick: (ref: string) => void; busy?: bool
 };
 
 /** MCP servers of the official registry, added in one click; nothing starts by itself. */
-export const McpCatalog: React.FC<{ onAdded: (servers: any[]) => void }> = ({ onAdded }) => {
-  const { q, setQ, items, error } = useCatalog<CatalogMcp>(api.catalogMcp);
+export const McpCatalog: React.FC<{ servers: MCPServer[]; onAdded: (servers: any[]) => void }> = ({ servers, onAdded }) => {
+  const { q, setQ, from, setFrom, items, error } = useCatalog<CatalogMcp>(api.catalogMcp);
   const [open, setOpen] = useState('');
   const [values, setValues] = useState<Record<string, string>>({});
   const [note, setNote] = useState('');
@@ -104,7 +118,15 @@ export const McpCatalog: React.FC<{ onAdded: (servers: any[]) => void }> = ({ on
   };
   return (
     <section className="space-y-2" data-testid="mcp-catalog">
-      <h3 className="text-sm font-medium text-[var(--text-primary)]">{tx('Catalogue du registre officiel MCP', 'Official MCP registry catalogue')}</h3>
+      <HuggingFaceCard onAdded={onAdded} running={servers.filter((s) => s.status === 'running').map((s) => `mcp__${s.name.replace(/[^a-zA-Z0-9_]/g, '_')}__`)} />
+      <h3 className="pt-2 text-sm font-medium text-[var(--text-primary)]">{tx('Catalogue de serveurs MCP', 'Catalogue of MCP servers')}</h3>
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={tx('Catalogue', 'Catalogue')}>
+        {([['', tx('Registre officiel', 'Official registry')], ['huggingface', 'Hugging Face']] as const).map(([id, label]) => (
+          <button key={id} type="button" aria-pressed={from === id} onClick={() => setFrom(id)} className={`${btn.secondary} ${from === id ? '!border-[var(--accent)]' : ''}`}>
+            {label}
+          </button>
+        ))}
+      </div>
       <input
         value={q}
         onChange={(e) => setQ(e.target.value)}

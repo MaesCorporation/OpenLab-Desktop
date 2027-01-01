@@ -13,6 +13,12 @@ Ces fichiers ne sont pas signés.
 - Windows affiche « Windows a protégé votre ordinateur » : *Informations complémentaires*, puis *Exécuter quand même*.
 - Mac refuse à la première ouverture : *Réglages › Confidentialité et sécurité › Ouvrir quand même*.
 
+**Nouveau : Hugging Face pour vos agents**
+- Plug-ins › Serveurs MCP, ou un agent › Outils : un clic ajoute **Discover** (trouve des skills et des serveurs MCP) et **Banyan** (trouve des chiffres publics : Banque mondiale, Eurostat, SEC…). Gratuit, sans compte ni clé.
+- L’agent cherche et propose. Il n’installe rien : vous ajoutez, après avoir vu ce que c’est. Ces descriptions sont écrites par des inconnus.
+- Si Discover est en panne, la recherche passe par ClawHub et le registre officiel MCP, et c’est dit. Le 1er janvier 2027, la recherche de Discover était en panne chez Hugging Face.
+- Les mots cherchés partent sur Internet. En « Mode local uniquement », rien ne part.
+
 **Nouveau depuis `1.3.0-essai-final-5`**
 - Une question posée à un petit modèle reçoit sa réponse : certains pouvaient tourner 20 minutes sans rien dire.
 - Une question ou un « Bonjour » dans Code ne modifie plus vos fichiers.

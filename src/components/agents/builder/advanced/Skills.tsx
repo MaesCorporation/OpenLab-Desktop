@@ -4,6 +4,7 @@ import type { Skill, SkillChoice, SkillPreviewData, SkillSource, SkillText } fro
 import { api } from '../../../../services/api';
 import { tx } from '../../../../i18n';
 import { SkillCatalog } from '../../../CatalogList';
+import { HuggingFaceCard } from '../../../HuggingFaceCard';
 import { ServerBox } from '../../../ServerBox';
 import { AddSkillForm } from '../../../skills/AddSkillForm';
 import { SkillFacts } from '../../../skills/SkillFacts';
@@ -279,6 +280,7 @@ export const Skills: React.FC<SectionProps> = (p) => {
           </button>
         }
       >
+        <HuggingFaceCard onAdded={onUpdateServers} running={tools.groups.map((g) => g.id)} agent={{ tools: spec.tools, give: (ids) => spec.tools && set({ tools: [...new Set([...spec.tools, ...ids])] }) }} />
         {servers.length ? (
           <ul className="divide-y divide-[var(--border-subtle)]">
             {servers.map((s) => {

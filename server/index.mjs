@@ -49,6 +49,7 @@ import { LocalRAGStore } from './rag/vectorStore.mjs';
 import { parseNaturalSchedule, previewSchedule, systemTimezone, upcoming } from './scheduler/cron.mjs';
 import { setServerLang, tr } from './i18n.mjs';
 import { searchMcp, searchSkills } from './catalog.mjs';
+import { searchDiscover } from './mcp/huggingface.mjs';
 import { instructionsForLang, ownInstructions } from './builtin-labels.mjs';
 import { extractDocumentText } from './rag/extract.mjs';
 import { Originals } from './storage/originals.mjs';
@@ -2260,13 +2261,18 @@ Demande : ${body.prompt.slice(0, 2000)}`,
 
         // MCP
         // Catalogues: reading public directories. Installing still goes through the skill preview or the MCP settings.
-        if (pathname === '/api/catalog/skills' && req.method === 'GET') {
+        if (/^\/api\/catalog\/(skills|mcp)$/.test(pathname) && req.method === 'GET') {
           if (hosted) throw httpError(403, tr('Le catalogue est désactivé sur un serveur.', 'The catalogue is turned off on a server.'));
-          return sendJson(res, 200, { items: await searchSkills(searchFetch || fetch, urlObj.searchParams.get('q') || '') });
+          if (isLocalOnly(db)) throw httpError(403, tr('Mode local uniquement : les catalogues sont en ligne.', 'Local-only mode: the catalogues are online.'));
+          const kind = pathname.endsWith('/mcp') ? 'mcp' : 'skill';
+          const q = urlObj.searchParams.get('q') || '';
+          const from = searchFetch || fetch;
+          if (urlObj.searchParams.get('from') === 'huggingface') return sendJson(res, 200, { items: await searchDiscover(from, q, kind) });
+          return sendJson(res, 200, { items: await (kind === 'mcp' ? searchMcp(from, q) : searchSkills(from, q)) });
         }
-        if (pathname === '/api/catalog/mcp' && req.method === 'GET') {
-          if (hosted) throw httpError(403, tr('Le catalogue est désactivé sur un serveur.', 'The catalogue is turned off on a server.'));
-          return sendJson(res, 200, { items: await searchMcp(searchFetch || fetch, urlObj.searchParams.get('q') || '') });
+        if (pathname === '/api/mcp/huggingface' && req.method === 'POST') {
+          const { tools, failed } = await mcpManager.addHuggingFace();
+          return sendJson(res, 200, { servers: mcpManager.listServers(), tools, failed });
         }
         if (pathname === '/api/mcp' && req.method === 'POST') {
           const body = await readJsonBody(req);
