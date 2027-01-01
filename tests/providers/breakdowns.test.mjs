@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AIRouter, alternated, toOpenAIMessages, unmade } from '../../server/ai/router.mjs';
+import { AIRouter, alternated, markedForCache, toOpenAIMessages, unmade } from '../../server/ai/router.mjs';
 import { justWords } from '../../server/harness/strict.mjs';
 import { LocalDB } from '../../server/db.mjs';
 import { tempDir } from '../security/helpers.mjs';

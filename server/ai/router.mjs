@@ -59,6 +59,28 @@ export function parseModelId(fullModelId) {
 }
 
 /**
+ * For Claude: kept up to the instructions, then up to the last words. What was read at one step is found again at the next.
+ * @param {object[]} messages in the format of OpenAI; not changed
+ */
+export function markedForCache(messages) {
+  const mark = (m) => {
+    const parts = typeof m.content === 'string' ? (m.content.trim() ? [{ type: 'text', text: m.content }] : []) : m.content || [];
+    const at = parts.findLastIndex((p) => p.type === 'text' && p.text?.trim());
+    return at < 0 ? null : { ...m, content: parts.map((p, i) => (i === at ? { ...p, cache_control: { type: 'ephemeral' } } : p)) };
+  };
+  const out = [...messages];
+  const first = out.findLastIndex((m, i) => m.role === 'system' && i < 2);
+  if (first >= 0) out[first] = mark(out[first]) || out[first];
+  for (let i = out.length - 1; i > first; i--) {
+    const marked = mark(out[i]);
+    if (!marked) continue;
+    out[i] = marked;
+    break;
+  }
+  return out;
+}
+
+/**
  * Local = runs on this machine or the LAN (no per-token billing). The address decides first: a public one is never
  * local, whatever was saved. On the local network, a gateway to an online service can still be said to be `cloud`.
  */
@@ -1506,6 +1528,8 @@ export class AIRouter {
     if (conversationId && dialect === 'openrouter') body.session_id = String(conversationId).slice(0, 256);
     // Claude keeps nothing by itself: it is asked to, up to the last message (OpenRouter passes it on).
     if (dialect === 'openrouter' && /^~?anthropic\//.test(modelId)) body.cache_control = { type: 'ephemeral' };
+    // Through Venice, only the parts that are marked are kept: nothing was, and each step of a work was paid whole again.
+    if (dialect === 'venice' && modelId.startsWith('claude-')) body.messages = markedForCache(body.messages);
 
     const headers = { 'Content-Type': 'application/json' };
     if (provider.api_key) headers.Authorization = `Bearer ${provider.api_key}`;
