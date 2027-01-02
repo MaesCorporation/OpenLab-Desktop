@@ -371,7 +371,8 @@ describe.skipIf(!binary)('the agent builder', () => {
       await app.ev("document.querySelector('[data-testid=adv-found] [role=option]').click(); true");
       await until(() => app.ev(`document.querySelector('[data-section=${where}]')?.getAttribute('aria-current') === 'true'`), `${word}: section`);
       await until(() => app.ev(`document.querySelector('[data-found]')?.dataset.setting === '${id}'`), `${word}: setting`);
-      expect(await app.ev("(() => { const r = document.querySelector('[data-found]').getBoundingClientRect(); return r.height > 0 && r.top < innerHeight && r.bottom > 0; })()"), word).toBe(true);
+// Brought back in sight at the next image when a list grows above it.
+      await until(() => app.ev("(() => { const r = document.querySelector('[data-found]').getBoundingClientRect(); return r.height > 0 && r.top < innerHeight && r.bottom > 0; })()"), `${word}: in sight`, 1500);
     }
     await look('zzzz');
     expect(await text('[data-testid=adv-found]')).toContain('Aucun réglage');

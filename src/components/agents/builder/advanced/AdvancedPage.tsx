@@ -211,6 +211,7 @@ export const AdvancedPage: React.FC<
     if (!goal) return;
     let tries = 0;
     let off: ReturnType<typeof setTimeout>;
+    const grown = new ResizeObserver(() => body.current?.querySelector('[data-found]')?.scrollIntoView({ block: 'center' }));
     // Some parts come from the server a moment later.
     const look = () => {
       const el = body.current?.querySelector<HTMLElement>(`[data-setting="${CSS.escape(goal.id)}"]`);
@@ -228,15 +229,18 @@ export const AdvancedPage: React.FC<
       if (folded && tries++ < 20) return void (off = setTimeout(look, 50));
       el.dataset.found = '';
       el.scrollIntoView({ block: 'center' });
+      // A list that comes a moment later would push it out of sight.
+      grown.observe(body.current!);
       const control = el.matches('details')
         ? el.querySelector<HTMLElement>('summary')
         : el.querySelector<HTMLElement>('input:not([type=hidden]), select, textarea, button:not([data-fold]), summary');
       control?.focus({ preventScroll: true });
-      off = setTimeout(() => (delete el.dataset.found, setGoal(null)), 2500);
+      off = setTimeout(() => (grown.disconnect(), delete el.dataset.found, setGoal(null)), 2500);
     };
     look();
     return () => {
       clearTimeout(off);
+      grown.disconnect();
       body.current?.querySelectorAll<HTMLElement>('[data-found]').forEach((e) => delete e.dataset.found);
     };
   }, [goal, section]);

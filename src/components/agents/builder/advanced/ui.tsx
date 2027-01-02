@@ -13,7 +13,7 @@ export const Setting: React.FC<{ id: string; className?: string; children: React
 
 /** What was folded or unfolded, kept while the application is open. */
 const folds = new Map<string, boolean>();
-/** The section they are in: two sections may each have a « Rythme ». */
+/** The section they are in: two sections may each have a « Rythme ». Out of one (the Medium tab), nothing is folded. */
 export const Section = createContext('');
 
 /**
@@ -28,8 +28,9 @@ export const Group: React.FC<{
   action?: React.ReactNode;
   children: React.ReactNode;
 }> = ({ title, help, id, testId, action, children }) => {
-  const key = `${useContext(Section)} ${title}`;
-  const [open, setOpen] = useState(folds.get(key) ?? false);
+  const section = useContext(Section);
+  const key = `${section} ${title}`;
+  const [open, setOpen] = useState(!section || (folds.get(key) ?? false));
   const box = useRef<HTMLElement>(null);
   const warned = useRef(false);
   const content = useId();
@@ -42,27 +43,37 @@ export const Group: React.FC<{
     warned.current = alert;
   });
   return (
-    <section ref={box} data-group data-setting={id} data-testid={testId} className="py-3.5 first:pt-0 last:pb-0 border-b border-[var(--border-subtle)] last:border-0">
+    <section
+      ref={box}
+      data-group={section || undefined}
+      data-setting={id}
+      data-testid={testId}
+      className={`${section ? 'py-3.5' : 'py-5'} first:pt-0 last:pb-0 border-b border-[var(--border-subtle)] last:border-0`}
+    >
       <header className="flex flex-wrap items-start gap-x-3 gap-y-1.5">
         <div className="flex-1 min-w-48">
-          <h3>
-            <button
-              type="button"
-              data-fold
-              aria-expanded={open}
-              aria-controls={content}
-              onClick={() => (folds.set(key, !open), setOpen(!open))}
-              className="w-full flex items-center gap-2 py-1 rounded-[var(--radius-control)] text-left text-[13px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-surface)]"
-            >
-              <ChevronRight className={`w-4 h-4 shrink-0 text-[var(--text-secondary)] ${open ? 'rotate-90' : ''}`} aria-hidden="true" />
-              {title}
-            </button>
-          </h3>
-          {help && <p className={`pl-6 ${note}`}>{help}</p>}
+          {section ? (
+            <h3>
+              <button
+                type="button"
+                data-fold
+                aria-expanded={open}
+                aria-controls={content}
+                onClick={() => (folds.set(key, !open), setOpen(!open))}
+                className="w-full flex items-center gap-2 py-1 rounded-[var(--radius-control)] text-left text-[13px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-surface)]"
+              >
+                <ChevronRight className={`w-4 h-4 shrink-0 text-[var(--text-secondary)] ${open ? 'rotate-90' : ''}`} aria-hidden="true" />
+                {title}
+              </button>
+            </h3>
+          ) : (
+            <h3 className="text-[13px] font-semibold text-[var(--text-primary)]">{title}</h3>
+          )}
+          {help && <p className={`${section ? 'pl-6' : ''} ${note}`}>{help}</p>}
         </div>
         {action && <div hidden={!open}>{action}</div>}
       </header>
-      <div id={content} hidden={!open} className="mt-3 pb-1.5 pl-6 space-y-4">
+      <div id={content} hidden={!open} className={`mt-3 space-y-4 ${section ? 'pl-6 pb-1.5' : ''}`}>
         {children}
       </div>
     </section>
