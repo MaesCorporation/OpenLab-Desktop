@@ -15,12 +15,24 @@ import { checkFolder, commandHash, plainEnv, plan, readBox, wantedFolders } from
 
 const RPC_TIMEOUT_MS = 15_000;
 const CALL_TIMEOUT_MS = 60_000;
+/** Making a picture or a video takes minutes. Stop ends the wait. */
+const WORK_TIMEOUT_MS = 30 * 60_000;
 /** The first start of a server may fetch its packages. */
 const FIRST_TIMEOUT_MS = 90_000;
 const BOX_LIMITS = { memoryMb: 2048, processes: 48, cpu: 60, diskMb: 1024 };
 /** Waits before the 1st, 2nd and 3rd restart of a server that died by itself. */
 const RESTART_DELAYS_MS = [2_000, 10_000, 60_000];
 const PING_EVERY_MS = 60_000;
+/** Stop leaves what is being done without waiting for it. */
+const stoppable = (work, signal) =>
+  !signal
+    ? work
+    : new Promise((ok, no) => {
+        const stop = () => no(signal.reason || new Error('AbortError'));
+        if (signal.aborted) stop();
+        signal.addEventListener('abort', stop, { once: true });
+        work.then(ok, no).finally(() => signal.removeEventListener('abort', stop));
+      });
 
 const parseMap = (json) => {
   const v = JSON.parse(json || '{}');
@@ -403,6 +415,8 @@ export class MCPManager {
   _watch(rt) {
     let missed = 0;
     rt.ping = setInterval(async () => {
+      // One at a time, for some: busy with a long work is not dead.
+      if (rt.working) return;
       try {
         await this._rpc(rt, 'ping', {}, RPC_TIMEOUT_MS);
         missed = 0;
@@ -697,7 +711,7 @@ export class MCPManager {
   }
 
   /** @param {(f:{name:string, file:string}) => void} [onFile] each file the server wrote in its box meanwhile */
-  async callTool(fullToolName, args, onFile = () => {}) {
+  async callTool(fullToolName, args, onFile = () => {}, { signal } = {}) {
     for (const [, rt] of this.processes) {
       if (rt.status !== 'running') continue;
       const prefix = `mcp__${rt.server.name.replace(/[^a-zA-Z0-9_]/g, '_')}__`;
@@ -707,7 +721,9 @@ export class MCPManager {
         const work = rt.proc?.over && this.sandbox ? path.join(this.sandbox.root, 'mcp', rt.id, 'work') : '';
         const before = filesIn(work);
         const known = knownFor(rt.server, rawName);
-        const out = await this._rpc(rt, 'tools/call', { name: rawName, arguments: known?.ask ? known.ask(args) : args }, CALL_TIMEOUT_MS).catch((e) => {
+        rt.working = (rt.working || 0) + 1;
+        const asked = this._rpc(rt, 'tools/call', { name: rawName, arguments: known?.ask ? known.ask(args) : args }, known ? CALL_TIMEOUT_MS : WORK_TIMEOUT_MS);
+        const out = await stoppable(asked, signal).finally(() => rt.working--).catch((e) => {
           if (!known?.rescue || rt.status !== 'running' || !(e.down || e.unreachable)) throw e;
           this._appendLog(rt.id, 'error', e.message);
           return known.rescue(fetch, args).catch(() => Promise.reject(e));

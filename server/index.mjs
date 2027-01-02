@@ -42,7 +42,7 @@ import { limitsOf, refusedSize, wrongSizes } from './files/size.mjs';
 import { wantedFiles } from './files/wanted.mjs';
 import { BrowserLogins } from './browser/logins.mjs';
 import { engineName } from './connectors/websearch.mjs';
-import { SEARCH_TOOL } from './ai/toolguard.mjs';
+import { FREE_SEARCHES, SEARCH_TOOL } from './ai/toolguard.mjs';
 import { SkillsManager } from './skills/manager.mjs';
 import { SkillText } from './skills/text.mjs';
 import { LocalRAGStore } from './rag/vectorStore.mjs';
@@ -671,7 +671,7 @@ export async function startServer({
       const owner = Sandbox.owner({ conversationId: opts.conversationId, run: opts.run });
       const by = mcpManager.serverOfTool(name)?.name || 'MCP';
       const files = noting(owner, by);
-      const result = await mcpManager.callTool(name, args, files.add);
+      const result = await mcpManager.callTool(name, args, files.add, { signal: opts.signal });
       made.noteResult(owner, result, by).forEach(files.known);
       return { ...result, ...(await files.told(opts)) };
     }
@@ -961,6 +961,7 @@ export async function startServer({
     secrets: secretValues,
     authorize: (p) => aiRouter.authorize(p),
     mcp: () => mcpManager.forSubscription(),
+    fileOf: (id) => (originals.has(id) ? originals._path(id) : ''),
     onChange: () => broadcast({ type: 'subscriptions_updated' }, () => null),
     ...subscriptionOptions,
   });
@@ -1841,7 +1842,6 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           // Their conditions: a person who drives, at this computer. No agent, no other device, and never in the place of a key.
           const bySubscription = isSubscription(chosenModel);
           if (bySubscription && (agent || !owned)) throw httpError(409, tr('Un abonnement sert seulement à vos propres discussions, sur cet ordinateur. Choisissez un autre modèle ici.', 'A subscription only serves your own conversations, on this computer. Choose another model here.'));
-          if (bySubscription && attachments.length) throw httpError(409, tr('Les pièces jointes ne passent pas encore par un abonnement : ouvrez leur dossier, ou choisissez un autre modèle.', 'Joined files do not go through a subscription yet: open their folder, or choose another model.'));
           const over = agent && !isLocalModel(db, chosenModel) && proactive.tracking.overMonth(agent);
           if (over) throw httpError(402, tr(`Pas de réponse : ${over}. Un modèle local reste possible.`, `No answer: ${over}. A local model is still possible.`));
 
@@ -1898,6 +1898,8 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           const regime = folder?.access === 'write' && !agent && !bySubscription ? howToWork(await factsOf(chosenModel), own) : null;
           // « Réponse vérifiée »: asked by the user in Chat, for this conversation.
           const verify = Boolean(settings.verify) && !bySubscription && mode !== 'code' && !folder && !agent && !attachments.length && content.trim().length > 3;
+          // A large model works as long as it needs: what ends it is the end of the work, Stop or the limits of the user.
+          const free = bySubscription || (regime || howToWork(await factsOf(chosenModel), own)).regime !== 'strict';
           const oneByOne = regime?.regime === 'strict' && effectiveMode !== 'Plan';
           // Its instructions are its own, and short: only what is in the folder is added to them.
           const context = !oneByOne ? built : { ...built, stable: ownInstructions(db.getSetting('assistant', {})?.globalInstructions), turn: await namedFiles({ root: folder.path, text: userMsg.content, read: (f) => code.execute('code_read_file', { path: f }, { root: folder.path, access: 'read', owner: conv.id }) }), tools: [] };
@@ -1965,7 +1967,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               if (cut !== (conv.settings?.cut || '')) db.updateConversation(conv.id, { settings: { cut } });
               return messages;
             };
-            let history = await look(false);
+            let history = bySubscription ? [] : await look(false);
             let shown = false;
             /** The code leads, a model only words (verify/answer.mjs). What it reads and thinks shows in the trace, like the rest. */
             const askVerified = async () => {
@@ -2045,7 +2047,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               conversationId: conv.id,
               messages: history,
               systemPrompt: stable,
-              turnContext: [turn, kindText(body.kind, oneByOne || folder?.access !== 'write' ? '' : body.content)].filter(Boolean).join('\n\n'),
+              turnContext: [turn, kindText(body.kind, oneByOne || folder?.access !== 'write' ? '' : body.content, { free })].filter(Boolean).join('\n\n'),
               fullModelId: chosenModel,
               temperature: assistantCfg.temperature ?? 0.7,
               maxTokens: assistantCfg.maxTokens ?? 0,
@@ -2063,13 +2065,14 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               abortSignal: controller.signal,
               // High enough to be no obstacle: the end of the work, the limits of the user and Stop decide, not a count. Lower
               // when each step is paid and no limit of cost was set.
-              maxTurns: folder ? (limits?.modelUsd || isLocalProvider(db.listProviders().find((p) => p.id === parseModelId(chosenModel).providerId)) ? 300 : 100) : undefined,
+              maxTurns: free ? 1000 : folder ? (limits?.modelUsd || isLocalProvider(db.listProviders().find((p) => p.id === parseModelId(chosenModel).providerId)) ? 300 : 100) : undefined,
               narrate: Boolean(folder),
               added: () => take(inbox.splice(0)),
               // Several readings asked in one breath start together.
               ...(agent ? {} : { toolLimits: { together: true } }),
               strict: oneByOne ? { folder: folder.path, map: folder.brief.slice(folder.brief.indexOf('\n\n') + 2), native: regime.native } : null,
-              maxSearches: agent?.max_searches,
+              maxSearches: agent ? agent.max_searches : free ? FREE_SEARCHES : undefined,
+              maxBrowser: free && [0, 30].includes(Number(db.getSetting('browser', {})?.maxActions) || 0) ? 200 : 0,
               maxCostUsd: limits?.modelUsd ? Math.max(1e-9, limits.modelUsd - db.conversationCostUsd(conv.id)) : 0,
               unavailable,
               wanted: wantedFiles(userMsg.content, attachedNames([...conv.messages, userMsg])),
@@ -2077,7 +2080,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             });
             // Its own official program, with its own tools: the folder, the mode and the rules stay those of the conversation.
             const askSubscription = () =>
-              subscriptions.ask({ model: chosenModel, level: levelOf(reasoningEffort ?? conv.reasoning_effort), mode: effectiveMode, folder, conversationId: conv.id, messages: [...conv.messages, userMsg], stable, turn: [turn, kindText(body.kind, folder?.access === 'write' ? body.content : '')].filter(Boolean).join('\n\n'), onEvent: sendSSE, signal: controller.signal, keep: !temporary });
+              subscriptions.ask({ model: chosenModel, level: levelOf(reasoningEffort ?? conv.reasoning_effort), mode: effectiveMode, folder, conversationId: conv.id, messages: [...conv.messages, userMsg], stable, turn: [turn, kindText(body.kind, folder?.access === 'write' ? body.content : '', { free })].filter(Boolean).join('\n\n'), onEvent: sendSSE, signal: controller.signal, keep: !temporary });
             const result = await (bySubscription ? askSubscription() : verify ? askVerified() : ask()).catch(async (err) => {
               if (!err.pictures || shown || controller.signal.aborted) throw err;
               history = await look(true);

@@ -289,3 +289,15 @@ describe('what did not happen is said by OpenLab, whatever the model says', () =
     expect(notDone([{ name: 'browser_open', isError: true, args: { url: 'http://a.fr' }, output: '' }])).toBe('');
   });
 });
+
+describe('a large model', () => {
+  const empty = (query) => ({ name: 'connector_web_search', args: { query }, output: '{"status":"no_results","results":[]}' });
+  const found = (query) => ({ name: 'connector_web_search', args: { query }, output: '{"status":"ok","results":[{"url":"https://a.fr"}]}' });
+  const words = Array.from({ length: 30 }, (_, i) => `sujet${i} detail${i}`);
+  it('searches as much as it needs, and is only stopped in a dead end', () => {
+    expect(ask('encore autre chose', words.map(found), 100)).toBe(null);
+    expect(ask('encore autre chose', words.slice(0, 5).map(empty), 100)).toBe(null);
+    expect(ask('encore autre chose', words.slice(0, 6).map(empty), 100)?.kind).toBe('stopped');
+    expect(ask('encore autre chose', words.slice(0, 2).map(empty))?.kind).toBe('stopped');
+  });
+});

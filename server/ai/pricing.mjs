@@ -16,6 +16,8 @@ const OPENROUTER_MODELS = 'https://openrouter.ai/api/v1/models';
 const TTL_MS = 6 * 3600_000;
 
 /** Provider type → OpenRouter vendor prefix, for reference prices. */
+/** Accepted by every model of api.deepseek.com, which stops at 8K on its own when a model does not think (api-docs.deepseek.com). */
+const DEEPSEEK_MAX = 65_536;
 const VENDOR = { openai: 'openai', anthropic: 'anthropic', gemini: 'google', mistral: 'mistralai', deepseek: 'deepseek' };
 
 const perMillion = (v) => {
@@ -153,8 +155,21 @@ export class PricingService {
   async maxOutput(provider, modelId) {
     if (isVenice(provider)) return (await this.veniceCatalog(provider)).byId.get(modelId)?.maxOutput || null;
     if (provider.type === 'openrouter') return (await this.openRouterCatalog()).byId.get(modelId)?.maxOutput || null;
-    if (provider.type !== 'anthropic' || !provider.api_key) return null;
+    const deepseek = /^https:\/\/api\.deepseek\.com(?:\/|$)/.test(provider.base_url || '');
+    if ((provider.type !== 'anthropic' && !deepseek) || !provider.api_key) return null;
     this.anthropicMax ||= new Map();
+    if (deepseek) {
+      const key = `${provider.base_url}|${modelId}`;
+      if (this.anthropicMax.has(key)) return this.anthropicMax.get(key);
+      try {
+        const res = await this.fetch(`${provider.base_url.replace(/\/$/, '')}/models`, { headers: { Authorization: `Bearer ${provider.api_key}` }, signal: AbortSignal.timeout(4000) });
+        const max = res.ok ? Number((await res.json()).data?.find((m) => m.id === modelId)?.max_output_tokens) || DEEPSEEK_MAX : DEEPSEEK_MAX;
+        if (res.ok) this.anthropicMax.set(key, max);
+        return max;
+      } catch {
+        return DEEPSEEK_MAX;
+      }
+    }
     const key = `${provider.base_url}|${modelId}`;
     if (this.anthropicMax.has(key)) return this.anthropicMax.get(key);
     try {

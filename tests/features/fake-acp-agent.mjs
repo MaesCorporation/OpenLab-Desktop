@@ -31,12 +31,18 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function prompt(id, { sessionId, prompt: parts }) {
   const s = sessions[sessionId];
-  const text = parts.map((p) => p.text).join('\n');
+  const text = parts.filter((p) => p.type === 'text').map((p) => p.text).join('\n');
+  const images = parts.filter((p) => p.type === 'image');
   const q = text.replace(/^<contexte>[\s\S]*?<\/contexte>\n\n/, '');
   s.turns.push(text);
   keep();
   const done = (more = {}) => send({ id, result: { stopReason: 'end_turn', usage: { inputTokens: 900, cachedReadTokens: 400, outputTokens: 30, totalTokens: 1330 }, ...more } });
   const say = (t) => update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: t } });
+  if (/joint/i.test(q)) {
+    const at = /(?:tes outils|your tools)[^:]*: (.+?)\]/.exec(text)?.[1];
+    say(`${images.length} image ${images[0]?.mimeType} ${images[0]?.data.length}, fichier : ${at ? fs.readFileSync(at, 'utf-8') : ''}`);
+    return done();
+  }
   if (/quota/.test(q)) return send({ id, error: { code: -32603, message: 'You have hit your usage limit.', data: { codexErrorInfo: 'usageLimitExceeded' } } });
   if (/expire/.test(q)) return send({ id, error: { code: -32000, message: 'Authentication required' } });
   if (/longtemps/.test(q)) {
@@ -92,7 +98,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (!m.method) return replies.get(m.id)?.(m.result || {});
   const p = m.params || {};
   const ok = (result) => send({ id: m.id, result });
-  if (m.method === 'initialize') return ok({ protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {}, close: {} } }, _meta: { steering: { supported: !fs.existsSync(file('sourd')) } }, authMethods: [{ id: 'api-key', name: 'API Key' }, { id: 'navigateur', name: 'Abonnement' }] });
+  if (m.method === 'initialize') return ok({ protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { resume: {}, close: {} } }, _meta: { steering: { supported: !fs.existsSync(file('sourd')) } }, authMethods: [{ id: 'api-key', name: 'API Key' }, { id: 'navigateur', name: 'Abonnement' }] });
   if (m.method === 'authenticate') {
     if (fs.existsSync(file('refuse'))) return send({ id: m.id, error: { code: -32603, message: 'Login cancelled' } });
     fs.writeFileSync(file('signed'), 'ChatGPT');

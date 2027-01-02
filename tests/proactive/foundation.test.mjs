@@ -133,6 +133,25 @@ describe('MCP servers', () => {
     expect(JSON.stringify(await m.callTool('mcp__demo__echo', {}))).toContain('pong');
   });
 
+  it('a long work is not taken for a dead server, and Stop ends the wait at once', async () => {
+    const { m } = manager({ pingEveryMs: 20 });
+    const { id } = m.saveServer(server());
+    m.setBox(id, { outside: true });
+    await m.startServer(id);
+    const rt = m.processes.get(id);
+    let pings = 0;
+    const rpc = m._rpc.bind(m);
+    m._rpc = (r, method, ...rest) => (method === 'ping' && pings++, rpc(r, method, ...rest));
+    const stop = new AbortController();
+    const work = m.callTool('mcp__demo__slow', {}, undefined, { signal: stop.signal });
+    await new Promise((r) => setTimeout(r, 120));
+    expect(pings).toBe(0);
+    stop.abort();
+    await expect(work).rejects.toThrow();
+    await until(() => pings > 0, 'pings again');
+    expect(rt.status).toBe('running');
+  });
+
   it('an HTTP server that never answers does not hang the caller', async () => {
     const silent = http.createServer(() => {});
     await new Promise((r) => silent.listen(0, '127.0.0.1', r));

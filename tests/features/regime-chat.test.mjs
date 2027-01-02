@@ -48,6 +48,27 @@ const send = async (body) => {
   return { ev, init: ev.find((e) => e.type === 'init'), message: ev.find((e) => e.type === 'done')?.message, error: ev.find((e) => e.type === 'error')?.error };
 };
 
+describe('a large model is not held back', () => {
+  const reads = (n) => Array.from({ length: n }, (_, i) => ({ name: 'tracked_item_create', args: { title: `Point ${i} du travail` } }));
+  it('in Chat too, it works as long as it needs; a small one is told to conclude', async () => {
+    replies = [...reads(25), 'Fini.'];
+    expect((await send({ model: 'f:deepseek-v4-pro', mode: 'chat', content: 'compte' })).message.content).toBe('Fini.');
+    expect(seen).toHaveLength(26);
+    replies = [...reads(8), 'Je conclus.'];
+    await send({ model: 'f:qwen3:8b', mode: 'chat', content: 'compte' });
+    expect(seen).toHaveLength(9);
+    replies = [];
+  });
+
+  it('it chooses its technique; a small one keeps the simple way', async () => {
+    replies = ['Voilà.'];
+    await send({ model: 'f:deepseek-v4-pro', kind: 'app', content: 'une app de budget' });
+    expect(seen[0].messages.at(-1).content).toMatch(/choisis librement|freely choose/);
+    await send({ model: 'f:qwen3:8b', kind: 'app', content: 'une app de budget' });
+    expect(seen[0].messages.at(-1).content).toMatch(/sans étape de construction|without a build step/);
+  });
+});
+
 describe('strict', () => {
   it('a small model: one tool, its commands in the trace, its last words as the answer', async () => {
     replies = [{ said: 'Je regarde.', name: 'shell', args: { command: 'cat a.txt' } }, { name: 'shell', args: { command: 'echo deux > a.txt' } }, { said: 'Le fichier dit deux.', name: 'shell', args: { command: 'echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT' } }];

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { cleanEnv } from '../harness/shell.mjs';
+import { withAttachments } from '../ai/attachments.mjs';
 import { withTurn } from '../harness/prefix.mjs';
 import { downloadFile } from '../engine/download.mjs';
 import { Trace } from '../ai/trace.mjs';
@@ -64,10 +65,10 @@ const OVER = /usage.?limit|quota|rate.?limit|too many requests|credits/i;
 export class Subscriptions {
   /**
    * @param {{db:object, dataDir:string, node:string, authorize:(p:object)=>Promise<{allowed:boolean, reason?:string}>, localOnly?:()=>boolean, secrets?:()=>string[],
-   *   mcp?:()=>object[], onChange?:()=>void, fetchImpl?:typeof fetch, list?:object[], download?:object, temp?:()=>string[]}} p `temp`: where the system keeps its temporary files
+   *   mcp?:()=>object[], onChange?:()=>void, fetchImpl?:typeof fetch, list?:object[], download?:object, temp?:()=>string[], fileOf?:(id:string)=>string}} p `temp`: where the system keeps its temporary files; `fileOf`: a joined file as it was given, '' when it was not kept
    */
-  constructor({ db, dataDir, node, authorize, localOnly = () => false, secrets = () => [], mcp = () => [], onChange = () => {}, fetchImpl = (...a) => fetch(...a), list = SUBSCRIPTIONS, download = {}, temp = tempFolders }) {
-    Object.assign(this, { db, node, authorize, localOnly, secrets, mcp, onChange, fetchImpl, list, download, temp, dataDir });
+  constructor({ db, dataDir, node, authorize, localOnly = () => false, secrets = () => [], mcp = () => [], onChange = () => {}, fetchImpl = (...a) => fetch(...a), list = SUBSCRIPTIONS, download = {}, temp = tempFolders, fileOf = () => '' }) {
+    Object.assign(this, { db, node, authorize, localOnly, secrets, mcp, onChange, fetchImpl, list, download, temp, fileOf, dataDir });
     this.dir = path.join(dataDir, 'subscriptions');
     this.states = new Map(); // id -> { state, why, at }
     this.jobs = new Map(); // id -> { abort, received, total, step }
@@ -256,6 +257,26 @@ export class Subscriptions {
     return dir;
   }
 
+  /** Joined files, copied where its tools can read them: the data of OpenLab stay closed to it. */
+  _joined(conversationId) {
+    return path.join(this.temp()[0], `openlab-${String(conversationId).replace(/[^\w-]/g, '_').slice(0, 80)}`);
+  }
+  async _places(conversationId, messages) {
+    const places = new Map();
+    for (const a of messages.flatMap((m) => m.attachments || [])) {
+      const from = this.fileOf(a.id);
+      if (!from) continue;
+      const dir = path.join(this._joined(conversationId), String(a.id).slice(0, 8));
+      const to = path.join(dir, path.basename(a.name).replace(/[<>:"/\\|?*\p{Cc}]/gu, '_').slice(-120) || 'fichier');
+      if (!fs.existsSync(to)) {
+        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        await fs.promises.copyFile(from, to);
+      }
+      places.set(a.id, to);
+    }
+    return places;
+  }
+
   _spawn(s, cwd) {
     const run = this._runOf(s);
     if (!run) throw fail(409, tr(`${s.name} n’est pas installé : ouvrez le choix du modèle.`, `${s.name} is not installed: open the choice of the model.`));
@@ -299,7 +320,7 @@ export class Subscriptions {
     if (mode === 'Plan' && !reads) return because(tr('Mode Plan : rien n’est changé ni lancé. Décris l’action dans le plan.', 'Plan mode: nothing is changed nor run. Describe the action in the plan.'));
     const files = (known.locations || []).map((l) => l.path).concat(known.kind === 'search' ? known.rawInput?.path : []).filter((p) => typeof p === 'string').map((p) => path.resolve(o.cwd, p));
     if (WRITES.has(name) || name === 'code_shell') {
-      if (!folder) return because(tr('Aucun dossier n’est ouvert pour cette discussion : demande à l’utilisateur d’en choisir un.', 'No folder is open for this conversation: ask the user to choose one.'));
+      if (!folder) return because(tr('Aucun dossier n’est ouvert ici. Donne ce que tu crées en entier dans ta réponse (une page complète en HTML s’affiche à côté), ou propose à l’utilisateur de choisir un dossier.', 'No folder is open here. Give what you make whole in your answer (a complete HTML page is shown beside it), or offer the user to choose a folder.'));
       if (folder.access !== 'write') return because(tr('Ce dossier est ouvert en lecture seule.', 'This folder is open for reading only.'));
     }
     // Everything can be read without a question, except the secrets and the data of OpenLab. In Auto nothing else is asked
@@ -334,6 +355,7 @@ export class Subscriptions {
       await o.acp.start();
       const mcpServers = mode === 'Plan' || folder?.access === 'read' ? [] : this.mcp().filter((m) => m.type !== 'http' || o.acp.can.mcpCapabilities?.http);
       const again = kept?.cwd === cwd && (o.acp.can.sessionCapabilities?.resume ? 'session/resume' : o.acp.can.loadSession ? 'session/load' : '');
+      o.servers = mcpServers;
       const old = again && (await o.acp.request(again, { sessionId: kept.session, cwd, mcpServers }, { timeout: 60_000 }).catch((e) => (e.code === AUTH_REQUIRED ? Promise.reject(e) : null)));
       if (old) Object.assign(o, { session: kept.session, last: kept.last, options: old.configOptions || [] });
       else {
@@ -380,6 +402,8 @@ export class Subscriptions {
     const wanted = this._models(id).find((m) => m.id === rest.join(':'));
     if (!wanted) throw fail(409, tr(`${s.name} n’est pas connecté : ouvrez le choix du modèle.`, `${s.name} is not connected: open the choice of the model.`));
     const question = messages.at(-1);
+    // A joined file reaches it whole; its pictures and its text are in the question too.
+    const ready = withAttachments(messages, { places: await this._places(conversationId, messages) });
     const from = Date.now();
     const trace = new Trace({ secrets: this.secrets(), onEvent });
     const cwd = folder ? folder.path : this._empty(conversationId);
@@ -397,10 +421,10 @@ export class Subscriptions {
       // Another model answered in between, or a message was written again: told, or started over.
       let at = messages.findIndex((m) => m.id === o.last);
       if (o.last && at < 0) {
-        const made = await o.acp.request('session/new', { cwd, mcpServers: [] });
+        const made = await o.acp.request('session/new', { cwd, mcpServers: o.servers });
         Object.assign(o, { session: made.sessionId, options: made.configOptions || [], last: '', texts: [] });
       }
-      const missed = messages.slice(at < 0 ? 0 : at + 2, -1).filter((m) => m.content);
+      const missed = ready.slice(at < 0 ? 0 : at + 2, -1).filter((m) => m.content);
       await this._set(o, optionOf(o.options, 'model'), wanted.values[level] || wanted.values[''] || Object.values(wanted.values).at(-1));
       await this._set(o, optionOf(o.options, 'thought_level'), level);
       const writes = mode !== 'Plan' && folder?.access === 'write';
@@ -410,8 +434,9 @@ export class Subscriptions {
         if (!writes && now && now !== s.modes.read) throw new Error(tr('Ce programme n’a pas accepté la lecture seule : rien n’a été envoyé.', 'This program did not accept reading only: nothing was sent.'));
       }
       const past = missed.length ? `${tr('[Discussion jusqu’ici]', '[Conversation so far]')}\n${missed.map((m) => `${m.role === 'user' ? tr('Utilisateur', 'User') : 'Assistant'} : ${m.content}`).join('\n\n').slice(-60_000)}` : '';
-      const asked = { role: 'user', content: question.content };
-      const sent = withTurn([...o.texts, asked], [!o.last && stable && `[${tr('Consignes', 'Instructions')}]\n${text(stable, 8000)}`, past, turn].filter(Boolean).join('\n\n')).at(-1);
+      const asked = { role: 'user', content: ready.at(-1).content };
+      const pictures = o.acp.can.promptCapabilities?.image ? [...missed, ready.at(-1)].flatMap((m) => m.images || []) : [];
+      const sent = withTurn([...o.texts, asked], [!o.last && stable && `[${tr('Consignes', 'Instructions')}]\n${text(stable, 60_000)}`, past, turn].filter(Boolean).join('\n\n')).at(-1);
       o.calls = seen;
       o.why.clear();
       o.added = '';
@@ -462,7 +487,7 @@ export class Subscriptions {
       signal.addEventListener('abort', stop, { once: true });
       let r;
       try {
-        r = await o.acp.request('session/prompt', { sessionId: o.session, prompt: [{ type: 'text', text: sent.content }] }, { timeout: 0 });
+        r = await o.acp.request('session/prompt', { sessionId: o.session, prompt: [{ type: 'text', text: sent.content }, ...pictures.map(({ mimeType, data }) => ({ type: 'image', mimeType, data }))] }, { timeout: 0 });
       } finally {
         signal.removeEventListener('abort', stop);
         clearTimeout(stopping);
@@ -519,6 +544,7 @@ export class Subscriptions {
     } finally {
       if (o && !o.acp.closed) o.idle = setTimeout(() => (o.acp.close(), this.open.delete(o.key)), IDLE).unref();
       if (!keep && o) o.acp.close();
+      if (!keep) fs.rmSync(this._joined(conversationId), { recursive: true, force: true });
     }
   }
 
@@ -529,6 +555,7 @@ export class Subscriptions {
       o.acp.close();
       this.open.delete(k);
     }
+    fs.rmSync(this._joined(conversationId), { recursive: true, force: true });
     fs.rmSync(path.join(this.dir, 'empty', String(conversationId).replace(/[^\w-]/g, '_').slice(0, 80)), { recursive: true, force: true });
   }
   close() {

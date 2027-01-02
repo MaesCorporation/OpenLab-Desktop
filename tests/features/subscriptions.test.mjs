@@ -81,6 +81,22 @@ const send = async (content, more = {}) => {
 };
 const log = () => fs.readFileSync(path.join(home, 'log.jsonl'), 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
 
+describe('nothing holds back what it can make', () => {
+  it('joined pictures and files reach it whole, and go away with the conversation', async () => {
+    await connect();
+    const id = crypto.randomUUID();
+    fs.mkdirSync(path.join(srv.db.dataDir, 'attachments'), { recursive: true });
+    fs.writeFileSync(path.join(srv.db.dataDir, 'attachments', id), 'ventes 42');
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const r = await send('Regarde ce qui est joint', { attachments: [{ id: 'photo', name: 'photo.png', type: 'image/png', size: 70, dataUrl: `data:image/png;base64,${png}` }, { id, name: 'ventes:2027.xlsx', type: 'application/x', size: 9, stored: true }] });
+    expect(r.error).toBeUndefined();
+    expect(r.answer.content).toBe(`1 image image/png ${png.length}, fichier : ventes 42`);
+    expect(fs.readdirSync(temp)).toHaveLength(1);
+    await call('DELETE', `/api/conversations/${r.id}`);
+    expect(fs.readdirSync(temp)).toEqual([]);
+  });
+});
+
 describe('the catalogue', () => {
   it('says the truth of each one: the sign-in of Claude stays in Claude Code', async () => {
     const list = (await call('GET', '/api/subscriptions')).subscriptions;

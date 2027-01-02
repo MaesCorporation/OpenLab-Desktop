@@ -30,6 +30,12 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
   computer, its own captures and the plug-ins are free, with or without a folder. What stays refused: passwords and keys,
   erasing or stopping the computer, a file sent to a site, a program run unseen, a payment without a cap. The reason is
   always shown, and told to the model. Harmless commands are no longer taken for a file being sent.
+- **A large model is not held back**: no more 8 steps in Chat, 100 in Code, 5 searches, 30 actions in the browser; what ends
+  a work is its end, Stop or your own limits. It chooses its technique (libraries, 3D, server). DeepSeek no longer stops an
+  answer at 8K tokens. Small models keep their guide rails.
+- A web page is read as text, and whole, in several times; a plug-in may work 30 minutes (a picture, a video) and a program of
+  the sandbox 10; 100 files kept for each answer instead of 20.
+- **Joined files with a subscription**: pictures are seen, and any file can be opened by its own tools.
 - **What is made with a screen is designed**: a direction of its own for each subject, and a look at the result on a wide and
   a narrow screen. The browser of OpenLab opens the application that the conversation itself started.
 - With a subscription, the sites of a search are shown, its tests count as a check, and nothing it read is said to be made up.

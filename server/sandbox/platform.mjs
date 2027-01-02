@@ -24,7 +24,7 @@ export function nodePath() {
   return (foundNode = own && fs.existsSync(own) ? own : process.execPath);
 }
 
-export const LIMITS = { seconds: 120, memoryMb: 2048, processes: 48, cpu: 60, diskMb: 512 };
+export const LIMITS = { seconds: 600, memoryMb: 2048, processes: 48, cpu: 60, diskMb: 512 };
 const MAX_KEPT = 200_000;
 const MAX_OUTPUT = 5_000_000;
 const MAX_FILES = 20_000;

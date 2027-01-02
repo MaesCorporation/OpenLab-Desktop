@@ -125,7 +125,7 @@ describe('a program in a chat', () => {
       limits: { seconds: 99999, memoryMb: 1024 },
       autre: 1,
     });
-    expect(s.settings).toMatchObject({ enabled: false, hosts: ['exemple.fr'], registries: false, limits: { seconds: 120, memoryMb: 1024 } });
+    expect(s.settings).toMatchObject({ enabled: false, hosts: ['exemple.fr'], registries: false, limits: { seconds: 600, memoryMb: 1024 } });
     await api('POST', '/api/chat/send', { content: 'va', model: 'fake:m' });
     expect(toolsOf(model.seen[0])).not.toContain('sandbox_run');
   }, 60_000);

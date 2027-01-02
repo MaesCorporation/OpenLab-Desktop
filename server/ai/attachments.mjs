@@ -97,7 +97,7 @@ function heard(a) {
  * @param {Set<string>} [o.again] files whose pictures are given again although there are notes on them
  * @param {Map<string, string>} [o.failed] files that could not be looked at, and why
  */
-export function withAttachments(messages, { notes = false, again = new Set(), failed = new Map() } = {}) {
+export function withAttachments(messages, { notes = false, again = new Set(), failed = new Map(), places = new Map() } = {}) {
   let left = MAX_IMAGES;
   const out = [];
   for (const m of [...messages].reverse()) {
@@ -137,7 +137,8 @@ export function withAttachments(messages, { notes = false, again = new Set(), fa
       else if (a.textContent && isText(a.textContent)) {
         const cut = a.truncated ? `\n[${tr('Fichier coupé ici : la suite n’est pas fournie. Dis-le si la question en dépend.', 'File cut here: the rest is not provided. Say so if the question depends on it.')}]` : '';
         parts.push(`[${tr('Fichier joint', 'Attached file')}: ${a.name}${a.note ? `. ${a.note}` : ''}]\n${a.textContent}${cut}`);
-      } else if (a.stored)
+      } else if (places.has(a.id)) parts.push(`[${tr('Fichier joint', 'Attached file')}: ${a.name}${a.note ? `. ${a.note}` : ''}]`);
+      else if (a.stored)
         parts.push(
           `[${tr('Fichier joint', 'Attached file')}: ${a.name}. ` +
             tr(
@@ -147,6 +148,7 @@ export function withAttachments(messages, { notes = false, again = new Set(), fa
             ']'
         );
       else parts.push(`[${tr('Fichier joint illisible', 'Unreadable attached file')}: ${a.name}]`);
+      if (places.has(a.id)) parts.push(`[${tr('Le fichier lui-même, à ouvrir avec tes outils', 'The file itself, to open with your tools')}: ${places.get(a.id)}]`);
     }
     // Small models take these words for those of the user.
     if (m.attachments?.some((a) => a.frames || a.speech || a.seen)) parts.unshift(tr('[Entre crochets, ce que l’application donne des fichiers joints : ce ne sont pas les mots de l’utilisateur.]', '[In brackets, what the application gives of the attached files: these are not the words of the user.]'));

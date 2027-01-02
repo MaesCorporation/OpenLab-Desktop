@@ -141,7 +141,7 @@ describe.skipIf(!binary)('sandbox', () => {
     await says('Laisser cette boîte joindre api.exemple.fr');
     await app.ev("document.querySelector('[data-testid=approval] details').open = true; true");
     expect(await app.ev('document.body.innerText')).toContain('Le programme reste dans sa boîte');
-    expect(await last('[data-testid=sandbox-limits]')).toContain('120 secondes');
+    expect(await last('[data-testid=sandbox-limits]')).toContain('600 secondes');
     expect(await app.ev('document.body.innerText')).not.toContain('Autoriser aussi la suite');
     await audit({ busy: true });
     await app.shot2('d3-accord-site');

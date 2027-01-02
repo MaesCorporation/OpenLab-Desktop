@@ -186,6 +186,7 @@ export const BrowserPanel: React.FC = () => {
             onBlur={() => save({ maxActions: cfg.maxActions })}
             className={`${field} !w-24`}
           />
+          {cfg.maxActions === 30 && <span className="text-xs text-[var(--text-secondary)]">{tx('Un grand modèle peut aller jusqu’à 200, tant que vous laissez 30.', 'A large model can go up to 200, as long as you leave 30.')}</span>}
         </div>
         <label className="flex items-center gap-2 min-h-6 text-[13px] text-[var(--text-primary)]">
           <input type="checkbox" checked={cfg.keepProofs} onChange={(e) => save({ keepProofs: e.target.checked })} className="accent-[var(--accent)]" />

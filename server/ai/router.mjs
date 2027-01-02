@@ -467,7 +467,7 @@ export class AIRouter {
    */
   async _outputBudget(provider, modelId, requested) {
     const limit = Number(requested) > 0 ? Math.floor(Number(requested)) : 0;
-    const wantsMax = provider.type === 'openrouter' || provider.type === 'anthropic';
+    const wantsMax = provider.type === 'openrouter' || provider.type === 'anthropic' || /^https:\/\/api\.deepseek\.com(?:\/|$)/.test(provider.base_url || '');
     const modelMax = limit || wantsMax ? await this.resolveMaxOutput(provider, modelId).catch(() => null) : null;
     if (limit) return modelMax ? Math.min(limit, modelMax) : limit;
     if (modelMax) return modelMax;
@@ -655,6 +655,7 @@ export class AIRouter {
     turnContext = '',
     /** Turns with tools before the model must conclude. A session of code needs many more than a question. */
     maxTurns = MAX_ROUNDS,
+    maxBrowser = 0,
     /** One command at a time, for a small model, in a folder open for writing: `{ folder, map, native }` (harness/strict.mjs). */
     strict = null,
     /** What it says before it uses a tool goes with its thinking: the answer is what it says at the end. */
@@ -801,7 +802,7 @@ export class AIRouter {
     };
     const totalMissing = async () => (wanted.length && (await this.withoutTotal?.({ asked, text: finalText, since: startedAt, conversationId, run }))) || { none: [], wrong: [] };
     // Browsing takes one turn per action: once the browser is used, its own cap of actions sets the end.
-    const browsing = Number((this.db.getSetting('browser', {}) || {}).maxActions) || 30;
+    const browsing = maxBrowser || Number((this.db.getSetting('browser', {}) || {}).maxActions) || 30;
     const maxRounds = () => (executed.some((t) => t.name.startsWith('browser_')) ? Math.max(maxTurns, browsing + 2) : maxTurns);
     /** One call, within the limits of the agent. Never throws: what went wrong comes back with the time it took. */
     const execute = async (name, args, def) => {
@@ -1132,7 +1133,7 @@ export class AIRouter {
                 args: parsedArgs,
                 executed,
                 maxSearches,
-                maxBrowser: Number((this.db.getSetting('browser', {}) || {}).maxActions) || undefined,
+                maxBrowser: browsing,
               })
             : null;
           const theirs = fnName === 'sandbox_file' && byTool.has(String(parsedArgs.name || ''));

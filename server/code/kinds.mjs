@@ -12,6 +12,15 @@ const KINDS = new Map(Object.entries({
   slides: () => tr('Livrable : une présentation .pptx, faite avec l’outil sandbox_file s’il est là, sinon une page index.html à faire défiler. Une idée par diapositive, un titre qui dit la conclusion, les chiffres avec leur source.', 'Deliverable: a .pptx presentation, made with the sandbox_file tool when it is there, else an index.html page to scroll. One idea for each slide, a title that says the conclusion, figures with their source.'),
   report: () => tr('Livrable : un rapport .docx, fait avec l’outil sandbox_file s’il est là, sinon un fichier .md dans le dossier. La conclusion d’abord. Chaque chiffre a sa source ou son calcul.', 'Deliverable: a .docx report, made with the sandbox_file tool when it is there, else a .md file in the folder. The conclusion first. Each figure has its source or its calculation.'),
 }));
+/** For a large model: what is expected, never with what to make it. */
+const FREE = {
+  app: () =>
+    tr(
+      'Livrable : une application complète et utilisable, dans le dossier. Tu choisis librement la technique qui la sert le mieux : bibliothèques, 3D, animation, serveur, base de données. Vise le niveau d’un vrai produit, sans te limiter à une démo. Si elle se construit, construis-la (dist/index.html) ou laisse son serveur tourner en arrière-plan : OpenLab l’affiche. Prévois l’écran vide, les erreurs et les petits écrans. Teste sa logique et lance les tests.',
+      'Deliverable: a complete, usable application, in the folder. You freely choose the technique that serves it best: libraries, 3D, animation, server, database. Aim for a real product, not a demo. If it has to be built, build it (dist/index.html) or leave its server running in the background: OpenLab shows it. Handle the empty screen, the errors and small screens. Test its logic and run the tests.'
+    ),
+  site: () => tr('Livrable : un site web complet dans le dossier, lisible sur téléphone. Tu choisis librement la technique : bibliothèques, 3D, animation. S’il se construit, construis-le (dist/index.html) : OpenLab l’affiche. Textes réels, jamais de faux latin. Dis ce que l’utilisateur doit remplacer (adresse, photos).', 'Deliverable: a complete web site in the folder, readable on a phone. You freely choose the technique: libraries, 3D, animation. If it has to be built, build it (dist/index.html): OpenLab shows it. Real texts, never filler. Say what the user must replace (address, pictures).'),
+};
 /** Something with a screen is asked for, in words: no tile was chosen. */
 const SCREEN = /(?<!\p{L})(?:applis?|apps?|applications?|web ?apps?|sites?|pages? (?:web|html|d['’]accueil)|web ?sites?|landing|interfaces?|dashboards?|tableaux? de bord|portfolios?|jeux?|games?|maquettes?|mock-?ups?|formulaires?|design|html|css|ui|front-?end)(?!\p{L})/iu;
 const MAKES = /(?<!\p{L})(?:fai[st]|faire|crée[rsz]?|créer|cré|génère|construi[st]?|construire|développe|code|refai[st]|refaire|améliore|embelli[st]?|moche|joli|beau|belle|moderne|make|build|create|design|redesign|improve|ugly|beautiful|modern|je (?:veux|voudrais)|j['’]aimerais|i (?:want|need))(?!\p{L})/iu;
@@ -30,9 +39,12 @@ const LOOK = () =>
 - Real texts and believable examples, never filler.
 - If you can, look at a capture 1440 px wide and one 390 px wide with your tools, fix what is ugly, overflowing or empty, then look again.`
   );
-/** @param {string} [words] the request, when what is made may have a screen: how it looks is then part of it */
-export const kindText = (kind, words = '') => {
-  const text = KINDS.get(kind);
+/**
+ * @param {{free?:boolean}} [o] `free`: a large model, which chooses its technique
+ * @param {string} [words] the request, when what is made may have a screen: how it looks is then part of it
+ */
+export const kindText = (kind, words = '', { free = false } = {}) => {
+  const text = (free && Object.hasOwn(FREE, kind || '') && FREE[kind]) || KINDS.get(kind);
   const screen = words && (['app', 'site', 'design'].includes(kind) || (!kind && SCREEN.test(words) && MAKES.test(words)));
   return [typeof text === 'function' ? text() : '', screen ? LOOK() : ''].filter(Boolean).join('\n\n');
 };
