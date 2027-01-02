@@ -66,7 +66,8 @@ module.exports = {
     entitlements: 'build/entitlements.mac.plist',
     entitlementsInherit: 'build/entitlements.mac.plist',
     extendInfo: { NSMicrophoneUsageDescription: 'Dictation: your voice is transcribed on this computer.' },
-    artifactName: '${productName}-${version}-${arch}.${ext}',
+    // « Mac » in the name: its zip was taken for the one of Windows.
+    artifactName: '${productName}-Mac-${version}-${arch}.${ext}',
   },
   linux: {
     target: [

@@ -4,9 +4,9 @@ C’est « OpenLab Essai » : un autre nom, un autre dossier de données et un a
 
 | Fichier | Pour quoi |
 | :-- | :-- |
-| `…-Portable-….zip` | Windows, sans installation : décompressez, lancez. Les données restent dans `OpenLab-Donnees`, à côté. |
-| `…-Setup-….exe` | Windows, avec installation. |
-| `….dmg`, `….zip` (Mac) | Mac. `arm64` pour les puces Apple, `x64` pour Intel. |
+| `…-Portable-….zip` | **Windows**, sans installation : « Extraire tout », ouvrez le dossier, lancez OpenLab. Un `LISEZ-MOI` l’explique. Les données restent dedans, dans `OpenLab-Donnees`. |
+| `…-Setup-….exe` | **Windows**, avec installation. `x64` pour presque tous les PC. |
+| `…-Mac-….dmg`, `…-Mac-….zip` | **Mac**. `arm64` pour les puces Apple, `x64` pour Intel. |
 | `….AppImage`, `….deb` | Linux. |
 
 Ces fichiers ne sont pas signés.
