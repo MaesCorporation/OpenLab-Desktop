@@ -81,10 +81,24 @@ export function App() {
   const setSidebarOpen = useCallback((next: boolean | ((v: boolean) => boolean)) => setSidebarOpenState(next), []);
   useEffect(() => localStorage.setItem('openlab_sidebar', sidebarOpen ? 'open' : 'rail'), [sidebarOpen]);
   const [activeView, setActiveView] = useState<NavView>('chat');
-  /** Chat or Code: the switch always leads to the conversation screen, where the code tools are. */
-  const changeMode = (m: typeof mode) => {
+  /** What was open in the other half, found again when coming back. */
+  const lastOpen = useRef<Record<AppMode, string | null>>({ chat: null, code: null });
+  /**
+   * Chat and Code are two places, as two tabs: each has its own conversations and its own home. The switch always leads to
+   * the one asked for, from any screen; a conversation of the other never stays on the screen.
+   */
+  const changeMode = (m: AppMode) => {
+    setActiveView('chat');
+    if (m === mode) return;
+    lastOpen.current[mode] = activeConvId;
+    const back = lastOpen.current[m];
     setMode(m);
-    if (m === 'code') setActiveView('chat');
+    // On a home, what is being typed goes along. A temporary chat is kept nowhere: it is not thrown away by a click.
+    if ((!activeConvId && !messages.length && !back) || (temporaryRef.current && messages.length)) {
+      if (!activeConvId && !messages.length) appStore.set({ kind: '', folder: appStore.get().folder || usualFolder(m) });
+      return;
+    }
+    void openConversation(back && conversations.some((c) => c.id === back) ? back : null, true, m);
   };
   const [mode, setMode] = useState<AppMode>('chat');
 
@@ -616,7 +630,7 @@ export function App() {
     return () => window.removeEventListener('unhandledrejection', said);
   }, []);
 
-  const openConversation = async (id: string | null, pushHistory = true) => {
+  const openConversation = async (id: string | null, pushHistory = true, place: AppMode = mode) => {
     setActiveView('chat');
     if (voiceOn()) interrupt();
     stopSpeaking();
@@ -638,7 +652,7 @@ export function App() {
       setSelectedModel(model);
       setReasoningEffort(keptEffort(model));
       setExecutionMode(assistant?.executionMode || 'Auto');
-      appStore.set({ limits: NO_LIMITS, regime: '', regimeUsed: null, folderAsk: null, kind: '', verify: false, folder: usualFolder(mode) });
+      appStore.set({ limits: NO_LIMITS, regime: '', regimeUsed: null, folderAsk: null, kind: '', verify: false, folder: usualFolder(place) });
       setPanel(true);
       setTerminal(false);
     } else {
@@ -1063,7 +1077,7 @@ export function App() {
         activeConversationId={activeConvId}
         busy={{ asks: asks.map((a) => a.conversationId || ''), running: Object.values(streams).map((s) => s.convId || '') }}
         onSelectConversation={(id) => openConversation(id)}
-        onNewChat={() => openConversation(null)}
+        onNewChat={(folder) => void openConversation(null).then(() => folder && appStore.set({ folderAsk: { path: folder } }))}
         onDeleteConversation={async (id) => {
           const agent = agents.find((a) => a.conversation_id === id);
           if (agent && !window.confirm(tx(`Effacer votre conversation avec « ${agent.name} » ? L’agent reste, avec sa mémoire et ses tâches.`, `Erase your chat with “${agent.name}”? The agent stays, with its memory and tasks.`))) return;

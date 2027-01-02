@@ -19,6 +19,18 @@ export function pageOf(root) {
   return alone.length === 1 && ready(alone[0]) ? alone[0] : '';
 }
 
+/** The name that the page of a folder gives itself, or ''. */
+export function titleOf(root) {
+  try {
+    const page = pageOf(root);
+    const text = page && /<title[^>]*>([^<]+)</i.exec(fs.readFileSync(path.join(root, page), 'utf-8').slice(0, 200_000))?.[1];
+    const signs = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'" };
+    return String(text || '').replace(/&(amp|lt|gt|quot|nbsp|#39);/g, (_, n) => signs[n]).replace(/\s+/g, ' ').trim().slice(0, 100);
+  } catch {
+    return '';
+  }
+}
+
 export class Previews {
   constructor() {
     this.servers = new Map();

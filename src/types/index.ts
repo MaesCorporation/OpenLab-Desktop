@@ -347,6 +347,17 @@ export interface FolderAccess {
   fresh?: boolean;
 }
 
+/** What a conversation made in a folder of this computer, in the Library. */
+export interface MadeInFolder {
+  conversation_id: string;
+  /** The name its page gives itself, else the one of the folder. */
+  title: string;
+  name: string;
+  path: string;
+  files: number;
+  updated_at: string;
+}
+
 /** What the panel of a session of code shows (server/code/routes.mjs). */
 export interface CodeSession {
   folder: { path: string; name: string; access: 'read' | 'write'; there: boolean };
@@ -402,6 +413,8 @@ export interface Conversation {
   created_at: string;
   updated_at: string;
   messages?: Message[];
+  /** Where it works, in a list: the sessions of Code are put together by folder. */
+  folder?: string;
   /** What it may use. Only with the whole conversation. */
   settings?: { verify?: boolean; limits?: ConversationLimits; folder?: FolderAccess | null; regime?: '' | 'strict' | 'libre' };
 }

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { FileCode2, LayoutGrid, Layers, List, Search, Trash2 } from 'lucide-react';
-import type { Agent, AgentRun, Artifact, Conversation, LibraryFile, Project } from '../types';
+import { AppWindow, FileCode2, LayoutGrid, Layers, List, Search, Trash2 } from 'lucide-react';
+import type { Agent, AgentRun, Artifact, Conversation, LibraryFile, MadeInFolder, Project } from '../types';
 import { api } from '../services/api';
 import { tx } from '../i18n';
 import { plainText } from '../lib/format';
@@ -22,7 +22,7 @@ interface ArtifactsViewProps {
 
 const TYPES = { html: 'HTML', react: 'React', svg: 'SVG', mermaid: 'Mermaid' } as const;
 const FAMILIES = ['document', 'table', 'pdf', 'image', 'code', 'slides', 'media', 'archive', 'other'] as const;
-type Kind = 'all' | 'files' | 'artifacts' | 'tasks' | keyof typeof TYPES | (typeof FAMILIES)[number];
+type Kind = 'all' | 'files' | 'artifacts' | 'tasks' | 'made' | keyof typeof TYPES | (typeof FAMILIES)[number];
 const typeLabel = (id: Kind) =>
   TYPES[id as keyof typeof TYPES] ||
   {
@@ -30,6 +30,7 @@ const typeLabel = (id: Kind) =>
     files: tx('Tous les fichiers', 'All files'),
     artifacts: tx('Tous les artéfacts', 'All artifacts'),
     tasks: tx('Résultats de tâches', 'Task results'),
+    made: tx('Créés dans un dossier', 'Made in a folder'),
     document: tx('Documents', 'Documents'),
     table: tx('Tableaux', 'Tables'),
     pdf: 'PDF',
@@ -96,11 +97,24 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
       .then((r) => setRuns(r.runs.filter((x) => x.status === 'succeeded' && x.output_text?.trim() && x.kind !== 'heartbeat')))
       .catch(() => setRuns([]));
   }, []);
+  // Applications and sites made in folders of this computer: they stay there, and are found again here.
+  const [made, setMade] = useState<MadeInFolder[]>([]);
+  useEffect(() => {
+    api
+      .codeMade()
+      .then((r) => setMade(r.made))
+      .catch(() => setMade([]));
+  }, []);
   // Files made, kept or joined, wherever they come from (server/storage/library.mjs): the search reads what is in them.
   const [files, setFiles] = useState<LibraryFile[]>([]);
   const [some, setSome] = useState(false);
   const [origin, setOrigin] = useState('');
-  const [since, setSince] = useState('');
+  const [since, setSinceDays] = useState('');
+  const [sinceMs, setSinceMs] = useState(0);
+  const setSince = (days: string) => {
+    setSinceDays(days);
+    setSinceMs(days ? Date.now() - Number(days) * 24 * 3600_000 : 0);
+  };
   const [searching, setSearching] = useState(false);
   useEffect(() => {
     let live = true;
@@ -144,9 +158,14 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
     if (origin || since || (type !== 'all' && type !== 'tasks')) return [];
     return runs.filter((r) => fits(originOf(r.conversation_id, r.agent_id)) && (!q || r.title.toLowerCase().includes(q) || r.output_text.toLowerCase().includes(q)));
   }, [runs, query, type, agentId, projectId, conversations, origin, since]);
+  const folders = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if ((type !== 'all' && type !== 'made') || (origin && origin !== 'chat')) return [];
+    return made.filter((m) => Date.parse(m.updated_at) >= sinceMs && fits(originOf(m.conversation_id)) && (!q || `${m.title} ${m.path}`.toLowerCase().includes(q)));
+  }, [made, query, type, agentId, projectId, conversations, origin, sinceMs]);
   const filesShown = type === 'all' || type === 'files' || isFamily(type) ? files : [];
   const usedAgents = [...new Set([...artifacts.map((a) => originOf(a.conversation_id).agent), ...runs.map((r) => originOf(r.conversation_id, r.agent_id).agent), ...files.map((f) => f.origin?.agent_id || ''), agentId].filter(Boolean))];
-  const usedProjects = [...new Set([...artifacts.map((a) => originOf(a.conversation_id).project), ...files.map((f) => f.origin?.project_id || ''), projectId].filter(Boolean))];
+  const usedProjects = [...new Set([...artifacts.map((a) => originOf(a.conversation_id).project), ...files.map((f) => f.origin?.project_id || ''), ...made.map((m) => originOf(m.conversation_id).project), projectId].filter(Boolean))];
   const shown = found.slice(0, count);
 
   const choose = (l: 'grid' | 'list') => {
@@ -189,11 +208,11 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
   return (
     <Screen
       title={tx('Bibliothèque', 'Library')}
-      context={tx('Tout ce que vous et vos agents avez créé ou reçu : fichiers, pages, composants, images, diagrammes et résultats de tâches. On crée depuis une conversation, on retrouve ici.', 'Everything you and your agents made or received: files, pages, components, images, diagrams and task results. Make it in a chat, find it here.')}
+      context={tx('Tout ce que vous et vos agents avez créé ou reçu : fichiers, pages, composants, images, diagrammes et résultats de tâches. Ce qui est fait dans un dossier de votre ordinateur y reste. On crée depuis une conversation, on retrouve ici.', 'Everything you and your agents made or received: files, pages, components, images, diagrams and task results. What is made in a folder of your computer stays there. Make it in a chat, find it here.')}
       width="max-w-5xl"
       testId="artifacts"
     >
-      {(artifacts.length > 0 || runs.length > 0 || some) && (
+      {(artifacts.length > 0 || runs.length > 0 || made.length > 0 || some) && (
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1 min-w-48">
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" aria-hidden="true" />
@@ -215,6 +234,7 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
                 ))}
               </optgroup>
             ))}
+            <option value="made">{typeLabel('made')}</option>
             <option value="tasks">{typeLabel('tasks')}</option>
           </select>
           {some && (
@@ -267,6 +287,29 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
         </div>
       )}
 
+      {folders.length > 0 && (
+        <section className="space-y-2" data-testid="library-made">
+          <h2 className="text-sm font-medium text-[var(--text-primary)]">
+            {typeLabel('made')} <span className="font-normal text-[var(--text-secondary)]">{folders.length}</span>
+          </h2>
+          <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {folders.map((m) => (
+              <li key={m.path} className="min-w-0">
+                <button onClick={() => onOpenConversation(m.conversation_id)} title={m.path} className="w-full flex items-center gap-3 p-3 text-left rounded-[var(--radius-panel)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)]">
+                  <AppWindow className="w-6 h-6 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.5} aria-hidden="true" />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium text-[var(--text-primary)] truncate">{m.title}</span>
+                    <span className="block text-xs text-[var(--text-secondary)] truncate">{tx(`Dossier ${m.name}`, `Folder ${m.name}`)}</span>
+                    <span className="block text-xs text-[var(--text-secondary)] truncate">
+                      {[tx(`${m.files} fichier${m.files > 1 ? 's' : ''}`, `${m.files} file${m.files > 1 ? 's' : ''}`), new Date(m.updated_at).toLocaleDateString(tx('fr-FR', 'en-US'), { day: 'numeric', month: 'short', year: 'numeric' }), projectName(originOf(m.conversation_id).project)].filter(Boolean).join(' · ')}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {filesShown.length > 0 && (
         <section className="space-y-1" data-testid="library-files" aria-busy={searching}>
           <h2 className="text-sm font-medium text-[var(--text-primary)]">
@@ -280,7 +323,7 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
           )}
         </section>
       )}
-      {!filesShown.length && (type === 'files' || isFamily(type) || origin || since) && !searching && (
+      {!filesShown.length && !folders.length && (type === 'files' || isFamily(type) || origin || since) && !searching && (
         <EmptyState icon={<Layers className="w-7 h-7" />} title={tx('Aucun fichier ne correspond', 'No matching file')}>
           {tx('Demandez un fichier dans une discussion, ou joignez-en un : il apparaît ici.', 'Ask for a file in a chat, or join one: it appears here.')}
         </EmptyState>
@@ -306,12 +349,12 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
           </ul>
         </section>
       )}
-      {type === 'tasks' || type === 'files' || isFamily(type) || origin || since || (found.length === 0 && (filesShown.length > 0 || results.length > 0)) ? null : found.length === 0 ? (
+      {type === 'tasks' || type === 'files' || (type === 'made' && folders.length > 0) || isFamily(type) || origin || since || (found.length === 0 && (filesShown.length > 0 || results.length > 0 || folders.length > 0)) ? null : found.length === 0 ? (
         <EmptyState
           icon={<Layers className="w-7 h-7" />}
-          title={artifacts.length === 0 && !some ? tx('Rien pour le moment', 'Nothing yet') : tx('Rien ne correspond', 'Nothing matches')}
+          title={artifacts.length === 0 && !some && !made.length ? tx('Rien pour le moment', 'Nothing yet') : tx('Rien ne correspond', 'Nothing matches')}
           action={
-            (artifacts.length > 0 || some) && (
+            (artifacts.length > 0 || made.length > 0 || some) && (
               <button
                 onClick={() => {
                   setQuery('');
@@ -328,7 +371,7 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, convers
             )
           }
         >
-          {artifacts.length === 0 && !some && tx('Demandez dans une conversation un fichier Excel, un PDF, une page HTML ou un diagramme.', 'Ask for an Excel file, a PDF, an HTML page or a diagram in a chat.')}
+          {artifacts.length === 0 && !some && !made.length && tx('Demandez dans une conversation un fichier Excel, un PDF, une page HTML ou un diagramme.', 'Ask for an Excel file, a PDF, an HTML page or a diagram in a chat.')}
         </EmptyState>
       ) : layout === 'grid' ? (
         <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-6">

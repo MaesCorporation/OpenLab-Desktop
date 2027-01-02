@@ -190,8 +190,13 @@ describe('in a conversation', () => {
     expect(s).toMatchObject({ folder: { access: 'write', there: true }, files: [{ path: 'index.html', status: 'created', added: 1 }], url: expect.stringMatching(/^http:\/\/127\.0\.0\.1/) });
     expect((await get(`/api/code/session/${id}/diff?path=index.html`)).diff.hunks[0].lines[0].text).toBe('<h1>Salles</h1>');
     expect((await get(`/api/code/session/${id}/files`)).files).toEqual(['index.html']);
+    // Found again in the Library, under the name its page gives itself; two readings at once do not fight.
+    fs.writeFileSync(path.join(s.folder.path, 'index.html'), '<title>Salles &amp; clés</title>\n');
+    const made = (await Promise.all([get('/api/code/made'), get(`/api/code/session/${id}`), get('/api/code/made')]))[2].made;
+    expect(made.filter((m) => m.conversation_id === id)).toEqual([expect.objectContaining({ title: 'Salles & clés', name: s.folder.name, path: s.folder.path, files: 1 })]);
     await post(`/api/code/session/${id}/restore`, { path: 'index.html' });
     expect((await get(`/api/code/session/${id}`)).files).toEqual([]);
+    expect((await get('/api/code/made')).made.some((m) => m.conversation_id === id)).toBe(false);
     fs.rmSync(s.folder.path, { recursive: true, force: true });
   });
 

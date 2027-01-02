@@ -6,6 +6,7 @@ import { tr } from '../i18n.mjs';
 import { resolveInside } from '../security/paths.mjs';
 import { testCommandOf } from './brief.mjs';
 import { cleanFolder, refusedFolder } from './folders.mjs';
+import { titleOf } from './preview.mjs';
 import { gitDo, gitState } from './session.mjs';
 import { testsIn } from './testresult.mjs';
 import { walk } from './tools.mjs';
@@ -47,6 +48,7 @@ export function createCodeRoutes({ db, code, sessions, previews, github, asks, d
       resolve(['read', 'write'].includes(access) ? cleanFolder({ path: p, access }, { dataDir }) : null);
       return { ok: true };
     }
+    if (what === 'made' && !id && method === 'GET') return { made: await madeIn({ db, sessions }) };
     if (what !== 'session' || !id) return null;
     const folder = folderOf(id);
     const there = fs.existsSync(folder.path);
@@ -82,6 +84,24 @@ export function createCodeRoutes({ db, code, sessions, previews, github, asks, d
     }
     return null;
   };
+}
+
+/** How many folders the Library looks at, the last used first. */
+const MADE = 60;
+/**
+ * What the conversations made in folders of this computer, for the Library: the files stay where they are. One line for
+ * each folder, under the last conversation that worked in it.
+ */
+async function madeIn({ db, sessions }) {
+  const last = new Map();
+  for (const c of db.listConversations(1000).sort((a, b) => b.updated_at.localeCompare(a.updated_at))) if (c.folder && !last.has(c.folder) && last.size < MADE && fs.existsSync(c.folder)) last.set(c.folder, c);
+  const made = [];
+  for (const [folder, c] of last) {
+    // A folder that cannot be read now never hides the others.
+    const files = (await sessions.changes(c.id).catch(() => null))?.files.filter((f) => f.status !== 'deleted').length;
+    if (files) made.push({ conversation_id: c.id, title: titleOf(folder) || path.basename(folder), name: path.basename(folder), path: folder, files, updated_at: c.updated_at });
+  }
+  return made;
 }
 
 function* take(it, n) {

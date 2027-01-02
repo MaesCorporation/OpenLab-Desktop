@@ -2584,7 +2584,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           return sendJson(res, 200, { cwd: workspace ? terminal.folder(workspace) : '' });
         }
 
-        if (/^\/api\/code\/(folder|session|github)(\/|$)/.test(pathname)) {
+        if (/^\/api\/code\/(folder|session|made|github)(\/|$)/.test(pathname)) {
           const out = await codeRoutes({ method: req.method, path: pathname.split('/').slice(3).map(decodeURIComponent), query: urlObj.searchParams, body: () => readJsonBody(req).then((b) => b || {}), app: caller.kind === 'app' });
           return out ? sendJson(res, 200, out) : sendJson(res, 404, { error: tr('Route introuvable.', 'Route not found.') });
         }

@@ -19,6 +19,8 @@ const START_MS = 20_000;
 export class Sessions {
   constructor(dataDir) {
     this.dir = path.join(dataDir, 'sessions');
+    /** Readings under way: two at once would fight for the same store. */
+    this.reading = new Map();
   }
   _store(id) {
     return path.join(this.dir, crypto.createHash('sha256').update(String(id)).digest('hex').slice(0, 24));
@@ -78,7 +80,13 @@ export class Sessions {
   /**
    * @returns {Promise<{known:boolean, files:{path:string, status:'created'|'changed'|'deleted', added:number, removed:number, binary:boolean}[]}>}
    */
-  async changes(id) {
+  changes(id) {
+    const now = this.reading.get(id) || this._changes(id).finally(() => this.reading.delete(id));
+    this.reading.set(id, now);
+    return now;
+  }
+
+  async _changes(id) {
     const mark = this._mark(id);
     if (!mark || !fs.existsSync(mark.root)) return { known: Boolean(mark), files: [] };
     const now = await this._tree(id, mark.root, START_MS);

@@ -948,7 +948,7 @@ export class LocalDB {
          WHERE c.hidden = 0 ORDER BY c.pinned DESC, c.updated_at DESC LIMIT ?`
       )
       .all(limit)
-      .map((c) => ({ ...c, pinned: Boolean(c.pinned) }));
+      .map((c) => ({ ...c, pinned: Boolean(c.pinned), folder: JSON.parse(c.settings_json || '{}').folder?.path || '' }));
   }
 
   /** Everything in it was seen by the user. @returns {boolean} false when it already was */
