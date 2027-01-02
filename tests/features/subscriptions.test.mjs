@@ -8,7 +8,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { pairDevice, until } from '../proactive/helpers.mjs';
 import { appHeaders, rawRequest, startTestServer, tempDir } from '../security/helpers.mjs';
-import { SUBSCRIPTIONS } from '../../server/subscriptions/catalog.mjs';
+import { onComputer, SUBSCRIPTIONS } from '../../server/subscriptions/catalog.mjs';
 import { modelsOf, quotaOf } from '../../server/subscriptions/service.mjs';
 
 const AGENT = path.resolve('tests/features/fake-acp-agent.mjs');
@@ -83,11 +83,13 @@ describe('the catalogue', () => {
   it('says the truth of each one: the sign-in of Claude stays in Claude Code', async () => {
     const list = (await call('GET', '/api/subscriptions')).subscriptions;
     expect(list.map((s) => [s.id, s.state])).toEqual([['sub-claude', 'connect'], ['sub-essai', 'install']]);
-    expect(list[0]).toMatchObject({ theirs: true, why: expect.stringContaining('connectez-vous dedans') });
+    expect(list[0]).toMatchObject({ theirs: true, why: expect.stringContaining('introuvable'), command: expect.stringContaining('https://claude.ai/install.'), checkedAt: 0 });
     expect(SUBSCRIPTIONS[0].auth).toBeUndefined();
     await call('POST', '/api/subscriptions/sub-claude/start', {});
     const after = await until(async () => ((s) => !['installing', 'connecting'].includes(s.state) && s)((await call('GET', '/api/subscriptions')).subscriptions[0]), 'told');
-    expect(after).toMatchObject({ state: 'connect', models: [] });
+    expect(after).toMatchObject({ state: 'connect', models: [], why: expect.stringContaining('introuvable') });
+    // The same words again: the hour shows that the click did something.
+    expect(after.checkedAt).toBeGreaterThan(Date.now() - 20_000);
     // Said before anything is downloaded.
     const plan = await call('GET', '/api/subscriptions/sub-essai/plan');
     expect(plan.files[0]).toMatchObject({ name: 'Essai 1.0', size: fs.statSync(archive).size });
@@ -119,9 +121,53 @@ describe('the catalogue', () => {
     expect(status({ loggedIn: true, authMethod: 'claude.ai', apiKeySource: 'ANTHROPIC_API_KEY' })).toBe('key');
     expect(status({ loggedIn: true, authMethod: 'api_key' })).toBe('key');
     expect(status({ loggedIn: false })).toBe('no');
-    expect(signed({ code: 1, output: 'oups' })).toBe('no');
+    // Too slow, or broken: not the same as « not signed in ».
+    expect(signed({ code: 1, output: 'oups' })).toBe('mute');
     const list = modelsOf([{ category: 'model', type: 'select', options: [{ value: 'a', name: 'A' }, { value: 'b', name: 'B', description: 'B · Requires usage credits' }] }]);
     expect(list.map((m) => m.id)).toEqual(['a']);
+  });
+
+  it('finds Claude Code on Windows wherever its own installers put it, and never the application to chat', () => {
+    const home = tempDir();
+    const put = (rel, text = 'x') => (fs.mkdirSync(path.dirname(path.join(home, rel)), { recursive: true }), fs.writeFileSync(path.join(home, rel), text), path.join(home, rel));
+    const look = (...dirs) => onComputer('claude', { win: true, home, env: { PATH: dirs.map((d) => path.join(home, d)).join(path.delimiter), APPDATA: path.join(home, 'Roaming'), LOCALAPPDATA: path.join(home, 'Local') } });
+    put('Local/Microsoft/WindowsApps/claude.exe');
+    expect(look('Local/Microsoft/WindowsApps')).toBe('');
+    const winget = put('Local/Microsoft/WinGet/Packages/Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe/claude.exe');
+    expect(look()).toBe(winget);
+    // npm: a small .cmd, as it writes it, which calls the program.
+    const shim = (to) => `@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n"%dp0%\\${to}"   %*\r\n`;
+    put('Roaming/npm/claude.cmd', shim('node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe'));
+    expect(look()).toBe(winget); // the .cmd alone, its program gone
+    const npm = put('Roaming/npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe');
+    expect(look()).toBe(npm);
+    put('tools/node/claude.cmd', shim('..\\lib\\claude.exe'));
+    const other = put('tools/lib/claude.exe');
+    expect(look('tools/node')).toBe(other);
+    const native = put('.local/bin/claude.exe');
+    expect(look()).toBe(native);
+  });
+
+  it.skipIf(process.platform === 'win32')('a click says what is wrong with Claude Code: too old, broken, slow, not signed in', async () => {
+    const file = path.join(tempDir(), 'claude');
+    const program = (version, status) => fs.writeFileSync(file, `#!/bin/sh\nif [ "$1" = --version ]; then ${version}; else ${status}; fi\n`, { mode: 0o755 });
+    program('exit 1', 'exit 1');
+    const s = await startTestServer({ subscriptionOptions: { list: [{ ...SUBSCRIPTIONS[0], theirs: () => file, files: async () => expect.unreachable('nothing is downloaded before') }] } });
+    open.push(() => s.stop().catch(() => {}));
+    const one = async () => (await rawRequest(s.base, { method: 'GET', path: '/api/subscriptions', headers: appHeaders })).json.subscriptions[0];
+    const click = async () => {
+      await rawRequest(s.base, { method: 'POST', path: '/api/subscriptions/sub-claude/start', headers: appHeaders, body: {} });
+      return until(async () => ((x) => !['installing', 'connecting'].includes(x.state) && x)(await one()), 'told', 15_000);
+    };
+    expect(await click()).toMatchObject({ why: expect.stringContaining('ne démarre pas'), command: expect.stringContaining('install') });
+    program('echo "2.1.3 (Claude Code)"', 'exit 1');
+    expect(await click()).toMatchObject({ why: expect.stringContaining('2.1.3 est trop ancienne') });
+    program('echo "2.1.358 (Claude Code)"', 'exit 1');
+    expect(await click()).toMatchObject({ why: expect.stringContaining('n’a pas dit'), command: '' });
+    program('echo "2.1.358 (Claude Code)"', `echo '{"loggedIn":false}'; exit 1`);
+    expect(await click()).toMatchObject({ why: expect.stringContaining('pas connecté'), command: `"${file}"` });
+    program('echo "2.1.358 (Claude Code)"', `echo '{"loggedIn":true,"authMethod":"api_key"}'`);
+    expect(await click()).toMatchObject({ why: expect.stringContaining('clé API') });
   });
 
   it('each program for each computer has its size and its print', async () => {

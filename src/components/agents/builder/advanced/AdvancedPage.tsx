@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   ChevronRight,
+  ChevronsUpDown,
   Clock,
   Cpu,
   FlaskConical,
@@ -19,7 +20,7 @@ import {
 import { tx } from '../../../../i18n';
 import { useAppStore } from '../../../../store/appStore';
 import { money } from '../helpers';
-import { panel } from '../../../ui';
+import { btn, panel } from '../../../ui';
 import { levelText } from '../../Freedom';
 import { AGENT_STATE, AgentAvatar } from '../../shared';
 import { Card, type Spec } from '../shared';
@@ -35,7 +36,7 @@ import { Skills } from './Skills';
 import { Tools } from './Tools';
 import { Tracking } from './Tracking';
 import type { SectionProps } from './types';
-import { note } from './ui';
+import { note, Section } from './ui';
 import { Versions } from './Versions';
 import { When } from './When';
 
@@ -214,12 +215,22 @@ export const AdvancedPage: React.FC<
     const look = () => {
       const el = body.current?.querySelector<HTMLElement>(`[data-setting="${CSS.escape(goal.id)}"]`);
       if (!el) return void (tries++ < 20 ? (off = setTimeout(look, 100)) : setGoal(null));
-      for (let d: HTMLElement | null = el; d && d !== body.current; d = d.parentElement) if (d instanceof HTMLDetailsElement) d.open = true;
+      let folded = false;
+      for (let d: HTMLElement | null = el; d && d !== body.current; d = d.parentElement) {
+        if (d instanceof HTMLDetailsElement) d.open = true;
+        const fold: HTMLElement | null | false = d.matches('[data-group]') && d.querySelector<HTMLElement>('[data-fold][aria-expanded=false]');
+        if (fold) {
+          fold.click();
+          folded = true;
+        }
+      }
+      // Drawn open first: what is folded can neither be scrolled to nor take the focus.
+      if (folded && tries++ < 20) return void (off = setTimeout(look, 50));
       el.dataset.found = '';
       el.scrollIntoView({ block: 'center' });
       const control = el.matches('details')
         ? el.querySelector<HTMLElement>('summary')
-        : el.querySelector<HTMLElement>('input:not([type=hidden]), select, textarea, button, summary');
+        : el.querySelector<HTMLElement>('input:not([type=hidden]), select, textarea, button:not([data-fold]), summary');
       control?.focus({ preventScroll: true });
       off = setTimeout(() => (delete el.dataset.found, setGoal(null)), 2500);
     };
@@ -229,6 +240,13 @@ export const AdvancedPage: React.FC<
       body.current?.querySelectorAll<HTMLElement>('[data-found]').forEach((e) => delete e.dataset.found);
     };
   }, [goal, section]);
+
+  /** Everything unfolded, or folded when it already is. */
+  const foldAll = () => {
+    const all = [...(body.current?.querySelectorAll<HTMLElement>('[data-fold]') || [])];
+    const closed = all.filter((f) => f.getAttribute('aria-expanded') === 'false');
+    for (const f of closed.length ? closed : all) f.click();
+  };
 
   const View = {
     mission: Mission,
@@ -295,9 +313,19 @@ export const AdvancedPage: React.FC<
               })}
             </ul>
           </nav>
-          <Card icon={ICON[section]} title={current.title} help={current.help} testId={`adv-${section}`}>
-            <div ref={body} className="p-5" key={section}>
-              {View ? <View {...props} /> : <Versions {...props} onImported={onImported} />}
+          <Card
+            icon={ICON[section]}
+            title={current.title}
+            help={current.help}
+            testId={`adv-${section}`}
+            action={
+              <button type="button" onClick={foldAll} className={btn.ghost} data-testid="adv-fold-all">
+                <ChevronsUpDown className="w-4 h-4" aria-hidden="true" /> {tx('Tout déplier ou replier', 'Unfold or fold all')}
+              </button>
+            }
+          >
+            <div ref={body} data-groups className="p-5" key={section}>
+              <Section.Provider value={section}>{View ? <View {...props} /> : <Versions {...props} onImported={onImported} />}</Section.Provider>
             </div>
           </Card>
         </div>

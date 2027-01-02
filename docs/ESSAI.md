@@ -46,7 +46,7 @@ Le détail : `docs/NUIT-1-JANVIER-2027.md`.
 **Limites connues**
 - Les très petits modèles (Phi-4 mini, Llama 3.2, SmolLM2) peuvent encore abîmer un fichier. Gardez-les pour discuter, et prenez Gemma 4 ou Qwen pour Code. Travaillez sur une copie de vos projets.
 - Abonnements et GitHub : essayés avec de faux programmes et un faux GitHub, pas encore avec de vrais comptes.
-- Claude : il faut votre Claude Code, déjà installé et connecté. OpenLab ne propose pas cette connexion.
+- Claude : il faut votre Claude Code, déjà installé et connecté. OpenLab ne propose pas cette connexion : il dit ce qui manque, avec la commande à copier.
 - Sans cage du système, un programme lancé en mode Auto peut contourner les règles sur les commandes. Ouvrez un dossier de travail, pas vos documents.
 
 Empreintes SHA-256 :

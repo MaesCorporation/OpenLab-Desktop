@@ -34,11 +34,44 @@ const CLAUDE_FILES = [
 /** Asked by the official installer of Antigravity itself (antigravity.google/cli/install.sh). */
 const AGY = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests';
 
-/** A program the user has already, by its full path. */
-function onComputer(name) {
-  const file = WIN ? `${name}.exe` : name;
-  const places = [...(process.env.PATH || '').split(path.delimiter), path.join(os.homedir(), '.local', 'bin'), ...(WIN ? [path.join(process.env.LOCALAPPDATA || '', 'agy', 'bin')] : ['/opt/homebrew/bin', '/usr/local/bin'])];
-  return places.filter((d) => path.isAbsolute(d)).map((d) => path.join(d, file)).find((f) => fs.statSync(f, { throwIfNoEntry: false })?.isFile()) || '';
+const isFile = (f) => {
+  try {
+    return fs.statSync(f).isFile();
+  } catch {
+    return false; // not there, or a shortcut of the Windows store, which cannot be read
+  }
+};
+/** npm, pnpm and yarn leave a small `name.cmd` on Windows, which calls the real program: the file it names. */
+function behindCmd(dir, name) {
+  try {
+    const called = /%(?:~dp0|dp0%)[\\/]?([^"%\r\n]+\.exe)"/i.exec(fs.readFileSync(path.join(dir, `${name}.cmd`), 'utf-8'))?.[1];
+    return called ? path.join(dir, ...called.split(/[\\/]/)) : '';
+  } catch {
+    return '';
+  }
+}
+/**
+ * A program the user has already, by its full path. The usual places are looked at too: the PATH of an application already
+ * open does not know what was installed since. https://code.claude.com/docs/en/troubleshoot-install
+ */
+export function onComputer(name, { win = WIN, env = process.env, home = os.homedir() } = {}) {
+  const local = env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
+  const winget = path.join(local, 'Microsoft', 'WinGet');
+  let packages = [];
+  if (win)
+    try {
+      packages = fs.readdirSync(path.join(winget, 'Packages')).filter((n) => /^Anthropic\.ClaudeCode_/i.test(n)).map((n) => path.join(winget, 'Packages', n));
+    } catch {
+      // no WinGet
+    }
+  const usual = win
+    ? [path.join(local, 'agy', 'bin'), path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'npm'), path.join(winget, 'Links'), ...packages]
+    : ['/opt/homebrew/bin', '/usr/local/bin'];
+  const places = [...(env.PATH || '').split(path.delimiter), path.join(home, '.local', 'bin'), ...usual]
+    .map((d) => d.replace(/^"|"$/g, ''))
+    // An old Claude for the desktop puts its own `Claude.exe` there: it would open instead of Claude Code.
+    .filter((d) => path.isAbsolute(d) && !(win && /[\\/]WindowsApps[\\/]?$/i.test(d)));
+  return places.flatMap((d) => (win ? [path.join(d, `${name}.exe`), behindCmd(d, name)] : [path.join(d, name)])).find((f) => f && isFile(f)) || '';
 }
 /** Where the archive of Codex keeps its program. */
 function codexIn(dir) {
@@ -50,8 +83,9 @@ function codexIn(dir) {
 
 /**
  * `files`: what is downloaded, with its print; `run`: how it is started, once there; `signed`: is a subscription signed in
- * (the exit code, and the word that tells it from a key); `auth`: its sign-in in the browser, by its name in the protocol;
- * `theirs`: the program must be the one of the user, already signed in by them, as `how` says.
+ * (the exit code, and the word that tells it from a key; `mute`: it said nothing that can be read); `auth`: its sign-in in the browser, by its name in the protocol;
+ * `theirs`: the program must be the one of the user, already signed in by them; `missing` and `signIn` say what to do, with
+ * the command to type.
  */
 export const SUBSCRIPTIONS = [
   {
@@ -63,11 +97,21 @@ export const SUBSCRIPTIONS = [
     more: 'https://code.claude.com/docs/en/setup',
     // Signed in by the user inside Claude Code itself: OpenLab neither installs it nor offers its sign-in.
     theirs: () => onComputer('claude'),
-    how: () =>
-      tr(
-        'Installez Claude Code depuis le site d’Anthropic, ouvrez-le une fois et connectez-vous dedans avec votre abonnement. Puis revenez ici. OpenLab utilise votre Claude Code tel quel et ne touche jamais à votre connexion.',
-        'Install Claude Code from the Anthropic site, open it once and sign in there with your subscription. Then come back here. OpenLab uses your Claude Code as it is and never touches your sign-in.'
+    missing: () => ({
+      why: tr(
+        `Claude Code est introuvable sur cet ordinateur. L’application Claude, celle pour discuter, ne suffit pas. Ouvrez ${WIN ? 'PowerShell' : 'un terminal'}, collez cette commande d’Anthropic, puis revenez cliquer ici.`,
+        `Claude Code was not found on this computer. The Claude application, the one to chat, is not enough. Open ${WIN ? 'PowerShell' : 'a terminal'}, paste this command from Anthropic, then come back and click here.`
       ),
+      command: WIN ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash',
+    }),
+    signIn: (claude) => ({
+      why: tr(
+        `Claude Code est bien installé, mais pas connecté à votre abonnement. Ouvrez ${WIN ? 'PowerShell' : 'un terminal'}, collez cette commande et connectez-vous dedans (si rien n’est demandé, tapez /login). Puis revenez cliquer ici. OpenLab ne touche jamais à votre connexion.`,
+        `Claude Code is installed, but not signed in to your subscription. Open ${WIN ? 'PowerShell' : 'a terminal'}, paste this command and sign in there (if nothing is asked, type /login). Then come back and click here. OpenLab never touches your sign-in.`
+      ),
+      command: `${WIN ? '& ' : ''}"${claude}"`,
+    }),
+    status: (claude) => [claude, 'auth', 'status'],
     least: [2, 1, 327],
     files: async () => CLAUDE_FILES,
     run: (dir, node) => {
@@ -80,7 +124,7 @@ export const SUBSCRIPTIONS = [
       try {
         a = JSON.parse(output.slice(output.indexOf('{'), output.lastIndexOf('}') + 1));
       } catch {
-        return 'no';
+        return 'mute';
       }
       if (a.loggedIn !== true) return 'no';
       return !a.apiKeySource && /^(?:claude\.ai|oauth_token)$/.test(a.authMethod || '') ? 'yes' : 'key';

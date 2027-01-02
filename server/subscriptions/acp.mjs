@@ -7,6 +7,8 @@ import { tr } from '../i18n.mjs';
 
 const MAX_LINE = 32_000_000;
 export const AUTH_REQUIRED = -32000;
+/** Where the programs of the user keep their things, when the user moved them. No key among these. */
+export const ownPlaces = (from = process.env) => Object.fromEntries(['CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_GIT_BASH_PATH'].filter((k) => from[k]).map((k) => [k, from[k]]));
 
 export class Acp {
   /**
@@ -16,8 +18,7 @@ export class Acp {
    */
   constructor({ command, cwd, env = {}, onUpdate = () => {}, onAsk = null, onNote = () => {}, onExit = () => {} }) {
     Object.assign(this, { onUpdate, onAsk, onNote, waiting: new Map(), seq: 0, closed: false, said: '' });
-    const keep = process.env.CODEX_HOME ? { CODEX_HOME: process.env.CODEX_HOME } : {};
-    this.proc = spawn(command[0], command.slice(1), { cwd, env: cleanEnv(process.env, { ...keep, ...env }), windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
+    this.proc = spawn(command[0], command.slice(1), { cwd, env: cleanEnv(process.env, { ...ownPlaces(), ...env }), windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
     let buffer = '';
     this.proc.stdout.setEncoding('utf-8');
     this.proc.stdout.on('data', (chunk) => {

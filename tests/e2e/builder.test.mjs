@@ -234,6 +234,8 @@ describe.skipIf(!binary)('the agent builder', () => {
     const open = async (id) => {
       await app.ev(section(id));
       await until(() => app.ev(`!!document.querySelector('[data-testid=adv-${id}]')`), id);
+      // Each part is under its title, the first one open: all are unfolded, as its button does.
+      if (await app.ev("!!document.querySelector('[data-fold][aria-expanded=false]')")) await app.ev(click('adv-fold-all'));
     };
     const parts = {
       mission: ['adv-system'],

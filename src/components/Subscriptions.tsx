@@ -41,6 +41,24 @@ const label = (s: Subscription) =>
     quota: () => tx('Quota épuisé', 'Quota used up'),
     unavailable: () => tx('Indisponible', 'Not available'),
   })[s.state]();
+const hour = (at: number) => new Date(at).toLocaleTimeString(getLang() === 'fr' ? 'fr-FR' : 'en-US');
+/** What to type in a terminal. */
+const Command: React.FC<{ text: string }> = ({ text }) => {
+  const [copied, setCopied] = useState(false);
+  const copy = () =>
+    navigator.clipboard.writeText(text).then(
+      () => (setCopied(true), setTimeout(() => setCopied(false), 2000)),
+      () => {}
+    );
+  return (
+    <div className="flex items-start gap-2 rounded-[var(--radius-control)] bg-[var(--bg-surface)] px-2 py-1.5">
+      <code className="min-w-0 flex-1 break-all select-text font-mono-code text-[var(--text-primary)]">{text}</code>
+      <button type="button" onClick={copy} className="shrink-0 underline underline-offset-2">
+        {copied ? tx('Copié', 'Copied') : tx('Copier', 'Copy')}
+      </button>
+    </div>
+  );
+};
 const busy = (s: Subscription) => s.state === 'installing' || s.state === 'connecting';
 
 const One: React.FC<{ s: Subscription; selected: string; filter: string; onSelect: (id: string) => void }> = ({ s, selected, filter, onSelect }) => {
@@ -71,7 +89,9 @@ const One: React.FC<{ s: Subscription; selected: string; filter: string; onSelec
       </button>
       {shown && (
         <div className="pl-5 pr-1 pb-1 space-y-1.5 text-xs text-[var(--text-secondary)]">
-          {s.why && <p>{s.why}</p>}
+          {s.why && <p role={s.checkedAt ? 'alert' : undefined}>{s.why}</p>}
+          {s.command && <Command text={s.command} />}
+          {Boolean(s.checkedAt) && s.state !== 'ready' && <p>{tx(`Vérifié à ${hour(s.checkedAt!)}.`, `Checked at ${hour(s.checkedAt!)}.`)}</p>}
           {models.map((m) => (
             <button key={m.id} type="button" role="option" aria-selected={m.id === selected} data-model={m.id} disabled={s.state !== 'ready'} aria-disabled={s.state !== 'ready'} onClick={() => onSelect(m.id)} className={`w-full flex items-center gap-2 px-1 py-1 rounded-[var(--radius-control)] text-left text-[13px] text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] disabled:opacity-60 ${m.id === selected ? 'bg-[var(--bg-surface-hover)]' : ''}`}>
               <Check className={`w-3.5 h-3.5 shrink-0 ${m.id === selected ? '' : 'invisible'}`} aria-hidden="true" />

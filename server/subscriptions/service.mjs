@@ -10,12 +10,16 @@ import { Trace } from '../ai/trace.mjs';
 import { shortDiff } from '../code/diff.mjs';
 import { tr } from '../i18n.mjs';
 import { isPathInside } from '../security/paths.mjs';
-import { Acp, AUTH_REQUIRED } from './acp.mjs';
+import { Acp, AUTH_REQUIRED, ownPlaces } from './acp.mjs';
 import { SUBSCRIPTIONS } from './catalog.mjs';
 
 const FRESH = 5 * 60_000;
 const IDLE = 15 * 60_000;
 const SIGN_IN = 10 * 60_000;
+/** A program of 300 MB, read for the first time by an antivirus. */
+const FIRST_START = 60_000;
+const told = ({ why, command }) => Object.assign(new Error(why), { command });
+const KEY = () => tr('Ce programme est connecté avec une clé API, qui est facturée. Connectez-le avec votre abonnement.', 'This program is signed in with an API key, which is billed. Sign it in with your subscription.');
 const fail = (status, message, code = '') => Object.assign(new Error(message), { status, code });
 const text = (v, max) => String(v ?? '').slice(0, max);
 
@@ -82,19 +86,22 @@ export class Subscriptions {
   _models(id) {
     return this.db.getSetting('subscriptionModels', {})?.[id] || [];
   }
-  _state(id, state, why = '') {
-    this.states.set(id, { state, why, at: Date.now() });
+  _state(id, state, why = '', more = {}) {
+    this.states.set(id, { state, why, ...more, at: Date.now() });
     this.onChange();
   }
 
   /** Looked at quietly: is it there, is it signed in. Nothing is downloaded, and no question is asked to a model. */
   async _look(s) {
     const run = this._runOf(s);
-    if (!run) return s.theirs && !s.theirs() ? { state: 'connect', why: s.how() } : { state: 'install', why: '' };
-    const signed = await this._signed(s, run);
+    const theirs = s.theirs?.();
+    if (!run) return s.theirs && !theirs ? { state: 'connect', ...s.missing() } : { state: 'install', why: '' };
+    const signed = await this._signed(s, run.status);
     if (signed === 'yes') return { state: this._models(s.id).length ? 'ready' : 'connect', why: '' };
-    if (signed === 'key') return { state: 'connect', why: tr('Ce programme est connecté avec une clé API, qui est facturée. Connectez-le avec votre abonnement.', 'This program is signed in with an API key, which is billed. Sign it in with your subscription.') };
-    return { state: this._models(s.id).length ? 'expired' : 'connect', why: s.how?.() || '' };
+    if (signed === 'key') return { state: 'connect', why: KEY() };
+    // Too slow to answer this time: what was known stays true.
+    if (signed === 'mute') return { state: this._models(s.id).length ? 'ready' : 'connect', why: '' };
+    return { state: this._models(s.id).length ? 'expired' : 'connect', why: '', ...s.signIn?.(theirs) };
   }
 
   /** For the catalogue. @returns {Promise<object[]>} */
@@ -109,7 +116,7 @@ export class Subscriptions {
         let now = this.states.get(s.id);
         if (!now || (Date.now() - now.at > FRESH) || (fresh && now.state !== 'quota')) this.states.set(s.id, (now = { ...(await this._look(s)), at: Date.now() }));
         const models = now.state === 'ready' || now.state === 'quota' ? this._models(s.id) : [];
-        return { ...base, state: now.state, why: now.why, quota: now.quota || null, models: models.map(({ id, name, levels }) => ({ id: `${s.id}:${id}`, name, levels })) };
+        return { ...base, state: now.state, why: now.why, command: now.command || '', checkedAt: now.checkedAt || 0, quota: now.quota || null, models: models.map(({ id, name, levels }) => ({ id: `${s.id}:${id}`, name, levels })) };
       })
     );
   }
@@ -134,11 +141,15 @@ export class Subscriptions {
     job.done = this._go(s, job)
       .then(
         () => ({ state: 'ready', why: '' }),
-        async (e) => ({ ...(await this._look(s).catch(() => ({ state: 'install' }))), why: job.abort.signal.aborted ? '' : text(e.message, 300) })
+        async (e) => {
+          const { state } = await this._look(s).catch(() => ({ state: 'install' }));
+          // Said with its hour: the same words twice would look like a button that does nothing.
+          return job.abort.signal.aborted ? { state, why: '' } : { state, why: text(e.message, 600), command: e.command || '', checkedAt: Date.now() };
+        }
       )
-      .then(({ state, why }) => {
+      .then(({ state, why, ...more }) => {
         this.jobs.delete(id);
-        this._state(id, state, why);
+        this._state(id, state, why, more);
       });
   }
   cancel(id) {
@@ -148,7 +159,14 @@ export class Subscriptions {
   async _go(s, job) {
     const { signal } = job.abort;
     const theirs = s.theirs?.();
-    if (s.theirs && (!theirs || !(await recent(theirs, s.least)))) throw new Error(theirs ? tr('Ce programme est trop ancien : mettez-le à jour.', 'This program is too old: update it.') : s.how());
+    if (s.theirs) {
+      if (!theirs) throw told(s.missing());
+      const version = await versionOf(theirs);
+      if (!version) throw told({ why: tr(`Un programme a été trouvé, mais il ne démarre pas : ${theirs}. Réinstallez-le avec cette commande.`, `A program was found, but it does not start: ${theirs}. Install it again with this command.`), command: s.missing().command });
+      if (!recent(version, s.least)) throw told({ why: tr(`Votre version ${version.join('.')} est trop ancienne : il faut ${s.least.join('.')} ou plus. Mettez-la à jour avec cette commande.`, `Your version ${version.join('.')} is too old: ${s.least.join('.')} or later is needed. Update it with this command.`), command: s.missing().command });
+      // Asked before anything is downloaded.
+      await this._must(s, theirs);
+    }
     if (!this._runOf(s)) {
       const files = await s.files({ platform: process.platform, arch: process.arch, fetchImpl: this.fetchImpl });
       if (!files) throw new Error(tr('Pas de version pour cet ordinateur.', 'No version for this computer.'));
@@ -158,8 +176,8 @@ export class Subscriptions {
       let before = 0;
       for (const f of files) {
         const archive = path.join(dir, `${f.to.replaceAll('/', '_')}.download`);
-        let told = 0;
-        await downloadFile({ ...this.download, url: f.url, dest: archive, size: f.size, sha512: Buffer.from(f.sha512, 'base64').toString('hex'), signal, fetchImpl: this.fetchImpl, onProgress: (n) => ((job.received = before + n), Date.now() - told > 500 && ((told = Date.now()), this.onChange())) });
+        let last = 0;
+        await downloadFile({ ...this.download, url: f.url, dest: archive, size: f.size, sha512: Buffer.from(f.sha512, 'base64').toString('hex'), signal, fetchImpl: this.fetchImpl, onProgress: (n) => ((job.received = before + n), Date.now() - last > 500 && ((last = Date.now()), this.onChange())) });
         before += f.size;
         // Made aside, then put in place at once: a cut never leaves half a program.
         const fresh = path.join(dir, `${f.to.replaceAll('/', '_')}.new`);
@@ -184,7 +202,7 @@ export class Subscriptions {
     try {
       await acp.start();
       if ((await this._signed(s)) !== 'yes') {
-        if (s.theirs) throw new Error(s.how());
+        if (s.theirs) await this._must(s, theirs);
         if (!acp.auth.includes(s.auth)) throw new Error(tr('Ce programme ne propose pas la connexion de l’abonnement.', 'This program does not offer the sign-in of the subscription.'));
         // Its own page opens in the browser, and it keeps what it receives: nothing comes here.
         await acp.request('authenticate', { methodId: s.auth }, { timeout: SIGN_IN }).catch(() => {
@@ -203,9 +221,17 @@ export class Subscriptions {
     }
   }
   /** Asked to the program itself, by its own command. What it prints can hold an address: read here, never kept. */
-  _signed(s, run = this._runOf(s)) {
-    const env = cleanEnv(process.env, process.env.CODEX_HOME ? { CODEX_HOME: process.env.CODEX_HOME } : {});
-    return new Promise((resolve) => execFile(run.status[0], run.status.slice(1), { env, timeout: 15_000, windowsHide: true }, (err, out, e) => resolve(s.signed({ code: err ? 1 : 0, output: `${out}${e}` }))));
+  _signed(s, status = this._runOf(s).status, timeout = 15_000) {
+    const env = cleanEnv(process.env, ownPlaces());
+    return new Promise((resolve) => execFile(status[0], status.slice(1), { env, timeout, windowsHide: true }, (err, out, e) => resolve(s.signed({ code: err ? 1 : 0, output: `${out}${e}` }))));
+  }
+
+  /** The program of the user, signed in by them: or what to do is said. */
+  async _must(s, theirs) {
+    const signed = await this._signed(s, s.status(theirs), FIRST_START);
+    if (signed === 'no') throw told(s.signIn(theirs));
+    if (signed === 'key') throw new Error(KEY());
+    if (signed === 'mute') throw new Error(tr(`${s.by} est trouvé, mais n’a pas dit s’il est connecté. Réessayez dans une minute.`, `${s.by} was found, but did not say whether it is signed in. Try again in a minute.`));
   }
 
   /** The programs OpenLab installed go away. The account stays signed in for the user's own program. */
@@ -498,15 +524,15 @@ function resultOf(call, folder) {
   return { isError, output };
 }
 
-/** Is the program of the user new enough? */
-const recent = (file, least) =>
+/** What the program of the user says of its version. @returns {Promise<number[]|null>} */
+const versionOf = (file) =>
   new Promise((resolve) =>
-    execFile(file, ['--version'], { env: cleanEnv(), timeout: 15_000, windowsHide: true }, (err, out) => {
-      const v = /(\d+)\.(\d+)\.(\d+)/.exec(out || '')?.slice(1).map(Number);
-      const at = v ? v.findIndex((n, i) => n !== least[i]) : 0;
-      resolve(!err && Boolean(v) && (at < 0 || v[at] > least[at]));
-    })
+    execFile(file, ['--version'], { env: cleanEnv(), timeout: FIRST_START, windowsHide: true }, (err, out) => resolve((!err && /(\d+)\.(\d+)\.(\d+)/.exec(out || '')?.slice(1).map(Number)) || null))
   );
+const recent = (v, least) => {
+  const at = v.findIndex((n, i) => n !== least[i]);
+  return at < 0 || v[at] > least[at];
+};
 
 function unpack(archive, dir, strip = false) {
   // bsdtar (Windows 10 and later) and the tar of macOS and Linux tell the format by themselves.

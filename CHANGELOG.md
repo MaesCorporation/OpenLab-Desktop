@@ -23,6 +23,9 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - What a session of code gives is judged by the code: tests, files opened again, links, the same figure in two files.
 
 ### Changed
+- **Advanced settings of an agent**: each part folds and unfolds under its title again, and one button does it for all.
+- **Claude Pro / Max**: on Windows, Claude Code installed by npm or WinGet is found. The button says what is missing: not
+  found, too old, does not start, or not signed in, with the command to copy.
 - **Remote MCP servers**: the session and the version of the protocol are kept, an answer sent as events is read whole, a
   forgotten session starts again by itself. What a server sends twice is read, and paid, once. In local-only mode, the
   catalogues of Plug-ins no longer go online.

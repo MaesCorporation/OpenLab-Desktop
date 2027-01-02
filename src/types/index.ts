@@ -96,6 +96,9 @@ export interface Subscription {
   theirs?: boolean;
   state: 'ready' | 'connect' | 'install' | 'installing' | 'connecting' | 'expired' | 'quota' | 'unavailable';
   why: string;
+  /** What to type in a terminal, and when a click last checked. */
+  command?: string;
+  checkedAt?: number;
   received?: number;
   total?: number;
   quota?: { state: string; meters: { label: string; used: number; resetsAt: string }[] } | null;
