@@ -2,13 +2,16 @@
 // that a person drives. Never by an agent, a task or another device, never replaced by a paid key.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { cleanEnv } from '../harness/shell.mjs';
 import { withTurn } from '../harness/prefix.mjs';
 import { downloadFile } from '../engine/download.mjs';
 import { Trace } from '../ai/trace.mjs';
 import { shortDiff } from '../code/diff.mjs';
+import { testsIn } from '../code/testresult.mjs';
 import { tr } from '../i18n.mjs';
+import { carriesSecret, isSecretFile } from '../security/auto.mjs';
 import { isPathInside } from '../security/paths.mjs';
 import { Acp, AUTH_REQUIRED, ownPlaces } from './acp.mjs';
 import { SUBSCRIPTIONS } from './catalog.mjs';
@@ -61,10 +64,10 @@ const OVER = /usage.?limit|quota|rate.?limit|too many requests|credits/i;
 export class Subscriptions {
   /**
    * @param {{db:object, dataDir:string, node:string, authorize:(p:object)=>Promise<{allowed:boolean, reason?:string}>, localOnly?:()=>boolean, secrets?:()=>string[],
-   *   mcp?:()=>object[], onChange?:()=>void, fetchImpl?:typeof fetch, list?:object[], download?:object}} p
+   *   mcp?:()=>object[], onChange?:()=>void, fetchImpl?:typeof fetch, list?:object[], download?:object, temp?:()=>string[]}} p `temp`: where the system keeps its temporary files
    */
-  constructor({ db, dataDir, node, authorize, localOnly = () => false, secrets = () => [], mcp = () => [], onChange = () => {}, fetchImpl = (...a) => fetch(...a), list = SUBSCRIPTIONS, download = {} }) {
-    Object.assign(this, { db, node, authorize, localOnly, secrets, mcp, onChange, fetchImpl, list, download });
+  constructor({ db, dataDir, node, authorize, localOnly = () => false, secrets = () => [], mcp = () => [], onChange = () => {}, fetchImpl = (...a) => fetch(...a), list = SUBSCRIPTIONS, download = {}, temp = tempFolders }) {
+    Object.assign(this, { db, node, authorize, localOnly, secrets, mcp, onChange, fetchImpl, list, download, temp, dataDir });
     this.dir = path.join(dataDir, 'subscriptions');
     this.states = new Map(); // id -> { state, why, at }
     this.jobs = new Map(); // id -> { abort, received, total, step }
@@ -283,17 +286,35 @@ export class Subscriptions {
     const pick = (kind) => options.find((x) => x.kind === kind)?.optionId;
     const no = () => (pick('reject_once') || pick('reject_always') ? { outcome: { outcome: 'selected', optionId: pick('reject_once') || pick('reject_always') } } : { outcome: { outcome: 'cancelled' } });
     if (!o.rules) return no();
+    // Refused by a rule: said in the trace, and to the program, which would otherwise believe that its user said no.
+    const because = (why) => {
+      o.why.set(toolCall.toolCallId, why);
+      if (o.acp.steers) this._tell(o, `[${tr('OpenLab, règle automatique, pas l’utilisateur', 'OpenLab, an automatic rule, not the user')}] ${why}`).catch(() => {});
+      return no();
+    };
     const known = { ...o.calls?.get(toolCall.toolCallId), ...Object.fromEntries(Object.entries(toolCall).filter(([, v]) => v !== undefined && v !== null)) };
     const { name, args } = asTool(known);
     const { folder, mode, conversationId, signal } = o.rules;
-    if (mode === 'Plan' && name !== 'code_read_file') return no();
-    const files = (known.locations || []).map((l) => l.path).filter((p) => typeof p === 'string');
-    const outside = files.some((p) => !folder || !isPathInside(folder.path, path.resolve(folder.path, p)));
-    // In Auto nothing is asked: what is outside the folder is refused, as for any other model.
-    if (name !== 'code_shell' && mode === 'Auto' && outside) return no();
-    if (folder?.access !== 'write' && name !== 'code_read_file') return no();
+    const reads = READS.has(name);
+    if (mode === 'Plan' && !reads) return because(tr('Mode Plan : rien n’est changé ni lancé. Décris l’action dans le plan.', 'Plan mode: nothing is changed nor run. Describe the action in the plan.'));
+    const files = (known.locations || []).map((l) => l.path).concat(known.kind === 'search' ? known.rawInput?.path : []).filter((p) => typeof p === 'string').map((p) => path.resolve(o.cwd, p));
+    if (WRITES.has(name) || name === 'code_shell') {
+      if (!folder) return because(tr('Aucun dossier n’est ouvert pour cette discussion : demande à l’utilisateur d’en choisir un.', 'No folder is open for this conversation: ask the user to choose one.'));
+      if (folder.access !== 'write') return because(tr('Ce dossier est ouvert en lecture seule.', 'This folder is open for reading only.'));
+    }
+    // Everything can be read without a question, except the secrets and the data of OpenLab. In Auto nothing else is asked
+    // either: what is written stays in the folder, or with the temporary files.
+    if (mode === 'Auto' || reads) {
+      const own = (p) => isPathInside(this.dataDir, p) && !isPathInside(o.cwd, p);
+      if (files.some((p) => own(p) || (isSecretFile(p) && !(WRITES.has(name) && isPathInside(o.cwd, p))))) return because(tr('Ce fichier contient des mots de passe, des clés ou les données d’OpenLab.', 'This file holds passwords, keys or the data of OpenLab.'));
+      const far = WRITES.has(name) && files.find((p) => ![folder.path, ...this.temp()].some((d) => isPathInside(d, p)));
+      if (far) return because(tr(`${far} est hors du dossier de cette discussion : rien n’y est écrit.`, `${far} is outside the folder of this conversation: nothing is written there.`));
+    }
+    if (carriesSecret(known.rawInput, this.secrets())) return because(tr('Cet appel contient une clé ou un mot de passe de l’utilisateur.', 'This call holds a key or a password of the user.'));
     const auth = await this.authorize({ callId: `acp:${toolCall.toolCallId}`, name, args, toolDef: null, executionMode: mode, interactive: true, conversationId, abortSignal: signal });
     const yes = pick('allow_once');
+    if (!auth.allowed && auth.ruled) return because(auth.reason);
+    if (!auth.allowed) o.why.set(toolCall.toolCallId, auth.reason || '');
     return auth.allowed && yes ? { outcome: { outcome: 'selected', optionId: yes } } : no();
   }
 
@@ -308,7 +329,7 @@ export class Subscriptions {
     }
     if (o) return o;
     o = this._spawn(s, cwd);
-    Object.assign(o, { cwd, key, last: '', texts: [] });
+    Object.assign(o, { cwd, key, last: '', texts: [], why: new Map() });
     try {
       await o.acp.start();
       const mcpServers = mode === 'Plan' || folder?.access === 'read' ? [] : this.mcp().filter((m) => m.type !== 'http' || o.acp.can.mcpCapabilities?.http);
@@ -331,6 +352,20 @@ export class Subscriptions {
     if (!option || option.currentValue === value || !choices(option).some((c) => c.value === value)) return;
     const r = await o.acp.request('session/set_config_option', { sessionId: o.session, configId: option.id, value });
     o.options = r.configOptions || o.options.map((x) => (x.id === option.id ? { ...x, currentValue: value } : x));
+  }
+
+  /** Words for the program while it works: read between two of its actions. @returns {Promise<boolean>} false: it had just ended */
+  async _tell(o, words) {
+    const r = await o.acp.request('_session/steering', { sessionId: o.session, prompt: [{ type: 'text', text: words }], _meta: { steering: { idleBehavior: 'promptRequired' } } }, { timeout: 15_000 });
+    return r.outcome === 'injected';
+  }
+
+  /** What the user adds to the question being answered. false: this program takes nothing now, it is asked afterwards. */
+  async add(conversationId, { id, content }) {
+    const o = [...this.open.values()].find((x) => x.rules?.conversationId === conversationId);
+    if (!o?.acp.steers || !(await this._tell(o, content).catch(() => false))) return false;
+    o.added = id;
+    return true;
   }
 
   /**
@@ -378,16 +413,26 @@ export class Subscriptions {
       const asked = { role: 'user', content: question.content };
       const sent = withTurn([...o.texts, asked], [!o.last && stable && `[${tr('Consignes', 'Instructions')}]\n${text(stable, 8000)}`, past, turn].filter(Boolean).join('\n\n')).at(-1);
       o.calls = seen;
+      o.why.clear();
+      o.added = '';
       o.rules = { folder, mode, conversationId, signal };
       const finish = (call, call_) => {
         call.output = redactable(call_.output);
         Object.assign(call, { isError: call_.isError, ms: Date.now() - call.at, ...(call_.view ? { view: call_.view } : {}) });
         trace.event({ type: 'tool_result', id: call.id, name: call.name, output: call.output, isError: call.isError, ms: call.ms, ...(call.view ? { view: call.view } : {}) });
       };
+      // Something happened since its last words: the next ones are another paragraph, on the screen as in what is kept.
+      let apart = false;
       o.live = (u) => {
         const kind = u.sessionUpdate;
+        if (['agent_thought_chunk', 'tool_call', 'user_message_chunk'].includes(kind)) apart = true;
         if (kind === 'agent_message_chunk' && typeof u.content?.text === 'string') {
           first ??= Date.now();
+          if (apart && /\S/.test(said) && !said.endsWith('\n\n')) {
+            said += '\n\n';
+            trace.event({ type: 'delta', content: '\n\n' });
+          }
+          apart = false;
           said += u.content.text;
           trace.event({ type: 'delta', content: u.content.text });
         } else if (kind === 'agent_thought_chunk' && typeof u.content?.text === 'string') trace.event({ type: 'thinking', content: u.content.text });
@@ -396,8 +441,6 @@ export class Subscriptions {
           seen.set(u.toolCallId, whole);
           let call = executed.find((c) => c.id === u.toolCallId);
           if (!call) {
-            // A text before a tool is thinking aloud: the answer is what comes last.
-            if (said.trim()) said += '\n\n';
             call = { id: u.toolCallId, ...asTool(whole, folder), output: '', isError: false, ms: 0, at: Date.now() };
             executed.push(call);
             trace.event({ type: 'tool_start', id: call.id, name: call.name, args: call.args });
@@ -405,7 +448,7 @@ export class Subscriptions {
           if (['completed', 'failed'].includes(whole.status) && !call.over) {
             call.over = true;
             Object.assign(call, asTool(whole, folder));
-            finish(call, resultOf(whole, folder));
+            finish(call, resultOf(whole, folder, o.why.get(call.id)));
           }
         } else if (kind === 'usage_update' && u.size > 0) context = { used: u.used, size: u.size };
         else if (kind === 'config_option_update' && Array.isArray(u.configOptions)) o.options = u.configOptions;
@@ -429,8 +472,9 @@ export class Subscriptions {
       for (const call of executed) if (!call.over) finish(call, { output: tr('Interrompu.', 'Interrupted.'), isError: true });
       if (signal.aborted) throw Object.assign(new Error('AbortError'), { name: 'AbortError' });
       o.texts.push(sent);
-      o.last = question.id;
-      if (keep) this.db.updateConversation(conversationId, { settings: { acp: { ...this.db.getConversation(conversationId)?.settings?.acp, [s.id]: { session: o.session, cwd, last: question.id } } } });
+      // What was added on the way is part of what it knows.
+      o.last = o.added || question.id;
+      if (keep) this.db.updateConversation(conversationId, { settings: { acp: { ...this.db.getConversation(conversationId)?.settings?.acp, [s.id]: { session: o.session, cwd, last: o.last } } } });
       const u = r.usage || {};
       const n = (x) => (Number(x) > 0 ? Math.round(Number(x)) : 0);
       const usage = { input: n(u.inputTokens), output: n(u.outputTokens), cacheRead: n(u.cachedReadTokens), cacheWrite: n(u.cachedWriteTokens), reasoning: n(u.thoughtTokens), estimated: false };
@@ -494,6 +538,9 @@ export class Subscriptions {
   }
 }
 
+const tempFolders = () => [...new Set([os.tmpdir(), ...(process.platform === 'win32' ? [] : ['/tmp'])].flatMap((d) => (fs.existsSync(d) ? [d, fs.realpathSync(d)] : [])))];
+const READS = new Set(['code_read_file', 'code_search', 'connector_web_search', 'connector_http_fetch']);
+const WRITES = new Set(['code_edit_file', 'code_delete_file']);
 const redactable = (v) => text(typeof v === 'string' ? v : JSON.stringify(v ?? ''), 20_000);
 const inFolder = (p, folder) => (folder && path.isAbsolute(p) && isPathInside(folder.path, p) ? path.relative(folder.path, p).split(path.sep).join('/') : p);
 
@@ -501,26 +548,34 @@ const inFolder = (p, folder) => (folder && path.isAbsolute(p) && isPathInside(fo
 export function asTool({ kind, title = '', rawInput, locations = [], content = [] }, folder = null) {
   const file = inFolder(String(content.find((c) => c.type === 'diff')?.path || locations[0]?.path || ''), folder);
   const command = Array.isArray(rawInput?.command) ? rawInput.command.join(' ') : rawInput?.command || rawInput?.cmd || title;
-  if (kind === 'execute') return { name: 'code_shell', args: { command: text(command, 4000), ...(typeof rawInput?.cwd === 'string' && rawInput.cwd ? { cwd: rawInput.cwd } : {}) } };
+  if (kind === 'execute' || (!['edit', 'move', 'delete', 'read', 'search', 'fetch'].includes(kind) && typeof rawInput?.command === 'string')) return { name: 'code_shell', args: { command: text(command, 4000), ...(typeof rawInput?.cwd === 'string' && rawInput.cwd ? { cwd: rawInput.cwd } : {}) } };
   if (kind === 'edit' || kind === 'move') return { name: 'code_edit_file', args: { path: file || title } };
   if (kind === 'delete') return { name: 'code_delete_file', args: { path: file || title } };
   if (kind === 'read') return { name: 'code_read_file', args: { path: file || title } };
   if (kind === 'search') return { name: 'code_search', args: { pattern: text(title, 200) } };
+  // The web, by the same names as ours: the same words in the trace, and its sites are shown.
+  if (kind === 'fetch' && /^https?:/i.test(rawInput?.url || '')) return { name: 'connector_http_fetch', args: { url: text(rawInput.url, 2000) } };
+  if (kind === 'fetch' && (rawInput?.query || /^(?:web )?search/i.test(title))) return { name: 'connector_web_search', args: { query: text(rawInput?.query || /"(.*)"/.exec(title)?.[1] || title, 400) } };
   return { name: 'acp_tool', args: { title: text(title || kind || '', 200) } };
 }
 
-function resultOf(call, folder) {
+function resultOf(call, folder, why) {
   const isError = call.status === 'failed';
+  if (isError && why) return { isError, output: JSON.stringify({ error: why, denied: true }) };
   const diff = (call.content || []).find((c) => c.type === 'diff');
   const said = (call.content || []).filter((c) => c.type === 'content' && typeof c.content?.text === 'string').map((c) => c.content.text).join('\n');
   const out = call.rawOutput;
   const output = said || (typeof out === 'string' ? out : out?.formatted_output || out?.aggregated_output || out?.stdout || (out ? JSON.stringify(out) : ''));
+  if (!isError && asTool(call).name === 'connector_web_search') {
+    const results = [...output.matchAll(/^(.+?) \((https?:\/\/\S+)\)$/gm)].map(([, title, url]) => ({ title: title.replace(/^[-*\s]+/, ''), url }));
+    return { isError, output: JSON.stringify(results.length ? { status: 'ok', results } : { status: 'ok', results: [], text: output }) };
+  }
   if (diff) {
     const file = inFolder(String(diff.path || ''), folder);
     const d = shortDiff(diff.oldText || '', diff.newText || '');
     return { isError, output: output || JSON.stringify({ file }), view: { kind: 'diff', file, status: diff.oldText ? 'changed' : 'created', ...d } };
   }
-  if (call.kind === 'execute') return { isError, output, view: { kind: 'shell', command: asTool(call).args.command, code: Number.isInteger(out?.exit_code) ? out.exit_code : isError ? 1 : 0, ms: 0, output: text(output, 20_000), tests: null } };
+  if (call.kind === 'execute') return { isError, output, view: { kind: 'shell', command: asTool(call).args.command, code: Number.isInteger(out?.exit_code) ? out.exit_code : isError ? 1 : 0, ms: 0, output: text(output, 20_000), tests: testsIn(output) } };
   return { isError, output };
 }
 

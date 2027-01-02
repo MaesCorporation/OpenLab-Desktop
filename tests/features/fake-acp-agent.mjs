@@ -25,6 +25,7 @@ const options = (s) => [
 let asked = 0;
 const replies = new Map();
 const cancelled = new Set();
+const steered = new Map();
 const update = (sessionId, u) => send({ method: 'session/update', params: { sessionId, update: u } });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -40,7 +41,16 @@ async function prompt(id, { sessionId, prompt: parts }) {
   if (/expire/.test(q)) return send({ id, error: { code: -32000, message: 'Authentication required' } });
   if (/longtemps/.test(q)) {
     say('Je commence');
-    while (!cancelled.has(sessionId)) await wait(20);
+    steered.set(sessionId, []);
+    while (!cancelled.has(sessionId)) {
+      await wait(20);
+      const more = steered.get(sessionId).shift();
+      if (!more) continue;
+      steered.delete(sessionId);
+      update(sessionId, { sessionUpdate: 'tool_call', toolCallId: 'pause', title: 'Regarder', kind: 'think', status: 'completed' });
+      say(`Vu : ${more}`);
+      return done();
+    }
     cancelled.delete(sessionId);
     return done({ stopReason: 'cancelled' });
   }
@@ -60,6 +70,14 @@ async function prompt(id, { sessionId, prompt: parts }) {
     const target = path.resolve(s.cwd, /écris (\S+)/.exec(q)[1]);
     const ok = await act({ toolCallId: `t${asked}`, title: `Edit ${target}`, kind: 'edit', locations: [{ path: target }] }, () => (fs.writeFileSync(target, 'bonjour\n'), { content: [{ type: 'diff', path: target, oldText: null, newText: 'bonjour\n' }] }));
     say(ok ? 'Fichier écrit.' : 'Je n’ai pas pu écrire.');
+  } else if (/cherche (.+)/.test(q)) {
+    const query = /cherche (.+)/.exec(q)[1];
+    const ok = await act({ toolCallId: `t${asked}`, title: `Search "${query}"`, kind: 'fetch', rawInput: { query } }, () => ({ content: [{ type: 'content', content: { type: 'text', text: 'Trams (https://tbm.exemple/trams)\nPlan (https://ville.exemple/plan)' } }] }));
+    say(ok ? 'Trouvé.' : 'Recherche refusée.');
+  } else if (/lis (\S+)/.test(q)) {
+    const target = path.resolve(s.cwd, /lis (\S+)/.exec(q)[1]);
+    const ok = await act({ toolCallId: `t${asked}`, title: `Read ${target}`, kind: 'read', locations: [{ path: target }] }, () => ({ content: [{ type: 'content', content: { type: 'text', text: 'lu' } }] }));
+    say(ok ? 'Lu.' : 'Lecture refusée.');
   } else if (/lance (.+)/.test(q)) {
     const command = /lance (.+)/.exec(q)[1];
     const ok = await act({ toolCallId: `t${asked}`, title: command, kind: 'execute', rawInput: { command } }, () => ({ rawOutput: { stdout: 'fait\n', exit_code: 0 } }));
@@ -74,7 +92,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (!m.method) return replies.get(m.id)?.(m.result || {});
   const p = m.params || {};
   const ok = (result) => send({ id: m.id, result });
-  if (m.method === 'initialize') return ok({ protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {}, close: {} } }, authMethods: [{ id: 'api-key', name: 'API Key' }, { id: 'navigateur', name: 'Abonnement' }] });
+  if (m.method === 'initialize') return ok({ protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {}, close: {} } }, _meta: { steering: { supported: !fs.existsSync(file('sourd')) } }, authMethods: [{ id: 'api-key', name: 'API Key' }, { id: 'navigateur', name: 'Abonnement' }] });
   if (m.method === 'authenticate') {
     if (fs.existsSync(file('refuse'))) return send({ id: m.id, error: { code: -32603, message: 'Login cancelled' } });
     fs.writeFileSync(file('signed'), 'ChatGPT');
@@ -95,6 +113,11 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     return ok({ configOptions: options(s) });
   }
   if (m.method === 'session/close') return ok({});
+  if (m.method === '_session/steering') {
+    const list = steered.get(p.sessionId);
+    list?.push(p.prompt[0].text);
+    return ok({ outcome: list ? 'injected' : 'promptRequired' });
+  }
   if (m.method === 'session/prompt') return void prompt(m.id, p);
   if (m.method === 'session/cancel') return cancelled.add(p.sessionId);
   if (m.id !== undefined) send({ id: m.id, error: { code: -32601, message: 'Method not found' } });

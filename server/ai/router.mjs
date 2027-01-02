@@ -423,6 +423,9 @@ async function httpFail(res, label) {
   return err;
 }
 
+/** Words of the user that came while the model was working. */
+const onTheWay = (words) => `[${tr('Ajouté par l’utilisateur pendant ton travail', 'Added by the user while you work')}]\n${words}`;
+
 export class AIRouter {
   /**
    * @param {object} db
@@ -656,6 +659,8 @@ export class AIRouter {
     strict = null,
     /** What it says before it uses a tool goes with its thinking: the answer is what it says at the end. */
     narrate = false,
+    /** What the user wrote since it was last asked, while the model works: read between two of its steps. */
+    added = () => [],
   }) {
     const startMs = Date.now();
     const mode = ['Auto', 'Demander', 'Plan'].includes(executionMode) ? executionMode : 'Auto';
@@ -845,6 +850,7 @@ export class AIRouter {
         erases: erasesOnce(strict.folder, (file, at) => (before ? before.has(file) || [...before.keys()].some((f) => f.startsWith(file + path.sep)) : at < since), strict.asked ?? asked),
         signal: abortSignal,
         resume: resume?.strict || null,
+        added: () => added().map(onTheWay),
         review: async (words) => (folderChanged(before, strict.folder) === false ? NOTHING_CHANGED : '') || brokenText(await brokenFiles(strict.folder, since)) || notMade(unmade(executed, strict.folder)) || missingText(missingFiles(strict.folder, since)) || inTheirLanguage(asked, words),
         checkpoint: (state) => {
           onCheckpoint?.({ ...snapshot(), working: [...start, ...state.rounds], strict: state });
@@ -1234,6 +1240,12 @@ export class AIRouter {
         }
         if (suspended) break;
         idle = sent ? 0 : idle + 1;
+        const theirs = abortSignal?.aborted ? [] : added();
+        if (theirs.length) {
+          idle = 0;
+          working.push({ role: 'user', content: theirs.map(onTheWay).join('\n\n') });
+          onCheckpoint?.(snapshot());
+        }
         // Two programs failed on a plain document: the safe way is said once, before all the turns are spent.
         if (!redirected && executed.filter(failedProgram).length >= 2 && tools.some((t) => t.name === 'sandbox_file')) {
           const owed = owes();

@@ -30,6 +30,8 @@ export interface AppStoreState {
   folderAsk: { path: string; id?: string } | null;
   /** « Réponse vérifiée », for this conversation. */
   verify: boolean;
+  /** Written here while the model works, and not read by it yet. `held`: the answer ended badly, the user decides. */
+  waiting: { id: string; text: string; held: boolean }[];
   /** The tile chosen on the home of Code: '' | app | site | design | slides | report */
   kind: string;
   /** Set by the app: the list that the server answered after a change. */
@@ -47,7 +49,7 @@ export function usageDisplayOf(stored: Partial<UsageDisplay> | null | undefined,
   return { ...d, currency: d.currencyChosen || stored?.currency === 'EUR' ? d.currency : lang === 'en' ? 'USD' : 'EUR' };
 }
 
-let state: AppStoreState = { models: [], providerStatus: [], subscriptions: [], modelDefaults: { any: '', local: '', cloud: '' }, modelsLoading: false, usage: null, usageDisplay: DEFAULT_USAGE_DISPLAY, traces: 'summary', limits: NO_LIMITS, regime: '', regimeUsed: null, inFolder: false, folder: null, folderAsk: null, verify: false, kind: '', connectors: [], skills: [], setConnectors: () => {}, openPlugins: () => {} };
+let state: AppStoreState = { models: [], providerStatus: [], subscriptions: [], modelDefaults: { any: '', local: '', cloud: '' }, modelsLoading: false, usage: null, usageDisplay: DEFAULT_USAGE_DISPLAY, traces: 'summary', limits: NO_LIMITS, regime: '', regimeUsed: null, inFolder: false, folder: null, folderAsk: null, verify: false, waiting: [], kind: '', connectors: [], skills: [], setConnectors: () => {}, openPlugins: () => {} };
 const listeners = new Set<() => void>();
 
 export const appStore = {

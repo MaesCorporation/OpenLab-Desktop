@@ -59,12 +59,17 @@ export class Turns {
    */
   expand({ messages, ids, maxTokens, from = '', extra = 0 }) {
     const start = from ? ids.indexOf(from) + 1 : 0;
-    const build = (first) =>
-      messages.flatMap((m, i) => {
+    const build = (first) => {
+      let before = null; // the rounds of the question just before
+      return messages.flatMap((m, i) => {
+        // Written while the model worked: it is in the rounds already, where it was read.
+        if (m.role === 'user' && m.content && before?.some((r) => r.role === 'user' && String(r.content).includes(m.content))) return [];
         // The last one is the question being asked: its turn is only starting.
         const turn = m.role === 'user' && i >= first && i < messages.length - 1 ? this.get(ids[i]) : null;
+        before = turn?.rounds || null;
         return turn ? [{ ...m, content: turn.sent || m.content }, ...closed(turn.rounds)] : [m];
       });
+    };
     const whole = build(start);
     if (tokensNeeded(whole, '', []) + extra <= maxTokens) return { messages: whole, cut: from };
     return { messages, cut: ids[messages.length - 2] || from };

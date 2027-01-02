@@ -763,6 +763,8 @@ export const api = {
     await readSSE(res.body, onEvent);
   },
 
+  /** Words for the model while it works. No content: taken back. */
+  addToAnswer: (conversationId: string, id: string, content = '') => request('/api/chat/add', { method: 'POST', body: JSON.stringify({ conversationId, id, content }) }),
   async streamChat(payload: any, onEvent: (ev: any) => void, signal?: AbortSignal): Promise<void> {
     const res = await fetch('/api/chat/send', {
       method: 'POST',

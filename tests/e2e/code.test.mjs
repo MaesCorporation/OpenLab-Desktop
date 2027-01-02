@@ -4,7 +4,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { fakeModel } from '../proactive/helpers.mjs';
+import { fakeModel, toolCall } from '../proactive/helpers.mjs';
 import { binary, Driver, sleep, until } from './driver.mjs';
 
 describe.skipIf(!binary)('code', () => {
@@ -14,13 +14,14 @@ describe.skipIf(!binary)('code', () => {
   const visits = [];
   const site = http.createServer((req, res) => (visits.push(req.url), res.end()));
   let model;
+  let answer = () => 'Bonjour.';
 
   beforeAll(async () => {
     await new Promise((r) => site.listen(0, '127.0.0.1', r));
     // Each page says that it is shown; the second one then tries to leave for a site.
     fs.writeFileSync(path.join(folder, 'index.html'), '<h1>Accueil</h1><script>parent.postMessage("accueil", "*"); setTimeout(() => (location.href = "suite.html"), 300)</script>');
     fs.writeFileSync(path.join(folder, 'suite.html'), `<h1>Suite</h1><script>parent.postMessage("suite", "*"); location.href = "http://127.0.0.1:${site.address().port}/?secret=1"</script>`);
-    model = await fakeModel(() => 'Bonjour.');
+    model = await fakeModel((body) => answer(body));
     await app.start();
     await app.welcome();
     await app.api('/api/providers', { id: 'fake', name: 'Modèle de test', type: 'openai-compat', base_url: model.url, enabled: true, config: { kind: 'local' } });
@@ -117,4 +118,53 @@ describe.skipIf(!binary)('code', () => {
     await app.ev("document.querySelector('[data-testid=library-made] li button').click(); true");
     await until(() => app.ev("document.querySelector('[data-testid=mode-code]').getAttribute('aria-pressed') === 'true' && !!document.querySelector('[data-testid=recents] [aria-current=page]')"), 'its session');
   }, 60_000);
+
+  it('a message can be sent while the model works: read at its next step, or asked right after', async () => {
+    const { settings } = await app.api('/api/bootstrap');
+    await app.api('/api/settings/assistant', { value: { ...settings.assistant, regimeByModel: { 'fake:m': 'libre' } } });
+    const say = async (text) => {
+      await app.fill('textarea', text);
+      await app.ev("document.querySelector('textarea').focus(); true");
+      await app.key('Enter');
+    };
+    const waiting = () => app.ev("document.querySelector('[data-testid=waiting]')?.innerText || ''");
+    const talk = () => app.ev("document.body.innerText");
+    const words = (body) => body.messages.map((m) => String(m.content)).join('\n');
+    const from = model.seen.length;
+
+    // Between two of its actions. And the server it started on this computer can be looked at in the browser of OpenLab.
+    fs.writeFileSync(path.join(folder, 'serveur.mjs'), "import http from 'node:http'; const s = http.createServer((q, r) => r.end('<h1>Page vue par le modele</h1>')); s.listen(0, '127.0.0.1', () => console.log('http://127.0.0.1:' + s.address().port + '/'));");
+    answer = (body) => {
+      const last = String(body.messages.at(-1).content);
+      const step = body.messages.slice(body.messages.findLastIndex((m) => m.role === 'user' && /travaille/.test(m.content))).filter((m) => m.role === 'tool').length;
+      if (step === 0) return toolCall('code_shell', { command: 'node serveur.mjs', background: true });
+      if (step === 1) return toolCall('code_shell', { command: 'sleep 3' });
+      if (step === 2) return toolCall('browser_open', { url: /http:\/\/127\.0\.0\.1:\d+\//.exec(words(body))[0] });
+      return last ? 'Voilà, en bleu.' : '';
+    };
+    await say('travaille un peu');
+    await until(() => model.seen.length >= from + 2, 'its work', 20_000);
+    await sleep(500);
+    await say('en bleu stp');
+    expect(await waiting()).toContain('en bleu stp');
+    expect(await app.ev("!!document.querySelector('button[aria-label=\"Arrêter la génération\"]')")).toBe(true);
+    await app.shot2('message-en-cours');
+    await until(async () => !(await waiting()) && (await talk()).includes('Voilà, en bleu.'), 'its answer', 30_000);
+    expect(words(model.seen[from + 2])).toContain('en bleu stp');
+    expect(words(model.seen.at(-1))).toContain('Page vue par le modele');
+    expect((await talk()).indexOf('en bleu stp')).toBeLessThan((await talk()).indexOf('Voilà, en bleu.'));
+
+    // A model that only talks: asked as soon as it has finished. Taken back, it is not.
+    answer = async (body) => (/longue/.test(body.messages.at(-1).content) ? (await sleep(3000), 'Première réponse.') : 'Deuxième réponse.');
+    await say('longue question');
+    await until(() => /longue/.test(words(model.seen.at(-1))), 'asked', 10_000);
+    await say('et ceci');
+    await say('pas cela');
+    await until(async () => (await waiting()).includes('pas cela'), 'both');
+    await app.ev("[...document.querySelectorAll('[data-testid=waiting] li')].at(-1).querySelector('button').click(); true");
+    await until(async () => (await talk()).includes('Deuxième réponse.'), 'the second answer', 20_000);
+    expect(words(model.seen.at(-1))).toContain('et ceci');
+    expect(words(model.seen.at(-1))).not.toContain('pas cela');
+    answer = () => 'Bonjour.';
+  }, 120_000);
 });

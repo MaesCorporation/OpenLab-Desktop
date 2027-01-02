@@ -195,9 +195,10 @@ export function observation({ code, output, timedOut }, seconds) {
  * @param {string} [p.asked] the words of the user alone, without what OpenLab adds to them
  * @param {(words:string) => string} [p.review] when it says that it has finished: what is still wrong, or ''
  * @param {object} [p.resume] what `checkpoint` was given last
+ * @param {() => string[]} [p.added] what the user wrote since the last reply, while it works
  * @returns {Promise<{end:'done'|'format'|'budget'|'stopped', text:string, reason:string, steps:number, repairs:number, native:boolean, rounds:object[]}>}
  */
-export async function runStrict({ messages, ask, act, native = false, over = () => '', erases = () => null, leaves = true, maxSteps = 60, checkpoint = () => {}, resume = null, review = () => '', asked, signal, onStep = () => {}, onNative = () => {} }) {
+export async function runStrict({ messages, ask, act, native = false, over = () => '', erases = () => null, leaves = true, maxSteps = 60, checkpoint = () => {}, resume = null, review = () => '', asked, signal, onStep = () => {}, onNative = () => {}, added = () => [] }) {
   const rounds = resume?.rounds || [];
   let steps = resume?.steps || 0;
   let repairs = 0; // in a row
@@ -235,7 +236,7 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
   const shown = new Set();
   let nothingNew = { times: 0, begin: 0 };
   const stale = new Map(); // what a command answered when it was blocked: the same again is blocked at once
-  const task = String(messages.findLast((m) => m.role === 'user')?.content || '').slice(0, 1500);
+  let task = String(messages.findLast((m) => m.role === 'user')?.content || '').slice(0, 1500);
   const request = String(asked ?? messages.findLast((m) => m.role === 'user')?.content ?? '');
   const trials = new Map(); // by file, since it last changed another one
   // What a new start needs to know. Restarting where it would have stopped, with its changes kept, solves more (Qwen 3.5 9B:
@@ -350,6 +351,13 @@ export async function runStrict({ messages, ask, act, native = false, over = () 
 
   for (;;) {
     if (signal?.aborted) return out('stopped');
+    // Part of its task from now on: a new start says it too.
+    const theirs = rounds.length ? added() : [];
+    if (theirs.length) {
+      task = `${task}\n${theirs.join('\n').slice(0, 1500)}`;
+      rounds.push({ role: 'user', content: theirs.join('\n\n') });
+      checkpoint(state());
+    }
     const why = steps >= maxSteps ? tr(`Limite de ${maxSteps} étapes atteinte.`, `Limit of ${maxSteps} steps reached.`) : over();
     if (why) return out('budget', '', why);
 

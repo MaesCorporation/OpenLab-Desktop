@@ -160,3 +160,34 @@ describe('free', () => {
     expect(seen).toEqual([]);
   });
 });
+
+describe('a message while the model works', () => {
+  for (const [name, which, first] of [
+    ['a large model', 'f:deepseek-chat', { name: 'code_shell', args: { command: 'sleep 1' } }],
+    ['a small one', 'f:qwen3:8b', { name: 'shell', args: { command: 'sleep 1' } }],
+  ])
+    it(`${name} reads it at its next step; it is kept, and sent once to the next question`, async () => {
+      const last = which.includes('qwen') ? { said: 'En bleu, donc.', name: 'shell', args: { command: 'echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT' } } : 'En bleu, donc.';
+      replies = [first, last, last, last];
+      const { conversation } = (await post('/api/conversations', { title: 'x', mode: 'code' })).json;
+      const going = send({ model: which, conversationId: conversation.id, folder: { path: root, access: 'write' } });
+      const add = (id, content) => post('/api/chat/add', { conversationId: conversation.id, id, content });
+      const [kept, back] = [crypto.randomUUID(), crypto.randomUUID()];
+      const end = Date.now() + 5000;
+      while ((await add(kept, 'mets-le en bleu')).status !== 200 && Date.now() < end) await new Promise((r) => setTimeout(r, 10));
+      // Taken back before it was read: the model never sees it.
+      await add(back, 'non, oublie');
+      await add(back, '');
+      const { ev, message } = await going;
+      expect(message.content).toContain('En bleu, donc.');
+      expect(ev.filter((e) => e.type === 'taken').map((e) => e.message.id)).toEqual([kept]);
+      const asked = JSON.stringify(seen[1].messages);
+      expect(asked).toContain('Ajouté par l’utilisateur pendant ton travail');
+      expect(asked).not.toContain('oublie');
+      const all = srv.db.getConversation(conversation.id).messages;
+      expect(all.map((m) => [m.role, m.content.slice(0, 15)])).toEqual([['user', 'corrige a.txt'], ['user', 'mets-le en bleu'], ['assistant', expect.any(String)]]);
+      expect((await add(crypto.randomUUID(), 'tard')).status).toBe(409);
+      await send({ model: 'f:deepseek-chat', conversationId: conversation.id, content: 'et maintenant ?' });
+      expect(JSON.stringify(seen[0].messages).split('mets-le en bleu')).toHaveLength(2);
+    });
+});

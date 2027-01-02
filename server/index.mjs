@@ -591,7 +591,7 @@ export async function startServer({
     },
   });
   // OpenLab's browser, driven by the agents (server/browser/tools.mjs). Only in the desktop app.
-  const browserTools = new BrowserTools({ db, browser, agentOf: (conversationId) => agents.ofConversation(conversationId), dataDir: db.dataDir });
+  const browserTools = new BrowserTools({ db, browser, agentOf: (conversationId) => agents.ofConversation(conversationId), dataDir: db.dataDir, ownPages: (id) => code.running(id).map((j) => j.url).filter(Boolean).map((u) => new URL(u).host) });
   connectors.browserTools = browserTools;
   const browserLogins = new BrowserLogins(db);
   // Programs the models write, in closed boxes (server/sandbox). Tried for real on this system before the first one.
@@ -889,6 +889,8 @@ export async function startServer({
     });
   /** What one conversation may use, while it is being answered: a temporary one is nowhere else. */
   const inUse = new Map();
+  /** The answers being given, and how to add a message to one: conversation -> { add, drop }. */
+  const underway = new Map();
   const settingsOf = (id) => inUse.get(id) || db.getConversation(id)?.settings || {};
   aiRouter.auto = (c) => {
     // An agent goes by the freedom its user gave it, on its own screen.
@@ -1919,6 +1921,24 @@ Demande : ${body.prompt.slice(0, 2000)}`,
           });
 
           const startedAt = new Date().toISOString();
+          // What the user writes meanwhile waits here until the model takes it, between two of its steps. What it did not
+          // take is asked by the window once this answer is there.
+          const inbox = [];
+          const take = (list) =>
+            list.map(({ id, content }) => {
+              const message = db.addMessage({ id, conversation_id: conv.id, role: 'user', content, attachments: [] });
+              sendSSE({ type: 'taken', message });
+              broadcast({ type: 'message_added', conversationId: conv.id, message });
+              return content;
+            });
+          if (!temporary && !replaceFrom && !verify)
+            underway.set(conv.id, {
+              add: async (m) => {
+                if (!bySubscription) inbox.push(m);
+                else if (await subscriptions.add(conv.id, m)) take([m]);
+              },
+              drop: (id) => inbox.splice(0, inbox.length, ...inbox.filter((m) => m.id !== id)),
+            });
           inUse.set(conv.id, owned ? settings : { ...settings, folder, remote: true });
           try {
             // Photos and videos: all at once when they fit, else one by one, and nothing is lost when it is stopped.
@@ -2025,7 +2045,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               conversationId: conv.id,
               messages: history,
               systemPrompt: stable,
-              turnContext: [turn, kindText(body.kind)].filter(Boolean).join('\n\n'),
+              turnContext: [turn, kindText(body.kind, oneByOne || folder?.access !== 'write' ? '' : body.content)].filter(Boolean).join('\n\n'),
               fullModelId: chosenModel,
               temperature: assistantCfg.temperature ?? 0.7,
               maxTokens: assistantCfg.maxTokens ?? 0,
@@ -2045,6 +2065,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
               // when each step is paid and no limit of cost was set.
               maxTurns: folder ? (limits?.modelUsd || isLocalProvider(db.listProviders().find((p) => p.id === parseModelId(chosenModel).providerId)) ? 300 : 100) : undefined,
               narrate: Boolean(folder),
+              added: () => take(inbox.splice(0)),
               // Several readings asked in one breath start together.
               ...(agent ? {} : { toolLimits: { together: true } }),
               strict: oneByOne ? { folder: folder.path, map: folder.brief.slice(folder.brief.indexOf('\n\n') + 2), native: regime.native } : null,
@@ -2056,12 +2077,13 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             });
             // Its own official program, with its own tools: the folder, the mode and the rules stay those of the conversation.
             const askSubscription = () =>
-              subscriptions.ask({ model: chosenModel, level: levelOf(reasoningEffort ?? conv.reasoning_effort), mode: effectiveMode, folder, conversationId: conv.id, messages: [...conv.messages, userMsg], stable, turn: [turn, kindText(body.kind)].filter(Boolean).join('\n\n'), onEvent: sendSSE, signal: controller.signal, keep: !temporary });
+              subscriptions.ask({ model: chosenModel, level: levelOf(reasoningEffort ?? conv.reasoning_effort), mode: effectiveMode, folder, conversationId: conv.id, messages: [...conv.messages, userMsg], stable, turn: [turn, kindText(body.kind, folder?.access === 'write' ? body.content : '')].filter(Boolean).join('\n\n'), onEvent: sendSSE, signal: controller.signal, keep: !temporary });
             const result = await (bySubscription ? askSubscription() : verify ? askVerified() : ask()).catch(async (err) => {
               if (!err.pictures || shown || controller.signal.aborted) throw err;
               history = await look(true);
               return ask();
             });
+            underway.delete(conv.id);
             if (!temporary && !bySubscription) turns.save(userMsg.id, conv.id, { state: controller.signal.aborted ? 'stopped' : 'done', sent: result.sent, rounds: result.exchanged });
             // Already in the usage log: it only joins the cost of this answer.
             if (lookedUsd) result.cost = { ...result.cost, costUsd: (result.cost.costUsd || 0) + lookedUsd };
@@ -2114,7 +2136,7 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             if (replaceFrom) db.replaceMessages(replaced, userMsg);
             const answerId = crypto.randomUUID();
             const files = await made.collect({ owner: Sandbox.owner({ conversationId: conv.id }), since: startedAt, messageId: answerId, author: agent?.name || '', model: result.model, text: content });
-            const proof = { made: files, known: attachedNames([...conv.messages, userMsg]), texts: [systemPrompt, ...history.map((m) => m.content), ...(await made.figures(files))] };
+            const proof = bySubscription ? { made: files, known: null } : { made: files, known: attachedNames([...conv.messages, userMsg]), texts: [systemPrompt, ...history.map((m) => m.content), ...(await made.figures(files))] };
             const answer = { ...answerMessage(conv.id, result, content, searchOf(result, searchBlocked), documents, proof), id: answerId };
             if (temporary) {
               sendSSE({ type: 'done', message: { ...answer, created_at: new Date().toISOString() }, artifacts: [] });
@@ -2133,11 +2155,25 @@ Demande : ${body.prompt.slice(0, 2000)}`,
             const message = err.message || String(err);
             sendSSE({ type: 'error', error: req.olCaller?.kind === 'app' ? message : scrubPaths(message, [dataDir]) });
           } finally {
+            underway.delete(conv.id);
             inUse.delete(conv.id);
             inspected.delete(conv.id);
           }
           res.end();
           return;
+        }
+
+        // A message while the model works: given to it at its next step. 409: nothing is being answered any more.
+        if (pathname === '/api/chat/add' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          requireFields(body, { conversationId: 'string', id: 'string', content: 'string?' });
+          const live = underway.get(body.conversationId);
+          // From another device it waits for the end: what works on this computer listens to this computer alone.
+          if (!live || req.olCaller?.kind !== 'app') throw httpError(409, tr('La réponse est déjà finie.', 'The answer is already over.'));
+          if (!/^[\w-]{8,64}$/.test(body.id)) throw httpError(400, tr('Message invalide.', 'Invalid message.'));
+          if (body.content?.trim()) await live.add({ id: body.id, content: body.content.trim().slice(0, 100_000) });
+          else live.drop(body.id);
+          return sendJson(res, 200, { ok: true });
         }
 
         // Artifacts

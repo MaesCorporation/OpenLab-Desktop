@@ -43,7 +43,7 @@ function fakeBrowser() {
     emit: (event) => listeners.forEach((fn) => fn(event)),
     ask: async (op, a = {}) => {
       if (op === 'download') return (done.push(['download', a.url]), { started: true });
-      if (op === 'open') return (done.push(['open', a.url]), (page.url = a.url), { tab: 1 });
+      if (op === 'open') return (done.push(['open', a.url, ...(a.own ? ['own'] : [])]), (page.url = a.url), { tab: 1 });
       if (op === 'snapshot') return { tab: 1, url: page.url, title: page.title, items: page.items, text: page.text, check: false, password: true };
       if (op === 'describe') {
         if (!els[a.ref]) throw Object.assign(new Error('stale'), { code: 'stale' });

@@ -22,7 +22,17 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Model, thinking level, mode, folder and limits belong to one conversation. Venice AI, with its own levels and prices.
 - What a session of code gives is judged by the code: tests, files opened again, links, the same figure in two files.
 
+- **A message while the model works**: written and sent as usual. The model reads it between two of its steps, with any
+  provider and with Claude; one that only talks is asked as soon as it has finished. What waits is shown, and can be taken back.
+
 ### Changed
+- **Auto asks nothing, and refuses little**, the same for every model: with a subscription, the web, the other files of the
+  computer, its own captures and the plug-ins are free, with or without a folder. What stays refused: passwords and keys,
+  erasing or stopping the computer, a file sent to a site, a program run unseen, a payment without a cap. The reason is
+  always shown, and told to the model. Harmless commands are no longer taken for a file being sent.
+- **What is made with a screen is designed**: a direction of its own for each subject, and a look at the result on a wide and
+  a narrow screen. The browser of OpenLab opens the application that the conversation itself started.
+- With a subscription, the sites of a search are shown, its tests count as a check, and nothing it read is said to be made up.
 - **Chat and Code are two places**: each has its home and its own list, and finds again what was open in it. The sessions of
   Code are put together by folder, and a new one starts from it. Projects and the Library stay in both.
 - **Library**: an application or a site made in a folder of the computer is found again there, under the name of its page.

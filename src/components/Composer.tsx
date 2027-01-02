@@ -138,6 +138,8 @@ export const Composer: React.FC<ComposerProps> = ({
   const folder = useAppStore((s) => s.folder);
   const inFolder = useAppStore((s) => s.inFolder);
   const verify = useAppStore((s) => s.verify);
+  const waiting = useAppStore((s) => s.waiting);
+  const onWaiting = (id: string, send = false) => window.dispatchEvent(new CustomEvent('openlab:waiting', { detail: { id, send } }));
   const known = (activeModelObj as AIModel).reasoning?.levels || [];
   const level = known.includes(reasoningEffort) ? reasoningEffort : '';
   const control = 'flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-[var(--bg-surface)] border border-transparent hover:border-[var(--border-subtle)] transition-colors';
@@ -154,7 +156,7 @@ export const Composer: React.FC<ComposerProps> = ({
     : [];
 
   const handleSubmit = () => {
-    if (!canSend || isStreaming) return;
+    if (!canSend) return;
     onSend(text.trim(), attachments, selectedSkillIds, blind ? describer : undefined);
     setDescriber('');
     setText('');
@@ -304,6 +306,24 @@ export const Composer: React.FC<ComposerProps> = ({
               : tx('Transcription sur cet ordinateur…', 'Transcribing on your computer…'))}
         </p>
       )}
+      {waiting.length > 0 && (
+        <ul role="status" data-testid="waiting" className="mb-1.5 flex flex-col gap-1 text-xs text-[var(--text-secondary)]">
+          {waiting.map((w, i) => (
+            <li key={w.id} className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+              <span className="truncate flex-1 min-w-0 text-[var(--text-primary)]" title={w.text}>{w.text}</span>
+              <span className="shrink-0 text-[var(--text-muted)]">{w.held ? tx('pas envoyé', 'not sent') : tx('en attente', 'waiting')}</span>
+              {w.held && i === 0 && (
+                <button type="button" onClick={() => onWaiting(w.id, true)} className="shrink-0 underline underline-offset-2 hover:text-[var(--text-primary)]">
+                  {tx('Envoyer', 'Send')}
+                </button>
+              )}
+              <button type="button" onClick={() => onWaiting(w.id)} aria-label={tx('Retirer ce message', 'Remove this message')} className="shrink-0 p-0.5 rounded hover:text-[var(--text-primary)]">
+                <X className="w-3 h-3" aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {(reading.length > 0 || blind || fileErrors.length > 0) && (
         <div role="status" data-testid="attachment-status" className="mb-1.5 px-2 text-xs text-[var(--danger)]">
           {reading.length > 0 && (
@@ -434,7 +454,7 @@ export const Composer: React.FC<ComposerProps> = ({
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           rows={compact ? 2 : 3}
-          placeholder={agent ? tx(`Écrire à ${agent.name}`, `Write to ${agent.name}`) : placeholder || t('composer.placeholder')}
+          placeholder={agent ? tx(`Écrire à ${agent.name}`, `Write to ${agent.name}`) : (isStreaming && tx('Ajouter un message : il sera lu pendant le travail', 'Add a message: it is read while the work goes on')) || placeholder || t('composer.placeholder')}
           aria-label={tx('Message', 'Message')}
           className="w-full bg-transparent text-[var(--text-primary)] placeholder-[var(--text-muted)] text-[15px] px-4 pt-3.5 pb-2 resize-none focus:outline-none max-h-52"
         />
@@ -521,7 +541,7 @@ ${t}`
               <Headphones className="w-4 h-4" />
             </button>
 
-            {isStreaming ? (
+            {isStreaming && (
               <button
                 onClick={onStop}
                 title={t('composer.stop')}
@@ -530,7 +550,8 @@ ${t}`
               >
                 <Square className="w-4 h-4 fill-current" />
               </button>
-            ) : (
+            )}
+            {(!isStreaming || canSend) && (
               <button
                 onClick={handleSubmit}
                 disabled={!canSend}

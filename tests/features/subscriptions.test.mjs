@@ -18,9 +18,11 @@ let srv;
 let spec;
 let archive;
 let site;
+let temp;
 
 beforeEach(async () => {
   home = tempDir();
+  temp = tempDir();
   // The program as it is published: an archive, with its print.
   const src = path.join(tempDir(), 'package');
   fs.mkdirSync(src);
@@ -58,7 +60,7 @@ afterEach(async () => {
   for (const close of open.splice(0).reverse()) await close();
 });
 async function boot(extra = {}) {
-  const s = await startTestServer({ subscriptionOptions: { list: [{ ...SUBSCRIPTIONS[0], theirs: () => '', run: () => null }, spec], download: { retryDelayMs: 5, retries: 2 } }, ...extra });
+  const s = await startTestServer({ subscriptionOptions: { list: [{ ...SUBSCRIPTIONS[0], theirs: () => '', run: () => null }, spec], download: { retryDelayMs: 5, retries: 2 }, temp: () => [temp] }, ...extra });
   open.push(() => s.stop().catch(() => {}));
   return s;
 }
@@ -270,6 +272,46 @@ describe('a conversation', () => {
     expect((await send('écris ../dehors.txt', { conversationId: one.id, executionMode: 'Auto' })).answer.content).toContain('pas pu');
     expect((await send('lance rm -rf ~', { conversationId: one.id, executionMode: 'Auto' })).answer.content).toContain('refusée');
     expect((await send('lance npm test', { conversationId: one.id, executionMode: 'Auto' })).answer.tool_calls[0]).toMatchObject({ name: 'code_shell', args: { command: 'npm test' }, view: { kind: 'shell', code: 0 } });
+  });
+
+  it('Auto asks nothing and refuses little: the web, other files, its captures; a refusal says why', async () => {
+    // Without any folder, as in Chat.
+    const found = (await send('cherche trams de Bordeaux', { executionMode: 'Auto' })).answer;
+    expect(found.content).toBe('Trouvé.');
+    expect(found.tool_calls[0]).toMatchObject({ name: 'connector_web_search', args: { query: 'trams de Bordeaux' } });
+    expect(JSON.parse(found.tool_calls[0].output).results).toEqual([{ title: 'Trams', url: 'https://tbm.exemple/trams' }, { title: 'Plan', url: 'https://ville.exemple/plan' }]);
+    expect(found.meta.search.sources).toHaveLength(2);
+    expect((await call('GET', '/api/tools/approvals')).approvals).toEqual([]);
+    const nowhere = (await send('écris a.txt', { executionMode: 'Auto' })).answer.tool_calls[0];
+    expect(JSON.parse(nowhere.output)).toMatchObject({ denied: true, error: expect.stringContaining('Aucun dossier') });
+
+    const auto = { folder: { path: work, access: 'write' }, executionMode: 'Auto' };
+    const shot = path.join(temp, 'capture.png');
+    expect((await send(`écris ${shot}`, auto)).answer.content).toContain('Fichier écrit.');
+    expect((await send(`lis ${shot}`, auto)).answer.content).toBe('Lu.');
+    for (const bad of [path.join(home, '.ssh', 'id_rsa'), path.join(srv.dataDir, 'openlab.db')]) expect((await send(`lis ${bad}`, auto)).answer.content).toBe('Lecture refusée.');
+    const ruin = (await send('lance rm -rf ~', auto)).answer.tool_calls[0];
+    expect(JSON.parse(ruin.output)).toMatchObject({ denied: true, error: expect.stringContaining('effacer') });
+    // Told to the program too, so that it does not blame its user.
+    expect(log().filter((l) => l.method === '_session/steering').at(-1).params.prompt[0].text).toContain('pas l’utilisateur');
+    // In Plan the web is still read.
+    expect((await send('cherche trams', { executionMode: 'Plan' })).answer.content).toBe('Trouvé.');
+  });
+
+  it('a message written while it works is read at once, kept once, and not told again', async () => {
+    const { conversation } = await call('POST', '/api/conversations', { title: 'x' });
+    const going = send('longtemps', { conversationId: conversation.id });
+    await until(() => log().some((l) => l.method === 'session/prompt'), 'started');
+    const add = (id, content) => call('POST', '/api/chat/add', { conversationId: conversation.id, id, content });
+    await until(async () => (await add(crypto.randomUUID(), 'En bleu')).status === 200 && srv.db.getConversation(conversation.id).messages.length > 1, 'taken');
+    const { events, answer } = await going;
+    expect(events.find((e) => e.type === 'taken').message).toMatchObject({ role: 'user', content: 'En bleu' });
+    expect(answer.content).toBe('Je commence\n\nVu : En bleu');
+    expect(events.filter((e) => e.type === 'delta').map((e) => e.content).join('')).toBe(answer.content);
+    expect(srv.db.getConversation(conversation.id).messages.map((m) => m.role)).toEqual(['user', 'user', 'assistant']);
+    expect((await add(crypto.randomUUID(), 'Trop tard')).status).toBe(409);
+    await send('Et ensuite ?', { conversationId: conversation.id });
+    expect(log().findLast((l) => l.method === 'session/prompt').params.prompt[0].text).not.toContain('En bleu');
   });
 
   it('asks one card in Demander, and changes nothing in Plan nor in a folder open for reading', async () => {

@@ -43,7 +43,7 @@ export const searchOf = (result, blocked = '') => searchReport(result.toolCalls)
 export const attachedNames = (messages) => messages.flatMap((m) => (m.attachments || []).map((a) => a.name || '')).filter(Boolean);
 
 /** The `messages` row of an answer. */
-/** `made`: the files it made. `texts`: what the model was given to read, to tell a figure or a link it made up. */
+/** `known` null: its outputs are not all seen (an official program), so nothing is said to be missing. `made`: the files it made. `texts`: what the model was given to read, to tell a figure or a link it made up. */
 export const answerMessage = (conversationId, result, content = result.text, search = searchOf(result), documents = [], { made = [], known = [], texts = null } = {}) => ({
   conversation_id: conversationId,
   role: 'assistant',
@@ -55,7 +55,7 @@ export const answerMessage = (conversationId, result, content = result.text, sea
   cost_usd: result.cost.costUsd ?? 0,
   tool_calls: result.toolCalls,
   usage: messageUsage(result),
-  ...withMeta(search, documents, browserReport(result.toolCalls), result.reasoning, result.trace, unconfirmed(content, result.toolCalls, { files: [...made.map((f) => f.name), ...known], texts }), made, { regime: result.regime, verified: result.verified, check: result.check }),
+  ...withMeta(search, documents, browserReport(result.toolCalls), result.reasoning, result.trace, unconfirmed(content, result.toolCalls, { files: known && [...made.map((f) => f.name), ...known], texts }), made, { regime: result.regime, verified: result.verified, check: result.check }),
 });
 const withMeta = (search, documents, browser, reasoning, trace, claims = [], files = [], more = {}) => {
   // The thinking level is written down only with the parameter that was really sent.

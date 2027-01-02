@@ -104,6 +104,8 @@ export class Acp {
     const r = await this.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'openlab', title: 'OpenLab', version: '1' } }, { timeout: 45_000 });
     if (r.protocolVersion !== 1) throw new Error(tr('version du protocole non prise en charge', 'version of the protocol not supported'));
     this.can = r.agentCapabilities || {};
+    /** It takes words while it works. */
+    this.steers = Boolean(r._meta?.steering?.supported || r.agentCapabilities?._meta?.steering?.supported);
     this.auth = (r.authMethods || []).map((m) => m.id);
     return r;
   }

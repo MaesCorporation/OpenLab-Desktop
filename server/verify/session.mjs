@@ -27,7 +27,7 @@ function smallFile(file, max) {
   }
 }
 
-const changes = (t) => (/^code_(write|edit|delete)_file$/.test(t.name) && !t.isError && !t.guard) || (t.name === 'code_shell' && !t.isError && /\b(?:sed\s+-i|tee|mv|cp|rm|git\s+(?:apply|checkout|merge)|npm\s+i|Set-Content|Out-File)\b|>/.test(String(t.args?.command)));
+const changes = (t) => (/^code_(write|edit|delete)_file$/.test(t.name) && !t.isError && !t.guard) || (t.name === 'code_shell' && !t.isError && /\b(?:sed\s+-i|tee|mv|cp|rm|git\s+(?:apply|checkout|merge)|npm\s+i|Set-Content|Out-File)\b|>/.test(String(t.args?.command).replace(/\d?>\s*(?:&\s*\d|\/dev\/null|\$null|NUL\b)|=>/gi, '')));
 const plural = (n, one, many) => (n > 1 ? many : one);
 
 /**
@@ -45,7 +45,9 @@ export async function verdict({ root, files, tools, ending = '', runTests = true
   const at = tools.findLastIndex((t) => t.view?.kind === 'shell' && t.view.tests);
   let tests = at >= 0 && !tools.slice(at + 1).some(changes) ? tools[at].view.tests : null;
   let failed = '';
-  const command = testCommandOf(root);
+  // Those of the folder, or the ones it ran itself, when that is one plain command.
+  const own = at >= 0 ? String(tools[at].args?.command || '').trim() : '';
+  const command = testCommandOf(root) || (/^[\w./:@=\\\s*-]+$/.test(own) && !own.includes('\n') ? own : '');
   if (!tests && command && runTests && !signal?.aborted) {
     const r = await runCommand({ command, cwd: root, timeoutMs: 90_000, signal });
     tests = testsIn(r.output);

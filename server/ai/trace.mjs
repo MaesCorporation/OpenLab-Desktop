@@ -195,6 +195,7 @@ export function unconfirmed(text, toolCalls = [], { files = [], texts = null } =
     return m && !done.some(did) ? [{ kind, quote: m[0].replace(/[*_#]/g, '').trim().slice(0, 160) }] : [];
   });
   // What OpenLab saw: the files it holds, and all that was asked, read or worked out.
+  if (!files) return out;
   const missing = missingFiles(String(text || ''), files, toolCalls);
   if (missing.length) out.push({ kind: 'missing-file', quote: missing.slice(0, 4).join(', ') });
   if (!texts) return out;

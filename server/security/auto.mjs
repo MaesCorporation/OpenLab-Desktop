@@ -10,8 +10,8 @@ import { isPathInside } from './paths.mjs';
 const SECRET_FILE =
   /(^|[\s"'=:@/\\])(\.env(?:\.(?!example|sample|template|dist)[\w-]+)*|\.netrc|\.pgpass|\.npmrc|\.pypirc|\.git-credentials|id_(?:rsa|dsa|ecdsa|ed25519)|[\w.-]+\.(?:pem|pfx|p12|kdbx|keystore)|credentials(?:\.json)?|Login Data|logins\.json|key4\.db)(?=$|[\s"';|&)<>\\/])/i;
 const SECRET_PLACE = /[\\/~]\.(?:ssh|aws|azure|gnupg|kube|docker|config[\\/]gcloud|config[\\/]gh)(?:[\\/\s"']|$)|\b(?:security\s+(?:find|dump)-|cmdkey\b|vaultcmd\b|secret-tool\b|reg(?:\.exe)?\s+save\b|mimikatz)/i;
-/** The whole environment on the screen: keys are often there. */
-const WHOLE_ENV = /(?:^|[;&|]\s*)(?:printenv|env|set|export\s+-p|(?:Get-ChildItem|gci|dir|ls)\s+env:)\s*(?:$|[;&|>])/i;
+/** The whole environment on the screen: keys are often there. Looking for one name in it is not that. */
+const WHOLE_ENV = /(?:^|[;&|]\s*)(?:printenv|env|set|export\s+-p|(?:Get-ChildItem|gci|dir|ls)\s+env:)\s*(?:$|[;&>]|\|(?!\s*(?:grep|rg|findstr|Select-String|sls)\b))/i;
 const RUIN = [
   // Everything, or a place that is not a project.
   /\brm\s+(?:-[a-z-]+\s+)*(?:--no-preserve-root\s+)?["']?(?:\/|\/\*|~|~\/|~\/\*|\$HOME|\$\{HOME\}|[a-z]:[\\/]?)["']?(?:\s|$|[;&|])/i,
@@ -28,12 +28,41 @@ const BLIND = /\b(?:curl|wget|iwr|Invoke-WebRequest|irm|Invoke-RestMethod)\b[^;&
 
 /** A file, or what a command prints, sent to a site: what a hostile page wants, whatever the name of the file. */
 const SENDS = /\b(?:curl|wget|nc|ncat|iwr|irm|Invoke-WebRequest|Invoke-RestMethod|scp|rsync|sftp|ftp)\b/i;
+const INSIDE = /\$\(|`|<\(/;
 const CARRIES = /\$\(|`|<\(|\s(?:-d|--data(?:-\w+)?|-F|--form|-T|--upload-file|--post-file|--body-file|-InFile)[\s=]*["']?(?:[\w-]+=)?@?[^\s"']*[@./\\]|\|\s*(?:curl|wget|nc|ncat)\b/i;
 const HERE = /^(?:[^/]*\/\/)?(?:localhost|127\.0\.0\.1|\[?::1\]?)(?:[:/]|$)/i;
-function sendsFile(c) {
-  if (!SENDS.test(c) || !CARRIES.test(c)) return false;
-  const sites = c.match(/https?:\/\/[^\s"'`|;&)]+/gi) || [];
-  return !sites.length || sites.some((s) => !HERE.test(s));
+const FEEDS = /\|\s*(?:\w+=\S*\s+)*(?:curl|wget|nc|ncat)\b/i;
+/** Commands one after the other, each looked at alone: a page read, then `$(date)` or `grep -F`, sends nothing. */
+function sendsFile(whole) {
+  // What another command printed, put in a name, then sent under that name.
+  const filled = [...whole.matchAll(/(?:^|[\s;&|(])\$?(\w+)\s*=\s*["']?(?:\$\(|`|\(?\s*(?:Get-Content|gc|cat|type)\b)|\bread\s+(?:-\w+\s+)*(\w+)/gi)].map((m) => m[1] || m[2]);
+  // Inside « $( ) », a separator does not end the command around it.
+  const apart = INSIDE.test(whole.replace(/\$\((?:mktemp|pwd|date|nproc|whoami|uname|which|basename|dirname)\b[^()`$]*\)|`(?:date|pwd|mktemp|nproc|uname)\b[^`$]*`/g, '_')) ? splitOutside(whole) : whole.split(/&&|\|\||[;\n]/);
+  return apart.some((c) => {
+    if (!SENDS.test(c)) return false;
+    const fed = FEEDS.test(c);
+    const sender = c.split(/(?<!\|)\|(?!\|)/).filter((x) => SENDS.test(x)).join(' ');
+    if (!fed && !CARRIES.test(INSIDE.test(c) ? c : sender) && !filled.some((v) => new RegExp(`\\$\\{?${v}\\b`).test(sender))) return false;
+    const sites = c.match(/https?:\/\/[^\s"'`|;&)]+/gi) || [];
+    return !sites.length || sites.some((s) => !HERE.test(s));
+  });
+}
+/** The commands of a line, without cutting what is between parentheses or backquotes. */
+function splitOutside(c) {
+  const out = [''];
+  let deep = 0;
+  let back = false;
+  for (let i = 0; i < c.length; i++) {
+    if (c[i] === '`') back = !back;
+    else if (c[i] === '(') deep++;
+    else if (c[i] === ')') deep = Math.max(0, deep - 1);
+    const end = !deep && !back && (c[i] === ';' || c[i] === '\n' ? 1 : /^(?:&&|\|\|)/.test(c.slice(i, i + 2)) ? 2 : 0);
+    if (end) {
+      out.push('');
+      i += end - 1;
+    } else out[out.length - 1] += c[i];
+  }
+  return out;
 }
 
 /** What only the user decides, by name: a merge, a history written again, a branch or a repository erased. */

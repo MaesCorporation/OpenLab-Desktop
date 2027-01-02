@@ -692,6 +692,9 @@ export function App() {
     }
   };
 
+  /** Messages written while an answer was being given, in the order they were written. */
+  type Waiting = { id: string; text: string; files: Attachment[]; skills: string[]; eyes?: string; view: number; convId: string | null; state: 'waiting' | 'next' | 'held' };
+  const [waiting, setWaiting] = useState<Waiting[]>([]);
   const handleSendRef = useRef<(...args: Parameters<typeof handleSend>) => Promise<void>>(async () => {});
   const handleSend = async (text: string, attachments: Attachment[], explicitSkillIds: string[], convIdOverride?: string | null, replace?: Message, eyes?: string) => {
     // Sent just after opening, on a slow computer: the chosen model, and whether the chat is kept, are not known yet.
@@ -700,8 +703,16 @@ export function App() {
       if (settingsRef.current) return handleSendRef.current(text, attachments, explicitSkillIds, convIdOverride, replace, eyes);
     }
     const targetConvId = convIdOverride !== undefined ? convIdOverride : activeConvIdRef.current;
-    // Already answering in this conversation: the composer is in "stop" mode, ignore.
-    if (Object.values(streams).some((s) => (targetConvId ? s.convId === targetConvId : s.view === viewRef.current))) return;
+    // Already answering in this conversation: the model reads it at its next step, or it is asked right after.
+    const going = Object.values(streams).find((s) => (targetConvId ? s.convId === targetConvId : s.view === viewRef.current));
+    if (going) {
+      if (replace || convIdOverride !== undefined) return;
+      const id = crypto.randomUUID();
+      setWaiting((prev) => [...prev, { id, text, files: attachments, skills: explicitSkillIds, eyes, view: going.view, convId: going.convId, state: 'waiting' }]);
+      // With a file or a skill it is a question of its own. Refused: the answer is just over.
+      if (going.convId && !attachments.length && !explicitSkillIds.length && !temporaryRef.current) api.addToAnswer(going.convId, id, text).catch(() => {});
+      return;
+    }
     setActiveView('chat');
 
     // In a voice conversation, what reads the answer is already waiting for it.
@@ -752,6 +763,7 @@ export function App() {
     });
 
     let said = '';
+    let ended = false;
     try {
       // A temporary chat leaves nothing on the disk.
       const files = isTemporary ? attachments : await keepOriginals(attachments, controller.signal);
@@ -795,6 +807,9 @@ export function App() {
               .listConversations()
               .then((r) => setConversations(r.conversations))
               .catch(() => {});
+          } else if (ev.type === 'taken') {
+            setWaiting((prev) => prev.filter((w) => w.id !== ev.message.id));
+            addIfViewing(ev.message);
           } else if (ev.type === 'started') {
             // Named at once: a question can come before the answer starts.
             live.convId = ev.conversationId || live.convId;
@@ -830,6 +845,7 @@ export function App() {
           } else if (ev.type === 'tool_result') {
             patch((s) => ({ tools: s.tools.map((t) => (t.id === ev.id ? { ...t, output: ev.output, isError: ev.isError, ms: ev.ms, asked: ev.asked, retry: ev.retry, guard: ev.guard, view: ev.view } : t)) }));
           } else if (ev.type === 'done') {
+            ended = true;
             addIfViewing(ev.message);
             if (isViewing(live) && ev.message.meta?.regime?.trouble) appStore.set({ regimeUsed: { ...appStore.get().regimeUsed!, trouble: ev.message.meta.regime.trouble } });
             if (voiceOn() && isViewing(live)) voiceDone(ev.message.content);
@@ -861,9 +877,38 @@ export function App() {
         const { [key]: _done, ...rest } = prev;
         return rest;
       });
+      // What the model did not read: asked now. Stopped, failed, or elsewhere on the screen: the user says when.
+      const next = ended && isViewing(live) ? 'next' : 'held';
+      setWaiting((prev) => prev.map((w) => (w.state === 'waiting' && (w.view === live.view || (w.convId && w.convId === live.convId)) ? { ...w, convId: live.convId, state: next } : w)));
     }
   };
   handleSendRef.current = handleSend;
+
+  const mine = waiting.filter((w) => w.view === view || (w.convId !== null && w.convId === activeConvId));
+  const shownWaiting = JSON.stringify(mine.map((w) => ({ id: w.id, text: w.text || w.files.map((f) => f.name).join(', '), held: w.state === 'held' })));
+  useEffect(() => appStore.set({ waiting: JSON.parse(shownWaiting) }), [shownWaiting]);
+  const sendWaiting = (list: Waiting[]) => {
+    setWaiting((prev) => prev.filter((w) => !list.includes(w)));
+    void handleSendRef.current(list.map((w) => w.text).filter(Boolean).join('\n\n'), list.flatMap((w) => w.files), [...new Set(list.flatMap((w) => w.skills))], undefined, undefined, list.find((w) => w.eyes)?.eyes);
+  };
+  const ready = !isStreaming && mine.some((w) => w.state === 'next');
+  const waitingRef = useRef({ mine, sendWaiting });
+  waitingRef.current = { mine, sendWaiting };
+  useEffect(() => {
+    if (ready) waitingRef.current.sendWaiting(waitingRef.current.mine);
+  }, [ready]);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const { id, send } = (e as CustomEvent).detail;
+      const w = waitingRef.current.mine.find((x) => x.id === id);
+      if (!w) return;
+      if (send) return waitingRef.current.sendWaiting(waitingRef.current.mine);
+      setWaiting((prev) => prev.filter((x) => x.id !== id));
+      if (w.convId && w.state === 'waiting') api.addToAnswer(w.convId, id).catch(() => {});
+    };
+    window.addEventListener('openlab:waiting', on);
+    return () => window.removeEventListener('openlab:waiting', on);
+  }, []);
 
   // Built-in contribution of the `sidebar.footer` slot (hideable through layout.json).
   const updateSettingRef = useRef<typeof handleUpdateSetting>(null as any);
